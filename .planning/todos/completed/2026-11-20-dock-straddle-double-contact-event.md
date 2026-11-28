@@ -29,3 +29,7 @@ and the dock tests are diff-gated).
 In a dock-feel review, or when anything consumes the `bounce` event's count or speed (a sound, a HUD
 message, a damage rule). Decide whether the straddle push should clear the proxy face, or the second event
 should be suppressed; either moves the dock pins.
+
+## Closed
+
+Closed by plan 22.2-07 (Phase 22.2) on the owner decisions D-04 and D-05a of 2026-11-28. With the station's and the player's hulls loaded the dock straddle is resolved on the octree path: `stepDocking` runs no straddle push and no hull SAT (`octreeContact`), and the collision stage answers the pose with one contact and no `bounce` event (`tests/sim/dock-octree-path.test.ts`). The double event (a `straddle` bounce, then a `hull` bounce on the next tick) stays only on the fallback path, the D-06 contact box used while the station's or the player's hull is not loaded (D-05a, the traffic-off bundle and `?test=1`), where `tests/sim/flight-drift.test.ts` still pins the pair; the four diff-gated dock tests are unchanged.
