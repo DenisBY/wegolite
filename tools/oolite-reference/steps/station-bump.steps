@@ -1,0 +1,20 @@
+# Phase 22.2 plan 01 (D-03a, E-131): the player's Cobra bumps an inert Python at 3 and at 10 m/s.
+# Needs the throwaway probe OXP (outside the repository, never committed), one directory per session
+# under /tmp/oolite-probes/station-collision/ (bump-3 at 3 m/s, bump-10 at 10 m/s):
+#   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/station-bump.steps \
+#     --addons /tmp/oolite-probes/station-collision/bump-3 --out /tmp/oolite-station-bump-3 --timeout 300
+# The probe is a world script (station-collision.oxp/Config/script.js, world script
+# wegolite-station-collision 0.0.1, one CONFIG object per session). Normal Start docks the player at
+# Lave and the script launches after 3 s. It then spawns one Python far from the station and the
+# planet, freezes it with oolite-nullAI.js, places the player nose to it on the line of centres,
+# engine at rest (maxSpeed 0), asserts the approach velocity on every frame until the first
+# shipCollided, and logs one FRAME line per frame callback for both bodies, one CONTACT line per
+# player shipCollided and one SETUP line. BUMP-DONE comes 10 s after the first contact (or after an
+# ERROR line; a session with no CONTACT line is a set-up error, never a pass).
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 280 BUMP-DONE
+sleep 3
