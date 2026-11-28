@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-27)
+See: .planning/PROJECT.md (updated 2026-11-28)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 22.2 — Station as a collider for NPC ships (E-135)
+**Current focus:** Phase 22.3 — Scene visual fidelity: tone mapping, sun-colour lighting and station flashers
 
 ## Current Position
 
@@ -617,6 +617,7 @@ Recent decisions affecting current work:
 - [Phase 18]: Phase 18 close: FIDELITY gained the five rows the walk found missing (E-151 to E-153; static hulls, octree composition, NPC drift pass order, player drift edges, negative scrape); verify-full green at 5b3cc96 (exit=0 elapsed=869s) and QUAL-11 21/21 unchanged
 - Phase 18 UAT (2026-11-20): all 3 items passed; seven divergence todos opened for later discussion (no fix decided) (E-131, E-135, E-147, E-150, E-138, D-08, E-126), E-151/E-152/E-133 accepted, collisions-on acceptance variant deferred, traffic-off raw ident key accepted.
 - [Phase 19]: 19-01: damage probability is 0 for a missile or mine (authored is_external_store, else _MISSILE/_MINE suffix; explicit no overrides the suffix), else authored damage_probability, else 1; malformed values fail the build with SCHEMA
+- [Phase 22.2]: E-135 ported (the main station is a collider and the prime of every pair; subentity contacts answered from both sides; z collision-chain prefilter on every NPC pair class); E-131 kept by the owner on a real-Oolite measurement; DOCK-09 taken up (D-05): with both hulls loaded the player's station contact is collideWithShip with the station's mass, the box and bounce only while a hull is missing; slot band damage 5 x dt x speed. Full log in PROJECT.md Key Decisions.
 
 ### Pending Todos
 
@@ -671,6 +672,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - [v2.2 start] REQUIREMENTS.md is fresh for v2.2 (10 requirements, all mapped to Phases 13-14). Open owner items: where octree data ships and how the Cobra's reaches the first-load set (ceiling 9,437,184 bytes, Phase 13); the cabin-temperature inputs and what the ident lock shows on the HUD without missiles (Phase 13); the 20-seed acceptance thresholds, the spike time box and stub-host scope, and the oracle choice at the Phase 14 gate (gates the unscheduled Phase 18). In normal play NPC ships stay inert after v2.2; whether the owner wants a normal-play NPC pilot so WORLD-07 is visible outside the test hook is not planned.
 - [v2.3 start] REQUIREMENTS.md is fresh for v2.3 (16 requirements, all mapped to Phases 15-20). Open items for the phases that own them: whether the Coriolis octree fits the hull caps or needs its own file (Phase 18, measured first); what a destroyed buoy means for the scanner, the witchpoint beacon and `hyperspace-failure.spec.ts` (Phase 18); the wreckage lifetime formula, LOW confidence (Phase 16); what a pod holds, count-only against market-driven (Phase 16); whether the cargo-pod-loss branch that opens Oolite's `takeInternalDamage` roll is ported or recorded as a divergence, since the requirements name equipment only (Phase 19); whether a death with a pending save write is safe, i.e. that `store.read()` waits for a queued write (Phase 20). The frozen acceptance run throws on any flyer death, so fire and collisions must stay opt-in for the frozen worlds. `verify-full` is owner-gated per phase (render, input and persistence phases 16, 19 and 20).
 - [v2.4 start] REQUIREMENTS.md is fresh for v2.4 (25 requirements, all mapped to Phases 21-26; owner scope decisions D1-D13 of 2026-11-25). Open items for the phases that own them: whether the Phase 18 standing approval to re-pin twin hashes covers v2.4's re-pins (ask once in Phase 21's first plan; the inert world must stay byte-identical); the draw-call cost of about 28 hull keys against the 50-call budget, unmeasured (Phase 21 spike, completed in Phase 22; a raise is an owner decision); population size and the entity budget, sources disagree (about 40 to 65 ships on average, up to about 110 in an anarchy; Phase 22 computes all 2,048 systems, Phase 26 sets the ceiling); the owner's edit of Phase 15 criterion 1 if the kill-time `shipTargetLost` is narrowed, before the priority AI defines `onEvent` (Phase 23); recorder stub cost per role AI, one stub session per role with a hand-trace fallback (Phases 23 and 25); real-Oolite census feasibility LOW and the reference scripts not yet hashed against the checkout (boxed spike in Phase 22, comparison in Phase 26); whether the new traffic acceptance run closes the collisions-on variant todo (owner, Phase 26). The frozen 20-seed run stays manual on the remote machine after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (D12).
+- [Phase 22.2] Code review: WR-01 (unreachable station pose fallback in `positionOf`/`orientationOf`) and IN-01..IN-05 (stale FIDELITY anchors, no CHANGELOG entry for the hull retry, four-place station-contact decision, positional optionals, hard-coded e2e contact distance) are open in 22.2-REVIEW-DISPOSITION.md (advisory); `/gsd-code-review 22.2 --fix` to apply.
 
 ### Quick Tasks Completed
 
@@ -831,9 +833,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T13:40:35.580Z
+Last session: 2026-11-28T20:21:33.000Z
 Stopped at: Phase 22.2 complete, ready to plan Phase 22.3
-Resume file: .planning/phases/22.2-station-as-a-collider-for-npc-ships-e-135/22.2-CONTEXT.md
+Resume file: None
 
 ## Operator Next Steps
 

@@ -71,6 +71,7 @@ Open at close (todos): the docked F-key bug from the Phase 19 UAT (F2-F6 and F8 
 - ✓ Lasers and ident hit the station and buoys; buoys can be destroyed; ship-ship and ship-buoy collisions by mass and closing speed; station contact damage-free (superseded in Phase 22.2: the station contact is Oolite's collision, DOCK-09) — v2.3 (Phase 18, DATA-15, CBT-17, CBT-18)
 - ✓ Internal hits damage equipment, persisted in save schema v5, repaired at F3 at Oolite's price — v2.3 (Phases 16 and 19, CBT-08, CBT-12, SAVE-09)
 - ✓ The player dies at zero energy while in flight through one death path; game over reloads; Continue only for a loadable save; a dead player is never autosaved; cadence hashes and the 21/21 acceptance run hold — v2.3 (Phase 20, DEATH-01, DEATH-06, QUAL-11)
+- ✓ The main station is a collider for NPC ships, pods and plates as in Oolite (prime of every pair, docking-corridor exemption, never damaged, kills credit nobody); subentity contacts answered from both sides; NPC proximity pairs gated by Oolite's z collision chains; the player rams the station through collideWithShip with the station's mass and the slot band costs damage (E-135 closed, E-131 kept) — v2.4 (Phase 22.2, WORLD-21, DOCK-09, AI-15)
 
 ### Active
 
@@ -399,4 +400,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-28 after the roadmap fold-ins (Phase 22.3 inserted, LAW-07 to Phase 25)*
+*Last updated: 2026-11-28 after Phase 22.2*
