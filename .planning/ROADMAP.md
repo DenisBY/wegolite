@@ -406,7 +406,7 @@ Plans:
 **Goal:** The main station takes part in collisions with NPC ships and pods as Oolite's does (`CollisionRegion.m:327-343`: the station is the prime whenever it is in a pair), and a contact found through a subentity is resolved as Oolite resolves it, closing the recorded divergence E-135 (todo `2026-11-20-divergence-e135-station-collider-and-subentity-twice.md`), or the owner keeps the divergence with a recorded reason. Decide port-or-keep with the owner first; the player's damage-free dock hull contact (DOCK-09) is out of scope unless that decision says otherwise
 **Requirements**: WORLD-21, DOCK-09, AI-15 (from the E-135 todo and the folded todos; DOCK-09 taken up by owner decision D-05, 2026-11-28)
 **Depends on:** Phase 22.1
-**Plans:** 6/8 plans executed
+**Plans:** 7/8 plans executed
 **Folded in** (owner, 2026-11-28, on a three-model review of the pending todos): Oolite's collision-chain prefilter for every proximity pair, not only buoy pairs (todo `2026-11-20-collision-chain-prefilter-all-pairs.md`; it ports the same `CollisionRegion.m` function as E-135 and moves the proximity alerts, so it lands while the ships are still inert and before Phase 23 pins AI traces; the `collision-chain-scope` guard retires with it; moved here from Phase 26's candidates); the separating push from the other body's own collision call (E-131, todo `2026-11-20-divergence-e131-separating-push.md`; the same second-side call as E-135's "subentity twice", one port-or-keep decision with the owner for both); the retry of a failed station hull load (todo `2026-11-27-static-hull-load-retry.md`; once the station is a collider a failed lazy load would silently drop its collisions; its tripwire retires with it). Conditional: the dock-straddle double contact (todo `2026-11-20-dock-straddle-double-contact-event.md`) only if the E-135 decision changes the contact proxy
 **Todos**: `2026-11-20-divergence-e135-station-collider-and-subentity-twice.md`; `2026-11-20-collision-chain-prefilter-all-pairs.md`; `2026-11-20-divergence-e131-separating-push.md`; `2026-11-27-static-hull-load-retry.md`; conditional: `2026-11-20-dock-straddle-double-contact-event.md`
 
@@ -422,7 +422,7 @@ Plans:
 - [x] 22.2-06-PLAN.md — Wave 2: the main station is a collider for NPC ships, pods and plates (prime, corridor exemption, never damaged or moved, no kill credit), every station kind; D-02 measured; FIDELITY, PROJECT and the E-131 answer recorded (WORLD-21)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 22.2-07-PLAN.md — Wave 3: the player collides with the station as in Oolite whenever both hulls are loaded, the contact box kept as the recorded fallback (D-05a); lethal speeds per kind; the straddle and E-135 todos closed (DOCK-09)
+- [x] 22.2-07-PLAN.md — Wave 3: the player collides with the station as in Oolite whenever both hulls are loaded, the contact box kept as the recorded fallback (D-05a); lethal speeds per kind; the straddle and E-135 todos closed (DOCK-09)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 22.2-08-PLAN.md — Wave 4: the traffic-on browser proof (clean dock, hull ram), the remote verify-full and 20-seed gate, D-02 and the ram's feel recorded (DOCK-09, WORLD-21, AI-15)
@@ -600,7 +600,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 21. Roster, State Shape and Seams | v2.4 | 19/19 | Complete    | 2026-11-26 |
 | 22. Initial Population | v2.4 | 16/16 | Complete    | 2026-11-26 |
 | 22.1 Per-system main stations | v2.4 | 13/13 | Complete    | 2026-11-27 |
-| 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 6/8 | In Progress | - |
+| 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 7/8 | In Progress | - |
 | 23. Priority AI, Traders and Pirates | v2.4 | 0/TBD | Not started | - |
 | 24. Loot, Scooping and Jettison | v2.4 | 0/TBD | Not started | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
