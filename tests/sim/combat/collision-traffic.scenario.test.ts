@@ -400,7 +400,8 @@ const MEASURED: Record<number, SeedReport> = {
   202: {
     epoch: 202,
     ships: 12,
-    contacts: { ...NO_CONTACTS, "ship-ship": 10, "ship-buoy": 1 },
+    // ship-ship 10 -> 11 in plan 22.2-04 (AI-15): the all-pairs z-chain prefilter (3044713a) moves ship-ship alert onsets on a z approach; a prefilter-only run already gives 11, runContactCalls contributes nothing
+    contacts: { ...NO_CONTACTS, "ship-ship": 11, "ship-buoy": 1 },
     kills: { laser: 0, collision: 1, other: 0 },
     buoyAlertTicks: 892,
     shipsAlertedByBuoy: 8,
