@@ -22,6 +22,8 @@
  * The Dodecahedron and Icosahedron stations (Phase 22.1) each have a file of
  * their own, `ships-static-hulls-<kind>.json`, loaded by `loadStationHulls`; the
  * kind-to-file mapping is `STATION_RECORDS[kind].hullsFile`, never glob order.
+ * A successful load is shared by every later ask; a failed one is forgotten, so
+ * the next ask fetches the file again (Phase 22.2).
  *
  * The file is loaded as a `?raw` string, parsed, and validated against the
  * strict, bounded schema, so a malformed, oversized or over-deep tree fails
@@ -92,10 +94,21 @@ async function readArtifact(fileName: string): Promise<StaticHullArtifact> {
 
 let cachedArtifact: Promise<StaticHullArtifact> | undefined;
 
-/** Load, parse and validate the static hulls once; later calls share the promise. */
+/**
+ * Load, parse and validate the static hulls once; later calls share the
+ * promise. A load that fails (a dropped chunk fetch, a bad file) is forgotten,
+ * so the next ask reads the file again; a successful load stays shared.
+ */
 export function loadStaticHulls(): Promise<StaticHullArtifact> {
-  cachedArtifact ??= readArtifact(SHARED_HULLS_FILE);
-  return cachedArtifact;
+  if (cachedArtifact !== undefined) return cachedArtifact;
+  const read = readArtifact(SHARED_HULLS_FILE);
+  cachedArtifact = read;
+  // The caller still receives the rejection; this branch only evicts it, and
+  // only while the memo still holds this very read (a later success stays).
+  void read.catch(() => {
+    if (cachedArtifact === read) cachedArtifact = undefined;
+  });
+  return read;
 }
 
 const cachedStations = new Map<StationKind, Promise<StaticHullArtifact>>();
@@ -126,19 +139,26 @@ export function assertStationHull(
  * Every kind goes through {@link assertStationHull}: an artifact that does not
  * hold the kind's ship key is rejected, because a station without its hull
  * would be silently immune to lasers.
+ *
+ * A failed load is forgotten, so the next ask reads the file again (a
+ * transient chunk fetch failure must not drop the station's hull for the rest
+ * of the session); a successful load stays shared. A failed shared read clears
+ * both caches: the Coriolis reads it through {@link loadStaticHulls}.
  */
 export function loadStationHulls(
   kind: StationKind,
 ): Promise<StaticHullArtifact> {
-  let cached = cachedStations.get(kind);
-  if (cached === undefined) {
-    const record = stationRecord(kind);
-    const read =
-      record.hullsFile === SHARED_HULLS_FILE
-        ? loadStaticHulls()
-        : readArtifact(record.hullsFile);
-    cached = read.then((artifact) => assertStationHull(artifact, kind));
-    cachedStations.set(kind, cached);
-  }
-  return cached;
+  const cached = cachedStations.get(kind);
+  if (cached !== undefined) return cached;
+  const record = stationRecord(kind);
+  const read =
+    record.hullsFile === SHARED_HULLS_FILE
+      ? loadStaticHulls()
+      : readArtifact(record.hullsFile);
+  const pending = read.then((artifact) => assertStationHull(artifact, kind));
+  cachedStations.set(kind, pending);
+  void pending.catch(() => {
+    if (cachedStations.get(kind) === pending) cachedStations.delete(kind);
+  });
+  return pending;
 }

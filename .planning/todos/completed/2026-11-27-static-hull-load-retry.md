@@ -41,3 +41,7 @@ surfaces hold); Phase 22.1 closes with the todo and the tripwire below, not with
 `tests/guards/static-hull-retry-tripwire.test.ts` fails when `src/content/ships-static-hulls.ts` starts
 evicting a rejected load (the fix landed without this todo being closed) and when it no longer memoises at
 all (the loaders changed shape). It is green while the loaders cache their rejection, as today.
+
+## Closed
+
+Closed by plan 22.2-02 (Phase 22.2): `loadStaticHulls` and `loadStationHulls` evict a rejected load, so the next ask fetches again. Covered by `tests/content/ships-static-hulls-retry.test.ts`. The tripwire `tests/guards/static-hull-retry-tripwire.test.ts` is deleted.

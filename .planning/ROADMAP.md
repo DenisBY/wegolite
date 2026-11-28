@@ -404,7 +404,7 @@ Plans:
 ### Phase 22.2: Station as a collider for NPC ships (E-135) (INSERTED)
 
 **Goal:** The main station takes part in collisions with NPC ships and pods as Oolite's does (`CollisionRegion.m:327-343`: the station is the prime whenever it is in a pair), and a contact found through a subentity is resolved as Oolite resolves it, closing the recorded divergence E-135 (todo `2026-11-20-divergence-e135-station-collider-and-subentity-twice.md`), or the owner keeps the divergence with a recorded reason. Decide port-or-keep with the owner first; the player's damage-free dock hull contact (DOCK-09) is out of scope unless that decision says otherwise
-**Requirements**: TBD (from the E-135 todo; owner decision 2026-11-27 moved it out of Phase 22.1, decision D-B)
+**Requirements**: WORLD-21, DOCK-09, AI-15 (from the E-135 todo and the folded todos; DOCK-09 taken up by owner decision D-05, 2026-11-28)
 **Depends on:** Phase 22.1
 **Plans:** 8 plans
 **Folded in** (owner, 2026-11-28, on a three-model review of the pending todos): Oolite's collision-chain prefilter for every proximity pair, not only buoy pairs (todo `2026-11-20-collision-chain-prefilter-all-pairs.md`; it ports the same `CollisionRegion.m` function as E-135 and moves the proximity alerts, so it lands while the ships are still inert and before Phase 23 pins AI traces; the `collision-chain-scope` guard retires with it; moved here from Phase 26's candidates); the separating push from the other body's own collision call (E-131, todo `2026-11-20-divergence-e131-separating-push.md`; the same second-side call as E-135's "subentity twice", one port-or-keep decision with the owner for both); the retry of a failed station hull load (todo `2026-11-27-static-hull-load-retry.md`; once the station is a collider a failed lazy load would silently drop its collisions; its tripwire retires with it). Conditional: the dock-straddle double contact (todo `2026-11-20-dock-straddle-double-contact-event.md`) only if the E-135 decision changes the contact proxy
@@ -557,16 +557,17 @@ Plans:
 
 ### Coverage
 
-26 of 26 v2.4 requirements are mapped, each to exactly one phase (the phase that completes it). The traceability table is in `.planning/REQUIREMENTS.md`.
+30 of 30 v2.4 requirements are mapped, each to exactly one phase (the phase that completes it). The traceability table is in `.planning/REQUIREMENTS.md`.
 
 | Phase | Count | Requirements |
 |-------|-------|--------------|
 | 21 | 3 | FOUND-20, DATA-17, DATA-18 |
 | 22 | 2 | WORLD-08, QUAL-09 |
 | 22.1 | 1 | WORLD-20 |
+| 22.2 | 3 | WORLD-21, DOCK-09, AI-15 |
 | 23 | 5 | AI-02, AI-03, CBT-19, CBT-20, WORLD-09 |
 | 24 | 4 | CBT-11, LAW-06, AI-12, SAVE-11 |
-| 25 | 7 | AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-08 |
+| 25 | 8 | AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-07, LAW-08 |
 | 26 | 4 | WORLD-19, AI-13, QUAL-12, QUAL-13 |
 
 Phase 25 carries the most requirements because the law is one mechanism seen from seven sides (marks, police, hunters, bounty, rating, fines, the docking check); splitting it would separate the police from the legal status they act on. QUAL-09, CBT-11, AI-04, AI-13, QUAL-12 and QUAL-13 are staged across phases (see "Staged verification"); each is mapped once, to the phase that completes it.

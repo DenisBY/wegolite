@@ -458,8 +458,9 @@ export function createSaveController(
         } catch (error) {
           // The same failures the hyperspace path logs in prefetchStationFor:
           // a dropped chunk, a schema failure, a conflicting merge. The load
-          // is memoised, so only a page reload recovers (todo
-          // 2026-11-27-static-hull-load-retry); the copy says so.
+          // is no longer memoised once it fails (todo
+          // 2026-11-27-static-hull-load-retry, closed in Phase 22.2), so a
+          // second Load asks again; the copy still advises a reload.
           console.error(
             `Wegolite: the ${savedSystem.station} station hull data could not be loaded for the Load`,
             error,
