@@ -598,7 +598,7 @@ export function stationContactByOctree(
  *    `player.stationAngle`, its velocity is zero (the roll adds no tangential
  *    velocity), its mass the layout's, it is never destroyable, no record
  *    targets it and every velocity or position change addressed to it is
- *    dropped (`StationEntity.m:1159-1173`). When the other's touched part is a
+ *    dropped (`StationEntity.m:1159-1170`). When the other's touched part is a
  *    buoy's attached subentity (PD-01), the other party is the subentity
  *    (`BUOY_SUBENTITY_MASS`, its `subentityEnergy`, the buoy's velocity as
  *    the parent's) and its dam2 record goes to the subentity's own id (6 or
@@ -911,7 +911,7 @@ export function resolveCollisions(
     // bleed is the laser rule). A non-frangible parent takes it in the
     // subentity's place (11124-11125); any other subentity's share goes to
     // its parent's id (no other collider has a subentity of its own). The
-    // main station takes none (`StationEntity.m:1168-1173`): no record
+    // main station takes none (`StationEntity.m:1165-1170`): no record
     // targets it, and the other body's record names it as the source, so the
     // ledger credits nobody (`normaliseKiller`: the station is no store ship).
     if (response.applied1 && !cs.station) {

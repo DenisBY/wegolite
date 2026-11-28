@@ -8,7 +8,7 @@
  * it: its own octree and subentities, the layout's mass, the prime of every
  * pair it is in (`CollisionRegion.m:327-340`), the docking corridor's
  * exemption before the octree test, never damaged, moved or destroyed
- * (`StationEntity.m:1159-1173`), and the other body's damage credited to
+ * (`StationEntity.m:1159-1170`), and the other body's damage credited to
  * nobody (`normaliseKiller`: the station is not a store ship).
  *
  * The expected damage is the requirement's formula `dam = m_station x v^2 /
