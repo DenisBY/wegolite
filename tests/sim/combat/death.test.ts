@@ -24,10 +24,7 @@ import {
   LASER_STATS,
   PLAYER_MASS_KG,
 } from "../../../src/sim/combat/constants.js";
-import {
-  killPlayer,
-  playerDeathCause,
-} from "../../../src/sim/combat/death.js";
+import { killPlayer, playerDeathCause } from "../../../src/sim/combat/death.js";
 import type { HullTable } from "../../../src/sim/combat/hit.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import {

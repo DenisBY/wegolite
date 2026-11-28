@@ -952,6 +952,7 @@ export function resolveShots(
     options?.combat?.internalDamage,
     outcome,
     reactions,
+    layout,
   );
   if (world !== undefined && worldStepped) {
     const playerPush: BlastPush = { x: 0, y: 0, z: 0 };
