@@ -43,7 +43,11 @@ import {
   DEBRIS_MAX_ENERGY,
   debrisMassOf,
 } from "../../../src/sim/world/debris.js";
-import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -749,7 +753,7 @@ describe("the exclusions", () => {
   });
 });
 
-describe("docking is unchanged with collisions on (DOCK-09)", () => {
+describe("docking with collisions on and off (DOCK-09, plan 22.2-07)", () => {
   const geometry = laveDockGeometry();
   const K = portFrame(layout, 0).k;
 
@@ -757,7 +761,8 @@ describe("docking is unchanged with collisions on (DOCK-09)", () => {
    * The integrated manual dock (`tests/sim/dock-integrated.test.ts`) through
    * `stepSim` with a world holding one far Krait and the full hull table,
    * optionally after a drift toward the station hull. Returns the world hash
-   * of every tick and the counts at the end.
+   * of every tick, the counts at the end, the deaths and the hits the station
+   * dealt the player.
    */
   function replay(
     collisions: boolean,
@@ -767,6 +772,8 @@ describe("docking is unchanged with collisions on (DOCK-09)", () => {
     bounces: number;
     docks: number;
     mode: string;
+    deaths: SimEvent[];
+    stationHits: SimEvent[];
   } {
     const stepOptions: StepOptions = { ...options(collisions), dock: geometry };
     const player = initFlightState(layout);
@@ -774,8 +781,10 @@ describe("docking is unchanged with collisions on (DOCK-09)", () => {
     const world = createWorld(7);
     spawnShip(world, add(layout.station.position, vec(1e5, 0, 0)));
     const hashes: string[] = [];
+    const deaths: SimEvent[] = [];
+    const stationHits: SimEvent[] = [];
     const run = (commands: Parameters<typeof stepSim>[5] = []): void => {
-      stepSim(
+      const events = stepSim(
         player,
         world,
         layout,
@@ -787,6 +796,15 @@ describe("docking is unchanged with collisions on (DOCK-09)", () => {
         combat,
       );
       hashes.push(hashWorld(player, world, combat));
+      deaths.push(...events.filter((e) => e.kind === "playerDestroyed"));
+      stationHits.push(
+        ...events.filter(
+          (e) =>
+            e.kind === "shipHit" &&
+            e.target === PLAYER_ID &&
+            e.source === MAIN_STATION_ID,
+        ),
+      );
     };
     run([{ kind: "launch" }]);
     for (let tick = 0; tick < 400 && player.mode === "launching"; tick += 1) {
@@ -828,6 +846,8 @@ describe("docking is unchanged with collisions on (DOCK-09)", () => {
       bounces: player.bounceCount,
       docks: player.dockCount,
       mode: player.mode,
+      deaths,
+      stationHits,
     };
   }
 
@@ -839,11 +859,22 @@ describe("docking is unchanged with collisions on (DOCK-09)", () => {
     expect(on.hashes).toEqual(off.hashes);
   });
 
-  it("a 68 m/s drift into the hull bounces once, then docks, byte-identical on and off (a regression test of 18-10's contact branch)", () => {
-    const on = replay(true, 68);
+  it("a 68 m/s drift into the hull beside the slot: with collisions off the box bounces it once and it docks; with collisions on it meets Oolite's collision, no box bounce, and the station's mass kills it (18-10's contact branch is the fallback)", () => {
     const off = replay(false, 68);
-    expect(on.bounces).toBe(1);
-    expect(on.mode).toBe("docked");
-    expect(on.hashes).toEqual(off.hashes);
+    expect(off.bounces).toBe(1);
+    expect(off.mode).toBe("docked");
+    expect(off.stationHits).toEqual([]);
+
+    const on = replay(true, 68);
+    expect(on.bounces).toBe(0);
+    // 68 m/s is far above the 6.10 m/s a Cobra survives at a Coriolis: the
+    // ram empties the shield and the bank, and the death names the station.
+    expect(on.stationHits.length).toBeGreaterThanOrEqual(1);
+    expect(on.deaths).toEqual([
+      expect.objectContaining({
+        cause: { damage: "scrape", culprit: layout.stationKey },
+      }),
+    ]);
+    expect(on.mode).toBe("dead");
   });
 });

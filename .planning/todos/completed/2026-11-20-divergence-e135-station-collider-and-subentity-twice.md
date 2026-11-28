@@ -51,3 +51,7 @@ whether the contact proxy stays a box or becomes the octree.
 ## Death cause (Phase 22.1)
 
 `src/sim/combat/death.ts` (`playerDeathCause`) cannot name the main station as a culprit since its static row carries no key (the layout names it, Phase 22.1 plan 06); that is harmless while the station is no collider and never shoots, and this todo lists the file because making the station a collider (E-135) is the change that needs the layout threaded there.
+
+## Closed
+
+Closed by plans 22.2-04, 22.2-06 and 22.2-07 (Phase 22.2). The subentity-twice half: plan 22.2-04 resolves a contact found through a subentity from both sides, as Oolite does. The station-collider half: plan 22.2-06 made the main station a collider of the stage (the prime of every pair it is in, never damaged, moved or destroyed), and its death naming came with plan 22.2-05 (`playerDeathCause` takes the layout). The per-kind contact proxy: plan 22.2-07 replaced the D-06 axis-aligned contact box by the octree contact for the player whenever both hulls are loaded, for every station kind (the Dodecahedron and Icosahedron boxes had bounced a player on empty space), and keeps the box only as the recorded fallback while a hull is not loaded (D-05a, FIDELITY).

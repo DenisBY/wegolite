@@ -19,6 +19,7 @@
  */
 
 import { AI_REGISTRY } from "./ai/registry.js";
+import { stationContactByOctree } from "./combat/collide.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { resolveShots, stepPlayerCombat } from "./combat/step.js";
 import type { ShotRequest } from "./combat/step.js";
@@ -92,6 +93,14 @@ export function stepSim(
     world === undefined
       ? undefined
       : createShipField(world, options?.hyperspace?.shipMasses);
+  // The player's station contact (Phase 22.2, D-04, D-05, D-05a): the collision
+  // stage's whenever both hulls are loaded and this tick has a world and a
+  // combat state (the conditions under which the stage holds the player);
+  // otherwise the dock contact box answers.
+  const stationOctree =
+    world !== undefined &&
+    combat !== undefined &&
+    stationContactByOctree(options, layout);
   const events = stepFlight(
     player,
     layout,
@@ -101,6 +110,7 @@ export function stepSim(
     dt,
     options,
     ships,
+    stationOctree,
   );
   const flightEvents = [...events];
   // The slot's band damage (DOCK-09, D-05): one record per band tick, read
