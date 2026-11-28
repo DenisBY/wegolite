@@ -1,0 +1,81 @@
+{
+  "source": {
+    "oolite": "1.93.1-255",
+    "appimageSha256": "4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8",
+    "wrapperGitSha": "abef39aa",
+    "wrapperToolTree": "dirty",
+    "measured": "2026-11-28",
+    "probe": "wegolite-station-collision 0.0.1 (outside the repository)",
+    "note": "Numbers only, parsed from Latest.log by a scratch script; every measured number is the string String(value) exactly as logged. The probe, the logs and the screenshots stay outside the repository (CC BY-NC-SA Oolite output)."
+  },
+  "station": {
+    "key": "coriolis-station",
+    "mass": "515483904",
+    "collisionRadius": "779.3702392578125",
+    "energy": "25000"
+  },
+  "player": {
+    "mass": "214737.6875",
+    "collisionRadius": "72.69734954833984",
+    "maxForwardShield": "128",
+    "maxAftShield": "128",
+    "maxEnergy": "256",
+    "thrust": "32"
+  },
+  "faceplate": [
+    {
+      "session": "faceplate-3",
+      "approachSpeed": "3",
+      "contactFrame": "125",
+      "frameDt": "0.17044401168823242",
+      "contactPart": {
+        "dataKey": "coriolis-station",
+        "isSubEntity": "false",
+        "mass": "515483904"
+      },
+      "pre": {
+        "position": [
+          "-48920.39711097128",
+          "60544.583892278235",
+          "427848.37572016136"
+        ],
+        "velocity": [
+          "-1.8037810325622559",
+          "2.214958429336548",
+          "-0.9166972637176514"
+        ],
+        "forward": [
+          "-0.6012603640556335",
+          "0.738319456577301",
+          "-0.3055657148361206"
+        ],
+        "forwardShield": "128",
+        "aftShield": "128",
+        "energy": "256"
+      },
+      "post": {
+        "position": [
+          "-49096.374815520976",
+          "60610.79056289829",
+          "427786.0675773818"
+        ],
+        "velocity": [
+          "107.84329986572266",
+          "-38.93974304199219",
+          "37.88832473754883"
+        ],
+        "forward": [
+          "-0.6012603640556335",
+          "0.738319456577301",
+          "-0.3055657148361206"
+        ],
+        "forwardShield": "57.05860137939453",
+        "aftShield": "128",
+        "energy": "256"
+      },
+      "stationPosition": ["-49474.3203125", "60752.15625", "427652.3984375"],
+      "stationVelocity": ["0", "0", "0"]
+    }
+  ],
+  "bump": []
+}

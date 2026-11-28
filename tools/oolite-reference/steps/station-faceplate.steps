@@ -1,0 +1,19 @@
+# Phase 22.2 plan 01 (D-06a): the player's Cobra flies into the Coriolis faceplate off the slot.
+# Needs the throwaway probe OXP (outside the repository, never committed), one directory per session
+# under /tmp/oolite-probes/station-collision/ (faceplate-3 at 3 m/s, faceplate-5 at 5 m/s):
+#   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/station-faceplate.steps \
+#     --addons /tmp/oolite-probes/station-collision/faceplate-3 --out /tmp/oolite-station-faceplate-3 --timeout 300
+# The probe is a world script (station-collision.oxp/Config/script.js, world script
+# wegolite-station-collision 0.0.1, one CONFIG object per session). Normal Start docks the player at
+# Lave and the script launches after 3 s. It then places the player 300 m beside the dock axis of
+# the Coriolis, nose to the faceplate, engine at rest (maxSpeed 0), asserts the approach velocity on
+# every frame until the first shipCollided, and logs one FRAME line per frame callback, one CONTACT
+# line per shipCollided and one SETUP line. COLLISION-DONE comes 3 s after the first contact (or
+# after an ERROR line; a session with no CONTACT line is a set-up error, never a pass).
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 240 COLLISION-DONE
+sleep 3
