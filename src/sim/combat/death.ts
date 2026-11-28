@@ -15,7 +15,8 @@
  * blast push.
  *
  * The cause names the lethal record's source by a key the app can look up: the
- * spec key of an NPC ship or the ident key of a static. It never carries an
+ * spec key of an NPC ship or the ident key of a static (a buoy, or the main
+ * station's kind). It never carries an
  * entity id (an id is valid only in the world that issued it), and it reads no
  * credit of the kill path (D-04).
  */
@@ -25,7 +26,8 @@ import { clearHyperspaceAttempt } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
 import { playerVelocity } from "../world/drift.js";
 import { NO_ENTITY } from "../world/ids.js";
-import { staticTargetById } from "../world/statics.js";
+import type { SystemLayout } from "../world/layout.js";
+import { staticIdentKey, staticTargetById } from "../world/statics.js";
 import type { World } from "../world/world.js";
 import type { HitRecord } from "./ledger.js";
 import type { PlayerCombatState } from "./state.js";
@@ -33,25 +35,29 @@ import type { PlayerCombatState } from "./state.js";
 /**
  * The cause of the death the lethal `record` brings (D-04): its damage kind and
  * the culprit key of its source, the spec key of a live or just-killed NPC in
- * the store, else the ident key of a buoy, else none.
+ * the store, else the ident key of a static: a buoy's, or, with a `layout`, the
+ * main station's kind (`layout.stationKey`, through `staticIdentKey`), else none.
  *
- * The main station never names a culprit: its row has no key of its own (the
- * layout names it, Phase 22.1), and it can never be the source of a lethal
- * record, because the station neither shoots nor collides (`collide.ts` skips
- * its row, FIDELITY E-135). If E-135 is taken up and the station can kill the
- * player, this function needs the layout threaded in to name it (the E-135
- * todo lists this file for that).
+ * The main station's row has no key of its own, because the system's station is
+ * one of three kinds (Phase 22.1): the layout names it. It can kill the player
+ * through the docking slot's band damage (`./dock-scrape.ts`, DOCK-09, Phase
+ * 22.2), so `resolveShots` passes its layout down; a caller with no layout
+ * leaves the station unnamed rather than guessing a kind. The culprit is the
+ * static source's key and never an entity id.
  */
 export function playerDeathCause(
   world: World | undefined,
   record: HitRecord,
+  layout?: SystemLayout,
 ): PlayerDeathCause {
   const staticRow = staticTargetById(record.source);
-  const culprit =
-    world?.store.get(record.source)?.specKey ??
-    (staticRow !== undefined && staticRow.layoutKey !== "station"
-      ? staticRow.identKey
-      : undefined);
+  let staticKey: string | undefined;
+  if (staticRow !== undefined) {
+    if (staticRow.layoutKey !== "station") staticKey = staticRow.identKey;
+    else if (layout !== undefined)
+      staticKey = staticIdentKey(staticRow, layout);
+  }
+  const culprit = world?.store.get(record.source)?.specKey ?? staticKey;
   return culprit === undefined
     ? { damage: record.kind }
     : { damage: record.kind, culprit };

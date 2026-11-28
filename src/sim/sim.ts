@@ -19,6 +19,7 @@
  */
 
 import { AI_REGISTRY } from "./ai/registry.js";
+import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { resolveShots, stepPlayerCombat } from "./combat/step.js";
 import type { ShotRequest } from "./combat/step.js";
 import type { PlayerCombatState } from "./combat/state.js";
@@ -59,6 +60,11 @@ import type { World } from "./world/world.js";
  * the previous tick (the world is stepped after the flight step). The field is
  * read-only and is built once per tick.
  *
+ * Slot damage (DOCK-09): each `scrape` flight event of the tick becomes one
+ * `"scrape"` record from the main station (`dockScrapeRecords`), passed to
+ * `resolveShots`, which applies it after the collision records. It needs no
+ * world and no hull table.
+ *
  * Combat (CBT-04 to CBT-07, DOCK-10): the optional trailing `combat` state is
  * the player's views, lasers, shields and energy. A caller that passes none
  * has no player combat step (no lasers, shields or ident lock). Shots are
@@ -97,6 +103,9 @@ export function stepSim(
     ships,
   );
   const flightEvents = [...events];
+  // The slot's band damage (DOCK-09, D-05): one record per band tick, read
+  // from the speed the band tick had, before any later stage can touch it.
+  const stationScrapes = dockScrapeRecords(flightEvents, player, layout, dt);
 
   let shots: ShotRequest[] = [];
   if (combat !== undefined) {
@@ -142,6 +151,9 @@ export function stepSim(
       options,
       dt,
       layout,
+      undefined,
+      undefined,
+      stationScrapes,
     ),
   );
   return events;

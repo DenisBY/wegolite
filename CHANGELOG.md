@@ -56,6 +56,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   not started at all with traffic off.
 - Each NPC ship model now draws in one call: its parts share a texture atlas,
   with no visible change.
+- Scraping the edges of the docking slot now damages the ship as in Oolite (5
+  points per second for each m/s of speed, shield first), and a death caused by
+  the station names the station on the game-over screen (DOCK-09).
 
 ### Fixed
 

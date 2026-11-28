@@ -41,7 +41,9 @@ export type LegalStatus = "clean" | "offender" | "fugitive";
 /**
  * What killed the player (D-04): the kind of the lethal damage record and its
  * culprit. `culprit` is the spec key of an NPC ship or the ident key of a
- * static (a buoy, the station), omitted when unknown, and never an entity id.
+ * static source (a buoy, or the main station's kind: `coriolis-station`,
+ * `dodecahedron-station` or `icosahedron-station`), omitted when unknown, and
+ * never an entity id.
  */
 export interface PlayerDeathCause {
   readonly damage: "laser" | "scrape";

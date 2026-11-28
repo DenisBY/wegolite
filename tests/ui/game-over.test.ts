@@ -335,6 +335,39 @@ describe("buildGameOverLines", () => {
     ).toBe("Collided with Witchpoint Beacon");
   });
 
+  it("names the station a band scrape died on from the compiled static names, and falls back without one (DOCK-09)", () => {
+    const artifact = JSON.parse(
+      readFileSync(
+        join(process.cwd(), "src/content/generated/ships-static-hulls.json"),
+        "utf8",
+      ),
+    ) as { names: { key: string; name: string }[] };
+    const station = artifact.names.find(
+      (entry) => entry.key === "coriolis-station",
+    );
+    expect(station?.name).toBe("Coriolis Station");
+    const targetNames = new Map(
+      artifact.names.map((entry) => [entry.key, entry.name]),
+    );
+    const cause = { damage: "scrape", culprit: "coriolis-station" } as const;
+
+    const named = buildGameOverLines(
+      cause,
+      resolveCulpritName(cause.culprit, undefined, targetNames),
+      0,
+      "Harmless",
+    );
+    const unnamed = buildGameOverLines(
+      cause,
+      resolveCulpritName(cause.culprit, undefined, new Map()),
+      0,
+      "Harmless",
+    );
+
+    expect(named.cause).toBe("Collided with Coriolis Station");
+    expect(unnamed.cause).toBe("Destroyed in a collision");
+  });
+
   it("uses the name-free wording when no name resolves", () => {
     expect(
       buildGameOverLines({ damage: "laser" }, undefined, 0, "Harmless").cause,

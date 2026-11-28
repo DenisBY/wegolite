@@ -92,6 +92,7 @@ import { createRngState, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
 import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
+import type { SystemLayout } from "../world/layout.js";
 import {
   buoySubentityTargetById,
   isBuoyDestroyed,
@@ -223,6 +224,10 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  *
  * `reactions`, when passed, receives one `HitReaction` per applied laser record
  * in ledger order (see `HitReaction`); it changes no event, order or state.
+ *
+ * `layout`, when passed, lets a lethal record from the main station name the
+ * station's kind in the death cause (`playerDeathCause`, D-04); without it the
+ * station is left unnamed. It changes no damage, event order or state.
  */
 export function applyLedger(
   world: World | undefined,
@@ -234,6 +239,7 @@ export function applyLedger(
   internalDamage?: InternalDamageFacts,
   outcome?: { playerDeath?: PlayerDeathCause },
   reactions?: HitReaction[],
+  layout?: SystemLayout,
 ): LethalHit[] {
   const lethal = new Map<EntityId, EntityId>();
   // Victims already flagged lethal in a reaction: the flag is once per victim.
@@ -292,7 +298,7 @@ export function applyLedger(
         Number.isFinite(energyBefore) &&
         energyBefore - result.applied <= 0;
       if (outcome !== undefined && lethalToPlayer) {
-        outcome.playerDeath = playerDeathCause(world, record);
+        outcome.playerDeath = playerDeathCause(world, record, layout);
       }
       react(record, lethalToPlayer, combat.energy);
       if (
