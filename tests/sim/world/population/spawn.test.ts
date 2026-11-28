@@ -1057,7 +1057,10 @@ describe("populateSystemWorld totality (fast-check)", () => {
       ),
       { numRuns: 200 },
     );
-  });
+    // CPU contention in the full suite, not a defect: about 0.9 s alone, 4.4 s
+    // and once past the default 5 s inside a remote verify run (2026-11-28).
+    // A per-test bound by three-model consensus; the global testTimeout stays.
+  }, 30_000);
 });
 
 describe("atomic groups (T-22-15, T-22-16)", () => {
