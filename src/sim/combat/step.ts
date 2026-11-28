@@ -880,6 +880,13 @@ function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * `layout` and `registry` feed the immediate drain only; `stepSim` passes its
  * layout and `AI_REGISTRY`, a test may inject a registry.
  *
+ * `stationScrapes` are the docking slot's band records of the tick
+ * (`dockScrapeRecords`, DOCK-09): they are appended after the collision
+ * records, whether or not the world was stepped and whether or not collisions
+ * are on, because a record on the player applies without a world (it is skipped
+ * only without a combat state). A lethal one names the main station in the
+ * death cause.
+ *
  * `reactions`, when passed, receives the ledger's `HitReaction`s (one per
  * applied laser record, in ledger order, the lethal one included; Phase 21,
  * pitfall C6). No production caller passes one yet; it changes no event, order
@@ -896,6 +903,7 @@ export function resolveShots(
   layout: SystemLayout,
   registry: AiRegistry = AI_REGISTRY,
   reactions?: HitReaction[],
+  stationScrapes: readonly HitRecord[] = [],
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -921,6 +929,10 @@ export function resolveShots(
       ...resolveCollisions(world, player, combat, options, layout).records,
     );
   }
+  // The docking slot's band records join after the collision records, as
+  // Oolite's dock check runs inside the collision pass (CollisionRegion.m,
+  // lines 314-321). A record on the player needs no world and no hull table.
+  records.push(...stationScrapes);
   // Each buoy subentity's energy before this tick's records (D-03).
   const subentityBefore =
     world === undefined
