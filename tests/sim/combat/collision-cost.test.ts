@@ -129,6 +129,12 @@ function bodies(
       radius: HULLS.get("buoy")?.collisionRadius ?? NaN,
     });
   }
+  // The main station, gathered since Phase 22.2 (the table holds the
+  // Coriolis hull and the stage is given the layout).
+  list.push({
+    position: layout.station.position,
+    radius: HULLS.get(layout.stationKey)?.collisionRadius ?? NaN,
+  });
   for (const entity of world.store.live) {
     list.push({
       position: entity.position,
@@ -172,8 +178,9 @@ describe("the collision stage at the entity cap (PITFALLS 17)", () => {
       layout,
     );
 
-    expect(stats.colliders).toBe(MAX_ENTITIES + 3);
-    expect(allPairs).toBe(33_411);
+    // The player, two buoys and the station (plan 22.2-06) beside the cap.
+    expect(stats.colliders).toBe(MAX_ENTITIES + 4);
+    expect(allPairs).toBe(33_670);
     expect(stats.narrowTests).toBe(expectedNarrow);
     expect(stats.sweptPairs).toBeLessThan(allPairs / 10);
     expect(stats.contacts).toBeLessThanOrEqual(stats.narrowTests);

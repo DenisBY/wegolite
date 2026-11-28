@@ -9,11 +9,15 @@
  * full hull table: the player launches and rams a Krait at rest 1 km off the
  * nav buoy, a pod drifts at 100 m/s into a resting Adder nearby, and at tick
  * `BUOY_RUN_TICK` the player is put 300 m off the nav buoy and flies into it
- * at 100 m/s. Replayed with frame deltas of 1/30, 1/60 and 1/144 s through the
+ * at 100 m/s. The main station joins the scenario (Phase 22.2): a Python
+ * rams its hull side at 40 m/s and dies against it, and a Cobra trader drifts
+ * inward in the dock lane, where the corridor exempts it and nothing touches
+ * it. Replayed with frame deltas of 1/30, 1/60 and 1/144 s through the
  * fixed-step accumulator (the frame runner of `world-cadence.test.ts`), every
  * sampled `hashWorld` and `hashFlight` must be identical: they are indexed by
  * tick, never by frame. The non-vacuity case asserts that all three contacts
- * happened (each victim took damage, the nav buoy moved).
+ * happened (each victim took damage, the nav buoy moved, the Python died, the
+ * lane Cobra and the station took nothing).
  */
 
 import { describe, expect, it } from "vitest";
@@ -27,8 +31,9 @@ import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { clampFrameDelta } from "../../../src/sim/loop.js";
-import { identity, vec } from "../../../src/sim/math.js";
-import type { Vec3 } from "../../../src/sim/math.js";
+import { portFrame } from "../../../src/sim/dock/port-frame.js";
+import { identity, scale, vec } from "../../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
 import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
@@ -37,10 +42,22 @@ import { STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
-import { debrisFixture, FIXTURE_POD } from "../../helpers/debris-fixture.js";
+import {
+  debrisFixtureWithBoxes,
+  FIXTURE_POD,
+} from "../../helpers/debris-fixture.js";
+import {
+  laveDockGeometry,
+  placeShipInPortFrame,
+} from "../../helpers/dock-pose.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
+import {
+  alongFromStation,
+  firstContactDistance,
+  sideDirection,
+} from "../../helpers/station-contact.js";
 
 const fixture = laveFixture();
 const { layout, config } = fixture;
@@ -56,15 +73,34 @@ const SAMPLE_EVERY = 10;
 /** 1 km off the nav buoy on +X: the Krait and the pod scene. */
 const SCENE = vec(NAV_BUOY.x + 1000, NAV_BUOY.y, NAV_BUOY.z);
 
+const DOCK = laveDockGeometry();
 const OPTIONS: StepOptions = {
   npcFlight: realNpcFlightTable(),
+  dock: DOCK,
   combat: {
     mounts: DEFAULT_LASER_MOUNTS,
     hulls: HULLS,
-    debris: debrisFixture(),
+    debris: debrisFixtureWithBoxes(),
     collisions: true,
   },
 };
+
+/** The Python's start: 10 m inside the Coriolis hull's side, closing at 40 m/s. */
+const HULL_SIDE = sideDirection(layout, 0);
+const PYTHON_START = alongFromStation(
+  layout,
+  HULL_SIDE,
+  firstContactDistance(layout, HULLS, "python", HULL_SIDE, 0) - 10,
+);
+/** The Cobra trader's lane pose: slot-matched, the nose 30 m inside the mouth. */
+const LANE = placeShipInPortFrame(layout, DOCK, {
+  nosePastPlane: 30,
+  rollFromMatched: 0,
+  lateral: 0,
+});
+const LANE_COBRA_ENERGY = 256;
+/** Ticks after the spawn at which the lane Cobra's velocity is sampled. */
+const LANE_SAMPLE_TICKS = 5;
 
 function spawn(
   world: World,
@@ -72,6 +108,8 @@ function spawn(
   position: Vec3,
   velocity: Vec3,
   tick: number,
+  orientation: Quat = identity(),
+  maxEnergy = 80,
 ): EntityId {
   const pod = specKey === "barrel";
   const result = spawnEntity(
@@ -81,11 +119,11 @@ function spawn(
       specKey,
       scanClass: pod ? "CLASS_CARGO" : "CLASS_NEUTRAL",
       position,
-      orientation: identity(),
+      orientation,
       radius: pod
         ? FIXTURE_POD.radius
         : (HULLS.get(specKey)?.collisionRadius ?? 30),
-      maxEnergy: pod ? DEBRIS_MAX_ENERGY : 80,
+      maxEnergy: pod ? DEBRIS_MAX_ENERGY : maxEnergy,
       velocity,
     },
     tick,
@@ -100,9 +138,15 @@ interface CadenceLog {
   krait: EntityId;
   adder: EntityId;
   pod: EntityId;
+  python: EntityId;
+  laneCobra: EntityId;
   kraitEnergy: number;
   adderEnergy: number;
   podGone: boolean;
+  pythonGone: boolean;
+  laneCobraEnergy: number;
+  laneCobraVelocity: Vec3;
+  stationHealth: number;
   buoyHealth: number;
   buoyOffset: Vec3;
   buoyHitTick: number;
@@ -117,9 +161,15 @@ class CollisionScenario {
     krait: -1,
     adder: -1,
     pod: -1,
+    python: -1,
+    laneCobra: -1,
     kraitEnergy: NaN,
     adderEnergy: NaN,
     podGone: false,
+    pythonGone: false,
+    laneCobraEnergy: NaN,
+    laneCobraVelocity: vec(0, 0, 0),
+    stationHealth: NaN,
     buoyHealth: NaN,
     buoyOffset: vec(0, 0, 0),
     buoyHitTick: -1,
@@ -151,6 +201,26 @@ class CollisionScenario {
         vec(SCENE.x, SCENE.y + 280, SCENE.z),
         vec(0, 100, 0),
         tick,
+      );
+      // The station: a Python rams its hull side and dies; a Cobra trader
+      // drifts inward in the dock lane, exempt from the contact.
+      log.python = spawn(
+        this.world,
+        "python",
+        PYTHON_START,
+        scale(HULL_SIDE, -40),
+        tick,
+        identity(),
+        450,
+      );
+      log.laneCobra = spawn(
+        this.world,
+        "cobra3-trader",
+        LANE.position,
+        scale(portFrame(layout, 0).k, -10),
+        tick,
+        LANE.orientation,
+        LANE_COBRA_ENERGY,
       );
     }
     if (tick === BUOY_RUN_TICK) {
@@ -190,6 +260,13 @@ class CollisionScenario {
       // Stop the engine after the touch so the player does not ram again.
       state.speed = 0;
     }
+    if (state.tick === START_TICK + LANE_SAMPLE_TICKS) {
+      // Still sliding inward under its own braking: a contact would have
+      // turned the velocity outward.
+      log.laneCobraVelocity = {
+        ...(world.store.get(log.laneCobra)?.velocity ?? vec(0, 0, 0)),
+      };
+    }
     const since = state.tick - START_TICK;
     if (since % SAMPLE_EVERY === 0 || state.tick >= END_TICK) {
       log.world.set(state.tick, hashWorld(state, world, combat));
@@ -199,6 +276,10 @@ class CollisionScenario {
       log.kraitEnergy = world.store.get(log.krait)?.energy ?? NaN;
       log.adderEnergy = world.store.get(log.adder)?.energy ?? NaN;
       log.podGone = world.store.get(log.pod) === undefined;
+      log.pythonGone = world.store.get(log.python) === undefined;
+      const laneCobra = world.store.get(log.laneCobra);
+      log.laneCobraEnergy = laneCobra?.energy ?? NaN;
+      log.stationHealth = world.staticHealth.station;
       log.buoyHealth = world.staticHealth.navBuoy;
       log.buoyOffset = { ...world.buoys.navBuoy.offset };
       this.done = true;
@@ -256,6 +337,21 @@ describe("collisions across frame rates (criterion 5)", () => {
     expect(log.buoyOffset.z).toBeLessThan(-10);
   });
 
+  it("the station ram and the lane pass happened: the Python died against the hull, the lane Cobra was untouched and the station took nothing", () => {
+    const log = logAt(60);
+    expect(log.pythonGone).toBe(true);
+    expect(log.laneCobraEnergy).toBe(LANE_COBRA_ENERGY);
+    // Still moving inward after the pass began, never rebounded: a contact
+    // would have pushed it out of the mouth.
+    const out = portFrame(layout, 0).k;
+    const outward =
+      log.laneCobraVelocity.x * out.x +
+      log.laneCobraVelocity.y * out.y +
+      log.laneCobraVelocity.z * out.z;
+    expect(outward).toBeLessThan(0);
+    expect(log.stationHealth).toBe(25000);
+  });
+
   it.each(CADENCES.filter((hz) => hz !== 60))(
     "%i Hz hashes the world and the flight equal to 60 Hz at every sampled tick",
     (hz) => {
@@ -264,6 +360,8 @@ describe("collisions across frame rates (criterion 5)", () => {
       expect(sorted(log.world)).toEqual(sorted(reference.world));
       expect(sorted(log.flight)).toEqual(sorted(reference.flight));
       expect(log.buoyHitTick).toBe(reference.buoyHitTick);
+      expect(log.pythonGone).toBe(reference.pythonGone);
+      expect(log.laneCobraEnergy).toBe(reference.laneCobraEnergy);
       expect(log.world.size).toBeGreaterThan(80);
     },
   );
