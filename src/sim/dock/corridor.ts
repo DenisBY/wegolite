@@ -24,13 +24,24 @@
  * (`T-04-53`). The launch pose itself is no longer wings-across: since quick
  * 261118-mb5 the ship leaves with Oolite's launch twist, wings along the slot,
  * and so departs in the lane.
+ *
+ * `shipIsInDockingCorridor` below is a second, wider question: Oolite's boolean
+ * `-[DockEntity shipIsInDockingCorridor:]` (`DockEntity.m:604-774`) for any
+ * ship box, which the collision stage asks before the narrow phase
+ * (`CollisionRegion.m:327-340`, E-135). It differs from `classifyCorridor` in
+ * the 1.5x footprint when the nose is not yet inside (`min.z >= 0`): the
+ * classifier returns `outside` there, the boolean is YES (exempt). Only the
+ * boolean is ported. The C's side effects (the band's scrape damage and
+ * centring, the docking-clearance message, `pullInShipIfPermitted:`) stay with
+ * `stepDocking` for the player and are deferred for NPC ships (todo
+ * 2026-11-28-npc-docking-corridor-side-effects).
  */
 
 import { add, dot, rotate, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { FlightState } from "../flight/state.js";
 import type { SystemLayout } from "../world/layout.js";
-import { DockGeometryError } from "./geometry.js";
+import { DOCK_DIMENSION_MAX, DockGeometryError } from "./geometry.js";
 import type { DockGeometry } from "./geometry.js";
 import { portFrame } from "./port-frame.js";
 import type { PortFrame } from "./port-frame.js";
@@ -66,6 +77,12 @@ export interface PortAxisBox {
   readonly min: Vec3;
   readonly max: Vec3;
 }
+
+/**
+ * The part of a body's state the port-frame snapshot reads: its position and
+ * orientation. A `FlightState` satisfies it, and so does an NPC's pose.
+ */
+export type DockShipPose = Pick<FlightState, "position" | "orientation">;
 
 /**
  * The one per-tick port-frame snapshot. Every field is already expressed in the
@@ -207,7 +224,7 @@ export function isFiniteBox(box: PortAxisBox): boolean {
  */
 export function dockSnapshot(
   layout: SystemLayout,
-  state: FlightState,
+  state: DockShipPose,
   geometry: DockGeometry,
   stationAngle: number,
 ): DockSnapshot {
@@ -362,4 +379,129 @@ export function classifyCorridor(
 
   // 4. Everything else.
   return result("outside");
+}
+
+/**
+ * Oolite's docking-corridor boolean on one port-frame box
+ * (`DockEntity.m:691-773`, the branches that return, without their side
+ * effects), with the aperture already grown and halved.
+ *
+ * The order and every strict inequality are the C's: past the tunnel end is NO
+ * before anything else (so a launching ship past the end is not exempt); the
+ * lane is YES at any z; a launching ship is YES; the 1.5x footprint is YES
+ * unless the nose is inside (`min.z < 0`) and opposite edges are crossed;
+ * everything else is NO. A non-finite box is NO.
+ */
+export function corridorExempt(
+  box: PortAxisBox,
+  depth: number,
+  ww: number,
+  hh: number,
+  launching: boolean,
+): boolean {
+  if (!isFiniteBox(box)) return false;
+
+  if (box.max.z < -depth) return false;
+
+  const inLane =
+    box.max.x < ww && box.min.x > -ww && box.max.y < hh && box.min.y > -hh;
+  if (inLane) return true;
+
+  if (launching) return true;
+
+  const inFootprint =
+    box.min.x > -SAFETY_FACTOR * ww &&
+    box.max.x < SAFETY_FACTOR * ww &&
+    box.min.y > -SAFETY_FACTOR * hh &&
+    box.max.y < SAFETY_FACTOR * hh;
+  if (!inFootprint) return false;
+
+  if (box.min.z < 0) {
+    const straddles =
+      (box.min.x < -ww && box.max.x > ww) ||
+      (box.min.y < -hh && box.max.y > hh);
+    return !straddles;
+  }
+  return true;
+}
+
+function finiteQuat(value: DockShipPose["orientation"]): boolean {
+  return (
+    Number.isFinite(value.w) &&
+    Number.isFinite(value.x) &&
+    Number.isFinite(value.y) &&
+    Number.isFinite(value.z)
+  );
+}
+
+/** A ship box the aperture growth can take: finite, positive, bounded. */
+function usableShipBox(box: {
+  readonly min: Vec3;
+  readonly max: Vec3;
+}): boolean {
+  if (!finiteVec(box.min) || !finiteVec(box.max)) return false;
+  const extents = [
+    box.max.x - box.min.x,
+    box.max.y - box.min.y,
+    box.max.z - box.min.z,
+  ];
+  return extents.every(
+    (extent) =>
+      Number.isFinite(extent) && extent > 0 && extent <= DOCK_DIMENSION_MAX,
+  );
+}
+
+/**
+ * Oolite's `-[DockEntity shipIsInDockingCorridor:]` boolean for one ship at one
+ * pose: is this ship in the docking corridor of this station, so that its
+ * contact with the station is a docking and not a collision?
+ *
+ * `shipBox` is the ship's own bounding box in the dock geometry's frame (the
+ * player's is `geometry.ship`; an NPC's compiled box goes through
+ * `wegoliteShipBox`). The aperture is grown per ship from the station's own
+ * port (`apertureHalfExtents`), so every station kind uses its own port.
+ *
+ * Total and side-effect free: a non-finite pose or box, or a box with a
+ * non-positive or oversized extent, is not exempt (false), and the function
+ * never throws, so the collision stage can call it for any body.
+ */
+export function shipIsInDockingCorridor(
+  layout: SystemLayout,
+  stationAngle: number,
+  geometry: DockGeometry,
+  pose: DockShipPose,
+  shipBox: { readonly min: Vec3; readonly max: Vec3 },
+  launching: boolean,
+): boolean {
+  if (!Number.isFinite(stationAngle)) return false;
+  if (!finiteVec(pose.position) || !finiteQuat(pose.orientation)) return false;
+  if (!usableShipBox(shipBox)) return false;
+
+  let aperture: { readonly ww: number; readonly hh: number };
+  try {
+    aperture = apertureHalfExtents(geometry.port, {
+      width: shipBox.max.x - shipBox.min.x,
+      height: shipBox.max.y - shipBox.min.y,
+    });
+  } catch (error) {
+    // The geometry is validated at its boundary, so the only way left to a
+    // DockGeometryError here is a ship box too large for the port's growth
+    // cap: such a ship fits no aperture and is not exempt.
+    if (error instanceof DockGeometryError) return false;
+    throw error;
+  }
+
+  const snapshot = dockSnapshot(
+    layout,
+    pose,
+    { ...geometry, ship: shipBox },
+    stationAngle,
+  );
+  return corridorExempt(
+    snapshot.box,
+    geometry.port.depth,
+    aperture.ww,
+    aperture.hh,
+    launching,
+  );
 }
