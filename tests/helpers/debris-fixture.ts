@@ -84,3 +84,48 @@ export function debrisFixture(): DebrisContent {
     wrecks: FIXTURE_WRECKS,
   };
 }
+
+interface NpcBoxRecord {
+  readonly key: string;
+  readonly boundingBox: {
+    readonly min: readonly [number, number, number];
+    readonly max: readonly [number, number, number];
+  };
+}
+
+/**
+ * The sim tests' `DebrisContent` with each hull's compiled bounding box (Oolite
+ * model axes, read from `ships-npc.json`) in place of the fixture's synthetic
+ * one. The station's docking-corridor exemption reads the box of an NPC ship
+ * (Phase 22.2), so a test of the exemption needs the real one.
+ */
+export function debrisFixtureWithBoxes(): DebrisContent {
+  const base = debrisFixture();
+  const records = JSON.parse(
+    readFileSync(
+      new URL("../../src/content/generated/ships-npc.json", import.meta.url),
+      "utf8",
+    ),
+  ) as NpcBoxRecord[];
+  const hulls = new Map(base.hulls);
+  for (const record of records) {
+    const present = hulls.get(record.key);
+    if (present === undefined) continue;
+    hulls.set(record.key, {
+      ...present,
+      boundingBox: {
+        min: {
+          x: record.boundingBox.min[0],
+          y: record.boundingBox.min[1],
+          z: record.boundingBox.min[2],
+        },
+        max: {
+          x: record.boundingBox.max[0],
+          y: record.boundingBox.max[1],
+          z: record.boundingBox.max[2],
+        },
+      },
+    });
+  }
+  return { ...base, hulls };
+}

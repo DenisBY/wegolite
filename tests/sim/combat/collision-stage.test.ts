@@ -664,7 +664,7 @@ describe("the exclusions", () => {
     expect(player.drift).toEqual(vec(0, 0, 0));
   });
 
-  it("the station is never a collider: a ship at its centre is untouched", () => {
+  it("without a layout the station is not gathered: a ship at its centre is untouched (with one, the station is a collider: collision-station.test.ts)", () => {
     const player = flyingPlayer();
     const combat = createPlayerCombatState();
     const world = createWorld(7);
