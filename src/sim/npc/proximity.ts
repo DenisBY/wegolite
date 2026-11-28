@@ -31,23 +31,19 @@
  *  - a candidate's mass is `massFor` (flight row, else the hyperspace mass, else
  *    0); the station and the player count as at or above `PROXIMITY_MIN_MASS`.
  *
- * The collision-chain prefilter (Phase 18, PD-08, corrected 2026-11-20 by owner
- * decision after code verification): a pair that includes a buoy is tested
- * only when Oolite's `filterSortedLists` (`Universe.m:6713-7144`) puts both
- * bodies in one z collision chain (`./collision-chain.ts`). Its downward walks
- * never run, so nothing collidable is eliminated and only the z axis gates a
- * pair: a ship approaching an isolated buoy along z is first tested at a z
- * separation of 2 x (r_ship + r_buoy) (218.66 m for a Krait at the witchpoint
- * beacon), off the z axis the unfiltered 236.6 m pair trigger decides, and
- * inside the planet's or the sun's z slab everything is chained together. The
- * prefilter covers buoy pairs only: applied to every pair it moves the Phase
- * 14 station case (c) of `proximity.test.ts`, so PD-08's condition keeps the
- * Phase 14 rule (no prefilter) for every other pair; the faithful all-pairs
- * version is the pending todo
- * `2026-11-20-collision-chain-prefilter-all-pairs.md`, guarded by
- * `tests/guards/collision-chain-scope.test.ts`. Phase 14's reason for omitting
- * it ("never affects a pair of equal radii; a no-op near the station, where
- * the planet chains every entity") holds only inside the planet's slab.
+ * The collision-chain prefilter (Phase 18, PD-08; every pair since plan
+ * 22.2-04, AI-15): a pair, whatever its kind (station and ship, buoy and ship,
+ * player and ship, ship and ship), is tested only when Oolite's
+ * `filterSortedLists` (`Universe.m:6713-7144`) puts both bodies in one z
+ * collision chain (`./collision-chain.ts`; `CollisionRegion.m:243-248`,
+ * 284-365). Its downward walks never run, so nothing collidable is eliminated
+ * and only the z axis gates a pair: two ships approaching along z are first
+ * tested at a z separation of 2 x (r1 + r2), where the pair trigger alone
+ * would test them at 4 x the larger radius; off the z axis the pair trigger
+ * decides, and inside the planet's or the sun's z slab everything is chained
+ * together (the planet and the sun are chain bodies, not candidates). The
+ * station case (c) of `proximity.test.ts` sits inside the planet's slab, so
+ * the prefilter leaves it as the Phase 14 pair trigger had it.
  *
  * Recorded divergences (plan 14-19): ascending-id pair order instead of
  * Oolite's collision-chain order; every listed ship is treated as crewed (see
@@ -56,7 +52,8 @@
  *
  * The pass is bounded: it walks at most `MAX_ENTITIES` live entities plus four
  * bodies, with inline squared distances (T-14-25), and the prefilter sorts and
- * walks those bodies plus the planet and the sun five times (T-18-54).
+ * walks those bodies plus the planet and the sun five times, once per pass that
+ * has a steered ship (T-18-54, T-22.2-08).
  */
 
 import type { FlightState } from "../flight/state.js";
@@ -300,25 +297,35 @@ export function runProximityPass(
     return found === undefined || found.dead ? undefined : found;
   };
   const pass: PassContext = { facts, lookup };
-  // PD-08: a pair that includes a buoy is tested only when Oolite's
-  // collision chain would test it; every other pair keeps the Phase 14 rule.
-  const chains =
-    buoyBodies.length > 0
-      ? chainsOf(world, view, player, stationBody, buoyBodies, playerBody)
-      : undefined;
+  // PD-08 (all pairs since plan 22.2-04): a pair is tested only when Oolite's
+  // collision chain would test it (`Universe.m:6713-7144`,
+  // `CollisionRegion.m:243-248`, 284-365).
+  const chains = chainsOf(
+    world,
+    view,
+    player,
+    stationBody,
+    buoyBodies,
+    playerBody,
+  );
 
   for (let i = 0; i < live.length; i += 1) {
     const entity = live[i];
     if (entity === undefined || entity.dead) continue;
-    if (stationBody !== undefined) {
+    if (
+      stationBody !== undefined &&
+      chainsPair(chains, stationBody.id, entity.id)
+    ) {
       testPair(pass, stationBody, undefined, entity, entity);
     }
     for (const buoy of buoyBodies) {
-      if (chains !== undefined && chainsPair(chains, buoy.id, entity.id)) {
+      if (chainsPair(chains, buoy.id, entity.id)) {
         testPair(pass, buoy, undefined, entity, entity);
       }
     }
-    testPair(pass, playerBody, undefined, entity, entity);
+    if (chainsPair(chains, playerBody.id, entity.id)) {
+      testPair(pass, playerBody, undefined, entity, entity);
+    }
   }
   for (let i = 0; i < live.length; i += 1) {
     const first = live[i];
@@ -326,7 +333,9 @@ export function runProximityPass(
     for (let j = i + 1; j < live.length; j += 1) {
       const second = live[j];
       if (second === undefined || second.dead) continue;
-      testPair(pass, first, first, second, second);
+      if (chainsPair(chains, first.id, second.id)) {
+        testPair(pass, first, first, second, second);
+      }
     }
   }
 }
