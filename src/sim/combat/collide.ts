@@ -309,13 +309,15 @@ interface ListEntry {
  * lists `e1` itself). Whichever of the two ranks first calls first, so a
  * non-prime of lower rank calls with the prime's hull. A call that returns
  * true (collided) removes `self` from the other's list
- * (`ShipEntity.m:11149-11150`), so the contact is resolved once; one that
+ * (`ShipEntity.m:11149-11150`), so a hull contact is resolved once; one that
  * returns false (separating, the C's `return NO` at 11080-11081) leaves it,
- * and the other calls in its own turn with the roles swapped. When a
- * subentity is involved the C's `removeObject:self` misses (the call's
- * `other` is the subentity, or the list holds the caller's subentity), so
- * Oolite may run the contact again from the other side; here it is resolved
- * once (a FIDELITY divergence, E-135).
+ * and the other calls in its own turn with the roles swapped. For a contact
+ * found through a subentity that removal misses, as in Oolite: the prime's list
+ * holds the other's subentity and the other's list holds the prime, so
+ * `removeObject:self` finds nothing in either list and the other body runs
+ * the contact again in its own turn. Each entry still runs at most once (it is
+ * marked removed before its call), so a contact is answered at most twice,
+ * once per side (D-03, plan 22.2-04).
  */
 export function runContactCalls(
   count: number,
@@ -335,9 +337,14 @@ export function runContactCalls(
       other: contact.self,
       part: HULL,
       removed: false,
-      reverse: forward,
+      reverse: undefined,
     };
-    forward.reverse = backward;
+    // a collided call removes the caller from the other's list only when the
+    // contact is a hull contact; through a subentity the C's removal misses
+    if (contact.part.kind !== "subentity") {
+      forward.reverse = backward;
+      backward.reverse = forward;
+    }
     lists[contact.self]?.push(forward);
     lists[contact.other]?.push(backward);
   }
@@ -520,7 +527,9 @@ function gatherColliders(
  *    touched, the other's the prime's hull; the call order stays the rank
  *    order. The station, Oolite's prime whenever it is in a pair
  *    (`CollisionRegion.m:327-340`), is never a collider here.
- * 4. Response: `runContactCalls` runs each body's list in rank order. Each
+ * 4. Response: `runContactCalls` runs each body's list in rank order; a
+ *    hull contact is answered once, a contact found through a subentity from
+ *    both sides (D-03). Each
  *    call reads the live positions and total velocities (drift plus
  *    forward x speed, plus the player's decaying dock `impulse`), calls
  *    `collideWithShip`, and on a contact applies at once (A5) `dv1` and

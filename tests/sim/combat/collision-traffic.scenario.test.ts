@@ -20,7 +20,9 @@
  * it.
  *
  * Per seed the run asserts sanity bounds: every tick's hash computes, no
- * world or flight value is non-finite, no pair is answered twice in one tick,
+ * world or flight value is non-finite, no hull pair is answered twice in one
+ * tick (a pair with a buoy, found through its subentity, may be answered from
+ * both sides, D-03),
  * kills never exceed the ships spawned, and both buoys' offsets stay within
  * `MAX_BUOY_OFFSET`. It also pins each seed's deterministic report (contacts by
  * pair kind, kills and their causes, buoy alerts; review IN-05), so a run that
@@ -288,9 +290,13 @@ function runSeed(epoch: number, build: "parked" | "beacon"): SeedReport {
       const key = `${String(event.target)}<${String(event.source)}`;
       contactRecords.set(key, (contactRecords.get(key) ?? 0) + 1);
     }
-    // no pair is answered twice in one tick
+    // a hull contact is answered once in a tick; a contact found through a
+    // subentity (only the buoys carry one, PD-01) may be answered from both
+    // sides, as in Oolite (D-03, plan 22.2-04), so a pair with a buoy at most twice
     for (const [key, count] of contactRecords) {
-      expect(count, `tick ${String(t)} pair ${key}`).toBe(1);
+      const [target, source] = key.split("<").map(Number) as [number, number];
+      const bound = isBuoyId(target) || isBuoyId(source) ? 2 : 1;
+      expect(count, `tick ${String(t)} pair ${key}`).toBeLessThanOrEqual(bound);
     }
     const counted = new Set<string>();
     for (const key of contactRecords.keys()) {
@@ -394,7 +400,8 @@ const MEASURED: Record<number, SeedReport> = {
   202: {
     epoch: 202,
     ships: 12,
-    contacts: { ...NO_CONTACTS, "ship-ship": 10, "ship-buoy": 1 },
+    // ship-ship 10 -> 11 in plan 22.2-04 (AI-15): the all-pairs z-chain prefilter (3044713a) moves ship-ship alert onsets on a z approach; a prefilter-only run already gives 11, runContactCalls contributes nothing
+    contacts: { ...NO_CONTACTS, "ship-ship": 11, "ship-buoy": 1 },
     kills: { laser: 0, collision: 1, other: 0 },
     buoyAlertTicks: 892,
     shipsAlertedByBuoy: 8,

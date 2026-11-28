@@ -27,7 +27,8 @@ import type { ProximityBody } from "../../../src/sim/npc/proximity.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
-import { MAIN_STATION_ID } from "../../../src/sim/world/ids.js";
+import { MAIN_STATION_ID, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
 import { createSteerComponent } from "../../../src/sim/npc/state.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
@@ -825,5 +826,133 @@ describe("case (g): the player's radius is the compiled constant, not the hull t
     expect(withTable).toEqual(without);
     // the run really moved the ship, so the hashes are not all one value
     expect(new Set(without).size).toBeGreaterThan(100);
+  });
+});
+
+describe("the collision-chain prefilter gates every pair (AI-15, plan 22.2-04)", () => {
+  // Oolite tests a pair only inside one z collision chain
+  // (CollisionRegion.m:284-365): two bodies share a chain on z while their z
+  // extents, position +- 2 r, overlap, that is while the z separation is below
+  // 2 (r1 + r2). The pair trigger (CollisionRegion.m:304-312) is 4 x the larger
+  // radius. For radii that differ the chain is the later onset of the two on a
+  // z approach; on an x approach the z extents always overlap, so the pair
+  // trigger decides. The origin region lies outside the planet's and the sun's
+  // z slabs (the planet's is z in [-535,080, -370,440] m), so nothing else
+  // chains the pair.
+  const R_A = 61;
+  const R_B = 21;
+  const CHAIN = 2 * (R_A + R_B); // 164 m
+  const TRIGGER = 4 * Math.max(R_A, R_B); // 244 m
+
+  /** The first tick at whose end the closing pair is below `threshold`. */
+  function firstTickBelow(threshold: number): number {
+    for (let t = 1; t < (2 * START) / PER_TICK; t += 1) {
+      if (2 * START - 2 * PER_TICK * t < threshold) return t;
+    }
+    throw new Error("the pair never closes below the threshold");
+  }
+
+  // a quarter turn about +Y takes the forward (0, 0, -1) to (-1, 0, 0)
+  const FACING_MINUS_X = quat(Math.SQRT1_2, 0, Math.SQRT1_2, 0);
+  const FACING_PLUS_X = quat(Math.SQRT1_2, 0, -Math.SQRT1_2, 0);
+
+  /**
+   * Two steered ships of radii R_A (the lower id) and R_B closing head on at
+   * full speed along `axis`, each starting START metres from the origin.
+   * Returns, per tick, the alert each holds at the end of the tick.
+   */
+  function closingAlerts(axis: "x" | "z", ticks: number) {
+    const world = createWorld(1);
+    // PD-06: this scenario is not about the witchpoint beacon (owner decision 2026-11-20)
+    world.staticHealth.witchpoint = 0;
+    const player = playerAt();
+    const at = (n: number) => (axis === "x" ? vec(n, 0, 0) : vec(0, 0, n));
+    const a = spawnShip(world, {
+      specKey: "viper",
+      position: at(START),
+      ...(axis === "x" ? { orientation: FACING_MINUS_X } : {}),
+      radius: R_A,
+      speed: VIPER_SPEED,
+      steered: true,
+    });
+    flyTo(a, at(-30000), VIPER_SPEED);
+    const b = spawnShip(world, {
+      specKey: "viper",
+      position: at(-START),
+      orientation: axis === "x" ? FACING_PLUS_X : FACING_PLUS_Z,
+      radius: R_B,
+      speed: VIPER_SPEED,
+      steered: true,
+    });
+    flyTo(b, at(30000), VIPER_SPEED);
+    const alertsA: number[] = [];
+    const alertsB: number[] = [];
+    for (let t = 1; t <= ticks; t += 1) {
+      stepOnce(world, player, FACTS);
+      alertsA.push(a.steer.proximityAlert);
+      alertsB.push(b.steer.proximityAlert);
+    }
+    return { a, b, alertsA, alertsB };
+  }
+
+  it("alerts two ships of different radii closing along z only below 2 x (r1 + r2), not at the 4 x max pair trigger", () => {
+    const onset = firstTickBelow(CHAIN);
+    const triggerOnset = firstTickBelow(TRIGGER);
+    // the scene tells the two rules apart: the chain onset is many ticks later
+    expect(CHAIN).toBeLessThan(TRIGGER);
+    expect(onset - triggerOnset).toBeGreaterThan(10);
+    const { a, b, alertsA, alertsB } = closingAlerts("z", onset + 2);
+    // no alert at the end of any tick before the onset, though the pair trigger
+    // held from tick triggerOnset
+    expect(alertsA.slice(0, onset - 1).every((id) => id === 0)).toBe(true);
+    expect(alertsB.slice(0, onset - 1).every((id) => id === 0)).toBe(true);
+    // the first pass below the chain separation sets both alerts
+    expect(alertsA[onset - 1]).toBe(b.id);
+    expect(alertsB[onset - 1]).toBe(a.id);
+  });
+
+  it("keeps the pair trigger for the same pair closing along x", () => {
+    const onset = firstTickBelow(TRIGGER);
+    expect(onset).toBeLessThan(firstTickBelow(CHAIN) - 10);
+    const { a, b, alertsA, alertsB } = closingAlerts("x", onset + 2);
+    expect(alertsA.slice(0, onset - 1).every((id) => id === 0)).toBe(true);
+    expect(alertsB.slice(0, onset - 1).every((id) => id === 0)).toBe(true);
+    expect(alertsA[onset - 1]).toBe(b.id);
+    expect(alertsB[onset - 1]).toBe(a.id);
+  });
+
+  it("alerts a ship closing on the player along z below 2 x (r_ship + r_player)", () => {
+    const start = 1001.3; // keeps both onsets off a tick boundary
+    const chain = 2 * (VIPER + PLAYER_COLLISION_RADIUS_M);
+    const trigger = 4 * PLAYER_COLLISION_RADIUS_M;
+    expect(chain).toBeLessThan(trigger);
+    const firstTick = (threshold: number): number => {
+      for (let t = 1; t < start / PER_TICK; t += 1) {
+        if (start - PER_TICK * t < threshold) return t;
+      }
+      throw new Error("the ship never closes below the threshold");
+    };
+    const onset = firstTick(chain);
+    expect(onset - firstTick(trigger)).toBeGreaterThan(10);
+    const world = createWorld(1);
+    // PD-06: this scenario is not about the witchpoint beacon (owner decision 2026-11-20)
+    world.staticHealth.witchpoint = 0;
+    const player = playerAt();
+    player.position = vec(0, 0, 0);
+    const ship = spawnShip(world, {
+      specKey: "viper",
+      position: vec(0, 0, start),
+      radius: VIPER,
+      speed: VIPER_SPEED,
+      steered: true,
+    });
+    flyTo(ship, vec(0, 0, -30000), VIPER_SPEED);
+    const alerts: number[] = [];
+    for (let t = 1; t <= onset + 2; t += 1) {
+      stepOnce(world, player, FACTS);
+      alerts.push(ship.steer.proximityAlert);
+    }
+    expect(alerts.slice(0, onset - 1).every((id) => id === 0)).toBe(true);
+    expect(alerts[onset - 1]).toBe(PLAYER_ID);
   });
 });

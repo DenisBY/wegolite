@@ -193,6 +193,55 @@ describe("runContactCalls (each body's own list, ShipEntity.m:10991-11017, 11149
     expect(calls).toEqual(["0-1"]);
   });
 
+  it("a collided call through a subentity does not remove self from the other's list: both bodies answer, once each, in rank order (D-03)", () => {
+    // Oolite: the prime's list holds the other's subentity and the other's
+    // list holds the prime, so `removeObject:self` misses in both directions
+    // (ShipEntity.m:11149-11150) and the other runs the contact in its turn.
+    const calls: string[] = [];
+    const parts: ContactPart[] = [];
+    runContactCalls(
+      2,
+      [{ self: 0, other: 1, part: { kind: "subentity", index: 0 } }],
+      (s, o, part) => {
+        calls.push(`${s}-${o}`);
+        parts.push(part);
+        return true;
+      },
+    );
+    expect(calls).toEqual(["0-1", "1-0"]);
+    expect(parts).toEqual([{ kind: "subentity", index: 0 }, HULL]);
+  });
+
+  it("a collided call through a subentity runs the other's entry first when the other ranks first", () => {
+    const calls: string[] = [];
+    runContactCalls(
+      2,
+      [{ self: 1, other: 0, part: { kind: "subentity", index: 3 } }],
+      (s, o) => {
+        calls.push(`${s}-${o}`);
+        return true;
+      },
+    );
+    // rank 0 is the other (the prime's hull in its list), rank 1 the prime
+    expect(calls).toEqual(["0-1", "1-0"]);
+  });
+
+  it("a hull contact next to a subentity contact stays once: only the subentity contact runs twice", () => {
+    const calls: string[] = [];
+    runContactCalls(
+      3,
+      [
+        { self: 0, other: 1, part: HULL },
+        { self: 0, other: 2, part: { kind: "subentity", index: 1 } },
+      ],
+      (s, o) => {
+        calls.push(`${s}-${o}`);
+        return true;
+      },
+    );
+    expect(calls).toEqual(["0-1", "0-2", "2-0"]);
+  });
+
   it("a separating call leaves self in the other's list: the other calls in its own turn", () => {
     const calls: string[] = [];
     runContactCalls(2, [{ self: 0, other: 1, part: HULL }], (s, o) => {
