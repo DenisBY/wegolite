@@ -749,6 +749,8 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 261125-oyp | Harden GitHub Actions workflows: persist-credentials false, Pages permissions scoped to deploy job, SHA-pin all actions | 2026-11-25 | 1f64ef8a | [261125-oyp-harden-github-actions-workflows-persist-](./quick/261125-oyp-harden-github-actions-workflows-persist-/) |
 | 261127-dbj | Skip purity probe files and vanished probe dirs in the src/ scanners (dist-check, harness-isolation, two more) | 2026-11-27 | 3b5577b3 | .planning/quick/261127-dbj-fix-the-scanner-probe-file-enoent-race-tools-ai-harness-dist |
 | 74 | Keep agent skills in .claude/skills (ignored) and copy them into worktrees via .worktreeinclude; agent_skills paths moved | 2026-11-27 | ac80a494 | — |
+| 261128-jxi | Per-test 30 s bound for the populateSystemWorld totality property (flaky under full-suite load; three-model consensus) | 2026-11-28 | 1929b758 | [261128-jxi-per-test-timeout-for-the-populatesystemw](./quick/261128-jxi-per-test-timeout-for-the-populatesystemw/) |
+| 261128-jxj | Record the inert Galactic Hyperdrive and ANA in FIDELITY (D15), tripwire damaged-equipment-in-use | 2026-11-28 | 128d24c4 | [261128-jxj-record-the-inert-galactic-hyperdrive-and](./quick/261128-jxj-record-the-inert-galactic-hyperdrive-and/) |
 
 ### Roadmap Evolution
 
