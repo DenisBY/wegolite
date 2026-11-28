@@ -425,6 +425,23 @@ export function corridorExempt(
   return true;
 }
 
+/**
+ * The one conversion of an Oolite model-axis bounding box (an NPC's compiled
+ * `boundingBox`, `DebrisHull.boundingBox`) to the dock geometry's frame, where
+ * the nose points to -Z and the model's nose to +Z: z is negated
+ * (`min.z' = -max.z`, `max.z' = -min.z`), x and y are unchanged. The Cobra's
+ * own box (`oolite_cobra3.dat`) converts to the dock geometry's ship box.
+ */
+export function wegoliteShipBox(box: {
+  readonly min: Vec3;
+  readonly max: Vec3;
+}): { readonly min: Vec3; readonly max: Vec3 } {
+  return {
+    min: vec(box.min.x, box.min.y, -box.max.z),
+    max: vec(box.max.x, box.max.y, -box.min.z),
+  };
+}
+
 function finiteQuat(value: DockShipPose["orientation"]): boolean {
   return (
     Number.isFinite(value.w) &&
