@@ -104,6 +104,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 - [x] **Phase 22: Initial Population** - Each system is populated with traders, pirates, police and light bounty hunters by Oolite's populator rules, matching recorded oracle fixtures of Oolite's own script, placed as whole groups and drawn within the draw-call budget; the ships are still inert (completed 2026-11-26)
 - [x] **Phase 22.1: Per-system main stations** (INSERTED) - Each system's main station is the type Oolite gives it in `planetinfo.plist` (`station`: Coriolis, Dodecahedron or Icosahedron), with its own model, mass, collision radius, dock port and launch view, before Phase 23 traffic docks (completed 2026-11-27)
 - [ ] **Phase 22.2: Station as a collider for NPC ships (E-135)** (INSERTED) - The main station collides with NPC ships and pods as Oolite's does, or the divergence E-135 is kept with a recorded owner reason (moved out of 22.1 by owner decision D-B, 2026-11-27)
+- [ ] **Phase 22.3: Scene visual fidelity: tone mapping, sun-colour lighting and station flashers** (INSERTED) - The frame's tone mapping is measured against Oolite's ACES final pass and the closer contract kept; ships and stations are lit from the sun's colour; the main stations draw their flashers; each closes or records its FIDELITY.md row (owner request 2026-11-28)
 - [ ] **Phase 23: Priority AI, Traders and Pirates** - Oolite's priority AI, hand-ported as plain hashable data and matched against traces of the original JavaScript, flies traders, escorts and pirates in ordinary play: NPCs fire fore and aft lasers, use fuel injectors, launch from the station and leave by docking, jumping out or landing without dying
 - [ ] **Phase 24: Loot, Scooping and Jettison** - The player buys Fuel Scoops and scoops pods that carry a commodity, jettisons cargo to satisfy a pirate, pirates collect loot, and scooped pods are held until docking and saved in schema v6
 - [ ] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load
@@ -409,6 +410,16 @@ Plans:
 
 Plans:
 - [ ] TBD (run /gsd-plan-phase 22.2 to break down)
+
+### Phase 22.3: Scene visual fidelity: tone mapping, sun-colour lighting and station flashers (INSERTED)
+
+**Goal:** The scene looks as Oolite draws it in three places Wegolite still differs. (1) Tone mapping: measure the calibrated-LDR output against Oolite's ACES final pass (`oolite-final.fragment`) at several points of a fixed Lave scene in the reference Oolite container, keep whichever contract is closer by the numbers, and record it in PROJECT.md and FIDELITY.md (todo `2026-11-27-tone-mapping-vs-oolite-aces.md`). (2) Lighting from the sun's colour: the sun light's diffuse and specular follow `-[OOSunEntity setSunColor:]` (todo `2026-11-27-lighting-from-sun-colour.md`). (3) Station flashers: the 14 flashers of each main station template are compiled and drawn within the draw-call budget (todo `2026-11-27-station-flashers.md`). Tone mapping goes first, because it and the sun-colour light move the visual goldens of every system once; the D-C divergence rows of Phase 22.1 are closed or amended
+**Requirements**: TBD (from the three todos; owner request 2026-11-28, deferred out of Phase 22.1 by owner decision D-C)
+**Depends on:** Phase 22.1
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 22.3 to break down)
 
 ### Phase 23: Priority AI, Traders and Pirates
 

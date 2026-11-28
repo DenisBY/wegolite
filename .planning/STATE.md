@@ -6,16 +6,16 @@ current_phase: "22.2"
 current_phase_name: Station as a collider for NPC ships (E-135)
 status: planning
 stopped_at: Phase 22.1 complete, ready to plan Phase 22.2
-last_updated: "2026-11-27T21:17:50.896Z"
+last_updated: "2026-11-28T13:03:23.931Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 22.1 complete, transitioned to Phase 22.2
-state_head: aa629c75bbc14f123cf586e8eee23d8a801b5e1c
+state_head: "0b7c533c2038555b85202ced5ea5f0ab6bf6593c"
 progress:
-  total_phases: 8
+  total_phases: 9
   completed_phases: 3
   total_plans: 48
   completed_plans: 48
-  percent: 38
+  percent: 33
 ---
 
 # Project State
@@ -754,6 +754,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 
 - Phase 22.1 inserted after Phase 22: Per-system main stations: build each system's main station from its planetinfo station key (Coriolis, Dodecahedron, Icosahedron) as Oolite does, before Phase 23 NPC traffic docks (todo 2026-11-18-per-system-main-station-types.md; owner request 2026-11-26) (URGENT)
 - Phase 22.2 inserted after Phase 22.1: Station as a collider for NPC ships (E-135); moved out of 22.1 by owner decision D-B, 2026-11-27
+- Phase 22.3 inserted after Phase 22.2: Scene visual fidelity: tone mapping against Oolite's ACES pass, lighting from the sun's colour, station flashers (todos of 2026-11-27, owner request 2026-11-28)
 
 ## Deferred Items
 
