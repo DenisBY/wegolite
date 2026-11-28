@@ -86,7 +86,7 @@
     {
       "number": "22.2",
       "name": "Station as a collider for NPC ships (E-135)",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "23",
@@ -111,8 +111,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 4 of 9 · 33% · ready to verify"
+    "label": "Advance to the next step (plan phase 22.3)",
+    "reason": "Phase 5 of 9 — needs a plan"
   },
-  "updated_at": "2026-11-28T18:51:39.955Z"
+  "updated_at": "2026-11-28T20:20:31.671Z"
 }
