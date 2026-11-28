@@ -27,6 +27,7 @@ import type {
   SubentityHull,
 } from "../../src/sim/combat/hit.js";
 import type { HullOctree } from "../../src/sim/combat/octree.js";
+import type { StationKind } from "../../src/content/stations.js";
 
 interface HullRecord {
   readonly key: string;
@@ -80,13 +81,27 @@ export function realHullTable(): HullTable {
  * repeats a ship key, as the session's merge does.
  */
 export function fullHullTable(): HullTable {
+  return fullHullMap();
+}
+
+function fullHullMap(): Map<string, HullData> {
   const table = new Map<string, HullData>(realHullTable());
-  const artifact = readGenerated("ships-static-hulls.json") as {
+  addStaticHulls(table, "ships-static-hulls.json", "fullHullTable");
+  return table;
+}
+
+/** One static artifact's hulls added to `table`, each with its subentities. */
+function addStaticHulls(
+  table: Map<string, HullData>,
+  file: string,
+  caller: string,
+): void {
+  const artifact = readGenerated(file) as {
     readonly hulls: readonly StaticHullRecord[];
   };
   for (const record of artifact.hulls) {
     if (table.has(record.key)) {
-      throw new Error(`fullHullTable: duplicate hull key "${record.key}"`);
+      throw new Error(`${caller}: duplicate hull key "${record.key}"`);
     }
     const subentities: SubentityHull[] = record.subentities.map((sub) => ({
       key: sub.key,
@@ -100,6 +115,26 @@ export function fullHullTable(): HullTable {
       subentities,
       frangible: record.frangible,
     });
+  }
+}
+
+/**
+ * `fullHullTable()` plus the station hulls of one kind (Phase 22.2): the
+ * Coriolis is already in the shared artifact, so its table is `fullHullTable()`
+ * itself; a Dodecahedron or Icosahedron system adds the kind's own artifact
+ * (`ships-static-hulls-<kind>.json`), as the session's `mergeStationHulls` does
+ * once the player is at, or is about to arrive at, such a system
+ * (`src/app/session/station-install.ts`). Built here independently of that
+ * merge, so a drift in either shows in a station test.
+ */
+export function stationHullTable(kind: StationKind): HullTable {
+  const table = fullHullMap();
+  if (kind !== "coriolis") {
+    addStaticHulls(
+      table,
+      `ships-static-hulls-${kind}.json`,
+      "stationHullTable",
+    );
   }
   return table;
 }

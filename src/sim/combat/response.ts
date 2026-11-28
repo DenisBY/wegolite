@@ -15,8 +15,9 @@
  * What is ported and what is not:
  *
  * - No scoop branch (11035-11042, PD-05): rammed pods take damage.
- * - No station special case (`otherIsStation`, 11030, 11112, 11142): the
- *   station is not a collider in Wegolite (PD-02).
+ * - No station special case (`otherIsStation`, 11030, 11112, 11142) in the
+ *   kernel: the stage ports it (Phase 22.2) with `destroyable: false` for the
+ *   station and by dropping every write addressed to it.
  * - The damage half is the scrape (`takeScrapeDamage:`), never the energy
  *   (laser) half; this kernel reports amounts and the caller routes them
  *   (the player's through `routeScrapeDamage`, which does not heat).

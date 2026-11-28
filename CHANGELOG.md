@@ -19,6 +19,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and in packs; bounty hunters; and police and, in high-tech systems,
   interceptors, in numbers set by the system's government, economy, tech level
   and neighbouring systems. The ships do not move or fight yet.
+- NPC ships, cargo pods and alloy plates now collide with the main station as
+  in Oolite: they take damage from the station's mass and can be destroyed,
+  while the station is never damaged or moved and a ship in the docking
+  corridor passes through (WORLD-21).
 
 ### Changed
 
