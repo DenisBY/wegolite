@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: "22.2"
-current_phase_name: Station as a collider for NPC ships (E-135)
-status: verifying
-stopped_at: Phase 22.2 context gathered
-last_updated: "2026-11-28T18:51:39.920Z"
+current_phase: "22.3"
+current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
+status: planning
+stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
+last_updated: "2026-11-28T20:20:31.640Z"
 last_activity: 2026-11-28
-last_activity_desc: Phase 22.2 execution started
-state_head: 54b5497b81b5053bfc7e710b47b72a5793bcf289
+last_activity_desc: Phase 22.2 complete, transitioned to Phase 22.3
+state_head: fd6f2939450d84cd19ecc8652a1327ffd0dd17e3
 progress:
   total_phases: 9
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 56
   completed_plans: 56
-  percent: 33
+  percent: 44
 ---
 
 # Project State
@@ -29,16 +29,16 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 ## Current Position
 
-Phase: 22.2 (Station as a collider for NPC ships (E-135)) — EXECUTING
-Plan: 8 of 8
-Status: Phase complete — ready for verification
-Last activity: 2026-11-28 — Phase 22.2 execution started
+Phase: 22.3 — Scene visual fidelity: tone mapping, sun-colour lighting and station flashers
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-28 — Phase 22.2 complete, transitioned to Phase 22.3
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 265
+- Total plans completed: 273
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -68,6 +68,7 @@ Last activity: 2026-11-28 — Phase 22.2 execution started
 | 21 | 19 | - | - |
 | 22 | 16 | - | - |
 | 22.1 | 13 | - | - |
+| 22.2 | 8 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -831,7 +832,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-28T13:40:35.580Z
-Stopped at: Phase 22.2 context gathered
+Stopped at: Phase 22.2 complete, ready to plan Phase 22.3
 Resume file: .planning/phases/22.2-station-as-a-collider-for-npc-ships-e-135/22.2-CONTEXT.md
 
 ## Operator Next Steps

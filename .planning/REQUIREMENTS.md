@@ -19,12 +19,12 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [ ] **WORLD-19**: The system is repopulated every 20 s by Oolite's rates (witchpoint arrivals, station launches), deterministically and bounded by a populator ceiling and entity-cap rule set from measured data.
 - [ ] **WORLD-09**: NPC ships launch from the main station and leave the system (dock at the station, jump out at the witchpoint, land on the planet) through a simplified stand-in with one seam for a later faithful port; a departing ship never explodes, drops cargo or credits a kill. *(Recorded divergence from Oolite's station queue and NPC docking.)*
 - [x] **WORLD-20**: Each system's main station is the type Oolite builds from its `planetinfo.plist` `station` key (Coriolis, Dodecahedron, Icosahedron), with the measured model, mass, collision radius, dock port and launch view of that type; every Coriolis system stays byte-identical. *(Added 2026-11-26, owner request; Phase 22.1.)*
-- [ ] **WORLD-21**: The system's main station is a body in the collision stage: NPC ships, pods and plates collide with it as in Oolite (octree against octree with its hull and subentities, the station as prime whenever it is in a pair, the docking-corridor exemption, no damage to the station, never moved, no kill credit), a contact found through a subentity is answered from both sides as in Oolite, and a failed station hull load is retried. *(Added 2026-11-28, owner decisions D-01 and D-03; Phase 22.2.)*
+- [x] **WORLD-21**: The system's main station is a body in the collision stage: NPC ships, pods and plates collide with it as in Oolite (octree against octree with its hull and subentities, the station as prime whenever it is in a pair, the docking-corridor exemption, no damage to the station, never moved, no kill credit), a contact found through a subentity is answered from both sides as in Oolite, and a failed station hull load is retried. *(Added 2026-11-28, owner decisions D-01 and D-03; Phase 22.2.)*
 - [x] **QUAL-09**: A full anarchy population with combat stays within the draw-call budget; a render spike measures it before the populator ships, and any budget raise is an owner decision.
 
 ### Docking
 
-- [ ] **DOCK-09**: The player collides with the main station as in Oolite (its hull and subentities, the station's mass, shield then energy damage, death named after the station), and scraping the docking slot damages the ship by 5 x dt x flight speed per tick as in Oolite; the launching player is exempt. While the station or the player hull is not loaded, the player's station contact stays the axis-aligned contact box (a recorded divergence, owner decision D-05a). *(Carried from the earlier milestones as 'Docking-slot scrape damage'; taken up in Phase 22.2 by owner decision D-05, 2026-11-28.)*
+- [x] **DOCK-09**: The player collides with the main station as in Oolite (its hull and subentities, the station's mass, shield then energy damage, death named after the station), and scraping the docking slot damages the ship by 5 x dt x flight speed per tick as in Oolite; the launching player is exempt. While the station or the player hull is not loaded, the player's station contact stays the axis-aligned contact box (a recorded divergence, owner decision D-05a). *(Carried from the earlier milestones as 'Docking-slot scrape damage'; taken up in Phase 22.2 by owner decision D-05, 2026-11-28.)*
 
 ### NPC AI
 
@@ -36,7 +36,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [ ] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
 - [ ] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
 - [ ] **AI-12**: NPC ships collect cargo pods (collect and tractored behaviours). *(Narrowed: mining and land-on-planet steering deferred.)*
-- [ ] **AI-15**: The NPC proximity alert pass tests a pair (ship-ship, ship-station, ship-player, ship-buoy) only when Oolite's collision chain (`filterSortedLists`) puts both bodies in one z chain, not only the pairs that include a buoy. *(Added 2026-11-28, folded todo; Phase 22.2.)*
+- [x] **AI-15**: The NPC proximity alert pass tests a pair (ship-ship, ship-station, ship-player, ship-buoy) only when Oolite's collision chain (`filterSortedLists`) puts both bodies in one z chain, not only the pairs that include a buoy. *(Added 2026-11-28, folded todo; Phase 22.2.)*
 
 ### Law and reward
 
@@ -96,9 +96,9 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | WORLD-08 | Phase 22 | Complete |
 | QUAL-09 | Phase 22 | Complete |
 | WORLD-20 | Phase 22.1 | Complete |
-| WORLD-21 | Phase 22.2 | Pending |
-| DOCK-09 | Phase 22.2 | Pending |
-| AI-15 | Phase 22.2 | Pending |
+| WORLD-21 | Phase 22.2 | Complete |
+| DOCK-09 | Phase 22.2 | Complete |
+| AI-15 | Phase 22.2 | Complete |
 | AI-02 | Phase 23 | Pending |
 | AI-03 | Phase 23 | Pending |
 | CBT-19 | Phase 23 | Pending |
