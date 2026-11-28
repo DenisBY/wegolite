@@ -94,8 +94,10 @@ const Bump = z.object({
   lastContactFrame: MeasuredNumber,
   jamFrames: MeasuredNumber,
   jamSeconds: MeasuredNumber,
+  frameDts: z.array(MeasuredNumber).min(1),
   contactFrames: MeasuredNumber,
   pushFrames: MeasuredNumber,
+  otherCallPushFrames: MeasuredNumber,
 });
 
 const Fixture = z.object({
@@ -311,6 +313,15 @@ describe("station collision measurement (Oolite 1.93.1-255)", () => {
         expect(Number(bump.pushFrames)).toBeLessThanOrEqual(
           Number(bump.jamFrames),
         );
+        expect(Number(bump.otherCallPushFrames)).toBeLessThanOrEqual(
+          Number(bump.pushFrames),
+        );
+        expect(bump.frameDts).toHaveLength(Number(bump.jamFrames));
+        const summed = bump.frameDts.reduce(
+          (sum, text) => sum + Number(text),
+          0,
+        );
+        expect(within(summed, Number(bump.jamSeconds))).toBeLessThan(1e-9);
         expect(Number(bump.jamSeconds)).toBeGreaterThan(0);
       });
     },

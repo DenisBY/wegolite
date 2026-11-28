@@ -148,6 +148,9 @@ Shipped files:
 - `steps/stations-lave.steps`, `steps/stations-zaonce.steps`,
   `steps/stations-biarge.steps`: the Phase 22.1 station measurement (see the
   station section below). They need a probe OXP that is not in the repository.
+- `steps/station-faceplate.steps`, `steps/station-bump.steps`: the Phase 22.2
+  station collision measurement (see "Station collision measurement (Phase
+  22.2)" below). They need a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -418,6 +421,155 @@ from the `screenshots/` of each `--out` directory (`exterior-*` from Run A,
 `launch-*` from the two Run B directories). A shot under 100 KB is a probable
 black frame and is retaken. If the reference container cannot run, plan 22.1-13
 records its manual look as made without reference pictures.
+
+## Station collision measurement (Phase 22.2)
+
+**What and why.** Phase 22.2 makes the main station a collider for NPC ships
+(E-135) and ports the player's contact with the Coriolis. Two numbers were
+measured in this container before anything was ported. D-06a: the player's
+rebound against the station and the split of the damage between the shields and
+the energy bank, by flying the Cobra into the faceplate at 3 and 5 m/s. D-03a:
+how long Oolite keeps a player jammed against a movable ship, and whether the
+other body's own `collideWithShip` call (the E-131 push) takes part, by bumping
+an inert Python at 3 and 10 m/s. The numbers are committed as
+`tests/fixtures/oolite-reference/station-collision.json` (numbers only, every
+one the string `String(value)` exactly as the probe logged it, the bump counts
+and seconds computed from the logged frames by a scratch script), and
+`tests/sim/combat/station-collision.oolite.test.ts` replays every faceplate
+contact through the kernel.
+
+### The probe (not committed)
+
+`/tmp/oolite-probes/station-collision/<session>/station-collision.oxp/Config/script.js`
+is a world script (`wegolite-station-collision` 0.0.1) generated from one
+template, with one `CONFIG` object at its top per session (`session`,
+`approachSpeed`, and `lateral` and `alongF` for a faceplate session or
+`startFactor` for a bump session). The session directories are `faceplate-3`,
+`faceplate-5`, `bump-3` and `bump-10`. No file of the probe, no log and no
+screenshot is committed (CC BY-NC-SA Oolite output).
+
+- Normal Start docks the player at Lave; the script launches after 3 s, waits
+  for the engine speed to be 0 (`player.ship.maxSpeed = 0` from then on) and
+  removes every other ship within 30 km (every 0.5 s in a faceplate session).
+- Faceplate: it puts the player 300 m beside the Coriolis dock axis (outside the
+  1.5 x corridor footprint) and 600 m out along the station's forward axis, nose
+  to the faceplate, holds the pose for 1 s with full shields and energy, then
+  asserts the player's velocity (the approach speed toward the faceplate) in the
+  frame callback of every frame until the first `shipCollided`. Oolite brakes the
+  drift at `thrust` 32 m/s^2 (`PlayerEntity.m:3387-3388`), so an unasserted 3 m/s
+  would die inside one frame.
+- Bump: it spawns one Python 300 km from the origin (the cross product of the
+  planet and sun directions, as the quick task 261117-lka blockage runs did),
+  freezes it with `oolite-nullAI.js`, puts the player 1.5 times the sum of the two
+  collision radii from its centre (not the 3 times the plan named: at 3 m/s that
+  would not reach contact inside the 300 s session limit), nose to it, and asserts
+  the approach velocity the same way.
+- Frame callbacks run after `[UNIVERSE update:]`, so the sample of callback n is
+  the state the collision pass of frame n tested, and the `shipCollided` it
+  produces fires in update n + 1 (the 18-20 method). The log has one `F` line per
+  frame (frame time, engine speed, positions, velocities, the player's forward
+  vector, shields and energy, and for a bump the Python's position, velocity and
+  energy), one `CONTACT` line per player `shipCollided` (the contacted entity,
+  `isSubEntity`, mass), one `SETUP` line, and `COLLISION-DONE` (3 s after the first
+  contact) or `BUMP-DONE` (10 s after it). A session that never logs `CONTACT` is a
+  set-up error, never a pass.
+- Only the player's `shipCollided` is observed (a world script receives the
+  player's events). The other body's own call is read from the frames instead:
+  see `pushFrames` below.
+
+### Repeat the runs
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/station-faceplate.steps \
+  --addons /tmp/oolite-probes/station-collision/faceplate-3 --out /tmp/oolite-station-faceplate-3 --timeout 300
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/station-faceplate.steps \
+  --addons /tmp/oolite-probes/station-collision/faceplate-5 --out /tmp/oolite-station-faceplate-5 --timeout 300
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/station-bump.steps \
+  --addons /tmp/oolite-probes/station-collision/bump-3 --out /tmp/oolite-station-bump-3 --timeout 300
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/station-bump.steps \
+  --addons /tmp/oolite-probes/station-collision/bump-10 --out /tmp/oolite-station-bump-10 --timeout 300
+```
+
+A faceplate run takes 1 to 2 minutes and a bump run 1 to 2 minutes. Add
+`--no-build` after the first run. The frame time depends on the remote machine's
+load (0.15 to 0.25 s here); the replay takes it from the log, never from a
+constant.
+
+### The replay rule
+
+For each faceplate contact the test feeds the frame before the contact (`pre`:
+position, velocity, forward vector, shields, energy) to `collideWithShip` with the
+station as the other side (its logged mass, position and velocity, never
+destroyable), adds `dv1`, applies the player's drift braking for the contact
+frame's time (`brakePlayerDrift`, thrust 32) and compares the result with the
+velocity of the frame after (`post`) within 0.001 m/s per component. It routes
+`dam1` through `routeScrapeDamage` (the offset from the player to the station,
+the player's forward), then recharges for the frame (`rechargeEnergyAndShields`:
+the player's update recharges after `manageCollisions`, `PlayerEntity.m:2401-2402`),
+and compares both shields and the energy with `post` within 0.001 points, as plan
+18-20 did. The position is not compared: the C's nudge is `10 x getTimeDelta`
+(`ShipEntity.m:11138`), so it depends on the machine's frame time, and the
+kernel's nudge is the fixed tick. A comparison outside the tolerance is a DIFFERS,
+never committed as a pass.
+
+The bump records are numbers for the owner's E-131 decision, not a replay. A bump
+record holds `firstContactFrame` and `lastContactFrame` (update numbers: the
+callback number in the `CONTACT` line plus one), `jamFrames` (first to last
+inclusive), `jamSeconds` (the sum of the frame times of those updates, listed in
+`frameDts`), `contactFrames` (updates with a `CONTACT`), `pushFrames` and
+`otherCallPushFrames`. A push frame is an update in the jam in which the player's
+displacement, divided by the frame time, differs from its velocity at the frame
+start by 1 m/s (plus or minus 0.05) along the line of centres, away from the
+Python, while the pair was not closing. The plan defined it on the player's
+velocity after the frame, but the drift braking (32 m/s^2 times a 0.19 s frame)
+removes a 1 m/s push inside the same update, so the velocity sample never shows
+it and the displacement does. `otherCallPushFrames` counts the push frames in
+which the pair was separating faster than 1 m/s at the frame start (so the
+player's own call returned early, `ShipEntity.m:11080`) and only the Python's call
+can have pushed: that is the E-131 case.
+
+### Result (Oolite 1.93.1-255, measured 2026-11-28)
+
+| Session       | Speed (m/s) | What                                                                                                                                   | Outcome                                                                                                                                              | Verdict |
+| ------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `faceplate-3` | 3           | closing speed on the line of centres 2.629 m/s (the nose is not on that line), frame 0.25 s                                            | contact with the station itself (mass 515,483,904); rebound 49.0 x = 128.82 m/s; forward shield 128 to 57.23 (dam1 71.27 less one frame of recharge) | SAME    |
+| `faceplate-5` | 5           | closing speed on the line of centres 4.381 m/s, frame 0.242 s                                                                          | rebound 49.0 x = 214.65 m/s; dam1 197.88: forward shield 128 to 0.48 and energy 256 to 186.61                                                        | SAME    |
+| `bump-3`      | 3           | Cobra against an inert Python (mass 266,518.47, radius 74.648), centres 49.24 m apart on the frame the contact was found, frame 0.19 s | jam 7 frames, 1.344 s; push in 6 frames, all the player's own call; none from the Python's call                                                      | numbers |
+| `bump-10`     | 10          | the same, centres 77.46 m apart on that frame, frame 0.18 s                                                                            | jam 19 frames, 3.549 s; push in 18 frames, all the player's own call; none from the Python's call                                                    | numbers |
+
+Findings beyond the plan's expectations:
+
+- In every faceplate contact `collideWithShip` ran with the whole station as the
+  other side: with the station as the prime of `doOctreesCollide` the contacted
+  entity is the player, so the faceplate subentity (mass 58,255,096) never
+  answers. The rebound is the station's mass ratio, 49.0 x, along the line from the
+  player to the station's centre, not along the nose (the research's 257.7 for 5
+  m/s assumed the nose on the line of centres).
+- The C's nudge puts the player inside the station: it moves `self` by
+  `t x v1a` toward the other (`ShipEntity.m:11140-11141`), 10 frame times of the
+  rebound speed, 320 m at 0.25 s frames and 129 m/s. The player then sits inside
+  the hull and every later frame is another contact. At Wegolite's fixed 1/120 s
+  the same rule moves it 10.7 m.
+- The jam of a bump is a frame-time effect. After the first contact the player's
+  drift is braked to 0 inside the frame and both bodies sit at rest, so the pair
+  has zero relative speed and the 1 m/s solution of the player's own call
+  (`ShipEntity.m:11096-11099`) pushes the pair apart by 1 m/s times one frame, 0.19
+  m, per frame. The Python's call is removed from its list by the player's call
+  (`:11150`) and never runs. Wegolite's own jam, for the owner's comparison
+  (a scratch Vitest under `/tmp/wegolite-22.2-bump/`, never committed: the real
+  `stepSim` with collisions on, `fullHullTable()`, an inert Python, the player's
+  engine at rest with its drift asserted at the approach speed until the first
+  contact tick and nothing after, 11 lateral offsets of 0 to 40 m and the Python's
+  yaw 0 and 1 rad; the jam is counted from the first contact tick to the last
+  tick with an octree overlap, run stopped at 1,500 ticks after the first
+  contact): with the Python's nose aligned, 2 to 3 ticks (0.017 to 0.025 s) in all
+  18 contacts at 3 and at 10 m/s; with the Python turned 1 rad, every one of the 18
+  contacts was still overlapped when the run was stopped (1,502 ticks, 12.5 s or
+  more); a lateral offset of 40 m on y or on both axes missed the Python. The
+  jam is pose-dependent in both engines, and Oolite's jam length measured here is
+  not a property of the push: in all 24 push frames of the two bumps the push
+  came from the player's own call, none from the Python's (`otherCallPushFrames`
+  0), so the E-131 timing did not take part.
 
 ## Headless notes and troubleshooting
 
