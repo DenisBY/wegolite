@@ -24,8 +24,12 @@ import {
   LASER_STATS,
   PLAYER_MASS_KG,
 } from "../../../src/sim/combat/constants.js";
-import { killPlayer } from "../../../src/sim/combat/death.js";
+import {
+  killPlayer,
+  playerDeathCause,
+} from "../../../src/sim/combat/death.js";
 import type { HullTable } from "../../../src/sim/combat/hit.js";
+import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import {
   DEFAULT_LASER_MOUNTS,
   NO_LASER,
@@ -44,14 +48,17 @@ import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { add, identity, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { massFor } from "../../../src/sim/npc/stats.js";
+import { STATION_KINDS } from "../../../src/content/stations.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
 import {
+  MAIN_STATION_ID,
   NAV_BUOY_SUBENTITY_ID,
   NO_ENTITY,
   PLAYER_ID,
   STATION_NAV_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
+import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
@@ -64,6 +71,7 @@ import { fullHullTable, realHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
+import { stationSpecOf } from "../../helpers/stations.js";
 
 const { layout, config } = laveFixture();
 const HULLS = realHullTable();
@@ -1302,5 +1310,95 @@ describe("the lethal boundary through the step (QUAL-11)", () => {
     expect(player.mode).toBe("inFlight");
     expect(combat.fwdShield).toBe(0);
     expect(combat.energy).toBe(0);
+  });
+});
+
+/**
+ * A lethal record from the main station names the station (D-04, DOCK-09,
+ * Phase 22.2): the culprit is the system's own station kind (the layout's key),
+ * the same static-source rule as a buoy's ident key, and never an entity id.
+ */
+describe("a lethal record from the main station names its kind (D-04)", () => {
+  /** A lethal scrape record from `source` on the player. */
+  function scrapeFrom(source: number): HitRecord {
+    return {
+      kind: "scrape",
+      target: PLAYER_ID,
+      source,
+      amount: 5,
+      sourcePosition: layout.station.position,
+    };
+  }
+
+  it.each(STATION_KINDS)(
+    "gives the %s layout's station key as the culprit",
+    (kind) => {
+      const own = deriveSystemLayout(
+        { ...laveFixture().system, station: kind },
+        stationSpecOf(kind),
+      );
+
+      const cause = playerDeathCause(
+        undefined,
+        scrapeFrom(MAIN_STATION_ID),
+        own,
+      );
+
+      expect(cause).toEqual({ damage: "scrape", culprit: `${kind}-station` });
+      expect(JSON.stringify(cause)).not.toContain(String(MAIN_STATION_ID));
+    },
+  );
+
+  it("names no culprit for the station without a layout", () => {
+    expect(playerDeathCause(undefined, scrapeFrom(MAIN_STATION_ID))).toEqual({
+      damage: "scrape",
+    });
+  });
+
+  it("names a buoy and an NPC ship as before, with or without a layout", () => {
+    const world = createWorld(7);
+    const viper = viperAhead(world);
+
+    expect(
+      playerDeathCause(undefined, scrapeFrom(STATION_NAV_BUOY_ID), layout),
+    ).toEqual({ damage: "scrape", culprit: "buoy" });
+    expect(
+      playerDeathCause(undefined, scrapeFrom(STATION_NAV_BUOY_ID)),
+    ).toEqual({ damage: "scrape", culprit: "buoy" });
+    expect(playerDeathCause(world, scrapeFrom(viper), layout)).toEqual({
+      damage: "scrape",
+      culprit: "viper",
+    });
+    expect(playerDeathCause(world, scrapeFrom(viper))).toEqual({
+      damage: "scrape",
+      culprit: "viper",
+    });
+  });
+
+  it("kills a bare player scraping the slot's band and names the station on the death event", () => {
+    const geometry = laveDockGeometry();
+    const placed = placeShipInPortFrame(layout, geometry, {
+      nosePastPlane: 10,
+      lateral: 35,
+      rollFromMatched: 0,
+    });
+    const player = initFlightState(layout);
+    player.mode = "inFlight";
+    player.position = placed.position;
+    player.orientation = placed.orientation;
+    player.speed = 40;
+    player.dockArmed = true;
+    // No shields and one point of energy: the 1.667 of one band tick is lethal.
+    const combat = bareCombat(1);
+
+    const events = stepOnce(player, undefined, combat, { dock: geometry });
+
+    expect(player.mode).toBe("dead");
+    const died = ofKind(events, "playerDestroyed");
+    expect(died).toHaveLength(1);
+    expect(died[0]?.cause).toEqual({
+      damage: "scrape",
+      culprit: "coriolis-station",
+    });
   });
 });
