@@ -5,11 +5,11 @@ milestone_name: Pirates and Police
 current_phase: "22.2"
 current_phase_name: Station as a collider for NPC ships (E-135)
 status: planning
-stopped_at: Phase 22.1 complete, ready to plan Phase 22.2
-last_updated: "2026-11-28T13:03:23.931Z"
+stopped_at: Phase 22.2 context gathered
+last_updated: "2026-11-28T13:40:36.428Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 22.1 complete, transitioned to Phase 22.2
-state_head: "0b7c533c2038555b85202ced5ea5f0ab6bf6593c"
+state_head: ceec9d675c96f75526d773689f91b5ad600f2ffc
 progress:
   total_phases: 9
   completed_phases: 3
@@ -830,9 +830,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T21:20:00Z
-Stopped at: Phase 22.1 complete, ready to plan Phase 22.2
-Resume file: None
+Last session: 2026-11-28T13:40:35.580Z
+Stopped at: Phase 22.2 context gathered
+Resume file: .planning/phases/22.2-station-as-a-collider-for-npc-ships-e-135/22.2-CONTEXT.md
 
 ## Operator Next Steps
 
