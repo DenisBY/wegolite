@@ -39,6 +39,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [ ] **LAW-03**: The main station refuses docking instructions and the docking computer to fugitives; manual docking is never refused.
 - [ ] **LAW-04**: Killing a ship with a bounty pays 10 x bounty at the moment of the kill with Oolite's message; the credit goes to the ship whose damage zeroed the target's energy, independent of entity order, and the player is paid only if alive.
 - [ ] **LAW-08**: Kills that count toward Oolite's combat rating increment the kill tally; F5 shows the rating (Harmless to Elite), and the tally and legal status survive save and load.
+- [ ] **LAW-07**: Contraband penalties on docking and launch, as Oolite applies them (todo `2026-11-25-cargo-legality-penalties`; moved from Future Requirements by the owner 2026-11-28)
 - [ ] **SAVE-11**: Saves move to schema v6 in one bump, adding legal status, kill tally and the scooped-pod list with no migration (an older save is corrupt, as at v5).
 
 ### Cargo
@@ -59,7 +60,6 @@ Deferred, tracked but not in this roadmap.
 - **CBT-10**: Player can fire an ECM that destroys standard missiles in range
 - **AI-06**: Missiles home on their target per Oolite's missile AI
 - **AI-10**: NPC escape capsules; **LAW-05**: scooping capsules for a reward
-- **LAW-07**: Contraband penalties on docking and launch (todo `2026-11-25-cargo-legality-penalties`)
 - **LAW-09**: Dynamic player roles (pirate victim choice, police forgiveness)
 - **AI-14**: Station defence ships and the full `oolite-stationAI.js`
 - **WORLD-13**: Faithful port of Oolite's station launch/dock queue and NPC docking
@@ -106,6 +106,7 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | LAW-03 | Phase 25 | Pending |
 | LAW-04 | Phase 25 | Pending |
 | LAW-08 | Phase 25 | Pending |
+| LAW-07 | Phase 25 | Pending |
 | WORLD-19 | Phase 26 | Pending |
 | AI-13 | Phase 26 | Pending |
 | QUAL-12 | Phase 26 | Pending |
@@ -114,8 +115,8 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 Staged requirements are mapped to the phase that completes them and are not checked off earlier: QUAL-09 (render spike in Phase 21, browser proof on the real populator in Phase 22); CBT-11 (pod commodity and amount drawn from Phase 21, scooping completes it in Phase 24); AI-04 (pirate trees in Phase 23, loot collection and the met-demand break-off in Phase 24, light hunters complete it in Phase 25); AI-13 (reachability test and no-silent-idle guard built in Phase 23 and grown in Phases 24 and 25, completed in Phase 26 where the acceptance runs assert no faulted AI); QUAL-12 (a standing gate from Phase 21 on, completed in Phase 26); QUAL-13 (boxed real-Oolite census spike in Phase 22, completed in Phase 26). WORLD-09 is delivered whole in Phase 23; SAVE-11 completes in Phase 24, and LAW-08 in Phase 25 proves the live legal status and kill tally survive it.
 
 **Coverage:**
-- v2.4 requirements: 26 total
-- Mapped to phases: 26 (Phase 21: 3, Phase 22: 2, Phase 22.1: 1, Phase 23: 5, Phase 24: 4, Phase 25: 7, Phase 26: 4)
+- v2.4 requirements: 27 total
+- Mapped to phases: 27 (Phase 21: 3, Phase 22: 2, Phase 22.1: 1, Phase 23: 5, Phase 24: 4, Phase 25: 8, Phase 26: 4)
 - Unmapped: 0 ✓
 
 ---

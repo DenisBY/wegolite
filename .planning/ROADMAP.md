@@ -407,6 +407,8 @@ Plans:
 **Requirements**: TBD (from the E-135 todo; owner decision 2026-11-27 moved it out of Phase 22.1, decision D-B)
 **Depends on:** Phase 22.1
 **Plans:** 0 plans
+**Folded in** (owner, 2026-11-28, on a three-model review of the pending todos): Oolite's collision-chain prefilter for every proximity pair, not only buoy pairs (todo `2026-11-20-collision-chain-prefilter-all-pairs.md`; it ports the same `CollisionRegion.m` function as E-135 and moves the proximity alerts, so it lands while the ships are still inert and before Phase 23 pins AI traces; the `collision-chain-scope` guard retires with it; moved here from Phase 26's candidates); the separating push from the other body's own collision call (E-131, todo `2026-11-20-divergence-e131-separating-push.md`; the same second-side call as E-135's "subentity twice", one port-or-keep decision with the owner for both); the retry of a failed station hull load (todo `2026-11-27-static-hull-load-retry.md`; once the station is a collider a failed lazy load would silently drop its collisions; its tripwire retires with it). Conditional: the dock-straddle double contact (todo `2026-11-20-dock-straddle-double-contact-event.md`) only if the E-135 decision changes the contact proxy
+**Todos**: `2026-11-20-divergence-e135-station-collider-and-subentity-twice.md`; `2026-11-20-collision-chain-prefilter-all-pairs.md`; `2026-11-20-divergence-e131-separating-push.md`; `2026-11-27-static-hull-load-retry.md`; conditional: `2026-11-20-dock-straddle-double-contact-event.md`
 
 Plans:
 - [ ] TBD (run /gsd-plan-phase 22.2 to break down)
@@ -417,6 +419,9 @@ Plans:
 **Requirements**: TBD (from the three todos; owner request 2026-11-28, deferred out of Phase 22.1 by owner decision D-C)
 **Depends on:** Phase 22.1
 **Plans:** 0 plans
+**Folded in** (owner, 2026-11-28): the dust drawn as still streaks while paused (todo `2026-11-24-dust-streaks-while-paused.md`; the sun-colour light already changes the dust's fixed colour in `src/render/bodies/dust.ts`, and streaks versus Oolite's points is a fidelity row of the same kind)
+**Constraints** (carried from the former backlog entry 999.2, which this phase replaces): each change is a fidelity decision recorded in PROJECT.md Key Decisions and FIDELITY.md; only the visual pins a change moves are re-pinned, with the cause measured (Node equal to the browser); probe evidence only, no screenshot or pixel-diff evidence (PROJECT.md D-08), and the reference container's screenshots stay out of the repository (only the numbers are committed). The flashers must not cost one draw call each (the buoy precedent draws one `THREE.Sprite` per light, `src/render/bodies/buoy.ts`): batch them, or measure against `DRAW_CALL_BUDGET` under D14
+**Todos**: `2026-11-27-tone-mapping-vs-oolite-aces.md`; `2026-11-27-lighting-from-sun-colour.md`; `2026-11-27-station-flashers.md`; `2026-11-24-dust-streaks-while-paused.md`
 
 Plans:
 - [ ] TBD (run /gsd-plan-phase 22.3 to break down)
@@ -450,7 +455,7 @@ Plans:
 **Research flag**: High; needs phase research. The condition-by-condition port with draw-order checks, the harness stub growth per role, `reconsiderNow` and wake semantics (strict-greater, in seconds), synchronous against queued reactions, scan order and the 32-ship cap; fuel injection (in scope by D13 after the research recommended the cut) and the departure and launch stand-in (D3).
 **Pitfalls to address**: C3 (closure state does not fit `params`), C4 (draw order and short-circuit order), C5 (strict-greater timing), C10 (silent idle fallbacks), C11 (removal paths), M1 (groups, leaders and escorts), M2 (scan order and the 32-ship cap), M3 (comms change behaviour), M4 (the player's role, static by D8), M5 (per-tick cost with tens of ships), M9 (the HUD message FIFO), M10 (behaviour that never ends)
 **Decisions to settle**: the stand-in's approach and retire distances and where station launches and planet departures place ships; the `shipTargetLost` narrowing; which requested behaviours are recorded cuts. Before the phase pins its goldens: the pod and plate lifetime rule and whether `MAX_ENTITIES` widens (the census peak is 134 of 152, and pods and plates never expire); whether the NPC scoop state and the player's "marked for fines" flag need fields (the snapshot stays v5 unless the owner approves an amendment; the save bump is Phase 24's)
-**Todos**: `2026-11-18-narrow-kill-time-ship-target-lost.md` (tripwire `on-event-handlers`); `2026-11-25-missiles-and-ecm.md` (the guard named in CBT-19); `2026-11-17-skip-shiphit-for-a-doomed-target.md` and `2026-11-19-player-ident-lock-in-target-targets-self.md` (both `resolves_phase: 23`); candidate: `2026-11-20-hud-message-word-wrap-like-oolite.md` (comms lines longer than 60 characters)
+**Todos**: `2026-11-18-narrow-kill-time-ship-target-lost.md` (tripwire `on-event-handlers`); `2026-11-25-missiles-and-ecm.md` (the guard named in CBT-19); `2026-11-17-skip-shiphit-for-a-doomed-target.md` and `2026-11-19-player-ident-lock-in-target-targets-self.md` (both `resolves_phase: 23`); `2026-11-20-hud-message-word-wrap-like-oolite.md` (folded in by the owner 2026-11-28: the pirate demand, `descriptions.plist:653`, is longer than the 60-character clamp, and the tripwire `hud-message-length` fires on it; also the real ship name in the jump-blocked line); `2026-11-20-divergence-e147-blast-launching-player.md` and `2026-11-20-divergence-e150-burnt-out-wreck-blast.md` (the explosion-near-station decisions of the implied work, port-or-keep with the owner); `2026-11-19-guard-scanner-hardening.md` (first plan, before the phase's new tripwires lean on `tests/guards/source-scan.ts`; WR-05 closes with the commit that retires `fire-decision-source`); the wreck-lifetime measurement of `2026-11-14-measure-oolite-reference-in-docker.md` (first plan, with the pod and plate lifetime rule, so a change to the wreck burn-down, FIDELITY E-80, lands before the phase pins its fight goldens; the explosion-look captures stay in Phase 26)
 **Plans**: TBD
 
 ### Phase 24: Loot, Scooping and Jettison
@@ -466,7 +471,7 @@ Plans:
   3. The player can jettison cargo as a pod, and a pirate whose cargo demand is met breaks off as in Oolite.
   4. NPC ships collect pods with Oolite's collect and tractored behaviours: a pirate that destroys or robs a ship goes after its pods, which completes the pirate loop of Phase 23, and a scooping scenario hashes equal at 30, 60 and 144 Hz.
 
-**Scope note**: fuel scooping at the sun stays with the hazards, although the same equipment key serves both (m6). Scooped contraband carries no penalty yet (LAW-07, todo `2026-11-25-cargo-legality-penalties`). No escape capsules are spawned, so there is nothing to rescue. Legal status and the kill tally are saved but stay Clean and zero until Phase 25 writes them.
+**Scope note**: fuel scooping at the sun stays with the hazards, although the same equipment key serves both (m6). Scooped contraband carries no penalty yet (LAW-07 lands in Phase 25, todo `2026-11-25-cargo-legality-penalties`). No escape capsules are spawned, so there is nothing to rescue. Legal status and the kill tally are saved but stay Clean and zero until Phase 25 writes them.
 **Implied work** (flagged at roadmap creation; no requirement text changed):
   - The tractor stage and the scoop branch of the collision stage, shared by the player and NPCs, with source-cited fixtures.
   - A pod lifetime or eviction rule decided from measured data, since scavengers are deferred and nothing else removes pods (C12, research D7c).
@@ -477,7 +482,7 @@ Plans:
 **Research flag**: Medium; needs phase research. The tractor force constants, the `canScoop` geometry (the player's underside rule), hold capacity in pods, jettison (in scope by D10 after the research recommended it out) and the held-pod model (D7).
 **Pitfalls to address**: M6 (scooping is a two-stage tractor process in the collision chain), m6 (one equipment key for cargo and fuel scooping), C12 (pods that never expire)
 **Decisions to settle**: the pod lifetime rule, for alloy plates as well as pods (unless Phase 23 settled it); that pods and plates block a witchspace jump as in Oolite (D-08); scooping with a damaged scoop; what the manifest shows for held pods in flight; the jettison key; a draw-call re-measure with pods on the scanner and in view
-**Todos**: `2026-11-25-cargo-legality-penalties.md` (stays deferred; scooped contraband is legal until it lands)
+**Todos**: `2026-11-20-divergence-d08-pods-plates-block-jump.md` (the D-08 decision above); `2026-11-21-retire-legacy-equipment-alias-read-tolerance.md` (folded in by the owner 2026-11-28: the v6 plan rewrites the save validators in `src/persistence/save.ts` and `autosave.ts`, so the dead alias tolerance goes in the same change). Scooped contraband stays legal until it lands; LAW-07 lands in Phase 25
 **Plans**: TBD
 **UI hint**: yes
 
@@ -486,7 +491,7 @@ Plans:
 **Goal**: The law works by Oolite's rules: attacks seen by police or the main station make the player an Offender or a Fugitive, police and light bounty hunters hunt offenders, the station marks offenders and launches police, kills of wanted ships pay their bounty at the kill and build the combat rating, offenders are fined on docking, fugitives are refused docking clearance, and standing survives save and load
 **Depends on**: Phase 21 (the standing and station fields, the hit-reaction stage), Phase 23 (the AI engine and the launch stand-in), Phase 24 (save v6, `CollectSalvage`)
 **Parallel track**: none
-**Requirements**: AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-08
+**Requirements**: AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-08, LAW-07
 **First plan**: kill credit (D11): symmetric credit for every consumer this phase adds (the bounty, the tally, the "attacked police" mark), a test per case, the `kill-credit-consumers` tripwire updated and the mutual-kill todo closed
 **Success Criteria** (what must be TRUE):
   1. A player who fires on or kills a clean ship in sight of police or the main station becomes an Offender, and then a Fugitive, by Oolite's bit-flag rules, including the `bounty & 7 != 7` precedence as Oolite evaluates it (a FIDELITY.md row, never silently fixed). The F5 status screen shows Clean, Offender or Fugitive, and legal status halves on each hyperspace arrival.
@@ -504,8 +509,8 @@ Plans:
 **Standing gate**: QUAL-12
 **Research flag**: Medium; needs phase research. The legal flows and the station responder, the scope of the docking check (manual docking is not refused), and the D11 credit cases.
 **Pitfalls to address**: C6 (the damage path's AI-visible side effects), C7 (legal status is a bit-flag score kept mostly in AI scripts), C8 (kill credit, bounty and tally are the first consumers of three tripwires), M4 (the player's role history), M9 (the HUD message FIFO), m1 (units and the reward formula), m2 (rating thresholds and display), m3 (halving only at a jump), m5 (fines and `markedForFines` are a separate feature)
-**Decisions to settle**: how much of `launchPolice` the station responder takes (D2's scope); the fine's rounding and the partial payment when credits are short; message wording where Oolite's text depends on the build; whether LAW-07 (contraband penalties) joins, being cheap once `markAsOffender` exists; the autopilot disengage on a damaged docking computer (the Phase 19 note); a draw-call re-measure with police in the fight
-**Todos**: `2026-11-18-mutual-kill-credit-symmetry.md` (first plan; tripwire `kill-credit-consumers`)
+**Decisions to settle**: how much of `launchPolice` the station responder takes (D2's scope); the fine's rounding and the partial payment when credits are short; message wording where Oolite's text depends on the build; LAW-07 (contraband penalties) joins as the last plan (owner, 2026-11-28; the market's Restricted-column hover text, FIDELITY E-190, already promises the penalty); the autopilot disengage on a damaged docking computer (the Phase 19 note); a draw-call re-measure with police in the fight
+**Todos**: `2026-11-18-mutual-kill-credit-symmetry.md` (first plan; tripwire `kill-credit-consumers`); `2026-11-25-cargo-legality-penalties.md` (last plan, LAW-07)
 **Plans**: TBD
 **UI hint**: yes
 
@@ -531,7 +536,7 @@ Plans:
 **Research flag**: Low; standard patterns, except the Oolite comparison design (research PITFALLS.md, "How comparing against headless Oolite can mislead": hash the reference JavaScript first, several runs per scenario with thresholds written first, game-clock rather than wall-clock logs).
 **Pitfalls to address**: C12 (the cap and the collapse of traffic), M5 (per-tick cost with up to about 110 ships), M8 (the acceptance sentence assumes engine state), M10 (detectors and behaviour that never ends), the headless-Oolite comparison traps, m7
 **Decisions to settle**: the populator ceiling and the entity-cap rule (repopulation ports `systemWillRepopulate`, with recorded fixtures, and the pirates that launch from the planet); the Oolite comparison's sample size (about 20 samples a system) and its exclusion of the cut ship classes, counting light hunters by their group leader's role (Oolite's medium and heavy hunter packs carry `hunter` wingmen that Wegolite cuts with the packs); the traffic scenario's thresholds; whether the traffic run, which plays with collisions on as ordinary play does, closes the collisions-on todo or a separate collisions-on variant of the frozen run is still wanted (owner)
-**Todos**: `2026-11-20-acceptance-run-with-collisions-on.md` (owner question above); `2026-11-14-measure-oolite-reference-in-docker.md` (the reference container); `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); `2026-11-16-phase-14-review-followups.md` (IN-05 still needs the owner's trailer); candidate: `2026-11-20-collision-chain-prefilter-all-pairs.md` (if the soak's per-tick cost needs it)
+**Todos**: `2026-11-20-acceptance-run-with-collisions-on.md` (owner question above); `2026-11-14-measure-oolite-reference-in-docker.md` (the reference container; its wreck-lifetime item moved to Phase 23, the explosion-look captures stay here); `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); `2026-11-16-phase-14-review-followups.md` (IN-05 still needs the owner's trailer); the collision-chain prefilter candidate moved to Phase 22.2 (owner, 2026-11-28)
 **Plans**: TBD
 
 ### Coverage
@@ -603,17 +608,3 @@ Constraints and notes:
 Plans:
 - [ ] TBD (promote with /gsd-review-backlog when ready)
 
-### Phase 999.2: Visual fidelity: tone mapping, sun-coloured lighting and station flashers (BACKLOG)
-
-**Goal:** Bring the rendered image closer to what Oolite shows, in one place, because the three items move the same visual calibration. (1) Tone mapping: Oolite tone-maps the whole frame with ACES in `oolite-final.fragment` (`:187-215`, `:817-819`; SDR default `OOSDR_TONEMAPPER_ACES`, `MyOpenGLView.m:257`), while Wegolite uses the calibrated-LDR contract of `src/render/exposure.ts` (`NoToneMapping`, one point calibrated). Measure several points against the reference Oolite container and decide (todo `2026-11-27-tone-mapping-vs-oolite-aces.md`). (2) Lighting from the system sun's colour: ships and stations are lit pure white today (todo `2026-11-27-lighting-from-sun-colour`, created by plan 22.1-13). (3) Station flashers: the 14 `flasher` subentities of each station template, absent for every station (todo `2026-11-27-station-flashers`, created by plan 22.1-11).
-
-**Requirements:** TBD
-**Plans:** 0 plans
-
-Constraints and notes:
-- Deferred out of Phase 22.1 by owner decision D-C (2026-11-27); placed in the backlog for the next milestone by owner decision the same day.
-- Each change is a fidelity decision: record it in PROJECT.md Key Decisions and FIDELITY.md, and re-pin only the visual pins it moves with the cause measured (Node = browser).
-- Probe evidence only, no screenshot or pixel-diff evidence (PROJECT.md D-08); the reference container's screenshots stay out of the repository and only the numbers are committed.
-
-Plans:
-- [ ] TBD (promote with /gsd-review-backlog when ready)
