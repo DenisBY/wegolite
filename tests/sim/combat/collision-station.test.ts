@@ -43,14 +43,25 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
-import { identity, scale, vec } from "../../../src/sim/math.js";
+import {
+  identity,
+  length,
+  quatFromUnitVectors,
+  scale,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { statsFor } from "../../../src/sim/npc/stats.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
 import { SHIP_DRIFT_THRUST_FACTOR } from "../../../src/sim/world/drift.js";
-import { MAIN_STATION_ID, NO_ENTITY } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
@@ -132,13 +143,17 @@ const SCENES: Record<StationKind, Scene> = {
 const LAVE = SCENES.coriolis;
 
 /** The app's options: hulls with the station, the flight table, debris, the dock. */
-function options(scene: Scene, withDock = true): StepOptions {
+function options(
+  scene: Scene,
+  withDock = true,
+  hulls: HullTable = scene.hulls,
+): StepOptions {
   return {
     npcFlight: NPC_FLIGHT,
     ...(withDock ? { dock: scene.dock } : {}),
     combat: {
       mounts: DEFAULT_LASER_MOUNTS,
-      hulls: scene.hulls,
+      hulls,
       debris: DEBRIS,
       collisions: true,
     },
@@ -951,5 +966,217 @@ describe("what is and is not gathered", () => {
     );
     expect(records).toEqual([]);
     expect(entityOf(world, ship).velocity).toEqual(vec(0, 0, 40));
+  });
+});
+
+// --- Plan 22.2-07: the player's contact with the station (D-04, D-06, D-06a) ---
+
+/** The player's forward shield at full charge, and its energy bank. */
+const FORWARD_SHIELD = 128;
+const PLAYER_BANK = 256;
+
+/** The orientation whose nose (-Z) points along `toward`. */
+function noseAlong(toward: Vec3): Quat {
+  return quatFromUnitVectors(vec(0, 0, -1), toward);
+}
+
+/**
+ * The largest distance from the station's centre along `dir`, in 0.1 m steps,
+ * at which the player's hull, its nose to the centre, touches the station's
+ * octree at station angle 0 (the stage's own test, the station as the prime).
+ */
+function playerContactDistance(scene: Scene, dir: Vec3): number {
+  const stationHull = scene.hulls.get(scene.layout.stationKey);
+  const playerHull = scene.hulls.get(PLAYER_HULL_KEY);
+  if (stationHull === undefined || playerHull === undefined) {
+    throw new Error("a hull is missing from the table");
+  }
+  const orientation = noseAlong(scale(dir, -1));
+  const pose = stationPose(scene.layout, 0);
+  const start = stationHull.collisionRadius + playerHull.collisionRadius;
+  for (let d = start; d > 0; d -= 0.1) {
+    const contact = doOctreesCollide(stationHull, pose, playerHull, {
+      position: along(scene, dir, d),
+      orientation,
+    });
+    if (contact !== null) return d;
+  }
+  throw new Error("the player never touches the station along dir");
+}
+
+/** One player ramming scene: the player flies at `speed` straight at the station. */
+interface Ram {
+  readonly player: FlightState;
+  readonly combat: PlayerCombatState;
+  readonly world: World;
+  /** The unit vector from the station's centre out to the player. */
+  readonly dir: Vec3;
+}
+
+/**
+ * The player in flight 0.1 m outside the first contact on the hull side, nose
+ * to the station's centre, at `speed` (the engine holds it with no input), with
+ * the dock latch armed as it is once a ship is out in flight.
+ */
+function playerRam(scene: Scene, speed: number): Ram {
+  const dir = sideDirection(scene, 0);
+  const contact = playerContactDistance(scene, dir);
+  const player = playerAt(
+    scene,
+    along(scene, dir, contact + 0.1),
+    noseAlong(scale(dir, -1)),
+  );
+  player.stationAngle = 0;
+  player.dockArmed = true;
+  player.speed = speed;
+  return {
+    player,
+    combat: createPlayerCombatState(),
+    world: createWorld(7),
+    dir,
+  };
+}
+
+/** What a ram run saw: every event and the tick of the first contact. */
+interface RamRun {
+  readonly events: SimEvent[];
+  readonly contactTick: number;
+}
+
+/**
+ * Step until the tick on which the player takes a hit, bounces or dies (at most
+ * `maxTicks`), then `after` more ticks. `events` holds every event of the run.
+ */
+function runRam(
+  scene: Scene,
+  ram: Ram,
+  stepOptions: StepOptions,
+  after = 0,
+  maxTicks = 600,
+): RamRun {
+  const events: SimEvent[] = [];
+  let contactTick = -1;
+  for (let tick = 0; tick < maxTicks; tick += 1) {
+    const made = stepSim(
+      ram.player,
+      ram.world,
+      scene.layout,
+      config,
+      ZERO_INTENT,
+      [],
+      DT,
+      stepOptions,
+      ram.combat,
+    );
+    events.push(...made);
+    if (contactTick < 0) {
+      if (
+        made.some(
+          (event) =>
+            event.kind === "bounce" ||
+            event.kind === "playerDestroyed" ||
+            (event.kind === "shipHit" && event.target === PLAYER_ID),
+        )
+      ) {
+        contactTick = tick;
+      }
+    }
+    if (contactTick >= 0 && tick - contactTick >= after) break;
+  }
+  return { events, contactTick };
+}
+
+function bounces(events: readonly SimEvent[]): SimEvent[] {
+  return events.filter((event) => event.kind === "bounce");
+}
+
+function playerHit(events: readonly SimEvent[]) {
+  return hits(events).find((hit) => hit.target === PLAYER_ID);
+}
+
+function alongDir(v: Vec3, dir: Vec3): number {
+  return v.x * dir.x + v.y * dir.y + v.z * dir.z;
+}
+
+describe("the player rams the Coriolis hull with hulls loaded (tracer, D-04, D-05, DOCK-09)", () => {
+  const scene = LAVE;
+  /** The player's lethal closing speed: sqrt((128 + 256) x 5e7 / m_station). */
+  const LETHAL = Math.sqrt(
+    ((FORWARD_SHIELD + PLAYER_BANK) * 50_000_000) / KIND_MASS.coriolis,
+  );
+
+  it("the lethal speed is the formula's 6.10 m/s", () => {
+    expect(LETHAL).toBeCloseTo(6.1, 1);
+  });
+
+  it("at 7 m/s the ship dies, the death names the station, and no box bounce happens", () => {
+    expect(7).toBeGreaterThan(LETHAL);
+    const ram = playerRam(scene, 7);
+    const { events, contactTick } = runRam(scene, ram, options(scene));
+
+    expect(contactTick).toBeGreaterThanOrEqual(0);
+    expect(bounces(events)).toEqual([]);
+    const deaths = events.filter((event) => event.kind === "playerDestroyed");
+    expect(deaths).toHaveLength(1);
+    expect(deaths[0]).toEqual(
+      expect.objectContaining({
+        cause: { damage: "scrape", culprit: scene.layout.stationKey },
+      }),
+    );
+    expect(ram.player.mode).toBe("dead");
+  });
+
+  it("at 3 m/s the ship survives, loses the forward shield by m_station x v^2 / 5e7, rebounds away and has no box bounce", () => {
+    const ram = playerRam(scene, 3);
+    const { events, contactTick } = runRam(scene, ram, options(scene), 60);
+
+    expect(contactTick).toBeGreaterThanOrEqual(0);
+    expect(bounces(events)).toEqual([]);
+    expect(ram.player.mode).toBe("inFlight");
+    expect(ram.player.bounceCount).toBe(0);
+    const hit = playerHit(events);
+    expect(hit?.source).toBe(MAIN_STATION_ID);
+    const expected = ramDamage(KIND_MASS.coriolis, 3);
+    expect(expected).toBeLessThan(FORWARD_SHIELD);
+    // The nose points along the line of centres, so the closing speed is the
+    // speed (the station's roll turns the line by about a hundredth of a radian
+    // while the player closes the 0.1 m).
+    expect(Math.abs((hit?.amount ?? 0) - expected) / expected).toBeLessThan(
+      2e-3,
+    );
+    expect(hit?.shield).toBe(true);
+    // The shield carried it all; the recharge of the 60 ticks after gives about
+    // a point back, never more than two.
+    expect(ram.combat.energy).toBe(PLAYER_BANK);
+    const shieldLost = FORWARD_SHIELD - ram.combat.fwdShield;
+    expect(shieldLost).toBeLessThanOrEqual(expected + 1e-9);
+    expect(shieldLost).toBeGreaterThan(expected - 2);
+    // Away from the station: the rebound reverses the closing velocity, and
+    // 60 ticks later the ship is clear of the hull and was hit once.
+    expect(alongDir(ram.player.drift, ram.dir)).toBeGreaterThan(0);
+    expect(
+      length(sub(ram.player.position, scene.layout.station.position)),
+    ).toBeGreaterThan(playerContactDistance(scene, ram.dir));
+    expect(hits(events).filter((h) => h.target === PLAYER_ID)).toHaveLength(1);
+  });
+
+  it("the same 3 m/s approach with the station hull missing is the box's: one bounce and no shield loss", () => {
+    const withoutStation = new Map(scene.hulls);
+    withoutStation.delete(scene.layout.stationKey);
+    const ram = playerRam(scene, 3);
+    // The run stops on the first contact tick: the box answers with the one
+    // bounce event of that tick.
+    const { events, contactTick } = runRam(
+      scene,
+      ram,
+      options(scene, true, withoutStation),
+    );
+
+    expect(contactTick).toBeGreaterThanOrEqual(0);
+    expect(bounces(events)).toHaveLength(1);
+    expect(ram.player.bounceCount).toBe(1);
+    expect(playerHit(events)).toBeUndefined();
+    expect(ram.combat.fwdShield).toBe(FORWARD_SHIELD);
+    expect(ram.combat.energy).toBe(PLAYER_BANK);
   });
 });

@@ -32,6 +32,18 @@
  * contact for the tick because the tunnel interior is not collidable inside the
  * footprint.
  *
+ * Two contact representations (Phase 22.2, D-04, D-05, D-05a). Oolite has one
+ * station contact: `collideWithShip` after the octree test
+ * (`CollisionRegion.m:327-340`). With `octreeContact` (the station and the
+ * player hull are both loaded and the tick has a collision stage) that contact
+ * is the collision stage's, so the straddle and the outside branches above do
+ * nothing here: no push, no `respondToContact`, no `bounceCount` change. The
+ * capture, the band correction and its `scrape`, the lane and the disarmed
+ * latch stay, because Oolite runs them in `shipIsInDockingCorridor:` for the
+ * player too. The contact box (D-06) and the 0.5-restitution bounce (plan 18-10)
+ * answer only when a hull is missing (the traffic-off bundle, `?test=1`, or an
+ * arrival before the lazy hull merge lands): the recorded fallback.
+ *
  * Contact physics (D-07): the combined velocity `forward*speed + impulse` is
  * reflected about the contact normal with restitution, an outward normal speed
  * floor guarantees separation even from a zero-speed brush, the scalar `speed`
@@ -151,6 +163,8 @@ function respondToContact(
  * Advance the docking state machine by one fixed step.
  *
  * @param dt the fixed step; `0` skips impulse integration (direct unit calls).
+ * @param octreeContact true when the collision stage owns the station contact
+ *   (both hulls loaded): the straddle and outside branches then do nothing.
  * @returns the events produced by this tick (`docked`, `scrape` or `bounce`).
  */
 export function stepDocking(
@@ -158,6 +172,7 @@ export function stepDocking(
   layout: SystemLayout,
   geometry: DockGeometry,
   dt = 0,
+  octreeContact = false,
 ): SimEvent[] {
   if (state.mode !== "inFlight") return [];
 
@@ -215,8 +230,11 @@ export function stepDocking(
 
   // Straddle: the opposite-edge failure (D-05). It resolves first and
   // exclusively. The classifier gates it on `box.min.z < 0` (DockEntity.m:727),
-  // so `-min.z` below is strictly positive.
+  // so `-min.z` below is strictly positive. With the octree contact the
+  // collision stage resolves the straddle as one contact (D-04), so nothing
+  // moves here.
   if (classification.outcome === "straddle") {
+    if (octreeContact) return [];
     const push = -snapshot.box.min.z;
     if (push > 0) {
       state.position = add(
@@ -248,6 +266,8 @@ export function stepDocking(
   // Outside: the only branch that runs the hull SAT. On the arming tick the
   // box begins above `contactPort.zMax`, so the SAT separates along the box
   // z-axis and this returns null — the launch-departure invariant (T-04-54).
+  // With the octree contact the hull contact is the stage's: no SAT, no bounce.
+  if (octreeContact) return [];
   const contact = hullContact(snapshot, geometry.contactPort);
   if (contact === null) return [];
 

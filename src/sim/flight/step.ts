@@ -126,6 +126,9 @@ export interface StepOptions {
 /**
  * Advance the flight simulation by one fixed step.
  *
+ * @param stationOctree true when the collision stage owns the player's station
+ * contact (both hulls loaded, a world and a combat state): `stepDocking` then
+ * runs no contact box (Phase 22.2, D-04, D-05, D-05a). Default false.
  * @throws {Error} when `dt` is not a positive finite number — a zero or NaN
  * step would silently freeze or poison the state.
  */
@@ -138,6 +141,7 @@ export function stepFlight(
   dt: number,
   options?: StepOptions,
   ships?: ShipField,
+  stationOctree = false,
 ): SimEvent[] {
   // A dead player is never stepped (D-01): the clock block's negative mode gate
   // would otherwise keep a dead clock running.
@@ -475,8 +479,10 @@ export function stepFlight(
   // lags the visible slot, and before the tick counter so the capture tick is
   // the same tick the pose reached the weighted plane. A jump commit skips it:
   // the arrival pose belongs to the destination layout, not this geometry.
+  // `stationOctree` (computed by `stepSim`, Phase 22.2 D-04) hands the player's
+  // station contact to the collision stage; the box answers only without it.
   if (options?.dock !== undefined && !jumpedThisStep) {
-    events.push(...stepDocking(state, layout, options.dock, dt));
+    events.push(...stepDocking(state, layout, options.dock, dt, stationOctree));
   }
 
   state.tick += 1;

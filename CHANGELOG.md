@@ -63,6 +63,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Scraping the edges of the docking slot now damages the ship as in Oolite (5
   points per second for each m/s of speed, shield first), and a death caused by
   the station names the station on the game-over screen (DOCK-09).
+- Ramming the main station now follows Oolite's collision: the ship is thrown
+  back hard and takes damage from the station's mass, so ramming a Coriolis at
+  about 6 m/s or more (less for a Dodecahedron or an Icosahedron) is lethal and
+  the game-over screen names the station; flying cleanly into the docking slot
+  stays safe (DOCK-09).
 
 ### Fixed
 
