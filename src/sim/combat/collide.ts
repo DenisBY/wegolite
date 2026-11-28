@@ -381,10 +381,12 @@ export interface CollisionStats {
 /**
  * One body of the stage: the player (`entity` and `buoy` undefined), a store
  * entity, a live buoy (`buoy` its key, plan 18-18) or the main station
- * (`station`, Phase 22.2, D-01). `detached` holds the indices of subentities
- * that take no part (a buoy's dead subentity, PD-01). The station has no
- * entity, no buoy and no detached subentity: its pose is the layout's and the
- * flight clock's, and nothing is ever written to it.
+ * (`stationPose`, Phase 22.2, D-01). `detached` holds the indices of
+ * subentities that take no part (a buoy's dead subentity, PD-01). The station
+ * has no entity, no buoy and no detached subentity: its pose is the layout's
+ * and the flight clock's, fixed when it is gathered and carried here so no
+ * later lookup can miss it, and nothing is ever written to it. `stationPose`
+ * is defined exactly for the station.
  */
 interface Collider {
   readonly id: EntityId;
@@ -394,7 +396,7 @@ interface Collider {
   readonly entity: Entity | undefined;
   readonly buoy: BuoyKey | undefined;
   readonly detached: ReadonlySet<number> | undefined;
-  readonly station: boolean;
+  readonly stationPose: HullPose | undefined;
 }
 
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
@@ -456,7 +458,7 @@ function gatherColliders(
       entity: undefined,
       buoy: undefined,
       detached: undefined,
-      station: false,
+      stationPose: undefined,
     });
   }
   if (layout !== undefined) {
@@ -472,7 +474,7 @@ function gatherColliders(
             entity: undefined,
             buoy: undefined,
             detached: undefined,
-            station: true,
+            stationPose: stationPose(layout, player.stationAngle),
           });
         }
         continue;
@@ -490,7 +492,7 @@ function gatherColliders(
         detached: attached
           ? undefined
           : new Set([buoySubentityTargetOf(row.layoutKey).subentityIndex]),
-        station: false,
+        stationPose: undefined,
       });
     }
   }
@@ -523,7 +525,7 @@ function gatherColliders(
       entity,
       buoy: undefined,
       detached: undefined,
-      station: false,
+      stationPose: undefined,
     });
   }
   return colliders;
@@ -654,21 +656,17 @@ export function resolveCollisions(
 
   // A buoy's pose is read live (`buoyPosition` adds the offset a call wrote).
   // The station's is the layout's centre and the port quaternion at the
-  // player's station angle; nothing ever writes to it.
+  // player's station angle, carried on its collider; nothing ever writes to it.
   const buoyOrient = buoyOrientation(player.flightTime);
-  const stationNow: HullPose | undefined =
-    layout !== undefined && unranked.some((c) => c.station)
-      ? stationPose(layout, player.stationAngle)
-      : undefined;
   const positionOf = (c: Collider): Vec3 => {
-    if (c.station && stationNow !== undefined) return stationNow.position;
+    if (c.stationPose !== undefined) return c.stationPose.position;
     if (c.buoy !== undefined && layout !== undefined) {
       return buoyPosition(world, layout, c.buoy);
     }
     return c.entity?.position ?? player.position;
   };
   const orientationOf = (c: Collider): Quat => {
-    if (c.station && stationNow !== undefined) return stationNow.orientation;
+    if (c.stationPose !== undefined) return c.stationPose.orientation;
     if (c.buoy !== undefined) return buoyOrient;
     return c.entity?.orientation ?? player.orientation;
   };
@@ -708,7 +706,7 @@ export function resolveCollisions(
   const velocityOf = (c: Collider): Vec3 => {
     // The station is at rest: its roll adds no tangential velocity
     // (`ShipEntity.m:11058-11061` reads the main station's zero `velocity`).
-    if (c.station) return ZERO_VEC;
+    if (c.stationPose !== undefined) return ZERO_VEC;
     // A buoy has no engine speed: its total velocity is its drift.
     if (c.buoy !== undefined) return world.buoys[c.buoy].velocity;
     const forward = rotate(orientationOf(c), LOCAL_FORWARD);
@@ -728,7 +726,7 @@ export function resolveCollisions(
     );
   };
   const energyOf = (c: Collider): number => {
-    if (c.station) return world.staticHealth.station;
+    if (c.stationPose !== undefined) return world.staticHealth.station;
     if (c.buoy !== undefined) return world.staticHealth[c.buoy];
     return c.entity?.energy ?? combat?.energy ?? 0;
   };
@@ -739,7 +737,7 @@ export function resolveCollisions(
   // apply to the station as `self` (`:11140-11141`) is dropped here too, a
   // recorded divergence (the station is a layout constant).
   const addVelocity = (c: Collider, dv: Vec3): void => {
-    if (c.station || isZeroVec(dv)) return;
+    if (c.stationPose !== undefined || isZeroVec(dv)) return;
     if (c.buoy !== undefined) {
       const buoy = world.buoys[c.buoy];
       buoy.velocity = boundVec(add(buoy.velocity, dv), MAX_ENTITY_VELOCITY);
@@ -753,7 +751,7 @@ export function resolveCollisions(
     }
   };
   const addPosition = (c: Collider, dp: Vec3): void => {
-    if (c.station || isZeroVec(dp)) return;
+    if (c.stationPose !== undefined || isZeroVec(dp)) return;
     if (c.buoy !== undefined) {
       const buoy = world.buoys[c.buoy];
       buoy.offset = boundVec(add(buoy.offset, dp), MAX_BUOY_OFFSET);
@@ -816,14 +814,15 @@ export function resolveCollisions(
       // as self; the station is the prime of every pair it is in
       // (`CollisionRegion.m:327-340` tests it first); a detached subentity on
       // either side takes no part (PD-01).
-      const aFirst = ca.station
-        ? true
-        : cb.station
-          ? false
-          : compareZOrder(
-              { id: ca.id, position: pa, radius: ra },
-              { id: cb.id, position: pb, radius: cb.hull.collisionRadius },
-            ) < 0;
+      const aFirst =
+        ca.stationPose !== undefined
+          ? true
+          : cb.stationPose !== undefined
+            ? false
+            : compareZOrder(
+                { id: ca.id, position: pa, radius: ra },
+                { id: cb.id, position: pb, radius: cb.hull.collisionRadius },
+              ) < 0;
       const self = aFirst ? a : b;
       const other = aFirst ? b : a;
       const cs = ranked[self];
@@ -831,7 +830,7 @@ export function resolveCollisions(
       if (cs === undefined || co === undefined) continue;
       // The docking corridor exempts the other body before any octree test
       // (`CollisionRegion.m:314-321, 326-338`): no narrow test, no contact.
-      if (cs.station && isInDockingCorridor(co)) continue;
+      if (cs.stationPose !== undefined && isInDockingCorridor(co)) continue;
       narrowTests += 1;
       const part = doOctreesCollide(
         cs.hull,
@@ -914,7 +913,7 @@ export function resolveCollisions(
     // main station takes none (`StationEntity.m:1165-1170`): no record
     // targets it, and the other body's record names it as the source, so the
     // ledger credits nobody (`normaliseKiller`: the station is no store ship).
-    if (response.applied1 && !cs.station) {
+    if (response.applied1 && cs.stationPose === undefined) {
       records.push({
         kind: "scrape",
         target: cs.id,
@@ -923,7 +922,7 @@ export function resolveCollisions(
         sourcePosition: { ...otherPosition },
       });
     }
-    if (response.applied2 && !co.station) {
+    if (response.applied2 && co.stationPose === undefined) {
       const target =
         buoySub !== undefined && response.dam2Receiver === "other"
           ? buoySubentityTargetOf(buoySub).id
