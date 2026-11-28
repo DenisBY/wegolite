@@ -22,12 +22,12 @@ import { describe, expect, it } from "vitest";
 import { STATION_KINDS } from "../../../src/content/stations.js";
 import type { StationKind } from "../../../src/content/stations.js";
 import { PLAYER_HULL_KEY } from "../../../src/sim/combat/aim.js";
+import { PLAYER_MASS_KG } from "../../../src/sim/combat/constants.js";
 import {
   doOctreesCollide,
   resolveCollisions,
   stationContactByOctree,
 } from "../../../src/sim/combat/collide.js";
-import type { HullTable } from "../../../src/sim/combat/hit.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -35,7 +35,6 @@ import {
   shipIsInDockingCorridor,
   slotTwistedForShip,
 } from "../../../src/sim/dock/corridor.js";
-import type { DockGeometry } from "../../../src/sim/dock/geometry.js";
 import { portFrame } from "../../../src/sim/dock/port-frame.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
@@ -44,9 +43,11 @@ import type { FlightState } from "../../../src/sim/flight/state.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import {
+  add,
   identity,
   length,
   quatFromUnitVectors,
+  rotate,
   scale,
   sub,
   vec,
@@ -56,6 +57,7 @@ import { statsFor } from "../../../src/sim/npc/stats.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
+import { MAX_ENTITY_VELOCITY } from "../../../src/sim/world/limits.js";
 import { SHIP_DRIFT_THRUST_FACTOR } from "../../../src/sim/world/drift.js";
 import {
   MAIN_STATION_ID,
@@ -63,8 +65,7 @@ import {
   PLAYER_ID,
 } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
-import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
-import type { SystemLayout } from "../../../src/sim/world/layout.js";
+import { compareZOrder } from "../../../src/sim/world/sorted-lists.js";
 import { stationPose } from "../../../src/sim/world/statics.js";
 import {
   createWorld,
@@ -78,11 +79,7 @@ import {
   FIXTURE_POD,
   debrisFixtureWithBoxes,
 } from "../../helpers/debris-fixture.js";
-import {
-  laveDockGeometry,
-  placeShipInPortFrame,
-} from "../../helpers/dock-pose.js";
-import { stationHullTable } from "../../helpers/hull-table.js";
+import { placeShipInPortFrame } from "../../helpers/dock-pose.js";
 import {
   alongFromStation,
   firstContactDistance as firstContact,
@@ -90,7 +87,12 @@ import {
 } from "../../helpers/station-contact.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
-import { dockGeometryOf, stationSpecOf } from "../../helpers/stations.js";
+import {
+  SCENES,
+  playerInFlight as playerAt,
+  sceneOptions as options,
+} from "../../helpers/station-scene.js";
+import type { Scene } from "../../helpers/station-scene.js";
 
 const fixture = laveFixture();
 const { config } = fixture;
@@ -112,82 +114,7 @@ function ramDamage(mass: number, closingSpeed: number): number {
 
 const DEBRIS = debrisFixtureWithBoxes();
 
-/** One station kind's scene: its layout, hull table and dock geometry. */
-interface Scene {
-  readonly kind: StationKind;
-  readonly layout: SystemLayout;
-  readonly hulls: HullTable;
-  readonly dock: DockGeometry;
-}
-
-function sceneOf(kind: StationKind): Scene {
-  return {
-    kind,
-    layout:
-      kind === "coriolis"
-        ? fixture.layout
-        : deriveSystemLayout(
-            { ...fixture.system, station: kind },
-            stationSpecOf(kind),
-          ),
-    hulls: stationHullTable(kind),
-    dock: kind === "coriolis" ? laveDockGeometry() : dockGeometryOf(kind),
-  };
-}
-
-const SCENES: Record<StationKind, Scene> = {
-  coriolis: sceneOf("coriolis"),
-  dodecahedron: sceneOf("dodecahedron"),
-  icosahedron: sceneOf("icosahedron"),
-};
 const LAVE = SCENES.coriolis;
-
-/** The app's options: hulls with the station, the flight table, debris, the dock. */
-function options(
-  scene: Scene,
-  withDock = true,
-  hulls: HullTable = scene.hulls,
-): StepOptions {
-  return {
-    npcFlight: NPC_FLIGHT,
-    ...(withDock ? { dock: scene.dock } : {}),
-    combat: {
-      mounts: DEFAULT_LASER_MOUNTS,
-      hulls,
-      debris: DEBRIS,
-      collisions: true,
-    },
-  };
-}
-
-/** A player launched, skipped to flight, at `position` at rest, facing -Z. */
-function playerAt(
-  scene: Scene,
-  position: Vec3,
-  orientation: Quat = identity(),
-): FlightState {
-  const state = initFlightState(scene.layout);
-  stepFlight(
-    state,
-    scene.layout,
-    config,
-    ZERO_INTENT,
-    [{ kind: "launch" }],
-    DT,
-  );
-  stepFlight(
-    state,
-    scene.layout,
-    config,
-    ZERO_INTENT,
-    [{ kind: "skipLaunch" }],
-    DT,
-  );
-  state.position = position;
-  state.orientation = orientation;
-  state.speed = 0;
-  return state;
-}
 
 /** The station-contact helpers, bound to a scene's layout. */
 function sideDirection(scene: Scene, stationAngle: number): Vec3 {
@@ -1037,10 +964,12 @@ function playerRam(scene: Scene, speed: number): Ram {
   };
 }
 
-/** What a ram run saw: every event and the tick of the first contact. */
+/** What a ram run saw: every event, the first contact's tick and the pose before it. */
 interface RamRun {
   readonly events: SimEvent[];
   readonly contactTick: number;
+  /** The player's position, orientation and speed before the contact tick. */
+  readonly before: { position: Vec3; orientation: Quat; speed: number };
 }
 
 /**
@@ -1056,7 +985,19 @@ function runRam(
 ): RamRun {
   const events: SimEvent[] = [];
   let contactTick = -1;
+  let before = {
+    position: ram.player.position,
+    orientation: ram.player.orientation,
+    speed: ram.player.speed,
+  };
   for (let tick = 0; tick < maxTicks; tick += 1) {
+    if (contactTick < 0) {
+      before = {
+        position: { ...ram.player.position },
+        orientation: ram.player.orientation,
+        speed: ram.player.speed,
+      };
+    }
     const made = stepSim(
       ram.player,
       ram.world,
@@ -1083,7 +1024,7 @@ function runRam(
     }
     if (contactTick >= 0 && tick - contactTick >= after) break;
   }
-  return { events, contactTick };
+  return { events, contactTick, before };
 }
 
 function bounces(events: readonly SimEvent[]): SimEvent[] {
@@ -1179,4 +1120,240 @@ describe("the player rams the Coriolis hull with hulls loaded (tracer, D-04, D-0
     expect(ram.combat.fwdShield).toBe(FORWARD_SHIELD);
     expect(ram.combat.energy).toBe(PLAYER_BANK);
   });
+});
+
+describe("the station is the prime of every pair it is in (research Pitfall 3, owner decision 2026-11-20)", () => {
+  const scene = LAVE;
+  const { layout } = scene;
+  // Wegolite's +z axis: Oolite's z is Wegolite's -z, so a body on this side of
+  // the station comes before it in Oolite's z list once it is further than
+  // r_station - r_body along it (`Entity.m:247`, `CollisionRegion.m:341-343`).
+  const dir = vec(0, 0, 1);
+  const stationHull = scene.hulls.get(layout.stationKey);
+  const anacondaHull = scene.hulls.get("anaconda");
+  if (stationHull === undefined || anacondaHull === undefined) {
+    throw new Error("a hull is missing from the table");
+  }
+  // 7 m past the z-order threshold: the Anaconda is first in the z list.
+  const distance =
+    stationHull.collisionRadius - anacondaHull.collisionRadius + 7;
+  const bodyPose = {
+    position: along(scene, dir, distance),
+    orientation: identity(),
+  };
+
+  it("at this pose the z order would make the Anaconda the prime, and the octree test is not symmetric", () => {
+    const stationBody = {
+      id: MAIN_STATION_ID,
+      position: layout.station.position,
+      radius: stationHull.collisionRadius,
+    };
+    const anaconda = {
+      id: 1000 as EntityId,
+      position: bodyPose.position,
+      radius: anacondaHull.collisionRadius,
+    };
+    // The plain z order puts the Anaconda first ...
+    expect(compareZOrder(anaconda, stationBody)).toBeLessThan(0);
+    // ... and as the prime it touches the station here, where the station as
+    // the prime does not: the onset moves with the prime.
+    const station = stationPose(layout, 0);
+    expect(
+      doOctreesCollide(anacondaHull, bodyPose, stationHull, station),
+    ).not.toBeNull();
+    expect(
+      doOctreesCollide(stationHull, station, anacondaHull, bodyPose),
+    ).toBeNull();
+  });
+
+  /** The player far away, the station at the angle the poses above use. */
+  function farPlayerAtAngleZero(): FlightState {
+    const player = playerFar(scene, sideDirection(scene, 0), false);
+    player.stationAngle = 0;
+    return player;
+  }
+
+  it("the stage tests the pair with the station as the prime, so the Anaconda makes no contact here", () => {
+    const world = createWorld(7);
+    const anaconda = spawnShip(
+      scene,
+      world,
+      bodyPose.position,
+      vec(0, 0, 0),
+      "anaconda",
+      PYTHON_ENERGY,
+    );
+    const { records, stats } = resolveCollisions(
+      world,
+      farPlayerAtAngleZero(),
+      createPlayerCombatState(),
+      options(scene),
+      layout,
+    );
+    // The pair is tested (the spheres overlap, the Anaconda is not exempt) ...
+    expect(stats.narrowTests).toBeGreaterThanOrEqual(1);
+    // ... and, the station being the prime, the octrees do not meet.
+    expect(stats.contacts).toBe(0);
+    expect(records).toEqual([]);
+    expect(entityOf(world, anaconda).velocity).toEqual(vec(0, 0, 0));
+  });
+
+  it("closer in, where the station as the prime does touch, the same Anaconda is hit", () => {
+    const stationPrimeReach = (() => {
+      const station = stationPose(layout, 0);
+      for (let d = distance; d > 0; d -= 0.1) {
+        const touched = doOctreesCollide(stationHull, station, anacondaHull, {
+          position: along(scene, dir, d),
+          orientation: identity(),
+        });
+        if (touched !== null) return d;
+      }
+      throw new Error("the Anaconda never touches the station along +z");
+    })();
+    const world = createWorld(7);
+    spawnShip(
+      scene,
+      world,
+      along(scene, dir, stationPrimeReach - 0.2),
+      scale(dir, -3),
+      "anaconda",
+      PYTHON_ENERGY,
+    );
+    const { stats } = resolveCollisions(
+      world,
+      farPlayerAtAngleZero(),
+      createPlayerCombatState(),
+      options(scene),
+      layout,
+    );
+    expect(stats.contacts).toBe(1);
+  });
+});
+
+describe.each(STATION_KINDS)(
+  "%s: the player's ram at the hull side",
+  (kind: StationKind) => {
+    const scene = SCENES[kind];
+    /** The closing speed that empties the forward shield and the bank. */
+    const LETHAL = Math.sqrt(
+      ((FORWARD_SHIELD + PLAYER_BANK) * 50_000_000) / KIND_MASS[kind],
+    );
+
+    it("the lethal speed is the formula's (6.10, 4.59 and 4.82 m/s at the three kinds)", () => {
+      const expected = { coriolis: 6.1, dodecahedron: 4.59, icosahedron: 4.82 };
+      expect(LETHAL).toBeCloseTo(expected[kind], 2);
+    });
+
+    it("survives at 0.95 x the lethal speed and dies at 1.05 x, the death naming this station", () => {
+      const survivor = playerRam(scene, 0.95 * LETHAL);
+      const survived = runRam(scene, survivor, options(scene), 3);
+      expect(survived.contactTick).toBeGreaterThanOrEqual(0);
+      expect(survivor.player.mode).toBe("inFlight");
+      expect(
+        survived.events.filter((event) => event.kind === "playerDestroyed"),
+      ).toEqual([]);
+
+      const victim = playerRam(scene, 1.05 * LETHAL);
+      const died = runRam(scene, victim, options(scene));
+      expect(died.contactTick).toBeGreaterThanOrEqual(0);
+      expect(victim.player.mode).toBe("dead");
+      const deaths = died.events.filter(
+        (event) => event.kind === "playerDestroyed",
+      );
+      expect(deaths).toEqual([
+        expect.objectContaining({
+          cause: { damage: "scrape", culprit: scene.layout.stationKey },
+        }),
+      ]);
+      expect(bounces(died.events)).toEqual([]);
+    });
+
+    it("a survivor's rebound is collideWithShip's, as the independent oracle computes it from the pre-contact state", () => {
+      const speed = 3;
+      const ram = playerRam(scene, speed);
+      const { before, contactTick } = runRam(scene, ram, options(scene));
+      expect(contactTick).toBeGreaterThanOrEqual(0);
+      expect(ram.player.mode).toBe("inFlight");
+      // The flight step moves the ship along its nose by `speed x DT` before the
+      // stage runs; there is no drift or impulse yet.
+      const forward = rotate(before.orientation, vec(0, 0, -1));
+      const stageAt = add(before.position, scale(forward, before.speed * DT));
+      // The player is ranked first (it is the nearest body to itself), so its
+      // own call runs: the player is `self`, the station the other body. The
+      // rebound is dv1 (the quirk real Oolite showed in plan 22.2-01).
+      const expected = collideWithShipReference({
+        dt: DT,
+        self: {
+          position: tuple(stageAt),
+          velocity: floatTuple(scale(forward, before.speed)),
+          mass: Math.fround(PLAYER_MASS_KG),
+          energy: PLAYER_BANK,
+          destroyable: true,
+        },
+        other: {
+          position: tuple(scene.layout.station.position),
+          velocity: [0, 0, 0],
+          mass: Math.fround(KIND_MASS[kind]),
+          energy: Math.fround(25000),
+          destroyable: false,
+          isSubentityOf: null,
+        },
+      });
+      expect(expected.outcome).toBe("collided");
+      // The player's drift was zero, so the drift is the change itself.
+      expect(ram.player.drift.x).toBeCloseTo(expected.dv1[0], 9);
+      expect(ram.player.drift.y).toBeCloseTo(expected.dv1[1], 9);
+      expect(ram.player.drift.z).toBeCloseTo(expected.dv1[2], 9);
+      expect(ram.player.position.x).toBeCloseTo(stageAt.x + expected.dp1[0], 9);
+      expect(ram.player.position.y).toBeCloseTo(stageAt.y + expected.dp1[1], 9);
+      expect(ram.player.position.z).toBeCloseTo(stageAt.z + expected.dp1[2], 9);
+      // The rebound leaves the station and stays finite and bounded (T-22.2-15).
+      expect(alongDir(ram.player.drift, ram.dir)).toBeGreaterThan(0);
+      expect(length(ram.player.drift)).toBeLessThan(MAX_ENTITY_VELOCITY);
+    });
+  },
+);
+
+describe("the launch takes no damage (A3, Oolite's launching exemption)", () => {
+  it.each(STATION_KINDS)(
+    "%s: from the launch command until the ship is 2 km out there is no hit, no bounce and no death",
+    (kind) => {
+      const scene = SCENES[kind];
+      const player = initFlightState(scene.layout);
+      const combat = createPlayerCombatState();
+      const world = createWorld(7);
+      const events: SimEvent[] = [];
+      const fullThrottle = { ...ZERO_INTENT, speed: 1 };
+      let sawLaunchComplete = false;
+      let reached = false;
+      for (let tick = 0; tick < 12_000 && !reached; tick += 1) {
+        const made = stepSim(
+          player,
+          world,
+          scene.layout,
+          config,
+          fullThrottle,
+          tick === 0 ? [{ kind: "launch" }] : [],
+          DT,
+          options(scene),
+          combat,
+        );
+        events.push(...made);
+        sawLaunchComplete ||= made.some(
+          (event) => event.kind === "launchComplete",
+        );
+        reached =
+          length(sub(player.position, scene.layout.station.position)) > 2000;
+      }
+      expect(sawLaunchComplete).toBe(true);
+      expect(reached).toBe(true);
+      expect(player.mode).toBe("inFlight");
+      expect(hits(events).filter((hit) => hit.target === PLAYER_ID)).toEqual(
+        [],
+      );
+      expect(bounces(events)).toEqual([]);
+      expect(combat.fwdShield).toBe(FORWARD_SHIELD);
+      expect(combat.energy).toBe(PLAYER_BANK);
+    },
+  );
 });
