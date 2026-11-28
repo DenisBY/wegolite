@@ -53,3 +53,15 @@ the 4 x r pair trigger to 2 x (r1 + r2), which matters when the radii differ.
    and amend the PROJECT.md PD-08 row and FIDELITY's prefilter row.
 
 The guard fails, naming this todo, as soon as the prefilter's scope changes.
+
+## Completed
+
+Plan 22.2-04 (AI-15): `runProximityPass` builds the chains on every pass with a
+steered ship and gates the station, buoy, player and ship-ship pairs with
+`chainsPair`. `tests/guards/collision-chain-scope.test.ts` is deleted; the
+PROJECT.md PD-08 row and FIDELITY E-69 and E-143 are amended. Every Phase 14
+suite held. The remote 20-seed run is 21 of 21 with unmoved totals
+(stationArrivals 40, interceptArrivals 40, fleeArrivals 40,
+avoidCollisionEntries 23, attackTicksNearPlayer 61,662, stuckWindowsEvaluated
+175, frozenWindowsEvaluated 293). One pin moved: the epoch 202 ship-ship contacts
+of `collision-traffic.scenario.test.ts`, 10 to 11 (consensus-approved).
