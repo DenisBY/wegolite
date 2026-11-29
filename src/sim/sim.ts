@@ -110,7 +110,7 @@ export function stepSim(
     dt,
     options,
     ships,
-    stationOctree,
+    { stationOctree },
   );
   const flightEvents = [...events];
   // The slot's band damage (DOCK-09, D-05): one record per band tick, read
