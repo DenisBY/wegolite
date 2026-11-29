@@ -6,10 +6,10 @@ current_phase: "22.3"
 current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
 status: planning
 stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
-last_updated: "2026-11-28T20:20:31.640Z"
+last_updated: "2026-11-29T11:09:36.186Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 22.2 complete, transitioned to Phase 22.3
-state_head: fd6f2939450d84cd19ecc8652a1327ffd0dd17e3
+state_head: 3dc8aac00f38bb57690e96366bcf704d57fe8309
 progress:
   total_phases: 9
   completed_phases: 4
