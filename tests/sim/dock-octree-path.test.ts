@@ -332,3 +332,137 @@ describe.each(STATION_KINDS)("%s: the path follows the hulls", (kind) => {
     },
   );
 });
+
+/**
+ * One tick shape of the owner check: what `stepSim` is given. The collision
+ * stage owns the player's station contact exactly when the stage holds the
+ * player and the station as a pair, and the box is then off; the box owns it
+ * otherwise. Four places decide this (`stepSim`'s `stationOctree`, the
+ * `collisions` and `hulls` gate of `resolveShots`, and the player and station
+ * rows of `gatherColliders`), so a drift between them lets the player pass
+ * through the station (no answer) or hit it twice (both answer).
+ */
+interface TickShape {
+  readonly name: string;
+  readonly owner: "stage" | "box";
+  readonly world: boolean;
+  readonly combat: boolean;
+  readonly options: (scene: Scene) => StepOptions;
+}
+
+const TICK_SHAPES: readonly TickShape[] = [
+  {
+    name: "both hulls, a world and a combat state",
+    owner: "stage",
+    world: true,
+    combat: true,
+    options: (scene) => sceneOptions(scene),
+  },
+  {
+    name: "no combat state",
+    owner: "box",
+    world: true,
+    combat: false,
+    options: (scene) => sceneOptions(scene),
+  },
+  {
+    name: "no world",
+    owner: "box",
+    world: false,
+    combat: true,
+    options: (scene) => sceneOptions(scene),
+  },
+  {
+    name: "collisions off",
+    owner: "box",
+    world: true,
+    combat: true,
+    options: (scene) => {
+      const base = sceneOptions(scene);
+      const combat = base.combat;
+      if (combat === undefined) throw new Error("no combat options");
+      return { ...base, combat: { ...combat, collisions: false } };
+    },
+  },
+  {
+    name: "no station hull",
+    owner: "box",
+    world: true,
+    combat: true,
+    options: (scene) => withoutHull(scene, scene.layout.stationKey),
+  },
+  {
+    name: "no player hull",
+    owner: "box",
+    world: true,
+    combat: true,
+    options: (scene) => withoutHull(scene, PLAYER_HULL_KEY),
+  },
+];
+
+/** One tick of `shape` from `at`: what answered the player's contact. */
+function answersOf(
+  scene: Scene,
+  shape: TickShape,
+  at: PortPose,
+): { readonly bounces: number; readonly stationHits: number } {
+  const flight = flightAt(scene, at);
+  const events = stepSim(
+    flight.player,
+    shape.world ? flight.world : undefined,
+    scene.layout,
+    SCENE_CONFIG,
+    ZERO_INTENT,
+    [],
+    DT,
+    shape.options(scene),
+    shape.combat ? flight.combat : undefined,
+  );
+  return {
+    bounces: countOf(events, "bounce"),
+    stationHits: stationHitsOnPlayer(events),
+  };
+}
+
+/**
+ * The first pose of a sweep along the dock axis, at the straddling roll,
+ * where the stage answers with both hulls loaded and the box answers with
+ * collisions off: a contact both owners would take, so the shapes can be told
+ * apart by who answered.
+ */
+function contestedPose(scene: Scene): PortPose {
+  const stage = TICK_SHAPES[0];
+  const box = TICK_SHAPES[3];
+  if (stage === undefined || box === undefined) throw new Error("no shapes");
+  const roll = straddleRoll(scene);
+  for (let past = -40; past <= 60; past += 1) {
+    const at = pose(scene, past, roll, 0, 10);
+    if (
+      answersOf(scene, stage, at).stationHits === 1 &&
+      answersOf(scene, box, at).bounces === 1
+    ) {
+      return at;
+    }
+  }
+  throw new Error(`no pose at the ${scene.kind} station that both owners take`);
+}
+
+describe.each(STATION_KINDS)(
+  "%s: the player's station contact has exactly one owner",
+  (kind: StationKind) => {
+    const scene = SCENES[kind];
+
+    it.each(TICK_SHAPES)(
+      "with $name the $owner answers a contact both would take, and nothing else does",
+      (shape) => {
+        const at = contestedPose(scene);
+        const answers = answersOf(scene, shape, at);
+        expect(answers).toEqual(
+          shape.owner === "stage"
+            ? { bounces: 0, stationHits: 1 }
+            : { bounces: 1, stationHits: 0 },
+        );
+      },
+    );
+  },
+);
