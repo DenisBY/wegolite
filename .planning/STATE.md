@@ -4,16 +4,16 @@ milestone: v2.4
 milestone_name: Pirates and Police
 current_phase: "22.3"
 current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
-status: planning
+status: executing
 stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
-last_updated: "2026-11-29T12:05:04.950Z"
+last_updated: "2026-11-29T14:10:17.798Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 22.2 complete, transitioned to Phase 22.3
-state_head: 1ac9600d4fb92f55f87487097efeb46d170802be
+state_head: 90b1c59f94a3525b75f2012b2bb1ad1633135d28
 progress:
   total_phases: 9
   completed_phases: 4
-  total_plans: 56
+  total_plans: 69
   completed_plans: 56
   percent: 44
 ---
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 
 ## Current Position
 
-Phase: 22.3 — Scene visual fidelity: tone mapping, sun-colour lighting and station flashers
+Phase: 22.3 (Scene visual fidelity: tone mapping, sun-colour lighting and station flashers) — READY TO EXECUTE
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-11-28 — Phase 22.2 complete, transitioned to Phase 22.3
 
 
