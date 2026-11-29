@@ -79,6 +79,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   whose station data fails to download no longer says "Save could not be
   loaded", as if the save were damaged. The save screen now reads "Station data
   could not be loaded — reload the page" and the cause is logged to the console.
+- A station's hull data is fetched again after a failed download. Before, one
+  dropped download left the station without collisions and laser hits until the
+  page was reloaded; now the next Load or arrival tries again.
 
 ## [0.8.2] - 2026-11-25
 
