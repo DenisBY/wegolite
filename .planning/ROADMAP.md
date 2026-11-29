@@ -450,8 +450,8 @@ Plans:
 - [ ] 22.3-14-PLAN.md — Wave 1: a test-hook calibration card for browser readings (Node equal to the browser), and the HDR-buffer route measured in a throwaway worktree: functional checks, counters, synchronised cost with interleaved arms (WORLD-22)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 22.3-05-PLAN.md — Wave 2: Oolite's light, ambient and output chain modelled with the card's real BRDF; the three tone curves scored on Oolite's own HDR input by a rule voted in advance (the gap of Wegolite's equations reported apart); the exact specular card; the layering table and the output architecture decided, with no stop on either route (WORLD-22, WORLD-23, WORLD-24)
-- [ ] 22.3-06-PLAN.md — Wave 2: each station's flashers drawn in one instanced draw, tone-mapped with Oolite's raw tint, wave, fade and view offset, valid on either output route, measured inside the budget; E-214 amended; the station-flashers todo closed (WORLD-26)
+- [ ] 22.3-05-PLAN.md — Wave 2: Oolite's light, ambient and output chain modelled with the card's real BRDF; the three tone curves scored on Oolite's own HDR input by a rule voted in advance (the gap of Wegolite's equations reported apart); the exact specular card; the layering table and the output architecture decided, with no stop on either route; every outcome printed as a decision record the SUMMARY holds verbatim (WORLD-22, WORLD-23, WORLD-24)
+- [ ] 22.3-06-PLAN.md — Wave 2: each station's flashers drawn in one instanced draw, tone-mapped with Oolite's raw tint, wave, fade and view offset, valid on either output route, measured inside the budget; E-214 amended (WORLD-26)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 22.3-07-PLAN.md — Wave 3: Oolite's ACESFilm with highlightsFixLMT and pow(1/2.2) as the custom tone map (one chunk for both output routes); DISPLAY_SUN_INTENSITY = pi x 3.75 x 2.484; emission on the 2.484 pre-exposure for every loaded hull, traffic and debris included; the calibration card read equal to Node; the calibrated-LDR helpers and tripwire replaced; the decision, the starfield and the hull diffuse term recorded (WORLD-22)
@@ -473,7 +473,7 @@ Plans:
 - [ ] 22.3-12-PLAN.md — Wave 8: the dust's colour from source (0.5 x sun_color + 0.5 per system, the ambient in shadow) with Oolite's sunlit test, checked against the capture (WORLD-27)
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 22.3-13-PLAN.md — Wave 9: the phase gate on the remote (verify-full), the deploy hold checked, Firefox and frame cost recorded, the Phase 22.1 D-C record closed, the validation map (all six)
+- [ ] 22.3-13-PLAN.md — Wave 9: the phase gate on the remote (verify-full), the deploy hold checked, Firefox and frame cost recorded, the Phase 22.1 D-C record and its station-flashers todo closed, the validation map (all six)
 
 - No `src/sim/**` change is planned, so the frozen 20-seed run is not due (plan 22.3-13 checks the diff); remote `verify` runs after every browser-facing plan
 - Interim deploy hold: main is not pushed from the phase's first execution commit until plan 22.3-13's gate passes (Pages deploys on every green `verify` on main); plan 22.3-04 records it and installs a local pre-push guard, plan 22.3-13 checks it by ancestry and removes the guard; the phase is pushed once
