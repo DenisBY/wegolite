@@ -339,7 +339,7 @@ export interface SessionRuntime {
    * (quick task 261117-u3m). The frame loop adds its frame delta while docked;
    * the render driver adds this to the flight time to make the message rows'
    * clock, because the ship's flight time stands still while docked
-   * (`src/sim/flight/step.ts:362-370`) and Oolite counts the rows down on
+   * (`src/sim/flight/step.ts:374-382`) and Oolite counts the rows down on
    * every screen, docked ones included (`Universe.m:4735-4736`, `4810-4827`).
    */
   dockedMessageSeconds: number;
