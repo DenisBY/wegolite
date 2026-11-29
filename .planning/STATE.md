@@ -6,10 +6,10 @@ current_phase: "22.3"
 current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
 status: planning
 stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
-last_updated: "2026-11-29T11:09:36.186Z"
+last_updated: "2026-11-29T12:05:04.950Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 22.2 complete, transitioned to Phase 22.3
-state_head: 3dc8aac00f38bb57690e96366bcf704d57fe8309
+state_head: 1ac9600d4fb92f55f87487097efeb46d170802be
 progress:
   total_phases: 9
   completed_phases: 4
@@ -754,6 +754,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 74 | Keep agent skills in .claude/skills (ignored) and copy them into worktrees via .worktreeinclude; agent_skills paths moved | 2026-11-27 | ac80a494 | — |
 | 261128-jxi | Per-test 30 s bound for the populateSystemWorld totality property (flaky under full-suite load; three-model consensus) | 2026-11-28 | 1929b758 | [261128-jxi-per-test-timeout-for-the-populatesystemw](./quick/261128-jxi-per-test-timeout-for-the-populatesystemw/) |
 | 261128-jxj | Record the inert Galactic Hyperdrive and ANA in FIDELITY (D15), tripwire damaged-equipment-in-use | 2026-11-28 | 128d24c4 | [261128-jxj-record-the-inert-galactic-hyperdrive-and](./quick/261128-jxj-record-the-inert-galactic-hyperdrive-and/) |
+| 77 | Extend Phase 22.3 scope: ambient per Oolite, planet/atmosphere sun colour, Oolite ACES candidate, dust colour, planning constraints | 2026-11-29 | 1ac9600d | — |
 
 ### Roadmap Evolution
 
