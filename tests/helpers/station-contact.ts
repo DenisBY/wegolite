@@ -14,7 +14,7 @@ import type { HullTable } from "../../src/sim/combat/hit.js";
 import { doOctreesCollide } from "../../src/sim/combat/collide.js";
 import { portFrame } from "../../src/sim/dock/port-frame.js";
 import { add, identity, scale } from "../../src/sim/math.js";
-import type { Vec3 } from "../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../src/sim/math.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
 import { stationPose } from "../../src/sim/world/statics.js";
 
@@ -40,8 +40,8 @@ export function alongFromStation(
 
 /**
  * The largest distance from the station's centre along `dir`, in 0.1 m steps,
- * at which a body of `specKey` at the identity orientation touches the
- * station's octree (the station as the prime, at `stationAngle`).
+ * at which a body of `specKey` at `orientation` (the identity by default)
+ * touches the station's octree (the station as the prime, at `stationAngle`).
  */
 export function firstContactDistance(
   layout: SystemLayout,
@@ -49,6 +49,7 @@ export function firstContactDistance(
   specKey: string,
   dir: Vec3,
   stationAngle: number,
+  orientation: Quat = identity(),
 ): number {
   const stationHull = hulls.get(layout.stationKey);
   const bodyHull = hulls.get(specKey);
@@ -60,7 +61,7 @@ export function firstContactDistance(
   for (let d = start; d > 0; d -= 0.1) {
     const contact = doOctreesCollide(stationHull, pose, bodyHull, {
       position: alongFromStation(layout, dir, d),
-      orientation: identity(),
+      orientation,
     });
     if (contact !== null) return d;
   }

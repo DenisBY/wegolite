@@ -56,6 +56,7 @@ import {
 } from "../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../src/sim/math.js";
 import { getProbe, waitForReady } from "./helpers/probe.js";
+import { HULL_SIDE_CONTACT, RAM_RUN_UP } from "./helpers/ram-contact.js";
 import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound for a probe wait (the SwiftShader loop is slow). */
@@ -87,13 +88,10 @@ const ENTRY_CHUNK_TICKS = 4;
 const ENTRY_BOUND_TICKS = 1200;
 
 /**
- * The distance from the Coriolis' centre along the port's right axis at which
- * the player's hull (nose to the centre) first touches the station's octree at
- * station angle 0, in metres (the stage's own contact test, measured 2026-11-28).
+ * The ram starts `RAM_RUN_UP` metres outside `HULL_SIDE_CONTACT` (both from
+ * `./helpers/ram-contact.ts`, where a unit test pins the contact distance to
+ * the hull data) and closes at `RAM_SPEED`.
  */
-const HULL_SIDE_CONTACT = 535.07;
-/** The run-up of the ram: outside the contact, closed at `RAM_SPEED`. */
-const RAM_RUN_UP = 10;
 const RAM_SPEED = 3;
 const RAM_CHUNK_TICKS = 20;
 /** The run-up takes about 3 s; this bounds the loop. */
