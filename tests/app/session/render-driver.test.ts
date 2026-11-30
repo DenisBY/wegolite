@@ -83,6 +83,7 @@ import {
 import type { Vec3 } from "../../../src/sim/math.js";
 import { length } from "../../../src/sim/math.js";
 import { engageTorus } from "../../../src/sim/flight/torus.js";
+import { createDust } from "../../../src/render/bodies/dust.js";
 import type { DustFrame } from "../../../src/render/bodies/dust.js";
 import { NO_ENTITY, STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
 import { buoyPosition } from "../../../src/sim/world/statics.js";
@@ -1907,6 +1908,40 @@ describe("renderFrame dead scene (D-01)", () => {
     const { h } = dying(7);
     h.driver.renderFrame(0);
     expect(h.renders).toHaveLength(1);
+  });
+
+  it("draws the same dust on a paused redraw as on the last live frame, in both forms (todo 2026-11-24)", () => {
+    for (const hyperspeed of [false, true]) {
+      const { h, scene } = dying();
+      revive(h);
+      const dust = createDust();
+      Object.assign(scene, { dust });
+      const alive = h.ctx.core.state as FlightState;
+      // Far from every body, so the line form runs at a real torus factor.
+      alive.position = add(
+        layout.planet.position,
+        scale(sub(layout.planet.position, layout.sun.position), 0.5),
+      );
+      alive.speed = hyperspeed ? config.maxSpeed * 40 : config.maxSpeed;
+      h.ctx.core.previousPose = poseOf(alive);
+      h.ctx.core.currentPose = h.ctx.core.previousPose;
+      h.ctx.core.previousCameraWorld = sub(alive.position, vec(0, 0, 7));
+      h.driver.renderFrame(0);
+      const visible = hyperspeed ? dust.lines : dust.points;
+      expect(visible.visible).toBe(true);
+      const copy = () => ({
+        positions: Array.from(visible.geometry.getAttribute("position").array),
+        colours: Array.from(visible.geometry.getAttribute("color").array),
+      });
+      const live = copy();
+      // Paused: the sim does not advance; the loop skips one draw and the
+      // redraw gate draws the next.
+      h.ctx.runtime.paused = true;
+      h.driver.renderFrame(0, false);
+      h.driver.renderFrame(0);
+      expect(visible.visible).toBe(true);
+      expect(copy()).toEqual(live);
+    }
   });
 });
 

@@ -22,6 +22,7 @@ import {
   DUST_DEFAULT_COUNT,
   DUST_MAX_COUNT,
   dustFadeFor,
+  dustLineIntensity,
   dustPointSize,
   wrapDustCoordinate,
 } from "../../src/render/bodies/dust.js";
@@ -317,5 +318,200 @@ describe("dust points in ordinary flight (DustEntity.m:282-286)", () => {
       expect(material.depthWrite).toBe(false);
       expect(material.transparent).toBe(true);
     }
+  });
+});
+
+/** Both ends of mote 0's line segment. */
+function segmentOf(dust: Dust): { head: Vec3; tail: Vec3 } {
+  const positions = dust.lines.geometry.getAttribute("position");
+  return {
+    head: vec(positions.getX(0), positions.getY(0), positions.getZ(0)),
+    tail: vec(positions.getX(1), positions.getY(1), positions.getZ(1)),
+  };
+}
+
+/** Copies of the visible child's position and colour buffers. */
+function snapshot(dust: Dust): { positions: number[]; colours: number[] } {
+  const child = dust.lines.visible ? dust.lines : dust.points;
+  return {
+    positions: Array.from(child.geometry.getAttribute("position").array),
+    colours: Array.from(child.geometry.getAttribute("color").array),
+  };
+}
+
+describe("dust warp lines at hyperspeed (DustEntity.m:246-249, 288-294)", () => {
+  it("draws lines and hides the points above the maximum speed", () => {
+    const dust = createDust();
+    dust.update(
+      vec(0, 0, -3),
+      frameFor({ atHyperspeed: true, velocity: vec(0, 0, -11_200) }),
+    );
+    expect(dust.lines).toBeInstanceOf(THREE.LineSegments);
+    expect(dust.lines.visible).toBe(true);
+    expect(dust.points.visible).toBe(false);
+    expect(dust.lines.geometry.drawRange.count).toBe(1_200);
+    expect(dust.lines.geometry.getAttribute("position").count).toBe(1_200);
+  });
+
+  it("runs each line from the mote to the mote minus velocity / factor: 350 m at factor 32", () => {
+    const dust = createDust();
+    placeMote(
+      dust,
+      vec(10, -20, -300),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(0, 0, -11_200),
+        hyperspeedFactor: 32,
+      }),
+    );
+    const { head, tail } = segmentOf(dust);
+    expect(head).toEqual(vec(10, -20, -300));
+    expect(tail.x).toBeCloseTo(10, 4);
+    expect(tail.y).toBeCloseTo(-20, 4);
+    expect(tail.z).toBeCloseTo(50, 4);
+  });
+
+  it("keeps a maximum-speed-long line at factor 1024", () => {
+    const dust = createDust();
+    placeMote(
+      dust,
+      vec(0, 0, -300),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(0, 0, -358_400),
+        hyperspeedFactor: 1_024,
+      }),
+    );
+    const { head, tail } = segmentOf(dust);
+    expect(tail.z - head.z).toBeCloseTo(350, 4);
+    expect(tail.x).toBe(head.x);
+    expect(tail.y).toBe(head.y);
+  });
+
+  it("fades each end of a line by its own clip position", () => {
+    const dust = createDust();
+    // Head 300 m ahead, tail 1000 m further out along -z.
+    placeMote(
+      dust,
+      vec(0, 0, -300),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(0, 0, 32_000),
+        hyperspeedFactor: 32,
+      }),
+    );
+    const intensity = dustLineIntensity(1920);
+    const head = rgbaOf(dust.lines, 0);
+    const tail = rgbaOf(dust.lines, 1);
+    expect(head.a).toBeCloseTo(intensity, 6);
+    expect(head.b).toBeCloseTo(DUST_COLOUR.b * intensity, 6);
+    expect(tail.a).toBe(0);
+    expect(tail.b).toBe(0);
+  });
+
+  it("carries Oolite's line width times intensity on one pixel", () => {
+    // Oolite draws 1 px at 0.5, 1 px at 0.8, 2 px at 0.6 and 3 px at 0.8.
+    expect(dustLineIntensity(800)).toBe(0.5);
+    expect(dustLineIntensity(1280)).toBe(0.8);
+    expect(dustLineIntensity(1920)).toBe(1);
+    expect(dustLineIntensity(3840)).toBe(1);
+    expect(dustLineIntensity(0)).toBe(0);
+    expect(dustLineIntensity(Number.NaN)).toBe(0);
+
+    const dust = createDust();
+    placeMote(
+      dust,
+      vec(0, 0, -axisDistanceForClipLength(750)),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(0, 0, -100),
+        drawingBufferWidthPx: 1280,
+      }),
+    );
+    expect(rgbaOf(dust.lines, 0).a).toBeCloseTo(0.5 * 0.8, 5);
+  });
+
+  it("writes only finite values for a non-finite velocity, factor or view width", () => {
+    const dust = createDust();
+    for (const frame of [
+      frameFor({ atHyperspeed: true, velocity: vec(Number.NaN, 1, -500) }),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(Infinity, -Infinity, -500),
+      }),
+      frameFor({ atHyperspeed: true, hyperspeedFactor: Number.NaN }),
+      frameFor({ atHyperspeed: true, hyperspeedFactor: 0 }),
+      frameFor({ atHyperspeed: true, drawingBufferWidthPx: Infinity }),
+      frameFor({ drawingBufferWidthPx: Number.NaN, pixelRatio: Number.NaN }),
+    ]) {
+      dust.update(vec(Number.NaN, 5, Infinity), frame);
+      for (const child of [dust.points, dust.lines]) {
+        for (const name of ["position", "color"]) {
+          for (const value of child.geometry.getAttribute(name).array) {
+            expect(Number.isFinite(value)).toBe(true);
+          }
+        }
+      }
+      expect(Number.isFinite(dust.points.material.size)).toBe(true);
+    }
+  });
+
+  it("counts a factor below 1 as 1 and a non-finite velocity component as 0", () => {
+    const dust = createDust();
+    placeMote(
+      dust,
+      vec(0, 0, -300),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(Number.NaN, 0, -40),
+        hyperspeedFactor: 0.25,
+      }),
+    );
+    const { tail } = segmentOf(dust);
+    expect(tail.x).toBe(0);
+    expect(tail.z).toBeCloseTo(-260, 4);
+  });
+});
+
+describe("dust still frames (todo 2026-11-24-dust-streaks-while-paused)", () => {
+  it("leaves the points unchanged on a repeated still frame", () => {
+    const dust = createDust();
+    const frame = frameFor({ velocity: vec(0, 0, -350) });
+    dust.update(vec(0, 0, -5), frame);
+    const before = snapshot(dust);
+    dust.update(vec(0, 0, 0), frame);
+    dust.update(vec(0, 0, 0), frame);
+    expect(dust.points.visible).toBe(true);
+    expect(snapshot(dust)).toEqual(before);
+  });
+
+  it("leaves the lines unchanged on a repeated still frame, along the motion", () => {
+    const dust = createDust();
+    const frame = frameFor({
+      atHyperspeed: true,
+      velocity: vec(0, 0, -11_200),
+    });
+    dust.update(vec(0, 0, -500), frame);
+    const before = snapshot(dust);
+    dust.update(vec(0, 0, 0), frame);
+    dust.update(vec(0, 0, 0), frame);
+    expect(dust.lines.visible).toBe(true);
+    expect(snapshot(dust)).toEqual(before);
+    // Every line lies along the velocity: no random-axis streaks.
+    const positions = dust.lines.geometry.getAttribute("position");
+    for (let mote = 0; mote < dust.count; mote += 1) {
+      expect(positions.getX(2 * mote + 1)).toBe(positions.getX(2 * mote));
+      expect(positions.getY(2 * mote + 1)).toBe(positions.getY(2 * mote));
+      expect(
+        positions.getZ(2 * mote + 1) - positions.getZ(2 * mote),
+      ).toBeCloseTo(350, 2);
+    }
+  });
+
+  it("draws still points, not streaks, with zero motion and a zero delta", () => {
+    const dust = createDust();
+    dust.update(vec(0, 0, 0), frameFor({ velocity: vec(0, 0, 0) }));
+    expect(dust.points.visible).toBe(true);
+    expect(dust.lines.visible).toBe(false);
   });
 });
