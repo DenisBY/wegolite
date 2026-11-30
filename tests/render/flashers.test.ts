@@ -16,7 +16,10 @@ import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 
-import { readFlasherList } from "../../src/render/bodies/flashers.js";
+import {
+  hasFlasherList,
+  readFlasherList,
+} from "../../src/render/bodies/flashers.js";
 
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK_TYPE = 0x4e4f534a;
@@ -72,5 +75,90 @@ describe("readFlasherList on the committed station models", () => {
       brightFraction: 0.5,
       colors: [[1, 1, 0.25]],
     });
+  });
+});
+
+const LABEL = "coriolis station model";
+const KEY = "coriolis-station";
+
+/** A light that passes every check, as the build writes one. */
+const VALID_LIGHT = {
+  position: [0, 110, -475],
+  size: 10,
+  frequency: 1,
+  phase: -0.5,
+  brightFraction: 0.5,
+  colors: [[1, 1, 0.25]],
+};
+
+function gltfWithFlashers(flashers: unknown): GLTF {
+  return gltfWithExtras({ oolite: { flashers } });
+}
+
+describe("readFlasherList refusals", () => {
+  it.each([
+    ["no oolite.flashers in the scene extras", gltfWithExtras({})],
+    [
+      "a list under another key only",
+      gltfWithFlashers({ "dodecahedron-station": [VALID_LIGHT] }),
+    ],
+    ["an empty list", gltfWithFlashers({ [KEY]: [] })],
+  ])("throws by name for %s", (_label, gltf) => {
+    expect(() => readFlasherList(gltf, KEY, LABEL)).toThrow(
+      new Error(
+        'Wegolite: the coriolis station model carries no flasher lights for "coriolis-station".',
+      ),
+    );
+  });
+
+  it("throws by name for 33 lights, one more than MAX_FLASHERS", () => {
+    const gltf = gltfWithFlashers({
+      [KEY]: Array.from({ length: 33 }, () => VALID_LIGHT),
+    });
+    expect(() => readFlasherList(gltf, KEY, LABEL)).toThrow(
+      new Error(
+        'Wegolite: the coriolis station model carries 33 flasher lights for "coriolis-station", more than 32.',
+      ),
+    );
+  });
+
+  it("accepts exactly 32 valid lights", () => {
+    const gltf = gltfWithFlashers({
+      [KEY]: Array.from({ length: 32 }, () => VALID_LIGHT),
+    });
+    expect(readFlasherList(gltf, KEY, LABEL)).toHaveLength(32);
+  });
+
+  it.each([
+    ["a size of 0", { size: 0 }],
+    ["a NaN phase", { phase: Number.NaN }],
+    ["a bright fraction of 0", { brightFraction: 0 }],
+    ["a bright fraction of 1", { brightFraction: 1 }],
+    ["an empty colour list", { colors: [] }],
+    ["a colour of two components", { colors: [[1, 1]] }],
+  ])("throws by name for %s", (_label, fields) => {
+    const gltf = gltfWithFlashers({
+      [KEY]: [VALID_LIGHT, { ...VALID_LIGHT, ...fields }],
+    });
+    expect(() => readFlasherList(gltf, KEY, LABEL)).toThrow(
+      new Error(
+        'Wegolite: flasher 1 of "coriolis-station" in the coriolis station model is malformed.',
+      ),
+    );
+  });
+});
+
+describe("hasFlasherList", () => {
+  it("is false for scene extras without the key", () => {
+    expect(hasFlasherList(gltfWithExtras({}), KEY)).toBe(false);
+    expect(
+      hasFlasherList(gltfWithFlashers({ "dodecahedron-station": [] }), KEY),
+    ).toBe(false);
+  });
+
+  it("is true for a present but malformed list, which the reader refuses", () => {
+    const gltf = gltfWithFlashers({ [KEY]: [{ size: 0 }] });
+    expect(hasFlasherList(gltf, KEY)).toBe(true);
+    expect(() => readFlasherList(gltf, KEY, LABEL)).toThrow(/malformed/);
   });
 });

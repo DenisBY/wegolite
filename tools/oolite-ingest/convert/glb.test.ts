@@ -1863,6 +1863,174 @@ const CORIOLIS_FLASHERS = [
   stationLight([16, 0, -252], 0, HUE_60),
 ];
 
+/**
+ * The Dodecahedron template's 14 flashers, transcribed by hand from
+ * `third_party/oolite/Config/shipdata.plist` lines 1937-2048
+ * (`oolite_template_dodecahedron-station`), z negated.
+ */
+const DODECAHEDRON_FLASHERS = [
+  stationLight([101, 0, -535], -0.5, HUE_60),
+  stationLight([101, 0, -485], -0.6, HUE_75),
+  stationLight([101, 0, -435], -0.7, HUE_90),
+  stationLight([101, 0, -385], -0.8, HUE_105),
+  stationLight([101, 0, -335], -0.9, HUE_120),
+  stationLight([-101, 0, -535], -0.5, HUE_60),
+  stationLight([-101, 0, -485], -0.6, HUE_75),
+  stationLight([-101, 0, -435], -0.7, HUE_90),
+  stationLight([-101, 0, -385], -0.8, HUE_105),
+  stationLight([-101, 0, -335], -0.9, HUE_120),
+  stationLight([0, -16, -319], 0.5, HUE_60),
+  stationLight([0, 16, -319], 0.5, HUE_60),
+  stationLight([-16, 0, -319], 0, HUE_60),
+  stationLight([16, 0, -319], 0, HUE_60),
+];
+
+/**
+ * The Icosahedron template's 14 flashers, transcribed by hand from
+ * `third_party/oolite/Config/shipdata.plist` lines 2394-2505
+ * (`oolite_template_icosahedron-station`), z negated.
+ */
+const ICOSAHEDRON_FLASHERS = [
+  stationLight([0, 110, -615], -0.5, HUE_60),
+  stationLight([0, 110, -565], -0.6, HUE_75),
+  stationLight([0, 110, -515], -0.7, HUE_90),
+  stationLight([0, 110, -465], -0.8, HUE_105),
+  stationLight([0, 110, -415], -0.9, HUE_120),
+  stationLight([0, -110, -615], -0.5, HUE_60),
+  stationLight([0, -110, -565], -0.6, HUE_75),
+  stationLight([0, -110, -515], -0.7, HUE_90),
+  stationLight([0, -110, -465], -0.8, HUE_105),
+  stationLight([0, -110, -415], -0.9, HUE_120),
+  stationLight([0, -16, -400], 0.5, HUE_60),
+  stationLight([0, 16, -400], 0.5, HUE_60),
+  stationLight([-16, 0, -400], 0, HUE_60),
+  stationLight([16, 0, -400], 0, HUE_60),
+];
+
+/** Each committed station GLB, its ship key and its hand table. */
+const STATION_FLASHER_TABLES = [
+  ["coriolis.glb", "coriolis-station", CORIOLIS_FLASHERS],
+  ["dodecahedron.glb", "dodecahedron-station", DODECAHEDRON_FLASHERS],
+  ["icosahedron.glb", "icosahedron-station", ICOSAHEDRON_FLASHERS],
+] as const;
+
+/** A one-flasher entry built on the buoy's record, with `fields` authored. */
+function oneFlasherEntry(fields: Readonly<Record<string, unknown>>): ShipEntry {
+  const buoy = shipEntry("buoy");
+  return {
+    key: "test-flasher",
+    shipDef: {
+      ...buoy.shipDef,
+      subentities: [
+        {
+          type: "flasher",
+          position: [1, 2, 3],
+          color: { hue: 240 },
+          ...fields,
+        },
+      ],
+    },
+  };
+}
+
+/** The entry with its flasher subentities removed. */
+function withoutFlashers(entry: ShipEntry): ShipEntry {
+  return {
+    key: entry.key,
+    shipDef: {
+      ...entry.shipDef,
+      subentities: entry.shipDef.subentities.filter(
+        (subentity) => subentity.type !== "flasher",
+      ),
+    },
+  };
+}
+
+describe("the station flasher tables (Phase 22.3, WORLD-26)", () => {
+  it.each(STATION_FLASHER_TABLES)(
+    "the committed %s carries its template's 14 flashers under %s, light by light",
+    (file, shipKey, table) => {
+      const { json } = readChunks(readRepoBytes(`public/models/${file}`));
+      const flashers = json.scenes[0]?.extras?.oolite?.flashers;
+      expect(Object.keys(flashers ?? {})).toEqual([shipKey]);
+      expect(table).toHaveLength(14);
+      const list = flashers?.[shipKey];
+      expect(Array.isArray(list) ? list : []).toHaveLength(14);
+      table.forEach((light, index) => {
+        expect(
+          Array.isArray(list) ? list[index] : undefined,
+          `${file} flasher ${String(index)}`,
+        ).toEqual(light);
+      });
+    },
+  );
+});
+
+describe("the converter's flasher refusals (Phase 22.3)", () => {
+  it.each([
+    ["a zero size", { size: 0 }],
+    ["a negative size", { size: -4 }],
+    ["a non-finite size", { size: Number.POSITIVE_INFINITY }],
+    ["a bright fraction of 0", { bright_fraction: 0 }],
+    ["a bright fraction of 1", { bright_fraction: 1 }],
+    ["a bright fraction above 1", { bright_fraction: 1.5 }],
+    ["a non-finite bright fraction", { bright_fraction: Number.NaN }],
+  ])("fails the build by name for %s", (_label, fields) => {
+    expect(() => flasherLights(oneFlasherEntry(fields))).toThrow(ContentError);
+    expect(() => flasherLights(oneFlasherEntry(fields))).toThrow(
+      /"test-flasher"/,
+    );
+  });
+
+  it("accepts an authored size and a bright fraction inside (0, 1)", () => {
+    const [light] = flasherLights(
+      oneFlasherEntry({ size: 0.5, bright_fraction: 0.3 }),
+    );
+    expect(light?.size).toBe(0.5);
+    expect(light?.brightFraction).toBe(0.3);
+  });
+});
+
+describe("the main-station flasher rule (Phase 22.3)", () => {
+  /** Every mesh the Cobra and the three station builds read. */
+  function stationModels(): Record<string, ParsedMesh> {
+    const models: Record<string, ParsedMesh> = {};
+    const files = [
+      ...(MODEL_SOURCE_FILES["cobra3.glb"] ?? []),
+      ...STATION_BUILDS.flatMap((build) =>
+        build.parts.map((part) => part.model),
+      ),
+    ];
+    for (const file of files) models[file] = loadMesh(file);
+    return models;
+  }
+
+  it.each(STATION_BUILDS.map((build) => [build.shipKey, build] as const))(
+    "emitModels refuses %s when its root carries no flasher, naming the entry",
+    (shipKey, build) => {
+      const entries: Record<string, ShipEntry> = {};
+      for (const entry of catalogue.entries) {
+        entries[entry.key] = { key: entry.key, shipDef: entry.shipDef };
+      }
+      const root = build.parts[0];
+      if (root === undefined) throw new Error(`${shipKey} has no root part`);
+      entries[root.owner] = withoutFlashers(shipEntry(root.owner));
+
+      const run = () => emitModels(stationModels(), entries);
+      expect(run).toThrow(ContentError);
+      expect(run).toThrow(new RegExp(`"${shipKey}" carries no flasher`));
+    },
+  );
+
+  it("lets buildStationGlb write no flasher extras for a station without flashers", () => {
+    const parts = stationParts("coriolis").map((part, index) =>
+      index === 0 ? { ...part, entry: withoutFlashers(part.entry) } : part,
+    );
+    const { json } = readChunks(buildStationGlb(parts));
+    expect(json.scenes[0]?.extras).toBeUndefined();
+  });
+});
+
 describe("the station flashers (Phase 22.3, WORLD-26)", () => {
   it("compiles the Coriolis template's 14 flashers into the committed GLB's scene extras", () => {
     const { json } = readChunks(readRepoBytes("public/models/coriolis.glb"));
