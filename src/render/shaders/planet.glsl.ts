@@ -39,9 +39,24 @@
  * scalar band: each component of `uTerminatorThreshold` is the cosine of the
  * angle at which that channel reaches full light (`0.105, 0.18, 0.28` for
  * Lave), so red saturates before green and blue. That ordering produces the
- * warm edge, and the geometric terminator is 0% lit; the night side is the
- * authored ambient added outside the day factor through Oolite's
- * `(0.8, 0.8, 1.0)` tint.
+ * warm edge, and the geometric terminator is 0% lit; the night side is
+ * Oolite's ambient colour (`sceneLightingFor`, the ships' ambient) added
+ * outside the day factor through Oolite's `(0.8, 0.8, 1.0)` tint.
+ *
+ * The light is the ships' light (Phase 22.3, WORLD-25): the sun's diffuse
+ * colour `uSunDiffuse` times Oolite's radiance `PLANET_LIGHT_RADIANCE` (3.75)
+ * under the terminator, plus the ambient colour `uAmbientColour`, all times
+ * Oolite's pre-exposure `PLANET_PREEXPOSURE` (2.484)
+ * (`oolite-default-planet.fragment:32-33, 403-422`). Both constants are
+ * Oolite's own: under the decided output contract (Oolite's ACES tone map,
+ * `src/render/exposure.ts`) nothing stands in for them.
+ *
+ * The clouds are lit as Oolite lights its separate cloud layer
+ * (`oolite-default-clouds.fragment:44-50`): the raw cloud colour times
+ * `smoothstep(0.0, 0.2, NdotL)` alone, with no sun colour, radiance,
+ * pre-exposure or ambient, blended by the cloud alpha over the already lit
+ * ground. Here that blend is inside the one planet shader, before the tone map,
+ * so it happens in HDR on either output route.
  *
  * The per-pixel noise budget is 9 value-noise evaluations worst case: six for
  * the surface, one for each of the two sea-gated relief taps and one for the
@@ -53,6 +68,22 @@
  * time at `fps x 5/120`, so a slower shader starves the message-expiry test's
  * fixed wait (T-3-31, T-3-36).
  */
+
+/**
+ * Oolite's light-source radiance multiplier for the planet,
+ * `MULTIPLIER_LIGHTSRCRADIANCE` (`oolite-default-planet.fragment:32`): the
+ * sun's diffuse colour is multiplied by it before the terminator. Declared
+ * before the shader text, which interpolates it into a `#define` that both
+ * quality levels compile.
+ */
+export const PLANET_LIGHT_RADIANCE = 3.75;
+
+/**
+ * Oolite's pre-exposure multiplier for the planet, `MULTIPLIER_PREEXPOSURE`
+ * (`oolite-default-planet.fragment:33`), applied to the whole lit surface
+ * (`:421-422`) before the tone map.
+ */
+export const PLANET_PREEXPOSURE = 2.484;
 
 export const PLANET_VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -116,7 +147,10 @@ uniform float uCloudFraction;
 
 uniform float uCloudAlpha;
 uniform float uAirDensity;
-uniform float uAmbient;
+// The ships' light (src/render/lighting.ts, sceneLightingFor): the sun's
+// diffuse colour and Oolite's ambient colour, in working-space light units.
+uniform vec3 uSunDiffuse;
+uniform vec3 uAmbientColour;
 uniform vec3 uAmbientTint;
 uniform vec3 uTerminatorThreshold;
 uniform float uTime;
@@ -137,6 +171,12 @@ varying vec3 vViewDirW;
 #define SURFACE_OCTAVES 6
 #define RELIEF_OCTAVES 1
 #define CLOUD_OCTAVES 1
+
+// Oolite's planet light multipliers (oolite-default-planet.fragment:32-33):
+// MULTIPLIER_LIGHTSRCRADIANCE and MULTIPLIER_PREEXPOSURE. Shared by both
+// quality levels.
+#define PLANET_LIGHT_RADIANCE ${String(PLANET_LIGHT_RADIANCE)}
+#define PLANET_PREEXPOSURE ${String(PLANET_PREEXPOSURE)}
 
 // Deterministic 3D value noise: a hash of the lattice corner plus trilinear
 // interpolation. No texture lookups and no world-space coordinates.
@@ -334,7 +374,6 @@ void main() {
     uPolarCloudColor,
     smoothstep(0.33, 0.53, nearPole)
   );
-  vec3 color = mix(ground, cloudColor, cloud);
 
   // Day/night terminator. uSunDir is the sun direction rotated into object
   // space by the CPU, so NdotL must pair it with the object-space surface
@@ -343,11 +382,20 @@ void main() {
   // channel reaches full light (Oolite's own comment): red saturates first at
   // 0.105, green at 0.18 and blue last at 0.28. That ordering is the warm rim,
   // not a colour constant, and the geometric edge is 0% lit rather than the
-  // 50% a symmetric smoothstep gives. The night side is the authored ambient
-  // added outside the day factor, through Oolite's (0.8, 0.8, 1.0) tint.
+  // 50% a symmetric smoothstep gives. The night side is Oolite's ambient
+  // colour added outside the day factor, through Oolite's (0.8, 0.8, 1.0)
+  // tint (oolite-default-planet.fragment:415-419).
   float ndotl = dot(n, normalize(uSunDir));
   vec3 dayLight = smoothstep(vec3(0.0), uTerminatorThreshold, vec3(ndotl));
-  color *= dayLight + uAmbientTint * uAmbient;
+  vec3 color = ground;
+  color *= dayLight + uAmbientTint * uAmbientColour;
+  vec3 litGround = color;
+
+  // Oolite's cloud layer (oolite-default-clouds.fragment:44-50): the raw
+  // cloud colour under its own terminator smoothstep, with no sun colour, no
+  // radiance, no pre-exposure and no ambient, blended over the lit ground by
+  // the cloud alpha. Black on the night side, as in Oolite.
+  color = mix(litGround, cloudColor * smoothstep(0.0, 0.2, ndotl), cloud);
 
   // A thin air-colour rim, strongest at the limb and only on the lit side.
   float lit = max(dayLight.r, max(dayLight.g, dayLight.b));
@@ -398,23 +446,23 @@ const HIGH_CLOUD_CUT = `  float cloudRamp = clamp(
   float cloud = min(mix(0.05, 2.0, cloudRamp), 1.0) * uCloudAlpha;`;
 
 /** Standard's lighting: the terminator factor alone, with no sun-angle term. */
-const STANDARD_LIGHTING = "  color *= dayLight + uAmbientTint * uAmbient;";
+const STANDARD_LIGHTING =
+  "  color *= dayLight + uAmbientTint * uAmbientColour;";
 
 /**
- * High's lighting: Oolite's diffuse term under the terminator factor
- * (`oolite-default-planet.fragment`, `diffuseOrenNayar` and `main`).
+ * High's lighting: Oolite's planet lighting
+ * (`oolite-default-planet.fragment:355-422`, `diffuseOrenNayar` and `main`).
  *
- * Oolite multiplies the surface by an Oren-Nayar diffuse term (sun angle) and
- * only then by the per-channel terminator smoothstep. Standard has the
- * smoothstep alone, so its whole day side is equally bright up to the
- * terminator: the planet reads as a flat disc and the terminator's colour band
- * shows at full strength, where in Oolite it falls on an already dark zone.
- * The constants are Oolite's for a non-specular surface: gloss
- * `max(SPECULAR_FACTOR * 0.64, 0.2) = 0.2`, so roughness 0.8, A = 0.6701 and
- * B = 0.3945. `HIGH_ALBEDO` is Oolite's `ALBEDO_FACTOR`
- * (`OOPlanetTextureGenerator.m:35`). `HIGH_SUN_GAIN` is presentation tuning:
- * it stands in for Oolite's light radiance and exposure, which Wegolite's
- * untone-mapped output cannot reproduce.
+ * Oolite multiplies the surface by the sun's diffuse colour x 3.75 and an
+ * Oren-Nayar diffuse term (sun angle), then by the per-channel terminator
+ * smoothstep, adds the ambient colour through the `(0.8, 0.8, 1.0)` tint and
+ * multiplies the sum by the pre-exposure 2.484. The constants are Oolite's:
+ * `PLANET_LIGHT_RADIANCE` and `PLANET_PREEXPOSURE` (`:32-33`), and for a
+ * non-specular surface gloss `max(SPECULAR_FACTOR * 0.64, 0.2) = 0.2`, so
+ * roughness 0.8, A = 0.6701 and B = 0.3945. Oolite's `ALBEDO_FACTOR` is
+ * applied to the stored colours on the CPU (`PLANET_ALBEDO_FACTOR` in
+ * `src/render/bodies/planet.ts`), at both quality levels. Oolite's sea
+ * specular is not ported (FIDELITY E-238).
  */
 const HIGH_LIGHTING = `  vec3 sunW = normalize(mat3(modelMatrix) * normalize(uSunDir));
   vec3 eyeW = normalize(vViewDirW);
@@ -426,18 +474,12 @@ const HIGH_LIGHTING = `  vec3 sunW = normalize(mat3(modelMatrix) * normalize(uSu
       * sqrt(max((1.0 - ndotv * ndotv) * (1.0 - ndotl * ndotl), 0.0))
       / max(max(ndotl, ndotv), 0.001)
   );
-  color *= HIGH_ALBEDO
-    * (dayLight * diffuse * HIGH_SUN_GAIN + uAmbientTint * uAmbient);`;
+  color *= (dayLight * diffuse * uSunDiffuse * PLANET_LIGHT_RADIANCE
+    + uAmbientTint * uAmbientColour) * PLANET_PREEXPOSURE;`;
 
 /** Standard's own air rim; at High the atmosphere shell draws the rim. */
 const STANDARD_RIM = "  color += uAirColor * rim * uAirDensity * lit;";
 const HIGH_RIM = "  // High: the atmosphere shell draws the rim.";
-
-/** Oolite's `ALBEDO_FACTOR`: an overall darkening of the planet's colours. */
-export const HIGH_ALBEDO = 0.7;
-
-/** Sun gain under High's diffuse term. Presentation tuning. */
-export const HIGH_SUN_GAIN = 1.9;
 
 /** Half-width of High's cloud ramp, in units of the normalised cloud field. */
 export const HIGH_CLOUD_RAMP = 0.3;
@@ -447,7 +489,7 @@ export const HIGH_CLOUD_RAMP = 0.3;
  *
  * Five edits and nothing else: the relief and cloud octave `#define` lines,
  * the cloud cut (a soft alpha ramp instead of a narrow smoothstep), the
- * lighting (Oolite's diffuse term and albedo under the terminator factor) and
+ * lighting (Oolite's sun-angle diffuse term under the terminator factor) and
  * the air rim (left to the atmosphere shell). The surface field, the colour
  * bands and the terminator thresholds are the Standard shader's. `fbm` bounds its loop by `SURFACE_OCTAVES`, so a count above that
  * would be silently truncated; it is rejected here instead. Standard never
@@ -489,8 +531,6 @@ export function highPlanetFragmentShader(octaves: PlanetShaderOctaves): string {
       [
         `#define CLOUD_OCTAVES ${String(octaves.cloud)}`,
         `#define HIGH_CLOUD_RAMP ${HIGH_CLOUD_RAMP.toFixed(4)}`,
-        `#define HIGH_ALBEDO ${HIGH_ALBEDO.toFixed(4)}`,
-        `#define HIGH_SUN_GAIN ${HIGH_SUN_GAIN.toFixed(4)}`,
         // Three declares this for the vertex stage only; High's lighting needs
         // it to bring the object-space sun direction into world space.
         "uniform mat4 modelMatrix;",

@@ -208,12 +208,24 @@ describe("planet surface contract", () => {
   });
 
   it("paints the ice with polar_sea_color and the pale land with polar_land_color", () => {
-    const ice = uniformValue<THREE.Vector3>("uPolarSeaColor");
-    expect([
-      Math.round(linearToSrgb(ice.x) * 255),
-      Math.round(linearToSrgb(ice.y) * 255),
-      Math.round(linearToSrgb(ice.z) * 255),
-    ]).toEqual([253, 253, 253]);
+    // Oolite stores both colours with ALBEDO_FACTOR 0.7 on the authored
+    // component (OOPlanetTextureGenerator.m:153-164, 702), so each byte is
+    // round(0.7 x authored x 255), worked by hand from Lave's compiled record:
+    // polar_sea_color (0.9941016, 0.9932904, 0.9934303) x 0.7 x 255 =
+    // (177.45, 177.30, 177.33) -> (177, 177, 177);
+    // polar_land_color (0.934, 0.908817, 0.849174) x 0.7 x 255 =
+    // (166.72, 162.22, 151.58) -> (167, 162, 152).
+    const byteOf = (value: THREE.Vector3): number[] => [
+      Math.round(linearToSrgb(value.x) * 255),
+      Math.round(linearToSrgb(value.y) * 255),
+      Math.round(linearToSrgb(value.z) * 255),
+    ];
+    expect(byteOf(uniformValue<THREE.Vector3>("uPolarSeaColor"))).toEqual([
+      177, 177, 177,
+    ]);
+    expect(byteOf(uniformValue<THREE.Vector3>("uPolarLandColor"))).toEqual([
+      167, 162, 152,
+    ]);
 
     expect(PLANET_FRAGMENT_SHADER).toContain(
       "ground = mix(ground, uPolarSeaColor, ice)",
