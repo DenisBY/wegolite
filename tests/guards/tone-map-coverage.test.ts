@@ -339,7 +339,10 @@ function toneMapCoverage(files: readonly SourceFile[]): Coverage {
           `${at}: toneMapped is set to something other than the literal true; every material stays on the tone map (ROADMAP Planning constraint)`,
         );
       }
-      if (/\bonBeforeCompile\b/.test(line) && !ALLOWED_ON_BEFORE_COMPILE.has(path)) {
+      if (
+        /\bonBeforeCompile\b/.test(line) &&
+        !ALLOWED_ON_BEFORE_COMPILE.has(path)
+      ) {
         violations.push(
           `${at}: onBeforeCompile patches a program this guard cannot read; add the file to ALLOWED_ON_BEFORE_COMPILE only after review`,
         );
@@ -351,7 +354,9 @@ function toneMapCoverage(files: readonly SourceFile[]): Coverage {
       const open = match.index + match[0].length - 1;
       const close = closingBracket(source, open);
       const expression =
-        close < 0 ? undefined : fragmentExpression(source.slice(open + 1, close));
+        close < 0
+          ? undefined
+          : fragmentExpression(source.slice(open + 1, close));
       if (expression === undefined) {
         violations.push(
           `${at}: a shader material whose fragmentShader option the guard cannot find`,
@@ -403,12 +408,15 @@ const PROBE = "src/render/bodies/probe-material.ts";
  */
 function shaderProbe(
   fragment: string,
-  options: { readonly constructor?: string; readonly extraImport?: string } = {},
+  options: {
+    readonly materialClass?: string;
+    readonly extraImport?: string;
+  } = {},
 ): string {
   return [
     `import * as THREE from "three";${options.extraImport ?? ""}`,
     "export function probe(): unknown {",
-    `  return new ${options.constructor ?? "THREE.ShaderMaterial"}({`,
+    `  return new ${options.materialClass ?? "THREE.ShaderMaterial"}({`,
     '    vertexShader: "void main() {}",',
     `    fragmentShader: ${fragment},`,
     "  });",
@@ -460,7 +468,9 @@ describe("no material bypasses the tone-map function (guard)", () => {
     expect(tree.length).toBeGreaterThanOrEqual(100);
     const { violations, resolved } = toneMapCoverage(tree);
     expect(violations, violations.join("\n")).toEqual([]);
-    expect(resolved.length).toBeGreaterThanOrEqual(KNOWN_SHADER_MATERIALS.length);
+    expect(resolved.length).toBeGreaterThanOrEqual(
+      KNOWN_SHADER_MATERIALS.length,
+    );
     const files = resolved.map((material) => material.at.replace(/:\d+$/, ""));
     for (const known of KNOWN_SHADER_MATERIALS) expect(files).toContain(known);
     // The planet's conditional resolves both branches: Standard and the two
@@ -484,7 +494,9 @@ describe("no material bypasses the tone-map function (guard)", () => {
   ])("fails on %s", (_label, source) => {
     const { violations } = toneMapCoverage(withFile(tree, PROBE, source));
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatch(/^src\/render\/bodies\/probe-material\.ts:\d+: toneMapped/);
+    expect(violations[0]).toMatch(
+      /^src\/render\/bodies\/probe-material\.ts:\d+: toneMapped/,
+    );
   });
 
   it("passes a comparison with the literal true", () => {
@@ -549,9 +561,9 @@ describe("no material bypasses the tone-map function (guard)", () => {
   it.each([
     ["a named-import ShaderMaterial", "ShaderMaterial"],
     ["a RawShaderMaterial", "THREE.RawShaderMaterial"],
-  ])("sees %s without the chunks", (_label, constructor) => {
+  ])("sees %s without the chunks", (_label, materialClass) => {
     const { violations } = toneMapCoverage(
-      withFile(tree, PROBE, shaderProbe(fragmentOf(), { constructor })),
+      withFile(tree, PROBE, shaderProbe(fragmentOf(), { materialClass })),
     );
     expect(violations).toEqual([MISSING_CHUNKS]);
   });
