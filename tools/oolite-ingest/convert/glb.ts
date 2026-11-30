@@ -377,7 +377,11 @@ const TRIANGLES = 4;
 
 const TEXTURE_URI_PREFIX = "../textures/";
 const EMISSIVE_SUFFIX = "_emissive.png";
-/** The emissive mask of a per-hull atlas: a baked greyscale PNG, like the others. */
+/**
+ * The emissive atlas of a per-hull merge: a baked RGBA PNG (each source's mask
+ * times its emission tint, `atlas.ts`), never encoded to WebP, like the
+ * per-map emissive bakes.
+ */
 const EMISSIVE_ATLAS_PATTERN = /_emissive_atlas_[0-9a-f]{12}\.png$/;
 const WEBP_SUFFIX = ".webp";
 const WEBP_EXTENSION = "EXT_texture_webp";
@@ -1717,8 +1721,10 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
  *
  * Two hulls may produce the same file from different vendored inputs: the
  * texture variants of one model recolour the hull but keep its alpha, so their
- * emissive masks are pixel-identical (the Cobra Mk III, Mamba, Moray, Python
- * and Viper variants). The kept image then names the union of every
+ * emissive atlases are pixel-identical where every region carries the same
+ * mask and the same emission tint (the Cobra Mk III, Mamba and Python
+ * variants; since the tint bake of Phase 22.3 the Moray and Viper variants,
+ * whose tints differ, have atlases of their own). The kept image then names the union of every
  * producer's inputs, so no provenance is dropped. Two images that share a name
  * but differ in slot, size, channels or pixels cannot be one file, and fail
  * the build (TOOLS-IN-03).

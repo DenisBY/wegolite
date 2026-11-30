@@ -13,17 +13,17 @@
     {
       "bytes": 156156,
       "path": "public/models/anaconda-pirate.glb",
-      "sha256": "5b78060a8c5c9cc5f71a43626970faebea810170737fa7063887ba07f25f0a80"
+      "sha256": "7fcf9e0dbcf2898b0007df053747824707482be60c09ce565707d892966016ea"
     },
     {
       "bytes": 156128,
       "path": "public/models/anaconda.glb",
-      "sha256": "391fdd2b166d2562f7a6135ef5ac3a6d4f2d69cd52aec64113730107a271b4dc"
+      "sha256": "0213dcebbcdaa31b97dfe050e4c5932ac45c720c6cbd3a61c0004dea30630f5a"
     },
     {
       "bytes": 81360,
       "path": "public/models/asp.glb",
-      "sha256": "0490a3382d68fa58106193ea9964c62b9f3750a3f0253672c5f91bfee2246c2e"
+      "sha256": "6a787487fefc0a5accd8338639aec66560c3c1581acb060b5e92065e6b0710f6"
     },
     {
       "bytes": 19068,
@@ -33,22 +33,22 @@
     {
       "bytes": 140600,
       "path": "public/models/boa-mk2-pirate.glb",
-      "sha256": "49a8387266a130d1d28b3a4e8067d243813f386e16e91ad9c2dd757f6230626f"
+      "sha256": "8cd02e96e49f20c9807f0df06ae604c38396fc90cdeb9ef1ea897a65f1ee9f14"
     },
     {
       "bytes": 140576,
       "path": "public/models/boa-mk2.glb",
-      "sha256": "1b4e7dc9ce430dc08b1ecebda4ebcff538a2e4e4ee2f179e5c503f1c88eff6f3"
+      "sha256": "433fb9e4ee78cb7ffaf5d69ec1a177bb7f0e642062b99c4777f3243c20890b1f"
     },
     {
       "bytes": 121856,
       "path": "public/models/boa-pirate.glb",
-      "sha256": "ef4904bd6e162a4d310d2b97f9656a69ad2bae265a7a7540330eeb4d2dd30ab6"
+      "sha256": "913afcb92636a9747010256be0cd13173f7e45fc79bc8c37078c64ea7e2fedbe"
     },
     {
       "bytes": 121836,
       "path": "public/models/boa.glb",
-      "sha256": "8be732b2736528b1752288ec76505a509ffa72de95d540c35bbe13f0aa12cef5"
+      "sha256": "f97307ab4f98cc585e3b868d7d45f98b9c7439c0fb15c3090537ccebc50ed90a"
     },
     {
       "bytes": 297204,
@@ -58,17 +58,17 @@
     {
       "bytes": 119252,
       "path": "public/models/cobra3-alternate.glb",
-      "sha256": "7dc3fb4f443828e1b41bd33d5c71f7ce350ebe936d88b3d6e285c45fd26efb2b"
+      "sha256": "cc67779ff28aca3ed1eabe4d7cfc894d19df45e8ad55d11b0d9368213a6e5ff0"
     },
     {
       "bytes": 119252,
       "path": "public/models/cobra3-pirate.glb",
-      "sha256": "ce5e799c25c42daf3b5cff0374b5a90637bc5e8658441293de8e4ee27f16f5b6"
+      "sha256": "1f285641b043ef45b679df464d736169513c887a30ca8b2d23ccc688d04bd6ff"
     },
     {
       "bytes": 119236,
       "path": "public/models/cobra3-trader.glb",
-      "sha256": "f89c40369621e04a61c37db2a7664fa14061d13009584120fdc482314dce1bd1"
+      "sha256": "40a52387476842ac8f51b40109a6a725cf3354ee79ebb75ef93036c2bec0a12c"
     },
     {
       "bytes": 120128,
@@ -98,12 +98,12 @@
     {
       "bytes": 67936,
       "path": "public/models/ferdelance.glb",
-      "sha256": "cfaf878dae23adec174485d8389ece9ce51e3673c89a2b76e9fc822327b5b0b8"
+      "sha256": "8d2354ccb0ff063efab2cb904475945654d8259bafe5583ac9c292df556d5ff1"
     },
     {
       "bytes": 114504,
       "path": "public/models/gecko.glb",
-      "sha256": "b793ac73c640a160e30a2e18b469546518b70e7888b555694e6d8b8c42c85255"
+      "sha256": "080d1c2c76a697c814b81378ed9ff51a0458f6a8b8cd1e2cd2af2fca358dcd86"
     },
     {
       "bytes": 515448,
@@ -118,37 +118,37 @@
     {
       "bytes": 77356,
       "path": "public/models/mamba-escort.glb",
-      "sha256": "9bacfd11e887b035f8da710414c87b64eb126dadac90ad664a097779ef85f5c2"
+      "sha256": "2056ad7f544d75a1d5ca6943548544391b5c603e78324de360a38ee3bbd51d0e"
     },
     {
       "bytes": 77320,
       "path": "public/models/mamba.glb",
-      "sha256": "dfd01d2899a1039c0a74c4af96a6e323a4fce1541e44bb81f373a614363be541"
+      "sha256": "2a8740a3ac2073f54198f7b62beb14ccc39325960a74e3099a34c4eabcb81c07"
     },
     {
       "bytes": 103520,
       "path": "public/models/moray.glb",
-      "sha256": "d28b040a59fb12f77c28eb5cf9debc71060c3868ef910e4b560be6f0e01f129d"
+      "sha256": "4ded653ae03ef0f05753ea4616ccd3c7470e2692d9acf1d262e1718c4ee760f2"
     },
     {
       "bytes": 103508,
       "path": "public/models/moraymed.glb",
-      "sha256": "3a5fdfd1472e36aa8497bbc9690c7e0141066c3706ab0f310b3bc4c79d945ebf"
+      "sha256": "120b9bcb8b61641cc14e4faeefd474600322cda691d357618e545e6560d9cbbe"
     },
     {
       "bytes": 102480,
       "path": "public/models/python-blackdog.glb",
-      "sha256": "2797cda462a85e3d1c3f8777673e43a10d8e0cd285d8762d35050b7c74976d4b"
+      "sha256": "9e82840c911ea914bd92447ca76e2c8ff811da09b233f9b7e362750ce406dcec"
     },
     {
       "bytes": 133476,
       "path": "public/models/python-trader.glb",
-      "sha256": "a8a11f10fe2a091fa974b64ae2b1399f3ff7ff73db296136be83c000ffd9c303"
+      "sha256": "f8c9826011670be83ff537eecc35be8b1da67ca0d4f6e9aea197b59035a45f0f"
     },
     {
       "bytes": 102428,
       "path": "public/models/python.glb",
-      "sha256": "911a2e8728d5e81876968a32af964ae74b60a2a56a22890ea6d236c86d1d548d"
+      "sha256": "91f4ace663d93699c248add8dbbb2e282c4eeef615e9a82d57a7751859c63143"
     },
     {
       "bytes": 33940,
@@ -168,17 +168,17 @@
     {
       "bytes": 84464,
       "path": "public/models/viper-interceptor.glb",
-      "sha256": "351ceb9e4f19c028bde44f28d94253d5beb0b1571d685564681cf713fdb7344a"
+      "sha256": "1a06e361ec8b3d119973e52aa7b21399a789a3cc430b3c94622109d1850cbcd3"
     },
     {
       "bytes": 78100,
       "path": "public/models/viper-pursuit.glb",
-      "sha256": "c62ca63788f6c38d53115278a7fce29bb55b9ad9d4f234f6818a6a972a723e60"
+      "sha256": "c23cfc764f45e6ebe74b516e465f0b1b0b7de914133271d4478b257e9d38d287"
     },
     {
       "bytes": 78044,
       "path": "public/models/viper.glb",
-      "sha256": "ab9fd32550ee4d82f0691d6b235fd6d8a258e5d21ceaa19f042aeb84ef7e148f"
+      "sha256": "f78249f07916fb5c8285de880923160099d094fb3526ef9ecb717a301f8f4412"
     },
     {
       "bytes": 3216,
@@ -271,9 +271,9 @@
       "sha256": "8a84c12aad2d8d395beb26c557ff8995fbee130d7cf893fe1b4ed3ab745b0b01"
     },
     {
-      "bytes": 163361,
-      "path": "public/textures/oolite_anaconda_emissive_atlas_f98511a29160.png",
-      "sha256": "c9ac92f80c13d13f460d46ddfb76073035701c5de944c266b8759f276efa08f7"
+      "bytes": 349387,
+      "path": "public/textures/oolite_anaconda_emissive_atlas_b75568127da6.png",
+      "sha256": "6d9708921f3e4ee00088f56f8cddcc04594750c151a17d033251b14dea18f53a"
     },
     {
       "bytes": 217982,
@@ -296,9 +296,9 @@
       "sha256": "bcab112a2ddd48404f918c9c688eb121d18aab51e8ff10bea87af7dac1b96040"
     },
     {
-      "bytes": 89612,
-      "path": "public/textures/oolite_asp_emissive_atlas_79f786e8942a.png",
-      "sha256": "45d74788be5d061a3ff00795a439c7bd222d9ab85801ff9afda1dd3b7cbba2f6"
+      "bytes": 187948,
+      "path": "public/textures/oolite_asp_emissive_atlas_20343f3c680b.png",
+      "sha256": "4e4e2908b60097c46816eac5fc5f983d2bd496962498a2cc1afb24d81ac73716"
     },
     {
       "bytes": 270072,
@@ -336,9 +336,9 @@
       "sha256": "ba27fe3570ddcd479274fa493b224eb4d81821910fd6065609812d41174c2022"
     },
     {
-      "bytes": 83215,
-      "path": "public/textures/oolite_boa-mk2_emissive_atlas_05597b29a279.png",
-      "sha256": "7168857b95be07065bffb5f260649674eabeeed90ce7913f87da7e6f1c20d77f"
+      "bytes": 175069,
+      "path": "public/textures/oolite_boa-mk2_emissive_atlas_ff936e3471b2.png",
+      "sha256": "5e93070b54fd4563b37daf702972688be95ed137d1c535b0f6bcddcdafaeebdf"
     },
     {
       "bytes": 379744,
@@ -356,9 +356,9 @@
       "sha256": "a543d0c492acfc4346913038af79e24d4b7a3a4435707fafcb9e77ffcf4c5a03"
     },
     {
-      "bytes": 46761,
-      "path": "public/textures/oolite_boa_emissive_atlas_78f574bcb18f.png",
-      "sha256": "c03be0d4313628ed77644ef57d44375f13a6595273fa90848b70d0c11268127e"
+      "bytes": 126534,
+      "path": "public/textures/oolite_boa_emissive_atlas_d22753c9f1c7.png",
+      "sha256": "5332e0ee4eb03b13e6ee5469c2df30b43156e1d8912ce61e7b2110d5dd1d3466"
     },
     {
       "bytes": 504906,
@@ -426,9 +426,9 @@
       "sha256": "735152ef7fff4ffdb1b7f3ea367fe8dea1faf716c04ee8f613ebf64c29fd0ad1"
     },
     {
-      "bytes": 84905,
-      "path": "public/textures/oolite_cobra3_emissive_atlas_51d5f03c4f67.png",
-      "sha256": "4b4fe4ac9e20614ea5f1897f93d3eac964155bb0db58be340763f0e691bedb3a"
+      "bytes": 176339,
+      "path": "public/textures/oolite_cobra3_emissive_atlas_894f63163d8c.png",
+      "sha256": "f9c8e53af71cee0f182896dc8cbb3304f6db80d55c95be7e84b10628a684de88"
     },
     {
       "bytes": 241220,
@@ -631,9 +631,9 @@
       "sha256": "2758e329e8dc728c86121a49cd8c2583f1b9b4cdcecfcaa96f3b3e1f4decc2aa"
     },
     {
-      "bytes": 56901,
-      "path": "public/textures/oolite_ferdelance_emissive_atlas_68a5d5c0cf12.png",
-      "sha256": "fdb25342c572e860118ec557c982aae8d8a37fb6cb04d7e15b618d054617abd1"
+      "bytes": 129830,
+      "path": "public/textures/oolite_ferdelance_emissive_atlas_5ad3e875522a.png",
+      "sha256": "abbc5520748186a9b948545eb357000ffdc3824650e13aa60b657ae53001728d"
     },
     {
       "bytes": 140326,
@@ -651,9 +651,9 @@
       "sha256": "4186cf501b9cb8a4aaac54fbb4edc0d4289d505cfbdbfac4d32561ad56fcdbd1"
     },
     {
-      "bytes": 87983,
-      "path": "public/textures/oolite_gecko_emissive_atlas_8ac1a38dd770.png",
-      "sha256": "5c808d79a7b635a9fb8f12bb059f331cade0d469a87da88f6931f73b5d19fc9c"
+      "bytes": 187220,
+      "path": "public/textures/oolite_gecko_emissive_atlas_121dec750b97.png",
+      "sha256": "7daa0329614f915c9f7d9708d079c28aabb7f4d0b0bfe945c798614eb666140e"
     },
     {
       "bytes": 657462,
@@ -756,9 +756,9 @@
       "sha256": "e98ac587f9016cf5a94fcda53eab5990ae611362377ee1839b110e2e0d13dcd2"
     },
     {
-      "bytes": 74871,
-      "path": "public/textures/oolite_mamba_emissive_atlas_d277b762fd4d.png",
-      "sha256": "b988032bd880b9d64bb3bf7f603241b690ae3dee4f8f968903b7762edf878982"
+      "bytes": 164821,
+      "path": "public/textures/oolite_mamba_emissive_atlas_695c0ed82ab1.png",
+      "sha256": "212a91df884259cbb8b7bb709c34cf5b6e0cd47931f2848d7c6bea7a0f786981"
     },
     {
       "bytes": 300894,
@@ -786,9 +786,14 @@
       "sha256": "82b927f6d601bfa5185e527933e69c019d5fa3a1e49d97c15fb70f7aa78076f2"
     },
     {
-      "bytes": 60683,
-      "path": "public/textures/oolite_moray_emissive_atlas_48cfdaf4f627.png",
-      "sha256": "7123d7e5a7f7a271a724bc9e186d014c17d471c0f1581900c0c4756888161fc9"
+      "bytes": 138274,
+      "path": "public/textures/oolite_moray_emissive_atlas_5557bf6b82f5.png",
+      "sha256": "aa44791f7c2889e437163408acd0c633915f9bed9bc0d4a851074e050f1f8cde"
+    },
+    {
+      "bytes": 138592,
+      "path": "public/textures/oolite_moray_emissive_atlas_c507a5a76af0.png",
+      "sha256": "65239c3df9b443d9814d652624bfe8c518f4b0e2d343ceaf7549d5c2b48bea1d"
     },
     {
       "bytes": 126038,
@@ -816,9 +821,9 @@
       "sha256": "1b5defb70aa0772d7abbf914313ec9f1586ac98b096d7df0ea42899b6a35c414"
     },
     {
-      "bytes": 72350,
-      "path": "public/textures/oolite_python_emissive_atlas_03ef7965b380.png",
-      "sha256": "7e5978a6387230aa1bff43e01374053037a00ec417b87ed28497d7a2d0cdd029"
+      "bytes": 179826,
+      "path": "public/textures/oolite_python_emissive_atlas_ca015e36d961.png",
+      "sha256": "3f0adcaeefe995e9f2a3f71c3f6057ad3930a191e40d524d6b38d9f453c81854"
     },
     {
       "bytes": 1208932,
@@ -846,9 +851,9 @@
       "sha256": "5bc3fb878b7dfbfa9eebd31ac31c6a2e2b94c432f03852f55e8ab6dfe47a3813"
     },
     {
-      "bytes": 78540,
-      "path": "public/textures/oolite_python_trader_emissive_atlas_a0ee2113928c.png",
-      "sha256": "d467d994ef729a825c709c8eed603fdade614d30ac3fe0085dcdad02bc486c78"
+      "bytes": 184324,
+      "path": "public/textures/oolite_python_trader_emissive_atlas_d546e9c8553e.png",
+      "sha256": "b6e6eb991dbcf91722b10f3bc9935c517c368e422d61ce883a8548ff034e4e37"
     },
     {
       "bytes": 692172,
@@ -936,9 +941,14 @@
       "sha256": "18e657016b2934559be9a0c97b5c52d92fde0325eeeb8efb038692a34c324dce"
     },
     {
-      "bytes": 14738,
-      "path": "public/textures/oolite_viper_emissive_atlas_35c8e6a8d286.png",
-      "sha256": "3d04e15a8802793f797408c4cbcbd5fd8de74840304505ab7db45fe8b48dd68d"
+      "bytes": 60175,
+      "path": "public/textures/oolite_viper_emissive_atlas_2b0adf00925c.png",
+      "sha256": "f8c662854566115468b3a8387c66d330aa73c5ebac8dab045effebc256b0b8a4"
+    },
+    {
+      "bytes": 48193,
+      "path": "public/textures/oolite_viper_emissive_atlas_d838389d8875.png",
+      "sha256": "e7e62a51b9e836efffef3bf10dcb546a2f9e5b55a06445d6fc8a29aaebcc0488"
     },
     {
       "bytes": 163858,
@@ -946,9 +956,9 @@
       "sha256": "3e287a015a9872decb44e999f9fc533d5f7d41b75323ca07a348b8ca4cf1a172"
     },
     {
-      "bytes": 13576,
-      "path": "public/textures/oolite_viper_interceptor_emissive_atlas_9fc82acda37d.png",
-      "sha256": "48d5fe1d028bb0d2e2eb92eea668ab74d68d0c9c900c271e118759437f158906"
+      "bytes": 56566,
+      "path": "public/textures/oolite_viper_interceptor_emissive_atlas_43e02576e5f0.png",
+      "sha256": "afe0d5bd3a8a4473aa9b9c1989f25600e81b793a929712e94be0bc1554a9962a"
     },
     {
       "bytes": 61656,

@@ -33,6 +33,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   filmic curve: bright surfaces roll off smoothly instead of clipping to white,
   dark faces are darker, and the stars look a little dimmer, as in the
   original.
+- The lit windows and engine glows of NPC ships now take Oolite's glow colours
+  (each part's own emission colour, warm on the hull and cool on the engines of
+  ships such as the Viper and the Moray) instead of plain white.
 - The space dust now looks as in Oolite: fewer motes, spread through a larger
   space around the ship, drawn as small square points that fade out with
   distance, sized as Oolite sizes them on high-density screens too. Above top
