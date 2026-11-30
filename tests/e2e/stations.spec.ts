@@ -379,6 +379,8 @@ async function launchTwistAndManualDock(
   expect(docked.dock?.outcome).toBe("docked");
   expect(docked.world?.stationKind).toBe(facts.kind);
   expect(docked.world?.stationModel).toBe(facts.kind);
+  // The kind's 14 flashers are drawn as one attached batch (Phase 22.3).
+  expect(docked.world?.stationFlashers).toBe(14);
   expect(errors).toEqual([]);
 }
 
@@ -456,6 +458,7 @@ test.describe("each station type in the browser", () => {
     expect(docked.dock?.lastClockDelta).toBe(1200);
     expect(docked.world?.stationKind).toBe("icosahedron");
     expect(docked.world?.stationModel).toBe("icosahedron");
+    expect(docked.world?.stationFlashers).toBe(14);
     await expect(subtitleOf(page)).toHaveText(`${ZAONCE.name} · Docked`);
     expect(errors).toEqual([]);
   });

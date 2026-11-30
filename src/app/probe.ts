@@ -52,6 +52,13 @@ export interface WegoliteWorldProbe {
    */
   stationModel: StationKind | null;
   /**
+   * The instance count of the flasher batch attached to the scene's station
+   * body (`StationBody.flasherCount`, Phase 22.3): 14 for each stock kind, 0
+   * while the body is meshless or its GLB carries no list. The render's fact,
+   * like `stationModel`.
+   */
+  stationFlashers: number;
+  /**
    * The station's live orientation `[w, x, y, z]`: `layout.stationBaseQuat`
    * rolled about local +Z by the sim's station angle, the pose the render draws
    * (`portQuaternion`). A launch proof reads the slot's axes from it.
