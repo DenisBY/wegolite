@@ -41,6 +41,8 @@ import {
 } from "../../src/render/planet-noise.js";
 import {
   ATMOSPHERE_FRAGMENT_SHADER,
+  ATMOSPHERE_FRESNEL_GAIN,
+  ATMOSPHERE_LIGHT_RADIANCE,
   ATMOSPHERE_VERTEX_SHADER,
 } from "../../src/render/shaders/atmosphere.glsl.js";
 import {
@@ -48,6 +50,7 @@ import {
   PLANET_FRAGMENT_SHADER,
   PLANET_LIGHT_RADIANCE,
   PLANET_PREEXPOSURE,
+  STANDARD_DIFFUSE_FACTOR,
   highPlanetFragmentShader,
 } from "../../src/render/shaders/planet.glsl.js";
 import { createSystemScene } from "../../src/render/system-scene.js";
@@ -148,7 +151,20 @@ function undefinedMacros(text: string, names: readonly string[]): string[] {
 }
 
 /** The planet's Oolite light macros, checked wherever a text uses them. */
-const PLANET_MACROS = ["PLANET_LIGHT_RADIANCE", "PLANET_PREEXPOSURE"] as const;
+const PLANET_MACROS = [
+  "PLANET_LIGHT_RADIANCE",
+  "PLANET_PREEXPOSURE",
+  "STANDARD_DIFFUSE_FACTOR",
+] as const;
+
+/** Standard's lighting statement (Oolite's terms at the sub-solar value). */
+const STANDARD_LIGHTING_TEXT =
+  "  color *= (dayLight * STANDARD_DIFFUSE_FACTOR * uSunDiffuse * PLANET_LIGHT_RADIANCE + uAmbientTint * uAmbientColour) * PLANET_PREEXPOSURE;";
+
+/** Biramabi's authored air colour, raw (`airColorAsVector`). */
+const BIRAMABI_AIR: readonly [number, number, number] = [
+  0.509579, 0.553474, 0.878027,
+];
 
 function define(source: string, name: string): number {
   const matches = [
@@ -221,7 +237,7 @@ describe("the High planet shader variant", () => {
       "    uCloudThreshold + 0.02,",
       "    cloudField",
       "  ) * uCloudAlpha;",
-      "  color *= dayLight + uAmbientTint * uAmbientColour;",
+      STANDARD_LIGHTING_TEXT,
       "  color += uAirColor * rim * uAirDensity * lit;",
     ]);
     // Oolite's diffuse term sits under the terminator factor, with the sun's
@@ -426,10 +442,15 @@ describe("the planet lit by Oolite's terms (WORLD-25)", () => {
       expect(undeclaredUniforms(text), label).toEqual([]);
       expect(undefinedMacros(text, PLANET_MACROS), label).toEqual([]);
     }
-    // The High text uses both macros, so the macro check is not vacuous.
+    // Every macro is used by Standard or High, so the check is not vacuous.
     const high = highPlanetFragmentShader({ relief: 1, cloud: 1 });
     for (const name of PLANET_MACROS) {
-      expect(high.split(name).length - 1).toBeGreaterThanOrEqual(2);
+      const usedSomewhere = [PLANET_FRAGMENT_SHADER, high].some((text) =>
+        text
+          .split("\n")
+          .some((line) => line.includes(name) && !line.startsWith("#define")),
+      );
+      expect(usedSomewhere, name).toBe(true);
     }
     // Positive controls: a removed uniform still read, and a macro used
     // without its define, are both reported.
@@ -502,7 +523,12 @@ describe("the High atmosphere shell", () => {
       layout.sunDir,
     ).material;
     expect(material.transparent).toBe(true);
-    expect(material.blending).toBe(THREE.NormalBlending);
+    // Rule P: the opacity is in RGB before the tone map, so the blend is
+    // ONE, ONE_MINUS_SRC_ALPHA (premultiplied), never Three's normal blend.
+    expect(material.blending).toBe(THREE.CustomBlending);
+    expect(material.blendSrc).toBe(THREE.OneFactor);
+    expect(material.blendDst).toBe(THREE.OneMinusSrcAlphaFactor);
+    expect(material.blendEquation).toBe(THREE.AddEquation);
     expect(material.depthTest).toBe(true);
     expect(material.depthWrite).toBe(false);
     expect(material.side).toBe(THREE.FrontSide);
@@ -520,7 +546,6 @@ describe("the High atmosphere shell", () => {
     expect(uniformNumber(material, "uAirColorMixRatio")).toBe(
       system.air_color_mix_ratio,
     );
-    expect(uniformNumber(material, "uAmbient")).toBe(system.ambient_level);
     expect(uniformNumber(material, "uCosThreshold")).toBe(
       atmosphereCosThreshold(shellRadius),
     );
@@ -598,5 +623,122 @@ describe("the High atmosphere shell", () => {
 
     expect(geometryDisposals()).toBe(1);
     expect(materialDisposals()).toBe(1);
+  });
+});
+
+describe("Standard's planet and the atmosphere on Oolite's lighting", () => {
+  it("lights Standard by Oolite's terms at High's sub-solar diffuse value", () => {
+    expect(PLANET_FRAGMENT_SHADER).toContain(`${STANDARD_LIGHTING_TEXT}\n`);
+    for (const [label, text] of LEVEL_TEXTS) {
+      expect(text, label).toContain("#define STANDARD_DIFFUSE_FACTOR 0.6701\n");
+    }
+  });
+
+  it("makes Standard's factor High's Oren-Nayar term with the view along the light", () => {
+    expect(STANDARD_DIFFUSE_FACTOR).toBe(0.6701);
+    // Oolite's diffuseOrenNayar (oolite-default-planet.fragment:153-164) at
+    // gloss max(SPECULAR_FACTOR * 0.64, 0.2) = 0.2: roughness 0.8, sigma^2
+    // 0.64, A = 1 - 0.5 x 0.64 / (0.64 + 0.33 + 1e-6) = 0.670103.
+    const sigma2 = 0.8 * 0.8;
+    const a = 1 - 0.5 * (sigma2 / (sigma2 + 0.33 + 0.000001));
+    expect(a).toBeCloseTo(STANDARD_DIFFUSE_FACTOR, 4);
+    // With ndotl = ndotv = 1 the view lies along the light: gamma and the
+    // sine product are 0, so the term is max(0, ndotl) x A = A.
+    const ndotl = 1;
+    const ndotv = 1;
+    const b = (0.45 * sigma2) / (sigma2 + 0.09 + 0.00001);
+    const sine = Math.sqrt(Math.max((1 - ndotv ** 2) * (1 - ndotl ** 2), 0));
+    const term =
+      Math.max(0, ndotl) * (a + (b * 0 * sine) / Math.max(ndotl, ndotv));
+    expect(term).toBeCloseTo(STANDARD_DIFFUSE_FACTOR, 4);
+    // High's shader carries the same A.
+    expect(highPlanetFragmentShader({ relief: 1, cloud: 1 })).toContain(
+      "0.6701 + 0.3945",
+    );
+  });
+
+  it("uploads the air colour raw to Standard's rim and the atmosphere", () => {
+    const planetAir = uniformVector(
+      planet("standard", biramabi).material,
+      "uAirColor",
+    );
+    const shellAir = uniformVector(
+      createAtmosphere(biramabi, layout.planet.radius, layout.sunDir).material,
+      "uAirColor",
+    );
+    for (const air of [planetAir, shellAir]) {
+      expectTriple(air, BIRAMABI_AIR, 1e-9);
+      // Negative control: the sRGB decode made it (0.223, 0.267, 0.745).
+      expect(air[0]).not.toBeCloseTo(0.223, 2);
+    }
+  });
+
+  it("lights the atmosphere by the ships' sun diffuse and ambient colour", () => {
+    const cases = [
+      [system, [1, 1, 1], [0.025, 0.025, 0.025]],
+      [
+        biramabi,
+        [0.723296, 0.910657, 0.937846],
+        [0.015897, 0.021836, 0.022776],
+      ],
+    ] as const;
+    for (const [record, sunDiffuse, ambient] of cases) {
+      const material = createAtmosphere(
+        record,
+        layout.planet.radius,
+        layout.sunDir,
+      ).material;
+      expectTriple(uniformVector(material, "uSunDiffuse"), sunDiffuse, 1e-6);
+      expectTriple(uniformVector(material, "uAmbientColour"), ambient, 1e-6);
+      expect(material.uniforms["uAmbient"]).toBeUndefined();
+      expect(material.uniforms["uBrightness"]).toBeUndefined();
+    }
+    expect(undeclaredUniforms(ATMOSPHERE_FRAGMENT_SHADER)).toEqual([]);
+  });
+
+  it("uses Oolite's atmosphere constants: radiance 1.035 and the sqrt(3) fresnel gain", () => {
+    // oolite-default-atmosphere.fragment:27.
+    expect(ATMOSPHERE_LIGHT_RADIANCE).toBe(1.035);
+    // :70, 84-86: fresnel is the grey vec3(f), so
+    // dot(normalize(vec3(f)), vec3(NdotL)) = 3 f NdotL / (sqrt(3) f) = sqrt(3) NdotL.
+    expect(ATMOSPHERE_FRESNEL_GAIN).toBeCloseTo(1.7320508, 7);
+    expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
+      "#define ATMOSPHERE_LIGHT_RADIANCE 1.035\n",
+    );
+    expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
+      `#define ATMOSPHERE_FRESNEL_GAIN ${String(Math.sqrt(3))}\n`,
+    );
+    expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
+      "#define ATMOSPHERE_PREEXPOSURE 1.0\n",
+    );
+    expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
+      "vec3 color = uSunDiffuse * ATMOSPHERE_LIGHT_RADIANCE * vec3(0.85, 0.85, 1.0);",
+    );
+    expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
+      "  color += uAmbientColour * NdotL;\n  color *= ATMOSPHERE_PREEXPOSURE;",
+    );
+    expect(ATMOSPHERE_FRAGMENT_SHADER).not.toContain("uBrightness");
+  });
+
+  it("keeps Oolite's quadratic sun term in the atmosphere", () => {
+    // oolite-default-atmosphere.fragment:84-86: the colour is multiplied by a
+    // mix of itself, so the sun colour enters squared; a tidy-up that
+    // linearises it fails here.
+    expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
+      "  color *= mix(color, uAirColor, uAirColorMixRatio)\n    * ATMOSPHERE_FRESNEL_GAIN * NdotL;",
+    );
+  });
+
+  it("writes the atmosphere's opacity into RGB before the tone map (rule P)", () => {
+    const write = ATMOSPHERE_FRAGMENT_SHADER.indexOf(
+      "gl_FragColor = vec4(color * opacity, opacity);",
+    );
+    expect(write).toBeGreaterThan(0);
+    expect(
+      ATMOSPHERE_FRAGMENT_SHADER.indexOf("#include <tonemapping_fragment>"),
+    ).toBeGreaterThan(write);
+    expect(ATMOSPHERE_FRAGMENT_SHADER).not.toContain(
+      "gl_FragColor = vec4(color, opacity);",
+    );
   });
 });

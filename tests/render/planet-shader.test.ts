@@ -519,7 +519,7 @@ describe("planet terminator", () => {
     expect(PLANET_FRAGMENT_SHADER).not.toContain("uTerminatorSoftness");
     expect(PLANET_FRAGMENT_SHADER).not.toContain("uAmbient + (1.0 - uAmbient)");
     expect(PLANET_FRAGMENT_SHADER).toContain(
-      "color *= dayLight + uAmbientTint * uAmbientColour;",
+      "color *= (dayLight * STANDARD_DIFFUSE_FACTOR * uSunDiffuse * PLANET_LIGHT_RADIANCE + uAmbientTint * uAmbientColour) * PLANET_PREEXPOSURE;",
     );
     expect(PLANET_FRAGMENT_SHADER).not.toContain("uAmbient;");
   });
