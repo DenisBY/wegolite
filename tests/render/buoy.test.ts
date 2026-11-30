@@ -258,19 +258,51 @@ describe("createBuoy", () => {
     );
   });
 
-  it("drives the light colour from the brightness", () => {
-    const buoy = createBuoy(fakeGltf(VALID), "buoy");
-    const sprite = buoy.root.getObjectByName("buoy-light-0") as THREE.Sprite;
+  it("draws its lights through the tone map (Oolite tone-maps its whole frame)", () => {
+    const buoy = createBuoy(fakeGltf(VALID), "buoy-witchpoint");
+    for (const index of [0, 1]) {
+      const sprite = buoy.root.getObjectByName(
+        `buoy-light-${String(index)}`,
+      ) as THREE.Sprite;
+      expect(sprite.material.toneMapped).toBe(true);
+    }
+  });
+
+  describe("drives the light colour from the brightness, as Oolite's raw colour x brightness", () => {
+    // A yellow light: Oolite's colour (1, 1, 0.25). Its values reach the tone
+    // map unchanged, with no sRGB step (OOFlasherEntity.m:141-166).
+    const yellow = fakeGltf({ buoy: [{ ...LIGHT, colors: [[1, 1, 0.25]] }] });
     const period = 1 / LIGHT.frequency;
 
-    buoy.update((3 * period) / 4);
-    expect(sprite.material.color.b).toBeCloseTo(0, 6);
+    function colourAt(time: number): [number, number, number] {
+      const buoy = createBuoy(yellow, "buoy");
+      const sprite = buoy.root.getObjectByName("buoy-light-0") as THREE.Sprite;
+      buoy.update(time);
+      const { r, g, b } = sprite.material.color;
+      return [r, g, b];
+    }
 
-    buoy.update(period / 4);
-    // Full brightness: the authored blue of 1 survives the colour-space step.
-    expect(sprite.material.color.b).toBeCloseTo(1, 6);
-    expect(sprite.material.color.r).toBeGreaterThan(0);
-    expect(sprite.material.color.r).toBeLessThan(sprite.material.color.b);
+    it("is black at the bottom of the wave", () => {
+      const [r, g, b] = colourAt((3 * period) / 4);
+      expect(r).toBeCloseTo(0, 6);
+      expect(g).toBeCloseTo(0, 6);
+      expect(b).toBeCloseTo(0, 6);
+    });
+
+    it("is the colour itself at full brightness: (1, 1, 0.25)", () => {
+      const [r, g, b] = colourAt(period / 4);
+      expect(r).toBeCloseTo(1, 6);
+      expect(g).toBeCloseTo(1, 6);
+      expect(b).toBeCloseTo(0.25, 6);
+    });
+
+    it("is half the colour at brightness 0.5: (0.5, 0.5, 0.125)", () => {
+      // Bright fraction 0.5 at phase 0: the light rests at 0.5 at time 0.
+      const [r, g, b] = colourAt(0);
+      expect(r).toBeCloseTo(0.5, 6);
+      expect(g).toBeCloseTo(0.5, 6);
+      expect(b).toBeCloseTo(0.125, 6);
+    });
   });
 
   it("tumbles at Oolite's rates and is a function of the time alone", () => {
