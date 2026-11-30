@@ -339,6 +339,7 @@ function continueSeed(): Twin {
     commitProfile: () => false,
     swapSystem: () => Promise.resolve(),
     disposeSystem: () => undefined,
+    showCalibrationCard: () => undefined,
     advanceTicks: (n) => driver.advanceTicks(n),
     launchSequence: { preRolling: false, preRollElapsed: 0 },
   });

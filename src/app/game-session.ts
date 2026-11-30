@@ -33,6 +33,7 @@ import {
   createQueuedEdgeFlush,
 } from "./session/frame-loop.js";
 import { createProbePublisher } from "./session/probe-publisher.js";
+import { createCalibrationCardHost } from "./session/calibration-card-host.js";
 import { createNpcModelLoader, trafficModelGlb } from "./npc-models.js";
 import { createRenderDriver } from "./session/render-driver.js";
 import type { RenderDriver } from "./session/render-driver.js";
@@ -333,6 +334,16 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     applyStationAction,
   } = stationController;
 
+  // Plan 22.3-14: the `?test=1` calibration card, a measuring target for
+  // scratch browser readings. The host owns the one card; it is released before
+  // the hook's scene swap or dispose and freed on session dispose.
+  const cardHost = createCalibrationCardHost({
+    activeScene: () => ctx.core.scene,
+    requestRedraw: () => {
+      redrawGate.request();
+    },
+  });
+
   // D-12 step 2: everything the session publishes on the page's probe. The
   // lifecycle, built last, owns the scene swap and dispose the `?test=1` hook
   // drives, so they are reached through call-time wrappers.
@@ -344,9 +355,16 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     redrawGate,
     messages,
     commitProfile,
-    swapSystem: () => lifecycle.swapSystem(),
+    swapSystem: () => {
+      cardHost.release();
+      return lifecycle.swapSystem();
+    },
     disposeSystem: () => {
+      cardHost.release();
       lifecycle.disposeSystem();
+    },
+    showCalibrationCard: (distance) => {
+      cardHost.show(distance);
     },
     // Late-bound: the sim driver is built after the publisher (08-16).
     advanceTicks: (n) => simDriver.advanceTicks(n),
@@ -630,6 +648,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     shown: () => {
       redrawGate.request();
     },
-    dispose: lifecycle.dispose,
+    dispose: () => {
+      cardHost.dispose();
+      lifecycle.dispose();
+    },
   };
 }
