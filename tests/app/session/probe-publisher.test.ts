@@ -178,6 +178,7 @@ describe("launch pre-roll fields (quick 261118-os8)", () => {
  */
 function sceneWithStationModel(
   modelKind: "coriolis" | "dodecahedron" | "icosahedron" | undefined,
+  glareAlpha = 0,
 ): SessionState["core"]["scene"] {
   const named = (name: string): { name: string; visible: boolean } => ({
     name,
@@ -192,7 +193,8 @@ function sceneWithStationModel(
       },
     },
     planet: { mesh: named("planet") },
-    sun: { sun: named("sun") },
+    // The overlay's current alpha (plan 22.3-16), read back by the probe.
+    sun: { sun: named("sun"), glareAlpha },
     starfield: named("starfield"),
     // A body with a model carries its 14 flashers; a meshless one none.
     station: {
@@ -223,6 +225,20 @@ describe("probe.world station facts (plan 22.1-12)", () => {
     publisher.updateProbe();
     expect(probe.world?.stationModel).toBe("coriolis");
     expect(probe.world?.stationFlashers).toBe(14);
+  });
+
+  it("publishes the scene sun body's glare alpha as world.sunGlare (plan 22.3-16)", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 2.55e-4);
+    publisher.updateProbe();
+    expect(probe.world?.sunGlare).toBe(2.55e-4);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 0);
+    publisher.updateProbe();
+    expect(probe.world?.sunGlare).toBe(0);
   });
 
   it("reads the model from the scene, not the layout: another kind's model is reported as that kind", () => {
