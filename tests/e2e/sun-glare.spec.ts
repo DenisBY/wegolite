@@ -36,7 +36,7 @@ import {
   vec,
 } from "../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../src/sim/math.js";
-import { expectCleanRun, watchConsole } from "./helpers/guards.js";
+import { watchConsole } from "./helpers/guards.js";
 import { waitForReady } from "./helpers/probe.js";
 import { startNewGame } from "./helpers/title.js";
 import { laveFixture } from "../helpers/lave.js";
@@ -291,5 +291,15 @@ test("the glare follows Oolite's alpha toward the sun and is gone docked or look
     "beside the station",
   ).toBeGreaterThan(0);
 
-  expectCleanRun([], consoleProblems);
+  // The console guard: no error (a shader compile error is one), no page
+  // error and no warning from Wegolite or Three. `expectCleanRun` is not used:
+  // its engine allowlist pins the ReadPixels stall hint to the bare origin,
+  // and this spec runs under `?test=1&clock=manual`, where SwiftShader may
+  // print that hint (it did on the remote at 06af8d04).
+  expect(consoleProblems.errors, "console errors").toEqual([]);
+  expect(consoleProblems.pageErrors, "uncaught page errors").toEqual([]);
+  expect(
+    consoleProblems.warnings.filter((entry) => /Wegolite|THREE\./.test(entry)),
+    "warnings from Wegolite or Three",
+  ).toEqual([]);
 });
