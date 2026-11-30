@@ -81,6 +81,9 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { length } from "../../../src/sim/math.js";
+import { engageTorus } from "../../../src/sim/flight/torus.js";
+import type { DustFrame } from "../../../src/render/bodies/dust.js";
 import { NO_ENTITY, STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
 import { buoyPosition } from "../../../src/sim/world/statics.js";
 import {
@@ -101,6 +104,10 @@ import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { system, layout, config } = laveFixture();
+
+/** The renderer double's drawing buffer, in pixels. */
+const DRAWING_BUFFER_WIDTH = 1920;
+const DRAWING_BUFFER_HEIGHT = 1280;
 
 interface Harness {
   readonly ctx: SessionState;
@@ -197,6 +204,10 @@ function harness(options: HarnessOptions = {}): Harness {
         renders.push(1);
         options.onRender?.();
       },
+      // The dust's Oolite point size reads the drawing buffer (plan 22.3-04).
+      getDrawingBufferSize: (target: THREE.Vector2) =>
+        target.set(DRAWING_BUFFER_WIDTH, DRAWING_BUFFER_HEIGHT),
+      getPixelRatio: () => 1,
     } as unknown as THREE.WebGLRenderer,
     hudCanvas: hudCanvas as unknown as HTMLCanvasElement,
     probe: {} as WegoliteProbe,
@@ -364,7 +375,8 @@ function flyableScene(
     debris: { update: debrisUpdate },
     shots: { update: () => undefined },
     explosions: { update: explosionUpdate },
-    camera: { aspect: 1.5, fov: 57.2, ...fakeObject() },
+    // A real camera: the driver projects the dust with its matrices.
+    camera: new THREE.PerspectiveCamera(57.2, 1.5),
     planet: { mesh: fakeObject(), update: () => undefined },
     sun: { sun: fakeObject(), corona: fakeObject(), update: () => undefined },
     station: { root: fakeObject(), update: () => undefined },
@@ -377,6 +389,26 @@ function flyableScene(
     scene: {},
     nebulae: { revision: () => nebula.revision },
   } as unknown as SystemScene;
+}
+
+/** One `Dust.update` call as the dust double recorded it. */
+interface DustCall {
+  readonly delta: Vec3;
+  readonly frame: DustFrame;
+}
+
+/**
+ * A dust double that records each frame. The driver reuses its matrix, so the
+ * recorded frame keeps a copy of the view-projection it was handed.
+ */
+function recordingDust(calls: DustCall[]) {
+  return {
+    update: (delta: Vec3, frame: DustFrame) =>
+      calls.push({
+        delta,
+        frame: { ...frame, viewProjection: frame.viewProjection.clone() },
+      }),
+  };
 }
 
 describe("renderFrame NPC contacts (WORLD-15)", () => {
@@ -1545,7 +1577,7 @@ describe("renderFrame dead scene (D-01)", () => {
     const h = harness();
     const explosionCalls: unknown[][] = [];
     const shotCalls: unknown[][] = [];
-    const dustCalls: unknown[][] = [];
+    const dustCalls: DustCall[] = [];
     const overlayFilters: string[] = [];
     h.ctx.core.layout = layout;
     h.ctx.core.config = config;
@@ -1554,7 +1586,7 @@ describe("renderFrame dead scene (D-01)", () => {
     });
     Object.assign(scene, {
       shots: { update: (...args: unknown[]) => shotCalls.push(args) },
-      dust: { update: (...args: unknown[]) => dustCalls.push(args) },
+      dust: recordingDust(dustCalls),
     });
     h.ctx.core.scene = scene;
     h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
@@ -1709,72 +1741,153 @@ describe("renderFrame dead scene (D-01)", () => {
     expect(h.canvasStyle.writes).toEqual([""]);
   });
 
-  it("gives the dust a zero delta on the first dead frame although the camera moved, and on the next", () => {
+  it("gives the dust a zero delta and no motion on the first dead frame although the camera moved, and on the next", () => {
     const { h, dustCalls } = dying();
     // The camera of the last live frame: far from the 100 m aft camera.
     h.ctx.core.previousCameraWorld = vec(0, 0, 0);
     h.driver.renderFrame(0);
     h.driver.renderFrame(0);
     expect(dustCalls).toHaveLength(2);
-    expect(dustCalls[0]?.[0]).toEqual(vec(0, 0, 0));
-    expect(dustCalls[1]?.[0]).toEqual(vec(0, 0, 0));
-    expect(dustCalls[0]?.slice(1)).toEqual([0, 1]);
-    expect(dustCalls[1]?.slice(1)).toEqual([0, 1]);
+    for (const call of dustCalls) {
+      expect(call.delta).toEqual(vec(0, 0, 0));
+      expect(call.frame.atHyperspeed).toBe(false);
+      expect(length(call.frame.velocity)).toBe(0);
+    }
   });
 
-  it("feeds the dust the coasting camera's delta, the coast speed or 0 for a zero delta, and torus 1 while dead (G-20-1)", () => {
+  it("feeds the dust the coasting camera's delta, its coast velocity or none for a zero delta, and points while dead (G-20-1)", () => {
     const { h, dustCalls } = dying();
-    // The frozen death tick: a high speed and a boosted torus factor.
+    // The frozen death tick: above the maximum speed with the torus engaged.
     const frozen = h.ctx.core.state as FlightState;
-    frozen.speed = 350;
+    frozen.speed = config.maxSpeed * 6;
     frozen.torus.factor = 6;
     const forward = rotate(ORIENTATION, vec(0, 0, -1));
     h.ctx.core.previousCameraWorld = vec(1e6, 0, 0);
-    const near = (actual: unknown, expected: Vec3, digits = 6) => {
-      const delta = actual as Vec3;
-      expect(delta.x).toBeCloseTo(expected.x, digits);
-      expect(delta.y).toBeCloseTo(expected.y, digits);
-      expect(delta.z).toBeCloseTo(expected.z, digits);
+    const near = (actual: Vec3, expected: Vec3, digits = 6) => {
+      expect(actual.x).toBeCloseTo(expected.x, digits);
+      expect(actual.y).toBeCloseTo(expected.y, digits);
+      expect(actual.z).toBeCloseTo(expected.z, digits);
     };
     for (const seconds of [0, 0.5, 0.5, 0.75, 600]) {
       h.ctx.runtime.gameOverSeconds = seconds;
       h.driver.renderFrame(0);
     }
     expect(dustCalls).toHaveLength(5);
-    expect(dustCalls[0]?.[0]).toEqual(vec(0, 0, 0));
-    near(dustCalls[1]?.[0], scale(forward, 80));
-    expect(dustCalls[2]?.[0]).toEqual(vec(0, 0, 0));
-    near(dustCalls[3]?.[0], scale(forward, 40));
-    near(dustCalls[4]?.[0], scale(forward, 95_880), 4);
-    expect(dustCalls.map((call) => call[1])).toEqual([
-      0,
-      DEAD_COAST_SPEED_MPS,
-      0,
-      DEAD_COAST_SPEED_MPS,
-      DEAD_COAST_SPEED_MPS,
-    ]);
-    expect(dustCalls.map((call) => call[2])).toEqual([1, 1, 1, 1, 1]);
-    // Never a zero delta with a non-zero speed: no still random-axis streaks.
+    expect(dustCalls[0]?.delta).toEqual(vec(0, 0, 0));
+    near(dustCalls[1]?.delta ?? vec(NaN, NaN, NaN), scale(forward, 80));
+    expect(dustCalls[2]?.delta).toEqual(vec(0, 0, 0));
+    near(dustCalls[3]?.delta ?? vec(NaN, NaN, NaN), scale(forward, 40));
+    near(dustCalls[4]?.delta ?? vec(NaN, NaN, NaN), scale(forward, 95_880), 4);
+    const coast = scale(forward, DEAD_COAST_SPEED_MPS);
+    const expectedVelocities = [
+      vec(0, 0, 0),
+      coast,
+      vec(0, 0, 0),
+      coast,
+      coast,
+    ];
+    for (const [index, call] of dustCalls.entries()) {
+      near(call.frame.velocity, expectedVelocities[index] ?? vec(NaN, 0, 0));
+      // Points while dead, whatever the frozen speed: never warp lines.
+      expect(call.frame.atHyperspeed).toBe(false);
+    }
+    // Never a zero delta with a motion: nothing moves on a still frame.
     for (const call of dustCalls) {
-      const delta = call[0] as Vec3;
-      const still = delta.x === 0 && delta.y === 0 && delta.z === 0;
-      if (still) expect(call[1]).toBe(0);
+      const still =
+        call.delta.x === 0 && call.delta.y === 0 && call.delta.z === 0;
+      if (still) expect(length(call.frame.velocity)).toBe(0);
     }
   });
 
-  it("feeds the dust the live speed, torus factor and camera delta while alive", () => {
+  it("feeds the dust the flight state's velocity, the live factor near the station and points in ordinary flight", () => {
     const { h, dustCalls } = dying();
     revive(h);
     const alive = h.ctx.core.state as FlightState;
     alive.speed = 210;
+    alive.impulse = vec(1, 2, 3);
+    alive.drift = vec(-4, 0, 5);
+    // A stale sim factor must not reach the dust (it is not Oolite's factor).
     alive.torus.factor = 4;
     h.ctx.core.previousCameraWorld = vec(0, 0, 0);
     h.driver.renderFrame(0);
     expect(dustCalls).toHaveLength(1);
-    expect(dustCalls[0]?.[1]).toBe(210);
-    expect(dustCalls[0]?.[2]).toBe(4);
-    const delta = dustCalls[0]?.[0] as Vec3;
-    expect(delta.x !== 0 || delta.y !== 0 || delta.z !== 0).toBe(true);
+    const call = dustCalls[0];
+    if (call === undefined) throw new Error("no dust frame");
+    const forward = rotate(alive.orientation, vec(0, 0, -1));
+    const expected = add(scale(forward, 210), vec(-3, 2, 8));
+    expect(call.frame.velocity.x).toBeCloseTo(expected.x, 9);
+    expect(call.frame.velocity.y).toBeCloseTo(expected.y, 9);
+    expect(call.frame.velocity.z).toBeCloseTo(expected.z, 9);
+    expect(call.frame.atHyperspeed).toBe(false);
+    // Near the station Oolite's factor is its minimum, 32.
+    expect(call.frame.hyperspeedFactor).toBe(32);
+    expect(call.frame.drawingBufferWidthPx).toBe(DRAWING_BUFFER_WIDTH);
+    expect(call.frame.pixelRatio).toBe(1);
+    expect(call.delta.x !== 0 || call.delta.y !== 0 || call.delta.z !== 0).toBe(
+      true,
+    );
+  });
+
+  it("passes the sim's own factor with the torus engaged far from every body, and hyperspeed above the maximum speed", () => {
+    const { h, dustCalls } = dying();
+    revive(h);
+    const alive = h.ctx.core.state as FlightState;
+    // Far out of every mass lock: well past the planet, away from the sun.
+    alive.position = add(
+      layout.planet.position,
+      scale(sub(layout.planet.position, layout.sun.position), 0.5),
+    );
+    h.ctx.core.previousPose = poseOf(alive);
+    h.ctx.core.currentPose = h.ctx.core.previousPose;
+    const engagement = engageTorus(alive, layout);
+    expect(engagement.engaged).toBe(true);
+    expect(alive.torus.factor).toBeGreaterThan(32);
+    alive.speed = config.maxSpeed * alive.torus.factor;
+    h.driver.renderFrame(0);
+    const call = dustCalls[0];
+    if (call === undefined) throw new Error("no dust frame");
+    expect(call.frame.hyperspeedFactor).toBe(alive.torus.factor);
+    expect(call.frame.atHyperspeed).toBe(true);
+  });
+
+  it("projects the dust with the camera of the frame being drawn, not the previous one", () => {
+    const { h, dustCalls, scene } = dying();
+    revive(h);
+    const alive = h.ctx.core.state as FlightState;
+    const turned = axisAngle(0, 1, 0, 0.9);
+    h.driver.renderFrame(0);
+    alive.orientation = turned;
+    h.ctx.core.previousPose = poseOf(alive);
+    h.ctx.core.currentPose = h.ctx.core.previousPose;
+    h.driver.renderFrame(0);
+    expect(dustCalls).toHaveLength(2);
+    const pose = computeViewCamera(alive.position, turned, "fore");
+    const view = new THREE.Matrix4()
+      .makeRotationFromQuaternion(
+        new THREE.Quaternion(
+          pose.quaternion.x,
+          pose.quaternion.y,
+          pose.quaternion.z,
+          pose.quaternion.w,
+        ),
+      )
+      .invert();
+    const expected = new THREE.Matrix4().multiplyMatrices(
+      scene.camera.projectionMatrix,
+      view,
+    );
+    const drawn = dustCalls[1]?.frame.viewProjection.elements ?? [];
+    for (const [index, value] of expected.elements.entries()) {
+      expect(drawn[index]).toBeCloseTo(value, 9);
+    }
+    // The first frame looked elsewhere: a one-frame lag would fail above.
+    const first = dustCalls[0]?.frame.viewProjection.elements ?? [];
+    expect(
+      first.some(
+        (value, index) =>
+          Math.abs(value - (expected.elements[index] ?? 0)) > 1e-3,
+      ),
+    ).toBe(true);
   });
 
   it("draws every dead frame while the view is shown, before and long after the fade, with or without traffic (D-01e)", () => {

@@ -421,7 +421,8 @@ describe("SystemScene owns only what it created", () => {
       planetGeometry: countDisposals(planet.mesh.geometry),
       planetMaterial: countDisposals(planet.material),
       starfieldGeometry: countDisposals(starfield.geometry),
-      dustGeometry: countDisposals(dust.object.geometry),
+      dustPointsGeometry: countDisposals(dust.points.geometry),
+      dustLinesGeometry: countDisposals(dust.lines.geometry),
     };
     // The explosion layer: one shared quad, two materials, two textures.
     for (const [index, child] of explosions.root.children.entries()) {
@@ -446,10 +447,14 @@ describe("SystemScene owns only what it created", () => {
     for (const [index, child] of debris.root.children.entries()) {
       sceneOwned[`debrisInstancedMesh${String(index)}`] = countDisposals(child);
     }
-    for (const [index, material] of materialList(
-      dust.object.material,
-    ).entries()) {
-      sceneOwned[`dustMaterial${String(index)}`] = countDisposals(material);
+    for (const [form, child] of [
+      ["Points", dust.points],
+      ["Lines", dust.lines],
+    ] as const) {
+      for (const [index, material] of materialList(child.material).entries()) {
+        sceneOwned[`dust${form}Material${String(index)}`] =
+          countDisposals(material);
+      }
     }
     for (const [index, material] of materialList(
       starfield.material,

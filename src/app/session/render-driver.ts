@@ -23,9 +23,10 @@
  * compare against a dead object and skip a frame that has to be drawn.
  */
 
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { System } from "../../content/types.js";
 import type { FlightState } from "../../sim/flight/state.js";
+import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
 import { hostilesNearPlayer } from "../../sim/combat/alert.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
@@ -199,6 +200,9 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
   let deadFrameSeen = false;
   /** Whether the one-shot background model prefetch has run (plan 21-11, D-07). */
   let prefetchStarted = false;
+  /** The dust's view-projection and buffer size, reused every frame. */
+  const dustViewProjection = new THREE.Matrix4();
+  const dustBufferSize = new THREE.Vector2();
   /**
    * What the drawn image depends on besides the simulation: the flight state
    * object (replaced by a Load), the scene (replaced by a jump, a quality
@@ -374,24 +378,53 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       ctx.core.previousCameraWorld === undefined
         ? vec(0, 0, 0)
         : sub(cameraWorld, ctx.core.previousCameraWorld);
-    // While dead the flight state's speed is the frozen death-tick speed, so it
-    // is never passed: the dust gets the coast speed on a frame where the
-    // camera moved (3.2 m streaks along the motion) and 0 on a frame where it
-    // did not (the first dead frame, a repeated presentation time, a context
-    // restore), which draws the 0.5 m minimum streaks, never the frozen speed's
-    // random-axis streaks of up to 40 m (20-UAT.md G-20-1, root cause 1a). The
-    // streak form is Wegolite's flight rendering, not Oolite's `GL_POINTS`
-    // (FIDELITY E-179). The torus factor is 1: after a death at hyperspeed
-    // Oolite keeps its stale hyperspeed flag (`PlayerEntity.m:2740` is not rerun
-    // while dead) and draws warp lines (`DustEntity.m:248`, `:273`); Wegolite
-    // draws ordinary dust, a Wegolite choice.
+    // Oolite's dust form (FIDELITY E-224, `DustEntity.m:270-295`): points
+    // unless the ship is above its maximum flight speed (Oolite's
+    // `atHyperspeed`, `PlayerEntity.m:2740`, the speed test and never the torus
+    // factor), then lines from each mote to the mote minus velocity / the live
+    // hyperspeed factor (`DustEntity.m:246-249`). The motion of a line comes
+    // from the velocity, never from the camera delta, so a paused frame is
+    // still. While dead Wegolite draws points: the flight state's speed is the
+    // frozen death-tick speed, and Oolite keeps a stale hyperspeed flag
+    // (`PlayerEntity.m:2740` is not rerun while dead) and would draw warp
+    // lines, so this is a recorded Wegolite choice; the velocity is the dead
+    // camera's coast (forward x the coast speed on a frame where it moved, zero
+    // otherwise, G-20-1).
     const cameraMoved =
       cameraDelta.x !== 0 || cameraDelta.y !== 0 || cameraDelta.z !== 0;
-    currentDust.update(
-      cameraDelta,
-      dead ? (cameraMoved ? DEAD_COAST_SPEED_MPS : 0) : currentState.speed,
-      dead ? 1 : currentState.torus.factor,
+    const forward = rotate(currentState.orientation, vec(0, 0, -1));
+    const velocity = dead
+      ? scale(forward, cameraMoved ? DEAD_COAST_SPEED_MPS : 0)
+      : add(
+          scale(forward, currentState.speed),
+          add(currentState.impulse, currentState.drift),
+        );
+    // The live factor, recomputed from the distance every frame as Oolite's
+    // `hyperspeedFactor` is on every update (`PlayerEntity.m:2954-2973`),
+    // engaged or not; the sim's `torus.factor` is not it, because
+    // `disengageTorus` sets that to 1 while the speed is still above the
+    // maximum.
+    const hyperspeedFactor = torusFactor(
+      nearestSurfaceDistance(currentState.position, currentLayout),
+      currentConfig.scannerRange,
     );
+    // `applyFrame` put the camera at the render origin for this frame; the
+    // dust group sits at the origin with world axes, so its vertices are
+    // projected by this frame's projection x view.
+    currentScene.camera.updateMatrixWorld();
+    dustViewProjection.multiplyMatrices(
+      currentScene.camera.projectionMatrix,
+      currentScene.camera.matrixWorldInverse,
+    );
+    renderer.getDrawingBufferSize(dustBufferSize);
+    currentDust.update(cameraDelta, {
+      velocity,
+      atHyperspeed: !dead && currentState.speed > currentConfig.maxSpeed,
+      hyperspeedFactor,
+      viewProjection: dustViewProjection,
+      drawingBufferWidthPx: dustBufferSize.x,
+      pixelRatio: renderer.getPixelRatio(),
+    });
     ctx.core.previousCameraWorld = cameraWorld;
     // The cockpit view never shows the player's own hull, the launch included.
     currentScene.ship.visible = false;

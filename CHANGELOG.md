@@ -26,6 +26,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The space dust now looks as in Oolite: fewer motes, spread through a larger
+  space around the ship, drawn as small square points that fade out with
+  distance, sized as Oolite sizes them on high-density screens too.
 - A hyperspace jump or a loaded save now puts you at the main station of the
   system you arrive in, with that station's size, mass and dock opening, where
   before every system after the first kept the Coriolis. The refusal when a
