@@ -125,6 +125,13 @@ export function applyFrame(
   placeRelative(scene.navBuoy, layout.navBuoy.position, cameraWorld);
   placeRelative(scene.witchpoint, layout.witchpoint.position, cameraWorld);
   for (const buoy of scene.buoys) buoy.update(elapsedSeconds);
+  // The station root is camera-relative once placed, so its squared length is
+  // the squared camera-to-station distance (the flashers' fade). The flight
+  // clock is read here, never advanced.
+  scene.station.updateFlashers(
+    elapsedSeconds,
+    scene.station.root.position.lengthSq(),
+  );
 
   // The starfield is camera-locked: it stays at the origin, so its points never
   // leave the frustum however far the ship travels.

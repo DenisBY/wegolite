@@ -380,7 +380,14 @@ function flyableScene(
     camera: new THREE.PerspectiveCamera(57.2, 1.5),
     planet: { mesh: fakeObject(), update: () => undefined },
     sun: { sun: fakeObject(), corona: fakeObject(), update: () => undefined },
-    station: { root: fakeObject(), update: () => undefined },
+    // A real root: `applyFrame` reads the placed root's squared distance for
+    // the flashers' fade.
+    station: {
+      root: new THREE.Object3D(),
+      update: () => undefined,
+      updateFlashers: () => undefined,
+      flasherCount: 0,
+    },
     ship: fakeObject(),
     navBuoy: fakeObject(),
     witchpoint: fakeObject(),
@@ -1246,6 +1253,39 @@ describe("renderFrame launch view from inside the dock slot (quick 261118-l26, 2
       expect(state.rollRate).toBe(layout.stationRollRadPerSec);
       expect(h.renders).toHaveLength(1);
     }
+  });
+
+  it("runs the station flashers while launching on the flight clock (Phase 22.3, research Open Question 5)", () => {
+    const h = harness();
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.dockGeometry = laveDockGeometry();
+    const scene = flyableScene(h.nebula);
+    const clocks: number[] = [];
+    (
+      scene.station as {
+        updateFlashers: (elapsedSeconds: number, distance: number) => void;
+      }
+    ).updateFlashers = (elapsedSeconds) => clocks.push(elapsedSeconds);
+    h.ctx.core.scene = scene;
+    h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
+
+    const state = initFlightState(layout);
+    expect(state.mode).toBe("docked");
+    stepFlight(state, layout, config, ZERO_INTENT, [{ kind: "launch" }], DT);
+    const afterLaunch = state.flightTime;
+    const previous = poseOf(state);
+    stepFlight(state, layout, config, ZERO_INTENT, [], DT);
+    // The clock contract (`step.ts`): a tick that starts outside `docked`
+    // advances the flight time by one step.
+    expect(state.mode).toBe("launching");
+    expect(state.flightTime - afterLaunch).toBeCloseTo(DT, 12);
+
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = previous;
+    h.ctx.core.currentPose = poseOf(state);
+    h.driver.renderFrame(1);
+    expect(clocks).toEqual([state.flightTime]);
   });
 
   it("shows and draws the HUD in flight, still without the hull", () => {

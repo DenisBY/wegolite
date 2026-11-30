@@ -45,7 +45,14 @@ import { stationSpecOf } from "./stations.js";
 export const SCENE_TRIANGLES_TRAFFIC_ON = 39_192;
 /** The 21-19 kill's triangle delta (78,598 after a kill minus 77,934 before). */
 export const FIGHT_TRIANGLE_DELTA = 664;
-/** Draw calls of the scene without ships (the `Lave in flight` row). */
+/**
+ * Draw calls of the scene without ships (the `Lave in flight` row). The
+ * station's flasher batch (Phase 22.3, plan 22.3-06) adds no call to that row:
+ * in the in-flight pose the station is behind the camera, so the batch is
+ * culled, measured at 10 calls both before and after the batch (remote
+ * `budget.spec.ts`, 2026-11-30, `docs/PERFORMANCE.md`). A pose that puts the
+ * station in view costs one call more.
+ */
 export const SCENE_CALLS = 10;
 /** One laser-shot layer call, the two explosion layers and up to seven debris models. */
 export const FIGHT_LAYER_CALLS = 1 + 2 + 7;

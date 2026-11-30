@@ -354,11 +354,33 @@ async function launchTwistAndManualDock(
   const before = (await getProbe(page)).dock?.dockCount ?? 0;
   await placeAlignedPose(page, facts);
   await waitForMode(page, "docked");
+  // The budget spec's settle wait (`SETTLE_FRAMES`, private to
+  // `budget.spec.ts:79`, repeated here as a literal), then one probe read.
+  const settleFrom = (await getProbe(page)).frames;
+  await page.waitForFunction(
+    (since) => {
+      const probe = window.__wegolite;
+      return (
+        probe !== undefined && probe.ready === true && probe.frames >= since + 3
+      );
+    },
+    settleFrom,
+    { timeout: 60_000 },
+  );
   const docked = await getProbe(page);
+  // A frozen docked session is not redrawn (`render-driver.ts`), so the
+  // counters are those of the last frame drawn while docking. Every run docks
+  // by this same script, so the row is deterministic.
+  test.info().annotations.push({
+    type: `budget-stations-docked-${facts.kind}`,
+    description: `${docked.calls} calls, ${docked.triangles} triangles (the last frame drawn while docking, read after 3 settle frames)`,
+  });
   expect(docked.dock?.dockCount).toBe(before + 1);
   expect(docked.dock?.outcome).toBe("docked");
   expect(docked.world?.stationKind).toBe(facts.kind);
   expect(docked.world?.stationModel).toBe(facts.kind);
+  // The kind's 14 flashers are drawn as one attached batch (Phase 22.3).
+  expect(docked.world?.stationFlashers).toBe(14);
   expect(errors).toEqual([]);
 }
 
@@ -436,6 +458,7 @@ test.describe("each station type in the browser", () => {
     expect(docked.dock?.lastClockDelta).toBe(1200);
     expect(docked.world?.stationKind).toBe("icosahedron");
     expect(docked.world?.stationModel).toBe("icosahedron");
+    expect(docked.world?.stationFlashers).toBe(14);
     await expect(subtitleOf(page)).toHaveText(`${ZAONCE.name} · Docked`);
     expect(errors).toEqual([]);
   });

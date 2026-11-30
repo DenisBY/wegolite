@@ -563,6 +563,7 @@ export function createProbePublisher(
         // The render's own fact (null while the body is meshless), never the
         // session's: the browser proof of "the model is drawn" waits on it.
         stationModel: currentScene.station.modelKind ?? null,
+        stationFlashers: currentScene.station.flasherCount,
         stationOrientation: [
           stationQuat.w,
           stationQuat.x,

@@ -175,7 +175,12 @@ function sceneWithStationModel(
     planet: { mesh: named("planet") },
     sun: { sun: named("sun") },
     starfield: named("starfield"),
-    station: { root: named("station"), modelKind },
+    // A body with a model carries its 14 flashers; a meshless one none.
+    station: {
+      root: named("station"),
+      modelKind,
+      flasherCount: modelKind === undefined ? 0 : 14,
+    },
     ship: named("ship"),
     navBuoy: named("navBuoy"),
     witchpoint: named("witchpoint"),
@@ -193,10 +198,12 @@ describe("probe.world station facts (plan 22.1-12)", () => {
     publisher.updateProbe();
     expect(probe.world?.stationKind).toBe("coriolis");
     expect(probe.world?.stationModel).toBeNull();
+    expect(probe.world?.stationFlashers).toBe(0);
 
     ctx.core.scene = sceneWithStationModel("coriolis");
     publisher.updateProbe();
     expect(probe.world?.stationModel).toBe("coriolis");
+    expect(probe.world?.stationFlashers).toBe(14);
   });
 
   it("reads the model from the scene, not the layout: another kind's model is reported as that kind", () => {

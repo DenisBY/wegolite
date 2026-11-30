@@ -86,6 +86,29 @@ The 32 calls are the 10 of the scene without ships plus one per distinct key (22
 
 In Phase 22 `DRAW_CALL_BUDGET` stayed **50** and `TRIANGLE_BUDGET` **250 000**; no raise was made, traffic was not lowered and no ship was dropped or culled. On 2026-11-27 the owner raised the call budget to 80 (ROADMAP D14); plan 21-18 (variant-family instancing) stays deferred, and this spec's and `anarchy.spec.ts`'s calls assertions bring it back if a read passes 80.
 
+### Station flashers (Phase 22.3)
+
+Plan 22.3-06 draws each main station's 14 flashers (WORLD-26) as one batch: one `THREE.Mesh` over an `InstancedBufferGeometry` of a unit quad with 14 instances, a child of the station model, so it costs one draw call and 28 triangles wherever its bounding sphere meets the camera's frustum and none where it does not. The sphere is centred on the station and its radius is the largest `|position| + 2 x size` of the kind's lights, which holds each quad's corner and its view offset: 507.6 m for the Coriolis, 564.4 m for the Dodecahedron and 644.8 m for the Icosahedron. The batch is also hidden, and so costs nothing, past Oolite's no-draw distance for its lights (about 19.17 km for size 10).
+
+Measured on 2026-11-30 on the remote test machine in one session, back to back: `budget.spec.ts`, `traffic.spec.ts`, `anarchy.spec.ts` and `stations.spec.ts` (`--project=chromium`, browser-test bundle, SwiftShader counts) at `2455379c` (the docked annotation of `stations.spec.ts` alone, before the batch) and at `0f2c976f` (the batch, its wiring and the `world.stationFlashers` probe fact). Both runs passed 12 of 12.
+
+| Scene (annotation)                                          | Calls before | Calls after | Triangles before | Triangles after | Batch in view                                      |
+| ----------------------------------------------------------- | ------------ | ----------- | ---------------- | --------------- | -------------------------------------------------- |
+| Lave docked (`budget-lave-docked`)                          | 13           | 13          | 41418            | 41418           | no: the docked camera looks out of the dock mouth  |
+| Lave launching (`budget-lave-launching`)                    | 13           | 14          | 41418            | 41446           | yes: the camera is inside the dock slot            |
+| Lave in flight (`budget-lave-in-flight`)                    | 10           | 10          | 41012            | 41012           | no: the station is behind the camera               |
+| Diso docked (`budget-diso-docked`)                          | 13           | 13          | 41418            | 41418           | no                                                 |
+| Diso in flight (`budget-diso-in-flight`)                    | 10           | 10          | 41012            | 41012           | no                                                 |
+| Coriolis docked (`budget-stations-docked-coriolis`)         | 13           | 13          | 41418            | 41418           | no                                                 |
+| Dodecahedron docked (`budget-stations-docked-dodecahedron`) | 12           | 12          | 42104            | 42104           | no                                                 |
+| Icosahedron docked (`budget-stations-docked-icosahedron`)   | 12           | 12          | 43890            | 43890           | no                                                 |
+| Traffic on, models held (`traffic-calls-models-held`)       | 9            | 9           | 39192            | 39192           | no                                                 |
+| Traffic on, models loaded (`traffic-calls-models-loaded`)   | 22           | 22          | 63847            | 63847           | no                                                 |
+| Full anarchy, worst case (`anarchy-worst-case`)             | 39           | 39          | 92686            | 92686           | no: the ring of ships is ahead, the station behind |
+| Full anarchy, after the kill (`anarchy-after-kill`)         | 41           | 41          | 93174            | 93174           | no                                                 |
+
+Every head count equals its base count plus one where the batch was in view and plus zero where it was not, all within the 80-call budget; the launch view, the one scene here with the station ahead of the camera, adds exactly one call and 28 triangles (14 quads of two triangles). The docked rows are the last frame drawn while docking (a frozen docked session is not redrawn), read after three settle frames; both runs dock by the same script, so they are deterministic and plan 22.3-15 compares its own counts with these exactly. The `stations.spec.ts` journeys read `world.stationFlashers` 14 for the Coriolis, the Dodecahedron and the Icosahedron. The census's `SCENE_CALLS` (10, the Lave in-flight row) is unchanged, because that pose has the station behind the camera. The largest scene, Qudira, is re-measured at the phase gate (plan 22.3-13).
+
 ### Collision stage at the entity cap (informational)
 
 One call of the collision stage (`resolveCollisions`, `src/sim/combat/collide.ts`, plan 18-18) over the scene of `tests/sim/combat/collision-cost.test.ts`: 256 live ships and pods at fixed-seed positions in a 3 km cube around the Lave nav buoy, plus the player and both buoys (259 colliders). This is a wall-time measurement for information only and not a gate. The gate is the deterministic counter test, which pins the stage's `CollisionStats` for this scene.
