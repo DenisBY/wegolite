@@ -97,14 +97,6 @@ export const OOLITE_LIGHT_RADIANCE = 3.75;
 /** `MULITPLIER_PREEXPOSURE` (`oolite-default-shader.fragment:34,509`). */
 export const OOLITE_PREEXPOSURE = 2.484;
 
-/** Clamp to `[min, max]`; NaN becomes `min` so a corrupted value is neutral. */
-function clamp(value: number, min: number, max: number): number {
-  if (Number.isNaN(value)) return min;
-  if (value <= min) return min;
-  if (value >= max) return max;
-  return value;
-}
-
 /**
  * The scene's one sun intensity: the diffuse scale that carries Oolite's light
  * radiance and pre-exposure through the Lambert part of Three's direct term.
@@ -166,27 +158,6 @@ export const DISPLAY_EMISSIVE_SCALE = OOLITE_PREEXPOSURE;
  * because both multiply the same decoded albedo.
  */
 export const DISPLAY_AMBIENT_INTENSITY = Math.PI * OOLITE_PREEXPOSURE;
-
-/**
- * The ambient light intensity that reproduces Oolite's `AMBIENT_LIGHT *
- * ambientColor` term.
- *
- * Three's ambient contribution is `albedo * intensity` (the `BRDF_Lambert`
- * `1/pi` cancels against the irradiance convolution's `pi`), while Oolite adds
- * `ambientColor * ambient_level`. Setting the intensity to `pi * ambient_level`
- * makes the displayed ambient exactly `albedo * ambient_level`: Lave's 0.1
- * becomes 0.314159. Out-of-range or non-finite levels are clamped, so a
- * corrupted record cannot produce a NaN intensity (V5).
- *
- * This white `pi x ambient_level` is not Oolite's ambient: Oolite mixes the
- * sky colour with the sun's diffuse light and scales the result by
- * `ambient_level x SKY_AMBIENT_ADJUSTMENT x (1 + c)^2` per channel
- * (`Universe.m:1937-1948`). Plan 22.3-10 replaces it with Oolite's formula
- * (`ambientColourFor`, `src/render/lighting.ts`).
- */
-export function ambientIntensityFor(ambientLevel: number): number {
-  return Math.PI * clamp(ambientLevel, 0, 1);
-}
 
 /**
  * The renderer fields the contract owns, kept structural so a Node test can
