@@ -27,8 +27,12 @@
  * has the pose and the roll and an empty dock node, and `attachModel` adds the
  * model exactly once when the load resolves (never another kind's model).
  *
- * Station flashers (Oolite draws 14 per station) are not drawn for any kind:
- * owner decision D-C of 2026-11-27, todo `2026-11-27-station-flashers`.
+ * **Flashers.** Each kind draws Oolite's flashers (14 per station template)
+ * from its own GLB's scene extras in one batch (`createFlasherBatch`), a child
+ * of the model so it rolls with the station, updated each frame on the flight
+ * clock through `updateFlashers` (Phase 22.3, WORLD-26). A malformed list is
+ * refused before anything is cloned; a GLB with no list for the kind (a stale
+ * cached file) draws the hull without flashers.
  *
  * Orientation: `layout.stationBaseQuat` maps the model's local -Z (the dock)
  * onto `stationToPlanet`, then `update(stationAngle)` rolls about local +Z.
@@ -48,6 +52,12 @@ import { axisAngle, mul } from "../../sim/math.js";
 import type { Quat } from "../../sim/math.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import { isMesh, meshMaterials } from "../mesh.js";
+import {
+  createFlasherBatch,
+  hasFlasherList,
+  readFlasherList,
+} from "./flashers.js";
+import type { FlasherBatch } from "./flashers.js";
 
 /**
  * The render order of every node of one kind, from the layers in its record:
@@ -98,10 +108,22 @@ export interface StationBody {
    * Attach the model of this body's kind. Adds it exactly once; a second call
    * and a call after `dispose()` do nothing (nothing is cloned, no material is
    * allocated).
-   * @throws when the GLB lacks a node of the kind's record.
+   * @throws when the GLB lacks a node of the kind's record, or carries a
+   *   malformed flasher list for the kind (refused before anything is cloned).
    */
   attachModel(gltf: GLTF): void;
   update(stationAngle: number): void;
+  /**
+   * The attached flasher batch's instance count: 0 while meshless, when the
+   * GLB carries no list for the kind, and after `dispose()`.
+   */
+  readonly flasherCount: number;
+  /**
+   * Bring the flashers to `elapsedSeconds` of the flight clock and to the
+   * squared camera-to-station distance (their fade). Does nothing while
+   * meshless, without a list, or after `dispose()`.
+   */
+  updateFlashers(elapsedSeconds: number, cameraDistanceSquared: number): void;
   dispose(): void;
 }
 
@@ -298,6 +320,7 @@ export function createStation(layout: SystemLayout, gltf?: GLTF): StationBody {
 
   let dock: THREE.Object3D | undefined;
   let modelKind: StationKind | undefined;
+  let flashers: FlasherBatch | undefined;
   let disposed = false;
 
   // The empty stand-in for the model's dock, until the model replaces it.
@@ -307,7 +330,17 @@ export function createStation(layout: SystemLayout, gltf?: GLTF): StationBody {
 
   function attachModel(next: GLTF): void {
     if (disposed || modelKind !== undefined) return;
+    // Read (and refuse) the flasher list before anything is cloned, so a
+    // malformed list leaks no material and leaves the station meshless.
+    const { shipKey } = stationRecord(kind);
+    const lights = hasFlasherList(next, shipKey)
+      ? readFlasherList(next, shipKey, `${kind} station model`)
+      : null;
     const assembled = assembleModel(kind, next);
+    if (lights !== null) {
+      flashers = createFlasherBatch(lights, "station-flashers");
+      assembled.model.add(flashers.mesh);
+    }
     root.remove(placeholder);
     root.add(assembled.model);
     dock = assembled.dock;
@@ -333,8 +366,24 @@ export function createStation(layout: SystemLayout, gltf?: GLTF): StationBody {
       );
       root.quaternion.set(rolled.x, rolled.y, rolled.z, rolled.w);
     },
+    get flasherCount(): number {
+      return flashers?.count ?? 0;
+    },
+    updateFlashers(
+      elapsedSeconds: number,
+      cameraDistanceSquared: number,
+    ): void {
+      flashers?.update(elapsedSeconds, cameraDistanceSquared);
+    },
     dispose(): void {
       disposed = true;
+      // Detach and free the batch first, so the material walk below cannot
+      // free its material a second time.
+      if (flashers !== undefined) {
+        flashers.mesh.removeFromParent();
+        flashers.dispose();
+        flashers = undefined;
+      }
       disposeClonedMaterials(root);
     },
   };

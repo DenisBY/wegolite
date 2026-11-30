@@ -380,7 +380,14 @@ function flyableScene(
     camera: new THREE.PerspectiveCamera(57.2, 1.5),
     planet: { mesh: fakeObject(), update: () => undefined },
     sun: { sun: fakeObject(), corona: fakeObject(), update: () => undefined },
-    station: { root: fakeObject(), update: () => undefined },
+    // A real root: `applyFrame` reads the placed root's squared distance for
+    // the flashers' fade.
+    station: {
+      root: new THREE.Object3D(),
+      update: () => undefined,
+      updateFlashers: () => undefined,
+      flasherCount: 0,
+    },
     ship: fakeObject(),
     navBuoy: fakeObject(),
     witchpoint: fakeObject(),

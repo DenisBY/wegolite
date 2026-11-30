@@ -23,6 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in Oolite: they take damage from the station's mass and can be destroyed,
   while the station is never damaged or moved and a ship in the docking
   corridor passes through (WORLD-21).
+- Each main station's flashing lights are now drawn as in Oolite: 14 on every
+  Coriolis, Dodecahedron and Icosahedron station, blinking in Oolite's pattern
+  and colours, turning with the station and fading with distance (WORLD-26).
 
 ### Changed
 
