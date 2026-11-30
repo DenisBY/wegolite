@@ -29,6 +29,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The scene is now tone-mapped the way Oolite does it, with Oolite's own
+  filmic curve: bright surfaces roll off smoothly instead of clipping to white,
+  dark faces are darker, and the stars look a little dimmer, as in the
+  original.
 - The space dust now looks as in Oolite: fewer motes, spread through a larger
   space around the ship, drawn as small square points that fade out with
   distance, sized as Oolite sizes them on high-density screens too. Above top

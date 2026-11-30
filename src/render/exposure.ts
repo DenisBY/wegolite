@@ -53,10 +53,14 @@
  * planet, the station and this model share one sRGB curve.
  */
 
-import { NoToneMapping, SRGBColorSpace } from "three";
+import { CustomToneMapping, SRGBColorSpace, ShaderChunk } from "three";
 import type { ToneMapping } from "three";
 
-import { linearToSrgb, srgbByteToLinear, srgbToLinear } from "./color.js";
+import { linearToSrgb, srgbByteToLinear } from "./color.js";
+import {
+  installOoliteToneMapping,
+  type ToneMappingChunks,
+} from "./shaders/tonemap.glsl.js";
 
 /** `MULTIPLIER_LIGHTSRCRADIANCE` (`oolite-default-shader.fragment:33`). */
 export const OOLITE_LIGHT_RADIANCE = 3.75;
@@ -170,17 +174,29 @@ export function ooliteReferenceByte(): number {
 }
 
 /**
- * The scene's one sun intensity, derived from the contract's target.
+ * The scene's one sun intensity: the diffuse scale that carries Oolite's light
+ * radiance and pre-exposure through the Lambert part of Three's direct term.
  *
- * Three's `MeshStandardMaterial` path is
- * `albedo * lightColour * intensity * NdotL / pi` (`BRDF_Lambert`), so the
- * intensity that makes the reference face display byte 190 is
- * `pi * srgbToLinear(190 / 255) / (srgbByteToLinear(87) * 0.7)` = 24.25.
- * The pre-fix value was 2.5, which is why the station read ~64/255.
+ * Three r187's `RE_Direct_Physical` adds
+ * `irradiance * BRDF_Lambert( diffuseColor ) * ( 1.0 - F )` with
+ * `irradiance = dotNL * directLight.color`
+ * (`lights_physical_pars_fragment.glsl.js:618-622`), so its Lambert part is
+ * `albedo x colour x intensity x NdotL / pi`. With
+ * `intensity = pi x 3.75 x 2.484` that is
+ * `albedo x colour x 3.75 x NdotL x 2.484`: Oolite's diffuse light times
+ * `MULTIPLIER_LIGHTSRCRADIANCE` and the fragment's `MULITPLIER_PREEXPOSURE`
+ * (`oolite-default-shader.fragment:33-35, 509`), which the tone map then
+ * takes as its HDR input.
+ *
+ * This claims the diffuse scale, not equal BRDFs. r187 also multiplies the
+ * direct diffuse by `(1 - F)` (F0 0.04, about 4 % at normal incidence), while
+ * Oolite's hulls use Oren-Nayar at the material's gloss times
+ * `kD = 1 - fresnel` with their own specular colour (FIDELITY E-243); and
+ * Three's specular under this intensity is pi times Oolite's for the same lobe
+ * (plan 22.3-10's E-234 records it).
  */
 export const DISPLAY_SUN_INTENSITY =
-  (Math.PI * srgbToLinear(OOLITE_REFERENCE_LIT_BYTE / 255)) /
-  (srgbByteToLinear(OOLITE_REFERENCE_ALBEDO_BYTE) * OOLITE_REFERENCE_NDOTL);
+  Math.PI * OOLITE_LIGHT_RADIANCE * OOLITE_PREEXPOSURE;
 
 /**
  * The ambient light intensity that reproduces Oolite's `AMBIENT_LIGHT *
@@ -250,14 +266,25 @@ export interface OutputContractTarget {
 }
 
 /**
- * Apply the one output contract: sRGB encode once, no tone map, exposure 1.
+ * Apply the one output contract: Oolite's final-pass tone map installed as
+ * Three's `CustomToneMapping`, one sRGB encode, exposure 1.
  *
- * Called from `src/app/boot.ts` and nowhere else. Two bodies must never be lit
- * under different exposure contracts, so the renderer's three output fields are
- * written together here rather than scattered across callers (T-3-33).
+ * Called from `src/app/boot.ts` before the first scene compiles, and nowhere
+ * else. Two bodies must never be lit under different exposure contracts, so
+ * the chunk install and the renderer's three output fields are written
+ * together here rather than scattered across callers (T-3-33). `chunks`
+ * defaults to Three's global `ShaderChunk`, which the install mutates.
+ *
+ * `CustomToneMapping` ignores `toneMappingExposure`: the 1 written here is
+ * documentation, not a tuning knob. Oolite's pre-exposure lives in the light
+ * and emissive intensities, never in the exposure.
  */
-export function applyOutputContract(target: OutputContractTarget): void {
+export function applyOutputContract(
+  target: OutputContractTarget,
+  chunks: ToneMappingChunks = ShaderChunk,
+): void {
+  installOoliteToneMapping(chunks);
   target.outputColorSpace = SRGBColorSpace;
-  target.toneMapping = NoToneMapping;
+  target.toneMapping = CustomToneMapping;
   target.toneMappingExposure = 1;
 }

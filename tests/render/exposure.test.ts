@@ -16,12 +16,14 @@
  *    station instead of being assumed safe.
  */
 
-import { readFileSync } from "node:fs";
-
-import { ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace } from "three";
+import {
+  CustomToneMapping,
+  NoToneMapping,
+  SRGBColorSpace,
+  ShaderChunk,
+} from "three";
 import { describe, expect, it } from "vitest";
 
-import { srgbByteToLinear } from "../../src/render/color.js";
 import {
   DISPLAY_SUN_INTENSITY,
   OOLITE_LIGHT_RADIANCE,
@@ -32,15 +34,8 @@ import {
   acesReference,
   ambientIntensityFor,
   applyOutputContract,
-  clippingAlbedoByteFor,
-  displayedByteFor,
   ooliteReferenceByte,
 } from "../../src/render/exposure.js";
-
-const exposureSource = readFileSync(
-  new URL("../../src/render/exposure.ts", import.meta.url),
-  "utf8",
-);
 
 describe("the Oolite constants are pinned to their source lines", () => {
   it("uses the shader's radiance and pre-exposure multipliers", () => {
@@ -65,37 +60,6 @@ describe("the reference model and the display model agree on a band", () => {
       20,
     );
   });
-
-  it("displays the reference face at 190 +/- 3 under the derived intensity", () => {
-    const reference = displayedByteFor(
-      srgbByteToLinear(OOLITE_REFERENCE_ALBEDO_BYTE),
-      OOLITE_REFERENCE_NDOTL,
-    );
-
-    expect(Math.abs(reference - OOLITE_REFERENCE_LIT_BYTE)).toBeLessThanOrEqual(
-      3,
-    );
-  });
-
-  it("derives a sun intensity of 24.25, not a magic 2.5", () => {
-    expect(DISPLAY_SUN_INTENSITY).toBeGreaterThanOrEqual(24.1);
-    expect(DISPLAY_SUN_INTENSITY).toBeLessThanOrEqual(24.4);
-  });
-
-  it("keeps the pre-fix intensity at least 100 levels darker (the control)", () => {
-    const preFix = displayedByteFor(
-      srgbByteToLinear(OOLITE_REFERENCE_ALBEDO_BYTE),
-      OOLITE_REFERENCE_NDOTL,
-      2.5,
-    );
-    const calibrated = displayedByteFor(
-      srgbByteToLinear(OOLITE_REFERENCE_ALBEDO_BYTE),
-      OOLITE_REFERENCE_NDOTL,
-    );
-
-    expect(preFix).toBeLessThan(90);
-    expect(calibrated - preFix).toBeGreaterThanOrEqual(100);
-  });
 });
 
 describe("the ambient term matches Oolite's additive ambient", () => {
@@ -110,41 +74,6 @@ describe("the ambient term matches Oolite's additive ambient", () => {
     expect(ambientIntensityFor(2)).toBeCloseTo(Math.PI, 12);
     expect(ambientIntensityFor(Number.NaN)).toBe(0);
     expect(ambientIntensityFor(Number.POSITIVE_INFINITY)).toBe(Math.PI);
-  });
-});
-
-describe("the scene-wide clipping bound is derived and pinned", () => {
-  it("pins the authored albedo bytes at NdotL 1.0, 0.7 and 0.5", () => {
-    expect(clippingAlbedoByteFor(1)).toBe(101);
-    expect(clippingAlbedoByteFor(0.7)).toBe(119);
-    expect(clippingAlbedoByteFor(0.5)).toBe(139);
-  });
-
-  it("is monotone decreasing in NdotL (a brighter face clips at a darker albedo)", () => {
-    const samples = [1, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4];
-
-    for (let index = 1; index < samples.length; index += 1) {
-      const brighter = clippingAlbedoByteFor(samples[index - 1] ?? 1);
-      const dimmer = clippingAlbedoByteFor(samples[index] ?? 1);
-      // Halving the incidence cosine only raises the clip byte: a face turned
-      // away from the sun tolerates a brighter albedo before saturating.
-      expect(dimmer, `NdotL ${String(samples[index])}`).toBeGreaterThan(
-        brighter,
-      );
-    }
-  });
-
-  it("places the bound where saturation starts, not below it", () => {
-    // The byte at the bound is the last one that still fits in [0, 1].
-    expect(
-      displayedByteFor(srgbByteToLinear(clippingAlbedoByteFor(1)), 1),
-    ).toBeGreaterThanOrEqual(254);
-  });
-
-  it("returns 255 for an unlit face, where nothing can saturate", () => {
-    expect(clippingAlbedoByteFor(0)).toBe(255);
-    expect(clippingAlbedoByteFor(-1)).toBe(255);
-    expect(clippingAlbedoByteFor(Number.NaN)).toBe(255);
   });
 });
 
@@ -171,24 +100,29 @@ describe("the ACES reference is Three's operator", () => {
   });
 });
 
+describe("the sun intensity is one closed form", () => {
+  it("is pi x Oolite's radiance 3.75 x its pre-exposure 2.484", () => {
+    expect(DISPLAY_SUN_INTENSITY).toBeCloseTo(Math.PI * 3.75 * 2.484, 12);
+    expect(DISPLAY_SUN_INTENSITY).toBeCloseTo(29.26394, 5);
+  });
+});
+
 describe("applyOutputContract owns the renderer output state", () => {
-  it("sets sRGB, no tone map and exposure 1 on a plain object", () => {
+  it("installs Oolite's tone map and sets the custom tone map, sRGB and exposure 1", () => {
     const target = {
       outputColorSpace: "linear-srgb",
-      toneMapping: ACESFilmicToneMapping,
+      toneMapping: NoToneMapping,
       toneMappingExposure: 2.5,
     };
+    const chunks = {
+      tonemapping_pars_fragment: ShaderChunk.tonemapping_pars_fragment,
+    };
 
-    applyOutputContract(target);
+    applyOutputContract(target, chunks);
 
     expect(target.outputColorSpace).toBe(SRGBColorSpace);
-    expect(target.toneMapping).toBe(NoToneMapping);
+    expect(target.toneMapping).toBe(CustomToneMapping);
     expect(target.toneMappingExposure).toBe(1);
-  });
-
-  it("never assigns a filmic tone map anywhere in the module", () => {
-    // The contract is explicitly no-tone-map; a stray assignment would be the
-    // second exposure contract this module exists to prevent.
-    expect(exposureSource).not.toMatch(/ACESFilmicToneMapping\s*=/);
+    expect(chunks.tonemapping_pars_fragment).toContain("OOLITE_ACES_FILM");
   });
 });
