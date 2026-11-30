@@ -34,6 +34,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The space dust now takes a tint of each system's sun, as in Oolite: white
+  around a white sun, blue-green around a blue one, golden around a yellow one.
+  In the shadow of a planet, or of a large ship or the station, it turns to
+  the faint ambient colour and almost disappears (WORLD-27).
 - The scene is now tone-mapped the way Oolite does it, with Oolite's own
   filmic curve: bright surfaces roll off smoothly instead of clipping to white,
   dark faces are darker, and the stars look a little dimmer, as in the
