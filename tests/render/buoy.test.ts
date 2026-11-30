@@ -165,6 +165,21 @@ describe("readFlashers", () => {
       /buoy model/,
     );
   });
+
+  it("keeps both buoy messages byte for byte through the shared reader", () => {
+    expect(() => readFlashers(fakeGltf(undefined), "buoy-witchpoint")).toThrow(
+      new Error(
+        'Wegolite: the buoy model carries no flasher lights for "buoy-witchpoint".',
+      ),
+    );
+    expect(() =>
+      readFlashers(fakeGltf({ buoy: [LIGHT, { ...LIGHT, size: 0 }] }), "buoy"),
+    ).toThrow(
+      new Error(
+        'Wegolite: flasher 1 of "buoy" in the buoy model is malformed.',
+      ),
+    );
+  });
 });
 
 describe("the committed buoy model", () => {

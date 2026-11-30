@@ -45,6 +45,7 @@ import {
   emissiveFile,
   emitModels,
   encodedTextureFile,
+  flasherLights,
   hullTextureNames,
   materialFor,
   npcGlbFile,
@@ -147,7 +148,10 @@ function shipEntry(key: string): ShipEntry {
 interface GlbJson {
   asset: { version: string; generator: string };
   scene: number;
-  scenes: { nodes: number[] }[];
+  scenes: {
+    nodes: number[];
+    extras?: { oolite?: { flashers?: Record<string, unknown> } };
+  }[];
   nodes: { name: string; translation?: number[]; mesh: number }[];
   meshes: {
     name: string;
@@ -1811,4 +1815,83 @@ describe("the station composites (Phase 22.1)", () => {
       });
     },
   );
+});
+
+/** HSB(hue, 0.75, 1) as Oolite's `setUpColors` builds it, worked by hand. */
+const HUE_60 = [1, 1, 0.25] as const;
+const HUE_75 = [0.8125, 1, 0.25] as const;
+const HUE_90 = [0.625, 1, 0.25] as const;
+const HUE_105 = [0.4375, 1, 0.25] as const;
+const HUE_120 = [0.25, 1, 0.25] as const;
+
+/** One station light: every stock station flasher has size 10, frequency 1. */
+function stationLight(
+  position: readonly [number, number, number],
+  phase: number,
+  colour: readonly [number, number, number],
+) {
+  return {
+    position,
+    size: 10,
+    frequency: 1,
+    phase,
+    brightFraction: 0.5,
+    colors: [colour],
+  };
+}
+
+/**
+ * The Coriolis template's 14 flashers, transcribed by hand from
+ * `third_party/oolite/Config/shipdata.plist` lines 1763-1874
+ * (`oolite_template_coriolis-station`), z negated. No key sets
+ * `bright_fraction`, so each light rests at Oolite's 0.5.
+ */
+const CORIOLIS_FLASHERS = [
+  stationLight([0, 110, -475], -0.5, HUE_60),
+  stationLight([0, 110, -425], -0.6, HUE_75),
+  stationLight([0, 110, -375], -0.7, HUE_90),
+  stationLight([0, 110, -325], -0.8, HUE_105),
+  stationLight([0, 110, -275], -0.9, HUE_120),
+  stationLight([0, -110, -475], -0.5, HUE_60),
+  stationLight([0, -110, -425], -0.6, HUE_75),
+  stationLight([0, -110, -375], -0.7, HUE_90),
+  stationLight([0, -110, -325], -0.8, HUE_105),
+  stationLight([0, -110, -275], -0.9, HUE_120),
+  stationLight([0, -16, -252], 0.5, HUE_60),
+  stationLight([0, 16, -252], 0.5, HUE_60),
+  stationLight([-16, 0, -252], 0, HUE_60),
+  stationLight([16, 0, -252], 0, HUE_60),
+];
+
+describe("the station flashers (Phase 22.3, WORLD-26)", () => {
+  it("compiles the Coriolis template's 14 flashers into the committed GLB's scene extras", () => {
+    const { json } = readChunks(readRepoBytes("public/models/coriolis.glb"));
+    const flashers = json.scenes[0]?.extras?.oolite?.flashers;
+    expect(Object.keys(flashers ?? {})).toEqual(["coriolis-station"]);
+    expect(CORIOLIS_FLASHERS).toHaveLength(14);
+    expect(flashers?.["coriolis-station"]).toEqual(CORIOLIS_FLASHERS);
+  });
+
+  it("fills a flasher's missing size and frequency with Oolite's registry defaults, 8 and 2", () => {
+    const buoy = shipEntry("buoy");
+    const lights = flasherLights({
+      key: "test-flasher",
+      shipDef: {
+        ...buoy.shipDef,
+        subentities: [
+          { type: "flasher", position: [1, 2, 3], color: { hue: 240 } },
+        ],
+      },
+    });
+    expect(lights).toEqual([
+      {
+        position: [1, 2, -3],
+        size: 8,
+        frequency: 2,
+        phase: 0,
+        brightFraction: 0.5,
+        colors: [[0.25, 0.25, 1]],
+      },
+    ]);
+  });
 });
