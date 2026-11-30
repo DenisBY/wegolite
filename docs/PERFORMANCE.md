@@ -107,7 +107,7 @@ Measured on 2026-11-30 on the remote test machine in one session, back to back: 
 | Full anarchy, worst case (`anarchy-worst-case`)             | 39           | 39          | 92686            | 92686           | no: the ring of ships is ahead, the station behind |
 | Full anarchy, after the kill (`anarchy-after-kill`)         | 41           | 41          | 93174            | 93174           | no                                                 |
 
-Every head count equals its base count plus one where the batch was in view and plus zero where it was not, all within the 80-call budget; the launch view, the one scene here with the station ahead of the camera, adds exactly one call and 28 triangles (14 quads of two triangles). The docked rows are the last frame drawn while docking (a frozen docked session is not redrawn), read after three settle frames; both runs dock by the same script, so they are deterministic and plan 22.3-15 compares its own counts with these exactly. The `stations.spec.ts` journeys read `world.stationFlashers` 14 for the Coriolis, the Dodecahedron and the Icosahedron. The census's `SCENE_CALLS` (10, the Lave in-flight row; 11 since plan 22.3-16, for plan 22.3-15's output pass) is unchanged, because that pose has the station behind the camera. The largest scene, Qudira, is re-measured at the phase gate (plan 22.3-13).
+Every head count equals its base count plus one where the batch was in view and plus zero where it was not, all within the 80-call budget; the launch view, the one scene here with the station ahead of the camera, adds exactly one call and 28 triangles (14 quads of two triangles). The docked rows are the last frame drawn while docking (a frozen docked session is not redrawn), read after three settle frames; both runs dock by the same script, so they are deterministic and plan 22.3-15 compares its own counts with these exactly. The `stations.spec.ts` journeys read `world.stationFlashers` 14 for the Coriolis, the Dodecahedron and the Icosahedron. The census's `SCENE_CALLS` (10, the Lave in-flight row; 11 since plan 22.3-16, for plan 22.3-15's output pass) is unchanged, because that pose has the station behind the camera. The largest scene, Qudira, is re-measured at the phase gate (plan 22.3-13): see "Phase gate (Phase 22.3)" below.
 
 ### Output architecture (Phase 22.3)
 
@@ -166,6 +166,24 @@ Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser
 | Icosahedron docked (`budget-stations-docked-icosahedron`)   | 13    | 43891     | 0                |
 
 The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-15's output pass, which every scene draws). It does not count the two conditional calls, the station flasher batch's (while the station is in view) and the glare's (while the sun is in its cone), so the true ceiling is 48 of the 80-call budget.
+
+### Phase gate (Phase 22.3)
+
+Measured on 2026-11-30 on the remote test machine by plan 22.3-13, in one session, back to back: `budget.spec.ts`, `traffic.spec.ts`, `npc-flight.spec.ts`, `combat.spec.ts`, `anarchy.spec.ts`, `population-anarchy.spec.ts` and `stations.spec.ts` (`--project=chromium`, browser-test bundle, SwiftShader counts, JSON report) at the phase's base `05ff6601` (before any commit of the phase) and at the gated head `23922710`. Both runs passed 16 of 16. The eight scenes of the "Sun glare (Phase 22.3)" table read the same counts as there. Every other scene is its base count plus one call and one triangle, the output pass of plan 22.3-15; no scene of these specs had the station's flasher batch in view or any sun glare.
+
+| Scene (annotation)                                         | Calls base | Calls head | Triangles base | Triangles head |
+| ---------------------------------------------------------- | ---------- | ---------- | -------------- | -------------- |
+| Traffic on, models held (`traffic-calls-models-held`)      | 9          | 10         | 39192          | 39193          |
+| Traffic on, models loaded (`traffic-calls-models-loaded`)  | 22         | 23         | 63847          | 63848          |
+| NPC flight, flyers loaded (`npc-flight-calls`)             | 23         | 24         | n/a            | n/a            |
+| Combat, before the kill (`combat-before-kill`)             | 24         | 25         | 66368          | 66369          |
+| Combat, after the kill (`combat-after-kill`)               | 26         | 27         | 66331          | 66332          |
+| Full anarchy, worst case (`anarchy-worst-case`)            | 39         | 40         | 92686          | 92687          |
+| Full anarchy, after the kill (`anarchy-after-kill`)        | 41         | 42         | 93174          | 93175          |
+| Qudira, before the kill (`population-anarchy-before-kill`) | 32         | 33         | 132468         | 132469         |
+| Qudira, after the kill (`population-anarchy-after-kill`)   | 35         | 36         | 132976         | 132977         |
+
+The largest measured count is 42 calls (the full anarchy after its kill), 38 under the 80-call budget, and the largest triangle count 132 977 (Qudira after its kill), 53 % of the 250 000 budget. The combat rows at the base are already above the Phase 16 after-a-kill row of "Container measurements" (21 calls, 51 423 triangles, 2026-11-17): that difference predates this phase, which added only the output pass to them.
 
 ### Collision stage at the entity cap (informational)
 
