@@ -30,6 +30,7 @@ import {
 } from "../../src/render/bodies/sun.js";
 import { linearToSrgb } from "../../src/render/color.js";
 import {
+  DITHER_MEAN_LEVELS,
   observedLevel,
   ooliteAcesFilm,
   ooliteEncode,
@@ -71,7 +72,29 @@ const Measured = z.string().transform(Number);
 const MeasuredRgb = z.tuple([Measured, Measured, Measured]);
 const capture = z
   .looseObject({
-    source: z.looseObject({ bloomDefault: z.enum(["on", "off"]) }),
+    source: z.looseObject({
+      bloomDefault: z.enum(["on", "off"]),
+      window: z
+        .string()
+        .regex(/^\d+x\d+$/)
+        .transform((size) => size.split("x").map(Number))
+        .pipe(z.tuple([z.number().positive(), z.number().positive()])),
+      sessions: z.array(
+        z.looseObject({
+          system: z.string(),
+          fovValue: Measured,
+          sunClose: z
+            .array(
+              z.looseObject({
+                pass: z.string(),
+                sunDistanceRadii: Measured,
+                projectedCentre: z.tuple([Measured, Measured]),
+              }),
+            )
+            .optional(),
+        }),
+      ),
+    }),
     scene: z.array(
       z.looseObject({
         system: z.string(),
@@ -83,10 +106,12 @@ const capture = z
     coronaProfile: z.array(
       z.looseObject({
         system: z.string(),
+        pass: z.string(),
         bloom: z.enum(["on", "off"]),
         ring: z.string(),
         radiusPx: Measured,
         radiusSun: Measured,
+        rect: z.tuple([Measured, Measured, Measured, Measured]),
         mean: MeasuredRgb,
         sd: MeasuredRgb,
       }),
@@ -250,6 +275,47 @@ describe("the corona material", () => {
   );
 });
 
+describe("the corona faces the eye, as Oolite's billboard does (OOMatrixForBillboard, OOSunEntity.m:243)", () => {
+  // Facing the eye, every corner of the square plane lies at one angle from
+  // the eye-to-sun line, so the rings keep their angular size on every side
+  // of the sun; a plane parallel to the screen does not, once the sun is off
+  // the view axis.
+  it.each([
+    ["off to the side of the view", [30_000, 0, -100_000]],
+    ["above and behind the eye", [-20_000, 60_000, 40_000]],
+    ["straight above the eye", [0, 100_000, 0]],
+  ] as const)("holds for a sun %s", (_where, [x, y, z]) => {
+    const body = sunOf(MEASURED.lave);
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 1e7);
+    camera.position.set(0, 0, 0);
+    camera.quaternion.setFromEuler(new THREE.Euler(0.3, -0.5, 0.1));
+    camera.updateMatrixWorld();
+    body.corona.position.set(x, y, z);
+
+    body.update(0, camera);
+
+    body.corona.updateMatrixWorld();
+    const eye = camera.getWorldPosition(new THREE.Vector3());
+    const toSun = body.corona.position.clone().sub(eye);
+    const corners = body.corona.geometry.getAttribute("position");
+    const angles: number[] = [];
+    for (let i = 0; i < corners.count; i += 1) {
+      const corner = new THREE.Vector3()
+        .fromBufferAttribute(corners, i)
+        .applyMatrix4(body.corona.matrixWorld);
+      angles.push(corner.sub(eye).angleTo(toSun));
+    }
+    expect(angles.length).toBeGreaterThanOrEqual(4);
+    expect(Math.min(...angles)).toBeGreaterThan(0);
+    // 1e-6 rad is about a thousandth of a pixel at the capture's 1173.9 px
+    // focal length; a screen-parallel plane misses by about 1e-3 rad here.
+    // Straight above, Three's lookAt nudges its degenerate basis by 1e-4,
+    // which leaves about 4e-8 rad.
+    expect(Math.max(...angles) - Math.min(...angles)).toBeLessThan(1e-6);
+    body.dispose();
+  });
+});
+
 describe("coronaProfile: Oolite's ring table at its time means", () => {
   const lave = MEASURED.lave;
   const biramabi = MEASURED.biramabi;
@@ -370,35 +436,147 @@ function minimise(
   return objective(lo) <= objective(best) ? lo : best;
 }
 
+type Vec3 = readonly [number, number, number];
+
+/**
+ * The pose of one `sun-close` shot (plan 22.3-01): Oolite's `fovValue` is the
+ * horizontal field of view, so the focal length is half the window width over
+ * `tan(fovValue / 2)`; the principal point is the window centre; the probe
+ * logs where the sun's centre projects and the eye's distance from it in sun
+ * radii.
+ */
+interface SunClosePose {
+  readonly focalPx: number;
+  readonly principal: readonly [number, number];
+  readonly sunCentre: readonly [number, number];
+  readonly distanceRadii: number;
+}
+
+function sunClosePose(key: MeasuredKey, pass: string): SunClosePose {
+  const [width, height] = capture.source.window;
+  const shot = capture.source.sessions
+    .filter((session) => session.system === key)
+    .flatMap((session) =>
+      (session.sunClose ?? []).map((pose) => ({
+        fovValue: session.fovValue,
+        pose,
+      })),
+    )
+    .find((candidate) => candidate.pose.pass === pass);
+  if (shot === undefined) {
+    throw new Error(
+      `the capture logs no sun-close pose for ${key} pass ${pass}`,
+    );
+  }
+  return {
+    focalPx: width / 2 / Math.tan(((shot.fovValue / 2) * Math.PI) / 180),
+    principal: [width / 2, height / 2],
+    sunCentre: shot.pose.projectedCentre,
+    distanceRadii: shot.pose.sunDistanceRadii,
+  };
+}
+
+function normalise(v: Vec3): Vec3 {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / length, v[1] / length, v[2] / length];
+}
+
+/**
+ * The ring radius, in sun radii, that Oolite draws at a screen point (window
+ * pixels, continuous) of a `sun-close` shot; below 1 the point is on the disc.
+ *
+ * Oolite draws the disc and the rings on a billboard that faces the eye
+ * (`OOMatrixForBillboard(position, viewpointPosition)`, `OOSunEntity.m:243`;
+ * `OOMatrix.m:186-205`) and pulls a ring of radius `r` toward the eye by
+ * `r^2 / d` (`calculateGLArrays`, `OOSunEntity.m:481-487`), so ring `rho`
+ * lies at the angle `atan(rho d / (d^2 - rho^2))` from the eye-to-sun line,
+ * `d` the eye's distance in sun radii. The angle is the one between the rays
+ * through the point and through the sun's centre. The shot's sun is 200 px
+ * right of the window centre, where perspective stretches its outward side:
+ * reading the radius from the pixel distance to the projected centre with the
+ * on-axis formula (the fixture's `radiusSun`) puts every patch, all on that
+ * side, 4 to 5 % too far out.
+ */
+function ringRadiusAt(pose: SunClosePose, x: number, y: number): number {
+  const ray = (sx: number, sy: number): Vec3 =>
+    normalise([
+      (sx - pose.principal[0]) / pose.focalPx,
+      (sy - pose.principal[1]) / pose.focalPx,
+      1,
+    ]);
+  const sun = ray(pose.sunCentre[0], pose.sunCentre[1]);
+  const point = ray(x, y);
+  const cos = sun[0] * point[0] + sun[1] * point[1] + sun[2] * point[2];
+  const sin = Math.hypot(
+    sun[1] * point[2] - sun[2] * point[1],
+    sun[2] * point[0] - sun[0] * point[2],
+    sun[0] * point[1] - sun[1] * point[0],
+  );
+  const t = sin / cos;
+  if (!(t > 0)) return 0;
+  const d = pose.distanceRadii;
+  // The smaller root of t (d^2 - rho^2) = rho d.
+  return (d * (Math.sqrt(1 + 4 * t * t) - 1)) / (2 * t);
+}
+
+/**
+ * The ring radius at every pixel centre of a patch rectangle, the rectangle
+ * moved `shift` pixels away from the sun's projected centre.
+ */
+function rectRadii(
+  pose: SunClosePose,
+  rect: readonly [number, number, number, number],
+  shift: number,
+): number[] {
+  const [x0, y0, width, height] = rect;
+  const dx = x0 + width / 2 - pose.sunCentre[0];
+  const dy = y0 + height / 2 - pose.sunCentre[1];
+  const length = Math.hypot(dx, dy);
+  const ux = length > 0 ? dx / length : 0;
+  const uy = length > 0 ? dy / length : 0;
+  const radii: number[] = [];
+  for (let y = y0; y < y0 + height; y += 1) {
+    for (let x = x0; x < x0 + width; x += 1) {
+      radii.push(
+        ringRadiusAt(pose, x + 0.5 + shift * ux, y + 0.5 + shift * uy),
+      );
+    }
+  }
+  return radii;
+}
+
 interface FitPatch {
   readonly system: MeasuredKey;
   readonly ring: string;
+  /** The ring radius at the rectangle's centre. */
   readonly radiusSun: number;
-  readonly sunPerPx: number;
+  /** The fixture's on-axis reading, printed for comparison only. */
+  readonly fixtureRadiusSun: number;
+  readonly pixels: readonly number[];
+  readonly pixelsOut: readonly number[];
+  readonly pixelsIn: readonly number[];
+  /** The raw patch mean (with the dither). */
   readonly measured: Rgb;
   readonly sd: Rgb;
 }
 
 function bandPatches(key: MeasuredKey): FitPatch[] {
   // Bloom-off rows only: Oolite adds bloom before the curve.
-  const bloom = capture.source.bloomDefault === "on" ? "off" : "on";
   const rows = capture.coronaProfile
-    .filter((row) => row.system === key && row.bloom === bloom)
+    .filter((row) => row.system === key && row.bloom === "off")
     .sort((p, q) => p.radiusPx - q.radiusPx);
-  return rows.map((row, index) => {
-    const before = rows[Math.max(0, index - 1)] ?? row;
-    const after = rows[Math.min(rows.length - 1, index + 1)] ?? row;
-    const sunPerPx =
-      after.radiusPx === before.radiusPx
-        ? 0
-        : (after.radiusSun - before.radiusSun) /
-          (after.radiusPx - before.radiusPx);
+  return rows.map((row) => {
+    const pose = sunClosePose(key, row.pass);
+    const [x0, y0, width, height] = row.rect;
     return {
       system: key,
       ring: row.ring,
-      radiusSun: row.radiusSun,
-      sunPerPx,
-      measured: observed(row.mean),
+      radiusSun: ringRadiusAt(pose, x0 + width / 2, y0 + height / 2),
+      fixtureRadiusSun: row.radiusSun,
+      pixels: rectRadii(pose, row.rect, 0),
+      pixelsOut: rectRadii(pose, row.rect, 1),
+      pixelsIn: rectRadii(pose, row.rect, -1),
+      measured: row.mean,
       sd: row.sd,
     };
   });
@@ -418,21 +596,43 @@ function glareScale(key: MeasuredKey): number {
   return minimise(objective, 0, 1e-2);
 }
 
-function predictor(key: MeasuredKey, g: number): (k: number, r: number) => Rgb {
+/**
+ * The mean byte over a patch's pixels at corona scale `k`: a pixel inside ring
+ * 0 shows the opaque disc (drawn with blending off, `OOSunEntity.m:403-409`),
+ * any other pixel the corona profile, both plus the disc-coloured glare `g`,
+ * and every pixel below 255 the dither's half level. `drift` moves rings 1 to
+ * 4 outward (Oolite's radius noise); the disc edge, ring 0, has no noise.
+ */
+function predictor(
+  key: MeasuredKey,
+  g: number,
+): (k: number, radii: readonly number[], drift?: number) => Rgb {
   const system = MEASURED[key];
   const profile = coronaProfile(
     system.sun_color,
     system.corona_flare,
     system.corona_hues,
   );
-  const glare = scaled(sunDiscColour(system.sun_color), g);
-  return (k, r) => {
-    const corona = scaled(profile(r), k * MATERIAL_SCALE);
-    return level([
-      corona[0] + glare[0],
-      corona[1] + glare[1],
-      corona[2] + glare[2],
-    ]);
+  const disc = sunDiscColour(system.sun_color);
+  const glare = scaled(disc, g);
+  return (k, radii, drift = 0) => {
+    const sum: [number, number, number] = [0, 0, 0];
+    for (const radius of radii) {
+      const hdr =
+        radius < 1
+          ? disc
+          : scaled(profile(Math.max(1, radius + drift)), k * MATERIAL_SCALE);
+      const shown = level([
+        hdr[0] + glare[0],
+        hdr[1] + glare[1],
+        hdr[2] + glare[2],
+      ]);
+      for (const c of [0, 1, 2] as const) {
+        sum[c] += Math.min(255, shown[c] + DITHER_MEAN_LEVELS);
+      }
+    }
+    const n = Math.max(1, radii.length);
+    return [sum[0] / n, sum[1] / n, sum[2] / n];
   };
 }
 
@@ -458,7 +658,7 @@ describe("corona band fit (recorded)", () => {
     const fitted: MeasuredKey[] = [];
     const pooled: {
       patch: FitPatch;
-      predict: (k: number, r: number) => Rgb;
+      predict: (k: number, radii: readonly number[], drift?: number) => Rgb;
     }[] = [];
     for (const key of MEASURED_KEYS) {
       const patches = bandPatches(key);
@@ -471,8 +671,7 @@ describe("corona band fit (recorded)", () => {
       const g = glareScale(key);
       const predict = predictor(key, g);
       const k = minimise(
-        (x) =>
-          sumSquares(patches, (patch, kk) => predict(kk, patch.radiusSun), x),
+        (x) => sumSquares(patches, (patch, kk) => predict(kk, patch.pixels), x),
         0,
         20,
       );
@@ -480,17 +679,17 @@ describe("corona band fit (recorded)", () => {
         `CORONA-FIT system=${key} k=${k.toFixed(4)} g=${g.toExponential(4)} patches=${String(patches.length)}`,
       );
       for (const patch of patches) {
-        const at = predict(k, patch.radiusSun);
-        const dr = patch.sunPerPx;
-        const plus = predict(k, patch.radiusSun + dr);
-        const minus = predict(k, patch.radiusSun - dr);
+        const at = predict(k, patch.pixels);
+        const atOolite = predict(1, patch.pixels);
+        const plus = predict(k, patch.pixelsOut);
+        const minus = predict(k, patch.pixelsIn);
         const slope: Rgb = [
           (plus[0] - minus[0]) / 2,
           (plus[1] - minus[1]) / 2,
           (plus[2] - minus[2]) / 2,
         ];
-        const shimmerPlus = predict(k, patch.radiusSun + 0.02);
-        const shimmerMinus = predict(k, patch.radiusSun - 0.02);
+        const shimmerPlus = predict(k, patch.pixels, 0.02);
+        const shimmerMinus = predict(k, patch.pixels, -0.02);
         const shimmer: Rgb = [
           Math.abs(shimmerPlus[0] - shimmerMinus[0]) / 2,
           Math.abs(shimmerPlus[1] - shimmerMinus[1]) / 2,
@@ -510,7 +709,7 @@ describe("corona band fit (recorded)", () => {
           (c) => Math.abs(residual[c as 0 | 1 | 2]) > bound[c as 0 | 1 | 2],
         );
         console.log(
-          `CORONA-PATCH system=${key} ring=${patch.ring} r=${patch.radiusSun.toFixed(4)} measured=${fmtRgb(patch.measured)} predicted=${fmtRgb(at)} residual=${fmtRgb(residual)} slopePerPx=${fmtRgb(slope)} shimmer=${fmtRgb(shimmer)} uncertainty=${fmtRgb(bound)} sd=${fmtRgb(patch.sd)} fits=${outside ? "no" : "yes"}`,
+          `CORONA-PATCH system=${key} ring=${patch.ring} r=${patch.radiusSun.toFixed(4)} fixtureR=${patch.fixtureRadiusSun.toFixed(4)} measured=${fmtRgb(patch.measured)} predicted=${fmtRgb(at)} atK1=${fmtRgb(atOolite)} residual=${fmtRgb(residual)} slopePerPx=${fmtRgb(slope)} shimmer=${fmtRgb(shimmer)} uncertainty=${fmtRgb(bound)} sd=${fmtRgb(patch.sd)} fits=${outside ? "no" : "yes"}`,
         );
         pooled.push({ patch, predict });
       }
@@ -520,7 +719,7 @@ describe("corona band fit (recorded)", () => {
       (x) => {
         let total = 0;
         for (const { patch, predict } of pooled) {
-          total += sumSquares([patch], (p, kk) => predict(kk, p.radiusSun), x);
+          total += sumSquares([patch], (p, kk) => predict(kk, p.pixels), x);
         }
         return total;
       },

@@ -22,17 +22,21 @@
  * sun colour with three quarters of its saturation at full brightness, times
  * `_sunBrightnessFactor` 80 (`OOSunEntity.m:103-110, 133`); it saturates to
  * white under the tone map for every sun, as Oolite's does. The corona is a
- * camera-facing plane carrying Oolite's ring table: one ring set of four
- * bands, as `drawTranslucentParts` draws it (`OOSunEntity.m:427-433`), with
- * Oolite's five ring radii and ring colours at their time means
- * (`calculateGLArrays`, `:438-545`), written into a `DataTexture` and scaled
- * by `80 x _sunCoronaAlphaFactor` (0.4) as the material colour, additive, so
- * the colour x alpha of each ring reaches the tone map in RGB (rule P,
- * `exposure.ts`). The per-vertex noise around those means, its drift in time
- * (the shimmer) and the random hue drift are not ported (FIDELITY E-230). The
- * corona is depth-write-off but depth-test-on, so it glows around the disc
- * without punching through it. Both use built-in materials, which keeps the
- * logarithmic-depth contract for free.
+ * plane through the sun's centre that faces the eye, as Oolite's billboard
+ * does (`OOMatrixForBillboard`, `OOSunEntity.m:243`), carrying Oolite's ring
+ * table: one ring set of four bands, as `drawTranslucentParts` draws it
+ * (`OOSunEntity.m:427-433`), with Oolite's five ring radii and ring colours
+ * at their time means (`calculateGLArrays`, `:438-545`), written into a
+ * `DataTexture` and scaled by `80 x _sunCoronaAlphaFactor` (0.4) as the
+ * material colour, additive, so the colour x alpha of each ring reaches the
+ * tone map in RGB (rule P, `exposure.ts`). The per-vertex noise around those
+ * means, its drift in time (the shimmer) and the random hue drift are not
+ * ported, and neither is Oolite's pull of each ring of radius `r` toward the
+ * eye by `r^2 / d` (`:481-487`), which widens Oolite's rings seen from close
+ * by; the plane stays flat (FIDELITY E-230). The corona is depth-write-off
+ * but depth-test-on, so it glows around the disc without punching through it.
+ * Both use built-in materials, which keeps the logarithmic-depth contract for
+ * free.
  */
 
 import * as THREE from "three";
@@ -352,14 +356,23 @@ export function createSun(
   );
   corona.name = "sun-corona";
 
+  const eye = new THREE.Vector3();
+
   return {
     sun,
     corona,
     coronaRadius,
     update(_elapsedSeconds: number, camera: THREE.Camera): void {
-      // The corona always faces the viewer; `camera` is at the origin and only
-      // rotates, so its world quaternion is the orientation to copy.
-      corona.quaternion.copy(camera.quaternion);
+      // Oolite's corona is a billboard that faces the eye
+      // (`OOMatrixForBillboard(position, viewpointPosition)`,
+      // `OOSunEntity.m:243`): its plane is perpendicular to the eye-to-sun
+      // line, not to the view axis, so the rings keep their angular size on
+      // every side of a sun away from the screen centre. A plane parallel to
+      // the screen is foreshortened on the sun's outward side, where the
+      // sphere's limb then hides the inner rings. The corona must already be
+      // placed for this frame.
+      camera.getWorldPosition(eye);
+      corona.lookAt(eye);
     },
     dispose(): void {
       sun.geometry.dispose();
