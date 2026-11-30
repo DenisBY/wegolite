@@ -86,14 +86,14 @@
       "sha256": "8fe38fb0ba07cfbba018c24ec7942cf179df971d9d3c1950854be02ddaab7465"
     },
     {
-      "bytes": 249112,
+      "bytes": 250680,
       "path": "public/models/coriolis.glb",
-      "sha256": "8e18eff0955f2cd80cded32dd2c4568174a812d68f7c3b27d1cec7fb7793b4f1"
+      "sha256": "c4e62d21aa12ebe1f5864cf84440ed1bb57cdea58e1a47300fa1d229e68d722f"
     },
     {
-      "bytes": 321044,
+      "bytes": 322616,
       "path": "public/models/dodecahedron.glb",
-      "sha256": "656f4636ab38163977e3de4e80c65eb567130428f38dae23c0257ca0f7244cc3"
+      "sha256": "62df1d03ef3c20a4e3acdf7ea8ce5bf13fcce8f96f47a27dc33b745eb4e4bde0"
     },
     {
       "bytes": 67936,
@@ -106,9 +106,9 @@
       "sha256": "b793ac73c640a160e30a2e18b469546518b70e7888b555694e6d8b8c42c85255"
     },
     {
-      "bytes": 513876,
+      "bytes": 515448,
       "path": "public/models/icosahedron.glb",
-      "sha256": "a531c3312e29f31af1ae970388016647d6621d1d0daf9aa05ff70bf446c1e02a"
+      "sha256": "139a7cf679e66fd43cf299695079e22985b425750593abf72b33889528e33948"
     },
     {
       "bytes": 165380,

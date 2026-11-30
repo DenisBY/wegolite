@@ -470,12 +470,23 @@ export interface FlasherLight {
   readonly frequency: number;
   readonly phase: number;
   readonly brightFraction: number;
-  /** Display-space RGB in 0..1, one entry per colour of the cycle. */
+  /**
+   * Oolite's raw colour components, one entry per colour of the cycle: the
+   * HSB value with the saturation scaled by 0.75, as `setUpColors` builds it.
+   * The client draws them as they are, in the working space, through the tone
+   * map; no reader converts them a second time.
+   */
   readonly colors: readonly (readonly [number, number, number])[];
 }
 
 /** Oolite's flasher colours are desaturated by this factor (`setUpColors`). */
 const FLASHER_SATURATION_FACTOR = 0.75;
+
+/** Oolite's registry default for a flasher's `size` (`OOShipRegistry.m:1366`). */
+const FLASHER_DEFAULT_SIZE = 8.0;
+
+/** Oolite's registry default for a flasher's `frequency` (`OOShipRegistry.m:1379`). */
+const FLASHER_DEFAULT_FREQUENCY = 2.0;
 
 function hsbToRgb(
   hueDegrees: number,
@@ -530,10 +541,40 @@ function flasherColour(
 }
 
 /**
+ * A flasher's numeric key: the registry default when it is absent, a build
+ * failure when it is present but not a finite number.
+ */
+function flasherNumber(
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+  fallback: number,
+  shipKey: string,
+): number {
+  const value = record[key];
+  if (value === undefined) return fallback;
+  const parsed = asNumber(value);
+  if (parsed === null) {
+    glbFailure(
+      `${SHIPDATA_SOURCE_FILE} subentities`,
+      `"${shipKey}" has a flasher whose ${key} is not a finite number`,
+    );
+  }
+  return parsed;
+}
+
+/**
  * Resolve the `flasher` subentities of one shipdata entry.
  *
- * Defaults are Oolite's (`OOFlasherEntity.m`): size 1, frequency 1, phase 0,
- * bright fraction 0.5. A single `color` is a one-entry cycle.
+ * Defaults are Oolite's registry values: every shipdata flasher passes through
+ * `validateNewStyleFlasherDeclaration` before `OOFlasherEntity` reads it, which
+ * fills a missing size with 8.0 (`OOShipRegistry.m:1366`), a missing frequency
+ * with 2.0 (`OOShipRegistry.m:1379`), a missing phase with 0 and a missing
+ * bright fraction with 0.5. The 1 and 1 of `OOFlasherEntity.m:49-52` are
+ * never reached. A single `color` is a one-entry cycle.
+ *
+ * The build fails by name for a light the client's reader would refuse: a
+ * size or bright fraction that is not a finite number, a non-positive size,
+ * a bright fraction outside (0, 1), or no colour.
  */
 export function flasherLights(entry: ShipEntry): FlasherLight[] {
   const lights: FlasherLight[] = [];
@@ -552,12 +593,36 @@ export function flasherLights(entry: ShipEntry): FlasherLight[] {
         `"${entry.key}" has a flasher with no colour`,
       );
     }
+    const size = flasherNumber(record, "size", FLASHER_DEFAULT_SIZE, entry.key);
+    if (size <= 0) {
+      // Oolite drops such a light at load (`OOShipRegistry.m:1368-1371`); the
+      // client's reader refuses it, so it must never reach a committed asset.
+      glbFailure(
+        `${SHIPDATA_SOURCE_FILE} subentities`,
+        `"${entry.key}" has a flasher of non-positive size ${String(size)}`,
+      );
+    }
+    const brightFraction = flasherNumber(
+      record,
+      "bright_fraction",
+      0.5,
+      entry.key,
+    );
+    if (brightFraction <= 0 || brightFraction >= 1) {
+      // Oolite drops a fraction outside [0, 1] (`OOShipRegistry.m:1374-1377`)
+      // and accepts 0 and 1, which no stock light uses; the client's reader
+      // refuses both ends, so the build does too.
+      glbFailure(
+        `${SHIPDATA_SOURCE_FILE} subentities`,
+        `"${entry.key}" has a flasher with bright fraction ${String(brightFraction)} outside (0, 1)`,
+      );
+    }
     lights.push({
       position: [position[0], position[1], -position[2]],
-      size: asNumber(record["size"]) ?? 1,
-      frequency: asNumber(record["frequency"]) ?? 1,
+      size,
+      frequency: asNumber(record["frequency"]) ?? FLASHER_DEFAULT_FREQUENCY,
       phase: asNumber(record["phase"]) ?? 0,
-      brightFraction: asNumber(record["bright_fraction"]) ?? 0.5,
+      brightFraction,
       colors: specifiers.map((specifier) =>
         flasherColour(specifier, entry.key),
       ),
@@ -1432,7 +1497,17 @@ export function buildStationGlb(parts: readonly StationGlbPart[]): Uint8Array {
     nodes.push({ name: part.node, translation, mesh: built });
   }
 
-  return writeGlb({ nodes, materials });
+  // The root entry's flasher subentities travel in the scene extras under its
+  // ship key, as the buoy's do. A station without flashers (a rock hermit is a
+  // station in Oolite) writes none; `emitModels` requires them for the three
+  // main stations.
+  const flashers = flasherLights(root.entry);
+  if (flashers.length === 0) return writeGlb({ nodes, materials });
+  return writeGlb({
+    nodes,
+    materials,
+    extras: { oolite: { flashers: { [root.entry.key]: flashers } } },
+  });
 }
 
 /**
@@ -1823,25 +1898,33 @@ export function emitModels(
   });
 
   for (const build of STATION_BUILDS) {
+    const parts = build.parts.map((part): StationGlbPart => {
+      const entry = requireEntry(entries, part.owner);
+      if (entry.shipDef.model !== part.model) {
+        glbFailure(
+          build.glbFile,
+          `owner "${part.owner}" resolves model "${entry.shipDef.model ?? "none"}", expected "${part.model}"`,
+        );
+      }
+      return {
+        node: part.node,
+        model: part.model,
+        mesh: requireModel(models, part.model),
+        entry,
+      };
+    });
+    // Every main station template declares 14 flashers; a build that lost
+    // them would ship a dark station silently.
+    const root = parts[0];
+    if (root !== undefined && flasherLights(root.entry).length === 0) {
+      glbFailure(
+        build.glbFile,
+        `main station entry "${root.entry.key}" carries no flasher subentity`,
+      );
+    }
     emitted.push({
       path: `${EMITTED_MODELS_DIR}/${build.glbFile}`,
-      bytes: buildStationGlb(
-        build.parts.map((part): StationGlbPart => {
-          const entry = requireEntry(entries, part.owner);
-          if (entry.shipDef.model !== part.model) {
-            glbFailure(
-              build.glbFile,
-              `owner "${part.owner}" resolves model "${entry.shipDef.model ?? "none"}", expected "${part.model}"`,
-            );
-          }
-          return {
-            node: part.node,
-            model: part.model,
-            mesh: requireModel(models, part.model),
-            entry,
-          };
-        }),
-      ),
+      bytes: buildStationGlb(parts),
     });
   }
 

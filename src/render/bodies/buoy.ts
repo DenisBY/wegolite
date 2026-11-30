@@ -46,6 +46,12 @@ import {
 } from "../../sim/world/statics.js";
 import { isMesh, meshMaterials } from "../mesh.js";
 import {
+  flasherBrightness,
+  flasherColourIndex,
+  readFlasherList,
+} from "./flashers.js";
+import type { FlasherLight } from "./flashers.js";
+import {
   applyAuthoredEmissive,
   cloneMaterials,
   disposeClonedMaterials,
@@ -57,15 +63,9 @@ export type BuoyRole = "buoy" | "buoy-witchpoint";
 /** Oolite's `performBuoyTumble` rates, radians per second (owned by the sim). */
 export { BUOY_PITCH_RATE, BUOY_ROLL_RATE };
 
-/** One flasher as the build wrote it (see `FlasherLight` in the ingest tool). */
-export interface FlasherLight {
-  readonly position: readonly [number, number, number];
-  readonly size: number;
-  readonly frequency: number;
-  readonly phase: number;
-  readonly brightFraction: number;
-  readonly colors: readonly (readonly [number, number, number])[];
-}
+/** The flasher model and wave, shared with the stations (`./flashers.ts`). */
+export { flasherBrightness, flasherColourIndex };
+export type { FlasherLight };
 
 export interface BuoyBody {
   readonly root: THREE.Group;
@@ -89,106 +89,14 @@ const SUBENTITY_NODE = "core" satisfies (typeof NODE_NAMES)[number];
 const BLOB_SIZE = 32;
 
 /**
- * Oolite's flasher brightness for one moment (`OOFlasherEntity.m` `update:`).
- *
- * A zero frequency is a steady light at full brightness.
- */
-export function flasherBrightness(
-  light: Pick<FlasherLight, "frequency" | "phase" | "brightFraction">,
-  elapsedSeconds: number,
-): number {
-  if (light.frequency === 0) return 1;
-  const wave = Math.sin(
-    2 * light.frequency * Math.PI * (elapsedSeconds + light.phase),
-  );
-  const fraction = light.brightFraction;
-  const threshold = Math.cos(fraction * Math.PI);
-  if (wave > threshold) {
-    return fraction + ((1 - fraction) / (1 - threshold)) * (wave - threshold);
-  }
-  if (wave < threshold) {
-    return fraction + (fraction / (threshold + 1)) * (wave - threshold);
-  }
-  return fraction;
-}
-
-/**
- * Which colour of the cycle a flasher shows.
- *
- * Oolite steps to the next colour when the wave turns upward below zero, that
- * is at its minimum: once per period, at three quarters of the way through.
- */
-export function flasherColourIndex(
-  light: Pick<FlasherLight, "frequency" | "phase">,
-  elapsedSeconds: number,
-  count: number,
-): number {
-  if (count <= 1 || light.frequency === 0) return 0;
-  // The wave's argument in half-turns; one period is 2, the minimum is at 1.5.
-  const halfTurns = 2 * light.frequency * (elapsedSeconds + light.phase);
-  const periods = Math.floor((halfTurns + 0.5) / 2);
-  return ((periods % count) + count) % count;
-}
-
-function isTriple(value: unknown): value is readonly [number, number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    value.every((item) => typeof item === "number" && Number.isFinite(item))
-  );
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-/**
- * Read one role's flashers from the GLB scene `extras`.
+ * Read one role's flashers from the GLB scene `extras`, through the reader the
+ * stations share.
  *
  * @throws {Error} when the list is missing or malformed: a buoy with no lights
  *   would be a silent asset change, like a station with no dock node.
  */
 export function readFlashers(gltf: GLTF, role: BuoyRole): FlasherLight[] {
-  const extras = (
-    gltf.scene.userData as {
-      oolite?: { flashers?: Record<string, unknown> };
-    }
-  ).oolite;
-  const list = extras?.flashers?.[role];
-  if (!Array.isArray(list) || list.length === 0) {
-    throw new Error(
-      `Wegolite: the buoy model carries no flasher lights for "${role}".`,
-    );
-  }
-  return (list as unknown[]).map((item, index) => {
-    const record = (item ?? {}) as Record<string, unknown>;
-    const { position, size, frequency, phase, brightFraction, colors } = record;
-    if (
-      !isTriple(position) ||
-      !isFiniteNumber(size) ||
-      size <= 0 ||
-      !isFiniteNumber(frequency) ||
-      !isFiniteNumber(phase) ||
-      !isFiniteNumber(brightFraction) ||
-      brightFraction <= 0 ||
-      brightFraction >= 1 ||
-      !Array.isArray(colors) ||
-      colors.length === 0 ||
-      !colors.every(isTriple)
-    ) {
-      throw new Error(
-        `Wegolite: flasher ${String(index)} of "${role}" in the buoy model is malformed.`,
-      );
-    }
-    return {
-      position,
-      size,
-      frequency,
-      phase,
-      brightFraction,
-      colors,
-    };
-  });
+  return readFlasherList(gltf, role, "buoy model");
 }
 
 /** A soft round blob, standing in for Oolite's `oolite-particle-blur.png`. */
