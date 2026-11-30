@@ -45,6 +45,7 @@ import { equipmentAllowLists, parseSave } from "./persistence/save.js";
 import type { SaveAllowLists, SaveV5 } from "./persistence/save.js";
 import type { SaveStatus } from "./persistence/store.js";
 import { createAssetCache } from "./render/asset-cache.js";
+import { drawFrame, frameCounts } from "./render/frame-counters.js";
 import { applyViewport } from "./render/viewport.js";
 import { createDockedPanel } from "./ui/docked.js";
 import { createStationShell } from "./ui/station.js";
@@ -343,10 +344,11 @@ if (!boot.ok) {
 
   function renderActiveScene(): void {
     const active = scenes.active();
-    renderer.render(active.scene, active.camera);
-    probe.calls = renderer.info.render.calls;
-    probe.triangles = renderer.info.render.triangles;
-    probe.renders = renderer.info.render.frame;
+    drawFrame(renderer, active.scene, active.camera);
+    const counts = frameCounts(renderer);
+    probe.calls = counts.calls;
+    probe.triangles = counts.triangles;
+    probe.renders = counts.renders;
     probe.memory = readMemory(renderer);
   }
 

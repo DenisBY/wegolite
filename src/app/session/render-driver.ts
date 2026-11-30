@@ -52,6 +52,7 @@ import {
   preRollViewTime,
 } from "../../render/launch-camera.js";
 import type { CameraPose } from "../../render/launch-camera.js";
+import { drawFrame } from "../../render/frame-counters.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import {
@@ -495,7 +496,7 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     }
 
     if (draw) {
-      renderer.render(currentScene.scene, currentScene.camera);
+      drawFrame(renderer, currentScene.scene, currentScene.camera);
       redrawGate.drawn(drawKeys());
       // The first in-flight frame has now been drawn and this call's
       // `updateProbe` publishes it; model requests start from the next frame

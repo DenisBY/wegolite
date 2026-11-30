@@ -16,11 +16,13 @@
  * - valid manifest + throwing factory → `{ ok: false, reason }`, no throw.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bootApp } from "../../src/app/boot.js";
+import { bootApp, buildRenderer } from "../../src/app/boot.js";
 import { ContentBoundaryError } from "../../src/content/index.js";
 import manifest from "../../src/content/generated/manifest.json";
+import { drawFrame, frameCounts } from "../../src/render/frame-counters.js";
 
 const fakeCanvas = {} as unknown as HTMLCanvasElement;
 
@@ -67,5 +69,86 @@ describe("bootApp failure taxonomy", () => {
     if (result.ok) return;
     expect(result.reason).toMatch(/WebGL2/);
     expect(factory).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A stand-in for the browser's WebGL2 context class, so `instanceof` holds. */
+class FakeWebGL2Context {}
+
+interface RendererDoubleOptions {
+  /** The WebGL extensions the context reports (`renderer.extensions.has`). */
+  readonly extensions?: readonly string[];
+}
+
+/**
+ * The surface `buildRenderer` and `drawFrame` use, with `info` shaped as
+ * Three r187's `WebGLInfo`: `render` advances the frame number and adds one
+ * frame's draws; `reset` zeroes the draws, not the frame number.
+ */
+function rendererDouble(options: RendererDoubleOptions = {}) {
+  const extensions = new Set(
+    options.extensions ?? [
+      "EXT_color_buffer_float",
+      "EXT_color_buffer_half_float",
+    ],
+  );
+  const info = {
+    autoReset: true,
+    render: { calls: 0, triangles: 0, points: 0, lines: 0, frame: 0 },
+    memory: { geometries: 0, textures: 0 },
+    programs: [],
+    reset() {
+      info.render.calls = 0;
+      info.render.triangles = 0;
+      info.render.points = 0;
+      info.render.lines = 0;
+    },
+  };
+  const double = {
+    info,
+    pixelRatios: [] as number[],
+    disposed: 0,
+    extensions: { has: (name: string) => extensions.has(name) },
+    getContext: () => new FakeWebGL2Context(),
+    setPixelRatio(ratio: number) {
+      double.pixelRatios.push(ratio);
+    },
+    render() {
+      info.render.frame += 1;
+      if (info.autoReset) info.reset();
+      info.render.calls += 4;
+      info.render.triangles += 36;
+    },
+    dispose() {
+      double.disposed += 1;
+    },
+  };
+  return double;
+}
+
+function asRenderer(
+  double: ReturnType<typeof rendererDouble>,
+): THREE.WebGLRenderer {
+  return double as unknown as THREE.WebGLRenderer;
+}
+
+describe("buildRenderer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns a renderer whose frames draw and count through the frame counters", () => {
+    vi.stubGlobal("WebGL2RenderingContext", FakeWebGL2Context);
+    vi.stubGlobal("window", { devicePixelRatio: 1 });
+    const double = rendererDouble();
+
+    const renderer = buildRenderer(fakeCanvas, () => asRenderer(double));
+    drawFrame(renderer, new THREE.Scene(), new THREE.PerspectiveCamera());
+
+    expect(frameCounts(renderer)).toEqual({
+      calls: 4,
+      triangles: 36,
+      renders: 1,
+    });
   });
 });

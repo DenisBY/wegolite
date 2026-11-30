@@ -20,6 +20,7 @@
 import * as THREE from "three";
 import { assertContentManifest } from "../content/index.js";
 import { applyOutputContract } from "../render/exposure.js";
+import { prepareFrameCounters } from "../render/frame-counters.js";
 
 /** Create a renderer from the canvas. Injectable so the manifest proof is Node-only. */
 export type RendererFactory = (
@@ -83,6 +84,8 @@ export function buildRenderer(
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Before any frame is drawn: `drawFrame` refuses an unprepared renderer.
+  prepareFrameCounters(renderer);
   applyOutputContract(renderer);
   return renderer;
 }
