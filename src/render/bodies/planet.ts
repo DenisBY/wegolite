@@ -151,12 +151,17 @@ function cloudColor3(
   );
 }
 
-/** Decode an authored colour to linear light, with no albedo factor. */
-function color3(
+/**
+ * The air colour as Oolite binds it: the raw authored components, neither
+ * scaled nor decoded (`airColorAsVector`, `OOPlanetEntity.m:797-803`; the
+ * atmosphere shader uses it as it is, `oolite-default-atmosphere.fragment:84-92`).
+ * Standard's rim stands in for the atmosphere shell, so it takes the shell's
+ * colour form.
+ */
+function airColor3(
   value: readonly [number, number, number, number],
 ): THREE.Vector3 {
-  const [red, green, blue] = decodeColor3(value);
-  return new THREE.Vector3(red, green, blue);
+  return new THREE.Vector3(value[0], value[1], value[2]);
 }
 
 /** Wrap a light colour of `sceneLightingFor` (working space) for upload. */
@@ -228,7 +233,7 @@ export function createPlanet(
       uPolarSeaColor: { value: groundColor3(system.polar_sea_color) },
       uPolarCloudColor: { value: cloudColor3(system.polar_cloud_color) },
       uCloudColor: { value: cloudColor3(system.cloud_color) },
-      uAirColor: { value: color3(system.air_color) },
+      uAirColor: { value: airColor3(system.air_color) },
       // Calibration: the shader normalises the raw field with (raw - lo) *
       // scale, then compares `q` against thresholds derived here. None of these
       // is hand-tuned; all come from the compiled record.

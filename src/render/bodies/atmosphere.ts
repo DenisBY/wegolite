@@ -4,7 +4,8 @@
 /**
  * The High-quality atmosphere shell mesh (PROJECT.md Key Decisions).
  *
- * One alpha-blended, depth-tested, non-depth-writing sphere just above the
+ * One premultiplied alpha-blended (rule P), depth-tested, non-depth-writing
+ * sphere just above the
  * planet surface. It is built only at `high` quality and is parented to the
  * planet mesh, so it follows the planet's camera-relative placement without a
  * second sync step. The planet's spin reaches it too, which is harmless: the
@@ -20,7 +21,7 @@ import * as THREE from "three";
 import type { System } from "../../content/types.js";
 import type { Vec3 } from "../../sim/math.js";
 import { LayoutError } from "../../sim/world/layout.js";
-import { decodeColor3 } from "../color.js";
+import { sceneLightingFor } from "../lighting.js";
 import {
   ATMOSPHERE_FRAGMENT_SHADER,
   ATMOSPHERE_VERTEX_SHADER,
@@ -33,15 +34,6 @@ import {
  * always `collision_radius + ATMOSPHERE_DEPTH` (`OOPlanetEntity.m:155`).
  */
 export const ATMOSPHERE_DEPTH = 500;
-
-/**
- * Colour gain, replacing Oolite's sqrt(3). Presentation tuning.
- *
- * Oolite multiplies the haze by `dot(normalize(fresnel), vec3(NdotL))`, a gain
- * of 1.732, and relies on its tone mapping. Wegolite renders without tone
- * mapping, where that gain clips the lit limb to white.
- */
-export const ATMOSPHERE_BRIGHTNESS = 1.0;
 
 const SHELL_SEGMENTS = 128;
 const SHELL_RINGS = 64;
@@ -77,25 +69,37 @@ export function createAtmosphere(
   }
 
   const shellRadius = planetRadius + ATMOSPHERE_DEPTH;
-  const [red, green, blue] = decodeColor3(system.air_color);
+  // The air colour raw, as Oolite binds `airColorAsVector`
+  // (`OOPlanetEntity.m:797-803`): neither scaled nor decoded.
+  const [airRed, airGreen, airBlue] = system.air_color;
+  // The ships' light: the sun's diffuse colour and Oolite's ambient colour.
+  const { sunDiffuse, ambient } = sceneLightingFor(
+    system.sun_color,
+    system.ambient_level,
+  );
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uAirColor: { value: new THREE.Vector3(red, green, blue) },
+      uAirColor: { value: new THREE.Vector3(airRed, airGreen, airBlue) },
       uSunDir: { value: new THREE.Vector3(sunDir.x, sunDir.y, sunDir.z) },
       uAirColorMixRatio: { value: system.air_color_mix_ratio },
       uAirDensity: { value: system.air_density },
-      uAmbient: { value: system.ambient_level },
+      uSunDiffuse: { value: new THREE.Vector3(...sunDiffuse) },
+      uAmbientColour: { value: new THREE.Vector3(...ambient) },
       uShellRadius: { value: shellRadius },
       uCosThreshold: { value: atmosphereCosThreshold(shellRadius) },
       // Oolite: a sharper rim on a small planet.
       uRimExponent: { value: shellRadius > 40_000 ? 3 : 5 },
-      uBrightness: { value: ATMOSPHERE_BRIGHTNESS },
     },
     vertexShader: ATMOSPHERE_VERTEX_SHADER,
     fragmentShader: ATMOSPHERE_FRAGMENT_SHADER,
     transparent: true,
-    blending: THREE.NormalBlending,
+    // Rule P: the fragment writes colour x opacity into RGB and the opacity
+    // into alpha, so the blend is premultiplied ONE, ONE_MINUS_SRC_ALPHA.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     depthWrite: false,
     depthTest: true,
     side: THREE.FrontSide,

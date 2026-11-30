@@ -72,9 +72,10 @@
 /**
  * Oolite's light-source radiance multiplier for the planet,
  * `MULTIPLIER_LIGHTSRCRADIANCE` (`oolite-default-planet.fragment:32`): the
- * sun's diffuse colour is multiplied by it before the terminator. Declared
- * before the shader text, which interpolates it into a `#define` that both
- * quality levels compile.
+ * sun's diffuse colour is multiplied by it before the terminator. The shader
+ * text carries the same value as a literal `#define` that both quality levels
+ * compile (the tone-map guard reads every fragment as a literal, so it is not
+ * interpolated); `tests/render/planet-quality.test.ts` ties the two.
  */
 export const PLANET_LIGHT_RADIANCE = 3.75;
 
@@ -84,6 +85,16 @@ export const PLANET_LIGHT_RADIANCE = 3.75;
  * (`:421-422`) before the tone map.
  */
 export const PLANET_PREEXPOSURE = 2.484;
+
+/**
+ * Standard's flat diffuse factor: High's Oren-Nayar term at the sub-solar
+ * point with the view along the light (`ndotl = ndotv = 1`), which is its A
+ * for Oolite's gloss 0.2 on a non-specular surface,
+ * `1 - 0.5 x 0.64 / (0.64 + 0.33)` (`oolite-default-planet.fragment:153-164,
+ * 361`). Standard has no sun-angle term, so its whole day side takes this
+ * value; at the sub-solar point Standard and High agree.
+ */
+export const STANDARD_DIFFUSE_FACTOR = 0.6701;
 
 export const PLANET_VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -175,8 +186,10 @@ varying vec3 vViewDirW;
 // Oolite's planet light multipliers (oolite-default-planet.fragment:32-33):
 // MULTIPLIER_LIGHTSRCRADIANCE and MULTIPLIER_PREEXPOSURE. Shared by both
 // quality levels.
-#define PLANET_LIGHT_RADIANCE ${String(PLANET_LIGHT_RADIANCE)}
-#define PLANET_PREEXPOSURE ${String(PLANET_PREEXPOSURE)}
+#define PLANET_LIGHT_RADIANCE 3.75
+#define PLANET_PREEXPOSURE 2.484
+// Standard's flat diffuse factor: High's Oren-Nayar A at the sub-solar point.
+#define STANDARD_DIFFUSE_FACTOR 0.6701
 
 // Deterministic 3D value noise: a hash of the lattice corner plus trilinear
 // interpolation. No texture lookups and no world-space coordinates.
@@ -388,7 +401,7 @@ void main() {
   float ndotl = dot(n, normalize(uSunDir));
   vec3 dayLight = smoothstep(vec3(0.0), uTerminatorThreshold, vec3(ndotl));
   vec3 color = ground;
-  color *= dayLight + uAmbientTint * uAmbientColour;
+  color *= (dayLight * STANDARD_DIFFUSE_FACTOR * uSunDiffuse * PLANET_LIGHT_RADIANCE + uAmbientTint * uAmbientColour) * PLANET_PREEXPOSURE;
   vec3 litGround = color;
 
   // Oolite's cloud layer (oolite-default-clouds.fragment:44-50): the raw
@@ -445,9 +458,12 @@ const HIGH_CLOUD_CUT = `  float cloudRamp = clamp(
   );
   float cloud = min(mix(0.05, 2.0, cloudRamp), 1.0) * uCloudAlpha;`;
 
-/** Standard's lighting: the terminator factor alone, with no sun-angle term. */
+/**
+ * Standard's lighting: Oolite's terms with no sun-angle term, the diffuse held
+ * at its sub-solar value `STANDARD_DIFFUSE_FACTOR` under the terminator.
+ */
 const STANDARD_LIGHTING =
-  "  color *= dayLight + uAmbientTint * uAmbientColour;";
+  "  color *= (dayLight * STANDARD_DIFFUSE_FACTOR * uSunDiffuse * PLANET_LIGHT_RADIANCE + uAmbientTint * uAmbientColour) * PLANET_PREEXPOSURE;";
 
 /**
  * High's lighting: Oolite's planet lighting

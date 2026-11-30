@@ -702,6 +702,8 @@ describe("Standard's planet and the atmosphere on Oolite's lighting", () => {
     // :70, 84-86: fresnel is the grey vec3(f), so
     // dot(normalize(vec3(f)), vec3(NdotL)) = 3 f NdotL / (sqrt(3) f) = sqrt(3) NdotL.
     expect(ATMOSPHERE_FRESNEL_GAIN).toBeCloseTo(1.7320508, 7);
+    // The shader's literal define is the exported constant's own text.
+    expect(ATMOSPHERE_FRESNEL_GAIN).toBe(Math.sqrt(3));
     expect(ATMOSPHERE_FRAGMENT_SHADER).toContain(
       "#define ATMOSPHERE_LIGHT_RADIANCE 1.035\n",
     );
