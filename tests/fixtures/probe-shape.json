@@ -311,6 +311,7 @@
         "[]": ["number"]
       },
       "stationFlashers": "number",
+      "sunGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -537,6 +538,7 @@
         "[]": ["number"]
       },
       "stationFlashers": "number",
+      "sunGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -763,6 +765,7 @@
         "[]": ["number"]
       },
       "stationFlashers": "number",
+      "sunGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -989,6 +992,7 @@
         "[]": ["number"]
       },
       "stationFlashers": "number",
+      "sunGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -1233,6 +1237,7 @@
         "[]": ["number"]
       },
       "stationFlashers": "number",
+      "sunGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -1477,6 +1482,7 @@
         "[]": ["number"]
       },
       "stationFlashers": "number",
+      "sunGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {

@@ -36,7 +36,9 @@
  * by; the plane stays flat (FIDELITY E-230). The corona is depth-write-off
  * but depth-test-on, so it glows around the disc without punching through it.
  * Both use built-in materials, which keeps the logarithmic-depth contract for
- * free.
+ * free. The body also owns Oolite's direct-vision glare
+ * (`drawDirectVisionSunGlare`): a full-screen overlay in the disc colour,
+ * built and documented in `src/render/bodies/sun-glare.ts` (FIDELITY E-245).
  */
 
 import * as THREE from "three";
@@ -46,14 +48,27 @@ import { linearToSrgb } from "../color.js";
 import { sunLightFor } from "../lighting.js";
 import type { Rgb } from "../lighting.js";
 import { fromHsb, toHsb } from "./nebulae.js";
+import { createSunGlareOverlay } from "./sun-glare.js";
 
-/** The GPU-facing sun: the disc, the corona plane and the per-frame step. */
+/**
+ * The GPU-facing sun: the disc, the corona plane, the direct-vision glare
+ * overlay and the per-frame step.
+ */
 export interface SunBody {
   readonly sun: THREE.Mesh;
   readonly corona: THREE.Mesh;
+  /**
+   * Oolite's direct-vision glare (`src/render/bodies/sun-glare.ts`): one
+   * full-screen triangle in the disc colour, hidden at alpha 0.
+   */
+  readonly glare: THREE.Mesh;
   /** The corona's outer radius in metres (`R * (1 + coronaWidth(corona_flare))`). */
   readonly coronaRadius: number;
   update(elapsedSeconds: number, camera: THREE.Camera): void;
+  /** Set the glare's alpha for the next drawn frame (`sunGlareAlpha`). */
+  setGlare(alpha: number): void;
+  /** The glare overlay's current alpha, the value the next drawn frame uses, 0 while hidden. */
+  readonly glareAlpha: number;
   dispose(): void;
 }
 
@@ -356,12 +371,22 @@ export function createSun(
   );
   corona.name = "sun-corona";
 
+  // Oolite's glare is drawn in the disc colour (`OOSunEntity.m:570`).
+  const glare = createSunGlareOverlay(discColour);
+
   const eye = new THREE.Vector3();
 
   return {
     sun,
     corona,
+    glare: glare.mesh,
     coronaRadius,
+    setGlare(alpha: number): void {
+      glare.set(alpha);
+    },
+    get glareAlpha(): number {
+      return glare.alpha;
+    },
     update(_elapsedSeconds: number, camera: THREE.Camera): void {
       // Oolite's corona is a billboard that faces the eye
       // (`OOMatrixForBillboard(position, viewpointPosition)`,
@@ -380,6 +405,7 @@ export function createSun(
       corona.geometry.dispose();
       coronaMaterial.dispose();
       texture.dispose();
+      glare.dispose();
     },
   };
 }

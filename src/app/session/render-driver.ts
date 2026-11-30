@@ -53,6 +53,10 @@ import {
 } from "../../render/launch-camera.js";
 import type { CameraPose } from "../../render/launch-camera.js";
 import { drawFrame } from "../../render/frame-counters.js";
+import {
+  PLAYER_SUN_GLARE_FILTER,
+  sunGlareAlpha,
+} from "../../render/bodies/sun-glare.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import {
@@ -314,6 +318,9 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         : currentState.stationAngle,
     );
     let camera: CameraPose | null = null;
+    // The ship position each camera pose is built from: Oolite's `position`,
+    // which the glare's distance factor reads (`OOSunEntity.m:566-568`).
+    let shipPosition = pose.position;
     if (launchView) {
       // The cockpit view from inside the dock slot (owner decisions
       // 2026-11-18, option 1 and the pre-roll). The slot depth is the
@@ -321,6 +328,7 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       // view is the cockpit. The pre-roll draws the launch pose at the mouth
       // rolled to the view time; the launch draws the interpolated sim pose.
       const viewPose = preRollViewPose ?? pose;
+      shipPosition = viewPose.position;
       camera = computeSlotLaunchCamera(
         currentLayout,
         ctx.core.dockGeometry?.port.depth,
@@ -347,11 +355,12 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       const coastDistance =
         DEAD_CAMERA_SETBACK_M +
         DEAD_COAST_SPEED_MPS * ctx.runtime.gameOverSeconds;
+      shipPosition = add(
+        pose.position,
+        scale(rotate(pose.orientation, vec(0, 0, -1)), coastDistance),
+      );
       camera = computeViewCamera(
-        add(
-          pose.position,
-          scale(rotate(pose.orientation, vec(0, 0, -1)), coastDistance),
-        ),
+        shipPosition,
         pose.orientation,
         "aft",
         vec(0, 0, 0),
@@ -366,6 +375,24 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       camera,
       currentState.flightTime,
     );
+    // Oolite's direct-vision glare (plan 22.3-16, FIDELITY E-245): the alpha
+    // the next drawn frame uses, set on every frame, drawn or not, so the
+    // redraw gate's settle draws after docking draw none. While docked without
+    // the pre-roll there is no cockpit camera and the glare is 0: Oolite shows
+    // a GUI screen there and draws no glare (`!displayGUI`, `Universe.m:4661`).
+    // The launch view keeps the glare by the formula (owner decision
+    // 2026-11-30: the station launches the ship toward the planet).
+    const glare =
+      camera === null
+        ? 0
+        : sunGlareAlpha({
+            viewpoint: cameraWorld,
+            viewForward: rotate(camera.quaternion, vec(0, 0, -1)),
+            shipPosition,
+            layout: currentLayout,
+            filter: PLAYER_SUN_GLARE_FILTER,
+          });
+    currentScene.sun.setGlare(glare);
     // Plan 18-08: the buoys as the live world has them, read at this frame and
     // not kept (G-8). The one value feeds the scene and the scanner, so a
     // destroyed buoy leaves both on the same frame and a moved one is drawn,

@@ -59,6 +59,13 @@ export interface WegoliteWorldProbe {
    */
   stationFlashers: number;
   /**
+   * The sun glare overlay's current alpha (`SunBody.glareAlpha`, Phase 22.3
+   * plan 16): Oolite's direct-vision glare alpha as the next drawn frame uses
+   * it, 0 while hidden. The render's own fact, like `stationFlashers`; not a
+   * reading of the drawn image.
+   */
+  sunGlare: number;
+  /**
    * The station's live orientation `[w, x, y, z]`: `layout.stationBaseQuat`
    * rolled about local +Z by the sim's station angle, the pose the render draws
    * (`portQuaternion`). A launch proof reads the slot's axes from it.

@@ -2217,7 +2217,9 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
   /** The centred alpha at 10 sun radii: 0.03 x 0.0085 (plan 22.3-16). */
   const CENTRED = 2.55e-4;
   const R = layout.sun.radius;
-  const OUTWARD = normalizeVec(sub(layout.planet.position, layout.sun.position));
+  const OUTWARD = normalizeVec(
+    sub(layout.planet.position, layout.sun.position),
+  );
   /** The viewpoint 10 sun radii from the sun on the sun-to-planet line. */
   const EYE = add(layout.sun.position, scale(OUTWARD, 10 * R));
   const TO_SUN = scale(OUTWARD, -1);
@@ -2252,7 +2254,10 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
    * ship's forward onto `forward`, and the ship is placed so the view's own
    * offset lands the camera on the viewpoint.
    */
-  function shipFor(forward: Vec3, view: Facing): { position: Vec3; orientation: Quat } {
+  function shipFor(
+    forward: Vec3,
+    view: Facing,
+  ): { position: Vec3; orientation: Quat } {
     const orientation = quatFromUnitVectors(vec(0, 0, -1), forward);
     const offset = computeViewCamera(vec(0, 0, 0), orientation, view).position;
     return { position: sub(EYE, offset), orientation };

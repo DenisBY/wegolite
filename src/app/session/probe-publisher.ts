@@ -566,6 +566,8 @@ export function createProbePublisher(
         // session's: the browser proof of "the model is drawn" waits on it.
         stationModel: currentScene.station.modelKind ?? null,
         stationFlashers: currentScene.station.flasherCount,
+        // The overlay's current alpha (plan 22.3-16): the render's own fact.
+        sunGlare: currentScene.sun.glareAlpha,
         stationOrientation: [
           stationQuat.w,
           stationQuat.x,
