@@ -30,7 +30,10 @@ import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
 import { hostilesNearPlayer } from "../../sim/combat/alert.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
-import { add, rotate, scale, sub, vec } from "../../sim/math.js";
+import { add, dot, rotate, scale, sub, vec } from "../../sim/math.js";
+import type { Vec3 } from "../../sim/math.js";
+import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
 import { debrisContacts, npcContacts } from "../../sim/world/contacts.js";
 import type { DebrisContact } from "../../sim/world/contacts.js";
@@ -57,6 +60,23 @@ import {
   PLAYER_SUN_GLARE_FILTER,
   sunGlareAlpha,
 } from "../../render/bodies/sun-glare.js";
+import {
+  dustColourFor,
+  dustSunlitColourFor,
+} from "../../render/bodies/dust.js";
+import { sceneLightingFor } from "../../render/lighting.js";
+import type { Rgb } from "../../render/lighting.js";
+import {
+  MAX_SHADOW_OCCLUDERS,
+  MINIMUM_SHADOWING_ENTITY_RADIUS,
+  playerSunlit,
+  shadowAtPointOcclusion,
+} from "../../render/shadow.js";
+import type {
+  BoxSize,
+  OcclusionBody,
+  ShadowOccluder,
+} from "../../render/shadow.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import {
@@ -81,6 +101,7 @@ import type { NpcModelLoader } from "../npc-models.js";
 import type { WegoliteProbe } from "../probe.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { SessionState } from "./context.js";
+import type { TrafficContent } from "./traffic.js";
 
 /**
  * D-01: the seconds the picture takes to fade to black and white after the
@@ -163,6 +184,132 @@ export function buoyViewStates(
 }
 
 /**
+ * The main station's box for the shadow tests: the dock geometry's
+ * station-local contact proxy as sizes (`2 halfX`, `2 halfY`,
+ * `zMax - zMin`), `undefined` while there is no dock geometry. It is the
+ * contact proxy of the system's station kind, not Oolite's
+ * `totalBoundingBox` with subentities (FIDELITY E-240, E-245).
+ */
+export function dockContactBoxSize(
+  contact: DockBox | undefined,
+): BoxSize | undefined {
+  if (contact === undefined) return undefined;
+  return {
+    x: 2 * contact.halfX,
+    y: 2 * contact.halfY,
+    z: contact.zMax - contact.zMin,
+  };
+}
+
+/** A world body that may shade the camera: a ship or debris contact. */
+export interface ShadowBodyCandidate {
+  readonly position: Vec3;
+  readonly radius: number;
+  readonly specKey: string;
+}
+
+/** What `dustShadowOccluders` reads. */
+export interface DustShadowInput {
+  /** The drawn camera's world position. */
+  readonly camera: Vec3;
+  readonly layout: SystemLayout;
+  /** The main station's box: the dock geometry's contact proxy, as sizes. */
+  readonly stationBox: BoxSize | undefined;
+  /**
+   * The world's ship contacts, then its debris contacts, each in ascending
+   * id order (`npcContacts`, `debrisContacts`).
+   */
+  readonly bodies: readonly ShadowBodyCandidate[];
+  /** A compiled hull's box size by spec key, `undefined` for none. */
+  readonly boxFor: (specKey: string) => BoxSize | undefined;
+}
+
+/**
+ * The occluders of the dust's sunlit test (FIDELITY E-240), in Oolite's
+ * order: the planet (no ship, always listed), then the main station, then
+ * every world body of at least `MINIMUM_SHADOWING_ENTITY_RADIUS`. Every one
+ * but the planet is a ship (`isShip`), as Oolite's station, NPC ships, buoys
+ * and debris are `ShipEntity`s, so the 0.9 radius factor and the nearer-the-
+ * sun exception apply to them (`CollisionRegion.m:391-397, 414-418`). Each
+ * carries its own `sunlit`, tested against the planet alone with the same
+ * primitive: the one-level approximation of Oolite's region-pass state.
+ *
+ * The station's box is the dock contact proxy, a body's the compiled hull's
+ * box by its spec key (a debris piece's pod, plate or wreck key has none).
+ * When more than `MAX_SHADOW_OCCLUDERS` bodies qualify, the nearest to the
+ * camera are kept, ordered by squared distance and then by list position
+ * (ascending id within the ships and within the debris), so list order alone
+ * never changes the selection. The buoys are not listed: their compiled hull
+ * (59.1 m) is under the 75 m minimum.
+ */
+export function dustShadowOccluders(
+  input: DustShadowInput,
+): readonly ShadowOccluder[] {
+  const { camera, layout, stationBox, bodies, boxFor } = input;
+  const planet: OcclusionBody = {
+    position: layout.planet.position,
+    radius: layout.planet.radius,
+    isShip: false,
+  };
+  const sunlitAgainstPlanet = (position: Vec3, radius: number): boolean =>
+    !shadowAtPointOcclusion(position, radius, planet, layout.sun).shaded;
+
+  const qualifying: { body: ShadowBodyCandidate; distance2: number }[] = [];
+  for (const body of bodies) {
+    if (!(body.radius >= MINIMUM_SHADOWING_ENTITY_RADIUS)) continue;
+    const offset = sub(body.position, camera);
+    qualifying.push({ body, distance2: dot(offset, offset) });
+  }
+  // Array sort is stable, so equal distances keep their list order.
+  const kept =
+    qualifying.length > MAX_SHADOW_OCCLUDERS
+      ? qualifying
+          .sort((a, b) => a.distance2 - b.distance2)
+          .slice(0, MAX_SHADOW_OCCLUDERS)
+      : qualifying;
+
+  return [
+    { ...planet, sunlit: true },
+    {
+      position: layout.station.position,
+      radius: layout.station.radius,
+      isShip: true,
+      boundingBox: stationBox,
+      sunlit: sunlitAgainstPlanet(
+        layout.station.position,
+        layout.station.radius,
+      ),
+    },
+    ...kept.map(({ body }): ShadowOccluder => ({
+      position: body.position,
+      radius: body.radius,
+      isShip: true,
+      boundingBox: boxFor(body.specKey),
+      sunlit: sunlitAgainstPlanet(body.position, body.radius),
+    })),
+  ];
+}
+
+/**
+ * The compiled NPC hulls' box sizes by spec key: `max - min` per axis of each
+ * record's `boundingBox`, the box `debrisContentFrom` reads
+ * (`src/app/session/traffic.ts`).
+ */
+export function shipBoxSizes(
+  catalogue: TrafficContent["catalogue"],
+): ReadonlyMap<string, BoxSize> {
+  return new Map(
+    catalogue.map((ship): [string, BoxSize] => {
+      const { min, max } = ship.boundingBox;
+      return [
+        ship.key,
+        { x: max[0] - min[0], y: max[1] - min[1], z: max[2] - min[2] },
+      ];
+    }),
+  );
+}
+
+/**
  * A debris contact drawn `seconds` after the death (D-01c): the position
  * advanced by the contact's velocity, every other field kept.
  */
@@ -208,6 +355,36 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
   /** The dust's view-projection and buffer size, reused every frame. */
   const dustViewProjection = new THREE.Matrix4();
   const dustBufferSize = new THREE.Vector2();
+  /**
+   * The system's two dust colours, computed once per installed system (a
+   * jump or a Load replaces `ctx.core.system`) and kept for its frames.
+   */
+  let dustColours:
+    | { readonly system: System; readonly sunlit: Rgb; readonly ambient: Rgb }
+    | undefined;
+  function dustColoursFor(system: System): { sunlit: Rgb; ambient: Rgb } {
+    if (dustColours?.system !== system) {
+      dustColours = {
+        system,
+        sunlit: dustSunlitColourFor(system.sun_color),
+        ambient: sceneLightingFor(system.sun_color, system.ambient_level)
+          .ambient,
+      };
+    }
+    return dustColours;
+  }
+  /** The NPC hulls' box sizes by spec key, rebuilt when the catalogue changes. */
+  let boxCatalogue: TrafficContent["catalogue"] | undefined;
+  let boxes: ReadonlyMap<string, BoxSize> = new Map();
+  function shipBoxes(
+    catalogue: TrafficContent["catalogue"] | undefined,
+  ): ReadonlyMap<string, BoxSize> {
+    if (catalogue !== boxCatalogue) {
+      boxCatalogue = catalogue;
+      boxes = shipBoxSizes(catalogue ?? []);
+    }
+    return boxes;
+  }
   /**
    * What the drawn image depends on besides the simulation: the flight state
    * object (replaced by a Load), the scene (replaced by a jump, a quality
@@ -387,17 +564,9 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // the next drawn frame after it closes recomputes the glare; the save
     // screen opens only docked; the pause overlay is not gated, because the
     // frame under it is not redrawn while paused (`shouldDraw`).
-    const contact = ctx.core.dockGeometry?.contact;
     // The station occluder's box: the dock geometry's station-local contact
     // proxy, as sizes (Oolite's inside-box case, `CollisionRegion.m:412-448`).
-    const stationBox =
-      contact === undefined
-        ? undefined
-        : {
-            x: 2 * contact.halfX,
-            y: 2 * contact.halfY,
-            z: contact.zMax - contact.zMin,
-          };
+    const stationBox = dockContactBoxSize(ctx.core.dockGeometry?.contact);
     const glare =
       camera === null
         ? 0
@@ -416,9 +585,43 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // plotted and pointed at in one place.
     const buoys = buoyViewStates(ctx.core.worldLifecycle?.world, currentLayout);
     applyBuoyState(currentScene, buoys, cameraWorld);
+    // WORLD-15: id-free ship contacts from the live world, read at this frame
+    // and not kept (G-8); no world (docked, traffic off) is empty. The one
+    // array feeds the dust's shadow test, the model requests, the instanced
+    // NPC layer and the scanner. WORLD-17: the pods, plates and wrecks, as
+    // id-free debris contacts, likewise (the shadow test and the debris layer).
+    const world = ctx.core.worldLifecycle?.world;
+    const contacts = npcContacts(world);
+    const debris = debrisContacts(world);
     // D-04: dust is camera-local. The world delta comes from the one transform
     // path; the field wraps inside its box, so it never drifts to the origin.
     const currentDust = currentScene.dust;
+    // Oolite's dust colour (FIDELITY E-240, `DustEntity.m:304-307`): the
+    // system's pale sun colour while the player is sunlit, the ambient colour
+    // in shadow, set before this frame's update so the first in-flight frame
+    // already draws it. The sunlit test runs only while the dust is live in a
+    // cockpit or launch view: docked without the pre-roll there is no camera,
+    // and while dead or paused the field keeps its last colour (the next live
+    // frame recomputes it); behind the galactic chart the loop does not call
+    // this function.
+    if (camera !== null && !dead && !ctx.runtime.paused) {
+      const colours = dustColoursFor(ctx.core.system);
+      const sunlit = playerSunlit(
+        { position: cameraWorld, radius: PLAYER_COLLISION_RADIUS_M },
+        currentLayout.sun,
+        dustShadowOccluders({
+          camera: cameraWorld,
+          layout: currentLayout,
+          stationBox,
+          bodies: [...contacts, ...debris],
+          boxFor: (specKey) =>
+            shipBoxes(ctx.core.npcTraffic?.catalogue).get(specKey),
+        }),
+      );
+      currentDust.setColour(
+        dustColourFor(sunlit, colours.sunlit, colours.ambient),
+      );
+    }
     const cameraDelta =
       ctx.core.previousCameraWorld === undefined
         ? vec(0, 0, 0)
@@ -474,10 +677,6 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // The cockpit view never shows the player's own hull, the launch included.
     currentScene.ship.visible = false;
 
-    // WORLD-15: id-free ship contacts from the live world, read at this frame
-    // and not kept (G-8); no world (docked, traffic off) is empty. The one
-    // array feeds the model requests, the instanced NPC layer and the scanner.
-    const contacts = npcContacts(ctx.core.worldLifecycle?.world);
     // A no-op until the loader is open; the layer draws only loaded keys, so a
     // ship whose model has not arrived still shows on the scanner.
     npcModels.request(contacts.map((contact) => contact.specKey));
@@ -487,7 +686,6 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // loader and its first-in-flight-frame latch (DATA-13), so a cold start
     // requests no debris GLB; a key whose model has not arrived is not drawn.
     // Debris is not on the scanner (D16-26).
-    const debris = debrisContacts(ctx.core.worldLifecycle?.world);
     npcModels.request(debris.map((contact) => contact.specKey));
     // D-01: while dead the sim clock is frozen, so the explosions, the shots
     // and the debris run on the effect clock, the flight time plus the seconds

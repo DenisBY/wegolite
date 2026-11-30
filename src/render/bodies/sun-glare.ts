@@ -18,6 +18,10 @@
  * scene target, so Oolite's tone map applies to it once in Three's output
  * pass, as Oolite's final pass maps its HDR frame (rule P,
  * `src/render/exposure.ts`).
+ *
+ * The shadows of the planet and the main station use Oolite's per-sphere
+ * occlusion from `src/render/shadow.ts`, the one shadow geometry the glare
+ * shares with the dust's sunlit test (plan 22.3-12).
  */
 
 import * as THREE from "three";
@@ -27,8 +31,10 @@ import {
 } from "../../sim/combat/alert.js";
 import { dot, length, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
-import type { Body, SystemLayout } from "../../sim/world/layout.js";
+import type { SystemLayout } from "../../sim/world/layout.js";
 import type { Rgb } from "../lighting.js";
+import { shadowAtPointOcclusion } from "../shadow.js";
+import type { BoxSize, OcclusionBody } from "../shadow.js";
 import { ATMOSPHERE_DEPTH } from "./atmosphere.js";
 
 /** `SUN_GLARE_MULT_FACTOR` (`OOSunEntity.h:41`): the cone's angular-size factor. */
@@ -81,40 +87,6 @@ export interface SunGlareInput {
   readonly stationBox: BoxSize | undefined;
 }
 
-/** A bounding box's sizes along its three axes, in metres. */
-export interface BoxSize {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-}
-
-/**
- * A sphere that can shade a point from the sun, as Oolite's
- * `shadowAtPointOcclusionToValue` reads it: a ship (`isShip`) shades with 0.9
- * of its radius and may carry its bounding box for the inside-box case; a
- * planet shades with its whole radius.
- */
-export interface OcclusionBody {
-  readonly position: Vec3;
-  readonly radius: number;
-  readonly isShip: boolean;
-  readonly boundingBox?: BoxSize | undefined;
-}
-
-/**
- * Oolite's two results: the BOOL return (`shaded`) and `*outValue` (`value`),
- * 1.5 for "fully lit", 1 at the edge of the shadow and below 1 in it.
- */
-export interface Occlusion {
-  readonly shaded: boolean;
-  readonly value: number;
-}
-
-const LIT: Occlusion = { shaded: false, value: 1.5 };
-
-/** Oolite's ships shade with 10 % less than their radius (`CollisionRegion.m:392-394`). */
-const SHIP_SHADOW_RADIUS_FACTOR = 0.9;
-
 /**
  * The glare's viewpoint radius: `lookingAtSunWithThresholdAngleCos` tests a
  * 1 m point (`PlayerEntity.m:2288`).
@@ -148,101 +120,6 @@ function isFiniteVec(v: Vec3): boolean {
 function normalOrZBasis(v: Vec3): Vec3 {
   const magnitude = length(v);
   return magnitude > 0 ? scale(v, 1 / magnitude) : vec(0, 0, 1);
-}
-
-/** `vector_normal_or_xbasis`: the unit vector, or +X for a zero vector. */
-function normalOrXBasis(v: Vec3): Vec3 {
-  const magnitude = length(v);
-  return magnitude > 0 ? scale(v, 1 / magnitude) : vec(1, 0, 0);
-}
-
-function distanceSquared(a: Vec3, b: Vec3): number {
-  const d = sub(a, b);
-  return dot(d, d);
-}
-
-/**
- * Oolite's `shadowAtPointOcclusionToValue` (`CollisionRegion.m:387-494`),
- * line by line: whether `occluder` shades a sphere of `pointRadius` at
- * `point` from `sun`, with Oolite's BOOL return as `shaded` and its
- * `*outValue` as `value`.
- *
- * - The value starts at 1.5 (lit). A ship shades with 0.9 of its radius, a
- *   planet with its whole radius; a smaller occluder cannot shade a bigger
- *   point.
- * - An occluder farther from the sun than the point shades it only from
- *   inside: a ship whose 0.9 radius holds the point and whose bounding box's
- *   shortest side, less the point radius (`minbb`), satisfies Oolite's
- *   squared test `d2 < minbb x minbb` (`:415, 428, 445`; so a negative
- *   `minbb` still shades within its magnitude). Then the value is 0.1.
- * - Where the sun's disc, projected to the occluder's distance, is wider
- *   than the occluder, nothing is shaded.
- * - Otherwise `theta_diff` is the occluder's angular radius (a right angle
- *   from inside it) less the sun's, `phi` the angle between the two centres
- *   from the point, the value `phi / theta_diff`, and the point is shaded
- *   unless `phi > theta_diff` (`:464-493`).
- *
- * The dot product before the arccosine is clamped to [-1, 1]: on the exact
- * sun-occluder line Oolite's float dot can round above 1 and give a NaN
- * `phi`, which its BOOL still reads as shaded (`!(NaN > theta_diff)`) and its
- * value as NaN, so the glare (`value < 1`) is drawn there in Oolite. With the
- * clamp the value is 0 and the glare is not drawn on that line; the binary
- * result is Oolite's (`:484`, FIDELITY E-245). A non-finite input returns
- * Oolite's lit default, so a NaN never makes a shadow.
- *
- * Pure (no Three, no layout type beyond the sun's position and radius): plan
- * 22.3-12 moves it unchanged into `src/render/shadow.ts` and builds the dust's
- * sunlit test on it, so the glare and the dust share one shadow geometry.
- */
-export function shadowAtPointOcclusion(
-  point: Vec3,
-  pointRadius: number,
-  occluder: OcclusionBody,
-  sun: Body,
-): Occlusion {
-  if (
-    !isFiniteVec(point) ||
-    !Number.isFinite(pointRadius) ||
-    !isFiniteVec(occluder.position) ||
-    !Number.isFinite(occluder.radius) ||
-    !isFiniteVec(sun.position) ||
-    !Number.isFinite(sun.radius)
-  ) {
-    return LIT;
-  }
-  const cr = occluder.isShip
-    ? occluder.radius * SHIP_SHADOW_RADIUS_FACTOR
-    : occluder.radius;
-  if (cr < pointRadius) return LIT;
-
-  const d2Sun = distanceSquared(point, sun.position);
-  const d2OccluderSun = distanceSquared(occluder.position, sun.position);
-  const d2Occluder = distanceSquared(point, occluder.position);
-
-  if (d2OccluderSun > d2Sun) {
-    // Nearer the sun than the occluder: shaded only from inside a ship.
-    const box = occluder.boundingBox;
-    if (d2Occluder < cr * cr && occluder.isShip && box !== undefined) {
-      const minbb = Math.min(box.x, box.y, box.z) - pointRadius;
-      if (d2Occluder < minbb * minbb) return { shaded: true, value: 0.1 };
-    }
-    return LIT;
-  }
-
-  // The solar disc projected to the occluder's distance.
-  const projectedSunSquared = (sun.radius * sun.radius * d2Occluder) / d2Sun;
-  if (cr * cr < projectedSunSquared) return LIT;
-
-  const dOccluder = Math.sqrt(d2Occluder);
-  const occluderTerm = Math.asin(dOccluder < cr ? 1 : cr / dOccluder);
-  const sunTerm = Math.asin(sun.radius / Math.sqrt(d2Sun));
-  const thetaDiff = occluderTerm - sunTerm;
-
-  const towardSun = normalOrZBasis(sub(sun.position, point));
-  const towardOccluder = normalOrXBasis(sub(occluder.position, point));
-  const cosine = Math.min(1, Math.max(-1, dot(towardSun, towardOccluder)));
-  const phi = Math.acos(cosine);
-  return { shaded: !(phi > thetaDiff), value: phi / thetaDiff };
 }
 
 /** What `insideAtmosphereFraction` reads. */

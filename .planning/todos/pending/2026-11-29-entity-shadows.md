@@ -53,3 +53,11 @@ the sunlit main station through the shared occlusion primitive in `src/render/sh
 (`shadowAtPointOcclusion`, moved there from `src/render/bodies/sun-glare.ts` by plan 22.3-12). Port
 the other ships', buoys' and debris' occluders, and the station's own shading by them, through the
 same primitive when entity shadows are ported, and correct FIDELITY E-245.
+
+## Tripwire
+
+`tests/guards/entity-shadows-tripwire.test.ts` (plan 22.3-12) fails, naming this todo,
+`src/render/bodies/sun-glare.ts` and E-245, when any `src/` module other than the render driver
+(`src/app/session/render-driver.ts`, the dust's sunlit test, E-240) and the glare imports
+`src/render/shadow.ts`. Its limit: it is an import scan, so it fails on any new importer of
+`src/render/shadow.ts` but not on a copy of the shadow geometry written elsewhere.
