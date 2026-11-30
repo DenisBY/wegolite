@@ -15,6 +15,7 @@ import { z } from "zod";
 
 import {
   ambientColourFor,
+  sceneLightingFor,
   sunLightFor,
   type Rgb,
 } from "../../src/render/lighting";
@@ -150,6 +151,39 @@ describe("ambientColourFor", () => {
 
     // Assert
     expectRgbClose(ambient, [0.25, 0.25, 0.25], 1e-12);
+  });
+});
+
+describe("sceneLightingFor", () => {
+  for (const [name, hand] of Object.entries(HAND)) {
+    it(`should give ${name}'s scene Oolite's sun diffuse, sun specular and ambient colours`, () => {
+      // Arrange
+      const system = galaxySystem(0, hand.id);
+
+      // Act
+      const lighting = sceneLightingFor(system.sun_color, system.ambient_level);
+
+      // Assert
+      expect(system.name).toBe(name);
+      expectRgbClose(lighting.sunDiffuse, hand.diffuse, 1e-6);
+      expectRgbClose(lighting.sunSpecular, hand.specular, 1e-6);
+      expectRgbClose(lighting.ambient, hand.ambient, 1e-6);
+    });
+  }
+
+  it("should light a corrupt record finitely: a NaN colour as white, a NaN level as no ambient", () => {
+    // Act
+    const lighting = sceneLightingFor(
+      [Number.NaN, Number.NaN, Number.NaN],
+      Number.NaN,
+    );
+
+    // Assert
+    expect(lighting).toEqual({
+      sunDiffuse: [1, 1, 1],
+      sunSpecular: [1, 1, 1],
+      ambient: [0, 0, 0],
+    });
   });
 });
 
