@@ -56,8 +56,35 @@
         "bloomCheck": "passed",
         "bloomCheckPatch": "card-blue-beside-white-6px",
         "bloomCheckDelta": "3.1358",
+        "glareLog": [
+          "GLARE serial=11 before=0.9700000286102295 set=1",
+          "GLARE restored=0.9700000286102295",
+          "GLARE serial=22 before=0.9700000286102295 set=1"
+        ],
+        "sunClose": [
+          {
+            "sunDistanceRadii": "6.999999999999999",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "100.148",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.067471",
+            "pass": "2"
+          },
+          {
+            "sunDistanceRadii": "6.999999999999999",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "100.148",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.067471",
+            "pass": "1"
+          }
+        ],
         "records": {
-          "cards": "10"
+          "cards": "10",
+          "scene": "24",
+          "coronaProfile": "10"
         }
       },
       {
@@ -78,8 +105,35 @@
         "bloomCheck": "passed",
         "bloomCheckPatch": "card-blue-beside-white-6px",
         "bloomCheckDelta": "3.1111",
+        "glareLog": [
+          "GLARE serial=11 before=0.9700000286102295 set=1",
+          "GLARE restored=0.9700000286102295",
+          "GLARE serial=22 before=0.9700000286102295 set=1"
+        ],
+        "sunClose": [
+          {
+            "sunDistanceRadii": "7.000000000000001",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "53.392",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.036688",
+            "pass": "2"
+          },
+          {
+            "sunDistanceRadii": "7.000000000000001",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "53.392",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.036688",
+            "pass": "1"
+          }
+        ],
         "records": {
-          "cards": "10"
+          "cards": "10",
+          "scene": "24",
+          "coronaProfile": "10"
         }
       },
       {
@@ -103,6 +157,128 @@
         "records": {
           "cards": "10",
           "specular": "10"
+        }
+      },
+      {
+        "name": "lave-scene",
+        "system": "lave",
+        "startUtc": "2026-11-30T11:15:33Z",
+        "endUtc": "2026-11-30T11:24:10Z",
+        "detailLevel": "DETAIL_LEVEL_EXTRAS",
+        "sdrToneMapper": "OOSDR_TONEMAPPER_ACES",
+        "bloomDefault": "on",
+        "renderer": "llvmpipe (LLVM 15.0.6, 256 bits)",
+        "fovValue": "57.20000076293945",
+        "accepted": "/tmp/oolite-scene-lave-scene-accepted",
+        "elapsedSeconds": "520",
+        "wrapperGitSha": "bf2b1093",
+        "bloomCheck": "passed",
+        "bloomCheckPatch": "sun-disc-40-radii (sun-surround delta 0.0144)",
+        "bloomCheckDelta": "160.72",
+        "glareLog": [
+          "GLARE serial=6 before=0.9700000286102295 set=1",
+          "GLARE restored=0.9700000286102295",
+          "GLARE serial=19 before=0.9700000286102295 set=1",
+          "GLARE restored=0.9700000286102295"
+        ],
+        "sunClose": [
+          {
+            "sunDistanceRadii": "7",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "41.319",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.028528",
+            "pass": "2"
+          },
+          {
+            "sunDistanceRadii": "7",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "41.319",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.028528",
+            "pass": "1"
+          }
+        ],
+        "dustPairs": [
+          "dust-black pass 2: pairs used 0,1,2,3,4,5,6,7,8 of 10",
+          "dust-card pass 2: pairs used 0,1,2,3,4,5,6,7 of 10",
+          "dust-black pass 1: pairs used 0,1,2,3,4,5,6,7,8 of 10",
+          "dust-card pass 1: pairs used 0,1,2,3,4,5,6,7 of 10"
+        ],
+        "window": "1280x720",
+        "readerNotes": [
+          "dust-black pass 2: 55 over black, 0 over card found, 2 over other backgrounds (nebula, halo) left out",
+          "dust-card pass 2: 31 over black, 0 over card found, 16 over other backgrounds (nebula, halo) left out",
+          "dust-black pass 1: 57 over black, 0 over card found, 2 over other backgrounds (nebula, halo) left out",
+          "dust-card pass 1: 36 over black, 1 over card found, 10 over other backgrounds (nebula, halo) left out"
+        ],
+        "records": {
+          "scene": "28",
+          "overlaps": "12",
+          "coronaProfile": "10",
+          "stars": "10",
+          "dust": "11",
+          "flashers": "16"
+        }
+      },
+      {
+        "name": "biramabi-scene",
+        "system": "biramabi",
+        "startUtc": "2026-11-30T11:31:15Z",
+        "endUtc": "2026-11-30T11:36:53Z",
+        "detailLevel": "DETAIL_LEVEL_EXTRAS",
+        "sdrToneMapper": "OOSDR_TONEMAPPER_ACES",
+        "bloomDefault": "on",
+        "renderer": "llvmpipe (LLVM 15.0.6, 256 bits)",
+        "fovValue": "57.20000076293945",
+        "accepted": "/tmp/oolite-scene-biramabi-scene-accepted",
+        "elapsedSeconds": "342",
+        "wrapperGitSha": "21cfefec",
+        "bloomCheck": "passed",
+        "bloomCheckPatch": "sun-disc-40-radii (sun-surround delta 0.0208)",
+        "bloomCheckDelta": "194.1632",
+        "glareLog": [
+          "GLARE serial=6 before=0.9700000286102295 set=1",
+          "GLARE restored=0.9700000286102295",
+          "GLARE serial=15 before=0.9700000286102295 set=1",
+          "GLARE restored=0.9700000286102295"
+        ],
+        "sunClose": [
+          {
+            "sunDistanceRadii": "7.000000000000001",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "38.057",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.026309",
+            "pass": "2"
+          },
+          {
+            "sunDistanceRadii": "7.000000000000001",
+            "limbPxPredicted": "171.183",
+            "limbPxMeasured": "181",
+            "bandSpanPx": "38.057",
+            "projectedCentre": ["840", "360"],
+            "coronaFlare": "0.026309",
+            "pass": "1"
+          }
+        ],
+        "dustPairs": [
+          "dust-black pass 2: pairs used 0,1,2,3,4,5,6,7 of 10",
+          "dust-black pass 1: pairs used 0,1,2,3,4,5,6,7 of 10"
+        ],
+        "window": "1280x720",
+        "readerNotes": [
+          "dust-black pass 2: 83 over black, 0 over card found, 0 over other backgrounds (nebula, halo) left out",
+          "dust-black pass 1: 82 over black, 0 over card found, 0 over other backgrounds (nebula, halo) left out"
+        ],
+        "records": {
+          "scene": "26",
+          "overlaps": "4",
+          "coronaProfile": "10",
+          "dust": "10"
         }
       }
     ],
@@ -4593,10 +4769,3302 @@
       "saturated": "false"
     }
   ],
-  "scene": [],
-  "overlaps": [],
-  "coronaProfile": [],
-  "stars": [],
-  "dust": [],
-  "flashers": []
+  "scene": [
+    {
+      "point": "coriolis-lit",
+      "pass": "2",
+      "serial": "17",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["61.832", "80.8336", "63.544"],
+      "sd": ["27.3404", "28.6741", "25.9138"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.5391410952639295",
+          "-0.7897038851677345",
+          "-0.29273649097540994"
+        ],
+        "ndotl": "0.6426662605225388",
+        "ndotv": "0.8581174890817663",
+        "eye": [
+          "-76351.06264435517",
+          "20381.344061754713",
+          "553767.1590910903"
+        ],
+        "station": ["-74873.8828125", "22368.9609375", "553424.640625"],
+        "stationQ": [
+          "0.15244697034358978",
+          "0.4551805853843689",
+          "-0.8768078088760376",
+          "-0.027904417365789413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "2",
+      "serial": "18",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.8528", "1.3904", "0.7376"],
+      "sd": ["1.2952", "1.9278", "1.056"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.5391410952639295",
+          "0.7897038851677345",
+          "0.29273649097540994"
+        ],
+        "ndotl": "-0.6429089104799656",
+        "ndotv": "0.8581174890817663",
+        "eye": [
+          "-73396.70298064483",
+          "24356.577813245287",
+          "553082.1221589097"
+        ],
+        "station": ["-74873.8828125", "22368.9609375", "553424.640625"],
+        "stationQ": [
+          "0.15244697034358978",
+          "0.4551805853843689",
+          "-0.8768078088760376",
+          "-0.027904417365789413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-land",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["378", "252", "25", "25"],
+      "mean": ["196.2928", "188.4272", "183.6784"],
+      "sd": ["4.2606", "4.6135", "4.4904"],
+      "geometry": {
+        "direction": [
+          "-0.35942106016141334",
+          "-0.3450748247135115",
+          "-0.8670293344872393"
+        ],
+        "ndotl": "0.9830425015206837",
+        "latitudeDeg": "2.596913104642767",
+        "terrain": "land"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["558", "282", "25", "25"],
+      "mean": ["212.216", "204.9424", "180.4864"],
+      "sd": ["0.7064", "0.7652", "0.8449"],
+      "geometry": {
+        "direction": [
+          "-0.4093163120715058",
+          "0.004525460391833196",
+          "-0.9123813220799862"
+        ],
+        "ndotl": "0.9106701977634483",
+        "latitudeDeg": "22.904219630904514",
+        "terrain": "sea"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["990", "342", "25", "25"],
+      "mean": ["166.0992", "167.112", "167.0976"],
+      "sd": ["1.2197", "1.2001", "1.2231"],
+      "geometry": {
+        "direction": [
+          "-0.3923704659649297",
+          "0.7767061535702763",
+          "-0.49271996960193365"
+        ],
+        "ndotl": "0.2390712505908747",
+        "latitudeDeg": "74.99654555262035",
+        "terrain": "polar"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "2",
+      "serial": "20",
+      "rect": ["660", "312", "25", "25"],
+      "mean": ["16.7952", "13.768", "11.28"],
+      "sd": ["5.5828", "4.1837", "3.9828"],
+      "geometry": {
+        "direction": [
+          "0.9276671799589883",
+          "0.19233924504639777",
+          "-0.3200612723244095"
+        ],
+        "ndotl": "0.03381672687963978",
+        "latitudeDeg": "-3.522413441781598"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-night",
+      "pass": "2",
+      "serial": "20",
+      "rect": ["522", "414", "25", "25"],
+      "mean": ["7.4224", "6.0992", "0.5184"],
+      "sd": ["0.5404", "0.5394", "0.5185"],
+      "geometry": {
+        "direction": [
+          "0.8931452940640379",
+          "0.4264890571687863",
+          "-0.14282355480292097"
+        ],
+        "ndotl": "-0.2027384960325517",
+        "latitudeDeg": "6.532190464300776"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "2",
+      "serial": "21",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["9.1264", "7.9024", "4.5872"],
+      "sd": ["1.1655", "1.171", "1.4541"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "2",
+      "serial": "21",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["0.5296", "0.5296", "0.5296"],
+      "sd": ["0.4991", "0.4991", "0.4991"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "2",
+      "serial": "22",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "6.999999999999999",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "2",
+      "serial": "22",
+      "rect": ["1042", "358", "5", "5"],
+      "mean": ["115.64", "107.96", "89"],
+      "sd": ["3.6538", "3.4926", "3.4176"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "203.646",
+        "radiusSun": "1.179923",
+        "sunDistanceRadii": "6.999999999999999"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "2",
+      "serial": "22",
+      "rect": ["1120", "348", "5", "5"],
+      "mean": ["0.48", "0.48", "0.48"],
+      "sd": ["0.4996", "0.4996", "0.4996"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "282.327",
+        "angleDeg": "2",
+        "sunDistanceRadii": "6.999999999999999"
+      },
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["62.5056", "81.3616", "63.9952"],
+      "sd": ["27.1959", "28.5557", "25.8691"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.5391410952639295",
+          "-0.7897038851677345",
+          "-0.29273649097540994"
+        ],
+        "ndotl": "0.6426662605225388",
+        "ndotv": "0.8581174890817663",
+        "eye": [
+          "-76351.06264435517",
+          "20381.344061754713",
+          "553767.1590910903"
+        ],
+        "station": ["-74873.8828125", "22368.9609375", "553424.640625"],
+        "stationQ": [
+          "0.15244697034358978",
+          "0.4551805853843689",
+          "-0.8768078088760376",
+          "-0.027904417365789413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "1",
+      "serial": "7",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.8448", "1.3744", "0.7216"],
+      "sd": ["1.2949", "1.9507", "1.0288"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.5391410952639295",
+          "0.7897038851677345",
+          "0.29273649097540994"
+        ],
+        "ndotl": "-0.6429089104799656",
+        "ndotv": "0.8581174890817663",
+        "eye": [
+          "-73396.70298064483",
+          "24356.577813245287",
+          "553082.1221589097"
+        ],
+        "station": ["-74873.8828125", "22368.9609375", "553424.640625"],
+        "stationQ": [
+          "0.15244697034358978",
+          "0.4551805853843689",
+          "-0.8768078088760376",
+          "-0.027904417365789413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-land",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["378", "252", "25", "25"],
+      "mean": ["203.512", "196.4464", "174.9616"],
+      "sd": ["0.4999", "0.5003", "0.6438"],
+      "geometry": {
+        "direction": [
+          "-0.35942106016141334",
+          "-0.3450748247135115",
+          "-0.8670293344872393"
+        ],
+        "ndotl": "0.9830425015206837",
+        "latitudeDeg": "2.596913104642767",
+        "terrain": "land"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["558", "282", "25", "25"],
+      "mean": ["203.1376", "195.2016", "169.5552"],
+      "sd": ["1.6696", "1.7864", "2.2171"],
+      "geometry": {
+        "direction": [
+          "-0.4093163120715058",
+          "0.004525460391833196",
+          "-0.9123813220799862"
+        ],
+        "ndotl": "0.9106701977634483",
+        "latitudeDeg": "22.904219630904514",
+        "terrain": "sea"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["990", "342", "25", "25"],
+      "mean": ["165.0256", "165.5168", "164.5168"],
+      "sd": ["0.8406", "0.7505", "0.6574"],
+      "geometry": {
+        "direction": [
+          "-0.3923704659649297",
+          "0.7767061535702763",
+          "-0.49271996960193365"
+        ],
+        "ndotl": "0.2390712505908747",
+        "latitudeDeg": "74.99654555262035",
+        "terrain": "polar"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "1",
+      "serial": "9",
+      "rect": ["660", "312", "25", "25"],
+      "mean": ["17.7104", "14.1264", "11.352"],
+      "sd": ["6.648", "4.6271", "4.1032"],
+      "geometry": {
+        "direction": [
+          "0.9276671799589883",
+          "0.19233924504639777",
+          "-0.3200612723244095"
+        ],
+        "ndotl": "0.03381672687963978",
+        "latitudeDeg": "-3.522413441781598"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-night",
+      "pass": "1",
+      "serial": "9",
+      "rect": ["522", "414", "25", "25"],
+      "mean": ["8.0064", "6.6816", "1.0656"],
+      "sd": ["0.4418", "0.5022", "0.8181"],
+      "geometry": {
+        "direction": [
+          "0.8931452940640379",
+          "0.4264890571687863",
+          "-0.14282355480292097"
+        ],
+        "ndotl": "-0.2027384960325517",
+        "latitudeDeg": "6.532190464300776"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "1",
+      "serial": "10",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["139.3568", "132.304", "115.8192"],
+      "sd": ["45.5118", "44.9123", "42.9551"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "1",
+      "serial": "10",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["0.5072", "0.5072", "0.5072"],
+      "sd": ["0.4999", "0.4999", "0.4999"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "6.999999999999999",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["1042", "358", "5", "5"],
+      "mean": ["110.16", "102.72", "83.04"],
+      "sd": ["4.1054", "3.8212", "3.7998"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "203.646",
+        "radiusSun": "1.179923",
+        "sunDistanceRadii": "6.999999999999999"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["1120", "348", "5", "5"],
+      "mean": ["0.48", "0.48", "0.48"],
+      "sd": ["0.4996", "0.4996", "0.4996"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "282.327",
+        "angleDeg": "2",
+        "sunDistanceRadii": "6.999999999999999"
+      },
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "2",
+      "serial": "17",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["61.9072", "81.6912", "63.9136"],
+      "sd": ["27.4063", "28.907", "26.088"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.3122010266359806",
+          "-0.9117672275680399",
+          "-0.2668539707411715"
+        ],
+        "ndotl": "0.6425821401494674",
+        "ndotv": "0.8581174890817481",
+        "eye": [
+          "110639.34946368588",
+          "-18911.74948410029",
+          "753130.3466440295"
+        ],
+        "station": ["111651.921875", "-17224.87890625", "754672.80078125"],
+        "stationQ": [
+          "0.5863864421844482",
+          "0.007103549316525459",
+          "-0.23692435026168823",
+          "0.7745755910873413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "2",
+      "serial": "18",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.8384", "1.44", "0.7248"],
+      "sd": ["1.2941", "2.0136", "1.0633"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.3122010266359806",
+          "0.9117672275680399",
+          "0.2668539707411715"
+        ],
+        "ndotl": "-0.6429929405855235",
+        "ndotv": "0.8581174890817481",
+        "eye": [
+          "112664.49428631412",
+          "-15538.008328399708",
+          "756215.2549184705"
+        ],
+        "station": ["111651.921875", "-17224.87890625", "754672.80078125"],
+        "stationQ": [
+          "0.5863864421844482",
+          "0.007103549316525459",
+          "-0.23692435026168823",
+          "0.7745755910873413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-land",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["252", "408", "25", "25"],
+      "mean": ["182.6496", "195.2736", "194.352"],
+      "sd": ["4.8646", "4.8722", "3.7665"],
+      "geometry": {
+        "direction": [
+          "0.32467943539426414",
+          "-0.9241534502209431",
+          "0.20130490475094898"
+        ],
+        "ndotl": "0.9304273739964282",
+        "latitudeDeg": "-19.285510194210055",
+        "terrain": "land"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["336", "420", "25", "25"],
+      "mean": ["206.5808", "176.5104", "169.304"],
+      "sd": ["1.6801", "1.6561", "1.2776"],
+      "geometry": {
+        "direction": [
+          "0.0799517542360721",
+          "-0.934969939444193",
+          "0.3455993769240572"
+        ],
+        "ndotl": "0.9888327053899819",
+        "latitudeDeg": "-2.9438054731741294",
+        "terrain": "sea"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["990", "342", "25", "25"],
+      "mean": ["159.4976", "137.2176", "161.9632"],
+      "sd": ["2.2811", "2.1698", "1.9449"],
+      "geometry": {
+        "direction": [
+          "-0.8139386664137498",
+          "-0.07569223741703907",
+          "0.5759987261369672"
+        ],
+        "ndotl": "0.2174362967397085",
+        "latitudeDeg": "74.99924840945184",
+        "terrain": "polar"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "2",
+      "serial": "20",
+      "rect": ["684", "264", "25", "25"],
+      "mean": ["14.8656", "14.7808", "17.0288"],
+      "sd": ["3.4657", "2.7513", "3.357"],
+      "geometry": {
+        "direction": [
+          "-0.3311463013458217",
+          "-0.5590992208308787",
+          "-0.7600988017167811"
+        ],
+        "ndotl": "0.05283171503095574",
+        "latitudeDeg": "-8.29067388011606"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-night",
+      "pass": "2",
+      "serial": "20",
+      "rect": ["504", "324", "25", "25"],
+      "mean": ["6.792", "0.5312", "0.5024"],
+      "sd": ["0.5946", "0.5819", "0.5"],
+      "geometry": {
+        "direction": [
+          "-0.4475888249273551",
+          "-0.26836692119883043",
+          "-0.8530201869864571"
+        ],
+        "ndotl": "-0.2546919379534619",
+        "latitudeDeg": "-2.3729873688855943"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "2",
+      "serial": "21",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["8.5984", "7.3968", "4.5072"],
+      "sd": ["3.2423", "1.6789", "2.4365"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "2",
+      "serial": "21",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["1.696", "1.6304", "1.5488"],
+      "sd": ["8.9289", "8.3841", "7.8067"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "2",
+      "serial": "22",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "7.000000000000001",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "2",
+      "serial": "22",
+      "rect": ["1027", "358", "5", "5"],
+      "mean": ["129.88", "122.48", "105.04"],
+      "sd": ["6.4456", "6.0208", "7.2082"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "188.737",
+        "radiusSun": "1.097835",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "2",
+      "serial": "22",
+      "rect": ["1072", "358", "5", "5"],
+      "mean": ["0.32", "0.32", "0.32"],
+      "sd": ["0.4665", "0.4665", "0.4665"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "234.394",
+        "angleDeg": "0",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["62.6544", "82.2528", "64.4304"],
+      "sd": ["27.253", "28.7453", "25.9579"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.3122010266359806",
+          "-0.9117672275680399",
+          "-0.2668539707411715"
+        ],
+        "ndotl": "0.6425821401494674",
+        "ndotv": "0.8581174890817481",
+        "eye": [
+          "110639.34946368588",
+          "-18911.74948410029",
+          "753130.3466440295"
+        ],
+        "station": ["111651.921875", "-17224.87890625", "754672.80078125"],
+        "stationQ": [
+          "0.5863864421844482",
+          "0.007103549316525459",
+          "-0.23692435026168823",
+          "0.7745755910873413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "1",
+      "serial": "7",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.8304", "1.4096", "0.72"],
+      "sd": ["1.3218", "1.9844", "1.0822"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.3122010266359806",
+          "0.9117672275680399",
+          "0.2668539707411715"
+        ],
+        "ndotl": "-0.6429929405855235",
+        "ndotv": "0.8581174890817481",
+        "eye": [
+          "112664.49428631412",
+          "-15538.008328399708",
+          "756215.2549184705"
+        ],
+        "station": ["111651.921875", "-17224.87890625", "754672.80078125"],
+        "stationQ": [
+          "0.5863864421844482",
+          "0.007103549316525459",
+          "-0.23692435026168823",
+          "0.7745755910873413"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-land",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["252", "408", "25", "25"],
+      "mean": ["213.2416", "191.9456", "185.4368"],
+      "sd": ["2.6971", "1.5667", "1.5969"],
+      "geometry": {
+        "direction": [
+          "0.32467943539426414",
+          "-0.9241534502209431",
+          "0.20130490475094898"
+        ],
+        "ndotl": "0.9304273739964282",
+        "latitudeDeg": "-19.285510194210055",
+        "terrain": "land"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["336", "420", "25", "25"],
+      "mean": ["219.2", "191.68", "175.528"],
+      "sd": ["2.8678", "1.8745", "2.7988"],
+      "geometry": {
+        "direction": [
+          "0.0799517542360721",
+          "-0.934969939444193",
+          "0.3455993769240572"
+        ],
+        "ndotl": "0.9888327053899819",
+        "latitudeDeg": "-2.9438054731741294",
+        "terrain": "sea"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["990", "342", "25", "25"],
+      "mean": ["159.2944", "136.8864", "161.5216"],
+      "sd": ["2.5774", "2.5104", "2.0707"],
+      "geometry": {
+        "direction": [
+          "-0.8139386664137498",
+          "-0.07569223741703907",
+          "0.5759987261369672"
+        ],
+        "ndotl": "0.2174362967397085",
+        "latitudeDeg": "74.99924840945184",
+        "terrain": "polar"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "1",
+      "serial": "9",
+      "rect": ["684", "264", "25", "25"],
+      "mean": ["33.2528", "17.112", "16.6336"],
+      "sd": ["9.6328", "4.3429", "4.1255"],
+      "geometry": {
+        "direction": [
+          "-0.3311463013458217",
+          "-0.5590992208308787",
+          "-0.7600988017167811"
+        ],
+        "ndotl": "0.05283171503095574",
+        "latitudeDeg": "-8.29067388011606"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-night",
+      "pass": "1",
+      "serial": "9",
+      "rect": ["504", "324", "25", "25"],
+      "mean": ["1.4752", "6.9072", "5.5024"],
+      "sd": ["1.7915", "1.8559", "2.4286"],
+      "geometry": {
+        "direction": [
+          "-0.4475888249273551",
+          "-0.26836692119883043",
+          "-0.8530201869864571"
+        ],
+        "ndotl": "-0.2546919379534619",
+        "latitudeDeg": "-2.3729873688855943"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "1",
+      "serial": "10",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["156.9216", "151.1968", "133.9072"],
+      "sd": ["42.4651", "42.7743", "42.3555"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "1",
+      "serial": "10",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["1.7568", "1.688", "1.6112"],
+      "sd": ["8.9004", "8.3561", "7.7815"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "7.000000000000001",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["1027", "358", "5", "5"],
+      "mean": ["191.08", "184.36", "167.32"],
+      "sd": ["13.0872", "14.0111", "15.6351"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "188.737",
+        "radiusSun": "1.097835",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["1072", "358", "5", "5"],
+      "mean": ["0.56", "0.56", "0.56"],
+      "sd": ["0.4964", "0.4964", "0.4964"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "234.394",
+        "angleDeg": "0",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "2",
+      "serial": "14",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["65.4752", "88.6272", "77.4304"],
+      "sd": ["28.7398", "30.5418", "30.1407"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.4231612200380992",
+          "0.07229470230344409",
+          "0.9031655761125552"
+        ],
+        "ndotl": "0.6424607621919627",
+        "ndotv": "0.8581174890817564",
+        "eye": ["-49681.4595379222", "61596.16348920068", "429996.4857058133"],
+        "station": ["-49474.3203125", "60752.15625", "427652.3984375"],
+        "stationQ": [
+          "0.5140091180801392",
+          "-0.1556086242198944",
+          "0.7852898240089417",
+          "-0.3080591857433319"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "2",
+      "serial": "15",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.9888", "2.0816", "1.4608"],
+      "sd": ["1.5904", "2.5938", "2.1337"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.4231612200380992",
+          "-0.07229470230344409",
+          "-0.9031655761125552"
+        ],
+        "ndotl": "-0.6431141065060324",
+        "ndotv": "0.8581174890817564",
+        "eye": ["-49267.1810870778", "59908.14901079932", "425308.3111691867"],
+        "station": ["-49474.3203125", "60752.15625", "427652.3984375"],
+        "stationQ": [
+          "0.5140091180801392",
+          "-0.1556086242198944",
+          "0.7852898240089417",
+          "-0.3080591857433319"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-land",
+      "pass": "2",
+      "serial": "16",
+      "rect": ["486", "330", "25", "25"],
+      "mean": ["185.416", "195.9584", "182.0064"],
+      "sd": ["3.252", "2.9205", "2.8205"],
+      "geometry": {
+        "direction": [
+          "-0.9232265325599565",
+          "-0.10831608407088335",
+          "0.36867383350174016"
+        ],
+        "ndotl": "0.9582667607132328",
+        "latitudeDeg": "15.77328306882344",
+        "terrain": "land"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "2",
+      "serial": "16",
+      "rect": ["462", "222", "25", "25"],
+      "mean": ["196.5584", "170.3888", "204.0624"],
+      "sd": ["1.184", "1.1289", "0.9231"],
+      "geometry": {
+        "direction": [
+          "-0.8281107992979233",
+          "-0.1472582869746715",
+          "0.540876604230059"
+        ],
+        "ndotl": "0.9472187917850987",
+        "latitudeDeg": "12.221908852088548",
+        "terrain": "sea"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "2",
+      "serial": "16",
+      "rect": ["984", "330", "25", "25"],
+      "mean": ["178.5376", "166.1136", "160.1248"],
+      "sd": ["2.5704", "3.1746", "4.8498"],
+      "geometry": {
+        "direction": [
+          "-0.5908904389461485",
+          "0.7838287621262607",
+          "0.19094753422247104"
+        ],
+        "ndotl": "0.23737794864006495",
+        "latitudeDeg": "73.62144094868314",
+        "terrain": "polar"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-cloud",
+      "pass": "2",
+      "serial": "16",
+      "rect": ["404", "338", "9", "9"],
+      "mean": ["227.3333", "226.1605", "226.7407"],
+      "sd": ["0.737", "0.6751", "0.7333"],
+      "geometry": {
+        "direction": [
+          "-0.8858315490983509",
+          "-0.28166203406076257",
+          "0.3687396984198609"
+        ],
+        "ndotl": "0.9942212948805553",
+        "latitudeDeg": "5.599459404400367"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "2",
+      "serial": "17",
+      "rect": ["684", "390", "25", "25"],
+      "mean": ["24.2304", "25.5152", "24.6272"],
+      "sd": ["4.142", "3.8271", "4.1508"],
+      "geometry": {
+        "direction": [
+          "-0.4412133398913656",
+          "-0.03630447949655261",
+          "-0.8966675936323286"
+        ],
+        "ndotl": "0.05049724684923843",
+        "latitudeDeg": "4.119638159988229"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-night",
+      "pass": "2",
+      "serial": "17",
+      "rect": ["528", "312", "25", "25"],
+      "mean": ["8.5392", "10.7232", "5.0864"],
+      "sd": ["0.5561", "0.4819", "0.846"],
+      "geometry": {
+        "direction": [
+          "-0.1564557555932986",
+          "-0.058657238471053204",
+          "-0.9859416437683723"
+        ],
+        "ndotl": "-0.21534931496831206",
+        "latitudeDeg": "-3.548386569121652"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "2",
+      "serial": "18",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["8.5968", "9.8544", "6.5792"],
+      "sd": ["2.5707", "2.4889", "3.427"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "2",
+      "serial": "18",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["16.4016", "11.0096", "14.928"],
+      "sd": ["10.9944", "7.3552", "10.0061"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "7",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["1023", "358", "5", "5"],
+      "mean": ["141.72", "141.28", "141.84"],
+      "sd": ["2.7788", "3.0531", "3.1072"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "184.813",
+        "radiusSun": "1.076075",
+        "sunDistanceRadii": "7"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "2",
+      "serial": "19",
+      "rect": ["1060", "358", "5", "5"],
+      "mean": ["9.44", "5.6", "8.32"],
+      "sd": ["2.6695", "2.8284", "2.796"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "222.03",
+        "angleDeg": "0",
+        "sunDistanceRadii": "7"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "nebula",
+      "pass": "2",
+      "serial": "20",
+      "rect": ["520", "376", "25", "25"],
+      "mean": ["24.32", "48.8592", "42.9536"],
+      "sd": ["0.8745", "1.6539", "1.4597"],
+      "geometry": {
+        "dir": ["0", "-1", "0"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "1",
+      "serial": "1",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["66.392", "89.3568", "78.2176"],
+      "sd": ["28.5037", "30.3437", "29.9514"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.4231612200380992",
+          "0.07229470230344409",
+          "0.9031655761125552"
+        ],
+        "ndotl": "0.6424607621919627",
+        "ndotv": "0.8581174890817564",
+        "eye": ["-49681.4595379222", "61596.16348920068", "429996.4857058133"],
+        "station": ["-49474.3203125", "60752.15625", "427652.3984375"],
+        "stationQ": [
+          "0.5140091180801392",
+          "-0.1556086242198944",
+          "0.7852898240089417",
+          "-0.3080591857433319"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "1",
+      "serial": "2",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.9936", "2.0912", "1.4672"],
+      "sd": ["1.5533", "2.5562", "2.1119"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.4231612200380992",
+          "-0.07229470230344409",
+          "-0.9031655761125552"
+        ],
+        "ndotl": "-0.6431141065060324",
+        "ndotv": "0.8581174890817564",
+        "eye": ["-49267.1810870778", "59908.14901079932", "425308.3111691867"],
+        "station": ["-49474.3203125", "60752.15625", "427652.3984375"],
+        "stationQ": [
+          "0.5140091180801392",
+          "-0.1556086242198944",
+          "0.7852898240089417",
+          "-0.3080591857433319"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-land",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["486", "330", "25", "25"],
+      "mean": ["169.6704", "188.9264", "166.1296"],
+      "sd": ["6.3888", "5.4691", "4.2363"],
+      "geometry": {
+        "direction": [
+          "-0.9232265325599565",
+          "-0.10831608407088335",
+          "0.36867383350174016"
+        ],
+        "ndotl": "0.9582667607132328",
+        "latitudeDeg": "15.77328306882344",
+        "terrain": "land"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["462", "222", "25", "25"],
+      "mean": ["180.4464", "191.1904", "181.3488"],
+      "sd": ["8.012", "6.4138", "5.9059"],
+      "geometry": {
+        "direction": [
+          "-0.8281107992979233",
+          "-0.1472582869746715",
+          "0.540876604230059"
+        ],
+        "ndotl": "0.9472187917850987",
+        "latitudeDeg": "12.221908852088548",
+        "terrain": "sea"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["984", "330", "25", "25"],
+      "mean": ["178.6144", "167.4176", "162.5296"],
+      "sd": ["3.2893", "4.4693", "6.6359"],
+      "geometry": {
+        "direction": [
+          "-0.5908904389461485",
+          "0.7838287621262607",
+          "0.19094753422247104"
+        ],
+        "ndotl": "0.23737794864006495",
+        "latitudeDeg": "73.62144094868314",
+        "terrain": "polar"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-cloud",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["404", "338", "9", "9"],
+      "mean": ["186.5185", "200.1852", "184"],
+      "sd": ["1.8666", "1.3251", "1.3878"],
+      "geometry": {
+        "direction": [
+          "-0.8858315490983509",
+          "-0.28166203406076257",
+          "0.3687396984198609"
+        ],
+        "ndotl": "0.9942212948805553",
+        "latitudeDeg": "5.599459404400367"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "1",
+      "serial": "4",
+      "rect": ["684", "390", "25", "25"],
+      "mean": ["58.0656", "42.0576", "34.4688"],
+      "sd": ["48.348", "29.4315", "18.2358"],
+      "geometry": {
+        "direction": [
+          "-0.4412133398913656",
+          "-0.03630447949655261",
+          "-0.8966675936323286"
+        ],
+        "ndotl": "0.05049724684923843",
+        "latitudeDeg": "4.119638159988229"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-night",
+      "pass": "1",
+      "serial": "4",
+      "rect": ["528", "312", "25", "25"],
+      "mean": ["1.9248", "3.7056", "2.3088"],
+      "sd": ["1.9372", "2.5177", "2.3635"],
+      "geometry": {
+        "direction": [
+          "-0.1564557555932986",
+          "-0.058657238471053204",
+          "-0.9859416437683723"
+        ],
+        "ndotl": "-0.21534931496831206",
+        "latitudeDeg": "-3.548386569121652"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "1",
+      "serial": "5",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["167.504", "167.664", "167.2992"],
+      "sd": ["39.8504", "39.7151", "40.0157"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "1",
+      "serial": "5",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["16.392", "11.024", "14.936"],
+      "sd": ["10.984", "7.3681", "10.0091"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "7",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["1023", "358", "5", "5"],
+      "mean": ["219.24", "218.84", "219.24"],
+      "sd": ["6.7248", "7.1144", "6.7899"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "184.813",
+        "radiusSun": "1.076075",
+        "sunDistanceRadii": "7"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["1060", "358", "5", "5"],
+      "mean": ["9.52", "5.32", "8.4"],
+      "sd": ["2.6999", "2.8806", "2.8566"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "222.03",
+        "angleDeg": "0",
+        "sunDistanceRadii": "7"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "nebula",
+      "pass": "1",
+      "serial": "7",
+      "rect": ["520", "376", "25", "25"],
+      "mean": ["24.3248", "48.8816", "42.9664"],
+      "sd": ["0.9043", "1.673", "1.4807"],
+      "geometry": {
+        "dir": ["0", "-1", "0"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "2",
+      "serial": "10",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["53.1568", "83.368", "73.816"],
+      "sd": ["24.8063", "29.3825", "29.1049"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.09685482371527171",
+          "-0.9446020272733194",
+          "0.3136019024084816"
+        ],
+        "ndotl": "0.6424220386484241",
+        "ndotv": "0.8581174890817576",
+        "eye": [
+          "-61172.54132885441",
+          "-37611.82195818399",
+          "435115.2516282315"
+        ],
+        "station": ["-60452.4765625", "-35810.5625", "433538.23828125"],
+        "stationQ": [
+          "0.05893320217728615",
+          "0.6694023013114929",
+          "-0.6796661615371704",
+          "0.2940770387649536"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "2",
+      "serial": "11",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.5696", "1.576", "1.2"],
+      "sd": ["0.7932", "2.1933", "1.8452"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.09685482371527171",
+          "0.9446020272733194",
+          "-0.3136019024084816"
+        ],
+        "ndotl": "-0.643152742089995",
+        "ndotv": "0.8581174890817576",
+        "eye": [
+          "-59732.41179614559",
+          "-34009.30304181601",
+          "431961.2249342685"
+        ],
+        "station": ["-60452.4765625", "-35810.5625", "433538.23828125"],
+        "stationQ": [
+          "0.05893320217728615",
+          "0.6694023013114929",
+          "-0.6796661615371704",
+          "0.2940770387649536"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-land",
+      "pass": "2",
+      "serial": "12",
+      "rect": ["240", "432", "25", "25"],
+      "mean": ["183.5312", "201.9792", "209.6336"],
+      "sd": ["1.7063", "1.1817", "1.7759"],
+      "geometry": {
+        "direction": [
+          "0.6259204040026445",
+          "-0.7040816403421715",
+          "-0.33539930170804394"
+        ],
+        "ndotl": "0.8836157504080329",
+        "latitudeDeg": "-24.245738334794716",
+        "terrain": "land"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "2",
+      "serial": "12",
+      "rect": ["624", "378", "25", "25"],
+      "mean": ["185.9824", "202.3248", "188.5488"],
+      "sd": ["1.8867", "1.6035", "1.7946"],
+      "geometry": {
+        "direction": [
+          "-0.21163508712828513",
+          "-0.683540204261499",
+          "-0.6985580713543803"
+        ],
+        "ndotl": "0.854395675952593",
+        "latitudeDeg": "29.589605611973123",
+        "terrain": "sea"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "2",
+      "serial": "12",
+      "rect": ["984", "366", "25", "25"],
+      "mean": ["128.5792", "145.8976", "161.6592"],
+      "sd": ["1.0971", "1.1575", "0.935"],
+      "geometry": {
+        "direction": [
+          "-0.7444638000967545",
+          "-0.15719396489585452",
+          "-0.6488942192266938"
+        ],
+        "ndotl": "0.23050224493635638",
+        "latitudeDeg": "73.63268600437108",
+        "terrain": "polar"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-cloud",
+      "pass": "2",
+      "serial": "12",
+      "rect": ["368", "542", "9", "9"],
+      "mean": ["160.1235", "198.2222", "199.1358"],
+      "sd": ["4.8696", "2.9017", "2.6886"],
+      "geometry": {
+        "direction": [
+          "0.40247046103129497",
+          "-0.6236685849657922",
+          "-0.670115679658388"
+        ],
+        "ndotl": "0.9285704050304985",
+        "latitudeDeg": "-2.4264582461420616"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "2",
+      "serial": "13",
+      "rect": ["690", "282", "25", "25"],
+      "mean": ["19.7792", "19.7904", "18.8384"],
+      "sd": ["4.6053", "4.2935", "3.9514"],
+      "geometry": {
+        "direction": [
+          "0.5843919458430875",
+          "0.4084029091936419",
+          "-0.7012083266732502"
+        ],
+        "ndotl": "0.05389462968970181",
+        "latitudeDeg": "-6.493467996794137"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "planet-night",
+      "pass": "2",
+      "serial": "13",
+      "rect": ["540", "348", "25", "25"],
+      "mean": ["0.4736", "5.704", "3.1472"],
+      "sd": ["0.4993", "0.4565", "0.3543"],
+      "geometry": {
+        "direction": [
+          "0.43263774496563245",
+          "0.6363229705673221",
+          "-0.6386843185482413"
+        ],
+        "ndotl": "-0.20153596951932062",
+        "latitudeDeg": "-0.00363270854536557"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "2",
+      "serial": "14",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["22.1392", "24.968", "23.9136"],
+      "sd": ["61.7158", "60.969", "61.2484"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "2",
+      "serial": "14",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["0.5008", "0.5008", "0.5008"],
+      "sd": ["0.5", "0.5", "0.5"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "2",
+      "serial": "15",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["254.6112", "254.6176", "254.6176"],
+      "sd": ["9.7122", "9.5523", "9.5523"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "7.000000000000001",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "2",
+      "serial": "15",
+      "rect": ["1022", "358", "5", "5"],
+      "mean": ["116.36", "138.24", "142.76"],
+      "sd": ["1.597", "2.196", "2.1407"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "183.748",
+        "radiusSun": "1.070157",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "2",
+      "serial": "15",
+      "rect": ["1057", "358", "5", "5"],
+      "mean": ["0.48", "0.48", "0.8"],
+      "sd": ["0.4996", "0.4996", "1.0583"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "218.691",
+        "angleDeg": "0",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "coriolis-lit",
+      "pass": "1",
+      "serial": "1",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["53.6672", "83.9424", "74.4144"],
+      "sd": ["24.7163", "29.2482", "29.0005"],
+      "geometry": {
+        "face": "+x",
+        "faceNormal": [
+          "-0.09685482371527171",
+          "-0.9446020272733194",
+          "0.3136019024084816"
+        ],
+        "ndotl": "0.6424220386484241",
+        "ndotv": "0.8581174890817576",
+        "eye": [
+          "-61172.54132885441",
+          "-37611.82195818399",
+          "435115.2516282315"
+        ],
+        "station": ["-60452.4765625", "-35810.5625", "433538.23828125"],
+        "stationQ": [
+          "0.05893320217728615",
+          "0.6694023013114929",
+          "-0.6796661615371704",
+          "0.2940770387649536"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "coriolis-shaded",
+      "pass": "1",
+      "serial": "2",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["0.5936", "1.5952", "1.2304"],
+      "sd": ["0.7449", "2.1565", "1.8203"],
+      "geometry": {
+        "face": "-x",
+        "faceNormal": [
+          "0.09685482371527171",
+          "0.9446020272733194",
+          "-0.3136019024084816"
+        ],
+        "ndotl": "-0.643152742089995",
+        "ndotv": "0.8581174890817576",
+        "eye": [
+          "-59732.41179614559",
+          "-34009.30304181601",
+          "431961.2249342685"
+        ],
+        "station": ["-60452.4765625", "-35810.5625", "433538.23828125"],
+        "stationQ": [
+          "0.05893320217728615",
+          "0.6694023013114929",
+          "-0.6796661615371704",
+          "0.2940770387649536"
+        ],
+        "projectedFaceCentre": ["640", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-land",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["240", "432", "25", "25"],
+      "mean": ["184.2144", "202.4976", "209.8832"],
+      "sd": ["1.9322", "1.3961", "1.8712"],
+      "geometry": {
+        "direction": [
+          "0.6259204040026445",
+          "-0.7040816403421715",
+          "-0.33539930170804394"
+        ],
+        "ndotl": "0.8836157504080329",
+        "latitudeDeg": "-24.245738334794716",
+        "terrain": "land"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-sea",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["624", "378", "25", "25"],
+      "mean": ["182.752", "199.6672", "185.9552"],
+      "sd": ["2.4234", "2.0155", "2.1409"],
+      "geometry": {
+        "direction": [
+          "-0.21163508712828513",
+          "-0.683540204261499",
+          "-0.6985580713543803"
+        ],
+        "ndotl": "0.854395675952593",
+        "latitudeDeg": "29.589605611973123",
+        "terrain": "sea"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-polar",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["984", "366", "25", "25"],
+      "mean": ["128.464", "145.6736", "161.7648"],
+      "sd": ["1.1548", "1.239", "1.3099"],
+      "geometry": {
+        "direction": [
+          "-0.7444638000967545",
+          "-0.15719396489585452",
+          "-0.6488942192266938"
+        ],
+        "ndotl": "0.23050224493635638",
+        "latitudeDeg": "73.63268600437108",
+        "terrain": "polar"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-cloud",
+      "pass": "1",
+      "serial": "3",
+      "rect": ["368", "542", "9", "9"],
+      "mean": ["177.0864", "195.8765", "192.8642"],
+      "sd": ["0.3912", "0.427", "0.4907"],
+      "geometry": {
+        "direction": [
+          "0.40247046103129497",
+          "-0.6236685849657922",
+          "-0.670115679658388"
+        ],
+        "ndotl": "0.9285704050304985",
+        "latitudeDeg": "-2.4264582461420616"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-terminator",
+      "pass": "1",
+      "serial": "4",
+      "rect": ["690", "282", "25", "25"],
+      "mean": ["24.8896", "23.7328", "20.936"],
+      "sd": ["7.5114", "6.3609", "4.8526"],
+      "geometry": {
+        "direction": [
+          "0.5843919458430875",
+          "0.4084029091936419",
+          "-0.7012083266732502"
+        ],
+        "ndotl": "0.05389462968970181",
+        "latitudeDeg": "-6.493467996794137"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "planet-night",
+      "pass": "1",
+      "serial": "4",
+      "rect": ["540", "348", "25", "25"],
+      "mean": ["0.6864", "5.7072", "3.2624"],
+      "sd": ["0.5284", "0.455", "0.4399"],
+      "geometry": {
+        "direction": [
+          "0.43263774496563245",
+          "0.6363229705673221",
+          "-0.6386843185482413"
+        ],
+        "ndotl": "-0.20153596951932062",
+        "latitudeDeg": "-0.00363270854536557"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc",
+      "pass": "1",
+      "serial": "5",
+      "rect": ["628", "348", "25", "25"],
+      "mean": ["203.3712", "216.8832", "218.0768"],
+      "sd": ["24.0738", "18.8345", "18.3529"],
+      "geometry": {
+        "glare": "yes",
+        "sunDistanceRadii": "40",
+        "projectedCentre": ["640", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-surround",
+      "pass": "1",
+      "serial": "5",
+      "rect": ["716", "348", "25", "25"],
+      "mean": ["0.5216", "0.5216", "0.5216"],
+      "sd": ["0.4995", "0.4995", "0.4995"],
+      "geometry": {
+        "glare": "yes",
+        "radiusSun": "3",
+        "radiusPx": "88.04",
+        "sunDistanceRadii": "40"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-disc-close",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["828", "348", "25", "25"],
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "sunDistanceRadii": "7.000000000000001",
+        "projectedCentre": ["840", "360"]
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-corona",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["1022", "358", "5", "5"],
+      "mean": ["209.68", "222.32", "223.52"],
+      "sd": ["7.7238", "5.8015", "5.6151"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "183.748",
+        "radiusSun": "1.070157",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "sun-glare-ref",
+      "pass": "1",
+      "serial": "6",
+      "rect": ["1057", "358", "5", "5"],
+      "mean": ["0.48", "0.72", "1.08"],
+      "sd": ["0.4996", "0.8256", "1.1634"],
+      "geometry": {
+        "glare": "filtered",
+        "sunGlareFilter": "1",
+        "radiusPx": "218.691",
+        "angleDeg": "0",
+        "sunDistanceRadii": "7.000000000000001"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    }
+  ],
+  "overlaps": [
+    {
+      "point": "overlap-limb-space",
+      "pass": "2",
+      "serial": "24",
+      "rect": ["628", "346", "25", "5"],
+      "mean": ["57.056", "77.032", "149.648"],
+      "sd": ["12.0912", "11.5037", "12.0587"],
+      "geometry": {
+        "limbNdotl": "0.6832625900511036",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6486.044956533384",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-limb-planet",
+      "pass": "2",
+      "serial": "25",
+      "rect": ["628", "366", "25", "5"],
+      "mean": ["176.312", "182.592", "212.976"],
+      "sd": ["2.0096", "1.6005", "0.6383"],
+      "geometry": {
+        "limbNdotl": "0.6832625900511038",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6486.044956533369",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "2",
+      "serial": "26",
+      "rect": ["627", "166", "25", "25"],
+      "mean": ["34.6608", "39.0768", "35.4"],
+      "sd": ["25.9623", "30.1739", "29.7907"],
+      "geometry": {
+        "shot": "0",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["639", "178"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "2",
+      "serial": "26",
+      "rect": ["627", "166", "25", "25"],
+      "mean": ["85.0144", "95.4816", "65.5552"],
+      "sd": ["57.3633", "62.6982", "42.1437"],
+      "geometry": {
+        "shot": "1",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["639", "178"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "2",
+      "serial": "26",
+      "rect": ["627", "166", "25", "25"],
+      "mean": ["49.184", "57.8848", "43.7792"],
+      "sd": ["32.2748", "39.9583", "31.2027"],
+      "geometry": {
+        "shot": "2",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["639", "178"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "2",
+      "serial": "26",
+      "rect": ["627", "166", "25", "25"],
+      "mean": ["61.7088", "69.1232", "49.464"],
+      "sd": ["43.6221", "47.2698", "34.3548"],
+      "geometry": {
+        "shot": "3",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["639", "178"]
+      },
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-limb-space",
+      "pass": "1",
+      "serial": "11",
+      "rect": ["628", "346", "25", "5"],
+      "mean": ["57.624", "77.536", "150.008"],
+      "sd": ["13.0829", "12.4016", "12.7402"],
+      "geometry": {
+        "limbNdotl": "0.6832625900511038",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6486.044956533384",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-limb-planet",
+      "pass": "1",
+      "serial": "12",
+      "rect": ["628", "366", "25", "5"],
+      "mean": ["163.648", "172.512", "208.616"],
+      "sd": ["0.5967", "0.6767", "0.6169"],
+      "geometry": {
+        "limbNdotl": "0.6832625900511036",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6486.044956533398",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "1",
+      "serial": "13",
+      "rect": ["625", "155", "25", "25"],
+      "mean": ["42.0544", "44.5328", "35.5456"],
+      "sd": ["29.6377", "31.5259", "26.0764"],
+      "geometry": {
+        "shot": "0",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["637", "167"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "1",
+      "serial": "13",
+      "rect": ["625", "155", "25", "25"],
+      "mean": ["87.7168", "92.3472", "61.8672"],
+      "sd": ["60.4502", "62.8675", "41.8738"],
+      "geometry": {
+        "shot": "1",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["637", "167"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "1",
+      "serial": "13",
+      "rect": ["625", "155", "25", "25"],
+      "mean": ["49.4864", "54.4176", "40.0496"],
+      "sd": ["31.5864", "36.5998", "26.986"],
+      "geometry": {
+        "shot": "2",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["637", "167"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-flasher-hull",
+      "pass": "1",
+      "serial": "13",
+      "rect": ["625", "155", "25", "25"],
+      "mean": ["84.6704", "89.2128", "59.5792"],
+      "sd": ["58.4812", "60.6156", "40.2131"],
+      "geometry": {
+        "shot": "3",
+        "flasher": "A (0, 110, 475)",
+        "dockNdotl": "0.7071068686585174",
+        "projected": ["640", "153.49"],
+        "found": ["637", "167"]
+      },
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-limb-space",
+      "pass": "2",
+      "serial": "17",
+      "rect": ["628", "346", "25", "5"],
+      "mean": ["101.696", "117.568", "142.112"],
+      "sd": ["9.0149", "10.4517", "10.9429"],
+      "geometry": {
+        "limbNdotl": "0.6792782660819472",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6081.015862778018",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-limb-planet",
+      "pass": "2",
+      "serial": "18",
+      "rect": ["628", "366", "25", "5"],
+      "mean": ["162.92", "185.744", "203.512"],
+      "sd": ["0.3709", "0.4364", "0.4999"],
+      "geometry": {
+        "limbNdotl": "0.6792782660819472",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6081.015862778004",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "point": "overlap-limb-space",
+      "pass": "1",
+      "serial": "8",
+      "rect": ["628", "346", "25", "5"],
+      "mean": ["100.896", "116.64", "141.128"],
+      "sd": ["9.8264", "11.3789", "12.0319"],
+      "geometry": {
+        "limbNdotl": "0.6792782660819472",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6081.015862778062",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "point": "overlap-limb-planet",
+      "pass": "1",
+      "serial": "9",
+      "rect": ["628", "366", "25", "5"],
+      "mean": ["161.432", "184.552", "203.176"],
+      "sd": ["0.5112", "0.4973", "0.5376"],
+      "geometry": {
+        "limbNdotl": "0.6792782660819473",
+        "tangentDistance": "24000",
+        "eyeAltitude": "6081.01586277796",
+        "horizonPx": ["640", "360"],
+        "shellTopPx": "335.55"
+      },
+      "system": "biramabi",
+      "bloom": "on"
+    }
+  ],
+  "coronaProfile": [
+    {
+      "pass": "2",
+      "ring": "ring1",
+      "radiusPx": "177.614",
+      "radiusSun": "1.035985",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1016", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1-2",
+      "radiusPx": "190.566",
+      "radiusSun": "1.107954",
+      "mean": ["143.2", "135.44", "117.32"],
+      "sd": ["1.6248", "1.3879", "1.1214"],
+      "rect": ["1029", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2",
+      "radiusPx": "203.646",
+      "radiusSun": "1.179923",
+      "mean": ["115.64", "107.96", "89"],
+      "sd": ["3.6538", "3.4926", "3.4176"],
+      "rect": ["1042", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2-3",
+      "radiusPx": "220.192",
+      "radiusSun": "1.269884",
+      "mean": ["78.08", "71.08", "54.04"],
+      "sd": ["2.1339", "2.0961", "1.3994"],
+      "rect": ["1058", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring3",
+      "radiusPx": "236.974",
+      "radiusSun": "1.359845",
+      "mean": ["54.76", "49.6", "37.92"],
+      "sd": ["2.32", "2.1909", "1.4119"],
+      "rect": ["1075", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "off"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1",
+      "radiusPx": "177.614",
+      "radiusSun": "1.035985",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1016", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1-2",
+      "radiusPx": "190.566",
+      "radiusSun": "1.107954",
+      "mean": ["179.88", "172.68", "154.36"],
+      "sd": ["11.4554", "11.9456", "13.0165"],
+      "rect": ["1029", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2",
+      "radiusPx": "203.646",
+      "radiusSun": "1.179923",
+      "mean": ["110.16", "102.72", "83.04"],
+      "sd": ["4.1054", "3.8212", "3.7998"],
+      "rect": ["1042", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2-3",
+      "radiusPx": "220.192",
+      "radiusSun": "1.269884",
+      "mean": ["73.48", "67.12", "49.84"],
+      "sd": ["2.2649", "1.6327", "1.1893"],
+      "rect": ["1058", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring3",
+      "radiusPx": "236.974",
+      "radiusSun": "1.359845",
+      "mean": ["49.92", "45.4", "33.88"],
+      "sd": ["2.4318", "1.9596", "1.3363"],
+      "rect": ["1075", "358", "5", "5"],
+      "system": "oresri",
+      "bloom": "on"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1",
+      "radiusPx": "174.676",
+      "radiusSun": "1.019567",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1013", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1-2",
+      "radiusPx": "181.689",
+      "radiusSun": "1.058701",
+      "mean": ["166.16", "161.16", "145.52"],
+      "sd": ["44.4645", "46.955", "54.7789"],
+      "rect": ["1020", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2",
+      "radiusPx": "188.737",
+      "radiusSun": "1.097835",
+      "mean": ["129.88", "122.48", "105.04"],
+      "sd": ["6.4456", "6.0208", "7.2082"],
+      "rect": ["1027", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2-3",
+      "radiusPx": "197.601",
+      "radiusSun": "1.146752",
+      "mean": ["88.8", "81.84", "65.16"],
+      "sd": ["7.3103", "6.5768", "6.9379"],
+      "rect": ["1036", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring3",
+      "radiusPx": "206.526",
+      "radiusSun": "1.195669",
+      "mean": ["59.84", "54.24", "41.8"],
+      "sd": ["4.2302", "3.5584", "3.5214"],
+      "rect": ["1045", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "off"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1",
+      "radiusPx": "174.676",
+      "radiusSun": "1.019567",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1013", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1-2",
+      "radiusPx": "181.689",
+      "radiusSun": "1.058701",
+      "mean": ["234.36", "231.92", "224.2"],
+      "sd": ["10.8439", "12.1257", "16.0549"],
+      "rect": ["1020", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2",
+      "radiusPx": "188.737",
+      "radiusSun": "1.097835",
+      "mean": ["191.08", "184.36", "167.32"],
+      "sd": ["13.0872", "14.0111", "15.6351"],
+      "rect": ["1027", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2-3",
+      "radiusPx": "197.601",
+      "radiusSun": "1.146752",
+      "mean": ["99.2", "89.72", "72.16"],
+      "sd": ["11.6241", "11.312", "10.5553"],
+      "rect": ["1036", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring3",
+      "radiusPx": "206.526",
+      "radiusSun": "1.195669",
+      "mean": ["61", "52.84", "40.64"],
+      "sd": ["4.49", "3.6735", "3.2481"],
+      "rect": ["1045", "358", "5", "5"],
+      "system": "isence",
+      "bloom": "on"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1",
+      "radiusPx": "173.898",
+      "radiusSun": "1.015215",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1012", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1-2",
+      "radiusPx": "179.345",
+      "radiusSun": "1.045645",
+      "mean": ["233.76", "233.72", "233.8"],
+      "sd": ["42.4823", "42.5606", "42.4"],
+      "rect": ["1017", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2",
+      "radiusPx": "184.813",
+      "radiusSun": "1.076075",
+      "mean": ["141.72", "141.28", "141.84"],
+      "sd": ["2.7788", "3.0531", "3.1072"],
+      "rect": ["1023", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2-3",
+      "radiusPx": "191.68",
+      "radiusSun": "1.114112",
+      "mean": ["114.08", "111.84", "113.64"],
+      "sd": ["6.922", "7.0466", "6.8345"],
+      "rect": ["1030", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring3",
+      "radiusPx": "198.583",
+      "radiusSun": "1.152149",
+      "mean": ["78.08", "77.68", "78.32"],
+      "sd": ["7.1884", "6.0446", "6.6255"],
+      "rect": ["1037", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1",
+      "radiusPx": "173.898",
+      "radiusSun": "1.015215",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1012", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1-2",
+      "radiusPx": "179.345",
+      "radiusSun": "1.045645",
+      "mean": ["250.8", "250.8", "250.8"],
+      "sd": ["8.4", "8.4", "8.4"],
+      "rect": ["1017", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2",
+      "radiusPx": "184.813",
+      "radiusSun": "1.076075",
+      "mean": ["219.24", "218.84", "219.24"],
+      "sd": ["6.7248", "7.1144", "6.7899"],
+      "rect": ["1023", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2-3",
+      "radiusPx": "191.68",
+      "radiusSun": "1.114112",
+      "mean": ["160.04", "156.8", "159.36"],
+      "sd": ["16.264", "17.0552", "16.429"],
+      "rect": ["1030", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring3",
+      "radiusPx": "198.583",
+      "radiusSun": "1.152149",
+      "mean": ["86.76", "83.04", "86.48"],
+      "sd": ["11.4866", "10.2352", "10.9037"],
+      "rect": ["1037", "358", "5", "5"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1",
+      "radiusPx": "173.687",
+      "radiusSun": "1.014031",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1012", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring1-2",
+      "radiusPx": "178.708",
+      "radiusSun": "1.042094",
+      "mean": ["228.2", "232.92", "233.44"],
+      "sd": ["53.6", "44.1605", "43.1204"],
+      "rect": ["1017", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2",
+      "radiusPx": "183.748",
+      "radiusSun": "1.070157",
+      "mean": ["116.36", "138.24", "142.76"],
+      "sd": ["1.597", "2.196", "2.1407"],
+      "rect": ["1022", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring2-3",
+      "radiusPx": "190.074",
+      "radiusSun": "1.105236",
+      "mean": ["88.68", "110.76", "117.48"],
+      "sd": ["9.4645", "9.8723", "10.222"],
+      "rect": ["1028", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "pass": "2",
+      "ring": "ring3",
+      "radiusPx": "196.431",
+      "radiusSun": "1.140315",
+      "mean": ["52.52", "72.08", "78.64"],
+      "sd": ["5.5937", "7.1606", "7.7608"],
+      "rect": ["1034", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1",
+      "radiusPx": "173.687",
+      "radiusSun": "1.014031",
+      "mean": ["255", "255", "255"],
+      "sd": ["0", "0", "0"],
+      "rect": ["1012", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring1-2",
+      "radiusPx": "178.708",
+      "radiusSun": "1.042094",
+      "mean": ["248.72", "250.52", "250.72"],
+      "sd": ["12.5619", "8.9627", "8.5628"],
+      "rect": ["1017", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2",
+      "radiusPx": "183.748",
+      "radiusSun": "1.070157",
+      "mean": ["209.68", "222.32", "223.52"],
+      "sd": ["7.7238", "5.8015", "5.6151"],
+      "rect": ["1022", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring2-3",
+      "radiusPx": "190.074",
+      "radiusSun": "1.105236",
+      "mean": ["154.16", "177.68", "180.64"],
+      "sd": ["18.8948", "16.2079", "15.7934"],
+      "rect": ["1028", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "pass": "1",
+      "ring": "ring3",
+      "radiusPx": "196.431",
+      "radiusSun": "1.140315",
+      "mean": ["73.92", "100.76", "105.32"],
+      "sd": ["14.4967", "15.7918", "15.6172"],
+      "rect": ["1034", "358", "5", "5"],
+      "system": "biramabi",
+      "bloom": "on"
+    }
+  ],
+  "stars": [
+    {
+      "shot": "planet",
+      "pass": "2",
+      "pixel": ["15", "635"],
+      "peak": ["180", "183", "190"],
+      "max3x3": ["180", "183", "190"],
+      "around": ["6.4107", "6.6786", "7.4464"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "planet",
+      "pass": "2",
+      "pixel": ["1050", "588"],
+      "peak": ["181", "181", "185"],
+      "max3x3": ["181", "181", "185"],
+      "around": ["3", "3", "3.2857"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "planet",
+      "pass": "2",
+      "pixel": ["1171", "94"],
+      "peak": ["184", "181", "181"],
+      "max3x3": ["184", "181", "181"],
+      "around": ["4.4643", "4.1964", "4.2143"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "planet",
+      "pass": "2",
+      "pixel": ["159", "363"],
+      "peak": ["175", "180", "189"],
+      "max3x3": ["175", "180", "189"],
+      "around": ["3.4286", "3.5714", "4.1964"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "planet",
+      "pass": "2",
+      "pixel": ["44", "202"],
+      "peak": ["190", "182", "172"],
+      "max3x3": ["190", "182", "172"],
+      "around": ["7.25", "6.4643", "5.7679"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "planet",
+      "pass": "1",
+      "pixel": ["15", "635"],
+      "peak": ["181", "184", "191"],
+      "max3x3": ["181", "184", "191"],
+      "around": ["6.5357", "6.7857", "7.625"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "planet",
+      "pass": "1",
+      "pixel": ["1171", "94"],
+      "peak": ["184", "181", "181"],
+      "max3x3": ["184", "181", "181"],
+      "around": ["4.5", "4.2321", "4.2321"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "planet",
+      "pass": "1",
+      "pixel": ["1050", "588"],
+      "peak": ["181", "181", "184"],
+      "max3x3": ["181", "181", "184"],
+      "around": ["3.0357", "3.0357", "3.2679"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "planet",
+      "pass": "1",
+      "pixel": ["158", "363"],
+      "peak": ["176", "180", "189"],
+      "max3x3": ["176", "180", "189"],
+      "around": ["4.0893", "4.1786", "5"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "planet",
+      "pass": "1",
+      "pixel": ["235", "13"],
+      "peak": ["180", "180", "183"],
+      "max3x3": ["180", "180", "183"],
+      "around": ["3.4821", "3.4821", "3.7321"],
+      "system": "lave",
+      "bloom": "on"
+    }
+  ],
+  "dust": [
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["434", "198"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.5357", "0.5357", "0.5357"],
+      "sunlit": "true",
+      "shot": "5",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["96", "60"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.5893", "0.5893", "0.5893"],
+      "sunlit": "true",
+      "shot": "6",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["948", "23"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.5536", "0.5536", "0.5536"],
+      "sunlit": "true",
+      "shot": "8",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["772", "441"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.5", "0.5", "0.5"],
+      "sunlit": "true",
+      "shot": "15",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["1002", "288"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.4643", "0.4643", "0.4643"],
+      "sunlit": "true",
+      "shot": "16",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["809", "198"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.3929", "0.3929", "0.3929"],
+      "sunlit": "true",
+      "shot": "5",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["344", "60"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.4643", "0.4643", "0.4643"],
+      "sunlit": "true",
+      "shot": "6",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["912", "357"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.4464", "0.4464", "0.4464"],
+      "sunlit": "true",
+      "shot": "8",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["872", "441"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.5714", "0.5714", "0.5714"],
+      "sunlit": "true",
+      "shot": "15",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["1107", "288"],
+      "peak": ["194", "194", "194"],
+      "around": ["0.5179", "0.5179", "0.5179"],
+      "sunlit": "true",
+      "shot": "16",
+      "pose": "dust-black",
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "background": "card",
+      "pass": "1",
+      "pixel": ["803", "233"],
+      "peak": ["195", "195", "195"],
+      "around": ["46.8393", "40.1607", "58.9286"],
+      "sunlit": "true",
+      "shot": "4",
+      "pose": "dust-card",
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["1146", "367"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.4464", "0.4464", "0.4464"],
+      "sunlit": "true",
+      "shot": "4",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["427", "303"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.6071", "0.6071", "0.6071"],
+      "sunlit": "true",
+      "shot": "5",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["911", "656"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.5", "0.5", "0.5"],
+      "sunlit": "true",
+      "shot": "5",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["1007", "266"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.5357", "0.5357", "0.5357"],
+      "sunlit": "true",
+      "shot": "9",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "2",
+      "pixel": ["1130", "295"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.4464", "0.4464", "0.4464"],
+      "sunlit": "true",
+      "shot": "9",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "off"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["1003", "366"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.5", "0.5", "0.5"],
+      "sunlit": "true",
+      "shot": "4",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["286", "303"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.5357", "0.5357", "0.5357"],
+      "sunlit": "true",
+      "shot": "5",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["662", "656"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.6071", "0.6071", "0.6071"],
+      "sunlit": "true",
+      "shot": "5",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["1264", "295"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.5893", "0.5893", "0.5893"],
+      "sunlit": "true",
+      "shot": "9",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "on"
+    },
+    {
+      "background": "black",
+      "pass": "1",
+      "pixel": ["1152", "706"],
+      "peak": ["167", "186", "188"],
+      "around": ["0.5179", "0.5179", "0.5179"],
+      "sunlit": "true",
+      "shot": "9",
+      "pose": "dust-black",
+      "system": "biramabi",
+      "bloom": "on"
+    }
+  ],
+  "flashers": [
+    {
+      "shot": "0",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["636", "181"],
+      "peak": ["169", "184", "161"],
+      "capturedAt": "shot-0",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "1",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["637", "181"],
+      "peak": ["175", "190", "162"],
+      "capturedAt": "shot-1",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "2",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["636", "181"],
+      "peak": ["129", "143", "141"],
+      "capturedAt": "shot-2",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "3",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["637", "181"],
+      "peak": ["192", "205", "173"],
+      "capturedAt": "shot-3",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "4",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["636", "181"],
+      "peak": ["137", "152", "145"],
+      "capturedAt": "shot-4",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "5",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["637", "181"],
+      "peak": ["166", "182", "156"],
+      "capturedAt": "shot-5",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "6",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["637", "181"],
+      "peak": ["185", "199", "168"],
+      "capturedAt": "shot-6",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "7",
+      "pass": "2",
+      "serial": "21",
+      "pixel": ["636", "181"],
+      "peak": ["123", "136", "138"],
+      "capturedAt": "shot-7",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "off"
+    },
+    {
+      "shot": "0",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["111", "128", "128"],
+      "capturedAt": "shot-0",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "1",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["201", "207", "174"],
+      "capturedAt": "shot-1",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "2",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["171", "181", "153"],
+      "capturedAt": "shot-2",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "3",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["192", "199", "167"],
+      "capturedAt": "shot-3",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "4",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["186", "194", "163"],
+      "capturedAt": "shot-4",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "5",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["119", "135", "131"],
+      "capturedAt": "shot-5",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "6",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["203", "209", "176"],
+      "capturedAt": "shot-6",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    },
+    {
+      "shot": "7",
+      "pass": "1",
+      "serial": "8",
+      "pixel": ["640", "165"],
+      "peak": ["160", "172", "148"],
+      "capturedAt": "shot-7",
+      "projected": ["640", "153.49"],
+      "system": "lave",
+      "bloom": "on"
+    }
+  ]
 }

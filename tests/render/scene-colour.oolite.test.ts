@@ -83,11 +83,24 @@ const Session = z
     elapsedSeconds: MeasuredNumber,
     wrapperGitSha: z.string().min(1),
     window: z.string().regex(/^\d+x\d+$/),
-    cardSizePx: z.tuple([MeasuredNumber, MeasuredNumber]),
+    /** A card session's card, in pixels (absent in a scene-only session). */
+    cardSizePx: z.tuple([MeasuredNumber, MeasuredNumber]).optional(),
     bloomCheck: z.enum(["passed", "failed", "not-applicable"]),
     bloomCheckPatch: z.string().min(1),
     bloomCheckDelta: MeasuredNumber,
     records: z.record(z.string(), MeasuredNumber),
+    /** The probe's GLARE lines: the filter read, set to 1 for sun-close, restored. */
+    glareLog: z.array(z.string().startsWith("GLARE ")).optional(),
+    /** Per pass: the sun-close camera distance, limb and corona band in pixels. */
+    sunClose: z
+      .array(
+        z.record(z.string(), z.union([z.string(), z.array(MeasuredNumber)])),
+      )
+      .optional(),
+    /** What the reader found and left out (dust counts per pose and pass). */
+    readerNotes: z.array(z.string()).optional(),
+    /** The dust shot pairs the reader used (a pair whose shot fell into the next pose is left out). */
+    dustPairs: z.array(z.string()).optional(),
   })
   .strict();
 
@@ -162,6 +175,112 @@ const Specular = z
   })
   .strict();
 
+/** Pose geometry: names and enums as strings, every number a string, vectors as string arrays. */
+const Geometry = z.record(
+  z.string(),
+  z.union([z.string(), z.array(MeasuredNumber)]),
+);
+
+const ScenePoint = z
+  .object({
+    system: SystemKey,
+    point: z.string().min(1),
+    pass: Pass,
+    bloom: Bloom,
+    serial: MeasuredNumber,
+    rect: Rect,
+    mean: Rgb,
+    sd: Rgb,
+    geometry: Geometry,
+  })
+  .strict();
+
+const CoronaPatch = z
+  .object({
+    system: SystemKey,
+    pass: Pass,
+    bloom: Bloom,
+    ring: z.enum(["ring1", "ring1-2", "ring2", "ring2-3", "ring3"]),
+    radiusPx: MeasuredNumber,
+    radiusSun: MeasuredNumber,
+    rect: Rect,
+    mean: Rgb,
+    sd: Rgb,
+  })
+  .strict();
+
+const Star = z
+  .object({
+    system: SystemKey,
+    shot: z.literal("planet"),
+    pass: Pass,
+    bloom: Bloom,
+    pixel: z.tuple([MeasuredNumber, MeasuredNumber]),
+    peak: Rgb,
+    max3x3: Rgb,
+    around: Rgb,
+  })
+  .strict();
+
+const DustMote = z
+  .object({
+    system: SystemKey,
+    pose: z.enum(["dust-black", "dust-card"]),
+    background: z.enum(["black", "card"]),
+    pass: Pass,
+    bloom: Bloom,
+    shot: MeasuredNumber,
+    pixel: z.tuple([MeasuredNumber, MeasuredNumber]),
+    peak: Rgb,
+    around: Rgb,
+    sunlit: z.enum(["true", "false"]),
+  })
+  .strict();
+
+const FlasherPeak = z
+  .object({
+    system: SystemKey,
+    shot: MeasuredNumber,
+    pass: Pass,
+    bloom: Bloom,
+    serial: MeasuredNumber,
+    pixel: z.tuple([MeasuredNumber, MeasuredNumber]),
+    peak: Rgb,
+    capturedAt: z.string().min(1),
+    projected: z.tuple([MeasuredNumber, MeasuredNumber]),
+  })
+  .strict();
+
+/** The scene points every system has, in both passes (planet-cloud is Lave's and Biramabi's only). */
+const SCENE_POINTS = [
+  "coriolis-lit",
+  "coriolis-shaded",
+  "planet-land",
+  "planet-sea",
+  "planet-polar",
+  "planet-terminator",
+  "planet-night",
+  "sun-disc",
+  "sun-corona",
+  "sun-glare-ref",
+  "sun-surround",
+] as const;
+const CLOUD_SYSTEMS = ["lave", "biramabi"] as const;
+const OVERLAP_POINTS = {
+  lave: ["overlap-flasher-hull", "overlap-limb-planet", "overlap-limb-space"],
+  biramabi: ["overlap-limb-planet", "overlap-limb-space"],
+} as const;
+const RECORD_ARRAYS = [
+  "cards",
+  "specular",
+  "scene",
+  "overlaps",
+  "coronaProfile",
+  "stars",
+  "dust",
+  "flashers",
+] as const;
+
 /** The lit card poses, by the NdotL their names state, and the shaded pose. */
 const LIT_POSES = ["card-0.15", "card-0.40", "card-0.70", "card-1.00"] as const;
 const CARD_POSES = [...LIT_POSES, "card-shade"] as const;
@@ -197,12 +316,12 @@ const Fixture = z
     ),
     cards: z.array(Card).min(1),
     specular: z.array(Specular),
-    scene: z.tuple([]),
-    overlaps: z.tuple([]),
-    coronaProfile: z.tuple([]),
-    stars: z.tuple([]),
-    dust: z.tuple([]),
-    flashers: z.tuple([]),
+    scene: z.array(ScenePoint),
+    overlaps: z.array(ScenePoint),
+    coronaProfile: z.array(CoronaPatch),
+    stars: z.array(Star),
+    dust: z.array(DustMote),
+    flashers: z.array(FlasherPeak),
   })
   .strict();
 
@@ -362,5 +481,91 @@ describe("scene-colour Oolite capture", () => {
       (s) => s.bloom === "off" && s.saturated === "false",
     );
     expect(unsaturatedOff.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("has every system's Coriolis, planet and sun points in both passes, and Lave's and Biramabi's cloud", () => {
+    for (const system of SYSTEM_KEYS) {
+      for (const point of SCENE_POINTS) {
+        const passes = new Set(
+          fixture.scene
+            .filter((s) => s.system === system && s.point === point)
+            .map((s) => s.pass),
+        );
+        expect(passes, `${system} ${point}`).toEqual(new Set(["1", "2"]));
+      }
+    }
+    const cloudy = new Set(
+      fixture.scene
+        .filter((s) => s.point === "planet-cloud")
+        .map((s) => s.system),
+    );
+    expect(cloudy).toEqual(new Set(CLOUD_SYSTEMS));
+  });
+
+  it("has five corona-profile patches per system and pass, ring 1 to ring 3 outward", () => {
+    for (const system of SYSTEM_KEYS) {
+      for (const pass of ["1", "2"] as const) {
+        const rings = fixture.coronaProfile.filter(
+          (c) => c.system === system && c.pass === pass,
+        );
+        expect(rings, `${system} pass ${pass}`).toHaveLength(5);
+        const radii = rings.map((c) => Number(c.radiusSun));
+        expect(radii).toEqual([...radii].sort((a, b) => a - b));
+      }
+    }
+  });
+
+  it("counts every session's records, and the counts sum to the fixture's arrays", () => {
+    const totals = new Map<string, number>();
+    for (const session of fixture.source.sessions) {
+      const counts = Object.values(session.records).map(Number);
+      expect(counts.length, session.name).toBeGreaterThan(0);
+      expect(Math.min(...counts), session.name).toBeGreaterThan(0);
+      for (const [key, count] of Object.entries(session.records)) {
+        totals.set(key, (totals.get(key) ?? 0) + Number(count));
+      }
+    }
+    for (const key of RECORD_ARRAYS) {
+      expect(totals.get(key) ?? 0, key).toBe(fixture[key].length);
+    }
+  });
+
+  it("reads each system's bloom-off shaded Coriolis face below its lit face on every channel", () => {
+    for (const system of SYSTEM_KEYS) {
+      const face = (point: string): number[] => {
+        const found = fixture.scene.find(
+          (s) => s.system === system && s.point === point && s.bloom === "off",
+        );
+        if (found === undefined)
+          throw new Error(`${system}: no bloom-off ${point}`);
+        return channels(found.mean);
+      };
+      const lit = face("coriolis-lit");
+      face("coriolis-shaded").forEach((value, c) => {
+        expect(value, `${system} ch${c}`).toBeLessThan(lit[c] ?? Number.NaN);
+      });
+    }
+  });
+
+  it("holds the overlap points in both passes", () => {
+    for (const [system, points] of Object.entries(OVERLAP_POINTS)) {
+      for (const point of points) {
+        const passes = new Set(
+          fixture.overlaps
+            .filter((o) => o.system === system && o.point === point)
+            .map((o) => o.pass),
+        );
+        expect(passes, `${system} ${point}`).toEqual(new Set(["1", "2"]));
+      }
+    }
+  });
+
+  it("checks the F9 bloom toggle in every session whose bloom starts on", () => {
+    for (const session of fixture.source.sessions) {
+      if (session.bloomDefault === "on") {
+        expect(session.bloomCheck, session.name).toBe("passed");
+      }
+    }
+    expect(fixture.source.bloomCheck).not.toBe("failed");
   });
 });
