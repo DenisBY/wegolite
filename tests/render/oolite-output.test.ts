@@ -30,9 +30,20 @@ import {
   sunLightFor,
   type Rgb,
 } from "../../src/render/lighting";
+import {
+  ATMOSPHERE_DEPTH,
+  atmosphereCosThreshold,
+} from "../../src/render/bodies/atmosphere";
+import { generateNebulaQuads } from "../../src/render/bodies/nebulae";
 import { srgbToLinear } from "../../src/render/color";
 import {
+  LAYERING_MAX_ERROR_LEVELS,
   MEASURED_CLOSEST_CONTRACT,
+  MissingGpuReadingError,
+  OUTPUT_ARCHITECTURE,
+  architectureFor,
+  layeringErrors,
+  ooliteHdrForLevel,
   NoUnsaturatedLobePatchError,
   SPECULAR_TINT_DECISION,
   SPECULAR_TINT_ERROR_LEVELS,
@@ -55,6 +66,7 @@ import {
   wegoliteEquationGap,
   wegoliteLevel,
   type CardPoint,
+  type LayerCase,
   type LobePatch,
   type MeasuredCardPatch,
   type TileDecode,
@@ -635,6 +647,215 @@ describe("the decision record", () => {
   });
 });
 
+/**
+ * Rule 4's inputs (voted, plan 22.3-05 SUMMARY "The vote"): the cost bound,
+ * plan 22.3-14's functional result and SwiftShader cost ratio (22.3-14
+ * SUMMARY, "Functional (with the counter handling)": 23 of 23 specs and the
+ * Firefox smoke passed, no route failure; "Synchronised cost": pooled medians
+ * 119.2 / 53.9 ms = 2.21), and this plan's GPU ratio (22.3-05 SUMMARY, "GPU
+ * reading": pooled medians 1.600 / 1.500 ms on an NVIDIA GeForce RTX 4060
+ * through D3D12 = 1.067). The literal certifies the route on plan 22.3-14's
+ * wave-1 frame; plan 22.3-15 reruns the specs on the shipped frame and, on a
+ * voted fallback, rewrites FUNCTIONAL_PASS citing its own SUMMARY.
+ */
+const COST_BOUND = 2.0;
+const FUNCTIONAL_PASS = true;
+const SWIFTSHADER_COST_RATIO = 2.21;
+const GPU_COST_RATIO: number | null = 1.067;
+
+describe("layeringErrors", () => {
+  it("should find no difference for a single additive layer over black (rule P is exact there)", () => {
+    // Act
+    const [result] = layeringErrors([
+      {
+        name: "one",
+        illustrative: false,
+        background: [0, 0, 0],
+        layers: [{ colour: [0.3, 0.2, 0.1], alpha: 0.5, blend: "additive" }],
+      },
+    ]);
+
+    // Assert
+    expect(result?.maxDiff).toBeCloseTo(0, 9);
+  });
+
+  it("should read four additive layers of 0.03 at 69.2 in the frame pass and 100.7 per material", () => {
+    // Arrange
+    const layer = {
+      colour: [0.03, 0.03, 0.03] as Rgb,
+      alpha: 1,
+      blend: "additive" as const,
+    };
+
+    // Act
+    const [result] = layeringErrors([
+      {
+        name: "four",
+        illustrative: false,
+        background: [0, 0, 0],
+        layers: [layer, layer, layer, layer],
+      },
+    ]);
+
+    // Assert
+    expect(result?.framePass[0]).toBeCloseTo(69.2, 1);
+    expect(result?.perMaterial[0]).toBeCloseTo(100.7, 1);
+  });
+
+  it("should read a (1, 1, 0.25) flasher over the grey whose level is 150 at (219.9, 216.8, 190.3) against (255, 255, 255)", () => {
+    // Arrange
+    const grey = ooliteHdrForLevel([150, 150, 150]);
+
+    // Act
+    const [result] = layeringErrors([
+      {
+        name: "flasher",
+        illustrative: true,
+        background: grey,
+        layers: [{ colour: [1, 1, 0.25], alpha: 1, blend: "additive" }],
+      },
+    ]);
+
+    // Assert
+    expectRgbClose(result?.framePass ?? [0, 0, 0], [219.9, 216.8, 190.3], 0.05);
+    expectRgbClose(result?.perMaterial ?? [0, 0, 0], [255, 255, 255], 1e-9);
+  });
+
+  it("should give LAYERING_MAX_ERROR_LEVELS as the largest difference over the cases Wegolite draws", () => {
+    // Act
+    const results = layeringErrors(wegoliteLayerCases(loadFixture()));
+
+    // Assert
+    expect(results.map((r) => r.name)).toEqual([
+      "nebula-overlap",
+      "explosion-overlap",
+      "flasher-over-hull",
+      "atmosphere-over-planet",
+      "dust-over-card",
+    ]);
+    expect(
+      Math.abs(
+        Math.max(...results.map((r) => r.maxDiff)) - LAYERING_MAX_ERROR_LEVELS,
+      ),
+    ).toBeLessThan(0.01);
+    expect(results.filter((r) => r.illustrative).map((r) => r.name)).toEqual([
+      "flasher-over-hull",
+      "dust-over-card",
+    ]);
+  });
+});
+
+describe("ooliteHdrForLevel", () => {
+  it("should invert Oolite's curve on a coloured level", () => {
+    // Arrange
+    const target: Rgb = [65.0, 88.1, 76.9];
+
+    // Act
+    const hdr = ooliteHdrForLevel(target);
+
+    // Assert
+    const back = candidateDisplayedLevel("oolite-aces", hdr, 0);
+    expectRgbClose(back, target, 1e-6);
+  });
+});
+
+describe("architectureFor", () => {
+  it("architectureFor keeps the HDR buffer when the HDR arm passes and its SwiftShader cost is within the bound", () => {
+    expect(
+      architectureFor({
+        functionalPass: true,
+        costRatio: 1.5,
+        gpuCostRatio: null,
+        costBound: COST_BOUND,
+      }),
+    ).toBe("hdr-buffer");
+  });
+
+  it("architectureFor keeps the HDR buffer when SwiftShader exceeds the bound but the GPU does not", () => {
+    expect(
+      architectureFor({
+        functionalPass: true,
+        costRatio: 2.5,
+        gpuCostRatio: 1.2,
+        costBound: COST_BOUND,
+      }),
+    ).toBe("hdr-buffer");
+  });
+
+  it("architectureFor falls back to per-material when the GPU agrees with SwiftShader above the bound", () => {
+    expect(
+      architectureFor({
+        functionalPass: true,
+        costRatio: 2.5,
+        gpuCostRatio: 2.5,
+        costBound: COST_BOUND,
+      }),
+    ).toBe("per-material");
+  });
+
+  it("architectureFor falls back to per-material on a functional failure of the HDR arm", () => {
+    expect(
+      architectureFor({
+        functionalPass: false,
+        costRatio: 1.5,
+        gpuCostRatio: null,
+        costBound: COST_BOUND,
+      }),
+    ).toBe("per-material");
+  });
+
+  it("architectureFor refuses to decide on a SwiftShader ratio above the bound without a GPU reading", () => {
+    expect(() =>
+      architectureFor({
+        functionalPass: true,
+        costRatio: 2.5,
+        gpuCostRatio: null,
+        costBound: COST_BOUND,
+      }),
+    ).toThrow(MissingGpuReadingError);
+  });
+});
+
+describe("the output architecture", () => {
+  it("should declare OUTPUT_ARCHITECTURE as rule 4 gives it on the recorded inputs", () => {
+    expect(OUTPUT_ARCHITECTURE).toBe(
+      architectureFor({
+        functionalPass: FUNCTIONAL_PASS,
+        costRatio: SWIFTSHADER_COST_RATIO,
+        gpuCostRatio: GPU_COST_RATIO,
+        costBound: COST_BOUND,
+      }),
+    );
+  });
+
+  it("prints the architecture record for the SUMMARY", () => {
+    // Arrange
+    const cases = wegoliteLayerCases(loadFixture());
+
+    // Act
+    const results = layeringErrors(cases);
+    const outcome = architectureFor({
+      functionalPass: FUNCTIONAL_PASS,
+      costRatio: SWIFTSHADER_COST_RATIO,
+      gpuCostRatio: GPU_COST_RATIO,
+      costBound: COST_BOUND,
+    });
+    const rgb = (c: Rgb): string => c.map((x) => x.toFixed(1)).join(",");
+    const lines = results.map(
+      (r) =>
+        `TONE-LAYERING case=${r.name} illustrative=${String(r.illustrative)} framePass=${rgb(r.framePass)} perMaterial=${rgb(r.perMaterial)} maxDiff=${r.maxDiff.toFixed(3)}`,
+    );
+    lines.push(
+      `TONE-ARCHITECTURE functionalPass=${FUNCTIONAL_PASS ? "yes" : "no"} costRatio=${SWIFTSHADER_COST_RATIO.toFixed(3)} gpuCostRatio=${GPU_COST_RATIO === null ? "none" : GPU_COST_RATIO.toFixed(3)} costBound=${COST_BOUND.toFixed(3)} layeringMaxLevels=${LAYERING_MAX_ERROR_LEVELS.toFixed(3)} outcome=${outcome} constant=${OUTPUT_ARCHITECTURE}`,
+    );
+    for (const line of lines) console.info(line);
+
+    // Assert
+    expect(lines).toHaveLength(6);
+    expect(outcome).toBe(OUTPUT_ARCHITECTURE);
+  });
+});
+
 // Helpers
 
 const str = z.string();
@@ -686,6 +907,14 @@ const fixtureSchema = z.object({
       halfAngleDeg: num,
       mean: triple,
       sd: triple,
+    }),
+  ),
+  scene: z.array(
+    z.object({
+      point: str,
+      system: str,
+      bloom: z.enum(["on", "off"]),
+      mean: triple,
     }),
   ),
 });
@@ -1071,4 +1300,153 @@ function syntheticLobe(pose: string, strength: number, tint: Rgb): LobePatch {
     albedo: [0, 0, 0] as const,
   };
   return { ...base, mean: addDither(lobeLevel(base, tint)), sd: [0, 0, 0] };
+}
+
+/** Lave's compiled record fields the layering cases read (`src/content/generated/systems/g0.json`, id 7). */
+const LAVE = {
+  skyNBlurs: 129,
+  randomSeed: "56 173 156 20 29 21",
+  /** `planetRadius = system.radiusKm * 10` (`src/sim/world/layout.ts:150`), radiusKm 4116. */
+  planetRadius: 41_160,
+  airColor: [0, 0, 1] as Rgb,
+  airColorMixRatio: 0.5,
+  airDensity: 0.75,
+};
+
+/** A bloom-off scene point's observed level in Lave (rule 1). */
+function laveSceneLevel(fixture: Fixture, point: string): Rgb {
+  const record = fixture.scene.find(
+    (s) => s.point === point && s.system === "lave" && s.bloom === "off",
+  );
+  if (record === undefined) throw new Error(`no Lave bloom-off ${point}`);
+  return [
+    observedLevel(record.mean[0]),
+    observedLevel(record.mean[1]),
+    observedLevel(record.mean[2]),
+  ];
+}
+
+/**
+ * The brightest sky point of Lave's nebulae: the quad centre covered by the
+ * most quad colour (`generateNebulaQuads`; a cluster's quads share a
+ * direction, `SHUFFLE` 3.3e-6, `src/render/bodies/nebulae.ts:65`), each quad
+ * at its colour times the texture's peak 1 and Oolite's gain 1 (Oolite adds
+ * the quads into its HDR frame; Wegolite's `NEBULA_DISPLAY_GAIN` 3 is a
+ * display-space stand-in, `nebulae.ts:95`).
+ */
+function laveNebulaLayers(): Rgb[] {
+  const quads = generateNebulaQuads(LAVE.skyNBlurs, LAVE.randomSeed);
+  const contains = (
+    quad: (typeof quads)[number],
+    p: { x: number; y: number; z: number },
+  ): boolean => {
+    const [c0, c1, , c3] = quad.corners;
+    const vj: Vec3 = [c1.x - c0.x, c1.y - c0.y, c1.z - c0.z];
+    const vi: Vec3 = [c3.x - c0.x, c3.y - c0.y, c3.z - c0.z];
+    const d: Vec3 = [p.x - c0.x, p.y - c0.y, p.z - c0.z];
+    const s = dot3(d, vj) / dot3(vj, vj);
+    const t = dot3(d, vi) / dot3(vi, vi);
+    const off = sub(d, add(scale(vj, s), scale(vi, t)));
+    return (
+      s >= 0 &&
+      s <= 1 &&
+      t >= 0 &&
+      t <= 1 &&
+      Math.hypot(...off) < Math.sqrt(dot3(vi, vi))
+    );
+  };
+  let best: Rgb[] = [];
+  let bestSum = -1;
+  for (const quad of quads) {
+    const centre = {
+      x: quad.corners.reduce((a, c) => a + c.x, 0) / 4,
+      y: quad.corners.reduce((a, c) => a + c.y, 0) / 4,
+      z: quad.corners.reduce((a, c) => a + c.z, 0) / 4,
+    };
+    const covering = quads
+      .filter((q) => contains(q, centre))
+      .map((q) => q.color);
+    const sum = covering.reduce((a, c) => a + c[0] + c[1] + c[2], 0);
+    if (sum > bestSum) {
+      bestSum = sum;
+      best = covering;
+    }
+  }
+  return best;
+}
+
+/**
+ * The five layered points Wegolite draws, each value read in the file named
+ * beside it (plan 22.3-05 Task 3):
+ * - nebula-overlap: Lave's brightest nebula point, additive, over black space;
+ * - explosion-overlap: three cloud particles at the peak colour (1, 1, 1)
+ *   (`explosions.ts:652-661`, every channel at most `brightness` 1) and the
+ *   cloud's start alpha 0.85 (`src/content/generated/explosions.json`,
+ *   `explosions.ts:722`), additive with source alpha, over black;
+ * - flasher-over-hull (illustrative: the hull inherits the BRDF gap): a
+ *   flasher of colour (1, 1, 0.25) (Oolite's HSB yellow with the saturation
+ *   x 0.75, `tests/render/flashers.test.ts:76`) at brightness 1, additive, over
+ *   the HDR value that reproduces the fixture's bloom-off Lave `coriolis-lit`
+ *   level;
+ * - atmosphere-over-planet: the limb at the rim threshold, fully lit, colour
+ *   `light x mix(light, air, ratio) x 1` with `light = (0.85, 0.85, 1) x 1.035`
+ *   and opacity `fresnel^0.8`, `fresnel = (1 - c (1 - density))^5`
+ *   (`src/render/shaders/atmosphere.glsl.ts:92, 109-121`, `c` the rim
+ *   threshold of `atmosphereCosThreshold`), normal blend over the HDR value of
+ *   the fixture's bloom-off Lave `planet-land` level;
+ * - dust-over-card (illustrative: the mote is white, while plan 22.3-12 makes
+ *   the dust colour per system): a white mote at alpha 0.8, normal blend, over
+ *   the grey-220 card tile's HDR value lit at NdotL 1 under Lave.
+ */
+function wegoliteLayerCases(fixture: Fixture): LayerCase[] {
+  const c = atmosphereCosThreshold(LAVE.planetRadius + ATMOSPHERE_DEPTH);
+  const fresnel = Math.pow(1 - c * (1 - LAVE.airDensity), 5);
+  const light: Rgb = [0.85 * 1.035, 0.85 * 1.035, 1 * 1.035];
+  const mix = (i: 0 | 1 | 2): number =>
+    light[i] * (1 - LAVE.airColorMixRatio) +
+    LAVE.airColor[i] * LAVE.airColorMixRatio;
+  const limb: Rgb = [light[0] * mix(0), light[1] * mix(1), light[2] * mix(2)];
+  const particle = {
+    colour: [1, 1, 1] as Rgb,
+    alpha: 0.85,
+    blend: "additive" as const,
+  };
+  return [
+    {
+      name: "nebula-overlap",
+      illustrative: false,
+      background: [0, 0, 0],
+      layers: laveNebulaLayers().map((colour) => ({
+        colour,
+        alpha: 1,
+        blend: "additive" as const,
+      })),
+    },
+    {
+      name: "explosion-overlap",
+      illustrative: false,
+      background: [0, 0, 0],
+      layers: [particle, particle, particle],
+    },
+    {
+      name: "flasher-over-hull",
+      illustrative: true,
+      background: ooliteHdrForLevel(laveSceneLevel(fixture, "coriolis-lit")),
+      layers: [{ colour: [1, 1, 0.25], alpha: 1, blend: "additive" }],
+    },
+    {
+      name: "atmosphere-over-planet",
+      illustrative: false,
+      background: ooliteHdrForLevel(laveSceneLevel(fixture, "planet-land")),
+      layers: [
+        { colour: limb, alpha: Math.pow(fresnel, 0.8), blend: "normal" },
+      ],
+    },
+    {
+      name: "dust-over-card",
+      illustrative: true,
+      background: ooliteHdr(lavePoint([220, 220, 220], 1, 0.5)),
+      layers: [{ colour: [1, 1, 1], alpha: 0.8, blend: "normal" }],
+    },
+  ];
 }
