@@ -1,17 +1,16 @@
-# Phase 22.3 plan 01 (Lave card session): the calibration card under Lave's white sun, lit and in
-# its own shade, in both bloom states. Needs the throwaway probe OXP (outside the repository, never
-# committed) in its own session directory:
+# Phase 22.3 plan 01, Lave card session: the scene-colour capture in real Oolite.
+# Needs the throwaway probe OXP
+# (outside the repository, never committed) in its own session directory:
 #   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
 #     --steps tools/oolite-reference/steps/scene-colour-lave-card.steps \
 #     --addons /home/opencode/oolite-probes/scene-colour-lave-card \
 #     --out /tmp/oolite-scene-lave-card-try<k> --timeout 600 --no-build
 # The probe is a world script (scene-colour.oxp/Config/script.js, wegolite-scene-colour 0.0.2, CONFIG
-# session "lave-card"). Normal Start docks the player at Lave; the script logs SETUP, launches after
-# 3 s, spawns the card 3 planet radii from the planet's centre (perpendicular to the sun line), holds
-# the player 300 m out on the card's normal, and runs each pose for 12 s, logging POSE and TILE lines.
-# Pass 1 is the bloom state Oolite starts with; F9 toggles it; pass 2 repeats the poses with new
-# serials. Each shot is taken 3 s after its waitlog match (Oolite flushes Latest.log every 2 s).
-# Shot names cannot hold a dot (steps grammar), so card-1.00 is shot as card-100.
+# session "lave-card"); Normal Start docks the player at Lave. The script logs SETUP (and stops on a
+# wrong system or sun_color), launches after 3 s and runs each pose for 12 s (dust 45 s, flashers 20 s),
+# logging POSE lines. Pass 1 is the bloom state Oolite starts with; F9 toggles it; pass 2 repeats
+# the poses with new serials. Each shot is taken 3 s after its waitlog match (Oolite flushes
+# Latest.log every 2 s); shot names drop the dot of a pose name (card-1.00 is shot as card-100).
 window 120
 sleep 10
 key Return
@@ -20,14 +19,32 @@ key Return
 waitlog 240 POSE serial=1 pass=1 name=card-1.00
 sleep 3
 shot card-100-bloom-default
-waitlog 60 POSE serial=2 pass=1 name=card-shade
+waitlog 90 POSE serial=2 pass=1 name=card-0.70
+sleep 3
+shot card-070-bloom-default
+waitlog 90 POSE serial=3 pass=1 name=card-0.40
+sleep 3
+shot card-040-bloom-default
+waitlog 90 POSE serial=4 pass=1 name=card-0.15
+sleep 3
+shot card-015-bloom-default
+waitlog 90 POSE serial=5 pass=1 name=card-shade
 sleep 3
 shot card-shade-bloom-default
 key F9
-waitlog 60 POSE serial=3 pass=2 name=card-1.00
+waitlog 90 POSE serial=6 pass=2 name=card-1.00
 sleep 3
 shot card-100-bloom-toggled
-waitlog 60 POSE serial=4 pass=2 name=card-shade
+waitlog 90 POSE serial=7 pass=2 name=card-0.70
+sleep 3
+shot card-070-bloom-toggled
+waitlog 90 POSE serial=8 pass=2 name=card-0.40
+sleep 3
+shot card-040-bloom-toggled
+waitlog 90 POSE serial=9 pass=2 name=card-0.15
+sleep 3
+shot card-015-bloom-toggled
+waitlog 90 POSE serial=10 pass=2 name=card-shade
 sleep 3
 shot card-shade-bloom-toggled
 waitlog 120 SCENE-DONE
