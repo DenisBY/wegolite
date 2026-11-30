@@ -834,9 +834,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T20:21:33.000Z
-Stopped at: Phase 22.2 complete, ready to plan Phase 22.3
-Resume file: None
+Last session: 2026-11-30T14:20:00.000Z
+Stopped at: Session resumed; owner decided plan 05's HDR-route proposals (pixel-ratio cap 1.5 written into plan 22.3-15); next is wave 3 (plan 22.3-07)
+Resume file: .planning/phases/22.3-scene-visual-fidelity-tone-mapping-sun-colour-lighting-and-s/22.3-ORCHESTRATOR-NOTES.md
 
 ## Operator Next Steps
 
