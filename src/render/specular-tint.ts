@@ -9,7 +9,7 @@
  * the white-blended sun colour `c` and whose diffuse colour is its paler mix
  * `0.5 x (1 + c)` (`OOSunEntity.m:90-97`); the default shader multiplies the
  * specular lobe by `LIGHTSRC_RADIANCE_SPECULAR`, the specular colour
- * (`oolite-default-shader.fragment:36, 498`). A `THREE.DirectionalLight` has
+ * (`oolite-default-shader.fragment:36, 497`). A `THREE.DirectionalLight` has
  * one colour, which `src/render/system-scene.ts` sets to the diffuse. This
  * module carries the ratio `specular / diffuse` per channel onto the direct
  * specular term only, through one material hook: r187's
