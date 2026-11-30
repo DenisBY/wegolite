@@ -541,6 +541,28 @@ function flasherColour(
 }
 
 /**
+ * A flasher's numeric key: the registry default when it is absent, a build
+ * failure when it is present but not a finite number.
+ */
+function flasherNumber(
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+  fallback: number,
+  shipKey: string,
+): number {
+  const value = record[key];
+  if (value === undefined) return fallback;
+  const parsed = asNumber(value);
+  if (parsed === null) {
+    glbFailure(
+      `${SHIPDATA_SOURCE_FILE} subentities`,
+      `"${shipKey}" has a flasher whose ${key} is not a finite number`,
+    );
+  }
+  return parsed;
+}
+
+/**
  * Resolve the `flasher` subentities of one shipdata entry.
  *
  * Defaults are Oolite's registry values: every shipdata flasher passes through
@@ -549,6 +571,10 @@ function flasherColour(
  * with 2.0 (`OOShipRegistry.m:1379`), a missing phase with 0 and a missing
  * bright fraction with 0.5. The 1 and 1 of `OOFlasherEntity.m:49-52` are
  * never reached. A single `color` is a one-entry cycle.
+ *
+ * The build fails by name for a light the client's reader would refuse: a
+ * size or bright fraction that is not a finite number, a non-positive size,
+ * a bright fraction outside (0, 1), or no colour.
  */
 export function flasherLights(entry: ShipEntry): FlasherLight[] {
   const lights: FlasherLight[] = [];
@@ -567,12 +593,36 @@ export function flasherLights(entry: ShipEntry): FlasherLight[] {
         `"${entry.key}" has a flasher with no colour`,
       );
     }
+    const size = flasherNumber(record, "size", FLASHER_DEFAULT_SIZE, entry.key);
+    if (size <= 0) {
+      // Oolite drops such a light at load (`OOShipRegistry.m:1368-1371`); the
+      // client's reader refuses it, so it must never reach a committed asset.
+      glbFailure(
+        `${SHIPDATA_SOURCE_FILE} subentities`,
+        `"${entry.key}" has a flasher of non-positive size ${String(size)}`,
+      );
+    }
+    const brightFraction = flasherNumber(
+      record,
+      "bright_fraction",
+      0.5,
+      entry.key,
+    );
+    if (brightFraction <= 0 || brightFraction >= 1) {
+      // Oolite drops a fraction outside [0, 1] (`OOShipRegistry.m:1374-1377`)
+      // and accepts 0 and 1, which no stock light uses; the client's reader
+      // refuses both ends, so the build does too.
+      glbFailure(
+        `${SHIPDATA_SOURCE_FILE} subentities`,
+        `"${entry.key}" has a flasher with bright fraction ${String(brightFraction)} outside (0, 1)`,
+      );
+    }
     lights.push({
       position: [position[0], position[1], -position[2]],
-      size: asNumber(record["size"]) ?? FLASHER_DEFAULT_SIZE,
+      size,
       frequency: asNumber(record["frequency"]) ?? FLASHER_DEFAULT_FREQUENCY,
       phase: asNumber(record["phase"]) ?? 0,
-      brightFraction: asNumber(record["bright_fraction"]) ?? 0.5,
+      brightFraction,
       colors: specifiers.map((specifier) =>
         flasherColour(specifier, entry.key),
       ),
