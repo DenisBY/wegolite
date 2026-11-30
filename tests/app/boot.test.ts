@@ -17,12 +17,24 @@
  */
 
 import * as THREE from "three";
+import { HalfFloatType, UnsignedByteType } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bootApp, buildRenderer } from "../../src/app/boot.js";
+import {
+  HDR_BUFFER_REASON,
+  bootApp,
+  buildRenderer,
+  outputBufferSupported,
+  rendererOptions,
+} from "../../src/app/boot.js";
 import { ContentBoundaryError } from "../../src/content/index.js";
 import manifest from "../../src/content/generated/manifest.json";
+import {
+  MAX_PIXEL_RATIO,
+  OUTPUT_BUFFER_TYPE,
+} from "../../src/render/exposure.js";
 import { drawFrame, frameCounts } from "../../src/render/frame-counters.js";
+import { OUTPUT_ARCHITECTURE } from "../../src/render/oolite-output.js";
 
 const fakeCanvas = {} as unknown as HTMLCanvasElement;
 
@@ -151,4 +163,93 @@ describe("buildRenderer", () => {
       renders: 1,
     });
   });
+
+  it("caps a device pixel ratio above the route's cap at MAX_PIXEL_RATIO", () => {
+    vi.stubGlobal("WebGL2RenderingContext", FakeWebGL2Context);
+    vi.stubGlobal("window", { devicePixelRatio: 3 });
+    const double = rendererDouble();
+
+    buildRenderer(fakeCanvas, () => asRenderer(double));
+
+    expect(double.pixelRatios).toEqual([MAX_PIXEL_RATIO]);
+  });
+
+  it("keeps a device pixel ratio below the cap", () => {
+    vi.stubGlobal("WebGL2RenderingContext", FakeWebGL2Context);
+    vi.stubGlobal("window", { devicePixelRatio: 1.25 });
+    const double = rendererDouble();
+
+    buildRenderer(fakeCanvas, () => asRenderer(double));
+
+    expect(double.pixelRatios).toEqual([1.25]);
+  });
+});
+
+describe("rendererOptions", () => {
+  it("asks for the decided output buffer and keeps the renderer's other options", () => {
+    const options = rendererOptions(fakeCanvas);
+
+    expect(options).toEqual({
+      canvas: fakeCanvas,
+      antialias: true,
+      stencil: false,
+      powerPreference: "high-performance",
+      logarithmicDepthBuffer: true,
+      outputBufferType: OUTPUT_BUFFER_TYPE,
+    });
+  });
+});
+
+describe("outputBufferSupported", () => {
+  const none = (): boolean => false;
+  const only =
+    (extension: string) =>
+    (name: string): boolean =>
+      name === extension;
+
+  it("accepts the 8-bit buffer whatever the context reports", () => {
+    expect(outputBufferSupported(UnsignedByteType, none)).toBe(true);
+  });
+
+  it("accepts the half-float buffer with either colour-buffer extension", () => {
+    expect(
+      outputBufferSupported(HalfFloatType, only("EXT_color_buffer_float")),
+    ).toBe(true);
+    expect(
+      outputBufferSupported(
+        HalfFloatType,
+        only("EXT_color_buffer_half_float"),
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses the half-float buffer when the context can render neither", () => {
+    expect(outputBufferSupported(HalfFloatType, none)).toBe(false);
+  });
+});
+
+describe("bootApp on a context without half-float colour rendering", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.skipIf(OUTPUT_ARCHITECTURE !== "hdr-buffer")(
+    "returns the named fallback reason and frees the renderer (HDR route only: per material the check never fires)",
+    async () => {
+      vi.stubGlobal("WebGL2RenderingContext", FakeWebGL2Context);
+      vi.stubGlobal("window", { devicePixelRatio: 1 });
+      const double = rendererDouble({ extensions: [] });
+
+      const result = await bootApp({
+        manifest,
+        canvas: fakeCanvas,
+        rendererFactory: () => asRenderer(double),
+      });
+
+      expect(result).toEqual({ ok: false, reason: HDR_BUFFER_REASON });
+      expect(double.disposed).toBe(1);
+      // Refused before sizing a target the fallback screen will never use.
+      expect(double.pixelRatios).toEqual([]);
+    },
+  );
 });
