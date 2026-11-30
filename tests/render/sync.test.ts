@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 
-import { applyBuoyState } from "../../src/render/sync.js";
+import { applyBuoyState, applyFrame } from "../../src/render/sync.js";
 import type { BuoyViewState, BuoyViewStates } from "../../src/render/sync.js";
 import type { SystemScene } from "../../src/render/system-scene.js";
 import { add, sub, vec } from "../../src/sim/math.js";
@@ -185,5 +185,53 @@ describe("applyBuoyState (plan 18-08, D-05, PD-01, PD-02)", () => {
     );
     expect(witchpointBody.calls).toEqual([false]);
     expect(navBody.calls).toEqual([true]);
+  });
+});
+
+describe("applyFrame and the station flashers (Phase 22.3, WORLD-26)", () => {
+  /** A scene with real Object3Ds; the station records `updateFlashers`. */
+  function flasherScene() {
+    const calls: (readonly [number, number])[] = [];
+    const scene = {
+      camera: new THREE.PerspectiveCamera(),
+      planet: { mesh: new THREE.Object3D(), update: () => undefined },
+      sun: {
+        sun: new THREE.Object3D(),
+        corona: new THREE.Object3D(),
+        update: () => undefined,
+      },
+      station: {
+        // A real root, so the placement is stored and read back.
+        root: new THREE.Object3D(),
+        update: () => undefined,
+        flasherCount: 14,
+        updateFlashers: (elapsedSeconds: number, distanceSquared: number) => {
+          calls.push([elapsedSeconds, distanceSquared]);
+        },
+      },
+      ship: new THREE.Object3D(),
+      navBuoy: new THREE.Object3D(),
+      witchpoint: new THREE.Object3D(),
+      buoys: [],
+      starfield: new THREE.Object3D(),
+    } as unknown as SystemScene;
+    return { scene, calls };
+  }
+
+  it("hands the flashers the flight clock and the squared camera-to-station distance", () => {
+    const { scene, calls } = flasherScene();
+    const pose = {
+      position: layout.station.position,
+      orientation: { w: 1, x: 0, y: 0, z: 0 },
+    };
+    // The camera 1000 m from the station along x: 1000^2 = 1e6.
+    const camera = {
+      position: add(layout.station.position, vec(1_000, 0, 0)),
+      quaternion: { w: 1, x: 0, y: 0, z: 0 },
+    };
+    applyFrame(scene, pose, pose, 1, layout, camera, 12.5);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[0]).toBe(12.5);
+    expect(calls[0]?.[1]).toBeCloseTo(1e6, 3);
   });
 });

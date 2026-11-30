@@ -93,11 +93,33 @@ interface SyntheticModel {
   readonly texture: THREE.Texture;
 }
 
+/** One valid station flasher, as the build writes one. */
+const STATION_FLASHER = {
+  position: [0, 110, -475],
+  size: 10,
+  frequency: 1,
+  phase: -0.5,
+  brightFraction: 0.5,
+  colors: [[1, 1, 0.25]],
+};
+
+/** Scene extras carrying one valid flasher list for `kind`'s ship key. */
+function stationFlasherExtras(kind: StationKind): Record<string, unknown> {
+  return {
+    oolite: {
+      flashers: {
+        [stationRecord(kind).shipKey]: [STATION_FLASHER, STATION_FLASHER],
+      },
+    },
+  };
+}
+
 function syntheticCoriolis(): SyntheticModel {
   const texture = new THREE.Texture();
   const material = new THREE.MeshStandardMaterial({ map: texture });
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const scene = new THREE.Group();
+  scene.userData = stationFlasherExtras("coriolis");
   for (const name of ["hull", "faceplate", "tris", "dock"]) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
@@ -502,12 +524,19 @@ describe("SystemScene owns only what it created", () => {
       root.traverse((object) => {
         if (!isMesh(object)) return;
         for (const [index, material] of meshMaterials(object).entries()) {
-          sceneOwned[`${prefix}Material${String(index)}`] =
+          // Keyed by node, so every cloned material is counted.
+          sceneOwned[`${prefix}Material${object.name}${String(index)}`] =
             countDisposals(material);
         }
       });
     };
     countCloneMaterials("stationClone", station.root);
+    // The station's flasher batch owns its geometry and its material outright.
+    const flashers = station.root.getObjectByName("station-flashers");
+    if (flashers === undefined || !isMesh(flashers)) {
+      throw new Error("the station has no flasher batch");
+    }
+    sceneOwned.stationFlashersGeometry = countDisposals(flashers.geometry);
     countCloneMaterials("shipClone", ship);
 
     return {
@@ -1232,7 +1261,7 @@ describe("each system draws its own station model (Phase 22.1, WORLD-20)", () =>
     const material = new THREE.MeshStandardMaterial({ map: texture });
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     const scene = new THREE.Group();
-    scene.userData = { kind };
+    scene.userData = { kind, ...stationFlasherExtras(kind) };
     for (const node of stationRecord(kind).nodes) {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = node.name;
@@ -1344,9 +1373,12 @@ describe("each system draws its own station model (Phase 22.1, WORLD-20)", () =>
         scene.station.root.traverse((object) => {
           if (isMesh(object)) names.push(object.name);
         });
-        expect(names, kind).toEqual(
-          stationRecord(kind).nodes.map((node) => node.name),
-        );
+        // The record's nodes, then the kind's one flasher batch.
+        expect(names, kind).toEqual([
+          ...stationRecord(kind).nodes.map((node) => node.name),
+          "station-flashers",
+        ]);
+        expect(scene.station.flasherCount, kind).toBe(2);
       }
       for (const { scene } of scenes) scene.dispose();
       cache.dispose();
@@ -1386,6 +1418,11 @@ describe("each system draws its own station model (Phase 22.1, WORLD-20)", () =>
       expect(scene.station.root.children[0]?.userData.kind).toBe("icosahedron");
       expect(scene.station.root.children).toHaveLength(1);
       expect(scene.station.dock.type).toBe("Mesh");
+      // The late attach brings the kind's flasher batch with the model.
+      expect(scene.station.flasherCount).toBe(2);
+      expect(
+        scene.station.root.getObjectByName("station-flashers"),
+      ).toBeDefined();
       // Only the scene's own request, and no other kind was ever asked for.
       expect(
         gate.urls.filter((url) => url.includes("icosahedron")),

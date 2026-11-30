@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { STATION_KINDS, stationRecord } from "../../src/content/stations.js";
 import type { StationKind } from "../../src/content/stations.js";
@@ -469,10 +469,10 @@ function stationLight(
 }
 
 /**
- * Each kind's flasher list for the synthetic models. The Coriolis is its
- * template's 14 lights, transcribed by hand from `shipdata.plist` lines
- * 1763-1874 (z negated; plan 22.3-03's `glb.test.ts` table); the other kinds
- * carry a short valid list.
+ * Each kind's flasher list for the synthetic models: its template's 14 lights,
+ * transcribed by hand from `third_party/oolite/Config/shipdata.plist` (z
+ * negated; plan 22.3-03's `glb.test.ts` tables): the Coriolis at lines
+ * 1763-1874, the Dodecahedron at 1937-2048, the Icosahedron at 2394-2505.
  */
 const SYNTHETIC_FLASHERS: Readonly<
   Record<StationKind, readonly ReturnType<typeof stationLight>[]>
@@ -495,13 +495,49 @@ const SYNTHETIC_FLASHERS: Readonly<
   ],
   dodecahedron: [
     stationLight([101, 0, -535], -0.5, HUE_60),
+    stationLight([101, 0, -485], -0.6, HUE_75),
+    stationLight([101, 0, -435], -0.7, HUE_90),
+    stationLight([101, 0, -385], -0.8, HUE_105),
+    stationLight([101, 0, -335], -0.9, HUE_120),
     stationLight([-101, 0, -535], -0.5, HUE_60),
+    stationLight([-101, 0, -485], -0.6, HUE_75),
+    stationLight([-101, 0, -435], -0.7, HUE_90),
+    stationLight([-101, 0, -385], -0.8, HUE_105),
+    stationLight([-101, 0, -335], -0.9, HUE_120),
+    stationLight([0, -16, -319], 0.5, HUE_60),
+    stationLight([0, 16, -319], 0.5, HUE_60),
+    stationLight([-16, 0, -319], 0, HUE_60),
+    stationLight([16, 0, -319], 0, HUE_60),
   ],
   icosahedron: [
     stationLight([0, 110, -615], -0.5, HUE_60),
+    stationLight([0, 110, -565], -0.6, HUE_75),
+    stationLight([0, 110, -515], -0.7, HUE_90),
+    stationLight([0, 110, -465], -0.8, HUE_105),
+    stationLight([0, 110, -415], -0.9, HUE_120),
     stationLight([0, -110, -615], -0.5, HUE_60),
+    stationLight([0, -110, -565], -0.6, HUE_75),
+    stationLight([0, -110, -515], -0.7, HUE_90),
+    stationLight([0, -110, -465], -0.8, HUE_105),
+    stationLight([0, -110, -415], -0.9, HUE_120),
+    stationLight([0, -16, -400], 0.5, HUE_60),
+    stationLight([0, 16, -400], 0.5, HUE_60),
+    stationLight([-16, 0, -400], 0, HUE_60),
+    stationLight([16, 0, -400], 0, HUE_60),
   ],
 };
+
+/** A synthetic model of `kind` whose scene extras carry `flashers` for it. */
+function syntheticStationWithFlashers(
+  kind: StationKind,
+  flashers: unknown,
+): GLTF {
+  const model = syntheticStation(kind);
+  model.scene.userData = {
+    oolite: { flashers: { [stationRecord(kind).shipKey]: flashers } },
+  };
+  return model;
+}
 
 /**
  * A synthetic model with one mesh per node of the kind's record, in the
@@ -709,6 +745,164 @@ describe("the Coriolis station's flashers (Phase 22.3, WORLD-26)", () => {
     expect(station.flasherCount).toBe(14);
   });
 });
+
+/** The one flasher batch of `station`, as a mesh. */
+function flasherBatchOf(station: StationBody): THREE.Mesh {
+  const batches = flasherMeshes(station);
+  expect(batches).toHaveLength(1);
+  const batch = batches[0];
+  if (batch === undefined || !isMesh(batch)) {
+    throw new Error("the flasher batch is not a mesh");
+  }
+  return batch;
+}
+
+/** Record every `clone()` of the model's scene and of its node materials. */
+function spyOnClones(model: GLTF): () => number {
+  const counts: (() => number)[] = [];
+  const sceneSpy = vi.spyOn(model.scene, "clone");
+  counts.push(() => sceneSpy.mock.calls.length);
+  model.scene.traverse((object) => {
+    if (isMesh(object) && !Array.isArray(object.material)) {
+      const materialSpy = vi.spyOn(object.material, "clone");
+      counts.push(() => materialSpy.mock.calls.length);
+    }
+  });
+  return () => counts.reduce((sum, count) => sum + count(), 0);
+}
+
+describe.each(STATION_KINDS)(
+  "the %s station's flashers (Phase 22.3, WORLD-26)",
+  (kind) => {
+    const kindLayout = layoutOf(kind);
+    const label = `${kind} station model`;
+
+    it("draws 14 flashers from the committed GLB's own scene extras under the content record's ship key", () => {
+      const file = stationRecord(kind).glb.split("/").pop() ?? "";
+      const extras = readGlbJson(file).scenes?.[0]?.extras;
+      const model = syntheticStation(kind);
+      model.scene.userData = extras ?? {};
+      const station = createStation(kindLayout, model);
+      expect(station.flasherCount).toBe(14);
+    });
+
+    it("attaches one 14-instance batch and reports 14 flashers", () => {
+      const station = createStation(kindLayout, syntheticStation(kind));
+      const batch = flasherBatchOf(station);
+      expect(
+        (batch.geometry as THREE.InstancedBufferGeometry).instanceCount,
+      ).toBe(14);
+      expect(station.flasherCount).toBe(14);
+    });
+
+    it("gains the batch on a late attach, exactly once", () => {
+      const station = createStation(kindLayout);
+      expect(station.flasherCount).toBe(0);
+      expect(flasherMeshes(station)).toHaveLength(0);
+
+      station.attachModel(syntheticStation(kind));
+      expect(flasherBatchOf(station)).toBeDefined();
+      expect(station.flasherCount).toBe(14);
+
+      // A second attach adds no second batch.
+      station.attachModel(syntheticStation(kind));
+      expect(flasherMeshes(station)).toHaveLength(1);
+      expect(station.flasherCount).toBe(14);
+    });
+
+    it("draws the hull without flashers from a GLB with no list for the kind (a stale cached file)", () => {
+      const model = syntheticStation(kind);
+      model.scene.userData = {};
+      const station = createStation(kindLayout, model);
+      expect(station.modelKind).toBe(kind);
+      expect(flasherMeshes(station)).toHaveLength(0);
+      expect(station.flasherCount).toBe(0);
+      expect(meshesByName(station).size).toBe(stationRecord(kind).nodes.length);
+      expect(() => {
+        station.updateFlashers(1.5, 1e6);
+      }).not.toThrow();
+      expect(flasherMeshes(station)).toHaveLength(0);
+    });
+
+    it.each([
+      [
+        "33 lights",
+        Array.from({ length: 33 }, () => SYNTHETIC_FLASHERS[kind][0]),
+        new RegExp(`the ${label} carries 33 flasher lights`),
+      ],
+      [
+        "a malformed light",
+        [SYNTHETIC_FLASHERS[kind][0], { size: 0 }],
+        new RegExp(`flasher 1 of ".*" in the ${label} is malformed`),
+      ],
+    ])(
+      "refuses %s by name before cloning anything and stays meshless",
+      (_case, flashers, message) => {
+        // The late-attach path.
+        const station = createStation(kindLayout);
+        const model = syntheticStationWithFlashers(kind, flashers);
+        const clones = spyOnClones(model);
+        expect(() => {
+          station.attachModel(model);
+        }).toThrow(message);
+        expect(clones()).toBe(0);
+        expect(station.modelKind).toBeUndefined();
+        expect(station.flasherCount).toBe(0);
+        expect(flasherMeshes(station)).toHaveLength(0);
+        expect(meshesByName(station).size).toBe(0);
+
+        // The build-time path refuses it the same way.
+        expect(() =>
+          createStation(
+            kindLayout,
+            syntheticStationWithFlashers(kind, flashers),
+          ),
+        ).toThrow(message);
+      },
+    );
+
+    it("frees the batch's geometry and material exactly once on dispose", () => {
+      const station = createStation(kindLayout, syntheticStation(kind));
+      const batch = flasherBatchOf(station);
+      let geometryFreed = 0;
+      let materialFreed = 0;
+      batch.geometry.addEventListener("dispose", () => {
+        geometryFreed += 1;
+      });
+      (batch.material as THREE.Material).addEventListener("dispose", () => {
+        materialFreed += 1;
+      });
+      // The node materials the station cloned are freed too.
+      let nodeMaterialsFreed = 0;
+      station.root.traverse((object) => {
+        if (!isMesh(object) || object === batch) return;
+        (object.material as THREE.Material).addEventListener("dispose", () => {
+          nodeMaterialsFreed += 1;
+        });
+      });
+
+      station.dispose();
+      expect(geometryFreed).toBe(1);
+      expect(materialFreed).toBe(1);
+      expect(nodeMaterialsFreed).toBe(stationRecord(kind).nodes.length);
+      expect(station.flasherCount).toBe(0);
+      expect(() => {
+        station.updateFlashers(2, 0);
+      }).not.toThrow();
+      expect(geometryFreed).toBe(1);
+      expect(materialFreed).toBe(1);
+    });
+
+    it("does nothing on updateFlashers while meshless", () => {
+      const station = createStation(kindLayout);
+      expect(() => {
+        station.updateFlashers(2, 0);
+      }).not.toThrow();
+      expect(station.flasherCount).toBe(0);
+      expect(station.root.children).toHaveLength(1);
+    });
+  },
+);
 
 describe("createStation without a model", () => {
   it("builds the pose, the roll and an empty dock node, with no mesh and no model kind", () => {

@@ -1255,6 +1255,39 @@ describe("renderFrame launch view from inside the dock slot (quick 261118-l26, 2
     }
   });
 
+  it("runs the station flashers while launching on the flight clock (Phase 22.3, research Open Question 5)", () => {
+    const h = harness();
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.dockGeometry = laveDockGeometry();
+    const scene = flyableScene(h.nebula);
+    const clocks: number[] = [];
+    (
+      scene.station as {
+        updateFlashers: (elapsedSeconds: number, distance: number) => void;
+      }
+    ).updateFlashers = (elapsedSeconds) => clocks.push(elapsedSeconds);
+    h.ctx.core.scene = scene;
+    h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
+
+    const state = initFlightState(layout);
+    expect(state.mode).toBe("docked");
+    stepFlight(state, layout, config, ZERO_INTENT, [{ kind: "launch" }], DT);
+    const afterLaunch = state.flightTime;
+    const previous = poseOf(state);
+    stepFlight(state, layout, config, ZERO_INTENT, [], DT);
+    // The clock contract (`step.ts`): a tick that starts outside `docked`
+    // advances the flight time by one step.
+    expect(state.mode).toBe("launching");
+    expect(state.flightTime - afterLaunch).toBeCloseTo(DT, 12);
+
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = previous;
+    h.ctx.core.currentPose = poseOf(state);
+    h.driver.renderFrame(1);
+    expect(clocks).toEqual([state.flightTime]);
+  });
+
   it("shows and draws the HUD in flight, still without the hull", () => {
     const { h, models, angles, scene, state } = launchingSession(10);
     h.ctx.core.state = { ...state, mode: "inFlight" };
