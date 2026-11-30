@@ -1,0 +1,99 @@
+# Phase 22.3 plan 01, Oresri session (red-yellow sun): the scene-colour capture in real Oolite.
+# Needs the throwaway probe OXP
+# (outside the repository, never committed) in its own session directory:
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/scene-colour-oresri.steps \
+#     --addons /home/opencode/oolite-probes/scene-colour-oresri \
+#     --out /tmp/oolite-scene-oresri-try<k> --timeout 600 --no-build
+# The probe is a world script (scene-colour.oxp/Config/script.js, wegolite-scene-colour 0.0.2, CONFIG
+# session "oresri"); the scenario save starts the player docked at Oresri (g0-s43). The script logs SETUP (and stops on a
+# wrong system or sun_color), launches after 3 s and runs each pose for 12 s (dust 45 s, flashers 20 s),
+# logging POSE lines. Pass 1 is the bloom state Oolite starts with; F9 toggles it; pass 2 repeats
+# the poses with new serials. Each shot is taken 3 s after its waitlog match (Oolite flushes
+# Latest.log every 2 s); shot names drop the dot of a pose name (card-1.00 is shot as card-100).
+# Menu: the probe lists its one scenario eight times (one save), so the page holds 13 selectable
+# rows (Return to Menu, Normal, Easy, Tutorial, Strict, eight copies) and wraps. One 0.5 s key
+# press moves the selection 1 to 3 rows (KEY_REPEAT_INTERVAL 0.2 s, PlayerEntity.h:311; two Down
+# presses once landed on Strict Mode), so three Up presses from Normal (3 to 9 rows, through Return
+# to Menu and round to the bottom) always end on a copy. SETUP names the system, so a wrong landing shows.
+window 120
+sleep 10
+key Return
+sleep 3
+key Up
+sleep 4
+key Up
+sleep 4
+key Up
+sleep 4
+shot scenario-selected
+key Return
+waitlog 240 POSE serial=1 pass=1 name=card-1.00
+sleep 3
+shot card-100-bloom-default
+waitlog 90 POSE serial=2 pass=1 name=card-0.70
+sleep 3
+shot card-070-bloom-default
+waitlog 90 POSE serial=3 pass=1 name=card-0.40
+sleep 3
+shot card-040-bloom-default
+waitlog 90 POSE serial=4 pass=1 name=card-0.15
+sleep 3
+shot card-015-bloom-default
+waitlog 90 POSE serial=5 pass=1 name=card-shade
+sleep 3
+shot card-shade-bloom-default
+waitlog 90 POSE serial=6 pass=1 name=coriolis-lit
+sleep 3
+shot coriolis-lit-bloom-default
+waitlog 90 POSE serial=7 pass=1 name=coriolis-shaded
+sleep 3
+shot coriolis-shaded-bloom-default
+waitlog 90 POSE serial=8 pass=1 name=planet
+sleep 3
+shot planet-bloom-default
+waitlog 90 POSE serial=9 pass=1 name=planet-dusk
+sleep 3
+shot planet-dusk-bloom-default
+waitlog 90 POSE serial=10 pass=1 name=sun
+sleep 3
+shot sun-bloom-default
+waitlog 90 POSE serial=11 pass=1 name=sun-close
+sleep 3
+shot sun-close-bloom-default
+key F9
+waitlog 90 POSE serial=12 pass=2 name=card-1.00
+sleep 3
+shot card-100-bloom-toggled
+waitlog 90 POSE serial=13 pass=2 name=card-0.70
+sleep 3
+shot card-070-bloom-toggled
+waitlog 90 POSE serial=14 pass=2 name=card-0.40
+sleep 3
+shot card-040-bloom-toggled
+waitlog 90 POSE serial=15 pass=2 name=card-0.15
+sleep 3
+shot card-015-bloom-toggled
+waitlog 90 POSE serial=16 pass=2 name=card-shade
+sleep 3
+shot card-shade-bloom-toggled
+waitlog 90 POSE serial=17 pass=2 name=coriolis-lit
+sleep 3
+shot coriolis-lit-bloom-toggled
+waitlog 90 POSE serial=18 pass=2 name=coriolis-shaded
+sleep 3
+shot coriolis-shaded-bloom-toggled
+waitlog 90 POSE serial=19 pass=2 name=planet
+sleep 3
+shot planet-bloom-toggled
+waitlog 90 POSE serial=20 pass=2 name=planet-dusk
+sleep 3
+shot planet-dusk-bloom-toggled
+waitlog 90 POSE serial=21 pass=2 name=sun
+sleep 3
+shot sun-bloom-toggled
+waitlog 90 POSE serial=22 pass=2 name=sun-close
+sleep 3
+shot sun-close-bloom-toggled
+waitlog 120 SCENE-DONE
+sleep 3
