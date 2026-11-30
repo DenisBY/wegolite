@@ -18,15 +18,19 @@
  *   tree, e.g. `git archive 7437f22 src` extracted there): every excerpt must
  *   equal the cited lines of that tree. Without `OOLITE_SRC` this case is
  *   reported as skipped, never as passed, because CI has no Oolite checkout.
- *   `OOLITE_SRC` holds `git archive 7437f22 src Resources` (the engine source
- *   and the scripts); an excerpt of `Resources/Scripts/*.js` is checked against
- *   it the same way as one of `src/Core`.
+ *   `OOLITE_SRC` holds `git archive 7437f22 src Resources` (the engine source,
+ *   the scripts and the shaders); an excerpt of `Resources/Scripts/*.js` or of
+ *   `Resources/Shaders/*.{fragment,vertex}` is checked against it the same way
+ *   as one of `src/Core`.
  *
- * The Oolite side of a row is either the engine source (`src/Core/<file>`, an
- * `objc` excerpt) or one of Oolite's scripts (`Resources/Scripts/<file>.js`, a
- * `js` excerpt): the initial populator is a script (Phase 22, WORLD-08). The
- * fence language must match the path, so a script cited under an `objc` fence
- * is refused.
+ * The Oolite side of a row is the engine source (`src/Core/<file>`, an `objc`
+ * excerpt), one of Oolite's scripts (`Resources/Scripts/<file>.js`, a `js`
+ * excerpt: the initial populator is a script, Phase 22, WORLD-08) or one of
+ * its shaders (`Resources/Shaders/<file>.fragment` or `.vertex`, a `glsl`
+ * excerpt: the final tone-map pass and the planet, atmosphere and cloud
+ * lighting exist only there, Phase 22.3). No other `Resources/` path is
+ * admitted, and the fence language must match the path, so a script or a
+ * shader cited under an `objc` fence is refused.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -51,10 +55,11 @@ const TABLE_HEADER = [
   "Fidelity",
   "Excerpt",
 ];
-const ROW_HEADING = /^### (E-\d{2,3}) ((?:src|Resources)\/[^:]+):(\d+)-(\d+)$/;
+const ROW_HEADING =
+  /^### (E-\d{2,3}) ((?:src\/[^:]+|Resources\/Scripts\/[^:]+\.js|Resources\/Shaders\/[^:/]+\.(?:fragment|vertex))):(\d+)-(\d+)$/;
 const WEGOLITE_CELL = /^`(src\/[^`:]+):(\d+)`$/;
 const OOLITE_CELL =
-  /^`((?:src\/Core\/[^`:]+|Resources\/Scripts\/[^`:]+\.js)):(\d+)-(\d+)`$/;
+  /^`((?:src\/Core\/[^`:]+|Resources\/Scripts\/[^`:]+\.js|Resources\/Shaders\/[^`:/]+\.(?:fragment|vertex))):(\d+)-(\d+)`$/;
 const EXCERPT_CELL = /^E-\d{2,3}$/;
 
 interface Row {
@@ -148,9 +153,14 @@ function parseRows(lines: readonly string[]): Row[] {
   return rows;
 }
 
-/** The fence an excerpt of `path` must carry: a script is `js`, engine source `objc`. */
+/**
+ * The fence an excerpt of `path` must carry: a shader is `glsl`, a script
+ * `js`, engine source `objc`.
+ */
 function fenceFor(path: string): string {
-  return path.startsWith("Resources/") ? "```js" : "```objc";
+  if (path.startsWith("Resources/Shaders/")) return "```glsl";
+  if (path.startsWith("Resources/Scripts/")) return "```js";
+  return "```objc";
 }
 
 function parseExcerpts(lines: readonly string[]): Excerpt[] {
@@ -221,7 +231,7 @@ describe("FIDELITY.md contract (QUAL-06, D-22)", () => {
     expect(excerpts.length).toBeGreaterThanOrEqual(MIN_EXCERPTS);
   });
 
-  it("refuses a script excerpt under an objc fence and an engine excerpt under a js fence", () => {
+  describe("requires the fence that matches the cited path", () => {
     const document = (heading: string, fence: string): string[] => [
       "## Excerpts",
       "",
@@ -234,14 +244,96 @@ describe("FIDELITY.md contract (QUAL-06, D-22)", () => {
     ];
     const script = "### E-900 Resources/Scripts/oolite-populator.js:1-1";
     const engine = "### E-901 src/Core/Universe.m:1-1";
-    expect(() => parseExcerpts(document(script, "```objc"))).toThrow(
-      /js fence/,
+    const shader = "### E-902 Resources/Shaders/oolite-final.fragment:1-1";
+    const vertex = "### E-904 Resources/Shaders/oolite-dust.vertex:1-1";
+
+    it.each([
+      {
+        name: "a shader under objc",
+        heading: shader,
+        fence: "```objc",
+        expected: /glsl fence/,
+      },
+      {
+        name: "a shader under js",
+        heading: shader,
+        fence: "```js",
+        expected: /glsl fence/,
+      },
+      {
+        name: "a vertex shader under objc",
+        heading: vertex,
+        fence: "```objc",
+        expected: /glsl fence/,
+      },
+      {
+        name: "a script under objc",
+        heading: script,
+        fence: "```objc",
+        expected: /js fence/,
+      },
+      {
+        name: "a script under glsl",
+        heading: script,
+        fence: "```glsl",
+        expected: /js fence/,
+      },
+      {
+        name: "engine source under js",
+        heading: engine,
+        fence: "```js",
+        expected: /objc fence/,
+      },
+      {
+        name: "engine source under glsl",
+        heading: engine,
+        fence: "```glsl",
+        expected: /objc fence/,
+      },
+    ])("refuses $name", ({ heading, fence, expected }) => {
+      expect(() => parseExcerpts(document(heading, fence))).toThrow(expected);
+    });
+
+    it.each([
+      { name: "a shader under glsl", heading: shader, fence: "```glsl" },
+      { name: "a vertex shader under glsl", heading: vertex, fence: "```glsl" },
+      { name: "a script under js", heading: script, fence: "```js" },
+      { name: "engine source under objc", heading: engine, fence: "```objc" },
+    ])("parses $name to one excerpt", ({ heading, fence }) => {
+      const parsed = parseExcerpts(document(heading, fence));
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0]?.block).toEqual(["line"]);
+    });
+
+    it.each(["```objc", "```js", "```glsl"])(
+      "refuses an excerpt of a config plist under %s",
+      (fence) => {
+        const config = "### E-903 Resources/Config/shipdata.plist:1-1";
+        expect(() => parseExcerpts(document(config, fence))).toThrow(
+          /not a valid excerpt heading/,
+        );
+      },
     );
-    expect(() => parseExcerpts(document(engine, "```js"))).toThrow(
-      /objc fence/,
-    );
-    expect(parseExcerpts(document(script, "```js"))).toHaveLength(1);
-    expect(parseExcerpts(document(engine, "```objc"))).toHaveLength(1);
+  });
+
+  it("admits an Oolite shader cell and no other Resources/ path", () => {
+    const accepted = [
+      "`Resources/Shaders/oolite-final.fragment:209-212`",
+      "`Resources/Shaders/oolite-dust.vertex:40-55`",
+      "`Resources/Scripts/oolite-populator.js:1-2`",
+      "`src/Core/Universe.m:1413-1428`",
+    ];
+    const refused = [
+      "`Resources/Config/shipdata.plist:1-2`",
+      "`Resources/Shaders/notes.txt:1-2`",
+      "`Resources/Shaders/oolite-final.fragment.bak:1-2`",
+      "`Resources/Shaders/sub/oolite-final.fragment:1-2`",
+      "`Resources/Shaders/oolite-final.fragment`",
+    ];
+    for (const cell of accepted)
+      expect(OOLITE_CELL.test(cell), cell).toBe(true);
+    for (const cell of refused)
+      expect(OOLITE_CELL.test(cell), cell).toBe(false);
   });
 
   it("names the Oolite commit that third_party/oolite/pin.json pins", () => {
