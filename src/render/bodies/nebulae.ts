@@ -171,8 +171,12 @@ function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
 
-/** Oolite's `getHue:saturation:brightness:`; the hue is in degrees. */
-function toHsb(
+/**
+ * Oolite's `getHue:saturation:brightness:` (`OOColor.m:403-427`), including
+ * the `+ 0.0001f` in the hue's delta (`:412`); the hue is in degrees. Shared
+ * with the sun disc (`sun.ts`), so the two ports cannot drift apart.
+ */
+export function toHsb(
   red: number,
   green: number,
   blue: number,
@@ -193,8 +197,8 @@ function toHsb(
   return [hue, max === 0 ? 0 : 1 - min / max, max];
 }
 
-/** HSB to RGB with the hue in degrees. */
-function fromHsb(
+/** HSB to RGB with the hue in degrees (`setHue:saturation:brightness:alpha:`, `OOColor.m:40-92`). */
+export function fromHsb(
   hueDegrees: number,
   saturation: number,
   brightness: number,
