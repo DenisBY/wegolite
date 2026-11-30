@@ -182,6 +182,13 @@ verification:
     remote_verify: "not run here, by instruction: delegated to the orchestrator's post-wave-5 gate on main (the remote verify of c7f7a2ea at f8ed040f passed, see adjacent_tests)"
 files_changed: [tests/render/sun.test.ts, src/render/bodies/sun.ts, tests/render/scene-colour.oolite.test.ts, tools/oolite-reference/README.md, tests/guards/sun-proximity-tripwire.test.ts, .planning/todos/pending/2026-11-30-sun-close-range-corona-geometry.md]
 
+## Prevention (blameless postmortem)
+
+- why (data/measurement branch): the fitted k read 2.8 -> the patch radii were the on-axis reading -> plan 22.3-01's text prescribed `atan(r d / (d^2 - r^2))` about the projected centre -> the shot put the sun 200 px off axis to keep the planet out of the frame, and nobody re-derived the inverse projection for an off-axis billboard -> the plan's reader had no self-check against the screenshot's own disc edges (181 right, 172.5 left), which would have exposed the asymmetry at once.
+- why (code/render branch): the corona copied the camera quaternion although its own comment said "faces the viewer" -> no test asserted the orientation; the only corona tests read the texture and the material.
+- why not caught: the corona comparison was recorded, not gated (plan 22.3-08 review round 1), so a k of 2.8 produced a FIDELITY row instead of a failure; the reader's on-axis projection was specified in the plan and never checked against the capture's left/right disc asymmetry.
+- recurrence guard: tests/render/sun.test.ts "corona band fit against the capture (gated, decision D2)" (k and residual bounds; fails on a 10 % strength change); "finds the fixture's radiusSun to be the on-axis reading of its radiusPx" (pins D3); "the corona faces the eye" (orientation); tests/guards/sun-proximity-tripwire.test.ts (the deferred close-range geometry); KB pattern: replay a capture patch by the angle between the rays through the pixel and through the object's centre, never by pixel distance with the on-axis formula when the object is off axis.
+
 ## Proposed record changes (PENDING: the orchestrator applies them after wave 5 merges; not applied here)
 
 Status: pending. Nothing below is applied to FIDELITY.md, CHANGELOG.md or 22.3-ORCHESTRATOR-NOTES.md by this session (wave 5, plan 22.3-15, was still executing). Revised 2026-11-30 for decisions D1 (option B), D2 and D3 and for the corrected 2 R figures.
