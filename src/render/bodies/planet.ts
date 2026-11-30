@@ -25,6 +25,7 @@ import { axisAngle, clamp, rotateInverse } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 import { LayoutError } from "../../sim/world/layout.js";
 import { decodeColor3 } from "../color.js";
+import { sceneLightingFor } from "../lighting.js";
 import { createAtmosphere } from "./atmosphere.js";
 import type { GraphicsQuality } from "../../settings/schema.js";
 import {
@@ -88,26 +89,92 @@ const DEFAULT_PERCENT_ICE = 5;
 export const RELIEF_SCALE = 80;
 
 /**
- * Decode an authored `planetinfo` colour to linear light and upload it.
+ * Oolite's `ALBEDO_FACTOR` (`OOPlanetTextureGenerator.m:35`): "overall
+ * darkening of everything, allowing better contrast for snow and specular
+ * highlights". Oolite multiplies the six planet colours it reads by it in
+ * their authored, encoded 0-1 form (`FloatRGBFromDictColor`, `:153-164, 702`:
+ * land, sea, polar land, polar sea, cloud and polar cloud; never the air
+ * colour), and the snow white of the peaks and the snowline (`:646, 673-675`)
+ * is not scaled. Wegolite does the same at both quality levels.
+ *
+ * What it changes, with the numbers of the plan that ported it (Phase 22.3,
+ * plan 11): the stored albedo falls, because 0.7 on the encoded colour is
+ * about 0.45 to 0.58 of the decoded value (Lave's land 0.485, 0.463 and 0.575
+ * by channel, 0.447 at a component of 1), where the former High-only factor of
+ * 0.7 was applied after the decode. The lit side, though, now receives
+ * Oolite's radiance and pre-exposure (`PLANET_LIGHT_RADIANCE` x
+ * `PLANET_PREEXPOSURE`, 0.6701 x 3.75 x 2.484 = 6.24 at High's sub-solar
+ * point, against 1 at Standard and 0.89 at High before) in place of the former
+ * stand-in gain, so its radiance at the sub-solar point is about 2 to 4 times
+ * what it was and it displays brighter (Lave's land at Standard from about
+ * (95, 155, 32) to about (148, 190, 74)), while the night side is darker under
+ * Oolite's tone-map toe (Lave's land from about (23, 43, 4) to about
+ * (0, 7, 0)). It is never an overall loss of brightness.
+ */
+export const PLANET_ALBEDO_FACTOR = 0.7;
+
+/**
+ * A ground colour as Oolite's planet shader sees it: `ALBEDO_FACTOR` on the
+ * authored, encoded component, then the decode to linear light.
  *
  * The palette is sRGB texture data (Oolite writes `255 * color` bytes and
- * decodes them before lighting), so the raw triple must never reach the
- * shader: the fragment stage ends with `<colorspace_fragment>`, which encodes
- * once on output. `color.ts` stays Three-free; the `Vector3` wrap happens here.
+ * decodes them before lighting, `oolite-default-planet.fragment:374`), so the
+ * raw triple must never reach the shader: the fragment stage ends with
+ * `<colorspace_fragment>`, which encodes once on output. `color.ts` stays
+ * Three-free; the `Vector3` wrap happens here.
  */
-function color3(
+function groundColor3(
   value: readonly [number, number, number, number],
 ): THREE.Vector3 {
-  const [red, green, blue] = decodeColor3(value);
+  const [red, green, blue] = decodeColor3([
+    value[0] * PLANET_ALBEDO_FACTOR,
+    value[1] * PLANET_ALBEDO_FACTOR,
+    value[2] * PLANET_ALBEDO_FACTOR,
+    value[3],
+  ]);
   return new THREE.Vector3(red, green, blue);
+}
+
+/**
+ * A cloud colour as Oolite's cloud shader sees it: `ALBEDO_FACTOR` on the
+ * authored component, never decoded. Oolite's cloud texture stores
+ * `0.7 x authored` (`OOStandaloneAtmosphereGenerator.m:35, 107-108, 382`) and
+ * `oolite-default-clouds.fragment:44-50` uses the sample as it is.
+ */
+function cloudColor3(
+  value: readonly [number, number, number, number],
+): THREE.Vector3 {
+  return new THREE.Vector3(
+    value[0] * PLANET_ALBEDO_FACTOR,
+    value[1] * PLANET_ALBEDO_FACTOR,
+    value[2] * PLANET_ALBEDO_FACTOR,
+  );
+}
+
+/**
+ * The air colour as Oolite binds it: the raw authored components, neither
+ * scaled nor decoded (`airColorAsVector`, `OOPlanetEntity.m:797-803`; the
+ * atmosphere shader uses it as it is, `oolite-default-atmosphere.fragment:84-92`).
+ * Standard's rim stands in for the atmosphere shell, so it takes the shell's
+ * colour form.
+ */
+function airColor3(
+  value: readonly [number, number, number, number],
+): THREE.Vector3 {
+  return new THREE.Vector3(value[0], value[1], value[2]);
+}
+
+/** Wrap a light colour of `sceneLightingFor` (working space) for upload. */
+function light3(value: readonly [number, number, number]): THREE.Vector3 {
+  return new THREE.Vector3(value[0], value[1], value[2]);
 }
 
 /**
  * The authored terminator vector is not a colour: each component is the cosine
  * of the angle at which that channel reaches full light (`0.105, 0.18, 0.28`
  * for Lave), so it is uploaded unchanged and the shader saturates red first.
- * `ambient_level` is the night-side floor, applied through Oolite's
- * `(0.8, 0.8, 1.0)` tint outside the day factor.
+ * The night side is Oolite's ambient colour (the ships' ambient), applied
+ * through Oolite's `(0.8, 0.8, 1.0)` tint outside the day factor.
  */
 
 /**
@@ -155,17 +222,18 @@ export function createPlanet(
     value: new THREE.Vector3(sunDir.x, sunDir.y, sunDir.z),
   };
   const timeUniform = { value: 0 };
+  const lighting = sceneLightingFor(system.sun_color, system.ambient_level);
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSeed: { value: seed },
-      uLandColor: { value: color3(system.land_color) },
-      uSeaColor: { value: color3(system.sea_color) },
-      uPolarLandColor: { value: color3(system.polar_land_color) },
-      uPolarSeaColor: { value: color3(system.polar_sea_color) },
-      uPolarCloudColor: { value: color3(system.polar_cloud_color) },
-      uCloudColor: { value: color3(system.cloud_color) },
-      uAirColor: { value: color3(system.air_color) },
+      uLandColor: { value: groundColor3(system.land_color) },
+      uSeaColor: { value: groundColor3(system.sea_color) },
+      uPolarLandColor: { value: groundColor3(system.polar_land_color) },
+      uPolarSeaColor: { value: groundColor3(system.polar_sea_color) },
+      uPolarCloudColor: { value: cloudColor3(system.polar_cloud_color) },
+      uCloudColor: { value: cloudColor3(system.cloud_color) },
+      uAirColor: { value: airColor3(system.air_color) },
       // Calibration: the shader normalises the raw field with (raw - lo) *
       // scale, then compares `q` against thresholds derived here. None of these
       // is hand-tuned; all come from the compiled record.
@@ -192,9 +260,13 @@ export function createPlanet(
       uCloudFraction: { value: system.cloud_fraction },
       uCloudAlpha: { value: system.cloud_alpha },
       uAirDensity: { value: system.air_density },
+      // The ships' light: the sun's diffuse colour and Oolite's ambient colour
+      // (`oolite-default-planet.fragment:403-422` reads `DIFFUSE_LIGHT` and
+      // `AMBIENT_LIGHT` from the same light the ships take).
+      uSunDiffuse: { value: light3(lighting.sunDiffuse) },
+      uAmbientColour: { value: light3(lighting.ambient) },
       // Night side: Oolite adds `AMBIENT_LIGHT * ambientColor` with
-      // `ambientColor *= vec3(0.8, 0.8, 1.0)`, outside the day factor.
-      uAmbient: { value: system.ambient_level },
+      // `ambientColor *= vec3(0.8, 0.8, 1.0)` (`:417`), outside the day factor.
       uAmbientTint: { value: new THREE.Vector3(0.8, 0.8, 1.0) },
       // Authored per system (`terminator_threshold_vector`); the shader applies
       // it per channel, so red saturates before green and blue.

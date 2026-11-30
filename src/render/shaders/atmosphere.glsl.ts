@@ -39,15 +39,41 @@
  * IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE."
  *
- * Differences from Oolite: the light is a constant white (Wegolite has no
- * per-system light colour in this shader), and `uBrightness` replaces Oolite's
- * `dot(normalize(fresnel), vec3(NdotL))` gain of sqrt(3), because Wegolite
- * renders without tone mapping and that gain clips the lit limb to white.
+ * The light terms are Oolite's, line by line (Phase 22.3, WORLD-25): the
+ * sun's diffuse colour `uSunDiffuse` times `ATMOSPHERE_LIGHT_RADIANCE` 1.035
+ * (`:27, 30`), the `(0.85, 0.85, 1.0)` blue mix (`:66`), Oolite's quadratic
+ * sun term `totalColor *= mix(totalColor, atmColor.rgb, ratio) * ...` (`:84-86`)
+ * with the fresnel dot as `ATMOSPHERE_FRESNEL_GAIN x NdotL` (`fresnel` is the
+ * grey `vec3(pow(...))` of `:70`, so `dot(normalize(fresnel), vec3(NdotL))` is
+ * `sqrt(3) x NdotL`), the ambient colour `uAmbientColour x NdotL` (`:95`) and
+ * the pre-exposure 1.0 (`:28, 98`). The sun diffuse and the ambient colour are
+ * the ships' (`sceneLightingFor`), and the air colour is uploaded raw, as
+ * Oolite binds `airColorAsVector` (`OOPlanetEntity.m:797-803`).
+ *
+ * The opacity is written into RGB before the tone map (rule P,
+ * `src/render/exposure.ts`): RGB = colour x opacity, alpha = opacity, blended
+ * ONE, ONE_MINUS_SRC_ALPHA, so the shell composes over the planet exactly as
+ * Oolite's alpha blend does and the opacity is never applied after the tone
+ * map.
  *
  * The Three log-depth chunks are load-bearing for the same reason as in the
  * planet shader: without them the shell would not depth-test correctly against
  * the station.
  */
+
+/**
+ * Oolite's atmosphere light radiance, `MULTIPLIER_LIGHTSRCRADIANCE`
+ * (`oolite-default-atmosphere.fragment:27`).
+ */
+export const ATMOSPHERE_LIGHT_RADIANCE = 1.035;
+
+/**
+ * Oolite's fresnel gain on the atmosphere's sun term:
+ * `dot(normalize(fresnel), vec3(NdotL))` with the grey `fresnel = vec3(f)`
+ * (`oolite-default-atmosphere.fragment:70, 84-86`) is
+ * `3 f NdotL / (sqrt(3) f) = sqrt(3) x NdotL`.
+ */
+export const ATMOSPHERE_FRESNEL_GAIN = Math.sqrt(3);
 
 export const ATMOSPHERE_VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -77,11 +103,12 @@ uniform vec3 uAirColor;
 uniform vec3 uSunDir;
 uniform float uAirColorMixRatio;
 uniform float uAirDensity;
-uniform float uAmbient;
+// The ships' light (src/render/lighting.ts, sceneLightingFor).
+uniform vec3 uSunDiffuse;
+uniform vec3 uAmbientColour;
 uniform float uShellRadius;
 uniform float uCosThreshold;
 uniform float uRimExponent;
-uniform float uBrightness;
 
 varying vec3 vNormalW;
 varying vec3 vViewDirW;
@@ -89,7 +116,9 @@ varying float vCentreDistance;
 
 // Oolite's constants ('oolite-default-atmosphere.fragment').
 #define FRESNEL_EXPONENT 5.0
-#define LIGHT_RADIANCE 1.035
+#define ATMOSPHERE_LIGHT_RADIANCE 1.035
+#define ATMOSPHERE_FRESNEL_GAIN 1.7320508075688772
+#define ATMOSPHERE_PREEXPOSURE 1.0
 #define NEAR_FADE_START 3500.0
 #define NEAR_FADE_LENGTH 2000.0
 
@@ -116,15 +145,20 @@ void main() {
     1.0
   );
 
-  vec3 light = vec3(0.85, 0.85, 1.0) * LIGHT_RADIANCE;
-  vec3 color = light * mix(light, uAirColor, uAirColorMixRatio)
-    * uBrightness * NdotL;
+  // The sun's diffuse light with a light blue mix (:30, 54, 66).
+  vec3 color = uSunDiffuse * ATMOSPHERE_LIGHT_RADIANCE * vec3(0.85, 0.85, 1.0);
+  // Oolite's quadratic sun term (:84-86), kept as Oolite writes it.
+  color *= mix(color, uAirColor, uAirColorMixRatio)
+    * ATMOSPHERE_FRESNEL_GAIN * NdotL;
   if (NdotV < uCosThreshold) {
     color = mix(uAirColor * NdotL, color, opacity);
   }
-  color += vec3(uAmbient) * NdotL;
+  // Ambient light and the pre-exposure (:95, 98).
+  color += uAmbientColour * NdotL;
+  color *= ATMOSPHERE_PREEXPOSURE;
 
-  gl_FragColor = vec4(color, opacity);
+  // Rule P: the opacity in RGB before the tone map (premultiplied).
+  gl_FragColor = vec4(color * opacity, opacity);
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

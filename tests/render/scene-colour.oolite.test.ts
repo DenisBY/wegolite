@@ -518,6 +518,12 @@ describe("scene-colour Oolite capture", () => {
         expect(passes, `${system} ${point}`).toEqual(new Set(["1", "2"]));
       }
     }
+    // Plan 22.3-11's three-model vote (2026-11-30) found that the
+    // `planet-cloud` rects are not cloud: plan 22.3-01 picked them by look, and
+    // both sit on land (Biramabi's (368, 542) on a teal island, Lave's
+    // (404, 338) on pale land). They stay in the fixture as plan 22.3-01's
+    // record and are read as terrain; the polar cloud is the `planet-polar`
+    // patch (FIDELITY E-238 and E-244).
     const cloudy = new Set(
       fixture.scene
         .filter((s) => s.point === "planet-cloud")

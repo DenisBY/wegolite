@@ -73,9 +73,10 @@ function uniform<T>(material: THREE.ShaderMaterial, name: string): T {
  * The pre-lighting albedo byte of a palette uniform.
  *
  * This measures the uniform, not a rendered pixel: a lit pixel additionally
- * carries `dayLight + uAmbientTint * uAmbient`, so a fully lit land pixel reads
- * ≈(95,155,32) rather than the authored `(92,150,31)`. Encoding the uniform
- * once is exactly the contract the shader's `<colorspace_fragment>` applies.
+ * carries the sun's diffuse colour, Oolite's radiance, the ambient colour and
+ * the pre-exposure, and then the tone map, so a rendered byte differs from
+ * this one. Encoding the uniform once is exactly the inverse of the decode the
+ * uniform carries.
  */
 function albedoByte(value: THREE.Vector3): [number, number, number] {
   return [
@@ -85,17 +86,37 @@ function albedoByte(value: THREE.Vector3): [number, number, number] {
   ];
 }
 
-/** Lave's authored `planetinfo` bytes: `255 * colour`, Oolite's texture form. */
-const LAVE_PALETTE_BYTES: ReadonlyArray<
+/**
+ * Lave's ground colours as Oolite's texture stores them: Oolite's
+ * `ALBEDO_FACTOR` 0.7 on the authored component, written as a byte, so
+ * `round(0.7 x authored x 255)` (`OOPlanetTextureGenerator.m:153-164, 702`).
+ * Worked by hand from Lave's compiled record (`g0-s7`):
+ * land (0.36, 0.58882, 0.120234) -> (64.26, 105.10, 21.46) -> (64, 105, 21);
+ * sea (0.589844, 0.393997, 0.573013) -> (105.29, 70.33, 102.28) ->
+ * (105, 70, 102); polar land (0.934, 0.908817, 0.849174) ->
+ * (166.72, 162.22, 151.58) -> (167, 162, 152); polar sea (0.9941016,
+ * 0.9932904, 0.9934303) -> (177.45, 177.30, 177.33) -> (177, 177, 177).
+ */
+const LAVE_GROUND_BYTES: ReadonlyArray<
   readonly [string, readonly [number, number, number]]
 > = [
-  ["uLandColor", [92, 150, 31]],
-  ["uSeaColor", [150, 100, 146]],
-  ["uPolarLandColor", [238, 232, 217]],
-  ["uPolarSeaColor", [253, 253, 253]],
-  ["uPolarCloudColor", [241, 172, 105]],
-  ["uCloudColor", [204, 204, 204]],
-  ["uAirColor", [0, 0, 255]],
+  ["uLandColor", [64, 105, 21]],
+  ["uSeaColor", [105, 70, 102]],
+  ["uPolarLandColor", [167, 162, 152]],
+  ["uPolarSeaColor", [177, 177, 177]],
+];
+
+/**
+ * Lave's cloud colours as Oolite's cloud shader samples them: 0.7 x authored,
+ * raw, never decoded (`OOStandaloneAtmosphereGenerator.m:35, 107-108, 382`,
+ * `oolite-default-clouds.fragment:44-50`). Worked by hand: cloud
+ * 0.7 x (0.8, 0.8, 0.8); polar cloud 0.7 x (0.946484, 0.675422, 0.4127).
+ */
+const LAVE_CLOUD_COLOURS: ReadonlyArray<
+  readonly [string, readonly [number, number, number]]
+> = [
+  ["uCloudColor", [0.56, 0.56, 0.56]],
+  ["uPolarCloudColor", [0.6625388, 0.4727954, 0.28889]],
 ];
 
 /** GLSL `smoothstep` for a scalar edge pair; the shader uses the vec3 form. */
@@ -260,26 +281,43 @@ describe("planet shader source", () => {
 });
 
 describe("planet uniforms", () => {
-  it("decodes Lave's palette to linear light exactly once", () => {
+  it("decodes Lave's four ground colours once, from 0.7 x the authored value", () => {
     const material = planet().material;
 
-    for (const [name, authored] of LAVE_PALETTE_BYTES) {
+    for (const [name, stored] of LAVE_GROUND_BYTES) {
       expect(albedoByte(uniform<THREE.Vector3>(material, name))).toEqual([
-        ...authored,
+        ...stored,
       ]);
     }
 
-    // The uniform itself is linear light, not the authored sRGB triple.
+    // The uniform itself is linear light: the sRGB decode of 0.7 x authored,
+    // worked by hand for Lave's land, ((0.7 x c + 0.055) / 1.055)^2.4 per
+    // channel: (0.252, 0.412174, 0.084164) -> (0.051680, 0.141561, 0.007739).
     const land = uniform<THREE.Vector3>(material, "uLandColor");
-    expect(land.x).toBeCloseTo(0.106539, 6);
-    expect(land.y).toBeCloseTo(0.305653, 6);
-    expect(land.z).toBeCloseTo(0.013455, 6);
+    expect(land.x).toBeCloseTo(0.05168, 6);
+    expect(land.y).toBeCloseTo(0.141561, 6);
+    expect(land.z).toBeCloseTo(0.007739, 6);
 
-    // Negative control: the pre-fix value fed the raw triple to the shader and
-    // the output encoder made it (162,202,97) instead of (92,150,31).
-    expect(land.x).not.toBe(0.36);
-    expect(Math.round(land.x * 255)).not.toBe(92);
-    expect(albedoByte(land)).not.toEqual([162, 202, 97]);
+    // Negative controls: not the undecoded 0.7 x authored (0.252), and not the
+    // decode of the authored value without the albedo factor (0.106539).
+    expect(land.x).not.toBeCloseTo(0.252, 3);
+    expect(land.x).not.toBeCloseTo(0.106539, 3);
+  });
+
+  it("uploads Lave's two cloud colours raw, 0.7 x the authored value", () => {
+    const material = planet().material;
+
+    for (const [name, stored] of LAVE_CLOUD_COLOURS) {
+      const value = uniform<THREE.Vector3>(material, name);
+      expect(value.x).toBeCloseTo(stored[0], 6);
+      expect(value.y).toBeCloseTo(stored[1], 6);
+      expect(value.z).toBeCloseTo(stored[2], 6);
+    }
+
+    // Negative control: the round-3 premise decoded the cloud like the ground;
+    // the sRGB decode of 0.56 is 0.274677, which must not reach the shader.
+    const cloud = uniform<THREE.Vector3>(material, "uCloudColor");
+    expect(cloud.x).not.toBeCloseTo(0.274677, 3);
   });
 
   it("uses Lave's compiled fractions", () => {
@@ -289,7 +327,9 @@ describe("planet uniforms", () => {
     expect(uniform<number>(material, "uCloudFraction")).toBe(0.26);
     expect(uniform<number>(material, "uCloudAlpha")).toBe(0.75);
     expect(uniform<number>(material, "uAirDensity")).toBe(0.75);
-    expect(uniform<number>(material, "uAmbient")).toBe(0.1);
+    // The scalar ambient level is gone: the ambient colour of the ships'
+    // lighting replaces it (tests/render/planet-quality.test.ts pins it).
+    expect(material.uniforms.uAmbient).toBeUndefined();
   });
 
   it("seeds the noise from the authored random_seed with fnv1a32", () => {
@@ -479,7 +519,8 @@ describe("planet terminator", () => {
     expect(PLANET_FRAGMENT_SHADER).not.toContain("uTerminatorSoftness");
     expect(PLANET_FRAGMENT_SHADER).not.toContain("uAmbient + (1.0 - uAmbient)");
     expect(PLANET_FRAGMENT_SHADER).toContain(
-      "color *= dayLight + uAmbientTint * uAmbient;",
+      "color *= (dayLight * STANDARD_DIFFUSE_FACTOR * uSunDiffuse * PLANET_LIGHT_RADIANCE + uAmbientTint * uAmbientColour) * PLANET_PREEXPOSURE;",
     );
+    expect(PLANET_FRAGMENT_SHADER).not.toContain("uAmbient;");
   });
 });
