@@ -28,6 +28,7 @@ import { describe, expect, it, vi } from "vitest";
 import { STATION_KINDS, stationRecord } from "../../src/content/stations.js";
 import type { StationKind } from "../../src/content/stations.js";
 import type { System } from "../../src/content/types.js";
+import { createAssetCache } from "../../src/render/asset-cache.js";
 import { createStation } from "../../src/render/bodies/station.js";
 import type { StationBody } from "../../src/render/bodies/station.js";
 import { isMesh } from "../../src/render/mesh.js";
@@ -234,6 +235,10 @@ describe.each(STATION_KINDS)("the committed %s GLB", (kind) => {
 describe("the authored Coriolis emissive", () => {
   const BLOCK = [26.474321568627452, 26.59201176470588, 12.866205490196078];
   const DOCK = [0.952, 0.963, 0.8824];
+  // Phase 22.3 (E-241): Oolite multiplies the whole fragment, emission
+  // included, by its pre-exposure 2.484 (`oolite-default-shader.fragment:509`),
+  // so every emissive product below is the authored value times 2.484.
+  const PREEXPOSURE = 2.484;
 
   it("reads the per-material emission modulate triple from the GLB extras", () => {
     const triples = authoredEmissiveByNode(readGlbJson());
@@ -279,7 +284,7 @@ describe("the authored Coriolis emissive", () => {
       ];
       for (const [index, product] of products.entries()) {
         expect(product, `${name}[${String(index)}]`).toBeCloseTo(
-          authored[index] ?? 0,
+          (authored[index] ?? 0) * PREEXPOSURE,
           6,
         );
       }
@@ -287,17 +292,20 @@ describe("the authored Coriolis emissive", () => {
 
     // The dock's authored gain is below 1, so it must not bloom; the hull
     // layers carry the ~26x bloom the shipdata authoring intends.
-    expect(materials.get("dock")?.emissiveIntensity).toBeCloseTo(0.963, 12);
+    expect(materials.get("dock")?.emissiveIntensity).toBeCloseTo(
+      0.963 * 2.484,
+      12,
+    );
     expect(materials.get("hull")?.emissiveIntensity).toBeCloseTo(
-      BLOCK[1] ?? 0,
+      (BLOCK[1] ?? 0) * PREEXPOSURE,
       9,
     );
     expect(materials.get("faceplate")?.emissiveIntensity).toBeCloseTo(
-      BLOCK[1] ?? 0,
+      (BLOCK[1] ?? 0) * PREEXPOSURE,
       9,
     );
     expect(materials.get("tris")?.emissiveIntensity).toBeCloseTo(
-      BLOCK[1] ?? 0,
+      (BLOCK[1] ?? 0) * PREEXPOSURE,
       9,
     );
   });
@@ -313,16 +321,16 @@ describe("the authored Coriolis emissive", () => {
     );
     const hull = materials.get("hull");
 
-    expect(hull?.emissiveIntensity).toBeCloseTo(5, 12);
+    expect(hull?.emissiveIntensity).toBeCloseTo(5 * 2.484, 12);
     expect(
       (hull?.emissive.r ?? 0) * (hull?.emissiveIntensity ?? 0),
-    ).toBeCloseTo(3, 12);
+    ).toBeCloseTo(3 * 2.484, 12);
     expect(
       (hull?.emissive.g ?? 0) * (hull?.emissiveIntensity ?? 0),
-    ).toBeCloseTo(4, 12);
+    ).toBeCloseTo(4 * 2.484, 12);
     expect(
       (hull?.emissive.b ?? 0) * (hull?.emissiveIntensity ?? 0),
-    ).toBeCloseTo(5, 12);
+    ).toBeCloseTo(5 * 2.484, 12);
   });
 
   it("falls back to a neutral emissive when extras are missing", () => {
@@ -332,7 +340,8 @@ describe("the authored Coriolis emissive", () => {
 
     expect(materials.size).toBe(4);
     for (const [name, material] of materials) {
-      expect(material.emissiveIntensity, name).toBe(1);
+      // The neutral branch is the map at its own level, times the pre-exposure.
+      expect(material.emissiveIntensity, name).toBe(2.484);
       expect(Number.isFinite(material.emissive.r), name).toBe(true);
       expect(Number.isFinite(material.emissive.g), name).toBe(true);
       expect(Number.isFinite(material.emissive.b), name).toBe(true);
@@ -350,11 +359,54 @@ describe("the authored Coriolis emissive", () => {
 
     for (const name of ["hull", "dock"]) {
       const material = materials.get(name);
-      expect(material?.emissiveIntensity, name).toBe(1);
+      expect(material?.emissiveIntensity, name).toBe(2.484);
       expect(Number.isFinite(material?.emissive.r), name).toBe(true);
       expect(Number.isFinite(material?.emissive.g), name).toBe(true);
       expect(Number.isFinite(material?.emissive.b), name).toBe(true);
       expect(Number.isFinite(material?.emissiveIntensity), name).toBe(true);
+    }
+  });
+
+  it("scales once when the cache applies the contract and the station applies the authored emission to its clone", async () => {
+    // Both writes are assignments; a `*=` slip on either path would show here
+    // as the authored triple times 2.484 squared.
+    const triples = authoredEmissiveByNode(readGlbJson());
+    const model = syntheticCoriolis(triples);
+    // GLTFLoader's shape for the Coriolis: each material has its emission map
+    // and `emissiveFactor (1, 1, 1)`, so the cache takes the authored branch.
+    model.scene.traverse((object) => {
+      if (!isMesh(object)) return;
+      const material = object.material as THREE.MeshStandardMaterial;
+      material.emissive.setRGB(1, 1, 1);
+      material.emissiveMap = new THREE.Texture();
+    });
+    const cache = createAssetCache("/base/", (url) =>
+      url.endsWith("coriolis.glb")
+        ? Promise.resolve(model)
+        : Promise.reject(new Error(url)),
+    );
+    const loaded = await cache.loadStation("coriolis");
+    const materials = assembledMaterials(createStation(layout, loaded));
+
+    const dock = materials.get("dock");
+    expect(dock?.emissiveIntensity).toBeCloseTo(0.963 * 2.484, 12);
+    expect(
+      (dock?.emissive.g ?? 0) * (dock?.emissiveIntensity ?? 0),
+    ).toBeCloseTo(0.963 * 2.484, 9);
+    for (const name of ["hull", "faceplate", "tris", "dock"]) {
+      const authored = triples.get(name);
+      const material = materials.get(name);
+      if (authored === undefined || material === undefined) {
+        throw new Error(name);
+      }
+      expect(
+        material.emissive.r * material.emissiveIntensity,
+        `${name} red`,
+      ).toBeCloseTo((authored[0] ?? 0) * 2.484, 6);
+      expect(
+        material.emissive.b * material.emissiveIntensity,
+        `${name} blue`,
+      ).toBeCloseTo((authored[2] ?? 0) * 2.484, 6);
     }
   });
 });

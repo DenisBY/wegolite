@@ -44,6 +44,7 @@ import {
   BUOY_ROLL_RATE,
   buoyOrientation,
 } from "../../sim/world/statics.js";
+import { applyAuthoredEmissive } from "../emissive.js";
 import { isMesh, meshMaterials } from "../mesh.js";
 import {
   flasherBrightness,
@@ -51,11 +52,7 @@ import {
   readFlasherList,
 } from "./flashers.js";
 import type { FlasherLight } from "./flashers.js";
-import {
-  applyAuthoredEmissive,
-  cloneMaterials,
-  disposeClonedMaterials,
-} from "./station.js";
+import { cloneMaterials, disposeClonedMaterials } from "./station.js";
 
 /** The shipdata keys the build files the two light sets under. */
 export type BuoyRole = "buoy" | "buoy-witchpoint";

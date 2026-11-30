@@ -1059,8 +1059,9 @@ export async function emitTextures({
     emitted.push({ path: `${EMITTED_TEXTURES_DIR}/${fileName}`, bytes: baked });
   }
 
-  // The emissive atlas masks stay greyscale PNG, as the per-map bakes do; the
-  // other atlas slots are encoded to WebP by `texture-encode.ts`.
+  // The emissive atlases stay PNG (RGBA since the tint bake of Phase 22.3,
+  // `atlas.ts`), as the per-map bakes do; the other atlas slots are encoded to
+  // WebP by `texture-encode.ts`.
   for (const image of atlases) {
     if (image.slot !== "emissive") continue;
     const png = encodeAtlasPng(image);

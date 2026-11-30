@@ -17,7 +17,8 @@
  *
  * The layout. One layout serves every slot of a hull, on UV channel 0. A region
  * exists per distinct tuple of (diffuse, normal, specular and emission sources,
- * and the baked roughness when the hull needs a roughness map), in the order of
+ * the emission source's tint, and the baked roughness when the hull needs a
+ * roughness map), in the order of
  * first appearance in the authored material order. Its side is the largest
  * native side among the maps of its tuple; a smaller map is upscaled by its
  * integer ratio with nearest-neighbour replication (every side is a power of
@@ -78,8 +79,17 @@
  * - (d) the merged material needs one UV channel (every primitive has a
  *   complete channel 0 and the merged primitive writes only that one);
  * - (e) the texel-exactness check passes (a map whose side is not a power of
- *   two, or an emission image that is not a baked mask, cannot be remapped
+ *   two, an emission image that is not a baked mask, or an emission tint
+ *   component outside [0, 1] that no 8-bit texel can hold, cannot be remapped
  *   exactly either).
+ *
+ * The emissive atlas is RGBA (Phase 22.3, owner decision 2026-11-30). Oolite
+ * multiplies a material's emission map by its `emission_modulate_color`
+ * (`oolite-default-shader.fragment:383-395`), and one merged material has one
+ * emissive colour, so each source's tint is baked into its region's texels:
+ * per channel `linearToSrgb(srgbToLinear(mask) x tint)` from the source's alpha
+ * byte, through the committed tables of `srgb-table.ts` (DATA-08). The runtime
+ * then gives the merged material a neutral emissive colour.
  *
  * A hull that fails one keeps its primitives and its GLB names the failing
  * condition under `extras.wegolite.mergeRefusal`. A hull of one primitive is
@@ -87,6 +97,7 @@
  */
 
 import { sha256Hex } from "../canonical/hash.js";
+import { SRGB_BYTE_TO_LINEAR, encodeLinearToSrgbByte } from "./srgb-table.js";
 import type {
   GlbMaterial,
   GlbPrimitive,
@@ -130,7 +141,10 @@ export interface AtlasImage {
   /** The PNG name before encoding, content-addressed; the GLB names this. */
   readonly name: string;
   readonly side: number;
-  /** 4 for RGBA, 1 for the greyscale emissive mask. */
+  /**
+   * 4 for RGBA (every slot the merge writes, the tinted emissive atlas
+   * included since Phase 22.3), 1 for a greyscale image.
+   */
   readonly channels: 1 | 4;
   readonly data: Uint8Array;
   /** Vendored texture names this image is built from, code-unit sorted. */
@@ -301,17 +315,23 @@ function settleCoordinate(
   return null;
 }
 
+/** An emission tint, each component in [0, 1]. */
+type EmissionTint = readonly [number, number, number];
+
 interface Tuple {
   readonly diffuse: string | null;
   readonly normal: string | null;
   readonly specular: string | null;
   readonly emission: string | null;
+  /** The emission source's `emissionModulateColorNormalized`, or null with no emission map. */
+  readonly emissionTint: EmissionTint | null;
   readonly roughness: number | null;
 }
 
 const DIFFUSE_FILL = [255, 255, 255, 255] as const;
 const NORMAL_FILL = [128, 128, 255, 255] as const;
 const SPECULAR_FILL = [255, 255, 255, 255] as const;
+const EMISSIVE_FILL = [0, 0, 0, 255] as const;
 const EMISSIVE_BAKE_SUFFIX = "_emissive.png";
 
 function isMergedExtras(
@@ -372,7 +392,40 @@ function sortedUnique(values: Iterable<string>): string[] {
   return [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-type PaintMode = "rgb" | "rgba" | "alpha";
+/**
+ * How a source is painted: its RGB with an opaque alpha, its RGBA, or its
+ * alpha mask times an emission tint (`tinted`).
+ */
+type PaintMode =
+  | { readonly kind: "rgb" }
+  | { readonly kind: "rgba" }
+  | { readonly kind: "tinted"; readonly tint: EmissionTint };
+
+/**
+ * One emissive texel: the mask byte decoded with the sRGB curve, times each
+ * tint channel, encoded back to sRGB, alpha 255. Equal to
+ * `round(255 x linearToSrgb(srgbToLinear(mask / 255) x tint_c))` per channel,
+ * computed through the committed tables only (DATA-08). GLTFLoader decodes the
+ * emissive texture as sRGB, so the runtime sees the product in the working
+ * space exactly where it multiplies an unmerged hull's decoded mask by its
+ * tint; the two paths agree within half a byte step. A source with an
+ * emission map and no authored `emission_modulate_color` carries the
+ * converter's neutral (1, 1, 1) (`normalizedColour` in `glb.ts`), the same
+ * neutral the runtime applies to an unmerged hull without a triple, and bakes
+ * its mask unchanged into all three channels.
+ */
+export function tintedEmissiveTexel(
+  mask: number,
+  tint: EmissionTint,
+): [number, number, number, number] {
+  const linear = SRGB_BYTE_TO_LINEAR[mask] ?? 0;
+  return [
+    encodeLinearToSrgbByte(linear * tint[0]),
+    encodeLinearToSrgbByte(linear * tint[1]),
+    encodeLinearToSrgbByte(linear * tint[2]),
+    255,
+  ];
+}
 
 /** Copy `source` into a region of `side` texels, replicating by the ratio. */
 function paintRegion(
@@ -383,22 +436,33 @@ function paintRegion(
   mode: PaintMode,
 ): void {
   const ratio = region.side / source.width;
-  const channels = mode === "alpha" ? 1 : 4;
   for (let y = 0; y < region.side; y++) {
     const sourceRow = Math.floor(y / ratio);
     for (let x = 0; x < region.side; x++) {
       const at = (sourceRow * source.width + Math.floor(x / ratio)) * 4;
-      const out = ((region.y + y) * atlasSide + region.x + x) * channels;
-      if (mode === "alpha") {
-        target[out] = source.data[at + 3] ?? 0;
+      const out = ((region.y + y) * atlasSide + region.x + x) * 4;
+      if (mode.kind === "tinted") {
+        const texel = tintedEmissiveTexel(source.data[at + 3] ?? 0, mode.tint);
+        target[out] = texel[0];
+        target[out + 1] = texel[1];
+        target[out + 2] = texel[2];
+        target[out + 3] = texel[3];
         continue;
       }
       target[out] = source.data[at] ?? 0;
       target[out + 1] = source.data[at + 1] ?? 0;
       target[out + 2] = source.data[at + 2] ?? 0;
-      target[out + 3] = mode === "rgb" ? 255 : (source.data[at + 3] ?? 0);
+      target[out + 3] = mode.kind === "rgb" ? 255 : (source.data[at + 3] ?? 0);
     }
   }
+}
+
+/** Whether every component of a tint fits an 8-bit texel: finite, in [0, 1]. */
+function isBakeableTint(tint: readonly number[]): boolean {
+  return (
+    tint.length === 3 &&
+    tint.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)
+  );
 }
 
 function fillRegion(
@@ -540,6 +604,7 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
   const tupleOf: number[] = [];
   const keyIndex = new Map<string, number>();
   const configInputs = new Set<string>();
+  const emissiveConfigInputs = new Set<string>();
   for (const [index, material] of materials.entries()) {
     const extras = material.extrasOolite;
     if (extras === null || isMergedExtras(extras)) {
@@ -547,6 +612,7 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
     }
     configInputs.add(extras.sourceFile);
     let emission: string | null = null;
+    let emissionTint: EmissionTint | null = null;
     if (material.emissiveTexture !== null) {
       if (
         !material.emissiveTexture.endsWith(EMISSIVE_BAKE_SUFFIX) ||
@@ -554,16 +620,26 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
       ) {
         return refuse(
           "e",
-          `material ${material.name} emits an RGB image, which no greyscale mask slot can hold`,
+          `material ${material.name} emits an RGB image, which the atlas's alpha-mask bake cannot hold`,
+        );
+      }
+      const tint = extras.emissionModulateColorNormalized;
+      if (!isBakeableTint(tint)) {
+        return refuse(
+          "e",
+          `material ${material.name} has the emission tint ${JSON.stringify(tint)}, outside [0, 1]: an 8-bit texel cannot hold it`,
         );
       }
       emission = extras.emission_map;
+      emissionTint = [tint[0], tint[1], tint[2]];
+      emissiveConfigInputs.add(extras.sourceFile);
     }
     const tuple: Tuple = {
       diffuse: material.baseColorTexture,
       normal: material.normalTexture,
       specular: material.specularTexture,
       emission,
+      emissionTint,
       roughness: roughnessSlot
         ? Math.round(material.roughnessFactor * 255)
         : null,
@@ -634,7 +710,7 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
   if (present.diffuse) rasters.diffuse = new Uint8Array(texels * 4);
   if (present.normal) rasters.normal = new Uint8Array(texels * 4);
   if (present.specular) rasters.specular = new Uint8Array(texels * 4);
-  if (present.emissive) rasters.emissive = new Uint8Array(texels);
+  if (present.emissive) rasters.emissive = new Uint8Array(texels * 4);
   if (present.roughness) rasters.roughness = new Uint8Array(texels * 4);
 
   for (const [t, tuple] of tuples.entries()) {
@@ -645,7 +721,7 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
         fillRegion(diffuse, atlasSide, region, DIFFUSE_FILL, 4);
       } else {
         const source = rgba(tuple.diffuse);
-        paintRegion(diffuse, atlasSide, region, source, "rgb");
+        paintRegion(diffuse, atlasSide, region, source, { kind: "rgb" });
       }
     }
     const normal = rasters.normal;
@@ -654,7 +730,7 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
         fillRegion(normal, atlasSide, region, NORMAL_FILL, 4);
       } else {
         const source = rgba(tuple.normal);
-        paintRegion(normal, atlasSide, region, source, "rgb");
+        paintRegion(normal, atlasSide, region, source, { kind: "rgb" });
       }
     }
     const specular = rasters.specular;
@@ -663,16 +739,19 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
         fillRegion(specular, atlasSide, region, SPECULAR_FILL, 4);
       } else {
         const source = rgba(tuple.specular);
-        paintRegion(specular, atlasSide, region, source, "rgba");
+        paintRegion(specular, atlasSide, region, source, { kind: "rgba" });
       }
     }
     const emissive = rasters.emissive;
     if (emissive !== undefined) {
-      if (tuple.emission === null) {
-        fillRegion(emissive, atlasSide, region, [0], 1);
+      if (tuple.emission === null || tuple.emissionTint === null) {
+        fillRegion(emissive, atlasSide, region, EMISSIVE_FILL, 4);
       } else {
         const source = rgba(tuple.emission);
-        paintRegion(emissive, atlasSide, region, source, "alpha");
+        paintRegion(emissive, atlasSide, region, source, {
+          kind: "tinted",
+          tint: tuple.emissionTint,
+        });
       }
     }
     const roughness = rasters.roughness;
@@ -689,8 +768,8 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
 
   // The gutters (each region's edge mirrored) and the free area.
   const sources = gutterSources(atlasSide, layout.regions);
-  for (const [slot, raster] of Object.entries(rasters)) {
-    fillOutside(raster, slot === "emissive" ? 1 : 4, sources);
+  for (const raster of Object.values(rasters)) {
+    fillOutside(raster, 4, sources);
   }
 
   // The merged geometry: the primitives in authored order, UVs remapped.
@@ -814,10 +893,13 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
       const emissive = rasters.emissive;
       if (emissive !== undefined) {
         const expected =
-          tuple.emission === null
-            ? 0
-            : (texelOf(rgba(tuple.emission), u, v)[3] ?? 0);
-        checks.push(["emissive", atlasAt(emissive, 1), [expected]]);
+          tuple.emission === null || tuple.emissionTint === null
+            ? EMISSIVE_FILL
+            : tintedEmissiveTexel(
+                texelOf(rgba(tuple.emission), u, v)[3] ?? 0,
+                tuple.emissionTint,
+              );
+        checks.push(["emissive", atlasAt(emissive, 4), [...expected]]);
       }
       const roughness = rasters.roughness;
       if (roughness !== undefined) {
@@ -845,7 +927,7 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
     ["diffuse", 4, (tuple) => tuple.diffuse],
     ["normal", 4, (tuple) => tuple.normal],
     ["specular", 4, (tuple) => tuple.specular],
-    ["emissive", 1, (tuple) => tuple.emission],
+    ["emissive", 4, (tuple) => tuple.emission],
     ["roughness", 4, () => null],
   ];
   const names: Partial<Record<AtlasSlot, string>> = {};
@@ -867,7 +949,12 @@ export function mergeHullPrimitives(input: MergeInput): MergeOutcome {
           return picked === null ? [] : [picked];
         }),
       ),
-      inputConfig: slot === "roughness" ? sortedUnique(configInputs) : [],
+      inputConfig:
+        slot === "roughness"
+          ? sortedUnique(configInputs)
+          : slot === "emissive"
+            ? sortedUnique(emissiveConfigInputs)
+            : [],
       regions: tuples.length,
     });
   }

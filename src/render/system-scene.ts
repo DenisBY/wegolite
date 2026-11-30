@@ -292,12 +292,13 @@ export function assembleSystemScene(
   scene: THREE.Scene = new THREE.Scene(),
   camera: THREE.PerspectiveCamera = createCamera(),
 ): SystemScene {
-  // The pair below is the scene's *only* light, calibrated in
-  // `src/render/exposure.ts`: one derived sun intensity so a mean lit Coriolis
-  // face displays Oolite's 190/255, and `pi * ambient_level` so the additive
-  // ambient term is `albedo * ambient_level` exactly. No shadows and no
-  // post-processing. The planet deliberately ignores both lights — its own
-  // shader owns the terminator and the authored ambient tint.
+  // The pair below is the scene's *only* light, under `src/render/exposure.ts`'s
+  // contract (Oolite's final-pass tone map): the directional light at
+  // `DISPLAY_SUN_INTENSITY`, which carries Oolite's light radiance and
+  // pre-exposure through Three's Lambert term, and the interim white ambient at
+  // `pi * ambient_level` (plan 22.3-10 replaces both with Oolite's sun and
+  // ambient colours). No shadows. The planet deliberately ignores both lights:
+  // its own shader owns the terminator and the authored ambient tint.
   const light = new THREE.DirectionalLight(0xffffff, DISPLAY_SUN_INTENSITY);
   light.position.set(sunDir.x * 1_000, sunDir.y * 1_000, sunDir.z * 1_000);
   const ambient = new THREE.AmbientLight(

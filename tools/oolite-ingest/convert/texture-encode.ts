@@ -528,8 +528,8 @@ export async function encodeTextures({
   }
 
   // The per-hull atlas images: built in memory, so each is written to a
-  // scratch PNG for the encoder. The emissive masks stay greyscale PNG
-  // (`textures.ts`).
+  // scratch PNG for the encoder. The emissive atlases stay PNG, tinted RGBA
+  // (`atlas.ts`, `textures.ts`).
   for (const image of atlases) {
     if (image.slot === "emissive") continue;
     const outName = encodedTextureFile(image.name);

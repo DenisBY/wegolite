@@ -28,6 +28,13 @@
  * that starts in one, or when a scene for that kind is built before its model
  * is in the cache (the scene then attaches the model late). Nothing fetches
  * every kind in the background.
+ *
+ * **Emission (Phase 22.3, WORLD-22; E-241).** Because the cache is the only
+ * owner of the loaded materials, Oolite's emission contract lives here:
+ * `applyEmissiveContract` runs once per resolved load in the one `load` path
+ * every GLB takes, so the station, the Cobra, the buoys and every NPC and
+ * debris model carry Oolite's tint and pre-exposure, including the materials
+ * `npc-ships.ts` and `debris.ts` draw shared and uncloned.
  */
 
 import * as THREE from "three";
@@ -36,6 +43,8 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { NPC_GLB_PATH_PATTERN } from "../content/npc-glb-path.js";
 import { DEFAULT_STATION_KIND, STATION_RECORDS } from "../content/stations.js";
 import type { StationKind, StationRecord } from "../content/stations.js";
+import { applyAuthoredEmissive } from "./emissive.js";
+import { DISPLAY_EMISSIVE_SCALE } from "./exposure.js";
 import { isMesh, meshMaterials } from "./mesh.js";
 
 const COBRA_PATH = "models/cobra3.glb";
@@ -111,6 +120,58 @@ function collectTextures(
   }
 }
 
+/** Whether a loaded material already carries the emissive contract. */
+function isEmissiveScaled(material: THREE.Material): boolean {
+  return (
+    (material.userData as { wegoliteEmissiveScaled?: unknown })
+      .wegoliteEmissiveScaled === true
+  );
+}
+
+/** Oolite's emission on one loaded material, once (see `applyEmissiveContract`). */
+function applyMaterialEmission(material: THREE.Material): void {
+  if (isEmissiveScaled(material)) return;
+  if (!(material instanceof THREE.MeshStandardMaterial)) {
+    if ("emissive" in material) {
+      throw new Error(
+        `Wegolite: the loaded material "${material.name}" has an emissive colour but is not a MeshStandardMaterial; the emissive contract cannot be applied to it.`,
+      );
+    }
+    // No emission at all (an unlit MeshBasicMaterial): nothing to scale.
+    return;
+  }
+  if (material.emissiveMap !== null) {
+    applyAuthoredEmissive(material);
+  } else {
+    // Black emissive: invisible, kept on the contract like every material.
+    material.emissiveIntensity = DISPLAY_EMISSIVE_SCALE;
+  }
+  material.userData.wegoliteEmissiveScaled = true;
+}
+
+/**
+ * Apply Oolite's emission to every material under a loaded model, exactly once.
+ *
+ * A `MeshStandardMaterial` (a `MeshPhysicalMaterial` too, by inheritance) with
+ * an emission map takes its authored tint and `peak x DISPLAY_EMISSIVE_SCALE`
+ * through `applyAuthoredEmissive` (a merged hull's tints are baked into its
+ * atlas, so it takes the neutral white at the scale); one without a map keeps
+ * its black emissive at the scale. Both are assignments, and a material marked
+ * `userData.wegoliteEmissiveScaled` is skipped; `Material.clone()` copies both
+ * the intensity and `userData`, so a clone never takes it again. A loaded
+ * material with an emissive colour that is not a `MeshStandardMaterial` throws
+ * by name, so the scale cannot be skipped silently; a material without
+ * emission is left as it is.
+ */
+export function applyEmissiveContract(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    if (!isMesh(object)) return;
+    for (const material of meshMaterials(object)) {
+      applyMaterialEmission(material);
+    }
+  });
+}
+
 /**
  * The station records' model paths: the one seam a test injects to prove a
  * path outside the anchored pattern is refused (production reads the record).
@@ -134,12 +195,19 @@ export function createAssetCache(
   const stationPromises = new Map<StationKind, Promise<GLTF>>();
   const stationModels = new Map<StationKind, GLTF>();
 
+  // The one load path every GLB takes; the emissive contract is applied once
+  // per resolved load (the callers memoise the promise per URL).
   const load = (path: string): Promise<GLTF> =>
-    loadModel(`${baseUrl}${path}`).catch((cause: unknown) => {
-      throw new Error(`Wegolite: failed to load the model at ${path}.`, {
-        cause,
+    loadModel(`${baseUrl}${path}`)
+      .catch((cause: unknown) => {
+        throw new Error(`Wegolite: failed to load the model at ${path}.`, {
+          cause,
+        });
+      })
+      .then((gltf) => {
+        applyEmissiveContract(gltf.scene);
+        return gltf;
       });
-    });
 
   function loadCobra(): Promise<GLTF> {
     cobraPromise ??= load(COBRA_PATH).then((gltf) => {

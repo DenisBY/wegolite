@@ -64,9 +64,9 @@ function defaultRendererFactory(
 /**
  * Build and verify the renderer. Throws on any failure; `bootApp` converts that
  * into the `{ ok: false, reason }` shape. The DPR cap is byte-equivalent to the
- * pre-extraction `main.ts`; the output contract (sRGB once, no tone map,
- * exposure 1) lives in `src/render/exposure.ts` so no caller can set a second
- * one here.
+ * pre-extraction `main.ts`; the output contract (Oolite's tone map as Three's
+ * custom tone map, sRGB once, exposure 1) lives in `src/render/exposure.ts` so
+ * no caller can set a second one here.
  */
 export function buildRenderer(
   canvas: HTMLCanvasElement,

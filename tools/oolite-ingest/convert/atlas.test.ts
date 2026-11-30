@@ -47,6 +47,7 @@ import {
 } from "./glb.js";
 import type { GlbMaterial, GlbPrimitive, ShipEntry } from "./glb.js";
 import { compileShips } from "./ships.js";
+import { SRGB_BYTE_TO_LINEAR, encodeLinearToSrgbByte } from "./srgb-table.js";
 import {
   decodePng,
   encodeAtlasPng,
@@ -69,6 +70,23 @@ function pattern(side: number, seed: number): RgbaImage {
     data[index * 4 + 3] = (x * 3 + y * 13 + seed * 29) & 255;
   }
   return { width: side, height: side, data };
+}
+
+/**
+ * The requirement for one tinted emissive texel (owner decision 2026-11-30):
+ * per channel `round(255 x linearToSrgb(srgbToLinear(mask / 255) x tint_c))`,
+ * alpha 255. Computed through the committed sRGB tables, which
+ * `srgb-table.test.ts` pins to `src/render/color.ts` (DATA-08: no
+ * transcendental in this tree), never through the atlas's own painter.
+ */
+function tintedTexel(mask: number, tint: readonly number[]): number[] {
+  const linear = SRGB_BYTE_TO_LINEAR[mask] ?? 0;
+  return [
+    encodeLinearToSrgbByte(linear * (tint[0] ?? 1)),
+    encodeLinearToSrgbByte(linear * (tint[1] ?? 1)),
+    encodeLinearToSrgbByte(linear * (tint[2] ?? 1)),
+    255,
+  ];
 }
 
 function extras(materialKey: string, gloss = 1): GlbMaterial["extrasOolite"] {
@@ -761,9 +779,15 @@ describe("mergeHullPrimitives: texel exactness through the PNG path", () => {
             ? entry.extrasOolite.emission_map
             : null;
         const emissionSource = source(emissionName);
-        expect(atlasTexel(emissive, 1, mu, mv, region)).toEqual([
-          emissionSource === null ? 0 : (emissionSource[3] ?? 0),
-        ]);
+        const tint =
+          entry.extrasOolite !== null && "emission_map" in entry.extrasOolite
+            ? entry.extrasOolite.emissionModulateColorNormalized
+            : [1, 1, 1];
+        expect(atlasTexel(emissive, 4, mu, mv, region)).toEqual(
+          emissionSource === null
+            ? [0, 0, 0, 255]
+            : tintedTexel(emissionSource[3] ?? 0, tint),
+        );
         expect(atlasTexel(roughness, 4, mu, mv, region)).toEqual([
           0,
           Math.round(entry.roughnessFactor * 255),
@@ -860,6 +884,159 @@ describe("mergeHullPrimitives: texel exactness through the PNG path", () => {
     expect(same.material.roughnessFactor).toBe(0.25);
     expect(same.material.metallicRoughnessTexture).toBeNull();
     expect(same.images.map((image) => image.slot)).not.toContain("roughness");
+  });
+});
+
+describe("mergeHullPrimitives: the emission tint bake (Phase 22.3, owner decision 2026-11-30)", () => {
+  const tinted = (
+    entry: GlbMaterial,
+    tint: readonly [number, number, number],
+  ): GlbMaterial => {
+    const authored = entry.extrasOolite;
+    if (authored === null || "merged" in authored) throw new Error("extras");
+    return {
+      ...entry,
+      extrasOolite: { ...authored, emissionModulateColorNormalized: tint },
+    };
+  };
+  const corners: [number, number][] = [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+  ];
+  const maps = {
+    "glow.png": pattern(8, 6),
+    "lamp.png": pattern(8, 7),
+    "plain.png": pattern(8, 8),
+  };
+
+  it("bakes each source's mask times its own tint into its region, black where a source has no emission map", () => {
+    const tints: (readonly [number, number, number] | null)[] = [
+      [0.9926, 0.9686, 0.7325],
+      [0.2, 1, 1],
+      null,
+    ];
+    const materials = [
+      tinted(
+        material("Hull", {
+          baseColorTexture: "glow.png",
+          emission: "glow.png",
+        }),
+        [0.9926, 0.9686, 0.7325],
+      ),
+      tinted(
+        material("Engine", {
+          baseColorTexture: "lamp.png",
+          emission: "lamp.png",
+        }),
+        [0.2, 1, 1],
+      ),
+      material("Gun", { baseColorTexture: "plain.png" }),
+    ];
+    const sources = ["glow.png", "lamp.png", null];
+    const outcome = mergedOf(
+      mergeHullPrimitives({
+        model: "synthetic",
+        primitives: materials.map((entry) => triangle(entry.name, corners)),
+        materials,
+        textures: lookupOf(maps),
+      }),
+    );
+    const emissive = outcome.images.find((image) => image.slot === "emissive");
+    if (emissive === undefined) throw new Error("no emissive atlas");
+    expect(emissive.channels).toBe(4);
+    const side = outcome.layout.side;
+    let checked = 0;
+    outcome.layout.regions.forEach((region, index) => {
+      const name = sources[index] ?? null;
+      const tint = tints[index] ?? null;
+      const map = name === null ? null : maps[name as keyof typeof maps];
+      const ratio = region.side / (map?.width ?? region.side);
+      for (let y = 0; y < region.side; y++) {
+        for (let x = 0; x < region.side; x++) {
+          const at = ((region.y + y) * side + region.x + x) * 4;
+          const actual = Array.from(emissive.data.subarray(at, at + 4));
+          if (map === null || tint === null) {
+            expect(actual).toEqual([0, 0, 0, 255]);
+          } else {
+            const mask =
+              map.data[
+                (Math.floor(y / ratio) * map.width + Math.floor(x / ratio)) *
+                  4 +
+                  3
+              ] ?? 0;
+            expect(actual).toEqual(tintedTexel(mask, tint));
+          }
+          checked += 1;
+        }
+      }
+    });
+    expect(checked).toBe(3 * 8 * 8);
+  });
+
+  it("gives two sources that share every texture but differ in tint two regions, and equal tints one", () => {
+    const pair = (
+      first: readonly [number, number, number],
+      second: readonly [number, number, number],
+    ) => {
+      const materials = [
+        tinted(
+          material("Hull", {
+            baseColorTexture: "glow.png",
+            emission: "glow.png",
+          }),
+          first,
+        ),
+        tinted(
+          material("Engine", {
+            baseColorTexture: "glow.png",
+            emission: "glow.png",
+          }),
+          second,
+        ),
+      ];
+      return mergedOf(
+        mergeHullPrimitives({
+          model: "synthetic",
+          primitives: materials.map((entry) => triangle(entry.name, corners)),
+          materials,
+          textures: lookupOf(maps),
+        }),
+      ).layout.regions.length;
+    };
+    expect(pair([0.9926, 0.9686, 0.7325], [0.7325, 0.9686, 0.9926])).toBe(2);
+    expect(pair([0.7325, 0.9686, 0.9926], [0.7325, 0.9686, 0.9926])).toBe(1);
+  });
+
+  it.each([
+    { name: "a component above 1", tint: [1.5, 1, 1] as const },
+    { name: "a negative component", tint: [1, -0.1, 1] as const },
+    { name: "a non-finite component", tint: [1, 1, Number.NaN] as const },
+  ])("refuses $name with condition (e), naming the source", ({ tint }) => {
+    const materials = [
+      tinted(
+        material("Hull", {
+          baseColorTexture: "glow.png",
+          emission: "glow.png",
+        }),
+        tint,
+      ),
+      material("Gun", { baseColorTexture: "plain.png" }),
+    ];
+    const outcome = mergeHullPrimitives({
+      model: "synthetic",
+      primitives: materials.map((entry) => triangle(entry.name, corners)),
+      materials,
+      textures: lookupOf(maps),
+    });
+    expect(outcome).toMatchObject({
+      kind: "refused",
+      refusal: { condition: "e" },
+    });
+    if (outcome.kind === "refused") {
+      expect(outcome.refusal.detail).toContain("Hull");
+      expect(outcome.refusal.detail).toContain("emission tint");
+    }
   });
 });
 
@@ -1141,13 +1318,16 @@ describe("the vendored hulls", () => {
               extras !== null && "emission_map" in extras
                 ? extras.emission_map
                 : null;
-            const mask = texel(
-              authored.emissiveTexture === null ? null : emission,
-              [0, 0, 0, 0],
+            const masked = authored.emissiveTexture === null ? null : emission;
+            const tint =
+              extras !== null && "emissionModulateColorNormalized" in extras
+                ? extras.emissionModulateColorNormalized
+                : [1, 1, 1];
+            expect(read("emissive", 4), `${file} emissive`).toEqual(
+              masked === null
+                ? [0, 0, 0, 255]
+                : tintedTexel(texel(masked, [0, 0, 0, 0])[3] ?? 0, tint),
             );
-            expect(read("emissive", 1), `${file} emissive`).toEqual([
-              mask[3] ?? 0,
-            ]);
           }
           if (image("roughness") !== undefined) {
             expect(read("roughness", 4), `${file} roughness`).toEqual([
@@ -1207,9 +1387,13 @@ describe("the vendored hulls", () => {
       "oolite_cobra3_diffuse_alt.png",
       "oolite_cobra3_diffuse_pirate.png",
     ]);
-    // Five emissive masks are shared by variants with different inputs: the
-    // Cobra Mk III, Mamba, Moray, Python and Viper families.
-    expect(shared).toBe(5);
+    // Three emissive atlases are shared by variants with different inputs: the
+    // Cobra Mk III, Mamba and Python families, whose sources carry the same
+    // masks and the same tints region by region. Since the tint bake the Moray
+    // family (moraymed's subents tint (0.2, 1, 1) against moray's (0.7325,
+    // 0.9686, 0.9926)) and the Viper family (viper-pursuit's Hull (0.7325,
+    // 0.9686, 0.9926) against viper's (0.9926, 0.9686, 0.7325)) differ.
+    expect(shared).toBe(3);
   }, 300_000);
 
   it("mirrors every merged hull's region edges into its gutters and fills the free area from them, in every slot (TOOLS-WR-01)", async () => {
@@ -1387,4 +1571,163 @@ describe("the vendored hulls", () => {
     expect(alternate.emissive).toBe(trader.emissive);
     expect(pirate.emissive).toBe(trader.emissive);
   }, 300_000);
+
+  /** The JSON chunk of a committed GLB. */
+  const glbJson = (file: string): unknown => {
+    const bytes = readFileSync(join(REPO_ROOT, "public/models", file));
+    const length = bytes.readUInt32LE(12);
+    return JSON.parse(bytes.subarray(20, 20 + length).toString("utf8"));
+  };
+
+  interface CommittedMerged {
+    readonly atlasPath: string;
+    readonly sources: readonly {
+      readonly materialKey: string;
+      readonly emission_map: string | null;
+      readonly emissionModulateColorNormalized: readonly number[];
+    }[];
+  }
+
+  /** A committed merged GLB's real extras and the emissive atlas its texture names. */
+  const committedMerged = (file: string): CommittedMerged => {
+    const json = glbJson(file) as {
+      materials: {
+        emissiveTexture?: { index: number };
+        extras: { oolite: { merged: CommittedMerged["sources"] } };
+      }[];
+      textures: { source: number }[];
+      images: { uri: string }[];
+    };
+    const material = json.materials[0];
+    if (material === undefined) throw new Error(`${file} has no material`);
+    const textureIndex = material.emissiveTexture?.index;
+    const texture =
+      textureIndex === undefined ? undefined : json.textures[textureIndex];
+    const uri =
+      texture === undefined ? undefined : json.images[texture.source]?.uri;
+    if (uri === undefined) throw new Error(`${file} names no emissive atlas`);
+    return {
+      atlasPath: join("public/textures", uri.replace("../textures/", "")),
+      sources: material.extras.oolite.merged,
+    };
+  };
+
+  it.each([...MERGED_NPC_GLBS])(
+    "%s: the committed GLB's merged emission tint and its committed emissive atlas agree",
+    async (file) => {
+      const { outcomes, entries } = await planAll();
+      const outcome = outcomes.get(file);
+      if (outcome?.kind !== "merged") return;
+      const committed = committedMerged(file);
+      const atlas = decodePng(
+        new Uint8Array(readFileSync(join(REPO_ROOT, committed.atlasPath))),
+        committed.atlasPath,
+      );
+      const side = atlas.width;
+      expect(side, file).toBe(outcome.layout.side);
+      // Each source primitive's region, from its first corner's merged UV.
+      const source = MODEL_SOURCE_FILES[file]?.[0] ?? "";
+      const owner = EMITTED_ENTRIES[file]?.[0] ?? "";
+      const entry = entries[owner];
+      if (entry === undefined) throw new Error(file);
+      const path = `third_party/oolite/Models/${source}`;
+      const mesh = parseDat(readFileSync(join(REPO_ROOT, path), "utf8"), path);
+      const mode = selectNormalMode(mesh, { smooth: entry.shipDef.smooth });
+      repairWinding(mesh, mode);
+      const primitives = convertMesh(mesh, mode, "gltf");
+      expect(
+        committed.sources.map((s) => s.materialKey),
+        file,
+      ).toEqual(primitives.map((p) => p.materialName));
+      let cursor = 0;
+      let checked = 0;
+      for (const [index, primitive] of primitives.entries()) {
+        const authored = committed.sources[index];
+        if (authored === undefined)
+          throw new Error(`${file} source ${String(index)}`);
+        const x = Math.floor((outcome.primitive.uvs[cursor * 2] ?? 0) * side);
+        const y = Math.floor(
+          (outcome.primitive.uvs[cursor * 2 + 1] ?? 0) * side,
+        );
+        cursor += primitive.positions.length / 3;
+        const region = outcome.layout.regions.find(
+          (r) => x >= r.x && x < r.x + r.side && y >= r.y && y < r.y + r.side,
+        );
+        if (region === undefined)
+          throw new Error(`${file} source ${String(index)} region`);
+        if (authored.emission_map === null) continue;
+        const vendored = `third_party/oolite/Textures/${authored.emission_map}`;
+        const mask = decodePng(
+          new Uint8Array(readFileSync(join(REPO_ROOT, vendored))),
+          vendored,
+        );
+        const ratio = region.side / mask.width;
+        for (let ry = 0; ry < region.side; ry++) {
+          for (let rx = 0; rx < region.side; rx++) {
+            const alpha =
+              mask.data[
+                (Math.floor(ry / ratio) * mask.width + Math.floor(rx / ratio)) *
+                  4 +
+                  3
+              ] ?? 0;
+            if (alpha === 0) continue;
+            const at = ((region.y + ry) * side + region.x + rx) * 4;
+            const actual = Array.from(atlas.data.subarray(at, at + 4));
+            const expected = tintedTexel(
+              alpha,
+              authored.emissionModulateColorNormalized,
+            );
+            if (actual.some((value, k) => value !== expected[k])) {
+              expect(
+                actual,
+                `${file} ${authored.materialKey} (${String(rx)}, ${String(ry)})`,
+              ).toEqual(expected);
+            }
+            checked += 1;
+          }
+        }
+      }
+      expect(checked, file).toBeGreaterThan(0);
+    },
+    300_000,
+  );
+
+  it("shows the viper's two sources with two different merged emission tints", () => {
+    const tints = new Set(
+      committedMerged("viper.glb").sources.map((s) =>
+        s.emissionModulateColorNormalized.join(","),
+      ),
+    );
+    expect([...tints].sort()).toEqual([
+      "0.7325,0.9686,0.9926",
+      "0.9926,0.9686,0.7325",
+    ]);
+  });
+
+  it("holds the hand texel of the viper Hull's glow in viper.glb's committed emissive atlas", () => {
+    // The Hull source's tint is (0.9926, 0.9686, 0.7325). Vendored
+    // oolite_viper_diffuse.png texel (453, 58) has alpha 255; the Hull's
+    // region is (608, 32) with side 512 on the 1152-texel atlas (the atlas
+    // plan; ratio 1), so it lands at (1061, 90). By the sRGB curve,
+    // srgbToLinear(255 / 255) = 1, so each channel is
+    // round(255 x linearToSrgb(c)): linearToSrgb(0.9926) = 0.99674 -> 254.17 -> 254,
+    // linearToSrgb(0.9686) = 0.98607 -> 251.45 -> 251, linearToSrgb(0.7325) =
+    // 0.87166 -> 222.27 -> 222.
+    const vendored = "third_party/oolite/Textures/oolite_viper_diffuse.png";
+    const source = decodePng(
+      new Uint8Array(readFileSync(join(REPO_ROOT, vendored))),
+      vendored,
+    );
+    expect(source.data[(58 * source.width + 453) * 4 + 3]).toBe(255);
+    const { atlasPath } = committedMerged("viper.glb");
+    const atlas = decodePng(
+      new Uint8Array(readFileSync(join(REPO_ROOT, atlasPath))),
+      atlasPath,
+    );
+    expect(atlas.width).toBe(1152);
+    const at = (90 * atlas.width + 1061) * 4;
+    expect(Array.from(atlas.data.subarray(at, at + 4))).toEqual([
+      254, 251, 222, 255,
+    ]);
+  });
 });

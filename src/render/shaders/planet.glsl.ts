@@ -17,8 +17,9 @@
  *   write the same logarithmic depth as the built-in materials. Without them the
  *   planet sorts against the station and the sun with conventional depth.
  * - `<tonemapping_fragment>` and `<colorspace_fragment>` apply the renderer's
- *   `NoToneMapping`/`SRGBColorSpace` contract; without the latter the planet is
- *   dark and oversaturated.
+ *   output contract (Oolite's tone map as `CustomToneMapping`, then
+ *   `SRGBColorSpace`; `src/render/exposure.ts`); without the latter the planet
+ *   is dark and oversaturated.
  *
  * The noise is sampled on the object-space unit normal, never on a world
  * position: at 452 km a float32 world coordinate has a ~3 cm ULP and the
