@@ -1,0 +1,128 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-11-30T13:02:18.605Z",
+  "phase": "22.3",
+  "phase_name": "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers",
+  "phase_dir": ".planning/phases/22.3-scene-visual-fidelity-tone-mapping-sun-colour-lighting-and-s",
+  "plan": 7,
+  "task": 0,
+  "total_tasks": 0,
+  "status": "paused",
+  "completed_tasks": [
+    {
+      "id": 1,
+      "name": "plan 22.3-01",
+      "status": "done"
+    },
+    {
+      "id": 2,
+      "name": "plan 22.3-02",
+      "status": "done"
+    },
+    {
+      "id": 3,
+      "name": "plan 22.3-03",
+      "status": "done"
+    },
+    {
+      "id": 4,
+      "name": "plan 22.3-04",
+      "status": "done"
+    },
+    {
+      "id": 5,
+      "name": "plan 22.3-14",
+      "status": "done"
+    },
+    {
+      "id": 6,
+      "name": "plan 22.3-05",
+      "status": "done"
+    },
+    {
+      "id": 7,
+      "name": "plan 22.3-06",
+      "status": "done"
+    }
+  ],
+  "remaining_tasks": [
+    {
+      "id": 8,
+      "name": "plan 22.3-07",
+      "status": "not_started"
+    },
+    {
+      "id": 9,
+      "name": "plan 22.3-08",
+      "status": "not_started"
+    },
+    {
+      "id": 10,
+      "name": "plan 22.3-15",
+      "status": "not_started"
+    },
+    {
+      "id": 11,
+      "name": "plan 22.3-09",
+      "status": "not_started"
+    },
+    {
+      "id": 12,
+      "name": "plan 22.3-10",
+      "status": "not_started"
+    },
+    {
+      "id": 13,
+      "name": "plan 22.3-11",
+      "status": "not_started"
+    },
+    {
+      "id": 14,
+      "name": "plan 22.3-12",
+      "status": "not_started"
+    },
+    {
+      "id": 15,
+      "name": "plan 22.3-13",
+      "status": "not_started"
+    }
+  ],
+  "blockers": [],
+  "async_jobs": [],
+  "human_actions_pending": [
+    {
+      "action": "Decide plan 05's four HDR-route scope proposals (pixel-ratio cap, R11F_G11F_B10F target, antialias off, per-material fallback without float buffers)",
+      "context": "22.3-05-SUMMARY.md; before or at plan 15",
+      "blocking": false
+    },
+    {
+      "action": "UAT: judge plan 01 deliverable D4 (capture patches on their intended features)",
+      "context": "screenshots in /tmp/oolite-scene-*-accepted",
+      "blocking": false
+    },
+    {
+      "action": "Plan 13 may need the owner to rm the deploy-hold marker and hook",
+      "context": "executors cannot write into the shared .git",
+      "blocking": false
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "oolite-aces tone contract, S2 specular, hdr-buffer output",
+      "rationale": "plan 05 measured and voted (GPU ratio 1.067)",
+      "phase": "22.3"
+    },
+    {
+      "decision": "Emission tint on every hull; title light kept with browser reading dropped",
+      "rationale": "owner 2026-11-30",
+      "phase": "22.3"
+    }
+  ],
+  "uncommitted_files": [
+    " M .planning/config.json",
+    "?? .planning/phases/22.1-per-system-main-stations/.review-diagnostics/",
+    "?? .planning/phases/22.3-scene-visual-fidelity-tone-mapping-sun-colour-lighting-and-s/.review-diagnostics/"
+  ],
+  "next_action": "/gsd-execute-phase 22.3 (dispatches wave 3: plan 22.3-07)",
+  "context_notes": "Waves 1-2 merged and gated (bbbca6db). Facts for later waves are in the phase .continue-here.md."
+}
