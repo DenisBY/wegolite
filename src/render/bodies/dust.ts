@@ -18,6 +18,13 @@
  * (`GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`, the `OPENGL_STATE_OPAQUE` blend the
  * draw enters) without applying the alpha after the output transform.
  *
+ * Colour (`DustEntity.m:304-307`, FIDELITY E-240): Oolite draws the dust in
+ * the system's pale sun colour (`dustSunlitColourFor`, set by `-setUpSpace`)
+ * while the player is sunlit and in the ambient colour `stars_ambient` while
+ * it is not (`dustColourFor`). `Dust.setColour` stores the base colour; the
+ * next `update` writes it premultiplied into every vertex. The field starts
+ * white until the first `setColour`.
+ *
  * Form (`DustEntity.m:270-295`): points of `ceil(width / 800)` drawing-buffer
  * pixels in ordinary flight, lines from each mote to the mote minus velocity /
  * hyperspeed factor above the ship's maximum flight speed. The motion of a line
@@ -32,6 +39,7 @@
 import * as THREE from "three";
 import { createSeededRandom } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
+import type { Rgb } from "../lighting.js";
 
 /** Oolite's `DUST_N_PARTICLES` (`DustEntity.h`): the drawn field. */
 export const DUST_DEFAULT_COUNT = 600;
@@ -51,8 +59,44 @@ export const DUST_FADE_SCALE_FACTOR = 0.002;
 
 /** Oolite's `idealDustSize` divisor: one point pixel per 800 view pixels. */
 const DUST_VIEW_WIDTH_PER_PIXEL = 800;
-/** Today's dust colour (sRGB); plan 22.3-12 ports Oolite's. */
-const DUST_COLOUR_SRGB = 0xbfe3ff;
+/** `blendedColorWithFraction:0.5 ofColor:[OOColor whiteColor]` (`Universe.m:1420`). */
+const DUST_WHITE_BLEND = 0.5;
+
+/** One authored colour component, guarded as `sunLightFor` guards it. */
+function colourComponent(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 1;
+  if (value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+/**
+ * The dust's sunlit colour for a system: Oolite's `pale_bgcolor`, the
+ * system's `sun_color` blended half-way to white (`Universe.m:1413-1428`,
+ * `OOColor.m:309-318`: `OOLerp(c, 1, 0.5)`), so `0.5 c + 0.5` per channel.
+ * Linear working-space values, as Oolite hands `color_fv` to `glColor4f`
+ * before its tone map. A non-finite component counts as 1 and every component
+ * is clamped to [0, 1] first (T-22.3-30). Alpha is ignored.
+ */
+export function dustSunlitColourFor(sunColor: readonly number[]): Rgb {
+  const channel = (index: 0 | 1 | 2): number =>
+    (1 - DUST_WHITE_BLEND) * colourComponent(sunColor[index]) +
+    DUST_WHITE_BLEND;
+  return [channel(0), channel(1), channel(2)];
+}
+
+/**
+ * The dust's draw colour (`DustEntity.m:304-307`): the sunlit colour while
+ * the player is sunlit, else Oolite's ambient colour `stars_ambient`
+ * (`sceneLightingFor(...).ambient`).
+ */
+export function dustColourFor(
+  sunlit: boolean,
+  sunlitColour: Rgb,
+  ambient: Rgb,
+): Rgb {
+  return sunlit ? sunlitColour : ambient;
+}
 
 function sanitizeBox(box: number): number {
   return Number.isFinite(box) && box > 0 ? box : DUST_DEFAULT_BOX;
@@ -177,6 +221,13 @@ export interface Dust {
   readonly box: number;
   readonly active: boolean;
   /**
+   * Set the base colour (linear working space) the next `update` writes,
+   * premultiplied by each vertex's alpha (rule P). Equal to the stored colour,
+   * it does nothing; it never writes the colour attribute itself, so a paused
+   * field keeps its colour until play resumes.
+   */
+  setColour(rgb: Rgb): void;
+  /**
    * Advance the field: subtract the camera world delta, wrap, and write the
    * form, fade and colour the frame calls for.
    */
@@ -210,8 +261,8 @@ export function createDust(
   const lineColours = new Float32Array(motes * 2 * 4);
   let seed = DUST_SEED;
 
-  // The colour in the working (linear) space, converted once.
-  const colour = new THREE.Color(DUST_COLOUR_SRGB);
+  // The base colour in the working (linear) space; white until `setColour`.
+  const colour = { r: 1, g: 1, b: 1 };
 
   const pointGeometry = new THREE.BufferGeometry();
   const pointPositionAttribute = new THREE.BufferAttribute(heads, 3);
@@ -412,6 +463,13 @@ export function createDust(
       return object.visible && motes > 0;
     },
     update,
+    setColour(rgb: Rgb): void {
+      const [r, g, b] = rgb;
+      if (r === colour.r && g === colour.g && b === colour.b) return;
+      colour.r = r;
+      colour.g = g;
+      colour.b = b;
+    },
     reseed,
     dispose(): void {
       pointGeometry.dispose();

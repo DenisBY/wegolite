@@ -23,7 +23,9 @@ import {
   DUST_MAX_COUNT,
   dustFadeFor,
   dustLineIntensity,
+  dustColourFor,
   dustPointSize,
+  dustSunlitColourFor,
   wrapDustCoordinate,
 } from "../../src/render/bodies/dust.js";
 import type { Dust, DustFrame } from "../../src/render/bodies/dust.js";
@@ -116,8 +118,8 @@ function rgbaOf(
   };
 }
 
-/** Today's dust colour in the working space (plan 22.3-12 ports Oolite's). */
-const DUST_COLOUR = new THREE.Color(0xbfe3ff);
+/** The field's base colour before its first `setColour`: white. */
+const DUST_COLOUR = { r: 1, g: 1, b: 1 } as const;
 
 describe("dust wrap", () => {
   it("keeps every coordinate inside the half-open box", () => {
@@ -513,5 +515,130 @@ describe("dust still frames (todo 2026-11-24-dust-streaks-while-paused)", () => 
     dust.update(vec(0, 0, 0), frameFor({ velocity: vec(0, 0, 0) }));
     expect(dust.points.visible).toBe(true);
     expect(dust.lines.visible).toBe(false);
+  });
+});
+
+/** The compiled galaxy-0 system records, read from the committed bytes. */
+const galaxyZero = JSON.parse(
+  readFileSync(
+    new URL("../../src/content/generated/systems/g0.json", import.meta.url),
+    "utf8",
+  ),
+) as { name: string; sun_color: number[] }[];
+
+function sunColourOf(name: string): readonly number[] {
+  const found = galaxyZero.filter((record) => record.name === name);
+  const [only] = found;
+  if (found.length !== 1 || only === undefined) {
+    throw new Error(
+      `g0.json has ${String(found.length)} systems named ${name}`,
+    );
+  }
+  return only.sun_color;
+}
+
+function expectRgb(actual: readonly number[], expected: readonly number[]) {
+  expect(actual).toHaveLength(3);
+  for (const [index, value] of expected.entries()) {
+    expect(Math.abs((actual[index] ?? Number.NaN) - value)).toBeLessThan(1e-6);
+  }
+}
+
+describe("dust colour (Universe.m:1413-1428, DustEntity.m:304-307)", () => {
+  it("is 0.5 x the system's sun colour + 0.5: Lave, Oresri, Isence and Biramabi", () => {
+    // The plan's hand values from the compiled `sun_color` of each record.
+    expectRgb(dustSunlitColourFor(sunColourOf("Lave")), [1, 1, 1]);
+    expectRgb(
+      dustSunlitColourFor(sunColourOf("Oresri")),
+      [0.904602, 0.835714, 0.60999],
+    );
+    expectRgb(
+      dustSunlitColourFor(sunColourOf("Isence")),
+      [0.905784, 0.858792, 0.618818],
+    );
+    expectRgb(
+      dustSunlitColourFor(sunColourOf("Biramabi")),
+      [0.604708, 0.872367, 0.911209],
+    );
+  });
+
+  it("counts a non-finite component as 1 and clamps to [0, 1] first", () => {
+    expectRgb(dustSunlitColourFor([Number.NaN, -2, 3, 0.5]), [1, 0.5, 1]);
+    expectRgb(dustSunlitColourFor([]), [1, 1, 1]);
+  });
+
+  it("is the sunlit colour while sunlit and the ambient colour in shadow", () => {
+    const sunlit = [0.6, 0.87, 0.91] as const;
+    const ambient = [0.05, 0.06, 0.07] as const;
+    expect(dustColourFor(true, sunlit, ambient)).toEqual(sunlit);
+    expect(dustColourFor(false, sunlit, ambient)).toEqual(ambient);
+  });
+
+  /** Mote 0 at 300 m (alpha 1 at width 800), mote 1 where its fade is 0.5. */
+  function twoMotes(): Dust {
+    const dust = createDust();
+    dust.positions.set([0, 0, -300, 0, 0, -axisDistanceForClipLength(750)]);
+    return dust;
+  }
+
+  it("writes the new colour premultiplied into every vertex on the next update, at alpha 1 and 0.5", () => {
+    const dust = twoMotes();
+    const colour = [0.604708, 0.872367, 0.911209] as const;
+    dust.setColour(colour);
+    dust.update(vec(0, 0, 0), frameFor({ drawingBufferWidthPx: 800 }));
+    const full = rgbaOf(dust.points, 0);
+    const half = rgbaOf(dust.points, 1);
+    expect(full.a).toBeCloseTo(1, 6);
+    expect(full.r).toBeCloseTo(colour[0], 6);
+    expect(full.g).toBeCloseTo(colour[1], 6);
+    expect(full.b).toBeCloseTo(colour[2], 6);
+    expect(half.a).toBeCloseTo(0.5, 5);
+    expect(half.r).toBeCloseTo(colour[0] * 0.5, 5);
+    expect(half.g).toBeCloseTo(colour[1] * 0.5, 5);
+    expect(half.b).toBeCloseTo(colour[2] * 0.5, 5);
+  });
+
+  it("writes the colour into the warp lines too", () => {
+    const dust = twoMotes();
+    dust.setColour([0.2, 0.4, 0.6]);
+    dust.update(
+      vec(0, 0, 0),
+      frameFor({
+        atHyperspeed: true,
+        velocity: vec(0, 0, -320),
+        drawingBufferWidthPx: 1_600,
+      }),
+    );
+    const head = rgbaOf(dust.lines, 0);
+    expect(head.a).toBeCloseTo(1, 6);
+    expect(head.r).toBeCloseTo(0.2, 6);
+    expect(head.g).toBeCloseTo(0.4, 6);
+    expect(head.b).toBeCloseTo(0.6, 6);
+  });
+
+  it("leaves the colour attribute unchanged on a setColour until the next update (paused)", () => {
+    const dust = twoMotes();
+    const still = frameFor({ drawingBufferWidthPx: 800 });
+    dust.update(vec(0, 0, 0), still);
+    const before = snapshot(dust);
+    dust.setColour([0.1, 0.2, 0.3]);
+    expect(snapshot(dust)).toEqual(before);
+    dust.update(vec(0, 0, 0), still);
+    const after = rgbaOf(dust.points, 0);
+    expect(after.r).toBeCloseTo(0.1, 6);
+    expect(after.g).toBeCloseTo(0.2, 6);
+    expect(after.b).toBeCloseTo(0.3, 6);
+  });
+
+  it("does not write the colour attribute for a colour equal to the stored one", () => {
+    const dust = twoMotes();
+    const attribute = dust.points.geometry.getAttribute("color");
+    if (!(attribute instanceof THREE.BufferAttribute)) {
+      throw new Error("the colour attribute is not a BufferAttribute");
+    }
+    dust.setColour([0.5, 0.5, 0.5]);
+    const version = attribute.version;
+    dust.setColour([0.5, 0.5, 0.5]);
+    expect(attribute.version).toBe(version);
   });
 });
