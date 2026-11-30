@@ -30,13 +30,33 @@ import {
   sunLightFor,
   type Rgb,
 } from "../../src/render/lighting";
+import { srgbToLinear } from "../../src/render/color";
 import {
+  MEASURED_CLOSEST_CONTRACT,
+  NoUnsaturatedLobePatchError,
+  SPECULAR_TINT_DECISION,
+  SPECULAR_TINT_ERROR_LEVELS,
+  SPECULAR_TINT_RATIO,
+  candidateDisplayedLevel,
+  closestContract,
+  ggxSpecular,
+  lobeLevel,
   ooliteAcesFilm,
   ooliteAlbedo,
   ooliteDisplayedLevel,
+  ooliteHdr,
+  ooliteLobeStrength,
   observedLevel,
   orenNayarDiffuse,
+  scoreCandidates,
+  specularSweep,
+  specularTintError,
+  specularTintRatio,
+  wegoliteEquationGap,
+  wegoliteLevel,
   type CardPoint,
+  type LobePatch,
+  type MeasuredCardPatch,
   type TileDecode,
   type Vec3,
 } from "../../src/render/oolite-output";
@@ -44,6 +64,26 @@ import {
 /** Rule 1 (voted, plan 22.3-05 SUMMARY "The vote"): the per-channel tolerance floor and sd factor. */
 const TOLERANCE_FLOOR_LEVELS = 2.0;
 const TOLERANCE_SD_FACTOR = 2;
+
+/** Rule 2 (voted): the tie margin in levels, resolved to the candidate with fewer free parameters. */
+const TIE_LEVELS = 1.0;
+
+/** Rule 3 (voted): S1 stands without a second vote when the tint error is at most this many levels. */
+const SPECULAR_THRESHOLD_LEVELS = 10;
+
+/**
+ * The second vote (plan 22.3-05 SUMMARY "The specular decision"): above the
+ * threshold the three models chose between S1 with the error recorded and the
+ * S2 hook.
+ */
+const SPECULAR_VOTED_DECISION = "S2";
+
+/**
+ * The tile under the specular card's lobe patch: plan 22.3-01's reader aims the
+ * camera at the grey-30 tile's centre and reads the screen-centre patch. Its
+ * ambient term is the lobe patch's only non-specular light (Fresnel 1, kD 0).
+ */
+const SPECULAR_PATCH_TILE = "grey-30";
 
 describe("ooliteAcesFilm", () => {
   it("should map black to black", () => {
@@ -212,6 +252,370 @@ describe("Oolite's chain against Lave's bloom-off card (O1)", () => {
   });
 });
 
+describe("Oolite's chain against every system's bloom-off card (O1, WORLD-23, WORLD-24)", () => {
+  for (const system of ["oresri", "isence", "biramabi"]) {
+    it(`should reproduce every ${system} bloom-off card tile patch, lit and shaded, under its own sun`, () => {
+      // Arrange
+      const patches = bloomOffCardPatches(loadFixture()).filter(
+        (p) => p.system === system,
+      );
+
+      // Act
+      const misses = toleranceMisses(patches);
+
+      // Assert
+      expect(patches).toHaveLength(5 * 8);
+      expect(misses).toEqual([]);
+    });
+  }
+});
+
+describe("candidateDisplayedLevel", () => {
+  it("should give Oolite's own curve for oolite-aces, whatever the parameter", () => {
+    // Arrange
+    const hdr: Rgb = [0.5, 0.25, 0.1];
+
+    // Act
+    const shown = candidateDisplayedLevel("oolite-aces", hdr, 123);
+
+    // Assert
+    const mapped = ooliteAcesFilm(hdr);
+    expectRgbClose(
+      shown,
+      [
+        255 * Math.pow(mapped[0], 1 / 2.2),
+        255 * Math.pow(mapped[1], 1 / 2.2),
+        255 * Math.pow(mapped[2], 1 / 2.2),
+      ],
+      1e-9,
+    );
+  });
+
+  it("should give Three r187's ACES of linear 1.0 at exposure 1 as the browser drew it (226.38, plan 22.3-14's sun disc)", () => {
+    // Act
+    const shown = candidateDisplayedLevel("three-aces", [1, 1, 1], 1);
+
+    // Assert
+    expect(shown[0]).toBeCloseTo(226.38, 1);
+  });
+
+  it("should scale the whole HDR signal and encode sRGB once for calibrated-ldr", () => {
+    // Arrange
+    const hdr: Rgb = [srgbToLinear(128 / 255) / 2, 0.9, 0];
+
+    // Act
+    const shown = candidateDisplayedLevel("calibrated-ldr", hdr, 2);
+
+    // Assert
+    expect(shown[0]).toBeCloseTo(128, 9);
+    expect(shown[1]).toBe(255);
+    expect(shown[2]).toBe(0);
+  });
+});
+
+describe("closestContract", () => {
+  it("should pick the lowest mean absolute error", () => {
+    // Act
+    const winner = closestContract(
+      [
+        { contract: "calibrated-ldr", parameters: 1, meanAbsError: 16 },
+        { contract: "three-aces", parameters: 1, meanAbsError: 3 },
+        { contract: "oolite-aces", parameters: 0, meanAbsError: 4.5 },
+      ],
+      TIE_LEVELS,
+    );
+
+    // Assert
+    expect(winner).toBe("three-aces");
+  });
+
+  it("should resolve a difference below the tie margin to the candidate with fewer free parameters", () => {
+    // Act
+    const winner = closestContract(
+      [
+        { contract: "calibrated-ldr", parameters: 1, meanAbsError: 16 },
+        { contract: "three-aces", parameters: 1, meanAbsError: 3 },
+        { contract: "oolite-aces", parameters: 0, meanAbsError: 3.9 },
+      ],
+      TIE_LEVELS,
+    );
+
+    // Assert
+    expect(winner).toBe("oolite-aces");
+  });
+});
+
+describe("scoreCandidates", () => {
+  it("should score Oolite's curve 0 and Three's ACES at least 3.0 levels worse on the idealised grid of the plan-time predictions", () => {
+    // Arrange: 8 tiles x 4 systems x 5 poses, view on the normal, gloss 0.5,
+    // means = Oolite's level + the dither's 0.5 (255 where the model saturates).
+    // The planner predicted about 5.06 levels for Three's ACES at p about 0.589
+    // (not pinned: the refinement moves it by hundredths).
+    const patches = idealisedGrid(loadFixture());
+
+    // Act
+    const scores = scoreCandidates(patches);
+
+    // Assert
+    const c = scoreOf(scores.candidates, "oolite-aces");
+    const b = scoreOf(scores.candidates, "three-aces");
+    expect(patches).toHaveLength(8 * 4 * 5);
+    expect(c.meanAbsError).toBeLessThan(1e-9);
+    expect(c.parameter).toBeNull();
+    expect(b.meanAbsError - c.meanAbsError).toBeGreaterThanOrEqual(3.0);
+    expect(scores.winner).toBe("oolite-aces");
+  });
+
+  it("should recover the scale of a calibrated-ldr display by its absolute-error fit", () => {
+    // Arrange
+    const patches = idealisedGrid(loadFixture()).map((patch) => ({
+      ...patch,
+      mean: addDither(
+        candidateDisplayedLevel("calibrated-ldr", ooliteHdrOf(patch), 0.8),
+      ),
+    }));
+
+    // Act
+    const scores = scoreCandidates(patches);
+
+    // Assert
+    const a = scoreOf(scores.candidates, "calibrated-ldr");
+    expect(a.parameter).toBeCloseTo(0.8, 4);
+    expect(a.meanAbsError).toBeLessThan(0.01);
+    expect(scores.winner).toBe("calibrated-ldr");
+  });
+
+  it("should elect MEASURED_CLOSEST_CONTRACT on the real fixture's bloom-off card", () => {
+    // Act
+    const scores = scoreCandidates(bloomOffCardPatches(loadFixture()));
+
+    // Assert
+    expect(scores.winner).toBe(MEASURED_CLOSEST_CONTRACT);
+  });
+});
+
+describe("wegoliteLevel", () => {
+  it("should read Oolite's Lambert hand levels for the BRDF-only part (pow 2.2 kept, Lambert)", () => {
+    // Act
+    const shown = wegoliteLevel(
+      "card",
+      "brdf",
+      lavePoint([87, 87, 87], 0.7, 0.5),
+    );
+
+    // Assert
+    expect(shown[0]).toBeCloseTo(177.46, 3);
+  });
+
+  it("should read the shipped contract's calibration target, grey 87 at NdotL 0.7 near 190", () => {
+    // Act
+    const shown = wegoliteLevel(
+      "shipped",
+      "both",
+      lavePoint([87, 87, 87], 0.7, 0.5),
+    );
+
+    // Assert
+    expect(Math.abs(shown[0] - 190)).toBeLessThan(0.5);
+  });
+
+  it("should draw the hull form darker than the card form by Three's (1 - F) on the direct term", () => {
+    // Arrange
+    const point = lavePoint([150, 150, 150], 1, 0.5);
+
+    // Act
+    const card = wegoliteLevel("card", "both", point);
+    const hull = wegoliteLevel("hull", "both", point);
+
+    // Assert
+    expect(hull[0]).toBeLessThan(card[0] - 1);
+  });
+});
+
+describe("wegoliteEquationGap", () => {
+  it("should report every form and part against the real fixture, mean at most max", () => {
+    // Act
+    const gap = wegoliteEquationGap(bloomOffCardPatches(loadFixture()));
+
+    // Assert
+    const rows = [
+      gap.card.both,
+      gap.card.decode,
+      gap.card.brdf,
+      gap.hull.both,
+      gap.hull.decode,
+      gap.hull.brdf,
+      gap.shipped.both,
+    ];
+    for (const row of rows) {
+      expect(Number.isFinite(row.meanLevels)).toBe(true);
+      expect(row.meanLevels).toBeLessThanOrEqual(row.maxLevels);
+    }
+    expect(gap.card.both.meanLevels).toBeGreaterThan(1);
+  });
+});
+
+describe("ggxSpecular", () => {
+  it("should give D / 4 = 1.27324 at gloss 0.5 with light, view and half vector on the normal", () => {
+    // Act
+    const lobe = ggxSpecular([0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], 0.5);
+
+    // Assert
+    expect(lobe).toBeCloseTo(0.0625 / (3.14159 * 0.0625 * 0.0625) / 4, 5);
+  });
+});
+
+describe("the specular card (Section 5, rule 3)", () => {
+  it("should reproduce every unsaturated bloom-off lobe patch with Oolite's GGX lobe at Fresnel 1 and no fitted strength", () => {
+    // Arrange
+    const { patches, light } = biramabiLobes(loadFixture());
+    const unsaturated = patches.filter((p) =>
+      p.mean.every((m) => observedLevel(m) <= 240),
+    );
+
+    // Act
+    const misses = unsaturated.flatMap((patch) => {
+      const model = lobeLevel(patch, light.specular);
+      return ([0, 1, 2] as const).filter(
+        (c) =>
+          Math.abs(observedLevel(patch.mean[c]) - model[c]) >
+          Math.max(TOLERANCE_FLOOR_LEVELS, TOLERANCE_SD_FACTOR * patch.sd[c]),
+      );
+    });
+
+    // Assert
+    expect(unsaturated.length).toBeGreaterThanOrEqual(2);
+    expect(misses).toEqual([]);
+  });
+
+  it("should report the largest difference over the unsaturated patches, not the brightest patch's", () => {
+    // Arrange: Biramabi's colours, one bright unsaturated lobe (3.2) and one mid lobe (0.5)
+    const light = sunLightFor([0.209416, 0.744733, 0.822418]);
+    const bright = syntheticLobe("bright", 3.2, light.specular);
+    const mid = syntheticLobe("mid", 0.5, light.specular);
+
+    // Act
+    const tint = specularTintError([bright, mid], light);
+
+    // Assert
+    expect(tint.atPose).toBe("mid");
+    expect(tint.brightestPose).toBe("bright");
+    expect(tint.errorLevels).toBeGreaterThan(tint.brightestLevels);
+  });
+
+  it("should refuse to decide when every lobe patch has a channel above 240", () => {
+    // Arrange
+    const light = sunLightFor([0.209416, 0.744733, 0.822418]);
+    const saturated = syntheticLobe("spec-00", 13, light.specular);
+
+    // Act and Assert
+    expect(() => specularTintError([saturated], light)).toThrow(
+      NoUnsaturatedLobePatchError,
+    );
+  });
+
+  it("should record SPECULAR_TINT_ERROR_LEVELS and SPECULAR_TINT_RATIO as the specular computation gives them", () => {
+    // Arrange
+    const { patches, light } = biramabiLobes(loadFixture());
+
+    // Act
+    const tint = specularTintError(patches, light);
+    const ratio = specularTintRatio(light);
+
+    // Assert
+    expect(Math.abs(tint.errorLevels - SPECULAR_TINT_ERROR_LEVELS)).toBeLessThan(0.01);
+    expect(Math.abs(ratio - SPECULAR_TINT_RATIO)).toBeLessThan(0.01);
+  });
+
+  it("should sweep the validated lobe at least as high as the sampled patches (the voted rule-3 counter)", () => {
+    // Arrange
+    const { patches, light, ndotl, ambient, albedo } = biramabiLobes(loadFixture());
+
+    // Act
+    const tint = specularTintError(patches, light);
+    const sweep = specularSweep({ light, ndotl, gloss: 0.5, ambient, albedo });
+
+    // Assert
+    expect(sweep.offsetMaxLevels).toBeGreaterThanOrEqual(tint.errorLevels - 1e-9);
+    expect(sweep.strengthMaxLevels).toBeGreaterThanOrEqual(tint.errorLevels - 0.05);
+  });
+
+  it("should declare SPECULAR_TINT_DECISION as rule 3 and the second vote decided it", () => {
+    // Arrange
+    const { patches, light, ndotl, ambient, albedo } = biramabiLobes(loadFixture());
+
+    // Act
+    const tint = specularTintError(patches, light);
+    const sweep = specularSweep({ light, ndotl, gloss: 0.5, ambient, albedo });
+    const withinThreshold =
+      tint.errorLevels <= SPECULAR_THRESHOLD_LEVELS &&
+      Math.max(sweep.offsetMaxLevels, sweep.strengthMaxLevels) <=
+        SPECULAR_THRESHOLD_LEVELS;
+
+    // Assert
+    expect(SPECULAR_TINT_DECISION).toBe(
+      withinThreshold ? "S1" : SPECULAR_VOTED_DECISION,
+    );
+  });
+});
+
+describe("the decision record", () => {
+  it("prints the decision record for the SUMMARY", () => {
+    // Arrange
+    const fixture = loadFixture();
+    const patches = bloomOffCardPatches(fixture);
+    const { patches: lobes, light, ndotl, ambient, albedo } = biramabiLobes(fixture);
+
+    // Act
+    const scores = scoreCandidates(patches);
+    const gap = wegoliteEquationGap(patches);
+    const tint = specularTintError(lobes, light);
+    const ratio = specularTintRatio(light);
+    const sweep = specularSweep({ light, ndotl, gloss: 0.5, ambient, albedo });
+    const decision =
+      tint.errorLevels <= SPECULAR_THRESHOLD_LEVELS &&
+      Math.max(sweep.offsetMaxLevels, sweep.strengthMaxLevels) <=
+        SPECULAR_THRESHOLD_LEVELS
+        ? "S1"
+        : SPECULAR_VOTED_DECISION;
+    const lines: string[] = [];
+    for (const contract of ["calibrated-ldr", "three-aces", "oolite-aces"] as const) {
+      const s = scoreOf(scores.candidates, contract);
+      lines.push(
+        `TONE-SCORE contract=${contract} parameter=${s.parameter === null ? "none" : s.parameter.toPrecision(6)} meanAbsError=${s.meanAbsError.toFixed(3)} maxError=${s.maxError.toFixed(3)} patches=${patches.length}`,
+      );
+    }
+    lines.push(
+      `TONE-WINNER rule=lowest-mean-abs-error tieLevels=${TIE_LEVELS.toFixed(3)} winner=${scores.winner} constant=${MEASURED_CLOSEST_CONTRACT}`,
+    );
+    for (const [form, parts] of [
+      ["card", ["both", "decode", "brdf"]],
+      ["hull", ["both", "decode", "brdf"]],
+      ["shipped", ["both"]],
+    ] as const) {
+      for (const part of parts) {
+        const row = gapRow(gap, form, part);
+        lines.push(
+          `TONE-GAP form=${form} part=${part} meanLevels=${row.meanLevels.toFixed(3)} maxLevels=${row.maxLevels.toFixed(3)}`,
+        );
+      }
+    }
+    lines.push(
+      `TONE-SPECULAR errorLevels=${tint.errorLevels.toFixed(3)} atPatch=${tint.atPose} brightestLevels=${tint.brightestLevels.toFixed(3)} ratio=${ratio.toFixed(3)} threshold=${SPECULAR_THRESHOLD_LEVELS.toFixed(3)} decision=${decision} constant=${SPECULAR_TINT_DECISION}`,
+    );
+    for (const line of lines) console.info(line);
+    console.info(
+      `SPEC-SWEEP offsetMaxLevels=${sweep.offsetMaxLevels.toFixed(3)} atOffsetDeg=${sweep.offsetAtDeg.toFixed(0)} strengthMaxLevels=${sweep.strengthMaxLevels.toFixed(3)} atStrength=${sweep.strengthAt.toFixed(3)} brightestPose=${tint.brightestPose}`,
+    );
+
+    // Assert
+    expect(lines.filter((l) => l.startsWith("TONE-SCORE "))).toHaveLength(3);
+    expect(lines).toHaveLength(12);
+    expect(scores.winner).toBe(MEASURED_CLOSEST_CONTRACT);
+    expect(decision).toBe(SPECULAR_TINT_DECISION);
+  });
+});
+
 // Helpers
 
 const str = z.string();
@@ -251,6 +655,18 @@ const fixtureSchema = z.object({
           centre: triple,
         }),
       ),
+    }),
+  ),
+  specular: z.array(
+    z.object({
+      system: str,
+      pose: str,
+      bloom: z.enum(["on", "off"]),
+      ndotl: num,
+      ndotv: num,
+      halfAngleDeg: num,
+      mean: triple,
+      sd: triple,
     }),
   ),
 });
@@ -500,4 +916,124 @@ function cross(a: Vec3, b: Vec3): Vec3 {
 }
 function unit(a: Vec3): Vec3 {
   return scale(a, 1 / Math.hypot(a[0], a[1], a[2]));
+}
+
+/** The idealised grid of the plan-time predictions, its means Oolite's own levels plus the dither. */
+function idealisedGrid(fixture: Fixture): MeasuredCardPatch[] {
+  const out: MeasuredCardPatch[] = [];
+  for (const system of fixture.systems) {
+    const { diffuse } = sunLightFor(system.sunColor);
+    const ambient = ambientColourFor(system.sunColor, diffuse, system.ambientLevel);
+    for (const tile of fixture.tiles) {
+      for (const ndotl of [1, 0.7, 0.4, 0.15, -0.5]) {
+        const point: CardPoint = {
+          bytes: tile.byte,
+          decode: tile.decode,
+          gammaCorrect: true,
+          light: [Math.sqrt(1 - ndotl * ndotl), 0, ndotl],
+          eye: [0, 0, 1],
+          normal: [0, 0, 1],
+          gloss: 0.5,
+          sunDiffuse: diffuse,
+          ambient,
+        };
+        out.push({ point, mean: addDither(ooliteDisplayedLevel(point)), sd: [0, 0, 0] });
+      }
+    }
+  }
+  return out;
+}
+
+/** The mean a patch of this exact level would read: the dither adds half a level, except at 255. */
+function addDither(level: Rgb): Rgb {
+  const one = (x: number): number => (x >= 255 ? 255 : x + 0.5);
+  return [one(level[0]), one(level[1]), one(level[2])];
+}
+
+function ooliteHdrOf(patch: MeasuredCardPatch): Rgb {
+  return ooliteHdr(patch.point);
+}
+
+function scoreOf<T extends { readonly contract: string }>(
+  candidates: readonly T[],
+  contract: string,
+): T {
+  const found = candidates.find((c) => c.contract === contract);
+  if (found === undefined) throw new Error(`no ${contract} score`);
+  return found;
+}
+
+function gapRow(
+  gap: ReturnType<typeof wegoliteEquationGap>,
+  form: "card" | "hull" | "shipped",
+  part: "both" | "decode" | "brdf",
+): { meanLevels: number; maxLevels: number } {
+  if (form === "shipped") return gap.shipped.both;
+  return gap[form][part];
+}
+
+/**
+ * Biramabi's bloom-off lobe patches of the white-specular card, each with its
+ * GGX strength from the record's NdotL, NdotV and half angle. The lobe lies in
+ * the plane of the light and the normal (the probe turns the view about the
+ * mirror direction in that plane), so the view sits on the light's side or the
+ * mirror's side; the side whose half angle matches the record is taken.
+ */
+function biramabiLobes(fixture: Fixture): {
+  patches: LobePatch[];
+  light: { diffuse: Rgb; specular: Rgb };
+  ndotl: number;
+  ambient: Rgb;
+  albedo: Rgb;
+} {
+  const system = fixture.systems.find((s) => s.key === "biramabi");
+  const tile = fixture.tiles.find((t) => t.name === SPECULAR_PATCH_TILE);
+  if (system === undefined || tile === undefined) {
+    throw new Error("no Biramabi system or grey-30 tile");
+  }
+  const light = sunLightFor(system.sunColor);
+  const ambient = ambientColourFor(system.sunColor, light.diffuse, system.ambientLevel);
+  const albedo = ooliteAlbedo({
+    bytes: tile.byte,
+    decode: tile.decode,
+    gammaCorrect: fixture.source.gammaCorrect === "on",
+  });
+  const records = fixture.specular.filter(
+    (r) => r.system === "biramabi" && r.bloom === "off",
+  );
+  const normal: Vec3 = [0, 0, 1];
+  const patches = records.map((record): LobePatch => {
+    const thetaL = Math.acos(Math.min(1, record.ndotl));
+    const thetaV = Math.acos(Math.min(1, record.ndotv));
+    const l: Vec3 = [Math.sin(thetaL), 0, Math.cos(thetaL)];
+    const sides = [thetaV, -thetaV].map((t): Vec3 => [Math.sin(t), 0, Math.cos(t)]);
+    const halfAngleDeg = (v: Vec3): number =>
+      (Math.acos(Math.min(1, dot3(normal, unit(add(l, v))))) * 180) / Math.PI;
+    const eye = sides.find(
+      (v) => Math.abs(halfAngleDeg(v) - record.halfAngleDeg) < 1e-3,
+    );
+    if (eye === undefined) throw new Error(`no in-plane view fits ${record.pose}`);
+    return {
+      pose: record.pose,
+      strength: ooliteLobeStrength(l, normal, eye, 0.5),
+      ambient,
+      albedo,
+      mean: record.mean,
+      sd: record.sd,
+    };
+  });
+  const first = records[0];
+  if (first === undefined) throw new Error("no Biramabi lobe records");
+  return { patches, light, ndotl: first.ndotl, ambient, albedo };
+}
+
+/** A lobe patch whose mean is exactly the model's level under the given tint (no ambient). */
+function syntheticLobe(pose: string, strength: number, tint: Rgb): LobePatch {
+  const base = {
+    pose,
+    strength,
+    ambient: [0, 0, 0] as const,
+    albedo: [0, 0, 0] as const,
+  };
+  return { ...base, mean: addDither(lobeLevel(base, tint)), sd: [0, 0, 0] };
 }
