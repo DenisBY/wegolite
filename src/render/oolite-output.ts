@@ -902,3 +902,159 @@ export const SPECULAR_TINT_RATIO = 1.62;
  * 22.3-05 SUMMARY, "The specular decision"). Plan 22.3-10 takes its S2 branch.
  */
 export const SPECULAR_TINT_DECISION: "S1" | "S2" = "S2";
+
+// ---------------------------------------------------------------------------
+// The output architecture (rule 4): layering against Oolite's frame pass
+// ---------------------------------------------------------------------------
+
+/** One layer drawn over a background: its HDR colour, its alpha and how it blends. */
+export interface Layer {
+  readonly colour: Rgb;
+  readonly alpha: number;
+  readonly blend: "additive" | "normal";
+}
+
+/**
+ * A layered point Wegolite draws. `illustrative` marks a case whose input
+ * inherits the hull BRDF gap or a stand-in colour, so a FIDELITY row quotes it
+ * as the size of the effect, not as a measured error.
+ */
+export interface LayerCase {
+  readonly name: string;
+  readonly illustrative: boolean;
+  /** The HDR value behind the layers (black space unless stated). */
+  readonly background: Rgb;
+  readonly layers: readonly Layer[];
+}
+
+/** A layered point on both routes and their largest per-channel difference, in levels. */
+export interface LayerResult {
+  readonly name: string;
+  readonly illustrative: boolean;
+  readonly framePass: Rgb;
+  readonly perMaterial: Rgb;
+  readonly maxDiff: number;
+}
+
+/**
+ * How far per-material tone mapping under rule P falls from Oolite's single
+ * frame pass, per case:
+ * - Oolite's frame pass blends the layers in HDR in order (additive adds
+ *   `colour x alpha`, normal mixes `colour x alpha + (1 - alpha) x dst`) and
+ *   maps once with `ACESFilm` and the encode;
+ * - per material, the background and each layer's `colour x alpha` are mapped
+ *   and encoded on their own and blended in display space with the same
+ *   factors (additive adds, normal `layer + (1 - alpha) x dst`), clamped at
+ *   255.
+ */
+export function layeringErrors(
+  cases: readonly LayerCase[],
+): readonly LayerResult[] {
+  return cases.map((layerCase) => {
+    let hdr: Rgb = layerCase.background;
+    let display: Rgb = ooliteLevelOfHdr(layerCase.background);
+    for (const layer of layerCase.layers) {
+      const premultiplied: Rgb = [
+        layer.colour[0] * layer.alpha,
+        layer.colour[1] * layer.alpha,
+        layer.colour[2] * layer.alpha,
+      ];
+      const keep = layer.blend === "additive" ? 1 : 1 - layer.alpha;
+      hdr = [
+        premultiplied[0] + keep * hdr[0],
+        premultiplied[1] + keep * hdr[1],
+        premultiplied[2] + keep * hdr[2],
+      ];
+      const shown = ooliteLevelOfHdr(premultiplied);
+      display = [
+        Math.min(255, shown[0] + keep * display[0]),
+        Math.min(255, shown[1] + keep * display[1]),
+        Math.min(255, shown[2] + keep * display[2]),
+      ];
+    }
+    const framePass = ooliteLevelOfHdr(hdr);
+    return {
+      name: layerCase.name,
+      illustrative: layerCase.illustrative,
+      framePass,
+      perMaterial: display,
+      maxDiff: maxChannelDifference(framePass, display),
+    };
+  });
+}
+
+/**
+ * The HDR value whose Oolite level is `target` (each channel below 255): the
+ * inverse of `ooliteLevelOfHdr`, by bisection on one channel at a time,
+ * repeated until the channels agree (the ACES matrices couple them weakly).
+ */
+export function ooliteHdrForLevel(target: Rgb): Rgb {
+  const hdr: [number, number, number] = [0, 0, 0];
+  for (let sweep = 0; sweep < 40; sweep += 1) {
+    for (const c of [0, 1, 2] as const) {
+      let lo = 0;
+      let hi = 64;
+      for (let step = 0; step < 80; step += 1) {
+        const mid = (lo + hi) / 2;
+        hdr[c] = mid;
+        if (ooliteLevelOfHdr(hdr)[c] < target[c]) lo = mid;
+        else hi = mid;
+      }
+      hdr[c] = (lo + hi) / 2;
+    }
+  }
+  return hdr;
+}
+
+/**
+ * The largest per-channel difference over the five cases Wegolite draws, in
+ * levels: flasher-over-hull, an illustrative case (the test recomputes it;
+ * plan 22.3-05 SUMMARY, "Layering").
+ */
+export const LAYERING_MAX_ERROR_LEVELS = 52.111;
+
+/** The two output architectures: per-material tone mapping (rule P) or Oolite's single HDR frame pass. */
+export type OutputArchitecture = "per-material" | "hdr-buffer";
+
+/** Rule 4 refuses to decide on a software rasteriser's cost ratio alone. */
+export class MissingGpuReadingError extends Error {
+  constructor(costRatio: number, costBound: number) {
+    super(
+      `the SwiftShader cost ratio ${String(costRatio)} is above the bound ${String(costBound)}, and no GPU reading was given: rule 4 never decides on SwiftShader alone`,
+    );
+    this.name = "MissingGpuReadingError";
+  }
+}
+
+/**
+ * The voted rule 4. The layering clause is settled (every Wegolite case is
+ * far above any threshold, so Oolite's HDR frame pass is the fidelity
+ * default); the open clauses are plan 22.3-14's functional checks (route
+ * failures only) and its synchronised cost:
+ * - a functional failure gives `"per-material"`;
+ * - a SwiftShader cost ratio within the bound gives `"hdr-buffer"`;
+ * - above it, the GPU reading decides: no reading throws
+ *   `MissingGpuReadingError`, a GPU ratio above the bound gives
+ *   `"per-material"`, within it `"hdr-buffer"`.
+ */
+export function architectureFor(inputs: {
+  readonly functionalPass: boolean;
+  readonly costRatio: number;
+  readonly gpuCostRatio: number | null;
+  readonly costBound: number;
+}): OutputArchitecture {
+  if (!inputs.functionalPass) return "per-material";
+  if (inputs.costRatio <= inputs.costBound) return "hdr-buffer";
+  if (inputs.gpuCostRatio === null) {
+    throw new MissingGpuReadingError(inputs.costRatio, inputs.costBound);
+  }
+  return inputs.gpuCostRatio > inputs.costBound ? "per-material" : "hdr-buffer";
+}
+
+/**
+ * The output architecture rule 4 gives: plan 22.3-14's HDR arm passed every
+ * functional check, its SwiftShader cost ratio 2.21 is above the 2.0 bound, and
+ * this plan's GPU reading (1.067, plan 22.3-05 SUMMARY "GPU reading") is within
+ * it, so Oolite's own HDR frame pass stands (the test recomputes it).
+ */
+export const OUTPUT_ARCHITECTURE: OutputArchitecture = "hdr-buffer";
