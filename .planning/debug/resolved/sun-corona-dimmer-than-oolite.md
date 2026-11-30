@@ -41,7 +41,7 @@ updated: 2026-11-30
 
 bug_class: Bohrbug (deterministic: the fit is a pure Node computation on a committed fixture; the render gap is pure geometry)
 hypothesis: H1 CONFIRMED (see Evidence). Second finding G1 (screen-parallel corona plane) confirmed by a Node geometry model; G2 (ring depth r^2/d and disc fan) confirmed, decided as D1 option B.
-next_action: none. D1 to D3 applied and verified (Evidence "D1 re-check", "D2 gate", "D3"; Resolution F3 to F5); the record changes stay PENDING for the orchestrator after wave 5 merges; the remote verify is delegated to the orchestrator's post-wave-5 gate on main.
+next_action: none. D1 to D3 applied and verified (Evidence "D1 re-check", "D2 gate", "D3"; Resolution F3 to F5); the record changes stay PENDING for the orchestrator after wave 5 merges; the remote verify is done at f8ed040f (contains c7f7a2ea: exit 0, 518 s; 11,295 tests passed, 16 skipped; e2e smoke 28 passed).
 
 decisions_answered (2026-11-30, from the checkpoint response):
   - "D1: option B (owner; fable, opus and sonnet agreed independently). Keep the flat eye-facing plane and the sphere; record the close-range consequence in FIDELITY E-230 as a proposal applied after wave 5 merges; add a todo and a tripwire guard test. Re-check the claim 'at 2 R or closer the corona is completely hidden' (fable's hand figure: hidden only inside about 1.155 R at d = 2 R, while Lave's corona reaches 1.228 R and Oresri's 1.540 R)."
@@ -179,7 +179,7 @@ verification:
     targeted_run: "docker compose run --rm test npx vitest run tests/render/sun.test.ts tests/render/scene-colour.oolite.test.ts tests/guards/sun-proximity-tripwire.test.ts: 3 files, 51 tests passed"
     typecheck: "docker compose run --rm typecheck: exit 0"
     lint: "docker compose run --rm lint: exit 0 after Prettier on the new guard"
-    remote_verify: "not run here, by instruction: delegated to the orchestrator's post-wave-5 gate on main (the remote verify of c7f7a2ea at f8ed040f passed, see adjacent_tests)"
+    remote_verify: "done at f8ed040f (contains c7f7a2ea, the render fix): wrapper exit 0, 518 s; Vitest 347 files passed, 1 skipped; 11,295 tests passed, 16 skipped; e2e smoke 28 passed (see adjacent_tests). The later test-and-doc commit 7e976eab was checked with the targeted Docker runs above, re-run at HEAD after wave 5 merged; no new remote verify was started, by instruction."
 files_changed: [tests/render/sun.test.ts, src/render/bodies/sun.ts, tests/render/scene-colour.oolite.test.ts, tools/oolite-reference/README.md, tests/guards/sun-proximity-tripwire.test.ts, .planning/todos/pending/2026-11-30-sun-close-range-corona-geometry.md]
 
 ## Prevention (blameless postmortem)
