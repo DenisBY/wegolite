@@ -143,6 +143,32 @@ const Card = z
   })
   .strict();
 
+/** A lobe patch of the white-specular card (no diffuse term: Fresnel 1, kD 0). */
+const Specular = z
+  .object({
+    system: SystemKey,
+    pose: z.string().regex(/^spec-\d\d$/),
+    pass: Pass,
+    bloom: Bloom,
+    serial: MeasuredNumber,
+    ndotl: MeasuredNumber,
+    ndotv: MeasuredNumber,
+    halfAngleDeg: MeasuredNumber,
+    mirrorOffsetDeg: MeasuredNumber,
+    rect: Rect,
+    mean: Rgb,
+    sd: Rgb,
+    saturated: z.enum(["true", "false"]),
+  })
+  .strict();
+
+/** The lit card poses, by the NdotL their names state, and the shaded pose. */
+const LIT_POSES = ["card-0.15", "card-0.40", "card-0.70", "card-1.00"] as const;
+const CARD_POSES = [...LIT_POSES, "card-shade"] as const;
+
+/** A lobe channel above this is treated as saturated: it cannot show a tint error. */
+const SATURATION_LEVEL = 240;
+
 const Fixture = z
   .object({
     source: Source,
@@ -170,7 +196,7 @@ const Fixture = z
         .strict(),
     ),
     cards: z.array(Card).min(1),
-    specular: z.tuple([]),
+    specular: z.array(Specular),
     scene: z.tuple([]),
     overlaps: z.tuple([]),
     coronaProfile: z.tuple([]),
@@ -260,5 +286,81 @@ describe("scene-colour Oolite capture", () => {
         });
       }
     }
+  });
+
+  it("has every system's five card poses in both passes, the lit ones at the NdotL their names state", () => {
+    for (const system of SYSTEM_KEYS) {
+      for (const pose of CARD_POSES) {
+        for (const pass of ["1", "2"] as const) {
+          const records = fixture.cards.filter(
+            (c) => c.system === system && c.pose === pose && c.pass === pass,
+          );
+          expect(records, `${system} ${pose} pass ${pass}`).toHaveLength(1);
+        }
+      }
+    }
+    for (const card of fixture.cards.filter((c) => c.pose !== "card-shade")) {
+      const stated = Number(card.pose.slice("card-".length));
+      expect(
+        Math.abs(Number(card.ndotl) - stated),
+        `${card.system} ${card.pose} logged ${card.ndotl}`,
+      ).toBeLessThanOrEqual(0.02);
+    }
+  });
+
+  it("has one record per (system, pose, pass, tile)", () => {
+    const keys = fixture.cards.flatMap((c) =>
+      c.tiles.map((t) => `${c.system}|${c.pose}|${c.pass}|${t.name}`),
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("never reads a bloom-off tile darker at a larger NdotL, per system, tile and channel", () => {
+    for (const system of SYSTEM_KEYS) {
+      const off = LIT_POSES.map((pose) =>
+        fixture.cards.find(
+          (c) => c.system === system && c.pose === pose && c.bloom === "off",
+        ),
+      );
+      for (const name of TILE_NAMES) {
+        for (let i = 1; i < off.length; i += 1) {
+          const lower = off[i - 1];
+          const higher = off[i];
+          if (lower === undefined || higher === undefined) {
+            throw new Error(`${system}: missing bloom-off ${LIT_POSES[i]}`);
+          }
+          const a = tileMean(lower, name);
+          const b = tileMean(higher, name);
+          a.forEach((value, c) => {
+            expect(
+              value,
+              `${system} ${name} ${lower.pose} <= ${higher.pose} ch${c}`,
+            ).toBeLessThanOrEqual(b[c] ?? Number.NaN);
+          });
+        }
+      }
+    }
+  });
+
+  it("holds Biramabi's specular lobe at several mirror offsets in both passes, two or more bloom-off patches unsaturated", () => {
+    const lobes = fixture.specular.filter((s) => s.system === "biramabi");
+    const poses = new Set(lobes.map((s) => s.pose));
+    expect(poses.size).toBeGreaterThanOrEqual(4);
+    for (const pose of poses) {
+      expect(
+        new Set(lobes.filter((s) => s.pose === pose).map((s) => s.pass)),
+        pose,
+      ).toEqual(new Set(["1", "2"]));
+    }
+    for (const lobe of lobes) {
+      const saturated = channels(lobe.mean).some((v) => v > SATURATION_LEVEL);
+      expect(lobe.saturated, `${lobe.pose} pass ${lobe.pass}`).toBe(
+        String(saturated),
+      );
+    }
+    const unsaturatedOff = lobes.filter(
+      (s) => s.bloom === "off" && s.saturated === "false",
+    );
+    expect(unsaturatedOff.length).toBeGreaterThanOrEqual(2);
   });
 });
