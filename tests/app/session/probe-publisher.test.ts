@@ -122,6 +122,7 @@ function harness(
     commitProfile: (next) => commit(ctx, next),
     swapSystem: () => Promise.resolve(),
     disposeSystem: () => undefined,
+    showCalibrationCard: () => undefined,
     advanceTicks: () => 0,
     launchSequence: preRoll,
   });

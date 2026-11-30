@@ -73,6 +73,8 @@ export interface ProbePublisherDeps {
   /** The two scene operations the `?test=1` hook drives. */
   readonly swapSystem: () => Promise<void>;
   readonly disposeSystem: () => void;
+  /** The `?test=1` calibration card (plan 22.3-14), owned by the session's card host. */
+  readonly showCalibrationCard: (distance: number | null) => void;
   /**
    * The sim driver's `advanceTicks`, late-bound by the facade so construction
    * order never matters. The driver owns the refusal rule.
@@ -121,6 +123,7 @@ export function createProbePublisher(
     commitProfile,
     swapSystem,
     disposeSystem,
+    showCalibrationCard,
     advanceTicks,
     launchSequence,
   } = deps;
@@ -337,7 +340,7 @@ export function createProbePublisher(
   function bindTestHook(activeState: FlightState): void {
     probe.test = createTestHook(
       activeState,
-      { swapSystem, disposeSystem },
+      { swapSystem, disposeSystem, showCalibrationCard },
       markHookMutation,
       {
         setCredits: applyTestCredits,

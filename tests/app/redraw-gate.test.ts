@@ -155,9 +155,10 @@ describe("the session wiring", () => {
   });
 
   it("asks for a redraw after every path that can leave the canvas stale", () => {
-    // The chart, the save screen, `resize()`, the `?test=1` taint callback and
-    // the tab becoming visible again.
-    expect(source.match(/redrawGate\.request\(\);/g)).toHaveLength(5);
+    // The chart, the save screen, `resize()`, the `?test=1` taint callback,
+    // the tab becoming visible again and the `?test=1` calibration card
+    // (plan 22.3-14).
+    expect(source.match(/redrawGate\.request\(\);/g)).toHaveLength(6);
     expect(readFileSync("src/main.ts", "utf8")).toContain(
       "else session.shown();",
     );

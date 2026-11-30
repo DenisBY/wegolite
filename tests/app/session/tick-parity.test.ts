@@ -368,6 +368,7 @@ function session(
     commitProfile,
     swapSystem: () => Promise.resolve(),
     disposeSystem: () => undefined,
+    showCalibrationCard: () => undefined,
     advanceTicks: (n) => driver.advanceTicks(n),
     launchSequence: { preRolling: false, preRollElapsed: 0 },
   });
@@ -1488,12 +1489,13 @@ describe("probe.sim", () => {
     expect(s.probe.sim).toBeUndefined();
   });
 
-  it("the session sources keep exactly five redraw requests", () => {
+  it("the session sources keep exactly six redraw requests", () => {
+    // The sixth is the `?test=1` calibration card (plan 22.3-14).
     let requests = 0;
     for (const file of sessionSourceFiles()) {
       const text = readFileSync(file, "utf8");
       requests += text.split("redrawGate.request();").length - 1;
     }
-    expect(requests).toBe(5);
+    expect(requests).toBe(6);
   });
 });

@@ -151,6 +151,15 @@ export interface WegoliteSceneTestHook {
   swapSystem(): Promise<void>;
   /** Dispose the active system scene and leave the app on the empty scene. */
   disposeSystem(): void;
+  /**
+   * A measuring card for scratch browser readings (plan 22.3-14), `?test=1`
+   * only, no save mutation: draw the calibration card `distance` metres ahead
+   * of the camera on its current view axis, placed once per call (a caller
+   * re-calls it after changing the orientation), and request a redraw; `null`
+   * removes it and frees what it built. Any distance outside [10, 10000] is
+   * ignored.
+   */
+  showCalibrationCard(distance: number | null): void;
 }
 
 /** The live docking counters plan 04-03 and 04-05 consume. */
@@ -683,6 +692,9 @@ export function createTestHook(
     swapSystem: () => scenes.swapSystem(),
     disposeSystem: () => {
       scenes.disposeSystem();
+    },
+    showCalibrationCard: (distance: number | null) => {
+      scenes.showCalibrationCard(distance);
     },
     worldHash: () => sim.worldHash(),
     advanceTicks: (n: number) => sim.advanceTicks(n),

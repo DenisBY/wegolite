@@ -1462,6 +1462,7 @@ describe("markHookMutation, taint equivalence with the hook's mutate callback", 
       commitProfile: () => false,
       swapSystem: () => Promise.resolve(),
       disposeSystem: () => undefined,
+      showCalibrationCard: () => undefined,
       advanceTicks: () => 0,
       launchSequence: { preRolling: false, preRollElapsed: 0 },
     });
