@@ -326,6 +326,55 @@ export function createDust(
     lines.visible = false;
   }
 
+  /**
+   * The warp lines (`DustEntity.m:288-294`, `-warpVector` at `:246-249`): two
+   * vertices per mote, the head and the head minus velocity / hyperspeed
+   * factor, each faded by its own clip position (`oolite-dust.vertex:56, 73`).
+   * A factor below 1 or non-finite counts as 1, a non-finite velocity
+   * component as 0.
+   */
+  function writeLines(frame: DustFrame): void {
+    const intensity = dustLineIntensity(frame.drawingBufferWidthPx);
+    const factor =
+      Number.isFinite(frame.hyperspeedFactor) && frame.hyperspeedFactor >= 1
+        ? frame.hyperspeedFactor
+        : 1;
+    const warpX = finiteOr(frame.velocity.x, 0) / factor;
+    const warpY = finiteOr(frame.velocity.y, 0) / factor;
+    const warpZ = finiteOr(frame.velocity.z, 0) / factor;
+    const vp = frame.viewProjection.elements;
+    for (let index = 0; index < motes; index += 1) {
+      const head = index * 3;
+      const target = index * 6;
+      const x = heads[head] ?? 0;
+      const y = heads[head + 1] ?? 0;
+      const z = heads[head + 2] ?? 0;
+      const tailX = x - warpX;
+      const tailY = y - warpY;
+      const tailZ = z - warpZ;
+      linePositions[target] = x;
+      linePositions[target + 1] = y;
+      linePositions[target + 2] = z;
+      linePositions[target + 3] = tailX;
+      linePositions[target + 4] = tailY;
+      linePositions[target + 5] = tailZ;
+      writeColour(lineColours, index * 8, vp, x, y, z, intensity);
+      writeColour(
+        lineColours,
+        index * 8 + 4,
+        vp,
+        tailX,
+        tailY,
+        tailZ,
+        intensity,
+      );
+    }
+    linePositionAttribute.needsUpdate = true;
+    lineColourAttribute.needsUpdate = true;
+    lines.visible = true;
+    points.visible = false;
+  }
+
   function update(cameraDelta: Vec3, frame: DustFrame): void {
     const dx = finiteOr(cameraDelta.x, 0);
     const dy = finiteOr(cameraDelta.y, 0);
@@ -345,7 +394,8 @@ export function createDust(
       }
       pointPositionAttribute.needsUpdate = true;
     }
-    writePoints(frame);
+    if (frame.atHyperspeed) writeLines(frame);
+    else writePoints(frame);
   }
 
   reseed(DUST_SEED);
