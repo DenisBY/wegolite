@@ -21,10 +21,15 @@
  */
 
 import * as THREE from "three";
+import {
+  PLAYER_DIAL_MAX_ALTITUDE,
+  dialAltitude,
+} from "../../sim/combat/alert.js";
 import { dot, length, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
-import type { SystemLayout } from "../../sim/world/layout.js";
+import type { Body, SystemLayout } from "../../sim/world/layout.js";
 import type { Rgb } from "../lighting.js";
+import { ATMOSPHERE_DEPTH } from "./atmosphere.js";
 
 /** `SUN_GLARE_MULT_FACTOR` (`OOSunEntity.h:41`): the cone's angular-size factor. */
 export const SUN_GLARE_MULT_FACTOR = 3;
@@ -68,7 +73,62 @@ export interface SunGlareInput {
   readonly layout: SystemLayout;
   /** The ship's `sunGlareFilter`, in [0, 1]. */
   readonly filter: number;
+  /**
+   * The main station's box (x, y, z sizes in metres) for Oolite's inside-box
+   * case: the dock geometry's station-local contact proxy, `undefined` while
+   * the dock geometry is.
+   */
+  readonly stationBox: BoxSize | undefined;
 }
+
+/** A bounding box's sizes along its three axes, in metres. */
+export interface BoxSize {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * A sphere that can shade a point from the sun, as Oolite's
+ * `shadowAtPointOcclusionToValue` reads it: a ship (`isShip`) shades with 0.9
+ * of its radius and may carry its bounding box for the inside-box case; a
+ * planet shades with its whole radius.
+ */
+export interface OcclusionBody {
+  readonly position: Vec3;
+  readonly radius: number;
+  readonly isShip: boolean;
+  readonly boundingBox?: BoxSize | undefined;
+}
+
+/**
+ * Oolite's two results: the BOOL return (`shaded`) and `*outValue` (`value`),
+ * 1.5 for "fully lit", 1 at the edge of the shadow and below 1 in it.
+ */
+export interface Occlusion {
+  readonly shaded: boolean;
+  readonly value: number;
+}
+
+const LIT: Occlusion = { shaded: false, value: 1.5 };
+
+/** Oolite's ships shade with 10 % less than their radius (`CollisionRegion.m:392-394`). */
+const SHIP_SHADOW_RADIUS_FACTOR = 0.9;
+
+/**
+ * The glare's viewpoint radius: `lookingAtSunWithThresholdAngleCos` tests a
+ * 1 m point (`PlayerEntity.m:2288`).
+ */
+const GLARE_VIEWPOINT_RADIUS = 1;
+
+/**
+ * Oolite's mesosphere (`kMesosphere = 10 x ATMOSPHERE_DEPTH`,
+ * `OOPlanetEntity.m:82`): 5000 m, where the atmosphere effects start.
+ */
+const MESOSPHERE_DEPTH = 10 * ATMOSPHERE_DEPTH;
+
+/** Oolite's air-resistance threshold for being inside the atmosphere (`PlayerEntity.m:2346`). */
+const INSIDE_ATMOSPHERE_AIR_RESISTANCE = 0.01;
 
 /** Clamp to [0, 1]; NaN reads 0, so a non-finite intermediate gives no glare. */
 function clamp01(value: number): number {
@@ -88,6 +148,192 @@ function isFiniteVec(v: Vec3): boolean {
 function normalOrZBasis(v: Vec3): Vec3 {
   const magnitude = length(v);
   return magnitude > 0 ? scale(v, 1 / magnitude) : vec(0, 0, 1);
+}
+
+/** `vector_normal_or_xbasis`: the unit vector, or +X for a zero vector. */
+function normalOrXBasis(v: Vec3): Vec3 {
+  const magnitude = length(v);
+  return magnitude > 0 ? scale(v, 1 / magnitude) : vec(1, 0, 0);
+}
+
+function distanceSquared(a: Vec3, b: Vec3): number {
+  const d = sub(a, b);
+  return dot(d, d);
+}
+
+/**
+ * Oolite's `shadowAtPointOcclusionToValue` (`CollisionRegion.m:387-494`),
+ * line by line: whether `occluder` shades a sphere of `pointRadius` at
+ * `point` from `sun`, with Oolite's BOOL return as `shaded` and its
+ * `*outValue` as `value`.
+ *
+ * - The value starts at 1.5 (lit). A ship shades with 0.9 of its radius, a
+ *   planet with its whole radius; a smaller occluder cannot shade a bigger
+ *   point.
+ * - An occluder farther from the sun than the point shades it only from
+ *   inside: a ship whose 0.9 radius holds the point and whose bounding box's
+ *   shortest side, less the point radius (`minbb`), satisfies Oolite's
+ *   squared test `d2 < minbb x minbb` (`:415, 428, 445`; so a negative
+ *   `minbb` still shades within its magnitude). Then the value is 0.1.
+ * - Where the sun's disc, projected to the occluder's distance, is wider
+ *   than the occluder, nothing is shaded.
+ * - Otherwise `theta_diff` is the occluder's angular radius (a right angle
+ *   from inside it) less the sun's, `phi` the angle between the two centres
+ *   from the point, the value `phi / theta_diff`, and the point is shaded
+ *   unless `phi > theta_diff` (`:464-493`).
+ *
+ * The dot product before the arccosine is clamped to [-1, 1]: on the exact
+ * sun-occluder line Oolite's float dot can round above 1 and give a NaN
+ * `phi`, which its BOOL still reads as shaded (`!(NaN > theta_diff)`) and its
+ * value as NaN, so the glare (`value < 1`) is drawn there in Oolite. With the
+ * clamp the value is 0 and the glare is not drawn on that line; the binary
+ * result is Oolite's (`:484`, FIDELITY E-245). A non-finite input returns
+ * Oolite's lit default, so a NaN never makes a shadow.
+ *
+ * Pure (no Three, no layout type beyond the sun's position and radius): plan
+ * 22.3-12 moves it unchanged into `src/render/shadow.ts` and builds the dust's
+ * sunlit test on it, so the glare and the dust share one shadow geometry.
+ */
+export function shadowAtPointOcclusion(
+  point: Vec3,
+  pointRadius: number,
+  occluder: OcclusionBody,
+  sun: Body,
+): Occlusion {
+  if (
+    !isFiniteVec(point) ||
+    !Number.isFinite(pointRadius) ||
+    !isFiniteVec(occluder.position) ||
+    !Number.isFinite(occluder.radius) ||
+    !isFiniteVec(sun.position) ||
+    !Number.isFinite(sun.radius)
+  ) {
+    return LIT;
+  }
+  const cr = occluder.isShip
+    ? occluder.radius * SHIP_SHADOW_RADIUS_FACTOR
+    : occluder.radius;
+  if (cr < pointRadius) return LIT;
+
+  const d2Sun = distanceSquared(point, sun.position);
+  const d2OccluderSun = distanceSquared(occluder.position, sun.position);
+  const d2Occluder = distanceSquared(point, occluder.position);
+
+  if (d2OccluderSun > d2Sun) {
+    // Nearer the sun than the occluder: shaded only from inside a ship.
+    const box = occluder.boundingBox;
+    if (d2Occluder < cr * cr && occluder.isShip && box !== undefined) {
+      const minbb = Math.min(box.x, box.y, box.z) - pointRadius;
+      if (d2Occluder < minbb * minbb) return { shaded: true, value: 0.1 };
+    }
+    return LIT;
+  }
+
+  // The solar disc projected to the occluder's distance.
+  const projectedSunSquared = (sun.radius * sun.radius * d2Occluder) / d2Sun;
+  if (cr * cr < projectedSunSquared) return LIT;
+
+  const dOccluder = Math.sqrt(d2Occluder);
+  const occluderTerm = Math.asin(dOccluder < cr ? 1 : cr / dOccluder);
+  const sunTerm = Math.asin(sun.radius / Math.sqrt(d2Sun));
+  const thetaDiff = occluderTerm - sunTerm;
+
+  const towardSun = normalOrZBasis(sub(sun.position, point));
+  const towardOccluder = normalOrXBasis(sub(occluder.position, point));
+  const cosine = Math.min(1, Math.max(-1, dot(towardSun, towardOccluder)));
+  const phi = Math.acos(cosine);
+  return { shaded: !(phi > thetaDiff), value: phi / thetaDiff };
+}
+
+/** What `insideAtmosphereFraction` reads. */
+export interface AtmosphereInput {
+  readonly viewpoint: Vec3;
+  readonly shipPosition: Vec3;
+  readonly layout: SystemLayout;
+}
+
+/**
+ * Oolite's `insideAtmosphereFraction` (`PlayerEntity.m:2342-2351`) from
+ * geometry. Oolite takes it from the air resistance the main planet sets
+ * while the camera is inside its mesosphere (`OOPlanetEntity.m:513-516, 568,
+ * 586`; clamped to [0, 1], `Universe.m:9074-9077`): `clamp01(1 - ship
+ * altitude / 5000)`, and 0 with the camera outside. Above 0.01 the fraction
+ * is `1 - dialAltitude x 40000 / 5000`. Wegolite has no atmospheric flight
+ * model (no air resistance), but every Oolite main planet has an atmosphere
+ * (`OOPlanetEntity.m:79`; no stock `planetinfo.plist` entry sets
+ * `has_atmosphere`), so the factor is ported from the geometry alone: 0.8 at
+ * 1000 m above the surface, 0 from 4950 m up and 1 inside the planet.
+ */
+export function insideAtmosphereFraction(input: AtmosphereInput): number {
+  const { viewpoint, shipPosition, layout } = input;
+  const planet = layout.planet;
+  const viewpointDistance = length(sub(viewpoint, planet.position));
+  if (!(viewpointDistance < planet.radius + MESOSPHERE_DEPTH)) return 0;
+  const shipAltitude =
+    (length(sub(shipPosition, planet.position)) - planet.radius) /
+    MESOSPHERE_DEPTH;
+  const airResistance = clamp01(1 - shipAltitude);
+  if (!(airResistance > INSIDE_ATMOSPHERE_AIR_RESISTANCE)) return 0;
+  return (
+    1 -
+    (dialAltitude(shipPosition, layout) * PLAYER_DIAL_MAX_ALTITUDE) /
+      MESOSPHERE_DEPTH
+  );
+}
+
+/**
+ * Whether the planet or the sunlit main station shades the viewpoint, read
+ * as Oolite's glare reads it (`PlayerEntity.m:2282-2295`): `value < 1` for a
+ * 1 m point. The station is Oolite's ship occluder (0.9 x its collision
+ * radius, the inside-box case with `stationBox`), and it counts only while it
+ * is itself sunlit against the planet (Oolite's sunlit pass,
+ * `CollisionRegion.m:589-600`, the station's own position and collision
+ * radius). Not ported (FIDELITY E-245, todo 2026-11-29-entity-shadows): the
+ * shadows of other ships, buoys and debris, the station's shading by them
+ * (`:606-613`), and Oolite's visibility filter on the station, which cannot
+ * bind (the station shades the eye only within a few kilometres).
+ */
+function viewpointShaded(
+  viewpoint: Vec3,
+  layout: SystemLayout,
+  stationBox: BoxSize | undefined,
+): boolean {
+  const planet: OcclusionBody = {
+    position: layout.planet.position,
+    radius: layout.planet.radius,
+    isShip: false,
+  };
+  if (
+    shadowAtPointOcclusion(
+      viewpoint,
+      GLARE_VIEWPOINT_RADIUS,
+      planet,
+      layout.sun,
+    ).value < 1
+  ) {
+    return true;
+  }
+  const stationSunlit = !shadowAtPointOcclusion(
+    layout.station.position,
+    layout.station.radius,
+    planet,
+    layout.sun,
+  ).shaded;
+  if (!stationSunlit) return false;
+  const station: OcclusionBody = {
+    position: layout.station.position,
+    radius: layout.station.radius,
+    isShip: true,
+    boundingBox: stationBox,
+  };
+  return (
+    shadowAtPointOcclusion(
+      viewpoint,
+      GLARE_VIEWPOINT_RADIUS,
+      station,
+      layout.sun,
+    ).value < 1
+  );
 }
 
 /**
@@ -117,8 +363,10 @@ function cubedRamp(
 }
 
 /**
- * Oolite's glare alpha (`OOSunEntity.m:557-570`): the cubed ramp inside the
- * cone `atan(R / |viewpoint - sun|) x 3 + pi / 16`, times the distance factor
+ * Oolite's glare alpha (`OOSunEntity.m:557-570`): 0 while the planet or the
+ * sunlit main station shades the viewpoint; otherwise the cubed ramp inside
+ * the cone `atan(R / |viewpoint - sun|) x 3 + pi / 16`, times
+ * `1 - insideAtmosphereFraction`, times the distance factor
  * `clamp01(R^2 x 182 / |ship - sun|^2)` of the ship (not the eye), times
  * `1 - filter`, times 0.0085. Any non-finite input gives 0, never NaN
  * (T-22.3-46).
@@ -135,8 +383,8 @@ export function sunGlareAlpha(input: SunGlareInput): number {
   const sun = layout.sun.position;
   const radius = layout.sun.radius;
 
-  // The shadows of the planet and the sunlit main station at the viewpoint
-  // come first in Oolite (`PlayerEntity.m:2282-2295`); see the shadow section.
+  // The shadows come first in Oolite (`PlayerEntity.m:2282-2295`).
+  if (viewpointShaded(viewpoint, layout, input.stationBox)) return 0;
 
   const angularSize =
     Math.atan(radius / length(sub(viewpoint, sun))) * SUN_GLARE_MULT_FACTOR +
@@ -144,7 +392,9 @@ export function sunGlareAlpha(input: SunGlareInput): number {
   const ramp = cubedRamp(viewpoint, viewForward, sun, Math.cos(angularSize));
   if (ramp === 0) return 0;
 
-  // The atmosphere fraction (`OOSunEntity.m:565`); see its section.
+  // `1 - insideAtmosphereFraction` (`OOSunEntity.m:565`).
+  const atmosphereFactor =
+    1 - insideAtmosphereFraction({ viewpoint, shipPosition, layout });
 
   const shipDistanceSquared = dot(
     sub(shipPosition, sun),
@@ -153,7 +403,13 @@ export function sunGlareAlpha(input: SunGlareInput): number {
   const distanceFactor = clamp01(
     (radius * radius * SUN_GLARE_DISTANCE_REFERENCE) / shipDistanceSquared,
   );
-  return clamp01(ramp * distanceFactor * (1 - filter) * SUN_GLARE_ALPHA_FACTOR);
+  return clamp01(
+    ramp *
+      atmosphereFactor *
+      distanceFactor *
+      (1 - filter) *
+      SUN_GLARE_ALPHA_FACTOR,
+  );
 }
 
 /** The full-screen wash: its mesh, its current alpha and its disposal. */

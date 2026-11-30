@@ -339,16 +339,18 @@ describe("shadowAtPointOcclusion: Oolite's per-sphere occlusion (CollisionRegion
   it("shades a viewpoint behind the planet on the sun line with value 0", () => {
     // The planet's angular radius asin(1/10) = 5.74 degrees exceeds the sun's
     // asin(10/110) = 5.22 degrees, and the two centres line up (phi 0).
-    expect(
-      shadowAtPointOcclusion(vec(110, 0, 0), 1, planet, handSun),
-    ).toEqual({ shaded: true, value: 0 });
+    expect(shadowAtPointOcclusion(vec(110, 0, 0), 1, planet, handSun)).toEqual({
+      shaded: true,
+      value: 0,
+    });
   });
 
   it("does not shade where the sun's projected disc is wider than the planet", () => {
     // R_sun^2 x d2_e2 / d2_sun = 100 x 900 / 16900 = 5.33 > 1 = r^2.
-    expect(
-      shadowAtPointOcclusion(vec(130, 0, 0), 1, planet, handSun),
-    ).toEqual({ shaded: false, value: 1.5 });
+    expect(shadowAtPointOcclusion(vec(130, 0, 0), 1, planet, handSun)).toEqual({
+      shaded: false,
+      value: 1.5,
+    });
   });
 
   it("reads phi over theta_diff off the line: about 10.49, lit", () => {
@@ -360,9 +362,10 @@ describe("shadowAtPointOcclusion: Oolite's per-sphere occlusion (CollisionRegion
   });
 
   it("does not shade a viewpoint between the sun and the planet", () => {
-    expect(
-      shadowAtPointOcclusion(vec(90, 0, 0), 1, planet, handSun),
-    ).toEqual({ shaded: false, value: 1.5 });
+    expect(shadowAtPointOcclusion(vec(90, 0, 0), 1, planet, handSun)).toEqual({
+      shaded: false,
+      value: 1.5,
+    });
   });
 
   it("shades a viewpoint inside the planet with value 0 (the first term is asin(1))", () => {
@@ -391,9 +394,10 @@ describe("shadowAtPointOcclusion: Oolite's per-sphere occlusion (CollisionRegion
       boundingBox: { x: 3, y: 3, z: 3 },
     };
     const unboxed = { position: vec(100, 0, 0), radius: 2, isShip: true };
-    expect(
-      shadowAtPointOcclusion(vec(99.5, 0, 0), 1, boxed, handSun),
-    ).toEqual({ shaded: true, value: 0.1 });
+    expect(shadowAtPointOcclusion(vec(99.5, 0, 0), 1, boxed, handSun)).toEqual({
+      shaded: true,
+      value: 0.1,
+    });
     expect(
       shadowAtPointOcclusion(vec(99.5, 0, 0), 1, unboxed, handSun),
     ).toEqual({ shaded: false, value: 1.5 });
@@ -407,12 +411,14 @@ describe("shadowAtPointOcclusion: Oolite's per-sphere occlusion (CollisionRegion
       isShip: true,
       boundingBox: { x: 0.5, y: 3, z: 3 },
     };
-    expect(
-      shadowAtPointOcclusion(vec(99.8, 0, 0), 1, flat, handSun),
-    ).toEqual({ shaded: true, value: 0.1 });
-    expect(
-      shadowAtPointOcclusion(vec(99.4, 0, 0), 1, flat, handSun),
-    ).toEqual({ shaded: false, value: 1.5 });
+    expect(shadowAtPointOcclusion(vec(99.8, 0, 0), 1, flat, handSun)).toEqual({
+      shaded: true,
+      value: 0.1,
+    });
+    expect(shadowAtPointOcclusion(vec(99.4, 0, 0), 1, flat, handSun)).toEqual({
+      shaded: false,
+      value: 1.5,
+    });
   });
 
   it("shades every viewpoint exactly on a diagonal sun-to-planet line", () => {

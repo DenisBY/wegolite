@@ -2379,7 +2379,11 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
       scale(towardSun, 0.45 * station.radius),
     );
     const orientation = quatFromUnitVectors(vec(0, 0, -1), towardSun);
-    const offset = computeViewCamera(vec(0, 0, 0), orientation, "fore").position;
+    const offset = computeViewCamera(
+      vec(0, 0, 0),
+      orientation,
+      "fore",
+    ).position;
     const pose = { position: sub(viewpoint, offset), orientation };
 
     const withBox = session();

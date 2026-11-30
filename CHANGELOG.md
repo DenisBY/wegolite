@@ -29,7 +29,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Looking toward the sun now lays a faint glow in the sun's colour over the
   whole view, as in Oolite: strongest with the sun in the middle of the view
   and close by, fading as it moves off centre or far away, and absent while
-  docked (WORLD-28).
+  docked. It is also gone while the planet or the station hides the sun, and
+  fades within a few kilometres of the planet's surface (WORLD-28).
 
 ### Changed
 

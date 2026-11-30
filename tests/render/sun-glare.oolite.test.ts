@@ -30,7 +30,10 @@ import {
   sunGlareAlpha,
 } from "../../src/render/bodies/sun-glare.js";
 import { sunDiscColour } from "../../src/render/bodies/sun.js";
-import { ooliteAcesFilm, ooliteEncode } from "../../src/render/oolite-output.js";
+import {
+  ooliteAcesFilm,
+  ooliteEncode,
+} from "../../src/render/oolite-output.js";
 import {
   add,
   cross,
@@ -51,9 +54,7 @@ const MeasuredNumber = z
     { message: "not the String(value) of a finite number" },
   );
 const Rgb = z.tuple([MeasuredNumber, MeasuredNumber, MeasuredNumber]);
-const Corners = z
-  .object({ TL: Rgb, TR: Rgb, BL: Rgb, BR: Rgb })
-  .strict();
+const Corners = z.object({ TL: Rgb, TR: Rgb, BL: Rgb, BR: Rgb }).strict();
 const ShotName = z.enum([
   "away-def",
   "B-def",
@@ -113,10 +114,7 @@ const FixtureSchema = z
 const fixture = FixtureSchema.parse(
   JSON.parse(
     readFileSync(
-      new URL(
-        "../fixtures/oolite-reference/sun-glare.json",
-        import.meta.url,
-      ),
+      new URL("../fixtures/oolite-reference/sun-glare.json", import.meta.url),
       "utf8",
     ),
   ),

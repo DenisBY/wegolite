@@ -381,7 +381,23 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // the pre-roll there is no cockpit camera and the glare is 0: Oolite shows
     // a GUI screen there and draws no glare (`!displayGUI`, `Universe.m:4661`).
     // The launch view keeps the glare by the formula (owner decision
-    // 2026-11-30: the station launches the ship toward the planet).
+    // 2026-11-30: the station launches the ship toward the planet). No other
+    // GUI gate is needed: behind the opaque galactic chart the frame loop
+    // returns before this function and paints nothing (`frame-loop.ts`), so
+    // the next drawn frame after it closes recomputes the glare; the save
+    // screen opens only docked; the pause overlay is not gated, because the
+    // frame under it is not redrawn while paused (`shouldDraw`).
+    const contact = ctx.core.dockGeometry?.contact;
+    // The station occluder's box: the dock geometry's station-local contact
+    // proxy, as sizes (Oolite's inside-box case, `CollisionRegion.m:412-448`).
+    const stationBox =
+      contact === undefined
+        ? undefined
+        : {
+            x: 2 * contact.halfX,
+            y: 2 * contact.halfY,
+            z: contact.zMax - contact.zMin,
+          };
     const glare =
       camera === null
         ? 0
@@ -391,6 +407,7 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
             shipPosition,
             layout: currentLayout,
             filter: PLAYER_SUN_GLARE_FILTER,
+            stationBox,
           });
     currentScene.sun.setGlare(glare);
     // Plan 18-08: the buoys as the live world has them, read at this frame and
