@@ -59,6 +59,14 @@ function countDisposals(resource: {
   return () => count;
 }
 
+describe("the nebula gain", () => {
+  it("is Oolite's own multiplier of the sky quad colour, 1 (OOSkyDrawable.m:567-572)", () => {
+    // At the default sky-color-correction 0 Oolite writes the quad colour raw
+    // and draws the sky additively into its HDR frame; nothing scales it.
+    expect(NEBULA_DISPLAY_GAIN).toBe(1);
+  });
+});
+
 describe("generateNebulaQuads", () => {
   const quads = generateNebulaQuads(system.sky_n_blurs, system.random_seed);
 
@@ -163,12 +171,18 @@ describe("createNebulae", () => {
       expect(material.transparent).toBe(true);
       expect(material.depthTest).toBe(true);
       expect(material.depthWrite).toBe(false);
-      // Display-space blending: a raw map and no colour-space conversion.
+      // Oolite's raw texture x colour reaches its tone map (rule P): a raw
+      // map, then the tone-mapping chunk, then the colour-space chunk.
       const map = material.uniforms["uMap"]?.value as THREE.Texture;
       expect(map.colorSpace).toBe(THREE.NoColorSpace);
-      expect(material.fragmentShader).not.toContain("colorspace_fragment");
-      expect(material.fragmentShader).toContain("logdepthbuf_fragment");
-      expect(material.uniforms["uGain"]?.value).toBe(NEBULA_DISPLAY_GAIN);
+      expect(material.toneMapped).toBe(true);
+      const shader = material.fragmentShader;
+      const toneMap = shader.indexOf("#include <tonemapping_fragment>");
+      const colourSpace = shader.indexOf("#include <colorspace_fragment>");
+      expect(toneMap).toBeGreaterThan(shader.indexOf("gl_FragColor ="));
+      expect(colourSpace).toBeGreaterThan(toneMap);
+      expect(shader).toContain("logdepthbuf_fragment");
+      expect(material.uniforms["uGain"]?.value).toBe(1);
       expect(mesh.geometry.getAttribute("tint").count).toBe(
         mesh.geometry.getAttribute("position").count,
       );

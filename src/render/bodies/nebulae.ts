@@ -84,22 +84,28 @@ export const NEBULA_TEXTURES: readonly {
 ];
 
 /**
- * Display gain over Oolite's `SKY_alpha`. Presentation tuning.
+ * Oolite's own multiplier of the sky quad colour: 1.
  *
- * At a gain of 1 the quads carry exactly Oolite's legacy values (at most 0.1
- * per quad, added in display space), which reads as almost nothing on a
- * modern display; Oolite 1.92 shows its nebulae through an HDR pipeline that
- * Wegolite does not have.
+ * At the default `sky-color-correction` 0 (`OOSkyDrawable.m:510`) Oolite
+ * writes each quad's colour raw into its vertex colours (`:567-572`) and draws
+ * the sky additively (`:184`) into its HDR frame, which its final pass
+ * tone-maps once; nothing scales the colour on the way. Wegolite's former gain
+ * of 3 stood in for that HDR path on a display-referred one; with Oolite's
+ * tone map as the output contract (`exposure.ts`) the stand-in goes. A single
+ * quad of 0.1 now displays at about 61 levels under Oolite's curve, where gain
+ * 3 without a tone map showed about 77.
  */
-export const NEBULA_DISPLAY_GAIN = 3;
+export const NEBULA_DISPLAY_GAIN = 1;
 
 /**
  * The nebula material's shaders.
  *
- * Oolite adds `texture * colour` to the frame buffer in display space, with no
- * colour management. The fragment stage therefore deliberately omits Three's
- * `<colorspace_fragment>`: the product is written as the displayed value. The
- * log-depth chunks keep the quads behind every body.
+ * Oolite adds `texture * colour` into its HDR frame with no colour management
+ * and tone-maps the frame once. The fragment stage writes that product, raw,
+ * as colour x alpha with alpha 1 (rule P, `exposure.ts`), then runs Three's
+ * `<tonemapping_fragment>` (Oolite's curve, installed by
+ * `applyOutputContract`) and `<colorspace_fragment>`. The log-depth chunks
+ * keep the quads behind every body.
  */
 const NEBULA_VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -132,6 +138,8 @@ varying vec3 vTint;
 void main() {
   gl_FragColor = vec4(texture2D(uMap, vUv).rgb * vTint * uGain, 1.0);
 
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
   #include <logdepthbuf_fragment>
 }
 `;
@@ -140,7 +148,7 @@ void main() {
 export interface NebulaQuad {
   /** Four corners in order around the quad, at unit distance scale. */
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
-  /** Display-space colour already scaled by the quad's brightness. */
+  /** Oolite's raw quad colour, already scaled by the quad's brightness. */
   readonly color: readonly [number, number, number];
   /** Index into `NEBULA_TEXTURES`. */
   readonly texture: number;
@@ -171,8 +179,12 @@ function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
 
-/** Oolite's `getHue:saturation:brightness:`; the hue is in degrees. */
-function toHsb(
+/**
+ * Oolite's `getHue:saturation:brightness:` (`OOColor.m:403-427`), including
+ * the `+ 0.0001f` in the hue's delta (`:412`); the hue is in degrees. Shared
+ * with the sun disc (`sun.ts`), so the two ports cannot drift apart.
+ */
+export function toHsb(
   red: number,
   green: number,
   blue: number,
@@ -193,8 +205,8 @@ function toHsb(
   return [hue, max === 0 ? 0 : 1 - min / max, max];
 }
 
-/** HSB to RGB with the hue in degrees. */
-function fromHsb(
+/** HSB to RGB with the hue in degrees (`setHue:saturation:brightness:alpha:`, `OOColor.m:40-92`). */
+export function fromHsb(
   hueDegrees: number,
   saturation: number,
   brightness: number,
@@ -393,7 +405,7 @@ function buildMesh(
     depthWrite: false,
     depthTest: true,
     side: THREE.DoubleSide,
-    toneMapped: false,
+    toneMapped: true,
     fog: false,
   });
   return new THREE.Mesh(geometry, material);

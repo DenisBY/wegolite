@@ -39,6 +39,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The lit windows and engine glows of NPC ships now take Oolite's glow colours
   (each part's own emission colour, warm on the hull and cool on the engines of
   ships such as the Viper and the Moray) instead of plain white.
+- The sun's disc now glows white as in Oolite, whatever the sun's colour, and
+  its corona follows Oolite's rings: the sun's own colour at the rim, its
+  outer colour further out, fading to nothing at the corona's edge, without
+  the slow pulsing it had before.
+- Laser shots, explosions and the sky's nebulae are now shown through Oolite's
+  brightness curve with Oolite's own colour values, like the rest of the
+  scene: a laser's white core and the brightest explosion sparks roll off
+  just short of pure white instead of clipping, an explosion's brightest
+  sparks keep the colour Oolite gives them, and a single faint nebula patch
+  reads a little dimmer than before.
 - The space dust now looks as in Oolite: fewer motes, spread through a larger
   space around the ship, drawn as small square points that fade out with
   distance, sized as Oolite sizes them on high-density screens too. Above top

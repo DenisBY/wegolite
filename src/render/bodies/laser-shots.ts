@@ -31,8 +31,11 @@
  * - the colours of `LASER_SHOT_COLORS` (or an authored override) and the
  *   0.09 s life;
  * - additive blending, `GL_SRC_ALPHA, GL_ONE`
- *   (`OOOpenGLStateManager.m:577-578`), in display space with no colour
- *   management.
+ *   (`OOOpenGLStateManager.m:577-578`), of Oolite's raw colour values into
+ *   its HDR frame, which its final pass tone-maps once: the ribbon writes
+ *   colour x alpha in RGB with alpha 1 (rule P, `exposure.ts`) and ends with
+ *   Three's tone-mapping and colour-space chunks, so the peaks above reach
+ *   Oolite's curve (`applyOutputContract`) as Oolite's own values.
  *
  * Deviations, all inside the shader:
  * - a gaussian cross-profile per layer (sigma 0.4 x its half-width, matched
@@ -76,7 +79,7 @@ export interface ShotAnchor {
   readonly orientation: Quat;
 }
 
-/** A shot colour: three display-space channels in [0, 1]. */
+/** A shot colour: Oolite's three raw colour components in [0, 1]. */
 export type LaserShotColor = readonly [number, number, number];
 
 /** Shots drawn at once; a further shot overwrites the oldest. */
@@ -86,8 +89,8 @@ export const LASER_SHOT_POOL = 32;
  * Oolite's colour for each laser kind: `weapon_info` `color` of
  * `EQ_WEAPON_PULSE_LASER` (`redColor`), `_BEAM_` (`yellowColor`), `_MINING_`
  * (`blueColor`), `_MILITARY_` (`magentaColor`) and `_THARGOID_` (`greenColor`),
- * all in `equipment.plist`. Display values, each channel 0 or 1, written
- * without colour management, as Oolite blends them.
+ * all in `equipment.plist`. Oolite's raw components, each channel 0 or 1,
+ * written to the vertex colours unconverted, as Oolite writes them.
  */
 export const LASER_SHOT_COLORS: Readonly<
   Record<LaserKind, readonly [number, number, number]>
@@ -197,9 +200,9 @@ const QUAD_INDICES = 6;
  *
  * The vertex stage extrudes each centreline vertex sideways along `aSide` by
  * the halo half-width, or by the 2-pixel minimum when that is wider. The
- * fragment stage sums three gaussian bands across the ribbon, writes the
- * display value with no tone mapping or colour-space chunk (as Oolite and the
- * nebulae do) and keeps the logarithmic depth chunks.
+ * fragment stage sums three gaussian bands across the ribbon, writes Oolite's
+ * raw colour x alpha, then runs the tone-mapping and colour-space chunks (as
+ * the nebulae do) and keeps the logarithmic depth chunks.
  */
 const LASER_VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -312,6 +315,8 @@ void main() {
     1.0
   );
 
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
   #include <logdepthbuf_fragment>
 }
 `;
@@ -381,7 +386,7 @@ export function createLaserShotLayer(): LaserShotLayer {
     depthWrite: false,
     depthTest: true,
     side: THREE.DoubleSide,
-    toneMapped: false,
+    toneMapped: true,
     fog: false,
   });
   const uniforms = material.uniforms as {

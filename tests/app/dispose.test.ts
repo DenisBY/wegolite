@@ -210,9 +210,10 @@ interface CanvasStub {
 }
 
 /**
- * `createSun()` draws its corona gradient into a 2D canvas. Node has no DOM, so
- * the test installs the smallest stub that satisfies `CanvasTexture`: no pixels
- * are read and nothing is uploaded.
+ * The smallest `document` with a 2D canvas: no pixels are read and nothing is
+ * uploaded. No scene part needs it any more (the sun's corona is built from
+ * data since Phase 22.3 plan 08, and Node has no DOM); the scene-swap cases
+ * keep it so a scene part that reached for a canvas would still build here.
  */
 function installCanvasStub(): CanvasStub {
   const target = globalThis as unknown as { document?: unknown };

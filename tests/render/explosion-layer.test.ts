@@ -8,6 +8,8 @@
  * camera-relative write and the lazy texture load are numeric assertions.
  */
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 
@@ -39,7 +41,6 @@ import type {
   ExplosionLayer,
   ExplosionSettings,
 } from "../../src/render/bodies/explosions.js";
-import { linearToSrgb } from "../../src/render/color.js";
 import { vec } from "../../src/sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../src/sim/npc/stats.js";
 import type { Vec3 } from "../../src/sim/math.js";
@@ -103,7 +104,7 @@ function drawObjects(layer: ExplosionLayer): number {
   return visible;
 }
 
-/** The flash instance `index`: half its quad edge and its display alpha. */
+/** The flash instance `index`: half its quad edge and its alpha (Oolite's white x alpha, raw). */
 function flashAt(
   layer: ExplosionLayer,
   index: number,
@@ -117,7 +118,7 @@ function flashAt(
   const colours = mesh.instanceColor?.array ?? new Float32Array();
   return {
     size: scale.x / 2,
-    alpha: linearToSrgb(colours[index * 3] ?? 0),
+    alpha: colours[index * 3] ?? 0,
     position: vec(position.x, position.y, position.z),
   };
 }
@@ -127,7 +128,7 @@ interface Particle {
   /** Half the quad's edge: Oolite's particle size. */
   readonly size: number;
   readonly rotation: THREE.Quaternion;
-  /** The display colour (sRGB-encoded instance colour). */
+  /** Oolite's colour x alpha: the raw instance colour that reaches the tone map. */
   readonly display: readonly [number, number, number];
 }
 
@@ -147,9 +148,9 @@ function particles(layer: ExplosionLayer): Particle[] {
       size: scale.x / 2,
       rotation,
       display: [
-        linearToSrgb(colours[i * 3] ?? 0),
-        linearToSrgb(colours[i * 3 + 1] ?? 0),
-        linearToSrgb(colours[i * 3 + 2] ?? 0),
+        colours[i * 3] ?? 0,
+        colours[i * 3 + 1] ?? 0,
+        colours[i * 3 + 2] ?? 0,
       ],
     });
   }
@@ -172,15 +173,27 @@ describe("createExplosionLayer: constants", () => {
     expect(cloud.instanceMatrix.usage).toBe(THREE.DynamicDrawUsage);
   });
 
-  it("blends additively without depth writes, tone mapping or fog", () => {
+  it("blends additively at opacity 1 through the tone map, without depth writes or fog", () => {
     const { layer } = recorded();
     const material = cloudOf(layer).material as THREE.MeshBasicMaterial;
     expect(material.blending).toBe(THREE.AdditiveBlending);
     expect(material.transparent).toBe(true);
+    expect(material.opacity).toBe(1);
     expect(material.depthWrite).toBe(false);
-    expect(material.toneMapped).toBe(false);
+    expect(material.toneMapped).toBe(true);
     expect(material.fog).toBe(false);
   });
+
+  it.each(["oolite-particle-cloud2.png", "oolite-particle-flash.png"])(
+    "%s is greyscale without alpha (PNG colour type 0), so the mask in map keeps the output alpha 1",
+    (file) => {
+      const png = readFileSync(
+        new URL(`../../public/textures/${file}`, import.meta.url),
+      );
+      expect(png.subarray(12, 16).toString("latin1")).toBe("IHDR");
+      expect(png[25]).toBe(0);
+    },
+  );
 });
 
 describe("createExplosionLayer: the cloud", () => {
@@ -303,6 +316,26 @@ describe("createExplosionLayer: the cloud", () => {
       const grey = (start[i] ?? 0) / settings.alpha;
       expect(value).toBeCloseTo(grey * settings.alpha * (1 - 0.9 / 1.5), 4);
     }
+  });
+
+  it("keeps a colour above 1 that Oolite's brightness multiplier makes (OOExplosionCloudEntity.m:151-153)", () => {
+    // White draws one grey per particle from the same seeded stream whatever
+    // the brightness, so brightness 2 doubles every channel; a grey above 0.5
+    // becomes a component above 1, which Oolite leaves unclamped.
+    const settings = { ...DEFAULT, colorOrder: "white" };
+    const one = recorded();
+    one.layer.add(vec(0, 0, 0), 10, settings, 0);
+    one.layer.update(ORIGIN, FACING, 0);
+    const two = recorded();
+    two.layer.add(vec(0, 0, 0), 10, { ...settings, brightness: 2 }, 0);
+    two.layer.update(ORIGIN, FACING, 0);
+    const base = particles(one.layer).map((p) => p.display[0]);
+    const doubled = particles(two.layer).map((p) => p.display[0]);
+    expect(doubled).toHaveLength(base.length);
+    for (const [i, value] of doubled.entries()) {
+      expect(value).toBeCloseTo(2 * (base[i] ?? 0), 6);
+    }
+    expect(doubled.some((value) => value / settings.alpha > 1)).toBe(true);
   });
 
   it("fades the tertiary channel at half the fade rate first, the primary untouched", () => {
@@ -782,8 +815,9 @@ describe("createExplosionLayer: the flash (OOFlashEffectEntity.m)", () => {
     expect(flashOf(layer).instanceMatrix.count).toBe(EXPLOSION_POOL);
     const material = flashOf(layer).material as THREE.MeshBasicMaterial;
     expect(material.blending).toBe(THREE.AdditiveBlending);
+    expect(material.opacity).toBe(1);
     expect(material.depthWrite).toBe(false);
-    expect(material.toneMapped).toBe(false);
+    expect(material.toneMapped).toBe(true);
     expect(flashOf(layer).geometry).toBe(cloudOf(layer).geometry);
   });
 
@@ -901,8 +935,9 @@ describe("createExplosionLayer: lazy textures and disposal", () => {
     expect(urls).toHaveLength(2);
     const cloudMaterial = cloudOf(layer).material as THREE.MeshBasicMaterial;
     const flashMaterial = flashOf(layer).material as THREE.MeshBasicMaterial;
-    expect(cloudMaterial.alphaMap).toBe(textures[0]);
-    expect(flashMaterial.alphaMap).toBe(textures[1]);
+    // The masks multiply the RGB before the tone map (rule P, exposure.ts).
+    expect(cloudMaterial.map).toBe(textures[0]);
+    expect(flashMaterial.map).toBe(textures[1]);
     for (const texture of textures) {
       expect(texture.colorSpace).toBe(THREE.NoColorSpace);
     }

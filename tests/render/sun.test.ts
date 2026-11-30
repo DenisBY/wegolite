@@ -1,0 +1,539 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The sun disc and corona on the output contract (Phase 22.3 plan 08,
+ * WORLD-22): Oolite's disc colour, its corona ring table at the time means,
+ * the two materials, and the comparison with the Oolite capture of plan
+ * 22.3-01 (`tests/fixtures/oolite-reference/scene-colour.json`).
+ *
+ * Hand values come from plan 22.3-08's interfaces block, derived from
+ * `OOSunEntity.m` and `OOColor.m` at 7437f22 on the compiled `sun_color`,
+ * `corona_flare` and `corona_hues`; none is re-pinned from a run of this code.
+ */
+
+import { readFileSync } from "node:fs";
+
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { SystemSchema } from "../../src/content/schemas/system.js";
+import type { System } from "../../src/content/types.js";
+import {
+  CORONA_TEXTURE_SIZE,
+  SUN_BRIGHTNESS_FACTOR,
+  SUN_CORONA_ALPHA_FACTOR,
+  coronaProfile,
+  createSun,
+  sunDiscColour,
+} from "../../src/render/bodies/sun.js";
+import { linearToSrgb } from "../../src/render/color.js";
+import {
+  observedLevel,
+  ooliteAcesFilm,
+  ooliteEncode,
+  ooliteLevelOfHdr,
+} from "../../src/render/oolite-output.js";
+import type { Rgb } from "../../src/render/lighting.js";
+
+// Fixtures
+
+const galaxy0: System[] = z
+  .array(SystemSchema)
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL("../../src/content/generated/systems/g0.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+  );
+
+function systemById(index: number): System {
+  const id = `g0-s${String(index)}`;
+  const system = galaxy0.find((candidate) => candidate.id === id);
+  if (system === undefined) throw new Error(`no system ${id} in galaxy 0`);
+  return system;
+}
+
+/** The four measured systems of plan 22.3-01, by their galaxy-0 ids. */
+const MEASURED = {
+  lave: systemById(7),
+  oresri: systemById(43),
+  isence: systemById(35),
+  biramabi: systemById(228),
+} as const;
+type MeasuredKey = keyof typeof MEASURED;
+const MEASURED_KEYS = Object.keys(MEASURED) as MeasuredKey[];
+
+const Measured = z.string().transform(Number);
+const MeasuredRgb = z.tuple([Measured, Measured, Measured]);
+const capture = z
+  .looseObject({
+    source: z.looseObject({ bloomDefault: z.enum(["on", "off"]) }),
+    scene: z.array(
+      z.looseObject({
+        system: z.string(),
+        point: z.string(),
+        bloom: z.enum(["on", "off"]),
+        mean: MeasuredRgb,
+      }),
+    ),
+    coronaProfile: z.array(
+      z.looseObject({
+        system: z.string(),
+        bloom: z.enum(["on", "off"]),
+        ring: z.string(),
+        radiusPx: Measured,
+        radiusSun: Measured,
+        mean: MeasuredRgb,
+        sd: MeasuredRgb,
+      }),
+    ),
+  })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../fixtures/oolite-reference/scene-colour.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ),
+  );
+
+function scenePoint(system: MeasuredKey, point: string): Rgb {
+  const record = capture.scene.find(
+    (candidate) =>
+      candidate.system === system &&
+      candidate.point === point &&
+      candidate.bloom === "off",
+  );
+  if (record === undefined) {
+    throw new Error(`the capture has no bloom-off ${point} in ${system}`);
+  }
+  return record.mean;
+}
+
+const MATERIAL_SCALE = SUN_BRIGHTNESS_FACTOR * SUN_CORONA_ALPHA_FACTOR;
+
+function scaled(rgb: Rgb, factor: number): Rgb {
+  return [rgb[0] * factor, rgb[1] * factor, rgb[2] * factor];
+}
+
+function expectRgbCloseTo(actual: Rgb, expected: Rgb, digits: number): void {
+  expect(actual[0]).toBeCloseTo(expected[0], digits);
+  expect(actual[1]).toBeCloseTo(expected[1], digits);
+  expect(actual[2]).toBeCloseTo(expected[2], digits);
+}
+
+function sunOf(system: System): ReturnType<typeof createSun> {
+  return createSun(system, 1000, system.sun_color);
+}
+
+describe("sunDiscColour: Oolite's disc colour times 80 (OOSunEntity.m:103-110, 133)", () => {
+  it("is white times 80 for Lave", () => {
+    expectRgbCloseTo(sunDiscColour(MEASURED.lave.sun_color), [80, 80, 80], 4);
+  });
+
+  it("keeps OOColor's hue epsilon for Biramabi", () => {
+    expectRgbCloseTo(
+      sunDiscColour(MEASURED.biramabi.sun_color),
+      [50.59918, 76.26809, 80.0],
+      4,
+    );
+  });
+
+  it("turns a non-finite component into the neutral white instead of NaN", () => {
+    const disc = sunDiscColour([Number.NaN, 1, 1, 1]);
+    expect(disc.every(Number.isFinite)).toBe(true);
+    expectRgbCloseTo(disc, [80, 80, 80], 4);
+  });
+});
+
+describe("the disc against the capture", () => {
+  // The disc saturates under Oolite's curve in every system, here and in the
+  // capture, so this checks the rule's shape (white for every real sun), not
+  // the factor 80: the corona band fit below is the check below saturation.
+  // The capture's 7-radii `sun-disc-close` point is the solid disc; its
+  // 40-radii `sun-disc` point reads a ring with a dark centre (plan 22.3-01,
+  // deviation 9).
+  it.each(MEASURED_KEYS)(
+    "%s: the disc displays white, as Oolite's does",
+    (key) => {
+      const mapped = ooliteAcesFilm(sunDiscColour(MEASURED[key].sun_color));
+      for (const channel of mapped) {
+        expect(Math.round(255 * ooliteEncode(channel))).toBe(255);
+      }
+      for (const mean of scenePoint(key, "sun-disc-close")) {
+        expect(mean - 0.5).toBeGreaterThanOrEqual(253);
+      }
+    },
+  );
+});
+
+describe("the disc material", () => {
+  it("is tone-mapped and carries the linear disc colour", () => {
+    const system = MEASURED.biramabi;
+    const material = sunOf(system).sun.material as THREE.MeshBasicMaterial;
+    expect(material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    expect(material.toneMapped).toBe(true);
+    const disc = sunDiscColour(system.sun_color);
+    expectRgbCloseTo(
+      [material.color.r, material.color.g, material.color.b],
+      disc,
+      4,
+    );
+  });
+});
+
+describe("the corona material", () => {
+  it("is additive, transparent, tone-mapped, at 80 x 0.005, with an opaque sRGB data map", () => {
+    const material = sunOf(MEASURED.lave).corona
+      .material as THREE.MeshBasicMaterial;
+    expect(material.transparent).toBe(true);
+    expect(material.blending).toBe(THREE.AdditiveBlending);
+    expect(material.opacity).toBe(1);
+    expect(material.toneMapped).toBe(true);
+    expectRgbCloseTo(
+      [material.color.r, material.color.g, material.color.b],
+      [0.4, 0.4, 0.4],
+      12,
+    );
+    const map = material.map;
+    expect(map).toBeInstanceOf(THREE.DataTexture);
+    expect(map?.colorSpace).toBe(THREE.SRGBColorSpace);
+    const data = (map as THREE.DataTexture).image.data as Uint8Array;
+    expect(data.length).toBe(CORONA_TEXTURE_SIZE * CORONA_TEXTURE_SIZE * 4);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] !== 255)
+        throw new Error(`alpha byte ${String(i)} is ${String(data[i])}`);
+    }
+  });
+
+  it.each(["lave", "biramabi"] as const)(
+    "%s: every texel is the profile at its own radius, the disc's texels the ring-0 value",
+    (key) => {
+      const system = MEASURED[key];
+      const body = sunOf(system);
+      const map = (body.corona.material as THREE.MeshBasicMaterial)
+        .map as THREE.DataTexture;
+      const data = map.image.data as Uint8Array;
+      const halfSide = 1 + 8 * system.corona_flare;
+      const profile = coronaProfile(
+        system.sun_color,
+        system.corona_flare,
+        system.corona_hues,
+      );
+      const inner = profile(1);
+      const size = CORONA_TEXTURE_SIZE;
+      let worst = 0;
+      for (let y = 0; y < size; y += 1) {
+        for (let x = 0; x < size; x += 1) {
+          const u = (((x + 0.5) / size) * 2 - 1) * halfSide;
+          const v = (((y + 0.5) / size) * 2 - 1) * halfSide;
+          const radius = Math.hypot(u, v);
+          const expected = radius < 1 ? inner : profile(radius);
+          for (const c of [0, 1, 2] as const) {
+            const byte = data[(y * size + x) * 4 + c] ?? -1;
+            worst = Math.max(
+              worst,
+              Math.abs(byte - 255 * linearToSrgb(expected[c])),
+            );
+          }
+        }
+      }
+      expect(worst).toBeLessThanOrEqual(1);
+    },
+  );
+});
+
+describe("coronaProfile: Oolite's ring table at its time means", () => {
+  const lave = MEASURED.lave;
+  const biramabi = MEASURED.biramabi;
+  const laveProfile = coronaProfile(
+    lave.sun_color,
+    lave.corona_flare,
+    lave.corona_hues,
+  );
+  const biramabiProfile = coronaProfile(
+    biramabi.sun_color,
+    biramabi.corona_flare,
+    biramabi.corona_hues,
+  );
+
+  it("starts at the disc colour x 0.005 under Biramabi", () => {
+    expectRgbCloseTo(
+      scaled(biramabiProfile(1), MATERIAL_SCALE),
+      [0.252996, 0.3813404, 0.4],
+      6,
+    );
+  });
+
+  it("matches the hand values at Lave's and Biramabi's sampled radii", () => {
+    expect(lave.corona_flare).toBeCloseTo(0.028528, 6);
+    expect(lave.corona_hues).toBeCloseTo(0.621948, 6);
+    expect(biramabi.corona_flare).toBeCloseTo(0.026309, 6);
+    expect(biramabi.corona_hues).toBeCloseTo(0.948486, 6);
+    expectRgbCloseTo(
+      scaled(laveProfile(1.07607), MATERIAL_SCALE),
+      [0.17558, 0.17558, 0.17558],
+      4,
+    );
+    const ring2Mean = (1 + (8 * 0.028528) / 3) * (1 + 0.01 * 0.621948);
+    expectRgbCloseTo(
+      scaled(laveProfile(ring2Mean), MATERIAL_SCALE),
+      [0.15559, 0.15559, 0.15559],
+      4,
+    );
+    expectRgbCloseTo(
+      scaled(biramabiProfile(1.07016), MATERIAL_SCALE),
+      [0.10221, 0.17596, 0.18666],
+      4,
+    );
+  });
+
+  it("puts ring 2 at 1 + w/3 with the factor 0.74 when corona_hues is 0", () => {
+    const flare = lave.corona_flare;
+    const profile = coronaProfile(lave.sun_color, flare, 0);
+    const ring2 = 1 + (8 * flare) / 3;
+    // Lave's outer corona colour is 0.75 of white; ring 2's alpha is 0.6.
+    expectRgbCloseTo(profile(ring2), [0.333, 0.333, 0.333], 9);
+  });
+
+  it("raises a corona_flare below 0.01 to 0.01, as setRadius:andCorona: does", () => {
+    const tiny = coronaProfile(lave.sun_color, 0.0001, lave.corona_hues);
+    const floor = coronaProfile(lave.sun_color, 0.01, lave.corona_hues);
+    for (const r of [1, 1.02, 1.05, 1.079]) expect(tiny(r)).toEqual(floor(r));
+    expect(tiny(1.05)[0]).toBeGreaterThan(0);
+    expect(tiny(1.0801)).toEqual([0, 0, 0]);
+    const body = createSun(
+      { ...lave, corona_flare: 0.0001 },
+      1000,
+      lave.sun_color,
+    );
+    expect(body.coronaRadius).toBeCloseTo(1080, 9);
+  });
+
+  it("is 0 inside the disc and beyond the corona's outer radius", () => {
+    expect(biramabiProfile(0.999)).toEqual([0, 0, 0]);
+    expect(biramabiProfile(0)).toEqual([0, 0, 0]);
+    expect(biramabiProfile(1 + 8 * 0.026309 + 1e-9)).toEqual([0, 0, 0]);
+    expect(biramabiProfile(Number.NaN)).toEqual([0, 0, 0]);
+  });
+
+  it("clamps a ring colour whose green dominates (OOSunEntity.m:537-539)", () => {
+    // Pure green: blended (0.3, 1, 0.3), hue 120, saturation 0.7; the disc at
+    // saturation 0.525 is (0.475, 1, 0.475) x 80. Ring 0 is not clamped; ring
+    // 1 (factor 0.84 at corona_hues 0, alpha 0.95) takes red as its green.
+    const flare = 0.03;
+    const profile = coronaProfile([0, 1, 0], flare, 0);
+    expectRgbCloseTo(profile(1), [0.475, 1, 0.475], 9);
+    const ring1 = profile(1 + (8 * flare) / 15);
+    const grey = 0.475 * 0.84 * 0.95;
+    expectRgbCloseTo(ring1, [grey, grey, grey], 9);
+  });
+});
+
+// The corona band fit: a recorded comparison, not a gate.
+
+/** Oolite's displayed level of an HDR value, unrounded. */
+function level(hdr: Rgb): Rgb {
+  return ooliteLevelOfHdr(hdr);
+}
+
+function observed(mean: Rgb): Rgb {
+  return [
+    observedLevel(mean[0]),
+    observedLevel(mean[1]),
+    observedLevel(mean[2]),
+  ];
+}
+
+/** Bisect the derivative of a one-variable least-squares objective on [lo, hi]. */
+function minimise(
+  objective: (x: number) => number,
+  lo: number,
+  hi: number,
+): number {
+  let a = lo;
+  let b = hi;
+  for (let i = 0; i < 200; i += 1) {
+    const mid = 0.5 * (a + b);
+    const h = Math.max(1e-12, 1e-7 * (b - a));
+    if (objective(mid + h) - objective(mid - h) > 0) b = mid;
+    else a = mid;
+  }
+  const best = 0.5 * (a + b);
+  return objective(lo) <= objective(best) ? lo : best;
+}
+
+interface FitPatch {
+  readonly system: MeasuredKey;
+  readonly ring: string;
+  readonly radiusSun: number;
+  readonly sunPerPx: number;
+  readonly measured: Rgb;
+  readonly sd: Rgb;
+}
+
+function bandPatches(key: MeasuredKey): FitPatch[] {
+  // Bloom-off rows only: Oolite adds bloom before the curve.
+  const bloom = capture.source.bloomDefault === "on" ? "off" : "on";
+  const rows = capture.coronaProfile
+    .filter((row) => row.system === key && row.bloom === bloom)
+    .sort((p, q) => p.radiusPx - q.radiusPx);
+  return rows.map((row, index) => {
+    const before = rows[Math.max(0, index - 1)] ?? row;
+    const after = rows[Math.min(rows.length - 1, index + 1)] ?? row;
+    const sunPerPx =
+      after.radiusPx === before.radiusPx
+        ? 0
+        : (after.radiusSun - before.radiusSun) /
+          (after.radiusPx - before.radiusPx);
+    return {
+      system: key,
+      ring: row.ring,
+      radiusSun: row.radiusSun,
+      sunPerPx,
+      measured: observed(row.mean),
+      sd: row.sd,
+    };
+  });
+}
+
+function glareScale(key: MeasuredKey): number {
+  const reference = observed(scenePoint(key, "sun-glare-ref"));
+  const disc = sunDiscColour(MEASURED[key].sun_color);
+  const objective = (g: number): number => {
+    const predicted = level(scaled(disc, g));
+    return (
+      (predicted[0] - reference[0]) ** 2 +
+      (predicted[1] - reference[1]) ** 2 +
+      (predicted[2] - reference[2]) ** 2
+    );
+  };
+  return minimise(objective, 0, 1e-2);
+}
+
+function predictor(key: MeasuredKey, g: number): (k: number, r: number) => Rgb {
+  const system = MEASURED[key];
+  const profile = coronaProfile(
+    system.sun_color,
+    system.corona_flare,
+    system.corona_hues,
+  );
+  const glare = scaled(sunDiscColour(system.sun_color), g);
+  return (k, r) => {
+    const corona = scaled(profile(r), k * MATERIAL_SCALE);
+    return level([
+      corona[0] + glare[0],
+      corona[1] + glare[1],
+      corona[2] + glare[2],
+    ]);
+  };
+}
+
+function sumSquares(
+  patches: readonly FitPatch[],
+  predict: (patch: FitPatch, k: number) => Rgb,
+  k: number,
+): number {
+  let total = 0;
+  for (const patch of patches) {
+    const p = predict(patch, k);
+    for (const c of [0, 1, 2] as const)
+      total += (p[c] - patch.measured[c]) ** 2;
+  }
+  return total;
+}
+
+const fmt = (x: number): string => x.toFixed(3);
+const fmtRgb = (rgb: Rgb): string => rgb.map(fmt).join(",");
+
+describe("corona band fit (recorded)", () => {
+  it("fits one scale k per system and pooled, and prints each patch", () => {
+    const fitted: MeasuredKey[] = [];
+    const pooled: {
+      patch: FitPatch;
+      predict: (k: number, r: number) => Rgb;
+    }[] = [];
+    for (const key of MEASURED_KEYS) {
+      const patches = bandPatches(key);
+      if (patches.length === 0) {
+        console.log(
+          `CORONA-FIT system=${key} skipped reason=no-coronaProfile-rows`,
+        );
+        continue;
+      }
+      const g = glareScale(key);
+      const predict = predictor(key, g);
+      const k = minimise(
+        (x) =>
+          sumSquares(patches, (patch, kk) => predict(kk, patch.radiusSun), x),
+        0,
+        20,
+      );
+      console.log(
+        `CORONA-FIT system=${key} k=${k.toFixed(4)} g=${g.toExponential(4)} patches=${String(patches.length)}`,
+      );
+      for (const patch of patches) {
+        const at = predict(k, patch.radiusSun);
+        const dr = patch.sunPerPx;
+        const plus = predict(k, patch.radiusSun + dr);
+        const minus = predict(k, patch.radiusSun - dr);
+        const slope: Rgb = [
+          (plus[0] - minus[0]) / 2,
+          (plus[1] - minus[1]) / 2,
+          (plus[2] - minus[2]) / 2,
+        ];
+        const shimmerPlus = predict(k, patch.radiusSun + 0.02);
+        const shimmerMinus = predict(k, patch.radiusSun - 0.02);
+        const shimmer: Rgb = [
+          Math.abs(shimmerPlus[0] - shimmerMinus[0]) / 2,
+          Math.abs(shimmerPlus[1] - shimmerMinus[1]) / 2,
+          Math.abs(shimmerPlus[2] - shimmerMinus[2]) / 2,
+        ];
+        const residual: Rgb = [
+          patch.measured[0] - at[0],
+          patch.measured[1] - at[1],
+          patch.measured[2] - at[2],
+        ];
+        const bound: Rgb = [
+          Math.hypot(slope[0], shimmer[0]),
+          Math.hypot(slope[1], shimmer[1]),
+          Math.hypot(slope[2], shimmer[2]),
+        ];
+        const outside = [0, 1, 2].some(
+          (c) => Math.abs(residual[c as 0 | 1 | 2]) > bound[c as 0 | 1 | 2],
+        );
+        console.log(
+          `CORONA-PATCH system=${key} ring=${patch.ring} r=${patch.radiusSun.toFixed(4)} measured=${fmtRgb(patch.measured)} predicted=${fmtRgb(at)} residual=${fmtRgb(residual)} slopePerPx=${fmtRgb(slope)} shimmer=${fmtRgb(shimmer)} uncertainty=${fmtRgb(bound)} sd=${fmtRgb(patch.sd)} fits=${outside ? "no" : "yes"}`,
+        );
+        pooled.push({ patch, predict });
+      }
+      fitted.push(key);
+    }
+    const kPooled = minimise(
+      (x) => {
+        let total = 0;
+        for (const { patch, predict } of pooled) {
+          total += sumSquares([patch], (p, kk) => predict(kk, p.radiusSun), x);
+        }
+        return total;
+      },
+      0,
+      20,
+    );
+    console.log(
+      `CORONA-FIT system=pooled k=${kPooled.toFixed(4)} patches=${String(pooled.length)}`,
+    );
+
+    const withRows = MEASURED_KEYS.filter((key) =>
+      capture.coronaProfile.some((row) => row.system === key),
+    );
+    expect(fitted).toEqual(withRows);
+  });
+});

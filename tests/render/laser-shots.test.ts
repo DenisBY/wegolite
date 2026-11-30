@@ -540,22 +540,25 @@ describe("createLaserShotLayer: the material (OD-2, OD-5)", () => {
     expect(object.name).toBe("laserShots");
   });
 
-  it("is an additive, untextured ShaderMaterial with no tone mapping or fog", () => {
+  it("is an additive, untextured, tone-mapped ShaderMaterial without fog", () => {
     const material = createLaserShotLayer().root.material;
     expect(material).toBeInstanceOf(THREE.ShaderMaterial);
     expect(material.blending).toBe(THREE.AdditiveBlending);
     expect(material.transparent).toBe(true);
     expect(material.depthWrite).toBe(false);
     expect(material.depthTest).toBe(true);
-    expect(material.toneMapped).toBe(false);
+    expect(material.toneMapped).toBe(true);
     expect(material.fog).toBe(false);
   });
 
-  it("writes display values and keeps the logarithmic depth chunks", () => {
+  it("ends with the tone-mapping and colour-space chunks and keeps the logarithmic depth chunks", () => {
     const material = createLaserShotLayer().root.material;
-    expect(material.fragmentShader).toContain("logdepthbuf_fragment");
-    expect(material.fragmentShader).not.toContain("colorspace_fragment");
-    expect(material.fragmentShader).not.toContain("tonemapping_fragment");
+    const shader = material.fragmentShader;
+    const toneMap = shader.indexOf("#include <tonemapping_fragment>");
+    const colourSpace = shader.indexOf("#include <colorspace_fragment>");
+    expect(toneMap).toBeGreaterThan(shader.indexOf("gl_FragColor ="));
+    expect(colourSpace).toBeGreaterThan(toneMap);
+    expect(shader).toContain("logdepthbuf_fragment");
     expect(material.vertexShader).toContain("logdepthbuf_vertex");
   });
 
