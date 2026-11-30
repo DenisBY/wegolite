@@ -19,6 +19,7 @@
  * project constant.
  */
 
+import { linearToSrgb, srgbByteToLinear } from "./color";
 import type { Rgb } from "./lighting";
 
 /** A 3-vector in any consistent frame. */
@@ -269,3 +270,635 @@ export const DITHER_MEAN_LEVELS = 0.5;
 export function observedLevel(mean: number): number {
   return mean >= 255 ? 255 : mean - DITHER_MEAN_LEVELS;
 }
+
+/** One measured card patch: the rebuilt Oolite point and the patch's raw mean and standard deviation. */
+export interface MeasuredCardPatch {
+  readonly point: CardPoint;
+  readonly mean: Rgb;
+  readonly sd: Rgb;
+}
+
+// ---------------------------------------------------------------------------
+// The three candidate curves, scored on Oolite's own HDR input (rule 2)
+// ---------------------------------------------------------------------------
+
+/** The three output contracts ROADMAP Goal (1) compares. */
+export type OutputContractName =
+  "calibrated-ldr" | "three-aces" | "oolite-aces";
+
+/** Three r187's `ACESInputMat` (`tonemapping_pars_fragment.glsl.js`, column by column). */
+const THREE_ACES_INPUT_MAT: Mat3 = [
+  0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777,
+];
+
+/** Three r187's `ACESOutputMat`, column by column. */
+const THREE_ACES_OUTPUT_MAT: Mat3 = [
+  1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605,
+  1.07602,
+];
+
+/**
+ * Three r187's `ACESFilmicToneMapping` after its exposure scale
+ * (`tonemapping_pars_fragment.glsl.js`, read in the container): `ACESInputMat`,
+ * `RRTAndODTFit`, `ACESOutputMat`, `saturate`. The caller applies
+ * `color *= toneMappingExposure / 0.6` first. This is this module's own copy:
+ * `exposure.ts` holds another that plan 22.3-07 deletes.
+ */
+export function threeAcesFilmic(rgb: Rgb): Rgb {
+  const input = matTimesVec(THREE_ACES_INPUT_MAT, rgb);
+  const fit = (x: number): number =>
+    (x * (x + 0.0245786) - 0.000090537) /
+    (x * (0.983729 * x + 0.432951) + 0.238081);
+  const out = matTimesVec(THREE_ACES_OUTPUT_MAT, [
+    fit(input[0]),
+    fit(input[1]),
+    fit(input[2]),
+  ]);
+  return [clamp01(out[0]), clamp01(out[1]), clamp01(out[2])];
+}
+
+/** IEC 61966-2-1 sRGB encode (`color.ts`'s `linearToSrgb`) of one channel, as a level. */
+function srgbLevel(x: number): number {
+  return 255 * linearToSrgb(clamp01(x));
+}
+
+/**
+ * A candidate's displayed level (unrounded) for an HDR value, so the three
+ * curves are compared on the same input and differ only by the curve and its
+ * one parameter:
+ * - `"oolite-aces"`: `255 x ooliteEncode(ooliteAcesFilm(hdr))`, no parameter;
+ * - `"three-aces"`: Three r187's operator with `toneMappingExposure = p` (input
+ *   `hdr x p / 0.6`; p = 0.6 feeds Oolite's own input), then the sRGB encode;
+ * - `"calibrated-ldr"`: `255 x linearToSrgb(clamp01(p x hdr))`, p scaling the
+ *   whole signal, ambient included.
+ */
+export function candidateDisplayedLevel(
+  contract: OutputContractName,
+  hdr: Rgb,
+  parameter: number,
+): Rgb {
+  switch (contract) {
+    case "oolite-aces":
+      return ooliteLevelOfHdr(hdr);
+    case "three-aces": {
+      const scale = parameter / 0.6;
+      const mapped = threeAcesFilmic([
+        hdr[0] * scale,
+        hdr[1] * scale,
+        hdr[2] * scale,
+      ]);
+      return [srgbLevel(mapped[0]), srgbLevel(mapped[1]), srgbLevel(mapped[2])];
+    }
+    case "calibrated-ldr":
+      return [
+        srgbLevel(hdr[0] * parameter),
+        srgbLevel(hdr[1] * parameter),
+        srgbLevel(hdr[2] * parameter),
+      ];
+    default: {
+      const exhaustive: never = contract;
+      return exhaustive;
+    }
+  }
+}
+
+/** One candidate's score: its fitted parameter (`null` for Oolite's curve) and its level errors. */
+export interface CandidateScore {
+  readonly contract: OutputContractName;
+  readonly parameters: 0 | 1;
+  readonly parameter: number | null;
+  readonly meanAbsError: number;
+  readonly maxError: number;
+}
+
+/**
+ * The voted rule 2: the lowest mean absolute error wins, and a candidate
+ * within `tieLevels` of it with fewer free parameters takes the win (among
+ * equal parameter counts the lower error stays ahead).
+ */
+export function closestContract(
+  scores: readonly Pick<
+    CandidateScore,
+    "contract" | "parameters" | "meanAbsError"
+  >[],
+  tieLevels: number,
+): OutputContractName {
+  const sorted = [...scores].sort((a, b) => a.meanAbsError - b.meanAbsError);
+  const best = sorted[0];
+  if (best === undefined) throw new Error("closestContract: no candidates");
+  const near = sorted.filter(
+    (s) => s.meanAbsError - best.meanAbsError < tieLevels,
+  );
+  near.sort(
+    (a, b) => a.parameters - b.parameters || a.meanAbsError - b.meanAbsError,
+  );
+  return (near[0] ?? best).contract;
+}
+
+/** The voted tie margin of rule 2, in levels. */
+export const CANDIDATE_TIE_LEVELS = 1.0;
+
+interface Errors {
+  readonly meanAbsError: number;
+  readonly maxError: number;
+}
+
+/** Mean and maximum absolute level error, channel by channel, of shown levels against observed levels. */
+function levelErrors(
+  observed: readonly Rgb[],
+  shown: (index: number) => Rgb,
+): Errors {
+  let sum = 0;
+  let max = 0;
+  let count = 0;
+  observed.forEach((obs, index) => {
+    const level = shown(index);
+    for (const c of [0, 1, 2] as const) {
+      const error = Math.abs(obs[c] - level[c]);
+      sum += error;
+      if (error > max) max = error;
+      count += 1;
+    }
+  });
+  return { meanAbsError: count === 0 ? 0 : sum / count, maxError: max };
+}
+
+/**
+ * The parameter of a one-parameter curve that minimises the mean absolute
+ * error (the same norm rule 2 ranks by): a 2,001-point log grid over
+ * [0.01, 100], then a golden-section search inside the best grid interval to
+ * 1e-6 relative. Deterministic.
+ */
+function fitParameter(errorAt: (p: number) => number): number {
+  const points = 2001;
+  const grid = (i: number): number => Math.pow(10, -2 + (4 * i) / (points - 1));
+  let bestIndex = 0;
+  let bestError = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < points; i += 1) {
+    const error = errorAt(grid(i));
+    if (error < bestError) {
+      bestError = error;
+      bestIndex = i;
+    }
+  }
+  let lo = grid(Math.max(0, bestIndex - 1));
+  let hi = grid(Math.min(points - 1, bestIndex + 1));
+  const ratio = (Math.sqrt(5) - 1) / 2;
+  let x1 = hi - ratio * (hi - lo);
+  let x2 = lo + ratio * (hi - lo);
+  let f1 = errorAt(x1);
+  let f2 = errorAt(x2);
+  while (hi - lo > 1e-6 * hi) {
+    if (f1 <= f2) {
+      hi = x2;
+      x2 = x1;
+      f2 = f1;
+      x1 = hi - ratio * (hi - lo);
+      f1 = errorAt(x1);
+    } else {
+      lo = x1;
+      x1 = x2;
+      f1 = f2;
+      x2 = lo + ratio * (hi - lo);
+      f2 = errorAt(x2);
+    }
+  }
+  const refined = (lo + hi) / 2;
+  return errorAt(refined) <= bestError ? refined : grid(bestIndex);
+}
+
+/**
+ * Rule 2: scores the three curves on `ooliteHdr` of every patch (computed
+ * once), against the observed level of rule 1 (`mean - 0.5`, 255 saturated).
+ * The calibrated LDR and Three's ACES fit their parameter by the mean absolute
+ * error; Oolite's curve has none, so its score is the model's own validation
+ * residual and the winner follows from O1 holding.
+ */
+export function scoreCandidates(patches: readonly MeasuredCardPatch[]): {
+  readonly candidates: readonly CandidateScore[];
+  readonly winner: OutputContractName;
+} {
+  const hdr = patches.map((patch) => ooliteHdr(patch.point));
+  const observed = patches.map((patch): Rgb => [
+    observedLevel(patch.mean[0]),
+    observedLevel(patch.mean[1]),
+    observedLevel(patch.mean[2]),
+  ]);
+  const errorsFor = (contract: OutputContractName, p: number): Errors =>
+    levelErrors(observed, (i) =>
+      candidateDisplayedLevel(contract, hdr[i] ?? [0, 0, 0], p),
+    );
+  const fitted = (
+    contract: "calibrated-ldr" | "three-aces",
+  ): CandidateScore => {
+    const p = fitParameter((q) => errorsFor(contract, q).meanAbsError);
+    return { contract, parameters: 1, parameter: p, ...errorsFor(contract, p) };
+  };
+  const candidates: CandidateScore[] = [
+    fitted("calibrated-ldr"),
+    fitted("three-aces"),
+    {
+      contract: "oolite-aces",
+      parameters: 0,
+      parameter: null,
+      ...errorsFor("oolite-aces", 0),
+    },
+  ];
+  return {
+    candidates,
+    winner: closestContract(candidates, CANDIDATE_TIE_LEVELS),
+  };
+}
+
+/**
+ * The contract the voted rule 2 elects on the capture (plan 22.3-05 SUMMARY,
+ * "Decision record"; the test recomputes it from the fixture).
+ */
+export const MEASURED_CLOSEST_CONTRACT: OutputContractName = "oolite-aces";
+
+// ---------------------------------------------------------------------------
+// The gap of Wegolite's own equations (recorded, never fitted)
+// ---------------------------------------------------------------------------
+
+/** A form of Wegolite's equations: the card's `MeshLambertMaterial`, the hulls' physical material, or the shipped contract. */
+export type GapForm = "card" | "hull" | "shipped";
+
+/** Which of Wegolite's differences is applied: both, the sRGB decode only (Oren-Nayar kept), or the BRDF only (pow 2.2 kept). */
+export type GapPart = "both" | "decode" | "brdf";
+
+/**
+ * The sun intensity and ambient of the contract shipped before Phase 22.3.
+ * Frozen: the contract shipped before Phase 22.3; never import from
+ * exposure.ts. 24.25 is the rounded value of today's expression
+ * `pi x srgbToLinear(190/255) / (srgbByteToLinear(87) x 0.7)`, 24.2473, at
+ * most 0.03 level apart.
+ */
+const SHIPPED_SUN_INTENSITY = 24.25;
+const SHIPPED_AMBIENT_INTENSITY = Math.PI * 0.1;
+
+/**
+ * Three r187's `F_Schlick(f0, f90, dotVH)` (`common.glsl.js`, the Epic
+ * variant `exp2((-5.55473 dotVH - 6.98316) dotVH)`), with the converter's
+ * dielectric `f0` 0.04 (`metallicFactor: 0`) and `f90` 1.
+ */
+function threeFresnel(l: Vec3, e: Vec3): number {
+  const h = normalise([l[0] + e[0], l[1] + e[1], l[2] + e[2]]);
+  const dotVH = clamp01(dot(e, h));
+  const fresnel = Math.pow(2, (-5.55473 * dotVH - 6.98316) * dotVH);
+  return 0.04 * (1 - fresnel) + fresnel;
+}
+
+function normalise(v: Vec3): Vec3 {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  return length === 0
+    ? [0, 0, 0]
+    : [v[0] / length, v[1] / length, v[2] / length];
+}
+
+/**
+ * The displayed level of a card point under one form and part of Wegolite's
+ * equations, through Oolite's own curve (so only the equations differ):
+ * `albedo x (kD x sunDiffuse x 3.75 x diffuse + ambient) x 2.484`, where
+ * - the decode is `srgbByteToLinear(byte)` (Wegolite's IEC curve) unless the
+ *   part is `"brdf"`, which keeps Oolite's `pow(byte / 255, 2.2)`;
+ * - the diffuse is `max(NdotL, 0)` (Three's Lambert) unless the part is
+ *   `"decode"`, which keeps Oolite's Oren-Nayar;
+ * - `kD` is 1 for the card form (plan 22.3-14's `MeshLambertMaterial`, plain
+ *   `BRDF_Lambert`) and `1 - F_Schlick(0.04, 1, dotVH)` for the hull form
+ *   (`RE_Direct_Physical`'s `(1 - F)` on the direct diffuse,
+ *   `lights_physical_pars_fragment.glsl.js` about line 622). The physical
+ *   material's ambient factor `(1 - singleScattering - multiScattering)`
+ *   (about lines 626-650, a few percent) is named and not modelled.
+ *
+ * The `"shipped"` form is today's contract on the card, no fit:
+ * `255 x linearToSrgb(clamp01(srgbByteToLinear(byte) x (24.25 x max(NdotL, 0) + pi x 0.1) / pi))`.
+ */
+export function wegoliteLevel(
+  form: "card" | "hull",
+  part: GapPart,
+  point: CardPoint,
+): Rgb;
+export function wegoliteLevel(
+  form: "shipped",
+  part: "both",
+  point: CardPoint,
+): Rgb;
+export function wegoliteLevel(
+  form: GapForm,
+  part: GapPart,
+  point: CardPoint,
+): Rgb {
+  const srgbAlbedo: Rgb = [
+    srgbByteToLinear(point.bytes[0]),
+    srgbByteToLinear(point.bytes[1]),
+    srgbByteToLinear(point.bytes[2]),
+  ];
+  const lambert = Math.max(0, dot(point.normal, point.light));
+  if (form === "shipped") {
+    const light =
+      (SHIPPED_SUN_INTENSITY * lambert + SHIPPED_AMBIENT_INTENSITY) / Math.PI;
+    return [
+      srgbLevel(srgbAlbedo[0] * light),
+      srgbLevel(srgbAlbedo[1] * light),
+      srgbLevel(srgbAlbedo[2] * light),
+    ];
+  }
+  const albedo = part === "brdf" ? ooliteAlbedo(point) : srgbAlbedo;
+  const diffuse =
+    part === "decode"
+      ? orenNayarDiffuse(point.light, point.eye, point.normal, point.gloss)
+      : lambert;
+  const kD =
+    form === "hull" && part !== "decode"
+      ? 1 - threeFresnel(point.light, point.eye)
+      : 1;
+  const channel = (i: 0 | 1 | 2): number =>
+    albedo[i] *
+    (kD * point.sunDiffuse[i] * LIGHT_SOURCE_RADIANCE * diffuse +
+      point.ambient[i]) *
+    PRE_EXPOSURE;
+  return ooliteLevelOfHdr([channel(0), channel(1), channel(2)]);
+}
+
+/** Mean and maximum level error of one gap row against the capture. */
+export interface GapRow {
+  readonly meanLevels: number;
+  readonly maxLevels: number;
+}
+
+/**
+ * The gap of Wegolite's own equations against Oolite's card (review round 2):
+ * the card and hull forms, each whole and split into the decode-only and the
+ * BRDF-only part, and the shipped calibrated-LDR row, as level errors against
+ * the observed levels of rule 1. Recorded as FIDELITY E-228 and E-243 by plan
+ * 22.3-07; never folded into a candidate's parameter.
+ */
+export function wegoliteEquationGap(patches: readonly MeasuredCardPatch[]): {
+  readonly card: Readonly<Record<GapPart, GapRow>>;
+  readonly hull: Readonly<Record<GapPart, GapRow>>;
+  readonly shipped: { readonly both: GapRow };
+} {
+  const observed = patches.map((patch): Rgb => [
+    observedLevel(patch.mean[0]),
+    observedLevel(patch.mean[1]),
+    observedLevel(patch.mean[2]),
+  ]);
+  const row = (shown: (point: CardPoint) => Rgb): GapRow => {
+    const errors = levelErrors(observed, (i) => {
+      const patch = patches[i];
+      if (patch === undefined) throw new Error("wegoliteEquationGap: index");
+      return shown(patch.point);
+    });
+    return { meanLevels: errors.meanAbsError, maxLevels: errors.maxError };
+  };
+  const rows = (form: "card" | "hull"): Record<GapPart, GapRow> => ({
+    both: row((p) => wegoliteLevel(form, "both", p)),
+    decode: row((p) => wegoliteLevel(form, "decode", p)),
+    brdf: row((p) => wegoliteLevel(form, "brdf", p)),
+  });
+  return {
+    card: rows("card"),
+    hull: rows("hull"),
+    shipped: { both: row((p) => wegoliteLevel("shipped", "both", p)) },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The specular card (Section 5, rule 3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Oolite's `CalcSpecularGGX` (`oolite-default-shader.fragment:276-298`)
+ * without its Fresnel factor, line by line. `isotropicNDFFiltering` is the
+ * identity on the flat card: the normal's screen derivatives are 0, so it
+ * returns `sqrt(roughness^2)`. `pi` is Oolite's 3.14159.
+ */
+export function ggxSpecular(
+  l: Vec3,
+  n: Vec3,
+  h: Vec3,
+  v: Vec3,
+  gloss: number,
+): number {
+  const ndotl = clamp01(dot(n, l));
+  const roughness = Math.sqrt(Math.pow(clamp01(1 - gloss), 2));
+  const alpha = roughness * roughness;
+  const ndoth = clamp01(dot(n, h));
+  const ndotv = clamp01(dot(n, v));
+  const alphaSqr = alpha * alpha;
+  const pi = 3.14159;
+  const denom = ndoth * ndoth * (alphaSqr - 1) + 1;
+  const distribution = alphaSqr / (pi * denom * denom);
+  const alphaPrime = roughness + 1;
+  const k = (alphaPrime * alphaPrime) / 8;
+  const g1vNL = ndotl / (ndotl * (1 - k) + k);
+  const g1vNV = ndotv / (ndotv * (1 - k) + k);
+  const visibility = g1vNL * g1vNV;
+  return (
+    (distribution * visibility * ndotl) / Math.max(4 * ndotl * ndotv, 0.001)
+  );
+}
+
+/**
+ * The white-specular card's lobe strength in HDR per unit light colour:
+ * `ggxSpecular x 3.75 x 2.484` (`LIGHTSRC_RADIANCE_SPECULAR`, `:497`, and the
+ * pre-exposure, `:509`). The white specular colour makes Fresnel 1 and so
+ * `kD = 0`: the lobe patch has no diffuse term.
+ */
+export function ooliteLobeStrength(
+  l: Vec3,
+  n: Vec3,
+  v: Vec3,
+  gloss: number,
+): number {
+  const h = normalise([l[0] + v[0], l[1] + v[1], l[2] + v[2]]);
+  return ggxSpecular(l, n, h, v, gloss) * LIGHT_SOURCE_RADIANCE * PRE_EXPOSURE;
+}
+
+/** A lobe patch of the white-specular card: its lobe strength, the ambient light and the tile's albedo under it, and its raw mean and sd. */
+export interface LobePatch {
+  readonly pose: string;
+  readonly strength: number;
+  readonly ambient: Rgb;
+  readonly albedo: Rgb;
+  readonly mean: Rgb;
+  readonly sd: Rgb;
+}
+
+/**
+ * Oolite's displayed level of a lobe under a light tint: `(strength x tint +
+ * ambient x albedo x 2.484)` through `ACESFilm` and the encode, no fitted
+ * strength. `tint` is the sun's specular colour for Oolite's lobe, or its
+ * diffuse colour for the S1 lobe (one-colour light).
+ */
+export function lobeLevel(
+  patch: Pick<LobePatch, "strength" | "ambient" | "albedo">,
+  tint: Rgb,
+): Rgb {
+  const channel = (i: 0 | 1 | 2): number =>
+    patch.strength * tint[i] +
+    patch.ambient[i] * patch.albedo[i] * PRE_EXPOSURE;
+  return ooliteLevelOfHdr([channel(0), channel(1), channel(2)]);
+}
+
+/** The highest observed level a lobe patch may read on every channel to count as unsaturated (rule 3). */
+export const LOBE_UNSATURATED_MAX_LEVEL = 240;
+
+/** Rule 3's empty set: no lobe patch is unsaturated, so the metric is undefined and nothing is decided. */
+export class NoUnsaturatedLobePatchError extends Error {
+  constructor() {
+    super(
+      "no bloom-off lobe patch has every channel at most 240: the specular tint metric is undefined",
+    );
+    this.name = "NoUnsaturatedLobePatchError";
+  }
+}
+
+function maxChannelDifference(a: Rgb, b: Rgb): number {
+  return Math.max(
+    Math.abs(a[0] - b[0]),
+    Math.abs(a[1] - b[1]),
+    Math.abs(a[2] - b[2]),
+  );
+}
+
+/**
+ * Rule 3's metric: over every lobe patch whose observed level is at most 240
+ * on every channel, the largest per-channel level difference between Oolite's
+ * lobe (tint = the sun's specular colour) and the S1 lobe (tint = its diffuse
+ * colour), with the patch it occurs at (ties to the earlier patch) and the
+ * brightest such patch's value beside it.
+ *
+ * Measured on Oolite's GGX lobe at Fresnel 1; Wegolite draws Three's GGX at
+ * F0 0.04, a different BRDF, so the number bounds the colour-only difference,
+ * not the on-screen specular error.
+ */
+export function specularTintError(
+  patches: readonly LobePatch[],
+  light: { readonly diffuse: Rgb; readonly specular: Rgb },
+): {
+  readonly errorLevels: number;
+  readonly atPose: string;
+  readonly brightestLevels: number;
+  readonly brightestPose: string;
+} {
+  const unsaturated = patches.filter((p) =>
+    p.mean.every((m) => observedLevel(m) <= LOBE_UNSATURATED_MAX_LEVEL),
+  );
+  const first = unsaturated[0];
+  if (first === undefined) throw new NoUnsaturatedLobePatchError();
+  const difference = (p: LobePatch): number =>
+    maxChannelDifference(
+      lobeLevel(p, light.specular),
+      lobeLevel(p, light.diffuse),
+    );
+  let worst = first;
+  let brightest = first;
+  for (const patch of unsaturated) {
+    if (difference(patch) > difference(worst)) worst = patch;
+    if (patch.strength > brightest.strength) brightest = patch;
+  }
+  return {
+    errorLevels: difference(worst),
+    atPose: worst.pose,
+    brightestLevels: difference(brightest),
+    brightestPose: brightest.pose,
+  };
+}
+
+/** Rule 3's pose-independent ratio: the largest per-channel ratio of the sun's diffuse to its specular colour. */
+export function specularTintRatio(light: {
+  readonly diffuse: Rgb;
+  readonly specular: Rgb;
+}): number {
+  return Math.max(
+    light.diffuse[0] / light.specular[0],
+    light.diffuse[1] / light.specular[1],
+    light.diffuse[2] / light.specular[2],
+  );
+}
+
+/**
+ * The voted counter to rule 3 (fable and opus): the validated lobe model
+ * swept continuously, so the three sampled offsets cannot hide the peak of the
+ * tint error. Two sweeps at the fixture's pose (the light at `acos(ndotl)`
+ * from the normal, the view in the light's plane):
+ * - mirror offsets 0 to 80 degrees in 1-degree steps, restricted to offsets
+ *   where Oolite's lobe reads at most 240 on every channel (fable);
+ * - lobe strength from 0 to the 0-degree offset's strength in steps of 0.005,
+ *   no cap (opus).
+ */
+export function specularSweep(input: {
+  readonly light: { readonly diffuse: Rgb; readonly specular: Rgb };
+  readonly ndotl: number;
+  readonly gloss: number;
+  readonly ambient: Rgb;
+  readonly albedo: Rgb;
+}): {
+  readonly offsetMaxLevels: number;
+  readonly offsetAtDeg: number;
+  readonly strengthMaxLevels: number;
+  readonly strengthAt: number;
+} {
+  const { light, ndotl, gloss, ambient, albedo } = input;
+  const n: Vec3 = [0, 0, 1];
+  const thetaL = Math.acos(Math.min(1, ndotl));
+  const l: Vec3 = [Math.sin(thetaL), 0, Math.cos(thetaL)];
+  const strengthAtOffset = (offsetDeg: number): number => {
+    const thetaV = (offsetDeg * Math.PI) / 180 - thetaL;
+    return ooliteLobeStrength(
+      l,
+      n,
+      [Math.sin(thetaV), 0, Math.cos(thetaV)],
+      gloss,
+    );
+  };
+  const difference = (strength: number): { diff: number; oolite: Rgb } => {
+    const patch = { strength, ambient, albedo };
+    const oolite = lobeLevel(patch, light.specular);
+    return {
+      diff: maxChannelDifference(oolite, lobeLevel(patch, light.diffuse)),
+      oolite,
+    };
+  };
+  let offsetMaxLevels = 0;
+  let offsetAtDeg = Number.NaN;
+  for (let offset = 0; offset <= 80; offset += 1) {
+    const { diff, oolite } = difference(strengthAtOffset(offset));
+    if (oolite.some((level) => level > LOBE_UNSATURATED_MAX_LEVEL)) continue;
+    if (diff > offsetMaxLevels) {
+      offsetMaxLevels = diff;
+      offsetAtDeg = offset;
+    }
+  }
+  const peak = strengthAtOffset(0);
+  let strengthMaxLevels = 0;
+  let strengthAt = 0;
+  for (let step = 0; step * 0.005 <= peak; step += 1) {
+    const { diff } = difference(step * 0.005);
+    if (diff > strengthMaxLevels) {
+      strengthMaxLevels = diff;
+      strengthAt = step * 0.005;
+    }
+  }
+  return { offsetMaxLevels, offsetAtDeg, strengthMaxLevels, strengthAt };
+}
+
+/**
+ * Rule 3's measured tint error, in levels: the largest difference over
+ * Biramabi's unsaturated bloom-off lobe patches (spec-60; the test recomputes
+ * it from the fixture). Measured on Oolite's GGX lobe at Fresnel 1, so it
+ * bounds the colour-only difference of Wegolite's F0 0.04 lobe, not the
+ * on-screen specular error.
+ */
+export const SPECULAR_TINT_ERROR_LEVELS = 28.434;
+
+/** Rule 3's pose-independent ratio for Biramabi: the largest per-channel diffuse / specular (red; the test recomputes it). */
+export const SPECULAR_TINT_RATIO = 1.62;
+
+/**
+ * The specular decision. The error is above rule 3's 10 levels, so the three
+ * models chose in a second vote: S2, the specular tint hook, 3 of 3 (plan
+ * 22.3-05 SUMMARY, "The specular decision"). Plan 22.3-10 takes its S2 branch.
+ */
+export const SPECULAR_TINT_DECISION: "S1" | "S2" = "S2";

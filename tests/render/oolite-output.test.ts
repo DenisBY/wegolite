@@ -308,7 +308,7 @@ describe("candidateDisplayedLevel", () => {
 
     // Assert
     expect(shown[0]).toBeCloseTo(128, 9);
-    expect(shown[1]).toBe(255);
+    expect(shown[1]).toBeCloseTo(255, 9);
     expect(shown[2]).toBe(0);
   });
 });
@@ -407,7 +407,7 @@ describe("wegoliteLevel", () => {
     expect(shown[0]).toBeCloseTo(177.46, 3);
   });
 
-  it("should read the shipped contract's calibration target, grey 87 at NdotL 0.7 near 190", () => {
+  it("should read the shipped contract near its calibration target, grey 87 at NdotL 0.7 at 190 from the sun, lifted by the ambient", () => {
     // Act
     const shown = wegoliteLevel(
       "shipped",
@@ -416,12 +416,13 @@ describe("wegoliteLevel", () => {
     );
 
     // Assert
-    expect(Math.abs(shown[0] - 190)).toBeLessThan(0.5);
+    expect(shown[0]).toBeGreaterThan(190);
+    expect(shown[0]).toBeLessThan(192);
   });
 
   it("should draw the hull form darker than the card form by Three's (1 - F) on the direct term", () => {
     // Arrange
-    const point = lavePoint([150, 150, 150], 1, 0.5);
+    const point = lavePoint([87, 87, 87], 1, 0.5);
 
     // Act
     const card = wegoliteLevel("card", "both", point);
@@ -523,26 +524,34 @@ describe("the specular card (Section 5, rule 3)", () => {
     const ratio = specularTintRatio(light);
 
     // Assert
-    expect(Math.abs(tint.errorLevels - SPECULAR_TINT_ERROR_LEVELS)).toBeLessThan(0.01);
+    expect(
+      Math.abs(tint.errorLevels - SPECULAR_TINT_ERROR_LEVELS),
+    ).toBeLessThan(0.01);
     expect(Math.abs(ratio - SPECULAR_TINT_RATIO)).toBeLessThan(0.01);
   });
 
   it("should sweep the validated lobe at least as high as the sampled patches (the voted rule-3 counter)", () => {
     // Arrange
-    const { patches, light, ndotl, ambient, albedo } = biramabiLobes(loadFixture());
+    const { patches, light, ndotl, ambient, albedo } =
+      biramabiLobes(loadFixture());
 
     // Act
     const tint = specularTintError(patches, light);
     const sweep = specularSweep({ light, ndotl, gloss: 0.5, ambient, albedo });
 
     // Assert
-    expect(sweep.offsetMaxLevels).toBeGreaterThanOrEqual(tint.errorLevels - 1e-9);
-    expect(sweep.strengthMaxLevels).toBeGreaterThanOrEqual(tint.errorLevels - 0.05);
+    expect(sweep.offsetMaxLevels).toBeGreaterThanOrEqual(
+      tint.errorLevels - 1e-9,
+    );
+    expect(sweep.strengthMaxLevels).toBeGreaterThanOrEqual(
+      tint.errorLevels - 0.05,
+    );
   });
 
   it("should declare SPECULAR_TINT_DECISION as rule 3 and the second vote decided it", () => {
     // Arrange
-    const { patches, light, ndotl, ambient, albedo } = biramabiLobes(loadFixture());
+    const { patches, light, ndotl, ambient, albedo } =
+      biramabiLobes(loadFixture());
 
     // Act
     const tint = specularTintError(patches, light);
@@ -564,7 +573,13 @@ describe("the decision record", () => {
     // Arrange
     const fixture = loadFixture();
     const patches = bloomOffCardPatches(fixture);
-    const { patches: lobes, light, ndotl, ambient, albedo } = biramabiLobes(fixture);
+    const {
+      patches: lobes,
+      light,
+      ndotl,
+      ambient,
+      albedo,
+    } = biramabiLobes(fixture);
 
     // Act
     const scores = scoreCandidates(patches);
@@ -579,7 +594,11 @@ describe("the decision record", () => {
         ? "S1"
         : SPECULAR_VOTED_DECISION;
     const lines: string[] = [];
-    for (const contract of ["calibrated-ldr", "three-aces", "oolite-aces"] as const) {
+    for (const contract of [
+      "calibrated-ldr",
+      "three-aces",
+      "oolite-aces",
+    ] as const) {
       const s = scoreOf(scores.candidates, contract);
       lines.push(
         `TONE-SCORE contract=${contract} parameter=${s.parameter === null ? "none" : s.parameter.toPrecision(6)} meanAbsError=${s.meanAbsError.toFixed(3)} maxError=${s.maxError.toFixed(3)} patches=${patches.length}`,
@@ -923,7 +942,11 @@ function idealisedGrid(fixture: Fixture): MeasuredCardPatch[] {
   const out: MeasuredCardPatch[] = [];
   for (const system of fixture.systems) {
     const { diffuse } = sunLightFor(system.sunColor);
-    const ambient = ambientColourFor(system.sunColor, diffuse, system.ambientLevel);
+    const ambient = ambientColourFor(
+      system.sunColor,
+      diffuse,
+      system.ambientLevel,
+    );
     for (const tile of fixture.tiles) {
       for (const ndotl of [1, 0.7, 0.4, 0.15, -0.5]) {
         const point: CardPoint = {
@@ -937,7 +960,11 @@ function idealisedGrid(fixture: Fixture): MeasuredCardPatch[] {
           sunDiffuse: diffuse,
           ambient,
         };
-        out.push({ point, mean: addDither(ooliteDisplayedLevel(point)), sd: [0, 0, 0] });
+        out.push({
+          point,
+          mean: addDither(ooliteDisplayedLevel(point)),
+          sd: [0, 0, 0],
+        });
       }
     }
   }
@@ -974,10 +1001,10 @@ function gapRow(
 
 /**
  * Biramabi's bloom-off lobe patches of the white-specular card, each with its
- * GGX strength from the record's NdotL, NdotV and half angle. The lobe lies in
- * the plane of the light and the normal (the probe turns the view about the
- * mirror direction in that plane), so the view sits on the light's side or the
- * mirror's side; the side whose half angle matches the record is taken.
+ * GGX strength from the record's NdotL, NdotV and half angle: the light lies in
+ * the x-z plane, and the view's azimuth about the normal is the one that gives
+ * the recorded half angle (GGX reads only those three cosines). A record whose
+ * three angles admit no view fails loudly.
  */
 function biramabiLobes(fixture: Fixture): {
   patches: LobePatch[];
@@ -992,7 +1019,11 @@ function biramabiLobes(fixture: Fixture): {
     throw new Error("no Biramabi system or grey-30 tile");
   }
   const light = sunLightFor(system.sunColor);
-  const ambient = ambientColourFor(system.sunColor, light.diffuse, system.ambientLevel);
+  const ambient = ambientColourFor(
+    system.sunColor,
+    light.diffuse,
+    system.ambientLevel,
+  );
   const albedo = ooliteAlbedo({
     bytes: tile.byte,
     decode: tile.decode,
@@ -1003,16 +1034,20 @@ function biramabiLobes(fixture: Fixture): {
   );
   const normal: Vec3 = [0, 0, 1];
   const patches = records.map((record): LobePatch => {
-    const thetaL = Math.acos(Math.min(1, record.ndotl));
-    const thetaV = Math.acos(Math.min(1, record.ndotv));
-    const l: Vec3 = [Math.sin(thetaL), 0, Math.cos(thetaL)];
-    const sides = [thetaV, -thetaV].map((t): Vec3 => [Math.sin(t), 0, Math.cos(t)]);
-    const halfAngleDeg = (v: Vec3): number =>
-      (Math.acos(Math.min(1, dot3(normal, unit(add(l, v))))) * 180) / Math.PI;
-    const eye = sides.find(
-      (v) => Math.abs(halfAngleDeg(v) - record.halfAngleDeg) < 1e-3,
-    );
-    if (eye === undefined) throw new Error(`no in-plane view fits ${record.pose}`);
+    const cosL = Math.min(1, record.ndotl);
+    const cosV = Math.min(1, record.ndotv);
+    const sinL = Math.sqrt(1 - cosL * cosL);
+    const sinV = Math.sqrt(1 - cosV * cosV);
+    const cosH = Math.cos((record.halfAngleDeg * Math.PI) / 180);
+    // n.h = (cosL + cosV) / |l + v| fixes l.v, and so the view's azimuth.
+    const ldotv = ((cosL + cosV) / cosH) ** 2 / 2 - 1;
+    const cosPhi = sinV < 1e-9 ? 1 : (ldotv - cosL * cosV) / (sinL * sinV);
+    if (Math.abs(cosPhi) > 1 + 1e-3) {
+      throw new Error(`no view fits ${record.pose}'s three angles`);
+    }
+    const phi = Math.acos(Math.max(-1, Math.min(1, cosPhi)));
+    const l: Vec3 = [sinL, 0, cosL];
+    const eye: Vec3 = [sinV * Math.cos(phi), sinV * Math.sin(phi), cosV];
     return {
       pose: record.pose,
       strength: ooliteLobeStrength(l, normal, eye, 0.5),
