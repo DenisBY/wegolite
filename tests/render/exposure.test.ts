@@ -17,6 +17,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  DISPLAY_EMISSIVE_SCALE,
   DISPLAY_SUN_INTENSITY,
   OOLITE_LIGHT_RADIANCE,
   OOLITE_PREEXPOSURE,
@@ -50,6 +51,12 @@ describe("the sun intensity is one closed form", () => {
   it("is pi x Oolite's radiance 3.75 x its pre-exposure 2.484", () => {
     expect(DISPLAY_SUN_INTENSITY).toBeCloseTo(Math.PI * 3.75 * 2.484, 12);
     expect(DISPLAY_SUN_INTENSITY).toBeCloseTo(29.26394, 5);
+  });
+});
+
+describe("the emissive scale is Oolite's pre-exposure", () => {
+  it("equals 2.484, the factor Oolite applies to the whole fragment", () => {
+    expect(Math.abs(DISPLAY_EMISSIVE_SCALE - 2.484)).toBeLessThanOrEqual(1e-12);
   });
 });
 

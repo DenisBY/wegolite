@@ -32,7 +32,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The scene is now tone-mapped the way Oolite does it, with Oolite's own
   filmic curve: bright surfaces roll off smoothly instead of clipping to white,
   dark faces are darker, and the stars look a little dimmer, as in the
-  original.
+  original. Lit windows and engine glows keep Oolite's brightness under the new
+  curve on every hull, and the stations, the Cobra, the buoys and the ships and
+  debris not drawn from a shared texture atlas now also take Oolite's own glow
+  colours.
 - The lit windows and engine glows of NPC ships now take Oolite's glow colours
   (each part's own emission colour, warm on the hull and cool on the engines of
   ships such as the Viper and the Moray) instead of plain white.

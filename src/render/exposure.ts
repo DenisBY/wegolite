@@ -95,6 +95,19 @@ export const DISPLAY_SUN_INTENSITY =
   Math.PI * OOLITE_LIGHT_RADIANCE * OOLITE_PREEXPOSURE;
 
 /**
+ * The emissive scale: Oolite's pre-exposure on every hull's emission.
+ *
+ * Oolite adds the emission colour times the emission map into `totalColor`
+ * (`oolite-default-shader.fragment:383-395`) and multiplies the whole fragment
+ * by `MULITPLIER_PREEXPOSURE` (`:509`), the emission included. Three adds
+ * `emissive x emissiveIntensity` (times the map) to the outgoing light before
+ * the tone map, so the scale belongs on the intensity. The asset cache applies
+ * it once to every loaded material (`applyEmissiveContract`), through
+ * `src/render/emissive.ts`.
+ */
+export const DISPLAY_EMISSIVE_SCALE = OOLITE_PREEXPOSURE;
+
+/**
  * The ambient light intensity that reproduces Oolite's `AMBIENT_LIGHT *
  * ambientColor` term.
  *
