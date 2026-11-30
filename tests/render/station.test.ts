@@ -29,9 +29,16 @@ import { STATION_KINDS, stationRecord } from "../../src/content/stations.js";
 import type { StationKind } from "../../src/content/stations.js";
 import type { System } from "../../src/content/types.js";
 import { createAssetCache } from "../../src/render/asset-cache.js";
-import { createStation } from "../../src/render/bodies/station.js";
+import {
+  cloneMaterials,
+  createStation,
+} from "../../src/render/bodies/station.js";
 import type { StationBody } from "../../src/render/bodies/station.js";
-import { isMesh } from "../../src/render/mesh.js";
+import { isMesh, meshMaterials } from "../../src/render/mesh.js";
+import {
+  applySpecularTintHook,
+  specularTintOnBeforeCompile,
+} from "../../src/render/specular-tint.js";
 import { axisAngle, mul } from "../../src/sim/math.js";
 import { deriveSystemLayout } from "../../src/sim/world/layout.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
@@ -408,6 +415,31 @@ describe("the authored Coriolis emissive", () => {
         `${name} blue`,
       ).toBeCloseTo((authored[2] ?? 0) * 2.484, 6);
     }
+  });
+});
+
+describe("cloneMaterials and the specular tint hook (Phase 22.3, S2)", () => {
+  it("re-hooks a clone of a hooked material, which r187's Material.copy leaves unhooked", () => {
+    // Arrange: a hooked source, the state the asset cache leaves a hull in.
+    // `Material.copy` copies `userData` but not `onBeforeCompile`, so a skip
+    // keyed on a copied flag would leave this clone untinted.
+    const source = new THREE.MeshStandardMaterial();
+    applySpecularTintHook(source);
+    source.userData.hooked = true;
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), source));
+
+    // Act
+    cloneMaterials(root);
+
+    // Assert
+    const [mesh] = root.children;
+    if (mesh === undefined || !isMesh(mesh)) throw new Error("no mesh");
+    const [clone] = meshMaterials(mesh);
+    expect(clone).not.toBe(source);
+    expect(clone?.userData.hooked).toBe(true);
+    expect(clone?.onBeforeCompile).toBe(specularTintOnBeforeCompile);
+    expect(clone?.customProgramCacheKey()).toBe("wegolite-specular-tint-v1");
   });
 });
 

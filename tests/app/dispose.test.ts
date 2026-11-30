@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSceneManager } from "../../src/app/scene-manager.js";
 import type { SceneManager } from "../../src/app/scene-manager.js";
@@ -59,6 +59,11 @@ import { sceneLightingFor } from "../../src/render/lighting.js";
 import type { Rgb } from "../../src/render/lighting.js";
 import { isMesh, materialList, meshMaterials } from "../../src/render/mesh.js";
 import { createMenuScene } from "../../src/render/menu-scene.js";
+import {
+  SUN_SPECULAR_TINT,
+  setSunSpecularTint,
+  specularTintOnBeforeCompile,
+} from "../../src/render/specular-tint.js";
 import {
   assembleSystemScene,
   createDisposer,
@@ -229,6 +234,17 @@ function expectColourClose(
   expect(Math.abs(colour.r - expected[0])).toBeLessThanOrEqual(tolerance);
   expect(Math.abs(colour.g - expected[1])).toBeLessThanOrEqual(tolerance);
   expect(Math.abs(colour.b - expected[2])).toBeLessThanOrEqual(tolerance);
+}
+
+/** A vector's components against a linear RGB triple. */
+function expectVectorClose(
+  vector: THREE.Vector3,
+  expected: Rgb,
+  tolerance: number,
+): void {
+  expect(Math.abs(vector.x - expected[0])).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(vector.y - expected[1])).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(vector.z - expected[2])).toBeLessThanOrEqual(tolerance);
 }
 
 interface CanvasStub {
@@ -652,9 +668,16 @@ describe("SystemScene owns only what it created", () => {
       });
 
       // One contract, one light of each kind: a second directional would be a
-      // second exposure scale for some body in the scene (T-3-33).
+      // second exposure scale for some body in the scene (T-3-33). No other
+      // light of any kind: the specular tint hook is right only while the sun
+      // is the one direct light a hooked hull sees (S2 condition).
       expect(directional).toHaveLength(1);
       expect(ambient).toHaveLength(1);
+      const lights: THREE.Light[] = [];
+      scene.scene.traverse((object) => {
+        if (object instanceof THREE.Light) lights.push(object);
+      });
+      expect(lights).toHaveLength(2);
       const [sun] = directional;
       const [sky] = ambient;
       if (sun === undefined || sky === undefined) throw new Error("no lights");
@@ -666,6 +689,91 @@ describe("SystemScene owns only what it created", () => {
       scene.dispose();
     });
   }
+
+  describe("the shared specular tint (Phase 22.3, S2)", () => {
+    afterEach(() => {
+      setSunSpecularTint([1, 1, 1]);
+    });
+
+    function sceneAt(id: number): ReturnType<typeof createSystemScene> {
+      const record = galaxyZeroSystem(id);
+      return createSystemScene(
+        deriveSystemLayout(record, stationSpecOf(record.station)),
+        guardCache(
+          syntheticCobra().gltf,
+          syntheticCoriolis().gltf,
+          syntheticBuoy().gltf,
+        ),
+        record,
+        { sun: () => fakeSun().body },
+      );
+    }
+
+    it("follows the installed system: Biramabi's ratio, then Lave's white", () => {
+      // Biramabi: specular (0.446591, 0.821313, 0.875693) over diffuse
+      // (0.723296, 0.910657, 0.937846), per channel.
+      const biramabi = sceneAt(228);
+      expectVectorClose(
+        SUN_SPECULAR_TINT.value,
+        [0.61744, 0.90189, 0.93373],
+        1e-5,
+      );
+
+      const lave = sceneAt(7);
+      expectVectorClose(SUN_SPECULAR_TINT.value, [1, 1, 1], 1e-12);
+
+      biramabi.dispose();
+      lave.dispose();
+    });
+  });
+
+  it("hooks every hull material, cached and cloned, to the one shared tint (S2 condition)", async () => {
+    // Through the real cache's one load path, as the session builds a scene:
+    // the cache hooks the loaded materials (NPC ships and debris draw those
+    // uncloned), and `cloneMaterials` re-hooks every clone the scene draws.
+    const coriolis = syntheticCoriolis();
+    const cobra = syntheticCobra();
+    const buoy = syntheticBuoy();
+    const cache = createAssetCache(
+      "/",
+      loaderFor(cobra.gltf, coriolis.gltf, buoy.gltf),
+    );
+    await cache.preload();
+    const scene = createSystemScene(layout, cache, system, {
+      sun: () => fakeSun().body,
+    });
+
+    const hulls: THREE.MeshStandardMaterial[] = [];
+    scene.scene.traverse((object) => {
+      if (!isMesh(object)) return;
+      for (const material of meshMaterials(object)) {
+        if (material instanceof THREE.MeshStandardMaterial)
+          hulls.push(material);
+      }
+    });
+    const cached = [coriolis.material, cobra.material, buoy.material];
+
+    // The station's four nodes, the Cobra and the two buoys, all clones.
+    expect(hulls.length).toBeGreaterThanOrEqual(7);
+    for (const material of hulls) expect(cached).not.toContain(material);
+    for (const material of [...hulls, ...cached]) {
+      expect(material.onBeforeCompile).toBe(specularTintOnBeforeCompile);
+      expect(material.customProgramCacheKey()).toBe(
+        "wegolite-specular-tint-v1",
+      );
+      const shader = {
+        fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+        vertexShader: THREE.ShaderLib.physical.vertexShader,
+        uniforms: {},
+      };
+      specularTintOnBeforeCompile(shader);
+      expect(shader.uniforms).toHaveProperty(
+        "uSunSpecularTint",
+        SUN_SPECULAR_TINT,
+      );
+    }
+    scene.dispose();
+  });
 
   it("frees scene resources once and never a cached GLB resource", () => {
     const {
