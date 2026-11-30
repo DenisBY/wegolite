@@ -43,3 +43,13 @@ planet's or a large ship's shadow").
    `tests/guards/entity-shadows-tripwire.test.ts`, guards this todo once it lands.
 4. Change FIDELITY E-237 to `faithful` or record what remains different, and measure a shadowed hull
    against the reference container (numbers only).
+
+## The direct-vision sun glare (plan 22.3-16, E-245)
+
+Oolite's direct-vision glare also tests sunlit, visible ships at the viewpoint before it draws
+(`PlayerEntity.m:2282-2295`, `CollisionRegion.m:387-494`: ships at 0.9 x their radius with the
+inside-box case, the player's own hull excluded in the internal views). Wegolite tests the planet and
+the sunlit main station through the shared occlusion primitive in `src/render/shadow.ts`
+(`shadowAtPointOcclusion`, moved there from `src/render/bodies/sun-glare.ts` by plan 22.3-12). Port
+the other ships', buoys' and debris' occluders, and the station's own shading by them, through the
+same primitive when entity shadows are ported, and correct FIDELITY E-245.
