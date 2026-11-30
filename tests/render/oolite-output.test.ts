@@ -1331,8 +1331,8 @@ function laveSceneLevel(fixture: Fixture, point: string): Rgb {
  * most quad colour (`generateNebulaQuads`; a cluster's quads share a
  * direction, `SHUFFLE` 3.3e-6, `src/render/bodies/nebulae.ts:65`), each quad
  * at its colour times the texture's peak 1 and Oolite's gain 1 (Oolite adds
- * the quads into its HDR frame; Wegolite's `NEBULA_DISPLAY_GAIN` 3 is a
- * display-space stand-in, `nebulae.ts:95`).
+ * the quads into its HDR frame; Wegolite's `NEBULA_DISPLAY_GAIN` was a
+ * display-space stand-in of 3 until plan 22.3-08 re-derived it to Oolite's 1).
  */
 function laveNebulaLayers(): Rgb[] {
   const quads = generateNebulaQuads(LAVE.skyNBlurs, LAVE.randomSeed);

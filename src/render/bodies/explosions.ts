@@ -60,12 +60,17 @@
  * (`OOParticleSystem.m:124-134` `DrawQuadForView`), so the unit quad is scaled
  * by `2 * size`. Every quad takes the camera's orientation (Oolite's shared
  * billboard, `OOParticleSystem.m:176-193`). Blending is additive with source
- * alpha, Oolite's `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` (`:148`); the particle
- * texture is an alpha mask (`kOOTextureAlphaMask`, `OOExplosionCloudEntity.m:
- * 90-94`), so it is bound as the material's `alphaMap`. Oolite's colours are
- * display values blended in display space: the instance colour carries
- * `clamp(c) * alpha` decoded to linear light (`srgbToLinear`), so the
- * renderer's sRGB output encode lands exactly on Oolite's display value.
+ * alpha, Oolite's `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` (`:148`), into Oolite's
+ * HDR frame, which its final pass tone-maps once. The particle texture is a
+ * coverage mask (`kOOTextureAlphaMask`, `OOExplosionCloudEntity.m:90-94`)
+ * that Oolite multiplies into the alpha, so the light added is colour x alpha
+ * x mask. Here that product reaches the tone map in RGB (rule P,
+ * `exposure.ts`): the instance colour carries Oolite's raw `c * alpha`, the
+ * mask is the material's `map` (greyscale, no alpha channel, so the output
+ * alpha stays 1), and the materials are tone-mapped. The colour keeps
+ * Oolite's values above 1, which its `brightness` multiplier leaves unclamped
+ * (`OOExplosionCloudEntity.m:151-153`); a non-finite or negative component
+ * becomes 0.
  *
  * Camera-relative like every body (`sync.ts`, `npc-ships.ts`): the explosion's
  * world origin is kept in float64 and the camera is subtracted in float64
@@ -99,7 +104,6 @@ import * as THREE from "three";
 import { fnv1a32 } from "../../sim/hash.js";
 import { createSeededRandom } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
-import { srgbToLinear } from "../color.js";
 
 /**
  * One explosion setting: structurally the compiled `ExplosionRecord` minus its
@@ -334,10 +338,9 @@ function finiteOr0(n: number | undefined): number {
   return n !== undefined && Number.isFinite(n) ? n : 0;
 }
 
-function clamp01(value: number): number {
-  if (value <= 0) return 0;
-  if (value >= 1) return 1;
-  return value;
+/** `value` when it is finite and positive, else 0: Oolite's raw colour, guarded. */
+function nonNegative(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 function finiteSettings(s: ExplosionSettings): boolean {
@@ -445,8 +448,9 @@ export function createExplosionLayer(
     color: 0xffffff,
     transparent: true,
     blending: THREE.AdditiveBlending,
+    opacity: 1,
     depthWrite: false,
-    toneMapped: false,
+    toneMapped: true,
     fog: false,
   });
   const cloud = new THREE.InstancedMesh(
@@ -470,8 +474,9 @@ export function createExplosionLayer(
     color: 0xffffff,
     transparent: true,
     blending: THREE.AdditiveBlending,
+    opacity: 1,
     depthWrite: false,
-    toneMapped: false,
+    toneMapped: true,
     fog: false,
   });
   const flash = new THREE.InstancedMesh(
@@ -502,7 +507,7 @@ export function createExplosionLayer(
 
   function loadOnce(file: string): THREE.Texture {
     const texture = loadTexture(`${baseUrl}textures/${file}`);
-    // An alpha mask: the raw stored value, no colour-space decode.
+    // A coverage mask: the raw stored value, no colour-space decode.
     texture.colorSpace = THREE.NoColorSpace;
     textures.push(texture);
     return texture;
@@ -538,9 +543,9 @@ export function createExplosionLayer(
       if (cloudTexture === undefined) {
         // The first explosion: both textures, once each.
         cloudTexture = loadOnce(settings.texture);
-        cloudMaterial.alphaMap = cloudTexture;
+        cloudMaterial.map = cloudTexture;
         cloudMaterial.needsUpdate = true;
-        flashMaterial.alphaMap = loadOnce(FLASH_TEXTURE);
+        flashMaterial.map = loadOnce(FLASH_TEXTURE);
         flashMaterial.needsUpdate = true;
       }
 
@@ -711,7 +716,8 @@ export function createExplosionLayer(
             (t < fadeIn
               ? t / fadeIn
               : (FLASH_DURATION - t) / (FLASH_DURATION - fadeIn));
-          const white = srgbToLinear(clamp01(flashAlpha));
+          // Oolite's white (1, 1, 1) x alpha (`OOFlashEffectEntity.m:57, 90, 108`).
+          const white = nonNegative(flashAlpha);
           flashColours[flashLive * 3] = white;
           flashColours[flashLive * 3 + 1] = white;
           flashColours[flashLive * 3 + 2] = white;
@@ -752,9 +758,9 @@ export function createExplosionLayer(
           if (white[slot] !== 1) {
             sequentialFade(rgb, primary, secondary, tertiary, rate, t);
           }
-          colours[live * 3] = srgbToLinear(clamp01(rgb[0] ?? 0) * alpha);
-          colours[live * 3 + 1] = srgbToLinear(clamp01(rgb[1] ?? 0) * alpha);
-          colours[live * 3 + 2] = srgbToLinear(clamp01(rgb[2] ?? 0) * alpha);
+          colours[live * 3] = nonNegative(rgb[0] ?? 0) * alpha;
+          colours[live * 3 + 1] = nonNegative(rgb[1] ?? 0) * alpha;
+          colours[live * 3 + 2] = nonNegative(rgb[2] ?? 0) * alpha;
           live += 1;
         }
       }
