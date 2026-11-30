@@ -403,7 +403,10 @@ describe("coronaProfile: Oolite's ring table at its time means", () => {
   });
 });
 
-// The corona band fit: a recorded comparison, not a gate.
+// The corona band fit against the capture. A gate since debug session
+// sun-corona-dimmer-than-oolite (decision D2, three-model consensus,
+// 2026-11-30); plan 22.3-08 had recorded it only, while the fixture's on-axis
+// radii made the fitted k read 2.2 to 3.4.
 
 /** Oolite's displayed level of an HDR value, unrounded. */
 function level(hdr: Rgb): Rgb {
@@ -482,6 +485,27 @@ function normalise(v: Vec3): Vec3 {
 }
 
 /**
+ * The radius `rho`, in sun radii, of the Oolite ring seen at the angle whose
+ * tangent is `t` from the eye-to-sun line, the eye `d` sun radii from the
+ * sun's centre: the smaller root of `t (d^2 - rho^2) = rho d`.
+ */
+function ringRadiusOfTangent(t: number, d: number): number {
+  if (!(t > 0)) return 0;
+  return (d * (Math.sqrt(1 + 4 * t * t) - 1)) / (2 * t);
+}
+
+/**
+ * Plan 22.3-01's ON-AXIS reading of a pixel distance from the sun's projected
+ * centre (`radiusPx / focalPx` taken as the tangent), which is how the
+ * fixture's `coronaProfile[].radiusSun` was derived. Valid only for a sun on
+ * the view axis; the capture's sun is 200 px off it, so this is not the ring
+ * radius of a patch (`ringRadiusAt` is).
+ */
+function onAxisRingRadius(pose: SunClosePose, radiusPx: number): number {
+  return ringRadiusOfTangent(radiusPx / pose.focalPx, pose.distanceRadii);
+}
+
+/**
  * The ring radius, in sun radii, that Oolite draws at a screen point (window
  * pixels, continuous) of a `sun-close` shot; below 1 the point is on the disc.
  *
@@ -512,11 +536,7 @@ function ringRadiusAt(pose: SunClosePose, x: number, y: number): number {
     sun[2] * point[0] - sun[0] * point[2],
     sun[0] * point[1] - sun[1] * point[0],
   );
-  const t = sin / cos;
-  if (!(t > 0)) return 0;
-  const d = pose.distanceRadii;
-  // The smaller root of t (d^2 - rho^2) = rho d.
-  return (d * (Math.sqrt(1 + 4 * t * t) - 1)) / (2 * t);
+  return ringRadiusOfTangent(sin / cos, pose.distanceRadii);
 }
 
 /**
@@ -550,7 +570,13 @@ interface FitPatch {
   readonly ring: string;
   /** The ring radius at the rectangle's centre. */
   readonly radiusSun: number;
-  /** The fixture's on-axis reading, printed for comparison only. */
+  /**
+   * The fixture's `radiusSun`, kept as the record of what plan 22.3-01's
+   * reader computed (decision D3): the ON-AXIS reading of `radiusPx`
+   * (`onAxisRingRadius`), 4 to 5 % above the patch's true ring radius because
+   * the capture's sun is off axis. Printed as `fixtureR` for comparison only;
+   * never use it as a ring radius.
+   */
   readonly fixtureRadiusSun: number;
   readonly pixels: readonly number[];
   readonly pixelsOut: readonly number[];
@@ -653,69 +679,210 @@ function sumSquares(
 const fmt = (x: number): string => x.toFixed(3);
 const fmtRgb = (rgb: Rgb): string => rgb.map(fmt).join(",");
 
-describe("corona band fit (recorded)", () => {
-  it("fits one scale k per system and pooled, and prints each patch", () => {
-    const fitted: MeasuredKey[] = [];
-    const pooled: {
-      patch: FitPatch;
-      predict: (k: number, radii: readonly number[], drift?: number) => Rgb;
-    }[] = [];
+/** The five band patches plan 22.3-01 read per system and pass, ring 1 to ring 3 outward. */
+const BAND_RINGS = ["ring1", "ring1-2", "ring2", "ring2-3", "ring3"] as const;
+
+/** The range each system's fitted k must lie in; k = 1 is Oolite's 80 x 0.005. */
+const K_PER_SYSTEM = { min: 0.85, max: 1.15 } as const;
+
+/** The range the k fitted over all twenty patches must lie in. */
+const K_POOLED = { min: 0.93, max: 1.07 } as const;
+
+/** A patch channel's residual may reach its uncertainty, or this many levels where that is smaller. */
+const RESIDUAL_FLOOR_LEVELS = 1;
+
+/** The largest RMS residual, in levels, over a system's unsaturated patches and channels. */
+const RMS_LIMIT_LEVELS = 4;
+
+/** The lowest level a patch on the disc may read on any channel. */
+const SATURATED_MIN_LEVEL = 254;
+
+type Predict = ReturnType<typeof predictor>;
+
+function rgbOf(value: (c: 0 | 1 | 2) => number): Rgb {
+  return [value(0), value(1), value(2)];
+}
+
+interface PatchResult {
+  readonly patch: FitPatch;
+  /** Every pixel of the patch lies inside ring 0, on the opaque disc. */
+  readonly onDisc: boolean;
+  /** The predicted patch mean at the system's fitted k. */
+  readonly predicted: Rgb;
+  /** The predicted patch mean at k = 1 (Oolite's own scale). */
+  readonly atOolite: Rgb;
+  /** Measured minus predicted, per channel, at the fitted k. */
+  readonly residual: Rgb;
+  /** Half the change for a one-pixel move of the patch, radially. */
+  readonly slopePerPx: Rgb;
+  /** Half the change for Oolite's radius noise of 2 % of the sun's radius. */
+  readonly shimmer: Rgb;
+  /** `slopePerPx` and `shimmer` in quadrature. */
+  readonly uncertainty: Rgb;
+}
+
+interface SystemFit {
+  readonly k: number;
+  /** The disc-coloured glare scale read from the system's glare reference. */
+  readonly glare: number;
+  readonly predict: Predict;
+  readonly patches: readonly PatchResult[];
+  /** RMS residual over the channels of the patches off the disc, in levels. */
+  readonly rms: number;
+}
+
+function fitSystem(key: MeasuredKey): SystemFit {
+  const patches = bandPatches(key);
+  const glare = glareScale(key);
+  const predict = predictor(key, glare);
+  const k = minimise(
+    (x) => sumSquares(patches, (patch, kk) => predict(kk, patch.pixels), x),
+    0,
+    20,
+  );
+  const results = patches.map((patch): PatchResult => {
+    const predicted = predict(k, patch.pixels);
+    const plus = predict(k, patch.pixelsOut);
+    const minus = predict(k, patch.pixelsIn);
+    const shimmerPlus = predict(k, patch.pixels, 0.02);
+    const shimmerMinus = predict(k, patch.pixels, -0.02);
+    const slopePerPx = rgbOf((c) => (plus[c] - minus[c]) / 2);
+    const shimmer = rgbOf(
+      (c) => Math.abs(shimmerPlus[c] - shimmerMinus[c]) / 2,
+    );
+    return {
+      patch,
+      onDisc: patch.pixels.every((radius) => radius < 1),
+      predicted,
+      atOolite: predict(1, patch.pixels),
+      residual: rgbOf((c) => patch.measured[c] - predicted[c]),
+      slopePerPx,
+      shimmer,
+      uncertainty: rgbOf((c) => Math.hypot(slopePerPx[c], shimmer[c])),
+    };
+  });
+  const offDisc = results
+    .filter((result) => !result.onDisc)
+    .flatMap((result) => [...result.residual]);
+  const rms = Math.sqrt(
+    offDisc.reduce((sum, value) => sum + value * value, 0) / offDisc.length,
+  );
+  return { k, glare, predict, patches: results, rms };
+}
+
+const systemFits = new Map<MeasuredKey, SystemFit>();
+
+function systemFit(key: MeasuredKey): SystemFit {
+  const cached = systemFits.get(key);
+  if (cached !== undefined) return cached;
+  const fit = fitSystem(key);
+  systemFits.set(key, fit);
+  return fit;
+}
+
+function withinBound(result: PatchResult, c: 0 | 1 | 2): boolean {
+  return (
+    Math.abs(result.residual[c]) <=
+    Math.max(result.uncertainty[c], RESIDUAL_FLOOR_LEVELS)
+  );
+}
+
+function printFit(key: MeasuredKey, fit: SystemFit): void {
+  console.log(
+    `CORONA-FIT system=${key} k=${fit.k.toFixed(4)} g=${fit.glare.toExponential(4)} patches=${String(fit.patches.length)} rmsOffDisc=${fit.rms.toFixed(3)}`,
+  );
+  for (const result of fit.patches) {
+    const { patch } = result;
+    const fits = ([0, 1, 2] as const).every((c) => withinBound(result, c));
+    // `fixtureR` is the fixture's on-axis `radiusSun`, printed beside the
+    // true ring radius `r` for comparison only (decision D3): it is not a
+    // ring radius and no prediction reads it.
+    console.log(
+      `CORONA-PATCH system=${key} ring=${patch.ring} r=${patch.radiusSun.toFixed(4)} fixtureR=${patch.fixtureRadiusSun.toFixed(4)} onDisc=${String(result.onDisc)} measured=${fmtRgb(patch.measured)} predicted=${fmtRgb(result.predicted)} atK1=${fmtRgb(result.atOolite)} residual=${fmtRgb(result.residual)} slopePerPx=${fmtRgb(result.slopePerPx)} shimmer=${fmtRgb(result.shimmer)} uncertainty=${fmtRgb(result.uncertainty)} sd=${fmtRgb(patch.sd)} fits=${fits ? "yes" : "no"}`,
+    );
+  }
+}
+
+describe("corona band fit against the capture (gated, decision D2)", () => {
+  // What the gate guards: Wegolite's `coronaProfile` (Oolite's ring table at
+  // its time means), the corona's material scale 80 x 0.005, the tone-map
+  // model (`ooliteLevelOfHdr` and the dither) and the compiled content values
+  // (`sun_color`, `corona_flare`, `corona_hues`), replayed at each patch
+  // pixel through Oolite's eye-facing billboard geometry and the capture's
+  // logged pose. It does not guard the rendered corona plane: the profile is
+  // evaluated here directly, so the plane's orientation is the job of "the
+  // corona faces the eye" above, and its missing close-range ring geometry
+  // (rings pulled toward the eye by r^2/d, the disc fan; FIDELITY E-230) is
+  // held by the todo behind tests/guards/sun-proximity-tripwire.test.ts.
+  //
+  // The ring1 patches lie wholly inside ring 0, on the opaque disc, so their
+  // prediction is the saturated disc whatever k is: they check that the disc
+  // saturates on both sides and carry no information about k.
+  //
+  // What the capture cannot show: at their true ring radii the outermost
+  // patches ("ring3") lie between rings 2 and 3, so ring 3 and the band out to
+  // ring 4 are not measured; a doubled ring-3 alpha still passes (RMS at most
+  // 2.7 levels). A 10 % change of the alpha factor or a ring-2 alpha of 0.5
+  // fails.
+
+  it("has the five bloom-off band patches in every measured system, twenty in all", () => {
+    let total = 0;
     for (const key of MEASURED_KEYS) {
-      const patches = bandPatches(key);
-      if (patches.length === 0) {
-        console.log(
-          `CORONA-FIT system=${key} skipped reason=no-coronaProfile-rows`,
-        );
-        continue;
-      }
-      const g = glareScale(key);
-      const predict = predictor(key, g);
-      const k = minimise(
-        (x) => sumSquares(patches, (patch, kk) => predict(kk, patch.pixels), x),
-        0,
-        20,
-      );
-      console.log(
-        `CORONA-FIT system=${key} k=${k.toFixed(4)} g=${g.toExponential(4)} patches=${String(patches.length)}`,
-      );
-      for (const patch of patches) {
-        const at = predict(k, patch.pixels);
-        const atOolite = predict(1, patch.pixels);
-        const plus = predict(k, patch.pixelsOut);
-        const minus = predict(k, patch.pixelsIn);
-        const slope: Rgb = [
-          (plus[0] - minus[0]) / 2,
-          (plus[1] - minus[1]) / 2,
-          (plus[2] - minus[2]) / 2,
-        ];
-        const shimmerPlus = predict(k, patch.pixels, 0.02);
-        const shimmerMinus = predict(k, patch.pixels, -0.02);
-        const shimmer: Rgb = [
-          Math.abs(shimmerPlus[0] - shimmerMinus[0]) / 2,
-          Math.abs(shimmerPlus[1] - shimmerMinus[1]) / 2,
-          Math.abs(shimmerPlus[2] - shimmerMinus[2]) / 2,
-        ];
-        const residual: Rgb = [
-          patch.measured[0] - at[0],
-          patch.measured[1] - at[1],
-          patch.measured[2] - at[2],
-        ];
-        const bound: Rgb = [
-          Math.hypot(slope[0], shimmer[0]),
-          Math.hypot(slope[1], shimmer[1]),
-          Math.hypot(slope[2], shimmer[2]),
-        ];
-        const outside = [0, 1, 2].some(
-          (c) => Math.abs(residual[c as 0 | 1 | 2]) > bound[c as 0 | 1 | 2],
-        );
-        console.log(
-          `CORONA-PATCH system=${key} ring=${patch.ring} r=${patch.radiusSun.toFixed(4)} fixtureR=${patch.fixtureRadiusSun.toFixed(4)} measured=${fmtRgb(patch.measured)} predicted=${fmtRgb(at)} atK1=${fmtRgb(atOolite)} residual=${fmtRgb(residual)} slopePerPx=${fmtRgb(slope)} shimmer=${fmtRgb(shimmer)} uncertainty=${fmtRgb(bound)} sd=${fmtRgb(patch.sd)} fits=${outside ? "no" : "yes"}`,
-        );
-        pooled.push({ patch, predict });
-      }
-      fitted.push(key);
+      const rings = bandPatches(key).map((patch) => patch.ring);
+      expect(rings, key).toEqual([...BAND_RINGS]);
+      total += rings.length;
     }
-    const kPooled = minimise(
+    expect(total).toBe(20);
+  });
+
+  it.each(MEASURED_KEYS)(
+    "%s: one k in [0.85, 1.15] puts every patch channel within max(uncertainty, 1 level), RMS off the disc at most 4 levels",
+    (key) => {
+      const fit = systemFit(key);
+      printFit(key, fit);
+      expect(fit.patches).toHaveLength(BAND_RINGS.length);
+      expect(fit.k).toBeGreaterThanOrEqual(K_PER_SYSTEM.min);
+      expect(fit.k).toBeLessThanOrEqual(K_PER_SYSTEM.max);
+      for (const result of fit.patches) {
+        for (const c of [0, 1, 2] as const) {
+          expect(
+            Math.abs(result.residual[c]),
+            `${key} ${result.patch.ring} channel ${String(c)}`,
+          ).toBeLessThanOrEqual(
+            Math.max(result.uncertainty[c], RESIDUAL_FLOOR_LEVELS),
+          );
+        }
+      }
+      expect(fit.rms).toBeLessThanOrEqual(RMS_LIMIT_LEVELS);
+    },
+  );
+
+  it.each(MEASURED_KEYS)(
+    "%s: only the ring1 patch lies on the disc, read at 254 or more and predicted at 255",
+    (key) => {
+      const onDisc = systemFit(key).patches.filter((result) => result.onDisc);
+      expect(onDisc.map((result) => result.patch.ring)).toEqual(["ring1"]);
+      for (const result of onDisc) {
+        for (const c of [0, 1, 2] as const) {
+          expect(result.patch.measured[c]).toBeGreaterThanOrEqual(
+            SATURATED_MIN_LEVEL,
+          );
+          expect(result.predicted[c]).toBe(255);
+        }
+      }
+    },
+  );
+
+  it("fits the twenty patches pooled at one k in [0.93, 1.07]", () => {
+    const pooled = MEASURED_KEYS.flatMap((key) => {
+      const fit = systemFit(key);
+      return fit.patches.map((result) => ({
+        patch: result.patch,
+        predict: fit.predict,
+      }));
+    });
+    expect(pooled).toHaveLength(20);
+    const k = minimise(
       (x) => {
         let total = 0;
         for (const { patch, predict } of pooled) {
@@ -727,12 +894,32 @@ describe("corona band fit (recorded)", () => {
       20,
     );
     console.log(
-      `CORONA-FIT system=pooled k=${kPooled.toFixed(4)} patches=${String(pooled.length)}`,
+      `CORONA-FIT system=pooled k=${k.toFixed(4)} patches=${String(pooled.length)}`,
     );
+    expect(k).toBeGreaterThanOrEqual(K_POOLED.min);
+    expect(k).toBeLessThanOrEqual(K_POOLED.max);
+  });
 
-    const withRows = MEASURED_KEYS.filter((key) =>
-      capture.coronaProfile.some((row) => row.system === key),
-    );
-    expect(fitted).toEqual(withRows);
+  it("finds the fixture's radiusSun to be the on-axis reading of its radiusPx, not the ring radius (decision D3)", () => {
+    // The fixture keeps plan 22.3-01's on-axis numbers as the record of what
+    // its reader computed. If this fails, someone changed the field: keep it
+    // on-axis, and read ring radii through `ringRadiusAt` instead. The
+    // reader's projection constants differ from this replay's in the fifth
+    // digit (every `radiusPx` is about 0.003 px short, up to 2.2e-5 in the
+    // radius), far below the 4 to 5 % by which the on-axis reading misses the
+    // true ring radius, so 1e-4 still tells the two apart.
+    let rows = 0;
+    for (const key of MEASURED_KEYS) {
+      for (const row of capture.coronaProfile.filter((r) => r.system === key)) {
+        const pose = sunClosePose(key, row.pass);
+        const at = `${key} ${row.ring} pass ${row.pass}`;
+        expect(
+          Math.abs(onAxisRingRadius(pose, row.radiusPx) - row.radiusSun),
+          at,
+        ).toBeLessThan(1e-4);
+        rows += 1;
+      }
+    }
+    expect(rows).toBe(2 * 20);
   });
 });

@@ -720,6 +720,17 @@ radii out at 40 radii), which stays at the dither floor in both passes, so they 
   card).
 - **Dither.** Oolite's final pass adds `random() / 255` (`oolite-final.fragment:851`), a mean of half a
   level; the fixture keeps the raw means, and the model in plan 22.3-05 removes the offset.
+- **On-axis corona fields (decision D3, 2026-11-30).** For the `sun-close` shot the reader converted
+  between pixels and sun radii with the ON-AXIS projection `f rho d / (d^2 - rho^2)` about the sun's
+  projected centre: `coronaProfile[].radiusSun` (the ring radii it aimed at) and `radiusPx`,
+  `scene[sun-corona].geometry.radiusSun`, `sunClose.limbPxPredicted` and `sunClose.bandSpanPx`. The
+  shot's sun is 200 px (9.67 deg) right of the window centre, and Oolite draws the disc and rings on a
+  billboard facing the eye (`OOMatrixForBillboard`, `OOSunEntity.m:243`), which perspective stretches
+  on the outward side, where all five patches lie: each patch's true ring radius is 4 to 5 % smaller
+  than its `radiusSun` (Lave's "ring2" lies at 1.025, not 1.076). The fields stay unchanged as the
+  record of what the reader computed; do not use them as ring radii. A replay takes, per pixel, the
+  angle between the rays through the pixel and through the sun's centre (`ringRadiusAt` in
+  `tests/render/sun.test.ts`, debug session `sun-corona-dimmer-than-oolite`).
 
 ### Result
 
@@ -739,8 +750,11 @@ Bloom-off means (pass 2), raw (dither included):
 - **Sun disc at 40 radii.** Oolite draws the disc there as a bright ring with a dark centre (the
   bloom-off centre reads 9 levels); at 7 radii it is a solid saturated disc. The `sun-disc` point keeps
   the 40-radii reading the plan names; `sun-disc-close` adds the 7-radii centre.
-- **Corona.** At 7 radii the disc and its inner corona saturate out to 181 px against a geometric limb of
-  171.2 px, so the limb cannot be measured from the shot; the projection is the one the card confirms.
+- **Corona.** At 7 radii the saturated disc ends 181 px right of the sun's projected centre against the
+  on-axis limb of 171.2 px. Plan 22.3-01 read the difference as a saturated inner corona; the debug
+  session `sun-corona-dimmer-than-oolite` (2026-11-30) found it is perspective: Oolite's disc is a flat
+  fan out to ring 0 on the eye-facing billboard, which at the shot's 9.67 deg off axis projects to
+  180.6 px on the outward side and 171.9 px on the inward side, as the screenshot reads (181 and 172.5).
 - **Specular card (Biramabi).** At 40 degrees incidence the lobe saturates at 0 and 20 degrees from the
   mirror direction and reads unsaturated at 40, 60 and 80 degrees.
 

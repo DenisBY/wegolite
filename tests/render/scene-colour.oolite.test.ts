@@ -91,7 +91,17 @@ const Session = z
     records: z.record(z.string(), MeasuredNumber),
     /** The probe's GLARE lines: the filter read, set to 1 for sun-close, restored. */
     glareLog: z.array(z.string().startsWith("GLARE ")).optional(),
-    /** Per pass: the sun-close camera distance, limb and corona band in pixels. */
+    /**
+     * Per pass: the sun-close camera distance, limb and corona band in pixels.
+     * `limbPxPredicted` (`f d / (d^2 - 1)`) and `bandSpanPx` (ring 4 less the
+     * limb) are ON-AXIS projections, kept as the record of what plan
+     * 22.3-01's reader computed (decision D3, debug session
+     * sun-corona-dimmer-than-oolite): the shot's sun is 200 px right of the
+     * window centre, where Oolite's eye-facing billboard is stretched, so the
+     * measured 181 px against the predicted 171.183 px is that perspective,
+     * not a saturated inner corona. Do not read ring radii from them;
+     * `tests/render/sun.test.ts` (`ringRadiusAt`) does it from the pose.
+     */
     sunClose: z
       .array(
         z.record(z.string(), z.union([z.string(), z.array(MeasuredNumber)])),
@@ -195,6 +205,20 @@ const ScenePoint = z
   })
   .strict();
 
+/**
+ * A 5 x 5 patch of the sun-close corona band. `radiusSun` is the ring radius
+ * plan 22.3-01's reader aimed at (Oolite's ring radii without their radius
+ * noise, 1 + w/15, 1 + w/3 and 1 + w/1.5 with w = 8 x corona_flare, and the
+ * midpoints between them) and `radiusPx` its ON-AXIS projection
+ * `f rho d / (d^2 - rho^2)` from the sun's projected centre; the
+ * `sun-corona` scene point's `geometry.radiusSun` is the same reading. The
+ * shot's sun is 200 px off the view axis, so the patch's true ring radius is
+ * 4 to 5 % smaller (Lave's "ring2" lies at 1.025, not 1.076). The fields stay
+ * as the record of what the reader computed (decision D3, debug session
+ * sun-corona-dimmer-than-oolite); never use `radiusSun` as a ring radius.
+ * `tests/render/sun.test.ts` takes each pixel's ring radius from the pose
+ * (`ringRadiusAt`) and checks that `radiusSun` stays the on-axis reading.
+ */
 const CoronaPatch = z
   .object({
     system: SystemKey,
@@ -509,6 +533,9 @@ describe("scene-colour Oolite capture", () => {
           (c) => c.system === system && c.pass === pass,
         );
         expect(rings, `${system} pass ${pass}`).toHaveLength(5);
+        // The on-axis `radiusSun` (see `CoronaPatch`) orders the patches as
+        // their true ring radii do, since all five lie on one ray from the
+        // sun's centre; it does not give those radii.
         const radii = rings.map((c) => Number(c.radiusSun));
         expect(radii).toEqual([...radii].sort((a, b) => a - b));
       }
