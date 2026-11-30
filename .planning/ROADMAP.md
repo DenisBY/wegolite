@@ -454,7 +454,7 @@ Plans:
 - [ ] 22.3-06-PLAN.md — Wave 2: each station's flashers drawn in one instanced draw, tone-mapped with Oolite's raw tint, wave, fade and view offset, valid on either output route, observed per kind through the probe, measured inside the budget against PLAN_BASE; E-214 amended (WORLD-26)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 22.3-07-PLAN.md — Wave 3: Oolite's ACESFilm with highlightsFixLMT and pow(1/2.2) as the custom tone map (one chunk for both output routes); DISPLAY_SUN_INTENSITY = pi x 3.75 x 2.484; emission on the 2.484 pre-exposure for every loaded hull, traffic and debris included, guarded; the calibration card read equal to Node; the calibrated-LDR helpers and tripwire replaced; the decision, the starfield and the hull diffuse term (the Coriolis 1.34 times) recorded (WORLD-22)
+- [ ] 22.3-07-PLAN.md — Wave 3: Oolite's ACESFilm with highlightsFixLMT and pow(1/2.2) as the custom tone map (one chunk for both output routes); DISPLAY_SUN_INTENSITY = pi x 3.75 x 2.484; Oolite's emission tint baked into the merged NPC atlases at content-build time (owner decision 2026-11-30) and emission on the 2.484 pre-exposure for every loaded hull through one hull-neutral helper, traffic and debris included, guarded; the calibration card read equal to Node; the calibrated-LDR helpers and tripwire replaced; the decision, the starfield and the hull diffuse term (the Coriolis 1.34 times) recorded (WORLD-22)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 22.3-08-PLAN.md — Wave 4: the sun disc, corona, nebulae, explosions and lasers (toneMapped:false) decided onto the contract under rule P with Oolite's values; the corona built from Oolite's ring radii and colours as data and compared at ring 2; E-230 to E-233 with pinned excerpts (WORLD-22)
@@ -466,7 +466,7 @@ Plans:
 - [ ] 22.3-09-PLAN.md — Wave 6: the buoy flashers onto the contract, so no material bypasses the tone-map function (guarded: both chunks, builders evaluated); the tone-mapping todo closed; police Viper flashers deferred with a FIDELITY row, a todo that describes them as Oolite does (lights switched by the police AI) and a tripwire with a failing input per trigger (WORLD-22, WORLD-26)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 22.3-10-PLAN.md — Wave 7: ships and stations lit by the sun's colour and Oolite's ambient formula (S1 with the measured error recorded); the title screen lit by Oolite's demo light and docked ambient 0.2; the missing entity shadows recorded with a todo; the white-light tripwire replaced; the lighting todo closed (WORLD-23, WORLD-24)
+- [ ] 22.3-10-PLAN.md — Wave 7: ships and stations lit by the sun's colour and Oolite's ambient formula (S1 with the measured error recorded, or the pre-written S2 specular hook); the title screen lit by Oolite's demo light and docked ambient 0.2, pinned in Node (the title overlay hides the ship today: todo and tripwire, owner decision 2026-11-30); the missing entity shadows recorded with a todo; the white-light tripwire replaced; the lighting todo closed (WORLD-23, WORLD-24)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 22.3-11-PLAN.md — Wave 8: the planet and atmosphere lit by the same sun colour and ambient with Oolite's constants, the clouds lit as Oolite's cloud layer and the air colour raw; the full measured reading on the remote (the card equal to Node, residuals against Oolite with a defined hull prediction, the starfield recorded) (WORLD-25)
