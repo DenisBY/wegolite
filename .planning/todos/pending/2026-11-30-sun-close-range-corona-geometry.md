@@ -41,7 +41,9 @@ geometry are not ported, and all three matter only close to the sun:
    that is an altitude below 0.456 R (`d` below 1.456 R). Not ported.
 
 Not in this todo: `drawDirectVisionSunGlare` (`OOSunEntity.m:550-582`, the glare when looking at the sun). The
-owner put it into Phase 22.3 as a new plan.
+owner put it into Phase 22.3 as a new plan. It is ported by plan 22.3-16 (`src/render/bodies/sun-glare.ts`, FIDELITY
+E-245); the star glare can use a second overlay of the same kind, drawn after it as Oolite draws `drawStarGlare` after
+`drawDirectVisionSunGlare` (`Universe.m:4663-4664`).
 
 ## Measured consequence (Node model, debug session, 2026-11-30)
 

@@ -1,0 +1,167 @@
+{
+  "source": {
+    "oolite": "1.93.1-255",
+    "appimageSha256": "4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8",
+    "image": "wegolite-oolite-reference:1.93.1-255",
+    "wrapperGitSha": "ac990e35",
+    "measured": "2026-11-30",
+    "startUtc": "2026-11-30T16:10:50Z",
+    "endUtc": "2026-11-30T16:14:19Z",
+    "probe": "wegolite-sun-wash 0.0.1 (outside the repository)",
+    "system": "lave",
+    "sunColor": ["1", "1", "1"],
+    "detailLevel": "DETAIL_LEVEL_EXTRAS",
+    "sdrToneMapper": "OOSDR_TONEMAPPER_ACES",
+    "fovValue": "57.20000076293945",
+    "window": "1280x720",
+    "shipKey": "cobra3-player",
+    "defaultSunGlareFilter": "0.9700000286102295",
+    "sunRadius": "84449.09375",
+    "coronaFlare": "0.028528",
+    "sunDistanceRadii": "10",
+    "eye": "on the sun-to-planet line, the planet behind the eye, the ship held still, HUD hidden",
+    "viewOffset": ["0", "7.25", "31"],
+    "patch": "25 x 25 px at each corner, inset 20 px, mean RGB",
+    "ditherMeanLevels": "0.5",
+    "passes": {
+      "1": "bloom as launched (on)",
+      "2": "after one F9 (bloom off)"
+    },
+    "note": "The owner's measurement of Oolite's direct-vision sun glare (Phase 22.3 plan 16, WORLD-28). Only these numbers are committed: the probe, its steps, its logs and the screenshots are Oolite-derived material (CC BY-NC-SA) and stay outside the repository. The away-def BL patch holds a star or the nebula."
+  },
+  "shots": [
+    {
+      "name": "away-def",
+      "sunOffAxisDeg": "120.0000034058531",
+      "sunGlareFilter": "0.9700000286102295",
+      "passes": {
+        "1": {
+          "TL": ["0.5", "0.5", "0.5"],
+          "TR": ["0.5", "0.5", "0.5"],
+          "BL": ["1", "3.6", "3"],
+          "BR": ["0.5", "0.5", "0.5"]
+        },
+        "2": {
+          "TL": ["0.6", "0.6", "0.6"],
+          "TR": ["0.4", "0.4", "0.4"],
+          "BL": ["1.1", "3.6", "3.1"],
+          "BR": ["0.5", "0.5", "0.5"]
+        }
+      }
+    },
+    {
+      "name": "B-def",
+      "sunOffAxisDeg": "0.01565639774557608",
+      "sunGlareFilter": "0.9700000286102295",
+      "passes": {
+        "1": {
+          "TL": ["19.6", "19.6", "19.6"],
+          "TR": ["19.6", "19.6", "19.6"],
+          "BL": ["19.7", "19.7", "19.7"],
+          "BR": ["19.6", "19.6", "19.6"]
+        },
+        "2": {
+          "TL": ["19.6", "19.6", "19.6"],
+          "TR": ["19.6", "19.6", "19.6"],
+          "BL": ["19.8", "19.7", "19.7"],
+          "BR": ["19.6", "19.6", "19.6"]
+        }
+      }
+    },
+    {
+      "name": "A-def",
+      "sunOffAxisDeg": "15.000000676214501",
+      "sunGlareFilter": "0.9700000286102295",
+      "passes": {
+        "1": {
+          "TL": ["9.4", "9.4", "9.4"],
+          "TR": ["9.4", "9.4", "9.4"],
+          "BL": ["9.4", "9.4", "9.4"],
+          "BR": ["9.4", "9.4", "9.4"]
+        },
+        "2": {
+          "TL": ["9.4", "9.4", "9.4"],
+          "TR": ["9.4", "9.4", "9.4"],
+          "BL": ["9.4", "9.4", "9.4"],
+          "BR": ["9.4", "9.4", "9.4"]
+        }
+      }
+    },
+    {
+      "name": "B-f1",
+      "sunOffAxisDeg": "0.01565639774557608",
+      "sunGlareFilter": "1",
+      "passes": {
+        "1": {
+          "TL": ["0.5", "0.5", "0.5"],
+          "TR": ["0.5", "0.5", "0.5"],
+          "BL": ["0.8", "0.7", "0.7"],
+          "BR": ["0.5", "0.5", "0.5"]
+        },
+        "2": {
+          "TL": ["0.5", "0.5", "0.5"],
+          "TR": ["0.5", "0.5", "0.5"],
+          "BL": ["0.8", "0.7", "0.7"],
+          "BR": ["0.5", "0.5", "0.5"]
+        }
+      }
+    },
+    {
+      "name": "A-f1",
+      "sunOffAxisDeg": "15.000000676214501",
+      "sunGlareFilter": "1",
+      "passes": {
+        "1": {
+          "TL": ["0.5", "0.5", "0.5"],
+          "TR": ["0.5", "0.5", "0.5"],
+          "BL": ["0.5", "0.5", "0.5"],
+          "BR": ["0.5", "0.5", "0.5"]
+        },
+        "2": {
+          "TL": ["0.5", "0.5", "0.5"],
+          "TR": ["0.5", "0.5", "0.5"],
+          "BL": ["0.5", "0.5", "0.5"],
+          "BR": ["0.6", "0.6", "0.6"]
+        }
+      }
+    },
+    {
+      "name": "B-f0",
+      "sunOffAxisDeg": "0.01565639774557608",
+      "sunGlareFilter": "0",
+      "passes": {
+        "1": {
+          "TL": ["184", "184", "184"],
+          "TR": ["184", "184", "184"],
+          "BL": ["184.1", "184.1", "184"],
+          "BR": ["184", "184", "184"]
+        },
+        "2": {
+          "TL": ["184", "184", "184"],
+          "TR": ["184", "184", "184"],
+          "BL": ["184", "184", "184"],
+          "BR": ["184", "184", "184"]
+        }
+      }
+    },
+    {
+      "name": "A-f0",
+      "sunOffAxisDeg": "15.000000676214501",
+      "sunGlareFilter": "0",
+      "passes": {
+        "1": {
+          "TL": ["113.9", "113.9", "113.9"],
+          "TR": ["113.9", "113.9", "113.9"],
+          "BL": ["113.9", "113.9", "113.9"],
+          "BR": ["113.9", "113.9", "113.9"]
+        },
+        "2": {
+          "TL": ["113.9", "113.9", "113.9"],
+          "TR": ["113.9", "113.9", "113.9"],
+          "BL": ["113.9", "113.9", "113.9"],
+          "BR": ["113.9", "113.9", "113.9"]
+        }
+      }
+    }
+  ]
+}

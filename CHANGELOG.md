@@ -26,6 +26,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Each main station's flashing lights are now drawn as in Oolite: 14 on every
   Coriolis, Dodecahedron and Icosahedron station, blinking in Oolite's pattern
   and colours, turning with the station and fading with distance (WORLD-26).
+- Looking toward the sun now lays a faint glow in the sun's colour over the
+  whole view, as in Oolite: strongest with the sun in the middle of the view
+  and close by, fading as it moves off centre or far away, and absent while
+  docked. It is also gone while the planet or the station hides the sun, and
+  fades within a few kilometres of the planet's surface (WORLD-28).
 
 ### Changed
 

@@ -299,13 +299,27 @@ function fakeSun(): {
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial(),
   );
+  // The direct-vision glare overlay (plan 22.3-16), owned by the body too.
+  const glare = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial(),
+  );
+  glare.name = "sun-glare";
   let disposals = 0;
+  let glareAlpha = 0;
   const discGeometryDisposals = countDisposals(discGeometry);
   return {
     body: {
       sun: disc,
       corona,
+      glare,
       coronaRadius: 1,
+      get glareAlpha() {
+        return glareAlpha;
+      },
+      setGlare: (alpha: number) => {
+        glareAlpha = alpha;
+      },
       update: () => undefined,
       dispose: () => {
         disposals += 1;
@@ -774,6 +788,24 @@ describe("SystemScene owns only what it created", () => {
       );
     }
     scene.dispose();
+  });
+
+  it("adds the sun body's glare overlay to the scene, so the one render draws it (plan 22.3-16)", () => {
+    const { parts, sun } = buildParts();
+    const scene = assembleSystemScene(
+      parts,
+      layout.sunDir,
+      sceneLightingFor(system.sun_color, system.ambient_level),
+    );
+    const found: THREE.Object3D[] = [];
+    scene.scene.traverse((object) => {
+      if (object === sun.body.glare) found.push(object);
+    });
+    expect(found).toHaveLength(1);
+    expect(scene.sun.glare).toBe(sun.body.glare);
+    scene.dispose();
+    // The body owns the overlay: the scene frees it through the body only.
+    expect(sun.disposals()).toBe(1);
   });
 
   it("frees scene resources once and never a cached GLB resource", () => {

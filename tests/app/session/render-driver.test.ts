@@ -76,12 +76,16 @@ import {
   add,
   axisAngle,
   identity,
+  mul,
+  normalizeVec,
+  quatFromUnitVectors,
   rotate,
   scale,
   sub,
   vec,
 } from "../../../src/sim/math.js";
-import type { Vec3 } from "../../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../../src/sim/math.js";
+import type { Facing } from "../../../src/sim/combat/mounts.js";
 import { length } from "../../../src/sim/math.js";
 import { engageTorus } from "../../../src/sim/flight/torus.js";
 import { createDust } from "../../../src/render/bodies/dust.js";
@@ -391,7 +395,14 @@ function flyableScene(
     // A real camera: the driver projects the dust with its matrices.
     camera: new THREE.PerspectiveCamera(57.2, 1.5),
     planet: { mesh: fakeObject(), update: () => undefined },
-    sun: { sun: fakeObject(), corona: fakeObject(), update: () => undefined },
+    sun: {
+      sun: fakeObject(),
+      corona: fakeObject(),
+      glare: fakeObject(),
+      glareAlpha: 0,
+      update: () => undefined,
+      setGlare: () => undefined,
+    },
     // A real root: `applyFrame` reads the placed root's squared distance for
     // the flashers' fade.
     station: {
@@ -2200,5 +2211,191 @@ describe("renderFrame dead debris drift (D-01c, D-01d)", () => {
       none.h.ctx.runtime.gameOverSeconds = seconds;
       expect(runFrames(none.h, 20)).toBe(20);
     }
+  });
+});
+
+describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
+  /** The centred alpha at 10 sun radii: 0.03 x 0.0085 (plan 22.3-16). */
+  const CENTRED = 2.55e-4;
+  const R = layout.sun.radius;
+  const OUTWARD = normalizeVec(
+    sub(layout.planet.position, layout.sun.position),
+  );
+  /** The viewpoint 10 sun radii from the sun on the sun-to-planet line. */
+  const EYE = add(layout.sun.position, scale(OUTWARD, 10 * R));
+  const TO_SUN = scale(OUTWARD, -1);
+  /** Each view's yaw about the ship's up axis (`src/render/launch-camera.ts`). */
+  const VIEW_YAW: Readonly<Record<Facing, number>> = {
+    fore: 0,
+    aft: Math.PI,
+    port: Math.PI / 2,
+    starboard: -Math.PI / 2,
+  };
+
+  function expectRelative(actual: number | undefined, expected: number) {
+    expect(actual).toBeDefined();
+    expect(Math.abs((actual ?? Number.NaN) - expected)).toBeLessThanOrEqual(
+      expected * 1e-6,
+    );
+  }
+
+  /** A session whose sun double records every alpha the driver hands it. */
+  function session() {
+    const h = harness();
+    const glare: number[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    const scene = flyableScene(h.nebula);
+    Object.assign(scene, {
+      sun: {
+        ...scene.sun,
+        setGlare: (alpha: number) => glare.push(alpha),
+      },
+    });
+    h.ctx.core.scene = scene;
+    h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
+    return { h, glare };
+  }
+
+  /**
+   * The ship pose whose `view` camera sits at `EYE`: the orientation turns the
+   * ship's forward onto `forward`, and the ship is placed so the view's own
+   * offset lands the camera on the viewpoint.
+   */
+  function shipFor(
+    cameraForward: Vec3,
+    view: Facing,
+  ): { position: Vec3; orientation: Quat } {
+    // The view turns the ship about its own up axis (`launch-camera.ts`:
+    // aft pi, port +pi/2, starboard -pi/2), so the ship takes the camera's
+    // orientation turned back by that yaw.
+    const camera = quatFromUnitVectors(vec(0, 0, -1), cameraForward);
+    const orientation = mul(camera, axisAngle(0, 1, 0, -VIEW_YAW[view]));
+    const placed = computeViewCamera(vec(0, 0, 0), orientation, view);
+    // The view under test really looks along `cameraForward`.
+    const looks = rotate(placed.quaternion, vec(0, 0, -1));
+    expect(length(sub(looks, cameraForward))).toBeLessThan(1e-12);
+    return { position: sub(EYE, placed.position), orientation };
+  }
+
+  function fly(h: Harness, pose: { position: Vec3; orientation: Quat }) {
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position: pose.position,
+      orientation: pose.orientation,
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = poseOf(state);
+    h.ctx.core.currentPose = h.ctx.core.previousPose;
+  }
+
+  it("hands the sun body Oolite's alpha in flight with the fore view on the sun at 10 sun radii", () => {
+    const { h, glare } = session();
+    fly(h, shipFor(TO_SUN, "fore"));
+    h.driver.renderFrame(0);
+    expect(glare).toHaveLength(1);
+    expectRelative(glare[0], CENTRED);
+  });
+
+  it("hands 0 while docked without the pre-roll, on the settle frames the gate still draws", () => {
+    const { h, glare } = session();
+    fly(h, shipFor(TO_SUN, "fore"));
+    h.driver.renderFrame(0);
+    expectRelative(glare.at(-1), CENTRED);
+
+    const docked: FlightState = {
+      ...(h.ctx.core.state as FlightState),
+      mode: "docked",
+    };
+    h.ctx.core.state = docked;
+    let drawnDocked = 0;
+    for (let frame = 0; frame < IDLE_SETTLE_DRAWS + 2; frame += 1) {
+      const draw = h.driver.shouldDraw();
+      if (draw) drawnDocked += 1;
+      h.driver.renderFrame(0, draw);
+      expect(glare.at(-1), `docked frame ${String(frame)}`).toBe(0);
+    }
+    expect(drawnDocked).toBe(IDLE_SETTLE_DRAWS);
+  });
+
+  /** A flying session drawn from `view`, its camera looking along `cameraForward`. */
+  function flyingView(view: Facing, cameraForward: Vec3): number | undefined {
+    const { h, glare } = session();
+    const combat = createPlayerCombatState();
+    combat.view = view;
+    h.ctx.core.combat = combat;
+    fly(h, shipFor(cameraForward, view));
+    h.driver.renderFrame(0);
+    return glare.at(-1);
+  }
+
+  it("tests each view's own axis: the aft, port and starboard views with the sun on them", () => {
+    // Each ship is turned so the view's axis (the ship's aft, left or right)
+    // faces the sun, as Oolite's per-view cases test (`PlayerEntity.m:2300-2321`).
+    expectRelative(flyingView("aft", TO_SUN), CENTRED);
+    expectRelative(flyingView("port", TO_SUN), CENTRED);
+    expectRelative(flyingView("starboard", TO_SUN), CENTRED);
+  });
+
+  it("hands 0 to the fore view with the sun astern", () => {
+    expect(flyingView("fore", OUTWARD)).toBe(0);
+  });
+
+  it("tests the dead view's aft axis from the coasted camera", () => {
+    const { h, glare } = session();
+    // The dead camera is the aft view of the ship moved along its forward by
+    // the setback (`render-driver.ts`), so the ship sits that far behind the
+    // pose that would put the aft camera on the eye.
+    const { orientation, position: aftShip } = shipFor(TO_SUN, "aft");
+    const forward = rotate(orientation, vec(0, 0, -1));
+    const position = sub(aftShip, scale(forward, DEAD_CAMERA_SETBACK_M));
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "dead",
+      position,
+      orientation,
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = poseOf(state);
+    h.ctx.core.currentPose = h.ctx.core.previousPose;
+    h.ctx.runtime.gameOver = true;
+    h.ctx.runtime.gameOverSeconds = 0;
+    h.ctx.runtime.gameOverOverlay = {
+      setFilter: () => undefined,
+    } as unknown as GameOverOverlay;
+    h.driver.renderFrame(0);
+    expectRelative(glare.at(-1), CENTRED);
+  });
+
+  it("passes the station's box from the dock geometry: the sunward inside-box case shades, none without it", () => {
+    // Half of 0.9 x the station radius from its centre toward the sun, the
+    // view on the sun: inside the station's 0.9 radius and nearer the sun than
+    // its centre, Oolite's inside-box case (`CollisionRegion.m:412-448`).
+    const station = layout.station;
+    const towardSun = normalizeVec(sub(layout.sun.position, station.position));
+    const viewpoint = add(
+      station.position,
+      scale(towardSun, 0.45 * station.radius),
+    );
+    const orientation = quatFromUnitVectors(vec(0, 0, -1), towardSun);
+    const offset = computeViewCamera(
+      vec(0, 0, 0),
+      orientation,
+      "fore",
+    ).position;
+    const pose = { position: sub(viewpoint, offset), orientation };
+
+    const withBox = session();
+    withBox.h.ctx.core.dockGeometry = laveDockGeometry();
+    fly(withBox.h, pose);
+    withBox.h.driver.renderFrame(0);
+    expect(withBox.glare.at(-1)).toBe(0);
+
+    const without = session();
+    without.h.ctx.core.dockGeometry = undefined;
+    fly(without.h, pose);
+    without.h.driver.renderFrame(0);
+    expect(without.glare.at(-1)).toBeGreaterThan(0);
   });
 });
