@@ -25,6 +25,7 @@ import {
   SUN_SPECULAR_TINT,
   applySpecularTintHook,
   setSunSpecularTint,
+  hasSpecularTintHook,
   specularTintOnBeforeCompile,
   specularTintPatch,
   sunSpecularTintFor,
@@ -140,7 +141,7 @@ describe("applySpecularTintHook", () => {
     applySpecularTintHook(material);
 
     // Assert
-    expect(material.onBeforeCompile).toBe(specularTintOnBeforeCompile);
+    expect(hasSpecularTintHook(material)).toBe(true);
     expect(material.customProgramCacheKey()).toBe("wegolite-specular-tint-v1");
   });
 
@@ -154,7 +155,7 @@ describe("applySpecularTintHook", () => {
     applySpecularTintHook(material);
 
     // Assert
-    expect(material.onBeforeCompile).toBe(specularTintOnBeforeCompile);
+    expect(hasSpecularTintHook(material)).toBe(true);
     expect(material.customProgramCacheKey()).toBe("wegolite-specular-tint-v1");
     expect(material.version).toBe(version);
   });

@@ -37,7 +37,7 @@ import type { StationBody } from "../../src/render/bodies/station.js";
 import { isMesh, meshMaterials } from "../../src/render/mesh.js";
 import {
   applySpecularTintHook,
-  specularTintOnBeforeCompile,
+  hasSpecularTintHook,
 } from "../../src/render/specular-tint.js";
 import { axisAngle, mul } from "../../src/sim/math.js";
 import { deriveSystemLayout } from "../../src/sim/world/layout.js";
@@ -438,7 +438,7 @@ describe("cloneMaterials and the specular tint hook (Phase 22.3, S2)", () => {
     const [clone] = meshMaterials(mesh);
     expect(clone).not.toBe(source);
     expect(clone?.userData.hooked).toBe(true);
-    expect(clone?.onBeforeCompile).toBe(specularTintOnBeforeCompile);
+    expect(clone !== undefined && hasSpecularTintHook(clone)).toBe(true);
     expect(clone?.customProgramCacheKey()).toBe("wegolite-specular-tint-v1");
   });
 });

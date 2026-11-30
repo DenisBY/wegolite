@@ -62,6 +62,7 @@ import { createMenuScene } from "../../src/render/menu-scene.js";
 import {
   SUN_SPECULAR_TINT,
   setSunSpecularTint,
+  hasSpecularTintHook,
   specularTintOnBeforeCompile,
 } from "../../src/render/specular-tint.js";
 import {
@@ -757,7 +758,7 @@ describe("SystemScene owns only what it created", () => {
     expect(hulls.length).toBeGreaterThanOrEqual(7);
     for (const material of hulls) expect(cached).not.toContain(material);
     for (const material of [...hulls, ...cached]) {
-      expect(material.onBeforeCompile).toBe(specularTintOnBeforeCompile);
+      expect(hasSpecularTintHook(material)).toBe(true);
       expect(material.customProgramCacheKey()).toBe(
         "wegolite-specular-tint-v1",
       );

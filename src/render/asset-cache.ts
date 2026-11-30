@@ -35,6 +35,12 @@
  * every GLB takes, so the station, the Cobra, the buoys and every NPC and
  * debris model carry Oolite's tint and pre-exposure, including the materials
  * `npc-ships.ts` and `debris.ts` draw shared and uncloned.
+ *
+ * **Specular tint (Phase 22.3 plan 10, S2; E-234).** The same load path hooks
+ * every loaded `MeshStandardMaterial` with `applySpecularTintHooks`
+ * (`src/render/specular-tint.ts`), so the shared NPC and debris materials
+ * carry Oolite's sun specular colour too; `cloneMaterials` hooks every clone
+ * again, because `Material.copy` does not copy `onBeforeCompile`.
  */
 
 import * as THREE from "three";
@@ -46,6 +52,7 @@ import type { StationKind, StationRecord } from "../content/stations.js";
 import { applyAuthoredEmissive } from "./emissive.js";
 import { DISPLAY_EMISSIVE_SCALE } from "./exposure.js";
 import { isMesh, meshMaterials } from "./mesh.js";
+import { applySpecularTintHooks } from "./specular-tint.js";
 
 const COBRA_PATH = "models/cobra3.glb";
 const BUOY_PATH = "models/buoy.glb";
@@ -206,6 +213,7 @@ export function createAssetCache(
       })
       .then((gltf) => {
         applyEmissiveContract(gltf.scene);
+        applySpecularTintHooks(gltf.scene);
         return gltf;
       });
 

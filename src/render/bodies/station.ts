@@ -53,6 +53,7 @@ import type { Quat } from "../../sim/math.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import { applyAuthoredEmissive } from "../emissive.js";
 import { isMesh, meshMaterials } from "../mesh.js";
+import { applySpecularTintHooks } from "../specular-tint.js";
 import {
   createFlasherBatch,
   hasFlasherList,
@@ -115,7 +116,12 @@ export interface StationBody {
   dispose(): void;
 }
 
-/** Clone every material so this scene owns what it disposes. */
+/**
+ * Clone every material so this scene owns what it disposes, and hook every
+ * cloned hull material with the specular tint (Phase 22.3, S2): r187's
+ * `Material.copy` copies `userData` but not `onBeforeCompile`, so a clone of a
+ * hooked material arrives unhooked.
+ */
 export function cloneMaterials(root: THREE.Object3D): void {
   root.traverse((object) => {
     if (!isMesh(object)) return;
@@ -123,6 +129,7 @@ export function cloneMaterials(root: THREE.Object3D): void {
       ? object.material.map((material) => material.clone())
       : object.material.clone();
   });
+  applySpecularTintHooks(root);
 }
 
 /** Dispose only the cloned materials; geometries and textures stay cached. */

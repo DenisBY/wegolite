@@ -59,6 +59,7 @@ import {
 } from "./exposure.js";
 import { sceneLightingFor } from "./lighting.js";
 import type { SceneLighting } from "./lighting.js";
+import { setSunSpecularTint, sunSpecularTintFor } from "./specular-tint.js";
 import { materialList } from "./mesh.js";
 import { viewFovYDegrees } from "./viewport.js";
 
@@ -306,7 +307,8 @@ export function assembleSystemScene(
   // `DISPLAY_AMBIENT_INTENSITY`. Both colours are working-space (linear)
   // values, never a hex or sRGB colour. One light has one colour, so the sun's
   // specular colour follows plan 22.3-05's decision S2 through the specular
-  // tint hook (FIDELITY E-234). No shadows (E-237). The planet deliberately
+  // tint hook of `src/render/specular-tint.ts`, whose shared tint
+  // `createSystemScene` writes (FIDELITY E-234). No shadows (E-237). The planet deliberately
   // ignores both lights: its own shader owns the terminator and the authored
   // ambient tint.
   const light = new THREE.DirectionalLight(0xffffff, DISPLAY_SUN_INTENSITY);
@@ -477,6 +479,7 @@ export function createSystemScene(
         : undefined;
     if (nebulae !== undefined) built.add(nebulae);
 
+    const lighting = sceneLightingFor(system.sun_color, system.ambient_level);
     const assembled = assembleSystemScene(
       {
         planet,
@@ -494,10 +497,14 @@ export function createSystemScene(
         ...(nebulae === undefined ? {} : { nebulae }),
       },
       layout.sunDir,
-      sceneLightingFor(system.sun_color, system.ambient_level),
+      lighting,
       scene,
       camera,
     );
+    // One shared tint for every hooked hull: this system's sun specular over
+    // diffuse (plan 22.3-05's S2; FIDELITY E-234), written once the scene is
+    // built, since the caller installs it next.
+    setSunSpecularTint(sunSpecularTintFor(lighting));
     if (stationModel === undefined) {
       // The cache owns the loaded GLB; the scene only attaches a clone, and
       // only while it is alive (`attachStationModel` is a no-op after dispose).
