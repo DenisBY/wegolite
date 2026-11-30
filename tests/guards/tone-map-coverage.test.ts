@@ -29,8 +29,10 @@
  *   shader cannot escape; adding a builder to the list is a reviewed edit of
  *   this guard;
  * - an `onBeforeCompile` anywhere under `src/` not on
- *   `ALLOWED_ON_BEFORE_COMPILE` (empty): a patched program is invisible to a
- *   text scan.
+ *   `ALLOWED_ON_BEFORE_COMPILE`: a patched program is invisible to a text
+ *   scan, so each allow-listed hook names its reason and is evaluated here on
+ *   Three's own physical fragment text, which must keep both chunks in order
+ *   after the patch.
  *
  * What a green guard means, per output route (`OUTPUT_ARCHITECTURE`,
  * `src/render/oolite-output.ts`). On the `"hdr-buffer"` route Three's output
@@ -61,7 +63,10 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import * as THREE from "three";
+
 import { highPlanetFragmentShader } from "../../src/render/shaders/planet.glsl.js";
+import { specularTintOnBeforeCompile } from "../../src/render/specular-tint.js";
 import { lineOf, listSrcFiles, withoutComments } from "./source-scan.js";
 
 const REPO_ROOT = process.cwd();
@@ -100,8 +105,34 @@ const ALLOWED_BUILDERS: ReadonlyMap<
   ],
 ]);
 
-/** Files allowed to set `onBeforeCompile` (none today). */
-const ALLOWED_ON_BEFORE_COMPILE: ReadonlySet<string> = new Set<string>();
+/**
+ * Files allowed to set `onBeforeCompile`, each with its reason and an
+ * evaluation of its hook on the program texts it patches.
+ */
+const ALLOWED_ON_BEFORE_COMPILE: ReadonlyMap<
+  string,
+  { readonly reason: string; readonly evaluate: () => readonly string[] }
+> = new Map([
+  [
+    "src/render/specular-tint.ts",
+    {
+      // Phase 22.3 plan 10 (S2, FIDELITY E-234), a reviewed edit of this
+      // guard: the hook rewrites only the direct-specular line of the physical
+      // lights chunk, never the tone-map or colour-space chunks.
+      reason:
+        "the specular tint hook multiplies Three's direct specular by Oolite's sun specular / diffuse ratio",
+      evaluate: (): readonly string[] => {
+        const shader = {
+          fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+          vertexShader: THREE.ShaderLib.physical.vertexShader,
+          uniforms: {},
+        };
+        specularTintOnBeforeCompile(shader);
+        return [shader.fragmentShader];
+      },
+    },
+  ],
+]);
 
 /** The renderer's `ShaderMaterial`s at plan time, the positive control. */
 const KNOWN_SHADER_MATERIALS = [
@@ -625,6 +656,21 @@ describe("no material bypasses the tone-map function (guard)", () => {
       ),
     );
     expect(failing.violations).toEqual([MISSING_CHUNKS]);
+  });
+});
+
+describe("the allow-listed onBeforeCompile hooks", () => {
+  it("each names a file that sets it and keeps both chunks in order on the text it patches", () => {
+    for (const [path, hook] of ALLOWED_ON_BEFORE_COMPILE) {
+      expect(hook.reason.length, path).toBeGreaterThan(0);
+      expect(
+        withoutComments(readFileSync(join(REPO_ROOT, path), "utf8")),
+        path,
+      ).toMatch(/\bonBeforeCompile\b/);
+      for (const text of hook.evaluate()) {
+        expect(BOTH_CHUNKS.test(withoutComments(text)), path).toBe(true);
+      }
+    }
   });
 });
 

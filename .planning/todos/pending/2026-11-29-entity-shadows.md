@@ -1,0 +1,45 @@
+---
+created: 2026-11-29T12:00:00.000Z
+title: Switch the sun light off for a ship or station in a shadow (Oolite's isSunlit per entity)
+source: Phase 22.3 plan 10 (fidelity rule; porting out of the phase's scope, owner's 2026-11-29 review; FIDELITY E-237)
+area: render
+severity: minor
+files:
+  - src/render/system-scene.ts
+  - src/render/specular-tint.ts
+  - src/render/shadow.ts
+  - tests/guards/entity-shadows-tripwire.test.ts
+  - FIDELITY.md
+---
+
+## Problem
+
+Oolite switches the sun light off for a ship or station that is not sunlit. Its draw loop calls
+`[self lightForEntity:demoShipMode || drawthing->isSunlit]` for every drawn entity
+(`src/Core/Universe.m:4592` at 7437f22), and with shaders `-lightForEntity:` (`Universe.m:4149-4159`)
+loads `sun_diffuse` and `sun_specular` into `GL_LIGHT1` for a lit entity and `sun_off` for an unlit
+one, so a hull in shadow is lit by the ambient light alone. `isSunlit` comes from
+`CollisionRegion.m:540-610`: an entity inside the shadow cone of the planet or of a body with a
+collision radius of at least `MINIMUM_SHADOWING_ENTITY_RADIUS` (75 m, `CollisionRegion.h:33`) is not
+sunlit.
+
+Wegolite keeps its one sun light on for every hull (`src/render/system-scene.ts`, the directional
+light of `assembleSystemScene`), so a ship or station behind the planet is lit as if in full sun.
+FIDELITY.md records the divergence as E-237 ("Ships and stations are lit by the sun even inside a
+planet's or a large ship's shadow").
+
+## Solution
+
+1. Port `CollisionRegion.m`'s `isSunlit` test for ships and stations: the occluders are the planet and
+   every body of at least 75 m, with Oolite's cone test against the sun's position and radius.
+2. Light a shadowed body by its ambient only: one light per scene cannot be switched per object, so
+   the likely shape is a per-material (or per-instance) sunlit factor on the hull materials, next to
+   the specular tint hook of `src/render/specular-tint.ts`, which already touches the direct terms of
+   every hull program; the factor must also reach the NPC instances and the debris, which draw the
+   cache's materials uncloned.
+3. Plan 22.3-12 (planned) adds `playerSunlit` (`src/render/shadow.ts`), the same test for the player
+   (it colours the dust), built on the occlusion primitive plan 22.3-16 writes for the sun glare;
+   reuse it rather than writing a second shadow geometry. Plan 22.3-12's tripwire,
+   `tests/guards/entity-shadows-tripwire.test.ts`, guards this todo once it lands.
+4. Change FIDELITY E-237 to `faithful` or record what remains different, and measure a shadowed hull
+   against the reference container (numbers only).

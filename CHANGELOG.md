@@ -62,6 +62,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   why, instead of a black view, and on high-density screens the 3D
   view renders at up to 1.5 times the page resolution instead of 2, to keep
   its graphics memory down; the HUD and the chart stay as sharp as before.
+- Ships and stations now take on the colour of each system's sun: warmer under
+  a red or yellow sun and cooler under a blue one, with their shine in the
+  sun's own colour, and their shaded sides are now as dark as in Oolite.
 - The space dust now looks as in Oolite: fewer motes, spread through a larger
   space around the ship, drawn as small square points that fade out with
   distance, sized as Oolite sizes them on high-density screens too. Above top

@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSceneManager } from "../../src/app/scene-manager.js";
 import type { SceneManager } from "../../src/app/scene-manager.js";
@@ -52,11 +52,19 @@ import { createStation } from "../../src/render/bodies/station.js";
 import { createSystemStarfield } from "../../src/render/bodies/starfield.js";
 import type { SunBody } from "../../src/render/bodies/sun.js";
 import {
-  ambientIntensityFor,
+  DISPLAY_AMBIENT_INTENSITY,
   DISPLAY_SUN_INTENSITY,
 } from "../../src/render/exposure.js";
+import { sceneLightingFor } from "../../src/render/lighting.js";
+import type { Rgb } from "../../src/render/lighting.js";
 import { isMesh, materialList, meshMaterials } from "../../src/render/mesh.js";
 import { createMenuScene } from "../../src/render/menu-scene.js";
+import {
+  SUN_SPECULAR_TINT,
+  setSunSpecularTint,
+  hasSpecularTintHook,
+  specularTintOnBeforeCompile,
+} from "../../src/render/specular-tint.js";
 import {
   assembleSystemScene,
   createDisposer,
@@ -203,6 +211,41 @@ function guardCache(cobra: GLTF, coriolis: GLTF, buoy: GLTF): AssetCache {
       throw new Error("a scene must never dispose the shared asset cache");
     },
   };
+}
+
+/** A compiled galaxy-0 system record by its index (`g0.json`). */
+function galaxyZeroSystem(id: number): System {
+  const galaxy = JSON.parse(
+    readFileSync(
+      new URL("../../src/content/generated/systems/g0.json", import.meta.url),
+      "utf8",
+    ),
+  ) as System[];
+  const record = galaxy[id];
+  if (record === undefined) throw new Error(`no system ${String(id)} in g0`);
+  return record;
+}
+
+/** A light colour's working-space components against a linear RGB triple. */
+function expectColourClose(
+  colour: THREE.Color,
+  expected: Rgb,
+  tolerance: number,
+): void {
+  expect(Math.abs(colour.r - expected[0])).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(colour.g - expected[1])).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(colour.b - expected[2])).toBeLessThanOrEqual(tolerance);
+}
+
+/** A vector's components against a linear RGB triple. */
+function expectVectorClose(
+  vector: THREE.Vector3,
+  expected: Rgb,
+  tolerance: number,
+): void {
+  expect(Math.abs(vector.x - expected[0])).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(vector.y - expected[1])).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(vector.z - expected[2])).toBeLessThanOrEqual(tolerance);
 }
 
 interface CanvasStub {
@@ -567,44 +610,169 @@ describe("SystemScene owns only what it created", () => {
     };
   }
 
-  it("lights the scene with one calibrated directional and one ambient light", () => {
-    const { parts } = buildParts();
-    const scene = assembleSystemScene(
-      parts,
-      layout.sunDir,
-      system.ambient_level,
-    );
+  /**
+   * Oolite's light values for four systems of the Phase 22.3 capture, worked
+   * by hand from `OOSunEntity.m:70, 90-97` (diffuse `0.5 (1 + 0.7 c + 0.3)`)
+   * and `Universe.m:1937-1948` (ambient `level x 0.0625 x (1 + k)^2`,
+   * `k = 0.25 sky + 0.75 diffuse`) on the compiled galaxy-0 records (plan
+   * 22.3-05 interfaces). They replace the D-C white-light tripwire of plan
+   * 22.1-13: ships and stations are now lit by the sun's colour (WORLD-23,
+   * WORLD-24).
+   */
+  const SCENE_LIGHTS: readonly {
+    readonly name: string;
+    readonly id: number;
+    readonly diffuse: Rgb;
+    readonly ambient: Rgb;
+  }[] = [
+    { name: "Lave", id: 7, diffuse: [1, 1, 1], ambient: [0.025, 0.025, 0.025] },
+    {
+      name: "Oresri",
+      id: 43,
+      diffuse: [0.933221, 0.885, 0.726993],
+      ambient: [0.022615, 0.020967, 0.016005],
+    },
+    {
+      name: "Isence",
+      id: 35,
+      diffuse: [0.934049, 0.901154, 0.733173],
+      ambient: [0.022644, 0.021512, 0.016186],
+    },
+    {
+      name: "Biramabi",
+      id: 228,
+      diffuse: [0.723296, 0.910657, 0.937846],
+      ambient: [0.015897, 0.021836, 0.022776],
+    },
+  ];
 
-    const directional: THREE.DirectionalLight[] = [];
-    const ambient: THREE.AmbientLight[] = [];
-    scene.scene.traverse((object) => {
-      if (object instanceof THREE.DirectionalLight) directional.push(object);
-      if (object instanceof THREE.AmbientLight) ambient.push(object);
+  for (const hand of SCENE_LIGHTS) {
+    it(`lights ${hand.name}'s scene with Oolite's sun colour and ambient formula, one light of each kind`, () => {
+      const record = galaxyZeroSystem(hand.id);
+      expect(record.name).toBe(hand.name);
+      const scene = createSystemScene(
+        deriveSystemLayout(record, stationSpecOf(record.station)),
+        guardCache(
+          syntheticCobra().gltf,
+          syntheticCoriolis().gltf,
+          syntheticBuoy().gltf,
+        ),
+        record,
+        { sun: () => fakeSun().body },
+      );
+
+      const directional: THREE.DirectionalLight[] = [];
+      const ambient: THREE.AmbientLight[] = [];
+      scene.scene.traverse((object) => {
+        if (object instanceof THREE.DirectionalLight) directional.push(object);
+        if (object instanceof THREE.AmbientLight) ambient.push(object);
+      });
+
+      // One contract, one light of each kind: a second directional would be a
+      // second exposure scale for some body in the scene (T-3-33). No other
+      // light of any kind: the specular tint hook is right only while the sun
+      // is the one direct light a hooked hull sees (S2 condition).
+      expect(directional).toHaveLength(1);
+      expect(ambient).toHaveLength(1);
+      const lights: THREE.Light[] = [];
+      scene.scene.traverse((object) => {
+        if (object instanceof THREE.Light) lights.push(object);
+      });
+      expect(lights).toHaveLength(2);
+      const [sun] = directional;
+      const [sky] = ambient;
+      if (sun === undefined || sky === undefined) throw new Error("no lights");
+      expect(sun.intensity).toBeCloseTo(DISPLAY_SUN_INTENSITY, 12);
+      expectColourClose(sun.color, hand.diffuse, 1e-6);
+      expect(sky.intensity).toBeCloseTo(DISPLAY_AMBIENT_INTENSITY, 12);
+      expectColourClose(sky.color, hand.ambient, 1e-6);
+
+      scene.dispose();
+    });
+  }
+
+  describe("the shared specular tint (Phase 22.3, S2)", () => {
+    afterEach(() => {
+      setSunSpecularTint([1, 1, 1]);
     });
 
-    // One contract, one light of each kind: a second directional would be a
-    // second exposure scale for some body in the scene (T-3-33).
-    expect(directional).toHaveLength(1);
-    expect(ambient).toHaveLength(1);
-    expect(directional[0]?.intensity).toBeCloseTo(DISPLAY_SUN_INTENSITY, 12);
-    expect(ambient[0]?.intensity).toBeCloseTo(
-      ambientIntensityFor(system.ambient_level),
-      12,
+    function sceneAt(id: number): ReturnType<typeof createSystemScene> {
+      const record = galaxyZeroSystem(id);
+      return createSystemScene(
+        deriveSystemLayout(record, stationSpecOf(record.station)),
+        guardCache(
+          syntheticCobra().gltf,
+          syntheticCoriolis().gltf,
+          syntheticBuoy().gltf,
+        ),
+        record,
+        { sun: () => fakeSun().body },
+      );
+    }
+
+    it("follows the installed system: Biramabi's ratio, then Lave's white", () => {
+      // Biramabi: specular (0.446591, 0.821313, 0.875693) over diffuse
+      // (0.723296, 0.910657, 0.937846), per channel.
+      const biramabi = sceneAt(228);
+      expectVectorClose(
+        SUN_SPECULAR_TINT.value,
+        [0.61744, 0.90189, 0.93373],
+        1e-5,
+      );
+
+      const lave = sceneAt(7);
+      expectVectorClose(SUN_SPECULAR_TINT.value, [1, 1, 1], 1e-12);
+
+      biramabi.dispose();
+      lave.dispose();
+    });
+  });
+
+  it("hooks every hull material, cached and cloned, to the one shared tint (S2 condition)", async () => {
+    // Through the real cache's one load path, as the session builds a scene:
+    // the cache hooks the loaded materials (NPC ships and debris draw those
+    // uncloned), and `cloneMaterials` re-hooks every clone the scene draws.
+    const coriolis = syntheticCoriolis();
+    const cobra = syntheticCobra();
+    const buoy = syntheticBuoy();
+    const cache = createAssetCache(
+      "/",
+      loaderFor(cobra.gltf, coriolis.gltf, buoy.gltf),
     );
-    expect(ambient[0]?.intensity).toBeCloseTo(Math.PI * 0.1, 12);
+    await cache.preload();
+    const scene = createSystemScene(layout, cache, system, {
+      sun: () => fakeSun().body,
+    });
 
-    // A forward tripwire (owner decision D-C, 2026-11-27, plan 22.1-13): ships
-    // and every main station are lit by a white sun light, not by the sun's
-    // colour as Oolite's `setSunColor:` does. It passes at landing because
-    // nothing changed the light and is no evidence of anything in Phase 22.1;
-    // it fails the first change that lights from the sun's colour.
-    expect(
-      directional[0]?.color.getHex(),
-      "the scene's directional light is no longer white: lighting from the sun's colour is " +
-        "deferred by owner decision D-C; read the todo 2026-11-27-lighting-from-sun-colour " +
-        "(and 2026-11-27-tone-mapping-vs-oolite-aces) and FIDELITY.md before changing it",
-    ).toBe(0xffffff);
+    const hulls: THREE.MeshStandardMaterial[] = [];
+    scene.scene.traverse((object) => {
+      if (!isMesh(object)) return;
+      for (const material of meshMaterials(object)) {
+        if (material instanceof THREE.MeshStandardMaterial)
+          hulls.push(material);
+      }
+    });
+    const cached = [coriolis.material, cobra.material, buoy.material];
 
+    // The station's four nodes, the Cobra and the two buoys, all clones.
+    expect(hulls.length).toBeGreaterThanOrEqual(7);
+    for (const material of hulls) expect(cached).not.toContain(material);
+    for (const material of [...hulls, ...cached]) {
+      expect(hasSpecularTintHook(material)).toBe(true);
+      expect(material.customProgramCacheKey()).toBe(
+        "wegolite-specular-tint-v1",
+      );
+      const shader = {
+        fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+        vertexShader: THREE.ShaderLib.physical.vertexShader,
+        uniforms: {},
+      };
+      specularTintOnBeforeCompile(shader);
+      expect(shader.uniforms).toHaveProperty(
+        "uSunSpecularTint",
+        SUN_SPECULAR_TINT,
+      );
+    }
     scene.dispose();
   });
 
@@ -638,7 +806,7 @@ describe("SystemScene owns only what it created", () => {
     const scene = assembleSystemScene(
       parts,
       layout.sunDir,
-      system.ambient_level,
+      sceneLightingFor(system.sun_color, system.ambient_level),
     );
     scene.dispose();
 

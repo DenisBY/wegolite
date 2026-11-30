@@ -19,13 +19,13 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  DISPLAY_AMBIENT_INTENSITY,
   DISPLAY_EMISSIVE_SCALE,
   DISPLAY_SUN_INTENSITY,
   MAX_PIXEL_RATIO,
   OOLITE_LIGHT_RADIANCE,
   OOLITE_PREEXPOSURE,
   OUTPUT_BUFFER_TYPE,
-  ambientIntensityFor,
   applyOutputContract,
 } from "../../src/render/exposure.js";
 import { OUTPUT_ARCHITECTURE } from "../../src/render/oolite-output.js";
@@ -37,18 +37,9 @@ describe("the Oolite constants are pinned to their source lines", () => {
   });
 });
 
-describe("the interim white ambient intensity (plan 22.3-10 replaces it)", () => {
-  it("turns Lave's 0.1 into pi * 0.1", () => {
-    expect(ambientIntensityFor(0.1)).toBeCloseTo(0.3141592653589793, 12);
-    expect(ambientIntensityFor(0.1)).toBeCloseTo(Math.PI * 0.1, 12);
-  });
-
-  it("clamps an out-of-range or non-finite level instead of emitting NaN", () => {
-    expect(ambientIntensityFor(0)).toBe(0);
-    expect(ambientIntensityFor(-1)).toBe(0);
-    expect(ambientIntensityFor(2)).toBeCloseTo(Math.PI, 12);
-    expect(ambientIntensityFor(Number.NaN)).toBe(0);
-    expect(ambientIntensityFor(Number.POSITIVE_INFINITY)).toBe(Math.PI);
+describe("the ambient intensity is one closed form", () => {
+  it("is pi x Oolite's pre-exposure 2.484, the scale for Oolite's ambient colour", () => {
+    expect(DISPLAY_AMBIENT_INTENSITY).toBeCloseTo(Math.PI * 2.484, 12);
   });
 });
 

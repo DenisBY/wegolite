@@ -53,7 +53,13 @@ import type { StationBody } from "./bodies/station.js";
 import { createSystemStarfield } from "./bodies/starfield.js";
 import { createSun } from "./bodies/sun.js";
 import type { SunBody } from "./bodies/sun.js";
-import { ambientIntensityFor, DISPLAY_SUN_INTENSITY } from "./exposure.js";
+import {
+  DISPLAY_AMBIENT_INTENSITY,
+  DISPLAY_SUN_INTENSITY,
+} from "./exposure.js";
+import { sceneLightingFor } from "./lighting.js";
+import type { SceneLighting } from "./lighting.js";
+import { setSunSpecularTint, sunSpecularTintFor } from "./specular-tint.js";
 import { materialList } from "./mesh.js";
 import { viewFovYDegrees } from "./viewport.js";
 
@@ -288,22 +294,34 @@ function createCamera(): THREE.PerspectiveCamera {
 export function assembleSystemScene(
   parts: SystemSceneParts,
   sunDir: Vec3,
-  ambientLevel: number,
+  lighting: SceneLighting,
   scene: THREE.Scene = new THREE.Scene(),
   camera: THREE.PerspectiveCamera = createCamera(),
 ): SystemScene {
   // The pair below is the scene's *only* light, under `src/render/exposure.ts`'s
-  // contract (Oolite's final-pass tone map): the directional light at
-  // `DISPLAY_SUN_INTENSITY`, which carries Oolite's light radiance and
-  // pre-exposure through Three's Lambert term, and the interim white ambient at
-  // `pi * ambient_level` (plan 22.3-10 replaces both with Oolite's sun and
-  // ambient colours). No shadows. The planet deliberately ignores both lights:
-  // its own shader owns the terminator and the authored ambient tint.
+  // contract (Oolite's final-pass tone map). The directional light carries
+  // Oolite's diffuse colour of the white-blended sun colour
+  // (`OOSunEntity.m:70, 90-97`) at `DISPLAY_SUN_INTENSITY`, which carries
+  // Oolite's light radiance and pre-exposure through Three's Lambert term; the
+  // ambient light carries Oolite's ambient colour (`Universe.m:1937-1948`) at
+  // `DISPLAY_AMBIENT_INTENSITY`. Both colours are working-space (linear)
+  // values, never a hex or sRGB colour. One light has one colour, so the sun's
+  // specular colour follows plan 22.3-05's decision S2 through the specular
+  // tint hook of `src/render/specular-tint.ts`, whose shared tint
+  // `createSystemScene` writes (FIDELITY E-234). No shadows (E-237). The planet deliberately
+  // ignores both lights: its own shader owns the terminator and the authored
+  // ambient tint.
   const light = new THREE.DirectionalLight(0xffffff, DISPLAY_SUN_INTENSITY);
+  const [sunR, sunG, sunB] = lighting.sunDiffuse;
+  light.color.setRGB(sunR, sunG, sunB, THREE.LinearSRGBColorSpace);
   light.position.set(sunDir.x * 1_000, sunDir.y * 1_000, sunDir.z * 1_000);
-  const ambient = new THREE.AmbientLight(
-    0xffffff,
-    ambientIntensityFor(ambientLevel),
+  const ambient = new THREE.AmbientLight(0xffffff, DISPLAY_AMBIENT_INTENSITY);
+  const [ambientR, ambientG, ambientB] = lighting.ambient;
+  ambient.color.setRGB(
+    ambientR,
+    ambientG,
+    ambientB,
+    THREE.LinearSRGBColorSpace,
   );
 
   scene.add(
@@ -461,6 +479,7 @@ export function createSystemScene(
         : undefined;
     if (nebulae !== undefined) built.add(nebulae);
 
+    const lighting = sceneLightingFor(system.sun_color, system.ambient_level);
     const assembled = assembleSystemScene(
       {
         planet,
@@ -478,10 +497,14 @@ export function createSystemScene(
         ...(nebulae === undefined ? {} : { nebulae }),
       },
       layout.sunDir,
-      system.ambient_level,
+      lighting,
       scene,
       camera,
     );
+    // One shared tint for every hooked hull: this system's sun specular over
+    // diffuse (plan 22.3-05's S2; FIDELITY E-234), written once the scene is
+    // built, since the caller installs it next.
+    setSunSpecularTint(sunSpecularTintFor(lighting));
     if (stationModel === undefined) {
       // The cache owns the loaded GLB; the scene only attaches a clone, and
       // only while it is alive (`attachStationModel` is a no-op after dispose).

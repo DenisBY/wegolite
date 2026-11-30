@@ -139,3 +139,40 @@ export function ambientColourFor(
   };
   return [channel(0), channel(1), channel(2)];
 }
+
+/** The light values of one system's scene, in Oolite's light units. */
+export interface SceneLighting {
+  /** The sun light's diffuse colour, `sunLightFor(sun_color).diffuse`. */
+  readonly sunDiffuse: Rgb;
+  /**
+   * The sun light's specular colour, `sunLightFor(sun_color).specular` (the
+   * white-blended sun colour). One `THREE.DirectionalLight` has one colour, the
+   * diffuse; under plan 22.3-05's decision S2 the specular tint hook
+   * (`src/render/specular-tint.ts`) reads this field to give the direct
+   * specular Oolite's specular colour. Under S1 no scene code would read it.
+   */
+  readonly sunSpecular: Rgb;
+  /** The ambient light colour, `ambientColourFor` with the raw sky colour. */
+  readonly ambient: Rgb;
+}
+
+/**
+ * The scene's light values for a system, from its compiled `sun_color` and
+ * `ambient_level` (WORLD-23, WORLD-24).
+ *
+ * The sky colour that enters the ambient mix is the raw authored `sun_color`
+ * (`SkyEntity.m:72`), not the white-blended one; this function only composes
+ * `sunLightFor` and `ambientColourFor`, whose guards keep a corrupt record
+ * from producing a non-finite light (T-22.3-18).
+ */
+export function sceneLightingFor(
+  sunColor: readonly number[],
+  ambientLevelValue: number,
+): SceneLighting {
+  const { diffuse, specular } = sunLightFor(sunColor);
+  return {
+    sunDiffuse: diffuse,
+    sunSpecular: specular,
+    ambient: ambientColourFor(sunColor, diffuse, ambientLevelValue),
+  };
+}

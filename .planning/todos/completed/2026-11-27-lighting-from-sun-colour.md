@@ -46,3 +46,26 @@ by the sun's colour (owner decision D-C)").
 Tripwire: `tests/app/dispose.test.ts` asserts that the scene's one directional light is white
 (`0xffffff`). Lighting from the sun's colour fails it, which forces this todo to be read. It passes
 today because nothing changed the light; it is a forward tripwire, not evidence of anything.
+
+## Closed
+
+Closed by Phase 22.3 (WORLD-23, WORLD-24), in two plans:
+
+- **22.3-05** measured the light values: `sunLightFor` (`OOSunEntity.m:70, 90-97`) and `ambientColourFor`
+  (`Universe.m:1937-1948`, the sky colour being the raw `sun_color`) reproduce Oolite's calibration card
+  under four suns (Lave, Oresri, Isence, Biramabi) to 0.220 levels at worst, lit and in shade
+  (`tests/render/lighting.test.ts`, `tests/render/oolite-output.test.ts`).
+- **22.3-10** put them on the scene: `sceneLightingFor` feeds the one directional light (Oolite's sun
+  diffuse at `DISPLAY_SUN_INTENSITY`) and the one ambient light (Oolite's ambient colour at
+  `DISPLAY_AMBIENT_INTENSITY` = pi x 2.484) in every system; the browser reads the calibration card under
+  Biramabi equal to the Node model to 0 levels, lit and in shade. This todo's tripwire, the white-light
+  assertion of `tests/app/dispose.test.ts`, is replaced by a test of the tinted light and Oolite's ambient
+  for Lave, Oresri, Isence and Biramabi against hand-worked values. The specular took plan 22.3-05's S2
+  branch: one `DirectionalLight` has one colour, the error of tinting the specular by the diffuse was
+  28.434 levels (ratio 1.620) before the hook, so the specular tint hook (`src/render/specular-tint.ts`,
+  `tests/render/specular-tint.test.ts`) gives the direct specular Oolite's sun specular colour on every
+  hull; the lobe stays Three's GGX (FIDELITY E-234). FIDELITY E-216 is `faithful`; E-235 (ambient) and
+  E-236 (the title screen's demo light, hidden by the title overlay, todo
+  `2026-11-30-title-screen-ship-visible`) are new, and E-237 records that a hull in a shadow is still
+  lit (todo `2026-11-29-entity-shadows`).
+- The dust colour (step 2's question) is plan 22.3-12's, not this todo's.

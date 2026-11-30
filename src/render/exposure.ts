@@ -97,14 +97,6 @@ export const OOLITE_LIGHT_RADIANCE = 3.75;
 /** `MULITPLIER_PREEXPOSURE` (`oolite-default-shader.fragment:34,509`). */
 export const OOLITE_PREEXPOSURE = 2.484;
 
-/** Clamp to `[min, max]`; NaN becomes `min` so a corrupted value is neutral. */
-function clamp(value: number, min: number, max: number): number {
-  if (Number.isNaN(value)) return min;
-  if (value <= min) return min;
-  if (value >= max) return max;
-  return value;
-}
-
 /**
  * The scene's one sun intensity: the diffuse scale that carries Oolite's light
  * radiance and pre-exposure through the Lambert part of Three's direct term.
@@ -144,25 +136,28 @@ export const DISPLAY_SUN_INTENSITY =
 export const DISPLAY_EMISSIVE_SCALE = OOLITE_PREEXPOSURE;
 
 /**
- * The ambient light intensity that reproduces Oolite's `AMBIENT_LIGHT *
- * ambientColor` term.
+ * The scene's one ambient intensity: the scale that carries Oolite's ambient
+ * term and pre-exposure through Three's indirect diffuse (WORLD-24).
  *
- * Three's ambient contribution is `albedo * intensity` (the `BRDF_Lambert`
- * `1/pi` cancels against the irradiance convolution's `pi`), while Oolite adds
- * `ambientColor * ambient_level`. Setting the intensity to `pi * ambient_level`
- * makes the displayed ambient exactly `albedo * ambient_level`: Lave's 0.1
- * becomes 0.314159. Out-of-range or non-finite levels are clamped, so a
- * corrupted record cannot produce a NaN intensity (V5).
- *
- * This white `pi x ambient_level` is not Oolite's ambient: Oolite mixes the
- * sky colour with the sun's diffuse light and scales the result by
- * `ambient_level x SKY_AMBIENT_ADJUSTMENT x (1 + c)^2` per channel
- * (`Universe.m:1937-1948`). Plan 22.3-10 replaces it with Oolite's formula
- * (`ambientColourFor`, `src/render/lighting.ts`).
+ * Three r187 sums each `AmbientLight`'s `color x intensity` into
+ * `ambientLightColor` (`WebGLLights.js:487-489`), takes it unchanged as the
+ * irradiance (`getAmbientLightIrradiance`, `lights_pars_begin.glsl.js:48-54`)
+ * and adds `irradiance * BRDF_Lambert( diffuseContribution )`, with
+ * `BRDF_Lambert = albedo / pi` (`common.glsl.js:103-107`), in
+ * `RE_IndirectDiffuse_Physical` (`lights_physical_pars_fragment.glsl.js:651`).
+ * Its Lambert part is therefore `albedo x colour x intensity / pi`; with
+ * `intensity = pi x 2.484` and the colour set to Oolite's ambient colour
+ * (`ambientColourFor`, `src/render/lighting.ts`) it is
+ * `albedo x ambientColour x 2.484`: Oolite's `ambientColor * ambientLight`
+ * (`oolite-default-shader.fragment:492`) times `MULITPLIER_PREEXPOSURE`
+ * (`:509`). `MeshStandardMaterial` also multiplies the term by
+ * `(1 - singleScattering - multiScattering)`, a few percent at F0 0.04, as the
+ * direct term carries `(1 - F)`; the scale is the same claim as
+ * `DISPLAY_SUN_INTENSITY`'s, a diffuse scale, not equal BRDFs. The texture
+ * decode difference of FIDELITY E-228 applies to this term as to the lit one,
+ * because both multiply the same decoded albedo.
  */
-export function ambientIntensityFor(ambientLevel: number): number {
-  return Math.PI * clamp(ambientLevel, 0, 1);
-}
+export const DISPLAY_AMBIENT_INTENSITY = Math.PI * OOLITE_PREEXPOSURE;
 
 /**
  * The renderer fields the contract owns, kept structural so a Node test can
