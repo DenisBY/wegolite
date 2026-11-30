@@ -184,6 +184,56 @@ async function glareAt(
   return glare ?? Number.NaN;
 }
 
+/**
+ * A viewpoint `distance` from `body`'s centre on its far side from the sun,
+ * turned off the sun-to-body line by `turn` radians (so no rounding on the
+ * exact line decides it), and its control moved `sideways` across that line.
+ */
+function behind(
+  body: Vec3,
+  distance: number,
+  turn: number,
+  sideways: number,
+): { shadow: Vec3; control: Vec3 } {
+  const away = normalizeVec(sub(body, SUN));
+  const across = normalizeVec(cross(away, vec(0, 1, 0)));
+  const shadow = add(
+    body,
+    scale(
+      add(scale(away, Math.cos(turn)), scale(across, Math.sin(turn))),
+      distance,
+    ),
+  );
+  return { shadow, control: add(shadow, scale(across, sideways)) };
+}
+
+/**
+ * The shadow poses: 1.5 planet radii behind the planet, turned by 0.2 x the
+ * planet's angular radius seen from there, its control 3 planet radii
+ * sideways; 3 station radii behind the station, turned by 0.2 x the angular
+ * radius of its 0.9 r disc, its control 3 station radii sideways.
+ */
+const SHADOW_POSES = (() => {
+  const planet = behind(
+    layout.planet.position,
+    1.5 * layout.planet.radius,
+    0.2 * Math.asin(1 / 1.5),
+    3 * layout.planet.radius,
+  );
+  const station = behind(
+    layout.station.position,
+    3 * layout.station.radius,
+    0.2 * Math.asin(0.9 / 3),
+    3 * layout.station.radius,
+  );
+  return {
+    planet: planet.shadow,
+    planetControl: planet.control,
+    station: station.shadow,
+    stationControl: station.control,
+  };
+})();
+
 function expectRelative(actual: number, expected: number, label: string): void {
   expect(
     Math.abs(actual - expected),
@@ -220,6 +270,26 @@ test("the glare follows Oolite's alpha toward the sun and is gone docked or look
     "15 degrees",
   );
   expect(await glareAt(page, pitchedPose(EYE, 120)), "120 degrees").toBe(0);
+
+  // The planet's and the sunlit station's shadows (Oolite's
+  // `lookingAtSunWithThresholdAngleCos` returns 0 first, `PlayerEntity.m:2282-2295`),
+  // each with a control at the same distance off the shadow line.
+  expect(
+    await glareAt(page, pitchedPose(SHADOW_POSES.planet, 0)),
+    "behind the planet",
+  ).toBe(0);
+  expect(
+    await glareAt(page, pitchedPose(SHADOW_POSES.planetControl, 0)),
+    "beside the planet",
+  ).toBeGreaterThan(0);
+  expect(
+    await glareAt(page, pitchedPose(SHADOW_POSES.station, 0)),
+    "behind the station",
+  ).toBe(0);
+  expect(
+    await glareAt(page, pitchedPose(SHADOW_POSES.stationControl, 0)),
+    "beside the station",
+  ).toBeGreaterThan(0);
 
   expectCleanRun([], consoleProblems);
 });
