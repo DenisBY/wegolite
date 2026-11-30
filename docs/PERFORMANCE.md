@@ -109,6 +109,45 @@ Measured on 2026-11-30 on the remote test machine in one session, back to back: 
 
 Every head count equals its base count plus one where the batch was in view and plus zero where it was not, all within the 80-call budget; the launch view, the one scene here with the station ahead of the camera, adds exactly one call and 28 triangles (14 quads of two triangles). The docked rows are the last frame drawn while docking (a frozen docked session is not redrawn), read after three settle frames; both runs dock by the same script, so they are deterministic and plan 22.3-15 compares its own counts with these exactly. The `stations.spec.ts` journeys read `world.stationFlashers` 14 for the Coriolis, the Dodecahedron and the Icosahedron. The census's `SCENE_CALLS` (10, the Lave in-flight row) is unchanged, because that pose has the station behind the camera. The largest scene, Qudira, is re-measured at the phase gate (plan 22.3-13).
 
+### Output architecture (Phase 22.3)
+
+Plan 22.3-15 applies plan 22.3-05's `OUTPUT_ARCHITECTURE`, `"hdr-buffer"`: the renderer is built with `outputBufferType: OUTPUT_BUFFER_TYPE` (`HalfFloatType`, `src/render/exposure.ts`), so Three r187 draws the scene into a 4-sample RGBA16F target, resolves it, and draws one full-screen triangle that applies Oolite's tone map and encode once (`WebGLOutput.js:37-46, 270-292`), as Oolite's final pass does. Plan 22.3-14's synchronised frame cost of that route against per-material tone mapping was 2.21 times on SwiftShader (pooled medians 119.2 against 53.9 ms) and plan 22.3-05's GPU reading 1.067 times on the remote's RTX 4060 (1.600 against 1.500 ms), within the decision's bound of 2.0.
+
+The output pass's triangle is a real draw call, so the budget counts it: every scene reports one call and one triangle more than before. The probe's counters stay correct on this route because they are owned by `src/render/frame-counters.ts`: Three's own counters are reset by the output pass's nested render (one drawn frame would read 1 call, 1 triangle and 2 renders), so `info.autoReset` is off, `drawFrame` resets them once per drawn frame, and `renders` is the app's count of drawn frames. `DRAW_CALL_BUDGET` stays 80.
+
+Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser-test bundle, SwiftShader counts) at `4444f0b8` (the route-neutral counters, still per-material) and at `5785ef27` (the HDR route): `budget.spec.ts` and `stations.spec.ts` passed in both runs, and the memory columns are the probe's `memory` read on the same Lave path by a scratch copy of `budget.spec.ts`'s steps.
+
+| Scene (annotation)                                          | Calls before | Calls after | Triangles before | Triangles after |
+| ----------------------------------------------------------- | ------------ | ----------- | ---------------- | --------------- |
+| Lave docked (`budget-lave-docked`)                          | 13           | 14          | 41418            | 41419           |
+| Lave launching (`budget-lave-launching`)                    | 14           | 15          | 41446            | 41447           |
+| Lave in flight (`budget-lave-in-flight`)                    | 10           | 11          | 41012            | 41013           |
+| Diso docked (`budget-diso-docked`)                          | 13           | 14          | 41418            | 41419           |
+| Diso in flight (`budget-diso-in-flight`)                    | 10           | 11          | 41012            | 41013           |
+| Coriolis docked (`budget-stations-docked-coriolis`)         | 13           | 14          | 41418            | 41419           |
+| Dodecahedron docked (`budget-stations-docked-dodecahedron`) | 12           | 13          | 42104            | 42105           |
+| Icosahedron docked (`budget-stations-docked-icosahedron`)   | 12           | 13          | 43890            | 43891           |
+
+| Lave scene | Geometries, textures, programs before | After     |
+| ---------- | ------------------------------------- | --------- |
+| Docked     | 10, 23, 7                             | 11, 24, 8 |
+| Launching  | 11, 23, 8                             | 12, 24, 9 |
+| In flight  | 11, 23, 8                             | 12, 24, 9 |
+
+The extra geometry, texture and program are the output pass's triangle, the scene target and the output pass's material.
+
+**GPU memory of the scene target.** The target costs 56 bytes per drawing-buffer pixel: a 4-sample RGBA16F colour buffer (32 bytes), its single-sample resolve texture (8) and a 4-sample 24-bit depth buffer (16), in MB of 10^6 bytes. It comes on top of the canvas's own antialiased framebuffer, which both routes keep.
+
+| Canvas (CSS pixels) and pixel ratio | Drawing buffer | Corresponds to                                                    | Scene target |
+| ----------------------------------- | -------------- | ----------------------------------------------------------------- | ------------ |
+| 1280 x 720 at 1 (the probe's view)  | 1280 x 720     | the browser specs                                                 | 51.6 MB      |
+| 1920 x 1080 at 1                    | 1920 x 1080    | a full-HD panel at 100 % scaling                                  | 116.1 MB     |
+| 1920 x 1080 at the cap of 1.5       | 2880 x 1620    | a 4K panel at 200 % scaling (ratio 2, capped)                     | 261.3 MB     |
+| 2560 x 1440 at the cap of 1.5       | 3840 x 2160    | a 5K panel at 200 % scaling (ratio 2, capped)                     | 464.5 MB     |
+| 3840 x 2160 at the cap of 1.5       | 5760 x 3240    | an 8K-class panel at 200 % scaling (a 4K-wide CSS canvas, capped) | 1045.1 MB    |
+
+**The pixel-ratio cap.** On this route the drawing buffer's pixel ratio is capped at 1.5 (`MAX_PIXEL_RATIO`), by the owner's decision of 2026-11-30 (PROJECT.md "HDR route scope (Phase 22.3)"); at the earlier cap of 2 the last three rows would cost 464.5, 825.8 and 1857.9 MB. The 2D HUD and chart canvases keep their own cap of 2. If the target cannot be allocated on a large canvas, the failure can show as a lost WebGL context, which the existing context-loss path handles, or as a black frame with no message (a multisampled RGBA16F renderbuffer that fails with `GL_OUT_OF_MEMORY` can leave an incomplete framebuffer); no fallback screen is promised for it. A browser whose WebGL2 context cannot render half-float colour at all (neither `EXT_color_buffer_float` nor `EXT_color_buffer_half_float`) gets the fallback screen at boot.
+
 ### Collision stage at the entity cap (informational)
 
 One call of the collision stage (`resolveCollisions`, `src/sim/combat/collide.ts`, plan 18-18) over the scene of `tests/sim/combat/collision-cost.test.ts`: 256 live ships and pods at fixed-seed positions in a 3 km cube around the Lave nav buoy, plus the player and both buoys (259 colliders). This is a wall-time measurement for information only and not a gate. The gate is the deterministic counter test, which pins the stage's `CollisionStats` for this scene.
@@ -300,7 +339,7 @@ The criterion below is a proposal. The owner confirms it or replaces it at the T
 
 ### Missed criterion (D-13)
 
-If a scenario misses the criterion, measure further and record the result. Further measurement means repeating that scenario's 30 s sample twice, and recording one 10 s DevTools Performance capture with a note on whether the long frames are main-thread or GPU time. Antialiasing, the pixel ratio, the resolution and the planet shader are not changed without a new owner decision (D-12, D-13). A miss is answered by measurement, never by a change to the look.
+If a scenario misses the criterion, measure further and record the result. Further measurement means repeating that scenario's 30 s sample twice, and recording one 10 s DevTools Performance capture with a note on whether the long frames are main-thread or GPU time. Antialiasing, the pixel ratio, the resolution and the planet shader are not changed without a new owner decision (D-12, D-13); the pixel-ratio cap of 1.5 on the HDR output route is such a decision (owner, 2026-11-30; see the output-architecture section under the container measurements). A miss is answered by measurement, never by a change to the look.
 
 ### First load
 

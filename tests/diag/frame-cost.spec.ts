@@ -29,6 +29,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { MAX_PIXEL_RATIO } from "../../src/render/exposure.js";
 import { waitForReady } from "../e2e/helpers/probe.js";
 
 /** The single source edit for this arm is reported in the filename and JSON. */
@@ -196,7 +197,9 @@ function statsFor(samples: readonly FrameSample[]): FrameStats {
 
 /** Read the live GL environment once, from the canvas the app already owns. */
 async function readGl(page: Page): Promise<GlReadout> {
-  return page.evaluate(() => {
+  // The evaluate runs in the page, where no Node import is in scope, so the
+  // renderer's cap travels as its argument.
+  return page.evaluate((cap) => {
     const canvas = document.getElementById("view");
     if (!(canvas instanceof HTMLCanvasElement)) {
       throw new Error("DIAG: the #view canvas is missing");
@@ -227,7 +230,7 @@ async function readGl(page: Page): Promise<GlReadout> {
       drawingBufferWidth: gl.drawingBufferWidth,
       drawingBufferHeight: gl.drawingBufferHeight,
       devicePixelRatio: window.devicePixelRatio,
-      cappedPixelRatio: Math.min(window.devicePixelRatio, 2),
+      cappedPixelRatio: Math.min(window.devicePixelRatio, cap),
       unmaskedVendor:
         debugInfo === null
           ? null
@@ -237,7 +240,7 @@ async function readGl(page: Page): Promise<GlReadout> {
           ? null
           : (gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) as string),
     };
-  });
+  }, MAX_PIXEL_RATIO);
 }
 
 /**

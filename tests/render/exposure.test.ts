@@ -10,20 +10,25 @@
 
 import {
   CustomToneMapping,
+  HalfFloatType,
   NoToneMapping,
   SRGBColorSpace,
   ShaderChunk,
+  UnsignedByteType,
 } from "three";
 import { describe, expect, it } from "vitest";
 
 import {
   DISPLAY_EMISSIVE_SCALE,
   DISPLAY_SUN_INTENSITY,
+  MAX_PIXEL_RATIO,
   OOLITE_LIGHT_RADIANCE,
   OOLITE_PREEXPOSURE,
+  OUTPUT_BUFFER_TYPE,
   ambientIntensityFor,
   applyOutputContract,
 } from "../../src/render/exposure.js";
+import { OUTPUT_ARCHITECTURE } from "../../src/render/oolite-output.js";
 
 describe("the Oolite constants are pinned to their source lines", () => {
   it("uses the shader's radiance and pre-exposure multipliers", () => {
@@ -77,5 +82,20 @@ describe("applyOutputContract owns the renderer output state", () => {
     expect(target.toneMapping).toBe(CustomToneMapping);
     expect(target.toneMappingExposure).toBe(1);
     expect(chunks.tonemapping_pars_fragment).toContain("OOLITE_ACES_FILM");
+  });
+});
+
+describe("the output buffer and the pixel-ratio cap follow plan 22.3-05's architecture", () => {
+  it("draws into a half-float buffer on the HDR route and an 8-bit one per material", () => {
+    const expected =
+      OUTPUT_ARCHITECTURE === "hdr-buffer" ? HalfFloatType : UnsignedByteType;
+
+    expect(OUTPUT_BUFFER_TYPE).toBe(expected);
+  });
+
+  it("caps the pixel ratio at 1.5 on the HDR route (owner, 2026-11-30) and at 2 per material", () => {
+    const expected = OUTPUT_ARCHITECTURE === "hdr-buffer" ? 1.5 : 2;
+
+    expect(MAX_PIXEL_RATIO).toBe(expected);
   });
 });

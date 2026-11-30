@@ -49,6 +49,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   just short of pure white instead of clipping, an explosion's brightest
   sparks keep the colour Oolite gives them, and a single faint nebula patch
   reads a little dimmer than before.
+- The 3D view is now drawn as Oolite draws it: the whole scene first, then
+  Oolite's brightness curve once over the finished frame. Glows that overlap,
+  such as nebulae, explosion sparks and station lights over a hull, now add up
+  as they do in Oolite instead of each being dimmed on its own. A browser that
+  cannot draw this high-range frame now shows the fallback message explaining
+  why, instead of a black view, and on high-density screens the 3D
+  view renders at up to 1.5 times the page resolution instead of 2, to keep
+  its graphics memory down; the HUD and the chart stay as sharp as before.
 - The space dust now looks as in Oolite: fewer motes, spread through a larger
   space around the ship, drawn as small square points that fade out with
   distance, sized as Oolite sizes them on high-density screens too. Above top

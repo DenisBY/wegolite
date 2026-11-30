@@ -166,6 +166,10 @@ describe("the session wiring", () => {
 
   it("counts loop frames separately from drawn frames", () => {
     expect(source).toContain("probe.frames += 1;");
-    expect(source).toContain("probe.renders = renderer.info.render.frame;");
+    // Drawn frames come from the route-neutral counters (plan 22.3-15), not
+    // from Three's own render-call count, which the HDR route's output pass
+    // advances twice per drawn frame.
+    expect(source).toContain("const counts = frameCounts(renderer);");
+    expect(source).toContain("probe.renders = counts.renders;");
   });
 });

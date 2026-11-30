@@ -14,7 +14,7 @@
 
 import { readFileSync } from "node:fs";
 
-import type * as THREE from "three";
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 
 import { buildHudModel } from "../../../src/app/hud-model.js";
@@ -23,6 +23,10 @@ import type { RedrawGate } from "../../../src/app/redraw-gate.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
 import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
+import {
+  drawFrame,
+  prepareFrameCounters,
+} from "../../../src/render/frame-counters.js";
 import type { ProbePublisher } from "../../../src/app/session/probe-publisher.js";
 import type {
   WegoliteProbe,
@@ -78,7 +82,7 @@ interface Harness {
   readonly gate: RedrawGate;
   readonly messages: MessageQueue;
   readonly publisher: ProbePublisher;
-  readonly renderer: { info: { render: { frame: number } } };
+  readonly renderer: THREE.WebGLRenderer;
 }
 
 function harness(
@@ -103,18 +107,33 @@ function harness(
     skipReason: "",
     unavailable: false,
   } satisfies WegoliteSaveProbe;
-  const renderer = {
-    info: {
-      render: { calls: 3, triangles: 12, frame: 7 },
-      memory: { geometries: 4, textures: 5 },
-      programs: [{}, {}],
+  // Three's counters as `drawFrame` drives them: `render` advances the frame
+  // number and adds one frame's draws (3 calls, 12 triangles); `reset` zeroes
+  // the draws but not the frame number (`WebGLInfo.js:52-59`).
+  const info = {
+    autoReset: true,
+    render: { calls: 0, triangles: 0, frame: 0 },
+    memory: { geometries: 4, textures: 5 },
+    programs: [{}, {}],
+    reset() {
+      info.render.calls = 0;
+      info.render.triangles = 0;
     },
   };
+  const renderer = {
+    info,
+    render() {
+      info.render.frame += 1;
+      info.render.calls += 3;
+      info.render.triangles += 12;
+    },
+  } as unknown as THREE.WebGLRenderer;
+  prepareFrameCounters(renderer);
   const gate = createRedrawGate();
   const messages = createMessageQueue();
   const publisher = createProbePublisher(ctx, {
     probe,
-    renderer: renderer as unknown as THREE.WebGLRenderer,
+    renderer,
     scenes: { quality: () => "standard" },
     saveProbe,
     redrawGate: gate,
@@ -252,7 +271,12 @@ describe("probe.world station facts (plan 22.1-12)", () => {
 
 describe("updateProbe", () => {
   it("publishes paused, the system id, the chart camera and the message depth", () => {
-    const { ctx, probe, messages, publisher } = harness();
+    const { ctx, probe, messages, publisher, renderer } = harness();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    for (let frame = 0; frame < 7; frame += 1) {
+      drawFrame(renderer, scene, camera);
+    }
     ctx.runtime.paused = true;
     ctx.chart.chartOpen = true;
     const spanX = 56;

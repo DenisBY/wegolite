@@ -20,7 +20,8 @@
  * `"hdr-buffer"` (`src/render/oolite-output.ts`), Oolite's own single HDR frame
  * pass, from its inputs: the functional set passed on the route, the frame cost
  * ratio was 2.21 on SwiftShader and 1.067 on the remote's GPU, against a bound
- * of 2.0. Plan 22.3-15 applies the route and records it (E-229). The chunk
+ * of 2.0. Plan 22.3-15 applies the route through `OUTPUT_BUFFER_TYPE` and
+ * `MAX_PIXEL_RATIO` below and records it (FIDELITY E-229). The chunk
  * serves both routes unchanged: each material's `<tonemapping_fragment>` on the
  * per-material route, Three's output pass (`WebGLOutput`) on the HDR route. On
  * the HDR route `toneMapped` has no effect, because the output pass maps every
@@ -47,13 +48,48 @@
  * directly by a Node test.
  */
 
-import { CustomToneMapping, SRGBColorSpace, ShaderChunk } from "three";
-import type { ToneMapping } from "three";
+import {
+  CustomToneMapping,
+  HalfFloatType,
+  SRGBColorSpace,
+  ShaderChunk,
+  UnsignedByteType,
+} from "three";
+import type { TextureDataType, ToneMapping } from "three";
 
+import { OUTPUT_ARCHITECTURE } from "./oolite-output.js";
 import {
   installOoliteToneMapping,
   type ToneMappingChunks,
 } from "./shaders/tonemap.glsl.js";
+
+/**
+ * The renderer's output buffer, from plan 22.3-05's `OUTPUT_ARCHITECTURE`
+ * (the renderer factory passes it as `outputBufferType`).
+ *
+ * On `"hdr-buffer"` (`HalfFloatType`) Three r187 draws the scene into a
+ * half-float buffer (4-sample with `antialias`, `WebGLOutput.js:37-46`) and
+ * applies `CustomToneMapping` and the sRGB encode once, in its output pass, as
+ * Oolite's final pass does (`oolite-final.fragment:756-765`); `toneMapped` has
+ * no effect there, because the output pass maps every material. On
+ * `"per-material"` (`UnsignedByteType`) each tone-mapped material applies them
+ * in its own fragment.
+ */
+export const OUTPUT_BUFFER_TYPE: TextureDataType =
+  OUTPUT_ARCHITECTURE === "hdr-buffer" ? HalfFloatType : UnsignedByteType;
+
+/**
+ * The cap on the drawing buffer's pixel ratio, from the same decision.
+ *
+ * The HDR route's scene target costs 56 bytes per drawing-buffer pixel (a
+ * 4-sample RGBA16F colour buffer, its single-sample resolve and a 4-sample
+ * depth buffer), so the owner capped the ratio at 1.5 on that route
+ * (2026-11-30, PROJECT.md "HDR route scope (Phase 22.3)"): about 464.5 MB on
+ * a 2560 x 1440 CSS canvas instead of 825.8 MB at 2. The per-material route
+ * keeps the earlier cap of 2. The 2D HUD and chart canvases keep their own
+ * cap of 2 (`src/render/hud/hud.ts`, `src/ui/chart.ts`).
+ */
+export const MAX_PIXEL_RATIO = OUTPUT_ARCHITECTURE === "hdr-buffer" ? 1.5 : 2;
 
 /** `MULTIPLIER_LIGHTSRCRADIANCE` (`oolite-default-shader.fragment:33`). */
 export const OOLITE_LIGHT_RADIANCE = 3.75;

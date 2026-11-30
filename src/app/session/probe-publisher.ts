@@ -47,6 +47,7 @@ import { portQuaternion } from "../../sim/dock/port-frame.js";
 import { hashWorld } from "../../sim/world/serialize.js";
 import { liveEntityCount } from "../../sim/world/world.js";
 import { maxRelativeMagnitude } from "../../render/sync.js";
+import { frameCounts } from "../../render/frame-counters.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import { createTestHook, readMemory } from "../probe.js";
 import type {
@@ -397,9 +398,10 @@ export function createProbePublisher(
   }
 
   function updateProbe(): void {
-    probe.calls = renderer.info.render.calls;
-    probe.triangles = renderer.info.render.triangles;
-    probe.renders = renderer.info.render.frame;
+    const counts = frameCounts(renderer);
+    probe.calls = counts.calls;
+    probe.triangles = counts.triangles;
+    probe.renders = counts.renders;
     probe.memory = readMemory(renderer);
     probe.paused = ctx.runtime.paused;
     // DEATH-01: the death is published only while the session is latched game

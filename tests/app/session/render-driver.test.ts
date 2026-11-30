@@ -40,6 +40,7 @@ import type { GameOverOverlay } from "../../../src/ui/game-over.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { SystemScene } from "../../../src/render/system-scene.js";
+import { prepareFrameCounters } from "../../../src/render/frame-counters.js";
 import {
   computeCockpitCamera,
   computeSlotLaunchCamera,
@@ -198,18 +199,29 @@ function harness(options: HarnessOptions = {}): Harness {
   };
   ctx.core.state = initFlightState(layout);
   ctx.core.scene = fakeScene(nebula);
+  const renderer = {
+    domElement: { style: canvasStyle },
+    // The flight frame draws through `drawFrame`, which resets these once per
+    // drawn frame (plan 22.3-15).
+    info: {
+      autoReset: true,
+      reset: () => undefined,
+      render: { calls: 0, triangles: 0, frame: 0 },
+    },
+    render: () => {
+      renders.push(1);
+      options.onRender?.();
+    },
+    // The dust's Oolite point size reads the drawing buffer (plan 22.3-04).
+    getDrawingBufferSize: (target: THREE.Vector2) =>
+      target.set(DRAWING_BUFFER_WIDTH, DRAWING_BUFFER_HEIGHT),
+    getPixelRatio: () => 1,
+  } as unknown as THREE.WebGLRenderer;
+  // `buildRenderer` prepares the real renderer; `drawFrame` refuses one that
+  // was not.
+  prepareFrameCounters(renderer);
   const driver = createRenderDriver(ctx, {
-    renderer: {
-      domElement: { style: canvasStyle },
-      render: () => {
-        renders.push(1);
-        options.onRender?.();
-      },
-      // The dust's Oolite point size reads the drawing buffer (plan 22.3-04).
-      getDrawingBufferSize: (target: THREE.Vector2) =>
-        target.set(DRAWING_BUFFER_WIDTH, DRAWING_BUFFER_HEIGHT),
-      getPixelRatio: () => 1,
-    } as unknown as THREE.WebGLRenderer,
+    renderer,
     hudCanvas: hudCanvas as unknown as HTMLCanvasElement,
     probe: {} as WegoliteProbe,
     redrawGate: gate,
