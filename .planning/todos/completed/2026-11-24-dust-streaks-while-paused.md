@@ -32,3 +32,7 @@ add a test on the arguments passed to `dust.update`. Also check whether the
 Phase 20 gap-closure fix for the dead view already covers this case. Separately,
 decide whether the streak rendering in normal flight is a divergence from
 Oolite that needs a FIDELITY.md row.
+
+## Closed
+
+Closed by plan 22.3-04 (Phase 22.3): the dust now has Oolite's form (`src/render/bodies/dust.ts`, FIDELITY E-224), so the defect is gone by construction. In ordinary flight it draws points, which a zero camera delta leaves still; above the maximum flight speed it draws lines from each mote to the mote minus velocity / the live hyperspeed factor, a motion that comes from the velocity and never from the camera delta. While dead it draws points (FIDELITY E-179). Covered by `tests/render/dust.test.ts` (the "dust still frames" cases: a repeated still frame leaves the points and the lines unchanged, and every line lies along the velocity) and `tests/app/session/render-driver.test.ts` (a paused redraw draws the same dust as the last live frame in both forms; the dead frames pass points with the coast velocity). The streaks-versus-points question is answered by E-224.
