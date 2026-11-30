@@ -34,6 +34,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [ ] **WORLD-25**: The planet and its atmosphere are lit by the same sun colour and ambient as the ships, with Oolite's radiance, pre-exposure and albedo constants in place of the gains tuned for no tone mapping, and the cloud layer is lit as Oolite's cloud shader lights it (the terminator smoothstep on the raw cloud colour, no sun colour and no ambient, `oolite-default-clouds.fragment`). *(Added 2026-11-29, owner extension; Phase 22.3.)*
 - [ ] **WORLD-26**: The 14 flashers of each main station type are compiled from Oolite's station templates and drawn as Oolite draws them (wave, colour, distance fade), in one draw call per station within the draw-call budget. *(Added 2026-11-29; Phase 22.3.)*
 - [ ] **WORLD-27**: The dust follows Oolite's `DustEntity`: its field and fade, points in ordinary flight and lines along the motion at hyperspeed, its colour (0.5 x the system's sun colour + 0.5 in sunlight, `Universe.m:1413-1428`; the sky's ambient colour in shadow, `DustEntity.m:304-307`), and no still random-axis streaks while paused or dead. *(Added 2026-11-29, folded todo; Phase 22.3.)*
+- [ ] **WORLD-28**: Looking toward the sun lays Oolite's direct-vision glare over the frame (`drawDirectVisionSunGlare`, `OOSunEntity.m:550-582`): a full-screen overlay in the sun's disc colour, blended into the HDR frame before the final tone map, at Oolite's strength (the cubed ramp inside `3 x atan(R / d) + pi / 16` of each view's axis, `PlayerEntity.m:2267-2340`, times the atmosphere and distance factors and `(1 - sunGlareFilter) x 0.0085` at the player's default filter 0.97), and none while the viewpoint is in the planet's shadow or the player is docked; what is not ported (the shadows of ships and stations, the near-surface star glare) is recorded. *(Added 2026-11-30, owner extension after a measurement in the reference Oolite; Phase 22.3.)*
 
 ### NPC AI
 
@@ -114,6 +115,7 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | WORLD-25 | Phase 22.3 | Pending |
 | WORLD-26 | Phase 22.3 | Pending |
 | WORLD-27 | Phase 22.3 | Pending |
+| WORLD-28 | Phase 22.3 | Pending |
 | AI-02 | Phase 23 | Pending |
 | AI-03 | Phase 23 | Pending |
 | CBT-19 | Phase 23 | Pending |
@@ -139,10 +141,10 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 Staged requirements are mapped to the phase that completes them and are not checked off earlier: QUAL-09 (render spike in Phase 21, browser proof on the real populator in Phase 22); CBT-11 (pod commodity and amount drawn from Phase 21, scooping completes it in Phase 24); AI-04 (pirate trees in Phase 23, loot collection and the met-demand break-off in Phase 24, light hunters complete it in Phase 25); AI-13 (reachability test and no-silent-idle guard built in Phase 23 and grown in Phases 24 and 25, completed in Phase 26 where the acceptance runs assert no faulted AI); QUAL-12 (a standing gate from Phase 21 on, completed in Phase 26); QUAL-13 (boxed real-Oolite census spike in Phase 22, completed in Phase 26). WORLD-09 is delivered whole in Phase 23; SAVE-11 completes in Phase 24, and LAW-08 in Phase 25 proves the live legal status and kill tally survive it.
 
 **Coverage:**
-- v2.4 requirements: 36 total
-- Mapped to phases: 36 (Phase 21: 3, Phase 22: 2, Phase 22.1: 1, Phase 22.2: 3, Phase 22.3: 6, Phase 23: 5, Phase 24: 4, Phase 25: 8, Phase 26: 4)
+- v2.4 requirements: 37 total
+- Mapped to phases: 37 (Phase 21: 3, Phase 22: 2, Phase 22.1: 1, Phase 22.2: 3, Phase 22.3: 7, Phase 23: 5, Phase 24: 4, Phase 25: 8, Phase 26: 4)
 - Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-11-25*
-*Last updated: 2026-11-29 (WORLD-22 to WORLD-27 added for inserted Phase 22.3)*
+*Last updated: 2026-11-30 (WORLD-28 added for Phase 22.3, the owner's direct-vision sun glare extension; WORLD-22 to WORLD-27 added 2026-11-29)*
