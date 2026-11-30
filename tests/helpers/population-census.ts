@@ -46,14 +46,16 @@ export const SCENE_TRIANGLES_TRAFFIC_ON = 39_192;
 /** The 21-19 kill's triangle delta (78,598 after a kill minus 77,934 before). */
 export const FIGHT_TRIANGLE_DELTA = 664;
 /**
- * Draw calls of the scene without ships (the `Lave in flight` row). The
- * station's flasher batch (Phase 22.3, plan 22.3-06) adds no call to that row:
- * in the in-flight pose the station is behind the camera, so the batch is
- * culled, measured at 10 calls both before and after the batch (remote
- * `budget.spec.ts`, 2026-11-30, `docs/PERFORMANCE.md`). A pose that puts the
- * station in view costs one call more.
+ * Draw calls of the scene without ships (the `Lave in flight` row): 11 since
+ * plan 22.3-15's output pass, which every scene draws once per frame
+ * (`docs/PERFORMANCE.md` "Output architecture (Phase 22.3)"; re-pinned by
+ * plan 22.3-16). The ceiling leaves out two conditional calls: the station's
+ * flasher batch while the station is in view (plan 22.3-06; in the in-flight
+ * pose the station is behind the camera, so the batch is culled) and the sun
+ * glare overlay while the sun is in its cone (plan 22.3-16). With both, the
+ * true ceiling is two calls above `callBound`.
  */
-export const SCENE_CALLS = 10;
+export const SCENE_CALLS = 11;
 /** One laser-shot layer call, the two explosion layers and up to seven debris models. */
 export const FIGHT_LAYER_CALLS = 1 + 2 + 7;
 
