@@ -26,7 +26,7 @@
   - Audit: [.planning/milestones/v2.3-MILESTONE-AUDIT.md](milestones/v2.3-MILESTONE-AUDIT.md) (tech_debt: 16/16 requirements, no blockers)
   - Open at archive: the docked F-key bug from the Phase 19 UAT (major, undiagnosed) and the F6 toggle bug; review warnings of Phases 18 and 20; recorded Oolite divergences of Phases 18 and 19; all todos
 - 🚧 **v2.4 Pirates and Police** — Phases 21-26 (in progress; roadmap created 2026-11-25)
-  - Requirements: [.planning/REQUIREMENTS.md](REQUIREMENTS.md) (36 requirements: FOUND-20, DATA-17, DATA-18, WORLD-08, QUAL-09, WORLD-20, WORLD-21, DOCK-09, AI-15, WORLD-22, WORLD-23, WORLD-24, WORLD-25, WORLD-26, WORLD-27, AI-02, AI-03, CBT-19, CBT-20, WORLD-09, CBT-11, LAW-06, AI-12, SAVE-11, AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-08, LAW-07, WORLD-19, AI-13, QUAL-12, QUAL-13; owner scope decisions D1-D13, owner answers D14-D17 of 2026-11-27)
+  - Requirements: [.planning/REQUIREMENTS.md](REQUIREMENTS.md) (37 requirements: FOUND-20, DATA-17, DATA-18, WORLD-08, QUAL-09, WORLD-20, WORLD-21, DOCK-09, AI-15, WORLD-22, WORLD-23, WORLD-24, WORLD-25, WORLD-26, WORLD-27, WORLD-28, AI-02, AI-03, CBT-19, CBT-20, WORLD-09, CBT-11, LAW-06, AI-12, SAVE-11, AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-08, LAW-07, WORLD-19, AI-13, QUAL-12, QUAL-13; owner scope decisions D1-D13, owner answers D14-D17 of 2026-11-27)
   - Research: [.planning/research/SUMMARY.md](research/SUMMARY.md) (with `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md` and `PITFALLS.md` beside it)
   - Phase details: below
 
@@ -470,7 +470,7 @@ Plans:
 - [ ] 22.3-10-PLAN.md — Wave 7: ships and stations lit by the sun's colour and Oolite's ambient formula (S1 with the measured error recorded, or the pre-written S2 specular hook); the title screen lit by Oolite's demo light and docked ambient 0.2, pinned in Node (the title overlay hides the ship today: todo and tripwire, owner decision 2026-11-30); the missing entity shadows recorded with a todo; the white-light tripwire replaced; the lighting todo closed (WORLD-23, WORLD-24)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 22.3-16-PLAN.md — Wave 8: Oolite's direct-vision sun glare (owner, 2026-11-30): one full-screen triangle in the sun's disc colour drawn into the HDR frame before the output pass at Oolite's alpha (the cubed ramp on each view's axis, the planet's shadow, the atmosphere and distance factors, the player's filter 0.97), none while docked; the owner's measured corners reproduced in Node from a numbers-only fixture; the browser checked through the probe's `world.sunGlare`; the ships' shadows and the launch view recorded in E-245 (WORLD-28)
+- [ ] 22.3-16-PLAN.md — Wave 8: Oolite's direct-vision sun glare (owner, 2026-11-30): one full-screen triangle in the sun's disc colour drawn into the HDR frame before the output pass at Oolite's alpha (the cubed ramp on each view's axis, the shadows of the planet and the sunlit main station, the atmosphere and distance factors, the player's filter 0.97), none while docked or behind the chart, kept in the launch view (owner, 2026-11-30); the owner's measured corners reproduced in Node from a numbers-only fixture; the browser checked through the probe's `world.sunGlare` and a scratch reading of the drawn corners; the census ceiling with plan 22.3-15's output pass; the other ships' shadows and the break-pattern cases recorded in E-245 (WORLD-28)
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 22.3-11-PLAN.md — Wave 9: the planet and atmosphere lit by the same sun colour and ambient with Oolite's constants, the clouds lit as Oolite's cloud layer and the air colour raw; the full measured reading on the remote (the card equal to Node, residuals against Oolite with a defined hull prediction, the starfield recorded) (WORLD-25)
@@ -599,7 +599,7 @@ Plans:
 
 ### Coverage
 
-36 of 36 v2.4 requirements are mapped, each to exactly one phase (the phase that completes it). The traceability table is in `.planning/REQUIREMENTS.md`.
+37 of 37 v2.4 requirements are mapped, each to exactly one phase (the phase that completes it). The traceability table is in `.planning/REQUIREMENTS.md`.
 
 | Phase | Count | Requirements |
 |-------|-------|--------------|
@@ -607,7 +607,7 @@ Plans:
 | 22 | 2 | WORLD-08, QUAL-09 |
 | 22.1 | 1 | WORLD-20 |
 | 22.2 | 3 | WORLD-21, DOCK-09, AI-15 |
-| 22.3 | 6 | WORLD-22, WORLD-23, WORLD-24, WORLD-25, WORLD-26, WORLD-27 |
+| 22.3 | 7 | WORLD-22, WORLD-23, WORLD-24, WORLD-25, WORLD-26, WORLD-27, WORLD-28 |
 | 23 | 5 | AI-02, AI-03, CBT-19, CBT-20, WORLD-09 |
 | 24 | 4 | CBT-11, LAW-06, AI-12, SAVE-11 |
 | 25 | 8 | AI-05, AI-04, LAW-01, LAW-02, LAW-03, LAW-04, LAW-07, LAW-08 |
