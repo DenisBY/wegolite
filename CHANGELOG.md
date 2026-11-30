@@ -49,6 +49,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   just short of pure white instead of clipping, an explosion's brightest
   sparks keep the colour Oolite gives them, and a single faint nebula patch
   reads a little dimmer than before.
+- The navigation buoys' flashing lights are now shown through Oolite's
+  brightness curve with Oolite's own colours, like the rest of the scene: a
+  light's peak is a little softer than before, and its colour is Oolite's,
+  which is paler than the one shown before (the blue buoy lights carry more
+  red and green).
 - The 3D view is now drawn as Oolite draws it: the whole scene first, then
   Oolite's brightness curve once over the finished frame. Glows that overlap,
   such as nebulae, explosion sparks and station lights over a hull, now add up

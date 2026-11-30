@@ -24,6 +24,16 @@
  * wave. Oolite keeps a running state for that step; here it is computed from
  * the time alone, so a paused, reloaded or replayed scene shows the same light.
  *
+ * The light's colour is Oolite's working-space value, not a display value:
+ * colour x brightness goes into the sprite's RGB as linear values (rule P in
+ * `src/render/exposure.ts`; the blob keeps its falloff in RGB with alpha 1)
+ * and is added into the frame, which reaches the screen through Oolite's tone
+ * map, as Oolite draws its flashers additively into the HDR frame
+ * (`OOFlasherEntity.m:141-166`) and tone-maps the frame once
+ * (`oolite-final.fragment:756-848`). Unlike the station batch
+ * (`./flashers.ts`), the buoy sprites have no distance fade and no view offset
+ * yet (FIDELITY E-214).
+ *
  * The buoy tumbles as Oolite's does (`performBuoyTumble`: roll 0.10 and pitch
  * 0.15 radians per second). The body's orientation is the simulation's
  * `buoyOrientation(time)` (`src/sim/world/statics.ts`), the same function the
@@ -165,7 +175,7 @@ export function createBuoy(gltf: GLTF, role: BuoyRole): BuoyBody {
         depthWrite: false,
         depthTest: true,
         transparent: true,
-        toneMapped: false,
+        toneMapped: true,
       }),
     );
     sprite.name = `buoy-light-${String(index)}`;
@@ -196,12 +206,13 @@ export function createBuoy(gltf: GLTF, role: BuoyRole): BuoyBody {
         Math.max(flasherBrightness(light, time), 0),
         1,
       );
-      // Additive blending: the colour scaled by brightness is the light added.
+      // Additive blending: Oolite's colour scaled by brightness, in the
+      // working space, is the light added before the tone map.
       sprite.material.color.setRGB(
         colour[0] * brightness,
         colour[1] * brightness,
         colour[2] * brightness,
-        THREE.SRGBColorSpace,
+        THREE.LinearSRGBColorSpace,
       );
     }
   }
