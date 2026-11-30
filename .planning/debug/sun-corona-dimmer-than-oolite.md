@@ -1,5 +1,5 @@
 ---
-status: awaiting_human_verify
+status: fixing
 trigger: "Sun corona about 2.8x dimmer than Oolite's capture (Phase 22.3, plan 22.3-08, FIDELITY E-230)"
 created: 2026-11-30
 updated: 2026-11-30
@@ -40,8 +40,13 @@ updated: 2026-11-30
 ## Current Focus
 
 bug_class: Bohrbug (deterministic: the fit is a pure Node computation on a committed fixture; the render gap is pure geometry)
-hypothesis: H1 CONFIRMED (see Evidence). Second finding G1 (screen-parallel corona plane) confirmed by a Node geometry model; G2 (ring depth r^2/d and disc fan) confirmed, held for a decision.
-next_action: F1 and F2 committed at c7f7a2ea; remote verify on that snapshot; then return a CHECKPOINT for the open decisions (G2 port of Oolite's ring depth and disc fan, a gate on k, the fixture's on-axis `radiusSun` field, the E-230 / CHANGELOG / facts records after wave 5).
+hypothesis: H1 CONFIRMED (see Evidence). Second finding G1 (screen-parallel corona plane) confirmed by a Node geometry model; G2 (ring depth r^2/d and disc fan) confirmed, decided as D1 option B.
+next_action: (continuation 2026-11-30) apply the answered decisions: (1) re-check the close-range hiding of the eye-facing plane with a Node scratch `/tmp/corona-debug/hidden.ts` run in the test container (d = 1.5, 2, 3, 4, 7, 12 R; all four systems); (2) D2 gate in tests/render/sun.test.ts; (3) D3 comments in tests/render/scene-colour.oolite.test.ts, sun.test.ts, tools/oolite-reference/README.md; (4) todo `.planning/todos/pending/2026-11-30-sun-close-range-corona-geometry.md`; (5) tripwire guard test on sun heat; (6) rewrite the proposed record changes; then targeted Docker runs, commit, close.
+
+decisions_answered (2026-11-30, from the checkpoint response):
+  - "D1: option B (owner; fable, opus and sonnet agreed independently). Keep the flat eye-facing plane and the sphere; record the close-range consequence in FIDELITY E-230 as a proposal applied after wave 5 merges; add a todo and a tripwire guard test. Re-check the claim 'at 2 R or closer the corona is completely hidden' (fable's hand figure: hidden only inside about 1.155 R at d = 2 R, while Lave's corona reaches 1.228 R and Oresri's 1.540 R)."
+  - "D2 (three-model consensus): gate the corona fit in tests/render/sun.test.ts: exactly 5 bloom-off patches per system and 20 pooled; per-system k in [0.85, 1.15]; pooled k in [0.93, 1.07]; per patch and channel at the fitted k |residual| <= max(uncertainty, 1 level); per-system RMS residual over unsaturated patches <= 4 levels; saturated (ring1, on the disc) patches measured >= 254 and predicted 255. The test states what the gate guards (coronaProfile, 80 x 0.005, the tone-map model, content values) and what it does not (the rendered plane), and that the ring1 patches are not informative about k."
+  - "D3 (majority 2 of 3, option b): leave the fixture's on-axis fields (`coronaProfile[].radiusSun`, `scene[sun-corona].geometry.radiusSun`, `sunClose.limbPxPredicted`, `sunClose.bandSpanPx`) unchanged as the record of plan 22.3-01's reader; document them as on-axis and not for ring radii (scene-colour.oolite.test.ts near the strict schema and the ordering check, sun.test.ts where `fixtureR` is printed, tools/oolite-reference/README.md 'Scene colour measurement (Phase 22.3)'); optionally assert that `fixtureR` equals the on-axis formula applied to `radiusPx`."
 
 open_decisions:
   - "D1 (fidelity, render): port Oolite's ring geometry (G2): rings pulled toward the eye by r^2/d and the disc as Oolite's flat fan to ring 0, instead of the flat plane through the centre and the true sphere. Remaining gap after F2 (Node model, Lave band RMS): 19.6 levels at 7 R, 7.0 at 12 R, 1.1 at 30 R; corona fully hidden at 2 R or closer while Oolite's fills the view. Options: A = full port (BufferGeometry of 1 + 5 x N vertices, z = r^2 scaled by 1/d per frame, eye-facing; disc fan replaces the sphere; ring colours at time means as now); B = keep the plane, record the consequence in E-230 (text proposed below); C = A for the corona only, keep the sphere (leaves a gap between the sphere's limb and ring 0: 1.8 px at 7 R, about 105 px at 2 R, at the capture's 1173.9 px focal length). Moves test pins in sun.test.ts (the texture-per-texel case) and revises E-230's recorded 'flat plane' divergence."
@@ -129,7 +134,7 @@ verification:
   target_test: { result: pass, note: "orientation cases 3/3 pass; recorded fit prints k 1.0448 / 1.0690 / 0.9341 / 0.9466, pooled 0.9960, all 20 patches fits=yes (was 2.79 pooled, 11 of 20 outside)" }
   mutation_check: { result: skipped, reason_if_skipped: "no Stryker in the repository", mutant_killed: "manual mutant = the old `corona.quaternion.copy(camera.quaternion)`: killed by all three cases (corner-angle spread 1.06e-3, 0.84e-3, 1.35e-3 rad against the 1e-6 bound)" }
   no_op_deletion: { result: pass, deletion_justified_by_rca: "n/a: F2 replaces one orientation line with lookAt; F1 replaces the fixture-radius lookup with a per-pixel geometric model; nothing is skipped or weakened (the fit was and stays recorded)" }
-  adjacent_tests: { result: pass, suites_run: ["docker compose run --rm test npx vitest run tests/render tests/app/dispose.test.ts: 27 files, 576 tests passed", "typecheck exit 0", "lint exit 0 (Prettier applied to sun.test.ts)", "remote verify: see below"] }
+  adjacent_tests: { result: pass, suites_run: ["docker compose run --rm test npx vitest run tests/render tests/app/dispose.test.ts: 27 files, 576 tests passed", "typecheck exit 0", "lint exit 0 (Prettier applied to sun.test.ts)", "remote verify at f8ed040f (contains c7f7a2ea): wrapper exit 0, 518 s; Vitest 347 files passed, 1 skipped; 11,295 tests passed, 16 skipped; e2e smoke 28 passed"] }
   revert_and_reconfirm: { result: pass, bug_returned_on_revert: true, fixed_on_reapply: true, note: "F2: old sun.ts restored from HEAD -> 3 failures; fixed sun.ts -> 21/21 pass. F1: the same per-pixel model with on-axis radii gives k 3.57 / 2.29 / 2.60 / 3.62, with Oolite's off-axis radii 1.07 / 1.07 / 0.94 / 0.96 (scratch fit.ts)" }
   guardrail_verdict: accepted
   commit: c7f7a2ea
