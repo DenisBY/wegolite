@@ -216,10 +216,7 @@ describe("outputBufferSupported", () => {
       outputBufferSupported(HalfFloatType, only("EXT_color_buffer_float")),
     ).toBe(true);
     expect(
-      outputBufferSupported(
-        HalfFloatType,
-        only("EXT_color_buffer_half_float"),
-      ),
+      outputBufferSupported(HalfFloatType, only("EXT_color_buffer_half_float")),
     ).toBe(true);
   });
 

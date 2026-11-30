@@ -19,7 +19,11 @@
 
 import * as THREE from "three";
 import { assertContentManifest } from "../content/index.js";
-import { applyOutputContract } from "../render/exposure.js";
+import {
+  MAX_PIXEL_RATIO,
+  OUTPUT_BUFFER_TYPE,
+  applyOutputContract,
+} from "../render/exposure.js";
 import { prepareFrameCounters } from "../render/frame-counters.js";
 
 /** Create a renderer from the canvas. Injectable so the manifest proof is Node-only. */
@@ -44,18 +48,41 @@ const RENDERER_CREATION_REASON =
 const CONTEXT_REASON =
   "WebGL2 is required to run Wegolite: this browser does not expose a WebGL2 context.";
 
+/**
+ * The fallback screen's reason for a WebGL2 context that cannot draw into the
+ * HDR route's half-float scene buffer (an app-owned message, like
+ * `CONTEXT_REASON`).
+ */
+export const HDR_BUFFER_REASON =
+  "Wegolite needs a WebGL2 context that can draw into half-float colour buffers (EXT_color_buffer_float or EXT_color_buffer_half_float); this browser's context cannot.";
+
+/**
+ * The options the default factory builds the renderer with: the output buffer
+ * of plan 22.3-05's architecture (`OUTPUT_BUFFER_TYPE`) beside the four
+ * options the renderer has always had. Exported so Node can check them without
+ * a WebGL context; r187 keeps `outputBufferType` in a closure with no getter.
+ */
+export function rendererOptions(
+  canvas: HTMLCanvasElement,
+): THREE.WebGLRendererParameters {
+  return {
+    canvas,
+    // On the HDR route this also gives the scene target its 4-sample MSAA
+    // (`WebGLOutput.js:37-46`); the owner kept it on (2026-11-30).
+    antialias: true,
+    stencil: false,
+    powerPreference: "high-performance",
+    // Never combine with reversedDepthBuffer: r187 silently disables log depth.
+    logarithmicDepthBuffer: true,
+    outputBufferType: OUTPUT_BUFFER_TYPE,
+  };
+}
+
 function defaultRendererFactory(
   canvas: HTMLCanvasElement,
 ): THREE.WebGLRenderer {
   try {
-    return new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      stencil: false,
-      powerPreference: "high-performance",
-      // Never combine with reversedDepthBuffer: r187 silently disables log depth.
-      logarithmicDepthBuffer: true,
-    });
+    return new THREE.WebGLRenderer(rendererOptions(canvas));
   } catch (cause) {
     // V7: the fallback surface explains this; never rethrow a raw WebGL error.
     throw new Error(RENDERER_CREATION_REASON, { cause });
@@ -63,11 +90,41 @@ function defaultRendererFactory(
 }
 
 /**
+ * Whether a context can render the output buffer `type`: the 8-bit buffer
+ * always, the half-float buffer when the context reports
+ * `EXT_color_buffer_float` or `EXT_color_buffer_half_float`.
+ *
+ * A context with `EXT_color_buffer_half_float` but not
+ * `EXT_color_buffer_float` passes, while r187 still asks for
+ * `EXT_color_buffer_float` for the RGBA16F target (`WebGLTextures.js:245-249`)
+ * and logs one "extension not supported" warning
+ * (`WebGLExtensions.js:42-49`): benign, and rare on desktop.
+ */
+export function outputBufferSupported(
+  type: THREE.TextureDataType,
+  has: (name: string) => boolean,
+): boolean {
+  if (type !== THREE.HalfFloatType) return true;
+  return has("EXT_color_buffer_float") || has("EXT_color_buffer_half_float");
+}
+
+/**
  * Build and verify the renderer. Throws on any failure; `bootApp` converts that
- * into the `{ ok: false, reason }` shape. The DPR cap is byte-equivalent to the
- * pre-extraction `main.ts`; the output contract (Oolite's tone map as Three's
- * custom tone map, sRGB once, exposure 1) lives in `src/render/exposure.ts` so
- * no caller can set a second one here.
+ * into the `{ ok: false, reason }` shape, which `main.ts` shows on the fallback
+ * screen.
+ *
+ * The order is fixed: the WebGL2 check, the output-buffer check (a context
+ * that cannot render the HDR route's half-float buffer is disposed and refused
+ * with `HDR_BUFFER_REASON`, before any target is sized), the pixel ratio
+ * capped at `MAX_PIXEL_RATIO` (1.5 on the HDR route by the owner's 2026-11-30
+ * decision, 2 per material), the frame counters, then the output contract
+ * (Oolite's tone map as Three's custom tone map, sRGB once, exposure 1), which
+ * lives in `src/render/exposure.ts` so no caller can set a second one here.
+ *
+ * r187's `renderer.dispose()` does not free the output pass's target
+ * (`WebGLRenderer.js:1088-1113`); Wegolite never disposes or recreates the
+ * renderer after boot (a context restore keeps the same renderer), so the
+ * target lives exactly as long as the page.
  */
 export function buildRenderer(
   canvas: HTMLCanvasElement,
@@ -83,7 +140,17 @@ export function buildRenderer(
     throw new Error(CONTEXT_REASON);
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  if (
+    !outputBufferSupported(OUTPUT_BUFFER_TYPE, (name) =>
+      renderer.extensions.has(name),
+    )
+  ) {
+    // Free the context the fallback screen will never use.
+    renderer.dispose();
+    throw new Error(HDR_BUFFER_REASON);
+  }
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
   // Before any frame is drawn: `drawFrame` refuses an unprepared renderer.
   prepareFrameCounters(renderer);
   applyOutputContract(renderer);
