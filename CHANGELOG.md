@@ -118,6 +118,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about 6 m/s or more (less for a Dodecahedron or an Icosahedron) is lethal and
   the game-over screen names the station; flying cleanly into the docking slot
   stays safe (DOCK-09).
+- The planet and its atmosphere now take the colour of each system's sun. At
+  High quality the lit side follows Oolite's brightness across the disc, and at
+  Standard (the default) the whole day side takes its brightest, sub-solar
+  value; the night side is darker than before. The clouds are lit as Oolite
+  lights them, white-grey across the day side and dark at night, and the sky
+  colour at the planet's edge keeps its authored tint.
 
 ### Fixed
 
