@@ -6,15 +6,15 @@ current_phase: "22.3"
 current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
 status: executing
 stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
-last_updated: "2026-11-30T09:54:32.809Z"
+last_updated: "2026-11-30T13:24:50.673Z"
 last_activity: 2026-11-30
-last_activity_desc: Phase 22.3 execution started
-state_head: 05ff660195a9492bbfaeb311245a44546f8d5292
+last_activity_desc: Phase 22.3 execution resumed (wave continue)
+state_head: 455a1c2cd9a263c1f5538ea5ab58917a5edefcc3
 progress:
   total_phases: 9
   completed_phases: 4
   total_plans: 71
-  completed_plans: 56
+  completed_plans: 63
   percent: 44
 ---
 
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 Phase: 22.3 (Scene visual fidelity: tone mapping, sun-colour lighting and station flashers) — EXECUTING
 Plan: 1 of 15
 Status: Executing Phase 22.3
-Last activity: 2026-11-30 — Phase 22.3 execution started
+Last activity: 2026-11-30 — Phase 22.3 execution resumed (wave continue)
 
 
 ## Performance Metrics
