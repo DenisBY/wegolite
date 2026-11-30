@@ -26,6 +26,15 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 
 - [x] **DOCK-09**: The player collides with the main station as in Oolite (its hull and subentities, the station's mass, shield then energy damage, death named after the station), and scraping the docking slot damages the ship by 5 x dt x flight speed per tick as in Oolite; the launching player is exempt. While the station or the player hull is not loaded, the player's station contact stays the axis-aligned contact box (a recorded divergence, owner decision D-05a). *(Carried from the earlier milestones as 'Docking-slot scrape damage'; taken up in Phase 22.2 by owner decision D-05, 2026-11-28.)*
 
+### Scene fidelity
+
+- [ ] **WORLD-22**: The frame is tone-mapped and encoded by the contract the reference measurement shows closest to Oolite's final pass (`oolite-final.fragment`): of the calibrated LDR, Three's `ACESFilmicToneMapping` and Oolite's own `ACESFilm` with its `highlightsFixLMT` matrix and `pow(1/2.2)` encode, the one with the lowest measured error on Oolite's own HDR input is kept, with one sun-intensity derivation, an explicit decision for every material drawn outside the tone map, and the frame's output architecture (each material tone-mapped, or one HDR frame pass as Oolite's) chosen by a measured rule. *(Added 2026-11-29, owner request; Phase 22.3.)*
+- [ ] **WORLD-23**: Ships and every main station are lit by the sun's colour as `-[OOSunEntity setSunColor:]` derives it (30 % white blended in, diffuse 0.5 x (1 + c), specular c), and the one remaining difference of a one-colour light (the specular tint) is recorded. *(Added 2026-11-29; Phase 22.3.)*
+- [ ] **WORLD-24**: The ambient light follows Oolite's formula, per channel ambient_level x 0.0625 x (1 + c)^2 with c = 0.25 x sky colour + 0.75 x sun diffuse (`Universe.m`), not a white pi x ambient_level. *(Added 2026-11-29, owner extension; Phase 22.3.)*
+- [ ] **WORLD-25**: The planet and its atmosphere are lit by the same sun colour and ambient as the ships, with Oolite's radiance, pre-exposure and albedo constants in place of the gains tuned for no tone mapping, and the cloud layer is lit as Oolite's cloud shader lights it (the terminator smoothstep on the raw cloud colour, no sun colour and no ambient, `oolite-default-clouds.fragment`). *(Added 2026-11-29, owner extension; Phase 22.3.)*
+- [ ] **WORLD-26**: The 14 flashers of each main station type are compiled from Oolite's station templates and drawn as Oolite draws them (wave, colour, distance fade), in one draw call per station within the draw-call budget. *(Added 2026-11-29; Phase 22.3.)*
+- [ ] **WORLD-27**: The dust follows Oolite's `DustEntity`: its field and fade, points in ordinary flight and lines along the motion at hyperspeed, its colour (0.5 x the system's sun colour + 0.5 in sunlight, `Universe.m:1413-1428`; the sky's ambient colour in shadow, `DustEntity.m:304-307`), and no still random-axis streaks while paused or dead. *(Added 2026-11-29, folded todo; Phase 22.3.)*
+
 ### NPC AI
 
 - [ ] **AI-02**: Oolite's priority-AI framework (conditions, configurations, behaviours, reconsider timing, event handlers, groups, escorts, comms) is hand-ported to TypeScript as plain hashable data, and ported decisions, draws and wake times match traces recorded from the original JavaScript through the dev-only harness.
@@ -99,6 +108,12 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | WORLD-21 | Phase 22.2 | Complete |
 | DOCK-09 | Phase 22.2 | Complete |
 | AI-15 | Phase 22.2 | Complete |
+| WORLD-22 | Phase 22.3 | Pending |
+| WORLD-23 | Phase 22.3 | Pending |
+| WORLD-24 | Phase 22.3 | Pending |
+| WORLD-25 | Phase 22.3 | Pending |
+| WORLD-26 | Phase 22.3 | Pending |
+| WORLD-27 | Phase 22.3 | Pending |
 | AI-02 | Phase 23 | Pending |
 | AI-03 | Phase 23 | Pending |
 | CBT-19 | Phase 23 | Pending |
@@ -124,10 +139,10 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 Staged requirements are mapped to the phase that completes them and are not checked off earlier: QUAL-09 (render spike in Phase 21, browser proof on the real populator in Phase 22); CBT-11 (pod commodity and amount drawn from Phase 21, scooping completes it in Phase 24); AI-04 (pirate trees in Phase 23, loot collection and the met-demand break-off in Phase 24, light hunters complete it in Phase 25); AI-13 (reachability test and no-silent-idle guard built in Phase 23 and grown in Phases 24 and 25, completed in Phase 26 where the acceptance runs assert no faulted AI); QUAL-12 (a standing gate from Phase 21 on, completed in Phase 26); QUAL-13 (boxed real-Oolite census spike in Phase 22, completed in Phase 26). WORLD-09 is delivered whole in Phase 23; SAVE-11 completes in Phase 24, and LAW-08 in Phase 25 proves the live legal status and kill tally survive it.
 
 **Coverage:**
-- v2.4 requirements: 30 total
-- Mapped to phases: 30 (Phase 21: 3, Phase 22: 2, Phase 22.1: 1, Phase 22.2: 3, Phase 23: 5, Phase 24: 4, Phase 25: 8, Phase 26: 4)
+- v2.4 requirements: 36 total
+- Mapped to phases: 36 (Phase 21: 3, Phase 22: 2, Phase 22.1: 1, Phase 22.2: 3, Phase 22.3: 6, Phase 23: 5, Phase 24: 4, Phase 25: 8, Phase 26: 4)
 - Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-11-25*
-*Last updated: 2026-11-28 (WORLD-21, DOCK-09 and AI-15 added for inserted Phase 22.2; owner decisions of 2026-11-28)*
+*Last updated: 2026-11-29 (WORLD-22 to WORLD-27 added for inserted Phase 22.3)*
