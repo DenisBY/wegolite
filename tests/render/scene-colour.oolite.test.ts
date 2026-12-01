@@ -21,6 +21,14 @@
  * every channel. Coloured tiles are left out of the order check: Oolite's ACES
  * matrices mix channels, so a coloured tile's channel can read below a grey
  * tile with a smaller byte.
+ *
+ * The source block carries the placement audit of the Phase 22.3 UAT
+ * (`source.placementAudit`, G-22.3-2): the records whose reader rectangle or
+ * pixel sits on the wrong thing, the doubtful ones and flasher A's true peak.
+ * Its misplaced records stay unchanged until the todo
+ * `2026-12-01-scene-colour-capture-placement` corrects them, and
+ * `tests/guards/scene-colour-capture-tripwire.test.ts` keeps every other file
+ * from reading them.
  */
 
 import { readFileSync } from "node:fs";
@@ -67,6 +75,35 @@ const SystemKey = z.enum(SYSTEM_KEYS);
 const TileName = z.enum(TILE_NAMES);
 const Pass = z.enum(["1", "2"]);
 const Bloom = z.enum(["on", "off"]);
+
+/** The record arrays a misplaced entry can name. */
+const MisplacedRecords = z.enum(["scene", "flashers", "overlaps", "dust"]);
+
+/** The Phase 22.3 UAT placement audit (G-22.3-2): notes only, no record value. */
+const PlacementAudit = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    origin: z.string().min(1),
+    rule: z.string().min(1),
+    misplaced: z
+      .array(
+        z
+          .object({
+            records: MisplacedRecords,
+            system: SystemKey,
+            /** The record's point, or its pose for dust. */
+            name: z.string().min(1).optional(),
+            pass: Pass.optional(),
+            why: z.string().min(1),
+          })
+          .strict(),
+      )
+      .min(1),
+    doubtful: z.array(z.string().min(1)).min(1),
+    flasherA: z.string().min(1),
+    captures: z.string().includes("outside the repository"),
+  })
+  .strict();
 
 const Session = z
   .object({
@@ -140,6 +177,7 @@ const Source = z
     gammaCorrect: z.enum(["on", "off"]),
     gammaCorrectSource: z.string().min(1),
     note: z.string().includes("outside the repository"),
+    placementAudit: PlacementAudit,
   })
   .strict();
 
@@ -589,6 +627,76 @@ describe("scene-colour Oolite capture", () => {
             .map((o) => o.pass),
         );
         expect(passes, `${system} ${point}`).toEqual(new Set(["1", "2"]));
+      }
+    }
+  });
+
+  it("resolves every misplaced entry of the placement audit to the records it names", () => {
+    // The audit's own counts (Phase 22.3 UAT, G-22.3-2): one bloom-on record
+    // per scene entry, Lave's 8 flasher-over-hull patches, its one dust-card
+    // mote and its 16 flasher peaks.
+    const { misplaced } = fixture.source.placementAudit;
+    const kinds = misplaced.map((entry) => entry.records);
+    expect(kinds.filter((kind) => kind === "scene")).toHaveLength(5);
+    for (const kind of ["flashers", "overlaps", "dust"] as const) {
+      expect(
+        kinds.filter((k) => k === kind),
+        kind,
+      ).toHaveLength(1);
+    }
+    for (const entry of misplaced) {
+      const label = `${entry.records} ${entry.system} ${entry.name ?? "-"} ${entry.pass ?? "-"}`;
+      const matchesPass = (pass: string): boolean =>
+        entry.pass === undefined || pass === entry.pass;
+      switch (entry.records) {
+        case "scene": {
+          expect(entry.pass, label).toBe("1");
+          const found = fixture.scene.filter(
+            (r) =>
+              r.system === entry.system &&
+              r.point === entry.name &&
+              matchesPass(r.pass),
+          );
+          expect(found, label).toHaveLength(1);
+          expect(found[0]?.bloom, label).toBe("on");
+          break;
+        }
+        case "overlaps": {
+          const found = fixture.overlaps.filter(
+            (r) =>
+              r.system === entry.system &&
+              r.point === entry.name &&
+              matchesPass(r.pass),
+          );
+          expect(entry.system, label).toBe("lave");
+          expect(entry.name, label).toBe("overlap-flasher-hull");
+          expect(found, label).toHaveLength(8);
+          break;
+        }
+        case "dust": {
+          const found = fixture.dust.filter(
+            (r) =>
+              r.system === entry.system &&
+              r.pose === entry.name &&
+              matchesPass(r.pass),
+          );
+          expect(entry.system, label).toBe("lave");
+          expect(entry.name, label).toBe("dust-card");
+          expect(found, label).toHaveLength(1);
+          break;
+        }
+        case "flashers": {
+          const found = fixture.flashers.filter(
+            (r) => r.system === entry.system && matchesPass(r.pass),
+          );
+          expect(entry.system, label).toBe("lave");
+          expect(found, label).toHaveLength(16);
+          break;
+        }
+        default: {
+          const _exhaustive: never = entry.records;
+          throw new Error(`unknown records ${String(_exhaustive)}`);
+        }
       }
     }
   });

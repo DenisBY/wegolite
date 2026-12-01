@@ -289,7 +289,76 @@
     "cardGlossCheckLevel": "184.5768",
     "gammaCorrect": "on",
     "gammaCorrectSource": "no no-gamma-correct preference: the container writes no GNUstep defaults (OOShaderMaterial.m:251-254 default)",
-    "note": "Numbers only, read from Latest.log and the screenshots by scratch scripts; every measured number is the string String(value) as logged or as the reader computed it (rounded to 4 decimals and printed as String(value) prints it). Means are raw: the final pass's dither (mean 0.5 level) is not removed. The probe OXP, card texture, scenario saves, logs and screenshots stay outside the repository (CC BY-NC-SA Oolite output, PROJECT.md D-08)."
+    "note": "Numbers only, read from Latest.log and the screenshots by scratch scripts; every measured number is the string String(value) as logged or as the reader computed it (rounded to 4 decimals and printed as String(value) prints it). Means are raw: the final pass's dither (mean 0.5 level) is not removed. The probe OXP, card texture, scenario saves, logs and screenshots stay outside the repository (CC BY-NC-SA Oolite output, PROJECT.md D-08).",
+    "placementAudit": {
+      "date": "2026-12-01",
+      "origin": "Phase 22.3 UAT test 6 and gap G-22.3-2 (.planning/phases/22.3-scene-visual-fidelity-tone-mapping-sun-colour-lighting-and-s/22.3-UAT.md): an agent overlay of all 535 readings on the kept screenshots, confirmed by the orchestrator; values left unchanged by model consensus (fable, opus, sonnet), option B.",
+      "rule": "Read only bloom-off (pass 2) scene records and none of the misplaced records until the todo .planning/todos/pending/2026-12-01-scene-colour-capture-placement.md corrects them; tests/guards/scene-colour-capture-tripwire.test.ts enforces it outside tests/render/scene-colour.oolite.test.ts.",
+      "misplaced": [
+        {
+          "records": "scene",
+          "system": "lave",
+          "name": "planet-sea",
+          "pass": "1",
+          "why": "bloom-on rect reused from pass 2 after the planet turned"
+        },
+        {
+          "records": "scene",
+          "system": "lave",
+          "name": "planet-cloud",
+          "pass": "1",
+          "why": "bloom-on rect reused from pass 2 after the planet turned"
+        },
+        {
+          "records": "scene",
+          "system": "oresri",
+          "name": "planet-land",
+          "pass": "1",
+          "why": "bloom-on rect reused from pass 2 after the planet turned"
+        },
+        {
+          "records": "scene",
+          "system": "isence",
+          "name": "planet-land",
+          "pass": "1",
+          "why": "bloom-on rect reused from pass 2 after the planet turned"
+        },
+        {
+          "records": "scene",
+          "system": "biramabi",
+          "name": "planet-cloud",
+          "pass": "1",
+          "why": "bloom-on rect reused from pass 2 after the planet turned"
+        },
+        {
+          "records": "flashers",
+          "system": "lave",
+          "why": "all 16 pixels sit on the second and third flasher of the column (pass 1 pixel (640, 165), pass 2 (636-637, 181)), not on flasher A"
+        },
+        {
+          "records": "overlaps",
+          "system": "lave",
+          "name": "overlap-flasher-hull",
+          "why": "all 8 patches sit on the same neighbouring flasher as the flashers records, not on flasher A"
+        },
+        {
+          "records": "dust",
+          "system": "lave",
+          "name": "dust-card",
+          "pass": "1",
+          "why": "the single mote is over the nebula above the card, not over the card"
+        }
+      ],
+      "doubtful": [
+        "sun-disc at 40 radii reads the dark centre (tests/render/sun.test.ts already uses sun-disc-close)",
+        "lave sun-surround sits on the nebula",
+        "isence sun-surround includes a star",
+        "biramabi pass 2 planet-land and planet-cloud sit near the terminator relief",
+        "lave pass 1 planet-terminator sits over bright relief"
+      ],
+      "flasherA": "Flasher A's true peak on the kept shots: (640, 152) bloom off, brightest (211, 208, 171); (640, 149) bloom on, brightest (214, 212, 178). The plan 22.3-11 one-sided stop still holds because Wegolite reads (255, 255, 255).",
+      "captures": "The kept captures and the overlay audit are the owner's local copy at ~/wegolite-reference-captures/22.3-01/, outside the repository (CC BY-NC-SA Oolite output, PROJECT.md D-08: never committed)."
+    }
   },
   "systems": [
     {
