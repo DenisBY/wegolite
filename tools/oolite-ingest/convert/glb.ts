@@ -53,6 +53,7 @@
 
 import { contentError } from "../content-error.js";
 import { NPC_GLB_PATH_PATTERN } from "../../../src/content/npc-glb-path.js";
+import { MAX_FLASHERS } from "../../../src/content/flasher-limit.js";
 import type { ContentErrorOptions } from "../content-error.js";
 import { mergeHullPrimitives } from "./atlas.js";
 import type {
@@ -576,9 +577,10 @@ function flasherNumber(
  * bright fraction with 0.5. The 1 and 1 of `OOFlasherEntity.m:49-52` are
  * never reached. A single `color` is a one-entry cycle.
  *
- * The build fails by name for a light the client's reader would refuse: a
- * size or bright fraction that is not a finite number, a non-positive size,
- * a bright fraction outside (0, 1), or no colour.
+ * The build fails by name for a list the client's reader would refuse: a
+ * present size, frequency, phase or bright fraction that is not a finite
+ * number, a non-positive size, a bright fraction outside (0, 1), no colour, or
+ * more than `MAX_FLASHERS` lights (code review IN-07).
  */
 export function flasherLights(entry: ShipEntry): FlasherLight[] {
   const lights: FlasherLight[] = [];
@@ -624,13 +626,26 @@ export function flasherLights(entry: ShipEntry): FlasherLight[] {
     lights.push({
       position: [position[0], position[1], -position[2]],
       size,
-      frequency: asNumber(record["frequency"]) ?? FLASHER_DEFAULT_FREQUENCY,
-      phase: asNumber(record["phase"]) ?? 0,
+      frequency: flasherNumber(
+        record,
+        "frequency",
+        FLASHER_DEFAULT_FREQUENCY,
+        entry.key,
+      ),
+      phase: flasherNumber(record, "phase", 0, entry.key),
       brightFraction,
       colors: specifiers.map((specifier) =>
         flasherColour(specifier, entry.key),
       ),
     });
+  }
+  if (lights.length > MAX_FLASHERS) {
+    // The client's reader refuses a longer list and the station is then drawn
+    // without its model, so a committed asset must never carry one.
+    glbFailure(
+      `${SHIPDATA_SOURCE_FILE} subentities`,
+      `"${entry.key}" has ${String(lights.length)} flashers, more than ${String(MAX_FLASHERS)}`,
+    );
   }
   return lights;
 }

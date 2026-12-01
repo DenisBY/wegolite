@@ -1975,6 +1975,12 @@ describe("the converter's flasher refusals (Phase 22.3)", () => {
     ["a bright fraction of 1", { bright_fraction: 1 }],
     ["a bright fraction above 1", { bright_fraction: 1.5 }],
     ["a non-finite bright fraction", { bright_fraction: Number.NaN }],
+    // Code review IN-07: a present but malformed frequency or phase used to
+    // become the default silently.
+    ["a non-finite frequency", { frequency: Number.NaN }],
+    ["a frequency that is not a number", { frequency: "fast" }],
+    ["a non-finite phase", { phase: Number.POSITIVE_INFINITY }],
+    ["a phase that is not a number", { phase: "0.5" }],
   ])("fails the build by name for %s", (_label, fields) => {
     expect(() => flasherLights(oneFlasherEntry(fields))).toThrow(ContentError);
     expect(() => flasherLights(oneFlasherEntry(fields))).toThrow(
@@ -1988,6 +1994,34 @@ describe("the converter's flasher refusals (Phase 22.3)", () => {
     );
     expect(light?.size).toBe(0.5);
     expect(light?.brightFraction).toBe(0.3);
+  });
+
+  it("keeps an authored frequency and phase", () => {
+    const [light] = flasherLights(
+      oneFlasherEntry({ frequency: 1.5, phase: 0.25 }),
+    );
+    expect(light?.frequency).toBe(1.5);
+    expect(light?.phase).toBe(0.25);
+  });
+
+  /** An entry carrying `count` valid flashers. */
+  function flasherEntry(count: number): ShipEntry {
+    const entry = oneFlasherEntry({});
+    const [light] = entry.shipDef.subentities;
+    if (light === undefined) throw new Error("expected one flasher");
+    return {
+      key: entry.key,
+      shipDef: {
+        ...entry.shipDef,
+        subentities: Array.from({ length: count }, () => light),
+      },
+    };
+  }
+
+  it("fails the build by name above the client reader's cap of 32 lights (code review IN-07)", () => {
+    expect(flasherLights(flasherEntry(32))).toHaveLength(32);
+    expect(() => flasherLights(flasherEntry(33))).toThrow(ContentError);
+    expect(() => flasherLights(flasherEntry(33))).toThrow(/"test-flasher"/);
   });
 });
 

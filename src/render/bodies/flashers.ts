@@ -25,6 +25,7 @@
 
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { MAX_FLASHERS } from "../../content/flasher-limit.js";
 
 /** One flasher as the build wrote it (see `FlasherLight` in the ingest tool). */
 export interface FlasherLight {
@@ -41,10 +42,9 @@ export interface FlasherLight {
 }
 
 /**
- * The most lights one list may carry. Every stock list holds at most 14 (the
- * main stations); the cap bounds what a corrupted asset can allocate.
+ * The list cap, shared with the content build (`src/content/flasher-limit.ts`).
  */
-export const MAX_FLASHERS = 32;
+export { MAX_FLASHERS };
 
 /**
  * Oolite's flasher brightness for one moment (`OOFlasherEntity.m` `update:`).
