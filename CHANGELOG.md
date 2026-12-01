@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-01
+
 ### Added
 
 - Each system's main station is now the type Oolite gives it (Coriolis,
