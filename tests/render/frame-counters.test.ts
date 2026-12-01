@@ -119,6 +119,23 @@ describe("frame counters across a nested output render", () => {
     });
   });
 
+  it("still counts the whole frame when the renderer's autoReset is back on (a context restore that did not copy the flag, code review IN-02)", () => {
+    const fake = hdrRouteRenderer();
+    const renderer = asRenderer(fake);
+    prepareFrameCounters(renderer);
+    // r187 replaces `info` on a restore and copies the flag across
+    // (`WebGLRenderer.js:1133-1141`); a Three that did not would leave it on.
+    fake.info.autoReset = true;
+
+    drawFrame(renderer, scene, camera);
+
+    expect(frameCounts(renderer)).toEqual({
+      calls: 6,
+      triangles: 13,
+      renders: 1,
+    });
+  });
+
   it("the hazard it removes: with Three's autoReset left on, the nested render leaves only the output pass", () => {
     const fake = hdrRouteRenderer();
 

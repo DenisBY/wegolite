@@ -72,6 +72,11 @@ export function drawFrame(
   }
   const { info } = renderer;
   const { frame: frameBefore, calls, triangles, points, lines } = info.render;
+  // Asserted on every frame, not only in `prepareFrameCounters`: a context
+  // restore replaces `renderer.info` and r187 copies the flag across
+  // (`WebGLRenderer.js:1133-1141`); a Three that stopped copying it would bring
+  // back the output-pass-only counts (code review IN-02).
+  info.autoReset = false;
   info.reset();
   renderer.render(scene, camera);
   if (info.render.frame !== frameBefore) {
