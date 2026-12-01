@@ -102,14 +102,16 @@ describe("encodeLinearToSrgbByte", () => {
     });
   });
 
-  it("clamps: 0 and below, NaN and -Infinity give 0; 1 and above give 255", () => {
+  it("clamps: 0 and below and every non-finite value give 0; finite 1 and above give 255", () => {
     expect(encodeLinearToSrgbByte(0)).toBe(0);
     expect(encodeLinearToSrgbByte(-0.5)).toBe(0);
     expect(encodeLinearToSrgbByte(Number.NaN)).toBe(0);
     expect(encodeLinearToSrgbByte(Number.NEGATIVE_INFINITY)).toBe(0);
+    // The documented contract (code review IN-13): +Infinity is non-finite.
+    expect(encodeLinearToSrgbByte(Number.POSITIVE_INFINITY)).toBe(0);
     expect(encodeLinearToSrgbByte(1)).toBe(255);
     expect(encodeLinearToSrgbByte(2)).toBe(255);
-    expect(encodeLinearToSrgbByte(Number.POSITIVE_INFINITY)).toBe(255);
+    expect(encodeLinearToSrgbByte(Number.MAX_VALUE)).toBe(255);
   });
 
   it("equals the render helpers' round(255 x linearToSrgb(decode(m) x t)) for every mask byte on a 1,025-point tint grid and every committed tint", () => {

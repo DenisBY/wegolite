@@ -208,7 +208,9 @@ export const SRGB_ROUND_UP_AT: readonly number[] = [
  * `[0, 1]`; a non-finite or non-positive value encodes to 0.
  */
 export function encodeLinearToSrgbByte(linear: number): number {
-  if (!(linear > 0)) return 0;
+  // `+Infinity > 0` holds, so finiteness is tested on its own (code review
+  // IN-13).
+  if (!Number.isFinite(linear) || linear <= 0) return 0;
   const value = linear >= 1 ? 1 : linear;
   let low = 0;
   let high = SRGB_ROUND_UP_AT.length - 1;
