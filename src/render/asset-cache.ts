@@ -197,8 +197,18 @@ export function createAssetCache(
         });
       })
       .then((gltf) => {
-        applyEmissiveContract(gltf.scene);
-        applySpecularTintHooks(gltf.scene);
+        try {
+          applyEmissiveContract(gltf.scene);
+          applySpecularTintHooks(gltf.scene);
+        } catch (cause) {
+          // The hooks name a material, not the file: keep the GLB path in the
+          // error the callers log (code review IN-15).
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          throw new Error(
+            `Wegolite: ${path}: the loaded model was refused: ${reason}`,
+            { cause },
+          );
+        }
         return gltf;
       });
 

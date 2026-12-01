@@ -415,6 +415,22 @@ describe("the emissive contract on every loaded material (Phase 22.3, E-241)", (
     );
   });
 
+  it("names the GLB when a post-load hook refuses the model, keeping the hook's error as the cause (code review IN-15)", async () => {
+    const phong = new THREE.MeshPhongMaterial({ name: "hull-phong" });
+    const cache = cacheOf({ "models/gecko.glb": modelWith(phong) });
+    const error: unknown = await cache.loadNpcModel("models/gecko.glb").then(
+      () => undefined,
+      (rejection: unknown) => rejection,
+    );
+    expect(error).toBeInstanceOf(Error);
+    if (!(error instanceof Error)) return;
+    expect(error.message).toContain("models/gecko.glb");
+    expect(error.cause).toBeInstanceOf(Error);
+    expect(error.cause instanceof Error ? error.cause.message : "").toMatch(
+      /"hull-phong"/,
+    );
+  });
+
   it("leaves an unlit material without emission as it is", async () => {
     const unlit = new THREE.MeshBasicMaterial({ name: "unlit" });
     const cache = cacheOf({ "models/boa.glb": modelWith(unlit) });
