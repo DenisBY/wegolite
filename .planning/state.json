@@ -91,7 +91,7 @@
     {
       "number": "23",
       "name": "Priority AI, Traders and Pirates",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "24",
@@ -111,8 +111,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (plan phase 23)",
-    "reason": "Phase 6 of 9 — needs a plan"
+    "label": "Advance to the next step",
+    "reason": "Phase 6 of 9 · 44% · executing"
   },
-  "updated_at": "2026-12-01T19:41:29.015Z"
+  "updated_at": "2026-12-01T21:52:39.807Z"
 }
