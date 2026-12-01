@@ -184,3 +184,13 @@ Use these entry points:
 - `/gsd-execute-phase` for planned phase work
 
 Do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
+
+## Todo triage before planning
+
+Before planning a phase (`/gsd-discuss-phase`, `/gsd-plan-phase`) or a milestone (`/gsd-new-milestone`), read every todo in `.planning/todos/pending/` and sort each one against the planned work (owner decision 2026-12-01):
+
+- **Must include:** it blocks the phase or milestone goal, its tripwire fires on the planned work, or the planned work changes the same code in a way that makes the todo harder later. It goes in by default, and the plan names it.
+- **Worth including:** it touches files the planned work changes anyway and is cheap. Propose it to the owner in plain terms with a recommendation; do not pull it in silently (scope stays at the necessary minimum).
+- **Can wait:** unrelated, or it needs its own decision or measurement. Leave it pending.
+
+Record the triage in the phase's CONTEXT.md (or the milestone's requirements notes): one line per todo with its bucket and the reason. When the plan that closes a todo is done, move the todo to `.planning/todos/completed/`.
