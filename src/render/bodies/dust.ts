@@ -108,16 +108,28 @@ export function dustSunlitColourFor(sunColor: readonly number[]): Rgb {
 }
 
 /**
+ * The least fraction of the sunlit colour the dust keeps in shadow (owner
+ * decision 2026-12-01, FIDELITY E-246): Oolite's ambient colour alone leaves a
+ * one-pixel mote all but invisible.
+ */
+export const DUST_SHADOW_FLOOR = 0.4;
+
+/**
  * The dust's draw colour (`DustEntity.m:304-307`): the sunlit colour while
  * the player is sunlit, else Oolite's ambient colour `stars_ambient`
- * (`sceneLightingFor(...).ambient`).
+ * (`sceneLightingFor(...).ambient`) raised per channel to at least
+ * `DUST_SHADOW_FLOOR` of the sunlit colour, so one-pixel dust stays visible in
+ * a shadow (E-246).
  */
 export function dustColourFor(
   sunlit: boolean,
   sunlitColour: Rgb,
   ambient: Rgb,
 ): Rgb {
-  return sunlit ? sunlitColour : ambient;
+  if (sunlit) return sunlitColour;
+  const channel = (index: 0 | 1 | 2): number =>
+    Math.max(ambient[index], DUST_SHADOW_FLOOR * sunlitColour[index]);
+  return [channel(0), channel(1), channel(2)];
 }
 
 function sanitizeBox(box: number): number {

@@ -98,7 +98,7 @@ import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import type { Facing } from "../../../src/sim/combat/mounts.js";
 import { length } from "../../../src/sim/math.js";
 import { engageTorus } from "../../../src/sim/flight/torus.js";
-import { createDust } from "../../../src/render/bodies/dust.js";
+import { createDust, dustColourFor } from "../../../src/render/bodies/dust.js";
 import type { DustFrame } from "../../../src/render/bodies/dust.js";
 import { NO_ENTITY, STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
 import { buoyPosition } from "../../../src/sim/world/statics.js";
@@ -2500,11 +2500,15 @@ describe("renderFrame dust colour (Phase 22.3 plan 12, WORLD-27, FIDELITY E-240)
   const BIRAMABI_SUNLIT: Rgb = [0.604708, 0.872367, 0.911209];
   /** Lave's: its sun is white. */
   const LAVE_SUNLIT: Rgb = [1, 1, 1];
-  /** Oolite's `stars_ambient` for Lave (`sceneLightingFor`, its own tests). */
-  const LAVE_AMBIENT = sceneLightingFor(
-    system.sun_color,
-    system.ambient_level,
-  ).ambient;
+  /**
+   * Lave's shaded dust colour: Oolite's `stars_ambient` (`sceneLightingFor`,
+   * its own tests) raised to the shadow floor of the sunlit colour (E-246).
+   */
+  const LAVE_AMBIENT = dustColourFor(
+    false,
+    LAVE_SUNLIT,
+    sceneLightingFor(system.sun_color, system.ambient_level).ambient,
+  );
 
   /**
    * The player's compiled collision radius, read from the generated hull
@@ -2687,7 +2691,11 @@ describe("renderFrame dust colour (Phase 22.3 plan 12, WORLD-27, FIDELITY E-240)
     big.h.driver.renderFrame(0);
     expectRgb(
       big.colours.at(-1),
-      sceneLightingFor(biramabi.sun_color, biramabi.ambient_level).ambient,
+      dustColourFor(
+        false,
+        BIRAMABI_SUNLIT,
+        sceneLightingFor(biramabi.sun_color, biramabi.ambient_level).ambient,
+      ),
     );
 
     const small = session(biramabi);
@@ -2730,12 +2738,16 @@ describe("renderFrame dust colour (Phase 22.3 plan 12, WORLD-27, FIDELITY E-240)
       expectRgb(colourOf(), BIRAMABI_SUNLIT);
     }
 
-    // The same point in flight does take the ambient colour.
+    // The same point in flight does take the shaded colour.
     flyAt(h, BEHIND_PLANET);
     h.driver.renderFrame(0);
     expectRgb(
       colourOf(),
-      sceneLightingFor(biramabi.sun_color, biramabi.ambient_level).ambient,
+      dustColourFor(
+        false,
+        BIRAMABI_SUNLIT,
+        sceneLightingFor(biramabi.sun_color, biramabi.ambient_level).ambient,
+      ),
     );
   });
 });

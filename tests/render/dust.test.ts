@@ -21,6 +21,7 @@ import {
   DUST_DEFAULT_BOX,
   DUST_DEFAULT_COUNT,
   DUST_MAX_COUNT,
+  DUST_SHADOW_FLOOR,
   DUST_WARP_BOX,
   DUST_WARP_COUNT,
   dustFadeFor,
@@ -606,11 +607,24 @@ describe("dust colour (Universe.m:1413-1428, DustEntity.m:304-307)", () => {
     expectRgb(dustSunlitColourFor([]), [1, 1, 1]);
   });
 
-  it("is the sunlit colour while sunlit and the ambient colour in shadow", () => {
+  it("is the sunlit colour while sunlit, and in shadow the ambient colour raised to 0.4 of the sunlit one", () => {
     const sunlit = [0.6, 0.87, 0.91] as const;
     const ambient = [0.05, 0.06, 0.07] as const;
+    expect(DUST_SHADOW_FLOOR).toBe(0.4);
     expect(dustColourFor(true, sunlit, ambient)).toEqual(sunlit);
-    expect(dustColourFor(false, sunlit, ambient)).toEqual(ambient);
+    const shaded = dustColourFor(false, sunlit, ambient);
+    expect(shaded[0]).toBeCloseTo(0.24, 12);
+    expect(shaded[1]).toBeCloseTo(0.348, 12);
+    expect(shaded[2]).toBeCloseTo(0.364, 12);
+  });
+
+  it("keeps an ambient channel brighter than the floor in shadow", () => {
+    const sunlit = [0.6, 0.6, 0.6] as const;
+    const ambient = [0.5, 0.1, 0.1] as const;
+    const shaded = dustColourFor(false, sunlit, ambient);
+    expect(shaded[0]).toBe(0.5);
+    expect(shaded[1]).toBeCloseTo(0.24, 12);
+    expect(shaded[2]).toBeCloseTo(0.24, 12);
   });
 
   /**

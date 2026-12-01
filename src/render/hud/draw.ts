@@ -1007,15 +1007,19 @@ export function speedBarColor(dialSpeed: number): string {
   return HUD_COLOR;
 }
 
-/** Oolite's `redplus_color` (1, 0, 0.5), the ALT bar's critical flash. */
-export const HUD_CRITICAL_COLOR = "rgb(255, 0, 128)";
+/**
+ * The ALT bar's critical flash colour. Oolite flashes `redplus_color`
+ * (1, 0, 0.5) against red, which barely shows; Wegolite flashes white so the
+ * last 4 km read as a warning (owner decision 2026-12-01, FIDELITY E-247).
+ */
+export const HUD_CRITICAL_COLOR = "#ffffff";
 
 /**
  * The altitude bar's fill colour, Oolite's `drawAltitudeBar:`
- * (`HeadUpDisplay.m:2288-2302`): below 0.25 red, flashing to critical
- * magenta-red below 0.10 on the scanner's 4 Hz flash phase; below 0.75
- * yellow; green otherwise. The yellow and red are the HUD's palette, as for
- * the speed bar.
+ * (`HeadUpDisplay.m:2288-2302`): below 0.25 red, flashing to the critical
+ * colour below 0.10 on the scanner's 4 Hz flash phase; below 0.75 yellow;
+ * green otherwise. The yellow and red are the HUD's palette, as for the speed
+ * bar; the critical flash is white, not Oolite's magenta-red (E-247).
  */
 export function altitudeBarColor(altitude: number, flash: boolean): string {
   if (altitude < 0.25) {

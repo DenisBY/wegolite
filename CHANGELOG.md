@@ -80,7 +80,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rather than dust, and the field is denser than Oolite's sparse one. Above top
   speed (on the torus drive) the dust turns into Oolite's lines along your
   motion, which stay the same length at any torus speed, and the dust no longer
-  turns into frozen streaks when the game is paused.
+  turns into frozen streaks when the game is paused. In a planet's or ship's
+  shadow the dust dims but stays visible, where Oolite's would all but vanish.
 - A hyperspace jump or a loaded save now puts you at the main station of the
   system you arrive in, with that station's size, mass and dock opening, where
   before every system after the first kept the Coriolis. The refusal when a
@@ -138,7 +139,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The HUD's ALT bar now shows your altitude above the nearest planet or sun
   surface, as in Oolite: full from 40 km up, green, then yellow below 30 km and
-  red below 10 km, flashing below 4 km. It used to stand still at 92 %.
+  red below 10 km, flashing white below 4 km (Oolite's flash is a faint
+  magenta-red). It used to stand still at 92 %.
 
 - The scanner's view-cone lines now turn with the cockpit view, as in Oolite:
   they open up the scanner for the fore view, down for aft, left for port and
