@@ -118,6 +118,29 @@ describe("ooliteAcesFilm", () => {
       expectRgbClose(mapped, expected, 1e-5);
     }
   });
+
+  it("should map an overflowed (infinite) half-float channel like the RGBA16F maximum 65504, never to NaN or black (WR-01)", () => {
+    // Arrange: 65504 is the largest finite RGBA16F value; a brighter highlight
+    // is stored as +Infinity in the scene buffer
+    const cases: readonly { overflowed: Rgb; atMaximum: Rgb }[] = [
+      {
+        overflowed: [Infinity, Infinity, Infinity],
+        atMaximum: [65504, 65504, 65504],
+      },
+      { overflowed: [Infinity, 0, 0], atMaximum: [65504, 0, 0] },
+      { overflowed: [0.2, Infinity, 0.1], atMaximum: [0.2, 65504, 0.1] },
+    ];
+
+    for (const { overflowed, atMaximum } of cases) {
+      // Act
+      const mapped = ooliteAcesFilm(overflowed);
+
+      // Assert
+      expect(mapped).toEqual(ooliteAcesFilm(atMaximum));
+      expect(mapped.every(Number.isFinite)).toBe(true);
+    }
+    expect(ooliteAcesFilm([Infinity, Infinity, Infinity])).toEqual([1, 1, 1]);
+  });
 });
 
 describe("orenNayarDiffuse", () => {

@@ -70,6 +70,12 @@ export const OOLITE_HIGHLIGHTS_FIX_LMT: Mat3 = [
   0.1629613092, 0.0005471261, -0.0008833746, 1.0003362486,
 ];
 
+/**
+ * The largest finite RGBA16F value, where the tone map clamps its input
+ * (`min( color, vec3( 65504.0 ) )` in `tonemap.glsl.ts`).
+ */
+const HALF_FLOAT_MAX = 65504;
+
 /** GLSL `mat3 * vec3`: the matrix times the column vector. */
 function matTimesVec(m: Mat3, v: Rgb): Rgb {
   return [
@@ -98,7 +104,7 @@ function dot(a: Vec3, b: Vec3): number {
 }
 
 /**
- * Oolite's `ACESFilm` (`oolite-final.fragment:187-212`), exactly:
+ * Oolite's `ACESFilm` (`oolite-final.fragment:187-212`), line by line:
  *
  * ```glsl
  * vec3 v = m1 * color * highlightsFixLMT;
@@ -110,10 +116,20 @@ function dot(a: Vec3, b: Vec3): number {
  * GLSL evaluates `m1 * color * highlightsFixLMT` left to right: the column
  * vector `m1 * color`, then that vector times the matrix as a row vector.
  * There is no `/ 0.6` input scale (that is Three's operator, not Oolite's).
+ *
+ * One addition mirrors the shipped chunk (`tonemap.glsl.ts`, code review
+ * WR-01): each input channel is first clamped at `HALF_FLOAT_MAX`, the
+ * RGBA16F maximum. Every finite half-float value is unchanged; an overflowed
+ * (infinite) channel maps like 65504 instead of turning into NaN in the
+ * `highlightsFixLMT` product (FIDELITY E-226).
  */
 export function ooliteAcesFilm(rgb: Rgb): Rgb {
   const v = vecTimesMat(
-    matTimesVec(OOLITE_ACES_M1, rgb),
+    matTimesVec(OOLITE_ACES_M1, [
+      Math.min(rgb[0], HALF_FLOAT_MAX),
+      Math.min(rgb[1], HALF_FLOAT_MAX),
+      Math.min(rgb[2], HALF_FLOAT_MAX),
+    ]),
     OOLITE_HIGHLIGHTS_FIX_LMT,
   );
   const fit = (x: number): number =>

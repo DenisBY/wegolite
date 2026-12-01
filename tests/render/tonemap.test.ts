@@ -66,7 +66,7 @@ describe("the chunk carries Oolite's ACESFilm constants", () => {
 
   it("applies the LMT after m1 as Oolite does, then Oolite's encode and the sRGB decode", () => {
     expect(OOLITE_TONE_MAPPING_GLSL).toContain(
-      "vec3 v = m1 * color * highlightsFixLMT;",
+      "vec3 v = m1 * min( color, vec3( 65504.0 ) ) * highlightsFixLMT;",
     );
     expect(OOLITE_TONE_MAPPING_GLSL).toContain("1.0 / 2.2");
     expect(OOLITE_TONE_MAPPING_GLSL).toContain("0.04045");

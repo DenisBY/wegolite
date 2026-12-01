@@ -144,6 +144,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A station's hull data is fetched again after a failed download. Before, one
   dropped download left the station without collisions and laser hits until the
   page was reloaded; now the next Load or arrival tries again.
+- The brightest glint on a glossy hull, such as a station's mirror-like face
+  caught square in the sunlight, can no longer show a dark stripe in its
+  centre: a highlight too bright for the scene buffer is now shown as full
+  white.
 
 ## [0.8.2] - 2026-11-25
 

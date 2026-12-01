@@ -26,6 +26,14 @@
  * that `saturate` is unavailable) and no ES 3.00-only syntax (`texture(`,
  * `in`/`out` qualifiers, `#version`). `tests/render/tonemap.test.ts` pins this.
  *
+ * **The one addition: the input is clamped at 65504** (the RGBA16F maximum,
+ * code review WR-01). A mirror highlight on a gloss-1.0 hull can overflow the
+ * half-float scene buffer; an infinite channel would otherwise reach the
+ * `highlightsFixLMT` product, whose columns mix signs, as Inf - Inf = NaN, and
+ * `clamp(NaN, ...)` is undefined (a dark stripe in the brightest glint). Every
+ * finite half-float value is unchanged, so the curve is Oolite's wherever
+ * Oolite's own is defined (FIDELITY E-226).
+ *
  * `CustomToneMapping` does not read `toneMappingExposure`; Oolite's
  * pre-exposure 2.484 is carried by the light and emissive intensities instead
  * (`src/render/exposure.ts`).
@@ -55,7 +63,7 @@ vec3 CustomToneMapping( vec3 color ) {
 		0.0083786969, 0.8286599939, 0.1629613092,
 		0.0005471261, -0.0008833746, 1.0003362486
 	);
-	vec3 v = m1 * color * highlightsFixLMT;
+	vec3 v = m1 * min( color, vec3( 65504.0 ) ) * highlightsFixLMT;
 	vec3 a = v * ( v + 0.0245786 ) - 0.000090537;
 	vec3 b = v * ( 0.983729 * v + 0.4329510 ) + 0.238081;
 	vec3 aces = clamp( m2 * ( a / b ), 0.0, 1.0 );
