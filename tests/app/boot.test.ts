@@ -120,6 +120,7 @@ function rendererDouble(options: RendererDoubleOptions = {}) {
     info,
     pixelRatios: [] as number[],
     disposed: 0,
+    contextsLost: 0,
     extensions: { has: (name: string) => extensions.has(name) },
     getContext: () => new FakeWebGL2Context(),
     setPixelRatio(ratio: number) {
@@ -133,6 +134,9 @@ function rendererDouble(options: RendererDoubleOptions = {}) {
     },
     dispose() {
       double.disposed += 1;
+    },
+    forceContextLoss() {
+      double.contextsLost += 1;
     },
   };
   return double;
@@ -162,6 +166,9 @@ describe("buildRenderer", () => {
       triangles: 36,
       renders: 1,
     });
+    // A renderer that boots is kept: neither disposed nor its context lost.
+    expect(double.disposed).toBe(0);
+    expect(double.contextsLost).toBe(0);
   });
 
   it("caps a device pixel ratio above the route's cap at MAX_PIXEL_RATIO", () => {
@@ -245,8 +252,61 @@ describe("bootApp on a context without half-float colour rendering", () => {
 
       expect(result).toEqual({ ok: false, reason: HDR_BUFFER_REASON });
       expect(double.disposed).toBe(1);
+      expect(double.contextsLost).toBe(1);
       // Refused before sizing a target the fallback screen will never use.
       expect(double.pixelRatios).toEqual([]);
+    },
+  );
+});
+
+describe("buildRenderer releases a renderer it refuses (code review IN-11)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The double whose context is not a WebGL2 context. */
+  function notWebGl2() {
+    const double = rendererDouble();
+    // A plain object: structurally a context, but not an instance of one.
+    double.getContext = () => ({});
+    return double;
+  }
+
+  /** The double whose output contract cannot be applied (a Three upgrade). */
+  function outputContractFails() {
+    const double = rendererDouble();
+    Object.defineProperty(double, "toneMapping", {
+      set() {
+        throw new Error("the output contract cannot be applied");
+      },
+    });
+    return double;
+  }
+
+  it.each([
+    ["a context that is not WebGL2", notWebGl2, /WebGL2/],
+    [
+      "a context without half-float colour rendering",
+      () => rendererDouble({ extensions: [] }),
+      /half-float/,
+    ],
+    [
+      "an output contract that throws",
+      outputContractFails,
+      /output contract cannot be applied/,
+    ],
+  ])(
+    "loses the context and disposes the renderer for %s, then rethrows",
+    (_label, makeDouble, reason) => {
+      vi.stubGlobal("WebGL2RenderingContext", FakeWebGL2Context);
+      vi.stubGlobal("window", { devicePixelRatio: 1 });
+      const double = makeDouble();
+
+      expect(() => buildRenderer(fakeCanvas, () => asRenderer(double))).toThrow(
+        reason,
+      );
+      expect(double.contextsLost).toBe(1);
+      expect(double.disposed).toBe(1);
     },
   );
 });

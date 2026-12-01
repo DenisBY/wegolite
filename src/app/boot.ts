@@ -114,24 +114,41 @@ export function outputBufferSupported(
  * screen.
  *
  * The order is fixed: the WebGL2 check, the output-buffer check (a context
- * that cannot render the HDR route's half-float buffer is disposed and refused
- * with `HDR_BUFFER_REASON`, before any target is sized), the pixel ratio
- * capped at `MAX_PIXEL_RATIO` (1.5 on the HDR route by the owner's 2026-11-30
- * decision, 2 per material), the frame counters, then the output contract
- * (Oolite's tone map as Three's custom tone map, sRGB once, exposure 1), which
- * lives in `src/render/exposure.ts` so no caller can set a second one here.
+ * that cannot render the HDR route's half-float buffer is refused with
+ * `HDR_BUFFER_REASON`, before any target is sized), the pixel ratio capped at
+ * `MAX_PIXEL_RATIO` (1.5 on the HDR route by the owner's 2026-11-30 decision,
+ * 2 per material), the frame counters, then the output contract (Oolite's tone
+ * map as Three's custom tone map, sRGB once, exposure 1), which lives in
+ * `src/render/exposure.ts` so no caller can set a second one here.
  *
- * r187's `renderer.dispose()` does not free the output pass's target
- * (`WebGLRenderer.js:1088-1113`); Wegolite never disposes or recreates the
- * renderer after boot (a context restore keeps the same renderer), so the
- * target lives exactly as long as the page.
+ * Every failure after the factory releases the renderer before it rethrows
+ * (code review IN-11): the fallback screen never uses it. r187's
+ * `renderer.dispose()` frees Three's own resources but keeps the WebGL context
+ * (`WebGLRenderer.js:1088-1113`), so the context is lost explicitly first
+ * (`forceContextLoss`, `:609-614`).
+ *
+ * r187's `renderer.dispose()` does not free the output pass's target either;
+ * Wegolite never disposes or recreates a renderer after a successful boot (a
+ * context restore keeps the same renderer), so the target lives exactly as
+ * long as the page.
  */
 export function buildRenderer(
   canvas: HTMLCanvasElement,
   factory: RendererFactory = defaultRendererFactory,
 ): THREE.WebGLRenderer {
   const renderer = factory(canvas);
+  try {
+    prepareRenderer(renderer);
+  } catch (error) {
+    renderer.forceContextLoss();
+    renderer.dispose();
+    throw error;
+  }
+  return renderer;
+}
 
+/** The checks and settings `buildRenderer` applies after the factory. */
+function prepareRenderer(renderer: THREE.WebGLRenderer): void {
   const gl = renderer.getContext();
   if (
     typeof WebGL2RenderingContext === "undefined" ||
@@ -145,8 +162,6 @@ export function buildRenderer(
       renderer.extensions.has(name),
     )
   ) {
-    // Free the context the fallback screen will never use.
-    renderer.dispose();
     throw new Error(HDR_BUFFER_REASON);
   }
 
@@ -154,7 +169,6 @@ export function buildRenderer(
   // Before any frame is drawn: `drawFrame` refuses an unprepared renderer.
   prepareFrameCounters(renderer);
   applyOutputContract(renderer);
-  return renderer;
 }
 
 function reasonOf(error: unknown): string {
