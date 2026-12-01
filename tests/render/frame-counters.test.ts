@@ -78,9 +78,16 @@ function hdrRouteRenderer(): FakeRenderer {
   return fake;
 }
 
-/** A renderer whose context is lost: r187 returns before counting the frame. */
+/**
+ * A renderer whose context is lost, its counters still holding the last drawn
+ * frame's: r187's `render` returns before it touches the frame number or the
+ * counters (`if ( _isContextLost === true ) return;`, `WebGLRenderer.js:1650`).
+ */
 function lostContextRenderer(): FakeRenderer {
   const info = fakeInfo();
+  info.render.calls = SCENE_CALLS;
+  info.render.triangles = SCENE_TRIANGLES;
+  info.render.frame = 2;
   const fake: FakeRenderer = {
     info,
     renderCalls: 0,
@@ -151,7 +158,7 @@ describe("frame counters across a nested output render", () => {
     expect(frameCounts(second).renders).toBe(1);
   });
 
-  it("does not count a render refused on a lost context", () => {
+  it("does not count a render refused on a lost context, and keeps the last drawn frame's counts", () => {
     const fake = lostContextRenderer();
     const renderer = asRenderer(fake);
     prepareFrameCounters(renderer);
@@ -159,7 +166,11 @@ describe("frame counters across a nested output render", () => {
     drawFrame(renderer, scene, camera);
 
     expect(fake.renderCalls).toBe(1);
-    expect(frameCounts(renderer).renders).toBe(0);
+    expect(frameCounts(renderer)).toEqual({
+      calls: SCENE_CALLS,
+      triangles: SCENE_TRIANGLES,
+      renders: 0,
+    });
   });
 
   it("refuses to draw with a renderer whose counters were not prepared, and renders nothing", () => {

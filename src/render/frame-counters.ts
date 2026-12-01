@@ -51,7 +51,9 @@ export function prepareFrameCounters(renderer: THREE.WebGLRenderer): void {
  *
  * The frame counts only when Three's own frame number advanced across the
  * call: r187's `render` returns early on a lost context without advancing it,
- * and such a call drew nothing.
+ * and such a call drew nothing. It also leaves the calls, triangles, points
+ * and lines of the last drawn frame in place, so a draw attempted during a
+ * loss (a resize, say) does not publish zeros.
  *
  * @throws {Error} when `prepareFrameCounters` never ran for this renderer, so
  * a forgotten prepare fails on the first drawn frame on either route instead
@@ -69,10 +71,16 @@ export function drawFrame(
     );
   }
   const { info } = renderer;
-  const frameBefore = info.render.frame;
+  const { frame: frameBefore, calls, triangles, points, lines } = info.render;
   info.reset();
   renderer.render(scene, camera);
-  if (info.render.frame !== frameBefore) drawnFrames.set(renderer, drawn + 1);
+  if (info.render.frame !== frameBefore) {
+    drawnFrames.set(renderer, drawn + 1);
+  } else {
+    // Nothing was drawn (a lost context): keep the last drawn frame's counts
+    // rather than the zeros of the reset above (code review WR-04).
+    Object.assign(info.render, { calls, triangles, points, lines });
+  }
 }
 
 /**
