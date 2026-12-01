@@ -440,5 +440,6 @@ export function buildHudModel(
     hyperspaceTarget,
     identFrame: options.identFrame ?? null,
     viewTanX: viewTangents(viewAspect, "flight").x,
+    scannerView: combat.view,
   };
 }

@@ -37,6 +37,7 @@
 import { clamp } from "../../sim/math.js";
 import type { CompassTarget } from "../../sim/flight/state.js";
 import type { AegisStatus } from "../../sim/world/aegis.js";
+import type { Facing } from "../../sim/combat/mounts.js";
 import { SCANNER_MAX_RANGE } from "./projection.js";
 import type { CompassBlip, IdentFrame, ScannerBlip } from "./projection.js";
 import { drawCapText } from "./cap-text.js";
@@ -329,6 +330,11 @@ export interface HudModel {
    * `buildHudModel` writes it from the shared rule in `src/render/viewport.ts`.
    */
   readonly viewTanX: number;
+  /**
+   * The cockpit view the scanner's view-cone lines open towards (Oolite's
+   * `[UNIVERSE viewDirection]`, `HeadUpDisplay.m:4013-4046`).
+   */
+  readonly scannerView: Facing;
 }
 
 /**
@@ -421,11 +427,47 @@ export function scannerContactColor(
 }
 
 /**
+ * The two view-cone line ends, as canvas offsets from the scanner centre, for
+ * one cockpit view (`HeadUpDisplay.m:4013-4046`).
+ */
+export function viewConeEnds(
+  view: Facing,
+  ww: number,
+  hh: number,
+  sinFov: number,
+  cosFov: number,
+): readonly [readonly [number, number], readonly [number, number]] {
+  switch (view) {
+    case "fore":
+      return [
+        [-ww * sinFov, -hh * cosFov],
+        [ww * sinFov, -hh * cosFov],
+      ];
+    case "aft":
+      return [
+        [-ww * sinFov, hh * cosFov],
+        [ww * sinFov, hh * cosFov],
+      ];
+    case "port":
+      return [
+        [-ww * cosFov, -hh * sinFov],
+        [-ww * cosFov, hh * sinFov],
+      ];
+    case "starboard":
+      return [
+        [ww * cosFov, -hh * sinFov],
+        [ww * cosFov, hh * sinFov],
+      ];
+  }
+}
+
+/**
  * Oolite's `drawScannerGrid` (`HeadUpDisplay.m:3914-4048`):
  * - outer ellipse at 2x stroke width
  * - central horizontal/vertical crosshair axes
  * - 5 km range graduation ticks along the vertical axis (doubled at 10/20 km)
- * - forward view-cone lines in the upper (forward) half of the ellipse
+ * - view-cone lines opening towards the current view: up for fore, down for
+ *   aft, left for port, right for starboard
  */
 function drawScannerGrid(
   context: CanvasRenderingContext2D,
@@ -435,6 +477,7 @@ function drawScannerGrid(
   hh: number,
   scannerRange: number,
   viewTanX: number,
+  view: Facing,
 ): void {
   context.strokeStyle = HUD_SCANNER_GRID_COLOR;
   context.lineWidth = 2;
@@ -473,14 +516,16 @@ function drawScannerGrid(
     context.lineTo(x + w1, y + h1);
   }
 
-  // Forward field-of-view V-cone lines (HeadUpDisplay.m:4002-4012): the
-  // flight view's horizontal half-angle tangent, `tanfov`.
+  // View-cone lines (HeadUpDisplay.m:4002-4046): the flight view's
+  // horizontal half-angle tangent, `tanfov`, turned towards the current view.
+  // Oolite's GL y points up, the canvas y down.
   const tanFov = viewTanX;
   const cosFov = 1 / Math.hypot(1, tanFov);
   const sinFov = tanFov * cosFov;
-  context.moveTo(x - ww * sinFov, y - hh * cosFov);
+  const [endA, endB] = viewConeEnds(view, ww, hh, sinFov, cosFov);
+  context.moveTo(x + endA[0], y + endA[1]);
   context.lineTo(x, y);
-  context.lineTo(x + ww * sinFov, y - hh * cosFov);
+  context.lineTo(x + endB[0], y + endB[1]);
 
   context.stroke();
   context.globalAlpha = 1;
@@ -535,7 +580,16 @@ function drawScanner(context: CanvasRenderingContext2D, model: HudModel): void {
   const hh = rect.height / 2;
 
   context.save();
-  drawScannerGrid(context, x, y, ww, hh, model.scannerRange, model.viewTanX);
+  drawScannerGrid(
+    context,
+    x,
+    y,
+    ww,
+    hh,
+    model.scannerRange,
+    model.viewTanX,
+    model.scannerView,
+  );
   drawScannerContacts(context, x, y, model.contacts, model.scannerFlash);
   context.restore();
 }

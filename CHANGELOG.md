@@ -137,6 +137,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a quarter of top speed, yellow above it and red above 80 % of top speed. It
   was always green.
 
+- The scanner's view-cone lines now turn with the cockpit view, as in Oolite:
+  they open up the scanner for the fore view, down for aft, left for port and
+  right for starboard. They always pointed forward.
+
 - The sun's corona now surrounds the sun evenly wherever the sun is on the screen, as in Oolite: away from the screen centre it used to look squashed and partly hidden behind the sun on the side facing the screen's edge.
 
 - NPC ships seen from a distance no longer show pale seams, or a strip of
