@@ -403,6 +403,24 @@ describe("bindTestHook", () => {
     expect(ctx.runtime.testTainted).toBe(false);
     expect(probe.test?.tainted).toBe(false);
   });
+
+  it("renderFrames reads the live drawn frames and three's frame number, without a probe update (WR-03)", () => {
+    // The harness renderer is a one-render-per-frame double (no output pass),
+    // so each drawn frame advances three's frame number by exactly 1.
+    const { ctx, probe, publisher, renderer } = harness();
+    publisher.bindTestHook(initFlightState(layout));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    drawFrame(renderer, scene, camera);
+    drawFrame(renderer, scene, camera);
+
+    expect(probe.test?.renderFrames()).toEqual({ drawn: 2, threeFrames: 2 });
+
+    drawFrame(renderer, scene, camera);
+
+    expect(probe.test?.renderFrames()).toEqual({ drawn: 3, threeFrames: 3 });
+    expect(ctx.runtime.testTainted).toBe(false);
+  });
 });
 
 describe("the ?test=1 grantEquipment seam (Phase 19, D-03, Pitfall 13)", () => {

@@ -42,6 +42,11 @@
  * countdown or a Continue at that system (plan 22.1-11), so the plain path
  * filter holds. The Continue-at-Zaonce first load is annotated, not gated, by
  * `stations.spec.ts`; this ceiling keeps measuring a Lave start.
+ *
+ * Code review WR-03 (Phase 22.3): the counts are bounded from below as well,
+ * so a frame that reports the output pass alone (1 call, 1 triangle) cannot
+ * pass the budget by measuring nothing, and a `?test=1` read proves the HDR
+ * output pass is in use: one drawn frame runs two three.js renders.
  */
 
 import { readFileSync } from "node:fs";
@@ -77,6 +82,25 @@ test.setTimeout(240_000 + FIRST_LAUNCH_WAIT_MS);
 
 /** Loop frames to wait for after a scene is reached, so counters settle. */
 const SETTLE_FRAMES = 3;
+/**
+ * The lowest counts a settled docked or in-flight scene may report (WR-03).
+ * Recorded at the Phase 22.3 head (docs/PERFORMANCE.md, "Output architecture"
+ * table): 14 calls and 41 419 triangles docked, 11 and 41 013 in flight, for
+ * Lave and Diso alike; the other station kinds read 13 docked. The floors keep
+ * a margin of 3 calls and about half the triangles, so a culling change does
+ * not trip them, while a frame that counts only the output pass (1 call,
+ * 1 triangle) or loses the planet fails.
+ */
+const SETTLED_SCENE_FLOOR = { calls: 8, triangles: 20_000 } as const;
+/**
+ * The launching scene's floor (WR-03). It reads 15 calls and 41 447 triangles
+ * at the Phase 22.3 head, but the launch camera starts inside the dock slot,
+ * where an earlier build recorded 8 calls and 3 302 triangles (2026-11-11), so
+ * the triangle floor stays below that figure.
+ */
+const LAUNCHING_SCENE_FLOOR = { calls: 8, triangles: 2_000 } as const;
+/** Drawn frames the output-pass check spans. */
+const OUTPUT_PASS_FRAMES = 5;
 /** The Diso system, reached through an IndexedDB save fixture. */
 const DISO_ID = systemByName("Diso").id;
 
@@ -248,6 +272,7 @@ async function expectWithinBudget(
   page: Page,
   scene: string,
   mode: string,
+  floor: { readonly calls: number; readonly triangles: number },
 ): Promise<void> {
   const before = (await getProbe(page)).frames;
   await page.waitForFunction(
@@ -277,6 +302,13 @@ async function expectWithinBudget(
     probe.triangles,
     `${scene}: triangles (vacuity guard)`,
   ).toBeGreaterThan(0);
+  // WR-03: the whole frame was counted, not the output pass alone.
+  expect(probe.calls, `${scene}: draw-call floor`).toBeGreaterThanOrEqual(
+    floor.calls,
+  );
+  expect(probe.triangles, `${scene}: triangle floor`).toBeGreaterThanOrEqual(
+    floor.triangles,
+  );
   expect(probe.calls, `${scene}: draw-call budget`).toBeLessThanOrEqual(
     DRAW_CALL_BUDGET,
   );
@@ -293,12 +325,22 @@ test("Lave docked, launching and in-flight scenes stay within the draw-call and 
   await waitForReady(page);
   await startNewGame(page);
   await waitForMode(page, "docked");
-  await expectWithinBudget(page, "lave-docked", "docked");
+  await expectWithinBudget(page, "lave-docked", "docked", SETTLED_SCENE_FLOOR);
   await press(page, "Digit1");
   await waitForMode(page, "launching");
-  await expectWithinBudget(page, "lave-launching", "launching");
+  await expectWithinBudget(
+    page,
+    "lave-launching",
+    "launching",
+    LAUNCHING_SCENE_FLOOR,
+  );
   await waitForMode(page, "inFlight");
-  await expectWithinBudget(page, "lave-in-flight", "inFlight");
+  await expectWithinBudget(
+    page,
+    "lave-in-flight",
+    "inFlight",
+    SETTLED_SCENE_FLOOR,
+  );
   expect(errors).toEqual([]);
 });
 
@@ -315,11 +357,57 @@ test("a second system's docked and in-flight scenes stay within the budget", asy
   await page.click("#title-continue");
   await waitForMode(page, "docked");
   expect((await getProbe(page)).systemId).toBe(DISO_ID);
-  await expectWithinBudget(page, "diso-docked", "docked");
+  await expectWithinBudget(page, "diso-docked", "docked", SETTLED_SCENE_FLOOR);
   await press(page, "Digit1");
   await waitForMode(page, "inFlight");
   expect((await getProbe(page)).systemId).toBe(DISO_ID);
-  await expectWithinBudget(page, "diso-in-flight", "inFlight");
+  await expectWithinBudget(
+    page,
+    "diso-in-flight",
+    "inFlight",
+    SETTLED_SCENE_FLOOR,
+  );
+  expect(errors).toEqual([]);
+});
+
+test("one drawn frame runs two three.js renders, the scene and the HDR output pass (WR-03)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("/?test=1");
+  await waitForReady(page);
+  await startNewGame(page);
+  await waitForMode(page, "docked");
+  await press(page, "Digit1");
+  await waitForMode(page, "inFlight");
+  // In flight every loop frame is drawn, so the drawn count keeps advancing.
+  const readFrames = (): Promise<{ drawn: number; threeFrames: number }> =>
+    page.evaluate(() => {
+      const hook = window.__wegolite?.test;
+      if (hook === undefined) throw new Error("no ?test=1 hook on the probe");
+      return hook.renderFrames();
+    });
+  const before = await readFrames();
+  await page.waitForFunction(
+    (target: number) =>
+      (window.__wegolite?.test?.renderFrames().drawn ?? 0) >= target,
+    before.drawn + OUTPUT_PASS_FRAMES,
+    { timeout: 60_000 },
+  );
+  const after = await readFrames();
+  const drawn = after.drawn - before.drawn;
+  const threeFrames = after.threeFrames - before.threeFrames;
+  test.info().annotations.push({
+    type: "output-pass-frames",
+    description: `${drawn} drawn frames, ${threeFrames} three.js renders`,
+  });
+  expect(drawn, "drawn frames (vacuity guard)").toBeGreaterThanOrEqual(
+    OUTPUT_PASS_FRAMES,
+  );
+  // r187 adds 1 to info.render.frame per render() call; the HDR route's output
+  // pass is a nested render, so each drawn frame adds exactly 2. The
+  // per-material route (outputBufferType ignored) would add 1.
+  expect(threeFrames, "three.js renders per drawn frame").toBe(2 * drawn);
   expect(errors).toEqual([]);
 });
 

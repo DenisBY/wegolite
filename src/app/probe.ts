@@ -159,7 +159,7 @@ export interface WegoliteMemoryProbe {
   programs: number;
 }
 
-/** The two scene-level operations the `?test=1` hook may drive. */
+/** The scene-level operations and the renderer read the `?test=1` hook offers. */
 export interface WegoliteSceneTestHook {
   /** Re-enter the active system (build, swap, dispose) and settle one frame. */
   swapSystem(): Promise<void>;
@@ -174,6 +174,14 @@ export interface WegoliteSceneTestHook {
    * ignored.
    */
   showCalibrationCard(distance: number | null): void;
+  /**
+   * The app's drawn frames (`probe.renders`) and three's own
+   * `info.render.frame`, read at the same instant (code review WR-03). Three
+   * r187 adds 1 to its frame number per `render()` call, so on the HDR output
+   * route each drawn frame adds 2 (the scene and the output pass's nested
+   * render); a browser spec compares the two to prove the output pass is in use.
+   */
+  renderFrames(): { readonly drawn: number; readonly threeFrames: number };
 }
 
 /** The live docking counters plan 04-03 and 04-05 consume. */
@@ -710,6 +718,7 @@ export function createTestHook(
     showCalibrationCard: (distance: number | null) => {
       scenes.showCalibrationCard(distance);
     },
+    renderFrames: () => scenes.renderFrames(),
     worldHash: () => sim.worldHash(),
     advanceTicks: (n: number) => sim.advanceTicks(n),
     spawnTestShooter: (cargo?: number) => {

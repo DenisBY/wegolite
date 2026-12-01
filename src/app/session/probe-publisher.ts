@@ -341,7 +341,15 @@ export function createProbePublisher(
   function bindTestHook(activeState: FlightState): void {
     probe.test = createTestHook(
       activeState,
-      { swapSystem, disposeSystem, showCalibrationCard },
+      {
+        swapSystem,
+        disposeSystem,
+        showCalibrationCard,
+        renderFrames: () => ({
+          drawn: frameCounts(renderer).renders,
+          threeFrames: renderer.info.render.frame,
+        }),
+      },
       markHookMutation,
       {
         setCredits: applyTestCredits,
