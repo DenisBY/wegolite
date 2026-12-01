@@ -14,7 +14,6 @@ import {
   NoToneMapping,
   SRGBColorSpace,
   ShaderChunk,
-  UnsignedByteType,
 } from "three";
 import { describe, expect, it } from "vitest";
 
@@ -76,17 +75,18 @@ describe("applyOutputContract owns the renderer output state", () => {
   });
 });
 
-describe("the output buffer and the pixel-ratio cap follow plan 22.3-05's architecture", () => {
-  it("draws into a half-float buffer on the HDR route and an 8-bit one per material", () => {
-    const expected =
-      OUTPUT_ARCHITECTURE === "hdr-buffer" ? HalfFloatType : UnsignedByteType;
-
-    expect(OUTPUT_BUFFER_TYPE).toBe(expected);
+// The decided values as literals, not recomputed from the production ternary,
+// so an edit to the route or to either arm fails here (code review IN-10).
+describe("the decided output route: plan 22.3-05's HDR buffer", () => {
+  it("is the HDR route", () => {
+    expect(OUTPUT_ARCHITECTURE).toBe("hdr-buffer");
   });
 
-  it("caps the pixel ratio at 1.5 on the HDR route (owner, 2026-11-30) and at 2 per material", () => {
-    const expected = OUTPUT_ARCHITECTURE === "hdr-buffer" ? 1.5 : 2;
+  it("draws into a half-float buffer", () => {
+    expect(OUTPUT_BUFFER_TYPE).toBe(HalfFloatType);
+  });
 
-    expect(MAX_PIXEL_RATIO).toBe(expected);
+  it("caps the pixel ratio at 1.5 (owner, 2026-11-30)", () => {
+    expect(MAX_PIXEL_RATIO).toBe(1.5);
   });
 });

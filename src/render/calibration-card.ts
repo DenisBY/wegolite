@@ -22,9 +22,14 @@
  *   `BRDF_Lambert(albedo) = RECIPROCAL_PI * albedo`;
  * - ambient: `ambientLightColor * BRDF_Lambert(albedo)`.
  *
- * So a tile displays `linearToSrgb(albedo * (sunIntensity * NdotL +
- * ambientIntensity) / pi)` under today's output contract, which a Node model
- * reproduces exactly.
+ * So a tile's scene value is `albedo * (sunIntensity * NdotL +
+ * ambientIntensity) / pi`, and Oolite's output contract (`exposure.ts`: its
+ * ACESFilm with highlightsFixLMT, then `pow(1/2.2)`) shows it at
+ * `ooliteLevelOfHdr(value)` (`oolite-output.ts`), not at a plain
+ * `linearToSrgb` of it. The level the Oolite probe's card shows is
+ * `ooliteDisplayedLevel(point)`: the same curve over Oolite's own lighting of
+ * the tile (Oren-Nayar diffuse, the 3.75 radiance and 2.484 pre-exposure
+ * factors).
  *
  * **Ownership.** The card owns its geometry, material and texture outright
  * (nothing comes from `asset-cache.ts`), and `dispose()` frees each once.

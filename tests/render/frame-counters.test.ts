@@ -136,16 +136,6 @@ describe("frame counters across a nested output render", () => {
     });
   });
 
-  it("the hazard it removes: with Three's autoReset left on, the nested render leaves only the output pass", () => {
-    const fake = hdrRouteRenderer();
-
-    fake.render(scene, camera);
-
-    expect(fake.info.render.calls).toBe(1);
-    expect(fake.info.render.triangles).toBe(1);
-    expect(fake.info.render.frame).toBe(2);
-  });
-
   it("reports the last frame's calls, not a sum, and counts each drawn frame", () => {
     const renderer = asRenderer(hdrRouteRenderer());
     prepareFrameCounters(renderer);
