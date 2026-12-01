@@ -134,6 +134,31 @@ function syntheticCoriolis(
   return { scene } as unknown as GLTF;
 }
 
+/**
+ * The synthetic Coriolis as the asset cache hands it to a body: GLTFLoader's
+ * shape for the Coriolis (each material has its emission map and
+ * `emissiveFactor (1, 1, 1)`), loaded through the cache's one load path, which
+ * applies the emission contract. Production builds a station only from a
+ * cached model (code review WR-05).
+ */
+async function cachedCoriolis(
+  emissive: ReadonlyMap<string, readonly number[]> = new Map(),
+): Promise<GLTF> {
+  const model = syntheticCoriolis(emissive);
+  model.scene.traverse((object) => {
+    if (!isMesh(object)) return;
+    const material = object.material as THREE.MeshStandardMaterial;
+    material.emissive.setRGB(1, 1, 1);
+    material.emissiveMap = new THREE.Texture();
+  });
+  const cache = createAssetCache("/base/", (url) =>
+    url.endsWith("coriolis.glb")
+      ? Promise.resolve(model)
+      : Promise.reject(new Error(url)),
+  );
+  return cache.loadStation("coriolis");
+}
+
 /** The assembled station's materials, keyed by node name. */
 function assembledMaterials(
   station: ReturnType<typeof createStation>,
@@ -271,10 +296,10 @@ describe("the authored Coriolis emissive", () => {
     }
   });
 
-  it("applies the authored triple per channel on the assembled materials", () => {
+  it("applies the authored triple per channel on the assembled materials", async () => {
     const triples = authoredEmissiveByNode(readGlbJson());
     const materials = assembledMaterials(
-      createStation(layout, syntheticCoriolis(triples)),
+      createStation(layout, await cachedCoriolis(triples)),
     );
 
     for (const name of ["hull", "faceplate", "tris", "dock"]) {
@@ -317,14 +342,14 @@ describe("the authored Coriolis emissive", () => {
     );
   });
 
-  it("proves the fixture's extras actually reach the material", () => {
+  it("proves the fixture's extras actually reach the material", async () => {
     // A fabricated triple the asset does not author: if the fixture's extras
     // were dropped, this would read the neutral fallback instead.
     const fabricated = new Map<string, readonly number[]>([
       ["hull", [3, 4, 5]],
     ]);
     const materials = assembledMaterials(
-      createStation(layout, syntheticCoriolis(fabricated)),
+      createStation(layout, await cachedCoriolis(fabricated)),
     );
     const hull = materials.get("hull");
 
@@ -340,9 +365,9 @@ describe("the authored Coriolis emissive", () => {
     ).toBeCloseTo(5 * 2.484, 12);
   });
 
-  it("falls back to a neutral emissive when extras are missing", () => {
+  it("falls back to a neutral emissive when extras are missing", async () => {
     const materials = assembledMaterials(
-      createStation(layout, syntheticCoriolis()),
+      createStation(layout, await cachedCoriolis()),
     );
 
     expect(materials.size).toBe(4);
@@ -355,13 +380,13 @@ describe("the authored Coriolis emissive", () => {
     }
   });
 
-  it("falls back instead of emitting NaN when a component is not finite", () => {
+  it("falls back instead of emitting NaN when a component is not finite", async () => {
     const malformed = new Map<string, readonly number[]>([
       ["hull", [Number.NaN, 1, 1]],
       ["dock", [0, 0, 0]],
     ]);
     const materials = assembledMaterials(
-      createStation(layout, syntheticCoriolis(malformed)),
+      createStation(layout, await cachedCoriolis(malformed)),
     );
 
     for (const name of ["hull", "dock"]) {
@@ -374,27 +399,20 @@ describe("the authored Coriolis emissive", () => {
     }
   });
 
-  it("scales once when the cache applies the contract and the station applies the authored emission to its clone", async () => {
-    // Both writes are assignments; a `*=` slip on either path would show here
-    // as the authored triple times 2.484 squared.
+  it("keeps the cache's emission on the station's clones, scaled once", async () => {
+    // The cache applies the contract once and the station only clones (code
+    // review WR-05); a second application, or a `*=` slip, would show here as
+    // the authored triple times 2.484 squared.
     const triples = authoredEmissiveByNode(readGlbJson());
-    const model = syntheticCoriolis(triples);
-    // GLTFLoader's shape for the Coriolis: each material has its emission map
-    // and `emissiveFactor (1, 1, 1)`, so the cache takes the authored branch.
-    model.scene.traverse((object) => {
-      if (!isMesh(object)) return;
-      const material = object.material as THREE.MeshStandardMaterial;
-      material.emissive.setRGB(1, 1, 1);
-      material.emissiveMap = new THREE.Texture();
-    });
-    const cache = createAssetCache("/base/", (url) =>
-      url.endsWith("coriolis.glb")
-        ? Promise.resolve(model)
-        : Promise.reject(new Error(url)),
-    );
-    const loaded = await cache.loadStation("coriolis");
-    const materials = assembledMaterials(createStation(layout, loaded));
+    const cached = await cachedCoriolis(triples);
+    const materials = assembledMaterials(createStation(layout, cached));
 
+    // The station draws clones, not the cache's own materials.
+    for (const [name, material] of materials) {
+      const node = cached.scene.getObjectByName(name);
+      if (node === undefined || !isMesh(node)) throw new Error(name);
+      expect(material, name).not.toBe(node.material);
+    }
     const dock = materials.get("dock");
     expect(dock?.emissiveIntensity).toBeCloseTo(0.963 * 2.484, 12);
     expect(

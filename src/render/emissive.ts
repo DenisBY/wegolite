@@ -14,11 +14,12 @@
  * `emissive` and the pre-exposure on `emissiveIntensity`
  * (`DISPLAY_EMISSIVE_SCALE`).
  *
- * This module is hull-neutral: the asset cache applies it once to every
- * loaded material (`applyEmissiveContract`), and the station and buoy bodies
- * apply it again to their clones. Both write by assignment, never by
- * multiplication, so a material that takes it twice still carries the scale
- * once.
+ * This module is hull-neutral, and the asset cache is its one caller: it
+ * applies the contract once to every loaded material (`applyEmissiveContract`),
+ * and every body that clones a cached material (the station, the buoys, the
+ * Cobra) inherits the values through `Material.clone()` (code review WR-05).
+ * The writes are assignments, never multiplications, so the scale cannot
+ * compound.
  *
  * `emissionModulateColorNormalized` is the authored per-channel factor the GLB
  * extras carry (the Coriolis hull layers `(26.474, 26.592, 12.866)`, its dock
@@ -70,8 +71,13 @@ function applyNeutralEmissive(material: MeshStandardMaterial): void {
  * `DISPLAY_EMISSIVE_SCALE` for every channel, while Three's `Color` stays in
  * `[0, 1]` and the intensity carries the gain (the hull layers' 26.59 and the
  * dock's 0.963, each times 2.484). The authored components are clamped at
- * `MAX_EMISSIVE_COMPONENT` before the scale. Both writes are assignments, so
- * applying it again (the cache, then a body's clone) leaves the same values.
+ * `MAX_EMISSIVE_COMPONENT` before the scale. Both writes are assignments.
+ *
+ * A material without an emission map keeps its emissive colour (black from
+ * GLTFLoader) and takes only the scale, whatever triple its extras carry:
+ * Oolite's GL emission is the modulate colour only when an emission map is
+ * present (`OOMaterialConvenienceCreators.m:445-449`), so such a material does
+ * not glow.
  *
  * A merged material (`userData.oolite.merged`, the content build's per-hull
  * atlas) takes the neutral branch: one material has one `emissive` colour, so
@@ -84,6 +90,10 @@ function applyNeutralEmissive(material: MeshStandardMaterial): void {
  * take one path.
  */
 export function applyAuthoredEmissive(material: MeshStandardMaterial): void {
+  if (material.emissiveMap === null) {
+    applyNeutralEmissive(material);
+    return;
+  }
   const extras = (material.userData as { oolite?: OoliteMaterialExtras })
     .oolite;
   if (Array.isArray(extras?.merged)) {

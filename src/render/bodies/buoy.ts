@@ -54,8 +54,6 @@ import {
   BUOY_ROLL_RATE,
   buoyOrientation,
 } from "../../sim/world/statics.js";
-import { applyAuthoredEmissive } from "../emissive.js";
-import { isMesh, meshMaterials } from "../mesh.js";
 import {
   flasherBrightness,
   flasherColourIndex,
@@ -149,15 +147,8 @@ export function createBuoy(gltf: GLTF, role: BuoyRole): BuoyBody {
   }
   // Checked just above, so the lookup cannot miss.
   const subentity = model.getObjectByName(SUBENTITY_NODE) as THREE.Object3D;
+  // The clones carry the cache's emission contract (code review WR-05).
   cloneMaterials(model);
-  model.traverse((object) => {
-    if (!isMesh(object)) return;
-    for (const material of meshMaterials(object)) {
-      if (material instanceof THREE.MeshStandardMaterial) {
-        applyAuthoredEmissive(material);
-      }
-    }
-  });
 
   // The lights ride on the tumbling body, as Oolite's subentities do.
   const body = new THREE.Group();

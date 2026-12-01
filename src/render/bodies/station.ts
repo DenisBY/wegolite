@@ -19,9 +19,10 @@
  * - every opaque node keeps `depthWrite: true` and the dock keeps
  *   `depthTest: true` (never `depthTest: false` on the one node that must be
  *   visible through the slot);
- * - the baked textures are never modified; the only material tuning is the
- *   authored per-channel emission read from the GLB extras, at Oolite's
- *   pre-exposure (`applyAuthoredEmissive` in `../emissive.ts`).
+ * - the baked textures are never modified; the authored per-channel emission
+ *   and Oolite's pre-exposure are applied once by the asset cache
+ *   (`applyEmissiveContract`) and reach the clones through `Material.clone()`
+ *   (code review WR-05).
  *
  * **Late model.** A body built before its kind's GLB has loaded is meshless: it
  * has the pose and the roll and an empty dock node, and `attachModel` adds the
@@ -51,7 +52,6 @@ import type {
 import { axisAngle, mul } from "../../sim/math.js";
 import type { Quat } from "../../sim/math.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
-import { applyAuthoredEmissive } from "../emissive.js";
 import { isMesh, meshMaterials } from "../mesh.js";
 import { applySpecularTintHooks } from "../specular-tint.js";
 import {
@@ -224,9 +224,6 @@ function assembleModel(
         material.polygonOffset = true;
         material.polygonOffsetFactor = 1;
         material.polygonOffsetUnits = 1;
-      }
-      if (material instanceof THREE.MeshStandardMaterial) {
-        applyAuthoredEmissive(material);
       }
     }
   });

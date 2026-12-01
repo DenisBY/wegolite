@@ -2,18 +2,18 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Guard: two writers of `emissiveIntensity` under `src/render` (Phase 22.3,
- * plan 07, T-22.3-32).
+ * Guard: one writer of `emissiveIntensity` under `src/render` (Phase 22.3,
+ * plan 07, T-22.3-32; narrowed by code review WR-05).
  *
  * The asset cache applies Oolite's emission once to every loaded material,
  * shared ones included (the NPC ships and debris draw the cache's materials
- * uncloned), and `src/render/emissive.ts` is the helper it and the station and
- * buoy bodies call. Both write by assignment. A second writer elsewhere could
- * scale a shared material twice, so traffic would glow at 2.484 squared. The
- * guard fails, by file and line, on any `src/render` source other than
- * `src/render/asset-cache.ts` and `src/render/emissive.ts` that assigns
- * `emissiveIntensity` (`=`, `*=`, `+=`, `-=`, `/=`) or sets it as an
- * object-literal key (`new THREE.MeshStandardMaterial({ emissiveIntensity: 2 })`,
+ * uncloned), through `src/render/emissive.ts`, which writes by assignment; the
+ * bodies that clone a cached material inherit the values. A second writer
+ * elsewhere could scale a shared material twice, so traffic would glow at
+ * 2.484 squared. The guard fails, by file and line, on any `src/render` source
+ * other than `src/render/emissive.ts` that assigns `emissiveIntensity` (`=`,
+ * `*=`, `+=`, `-=`, `/=`) or sets it as an object-literal key
+ * (`new THREE.MeshStandardMaterial({ emissiveIntensity: 2 })`,
  * `Object.assign(material, { emissiveIntensity: x })`).
  *
  * Forms it cannot see (it reads tokens, comments stripped): a shorthand
@@ -30,12 +30,12 @@ import { listSrcFiles, withoutComments } from "./source-scan.js";
 
 const REPO_ROOT = process.cwd();
 
-const ALLOWED = ["src/render/asset-cache.ts", "src/render/emissive.ts"];
+const ALLOWED = ["src/render/emissive.ts"];
 
 const WRITE = /\bemissiveIntensity\s*(?:[*+/-]?=(?!=)|:)/;
 
 const RULE =
-  "writes emissiveIntensity outside src/render/asset-cache.ts and src/render/emissive.ts: a second writer can scale a shared material twice (T-22.3-32)";
+  "writes emissiveIntensity outside src/render/emissive.ts: a second writer can scale a shared material twice (T-22.3-32)";
 
 interface SourceFile {
   readonly path: string;
@@ -78,7 +78,7 @@ function withFile(
   return [...tree.filter((file) => file.path !== path), { path, source }];
 }
 
-describe("asset-cache.ts and emissive.ts are the only emissiveIntensity writers (T-22.3-32)", () => {
+describe("emissive.ts is the only emissiveIntensity writer (T-22.3-32)", () => {
   const tree = srcTree();
 
   it("passes on the current tree", () => {
@@ -87,7 +87,7 @@ describe("asset-cache.ts and emissive.ts are the only emissiveIntensity writers 
     expect(found, found.join("\n")).toEqual([]);
   });
 
-  it("finds the two allowed writers (positive control)", () => {
+  it("finds the allowed writer (positive control)", () => {
     const files = new Set(writers(tree).map((at) => at.split(":")[0]));
     expect([...files].sort()).toEqual([...ALLOWED].sort());
   });
@@ -111,7 +111,7 @@ describe("asset-cache.ts and emissive.ts are the only emissiveIntensity writers 
       source:
         "export function f(m, x) {\n  Object.assign(m, { emissiveIntensity: x });\n}\n",
     },
-  ])("fails by name on $form outside the two allowed files", ({ source }) => {
+  ])("fails by name on $form outside the allowed file", ({ source }) => {
     const path = "src/render/bodies/glow.ts";
     const found = violations(withFile(tree, path, source));
     expect(found).toHaveLength(1);

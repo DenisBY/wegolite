@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { createAssetCache } from "../../src/render/asset-cache.js";
 import type { ModelLoader } from "../../src/render/asset-cache.js";
+import { applyAuthoredEmissive } from "../../src/render/emissive.js";
 
 const records = JSON.parse(
   readFileSync("src/content/generated/ships-npc.json", "utf8"),
@@ -280,7 +281,8 @@ describe("the emissive contract on every loaded material (Phase 22.3, E-241)", (
     expect(firstMaterial(again)).toBe(material);
     expect(material.emissiveIntensity).toBeCloseTo(2.484, 12);
 
-    // A clone copies the intensity and the applied mark.
+    // A clone copies the intensity and the extras, so a body that clones
+    // the cached material inherits the contract (code review WR-05).
     const clone = material.clone();
     expect(clone.emissiveIntensity).toBeCloseTo(2.484, 12);
     expect(clone.userData).toEqual(material.userData);
@@ -329,6 +331,18 @@ describe("the emissive contract on every loaded material (Phase 22.3, E-241)", (
     const material = firstMaterial(await cache.loadNpcModel("models/asp.glb"));
     expect(material.emissive.getHex()).toBe(0x000000);
     expect(material.emissiveIntensity).toBeCloseTo(2.484, 12);
+  });
+
+  it("keeps a map-less material black in applyAuthoredEmissive itself, whatever its triple (WR-05)", () => {
+    // The map guard lives in the helper, so no caller can light a material
+    // that has a tint triple but no emission map as a flat glow.
+    const plain = new THREE.MeshStandardMaterial();
+    plain.userData.oolite = {
+      emissionModulateColorNormalized: [0.9926, 0.2686, 0.0325],
+    };
+    applyAuthoredEmissive(plain);
+    expect(plain.emissive.getHex()).toBe(0x000000);
+    expect(plain.emissiveIntensity).toBeCloseTo(2.484, 12);
   });
 
   it("gives the real merged extras of viper.glb the neutral white at the scale (the tints are in the atlas)", async () => {

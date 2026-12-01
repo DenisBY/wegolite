@@ -50,7 +50,6 @@ import { NPC_GLB_PATH_PATTERN } from "../content/npc-glb-path.js";
 import { DEFAULT_STATION_KIND, STATION_RECORDS } from "../content/stations.js";
 import type { StationKind, StationRecord } from "../content/stations.js";
 import { applyAuthoredEmissive } from "./emissive.js";
-import { DISPLAY_EMISSIVE_SCALE } from "./exposure.js";
 import { isMesh, meshMaterials } from "./mesh.js";
 import { applySpecularTintHooks } from "./specular-tint.js";
 
@@ -127,17 +126,8 @@ function collectTextures(
   }
 }
 
-/** Whether a loaded material already carries the emissive contract. */
-function isEmissiveScaled(material: THREE.Material): boolean {
-  return (
-    (material.userData as { wegoliteEmissiveScaled?: unknown })
-      .wegoliteEmissiveScaled === true
-  );
-}
-
-/** Oolite's emission on one loaded material, once (see `applyEmissiveContract`). */
+/** Oolite's emission on one loaded material (see `applyEmissiveContract`). */
 function applyMaterialEmission(material: THREE.Material): void {
-  if (isEmissiveScaled(material)) return;
   if (!(material instanceof THREE.MeshStandardMaterial)) {
     if ("emissive" in material) {
       throw new Error(
@@ -147,27 +137,22 @@ function applyMaterialEmission(material: THREE.Material): void {
     // No emission at all (an unlit MeshBasicMaterial): nothing to scale.
     return;
   }
-  if (material.emissiveMap !== null) {
-    applyAuthoredEmissive(material);
-  } else {
-    // Black emissive: invisible, kept on the contract like every material.
-    material.emissiveIntensity = DISPLAY_EMISSIVE_SCALE;
-  }
-  material.userData.wegoliteEmissiveScaled = true;
+  applyAuthoredEmissive(material);
 }
 
 /**
- * Apply Oolite's emission to every material under a loaded model, exactly once.
+ * Apply Oolite's emission to every material under a loaded model.
  *
- * A `MeshStandardMaterial` (a `MeshPhysicalMaterial` too, by inheritance) with
- * an emission map takes its authored tint and `peak x DISPLAY_EMISSIVE_SCALE`
- * through `applyAuthoredEmissive` (a merged hull's tints are baked into its
- * atlas, so it takes the neutral white at the scale); one without a map keeps
- * its black emissive at the scale. Both are assignments, and a material marked
- * `userData.wegoliteEmissiveScaled` is skipped; `Material.clone()` copies both
- * the intensity and `userData`, so a clone never takes it again. A loaded
- * material with an emissive colour that is not a `MeshStandardMaterial` throws
- * by name, so the scale cannot be skipped silently; a material without
+ * Every `MeshStandardMaterial` (a `MeshPhysicalMaterial` too, by inheritance)
+ * goes through `applyAuthoredEmissive`: one with an emission map takes its
+ * authored tint and `peak x DISPLAY_EMISSIVE_SCALE` (a merged hull's tints are
+ * baked into its atlas, so it takes the neutral white at the scale); one
+ * without a map keeps its black emissive at the scale. Both are assignments.
+ * It runs once per resolved load, and this is its only application:
+ * `Material.clone()` copies `emissive` and `emissiveIntensity`, so the bodies
+ * that clone a cached material inherit the contract (code review WR-05). A
+ * loaded material with an emissive colour that is not a `MeshStandardMaterial`
+ * throws by name, so the scale cannot be skipped silently; a material without
  * emission is left as it is.
  */
 export function applyEmissiveContract(root: THREE.Object3D): void {
