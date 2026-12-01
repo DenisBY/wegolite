@@ -7,8 +7,8 @@
  * Pure numeric assertions in Node on the field's buffers: the field wraps
  * inside its box for any camera delta, each vertex fades by the length of its
  * own clip-space position (`oolite-dust.vertex:63, 73-74`), the colour is
- * premultiplied (rule P), and the points take Oolite's size in drawing-buffer
- * pixels (`DustEntity.m:282-286`).
+ * premultiplied (rule P), and the points are one CSS pixel at full intensity
+ * (FIDELITY E-246, a deliberate divergence from `DustEntity.m:282-286`).
  */
 
 import { readFileSync } from "node:fs";
@@ -24,7 +24,6 @@ import {
   dustFadeFor,
   dustLineIntensity,
   dustColourFor,
-  dustPointSize,
   dustSunlitColourFor,
   wrapDustCoordinate,
 } from "../../src/render/bodies/dust.js";
@@ -61,7 +60,6 @@ interface FrameOptions {
   readonly atHyperspeed?: boolean;
   readonly hyperspeedFactor?: number;
   readonly drawingBufferWidthPx?: number;
-  readonly pixelRatio?: number;
 }
 
 /** A frame from the flight camera, in ordinary flight unless told otherwise. */
@@ -76,7 +74,6 @@ function frameFor(options: FrameOptions = {}): DustFrame {
       camera.matrixWorldInverse,
     ),
     drawingBufferWidthPx: options.drawingBufferWidthPx ?? 1920,
-    pixelRatio: options.pixelRatio ?? 1,
   };
 }
 
@@ -242,7 +239,7 @@ describe("dust fade (oolite-dust.vertex:63, 73)", () => {
   });
 });
 
-describe("dust points in ordinary flight (DustEntity.m:282-286)", () => {
+describe("dust points in ordinary flight (FIDELITY E-246)", () => {
   it("draws the 600 motes as points, the lines hidden", () => {
     const dust = createDust();
     dust.update(vec(0, 0, -3), frameFor());
@@ -256,30 +253,62 @@ describe("dust points in ordinary flight (DustEntity.m:282-286)", () => {
     expect(dust.points.geometry.getAttribute("position").count).toBe(600);
   });
 
-  it("gives a mote on the view axis at 300 m the full intensity, premultiplied", () => {
-    const dust = createDust();
-    placeMote(dust, vec(0, 0, -300), frameFor());
-    const { intensity } = dustPointSize(1920);
-    const rgba = rgbaOf(dust.points, 0);
-    expect(rgba.a).toBeCloseTo(intensity, 6);
-    expect(rgba.r).toBeCloseTo(DUST_COLOUR.r * intensity, 6);
-    expect(rgba.g).toBeCloseTo(DUST_COLOUR.g * intensity, 6);
-    expect(rgba.b).toBeCloseTo(DUST_COLOUR.b * intensity, 6);
+  it("gives a mote on the view axis at 300 m alpha 1 at any valid width, premultiplied", () => {
+    // Full intensity whatever the screen (G-22.3-1); Oolite's rule gave 0.8 at
+    // 1920 and 2560 and 0.96 at 3840.
+    for (const width of [800, 1920, 2560, 3840]) {
+      const dust = createDust();
+      placeMote(
+        dust,
+        vec(0, 0, -300),
+        frameFor({ drawingBufferWidthPx: width }),
+      );
+      const rgba = rgbaOf(dust.points, 0);
+      expect(rgba.a).toBeCloseTo(1, 6);
+      expect(rgba.r).toBeCloseTo(DUST_COLOUR.r, 6);
+      expect(rgba.g).toBeCloseTo(DUST_COLOUR.g, 6);
+      expect(rgba.b).toBeCloseTo(DUST_COLOUR.b, 6);
+    }
   });
 
   it("halves the alpha where the clip length is 750 and clears it at 1100 m", () => {
     const dust = createDust();
-    const { intensity } = dustPointSize(1920);
     // 2 - 750 x 0.002 = 0.5.
     placeMote(dust, vec(0, 0, -axisDistanceForClipLength(750)), frameFor());
     const half = rgbaOf(dust.points, 0);
-    expect(half.a).toBeCloseTo(0.5 * intensity, 5);
-    expect(half.g).toBeCloseTo(DUST_COLOUR.g * 0.5 * intensity, 5);
+    expect(half.a).toBeCloseTo(0.5, 5);
+    expect(half.g).toBeCloseTo(DUST_COLOUR.g * 0.5, 5);
 
     placeMote(dust, vec(0, 0, -1_100), frameFor());
     const gone = rgbaOf(dust.points, 0);
     expect(gone.a).toBe(0);
     expect(gone.r).toBe(0);
+    expect(gone.g).toBe(0);
+    expect(gone.b).toBe(0);
+  });
+
+  it("draws no point for a non-finite or non-positive drawing-buffer width", () => {
+    for (const width of [0, -5, Number.NaN, Infinity]) {
+      const dust = createDust();
+      placeMote(
+        dust,
+        vec(0, 0, -300),
+        frameFor({ drawingBufferWidthPx: width }),
+      );
+      const rgba = rgbaOf(dust.points, 0);
+      expect(rgba).toEqual({ r: 0, g: 0, b: 0, a: 0 });
+    }
+  });
+
+  it("draws nothing as built, and the mote at 300 m at alpha 1 after one valid frame", () => {
+    const dust = createDust();
+    const colours = dust.points.geometry.getAttribute("color");
+    expect(colours.count).toBe(600);
+    for (let vertex = 0; vertex < colours.count; vertex += 1) {
+      expect(colours.getW(vertex)).toBe(0);
+    }
+    placeMote(dust, vec(0, 0, -300), frameFor());
+    expect(rgbaOf(dust.points, 0).a).toBeCloseTo(1, 6);
   });
 
   it("fades a mote behind the camera by its own clip length too", () => {
@@ -288,25 +317,16 @@ describe("dust points in ordinary flight (DustEntity.m:282-286)", () => {
     expect(rgbaOf(dust.points, 0).a).toBe(0);
   });
 
-  it("sizes the points in drawing-buffer pixels as Oolite does", () => {
-    expect(dustPointSize(1920)).toEqual({ size: 3, intensity: 0.8 });
-    expect(dustPointSize(3840)).toEqual({ size: 5, intensity: 0.96 });
-    expect(dustPointSize(800)).toEqual({ size: 1, intensity: 1 });
-    expect(dustPointSize(0)).toEqual({ size: 1, intensity: 0 });
-    expect(dustPointSize(Number.NaN)).toEqual({ size: 1, intensity: 0 });
-    expect(dustPointSize(-5)).toEqual({ size: 1, intensity: 0 });
-  });
-
-  it("divides the material size by the pixel ratio, which Three multiplies back", () => {
+  it("draws every point at one CSS pixel at any drawing-buffer width (G-22.3-1)", () => {
+    // Three multiplies the material size by the renderer's pixel ratio, so
+    // size 1 without attenuation is one CSS pixel.
     const dust = createDust();
-    dust.update(
-      vec(0, 0, 0),
-      frameFor({ drawingBufferWidthPx: 3840, pixelRatio: 2 }),
-    );
-    expect(dust.points.material.size).toBe(2.5);
-    expect(dust.points.material.sizeAttenuation).toBe(false);
-    dust.update(vec(0, 0, 0), frameFor({ drawingBufferWidthPx: 1920 }));
-    expect(dust.points.material.size).toBe(3);
+    for (const width of [800, 1280, 1920, 2560, 3840, 0, Number.NaN]) {
+      dust.update(vec(0, 0, -3), frameFor({ drawingBufferWidthPx: width }));
+      expect(dust.points.visible).toBe(true);
+      expect(dust.points.material.size).toBe(1);
+      expect(dust.points.material.sizeAttenuation).toBe(false);
+    }
   });
 
   it("blends premultiplied colour without writing depth (rule P)", () => {
@@ -444,7 +464,7 @@ describe("dust warp lines at hyperspeed (DustEntity.m:246-249, 288-294)", () => 
       frameFor({ atHyperspeed: true, hyperspeedFactor: Number.NaN }),
       frameFor({ atHyperspeed: true, hyperspeedFactor: 0 }),
       frameFor({ atHyperspeed: true, drawingBufferWidthPx: Infinity }),
-      frameFor({ drawingBufferWidthPx: Number.NaN, pixelRatio: Number.NaN }),
+      frameFor({ drawingBufferWidthPx: Number.NaN }),
     ]) {
       dust.update(vec(Number.NaN, 5, Infinity), frame);
       for (const child of [dust.points, dust.lines]) {

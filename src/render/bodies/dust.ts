@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Oolite's space dust (D-04, FLGT-04, Phase 22.3 WORLD-27, FIDELITY E-224).
+ * Oolite's space dust (D-04, FLGT-04, Phase 22.3 WORLD-27, FIDELITY E-224,
+ * E-246).
  *
  * The field is Oolite's `DustEntity`: 600 motes (`DUST_N_PARTICLES`) in a box
  * of 2000 m (`DUST_SCALE`, `DustEntity.h`) that follows the camera. Each frame
@@ -25,11 +26,18 @@
  * next `update` writes it premultiplied into every vertex. The field starts
  * white until the first `setColour`.
  *
- * Form (`DustEntity.m:270-295`): points of `ceil(width / 800)` drawing-buffer
- * pixels in ordinary flight, lines from each mote to the mote minus velocity /
- * hyperspeed factor above the ship's maximum flight speed. The motion of a line
- * comes from the velocity, never from the camera delta, so a paused frame is
- * still.
+ * Form (`DustEntity.m:270-295`): points of one CSS pixel at full intensity in
+ * ordinary flight (owner decision 2026-12-01, Phase 22.3 UAT G-22.3-1,
+ * FIDELITY E-246): material size 1 with size attenuation off, which Three
+ * multiplies by the renderer's pixel ratio (capped at `MAX_PIXEL_RATIO`). That
+ * is Oolite's own output at its 800 px reference width (`DustEntity.m:271,
+ * 282-286`) held constant, because Oolite's `ceil(width / 800)` squares read as
+ * boulders on high-resolution displays. A non-finite or non-positive
+ * drawing-buffer width draws no point, which is how the field is built before
+ * its first frame. Above the ship's maximum flight speed the form is lines from
+ * each mote to the mote minus velocity / hyperspeed factor (E-224). The motion
+ * of a line comes from the velocity, never from the camera delta, so a paused
+ * frame is still.
  *
  * Resource bound (T-3-17, T-22.3-08): preallocated typed arrays, a count capped
  * at `DUST_MAX_COUNT`, no per-frame allocation, and every non-finite input
@@ -57,7 +65,7 @@ export const DUST_FADE_SCALE_MAX = 2;
 /** `oolite-dust.vertex`'s `OODUST_SCALE_FACTOR`. */
 export const DUST_FADE_SCALE_FACTOR = 0.002;
 
-/** Oolite's `idealDustSize` divisor: one point pixel per 800 view pixels. */
+/** The line rule's divisor of Oolite's `idealDustSize` (`DustEntity.m:271`). */
 const DUST_VIEW_WIDTH_PER_PIXEL = 800;
 /** `blendedColorWithFraction:0.5 ofColor:[OOColor whiteColor]` (`Universe.m:1420`). */
 const DUST_WHITE_BLEND = 0.5;
@@ -147,29 +155,12 @@ export function dustFadeFor(
   return fadeForClipLength(Math.sqrt(x * x + y * y + z * z + w * w));
 }
 
-/** Oolite's point size and intensity for one view width. */
-export interface DustPointSize {
-  /** Drawing-buffer pixels per point. */
-  readonly size: number;
-  /** The alpha scale that keeps the brightness of the ideal size. */
-  readonly intensity: number;
-}
-
 /**
- * Oolite's point rule in the pixels GL draws (`DustEntity.m:282-286`, with
- * `sDisplayScaleFactor` 1, `OOOpenGL.m:36, 212-216, 223-226`):
- * `size = max(1, ceil(width / 800))`, `intensity = clamp(width / 800 / size)`.
- * A non-finite or non-positive width is an ideal size of 0: size 1, intensity 0.
+ * Whether a drawing-buffer width can draw dust: finite and above 0. Shared by
+ * the point gate and the line rule so the two agree on what is invalid.
  */
-export function dustPointSize(drawingBufferWidthPx: number): DustPointSize {
-  if (!Number.isFinite(drawingBufferWidthPx) || drawingBufferWidthPx <= 0) {
-    return { size: 1, intensity: 0 };
-  }
-  const ideal = drawingBufferWidthPx / DUST_VIEW_WIDTH_PER_PIXEL;
-  const size = Math.max(1, Math.ceil(ideal));
-  // `width / (800 x size)` is `ideal / size` without a second rounding.
-  const intensity = drawingBufferWidthPx / (DUST_VIEW_WIDTH_PER_PIXEL * size);
-  return { size, intensity: Math.min(Math.max(intensity, 0), 1) };
+function isDrawableWidth(drawingBufferWidthPx: number): boolean {
+  return Number.isFinite(drawingBufferWidthPx) && drawingBufferWidthPx > 0;
 }
 
 /**
@@ -180,9 +171,7 @@ export function dustPointSize(drawingBufferWidthPx: number): DustPointSize {
  * non-positive width gives 0.
  */
 export function dustLineIntensity(drawingBufferWidthPx: number): number {
-  if (!Number.isFinite(drawingBufferWidthPx) || drawingBufferWidthPx <= 0) {
-    return 0;
-  }
+  if (!isDrawableWidth(drawingBufferWidthPx)) return 0;
   return Math.min(1, (drawingBufferWidthPx / DUST_VIEW_WIDTH_PER_PIXEL) * 0.5);
 }
 
@@ -199,10 +188,11 @@ export interface DustFrame {
    * drawn; applied to each vertex's render-space position.
    */
   readonly viewProjection: THREE.Matrix4;
-  /** The renderer's drawing-buffer width in pixels. */
+  /**
+   * The renderer's drawing-buffer width in pixels: it feeds the warp lines'
+   * intensity and gates the points (an invalid width draws none).
+   */
   readonly drawingBufferWidthPx: number;
-  /** The renderer's pixel ratio (Three multiplies the point size by it). */
-  readonly pixelRatio: number;
 }
 
 export interface Dust {
@@ -245,7 +235,6 @@ function initialFrame(): DustFrame {
     hyperspeedFactor: 1,
     viewProjection: new THREE.Matrix4(),
     drawingBufferWidthPx: 0,
-    pixelRatio: 1,
   };
 }
 
@@ -352,13 +341,8 @@ export function createDust(
   }
 
   function writePoints(frame: DustFrame): void {
-    const { size: pointSize, intensity } = dustPointSize(
-      frame.drawingBufferWidthPx,
-    );
-    const ratio = frame.pixelRatio;
-    // Three draws `size x pixelRatio` drawing-buffer pixels.
-    pointMaterial.size =
-      pointSize / (Number.isFinite(ratio) && ratio > 0 ? ratio : 1);
+    // One CSS pixel at full intensity (E-246); the material size stays 1.
+    const intensity = isDrawableWidth(frame.drawingBufferWidthPx) ? 1 : 0;
     const vp = frame.viewProjection.elements;
     for (let index = 0; index < motes; index += 1) {
       const head = index * 3;

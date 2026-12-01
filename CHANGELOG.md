@@ -75,8 +75,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a red or yellow sun and cooler under a blue one, with their shine in the
   sun's own colour, and their shaded sides are now as dark as in Oolite.
 - The space dust now looks as in Oolite: fewer motes, spread through a larger
-  space around the ship, drawn as small square points that fade out with
-  distance, sized as Oolite sizes them on high-density screens too. Above top
+  space around the ship, drawn as fine one-pixel points that fade out with
+  distance. Unlike Oolite, the points stay one pixel on large and high-density
+  screens, where Oolite's larger squares look like boulders rather than
+  dust. Above top
   speed (on the torus drive) the dust turns into lines along your motion that
   stay the same length at any torus speed, and the dust no longer turns into
   frozen streaks when the game is paused.

@@ -226,10 +226,9 @@ function harness(options: HarnessOptions = {}): Harness {
       renders.push(1);
       options.onRender?.();
     },
-    // The dust's Oolite point size reads the drawing buffer (plan 22.3-04).
+    // The dust's line intensity and point gate read the drawing buffer.
     getDrawingBufferSize: (target: THREE.Vector2) =>
       target.set(DRAWING_BUFFER_WIDTH, DRAWING_BUFFER_HEIGHT),
-    getPixelRatio: () => 1,
   } as unknown as THREE.WebGLRenderer;
   // `buildRenderer` prepares the real renderer; `drawFrame` refuses one that
   // was not.
@@ -1970,7 +1969,6 @@ describe("renderFrame dead scene (D-01)", () => {
     // Near the station Oolite's factor is its minimum, 32.
     expect(call.frame.hyperspeedFactor).toBe(32);
     expect(call.frame.drawingBufferWidthPx).toBe(DRAWING_BUFFER_WIDTH);
-    expect(call.frame.pixelRatio).toBe(1);
     expect(call.delta.x !== 0 || call.delta.y !== 0 || call.delta.z !== 0).toBe(
       true,
     );

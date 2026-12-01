@@ -690,7 +690,6 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       hyperspeedFactor,
       viewProjection: dustViewProjection,
       drawingBufferWidthPx: dustBufferSize.x,
-      pixelRatio: renderer.getPixelRatio(),
     });
     ctx.core.previousCameraWorld = cameraWorld;
     // The cockpit view never shows the player's own hull, the launch included.
