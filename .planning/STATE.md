@@ -5,11 +5,11 @@ milestone_name: Pirates and Police
 current_phase: 23
 current_phase_name: Priority AI, Traders and Pirates
 status: planning
-stopped_at: Phase 22.3 complete, ready to plan Phase 23
-last_updated: "2026-12-01T19:41:28.977Z"
+stopped_at: Phase 23 context gathered
+last_updated: "2026-12-01T20:04:07.095Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 22.3 complete, transitioned to Phase 23
-state_head: 39869492e86e24a5867d62ae75253c6ec944b93c
+state_head: 8c558ed39fd9904495f469386956d731bbc22687
 progress:
   total_phases: 9
   completed_phases: 4
@@ -837,9 +837,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T14:20:00.000Z
-Stopped at: Phase 22.3 complete, ready to plan Phase 23
-Resume file: .planning/phases/22.3-scene-visual-fidelity-tone-mapping-sun-colour-lighting-and-s/22.3-ORCHESTRATOR-NOTES.md
+Last session: 2026-12-01T20:04:05.902Z
+Stopped at: Phase 23 context gathered
+Resume file: .planning/phases/23-priority-ai-traders-and-pirates/23-CONTEXT.md
 
 ## Operator Next Steps
 
