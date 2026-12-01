@@ -451,6 +451,7 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
   page,
   baseURL,
 }) => {
+  test.setTimeout(900_000);
   const errors = collectErrors(page);
   const origin = new URL(baseURL ?? "http://127.0.0.1:4173").origin;
 
@@ -689,11 +690,16 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
     FIRST_LOAD_BYTES_CEILING,
   );
 
-  // The window: loop frames counted from the first in-flight observation.
+  // The window: loop frames counted from the first in-flight observation. CI
+  // (SwiftShader with the Phase 22.3 HDR output route) did not reach the 600
+  // frames within the former 240 s twice on the 0.9.0 push (run 46686714324);
+  // the remote machine runs the whole test in 1.6 min. The bound is 600 s and
+  // the test's own budget 900 s, under the owner's 60 % rule for a CI run
+  // about four times the remote one.
   await page.waitForFunction(
     (target) => (window.__wegolite?.frames ?? 0) >= target,
     firstInFlight.frames + MODEL_LOAD_WINDOW_FRAMES,
-    { timeout: 240_000 },
+    { timeout: 600_000 },
   );
   // Plan 21-11 (D-07): the prefetch downloads every catalogue GLB and the
   // textures they reference, a long background transfer on a loaded loop; the

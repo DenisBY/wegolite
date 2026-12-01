@@ -101,7 +101,12 @@ const REBOUND_TICKS = 120;
 /** The rebound must carry the ship at least this far further out, in m. */
 const REBOUND_MIN_GAIN = 100;
 
-test.setTimeout(240_000);
+// CI (no GPU, SwiftShader, the HDR output route since Phase 22.3) ran the
+// traffic dock in 3.2 min and once past 4 min on the 0.9.0 push (run
+// 46686714324), against 1.5 min on the remote machine: above the owner's 60 %
+// rule (.planning/todos/pending/2026-11-16-ci-e2e-timeout-margins.md) of the
+// former 240 s, so the budget is 480 s (3.2 min is 40 %).
+test.setTimeout(480_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];

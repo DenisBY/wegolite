@@ -169,3 +169,12 @@ test timeout.
   its inner waits are already 30 s each.
 - **Fix.** `test.setTimeout(120_000)`: four `SLOW` bounds; the launch is stepped on the manual clock, so no
   `FIRST_LAUNCH_WAIT_MS`. 22.1 s is 18 % of 120 s, inside the 60 % rule.
+
+## Update (2026-12-01, release 0.9.0)
+
+The first CI run after Phases 22.1 to 22.3 (run 46686714324, the HDR output route on SwiftShader) failed two
+traffic specs on their timeouts and the rerun failed one again: `docking-traffic.spec.ts:260` ran 3.2 min (once
+past 4 min) of 240 s, and `traffic.spec.ts:450` did not reach its 600-frame window within 240 s, against 1.5 and
+1.6 min on the remote machine. Both budgets were raised under the 60 % rule (480 s; a 600 s window in a 900 s
+test). The CI-to-remote ratio is now about 2 to 4 for traffic-on specs, not 2.5 to 3; re-measure the shard times
+on the next green run.
