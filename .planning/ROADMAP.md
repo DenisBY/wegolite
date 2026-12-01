@@ -514,62 +514,71 @@ Plans:
 **Pitfalls to address**: C3 (closure state does not fit `params`), C4 (draw order and short-circuit order), C5 (strict-greater timing), C10 (silent idle fallbacks), C11 (removal paths), M1 (groups, leaders and escorts), M2 (scan order and the 32-ship cap), M3 (comms change behaviour), M4 (the player's role, static by D8), M5 (per-tick cost with tens of ships), M9 (the HUD message FIFO), M10 (behaviour that never ends)
 **Decisions to settle**: the stand-in's approach and retire distances and where station launches and planet departures place ships; the `shipTargetLost` narrowing; which requested behaviours are recorded cuts. Before the phase pins its goldens: the pod and plate lifetime rule and whether `MAX_ENTITIES` widens (the census peak is 134 of 152, and pods and plates never expire); whether the NPC scoop state and the player's "marked for fines" flag need fields (the snapshot stays v5 unless the owner approves an amendment; the save bump is Phase 24's)
 **Todos**: `2026-11-18-narrow-kill-time-ship-target-lost.md` (tripwire `on-event-handlers`); `2026-11-25-missiles-and-ecm.md` (the guard named in CBT-19); `2026-11-17-skip-shiphit-for-a-doomed-target.md` and `2026-11-19-player-ident-lock-in-target-targets-self.md` (both `resolves_phase: 23`); `2026-11-20-hud-message-word-wrap-like-oolite.md` (folded in by the owner 2026-11-28: the pirate demand, `descriptions.plist:653`, is longer than the 60-character clamp, and the tripwire `hud-message-length` fires on it; also the real ship name in the jump-blocked line); `2026-11-20-divergence-e147-blast-launching-player.md` and `2026-11-20-divergence-e150-burnt-out-wreck-blast.md` (the explosion-near-station decisions of the implied work, port-or-keep with the owner); `2026-11-19-guard-scanner-hardening.md` (first plan, before the phase's new tripwires lean on `tests/guards/source-scan.ts`; WR-05 closes with the commit that retires `fire-decision-source`); the wreck-lifetime measurement of `2026-11-14-measure-oolite-reference-in-docker.md` (first plan, with the pod and plate lifetime rule, so a change to the wreck burn-down, FIDELITY E-80, lands before the phase pins its fight goldens; the explosion-look captures stay in Phase 26)
-**Plans:** 30 plans (Phase 23 as split by D-19; Phase 23.1 is planned by its own `/gsd-plan-phase` run)
+**Plans:** 35 plans in 14 waves (Phase 23 as split by D-19; revised after the round-1 plan review and the D-21 to D-24 amendments; Phase 23.1 is planned by its own `/gsd-plan-phase` run)
 
 Plans:
 **Wave 1**
-- [ ] 23-01-PLAN.md — Wave 1: Phase 23.1 inserted and Phase 23 narrowed (D-19), "at the witchpoint" dropped (D-02), plumes removed (D-11), the split and D-13 recorded; the guard scanner on the TypeScript scanner (WR-03)
+- [ ] 23-01-PLAN.md — Wave 1: Phase 23.1 inserted and Phase 23 narrowed (D-19), "at the witchpoint" dropped (D-02), plumes removed (D-11), criterion 5 reworded for the two intended re-pins, the split and D-13 recorded; the guard scanner on the TypeScript scanner (WR-03)
 - [ ] 23-02-PLAN.md — Wave 1: wreck lifetime measured in real Oolite (E-80) and the slow-bump jam on both sides; pods and plates still never expire (D-05)
-- [ ] 23-03-PLAN.md — Wave 1: the AI trace recorder (seven pinned files, many ships, per-ship draws by site, `tick / 120`, strict wake) and the core and first trader traces
-- [ ] 23-04-PLAN.md — Wave 1: the AI's world facts on `WorldView` (Oolite's scanner walk and 32 cap, the dead-leader rule for escort release, system, route, equipment, cargo, role categories, the player's ident target)
-- [ ] 23-05-PLAN.md — Wave 1: the kill-time `shipTargetLost` narrowed to Oolite's rule (D-13) with Phase 15 criterion 1 edited; the priority AI's `onEvent` under the raised tripwire
-- [ ] 23-06-PLAN.md — Wave 1: closed cross-ship writes and group leader appointment (D-16); help, distress and escort offers in Oolite's order
+- [ ] 23-03-PLAN.md — Wave 1: the AI trace recorder (seven pinned files, many ships, `aiStarted` per ship, per-ship draws by site, engine draws and return values, `tick / 120`, strict wake) and the core and first trader traces
+- [ ] 23-04-PLAN.md — Wave 1: the scanner (Oolite's walk, 32 cap, unpowered variant), the system, route, equipment and cargo facts, the ident lock through `NpcStepFacts`, the D-23 key set
+- [ ] 23-05-PLAN.md — Wave 1: the kill-time notification in Oolite's order (D-13: the killer's `shipTargetLost` then `shipTargetDestroyed`) with Phase 15 criterion 1 edited; the priority AI's `onEvent` under the raised tripwire
 - [ ] 23-27-PLAN.md — Wave 1: NPC fuel injection, the flight model fixtures first: `canBurn`, `maxAvailableSpeed`, the clamp and burn in `applyThrust`, `increase_flight_speed`'s factor (CBT-20, D-19)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 23-07-PLAN.md — Wave 2: trader, courier, smuggler, escort and group traces, with the D-15 boundary and D-16 same-tick fixtures
-- [ ] 23-08-PLAN.md — Wave 2: the engine core: packed state (D-08), strict-greater wake, the list walker, caches, the replay harness
+- [ ] 23-07-PLAN.md — Wave 2: trader, courier, smuggler, escort and group traces, with the startup pair, the D-15 plain-trader boundary, and the D-16, D-21 and D-22 fixtures
+- [ ] 23-08-PLAN.md — Wave 2: the engine core: the initialisation think and `createPriorityAi`, D-24's 30 packed keys, engine-slot accessors, strict-greater wake, the list walker, caches, the replay harness
 - [ ] 23-09-PLAN.md — Wave 2: NPC fuel injection at Oolite's six behaviour sites, fixtures first, and the afterburner cut reversed in the records (CBT-20, D-19)
 
 **Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 23-06-PLAN.md — Wave 3: closed cross-ship writes field by field (D-16, D-23), the leader appointment, `standDownEscorts` and `noteDistraction` (D-22)
 - [ ] 23-10-PLAN.md — Wave 3: the four pirate roles traced and the reachability manifest (deferred-23.1, D-18 producers)
-- [ ] 23-11-PLAN.md — Wave 3: handlers as data and delivery after each priority think within one per-tick budget (D-16)
-- [ ] 23-12-PLAN.md — Wave 3: engine helpers and the combat and escort conditions
-- [ ] 23-13-PLAN.md — Wave 3: Oolite's HUD word wrap, comms rows for 4.5 s (D-09, D-20), the witch-blocked string; the comm log recorded as absent (D-10)
+- [ ] 23-11-PLAN.md — Wave 3: handlers as data, delivery after each priority think within one per-tick budget (D-16), inline self-delivery (D-21), Oolite's engine-side writes at delivery
+- [ ] 23-13-PLAN.md — Wave 3: Oolite's HUD word wrap and comms rows for 4.5 s (D-09, D-20); the comm log recorded as absent (D-10)
+- [ ] 23-34-PLAN.md — Wave 3: the derived alert condition, hostile target, fleeing, defense targets, escort capacity, groups and the dead leader, `sharedParam` (D-23)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 23-14-PLAN.md — Wave 4: route, station and witchspace conditions; the trader's hold without stored state (D-15)
-- [ ] 23-15-PLAN.md — Wave 4: `communicate`, the comms table and scanner-range delivery (D-09)
+- [ ] 23-12-PLAN.md — Wave 4: engine helpers and the combat and escort conditions
+- [ ] 23-31-PLAN.md — Wave 4: the 60-character clamp retired from every consumer; the HUD guard rewritten as a wrap tripwire
+- [ ] 23-35-PLAN.md — Wave 4: help, distress (message-time gate) and escort offers (returning a boolean) in Oolite's order
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 23-16-PLAN.md — Wave 5: the configurations of the trader and escort reach
-- [ ] 23-17-PLAN.md — Wave 5: the docking stand-in: one seam, the slot axis with roll matching, the 90 % capture through `retireShip` (D-01)
+- [ ] 23-14-PLAN.md — Wave 5: route, station and witchspace conditions; the trader's hold without stored state (D-15)
+- [ ] 23-15-PLAN.md — Wave 5: `communicate`, the comms table, scanner-range delivery and the message expiry (D-09)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 23-18-PLAN.md — Wave 6: launch from the slot with the occupancy wait (D-04), proven by a Vitest scenario; the docking stand-in's FIDELITY row and PROJECT.md amendment (D-01)
-- [ ] 23-22-PLAN.md — Wave 6: the response components and `shipKilledOther` under D-17
+- [ ] 23-16-PLAN.md — Wave 6: the configurations of the trader and escort reach
+- [ ] 23-17-PLAN.md — Wave 6: the docking stand-in: one seam, Oolite's on-axis stages and advance rule, roll matching, the 90 % capture through `retireShip` (D-01)
+- [ ] 23-32-PLAN.md — Wave 6: Oolite's witch-blocked string with the real blocker's name, chosen in Oolite's sorted order; the word-wrap todo closed
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 23-19-PLAN.md — Wave 7: jumping out where the AI decides with followers (D-02), landing on the planet (D-03); jump effects recorded as missing (D-12)
-- [ ] 23-28-PLAN.md — Wave 7: Oolite's corridor side effects for NPC ships (band scrape, auto-centring, launching exempt), pods and plates in the lane; the corridor todo and tripwire closed (D-01, D-04)
+- [ ] 23-18-PLAN.md — Wave 7: launch from the slot with the occupancy wait and the AI started at the launch end (D-04), `StationRecord.lastLaunch` (D-08); the docking stand-in's records (D-01)
+- [ ] 23-22-PLAN.md — Wave 7: the response components, the distraction notice (D-22) and `shipKilledOther` under D-17
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 23-20-PLAN.md — Wave 8: the trader and escort behaviours on the stand-in's seams (no fire: CBT-19 is 23.1)
-- [ ] 23-21-PLAN.md — Wave 8: hit reactions as AI events, the doomed-target `shipHit` skip, the ident lock in `targetTargetsSelf`
+- [ ] 23-19-PLAN.md — Wave 8: jumping out where the AI decides (D-02; returns a boolean, random destination without an argument, blocker in Oolite's order), landing on the planet (D-03); jump effects recorded as missing (D-12)
+- [ ] 23-28-PLAN.md — Wave 8: Oolite's corridor side effects for NPC ships (band scrape, auto-centring, launching exempt), pods and plates in the lane; the corridor todo and tripwire closed (D-01, D-04)
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 23-23-PLAN.md — Wave 9: the trader and escort trees replayed whole against every trace; the D-16 residual and escort release recorded
+- [ ] 23-20-PLAN.md — Wave 9: the trader and escort behaviours on the stand-in's seams (no fire: CBT-19 is 23.1)
+- [ ] 23-21-PLAN.md — Wave 9: hit reactions as AI events (none on a lethal hit), the doomed-target `shipHit` skip, the ident lock through the real step
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 23-24-PLAN.md — Wave 10: "traffic on, AI off" flag and AI at spawn behind it (D-19); the missiles-to-AI guard
-- [ ] 23-25-PLAN.md — Wave 10: the AI-13 reachability guard, D-18 producer checks, no silent idle, the recorded-cut rows
+- [ ] 23-23-PLAN.md — Wave 10: the trader trees and their starts, the per-think comparison unit, every core and trader trace replayed whole
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 23-29-PLAN.md — Wave 11: E-150 ported (D-06), E-147 kept (D-07), their todos closed
-- [ ] 23-30-PLAN.md — Wave 11: AI-03 and WORLD-09 scenarios on a populated world with AI on, cadence and snapshot round trip, the early per-tick cost reading (D-19)
+- [ ] 23-33-PLAN.md — Wave 11: the escort tree, the startup pair, escort and group traces, the D-16, D-21 and D-22 replays; delivery-order, escort-release and mutual-kill records
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 23-26-PLAN.md — Wave 12: the phase gate on the remote (verify-full, the frozen run, criterion 5), the validation map, the handover to 23.1
+- [ ] 23-24-PLAN.md — Wave 12: "traffic on, AI off" flag and AI at spawn by role behind it (D-19); the missiles-to-AI guard
+- [ ] 23-25-PLAN.md — Wave 12: the AI-13 reachability guard, D-18 producer checks, no silent idle (once per entry), the recorded-cut rows
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 23-29-PLAN.md — Wave 13: E-150 ported (D-06), E-147 kept (D-07), their todos closed
+- [ ] 23-30-PLAN.md — Wave 13: AI-03 and WORLD-09 scenarios on a populated world with AI on, cadence and snapshot round trip, the early per-tick cost reading (D-19)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 23-26-PLAN.md — Wave 14: the phase gate on the remote (verify-full, the frozen run, criterion 5 as reworded), the validation map, the handover to 23.1
 
 - QUAL-12 standing gate: every plan that touches `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` records the frozen 20-seed run (21 of 21) from the remote machine in its SUMMARY
 - AI stays off in ordinary play throughout Phase 23 (D-19); no fight world hash is pinned in Phase 23
