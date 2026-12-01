@@ -356,6 +356,20 @@ describe("createBuoy", () => {
     expect(BUOY_PITCH_RATE).toBe(SIM_PITCH_RATE);
   });
 
+  it("tumbles on the flight clock and flashes on the lights' own clock (code review IN-05)", () => {
+    // A white light: full brightness a quarter period in, at bright fraction
+    // 0.5 and phase 0.
+    const gltf = fakeGltf({ buoy: [{ ...LIGHT, colors: [[1, 1, 1]] }] });
+    const buoy = createBuoy(gltf, "buoy");
+    const body = buoy.root.getObjectByName("buoy-body");
+    const sprite = buoy.root.getObjectByName("buoy-light-0") as THREE.Sprite;
+    // The flight clock stands at 0 (dead or in the pre-roll) while the lights
+    // run on to a quarter period.
+    buoy.update(0, 1 / (4 * LIGHT.frequency));
+    expect(body?.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+    expect(sprite.material.color.r).toBeCloseTo(1, 6);
+  });
+
   it("treats a non-finite time as zero instead of poisoning the pose", () => {
     const buoy = createBuoy(fakeGltf(VALID), "buoy");
     buoy.update(Number.NaN);

@@ -90,6 +90,11 @@ export function applyStationRoll(
  *
  * @param camera the launch view or cockpit world pose; `null` keeps the
  *   first-person pose derived from the interpolated ship pose.
+ * @param elapsedSeconds the flight clock: the planet, the sun and the buoys'
+ *   tumble (the pose the laser hit test reads).
+ * @param flasherSeconds the clock of the station and buoy flashers, which keep
+ *   flashing where the flight clock stands still (the dead view, the launch
+ *   pre-roll; code review IN-05); the flight clock when omitted.
  * @returns the camera world pose, so a camera-local effect (dust) can take its
  *   delta without re-deriving the transform.
  */
@@ -101,6 +106,7 @@ export function applyFrame(
   layout: SystemLayout,
   camera: CameraPose | null = null,
   elapsedSeconds = 0,
+  flasherSeconds = elapsedSeconds,
 ): Vec3 {
   const pose = interpolatePose(previous, current, alpha);
   const cameraWorld =
@@ -124,12 +130,12 @@ export function applyFrame(
   setQuaternion(scene.ship, pose.orientation);
   placeRelative(scene.navBuoy, layout.navBuoy.position, cameraWorld);
   placeRelative(scene.witchpoint, layout.witchpoint.position, cameraWorld);
-  for (const buoy of scene.buoys) buoy.update(elapsedSeconds);
+  for (const buoy of scene.buoys) buoy.update(elapsedSeconds, flasherSeconds);
   // The station root is camera-relative once placed, so its squared length is
-  // the squared camera-to-station distance (the flashers' fade). The flight
-  // clock is read here, never advanced.
+  // the squared camera-to-station distance (the flashers' fade). The clocks
+  // are read here, never advanced.
   scene.station.updateFlashers(
-    elapsedSeconds,
+    flasherSeconds,
     scene.station.root.position.lengthSq(),
   );
 

@@ -148,6 +148,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   caught square in the sunlight, can no longer show a dark stripe in its
   centre: a highlight too bright for the scene buffer is now shown as full
   white.
+- The station's and the buoys' flashing lights keep flashing after your ship
+  is destroyed and during the moment before launch, as in Oolite, where they
+  used to freeze.
 
 ## [0.8.2] - 2026-11-25
 

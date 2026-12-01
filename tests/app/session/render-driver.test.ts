@@ -432,6 +432,39 @@ function flyableScene(
   } as unknown as SystemScene;
 }
 
+/** One buoy update as the buoy double recorded it. */
+interface BuoyClocks {
+  readonly tumble: number;
+  readonly flashers: number | undefined;
+}
+
+/**
+ * Record the clocks a frame hands the station flashers and a buoy: the lights'
+ * time, and the buoy's tumble time (the laser hit-test pose).
+ */
+function recordFlasherClocks(scene: SystemScene): {
+  readonly station: number[];
+  readonly buoys: BuoyClocks[];
+} {
+  const station: number[] = [];
+  const buoys: BuoyClocks[] = [];
+  (
+    scene.station as {
+      updateFlashers: (elapsedSeconds: number, distance: number) => void;
+    }
+  ).updateFlashers = (elapsedSeconds) => station.push(elapsedSeconds);
+  Object.assign(scene, {
+    buoys: [
+      {
+        update: (tumble: number, flashers?: number) =>
+          buoys.push({ tumble, flashers }),
+        setSubentityVisible: () => undefined,
+      },
+    ],
+  });
+  return { station, buoys };
+}
+
 /** One `Dust.update` call as the dust double recorded it. */
 interface DustCall {
   readonly delta: Vec3;
@@ -1434,6 +1467,28 @@ describe("renderFrame launch view from inside the dock slot (quick 261118-l26, 2
     expect(runFrames(h, 5)).toBe(0);
   });
 
+  it("runs the station and buoy lights through the pre-roll, up to the flight time the launch starts from (code review IN-05)", () => {
+    const { h, scene, state } = dockedSession();
+    const clocks = recordFlasherClocks(scene);
+    const start = state.flightTime;
+    h.preRoll.preRolling = true;
+    for (const elapsed of [0, 0.75, 1.5]) {
+      h.preRoll.preRollElapsed = elapsed;
+      h.driver.renderFrame(1);
+    }
+    // The flight time stands still while docked. Oolite keeps every flasher
+    // running there, so the lights run through the 1.5 s pre-roll and reach
+    // the flight time the simulated launch starts from; the buoys' tumble, the
+    // hit-test pose, stays on the flight clock.
+    expect(state.flightTime).toBe(start);
+    expect(clocks.station).toEqual([start - 1.5, start - 0.75, start]);
+    expect(clocks.buoys).toEqual([
+      { tumble: start, flashers: start - 1.5 },
+      { tumble: start, flashers: start - 0.75 },
+      { tumble: start, flashers: start },
+    ]);
+  });
+
   it("drops data-launching and keeps the HUD hidden for a docked session with no pre-roll", () => {
     const { h, models } = dockedSession();
     h.hudCanvas.attributes.add("data-launching");
@@ -1744,6 +1799,24 @@ describe("renderFrame dead scene (D-01)", () => {
     expect(moved.x).toBeCloseTo(forward.x * 400, 6);
     expect(moved.y).toBeCloseTo(forward.y * 400, 6);
     expect(moved.z).toBeCloseTo(forward.z * 400, 6);
+  });
+
+  it("keeps the station and buoy lights flashing while the world stands still (code review IN-05)", () => {
+    const { h, scene } = dying();
+    const clocks = recordFlasherClocks(scene);
+    for (const seconds of [0, 2.5, 30]) {
+      h.ctx.runtime.gameOverSeconds = seconds;
+      h.driver.renderFrame(0);
+    }
+    // Oolite updates every flasher on every tick while the player is dead; the
+    // lights run on with the seconds since the death, while the buoys' tumble
+    // (the frozen world's hit-test pose) stays at the death tick.
+    expect(clocks.station).toEqual([42.5, 45, 72.5]);
+    expect(clocks.buoys).toEqual([
+      { tumble: 42.5, flashers: 42.5 },
+      { tumble: 42.5, flashers: 45 },
+      { tumble: 42.5, flashers: 72.5 },
+    ]);
   });
 
   it("hides the HUD canvas and marks it data-dead while dead, and neither once back in flight", () => {

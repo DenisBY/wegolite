@@ -43,8 +43,12 @@
  * integrates the two rates step by step; the closed form is a recorded
  * divergence (FIDELITY).
  *
- * Time is the flight clock, which does not advance while docked or paused, so
- * a quiet scene has nothing to redraw (`src/app/redraw-gate.ts`).
+ * The tumble's time is the flight clock, which does not advance while docked or
+ * paused, so a quiet scene has nothing to redraw (`src/app/redraw-gate.ts`).
+ * The lights have their own clock, the effect clock the render driver hands
+ * over, so they keep flashing in the dead view and the launch pre-roll as
+ * Oolite's do (code review IN-05) while the hit-test pose stays on the flight
+ * clock.
  */
 
 import * as THREE from "three";
@@ -76,7 +80,12 @@ export interface BuoyBody {
   readonly root: THREE.Group;
   /** The number of flasher lights, for the tests. */
   readonly lightCount: number;
-  update(elapsedSeconds: number): void;
+  /**
+   * Tumble the body to `tumbleSeconds` of the flight clock (the hit-test pose)
+   * and bring the lights to `flasherSeconds` (the effect clock; the flight
+   * clock when omitted).
+   */
+  update(tumbleSeconds: number, flasherSeconds?: number): void;
   /**
    * Show or hide the subentity's mesh, the model's `core` node (the
    * `oolite_buoy_subents` model). A detached subentity is hidden; the hull and
@@ -182,11 +191,15 @@ export function createBuoy(gltf: GLTF, role: BuoyRole): BuoyBody {
   }
   root.add(body);
 
-  function update(elapsedSeconds: number): void {
-    const time = Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0;
-    const q = buoyOrientation(time);
+  function update(
+    tumbleSeconds: number,
+    flasherSeconds: number = tumbleSeconds,
+  ): void {
+    const tumble = Number.isFinite(tumbleSeconds) ? tumbleSeconds : 0;
+    const q = buoyOrientation(tumble);
     body.quaternion.set(q.x, q.y, q.z, q.w);
 
+    const time = Number.isFinite(flasherSeconds) ? flasherSeconds : 0;
     for (const [index, light] of lights.entries()) {
       const sprite = sprites[index];
       if (sprite === undefined) continue;

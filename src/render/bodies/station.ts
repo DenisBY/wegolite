@@ -30,8 +30,9 @@
  *
  * **Flashers.** Each kind draws Oolite's flashers (14 per station template)
  * from its own GLB's scene extras in one batch (`createFlasherBatch`), a child
- * of the model so it rolls with the station, updated each frame on the flight
- * clock through `updateFlashers` (Phase 22.3, WORLD-26). A malformed list is
+ * of the model so it rolls with the station, updated each frame on the effect
+ * clock through `updateFlashers` (Phase 22.3, WORLD-26; it keeps running in the
+ * dead view and the launch pre-roll, code review IN-05). A malformed list is
  * refused before anything is cloned; a GLB with no list for the kind (a stale
  * cached file) draws the hull without flashers.
  *
@@ -108,7 +109,7 @@ export interface StationBody {
    */
   readonly flasherCount: number;
   /**
-   * Bring the flashers to `elapsedSeconds` of the flight clock and to the
+   * Bring the flashers to `elapsedSeconds` of the effect clock and to the
    * squared camera-to-station distance (their fade). Does nothing while
    * meshless, without a list, or after `dispose()`.
    */

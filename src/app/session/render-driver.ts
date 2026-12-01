@@ -543,6 +543,24 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         vec(0, 0, 0),
       );
     }
+    // D-01: while dead the sim clock is frozen, so the explosions, the shots
+    // and the debris run on the effect clock, the flight time plus the seconds
+    // since the death; alive, `gameOverSeconds` is 0 and it is the flight time.
+    const effectTime = currentState.flightTime + ctx.runtime.gameOverSeconds;
+    // The station and buoy flashers keep flashing in the dead view and the
+    // launch pre-roll (code review IN-05), as Oolite's do: Oolite updates every
+    // entity on every unpaused tick, the world around a dead player and a
+    // docked player's station included (`GameController.m:339-348`,
+    // `Universe.m:6547`), and each flasher advances its own time on its
+    // parent's subentity update (`ShipEntity.m:2466-2470`,
+    // `OOFlasherEntity.m:135-139`). Their clock is the effect clock; in the
+    // pre-roll, where the flight time stands still, it runs up to the flight
+    // time the launch starts from, so the lights do not jump when the
+    // simulated launch takes over. The buoys' tumble stays on the flight
+    // clock, the pose the laser hit test reads (CBT-17).
+    const flasherTime = preRolling
+      ? currentState.flightTime - (LAUNCH_PRE_ROLL_DURATION - viewTime)
+      : effectTime;
     const cameraWorld = applyFrame(
       currentScene,
       ctx.core.previousPose,
@@ -551,6 +569,7 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       currentLayout,
       camera,
       currentState.flightTime,
+      flasherTime,
     );
     // Oolite's direct-vision glare (plan 22.3-16, FIDELITY E-245): the alpha
     // the next drawn frame uses, set on every frame, drawn or not, so the
@@ -687,10 +706,6 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // requests no debris GLB; a key whose model has not arrived is not drawn.
     // Debris is not on the scanner (D16-26).
     npcModels.request(debris.map((contact) => contact.specKey));
-    // D-01: while dead the sim clock is frozen, so the explosions, the shots
-    // and the debris run on the effect clock, the flight time plus the seconds
-    // since the death; alive, `gameOverSeconds` is 0 and it is the flight time.
-    const effectTime = currentState.flightTime + ctx.runtime.gameOverSeconds;
     // D-01c, D-01d: debris already in flight keeps moving on screen only, with
     // no time limit: each piece is drawn at its last sim position plus its
     // velocity times the seconds since the death (a render-side extrapolation;

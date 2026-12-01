@@ -234,4 +234,25 @@ describe("applyFrame and the station flashers (Phase 22.3, WORLD-26)", () => {
     expect(calls[0]?.[0]).toBe(12.5);
     expect(calls[0]?.[1]).toBeCloseTo(1e6, 3);
   });
+
+  it("hands the station and buoy lights their own clock, and the buoys' tumble the flight clock (code review IN-05)", () => {
+    const { scene, calls } = flasherScene();
+    const buoyCalls: (readonly [number, number | undefined])[] = [];
+    Object.assign(scene, {
+      buoys: [
+        {
+          update: (tumble: number, flashers?: number) => {
+            buoyCalls.push([tumble, flashers]);
+          },
+        },
+      ],
+    });
+    const pose = {
+      position: layout.station.position,
+      orientation: { w: 1, x: 0, y: 0, z: 0 },
+    };
+    applyFrame(scene, pose, pose, 1, layout, null, 12.5, 20);
+    expect(calls[0]?.[0]).toBe(20);
+    expect(buoyCalls).toEqual([[12.5, 20]]);
+  });
 });
