@@ -6,10 +6,10 @@ current_phase: "22.3"
 current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
 status: executing
 stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
-last_updated: "2026-11-30T13:24:50.673Z"
+last_updated: "2026-12-01T13:40:38.846Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 22.3 execution resumed (wave continue)
-state_head: 455a1c2cd9a263c1f5538ea5ab58917a5edefcc3
+state_head: 9f88159fcce13b8e7a151ddbfca8cfbcb876ab2c
 progress:
   total_phases: 9
   completed_phases: 4
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 Phase: 22.3 (Scene visual fidelity: tone mapping, sun-colour lighting and station flashers) — EXECUTING
 Plan: 1 of 15
 Status: Executing Phase 22.3
-Last activity: 2026-11-30 — Phase 22.3 execution resumed (wave continue)
+Last activity: 2026-12-01 - Completed quick task 261201-jk3: Close Phase 22.3 UAT gaps (one-pixel dust, capture-patch notes); HUD speed bar colour and scanner view cone fixed
 
 
 ## Performance Metrics
@@ -755,6 +755,8 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 261128-jxi | Per-test 30 s bound for the populateSystemWorld totality property (flaky under full-suite load; three-model consensus) | 2026-11-28 | 1929b758 | [261128-jxi-per-test-timeout-for-the-populatesystemw](./quick/261128-jxi-per-test-timeout-for-the-populatesystemw/) |
 | 261128-jxj | Record the inert Galactic Hyperdrive and ANA in FIDELITY (D15), tripwire damaged-equipment-in-use | 2026-11-28 | 128d24c4 | [261128-jxj-record-the-inert-galactic-hyperdrive-and](./quick/261128-jxj-record-the-inert-galactic-hyperdrive-and/) |
 | 77 | Extend Phase 22.3 scope: ambient per Oolite, planet/atmosphere sun colour, Oolite ACES candidate, dust colour, planning constraints | 2026-11-29 | 1ac9600d | — |
+| 78 | HUD speed bar green/yellow/red by speed as Oolite (drawSpeedBar) | 2026-12-01 | 8a43967c | — |
+| 261201-jk3 | Close Phase 22.3 UAT gaps: one-pixel dust (G-22.3-1) and capture-patch notes (G-22.3-2) | 2026-12-01 | 9f88159f | [261201-jk3-close-phase-22-3-uat-gaps-one-pixel-dust](./quick/261201-jk3-close-phase-22-3-uat-gaps-one-pixel-dust/) |
 
 ### Roadmap Evolution
 
