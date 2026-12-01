@@ -285,6 +285,11 @@ export interface HudBars {
   readonly laserTemp: number;
   /** 0..1 cabin temperature (the CT gauge), always visible. */
   readonly cabinTemp: number;
+  /**
+   * 0..1 altitude above the nearest planet or sun surface over Oolite's
+   * 40,000 m dial (the ALT gauge, `dialAltitude`).
+   */
+  readonly altitude: number;
 }
 
 export interface HudModel {
@@ -956,8 +961,15 @@ function drawLeftGauges(
     model.bars.laserTemp,
     HUD_COLOR,
   );
-  // The altitude (ALT) gauge stays a placeholder.
-  drawBar(context, LEFT_BAR_X, unitY(31), barHeight, 0.92, HUD_COLOR);
+  // The altitude (ALT) gauge: Oolite's `drawAltitudeBar:` over the 40 km dial.
+  drawBar(
+    context,
+    LEFT_BAR_X,
+    unitY(31),
+    barHeight,
+    model.bars.altitude,
+    altitudeBarColor(model.bars.altitude, model.scannerFlash),
+  );
 
   context.fillStyle = HUD_COLOR;
   context.textAlign = "right";
@@ -992,6 +1004,24 @@ const ENERGY_BANKS = 4;
 export function speedBarColor(dialSpeed: number): string {
   if (dialSpeed > 0.8) return HUD_RED;
   if (dialSpeed > 0.25) return HUD_SCANNER_NEUTRAL_COLOR;
+  return HUD_COLOR;
+}
+
+/** Oolite's `redplus_color` (1, 0, 0.5), the ALT bar's critical flash. */
+export const HUD_CRITICAL_COLOR = "rgb(255, 0, 128)";
+
+/**
+ * The altitude bar's fill colour, Oolite's `drawAltitudeBar:`
+ * (`HeadUpDisplay.m:2288-2302`): below 0.25 red, flashing to critical
+ * magenta-red below 0.10 on the scanner's 4 Hz flash phase; below 0.75
+ * yellow; green otherwise. The yellow and red are the HUD's palette, as for
+ * the speed bar.
+ */
+export function altitudeBarColor(altitude: number, flash: boolean): string {
+  if (altitude < 0.25) {
+    return altitude < 0.1 && flash ? HUD_CRITICAL_COLOR : HUD_RED;
+  }
+  if (altitude < 0.75) return HUD_SCANNER_NEUTRAL_COLOR;
   return HUD_COLOR;
 }
 

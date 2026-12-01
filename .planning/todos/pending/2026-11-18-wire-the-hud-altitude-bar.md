@@ -1,6 +1,6 @@
 ---
 created: 2026-11-18T12:00:00.000Z
-title: Wire the HUD ALT bar to the real altitude
+title: Add the ALT first-use hint (the ALT bar itself is wired since 2026-12-01)
 area: hud
 severity: minor
 files:
@@ -23,3 +23,9 @@ for this reason.
 Feed the bar from the sim's altitude dial through the HUD model, as Oolite's `drawAltitudeBar:` does (check its
 scale, colour change and the 40,000 m dial in `HeadUpDisplay.m` at the pin), pin it with unit tests, then add the
 ALT first-use hint ("ALT: altitude above the planet …") to the hint table from 261118-ioj.
+
+## Status (2026-12-01)
+
+The bar half is done: the ALT bar reads `dialAltitude` through `HudBars.altitude` with Oolite's colours and
+critical flash (`altitudeBarColor`, `tests/hud/altitude-bar.test.ts`), found again by the owner in the Phase 22.3
+UAT. Left open: the ALT first-use hint from 261118-ioj.

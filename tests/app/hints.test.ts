@@ -227,6 +227,7 @@ describe("hintGauges (quick task 261118-ioj, D-03)", () => {
     energyBanks: [0.5, 1, 1, 1],
     laserTemp: 0.3,
     cabinTemp: 0.4,
+    altitude: 1,
   };
 
   it("is the calm set without bars", () => {

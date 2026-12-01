@@ -313,6 +313,7 @@ function buildBars(
   config: FlightConfig,
   fuelTenths: number,
   combat: PlayerCombatState,
+  layout: SystemLayout,
 ): HudBars {
   // OD-3 (quick 261118-spu): Oolite holds `flightRoll` at 0 while it shows
   // the launch break pattern (`PlayerEntity.m:6469-6470`), so the roll bar
@@ -334,6 +335,7 @@ function buildBars(
     energyBanks: energyBanks(combat.energy),
     laserTemp: laserTempGauge(combat),
     cabinTemp: cabinTempGauge(combat),
+    altitude: dialAltitude(state.position, layout),
   };
 }
 
@@ -433,7 +435,7 @@ export function buildHudModel(
     scannerFlash: scannerFlashAt(state.flightTime),
     compass: buildCompass(state, layout, options.buoys),
     aegis,
-    bars: buildBars(state, config, tank, combat),
+    bars: buildBars(state, config, tank, combat, layout),
     speedText: formatSpeed(state.speed),
     fuelText: formatFuel(tank),
     clockText: formatClock(state.clockSeconds),
