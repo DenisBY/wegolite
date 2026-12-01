@@ -834,6 +834,9 @@ export function specularTintRatio(light: {
   );
 }
 
+/** The most strength steps `specularSweep` takes: a lobe peak of 500. */
+export const SPECULAR_SWEEP_MAX_STEPS = 100_000;
+
 /**
  * The voted counter to rule 3 (fable and opus): the validated lobe model
  * swept continuously, so the three sampled offsets cannot hide the peak of the
@@ -842,7 +845,12 @@ export function specularTintRatio(light: {
  * - mirror offsets 0 to 80 degrees in 1-degree steps, restricted to offsets
  *   where Oolite's lobe reads at most 240 on every channel (fable);
  * - lobe strength from 0 to the 0-degree offset's strength in steps of 0.005,
- *   no cap (opus).
+ *   with no cap on the levels read (opus).
+ *
+ * The strength sweep takes at most `SPECULAR_SWEEP_MAX_STEPS` steps and throws
+ * by name above them (code review IN-14): the peak grows as 1 / roughness^4,
+ * so a glossy hull would otherwise hang the loop (about 2e10 steps at gloss
+ * 0.99). The fixture's gloss 0.5 needs under 3,000 steps at any light angle.
  */
 export function specularSweep(input: {
   readonly light: { readonly diffuse: Rgb; readonly specular: Rgb };
@@ -888,6 +896,11 @@ export function specularSweep(input: {
     }
   }
   const peak = strengthAtOffset(0);
+  if (peak > SPECULAR_SWEEP_MAX_STEPS * 0.005) {
+    throw new Error(
+      `Wegolite: specularSweep: the lobe peak ${String(peak)} at gloss ${String(gloss)} needs more than SPECULAR_SWEEP_MAX_STEPS (${String(SPECULAR_SWEEP_MAX_STEPS)}) strength steps of 0.005.`,
+    );
+  }
   let strengthMaxLevels = 0;
   let strengthAt = 0;
   for (let step = 0; step * 0.005 <= peak; step += 1) {

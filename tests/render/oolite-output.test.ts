@@ -583,6 +583,16 @@ describe("the specular card (Section 5, rule 3)", () => {
     );
   });
 
+  it("should refuse by name a lobe too glossy to sweep instead of hanging (code review IN-14)", () => {
+    // Arrange: gloss 0.99 peaks near 1e8, about 2e10 steps of 0.005.
+    const { light, ndotl, ambient, albedo } = biramabiLobes(loadFixture());
+
+    // Act / Assert
+    expect(() =>
+      specularSweep({ light, ndotl, gloss: 0.99, ambient, albedo }),
+    ).toThrow(/specularSweep.*SPECULAR_SWEEP_MAX_STEPS/);
+  });
+
   it("should declare SPECULAR_TINT_DECISION as rule 3 and the second vote decided it", () => {
     // Arrange
     const { patches, light, ndotl, ambient, albedo } =
