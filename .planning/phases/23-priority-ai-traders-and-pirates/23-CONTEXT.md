@@ -107,9 +107,76 @@ stub until Phase 24, cargo demands cannot be met until jettison (Phase 24), and 
   recipients, test exactly one `shipTargetLost` per holder, keep `flight-script` idempotent, and raise
   `MAX_ON_EVENT_HANDLERS` in the same commit. `retireShip`'s holder notification follows the same rule. —
   **Reversibility:** costly: it changes an archived criterion and the kill path's event timing.
-- **D-14: The planner decides whether to split the phase.** After research sizes the phase, the planner may move the
+- **D-14: The planner decides whether to split the phase (resolved by D-19).** After research sizes the phase, the planner may move the
   pirates, ordinary-play fire, aft lasers and fuel injection into an inserted Phase 23.1, as Phase 22.2 D-07 allowed.
   If it splits, it updates ROADMAP.md in the same change.
+
+### Three-model consensus after research (fable, opus, sonnet; 2026-12-01, owner asleep, delegated)
+The research's open questions went to the standing three-model consensus. The owner delegated this on 2026-12-01
+("after all the checks, including through your models"). Each verdict below is unanimous unless noted.
+- **D-15: The trader's hold is drawn without stored state.** `conditionCargoIsProfitableHere` reads the hold through
+  one `drawPodContents` call (`src/sim/world/debris.ts`) with count = `cargo`, on the first-generation market, from a
+  new closed fork code `"hold"` in `src/sim/rng.ts`. The AI uses this draw only; the pod release does not change. The
+  hold is aggregated per commodity as `cargoListForScripting` does and cached in the 60 s long-term slot. `cargo == 0`
+  returns false before any sampling. The draw takes nothing from the AI or combat streams, and a test pins that. The
+  oracle takes `cargoList` and `cargoSpaceUsed` as scenario facts, with a courier-transit fixture on each side of the
+  `>= 0` boundary. A FIDELITY row says that the hold and the released pods are drawn independently until Phase 24. A
+  tripwire fails when anything first changes an NPC's `cargo` after spawn.
+- **D-16: Events drain after each think, and cross-ship writes are immediate.**
+  - After each priority think, deliver only the events that think posted, using a queue watermark. All in-phase
+    drains share one per-tick event budget in `limits.ts`, not a fresh 8 x 4096 each.
+  - Post recipients in Oolite's enumeration order.
+  - Oolite's cross-ship writes (`cd`, `prole`, comms personality, group-leader appointment) go through new closed
+    `ShipControl` members: a closed key set, a live priority-AI target, and checked values. The existing "id must be
+    the actor" rule is unchanged. Pin it in `tests/sim/world/control.test.ts`: a higher-id ship reads the new value in
+    the same tick, and a lower-id ship reads it at its next think.
+  - Add oracle fixtures where sender and recipient are due on the same tick, in both id orders, plus the self-delivery
+    case.
+  - A FIDELITY row records what still differs: FIFO passes instead of depth-first nesting, and the steer-then-think
+    split.
+- **D-17: The priority module may handle `shipKilledOther`.** Only the event name `shipKilledOther` is added to
+  `kill-credit-consumers` for the priority event file. `shipTargetDestroyed` and reads of `killer` stay banned there.
+  Tests pin that:
+  - a same-tick mutual kill, in both id orders and including a ram kill plus a laser kill, delivers zero handler calls;
+  - a surviving killer gets exactly one;
+  - no AI drain runs between kill sites in a tick.
+
+  A tripwire fails if an `oolite_killed*` template enters the compiled comms table. The todo
+  `2026-11-18-mutual-kill-credit-symmetry.md` stays pending for Phase 25 (D11), with a "Phase 23 check" note.
+- **D-18: Each event without a producer is labelled with its real producer.** Every entry in the reachability manifest
+  names its real producer and the phase or requirement that owns it:
+  - `offenceCommittedNearby`: no recipient until Phase 25 (police and station AI). The handler is ported, with one
+    direct-injection fixture.
+  - `shipLaunchedEscapePod`: no producer in v2.4 (AI-10 deferred); its body is a recorded cut.
+  - `patrolReportIn`: not an event but an outbound engine call. The six trees do not reach it, because only the police
+    AI sets its flag; it belongs to Phase 25.
+
+  A guard fails when a producer or caller appears while the entry still says "none".
+- **D-19: Phase 23 splits, and 23.1 is inserted (this resolves D-14).** The research boundary is unanimous:
+  - **Phase 23:** the oracle for all six roles, D-13, the engine, the trader and escort trees, the whole stand-in
+    (landing included, so WORLD-09 closes at one gate), events and comms, reachability, and the "traffic on, AI off"
+    default (added in the first plan that touches `src/app/session/traffic.ts`).
+  - **Phase 23.1:** the pirate engine parts and trees, aft lasers with running defense, the fight measurements (the
+    D-05 cap soak and the conditional 512, the D-09 comms rate), and the single switch-on of AI and fire in ordinary
+    play (CBT-19).
+  - **Fuel injection (CBT-20) goes in Phase 23** (majority, opus and sonnet). The trader and escort trees already ask
+    for injector speed (`oolite-priorityai.js:3163`, `:3275`, `:5101`, `:3582`), and the jump-out decision depends on
+    fuel. It lands fixtures first, before any trader flee scenario is pinned.
+  - **Phase 23 pins no fight world hashes** (fable). Trader flee and defend are proven at trace and scenario level.
+  - **Phase 23 takes an early per-tick cost reading** (unanimous): about 100 trader and escort AIs in a Node twin,
+    outside any gate, as an early warning for assumption A5. The fight cost is re-measured in 23.1.
+  - The manifest gets a "deferred to 23.1" status for pirate entries, so the AI-13 test passes at Phase 23's gate.
+  - The ROADMAP and REQUIREMENTS edit, made in Phase 23's first plan, inserts Phase 23.1 with its goal and criteria.
+    It moves CBT-19, staged AI-04, criterion 3, the pirate traces of criterion 1, "a populated system with fights hashes
+    equal at 30/60/144 Hz" and the goal's "in ordinary play" to 23.1. AI-02, AI-03, WORLD-09 and CBT-20 stay in 23.
+    AI-13 is staged across both.
+  - The CONTEXT decisions that are executed in 23.1 (D-05, D-09's flood measurement, D-12's event emitted at jump-out)
+    carry over to 23.1, and 23.1 inherits this CONTEXT file.
+  - After the 23.1 switch-on, systems thin out through Phases 24 and 25, until repopulation arrives in Phase 26. 23.1
+    records this.
+- **D-20: Re-check `descriptions.plist:653` against the pin.** The checkout HEAD differs from the pin `7437f22` in
+  `Resources/Config/descriptions.plist`. The word-wrap work quotes the pirate-demand line from the pinned file
+  (`git -C /home/opencode/git/oolite show 7437f22:Resources/Config/descriptions.plist`).
 
 ### Claude's Discretion
 - The stand-in's approach and retire distances, the slot-axis approach geometry and the roll-matching method (D-01,
