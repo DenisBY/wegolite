@@ -930,8 +930,21 @@ const ENERGY_HEIGHT = 48;
 const ENERGY_BANKS = 4;
 
 /**
+ * The speed bar's fill colour for a dial speed (`flightSpeed / maxFlightSpeed`,
+ * clamped to 0..1), Oolite's `drawSpeedBar:` (`HeadUpDisplay.m:1883-1889`):
+ * red above 0.80, yellow above 0.25, green otherwise. The yellow is the fuel
+ * bar's and the red the condition light's, so the HUD keeps one palette.
+ */
+export function speedBarColor(dialSpeed: number): string {
+  if (dialSpeed > 0.8) return HUD_RED;
+  if (dialSpeed > 0.25) return HUD_SCANNER_NEUTRAL_COLOR;
+  return HUD_COLOR;
+}
+
+/**
  * Right-hand Oolite gauge stack (`hud.plist:67-112`, legends `hud.plist:311-351`):
- * - `SPD` speed bar (y 95) with the kept "0.000 LS" readout (D-10)
+ * - `SPD` speed bar (y 95), green, yellow or red by speed, with the kept
+ *   "0.000 LS" readout (D-10)
  * - `ROLL` (y 80) and `PITCH` (y 70) yellow-diamond indicators
  * - the energy gauge's yellow surround around the four banks `E1`..`E4`
  */
@@ -945,7 +958,7 @@ function drawRightGauges(
     unitY(95),
     8 * HUD_UNIT,
     model.bars.speed,
-    HUD_COLOR,
+    speedBarColor(model.bars.speed),
     HUD_COLOR,
   );
   drawIndicator(context, RIGHT_BAR_X, unitY(80), 6 * HUD_UNIT, model.bars.roll);

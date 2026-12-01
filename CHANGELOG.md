@@ -131,6 +131,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The HUD's speed bar now changes colour with speed, as in Oolite: green up to
+  a quarter of top speed, yellow above it and red above 80 % of top speed. It
+  was always green.
+
 - The sun's corona now surrounds the sun evenly wherever the sun is on the screen, as in Oolite: away from the screen centre it used to look squashed and partly hidden behind the sun on the side facing the screen's edge.
 
 - NPC ships seen from a distance no longer show pale seams, or a strip of
