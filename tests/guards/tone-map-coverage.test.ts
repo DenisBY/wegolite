@@ -37,9 +37,13 @@
  * What a green guard means, per output route (`OUTPUT_ARCHITECTURE`,
  * `src/render/oolite-output.ts`). On the `"hdr-buffer"` route Three's output
  * pass tone-maps every material whatever its flag; the guard keeps every
- * material valid for the `"per-material"` route as well, the fallback. It is a
- * claim about the tone-map function, not about matching Oolite's frame pass
- * everywhere: on the per-material route the alpha-order exceptions stay
+ * material valid for the `"per-material"` route as well, the route a change of
+ * `OUTPUT_ARCHITECTURE` would select. That route is not a runtime fallback:
+ * boot refuses a context that cannot render the half-float buffer
+ * (`HDR_BUFFER_REASON`, `src/app/boot.ts`) instead of switching to it (code
+ * review IN-09). A green guard is a claim about the tone-map function, not
+ * about matching Oolite's frame pass everywhere: on the per-material route
+ * the alpha-order exceptions stay
  * recorded divergences, overlapping layers (E-229, E-231, E-232), the
  * atmosphere over the planet (plan 22.3-11) and the dust over a lit surface
  * (plan 22.3-12). Nor does it see colour values: default tone-mapped

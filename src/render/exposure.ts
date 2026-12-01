@@ -73,7 +73,9 @@ import {
  * Oolite's final pass does (`oolite-final.fragment:756-765`); `toneMapped` has
  * no effect there, because the output pass maps every material. On
  * `"per-material"` (`UnsignedByteType`) each tone-mapped material applies them
- * in its own fragment.
+ * in its own fragment. That arm keeps the decision reversible in one place; it
+ * is not a runtime fallback, because boot refuses a context that cannot render
+ * the half-float buffer (`HDR_BUFFER_REASON`, code review IN-09).
  */
 export const OUTPUT_BUFFER_TYPE: TextureDataType =
   OUTPUT_ARCHITECTURE === "hdr-buffer" ? HalfFloatType : UnsignedByteType;

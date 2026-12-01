@@ -94,6 +94,11 @@ function defaultRendererFactory(
  * always, the half-float buffer when the context reports
  * `EXT_color_buffer_float` or `EXT_color_buffer_half_float`.
  *
+ * `buildRenderer` asks it about `OUTPUT_BUFFER_TYPE` only, and on a `false`
+ * refuses the context with `HDR_BUFFER_REASON`: the 8-bit buffer is the
+ * per-material route's, which only a change of `OUTPUT_ARCHITECTURE` selects,
+ * never a runtime fallback (code review IN-09).
+ *
  * A context with `EXT_color_buffer_half_float` but not
  * `EXT_color_buffer_float` passes, while r187 still asks for
  * `EXT_color_buffer_float` for the RGBA16F target (`WebGLTextures.js:245-249`)
