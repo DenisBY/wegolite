@@ -7,7 +7,8 @@
  *
  * The chunk text is pinned to Oolite's constants through plan 22.3-05's model
  * matrices (both copied from `oolite-final.fragment`, so a typo in either
- * fails), and the installer is driven on copied chunk tables only: it mutates
+ * fails) and to every statement after them verbatim (the rational fit, the
+ * encode and the sRGB decode, code review WR-02), and the installer is driven on copied chunk tables only: it mutates
  * the object it is given, and Three's global `ShaderChunk` stays untouched in
  * this worker.
  */
@@ -65,11 +66,21 @@ describe("the chunk carries Oolite's ACESFilm constants", () => {
   });
 
   it("applies the LMT after m1 as Oolite does, then Oolite's encode and the sRGB decode", () => {
-    expect(OOLITE_TONE_MAPPING_GLSL).toContain(
+    // Each statement after the matrices, verbatim: Oolite's input product (with
+    // the 65504 half-float clamp, WR-01) and rational fit
+    // (oolite-final.fragment:209-212), the clamp of the fit, Oolite's
+    // pow(1/2.2) encode (:848), and the IEC sRGB decode with its mix arms in
+    // order (the linear arm below 0.04045).
+    for (const line of [
       "vec3 v = m1 * min( color, vec3( 65504.0 ) ) * highlightsFixLMT;",
-    );
-    expect(OOLITE_TONE_MAPPING_GLSL).toContain("1.0 / 2.2");
-    expect(OOLITE_TONE_MAPPING_GLSL).toContain("0.04045");
+      "vec3 a = v * ( v + 0.0245786 ) - 0.000090537;",
+      "vec3 b = v * ( 0.983729 * v + 0.4329510 ) + 0.238081;",
+      "vec3 aces = clamp( m2 * ( a / b ), 0.0, 1.0 );",
+      "vec3 g = pow( aces, vec3( 1.0 / 2.2 ) );",
+      "return mix( pow( ( g + 0.055 ) / 1.055, vec3( 2.4 ) ), g / 12.92, step( g, vec3( 0.04045 ) ) );",
+    ]) {
+      expect(OOLITE_TONE_MAPPING_GLSL).toContain(line);
+    }
   });
 
   it("starts with the marker line naming its source", () => {
@@ -78,13 +89,15 @@ describe("the chunk carries Oolite's ACESFilm constants", () => {
     );
   });
 
-  it("compiles without <common> and as GLSL ES 1.00 (the output pass's constraint)", () => {
+  it("uses none of <common>'s helpers and no GLSL ES 3.00-only syntax (the output pass's constraint)", () => {
     for (const forbidden of [
       /\bsaturate\(/,
       /\bpow2\(/,
       /\bPI\b/,
       /\bEPSILON\b/,
+      /\bluminance\(/,
       /\btexture\(/,
+      /\b(?:in|out)\s+(?:vec|float|mat)/,
       /#version/,
     ]) {
       expect(OOLITE_TONE_MAPPING_GLSL, String(forbidden)).not.toMatch(
