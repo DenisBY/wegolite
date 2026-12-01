@@ -5,11 +5,15 @@
  * Oolite's space dust (D-04, FLGT-04, Phase 22.3 WORLD-27, FIDELITY E-224,
  * E-246).
  *
- * The field is Oolite's `DustEntity`: 600 motes (`DUST_N_PARTICLES`) in a box
- * of 2000 m (`DUST_SCALE`, `DustEntity.h`) that follows the camera. Each frame
- * the camera's world delta is subtracted from every mote and each axis is
- * wrapped into the box, which is what `oolite-dust.vertex:55`'s `mod` does for
- * any delta, so the cloud follows the ship however far or fast it travels.
+ * Two fields follow the camera. The points in ordinary flight are 800 motes in
+ * a 500 m box, the density Wegolite's dust had before Phase 22.3 (owner
+ * decision 2026-12-01, FIDELITY E-246): about 85 times Oolite's. The warp lines
+ * above maximum flight speed keep Oolite's `DustEntity` field: 600 motes
+ * (`DUST_N_PARTICLES`) in a box of 2000 m (`DUST_SCALE`, `DustEntity.h`). Each
+ * frame the camera's world delta is subtracted from every mote of both fields
+ * and each axis is wrapped into its box, which is what
+ * `oolite-dust.vertex:55`'s `mod` does for any delta, so the cloud follows the
+ * ship however far or fast it travels.
  *
  * Each vertex fades by the length of its own clip-space position, as
  * `oolite-dust.vertex:63, 73-74` computes it: `alpha = clamp(2 - |clip| x
@@ -35,7 +39,8 @@
  * boulders on high-resolution displays. A non-finite or non-positive
  * drawing-buffer width draws no point, which is how the field is built before
  * its first frame. Above the ship's maximum flight speed the form is lines from
- * each mote to the mote minus velocity / hyperspeed factor (E-224). The motion
+ * each mote of the warp field to the mote minus velocity / hyperspeed factor
+ * (E-224). The motion
  * of a line comes from the velocity, never from the camera delta, so a paused
  * frame is still.
  *
@@ -49,17 +54,26 @@ import { createSeededRandom } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 import type { Rgb } from "../lighting.js";
 
-/** Oolite's `DUST_N_PARTICLES` (`DustEntity.h`): the drawn field. */
-export const DUST_DEFAULT_COUNT = 600;
+/**
+ * The point field's mote count: Wegolite's count before Phase 22.3, which with
+ * `DUST_DEFAULT_BOX` restores that density (owner decision 2026-12-01, E-246).
+ */
+export const DUST_DEFAULT_COUNT = 800;
 /**
  * The hard cap: a tampered count cannot allocate an unbounded buffer. A
- * sanitising bound and test affordance only; the drawn field is Oolite's 600.
+ * sanitising bound and test affordance only.
  */
 export const DUST_MAX_COUNT = 1_200;
-/** Oolite's `DUST_SCALE` (`DustEntity.h`): the box edge in metres. */
-export const DUST_DEFAULT_BOX = 2_000;
+/** The point field's box edge in metres, Wegolite's before Phase 22.3. */
+export const DUST_DEFAULT_BOX = 500;
+/** Oolite's `DUST_N_PARTICLES` (`DustEntity.h`): the warp-line field. */
+export const DUST_WARP_COUNT = 600;
+/** Oolite's `DUST_SCALE` (`DustEntity.h`): the warp-line field's box edge. */
+export const DUST_WARP_BOX = 2_000;
 /** A fixed seed: dust is presentation only and must be replayable. */
 export const DUST_SEED = 0x9e37_79b9;
+/** The warp field's seed, derived so the two fields never coincide. */
+const DUST_WARP_SEED_SALT = 0x5bd1_e995;
 /** `oolite-dust.vertex`'s `OODUST_SCALE_MAX`. */
 export const DUST_FADE_SCALE_MAX = 2;
 /** `oolite-dust.vertex`'s `OODUST_SCALE_FACTOR`. */
@@ -205,8 +219,16 @@ export interface Dust {
     THREE.BufferGeometry,
     THREE.LineBasicMaterial
   >;
-  /** Camera-local mote heads, `count * 3` floats. Reused, never reallocated. */
+  /**
+   * The point field's camera-local mote heads, `count * 3` floats. Reused,
+   * never reallocated.
+   */
   readonly positions: Float32Array;
+  /**
+   * The warp-line field's camera-local mote heads, `DUST_WARP_COUNT * 3`
+   * floats (Oolite's field). Reused, never reallocated.
+   */
+  readonly warpPositions: Float32Array;
   readonly count: number;
   readonly box: number;
   readonly active: boolean;
@@ -246,8 +268,11 @@ export function createDust(
   const motes = sanitizeCount(count);
   const heads = new Float32Array(motes * 3);
   const pointColours = new Float32Array(motes * 4);
-  const linePositions = new Float32Array(motes * 2 * 3);
-  const lineColours = new Float32Array(motes * 2 * 4);
+  const warpSize = DUST_WARP_BOX;
+  const warpMotes = DUST_WARP_COUNT;
+  const warpHeads = new Float32Array(warpMotes * 3);
+  const linePositions = new Float32Array(warpMotes * 2 * 3);
+  const lineColours = new Float32Array(warpMotes * 2 * 4);
   let seed = DUST_SEED;
 
   // The base colour in the working (linear) space; white until `setColour`.
@@ -265,7 +290,7 @@ export function createDust(
   const lineColourAttribute = new THREE.BufferAttribute(lineColours, 4);
   lineGeometry.setAttribute("position", linePositionAttribute);
   lineGeometry.setAttribute("color", lineColourAttribute);
-  lineGeometry.setDrawRange(0, motes * 2);
+  lineGeometry.setDrawRange(0, warpMotes * 2);
 
   // Rule P: premultiplied colour in the attribute, ONE / ONE_MINUS_SRC_ALPHA,
   // no depth write; the shader-mode draw samples no texture
@@ -306,6 +331,10 @@ export function createDust(
     const random = createSeededRandom(seed);
     for (let index = 0; index < motes * 3; index += 1) {
       heads[index] = (random() - 0.5) * size;
+    }
+    const warpRandom = createSeededRandom((seed ^ DUST_WARP_SEED_SALT) >>> 0);
+    for (let index = 0; index < warpMotes * 3; index += 1) {
+      warpHeads[index] = (warpRandom() - 0.5) * warpSize;
     }
     pointPositionAttribute.needsUpdate = true;
   }
@@ -378,12 +407,12 @@ export function createDust(
     const warpY = finiteOr(frame.velocity.y, 0) / factor;
     const warpZ = finiteOr(frame.velocity.z, 0) / factor;
     const vp = frame.viewProjection.elements;
-    for (let index = 0; index < motes; index += 1) {
+    for (let index = 0; index < warpMotes; index += 1) {
       const head = index * 3;
       const target = index * 6;
-      const x = heads[head] ?? 0;
-      const y = heads[head + 1] ?? 0;
-      const z = heads[head + 2] ?? 0;
+      const x = warpHeads[head] ?? 0;
+      const y = warpHeads[head + 1] ?? 0;
+      const z = warpHeads[head + 2] ?? 0;
       const tailX = x - warpX;
       const tailY = y - warpY;
       const tailZ = z - warpZ;
@@ -427,6 +456,21 @@ export function createDust(
           size,
         );
       }
+      for (let index = 0; index < warpMotes; index += 1) {
+        const offset = index * 3;
+        warpHeads[offset] = wrapDustCoordinate(
+          (warpHeads[offset] ?? 0) - dx,
+          warpSize,
+        );
+        warpHeads[offset + 1] = wrapDustCoordinate(
+          (warpHeads[offset + 1] ?? 0) - dy,
+          warpSize,
+        );
+        warpHeads[offset + 2] = wrapDustCoordinate(
+          (warpHeads[offset + 2] ?? 0) - dz,
+          warpSize,
+        );
+      }
       pointPositionAttribute.needsUpdate = true;
     }
     if (frame.atHyperspeed) writeLines(frame);
@@ -441,6 +485,7 @@ export function createDust(
     points,
     lines,
     positions: heads,
+    warpPositions: warpHeads,
     count: motes,
     box: size,
     get active(): boolean {

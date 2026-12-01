@@ -74,14 +74,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Ships and stations now take on the colour of each system's sun: warmer under
   a red or yellow sun and cooler under a blue one, with their shine in the
   sun's own colour, and their shaded sides are now as dark as in Oolite.
-- The space dust now looks as in Oolite: fewer motes, spread through a larger
-  space around the ship, drawn as fine one-pixel points that fade out with
-  distance. Unlike Oolite, the points stay one pixel on large and high-density
-  screens, where Oolite's larger squares look like boulders rather than
-  dust. Above top
-  speed (on the torus drive) the dust turns into lines along your motion that
-  stay the same length at any torus speed, and the dust no longer turns into
-  frozen streaks when the game is paused.
+- The space dust is now drawn as fine one-pixel points, as dense as before,
+  instead of short streaks. Unlike Oolite, the points stay one pixel on large
+  and high-density screens, where Oolite's larger squares look like boulders
+  rather than dust, and the field is denser than Oolite's sparse one. Above top
+  speed (on the torus drive) the dust turns into Oolite's lines along your
+  motion, which stay the same length at any torus speed, and the dust no longer
+  turns into frozen streaks when the game is paused.
 - A hyperspace jump or a loaded save now puts you at the main station of the
   system you arrive in, with that station's size, mass and dock opening, where
   before every system after the first kept the Coriolis. The refusal when a

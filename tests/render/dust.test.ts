@@ -21,6 +21,8 @@ import {
   DUST_DEFAULT_BOX,
   DUST_DEFAULT_COUNT,
   DUST_MAX_COUNT,
+  DUST_WARP_BOX,
+  DUST_WARP_COUNT,
   dustFadeFor,
   dustLineIntensity,
   dustColourFor,
@@ -94,10 +96,14 @@ function axisDistanceForClipLength(length: number): number {
 }
 
 /** Put mote 0 at a camera-local position and draw one still frame. */
+/** Put mote 0 of both fields at `position`, then draw one still frame. */
 function placeMote(dust: Dust, position: Vec3, frame: DustFrame): void {
   dust.positions[0] = position.x;
   dust.positions[1] = position.y;
   dust.positions[2] = position.z;
+  dust.warpPositions[0] = position.x;
+  dust.warpPositions[1] = position.y;
+  dust.warpPositions[2] = position.z;
   dust.update(vec(0, 0, 0), frame);
 }
 
@@ -136,21 +142,28 @@ describe("dust wrap", () => {
     }
   });
 
-  it("falls back to Oolite's 2000 m box for an invalid size", () => {
-    expect(DUST_DEFAULT_BOX).toBe(2_000);
-    expect(wrapDustCoordinate(1_010, 0)).toBeCloseTo(-990, 9);
+  it("falls back to the point field's 500 m box for an invalid size", () => {
+    expect(DUST_DEFAULT_BOX).toBe(500);
+    expect(wrapDustCoordinate(1_010, 0)).toBeCloseTo(10, 9);
     expect(wrapDustCoordinate(10, Number.NaN)).toBe(10);
   });
 });
 
 describe("dust field", () => {
-  it("is Oolite's 600 motes in a 2000 m box, preallocated", () => {
+  it("is the pre-22.3 density for points, 800 motes in a 500 m box, and Oolite's 600 in 2000 m for the warp lines, preallocated", () => {
     const dust = createDust();
-    expect(DUST_DEFAULT_COUNT).toBe(600);
-    expect(dust.count).toBe(600);
-    expect(dust.box).toBe(2_000);
-    expect(dust.positions).toHaveLength(600 * 3);
+    expect(DUST_DEFAULT_COUNT).toBe(800);
+    expect(dust.count).toBe(800);
+    expect(dust.box).toBe(500);
+    expect(dust.positions).toHaveLength(800 * 3);
     for (const value of dust.positions) {
+      expect(Number.isFinite(value)).toBe(true);
+      expect(Math.abs(value)).toBeLessThanOrEqual(250);
+    }
+    expect(DUST_WARP_COUNT).toBe(600);
+    expect(DUST_WARP_BOX).toBe(2_000);
+    expect(dust.warpPositions).toHaveLength(600 * 3);
+    for (const value of dust.warpPositions) {
       expect(Number.isFinite(value)).toBe(true);
       expect(Math.abs(value)).toBeLessThanOrEqual(1_000);
     }
@@ -183,21 +196,27 @@ describe("dust field", () => {
   it("wraps a camera delta larger than the box into the box, without a reseed", () => {
     const dust = createDust();
     const before = Float32Array.from(dust.positions);
+    const warpBefore = Float32Array.from(dust.warpPositions);
     const delta = vec(10_000.5, -7_300.25, 2_000_123);
     dust.update(delta, frameFor());
 
-    for (let index = 0; index < dust.count; index += 1) {
-      const offset = index * 3;
-      const expected = [
-        wrapDustCoordinate((before[offset] ?? 0) - delta.x, 2_000),
-        wrapDustCoordinate((before[offset + 1] ?? 0) - delta.y, 2_000),
-        wrapDustCoordinate((before[offset + 2] ?? 0) - delta.z, 2_000),
-      ];
-      for (const [axis, value] of expected.entries()) {
-        const actual = dust.positions[offset + axis] ?? NaN;
-        expect(actual).toBeCloseTo(value, 2);
-        expect(actual).toBeGreaterThanOrEqual(-1_000);
-        expect(actual).toBeLessThan(1_000);
+    for (const [heads, start, box, count] of [
+      [dust.positions, before, 500, dust.count],
+      [dust.warpPositions, warpBefore, 2_000, DUST_WARP_COUNT],
+    ] as const) {
+      for (let index = 0; index < count; index += 1) {
+        const offset = index * 3;
+        const expected = [
+          wrapDustCoordinate((start[offset] ?? 0) - delta.x, box),
+          wrapDustCoordinate((start[offset + 1] ?? 0) - delta.y, box),
+          wrapDustCoordinate((start[offset + 2] ?? 0) - delta.z, box),
+        ];
+        for (const [axis, value] of expected.entries()) {
+          const actual = heads[offset + axis] ?? NaN;
+          expect(actual).toBeCloseTo(value, 2);
+          expect(actual).toBeGreaterThanOrEqual(-box / 2);
+          expect(actual).toBeLessThan(box / 2);
+        }
       }
     }
   });
@@ -240,7 +259,7 @@ describe("dust fade (oolite-dust.vertex:63, 73)", () => {
 });
 
 describe("dust points in ordinary flight (FIDELITY E-246)", () => {
-  it("draws the 600 motes as points, the lines hidden", () => {
+  it("draws the 800 motes as points, the lines hidden", () => {
     const dust = createDust();
     dust.update(vec(0, 0, -3), frameFor());
     expect(dust.object).toBeInstanceOf(THREE.Group);
@@ -249,8 +268,8 @@ describe("dust points in ordinary flight (FIDELITY E-246)", () => {
     expect(dust.points.visible).toBe(true);
     expect(dust.lines.visible).toBe(false);
     expect(dust.points.geometry.drawRange.start).toBe(0);
-    expect(dust.points.geometry.drawRange.count).toBe(600);
-    expect(dust.points.geometry.getAttribute("position").count).toBe(600);
+    expect(dust.points.geometry.drawRange.count).toBe(800);
+    expect(dust.points.geometry.getAttribute("position").count).toBe(800);
   });
 
   it("gives a mote on the view axis at 300 m alpha 1 at any valid width, premultiplied", () => {
@@ -303,7 +322,7 @@ describe("dust points in ordinary flight (FIDELITY E-246)", () => {
   it("draws nothing as built, and the mote at 300 m at alpha 1 after one valid frame", () => {
     const dust = createDust();
     const colours = dust.points.geometry.getAttribute("color");
-    expect(colours.count).toBe(600);
+    expect(colours.count).toBe(800);
     for (let vertex = 0; vertex < colours.count; vertex += 1) {
       expect(colours.getW(vertex)).toBe(0);
     }
@@ -521,7 +540,7 @@ describe("dust still frames (todo 2026-11-24-dust-streaks-while-paused)", () => 
     expect(snapshot(dust)).toEqual(before);
     // Every line lies along the velocity: no random-axis streaks.
     const positions = dust.lines.geometry.getAttribute("position");
-    for (let mote = 0; mote < dust.count; mote += 1) {
+    for (let mote = 0; mote < DUST_WARP_COUNT; mote += 1) {
       expect(positions.getX(2 * mote + 1)).toBe(positions.getX(2 * mote));
       expect(positions.getY(2 * mote + 1)).toBe(positions.getY(2 * mote));
       expect(
@@ -594,10 +613,15 @@ describe("dust colour (Universe.m:1413-1428, DustEntity.m:304-307)", () => {
     expect(dustColourFor(false, sunlit, ambient)).toEqual(ambient);
   });
 
-  /** Mote 0 at 300 m (alpha 1 at width 800), mote 1 where its fade is 0.5. */
+  /**
+   * Mote 0 at 300 m (alpha 1 at width 800), mote 1 where its fade is 0.5, in
+   * both the point and the warp-line field.
+   */
   function twoMotes(): Dust {
     const dust = createDust();
-    dust.positions.set([0, 0, -300, 0, 0, -axisDistanceForClipLength(750)]);
+    const motes = [0, 0, -300, 0, 0, -axisDistanceForClipLength(750)];
+    dust.positions.set(motes);
+    dust.warpPositions.set(motes);
     return dust;
   }
 
