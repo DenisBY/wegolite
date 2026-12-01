@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: "22.3"
-current_phase_name: "Scene visual fidelity: tone mapping, sun-colour lighting and station flashers"
-status: executing
-stopped_at: Phase 22.2 complete, ready to plan Phase 22.3
-last_updated: "2026-12-01T13:40:38.846Z"
-last_activity: 2026-11-30
-last_activity_desc: Phase 22.3 execution resumed (wave continue)
-state_head: 9f88159fcce13b8e7a151ddbfca8cfbcb876ab2c
+current_phase: 23
+current_phase_name: Priority AI, Traders and Pirates
+status: planning
+stopped_at: Phase 22.3 complete, ready to plan Phase 23
+last_updated: "2026-12-01T19:41:28.977Z"
+last_activity: 2026-12-01
+last_activity_desc: Phase 22.3 complete, transitioned to Phase 23
+state_head: 39869492e86e24a5867d62ae75253c6ec944b93c
 progress:
   total_phases: 9
   completed_phases: 4
-  total_plans: 71
-  completed_plans: 63
+  total_plans: 72
+  completed_plans: 72
   percent: 44
 ---
 
@@ -29,16 +29,16 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 
 ## Current Position
 
-Phase: 22.3 (Scene visual fidelity: tone mapping, sun-colour lighting and station flashers) — EXECUTING
-Plan: 1 of 15
-Status: Executing Phase 22.3
-Last activity: 2026-12-01 - Completed quick task 261201-jk3: Close Phase 22.3 UAT gaps (one-pixel dust, capture-patch notes); HUD speed bar colour and scanner view cone fixed
+Phase: 23 — Priority AI, Traders and Pirates
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-01 — Phase 22.3 complete, transitioned to Phase 23
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 273
+- Total plans completed: 289
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -69,6 +69,7 @@ Last activity: 2026-12-01 - Completed quick task 261201-jk3: Close Phase 22.3 UA
 | 22 | 16 | - | - |
 | 22.1 | 13 | - | - |
 | 22.2 | 8 | - | - |
+| 22.3 | 16 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -837,7 +838,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-30T14:20:00.000Z
-Stopped at: Session resumed; owner decided plan 05's HDR-route proposals (pixel-ratio cap 1.5 written into plan 22.3-15); next is wave 3 (plan 22.3-07)
+Stopped at: Phase 22.3 complete, ready to plan Phase 23
 Resume file: .planning/phases/22.3-scene-visual-fidelity-tone-mapping-sun-colour-lighting-and-s/22.3-ORCHESTRATOR-NOTES.md
 
 ## Operator Next Steps
