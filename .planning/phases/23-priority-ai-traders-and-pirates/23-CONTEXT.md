@@ -178,6 +178,65 @@ The research's open questions went to the standing three-model consensus. The ow
   `Resources/Config/descriptions.plist`. The word-wrap work quotes the pirate-demand line from the pinned file
   (`git -C /home/opencode/git/oolite show 7437f22:Resources/Config/descriptions.plist`).
 
+### Amendments to D-16 after the round-1 plan review (three-model consensus, unanimous; 2026-12-01)
+Record: `23-REVIEWS.md`; brief: `.review-diagnostics/20261201-round1/d16-consensus.md`.
+- **D-21: Events a ship addresses to itself are delivered at once (amends D-16).**
+  - **Rule.** An event that a control call addresses to the calling actor is delivered inline, at the call, to the
+    actor's own priority handler. This applies whether the call comes from a think or from a handler. Examples:
+    `helpRequestReceived` from `requestHelpFromGroup` (`ShipEntityAI.m:324-335`), `escortAccepted` from
+    `offerToEscort`, `shipWitchspaceBlocked` from `exitSystem`, and `shipTargetLost` from a script-side target clear.
+  - **Why.** Oolite runs these synchronously, before `performAttack`. A late delivery changes the wake time on every
+    attack entry: 0.1-1.6 s against 5 s, `oolite-priorityai.js:2937-2948`, `:3534-3551`, `:5093-5107`.
+  - **Conditions.**
+    - The inline handler runs on the caller's own context: the same params and the same `ctx.random`.
+    - It never goes through a nested `invoke`, because `invoke` copies and writes back the "ai" stream
+      (`src/sim/world/step.ts:333`, `:349`).
+    - It is delivered exactly once and never also queued. The requester leaves its own fan-out recipient list.
+    - It is delivered once each time Oolite's enumeration reaches the actor.
+    - Inline depth is capped in `limits.ts`. A self-delivered handler's own self events go to the queue.
+    - Inline deliveries count against the shared per-tick budget.
+    - The rule is gated to the priority module, so the Phase 14/17 worlds do not move.
+  - **What still differs.** The D-16 FIDELITY row names the remaining residuals:
+    - the order of the self handler relative to group members enumerated before it;
+    - FIFO passes for other ships;
+    - the steer-then-think split.
+- **D-22: Two cross-ship effects join the closed set (amends D-16).**
+  - **`standDownEscorts(id, target)`.** A synchronous closed write over the actor's escort group, in `escortGroup.ships`
+    order, to live escorts running the priority AI (`oolite-priorityai.js:3517-3527`). It only narrows: it removes
+    `target` from `def`, clears the escort's target when it equals `target`, and clears the primary aggressor when it
+    equals `target`. It posts `shipTargetLost` to each escort whose target it cleared. The leader's own event is inline,
+    per D-21.
+  - **`noteDistraction(id, whom)`.** An event post. It reads the actor's current target from entity state at the call,
+    before the following target switch, and posts `shipAttackerDistracted(a = whom)` to it. The drain delivers it
+    (`:1062-1074`, `:5450-5468`, handler `:5294`). It belongs to the D-16 residual list.
+  - Pin same-tick visibility for both members in both id orders in `tests/sim/world/control.test.ts`.
+  - `oolite_cargoDropped` at `:4813` is a further cross-ship write, named when 23.1 reopens the set.
+- **D-23: Other ships' shared state is read through the view.**
+  - **Member.** `WorldView.sharedParam(target, key)` reads another ship's shared state. The key set is the closed set
+    `cd`, `prole`, `crp`, defined in one place for both reads and writes.
+  - **When it answers.** It returns `undefined` unless the target is live and runs the priority AI. That is Oolite's own
+    guard, `oolite_intership` exists (`:52`, `:1179`, `:1638`). There is no group-membership test, because `:2302`
+    reads a scanned ship outside the group.
+  - **What it returns.** A fresh copy, read at call time, with a structural return type so `view.ts` stays types-only.
+  - **Tests.** Extend the member record in `tests/sim/world/view.test.ts`, and pin same-tick visibility in both id
+    orders.
+  - **Writes go field by field.** `writeShared` writes per field, not per key. `cd` holds the private
+    `cargodemandpaid` and `oolite_cargoDropped`, which Oolite never writes cross-ship (`:3460`), so a whole-key write is
+    not allowed.
+- **D-24: The AI params are packed, and the snapshot bound stays at 32.**
+  - **Why no raise.** Anything past 32 keys is truncated by the sanitiser and rejected by the parser
+    (`src/sim/world/sanitize.ts:365-366`, `src/sim/world/snapshot.ts:939`).
+  - **Packing.** Pack by lifetime:
+    - one `__cache` key and one `__ltcache` key;
+    - the aggressor, the found target and the specific scan result in one refs array;
+    - message expiry and the launch-end tick in existing or one new timers array;
+    - scan results in one array;
+    - no `alert` slot: the view derives `alertCondition`, as in round-1 finding 1.
+  - **Budget.** The list stays at 30 keys or fewer, and `tests/sim/ai/priority-params.test.ts` caps at 30. That leaves
+    23.1 headroom under the bound of 32.
+  - Nothing private goes into `cd`, `prole` or `crp`.
+  - If 23.1 needs more keys, it packs or reopens a D-08 widen-only amendment in Phase 24's save bump.
+
 ### Claude's Discretion
 - The stand-in's approach and retire distances, the slot-axis approach geometry and the roll-matching method (D-01,
   D-04). Research grounds them in `DockEntity.m` and Oolite's docking coordinates where they are load-bearing.
