@@ -1,10 +1,10 @@
 ---
 phase: 23
-round: 1
-scope: "full plan set (30 plans) at 85461390"
+round: 2
+scope: "round 2: replan diff a8e01f80..eef93c91 (35 plans); round 1 kept below"
 reviewers: [fable, opus, sonnet]
 reviewed_at: 2026-12-01T23:30:00Z
-plans_reviewed_at: 85461390
+plans_reviewed_at: eef93c91
 models:
   fable: "fable (Claude Agent subagent)"
   opus: "opus (Claude Agent subagent)"
@@ -150,3 +150,99 @@ Findings are deduplicated across the three reviewers and grouped by theme. The r
 ## Full reviewer reports
 
 The full text of each report is in the session record. The consolidated list above keeps every finding and every citation.
+
+
+---
+
+# Cross-AI Plan Review — Phase 23 (round 2, narrow: the round-1 replan diff)
+
+> Brief: `.review-diagnostics/20261202-round2/brief.md`. Verdicts:
+> - fable: **BLOCKING** (2 HIGH, 8 MEDIUM, 5 LOW)
+> - opus: **BLOCKING** (2 HIGH, 6 MEDIUM, 6 LOW)
+> - sonnet: **NON-BLOCKING** (0 HIGH, 3 MEDIUM, 7 LOW)
+>
+> Round-1 HIGH findings 1, 3 and 4 are resolved. HIGH 2 is resolved for spawn but not for launch (R2-H2 below). HIGH 5 is resolved in mechanism, except that the script-side target clear has no producer (R2-H3 below).
+>
+> The flagged choices (planner list 1-10):
+> - All three reviewers agree with choices 1 and 3-10.
+> - Choice 2 (`StationRecord.lastLaunch` on the D-08 path) is accepted, but its omit rule is wrong (R2-M3).
+> - Choice 3 (escort capacity packed in `gp`) is agreed, but opus says the value must count spare empty-role slots too (R2-M5).
+
+## Round-2 consolidated findings
+
+### HIGH
+- **R2-H1 [opus] — 23-11/23-22: kill-event rows trip the `kill-credit-consumers` guard.**
+  - The guard (`tests/guards/kill-credit-consumers.test.ts:41-44`, `:66-73`) bans `shipTargetDestroyed` and `shipKilledOther` in `src/**` outside `types.ts` and `kill.ts`.
+  - 23-11's ENGINE_EFFECTS has rows for both names, and its HANDLER_SETS has a `shipKilledOther` key, all in `handlers.ts`.
+  - **Fix:**
+    - Drop both ENGINE_EFFECTS rows. They are redundant: the victim is dead, and `defenseTargets` lists live ids only.
+    - Move the `shipKilledOther` HANDLER_SETS entry into 23-22.
+    - Widen 23-22's allow-list to `handlers.ts` and `responses.ts`, for that one name only.
+    - Add the guard to 23-11's verify.
+- **R2-H2 [opus, fable] — 23-18/23-08: the launch end cannot be stored.**
+  - 23-08 makes every engine-slot accessor a no-op unless the AI has started. 23-18 writes `setLaunchEndTick` before the start, so the write is dropped and the launch never ends.
+  - **Fix:**
+    - In 23-08, let the launch-end and `maxEscorts` accessors act on any priority-built component (`tree` present).
+    - `startPriority` keeps the engine slots (`timers`, `gp`, `refs`, `def`), as Oolite's constructor never touches those ivars.
+    - Add a property test for a write on an unstarted component.
+    - Say what a launched ship with `ai: null` does.
+- **R2-H3 [fable] — a script-side target clear has no `noteLostTarget` producer (D-21's fourth example).**
+  - JS `this.ship.target = null` runs `setTargetForScript:nil` (`OOJSShip.m:1383-1385`), then `removeTarget` (`EntityOOJavaScriptExtensions.m:126-147`), then `noteLostTarget` (`ShipEntity.m:8673-8676`, `:8774-8797`).
+  - With a valid target, that clears the defense target and a matching aggressor and fires `shipTargetLost` synchronously. The handler calls `reconsiderNow` (`oolite-priorityai.js:5613-5616`).
+  - Sites include `:2929`, `:2972`, `:3530`, `:3961`, `:5377`, `:5537`, `:5654`.
+  - **Fix:**
+    - A target clear by a `drainAfterThink` module that holds a valid target runs `noteLostTarget`: the `def` and aggressor clears, then `shipTargetLost(a = target, b = target)`, delivered inline per D-21.
+    - Gate it by the module flag.
+    - Specify the same behaviour in 23-03's ship Proxy.
+    - Add one fixture, and replay it in 23-20 and 23-22.
+
+### MEDIUM
+- **R2-M1 [opus, fable, sonnet] — 23-06: `cargodemandpaid` must not be cross-ship writable.** Oolite writes it only on the ship itself (`oolite-priorityai.js:3460`; deletes at `:1519`, `:1568`). The cross-ship writable fields are `cargodemand` (`:3681`), `cargodemanded` (`:3672`) and `cargodemandmet` (`:2081`). Add a refusal test.
+- **R2-M2 [opus, fable, sonnet] — 23-35: `offerToEscort` omits `canAcceptEscort` (`ShipEntity.m:11905-11924`).**
+  - Port the refusals in the C's order: the mother holds docking instructions (the stand-in's `dock` slot); the scan classes differ; a clean mother meets a non-clean offerer; the mother is an escort, or the offerer is not one by primary role.
+  - Add one refusal case per clause.
+  - Escort capacity must also gate `acceptAsEscort` (`:11946-11956`).
+  - On refusal, `suggestEscortTo` sets the owner (`ShipEntityAI.m:670`).
+- **R2-M3 [opus, fable, sonnet] — 23-18: `lastLaunch` omit rule and domain.**
+  - A blocked attempt writes `now - 6 s + 2 s` (`DockEntity.m:959`) even while `launched == 0`.
+  - **Fix:**
+    - Omit the field on its own default (absent), and include it in `isPristineStation`.
+    - Use an unsigned "launch blocked until" tick or a defined domain, so `now - 4 s` cannot underflow.
+    - State the first-6-s rule (Oolite's initial `last_launch_time` is 0), or record it in FIDELITY.
+    - Consider `noteDockingForShip` (`:531`).
+    - Add a round-trip test of a block before the first launch.
+- **R2-M4 [sonnet, fable] — 23-34: `sharedParam(target, key)` has no reader id.**
+  - The guard is `isStarted(target.ai)`, from `state.ts`, which owns the key. Test it with "a non-priority AI".
+  - `sharedParam("cd")` returns only the cross-ship-readable `oolite_intership` fields, never `oolite_cargoDropped`.
+- **R2-M5 [opus] — 23-34/23-24: escort capacity is Oolite's `_maxEscortCount`.**
+  - The count includes empty-role "spare slots for wandering escorts" (`ShipEntity.m:1658-1678`; the anaconda template at `shipdata.plist:280-284`).
+  - Take the count from `escorts.ts` (placed slots plus empty-role slots), and test it with an anaconda.
+- **R2-M6 [opus, fable] — 23-34/23-12: `:1388` is reachable.**
+  - `this.playerRole` is undefined after the constructor (`:63`) until `shipInRoleCategory(player)` (`:1316-1322`) sets it. So `threatAssessment` adds `pow(player.score, 0.33)/10` whenever the player's alert is below 3.
+  - **Fix:**
+    - Correct the note.
+    - Add a `playerScore` fact (`standing.kills`, through `NpcStepFacts`), or record a FIDELITY cut.
+    - Add a fixture with a non-zero score.
+- **R2-M7 [opus] — 23-08/23-11: decoded state against inline writes.**
+  - Make it a rule that the engine never holds a decoded `PriorityState` across a `ShipControl` call: write through on every access, or flush before and reload after.
+  - Add a synthetic test in which an inline handler writes a slot that the think then reads.
+- **R2-M8 [fable] — 23-05: the killer's second `shipTargetLost`.**
+  - On its next update, a killer still in a tracking behaviour runs `noteLostTargetAndGoIdle`, which calls `noteLostTarget(nil)` (`ShipEntity.m:8696-8701`, `:8791-8792`).
+  - Wegolite's steering already does this (`src/sim/npc/target.ts:166-179`).
+  - Expect the second event when the killer is still tracking, and none otherwise, as in Oolite (D-13 follows Oolite).
+- **R2-M9 [fable] — 23-32: `tests/e2e/hyperspace.spec.ts:661` asserts the old witch-blocked string.** Add the spec to 23-32's files and run it on the remote.
+- **R2-M10 [fable] — 23-01/23-26: criterion 5's "exactly the two moves" contradicts the conditional re-pins in 23-02, 23-28 and 23-29.** Either name them in the criterion and the gate, or state that they lie outside criterion 5's worlds.
+- **R2-M11 [fable] — 23-25: the "once per entry" rule for `aiFaulted` cannot be implemented as written.** Detect at the write site (the behaviour id before and after each think or handler, held in locals), or name a transient, unhashed `World` set.
+
+### LOW
+- 23-08: `createPriorityAi` arity is inconsistent: the truth says `(tree, dueTick)`, the task `(tree, dueTick, maxEscorts)`. `isStarted` is defined twice. Consider splitting 23-08, the largest plan at 135k [sonnet, fable].
+- 23-33: the D-16 row must say that an event dropped by the budget, or sent to a recipient that has not started, loses its engine-side write [opus, sonnet, fable].
+- 23-32: the witch-blocked FIDELITY row must name the pre-existing D-09 kind order and the approximate sort of `sortedEntities` [opus, sonnet].
+- 23-35: "at most one event per recipient" should read "one per enumeration position" [opus].
+- 23-26: `grep -c "nyquist_compliant: true"` passes vacuously. Use `rg -c '^nyquist_compliant: true$'` [opus].
+- 23-34: `groupLeader` and a leader that has jumped: Oolite keeps it in `STATUS_ENTERING_WITCHSPACE` (`:2653-2662`). Match the `escort/mother-retired` stub, or record the difference [opus].
+- The player-fleeing todo's stated reason is wrong: `PLAYER_FLEEING_LIKELY` is reachable without a cargo dump (`PlayerEntity.m:3081-3098`) [fable].
+- 23-31: typecheck stays red between tasks. Use one commit, or say so [fable].
+- `T-23-SC` is repeated in every plan. Accept it as the intentional per-plan row [sonnet, checker].
+- D-24 wording: "no new private slot" [sonnet].
+- 23-03: 14 files (13 fixtures), checker warning; accepted as fixture-heavy.
