@@ -211,6 +211,22 @@ describe("the hook on Three's physical fragment", () => {
     );
   });
 
+  it("should copy a chunk holding replacement patterns ($&, $`, $', $$) as it is (code review IN-12)", () => {
+    // Arrange: a future chunk with every String.replace substitution pattern.
+    const patterns = "// $& $` $' $$";
+    const chunk = `${THREE.ShaderChunk.lights_physical_pars_fragment}\n${patterns}`;
+
+    // Act
+    const patched = specularTintPatch(
+      THREE.ShaderLib.physical.fragmentShader,
+      chunk,
+    );
+
+    // Assert
+    expect(occurrences(patched, patterns)).toBe(1);
+    expect(occurrences(patched, TINTED_SPECULAR)).toBe(1);
+  });
+
   it("should throw by name when the fragment has no physical lights chunk", () => {
     // Act / Assert
     expect(() =>

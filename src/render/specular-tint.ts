@@ -113,13 +113,15 @@ export function specularTintPatch(
       `Wegolite: three's direct specular line moved; the specular tint hook needs updating (written against ${WRITTEN_AGAINST}).`,
     );
   }
+  // Replacer functions, not replacement strings: a `$&`, `` $` ``, `$'` or `$$`
+  // in a future chunk must be copied as it is, not expanded (code review IN-12).
   const tinted = lightsChunk.replace(
     DIRECT_SPECULAR_LINE,
-    TINTED_SPECULAR_LINE,
+    () => TINTED_SPECULAR_LINE,
   );
   return fragmentShader.replace(
     LIGHTS_CHUNK_INCLUDE,
-    `uniform vec3 uSunSpecularTint;\n${tinted}`,
+    () => `uniform vec3 uSunSpecularTint;\n${tinted}`,
   );
 }
 
