@@ -20,8 +20,20 @@
 import type { AiContext } from "../types.js";
 import { readSlot } from "./state.js";
 
-/** The `oolite_flag_*` names the trader, escort and pirate scripts set, without the prefix. */
+/**
+ * The `oolite_flag_*` names, without the prefix: the ones the trader, escort
+ * and pirate scripts set, and (plan 23-22) the ones the standard response
+ * components read that only other role scripts set (`allowPlanetaryLanding`,
+ * `listenForDistressCall`, `markOffenders`, `patrolStation`,
+ * `selfDestructAbandonedShip`), which no tree here sets, so a response reads
+ * them false.
+ */
 export const TREE_FLAG_NAMES = Object.freeze([
+  "allowPlanetaryLanding",
+  "listenForDistressCall",
+  "markOffenders",
+  "patrolStation",
+  "selfDestructAbandonedShip",
   "continueUnlikelyPursuits",
   "escortsCoverRetreat",
   "fightsNearHostileStations",

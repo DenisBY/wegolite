@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Kill-credit consumer tripwire (Phase 17, D-10 and D-13.1).
+ * Kill-credit consumer tripwire (Phase 17, D-10 and D-13.1; Phase 23 D-17).
  *
  * `killShip` credits a kill through one asymmetric rule: in a same-tick mutual
  * kill the lower-id victim is credited to the other ship and the higher-id
@@ -20,6 +20,20 @@
  *   alias of the type. A local variable that is merely named `killer` is flagged
  *   too, which is the signal the guard wants to raise: a new file talking about
  *   a killer is where the credit gets consumed.
+ *
+ * D-17 (Phase 23, consensus): the priority AI handles `shipKilledOther` with
+ * comms only (`responseComponent_standard_shipKilledOther`,
+ * `oolite-priorityai.js:5544-5576`). That handler never sees the asymmetry,
+ * because dead killers get no events: every kill of a tick is resolved
+ * before the one drain that delivers the notifications, and a dead entity is
+ * skipped (`deliverAiEvent`), so in a same-tick mutual kill neither killer is
+ * told, whatever the credit says. The event name alone is therefore allowed
+ * in the one priority event file, `src/sim/ai/priority/responses.ts`
+ * (`SHIP_KILLED_OTHER_FILES`); `shipTargetDestroyed` and the word `killer`
+ * stay banned there, and every other file, the handler sets and the
+ * composition root included, stays banned for the name. The comms tripwire
+ * (`tests/guards/comms-killed-template.test.ts`) fails before a kill message
+ * could reach the player.
  *
  * It is a tripwire, not a proof: it cannot see a credit carried by a name other
  * than `killer`. A legitimate consumer changes the allowlists below in the same
@@ -41,6 +55,14 @@ const KILL_CREDIT_TODO =
 const KILL_EVENT_FILES: readonly string[] = [
   "src/sim/ai/types.ts",
   "src/sim/world/kill.ts",
+];
+
+/**
+ * D-17: the files that may name `shipKilledOther` besides the kill-event files,
+ * the event name only (`shipTargetDestroyed` and `killer` stay banned there).
+ */
+const SHIP_KILLED_OTHER_FILES: readonly string[] = [
+  "src/sim/ai/priority/responses.ts",
 ];
 
 /** The kill path: the only files that may name the kill credit. */
@@ -68,6 +90,12 @@ function killCreditViolations(files: readonly SourceFile[]): string[] {
       for (const match of cleaned.matchAll(
         /\b(?:shipTargetDestroyed|shipKilledOther)\b/g,
       )) {
+        if (
+          match[0] === "shipKilledOther" &&
+          SHIP_KILLED_OTHER_FILES.includes(path)
+        ) {
+          continue;
+        }
         found.push(
           `${path}:${lineOf(cleaned, match.index)}: ${KILL_CREDIT_RULE}`,
         );
@@ -94,7 +122,11 @@ describe("kill credit has no consumer outside the kill path", () => {
 
     // Vacuity floor: a broken walk must fail rather than pass on an empty list.
     expect(files.length).toBeGreaterThanOrEqual(100);
-    for (const path of [...KILL_EVENT_FILES, ...KILL_PATH_FILES]) {
+    for (const path of [
+      ...KILL_EVENT_FILES,
+      ...KILL_PATH_FILES,
+      ...SHIP_KILLED_OTHER_FILES,
+    ]) {
       expect(files).toContain(path);
     }
 
@@ -162,6 +194,33 @@ describe("kill credit has no consumer outside the kill path", () => {
     expect(
       violationsOf('const n = "shipKilledOther";\n', "src/sim/events.ts"),
     ).toHaveLength(1);
+  });
+
+  it("allows shipKilledOther in the priority responses only, under D-17", () => {
+    const named =
+      'const entry = { shipKilledOther: "standard_shipKilledOther" };\n';
+
+    expect(violationsOf(named, "src/sim/ai/priority/responses.ts")).toEqual([]);
+    for (const path of [
+      "src/sim/ai/priority/handlers.ts",
+      "src/sim/ai/priority.ts",
+      "src/sim/ai/priority/engine.ts",
+      "src/sim/world/step.ts",
+    ]) {
+      expect(violationsOf(named, path), path).toEqual([
+        `${path}:1: ${KILL_CREDIT_RULE}`,
+      ]);
+    }
+  });
+
+  it("still bans shipTargetDestroyed and the credit in the priority responses", () => {
+    const path = "src/sim/ai/priority/responses.ts";
+
+    expect(
+      violationsOf('const n = "shipTargetDestroyed";\n', path),
+    ).toHaveLength(1);
+    expect(violationsOf("const who = event.killer;\n", path)).toHaveLength(1);
+    expect(violationsOf("const killer = 3;\n", path)).toHaveLength(1);
   });
 
   it("flags a local merely named killer, and passes the other words", () => {

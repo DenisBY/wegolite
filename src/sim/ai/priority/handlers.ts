@@ -46,9 +46,11 @@ import {
 /**
  * The response ids the handler sets name: Oolite's `responseComponent_*`
  * names without the prefix (`oolite-priorityai.js:4888-4945`). A closed list,
- * appended only; plan 23-22 ports the functions. The kill-notification
- * response of `responsesAddStandard` (`:4905`) is not listed here: plan 23-22
- * adds it, with its set entry, under D-17.
+ * appended only; plan 23-22 ports the functions (`./responses.ts`). The
+ * kill-notification response of `responsesAddStandard` (`:4905`) is listed
+ * under its response id, which is not the event's name; its set entry lives
+ * in `./responses.ts` (`STANDARD_KILL_ENTRY`) and the composition root
+ * spreads it into the sets (D-17).
  */
 export const RESPONSE_IDS = [
   "standard_approachingPlanetSurface",
@@ -82,6 +84,11 @@ export const RESPONSE_IDS = [
   "escort_escortDock",
   "scooping_shipAchievedDesiredRange",
   "scooping_shipScoopedFuel",
+  // Plan 23-22: the witchspace-pursuit branch's target loss (`:4920`), which
+  // no ported set uses (only the assassin AI sets the flag).
+  "expectWitchspace_shipTargetLost",
+  // Plan 23-22, D-17: the kill notification's response (:4905, :5544).
+  "standard_shipKilledOther",
 ] as const;
 export type ResponseId = (typeof RESPONSE_IDS)[number];
 
@@ -107,8 +114,9 @@ export type ResponseTable = Readonly<
  * `oolite_flag_witchspacePursuit` (`:4912-4916`): no trader or escort sets the
  * flag (only `oolite-assassinAI.js:48`), so its other branch (`:4917-4921`)
  * waits for the plan that ports that role. The kill-notification entry
- * (`:4905`) is left out of every set here: plan 23-22 spreads it into each set
- * of `STANDARD_SET_IDS` in the composition root (D-17).
+ * (`:4905`) is left out of every set here: the composition root
+ * (`src/sim/ai/priority.ts`) spreads plan 23-22's `STANDARD_KILL_ENTRY` into
+ * each set of `STANDARD_SET_IDS` (D-17).
  */
 const STANDARD: HandlerSet = Object.freeze({
   approachingPlanetSurface: "standard_approachingPlanetSurface", // :4890
