@@ -22,3 +22,10 @@ whose `isInSpace` is YES, and that lists `STATUS_LAUNCHING` (`Entity.m:1038`), s
 launching player; Wegolite's scripted launch takes no push."
 
 Goal: decide with the owner, when this is scheduled, whether to port Oolite's behaviour or keep the recorded divergence (owner undecided, 2026-11-20).
+
+## Resolution
+
+Kept (D-07), plan 23-29, 2026-12-02. The owner kept the divergence: Wegolite's launch is scripted (E-113), and a
+push could drive the player into the slot walls on a rare event. FIDELITY E-147 is amended with this reason
+("Phase 23 D-07"), for the reviewer models to check under the fidelity rule. A burnt-out wreck's blast (E-150,
+same plan) follows the same rule: it does not push a launching player.
