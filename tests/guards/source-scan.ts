@@ -7,57 +7,158 @@
  * files under `src`. One home, so a fix to the
  * comment lexer is one edit (the review of Phase 17, Sonnet WR-01).
  *
- * Known limit (Sonnet WR-03): a quote inside a regex literal opens a "string",
- * so the scan can desynchronise for the rest of that file. Fixing it here fixes
- * every guard that imports this module.
+ * Comments are found by the TypeScript scanner (`ts.createScanner`, the
+ * `typescript` devDependency), not by a hand-rolled lexer, so a quote or a
+ * comment opener inside a regex literal no longer desynchronises the scan
+ * (Sonnet WR-03, fixed in plan 23-01). The scanner alone cannot tell a regex
+ * from a division, which the parser decides; the rule here is the classic
+ * one: a slash after the end of an operand (a name, a literal, `)`, `]`) is a
+ * division, and anywhere else it starts a regex. A misjudged slash stays
+ * inside its own line, because the scanner ends an unterminated regex or
+ * string at the line break.
  */
 
 import { type Dirent, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
+
+const { SyntaxKind } = ts;
+
+/** Keywords after which a slash starts an expression, so a regex. */
+const EXPRESSION_KEYWORDS: ReadonlySet<ts.SyntaxKind> = new Set([
+  SyntaxKind.AwaitKeyword,
+  SyntaxKind.CaseKeyword,
+  SyntaxKind.DeleteKeyword,
+  SyntaxKind.DoKeyword,
+  SyntaxKind.ElseKeyword,
+  SyntaxKind.InKeyword,
+  SyntaxKind.InstanceOfKeyword,
+  SyntaxKind.NewKeyword,
+  SyntaxKind.OfKeyword,
+  SyntaxKind.ReturnKeyword,
+  SyntaxKind.ThrowKeyword,
+  SyntaxKind.TypeOfKeyword,
+  SyntaxKind.VoidKeyword,
+  SyntaxKind.YieldKeyword,
+]);
+
+/** Punctuators that end an operand, so a slash after them divides. */
+const OPERAND_END_PUNCTUATION: ReadonlySet<ts.SyntaxKind> = new Set([
+  SyntaxKind.CloseParenToken,
+  SyntaxKind.CloseBracketToken,
+  SyntaxKind.PlusPlusToken,
+  SyntaxKind.MinusMinusToken,
+]);
 
 /**
- * Drop `//` line comments and block comments while keeping string and template
- * literals intact and preserving every newline, so prose cannot satisfy or
- * falsify a source scan and line numbers stay meaningful.
+ * Whether a slash after the significant token `previous` (with `beforePrevious`
+ * the one before it) starts a regex literal rather than a division.
+ */
+function slashStartsRegex(
+  previous: ts.SyntaxKind | undefined,
+  beforePrevious: ts.SyntaxKind | undefined,
+): boolean {
+  if (
+    previous === undefined ||
+    previous === SyntaxKind.TemplateHead ||
+    previous === SyntaxKind.TemplateMiddle
+  ) {
+    return true;
+  }
+  if (
+    previous >= SyntaxKind.FirstPunctuation &&
+    previous <= SyntaxKind.LastPunctuation
+  ) {
+    return !OPERAND_END_PUNCTUATION.has(previous);
+  }
+  if (
+    previous >= SyntaxKind.FirstKeyword &&
+    previous <= SyntaxKind.LastKeyword
+  ) {
+    const isPropertyName =
+      beforePrevious === SyntaxKind.DotToken ||
+      beforePrevious === SyntaxKind.QuestionDotToken;
+    return !isPropertyName && EXPRESSION_KEYWORDS.has(previous);
+  }
+  return false;
+}
+
+/** Trivia that carries no code: whitespace and line breaks. */
+function isLayoutTrivia(kind: ts.SyntaxKind): boolean {
+  return (
+    kind === SyntaxKind.WhitespaceTrivia || kind === SyntaxKind.NewLineTrivia
+  );
+}
+
+function isComment(kind: ts.SyntaxKind): boolean {
+  return (
+    kind === SyntaxKind.SingleLineCommentTrivia ||
+    kind === SyntaxKind.MultiLineCommentTrivia
+  );
+}
+
+/**
+ * Blank every `//` line comment and block comment (JSDoc included) to spaces,
+ * keeping each line break, while string, template and regex literals stay
+ * intact; a comment inside a template substitution (`${ }`) is blanked, the
+ * template's own text is not. The result has the same length and the same
+ * lines as `source`, so prose cannot satisfy or falsify a source scan and
+ * offsets and line numbers (`lineOf`) stay exact.
  */
 export function withoutComments(source: string): string {
-  let out = "";
-  let index = 0;
-  while (index < source.length) {
-    const char = source[index] as string;
-    const next = source[index + 1];
-    if (char === "/" && next === "/") {
-      while (index < source.length && source[index] !== "\n") index += 1;
-    } else if (char === "/" && next === "*") {
-      index += 2;
-      while (
-        index < source.length &&
-        !(source[index] === "*" && source[index + 1] === "/")
-      ) {
-        if (source[index] === "\n") out += "\n";
-        index += 1;
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    false,
+    ts.LanguageVariant.Standard,
+    source,
+  );
+  const parts: string[] = [];
+  /** Brace depth at which each open template substitution started. */
+  const templateDepths: number[] = [];
+  let braceDepth = 0;
+  let previous: ts.SyntaxKind | undefined;
+  let beforePrevious: ts.SyntaxKind | undefined;
+  let cursor = 0;
+  for (
+    let kind = scanner.scan();
+    kind !== SyntaxKind.EndOfFileToken;
+    kind = scanner.scan()
+  ) {
+    if (
+      (kind === SyntaxKind.SlashToken ||
+        kind === SyntaxKind.SlashEqualsToken) &&
+      slashStartsRegex(previous, beforePrevious)
+    ) {
+      kind = scanner.reScanSlashToken();
+    } else if (kind === SyntaxKind.OpenBraceToken) {
+      braceDepth += 1;
+    } else if (kind === SyntaxKind.CloseBraceToken) {
+      if (templateDepths.at(-1) === braceDepth) {
+        templateDepths.pop();
+        kind = scanner.reScanTemplateToken(false);
+      } else {
+        braceDepth -= 1;
       }
-      index += 2;
-      out += " ";
-    } else if (char === '"' || char === "'" || char === "`") {
-      out += char;
-      index += 1;
-      while (index < source.length && source[index] !== char) {
-        if (source[index] === "\\") {
-          out += source[index] as string;
-          index += 1;
-        }
-        out += source[index] ?? "";
-        index += 1;
-      }
-      out += char;
-      index += 1;
-    } else {
-      out += char;
-      index += 1;
+    }
+    if (
+      kind === SyntaxKind.TemplateHead ||
+      kind === SyntaxKind.TemplateMiddle
+    ) {
+      templateDepths.push(braceDepth);
+    }
+    const start = scanner.getTokenStart();
+    const end = scanner.getTokenEnd();
+    parts.push(source.slice(cursor, start));
+    const text = source.slice(start, end);
+    parts.push(isComment(kind) ? text.replace(/[^\n\r]/g, " ") : text);
+    cursor = end;
+    if (!isComment(kind) && !isLayoutTrivia(kind)) {
+      beforePrevious = previous;
+      previous = kind;
     }
   }
-  return out;
+  parts.push(source.slice(cursor));
+  return parts.join("");
 }
 
 /** The 1-based line of character offset `offset` in `text`. */

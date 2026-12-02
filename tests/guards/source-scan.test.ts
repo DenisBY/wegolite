@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Behaviour of the shared source-tree walker: probe skipping, vanished
- * directories and the non-vacuity of a missing scan root (todo
- * 2026-11-20-dist-check-purity-probe-race).
+ * Behaviour of the shared source scanner: comment stripping that regex and
+ * template literals cannot desynchronise (todo 2026-11-19-guard-scanner-hardening,
+ * WR-03), probe skipping, vanished directories and the non-vacuity of a
+ * missing scan root (todo 2026-11-20-dist-check-purity-probe-race).
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,10 +14,142 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  lineOf,
   listFilesUnder,
   listSrcFiles,
   readdirIfPresent,
+  withoutComments,
 } from "./source-scan.js";
+
+/** The 1-based line of the first occurrence of `marker` in `text`. */
+function lineOfMarker(text: string, marker: string): number {
+  const offset = text.indexOf(marker);
+  expect(offset).toBeGreaterThanOrEqual(0);
+  return lineOf(text, offset);
+}
+
+describe("withoutComments", () => {
+  it("should remove line and block comments and keep the code around them", () => {
+    // Arrange
+    const source = [
+      "keepBefore(); // lineCommentToken",
+      "/* blockCommentToken */ keepAfter();",
+      "/**",
+      " * docCommentToken",
+      " */",
+      "keepLast();",
+    ].join("\n");
+
+    // Act
+    const stripped = withoutComments(source);
+
+    // Assert
+    expect(stripped).not.toContain("lineCommentToken");
+    expect(stripped).not.toContain("blockCommentToken");
+    expect(stripped).not.toContain("docCommentToken");
+    expect(stripped).toContain("keepBefore();");
+    expect(stripped).toContain("keepAfter();");
+    expect(stripped).toContain("keepLast();");
+  });
+
+  it.each([
+    ["a single quote", "/'/"],
+    ["a double quote", '/"/'],
+    ["a backtick", "/`/"],
+  ])(
+    "should still see a token after a regex literal holding %s",
+    (_name, regex) => {
+      // Arrange: a quote in the regex must not open a string that a later
+      // quote closes, which would turn the URL's `//` into a comment.
+      const source = [
+        `const quote = ${regex};`,
+        "const url = 'http://example' + \"http://example\" + `http://example`; forbiddenToken();",
+        "// commentedToken",
+      ].join("\n");
+
+      // Act
+      const stripped = withoutComments(source);
+
+      // Assert
+      expect(stripped).toContain("forbiddenToken();");
+      expect(stripped).not.toContain("commentedToken");
+    },
+  );
+
+  it("should keep the code after a regex literal whose class holds a comment opener", () => {
+    // Arrange
+    const source = "const re = /[/*]/; forbiddenToken(); // commentedToken";
+
+    // Act
+    const stripped = withoutComments(source);
+
+    // Assert
+    expect(stripped).toContain("forbiddenToken();");
+    expect(stripped).not.toContain("commentedToken");
+  });
+
+  it("should keep comment-like text inside a template literal and strip comments inside its substitutions", () => {
+    // Arrange
+    const source = [
+      "const t = `text // notAComment /* alsoText */ ${value /* substitutionComment */} more`;",
+      "const nested = `a ${`b ${c /* innerComment */} // innerText`} d`; keepAfter();",
+    ].join("\n");
+
+    // Act
+    const stripped = withoutComments(source);
+
+    // Assert
+    expect(stripped).toContain("// notAComment /* alsoText */");
+    expect(stripped).toContain("// innerText");
+    expect(stripped).not.toContain("substitutionComment");
+    expect(stripped).not.toContain("innerComment");
+    expect(stripped).toContain("${value");
+    expect(stripped).toContain("keepAfter();");
+  });
+
+  it("should treat a slash after an operand as division, not as a regex", () => {
+    // Arrange
+    const source = [
+      "const r = a / b / c; // divisionComment",
+      "const s = (a) / 2 / f(x)[0]; /* parenComment */ keepAfter();",
+    ].join("\n");
+
+    // Act
+    const stripped = withoutComments(source);
+
+    // Assert
+    expect(stripped).toContain("a / b / c;");
+    expect(stripped).toContain("(a) / 2 / f(x)[0];");
+    expect(stripped).toContain("keepAfter();");
+    expect(stripped).not.toContain("divisionComment");
+    expect(stripped).not.toContain("parenComment");
+  });
+
+  it("should keep every line where it was, so line numbers stay exact", () => {
+    // Arrange
+    const source = [
+      "/* a block",
+      "   over three",
+      "   lines */ markerOne();",
+      "const q = /'/; // trailing",
+      "const t = `line ${x /* in",
+      "substitution */} tail`;",
+      "markerTwo();",
+    ].join("\n");
+
+    // Act
+    const stripped = withoutComments(source);
+
+    // Assert
+    expect(stripped.split("\n")).toHaveLength(source.split("\n").length);
+    expect(lineOfMarker(stripped, "markerOne")).toBe(
+      lineOfMarker(source, "markerOne"),
+    );
+    expect(lineOfMarker(stripped, "markerTwo")).toBe(
+      lineOfMarker(source, "markerTwo"),
+    );
+  });
+});
 
 let root = "";
 

@@ -24,3 +24,16 @@ Phase 17 Sonnet deep review, deferred items:
   probe-publisher.ts", about 120 lines.
 
 Both are test-infrastructure quality only; no production effect.
+
+## Status
+
+- WR-03: done in plan 23-01 (2026-12-02). `withoutComments` now finds comments with the TypeScript scanner
+  (`ts.createScanner`), re-scans a slash as a regex literal where an expression can start and template spans
+  after a substitution's closing brace, and blanks comments to spaces so offsets and lines stay exact. Regression
+  cases in `tests/guards/source-scan.test.ts` (a quote of each kind in a regex, `/*` in a regex class, comments
+  inside and outside template substitutions, division, line numbers). Every guard passes with the same verdict;
+  the old and new output differ in no `src/` or `tools/` file, only in test helpers where the old lexer had
+  desynchronised.
+- WR-05: still pending, for Phase 23.1. It closes with the commit that retires
+  `tests/guards/fire-decision-source.test.ts` (CBT-19 switch-on, its Key Decisions row superseded); slimming
+  the guard before then is wasted work. Move this todo to `completed/` in that commit.
