@@ -32,7 +32,7 @@ import {
 
 const FIXTURE_DIR = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
-/** The fixtures plan 23-03 commits; later plans add more. */
+/** The fixtures plans 23-03 and 23-07 commit; later plans add more. */
 const REQUIRED = [
   "core/earlier-wake",
   "core/first-wake",
@@ -41,6 +41,49 @@ const REQUIRED = [
   "core/stale-cache-handler",
   "core/walker",
   "trader/calm-dock",
+  // plan 23-07
+  ...[
+    "not-profitable-jump",
+    "jump-waits-for-escorts",
+    "jump-blocked",
+    "losing-flees-witchspace",
+    "plain-boundary-low",
+    "plain-boundary-high",
+    "courier-transit",
+    "empty-hold",
+    "smuggler-calm-dock",
+    "losing-flees",
+    "pays-off-pirates",
+    "hostile-station",
+    "caution-scan",
+    "comms-windows",
+    "repels-attacker",
+    "attacked-while-docking",
+  ].map((name) => `trader/${name}`),
+  ...[
+    "help-same-tick-low-first",
+    "help-same-tick-high-first",
+    "help-self",
+    "help-member-self",
+    "attacker-distracted",
+    "distress",
+    "shared-player-role",
+    "startup-leader-first",
+    "startup-escort-first",
+  ].map((name) => `group/${name}`),
+  ...[
+    "formation",
+    "mother-attacked",
+    "mother-attacking",
+    "mother-killed",
+    "mother-retired",
+    "escort-dock",
+    "wormhole-suggested",
+    "witchspace-entry-requested",
+    "scan-ignores-pod",
+    "offer-accepted",
+  ].map((name) => `escort/${name}`),
+  "core/player-threat",
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -104,7 +147,7 @@ export function drawSiteProblems(fixtures: readonly AiFixture[]): string[] {
 }
 
 describe("priority-AI oracle fixtures", () => {
-  it("the fixtures plan 23-03 records are committed", () => {
+  it("the fixtures plans 23-03 and 23-07 record are committed", () => {
     for (const id of REQUIRED) {
       expect(FIXTURES.map((f) => f.id)).toContain(id);
     }
@@ -215,6 +258,434 @@ describe("core/reconsider-bands", () => {
       const expected = clock + (0.1 + (10 - ship.accuracy) / 10);
       expect(wakes.map((w) => w.wakeTimeWritten)).toContain(expected);
     }
+  });
+});
+
+/** The results the scripted function `fn` returned, in trace order. */
+function results(f: AiFixture, fn: string): unknown[] {
+  return entries(f, "eval")
+    .filter((e) => e.fn === fn)
+    .map((e) => e.result);
+}
+
+describe("trader route decisions (plan 23-07, D-15)", () => {
+  it("the plain-trader boundary pair records opposite results of the >= 0 test", () => {
+    expect(
+      results(
+        fixture("trader/plain-boundary-low"),
+        "conditionCargoIsProfitableHere",
+      )[0],
+    ).toBe(false);
+    expect(
+      results(
+        fixture("trader/plain-boundary-high"),
+        "conditionCargoIsProfitableHere",
+      )[0],
+    ).toBe(true);
+    for (const id of [
+      "trader/plain-boundary-low",
+      "trader/plain-boundary-high",
+    ]) {
+      const ship = fixture(id).facts.ships[0];
+      expect(ship?.homeSystem).toBe(ship?.destinationSystem);
+    }
+  });
+
+  it("the courier in transit returns false before the hold is summed (no cached profit)", () => {
+    const f = fixture("trader/courier-transit");
+    const evals = entries(f, "eval");
+    const answers = results(f, "conditionCargoIsProfitableHere");
+    expect(answers.length).toBeGreaterThan(0);
+    expect(answers.every((r) => r === false)).toBe(true);
+    // The sum caches its answer in __ltcache; the short-circuit never does.
+    expect(
+      evals.some(
+        (e) => "oolite_conditionCargoIsProfitableHere" in e.entry.ltcache,
+      ),
+    ).toBe(false);
+  });
+
+  it("an empty hold caches false", () => {
+    const f = fixture("trader/empty-hold");
+    expect(results(f, "conditionCargoIsProfitableHere")[0]).toBe(false);
+    expect(f.facts.ships[0]?.cargoSpaceUsed).toBe(0);
+  });
+
+  it("a blocked jump delivers shipWitchspaceBlocked to the trader itself and exitSystem returns false", () => {
+    const f = fixture("trader/jump-blocked");
+    const blocked = entries(f, "event").filter(
+      (e) => e.name === "shipWitchspaceBlocked",
+    );
+    expect(blocked.length).toBe(1);
+    expect(blocked[0]?.from).toBe(blocked[0]?.to);
+    expect(
+      entries(f, "call")
+        .filter((c) => c.member === "exitSystem")
+        .map((c) => c.returned),
+    ).toEqual([false]);
+  });
+
+  it("the losing trader's argument-less exitSystem draws the destination at ShipEntityAI.m:2433 and returns true", () => {
+    const f = fixture("trader/losing-flees-witchspace");
+    const exits = entries(f, "call").filter((c) => c.member === "exitSystem");
+    expect(exits.map((c) => [c.args, c.returned])).toEqual([[[], true]]);
+    expect(entries(f, "engineDraw").map((d) => d.site)).toEqual([
+      "src/Core/Entities/ShipEntityAI.m:2433",
+    ]);
+  });
+
+  it("the outbound jumps return true and notify the group", () => {
+    for (const id of [
+      "trader/not-profitable-jump",
+      "trader/jump-waits-for-escorts",
+      "trader/courier-transit",
+    ]) {
+      const calls = entries(fixture(id), "call").map((c) => c.member);
+      expect(calls).toContain("notifyGroupOfWormhole");
+      expect(
+        entries(fixture(id), "call").find((c) => c.member === "exitSystem")
+          ?.returned,
+      ).toBe(true);
+    }
+    expect(
+      results(
+        fixture("trader/jump-waits-for-escorts"),
+        "conditionAllEscortsInFlight",
+      ),
+    ).toEqual([false, true, true]);
+  });
+});
+
+/** Swap ship ids `a` and `b` everywhere a value names a ship. */
+function swapIds(value: unknown, a: number, b: number, key = ""): unknown {
+  const swap = (n: unknown): unknown => (n === a ? b : n === b ? a : n);
+  if (Array.isArray(value)) {
+    const ids = ["defenseTargets", "escorts", "ships"].includes(key);
+    return value.map((item: unknown) =>
+      ids && typeof item === "number" ? swap(item) : swapIds(item, a, b),
+    );
+  }
+  if (typeof value === "string") {
+    return value === `#${String(a)}`
+      ? `#${String(b)}`
+      : value === `#${String(b)}`
+        ? `#${String(a)}`
+        : value;
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [
+        k,
+        ["id", "ship", "target", "aggressor", "leader"].includes(k)
+          ? swap(v)
+          : swapIds(v, a, b, k),
+      ]),
+    );
+  }
+  return value;
+}
+
+function byShip<T extends { ship: number }>(items: readonly T[]): T[] {
+  return [...items].sort((x, y) => x.ship - y.ship);
+}
+
+describe("combat, help and comms (plan 23-07, D-16, D-21, D-22)", () => {
+  it("self-delivered help: the lone requester and the grouped requester get their own helpRequestReceived", () => {
+    for (const id of ["group/help-self", "group/help-member-self"]) {
+      const self = entries(fixture(id), "event").filter(
+        (e) => e.name === "helpRequestReceived" && e.from === e.to,
+      );
+      expect(self.length).toBeGreaterThan(0);
+    }
+    // The grouped requester (#2) is reached at its enumeration position.
+    const fanOut = entries(fixture("group/help-member-self"), "event").filter(
+      (e) => e.name === "helpRequestReceived" && e.from === 2,
+    );
+    expect(fanOut.map((e) => e.to)).toEqual([1, 2, 3]);
+  });
+
+  it("the same-tick pair differs only in id order and delivers help nested in the requester's think", () => {
+    const low = fixture("group/help-same-tick-low-first");
+    const high = fixture("group/help-same-tick-high-first");
+    const swapped = swapIds(
+      {
+        facts: low.facts,
+        changes: low.changes,
+        injections: low.injections,
+        draws: low.draws,
+      },
+      1,
+      2,
+    ) as Pick<AiFixture, "facts" | "changes" | "injections" | "draws">;
+    expect({
+      ...swapped,
+      facts: {
+        ...swapped.facts,
+        ships: [...swapped.facts.ships].sort((x, y) => x.id - y.id),
+      },
+      injections: byShip(swapped.injections),
+      draws: byShip(swapped.draws),
+    }).toEqual({
+      facts: high.facts,
+      changes: high.changes,
+      injections: byShip(high.injections),
+      draws: byShip(high.draws),
+    });
+    for (const f of [low, high]) {
+      const help = entries(f, "event").filter(
+        (e) => e.name === "helpRequestReceived",
+      );
+      expect(help.length).toBe(2);
+      expect(help.every((e) => e.depth >= 1)).toBe(true);
+      const wakes = entries(f, "wake").filter((w) => w.tick === 321);
+      expect(wakes.map((w) => w.ship)).toEqual([1, 2]);
+    }
+  });
+
+  it("noteDistraction posts shipAttackerDistracted to the old target before the switch", () => {
+    const f = fixture("group/attacker-distracted");
+    const distracted = entries(f, "event").filter(
+      (e) => e.name === "shipAttackerDistracted",
+    );
+    expect(distracted.map((e) => [e.from, e.to, e.args])).toEqual([
+      [1, 2, [{ ref: "#3" }]],
+    ]);
+  });
+
+  it("repelling succeeded: the trader's own shipTargetLost first, then each escort's, and none at :3530", () => {
+    const f = fixture("trader/repels-attacker");
+    const leader = f.facts.ships.find((s) => s.id === 1);
+    expect(leader?.escorts).toEqual([2, 3]);
+    expect(leader?.group).toBeNull();
+    const walk = entries(f, "walk").find(
+      (w) => w.ship === 1 && w.behaviour === "behaviourRepelCurrentTarget",
+    );
+    const lost = entries(f, "event").filter(
+      (e) => e.name === "shipTargetLost" && e.from === 1,
+    );
+    expect(walk).toBeDefined();
+    expect(lost.map((e) => [e.to, e.args])).toEqual([
+      [1, [{ ref: "#4" }]],
+      [2, [{ ref: "#4" }]],
+      [3, [{ ref: "#4" }]],
+    ]);
+    expect(
+      entries(f, "event").filter(
+        (e) => e.name === "shipTargetLost" && e.to === 1 && e.from === 1,
+      ).length,
+    ).toBe(1);
+  });
+
+  it("an attack on a docking trader clears the station target inside the response (R2-H3)", () => {
+    const f = fixture("trader/attacked-while-docking");
+    expect(f.facts.ships.find((s) => s.id === 2)?.target).toBe(1);
+    const attackAt = f.trace.findIndex(
+      (e) => e.type === "event" && e.name === "shipBeingAttacked",
+    );
+    const attack = f.trace[attackAt];
+    const lost = f.trace
+      .slice(attackAt)
+      .find((e) => e.type === "event" && e.name === "shipTargetLost");
+    expect(attack?.type === "event" ? attack.depth : -1).toBe(0);
+    expect(
+      lost?.type === "event" ? [lost.from, lost.to, lost.args] : [],
+    ).toEqual([1, 1, [{ ref: "#100" }]]);
+    expect(lost?.type === "event" ? lost.depth : 0).toBeGreaterThan(0);
+    const response = entries(f, "eval").find(
+      (e) => e.fn === "responseComponent_standard_shipBeingAttacked",
+    );
+    expect(response?.draws).toEqual([]);
+  });
+
+  it("the distress call draws its messageTime gate at ShipEntityAI.m:693 and reaches the scanned trader", () => {
+    const f = fixture("group/distress");
+    expect(entries(f, "engineDraw").map((d) => d.site)).toEqual([
+      "src/Core/Entities/ShipEntityAI.m:693",
+    ]);
+    expect(
+      entries(f, "event")
+        .filter((e) => e.name === "distressMessageReceived")
+        .map((e) => [e.from, e.to]),
+    ).toEqual([[1, 2]]);
+  });
+
+  it("the comms windows let through priority 3, 2, 3, then 4 after 60 s of silence", () => {
+    const sent = entries(fixture("trader/comms-windows"), "comms").filter(
+      (c) => c.sent,
+    );
+    expect(sent.map((c) => c.priority)).toEqual([3, 2, 3, 4]);
+  });
+
+  it("paying off pirates dumps the demanded cargo and broadcasts the acceptance", () => {
+    const f = fixture("trader/pays-off-pirates");
+    expect(
+      entries(f, "call")
+        .filter((c) => c.member === "dumpCargo")
+        .map((c) => c.args),
+    ).toEqual([[2]]);
+    expect(
+      entries(f, "comms").find((c) => c.key === "oolite_agreeingToDumpCargo")
+        ?.sent,
+    ).toBe(true);
+  });
+
+  it("the player term enters the odds before the first shipInRoleCategory(player) and not after (R2-M6)", () => {
+    const f = fixture("core/player-threat");
+    expect(f.facts.player.score).toBeGreaterThan(0);
+    const odds = entries(f, "eval").filter(
+      (e) => e.fn === "conditionThreatOdds",
+    );
+    expect(odds.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = odds;
+    const written = (e: typeof first): unknown =>
+      e?.params.find((p) => p.key === "threat_odds")?.value;
+    expect(first?.entry.playerRole).toBeUndefined();
+    expect(second?.entry.playerRole).toBe("player-unknown");
+    // us / (them + the player term) against us / them.
+    expect(written(first)).toBeCloseTo(4.1 / (2.6 + 64 ** 0.33 / 10), 12);
+    expect(written(second)).toBeCloseTo(4.1 / 2.6, 12);
+  });
+});
+
+/** The `file:line` of each draw a ship took, in order (column dropped). */
+function drawLines(f: AiFixture, ship: number): string[] {
+  return entries(f, "draw")
+    .filter((d) => d.ship === ship)
+    .map((d) => d.site.split(":").slice(0, 2).join(":"));
+}
+
+describe("escorts, the shared player role and startup (plan 23-07)", () => {
+  it("every fixture directory present parses, and the four role directories are populated", () => {
+    const dirs = new Set(FIXTURES.map((f) => f.id.split("/")[0]));
+    for (const dir of ["core", "escort", "group", "trader"]) {
+      expect(dirs).toContain(dir);
+    }
+    expect(
+      FIXTURES.every((f) => f.fixture.inventory.missing.length === 0),
+    ).toBe(true);
+  });
+
+  it("escorts in formation escort the mother; under attack they repel, when it attacks they destroy", () => {
+    const behaviours = (id: string, ship: number): string[] =>
+      entries(fixture(id), "walk")
+        .filter((w) => w.ship === ship)
+        .map((w) => w.behaviour);
+    expect(behaviours("escort/formation", 2)[0]).toBe(
+      "behaviourEscortMothership",
+    );
+    expect(behaviours("escort/mother-attacked", 2)[0]).toBe(
+      "behaviourRepelCurrentTarget",
+    );
+    expect(behaviours("escort/mother-attacking", 2)[0]).toBe(
+      "behaviourDestroyCurrentTarget",
+    );
+    for (const id of ["escort/mother-killed", "escort/mother-retired"]) {
+      const walks = behaviours(id, 2);
+      expect(walks[0]).toBe("behaviourEscortMothership");
+      expect(walks.at(-1)).toBe("behaviourDockWithStation");
+      expect(results(fixture(id), "conditionIsEscorting").at(-1)).toBe(false);
+    }
+  });
+
+  it("dockEscorts posts escortDock 1.5 s and 4.5 s to the escorts in escort order", () => {
+    const docks = entries(fixture("escort/escort-dock"), "event").filter(
+      (e) => e.name === "escortDock",
+    );
+    expect(docks.map((e) => [e.from, e.to, e.args])).toEqual([
+      [1, 2, [1.5]],
+      [1, 3, [4.5]],
+    ]);
+  });
+
+  it("a jumping mother suggests its wormhole to each escort, which then requests entry", () => {
+    const suggested = entries(
+      fixture("escort/wormhole-suggested"),
+      "event",
+    ).filter((e) => e.name === "wormholeSuggested");
+    expect(suggested.map((e) => e.to).slice(0, 2)).toEqual([2, 3]);
+    expect(
+      results(
+        fixture("escort/witchspace-entry-requested"),
+        "conditionWitchspaceEntryRequested",
+      ),
+    ).toContain(true);
+  });
+
+  it("the unpowered scan skips the cargo pod", () => {
+    const f = fixture("escort/scan-ignores-pod");
+    const pod = f.facts.ships.find((s) => s.scanClass === "CLASS_CARGO");
+    const scans = entries(f, "param").filter(
+      (p) => p.key === "oolite_scanResults",
+    );
+    expect(pod).toBeDefined();
+    expect(scans.length).toBeGreaterThan(0);
+    for (const scan of scans) {
+      expect(scan.value).toEqual([{ ref: "#3" }]);
+    }
+  });
+
+  it("an accepted offer returns true, tells the mother and delivers escortAccepted to the offerer itself", () => {
+    const f = fixture("escort/offer-accepted");
+    expect(f.facts.ships.find((s) => s.id === 1)?.maxEscorts).toBeGreaterThan(
+      0,
+    );
+    expect(
+      entries(f, "call")
+        .filter((c) => c.member === "offerToEscort")
+        .map((c) => c.returned),
+    ).toEqual([true]);
+    const events = entries(f, "event").filter((e) =>
+      ["shipAcceptedEscort", "escortAccepted"].includes(e.name),
+    );
+    expect(events.map((e) => [e.name, e.from, e.to])).toEqual([
+      ["shipAcceptedEscort", 2, 1],
+      ["escortAccepted", 2, 2],
+    ]);
+  });
+
+  it("the leader decides the player's role once; its followers copy it without a draw (D8)", () => {
+    const f = fixture("group/shared-player-role");
+    const roles = entries(f, "intership").filter(
+      (e) => e.key === "oolite_player_role",
+    );
+    expect(roles.map((e) => [e.ship, e.value])).toEqual([
+      [1, "player-unknown"],
+      [1, "player-unknown"],
+      [2, "player-unknown"],
+      [3, "player-unknown"],
+    ]);
+    expect(drawLines(f, 1)[0]).toBe(
+      "Resources/Scripts/oolite-priorityai.js:1184",
+    );
+    for (const ship of [2, 3]) {
+      expect(drawLines(f, ship)).toEqual([
+        "Resources/Scripts/oolite-priorityai.js:578",
+      ]);
+    }
+  });
+
+  it("the startup pair differs only in id order and in the escort's playerRoleAssessment draw", () => {
+    const leaderFirst = fixture("group/startup-leader-first");
+    const escortFirst = fixture("group/startup-escort-first");
+    const swapped = swapIds(
+      { facts: leaderFirst.facts, draws: leaderFirst.draws },
+      1,
+      2,
+    ) as Pick<AiFixture, "facts" | "draws">;
+    expect({
+      facts: {
+        ...swapped.facts,
+        ships: [...swapped.facts.ships].sort((x, y) => x.id - y.id),
+      },
+      draws: byShip(swapped.draws),
+    }).toEqual({ facts: escortFirst.facts, draws: byShip(escortFirst.draws) });
+    const lib = "Resources/Scripts/oolite-priorityai.js";
+    // Leader #1 first: the escort (#2) copies the leader's role.
+    expect(drawLines(leaderFirst, 1)).toEqual([`${lib}:1184`, `${lib}:578`]);
+    expect(drawLines(leaderFirst, 2)).toEqual([`${lib}:578`]);
+    // Escort #1 first: its leader (#2) has no oolite_intership yet.
+    expect(drawLines(escortFirst, 1)).toEqual([`${lib}:1200`, `${lib}:578`]);
+    expect(drawLines(escortFirst, 2)).toEqual([`${lib}:1184`, `${lib}:578`]);
   });
 });
 

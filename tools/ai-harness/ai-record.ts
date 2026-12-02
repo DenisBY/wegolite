@@ -50,6 +50,7 @@ import {
   type Injection,
   type ShipFacts,
   type StationFacts,
+  type TraceEntry,
   type WorldFacts,
 } from "../../tests/oracles/ai/schema.js";
 import { createAiHost, type AiHost } from "./ai-host.js";
@@ -69,7 +70,8 @@ type Fn = (...args: unknown[]) => unknown;
 /** A scenario-defined function: its body and the semantics a replay re-implements. */
 export interface SyntheticFunction {
   readonly semantics: string;
-  readonly fn: Fn;
+  /** Build the body; `world` holds the stub engine's globals (`clock`, `player`). */
+  readonly make: (world: Readonly<Record<string, unknown>>) => Fn;
 }
 
 /** One recordable scenario: the world, its script and the ticks it runs. */
@@ -209,16 +211,25 @@ function bystander(id: number, overrides: Partial<ShipFacts>): ShipFacts {
   });
 }
 
-function world(ships: ShipFacts[]): WorldFacts {
+function world(
+  ships: ShipFacts[],
+  more: Partial<
+    Pick<WorldFacts, "stations" | "system" | "groups" | "roleCategories">
+  > & { playerShip?: number; score?: number } = {},
+): WorldFacts {
   return {
     ships,
-    stations: [MAIN_STATION],
-    groups: [],
+    stations: more.stations ?? [MAIN_STATION],
+    groups: more.groups ?? [],
     planet: { position: [0, 0, 400000], radius: 20000 },
     sun: { position: [0, 0, -900000], radius: 80000 },
     witchpoint: [0, 0, 0],
-    system: SYSTEM,
+    system: more.system ?? SYSTEM,
+    ...(more.roleCategories === undefined
+      ? {}
+      : { roleCategories: more.roleCategories }),
     player: {
+      ...(more.playerShip === undefined ? {} : { ship: more.playerShip }),
       roleWeights: [
         "player-unknown",
         "player-unknown",
@@ -229,7 +240,7 @@ function world(ships: ShipFacts[]): WorldFacts {
         "player-unknown",
         "player-unknown",
       ],
-      score: 0,
+      score: more.score ?? 0,
     },
   };
 }
@@ -278,6 +289,171 @@ function scenario(
   };
 }
 
+// --- route, jump and combat facts (plan 23-07) ------------------------------
+
+/**
+ * The scenarios' system with three neighbours (synthetic facts, listed by
+ * id): system 0 lies beyond any jump, so `System.infoForSystem(galaxy,
+ * null)` (system 0, `JS_ValueToInt32`) never reads as a preselected
+ * destination in range (`oolite-priorityai.js:4327-4332`); 12 and 31 are in
+ * range of a 7 ly tank.
+ */
+const ROUTE_SYSTEM: WorldFacts["system"] = {
+  ...SYSTEM,
+  neighbours: [
+    { id: 0, name: "Distant", distance: 41.2, route: null },
+    { id: 12, name: "Nearside", distance: 3.6, route: [7, 12] },
+    { id: 31, name: "Farside", distance: 5.2, route: [7, 31] },
+  ],
+};
+
+/**
+ * The main station with its mass, which the witchspace blocker test reads
+ * for every ship within scanner range (`ShipEntity.m:12498-12530`; the
+ * figure is the Coriolis mass the C comment uses).
+ */
+const MASSIVE_STATION: StationFacts = { ...MAIN_STATION, mass: 455223200 };
+
+/** Facing -z (a half turn about y), away from the station and the planet. */
+const FACING_AWAY: [number, number, number, number] = [0, 0, 1, 0];
+
+/**
+ * A trader that may jump: a mass for the wormhole and the blocker test, a
+ * collision radius for the course check, facing away from the station.
+ * Its hold is food, which an agricultural market exports (not profitable).
+ */
+function jumper(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    orientation: FACING_AWAY,
+    mass: 214737,
+    collisionRadius: 55,
+    cargoList: [{ commodity: "food", quantity: 10 }],
+    ...overrides,
+  });
+}
+
+/** A ship with no AI that only stands in the facts (an escort, a blocker). */
+function hull(id: number, overrides: Partial<ShipFacts>): ShipFacts {
+  return bystander(id, { mass: 30000, collisionRadius: 40, ...overrides });
+}
+
+/** Trader draws when the cargo is not profitable: role, first wake, destination. */
+const JUMPER_DRAWS: readonly number[] = [0.25, 0.5, 0.75];
+
+/**
+ * The `role-categories.plist` categories the trader and escort scripts ask
+ * about, copied from the pinned file (`Resources/Config/role-categories.plist`).
+ */
+const ROLE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
+  "oolite-pirate": [
+    "pirate",
+    "pirate-light-fighter",
+    "pirate-medium-fighter",
+    "pirate-heavy-fighter",
+    "pirate-light-freighter",
+    "pirate-medium-freighter",
+    "pirate-heavy-freighter",
+    "pirate-aegis-raider",
+    "pirate-interceptor",
+  ],
+  "oolite-assassin": [
+    "assassin-light",
+    "assassin-medium",
+    "assassin-heavy",
+    "assassin-player",
+  ],
+  "oolite-escort": [
+    "escort",
+    "escort-medium",
+    "escort-heavy",
+    "wingman",
+    "EQ_THARGON",
+  ],
+  "oolite-trader-dislike": [
+    "pirate",
+    "pirate-light-fighter",
+    "pirate-medium-fighter",
+    "pirate-heavy-fighter",
+    "pirate-light-freighter",
+    "pirate-medium-freighter",
+    "pirate-heavy-freighter",
+    "pirate-aegis-raider",
+    "pirate-interceptor",
+    "assassin-light",
+    "assassin-medium",
+    "assassin-heavy",
+    "assassin-player",
+    "player-unknown",
+    "rockhermit-pirate",
+  ],
+};
+
+/** Engine threat figures (`OOJSShip.m:3797-3916`) of a Cobra Mk III trader. */
+const TRADER_THREAT = { threatAssessment: { full: 4.1, quick: 2.6 } };
+/** ... of a pirate Krait. */
+const PIRATE_THREAT = { threatAssessment: { full: 3.3, quick: 2.7 } };
+/** ... of an escort (a Sidewinder). */
+const ESCORT_THREAT = { threatAssessment: { full: 3.0, quick: 2.5 } };
+
+/** A pirate with no AI, aggressive towards `target` (the scenario moves it). */
+function raider(
+  id: number,
+  target: number,
+  overrides: Partial<ShipFacts> = {},
+): ShipFacts {
+  return hull(id, {
+    primaryRole: "pirate",
+    name: "Krait",
+    position: [0, 3000, -24000],
+    bounty: 40,
+    isPirate: true,
+    hasHostileTarget: true,
+    alertCondition: 3,
+    target,
+    engine: PIRATE_THREAT,
+    ...overrides,
+  });
+}
+
+/**
+ * An escort (escort AI), 300 m off the side of the trader at the default
+ * position; its leader's facts list it among the leader's escorts.
+ */
+function escort(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "escort",
+    primaryRole: "escort",
+    name: "Sidewinder",
+    position: [300, 0, -25450],
+    maxSpeed: 370,
+    energy: 130,
+    maxEnergy: 130,
+    cargoSpaceCapacity: 0,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    engine: ESCORT_THREAT,
+    ...overrides,
+  });
+}
+
+/** A trader in combat with `attacker`, which it targets but does not yet attack. */
+function defender(
+  id: number,
+  attacker: number,
+  overrides: Partial<ShipFacts> = {},
+): ShipFacts {
+  return trader(id, {
+    alertCondition: 3,
+    target: attacker,
+    defenseTargets: [attacker],
+    aggressor: attacker,
+    engine: TRADER_THREAT,
+    ...overrides,
+  });
+}
+
 // --- the walker's synthetic functions ---------------------------------------
 
 function callOn(self: unknown, method: string, ...args: unknown[]): unknown {
@@ -293,20 +469,18 @@ function performOnShip(self: unknown, member: string): void {
   callOn(ship, member);
 }
 
+/** A synthetic function that reads no world global. */
+function pure(semantics: string, body: Fn): SyntheticFunction {
+  return { semantics, make: () => body };
+}
+
 /** The scenario-defined functions of `core/walker`, installed on the prototype. */
 const WALKER_FUNCTIONS: Readonly<Record<string, SyntheticFunction>> = {
-  conditionWalkerTrue: {
-    semantics: "returns true",
-    fn: () => true,
-  },
-  conditionWalkerFalse: {
-    semantics: "returns false",
-    fn: () => false,
-  },
-  configurationWalkerCount: {
-    semantics:
-      'setParameter("walker_count", (getParameter("walker_count") || 0) + 1)',
-    fn: function (this: unknown): void {
+  conditionWalkerTrue: pure("returns true", () => true),
+  conditionWalkerFalse: pure("returns false", () => false),
+  configurationWalkerCount: pure(
+    'setParameter("walker_count", (getParameter("walker_count") || 0) + 1)',
+    function (this: unknown): void {
       const count = callOn(this, "getParameter", "walker_count");
       callOn(
         this,
@@ -315,19 +489,16 @@ const WALKER_FUNCTIONS: Readonly<Record<string, SyntheticFunction>> = {
         (typeof count === "number" ? count : 0) + 1,
       );
     },
-  },
-  behaviourWalkerIdle: {
-    semantics: "ship.performIdle()",
-    fn: function (this: unknown): void {
-      performOnShip(this, "performIdle");
-    },
-  },
-  behaviourWalkerWrong: {
-    semantics: "ship.performTumble() (a walk that reaches it is wrong)",
-    fn: function (this: unknown): void {
+  ),
+  behaviourWalkerIdle: pure("ship.performIdle()", function (this: unknown) {
+    performOnShip(this, "performIdle");
+  }),
+  behaviourWalkerWrong: pure(
+    "ship.performTumble() (a walk that reaches it is wrong)",
+    function (this: unknown) {
       performOnShip(this, "performTumble");
     },
-  },
+  ),
 };
 
 const fn = (name: string): AiValue => ({ fn: name });
@@ -381,6 +552,119 @@ const WALKER_LIST: AiValue = [
     ],
   }),
   entry({ behaviour: fn("behaviourWalkerWrong") }),
+];
+
+/** The stub engine's `clock.adjustedSeconds`, read through `world`. */
+function clockOf(world: Readonly<Record<string, unknown>>): number {
+  const clock = world.clock;
+  return isRecord(clock) && typeof clock.adjustedSeconds === "number"
+    ? clock.adjustedSeconds
+    : Number.NaN;
+}
+
+function sendProbe(self: unknown, priority: number): void {
+  callOn(self, "communicate", "oolite_makeDistressCall", {}, priority);
+}
+
+/** What every library behaviour does first: apply the standard handlers. */
+function applyStandardHandlers(self: unknown): void {
+  const handlers: Record<string, unknown> = {};
+  callOn(self, "responsesAddStandard", handlers);
+  callOn(self, "applyHandlers", handlers);
+}
+
+/**
+ * The scenario-defined functions of `trader/comms-windows`: until 40 s the
+ * probe asks to send at priority 3 and then 2, afterwards at priority 4, so
+ * the 10 s and 60 s send and receive windows of `communicate`
+ * (`oolite-priorityai.js:339-403`) are both crossed. The key has a trader
+ * template, so a call the windows let through is sent.
+ */
+const COMMS_FUNCTIONS: Readonly<Record<string, SyntheticFunction>> = {
+  conditionCommsEarly: {
+    semantics: "clock.adjustedSeconds < 40",
+    make: (world) => () => clockOf(world) < 40,
+  },
+  behaviourCommsThreeTwo: pure(
+    'var h = {}; responsesAddStandard(h); applyHandlers(h); communicate("oolite_makeDistressCall", {}, 3); communicate("oolite_makeDistressCall", {}, 2)',
+    function (this: unknown) {
+      applyStandardHandlers(this);
+      sendProbe(this, 3);
+      sendProbe(this, 2);
+    },
+  ),
+  behaviourCommsFour: pure(
+    'var h = {}; responsesAddStandard(h); applyHandlers(h); communicate("oolite_makeDistressCall", {}, 4)',
+    function (this: unknown) {
+      applyStandardHandlers(this);
+      sendProbe(this, 4);
+    },
+  ),
+};
+
+const COMMS_LIST: AiValue = [
+  entry({
+    condition: fn("conditionCommsEarly"),
+    behaviour: fn("behaviourCommsThreeTwo"),
+    reconsider: 5,
+  }),
+  entry({ behaviour: fn("behaviourCommsFour"), reconsider: 5 }),
+];
+
+/**
+ * The scenario-defined functions of `core/player-threat` (round-2 R2-M6):
+ * the preconfiguration runs `shipInRoleCategory(player.ship, ...)`
+ * (`:1316-1322`) from the second think on, and the condition writes
+ * `oddsAssessment()` (`:1078-1167`) to a parameter, so each think records the
+ * odds with and without `threatAssessment`'s player term (`:1386-1392`).
+ */
+const PLAYER_THREAT_FUNCTIONS: Readonly<Record<string, SyntheticFunction>> = {
+  configurationThreatRoleCheck: {
+    semantics:
+      'if (getParameter("threat_thinks")) shipInRoleCategory(player.ship, "oolite-pirate"); setParameter("threat_thinks", (getParameter("threat_thinks") || 0) + 1)',
+    make: (world) =>
+      function (this: unknown): void {
+        const thinks = callOn(this, "getParameter", "threat_thinks");
+        if (typeof thinks === "number" && thinks > 0) {
+          const player = world.player;
+          callOn(
+            this,
+            "shipInRoleCategory",
+            isRecord(player) ? player.ship : undefined,
+            "oolite-pirate",
+          );
+        }
+        callOn(
+          this,
+          "setParameter",
+          "threat_thinks",
+          (typeof thinks === "number" ? thinks : 0) + 1,
+        );
+      },
+  },
+  conditionThreatOdds: pure(
+    'setParameter("threat_odds", oddsAssessment()); return false',
+    function (this: unknown): boolean {
+      callOn(
+        this,
+        "setParameter",
+        "threat_odds",
+        callOn(this, "oddsAssessment"),
+      );
+      return false;
+    },
+  ),
+  behaviourThreatIdle: pure("ship.performIdle()", function (this: unknown) {
+    performOnShip(this, "performIdle");
+  }),
+};
+
+const PLAYER_THREAT_LIST: AiValue = [
+  entry({
+    preconfiguration: fn("configurationThreatRoleCheck"),
+    condition: fn("conditionThreatOdds"),
+  }),
+  entry({ behaviour: fn("behaviourThreatIdle"), reconsider: 5 }),
 ];
 
 // --- the scenarios ----------------------------------------------------------
@@ -493,7 +777,785 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
     ],
     synthetic: WALKER_FUNCTIONS,
   }),
+  // --- plan 23-07, Task 1: route decisions, the trader flags, D-15 --------
+  scenario({
+    id: "trader/not-profitable-jump",
+    role: "trader",
+    description:
+      "A lone plain trader whose hold (food) is not profitable at an agricultural main station: the outbound jump template picks a destination in range (:4320-4344, draw), behaviourEnterWitchspace starts the 15 s countdown, and on the 20 s reconsideration exitSystem(31) returns true (no blocker; ShipEntityAI.m:2392-2449) before notifyGroupOfWormhole (:3085-3091); the ship then leaves the universe.",
+    ticks: { first: 0, last: 2500 },
+    facts: world([jumper(1)], {
+      stations: [MASSIVE_STATION],
+      system: ROUTE_SYSTEM,
+    }),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/jump-waits-for-escorts",
+    role: "trader",
+    description:
+      "The same jump with two escorts (no AI) still launching: conditionAllEscortsInFlight is false (:2452-2482), so the trader flies out without starting the countdown; the escorts are in flight from tick 600, the next reconsideration starts the countdown and the one after jumps, wormholing both escorts (ShipEntity.m:11752-11755, ShipEntityAI.m:609-633).",
+    ticks: { first: 0, last: 4900 },
+    facts: world(
+      [
+        jumper(1, { escorts: [2, 3], maxEscorts: 2 }),
+        hull(2, { position: [1000, 0, -25300], status: "STATUS_LAUNCHING" }),
+        hull(3, { position: [-1000, 0, -25500], status: "STATUS_LAUNCHING" }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    changes: [
+      { tick: 600, ship: 2, status: "STATUS_IN_FLIGHT" },
+      { tick: 600, ship: 3, status: "STATUS_IN_FLIGHT" },
+    ],
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/jump-blocked",
+    role: "trader",
+    description:
+      "The jump of trader/not-profitable-jump with a heavy hull 5 km away (0.1 x mass above the squared distance): exitSystem(31) finds the blocker (ShipEntity.m:12498-12530), delivers shipWitchspaceBlocked to the trader itself and returns false; the handler flies towards the blocker and clears the countdown (:5626-5643).",
+    ticks: { first: 0, last: 2500 },
+    facts: world(
+      [
+        jumper(1),
+        hull(2, {
+          name: "Anaconda",
+          mass: 1e9,
+          collisionRadius: 120,
+          position: [5000, 0, -24000],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/losing-flees-witchspace",
+    role: "trader",
+    description:
+      "A trader away from home at a quarter of its energy, its attacker on the scanner: conditionLosingCombat, no cargo demand, behaviourFleeCombat (:3163-3288) sets the 15 s witchspace-flee timer and, on the first reconsideration past it, calls exitSystem() with no argument; the engine picks the destination with ranrot_rand() % 2 (ShipEntityAI.m:2433) and returns true.",
+    ticks: { first: 0, last: 2500 },
+    facts: world(
+      [
+        jumper(1, {
+          homeSystem: 3,
+          destinationSystem: 3,
+          energy: 60,
+          alertCondition: 3,
+          aggressor: 2,
+          defenseTargets: [2],
+        }),
+        hull(2, {
+          primaryRole: "pirate",
+          name: "Krait",
+          scanClass: "CLASS_NEUTRAL",
+          position: [0, 3000, -24000],
+          bounty: 40,
+          isPirate: true,
+          hasHostileTarget: true,
+          alertCondition: 3,
+          target: 1,
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: [0.25, 0.5] }],
+    engineDraws: [{ ship: 1, values: [3] }],
+  }),
+  scenario({
+    id: "trader/plain-boundary-low",
+    role: "trader",
+    description:
+      "D-15 boundary, low side: a plain trader (home equal to destination) holding 11 computers (imported here, +0.24 each) and 5 food (exported, -0.55 each); the sum is -0.11, below the >= 0 test of conditionCargoIsProfitableHere (:2536-2553), so the first wake takes the outbound jump template.",
+    ticks: { first: 0, last: 72 },
+    facts: world(
+      [
+        jumper(1, {
+          cargoSpaceUsed: 16,
+          cargoList: [
+            { commodity: "computers", quantity: 11 },
+            { commodity: "food", quantity: 5 },
+          ],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/plain-boundary-high",
+    role: "trader",
+    description:
+      "D-15 boundary, high side: the same trader holding 23 computers and 10 food; the sum is 0.02, at or above the >= 0 test, so the cargo is profitable and the first wake picks a station to return to.",
+    ticks: { first: 0, last: 72 },
+    facts: world(
+      [
+        jumper(1, {
+          cargoSpaceUsed: 33,
+          cargoSpaceCapacity: 35,
+          cargoList: [
+            { commodity: "computers", quantity: 23 },
+            { commodity: "food", quantity: 10 },
+          ],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+  }),
+  scenario({
+    id: "trader/courier-transit",
+    role: "trader",
+    description:
+      "D-15 short-circuit: a courier (trader-courier, oolite_flag_noDockingUntilDestination, oolite-traderAI.js:52-59) from system 3 to system 12, in transit here; conditionCargoIsProfitableHere returns false before the hold is read (:2503-2523), and the outbound template routes to 12 (setWitchspaceRouteTo) and jumps.",
+    ticks: { first: 0, last: 2500 },
+    facts: world(
+      [
+        jumper(1, {
+          primaryRole: "trader-courier",
+          homeSystem: 3,
+          destinationSystem: 12,
+          cargoList: [{ commodity: "computers", quantity: 10 }],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: [0.25, 0.5] }],
+  }),
+  scenario({
+    id: "trader/empty-hold",
+    role: "trader",
+    description:
+      "D-15 empty hold: a plain trader with cargoSpaceUsed 0; conditionCargoIsProfitableHere caches false before any cargo is summed (:2532-2534), and the first wake takes the outbound jump template.",
+    ticks: { first: 0, last: 72 },
+    facts: world([jumper(1, { cargoSpaceUsed: 0, cargoList: [] })], {
+      stations: [MASSIVE_STATION],
+      system: ROUTE_SYSTEM,
+    }),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/smuggler-calm-dock",
+    role: "trader",
+    description:
+      "trader/calm-dock with a smuggler (trader-smuggler, oolite-traderAI.js:43-51): the comms role stays trader (no trader-smuggler personalities), the caution scan is conditionScannerContainsTraderSmugglerEnemy and oolite_flag_fleesPreemptively is set; with no threat it docks as the plain trader does.",
+    ticks: { first: 0, last: 180 },
+    facts: world([trader(1, { primaryRole: "trader-smuggler" })]),
+  }),
+  // --- plan 23-07, Task 2: combat, help, comms, D-16, D-21, D-22 ----------
+  ...helpScenarios(),
+  // --- plan 23-07, Task 3: escorts, the shared player role, startup ------
+  ...escortScenarios(),
 ];
+
+/**
+ * Task 3's scenarios. The mother is a trader (#1) with two escorts (#2, #3,
+ * escort AI) unless a scenario says otherwise; the escorts think first
+ * (0.25 s) and the mother at 0.5 s.
+ */
+function escortScenarios(): AiScenario[] {
+  const LEADER_DRAWS = [0.25, 0.5, ...Array.from({ length: 6 }, () => 0.375)];
+  const ESCORT_DRAWS = [0.25, ...Array.from({ length: 7 }, () => 0.5)];
+  const draws = (
+    ids: readonly number[],
+  ): { ship: number; values: readonly number[] }[] =>
+    ids.map((ship) => ({
+      ship,
+      values: ship === 1 ? LEADER_DRAWS : ESCORT_DRAWS,
+    }));
+  const flight = (overrides: Partial<ShipFacts> = {}): ShipFacts[] => [
+    trader(1, {
+      escorts: [2, 3],
+      maxEscorts: 2,
+      engine: TRADER_THREAT,
+      ...overrides,
+    }),
+    escort(2),
+    escort(3, { position: [-300, 0, -25550] }),
+  ];
+  const reconsiderNow = (tick: number, ship: number): Injection => ({
+    tick,
+    ship,
+    op: { kind: "reconsiderNow" },
+  });
+  /** The escorts in formation, then the mother leaves the universe at tick 200. */
+  const motherGone = (id: string, status: string, how: string): AiScenario =>
+    scenario({
+      id,
+      role: "escort",
+      description: `Two escorts in formation; at tick 200 the mother is ${how} (status ${status}): it leaves the universe, so the escort group's weak leader reads nil (OOShipGroup.m:146-157) and the dealloc removes it from its groups (ShipEntity.m:1044-1046). Woken at once, each escort finds conditionIsEscorting false (:2645-2668) and leaves the escort branch for the friendly station.`,
+      ticks: { first: 0, last: 400 },
+      facts: world(flight(), { roleCategories: ROLE_CATEGORIES }),
+      changes: [{ tick: 200, ship: 1, status }],
+      injections: [reconsiderNow(200, 2), reconsiderNow(200, 3)],
+      draws: draws([1, 2, 3]),
+    });
+  /** A leader and its escort starting on the same tick, the leader first or second. */
+  const startup = (id: string, leader: number, follower: number): AiScenario =>
+    scenario({
+      id,
+      role: "trader",
+      description: `Startup on one tick (review round 1): trader #${String(leader)} and its escort #${String(follower)} start their AIs at tick 0 in ascending id. The constructors run playerRoleAssessment (:1170-1205): a grouped leader writes its own role (:1184, after its constructor reset its oolite_intership at :52); an escort whose leader started first copies the leader's role without a draw, one whose leader has not started finds no oolite_intership and draws for itself (:1200); then each setPriorities draws its first wake (:578).`,
+      ticks: { first: 0, last: 10 },
+      facts: world(
+        [
+          trader(leader, {
+            escorts: [follower],
+            maxEscorts: 1,
+            position: [0, 0, -25400],
+          }),
+          escort(follower, { position: [300, 0, -25450] }),
+        ].sort((a, b) => a.id - b.id),
+      ),
+      draws: [leader, follower]
+        .map((ship) => ({
+          ship,
+          values: [0.25, 0.5, 0.75],
+        }))
+        .sort((a, b) => a.ship - b.ship),
+    });
+  return [
+    scenario({
+      id: "escort/formation",
+      role: "escort",
+      description:
+        "Two escorts with a calm docking trader: each escort's first think finds conditionIsEscorting (:2645-2668) and takes behaviourEscortMothership (:3130-3143): the escort handlers and performEscort.",
+      ticks: { first: 0, last: 140 },
+      facts: world(flight()),
+      draws: draws([1, 2, 3]),
+    }),
+    scenario({
+      id: "escort/mother-attacked",
+      role: "escort",
+      description:
+        "The mother fights an attacker that targets it: conditionMothershipInCombat and conditionMothershipUnderAttack (:1680-1764) select configurationAcquireDefensiveEscortTarget, which takes the mother's target, and behaviourRepelCurrentTarget.",
+      ticks: { first: 0, last: 50 },
+      facts: world([
+        ...flight({
+          alertCondition: 3,
+          hasHostileTarget: true,
+          target: 4,
+          defenseTargets: [4],
+        }),
+        raider(4, 1),
+      ]),
+      draws: draws([1, 2, 3]),
+    }),
+    scenario({
+      id: "escort/mother-attacking",
+      role: "escort",
+      description:
+        "The mother attacks a ship that does not fight back: conditionMothershipIsAttacking (:1716-1727) selects configurationAcquireOffensiveEscortTarget (the mother's target, added as a defense target) and behaviourDestroyCurrentTarget.",
+      ticks: { first: 0, last: 50 },
+      facts: world([
+        ...flight({ alertCondition: 3, hasHostileTarget: true, target: 4 }),
+        raider(4, 1, {
+          primaryRole: "trader",
+          name: "Python",
+          bounty: 0,
+          isPirate: false,
+          hasHostileTarget: false,
+          alertCondition: 1,
+          target: null,
+        }),
+      ]),
+      draws: draws([1, 2, 3]),
+    }),
+    motherGone("escort/mother-killed", "STATUS_DEAD", "killed"),
+    motherGone("escort/mother-retired", "STATUS_DOCKED", "docked (retired)"),
+    scenario({
+      id: "escort/escort-dock",
+      role: "escort",
+      description:
+        "The docking mother is granted clearance (from tick 200 the station's answer is APPROACH_COORDINATES at docking stage 2, a queue branch given as an engine answer) and reconsiders: behaviourDockWithStation releases its escorts (:2995-3004), dockEscorts (ShipEntity.m:12104-12136) takes them out of the escort group and posts escortDock with 1.5 s and 4.5 s; each escort's handler (:6081-6084) reconsiders and the escort, no longer escorting, docks itself.",
+      ticks: { first: 0, last: 400 },
+      facts: world(flight()),
+      changes: [
+        {
+          tick: 200,
+          ship: 1,
+          engine: {
+            ...TRADER_THREAT,
+            dockingInstructions: {
+              ai_message: "APPROACH_COORDINATES",
+              docking_stage: 2,
+              destination: [0, 0, 5000],
+              speed: 100,
+              range: 500,
+            },
+          },
+        },
+      ],
+      injections: [reconsiderNow(200, 1)],
+      draws: draws([1, 2, 3]),
+    }),
+    ...(
+      [
+        "escort/wormhole-suggested",
+        "escort/witchspace-entry-requested",
+      ] as const
+    ).map((id) =>
+      scenario({
+        id,
+        role: "escort",
+        description:
+          id === "escort/wormhole-suggested"
+            ? "The mother of trader/not-profitable-jump with two escorts in formation jumps: enterWormhole wormholes both escorts (ShipEntity.m:11752-11755, ShipEntityAI.m:609-633), each gets the wormhole as its target and wormholeSuggested (:5645-5659), which clears the target (a nested shipTargetLost); notifyGroupOfWormhole repeats it through the mother's group (ShipEntityAI.m:1424-1437)."
+            : "trader/not-profitable-jump's mother and escorts, run on: after the wormhole suggestion each escort's next think finds conditionWitchspaceEntryRequested (:2710-2713) and behaviourEnterWitchspace flies to the unexpired wormhole (:3016-3042).",
+        ticks: {
+          first: 0,
+          last: id === "escort/wormhole-suggested" ? 2462 : 2700,
+        },
+        facts: world(
+          [
+            jumper(1, { escorts: [2, 3], maxEscorts: 2 }),
+            escort(2, { mass: 30000, collisionRadius: 40 }),
+            escort(3, {
+              position: [-300, 0, -25550],
+              mass: 30000,
+              collisionRadius: 40,
+            }),
+          ],
+          { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+        ),
+        draws: [
+          { ship: 1, values: JUMPER_DRAWS },
+          { ship: 2, values: ESCORT_DRAWS },
+          { ship: 3, values: ESCORT_DRAWS },
+        ],
+      }),
+    ),
+    scenario({
+      id: "escort/scan-ignores-pod",
+      role: "escort",
+      description:
+        "A lone escort far from any station scans with oolite_flag_scanIgnoresUnpowered (oolite-escortAI.js:35): checkScanner(true) skips the cargo pod (ShipEntity.m:8486-8526, OOJSShip.m:3712-3716) and keeps the ship, which needs no escort (its escort group is full), so the escort heads for the station.",
+      ticks: { first: 0, last: 72 },
+      facts: world(
+        [
+          escort(1, {
+            position: [0, 0, -100000],
+            orientation: FACING_AWAY,
+            collisionRadius: 40,
+          }),
+          hull(2, {
+            primaryRole: "cargopod",
+            name: "Cargo container",
+            scanClass: "CLASS_CARGO",
+            position: [0, 500, -99800],
+          }),
+          hull(3, { position: [0, -2000, -99500] }),
+        ],
+        { roleCategories: ROLE_CATEGORIES },
+      ),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.3, 0.5] }],
+    }),
+    scenario({
+      id: "escort/offer-accepted",
+      role: "escort",
+      description:
+        "A lone escort finds a clean trader (maxEscorts 1; its lazily made escort group holds only itself, so count 1 <= 1, :2387-2402) and offers itself (behaviourOfferToEscort, :3432-3452): suggestEscortTo / acceptAsEscort (ShipEntity.m:11926-11980) puts it in the trader's escort group, posts shipAcceptedEscort to the mother and escortAccepted to the offerer itself (:11971-11972), and offerToEscort returns true.",
+      ticks: { first: 0, last: 100 },
+      facts: world(
+        [
+          trader(1, {
+            position: [0, 0, -100000],
+            maxEscorts: 1,
+            orientation: FACING_AWAY,
+            collisionRadius: 55,
+          }),
+          escort(2, { position: [0, 1000, -100300], collisionRadius: 40 }),
+        ],
+        { roleCategories: ROLE_CATEGORIES },
+      ),
+      draws: [
+        { ship: 1, values: [0.25, 0.5, 0.375, 0.375] },
+        { ship: 2, values: [0.25, 0.75, 0.3, 0.5] },
+      ],
+    }),
+    scenario({
+      id: "group/shared-player-role",
+      role: "trader",
+      description:
+        "D8 shared role: a three-trader group whose leader starts first. The leader's playerRoleAssessment (:1170-1205) draws one of the eight player-unknown weights and writes its own oolite_intership.oolite_player_role; each follower reads the leader's role and copies it into its own oolite_intership without a draw.",
+      ticks: { first: 0, last: 10 },
+      facts: world(
+        [
+          trader(1, { group: 7 }),
+          trader(2, { group: 7, position: [0, 1500, -25300] }),
+          trader(3, { group: 7, position: [0, -1500, -25500] }),
+        ],
+        { groups: [{ id: 7, name: "convoy", leader: 1, ships: [1, 2, 3] }] },
+      ),
+      draws: [1, 2, 3].map((ship) => ({ ship, values: [0.625, 0.5] })),
+    }),
+    startup("group/startup-leader-first", 1, 2),
+    startup("group/startup-escort-first", 2, 1),
+  ];
+}
+
+/**
+ * Task 2's scenarios (D-16, D-21, D-22, round-2 R2-H3 and R2-M6). Attacks
+ * are engine events (`respondToAttackFrom:becauseOf:`, `ShipEntity.m:2668-2694`)
+ * preceded by the fact changes the engine makes as the shot lands (energy,
+ * alert condition, primary aggressor).
+ */
+function helpScenarios(): AiScenario[] {
+  const attack = (tick: number, ship: number, by: number): Injection => ({
+    tick,
+    ship,
+    op: {
+      kind: "event",
+      name: "shipBeingAttacked",
+      args: [{ ref: `#${String(by)}` }],
+    },
+  });
+  /**
+   * At `tick` the engine puts `ship` into combat with `attacker` (it targets
+   * the attacker but has no hostile target yet).
+   */
+  const intoCombat = (
+    tick: number,
+    ship: number,
+    attacker: number,
+  ): FactChange => ({
+    tick,
+    ship,
+    alertCondition: 3,
+    target: attacker,
+    defenseTargets: [attacker],
+    aggressor: attacker,
+  });
+  const reconsiderIn = (
+    tick: number,
+    ship: number,
+    delta: number,
+  ): Injection => ({
+    tick,
+    ship,
+    op: { kind: "reconsiderIn", delta },
+  });
+  /** A requester and a group member in one facts group, waking on the same tick. */
+  const sameTick = (
+    id: string,
+    requester: number,
+    member: number,
+    attacker: number,
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "trader",
+      description: `D-16 same tick: requester #${String(requester)} and its group member #${String(member)} first think calm (installing their handlers); at tick 200 the requester is put into combat with an aggressive attacker (no hostile target yet) and both ask to reconsider in 1 s, so both wake at tick 321. The requester's behaviourRepelCurrentTarget calls requestHelpFromGroup before performAttack (:3534-3551): helpRequestReceived runs synchronously in every member in group order, the requester included (ShipEntityAI.m:315-345), inside the requester's think.`,
+      ticks: { first: 0, last: 340 },
+      facts: world(
+        [
+          trader(requester, { group: 5, engine: TRADER_THREAT }),
+          trader(member, {
+            group: 5,
+            position: [0, 1500, -25300],
+            engine: TRADER_THREAT,
+          }),
+          raider(attacker, requester),
+        ].sort((a, b) => a.id - b.id),
+        {
+          groups: [
+            {
+              id: 5,
+              name: "convoy",
+              leader: requester,
+              ships: [requester, member],
+            },
+          ],
+        },
+      ),
+      changes: [intoCombat(200, requester, attacker)],
+      injections: [reconsiderIn(200, 1, 1), reconsiderIn(200, 2, 1)],
+      // Equal sequences, so the starts take the same values whichever
+      // ship starts first.
+      draws: [requester, member].map((ship) => ({
+        ship,
+        values: Array.from({ length: 8 }, () => 0.5),
+      })),
+    });
+  return [
+    scenario({
+      id: "trader/losing-flees",
+      role: "trader",
+      description:
+        "A docking trader shot twice by a pirate: the first hit (energy 100 of 256, after the 10 s send window) sends the distress broadcast (engine draw at ShipEntityAI.m:693) and the priority-2 distress call, clears the station target and adds the attacker; the trader then repels it, asking its (lone) group for help. The second hit (energy 50) is a known attacker at low energy: attackLowEnergy and requestHelpFromGroup again (:5432-5440), and the next think flees.",
+      ticks: { first: 0, last: 1700 },
+      facts: world([trader(1, { engine: TRADER_THREAT }), raider(2, 1)]),
+      changes: [
+        { tick: 1300, ship: 1, energy: 100, alertCondition: 3, aggressor: 2 },
+        { tick: 1500, ship: 1, energy: 50 },
+      ],
+      injections: [attack(1300, 1, 2), attack(1500, 1, 2)],
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375] }],
+      engineDraws: [{ ship: 1, values: [0.5] }],
+    }),
+    scenario({
+      id: "trader/pays-off-pirates",
+      role: "trader",
+      description:
+        "A pirate (no AI here) writes a cargo demand of 2 into the docking trader's oolite_intership, as its behaviourRobTarget would; the trader is losing (energy 50) and the demand fits the hold, so conditionPiratesCanBePaidOff selects behaviourPayOffPirates (:3455-3464): dumpCargo(2) is called (the pod release itself is a recorded cut until Phase 24), the priority-1 acceptance is broadcast, and the trader flees.",
+      ticks: { first: 0, last: 1500 },
+      facts: world([trader(1, { engine: TRADER_THREAT }), raider(2, 1)]),
+      changes: [
+        {
+          tick: 1300,
+          ship: 1,
+          energy: 50,
+          alertCondition: 3,
+          aggressor: 2,
+          defenseTargets: [2],
+        },
+      ],
+      injections: [
+        {
+          tick: 1300,
+          ship: 1,
+          op: { kind: "intership", by: 2, key: "cargodemand", value: 2 },
+        },
+        { tick: 1300, ship: 1, op: { kind: "reconsiderNow" } },
+      ],
+    }),
+    scenario({
+      id: "trader/hostile-station",
+      role: "trader",
+      description:
+        "The nearest station is a pirate rock hermit 14.6 km away (a bounty-free trader finds it hostile, :941-984); conditionHostileStationNearby (:1909-1916) selects configurationSetDestinationToNearestStation and behaviourLeaveVicinityOfDestination.",
+      ticks: { first: 0, last: 72 },
+      facts: world([trader(1)], {
+        stations: [
+          MAIN_STATION,
+          {
+            ...MAIN_STATION,
+            id: 101,
+            name: "Rock Hermit",
+            allegiance: "pirate",
+            isMainStation: false,
+            scanClass: "CLASS_ROCK",
+            position: [0, 0, -40000],
+          },
+        ],
+      }),
+    }),
+    scenario({
+      id: "trader/caution-scan",
+      role: "trader",
+      description:
+        "A trader 100 km from the main station (no friendly station nearby) scans (checkScanner, the z-chain order) and finds a pirate (oolite-trader-dislike) after the random scan offset (:2671-2690); it targets the pirate and leaves its vicinity (:3407-3420).",
+      ticks: { first: 0, last: 72 },
+      facts: world(
+        [
+          trader(1, { position: [0, 0, -100000] }),
+          raider(2, 1, {
+            position: [0, 2000, -98000],
+            hasHostileTarget: false,
+            alertCondition: 1,
+            target: null,
+          }),
+        ],
+        { roleCategories: ROLE_CATEGORIES },
+      ),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375] }],
+    }),
+    scenario({
+      id: "trader/comms-windows",
+      role: "trader",
+      description:
+        "communicate's windows (:339-403), driven by a synthetic list installed through setPriorities at the start: until 40 s each think asks for priority 3 then 2, after that priority 4; messages are heard at 12 s and 50 s (commsMessageReceived from a bystander, noteCommsHeard). Priority 3 needs 10 s since the last send and the last heard message, priority 2 only the send, priority 4 60 s of both.",
+      ticks: { first: 0, last: 13400 },
+      facts: world([
+        trader(1),
+        bystander(2, { name: "Python", position: [0, 1500, -25300] }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.75] }],
+      injections: [
+        { tick: 0, ship: 1, op: { kind: "setPriorities", list: COMMS_LIST } },
+        {
+          tick: 1440,
+          ship: 1,
+          op: {
+            kind: "event",
+            name: "commsMessageReceived",
+            args: ["[distress-call]", { ref: "#2" }],
+          },
+        },
+        {
+          tick: 6000,
+          ship: 1,
+          op: {
+            kind: "event",
+            name: "commsMessageReceived",
+            args: ["[distress-call]", { ref: "#2" }],
+          },
+        },
+      ],
+      synthetic: COMMS_FUNCTIONS,
+    }),
+    scenario({
+      id: "trader/repels-attacker",
+      role: "trader",
+      description:
+        "A trader with two escorts (escort AI, no group id of its own, so its group is its escort group) in combat with an attacker that is no longer aggressive: behaviourRepelCurrentTarget walks the escort group, the trader first (ShipEntity.m:5991-5999, OOShipGroup.m:159-167), removing the attacker and clearing each matching target (:3517-3527); the trader's own shipTargetLost comes from :3525 inside the walk, before the escorts' events, and the :3530 clear finds no target.",
+      ticks: { first: 0, last: 72 },
+      facts: world([
+        defender(1, 4, { escorts: [2, 3], maxEscorts: 2 }),
+        escort(2, { target: 4, defenseTargets: [4], alertCondition: 3 }),
+        escort(3, {
+          target: 4,
+          defenseTargets: [4],
+          alertCondition: 3,
+          position: [-300, 0, -25550],
+        }),
+        raider(4, 1),
+      ]),
+      // The attacker stops being aggressive after the escorts' first think
+      // (which installs their handlers) and before the trader's.
+      changes: [{ tick: 40, ship: 4, hasHostileTarget: false, target: null }],
+      draws: [
+        { ship: 1, values: [0.25, 0.5] },
+        { ship: 2, values: [0.25, 0.5, 0.5, 0.5] },
+        { ship: 3, values: [0.25, 0.5, 0.5, 0.5] },
+      ],
+    }),
+    scenario({
+      id: "trader/attacked-while-docking",
+      role: "trader",
+      description:
+        "Round-2 R2-H3: a docking trader (its target the station, :2956) is attacked by a ship that targets the trader (so the friendly-fire returns at :5332-5362 and their draw at :5349 are skipped); shipBeingAttacked clears the station target (:5374-5378) and the synchronous shipTargetLost(station) runs standard_shipTargetLost's reconsiderNow (:5613-5616) inside the response.",
+      ticks: { first: 0, last: 300 },
+      facts: world([trader(1, { engine: TRADER_THREAT }), raider(2, 1)]),
+      changes: [{ tick: 140, ship: 1, alertCondition: 3, aggressor: 2 }],
+      injections: [attack(140, 1, 2)],
+      engineDraws: [{ ship: 1, values: [0.5] }],
+    }),
+    sameTick("group/help-same-tick-low-first", 1, 2, 3),
+    sameTick("group/help-same-tick-high-first", 2, 1, 3),
+    scenario({
+      id: "group/help-self",
+      role: "trader",
+      description:
+        "D-21 lone requester: a trader with no group repels an aggressive attacker; requestHelpFromGroup delivers helpRequestReceived to the requester itself (ShipEntityAI.m:324-329) before performAttack.",
+      ticks: { first: 0, last: 72 },
+      facts: world([defender(1, 2), raider(2, 1)]),
+    }),
+    scenario({
+      id: "group/help-member-self",
+      role: "trader",
+      description:
+        "D-21 grouped requester: three traders in one group think calm first; at tick 200 the second is put into combat with an aggressive attacker and reconsiders; it repels it, and requestHelpFromGroup enumerates the group, so the requester's own helpRequestReceived comes at its position between the other two (ShipEntityAI.m:332-335), and its handler asks for a wake (:5093-5107).",
+      ticks: { first: 0, last: 340 },
+      facts: world(
+        [
+          trader(1, {
+            group: 6,
+            position: [0, 1500, -25300],
+            engine: TRADER_THREAT,
+          }),
+          trader(2, { group: 6, engine: TRADER_THREAT }),
+          trader(3, {
+            group: 6,
+            position: [0, -1500, -25500],
+            engine: TRADER_THREAT,
+          }),
+          raider(4, 2),
+        ],
+        { groups: [{ id: 6, name: "convoy", leader: 1, ships: [1, 2, 3] }] },
+      ),
+      changes: [intoCombat(200, 2, 4)],
+      injections: [reconsiderIn(200, 2, 1)],
+      draws: [1, 2, 3].map((ship) => ({
+        ship,
+        values: Array.from({ length: 8 }, () => 0.5),
+      })),
+    }),
+    scenario({
+      id: "group/attacker-distracted",
+      role: "trader",
+      description:
+        "D-22 distraction: at tick 200 trader #1 is attacking #2, which is running away (not aggressive); a third ship hits #1, and shipBeingAttacked calls noteDistraction before the target switch (:5446-5452): #2's shipAttackerDistracted runs synchronously inside #1's response (:1062-1074), thanks the attacker at priority 3 (:5294-5321, inside the send window, so not sent) and asks for a wake.",
+      ticks: { first: 0, last: 280 },
+      facts: world([
+        trader(1, { engine: TRADER_THREAT }),
+        trader(2, {
+          position: [0, 3000, -25200],
+          isFleeing: true,
+          engine: TRADER_THREAT,
+        }),
+        raider(3, 1),
+      ]),
+      changes: [
+        {
+          tick: 200,
+          ship: 1,
+          alertCondition: 3,
+          hasHostileTarget: true,
+          target: 2,
+          defenseTargets: [2],
+          aggressor: 3,
+        },
+      ],
+      injections: [attack(200, 1, 3)],
+      draws: [1, 2].map((ship) => ({
+        ship,
+        values: [0.25, 0.5, ...Array.from({ length: 6 }, () => 0.375)],
+      })),
+      engineDraws: [{ ship: 1, values: [0.5] }],
+    }),
+    scenario({
+      id: "group/distress",
+      role: "trader",
+      description:
+        "A trader hit by a pirate broadcasts a distress call (broadcastDistressMessageWithDumping:NO, ShipEntityAI.m:681-743): the messageTime > 2 * randf() gate draws at :693, and every scanned ship gets distressMessageReceived (a second trader, which does not listen for distress calls).",
+      ticks: { first: 0, last: 200 },
+      facts: world([
+        trader(1, { engine: TRADER_THREAT }),
+        trader(2, { position: [0, 2500, -25200] }),
+        raider(3, 1),
+      ]),
+      changes: [
+        { tick: 130, ship: 1, alertCondition: 3, aggressor: 3, energy: 200 },
+      ],
+      injections: [attack(130, 1, 3)],
+      draws: [
+        { ship: 1, values: [0.25, 0.5, 0.375] },
+        { ship: 2, values: [0.25, 0.9, 0.375] },
+      ],
+      engineDraws: [{ ship: 1, values: [0.7] }],
+    }),
+    scenario({
+      id: "core/player-threat",
+      role: "trader",
+      description:
+        "Round-2 R2-M6: a synthetic list (installed as core/walker's is) whose condition writes oddsAssessment() to a parameter, for a trader whose target is the player's ship (alert below 3, the player's alert below 3, score 64). The first think evaluates it before any shipInRoleCategory(player.ship), so playerRole is undefined after the constructor (:63) and threatAssessment adds the player term (:1386-1392); from the second think the preconfiguration calls shipInRoleCategory(player.ship, ...) (:1316-1322), playerRole becomes player-unknown and the term is gone.",
+      ticks: { first: 0, last: 700 },
+      facts: world(
+        [
+          trader(1, { target: 2, engine: TRADER_THREAT }),
+          hull(2, {
+            primaryRole: "player",
+            name: "Cobra Mark III",
+            position: [0, 2000, -24000],
+            alertCondition: 1,
+            engine: { threatAssessment: { full: 4.4, quick: 2.6 } },
+          }),
+        ],
+        { playerShip: 2, score: 64, roleCategories: ROLE_CATEGORIES },
+      ),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.75] }],
+      injections: [
+        {
+          tick: 0,
+          ship: 1,
+          op: { kind: "setPriorities", list: PLAYER_THREAT_LIST },
+        },
+      ],
+      synthetic: PLAYER_THREAT_FUNCTIONS,
+    }),
+  ];
+}
 
 // --- recording --------------------------------------------------------------
 
@@ -573,6 +1635,15 @@ function runInjection(
         op.args.map((arg) => materialise(host, arg, method)),
       );
       return;
+    case "intership":
+      host.writeIntership(
+        ship,
+        op,
+        op.by,
+        op.key,
+        materialise(host, op.value, method),
+      );
+      return;
     default: {
       const exhaustive: never = op;
       throw new Error(`unknown injection ${String(exhaustive)}`);
@@ -580,11 +1651,23 @@ function runInjection(
   }
 }
 
-/** Record one scenario from the pinned tree at `oolitesrc` and validate it. */
-export function recordAiScenario(
+/** What one run of a scenario produced, before any validation. */
+export interface AiRun {
+  readonly trace: readonly TraceEntry[];
+  readonly missing: readonly string[];
+  readonly logs: readonly string[];
+  readonly scripts: ReturnType<typeof readPinnedAiScripts>;
+}
+
+/**
+ * Run one scenario from the pinned tree at `oolitesrc` and return the raw
+ * trace and the unanswered reads, without refusing (the CLI's `--probe` uses
+ * it while a scenario is written; {@link recordAiScenario} refuses).
+ */
+export function runAiScenario(
   oolitesrc: string,
   definition: AiScenario,
-): AiFixture {
+): AiRun {
   const scripts = readPinnedAiScripts(oolitesrc);
   const host = createAiHost({
     facts: definition.facts,
@@ -607,7 +1690,7 @@ export function recordAiScenario(
   callInContext(library, "this.startUp()");
   const synthetic: Record<string, Fn> = {};
   for (const [name, item] of Object.entries(definition.synthetic)) {
-    synthetic[name] = item.fn;
+    synthetic[name] = item.make(host.globals);
   }
   host.installLibrary(library.global, synthetic);
 
@@ -670,7 +1753,29 @@ export function recordAiScenario(
     }
   }
 
-  const missing = [...host.missing].sort();
+  return {
+    trace: host.trace,
+    missing: [...host.missing].sort(),
+    logs: host.logs,
+    scripts,
+  };
+}
+
+/** Record one scenario from the pinned tree at `oolitesrc` and validate it. */
+export function recordAiScenario(
+  oolitesrc: string,
+  definition: AiScenario,
+): AiFixture {
+  const { trace, missing, scripts } = runAiScenario(oolitesrc, definition);
+  const pinned = (
+    file: string,
+  ): NonNullable<ReturnType<typeof scripts.get>> => {
+    const script = scripts.get(file);
+    if (script === undefined) {
+      throw new Error(`${file} was not read`);
+    }
+    return script;
+  };
   if (missing.length > 0) {
     throw new Error(
       `${definition.id}: the stub engine could not answer ${missing.join(", ")}`,
@@ -702,7 +1807,7 @@ export function recordAiScenario(
     startTicks: definition.startTicks,
     draws: definition.draws,
     engineDraws: definition.engineDraws,
-    trace: host.trace,
+    trace,
     inventory: { missing },
   };
   // Through JSON first, so the validated value is exactly what the file holds.
@@ -782,6 +1887,19 @@ function main(args: readonly string[]): void {
   const oolitesrc = process.env.OOLITE_SRC ?? "";
   if (oolitesrc === "") {
     throw new Error("OOLITE_SRC must name a tree built from Oolite 7437f22");
+  }
+  const probe = argument(args, "--probe");
+  if (probe !== undefined) {
+    // Authoring aid: the raw trace and the unanswered reads, nothing written.
+    const run = runAiScenario(oolitesrc, scenarioById(probe));
+    for (const item of run.trace) {
+      process.stdout.write(`${stableJson(item)}\n`);
+    }
+    process.stdout.write(`missing: ${run.missing.join(", ") || "(none)"}\n`);
+    for (const line of run.logs) {
+      process.stdout.write(`log: ${line}\n`);
+    }
+    return;
   }
   const out = argument(args, "--out");
   if (out === undefined) {

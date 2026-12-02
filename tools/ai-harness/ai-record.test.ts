@@ -333,9 +333,211 @@ describe("ai-host: shared leader group (round-5 R5-M1)", () => {
   });
 });
 
+describe("ai-host: scanner, witchspace exit (plan 23-07)", () => {
+  it("checkScanner walks the z-chain: lower z nearest first, then higher z, inside the range", () => {
+    const host = hostOf([
+      ship(1, { position: [0, 0, 0] }),
+      ship(2, { position: [0, 100, -500] }),
+      ship(3, { position: [0, 100, -200] }),
+      ship(4, { position: [0, 100, 300] }),
+      ship(5, { position: [30000, 0, 100] }),
+      ship(6, { position: [0, 0, 26000] }),
+    ]);
+    const check = host.entity(1).checkScanner as (p?: boolean) => unknown[];
+    expect(host.withShip(1, () => check())).toEqual([
+      host.entity(3),
+      host.entity(2),
+      host.entity(4),
+    ]);
+  });
+
+  it("the unpowered scan skips cargo; the plain scan skips invalid targets", () => {
+    const host = hostOf([
+      ship(1, { position: [0, 0, 0] }),
+      ship(2, { position: [0, 0, 100], scanClass: "CLASS_CARGO" }),
+      ship(3, { position: [0, 0, 200], status: "STATUS_DOCKED" }),
+    ]);
+    const check = host.entity(1).checkScanner as (p?: boolean) => unknown[];
+    expect(host.withShip(1, () => check(true))).toEqual([host.entity(3)]);
+    expect(host.withShip(1, () => check(false))).toEqual([host.entity(2)]);
+  });
+
+  const jumpFacts = (blockerMass: number): AiHost => {
+    const host = createAiHost({
+      facts: {
+        ships: [
+          ship(1, {
+            position: [0, 0, 0],
+            hasHyperspaceMotor: true,
+            fuel: 7,
+            mass: 100000,
+          }),
+          ship(2, { role: "none", position: [0, 3000, 0], mass: blockerMass }),
+        ],
+        stations: [],
+        groups: [],
+        planet: null,
+        sun: null,
+        witchpoint: [0, 0, 0],
+        system: {
+          id: 7,
+          government: 0,
+          economy: 0,
+          isInterstellarSpace: false,
+          neighbours: [
+            { id: 3, name: "In range", distance: 6, route: null },
+            { id: 9, name: "Too far", distance: 7.5, route: null },
+          ],
+        },
+        player: {
+          roleWeights: Array.from(
+            { length: 8 },
+            () => "player-unknown" as const,
+          ),
+          score: 0,
+        },
+      },
+      draws: new Map(),
+      engineDraws: new Map(),
+    });
+    return host;
+  };
+
+  it("a blocker within 0.1 x mass of the squared distance blocks: the caller gets shipWitchspaceBlocked and false", () => {
+    const host = jumpFacts(1e8);
+    const received: unknown[] = [];
+    host.bind(1, {
+      global: { shipWitchspaceBlocked: () => undefined },
+      start: () => undefined,
+      wake: () => undefined,
+      invoke: (name, args) => {
+        received.push([name, args[0]]);
+      },
+    });
+    const exit = host.entity(1).exitSystem as (id?: number) => unknown;
+    expect(host.withShip(1, () => exit(3))).toBe(false);
+    expect(received).toEqual([["shipWitchspaceBlocked", host.entity(2)]]);
+    expect(host.entity(1).status).toBe("STATUS_IN_FLIGHT");
+  });
+
+  it("an unblocked jump to a listed destination in range leaves the universe; one beyond the tank returns false", () => {
+    const host = jumpFacts(1000);
+    const exit = host.entity(1).exitSystem as (id?: number) => unknown;
+    expect(host.withShip(1, () => exit(9))).toBe(false);
+    expect(host.withShip(1, () => exit(3))).toBe(true);
+    expect(host.entity(1).status).toBe("STATUS_ENTERING_WITCHSPACE");
+    expect(host.entity(1).fuel).toBe(1);
+    expect((host.entity(1).target as Record<string, unknown>).isWormhole).toBe(
+      true,
+    );
+  });
+});
+
+describe("ai-host: cross-ship handler call (plan 23-07, D-22)", () => {
+  it("another ship's direct call of a handler runs inside the caller as a nested event", () => {
+    const host = hostOf([ship(1), ship(2)]);
+    const seen: unknown[] = [];
+    host.bind(2, {
+      global: {
+        shipAttackerDistracted: (whom: unknown): void => {
+          seen.push(whom);
+        },
+      },
+      start: () => undefined,
+      wake: () => undefined,
+      invoke: () => undefined,
+    });
+    const script = host.entity(2).AIScript as Record<string, unknown>;
+    host.withShip(1, () => {
+      const handler = script.shipAttackerDistracted as (w: unknown) => void;
+      handler(host.entity(1));
+    });
+    expect(seen).toEqual([host.entity(1)]);
+    expect(host.trace.filter((e) => e.type === "event")).toEqual([
+      {
+        type: "event",
+        from: 1,
+        to: 2,
+        name: "shipAttackerDistracted",
+        args: [{ ref: "#1" }],
+        depth: 1,
+      },
+    ]);
+  });
+});
+
+describe("ai-host: escorts (plan 23-07)", () => {
+  const categories = { "oolite-escort": ["escort"] };
+  const escortHost = (maxEscorts: number): AiHost =>
+    createAiHost({
+      facts: {
+        ships: [
+          ship(1, { maxEscorts }),
+          ship(2, { primaryRole: "escort" }),
+          ship(3, { primaryRole: "escort" }),
+        ],
+        stations: [],
+        groups: [],
+        planet: null,
+        sun: null,
+        witchpoint: [0, 0, 0],
+        system: {
+          id: 0,
+          government: 0,
+          economy: 0,
+          isInterstellarSpace: false,
+          neighbours: [],
+        },
+        player: {
+          roleWeights: Array.from(
+            { length: 8 },
+            () => "player-unknown" as const,
+          ),
+          score: 0,
+        },
+        roleCategories: categories,
+      },
+      draws: new Map(),
+      engineDraws: new Map(),
+    });
+
+  it("offerToEscort is accepted up to maxEscorts and joins the mother's escort group", () => {
+    const host = escortHost(1);
+    const offer = (id: number): unknown =>
+      host.withShip(id, () =>
+        (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+          host.entity(1),
+        ),
+      );
+    expect(offer(2)).toBe(true);
+    expect(offer(3)).toBe(false);
+    const group = host.entity(1).escortGroup as Record<string, unknown>;
+    expect(group.ships).toEqual([host.entity(1), host.entity(2)]);
+    expect(host.entity(2).group).toBe(group);
+    expect(host.entity(1).group).toBe(group);
+  });
+
+  it("a killed mother leaves its escort group: the leader reads null", () => {
+    const host = escortHost(2);
+    for (const id of [2, 3]) {
+      host.withShip(id, () =>
+        (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+          host.entity(1),
+        ),
+      );
+    }
+    const group = host.entity(2).group as Record<string, unknown>;
+    host.applyChange({ tick: 1, ship: 1, status: "STATUS_DEAD" });
+    expect(group.leader).toBeNull();
+    expect(group.ships).toEqual([host.entity(3), host.entity(2)]);
+  });
+});
+
 describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {
   it("every scenario has a committed fixture and nothing else is committed", () => {
-    expect(committedFixtureIds()).toEqual(AI_SCENARIOS.map((s) => s.id).sort());
+    expect(committedFixtureIds().sort()).toEqual(
+      AI_SCENARIOS.map((s) => s.id).sort(),
+    );
   });
 
   it.each(AI_SCENARIOS.map((s) => s.id))("%s reruns byte for byte", (id) => {

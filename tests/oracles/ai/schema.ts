@@ -137,11 +137,38 @@ export const CargoSchema = z
   })
   .strict();
 
-/** The engine answers the stub cannot derive, per ship (absent: unmodelled). */
+/**
+ * The engine answers the stub cannot derive, per ship (absent: unmodelled).
+ * `exitSystem` is derived from the facts (`ShipEntityAI.m:2392-2449`, plan
+ * 23-07) and has no answer here.
+ */
 export const EngineAnswersSchema = z
   .object({
-    exitSystem: z.boolean().optional(),
-    offerToEscort: z.boolean().optional(),
+    /**
+     * The station's answer to this ship's next docking request, for the
+     * queue branches of `dockingInstructionsForShip:` (`DockEntity.m:212-380`)
+     * the stub does not derive; absent, only the far-away `APPROACH` answer
+     * is derived. (`offerToEscort` is derived from the facts, plan 23-07.)
+     */
+    dockingInstructions: z
+      .object({
+        ai_message: z.string().min(1),
+        docking_stage: z.number().int(),
+        destination: Vec,
+        speed: z.number(),
+        range: z.number(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * `ship.threatAssessment(full)` (`OOJSShip.m:3797-3916`): the engine's
+     * figure from the ship's speed, energy, missiles, turrets, lasers and
+     * equipment, given per ship for `full` true and false.
+     */
+    threatAssessment: z
+      .object({ full: z.number(), quick: z.number() })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -190,6 +217,16 @@ export const ShipFactsSchema = z
     defenseTargets: z.array(ShipId),
     aggressor: ShipId.nullable(),
     engine: EngineAnswersSchema,
+    /**
+     * Optional facts a scenario gives only when Oolite's code reads them
+     * (plan 23-07); an absent one that is read lands in `missing`.
+     * `orientation` is `[w, x, y, z]` (the `vector*` reads); `mass` is in kg
+     * (the witchspace blocker test, `ShipEntity.m:12498-12530`, and the
+     * wormhole's mass, `WormholeEntity.m:283-289`).
+     */
+    orientation: Quaternion.optional(),
+    collisionRadius: z.number().positive().optional(),
+    mass: z.number().positive().optional(),
   })
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;
@@ -223,6 +260,8 @@ export const StationFactsSchema = z
         })
         .strict(),
     ),
+    /** kg; read by the witchspace blocker test (absent: unmodelled). */
+    mass: z.number().positive().optional(),
   })
   .strict();
 export type StationFacts = z.infer<typeof StationFactsSchema>;
@@ -273,8 +312,16 @@ export const WorldFactsSchema = z
       .object({
         roleWeights: z.array(z.literal("player-unknown")).length(8),
         score: z.number().int().nonnegative(),
+        /** The player's ship among `ships` (`isPlayer`), when it is in space. */
+        ship: ShipId.optional(),
       })
       .strict(),
+    /**
+     * The `role-categories.plist` categories the scenario's scripts ask
+     * `Ship.roleIsInCategory` about (copied from the pinned file); a
+     * category not listed is unmodelled.
+     */
+    roleCategories: z.record(z.string(), z.array(z.string())).optional(),
   })
   .strict();
 export type WorldFacts = z.infer<typeof WorldFactsSchema>;
@@ -302,6 +349,19 @@ export const InjectionOpSchema = z.discriminatedUnion("kind", [
       kind: z.literal("event"),
       name: z.string().regex(/^[A-Za-z]+$/),
       args: z.array(AiValueSchema),
+    })
+    .strict(),
+  /**
+   * A write into the ship's `oolite_intership` by another ship's AI (`by`),
+   * such as a pirate's cargo demand (`oolite-priorityai.js:3680-3690`),
+   * whose AI the scenario does not run.
+   */
+  z
+    .object({
+      kind: z.literal("intership"),
+      by: ShipId,
+      key: z.string().regex(/^[A-Za-z_]+$/),
+      value: AiValueSchema,
     })
     .strict(),
 ]);
