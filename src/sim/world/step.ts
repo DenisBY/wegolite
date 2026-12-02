@@ -179,7 +179,7 @@ export function stepWorld(
     const module = aiModuleFor(registry, ai.aiKey);
     if (module === undefined) continue;
     const watermark = world.aiQueue.length;
-    invoke(world, entity, getView(), tick, events, "think", (ctx) =>
+    invoke(world, entity, module, getView(), tick, events, "think", (ctx) =>
       module.think(ctx),
     );
     if (module.drainAfterThink === true) {
@@ -338,10 +338,21 @@ function repairWorldFields(world: World): void {
  * with the entity id and `site`; the caught value is never read, stored or
  * formatted, and `entity.repairs` is not touched. The stream is written back on
  * both paths, so the draws the module made before it threw are kept.
+ *
+ * Inline self-delivery (Phase 23 D-21): when `module` declares
+ * `drainAfterThink` and handles events, `invoke` installs `world.aiInline` for
+ * the call, holding the entity id and a closure that runs `module.onEvent` on
+ * this same `ctx` (the same params, the same random stream), and restores the
+ * previous sink after it, also when the call throws. `postAiEvent` hands an
+ * event addressed to the entity to that closure, so the handler runs inside
+ * the caller and never through a nested `invoke`. A throw inside an inline
+ * handler is the caller's fault: it propagates to this one containment point,
+ * which faults the entity with the caller's `site`.
  */
 function invoke(
   world: World,
   entity: Entity,
+  module: AiModule,
   view: WorldView,
   tick: number,
   events: SimEvent[],
@@ -359,11 +370,24 @@ function invoke(
     ai: entity.ai,
     random: () => rngNext(stream),
   };
+  const onEvent = module.onEvent;
+  const previous = world.aiInline;
+  if (module.drainAfterThink === true && onEvent !== undefined) {
+    world.aiInline = {
+      actor: entity.id,
+      deliver: (event) => {
+        onEvent(ctx, event);
+      },
+      depth: 0,
+    };
+  }
   try {
     call(ctx);
   } catch {
     entity.ai = null;
     events.push({ kind: "aiFaulted", id: entity.id, site });
+  } finally {
+    world.aiInline = previous;
   }
   entity.rng.ai = stream.s;
 }
@@ -489,9 +513,10 @@ function deliverAiEvent(
 ): void {
   const target = world.store.get(event.to);
   if (target === undefined || target.ai === null) return;
-  const onEvent = aiModuleFor(registry, target.ai.aiKey)?.onEvent;
-  if (onEvent === undefined) return;
-  invoke(world, target, getView(), tick, events, "event", (ctx) =>
+  const module = aiModuleFor(registry, target.ai.aiKey);
+  const onEvent = module?.onEvent;
+  if (module === undefined || onEvent === undefined) return;
+  invoke(world, target, module, getView(), tick, events, "event", (ctx) =>
     onEvent(ctx, event),
   );
 }

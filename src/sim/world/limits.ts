@@ -390,3 +390,14 @@ export const MAX_KILL_TALLY = MAX_UINT32;
  *   to `MAX_AI_EVENT_PASSES` passes each.
  */
 export const MAX_AI_EVENTS_PER_TICK = 16384;
+
+/**
+ * The deepest inline self-delivery (Phase 23 D-21): an event a running
+ * `drainAfterThink` module addresses to its own ship is delivered inline, at
+ * the post, on the caller's context, while fewer than this many inline
+ * deliveries of that ship are running. At 1, an inline handler's own self
+ * events go to the queue, and the per-think drain delivers them after the
+ * think. Every inline delivery also spends one unit of
+ * `MAX_AI_EVENTS_PER_TICK`.
+ */
+export const MAX_AI_INLINE_DEPTH = 1;

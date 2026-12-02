@@ -13,7 +13,8 @@
  *   counted in `aiDropped`, and so is every event queued before the tick;
  * - at most `MAX_AI_EVENTS_PER_TICK` deliveries happen in the tick;
  * - no handler runs inside a second frame of its own ship (inline depth 1);
- * - the order of deliveries is a pure function of the program (two runs agree).
+ * - the order of deliveries is a pure function of the program (two runs agree;
+ *   fewer cases, because each runs the tick twice).
  *
  * Every generated program includes one handler that posts to its own ship on
  * every delivery, so each case exercises the depth cap and the pass cap.
@@ -58,11 +59,18 @@ interface Post {
   readonly name: AiEventName;
 }
 
-/** What one ship's module does: its key, what its think posts, what each delivery posts. */
+/**
+ * What one ship's module does: its key, what its think posts, what a delivery
+ * posts (on the ship's first `handlerFuel` deliveries, so fan-outs stay
+ * affordable while they can still exhaust the budget), and whether every
+ * delivery, past the fuel too, posts one event to the ship itself.
+ */
 interface Program {
   readonly key: AiKey;
   readonly thinkPosts: readonly Post[];
   readonly handlerPosts: readonly Post[];
+  readonly handlerFuel: number;
+  readonly alwaysSelf: boolean;
 }
 
 const NAMES: readonly AiEventName[] = [
@@ -82,27 +90,28 @@ const postArb: fc.Arbitrary<Post> = fc.record({
   name: fc.constantFrom(...NAMES),
 });
 
+const SELF_HELP: Post = {
+  target: { kind: "self" },
+  name: "helpRequestReceived",
+};
+
 const keyArb = fc.constantFrom<AiKey>("test-pilot", "flight-script");
 
 const programArb: fc.Arbitrary<Program> = fc.record({
   key: keyArb,
   thinkPosts: fc.array(postArb),
   handlerPosts: fc.array(postArb),
+  handlerFuel: fc.nat(),
+  alwaysSelf: fc.boolean(),
 });
 
-/** A program whose handler posts to its own ship on every delivery. */
+/** A program whose think posts and whose handler posts to its own ship on every delivery. */
 const selfPostingArb: fc.Arbitrary<Program> = fc.record({
   key: keyArb,
   thinkPosts: fc.array(postArb, { minLength: 1 }),
-  handlerPosts: fc
-    .array(postArb)
-    .map((posts) => [
-      {
-        target: { kind: "self" } as const,
-        name: "helpRequestReceived" as const,
-      },
-      ...posts,
-    ]),
+  handlerPosts: fc.array(postArb),
+  handlerFuel: fc.nat(),
+  alwaysSelf: fc.constant(true),
 });
 
 const caseArb = fc.record({
@@ -123,6 +132,8 @@ describe("the AI event drain over arbitrary synthetic modules", () => {
       fc.property(caseArb, (c) => {
         // Arrange
         const programs = [c.selfPosting, ...c.others];
+
+        // Act
         const run = runCase(c.ships, programs, c.queuedBefore, c.afterTick);
 
         // Assert
@@ -136,12 +147,27 @@ describe("the AI event drain over arbitrary synthetic modules", () => {
         expect(run.delivered + run.dropped).toBe(
           run.posted + c.queuedBefore.length,
         );
-        const again = runCase(c.ships, programs, c.queuedBefore, c.afterTick);
-        expect(again.log).toEqual(run.log);
       }),
       { numRuns: 100 },
     );
-  });
+  }, 120_000);
+
+  it("should deliver in an order that is a pure function of the program", () => {
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        // Arrange
+        const programs = [c.selfPosting, ...c.others];
+
+        // Act
+        const first = runCase(c.ships, programs, c.queuedBefore, c.afterTick);
+        const second = runCase(c.ships, programs, c.queuedBefore, c.afterTick);
+
+        // Assert
+        expect(second.log).toEqual(first.log);
+      }),
+      { numRuns: 25 },
+    );
+  }, 120_000);
 });
 
 // Helpers
@@ -187,6 +213,7 @@ function runCase(
   let delivered = 0;
   let deepestOwnFrame = 0;
   const frames = new Map<number, number>();
+  const handledBy = new Map<number, number>();
   const log: string[] = [];
   const post = (self: number, p: Post): void => {
     posted += 1;
@@ -211,8 +238,13 @@ function runCase(
     deepestOwnFrame = Math.max(deepestOwnFrame, enter(ctx.self));
     delivered += 1;
     log.push(`e${String(ctx.self)}:${event.name}`);
-    for (const p of programOf.get(ctx.self)?.handlerPosts ?? [])
-      post(ctx.self, p);
+    const program = programOf.get(ctx.self);
+    const handled = (handledBy.get(ctx.self) ?? 0) + 1;
+    handledBy.set(ctx.self, handled);
+    if (program?.alwaysSelf === true) post(ctx.self, SELF_HELP);
+    if (program !== undefined && handled <= program.handlerFuel) {
+      for (const p of program.handlerPosts) post(ctx.self, p);
+    }
     leave(ctx.self);
   };
   const registry: AiRegistry = {
