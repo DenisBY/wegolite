@@ -108,6 +108,29 @@ describe("expandComms", () => {
     expect(text).toBe("Ouse bless you, Ouse!");
   });
 
+  // Review finding F5: `OldRandomDigrams` masks each draw with `& 0x3e`
+  // (`OOStringExpander.m:1144`), an even offset 0 to 62, so only the first 32
+  // pairs (64 characters) of a longer table are ever used.
+  it("should take %R's digrams from the first 32 pairs of the table only", () => {
+    // Arrange: 33 pairs; pair 31 is "ZZ", pair 32 "QQ". One digram, the
+    // highest draw.
+    const digrams = `${"AB".repeat(31)}ZZQQ`;
+    const expansion = expansionOf(
+      {
+        entries: [{ key: "thanks", value: "%R!" }],
+        variables: ["%R"],
+        digrams,
+      },
+      sequence([0, 0.999]),
+    );
+
+    // Act
+    const text = expandComms("thanks", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Zz!");
+  });
+
   it("should keep a token it cannot resolve as written", () => {
     // Arrange
     const expansion = expansionOf({

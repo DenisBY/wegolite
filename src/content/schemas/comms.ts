@@ -61,7 +61,11 @@ export const MAX_COMMS_DESCRIPTION_INDEX = 35;
 /** A description key: letters, digits, `_` and `-`, starting alphanumeric. */
 export const COMMS_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/** The longest `digrams` string accepted; the stock table has 64 characters. */
+/**
+ * The longest `digrams` string accepted. The stock table has 88 characters
+ * (44 pairs, `descriptions.plist`); `%R` reads only its first 64
+ * (`OldRandomDigrams`' `& 0x3e`, `OOStringExpander.m:1144`).
+ */
 export const MAX_COMMS_DIGRAMS_LENGTH = 256;
 
 /** A variable: a bracketed name (no nested brackets) or a `%` code letter. */

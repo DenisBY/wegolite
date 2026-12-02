@@ -19,7 +19,8 @@
  *   `system_description` (`ExpandDigitKey`), expanded again.
  * - `%H`: the current system's name; `%%`, `%[` and `%]`: the character.
  * - `%R`: after everything else, every `%R` of the result becomes one random
- *   name of one to four digrams (`ExpandPercentR`, `OldRandomDigrams`).
+ *   name of one to four digrams from the table's first 64 characters
+ *   (`ExpandPercentR`, `OldRandomDigrams`).
  *
  * A token that resolves to nothing (an unknown key or percent code) is kept as
  * written. Expansion stops descending at Oolite's recursion limit of 32, so a
@@ -55,11 +56,18 @@ function pick(random: () => number, values: readonly string[]): string {
 }
 
 /**
+ * The digram pairs `OldRandomDigrams` can reach: its offset is
+ * `gen_rnd_number() & 0x3e` (`OOStringExpander.m:1144`), an even number 0 to
+ * 62, so only the first 32 pairs (64 characters) of the table are used.
+ */
+const OLD_DIGRAM_PAIRS = 32;
+
+/**
  * Oolite's `OldRandomDigrams` with the UI-side generator: one to four digrams
- * of the table, capitalised (`capitalizedString`).
+ * of the table's first 32 pairs, capitalised (`capitalizedString`).
  */
 function randomName(digrams: string, random: () => number): string {
-  const pairs = Math.floor(digrams.length / 2);
+  const pairs = Math.min(OLD_DIGRAM_PAIRS, Math.floor(digrams.length / 2));
   if (pairs === 0) return "";
   const count = pickIndex(random, 4) + 1;
   let name = "";
