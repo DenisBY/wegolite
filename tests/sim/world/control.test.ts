@@ -9,6 +9,24 @@
 
 import { describe, expect, it } from "vitest";
 
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import {
+  addDefenseTarget,
+  cargoDemand,
+  commsPersonality,
+  commsRole,
+  defenseTargets,
+  playerRole,
+  primaryAggressor,
+  setCargoDemand,
+  setPrimaryAggressor,
+  writeConstructorState,
+} from "../../../src/sim/ai/priority/state.js";
+import type {
+  AiComponent,
+  AiContext,
+  AiEvent,
+} from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { steerShip } from "../../../src/sim/npc/dispatch.js";
 import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
@@ -17,12 +35,19 @@ import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { ShipControl } from "../../../src/sim/world/control.js";
-import { createShipControl } from "../../../src/sim/world/control-impl.js";
+import {
+  createShipControl,
+  isValidInWorld,
+} from "../../../src/sim/world/control-impl.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
+  PLANET_ID,
   PLAYER_ID,
+  STATION_NAV_BUOY_ID,
+  SUN_ID,
+  WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import type { BehaviourId } from "../../../src/sim/world/ids.js";
 import {
@@ -36,6 +61,12 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import {
+  hashWorld,
+  serializeGroups,
+} from "../../../src/sim/world/serialize.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
+import type { AiRegistry } from "../../../src/sim/world/step.js";
 
 /** The exhaustive member set of ShipControl: adding or removing one fails typecheck. */
 const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
@@ -46,6 +77,10 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   perform: true,
   scheduleWake: true,
   fire: true,
+  writeShared: true,
+  standDownEscorts: true,
+  noteDistraction: true,
+  appointGroupLeader: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -634,5 +669,743 @@ describe("perform entry effects (ShipEntityAI.m:350-480, plan 14-09)", () => {
     const before = structuredClone(other);
     control.perform(other.id, "TUMBLE");
     expect(other).toEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The closed cross-ship set (Phase 23 D-16, D-22, D-23; plan 23-06). Expected
+// values come from the decisions and from `oolite-priorityai.js` (pin
+// 7437f22), never from a run of the implementation.
+
+/**
+ * A ship whose priority AI has started (Oolite's constructor ran, `:48-63`),
+ * 5 km from every other ship this helper spawns, so no collision or proximity
+ * alert touches a stepped world.
+ */
+function priorityShip(world: World, overrides: Partial<SpawnInit> = {}) {
+  const ai = createPriorityAi("trader", 0);
+  writeConstructorState(ai, 7200);
+  const position = vec(world.store.nextId * 5000, 20_000, 30_000);
+  return spawnOk(world, { ai, position, ...overrides });
+}
+
+/** The AI of `entity`, which the test spawned with one. */
+function aiOf(entity: { readonly ai: AiComponent | null }): AiComponent {
+  if (entity.ai === null) throw new Error("the ship has no AI");
+  return entity.ai;
+}
+
+/** A think script: what one ship does in its think at `tick`. */
+type ThinkScript = (ctx: AiContext, tick: number) => void;
+
+/** What one ship does with an event delivered to it at `tick`. */
+type EventScript = (ctx: AiContext, event: AiEvent, tick: number) => void;
+
+/**
+ * Run the world step for `ticks` with a test module under the priority key:
+ * every due AI thinks once per tick in ascending id (`src/sim/world/step.ts`),
+ * a ship's think runs the script registered for its id, and an event the
+ * world delivers to a ship runs its event script.
+ */
+function runThinks(
+  world: World,
+  scripts: ReadonlyMap<number, ThinkScript>,
+  ticks: readonly number[],
+  handlers: ReadonlyMap<number, EventScript> = new Map(),
+): void {
+  const { layout } = laveFixture();
+  const player = initFlightState(layout);
+  const registry: AiRegistry = {
+    priority: {
+      think: (ctx) => {
+        scripts.get(ctx.self)?.(ctx, ctx.view.tick);
+      },
+      onEvent: (ctx, event) => {
+        handlers.get(ctx.self)?.(ctx, event, ctx.view.tick);
+      },
+    },
+  };
+  for (const tick of ticks) {
+    player.tick = tick;
+    stepWorld(world, player, layout, 1 / 120, registry);
+  }
+}
+
+describe("writeShared: the same-tick read (D-16, D-23)", () => {
+  /** The escort writes the leader's player role at tick 1 (`:1184`). */
+  function writeRoleAtTick1(leaderId: number): ThinkScript {
+    return (ctx, tick) => {
+      if (tick !== 1) return;
+      ctx.ctl.writeShared(ctx.self, leaderId, "prole", "role", "player-trader");
+    };
+  }
+
+  it("a lower-id escort writes the leader's player role in its think; the higher-id leader reads it in the same tick", () => {
+    const world = createWorld(1);
+    const escort = priorityShip(world);
+    const leader = priorityShip(world);
+    expect(escort.id).toBeLessThan(leader.id);
+    const read: (string | null)[] = [];
+    runThinks(
+      world,
+      new Map<number, ThinkScript>([
+        [escort.id, writeRoleAtTick1(leader.id)],
+        [leader.id, (ctx) => read.push(playerRole(ctx.ai))],
+      ]),
+      [1],
+    );
+    expect(read).toEqual(["player-trader"]);
+  });
+
+  it("a higher-id escort writes into a lower-id leader; the leader reads it at its next think", () => {
+    const world = createWorld(1);
+    const leader = priorityShip(world);
+    const escort = priorityShip(world);
+    expect(leader.id).toBeLessThan(escort.id);
+    const read: (string | null)[] = [];
+    runThinks(
+      world,
+      new Map<number, ThinkScript>([
+        [leader.id, (ctx) => read.push(playerRole(ctx.ai))],
+        [escort.id, writeRoleAtTick1(leader.id)],
+      ]),
+      [1, 2],
+    );
+    // Tick 1: the leader thought before the escort wrote; tick 2: it reads it.
+    expect(read).toEqual([null, "player-trader"]);
+  });
+});
+
+describe("writeShared: field by field under a closed table (D-23, R2-M1, T-23-12)", () => {
+  /** An actor and a started target whose `cd` was filled on its own side. */
+  function pair() {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const target = priorityShip(world);
+    const ai = aiOf(target);
+    // Oolite writes these on the ship itself (`:3460`, `:5008`).
+    setCargoDemand(ai, "cargodemand", 3);
+    setCargoDemand(ai, "cargodemanded", 4);
+    setCargoDemand(ai, "cargodemandpaid", 1);
+    setCargoDemand(ai, "cargoDropped", 5);
+    const control = createShipControl(world, actor.id, 0);
+    return { actor, target, ai, control };
+  }
+
+  it("cargodemandmet (:2081) is written as met and leaves every other cd field as it was, the ones not cross-writable included", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargodemandmet", true);
+    expect(cargoDemand(ai, "cargodemandmet")).toBe(1);
+    expect(cargoDemand(ai, "cargodemand")).toBe(3);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(4);
+    expect(cargoDemand(ai, "cargodemandpaid")).toBe(1);
+    expect(cargoDemand(ai, "cargoDropped")).toBe(5);
+  });
+
+  it("cargodemand (:3681) and cargodemanded (:3672) take a count, each alone", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargodemand", 2);
+    expect(cargoDemand(ai, "cargodemand")).toBe(2);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(4);
+    control.writeShared(actor.id, target.id, "cd", "cargodemanded", 7);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(7);
+    expect(cargoDemand(ai, "cargodemand")).toBe(2);
+    control.writeShared(actor.id, target.id, "cd", "cargodemand", 0);
+    expect(cargoDemand(ai, "cargodemand")).toBe(0);
+    control.writeShared(
+      actor.id,
+      target.id,
+      "cd",
+      "cargodemand",
+      MAX_ENTITY_MAGNITUDE,
+    );
+    expect(cargoDemand(ai, "cargodemand")).toBe(MAX_ENTITY_MAGNITUDE);
+  });
+
+  it("crp personality (:547) is written and the comms role is left as it was", () => {
+    const { actor, target, ai, control } = pair();
+    const personality = "x".repeat(128);
+    control.writeShared(actor.id, target.id, "crp", "personality", personality);
+    expect(commsPersonality(ai)).toBe(personality);
+    expect(commsRole(ai)).toBe("generic");
+  });
+
+  it("refuses a cross-ship write of the paid flag: Oolite sets it only on the ship itself (:3460)", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargodemandpaid", 0);
+    control.writeShared(actor.id, target.id, "cd", "cargodemandpaid", 9);
+    control.writeShared(actor.id, target.id, "cd", "cargodemandpaid", true);
+    expect(cargoDemand(ai, "cargodemandpaid")).toBe(1);
+  });
+
+  it("refuses a cross-ship write of the dropped-cargo record (:4813 waits for Phase 23.1, D-22)", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", 0);
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", 8);
+    control.writeShared(actor.id, target.id, "cd", "oolite_cargoDropped", 8);
+    expect(cargoDemand(ai, "cargoDropped")).toBe(5);
+  });
+
+  it("refuses the comms role, a key outside SHARED_PARAM_KEYS and a field outside the table, prototype names included", () => {
+    const { actor, target, ai, control } = pair();
+    const before = structuredClone(ai);
+    const cases: readonly (readonly [string, string, number | string])[] = [
+      ["crp", "role", "pirate"],
+      ["crp", "commsRole", "pirate"],
+      ["comm", "lastCommSent", 5],
+      ["refs", "primaryAggressor", 5],
+      ["def", "0", 5],
+      ["__proto__", "role", "player-trader"],
+      ["constructor", "role", "player-trader"],
+      ["cd", "toString", 1],
+      ["cd", "constructor", 1],
+      ["cd", "__proto__", 1],
+      ["cd", "role", "player-trader"],
+      ["prole", "personality", "x"],
+      ["prole", "hasOwnProperty", "x"],
+    ];
+    for (const [key, field, value] of cases) {
+      expect(() =>
+        control.writeShared(actor.id, target.id, key as never, field, value),
+      ).not.toThrow();
+    }
+    expect(ai).toEqual(before);
+  });
+
+  it("ignores each malformed value without clamping or throwing", () => {
+    const { actor, target, ai, control } = pair();
+    const before = structuredClone(ai);
+    const cases: readonly (readonly [
+      "cd" | "prole" | "crp",
+      string,
+      number | boolean | string,
+    ])[] = [
+      ["cd", "cargodemand", -1],
+      ["cd", "cargodemand", Number.NaN],
+      ["cd", "cargodemand", Number.POSITIVE_INFINITY],
+      ["cd", "cargodemand", 1e13],
+      ["cd", "cargodemand", "3"],
+      ["cd", "cargodemand", true],
+      ["cd", "cargodemanded", -0.5],
+      ["cd", "cargodemanded", false],
+      ["cd", "cargodemandmet", 1],
+      ["cd", "cargodemandmet", "true"],
+      ["prole", "role", ""],
+      ["prole", "role", "Player-Trader"],
+      ["prole", "role", "player trader"],
+      ["prole", "role", "a".repeat(33)],
+      ["prole", "role", 5],
+      ["prole", "role", true],
+      ["crp", "personality", "x".repeat(129)],
+      ["crp", "personality", 3],
+      ["crp", "personality", false],
+    ];
+    for (const [key, field, value] of cases) {
+      expect(() =>
+        control.writeShared(actor.id, target.id, key, field, value),
+      ).not.toThrow();
+    }
+    expect(ai).toEqual(before);
+  });
+
+  it("changes nothing for a target with no AI, a dead target, another AI key, an unstarted AI, the player or a static", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const inert = spawnOk(world, { ai: null });
+    const dead = priorityShip(world);
+    const other = spawnOk(world); // the test pilot
+    const unstarted = spawnOk(world, { ai: createPriorityAi("trader", 0) });
+    killEntity(world, dead.id);
+    const control = createShipControl(world, actor.id, 0);
+    const before = structuredClone([inert, dead, other, unstarted]);
+    for (const target of [
+      inert.id,
+      dead.id,
+      other.id,
+      unstarted.id,
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      NO_ENTITY,
+      9999,
+    ]) {
+      control.writeShared(actor.id, target, "prole", "role", "player-trader");
+      control.writeShared(actor.id, target, "cd", "cargodemand", 2);
+      control.writeShared(actor.id, target, "crp", "personality", "x");
+    }
+    expect([inert, dead, other, unstarted]).toEqual(before);
+  });
+
+  it("changes nothing when the id is not the live actor", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const bystander = priorityShip(world);
+    const target = priorityShip(world);
+    const control = createShipControl(world, actor.id, 0);
+    const before = structuredClone(target);
+    for (const id of [bystander.id, target.id, PLAYER_ID, NO_ENTITY, 9999]) {
+      control.writeShared(id, target.id, "prole", "role", "player-trader");
+    }
+    killEntity(world, actor.id);
+    control.writeShared(actor.id, target.id, "prole", "role", "player-trader");
+    expect(target).toEqual(before);
+    expect(playerRole(aiOf(target))).toBeNull();
+  });
+});
+
+/** An escort of `leader` in formation slot `slot`, running a started priority AI. */
+function escortOf(world: World, leader: number, slot: number) {
+  return priorityShip(world, { ownerId: leader, escortSlot: slot });
+}
+
+/** The liveness rule of `WorldView.isValid` over `world` (plan 23-08). */
+function viewIsValid(world: World): (id: number) => boolean {
+  const { layout } = laveFixture();
+  const view = createWorldView(world, initFlightState(layout), layout);
+  return (id) => view.isValid(id);
+}
+
+/** Every id stored in `ai`'s defense targets, whatever their liveness. */
+function storedDefense(ai: AiComponent): readonly number[] {
+  return defenseTargets(ai, () => true);
+}
+
+describe("isValidInWorld: the world-side liveness rule of the def writes (round-5 LOW)", () => {
+  it("agrees with createWorldView(...).isValid for the player, the statics, a destroyed buoy, a live ship, a dead ship and a removed id", () => {
+    const world = createWorld(1);
+    const live = priorityShip(world);
+    const dying = priorityShip(world);
+    const removed = priorityShip(world);
+    killEntity(world, removed.id);
+    commitWorld(world);
+    killEntity(world, dying.id);
+    world.staticHealth.witchpoint = 0;
+    const isValid = viewIsValid(world);
+    const ids = [
+      NO_ENTITY,
+      PLAYER_ID,
+      PLANET_ID,
+      SUN_ID,
+      MAIN_STATION_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+      live.id,
+      dying.id,
+      removed.id,
+      9999,
+    ];
+    expect(ids.map((id) => isValidInWorld(world, id))).toEqual(
+      ids.map((id) => isValid(id)),
+    );
+    // The cases the rule exists for: valid ids that are not ships, and gone ones.
+    expect(isValidInWorld(world, PLAYER_ID)).toBe(true);
+    expect(isValidInWorld(world, MAIN_STATION_ID)).toBe(true);
+    expect(isValidInWorld(world, STATION_NAV_BUOY_ID)).toBe(true);
+    expect(isValidInWorld(world, WITCHPOINT_BUOY_ID)).toBe(false);
+    expect(isValidInWorld(world, removed.id)).toBe(false);
+  });
+});
+
+describe("standDownEscorts (D-22; oolite-priorityai.js:3517-3530, ShipEntity.m:8774-8797)", () => {
+  it("narrows the leader and every escort running its AI, in escortGroup.ships order, and touches nothing else", () => {
+    const world = createWorld(1);
+    const leader = priorityShip(world);
+    const target = priorityShip(world);
+    const other = priorityShip(world);
+    // Spawned in slot order 1, 0, 2: the walk goes by slot, not by id.
+    const slot1 = escortOf(world, leader.id, 1);
+    const slot0 = escortOf(world, leader.id, 0);
+    const keeps = escortOf(world, leader.id, 2);
+    const pilot = spawnOk(world, {
+      ownerId: leader.id,
+      escortSlot: 3,
+      position: vec(900_000, 0, 0),
+    });
+    const stranger = priorityShip(world, { ownerId: other.id });
+    const isLive = viewIsValid(world);
+    for (const ship of [leader, slot1, slot0, keeps, stranger]) {
+      addDefenseTarget(aiOf(ship), target.id, isLive);
+      setPrimaryAggressor(aiOf(ship), target.id);
+    }
+    addDefenseTarget(aiOf(slot1), other.id, isLive);
+    for (const ship of [leader, slot1, slot0, pilot, stranger]) {
+      ship.nav.targetId = target.id;
+    }
+    keeps.nav.targetId = other.id;
+    const untouched = structuredClone([target, other, pilot, stranger]);
+    const keepsBefore = structuredClone(keeps);
+
+    createShipControl(world, leader.id, 0).standDownEscorts(
+      leader.id,
+      target.id,
+    );
+
+    // Whose target was `target`: the target, the aggressor and the def entry go.
+    for (const ship of [leader, slot1, slot0]) {
+      expect(ship.nav.targetId).toBe(NO_ENTITY);
+      expect(primaryAggressor(aiOf(ship))).toBe(NO_ENTITY);
+      expect(storedDefense(aiOf(ship))).not.toContain(target.id);
+    }
+    expect(storedDefense(aiOf(slot1))).toEqual([other.id]);
+    // An escort with another target keeps it and its aggressor; only the def
+    // entry goes (`removeDefenseTarget:` runs for every escort, `:3521`).
+    expect(keeps.nav.targetId).toBe(other.id);
+    expect(primaryAggressor(aiOf(keeps))).toBe(target.id);
+    expect(storedDefense(aiOf(keeps))).toEqual([]);
+    expect({ ...keeps, ai: keepsBefore.ai }).toEqual(keepsBefore);
+    // Another AI key and another leader's escort are not walked.
+    expect([target, other, pilot, stranger]).toEqual(untouched);
+    // One shipTargetLost per cleared target: the leader first, then by slot.
+    expect(world.aiQueue).toEqual(
+      [leader, slot0, slot1].map((ship) => ({
+        to: ship.id,
+        name: "shipTargetLost",
+        a: target.id,
+        b: target.id,
+      })),
+    );
+  });
+
+  it("a lone leader with no escort record stands itself down and posts its own shipTargetLost (round-3 R3-M5, ShipEntity.m:5991-5999)", () => {
+    const world = createWorld(1);
+    const leader = priorityShip(world);
+    const target = priorityShip(world);
+    const ai = aiOf(leader);
+    addDefenseTarget(ai, target.id, viewIsValid(world));
+    leader.nav.targetId = target.id;
+
+    createShipControl(world, leader.id, 0).standDownEscorts(
+      leader.id,
+      target.id,
+    );
+
+    expect(leader.nav.targetId).toBe(NO_ENTITY);
+    expect(storedDefense(ai)).toEqual([]);
+    expect(world.aiQueue).toEqual([
+      { to: leader.id, name: "shipTargetLost", a: target.id, b: target.id },
+    ]);
+  });
+
+  it("keeps the player's and a static id in def and drops a removed ship's (the isValid rule, not a live-ship test; round-5 LOW)", () => {
+    const world = createWorld(1);
+    const leader = priorityShip(world);
+    const escort = escortOf(world, leader.id, 0);
+    const target = priorityShip(world);
+    const gone = priorityShip(world);
+    const ai = aiOf(escort);
+    const isLive = viewIsValid(world);
+    for (const id of [PLAYER_ID, MAIN_STATION_ID, gone.id, target.id]) {
+      addDefenseTarget(ai, id, isLive);
+    }
+    expect(storedDefense(ai)).toEqual([
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      gone.id,
+      target.id,
+    ]);
+    killEntity(world, gone.id);
+    commitWorld(world);
+
+    createShipControl(world, leader.id, 0).standDownEscorts(
+      leader.id,
+      target.id,
+    );
+
+    expect(storedDefense(ai)).toEqual([PLAYER_ID, MAIN_STATION_ID]);
+  });
+
+  it("changes nothing for a call not from the live actor, or a target that is 0 or outside uint32", () => {
+    const world = createWorld(1);
+    const leader = priorityShip(world);
+    const escort = escortOf(world, leader.id, 0);
+    const target = priorityShip(world);
+    const isLive = viewIsValid(world);
+    for (const ship of [leader, escort]) {
+      addDefenseTarget(aiOf(ship), target.id, isLive);
+      ship.nav.targetId = target.id;
+    }
+    // An escort with no target: a call for target 0 must not "clear" it.
+    const idle = escortOf(world, leader.id, 1);
+    const control = createShipControl(world, leader.id, 0);
+    const before = structuredClone([leader, escort, idle]);
+
+    for (const id of [escort.id, PLAYER_ID, NO_ENTITY, 9999]) {
+      control.standDownEscorts(id, target.id);
+    }
+    for (const bad of [NO_ENTITY, -1, 1.5, Number.NaN, 2 ** 32]) {
+      control.standDownEscorts(leader.id, bad);
+    }
+
+    expect([leader, escort, idle]).toEqual(before);
+    expect(world.aiQueue).toEqual([]);
+  });
+});
+
+describe("standDownEscorts: the same-tick read in both id orders (D-16, D-22)", () => {
+  /** What the escort sees in a think: its target and its live def. */
+  type Seen = readonly [number, readonly number[]];
+
+  function run(order: "leader-lower" | "leader-higher"): {
+    seen: Seen[];
+    target: number;
+  } {
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    // Ids follow spawn order, and the escort names its leader's id as owner:
+    // in the leader-higher order that id is the one after the escort's.
+    const leaderId =
+      order === "leader-lower" ? world.store.nextId : world.store.nextId + 1;
+    const first =
+      order === "leader-lower"
+        ? priorityShip(world)
+        : escortOf(world, leaderId, 0);
+    const second =
+      order === "leader-lower"
+        ? escortOf(world, leaderId, 0)
+        : priorityShip(world);
+    const leader = order === "leader-lower" ? first : second;
+    const escort = order === "leader-lower" ? second : first;
+    expect(leader.id).toBe(leaderId);
+    const isLive = viewIsValid(world);
+    for (const ship of [leader, escort]) {
+      addDefenseTarget(aiOf(ship), target.id, isLive);
+      ship.nav.targetId = target.id;
+    }
+    const seen: Seen[] = [];
+    runThinks(
+      world,
+      new Map<number, ThinkScript>([
+        [
+          leader.id,
+          (ctx, tick) => {
+            if (tick === 1) ctx.ctl.standDownEscorts(ctx.self, target.id);
+          },
+        ],
+        [
+          escort.id,
+          (ctx) => {
+            seen.push([
+              ctx.view.ship(ctx.self)?.targetId ?? -1,
+              defenseTargets(ctx.ai, (id) => ctx.view.isValid(id)),
+            ]);
+          },
+        ],
+      ]),
+      [1, 2],
+    );
+    return { seen, target: target.id };
+  }
+
+  it("leader lower: the escort's think later in the same tick sees its target cleared and the target gone from def", () => {
+    const { seen } = run("leader-lower");
+    expect(seen).toEqual([
+      [NO_ENTITY, []],
+      [NO_ENTITY, []],
+    ]);
+  });
+
+  it("leader higher: the escort thought before the call and sees the stand-down at its next think", () => {
+    const { seen, target } = run("leader-higher");
+    expect(seen).toEqual([
+      [target, [target]],
+      [NO_ENTITY, []],
+    ]);
+  });
+});
+
+describe("noteDistraction (D-22; oolite-priorityai.js:1062-1074)", () => {
+  it("posts shipAttackerDistracted (a = whom) to the actor's current target, read at the call, and leaves the target as it was", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const victim = priorityShip(world);
+    const whom = priorityShip(world);
+    actor.nav.targetId = victim.id;
+    const control = createShipControl(world, actor.id, 0);
+    const before = structuredClone(actor);
+
+    control.noteDistraction(actor.id, whom.id);
+    expect(actor).toEqual(before);
+    // The switch that follows it in Oolite (`:5459`) does not redirect the post.
+    control.setTarget(actor.id, whom.id);
+
+    expect(world.aiQueue).toEqual([
+      { to: victim.id, name: "shipAttackerDistracted", a: whom.id },
+    ]);
+  });
+
+  it("posts nothing when the actor has no target or its target is not a live ship", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const whom = priorityShip(world);
+    const dead = priorityShip(world);
+    killEntity(world, dead.id);
+    const control = createShipControl(world, actor.id, 0);
+    for (const target of [
+      NO_ENTITY,
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      dead.id,
+      9999,
+    ]) {
+      actor.nav.targetId = target;
+      control.noteDistraction(actor.id, whom.id);
+    }
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("posts nothing for a call not from the live actor or a whom that is 0 or outside uint32", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const victim = priorityShip(world);
+    const other = priorityShip(world);
+    actor.nav.targetId = victim.id;
+    other.nav.targetId = victim.id;
+    const control = createShipControl(world, actor.id, 0);
+    for (const id of [other.id, PLAYER_ID, NO_ENTITY, 9999]) {
+      control.noteDistraction(id, other.id);
+    }
+    for (const bad of [NO_ENTITY, -1, 1.5, Number.NaN, 2 ** 32]) {
+      control.noteDistraction(actor.id, bad);
+    }
+    expect(world.aiQueue).toEqual([]);
+  });
+});
+
+describe("noteDistraction: delivered in the tick of the call in both id orders (D-16, D-22)", () => {
+  function run(order: "actor-lower" | "actor-higher") {
+    const world = createWorld(1);
+    const first = priorityShip(world);
+    const second = priorityShip(world);
+    const whom = priorityShip(world);
+    const actor = order === "actor-lower" ? first : second;
+    const victim = order === "actor-lower" ? second : first;
+    actor.nav.targetId = victim.id;
+    const heard: (readonly [number, AiEvent])[] = [];
+    runThinks(
+      world,
+      new Map<number, ThinkScript>([
+        [
+          actor.id,
+          (ctx, tick) => {
+            if (tick === 1) ctx.ctl.noteDistraction(ctx.self, whom.id);
+          },
+        ],
+      ]),
+      [1, 2],
+      new Map<number, EventScript>([
+        [victim.id, (_ctx, event, tick) => heard.push([tick, event])],
+      ]),
+    );
+    return { heard, whom: whom.id };
+  }
+
+  for (const order of ["actor-lower", "actor-higher"] as const) {
+    it(`${order}: the target hears shipAttackerDistracted once, in tick 1`, () => {
+      const { heard, whom } = run(order);
+      expect(heard).toEqual([
+        [
+          1,
+          expect.objectContaining({ name: "shipAttackerDistracted", a: whom }),
+        ],
+      ]);
+    });
+  }
+});
+
+describe("appointGroupLeader (D-16; oolite-priorityai.js:4747-4760)", () => {
+  /** A group of three started ships, its record led by the first. */
+  function group() {
+    const world = createWorld(1);
+    const groupId = world.store.nextId;
+    const first = priorityShip(world, { groupId });
+    const second = priorityShip(world, { groupId });
+    const third = priorityShip(world, { groupId });
+    const outsider = priorityShip(world);
+    const otherGroup = priorityShip(world, { groupId: outsider.id + 1 });
+    world.groups = [
+      { id: groupId, leader: first.id },
+      { id: otherGroup.id, leader: otherGroup.id },
+    ];
+    return { world, groupId, first, second, third, outsider, otherGroup };
+  }
+
+  /** The world hash (`groups:` prints every record's leader). */
+  function worldHash(world: World): string {
+    const { layout } = laveFixture();
+    return hashWorld(initFlightState(layout), world);
+  }
+
+  it("sets the group record's leader when the actor and the leader are live members, and the hash prints it", () => {
+    const { world, groupId, second, third, otherGroup } = group();
+    // A twin whose record names the new leader from the start.
+    const twin = group().world;
+    const recordOf = twin.groups[0];
+    if (recordOf === undefined) throw new Error("no record");
+    recordOf.leader = third.id;
+    const before = worldHash(world);
+
+    createShipControl(world, second.id, 0).appointGroupLeader(
+      second.id,
+      groupId,
+      third.id,
+    );
+
+    expect(world.groups).toEqual([
+      { id: groupId, leader: third.id },
+      { id: otherGroup.id, leader: otherGroup.id },
+    ]);
+    expect(serializeGroups(world.groups)).toBe(
+      `groups:${groupId},${third.id};${otherGroup.id},${otherGroup.id}`,
+    );
+    expect(worldHash(world)).not.toBe(before);
+    expect(worldHash(world)).toBe(worldHash(twin));
+  });
+
+  it("lets the actor appoint itself (:4749 picks ships[0] or the first jump-capable member)", () => {
+    const { world, groupId, second } = group();
+    createShipControl(world, second.id, 0).appointGroupLeader(
+      second.id,
+      groupId,
+      second.id,
+    );
+    expect(world.groups[0]).toEqual({ id: groupId, leader: second.id });
+  });
+
+  it("changes nothing when the actor or the leader is not a live member, the group has no record, or the id is not the actor", () => {
+    const { world, groupId, first, second, third, outsider, otherGroup } =
+      group();
+    const dead = priorityShip(world, { groupId });
+    killEntity(world, dead.id);
+    const before = structuredClone(world.groups);
+    const asSecond = createShipControl(world, second.id, 0);
+    const asOutsider = createShipControl(world, outsider.id, 0);
+
+    // The leader is not a live member of the group.
+    for (const leader of [
+      outsider.id,
+      otherGroup.id,
+      dead.id,
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      NO_ENTITY,
+      9999,
+      -1,
+      1.5,
+      Number.NaN,
+      2 ** 32,
+    ]) {
+      asSecond.appointGroupLeader(second.id, groupId, leader);
+    }
+    // The actor is not a member of the group it names.
+    asOutsider.appointGroupLeader(outsider.id, groupId, third.id);
+    asSecond.appointGroupLeader(second.id, otherGroup.id, otherGroup.id);
+    // A group id with no record, or malformed.
+    for (const id of [outsider.id, NO_ENTITY, 9999, -1, Number.NaN]) {
+      asOutsider.appointGroupLeader(outsider.id, id, outsider.id);
+    }
+    // An id that is not the live actor.
+    asSecond.appointGroupLeader(first.id, groupId, third.id);
+    asSecond.appointGroupLeader(PLAYER_ID, groupId, third.id);
+
+    expect(world.groups).toEqual(before);
   });
 });

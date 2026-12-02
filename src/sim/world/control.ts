@@ -16,10 +16,20 @@
  * a `setTarget` target are ids of the control's own world. The control writes
  * only to its own world, and an id means something only in the world that
  * issued it.
+ *
+ * The closed cross-ship set (Phase 23 D-16, amended by D-22 and D-23; plan
+ * 23-06). Oolite's priority AI writes a few things on other ships
+ * synchronously: the shared `oolite_intership` fields and the group leader.
+ * Those writes are the members below that name a second ship. Each is still
+ * addressed by the actor's id (a call from anyone else is ignored), each
+ * writes at once, so a ship that thinks later in the same tick (a higher id)
+ * reads the new value in that tick and a ship that already thought reads it at
+ * its next think, and each refuses, without clamping or throwing, anything
+ * outside its closed contract.
  */
 
 import type { Vec3 } from "../math.js";
-import type { BehaviourId, EntityId } from "./ids.js";
+import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
 
 export interface ShipControl {
   /** Set the actor's target entity id (0 clears it). */
@@ -48,4 +58,55 @@ export interface ShipControl {
    * together.
    */
   fire(id: EntityId, facing?: "fore" | "aft" | "port" | "starboard"): void;
+  /**
+   * Write one field of another ship's shared AI state (D-16, D-23), never a
+   * whole key. The fields are the ones Oolite writes cross-ship
+   * (`oolite-priorityai.js`, pin 7437f22): `cd` `cargodemand` (`:3681`) and
+   * `cargodemanded` (`:3672`), non-negative finite counts, and
+   * `cargodemandmet` (`:2081`), a boolean; `prole` `role` (`:1184`), a role
+   * string; `crp` `personality` (`:547`), a string. Every other field is
+   * refused: `cd`'s `cargodemandpaid` and `cargoDropped`, which Oolite writes
+   * only on the ship itself (`:3460`, `:1519`, `:1568`; `:4813` waits for
+   * Phase 23.1, D-22), and the comms role. Applied only when `id` is the live
+   * actor and `target` is a live ship running the actor's AI key whose AI has
+   * started (Oolite's `oolite_intership` exists only after the constructor,
+   * `:52`).
+   */
+  writeShared(
+    id: EntityId,
+    target: EntityId,
+    key: SharedParamKey,
+    field: string,
+    value: number | boolean | string,
+  ): void;
+  /**
+   * Stand the actor's escort group down from `target` (D-22;
+   * `behaviourRepelCurrentTarget`, `oolite-priorityai.js:3517-3530`). The walk
+   * is Oolite's `escortGroup.ships` order: the actor first, always, even with
+   * no escort (Oolite creates the group on first read with the ship as its
+   * leader and member, `ShipEntity.m:5991-5999`), then its live escorts by
+   * formation slot, each counted only when it runs the actor's AI key. Each
+   * ship walked loses `target` from its defense targets; each whose target is
+   * `target` has it cleared, its primary aggressor cleared when that is
+   * `target`, and gets one `shipTargetLost` (`a` and `b` = `target`;
+   * `noteLostTarget`, `ShipEntity.m:8774-8797`). It only narrows.
+   */
+  standDownEscorts(id: EntityId, target: EntityId): void;
+  /**
+   * Tell the actor's current target, read at the call (before the target
+   * switch that follows it in Oolite), that the actor turned to `whom`:
+   * `shipAttackerDistracted` with `a` = `whom`, posted when that target is a
+   * live ship (D-22; `noteDistraction`, `oolite-priorityai.js:1062-1074`).
+   * The actor's target is not changed.
+   */
+  noteDistraction(id: EntityId, whom: EntityId): void;
+  /**
+   * Make `leader` the leader of the group `groupId` (`group.leader = ...`,
+   * `configurationAppointGroupLeader`, `oolite-priorityai.js:4747-4760`): the
+   * group's record takes the new leader when the actor and `leader` are both
+   * live members of that group (their `groupId` is `groupId`). The record
+   * already holds the leader, so the hash prints it on the `groups:` line and
+   * no field is added. Which member to choose is the caller's (plan 23-16).
+   */
+  appointGroupLeader(id: EntityId, groupId: EntityId, leader: EntityId): void;
 }

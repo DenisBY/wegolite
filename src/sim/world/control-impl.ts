@@ -6,7 +6,10 @@
  * (FOUND-13, D-06; Pitfall 7 made structural).
  *
  * Every method is a no-op unless `id` is the actor and the actor is a live
- * dynamic entity of this world, so an AI can never write another entity (T-08-12).
+ * dynamic entity of this world, so an AI can never write another entity (T-08-12)
+ * except through the closed cross-ship members of Phase 23 (D-16, D-22, D-23;
+ * plan 23-06, T-23-12), each of which writes only what Oolite's priority AI
+ * writes on another ship and refuses everything else.
  * Every argument is checked against the shared serialised domain of
  * `./limits.ts`, the same domain `spawnEntity`, `sanitizeEntity` and the
  * snapshot parser enforce, so a legitimate AI write is never turned into
@@ -19,15 +22,37 @@
  * `setTarget` target are ids of `world` only.
  */
 
+import {
+  isStarted,
+  primaryAggressor,
+  removeDefenseTarget,
+  setCargoDemand,
+  setCommsPersonality,
+  setPlayerRole,
+  setPrimaryAggressor,
+} from "../ai/priority/state.js";
+import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
 import type { Vec3 } from "../math.js";
 import { enterBehaviour } from "../npc/enter.js";
 import type { Entity } from "./entity.js";
-import { BEHAVIOUR_IDS } from "./ids.js";
-import type { BehaviourId, EntityId } from "./ids.js";
-import { MAX_ENTITY_MAGNITUDE, MAX_UINT32 } from "./limits.js";
+import {
+  BEHAVIOUR_IDS,
+  NO_ENTITY,
+  PLAYER_ID,
+  SHARED_PARAM_KEYS,
+} from "./ids.js";
+import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
+import {
+  MAX_ENTITY_MAGNITUDE,
+  MAX_ROLE_LENGTH,
+  MAX_SNAPSHOT_STRING_LENGTH,
+  MAX_UINT32,
+  ROLE_PATTERN,
+} from "./limits.js";
 import type { ShipControl } from "./control.js";
-import { requestFire } from "./world.js";
+import { isBuoyDestroyed } from "./statics.js";
+import { postAiEvent, requestFire, staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
 function isUint32(n: number): boolean {
@@ -41,6 +66,135 @@ function isBounded(n: number): boolean {
 /** A finite value in `[0, MAX_ENTITY_MAGNITUDE]`. */
 function isNonNegativeBounded(n: number): boolean {
   return isBounded(n) && n >= 0;
+}
+
+/** A value `writeShared` carries; each field takes one shape of it. */
+type SharedValue = number | boolean | string;
+
+/** Write one shared field when `value` has its shape; otherwise nothing. */
+type SharedFieldWriter = (ai: AiComponent, value: SharedValue) => void;
+
+/**
+ * A cargo count (`cargodemand`, `cargodemanded`): finite, non-negative and
+ * inside the shared magnitude. Oolite only ever writes a positive count there
+ * (`oolite-priorityai.js:3640-3668`); -1 is the packed "unset" of `cd`, so a
+ * negative value would be a cross-ship delete, which Oolite never does.
+ */
+function isCargoCount(value: SharedValue): value is number {
+  return typeof value === "number" && isNonNegativeBounded(value);
+}
+
+/** A player role: a non-empty `ROLE_PATTERN` string of at most `MAX_ROLE_LENGTH`. */
+function isRole(value: SharedValue): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_ROLE_LENGTH &&
+    ROLE_PATTERN.test(value)
+  );
+}
+
+/** A comms personality: a string of at most `MAX_SNAPSHOT_STRING_LENGTH`. */
+function isPersonality(value: SharedValue): value is string {
+  return (
+    typeof value === "string" && value.length <= MAX_SNAPSHOT_STRING_LENGTH
+  );
+}
+
+/**
+ * The closed per-key field table of `writeShared` (D-23; plan 23-06 round-2
+ * R2-M1): only the fields Oolite writes on another ship
+ * (`oolite-priorityai.js`, pin 7437f22). `cd`'s `cargodemandpaid` (set and
+ * deleted only on the ship itself, `:3460`, `:1519`, `:1568`) and
+ * `cargoDropped` (`:4813`, Phase 23.1 by D-22) are absent, so they are
+ * refused; so is the comms role, which only its own ship sets.
+ */
+const SHARED_FIELDS: Readonly<
+  Record<SharedParamKey, Readonly<Record<string, SharedFieldWriter>>>
+> = Object.freeze({
+  cd: Object.freeze({
+    // The pirate's demand told to its victim (`:3681`).
+    cargodemand: (ai: AiComponent, value: SharedValue): void => {
+      if (isCargoCount(value)) setCargoDemand(ai, "cargodemand", value);
+    },
+    // The demand recorded with the group leader (`:3672`).
+    cargodemanded: (ai: AiComponent, value: SharedValue): void => {
+      if (isCargoCount(value)) setCargoDemand(ai, "cargodemanded", value);
+    },
+    // The recorder's demand marked met (`:2081`), packed as 1 or 0.
+    cargodemandmet: (ai: AiComponent, value: SharedValue): void => {
+      if (typeof value === "boolean") {
+        setCargoDemand(ai, "cargodemandmet", value ? 1 : 0);
+      }
+    },
+  }),
+  prole: Object.freeze({
+    // The group leader's player role, decided for it by a member (`:1184`).
+    role: (ai: AiComponent, value: SharedValue): void => {
+      if (isRole(value)) setPlayerRole(ai, value);
+    },
+  }),
+  crp: Object.freeze({
+    // A follower's comms personality, set by its leader (`:547`).
+    personality: (ai: AiComponent, value: SharedValue): void => {
+      if (isPersonality(value)) setCommsPersonality(ai, value);
+    },
+  }),
+});
+
+/** The writer of `key`'s `field`, looked up by own property only (no prototype names). */
+function sharedFieldWriter(
+  key: string,
+  field: string,
+): SharedFieldWriter | undefined {
+  if (!(SHARED_PARAM_KEYS as readonly string[]).includes(key)) return undefined;
+  const fields = SHARED_FIELDS[key as SharedParamKey];
+  return Object.hasOwn(fields, field) ? fields[field] : undefined;
+}
+
+/**
+ * True exactly when `createWorldView(world, ...).isValid(id)` is
+ * (`./view-impl.ts`, its `locate`): the player, a static unless it is a
+ * destroyed buoy, or a live dynamic entity. The one liveness rule of the
+ * priority AI's defense targets (plan 23-08's `IsLive`), for world code that
+ * has no view; never a live-ship test, so a defense target that is the player
+ * or the station survives a write (plan 23-06 round-5 LOW).
+ */
+export function isValidInWorld(world: World, id: EntityId): boolean {
+  if (id === PLAYER_ID) return true;
+  const record = staticEntity(world, id);
+  if (record !== undefined) {
+    const key = record.layoutKey;
+    return !(
+      (key === "witchpoint" || key === "navBuoy") &&
+      isBuoyDestroyed(world, key)
+    );
+  }
+  return world.store.get(id) !== undefined;
+}
+
+/**
+ * The actor's escort group in Oolite's `escortGroup.ships` order: the actor
+ * first, always (`ShipEntity.m:5991-5999` makes a lone ship its own group's
+ * leader and member, `OOShipGroup.m:159-167`), then the live ships whose
+ * owner is the actor, by formation slot and then id, each only when it runs
+ * the actor's AI key.
+ */
+function escortGroupShips(world: World, self: Entity): Entity[] {
+  const aiKey = self.ai?.aiKey;
+  const escorts = world.store.live.filter(
+    (ship) =>
+      !ship.dead &&
+      ship.kind === "ship" &&
+      ship.id !== self.id &&
+      ship.ownerId === self.id &&
+      ship.ai !== null &&
+      ship.ai.aiKey === aiKey,
+  );
+  escorts.sort(
+    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
+  );
+  return [self, ...escorts];
 }
 
 /**
@@ -128,6 +282,89 @@ export function createShipControl(
       // the facing check are `requestFire`'s, the one push the steering route
       // shares.
       requestFire(world, id, facing);
+    },
+    writeShared(
+      id: EntityId,
+      target: EntityId,
+      key: SharedParamKey,
+      field: string,
+      value: SharedValue,
+    ): void {
+      const self = actor(id);
+      if (self === undefined || self.ai === null) return;
+      const writer = sharedFieldWriter(key, field);
+      if (writer === undefined) return;
+      const other = world.store.get(target);
+      if (other === undefined || other.kind !== "ship" || other.ai === null) {
+        return;
+      }
+      // Oolite writes the `oolite_intership` of a ship running the same
+      // priority AI, which exists only once its constructor ran (`:52`).
+      if (other.ai.aiKey !== self.ai.aiKey || !isStarted(other.ai)) return;
+      // One field, at once, through the state accessor: the key's other
+      // fields stay as they were (D-23).
+      writer(other.ai, value);
+    },
+    standDownEscorts(id: EntityId, target: EntityId): void {
+      const self = actor(id);
+      if (self === undefined || self.ai === null) return;
+      if (!isUint32(target) || target === NO_ENTITY) return;
+      const isLive = (other: EntityId): boolean => isValidInWorld(world, other);
+      // `behaviourRepelCurrentTarget` (`oolite-priorityai.js:3517-3530`): every
+      // ship of the escort group drops `target` from its defense targets
+      // (`:3521`), and one targeting it has it cleared (`:3522-3525`); the
+      // leader's own `:3529-3530` then find nothing left to clear.
+      for (const ship of escortGroupShips(world, self)) {
+        const ai = ship.ai;
+        if (ai === null) continue;
+        removeDefenseTarget(ai, target, isLive);
+        if (ship.nav.targetId !== target) continue;
+        // `ship.target = null` runs `removeTarget:` and so `noteLostTarget`
+        // (`EntityOOJavaScriptExtensions.m:126-147`, `ShipEntity.m:8673-8676`,
+        // `:8774-8797`): the aggressor goes with the target when it is the
+        // same ship, then `shipTargetLost`.
+        if (primaryAggressor(ai) === target) {
+          setPrimaryAggressor(ai, NO_ENTITY);
+        }
+        ship.nav.targetId = NO_ENTITY;
+        postAiEvent(world, {
+          to: ship.id,
+          name: "shipTargetLost",
+          a: target,
+          b: target,
+        });
+      }
+    },
+    noteDistraction(id: EntityId, whom: EntityId): void {
+      const self = actor(id);
+      if (self === undefined) return;
+      if (!isUint32(whom) || whom === NO_ENTITY) return;
+      // The target as it is at the call (`:1064`), before any switch.
+      const current = self.nav.targetId;
+      if (current === NO_ENTITY) return;
+      if (world.store.get(current)?.kind !== "ship") return;
+      postAiEvent(world, {
+        to: current,
+        name: "shipAttackerDistracted",
+        a: whom,
+      });
+    },
+    appointGroupLeader(
+      id: EntityId,
+      groupId: EntityId,
+      leader: EntityId,
+    ): void {
+      const self = actor(id);
+      if (self === undefined || !isUint32(groupId) || !isUint32(leader)) {
+        return;
+      }
+      // `this.ship.group.leader = ...` (`oolite-priorityai.js:4749-4757`): the
+      // actor's own group, and a leader from its ships.
+      if (groupId === NO_ENTITY || self.groupId !== groupId) return;
+      if (world.store.get(leader)?.groupId !== groupId) return;
+      const record = world.groups.find((group) => group.id === groupId);
+      if (record === undefined) return;
+      record.leader = leader;
     },
   };
 }
