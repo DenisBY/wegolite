@@ -209,7 +209,7 @@ export function createHyperspaceController(
         // wraps a longer one onto extra rows as Oolite's `printLongText:` does
         // and never cuts it (plans 23-13 and 23-31). The station lines are
         // fixed in STATION_RECORDS, and the controller test proves each equals
-        // the witch-blocked prefix plus the compiled station name.
+        // Oolite's string around the compiled station name.
         //
         // `ctx.core.system` is the ORIGIN at refusal time: the countdown
         // completes where the player is, in the system being left, never in
@@ -218,9 +218,9 @@ export function createHyperspaceController(
           case "ship":
             return witchBlockedLine(blockingShipName(blockerId));
           case "navBuoy":
-            return "Witchspace jump aborted: too close to Navigation Buoy";
+            return witchBlockedLine("Navigation Buoy");
           case "witchpointBeacon":
-            return "Witchspace jump aborted: too close to Witchpoint Beacon";
+            return witchBlockedLine("Witchpoint Beacon");
           case "station":
           case undefined:
             return stationRecord(ctx.core.system.station).witchBlockedLine;

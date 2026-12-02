@@ -90,15 +90,16 @@ export interface StationRecord {
   readonly hullsFile: string;
   /**
    * The HUD line a refused witchspace jump shows when this kind of station is
-   * the blocker (Oolite: `witch-blocked` with the ship's `name`,
-   * PlayerEntity.m:6551-6553): the fixed witch-blocked prefix plus the compiled
-   * display name (`extras.name`) of `shipKey`.
+   * the blocker: Oolite's `witch-blocked` string, "Witchspace jump aborted
+   * (too close to [blockerName])." (`descriptions.plist:503` at the pin), with
+   * the ship's `name` (PlayerEntity.m:6550-6554), here the compiled display
+   * name (`extras.name`) of `shipKey` (plan 23-32).
    *
    * The three names are typed here, the one place outside the compiled data;
    * the line is no longer bounded by a HUD length clamp, since the HUD wraps a
    * long message onto extra rows (plans 23-13 and 23-31). The hyperspace
    * controller test (`tests/app/session/hyperspace-controller.test.ts`)
-   * proves each line equals the prefix plus the name compiled into
+   * proves each line equals Oolite's string around the name compiled into
    * `ships-client.json`, so a rename in the content build fails there.
    */
   readonly witchBlockedLine: string;
@@ -120,7 +121,7 @@ export const STATION_RECORDS: Readonly<Record<StationKind, StationRecord>> =
       dockPortFile: "dock-port.json",
       hullsFile: "ships-static-hulls.json",
       witchBlockedLine:
-        "Witchspace jump aborted: too close to Coriolis Station",
+        "Witchspace jump aborted (too close to Coriolis Station).",
     }),
     dodecahedron: Object.freeze({
       kind: "dodecahedron",
@@ -134,7 +135,7 @@ export const STATION_RECORDS: Readonly<Record<StationKind, StationRecord>> =
       dockPortFile: "dock-port-dodecahedron.json",
       hullsFile: "ships-static-hulls-dodecahedron.json",
       witchBlockedLine:
-        "Witchspace jump aborted: too close to Dodecahedron Station",
+        "Witchspace jump aborted (too close to Dodecahedron Station).",
     }),
     icosahedron: Object.freeze({
       kind: "icosahedron",
@@ -151,7 +152,7 @@ export const STATION_RECORDS: Readonly<Record<StationKind, StationRecord>> =
       dockPortFile: "dock-port-icosahedron.json",
       hullsFile: "ships-static-hulls-icosahedron.json",
       witchBlockedLine:
-        "Witchspace jump aborted: too close to Icosahedron Station",
+        "Witchspace jump aborted (too close to Icosahedron Station).",
     }),
   });
 
