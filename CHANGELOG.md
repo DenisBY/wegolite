@@ -33,6 +33,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pass into the slot and dock once they are 90 % inside. NPC ships scraping
   the edge of the slot take Oolite's scrape damage and are nudged back to its
   centre, as your own ship is.
+- A wreck that burns out now explodes with a blast, as in Oolite: ships, buoys,
+  debris and your own ship close by are pushed by it. Nobody is credited with
+  the kill.
 
 ## [0.9.0] - 2026-12-01
 
