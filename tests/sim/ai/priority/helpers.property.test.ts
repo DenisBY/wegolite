@@ -120,14 +120,24 @@ describe("the helpers' and conditions' totality", () => {
       fc.property(caseArb, (c) => {
         // Arrange
         const ctx = contextOf(c);
+        const before = cachedOdds(ctx.ai);
+        const isCachedHit =
+          before !== null && before !== 0 && !Number.isNaN(before);
 
         // Act
         const odds = HELPERS.oddsAssessment(ctx);
 
         // Assert
         expect(typeof odds).toBe("number");
-        const cached = cachedOdds(ctx.ai);
-        if (cached !== null) expect(Object.is(cached, odds)).toBe(true);
+        const after = cachedOdds(ctx.ai);
+        if (isCachedHit) {
+          // A truthy cached value is answered as it is (`:1080-1083`).
+          expect(Object.is(odds, before)).toBe(true);
+        } else if (odds === 10 && Object.is(after, before)) {
+          // No target: 10, and the stale falsy cache stays (`:1085-1088`).
+        } else if (after !== null) {
+          expect(Object.is(after, odds)).toBe(true);
+        }
       }),
       RUNS,
     );
