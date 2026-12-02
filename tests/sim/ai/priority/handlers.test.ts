@@ -18,6 +18,7 @@ import {
   priorityAi,
 } from "../../../../src/sim/ai/priority.js";
 import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
+import { RESPONSES } from "../../../../src/sim/ai/priority/responses.js";
 import type { PriorityTables } from "../../../../src/sim/ai/priority/engine.js";
 import {
   ENGINE_EFFECTS,
@@ -154,9 +155,9 @@ describe("HANDLER_SETS", () => {
     }
   });
 
-  it("should be what PRIORITY_TABLES hands to the module, with a response table that holds no response yet", () => {
+  it("should be what PRIORITY_TABLES hands to the module, with plan 23-22's frozen response table", () => {
     expect(PRIORITY_TABLES.handlerSets).toBe(HANDLER_SETS);
-    expect(Object.keys(PRIORITY_TABLES.responses)).toEqual([]);
+    expect(PRIORITY_TABLES.responses).toBe(RESPONSES);
     expect(Object.isFrozen(PRIORITY_TABLES.responses)).toBe(true);
   });
 });
@@ -406,6 +407,10 @@ describe("the priority onEvent", () => {
   });
 
   it("should never throw for any params, set id and event, with a response id that has no function", () => {
+    const withoutResponses = makePriorityAi({
+      ...PRIORITY_TABLES,
+      responses: {},
+    });
     fc.assert(
       fc.property(
         fc.dictionary(fc.string(), fc.jsonValue()),
@@ -435,9 +440,10 @@ describe("the priority onEvent", () => {
             ...(b === undefined ? {} : { b }),
           };
 
-          // Act / Assert
+          // Act / Assert: a table without functions (plan 23-22's responses
+          // read the view members this stub does not answer).
           expect(() =>
-            priorityAi.onEvent?.(contextOf(ai, new Set([a ?? 0])), event),
+            withoutResponses.onEvent?.(contextOf(ai, new Set([a ?? 0])), event),
           ).not.toThrow();
         },
       ),

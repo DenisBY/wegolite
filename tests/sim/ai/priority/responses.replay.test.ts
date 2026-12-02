@@ -1,0 +1,814 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The response components against the oracle (Phase 23 plan 23-22): every
+ * recorded `eval` of a ported `responseComponent_*` in the trader, escort,
+ * group and core fixtures is replayed from its recorded entry state through
+ * the priority module's own event entry (`makePriorityAi(PRIORITY_TABLES)`,
+ * the handler set the oracle had applied, the engine effect, the response)
+ * and compared with the oracle's record of it: the draws, the parameter
+ * writes, the ship sets (target, destination, desired range and speed), the
+ * control calls (perform, distress, help, comms, `noteDistraction`), the
+ * defense targets, the threat reads and the wake. A self-addressed event the
+ * oracle delivered inside a control call or a target clear is delivered to
+ * the module at that call (round-2 R2-H3, D-21). Every expected value comes
+ * from the fixtures, recorded by running Oolite's `oolite-priorityai.js` (pin
+ * 7437f22); none comes from running the port.
+ *
+ * The pirate fixtures wait for the pirate trees (Phase 23.1): their tree
+ * constants are not ported yet.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
+import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
+import { communicationPersonalities } from "../../../../src/sim/ai/priority/comms.js";
+import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
+import type {
+  PriorityResponse,
+  ResponseTable,
+} from "../../../../src/sim/ai/priority/handlers.js";
+import {
+  readSlot,
+  setCommsPersonality,
+  setCommsRole,
+  setLastCommHeard,
+  setLastCommSent,
+  writeSlot,
+} from "../../../../src/sim/ai/priority/state.js";
+import type {
+  AiComponent,
+  AiEvent,
+  AiEventName,
+  AiModule,
+} from "../../../../src/sim/ai/types.js";
+import { AI_EVENT_NAMES } from "../../../../src/sim/ai/types.js";
+import type { ShipControl } from "../../../../src/sim/world/control.js";
+import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../../src/sim/world/ids.js";
+import type { WorldView } from "../../../../src/sim/world/view.js";
+import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
+import {
+  decodeRecorded,
+  loadFixtures,
+  oolitePark,
+  parametersOf,
+  recordedControlCalls,
+  recordedThreatReads,
+  replayRecorded,
+  replayedControlCalls,
+  treeForEntry,
+} from "./eval-replay.js";
+import type {
+  EvalEntry,
+  IndexedEval,
+  OoliteState,
+  OoliteValue,
+  RecordedReplay,
+} from "./eval-replay.js";
+import { loadAiFixture, refId } from "./replay.js";
+import type { ReplayCall } from "./replay.js";
+
+const PREFIX = "responseComponent_";
+
+/** The families whose trees are ported (the pirate trees wait for Phase 23.1). */
+const FAMILIES = ["trader", "escort", "group", "core"] as const;
+
+/** The replay's ids for Oolite's wormholes (`{ ref: "wormhole:N" }`): outside every fixture id. */
+const WORMHOLE_BASE = 0x7fffff00;
+
+/** The ticks per second of the oracle's clock (`clock.adjustedSeconds = tick / 120`). */
+const TICKS_PER_SECOND = 120;
+
+/** The first tick strictly past the clock time `seconds` (Oolite's `AIScriptWakeTime`). */
+function tickAfter(seconds: number): number {
+  let tick = Math.max(0, Math.floor(seconds * TICKS_PER_SECOND));
+  while (tick / TICKS_PER_SECOND <= seconds) tick += 1;
+  while (tick > 0 && (tick - 1) / TICKS_PER_SECOND > seconds) tick -= 1;
+  return tick;
+}
+
+/** A recorded `{ ref: "wormhole:N" }` as N, null for anything else. */
+function wormholeIndex(value: AiValue | undefined): number | null {
+  if (typeof value !== "object" || value === null || !("ref" in value)) {
+    return null;
+  }
+  const match = /^wormhole:(\d+)$/.exec(value.ref);
+  return match === null ? null : Number(match[1]);
+}
+
+/** Oolite's handler name as Wegolite's event name (`shipBeingAttacked` is `shipAttacked`). */
+function eventNameOf(name: string): AiEventName {
+  const mapped = name === "shipBeingAttacked" ? "shipAttacked" : name;
+  const found = AI_EVENT_NAMES.find((n) => n === mapped);
+  if (found === undefined) throw new Error(`no Wegolite event for ${name}`);
+  return found;
+}
+
+type EventEntry = Extract<AiFixture["trace"][number], { type: "event" }>;
+
+/** One recorded response eval with the event that ran it. */
+interface ResponseEval {
+  readonly fixture: AiFixture;
+  readonly at: IndexedEval;
+  /** The response id: the `fn` without its prefix. */
+  readonly id: string;
+  /** The recorded event (the trace entry right before the eval). */
+  readonly recorded: EventEntry;
+  /** The event as Wegolite posts it. */
+  readonly event: AiEvent;
+}
+
+/**
+ * The recorded event as Wegolite's `AiEvent`: the JS arguments mapped back to
+ * the event fields (`RESPONSE_ARGUMENTS`): `commsMessageReceived(message,
+ * sender)` carries the sender in `a`; a target loss carries the lost target
+ * in `a` and `b` (`noteLostTarget`); a wormhole is the replay's wormhole id; a
+ * plain number (`escortDock`'s delay) travels in `n`.
+ */
+function eventOf(entry: EventEntry): AiEvent {
+  const name = eventNameOf(entry.name);
+  const to = entry.to;
+  const [first, second] = entry.args;
+  if (name === "commsMessageReceived") {
+    return { to, name, a: refId(second) };
+  }
+  if (name === "shipTargetLost") {
+    const lost = refId(first);
+    return lost === NO_ENTITY ? { to, name } : { to, name, a: lost, b: lost };
+  }
+  const hole = wormholeIndex(first);
+  if (hole !== null) return { to, name, a: WORMHOLE_BASE + hole };
+  if (typeof first === "number") return { to, name, n: first };
+  const a = refId(first);
+  const b = refId(second);
+  return {
+    to,
+    name,
+    ...(a === NO_ENTITY ? {} : { a }),
+    ...(b === NO_ENTITY ? {} : { b }),
+  };
+}
+
+/** Every recorded response eval of `fixture`, with its event. */
+function responseEvals(fixture: AiFixture): ResponseEval[] {
+  const found: ResponseEval[] = [];
+  fixture.trace.forEach((entry, index) => {
+    if (entry.type !== "eval" || entry.kind !== "response") return;
+    const recorded = fixture.trace[index - 1];
+    if (recorded?.type !== "event" || recorded.to !== entry.ship) {
+      throw new Error(
+        `${fixture.scenario.id} #${String(index)}: no event right before the response`,
+      );
+    }
+    found.push({
+      fixture,
+      at: { index, entry },
+      id: entry.fn.slice(PREFIX.length),
+      recorded,
+      event: eventOf(recorded),
+    });
+  });
+  return found;
+}
+
+const ALL = loadFixtures(FAMILIES).flatMap((fixture) => responseEvals(fixture));
+
+// ---------------------------------------------------------------------------
+// The state before the eval
+
+/** `params.hs` as the oracle's last `handlers` entry of the ship before `index` left it. */
+function handlerSetAt(
+  fixture: AiFixture,
+  index: number,
+  ship: number,
+): string | null {
+  let names: string[] | null = null;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (entry.type === "handlers" && entry.ship === ship) names = entry.names;
+  }
+  if (names === null) return null;
+  const wanted = names
+    .filter(
+      (n) => n !== "aiAwoken" && n !== "shipDied" && n !== "shipKilledOther",
+    )
+    .map((n) => (n === "shipBeingAttacked" ? "shipAttacked" : n))
+    .sort();
+  if (wanted.length === 0) return null;
+  for (const [id, set] of Object.entries(HANDLER_SETS)) {
+    const keys = Object.keys(set).sort();
+    if (JSON.stringify(keys) === JSON.stringify(wanted)) return id;
+  }
+  throw new Error(`no handler set has the names ${wanted.join(",")}`);
+}
+
+/** The ship's wake tick before `index`: its last `AIScriptWakeTime` write, 0 after a wake. */
+function wakeTickBefore(
+  fixture: AiFixture,
+  index: number,
+  ship: number,
+): number {
+  let wake = 0;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (entry.type === "wake" && entry.ship === ship) wake = 0;
+    if (
+      entry.type === "set" &&
+      entry.ship === ship &&
+      entry.on === undefined &&
+      entry.member === "AIScriptWakeTime" &&
+      typeof entry.value === "number"
+    ) {
+      wake = entry.value === 0 ? 0 : tickAfter(entry.value);
+    }
+  }
+  return wake;
+}
+
+/**
+ * The ship's comms clock before `index`: the tick of its last sent message
+ * (`comms` entries take the tick of the entry before them) and of its last
+ * `commsMessageReceived` response (`noteCommsHeard`, `:5034`).
+ */
+function commsClockAt(
+  fixture: AiFixture,
+  index: number,
+  ship: number,
+): { sent: number; heard: number } {
+  let tick = 0;
+  let sent = 0;
+  let heard = 0;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if ("tick" in entry) tick = entry.tick;
+    if (entry.type === "comms" && entry.ship === ship && entry.sent) {
+      sent = tick;
+    }
+    if (
+      entry.type === "eval" &&
+      entry.ship === ship &&
+      entry.fn === `${PREFIX}standard_commsMessageReceived`
+    ) {
+      heard = tick;
+    }
+  }
+  return { sent, heard };
+}
+
+/** The comms role the tree's role script sets (`oolite-traderAI.js:39-60`, `oolite-escortAI.js:34`). */
+function commsRoleOf(tree: string): string {
+  if (tree === "escort") return "escort";
+  if (
+    (tree === "trader-smuggler" || tree === "trader-courier") &&
+    communicationPersonalities(tree).length > 0
+  ) {
+    return tree;
+  }
+  return "trader";
+}
+
+/** Restore what the entry state does not hold: the handler set, the wake, the comms clock, the witchspace slots. */
+function arrangeFor(r: ResponseEval): (ai: AiComponent) => void {
+  const { fixture, at } = r;
+  const ship = at.entry.ship;
+  return (ai) => {
+    writeSlot(ai.params, "hs", handlerSetAt(fixture, at.index, ship));
+    ai.wakeTick = wakeTickBefore(fixture, at.index, ship);
+    const role = commsRoleOf(treeForEntry(at.entry));
+    setCommsRole(ai, role);
+    const personality = communicationPersonalities(role)[0];
+    if (personality !== undefined) setCommsPersonality(ai, personality);
+    const clock = commsClockAt(fixture, at.index, ship);
+    setLastCommSent(ai, clock.sent);
+    setLastCommHeard(ai, clock.heard);
+    const ws = [...(readSlot(ai.params, "ws") ?? [-1, -1, 0])];
+    const entry = at.entry.entry.parameters["oolite_witchspaceEntry"];
+    if (typeof entry === "number") ws[0] = Math.round(entry * 120);
+    if ((ws[2] ?? 0) > 0) ws[2] = WORMHOLE_BASE + (ws[2] ?? 0);
+    writeSlot(ai.params, "ws", ws);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The replay
+
+/** The view and control overlays of one replay: the actor's own target writes, the wormholes. */
+interface Overlay {
+  readonly wrapView: (view: WorldView) => WorldView;
+  readonly wrapControl: (ctl: ShipControl) => ShipControl;
+  /** The control calls in the order they returned (a target set when it is made). */
+  readonly log: string[];
+}
+
+/**
+ * The view the replayed response reads: the actor's target as its own
+ * `setTarget` calls left it (a clear also ends its hostile target), and each
+ * wormhole of the event at the position of the ship that opened it (the
+ * event's sender), where Oolite's wormhole opens (`WormholeEntity.m`).
+ */
+function overlayFor(r: ResponseEval): Overlay {
+  const self = r.at.entry.ship;
+  const targets = new Map<EntityId, EntityId>();
+  const log: string[] = [];
+  const hole = r.event.a ?? NO_ENTITY;
+  const opener = r.recorded.from === "engine" ? NO_ENTITY : r.recorded.from;
+  const wrapView = (view: WorldView): WorldView => ({
+    ...view,
+    ship: (id) => {
+      const ship = view.ship(id);
+      const target = targets.get(id);
+      return ship === undefined || target === undefined
+        ? ship
+        : { ...ship, targetId: target };
+    },
+    hasHostileTarget: (id) =>
+      targets.get(id) === NO_ENTITY ? false : view.hasHostileTarget(id),
+    body: (id) => {
+      if (id >= WORMHOLE_BASE && id === hole) {
+        const at = view.body(opener);
+        return at === undefined ? undefined : { ...at, id, kind: "wreckage" };
+      }
+      return view.body(id);
+    },
+  });
+  const wrapControl = (ctl: ShipControl): ShipControl =>
+    new Proxy(ctl, {
+      get(target, member) {
+        if (typeof member !== "string") return undefined;
+        return (...args: unknown[]) => {
+          if (member === "setTarget") {
+            log.push(`setTarget ${String(args[1])}`);
+            if (args[0] === self && typeof args[1] === "number") {
+              targets.set(self, args[1]);
+            }
+          }
+          const result: unknown = Reflect.apply(
+            Reflect.get(target, member) as (...a: unknown[]) => unknown,
+            target,
+            args,
+          );
+          if (member !== "setTarget") log.push(member);
+          return result;
+        };
+      },
+    });
+  return { wrapView, wrapControl, log };
+}
+
+/** A module over `PRIORITY_TABLES` whose responses also log their runs into `log`. */
+function loggingModule(log: string[]): AiModule {
+  const responses: Record<string, PriorityResponse> = {};
+  for (const [id, fn] of Object.entries(PRIORITY_TABLES.responses)) {
+    if (fn === undefined) continue;
+    responses[id] = (ctx, args) => {
+      log.push(`response ${id}`);
+      fn(ctx, args);
+    };
+  }
+  return makePriorityAi({
+    ...PRIORITY_TABLES,
+    responses: responses satisfies ResponseTable,
+  });
+}
+
+/** What one response replay saw. */
+interface ResponseRun {
+  readonly run: RecordedReplay<void>;
+  readonly log: readonly string[];
+  readonly defenseBefore: readonly number[];
+}
+
+/** Replay `r` through the module's event entry, on the recorded handler set. */
+function replayResponse(r: ResponseEval): ResponseRun {
+  const overlay = overlayFor(r);
+  const module = loggingModule(overlay.log);
+  let defenseBefore: readonly number[] = [];
+  const arrange = arrangeFor(r);
+  const run = replayRecorded(
+    r.fixture,
+    r.at,
+    (ctx) => {
+      module.onEvent?.(ctx, r.event);
+    },
+    {
+      skip: ["oolite_witchspaceWormhole"],
+      module,
+      targetSets: true,
+      wrapView: overlay.wrapView,
+      wrapControl: overlay.wrapControl,
+      arrange: (ai) => {
+        const wormhole =
+          r.at.entry.entry.parameters["oolite_witchspaceWormhole"];
+        const index = wormholeIndex(wormhole);
+        if (index !== null) {
+          const ws = [...(readSlot(ai.params, "ws") ?? [-1, -1, 0])];
+          ws[2] = index;
+          writeSlot(ai.params, "ws", ws);
+        }
+        arrange(ai);
+        defenseBefore = [...(readSlot(ai.params, "def") ?? [])];
+      },
+    },
+  );
+  return { run, log: overlay.log, defenseBefore };
+}
+
+// ---------------------------------------------------------------------------
+// The comparison
+
+/** The decoded state with the witchspace entry (set or not) and the held wormhole's index. */
+function park(ai: AiComponent): OoliteState {
+  const ws = readSlot(ai.params, "ws") ?? [-1, -1, 0];
+  const hole = ws[2] ?? 0;
+  return {
+    ...oolitePark(ai),
+    oolite_witchspaceEntry: (ws[0] ?? -1) === -1 ? null : 1,
+    oolite_witchspaceWormhole:
+      hole === 0 ? null : hole >= WORMHOLE_BASE ? hole - WORMHOLE_BASE : hole,
+  };
+}
+
+/** `before` with the actor's own recorded parameter writes applied in order. */
+function expectedParameters(
+  before: OoliteState,
+  entry: EvalEntry,
+): { readonly state: OoliteState; readonly undecoded: string[] } {
+  const next: Record<string, OoliteValue> = { ...before };
+  const undecoded: string[] = [];
+  for (const write of entry.params) {
+    if (write.ship !== entry.ship) continue;
+    if (!Object.hasOwn(next, write.key)) {
+      undecoded.push(write.key);
+      continue;
+    }
+    if (write.key === "oolite_witchspaceWormhole") {
+      next[write.key] = wormholeIndex(write.value);
+    } else if (write.key === "oolite_witchspaceEntry") {
+      next[write.key] = write.value === null ? null : 1;
+    } else {
+      next[write.key] = decodeRecorded(write.value);
+    }
+  }
+  return { state: parametersOf(next), undecoded };
+}
+
+/** The ship-set members, as the control names them. */
+const SET_MEMBERS: Readonly<Record<string, string>> = {
+  target: "setTarget",
+  destination: "setDestination",
+  desiredRange: "setDesiredRange",
+  desiredSpeed: "setDesiredSpeed",
+};
+
+/** The actor's recorded ship sets of the eval, in order (the wake excluded). */
+function recordedSets(entry: EvalEntry): string[] {
+  return entry.sets
+    .filter((s) => s.ship === entry.ship && s.member !== "AIScriptWakeTime")
+    .map((s) => {
+      const member = SET_MEMBERS[s.member] ?? `set ${s.member}`;
+      const value =
+        s.member === "target"
+          ? String(refId(s.value))
+          : JSON.stringify(decodeRecorded(s.value));
+      return `${member} ${value}`;
+    });
+}
+
+/** The replay's ship sets of the actor in the same notation. */
+function replayedSets(calls: readonly ReplayCall[], self: number): string[] {
+  return calls.flatMap((c) => {
+    if (c.args[0] !== self) return [];
+    const value = c.args[1];
+    switch (c.member) {
+      case "setTarget":
+        return [`setTarget ${String(value)}`];
+      case "setDestination": {
+        const v = value as { x: number; y: number; z: number };
+        return [`setDestination ${JSON.stringify([v.x, v.y, v.z])}`];
+      }
+      case "setDesiredRange":
+      case "setDesiredSpeed":
+        return [`${c.member} ${JSON.stringify(value)}`];
+      default:
+        return [];
+    }
+  });
+}
+
+/** Oolite's `perform*` methods as the behaviours `ShipControl.perform` enters (`src/sim/npc/enter.ts`). */
+const PERFORMS: Readonly<Record<string, string>> = {
+  performAttack: "ATTACK_TARGET",
+  performFlee: "FLEE_TARGET",
+  performFlyToRangeFromDestination: "FLY_RANGE_FROM_DESTINATION",
+  performFaceDestination: "FACE_DESTINATION",
+  performIdle: "IDLE",
+};
+
+/** The engine calls the defense-target and threat comparisons cover. */
+const STATE_CALLS = new Set([
+  "addDefenseTarget",
+  "removeDefenseTarget",
+  "clearDefenseTargets",
+  "threatAssessment",
+]);
+
+/** The control calls the actor's response made, as the oracle recorded them. */
+function recordedCalls(r: ResponseEval): string[] {
+  const { entry } = r.at;
+  const own = entry.calls.flatMap((c) => {
+    if (c.ship !== entry.ship || STATE_CALLS.has(c.member)) return [];
+    if (c.member === "commsMessage") return [];
+    const perform = PERFORMS[c.member];
+    return [perform === undefined ? c.member : `perform ${perform}`];
+  });
+  return [...own, ...distractionsOf(r)];
+}
+
+/**
+ * The `noteDistraction` calls of the eval: Oolite runs the old target's
+ * `shipAttackerDistracted` inside the call (`:1062-1074`), recorded as an
+ * event from the actor to that target, between the eval and the next eval or
+ * wake of the actor.
+ */
+function distractionsOf(r: ResponseEval): string[] {
+  const ship = r.at.entry.ship;
+  const found: string[] = [];
+  for (const entry of r.fixture.trace.slice(r.at.index + 1)) {
+    if ("tick" in entry && entry.tick > r.at.entry.tick) break;
+    if (entry.type === "wake" || entry.type === "inject") break;
+    if (entry.type === "eval" && entry.ship === ship) break;
+    if (
+      entry.type === "event" &&
+      entry.name === "shipAttackerDistracted" &&
+      entry.from === ship &&
+      entry.to !== ship
+    ) {
+      found.push(`noteDistraction ${String(refId(entry.args[0]))}`);
+    }
+  }
+  return found;
+}
+
+/** The replay's control calls of the actor in the same notation. */
+function replayedCalls(calls: readonly ReplayCall[], self: number): string[] {
+  const own = calls.flatMap((c) => {
+    if (c.args[0] !== self) return [];
+    switch (c.member) {
+      case "perform":
+        return [`perform ${String(c.args[1])}`];
+      case "broadcastDistressMessage":
+      case "requestHelpFromGroup":
+        return [c.member];
+      default:
+        return [];
+    }
+  });
+  const distractions = calls
+    .filter((c) => c.member === "noteDistraction" && c.args[0] === self)
+    .map((c) => `noteDistraction ${String(c.args[1])}`);
+  return [...own, ...distractions];
+}
+
+/** `before` with the actor's recorded defense-target writes applied in order. */
+function expectedDefense(
+  before: readonly number[],
+  entry: EvalEntry,
+): number[] {
+  let def = [...before];
+  for (const call of entry.calls) {
+    if (call.ship !== entry.ship) continue;
+    const id = refId(call.args[0]);
+    if (call.member === "addDefenseTarget" && !def.includes(id) && id !== 0) {
+      def.push(id);
+    } else if (call.member === "removeDefenseTarget") {
+      def = def.filter((d) => d !== id);
+    } else if (call.member === "clearDefenseTargets") {
+      def = [];
+    }
+  }
+  return def;
+}
+
+/** The wake the eval left: its last own `AIScriptWakeTime` write, else the wake before it. */
+function expectedWake(r: ResponseEval): number {
+  const writes = r.at.entry.sets.filter(
+    (s) => s.ship === r.at.entry.ship && s.member === "AIScriptWakeTime",
+  );
+  const last = writes.at(-1)?.value;
+  return typeof last === "number"
+    ? tickAfter(last)
+    : wakeTickBefore(r.fixture, r.at.index, r.at.entry.ship);
+}
+
+/** What differs between one replayed response and the oracle's record, one line per difference. */
+function differences(r: ResponseEval): string[] {
+  const { entry } = r.at;
+  const self = entry.ship;
+  const where = `${r.fixture.scenario.id} #${String(r.at.index)} ${r.id} ship ${String(self)} tick ${String(entry.tick)}`;
+  const { run, defenseBefore } = replayResponse(r);
+  const out: string[] = [];
+  const compare = (what: string, got: unknown, want: unknown): void => {
+    if (JSON.stringify(got) !== JSON.stringify(want)) {
+      out.push(
+        `${where}: ${what} ${JSON.stringify(got)} != ${JSON.stringify(want)}`,
+      );
+    }
+  };
+  const setId = handlerSetAt(r.fixture, r.at.index, self);
+  const set = setId === null ? undefined : PRIORITY_TABLES.handlerSets[setId];
+  compare("handler", set?.[r.event.name] ?? null, r.id);
+  compare("draws", run.draws, entry.draws);
+  const expected = expectedParameters(park(run.ai), entry);
+  compare("undecoded parameters", expected.undecoded, []);
+  compare(
+    "parameters",
+    parametersOf(park(run.ai)),
+    expectedParameters({ ...run.before, ...beforeExtras(r) }, entry).state,
+  );
+  compare("sets", replayedSets(run.calls, self), recordedSets(entry));
+  compare("calls", replayedCalls(run.calls, self), recordedCalls(r));
+  compare(
+    "comms",
+    replayedControlCalls(run.calls).filter((c) => c.startsWith("comms")),
+    recordedControlCalls({
+      ...entry,
+      calls: entry.calls.filter((c) => c.ship === self),
+    }).filter((c) => c.startsWith("comms")),
+  );
+  compare(
+    "defense targets",
+    [...(readSlot(run.ai.params, "def") ?? [])],
+    expectedDefense(defenseBefore, entry),
+  );
+  compare("threat reads", run.threatReads, recordedThreatReads(entry));
+  compare("wake", run.ai.wakeTick, expectedWake(r));
+  return out;
+}
+
+/** The witchspace parameters of the entry state as `park` decodes them. */
+function beforeExtras(r: ResponseEval): OoliteState {
+  const parameters = r.at.entry.entry.parameters;
+  const entry = parameters["oolite_witchspaceEntry"];
+  return {
+    oolite_witchspaceEntry: typeof entry === "number" ? 1 : null,
+    oolite_witchspaceWormhole: wormholeIndex(
+      parameters["oolite_witchspaceWormhole"],
+    ),
+  };
+}
+
+/** The recorded response evals of `id` (every family, or one fixture). */
+function evalsOfResponse(id: string, fixtureId?: string): ResponseEval[] {
+  return ALL.filter(
+    (r) =>
+      r.id === id &&
+      (fixtureId === undefined || r.fixture.scenario.id === fixtureId),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task 1: a trader under attack (tracer)
+
+describe("the attack responses against the oracle (Task 1)", () => {
+  it.each([
+    ["standard_shipBeingAttacked", 5],
+    ["standard_shipAttackerDistracted", 1],
+    ["standard_helpRequestReceived", 26],
+    ["standard_shipTargetLost", 13],
+  ])("should reproduce every recorded eval of %s", (id, count) => {
+    // Arrange
+    const evals = evalsOfResponse(id);
+
+    // Act
+    const found = evals.flatMap((r) => differences(r));
+
+    // Assert
+    expect(found).toEqual([]);
+    expect(evals).toHaveLength(count);
+  });
+
+  it("should cover the six fixtures of the tracer", () => {
+    // Arrange
+    const fixtures = [
+      "trader/losing-flees",
+      "trader/attacked-while-docking",
+      "group/help-same-tick-low-first",
+      "group/help-self",
+      "group/help-member-self",
+      "group/attacker-distracted",
+    ];
+
+    // Act
+    const covered = fixtures.map(
+      (id) =>
+        ALL.filter(
+          (r) =>
+            r.fixture.scenario.id === id &&
+            Object.hasOwn(PRIORITY_TABLES.responses, r.id),
+        ).length,
+    );
+
+    // Assert
+    expect(covered.every((n) => n > 0)).toBe(true);
+  });
+});
+
+describe("the target clear of a docking trader under attack (trader/attacked-while-docking, round-2 R2-H3)", () => {
+  const fixture = loadAiFixture("trader/attacked-while-docking");
+  const [attacked] = responseEvalsOf(fixture, "standard_shipBeingAttacked");
+
+  it("should clear the station target through setTarget and run its own shipTargetLost at the call, before the distress call", () => {
+    // Arrange
+    if (attacked === undefined) throw new Error("no shipBeingAttacked eval");
+
+    // Act
+    const { log } = replayResponse(attacked);
+
+    // Assert: the oracle's order (#53 the clear, #55 the nested response,
+    // #58 the distress call, #61-62 the defense target and the help call).
+    expect(log).toEqual([
+      "response standard_shipBeingAttacked",
+      "setTarget 0",
+      "response standard_shipTargetLost",
+      "scheduleWake",
+      "broadcastDistressMessage",
+      "requestHelpFromGroup",
+      "scheduleWake",
+    ]);
+  });
+
+  it("should leave the wake the nested reconsiderNow asked for (1.7667 s, tick 213)", () => {
+    // Arrange
+    if (attacked === undefined) throw new Error("no shipBeingAttacked eval");
+
+    // Act
+    const { run } = replayResponse(attacked);
+
+    // Assert
+    expect(run.ai.wakeTick).toBe(213);
+    expect(run.ai.wakeTick).toBe(expectedWake(attacked));
+  });
+});
+
+describe("the distraction of the old target (group/attacker-distracted, D-22)", () => {
+  const fixture = loadAiFixture("group/attacker-distracted");
+
+  it("should tell the fleeing target before switching to the new attacker", () => {
+    // Arrange
+    const [attacked] = responseEvalsOf(fixture, "standard_shipBeingAttacked");
+    if (attacked === undefined) throw new Error("no shipBeingAttacked eval");
+
+    // Act
+    const { run } = replayResponse(attacked);
+
+    // Assert: noteDistraction(3) precedes setTarget(3) (:5450-5451).
+    const order = run.calls
+      .filter((c) => c.member === "noteDistraction" || c.member === "setTarget")
+      .map((c) => `${c.member} ${String(c.args[1])}`);
+    expect(order).toEqual(["noteDistraction 3", "setTarget 3"]);
+  });
+
+  it("should thank the new attacker once and remember it as the last assist", () => {
+    // Arrange
+    const [distracted] = responseEvalsOf(
+      fixture,
+      "standard_shipAttackerDistracted",
+    );
+    if (distracted === undefined) throw new Error("no distraction eval");
+
+    // Act
+    const { run } = replayResponse(distracted);
+
+    // Assert
+    expect(run.after["oolite_lastAssist"]).toBe(3);
+    expect(run.ai.wakeTick).toBe(tickAfter(2.2666666666666666));
+  });
+});
+
+describe("standard_shipAttackedOther (:5244-5247, no recorded eval)", () => {
+  it("should only try oolite_hitTarget, which no comms setting names, so nothing is sent and no state changes", () => {
+    // Arrange: no fixture records the event (plan 23-07), and
+    // `$commsSettings` (`:6674-6719`, `COMMS_SETTINGS`) holds no
+    // `oolite_hitTarget` template for any role, in Oolite as here.
+    const fixture = loadAiFixture("trader/losing-flees");
+    const [any] = responseEvalsOf(fixture, "standard_shipBeingAttacked");
+    if (any === undefined) throw new Error("no eval");
+    const response = PRIORITY_TABLES.responses.standard_shipAttackedOther;
+
+    // Act
+    const run = replayRecorded(fixture, any.at, (ctx) => {
+      response?.(ctx, [2]);
+    });
+
+    // Assert
+    expect(response).toBeDefined();
+    expect(run.calls).toEqual([]);
+    expect(run.after).toEqual(run.before);
+    expect(run.ai.wakeTick).toBe(0);
+  });
+});
+
+/** The response evals of `id` in `fixture`, in trace order. */
+function responseEvalsOf(fixture: AiFixture, id: string): ResponseEval[] {
+  return responseEvals(fixture).filter((r) => r.id === id);
+}

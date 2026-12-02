@@ -29,6 +29,9 @@
  * - `replayEval(fixture, at, fn)` restores a recorded eval entry's state (or
  *   starts from a given point), runs one function on a fresh context, and
  *   returns the result, the draws, the params and the calls for comparison.
+ *   With `targetSets` (plan 23-22) a `setTarget` call is matched against the
+ *   actor's recorded target sets and delivers the self-addressed events the
+ *   oracle recorded right after each (round-2 R2-H3).
  *
  * The oracle side never imports Wegolite code; this harness is the bridge.
  */
@@ -535,6 +538,15 @@ export interface RecordingOptions {
   readonly ai?: AiComponent;
   /** Delivers a nested self-addressed event (the module's own `onEvent` on the same context). */
   readonly deliver?: (event: AiEvent) => void;
+  /**
+   * Plan 23-22 (round-2 R2-H3): match each `setTarget` call against the
+   * actor's recorded `target` set entries at the tick, in order, and deliver
+   * the self-addressed events the oracle recorded right after that entry
+   * (the `shipTargetLost` of a script-side clear, `noteLostTarget` inside the
+   * setter) before the call returns. The oracle records a set when it is
+   * made, so its nested events follow it, where a call's precede its entry.
+   */
+  readonly targetSets?: boolean;
 }
 
 export interface RecordingControl {
@@ -610,6 +622,51 @@ export function recordingControl(
   });
   const consumed = new Set<number>();
   let lastIndex = -1;
+  // Plan 23-22: the actor's recorded target sets at the tick, in trace order.
+  const targetSets: number[] = [];
+  fixture.trace.forEach((entry, index) => {
+    if (
+      entry.type === "set" &&
+      entry.member === "target" &&
+      entry.ship === options.ship &&
+      entry.tick === options.tick &&
+      entry.on === undefined
+    ) {
+      targetSets.push(index);
+    }
+  });
+
+  /**
+   * The self-addressed `shipTargetLost` events recorded right after the target
+   * set at `at` when it is a clear: only a clear runs `noteLostTarget` inside
+   * the setter (`addTarget:` replaces a target silently, `ShipEntity.m:8658-8666`),
+   * so any other self event there belongs to a later call.
+   */
+  const eventsAfterSet = (at: number): { events: AiEvent[]; last: number } => {
+    const events: AiEvent[] = [];
+    let last = at;
+    const set = fixture.trace[at];
+    if (set?.type !== "set" || set.value !== null) return { events, last };
+    for (let i = at + 1; i < fixture.trace.length; i += 1) {
+      const entry = fixture.trace[i];
+      if (
+        entry?.type !== "event" ||
+        entry.name !== "shipTargetLost" ||
+        entry.from !== options.ship ||
+        entry.to !== options.ship
+      ) {
+        break;
+      }
+      const a = refId(entry.args[0]);
+      events.push({
+        to: options.ship,
+        name: eventNameOf(entry.name),
+        ...(a === NO_ENTITY ? {} : { a, b: a }),
+      });
+      last = i;
+    }
+    return { events, last };
+  };
 
   const nestedEvents = (until: number): AiEvent[] => {
     const window = fixture.trace
@@ -638,6 +695,15 @@ export function recordingControl(
 
   const call = (member: string, args: unknown[]): unknown => {
     calls.push({ member, args });
+    if (options.targetSets === true && member === "setTarget") {
+      const at = targetSets.find((index) => !consumed.has(index));
+      if (at === undefined) return undefined;
+      consumed.add(at);
+      const nested = eventsAfterSet(at);
+      lastIndex = Math.max(lastIndex, nested.last);
+      for (const event of nested.events) options.deliver?.(event);
+      return undefined;
+    }
     const ai = options.ai;
     if (member === "scheduleWake" && ai !== undefined) {
       const [id, ticks] = args;
@@ -951,6 +1017,7 @@ export function replayEval<T>(
   at: ReplayAt,
   fn: (ctx: AiContext) => T,
   module?: AiModule,
+  control: Pick<RecordingOptions, "targetSets"> = {},
 ): ReplayResult<T> {
   const ship = at.kind === "eval" ? at.entry.ship : at.ship;
   const tick = at.kind === "eval" ? at.entry.tick : at.tick;
@@ -972,18 +1039,19 @@ export function replayEval<T>(
   }
   const stream = scriptedRandom(fixture, ship, at.drawFrom ?? 0);
   const holder: { ctx?: AiContext } = {};
-  const control = recordingControl(fixture, {
+  const recording = recordingControl(fixture, {
     ship,
     tick,
     ai,
     deliver: (event) => {
       if (holder.ctx !== undefined) module?.onEvent?.(holder.ctx, event);
     },
+    ...control,
   });
   const ctx: AiContext = {
     self: ship,
     view: fakeView(fixture, tick),
-    ctl: control.ctl,
+    ctl: recording.ctl,
     ai,
     random: stream.random,
   };
@@ -993,7 +1061,7 @@ export function replayEval<T>(
     result,
     draws: stream.drawn,
     params: ai.params,
-    calls: control.calls,
+    calls: recording.calls,
     wakeTick: ai.wakeTick,
     ai,
   };

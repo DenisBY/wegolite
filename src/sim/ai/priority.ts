@@ -15,9 +15,9 @@
  * level reads an imported value only from a module that does not import it
  * back.
  *
- * The tables hold no tree, no start and no response yet, and the handler sets
- * are plan 23-11's `HANDLER_SETS`: plans 23-22, 23-23 and 23-33 hand theirs
- * in here.
+ * The tables hold no tree and no start yet; the handler sets are plan 23-11's
+ * `HANDLER_SETS` and the responses plan 23-22's `RESPONSES`: plans 23-23 and
+ * 23-33 hand their trees and starts in here.
  *
  * `createPriorityAi` is the only builder of a priority AI record; its state
  * shape and packing live in `./priority/state.ts` (D-24), re-exported here.
@@ -27,7 +27,7 @@ import type { AiComponent } from "./types.js";
 import { makePriorityAi } from "./priority/engine.js";
 import type { PriorityTables } from "./priority/engine.js";
 import { HANDLER_SETS } from "./priority/handlers.js";
-import type { ResponseTable } from "./priority/handlers.js";
+import { RESPONSES } from "./priority/responses.js";
 import { writeEntry } from "./priority/state.js";
 
 export {
@@ -42,23 +42,15 @@ export {
 } from "./priority/state.js";
 
 /**
- * The response table of the priority AI, by response id (plan 23-11). It holds
- * no response yet: plan 23-22 ports the `responseComponent_*` functions and
- * fills it here, with the kill-notification entry of `responsesAddStandard`
- * (`oolite-priorityai.js:4905`) spread into every set of `STANDARD_SET_IDS`
- * (D-17).
- */
-const PRIORITY_RESPONSES: ResponseTable = Object.freeze({});
-
-/**
  * The tables the priority module is built over: the handler sets are
- * `HANDLER_SETS` (plan 23-11, `./priority/handlers.ts`).
+ * `HANDLER_SETS` (plan 23-11, `./priority/handlers.ts`) and the responses
+ * `RESPONSES` (plan 23-22, `./priority/responses.ts`).
  */
 export const PRIORITY_TABLES: PriorityTables = Object.freeze({
   trees: Object.freeze({}),
   treeStarts: Object.freeze({}),
   handlerSets: HANDLER_SETS,
-  responses: PRIORITY_RESPONSES,
+  responses: RESPONSES,
 });
 
 /** The registered priority module. */

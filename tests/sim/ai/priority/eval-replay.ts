@@ -39,7 +39,12 @@ import {
   setPlayerRole,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { CargoDemandField } from "../../../../src/sim/ai/priority/state.js";
-import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
+import type {
+  AiComponent,
+  AiContext,
+  AiModule,
+} from "../../../../src/sim/ai/types.js";
+import type { ShipControl } from "../../../../src/sim/world/control.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
 import type {
@@ -339,6 +344,16 @@ export interface ReplayOptions {
    * over the view that records the threat reads.
    */
   readonly wrapView?: (view: WorldView) => WorldView;
+  /**
+   * Plan 23-22: the module whose `onEvent` receives the self-addressed events
+   * the oracle delivered nested in a control call, on the replayed context
+   * (the wrapped view and control), as plan 23-11's inline sink does.
+   */
+  readonly module?: AiModule;
+  /** Plan 23-22: match `setTarget` calls against the recorded target sets (`recordingControl`). */
+  readonly targetSets?: boolean;
+  /** Plan 23-22: wrap the replay's control, over the recording one. */
+  readonly wrapControl?: (ctl: ShipControl) => ShipControl;
 }
 
 /**
@@ -367,6 +382,20 @@ export function replayRecorded<T>(
   }
   const threatReads: ThreatRead[] = [];
   let before: OoliteState | undefined;
+  // Plan 23-22: nested events go to the module on the replayed context.
+  let replayed: AiContext | undefined;
+  const nestedModule = options.module;
+  const deliverTo: AiModule | undefined =
+    nestedModule === undefined
+      ? undefined
+      : {
+          think: () => undefined,
+          onEvent: (_ctx, event) => {
+            if (replayed !== undefined) {
+              nestedModule.onEvent?.(replayed, event);
+            }
+          },
+        };
   const run = replayEval(
     shaped,
     {
@@ -395,8 +424,12 @@ export function replayRecorded<T>(
       }
       options.arrange?.(ctx.ai);
       before = oolitePark(ctx.ai);
-      return fn({ ...ctx, view });
+      const ctl = options.wrapControl?.(ctx.ctl) ?? ctx.ctl;
+      replayed = { ...ctx, view, ctl };
+      return fn(replayed);
     },
+    deliverTo,
+    { targetSets: options.targetSets === true },
   );
   return {
     result: run.result,
