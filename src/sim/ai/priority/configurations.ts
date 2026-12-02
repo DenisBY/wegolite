@@ -625,6 +625,52 @@ export const configurationLeaveEscortGroup: Configuration = () => {
   // No caller in Wegolite (see above).
 };
 
+// ---------------------------------------------------------------------------
+// Cuts (plan 23-25's cut rows)
+
+/** The hold range with no wormhole found (`:4551`). */
+const NO_WORMHOLE_RANGE = 1000;
+
+/**
+ * `configurationSetDestinationToNearestWormhole` (`:4532-4553`), cut: a
+ * Wegolite system holds no wormhole entity the AI can scan (an escort follows
+ * its mother through `wormholeSuggested`, plan 23-19), so this is Oolite's
+ * path with `system.wormholes` empty: range 0 and top speed, then, no hole
+ * found (`dist >= 1E15`), its own position at 1 km. Its tree branch needs
+ * `conditionWormholeNearby`, which is false (plan 23-14). Plan 23-25's cut
+ * row.
+ */
+export function configurationSetDestinationToNearestWormhole(
+  ctx: AiContext,
+): void {
+  ctx.ctl.setDesiredRange(ctx.self, 0);
+  ctx.ctl.setDesiredSpeed(ctx.self, ctx.view.ship(ctx.self)?.maxSpeed ?? 0);
+  const here = ctx.view.body(ctx.self)?.position;
+  if (here !== undefined) ctx.ctl.setDestination(ctx.self, here);
+  ctx.ctl.setDesiredRange(ctx.self, NO_WORMHOLE_RANGE);
+}
+
+/**
+ * `configurationSetDestinationToSunskimStart` (`:4662-4671`), cut: Wegolite
+ * has no NPC sun-skimming (no heat model or skimming behaviour for an NPC),
+ * so `conditionSunskimPossible` is false (plan 23-14) and no tree reaches
+ * this; it takes Oolite's path without a sun and changes nothing. Plan
+ * 23-25's cut row.
+ */
+export const configurationSetDestinationToSunskimStart: Configuration = () => {
+  // No NPC sun-skimming in Wegolite (see above).
+};
+
+/**
+ * `configurationSetDestinationToSunskimEnd` (`:4648-4659`), cut: reached only
+ * after `conditionReadyToSunskim`, which is false (plan 23-14); it takes
+ * Oolite's path without a sun, so neither the course nor `Vector3D.random()`
+ * is touched. Plan 23-25's cut row.
+ */
+export const configurationSetDestinationToSunskimEnd: Configuration = () => {
+  // No NPC sun-skimming in Wegolite (see above).
+};
+
 /**
  * The configurations by Oolite name (the reachability guard of plan 23-25
  * reads the keys), frozen.
@@ -642,7 +688,10 @@ export const CONFIGURATIONS = Object.freeze({
   configurationSetDestinationToMainPlanet,
   configurationSetDestinationToNearestFriendlyStation,
   configurationSetDestinationToNearestStation,
+  configurationSetDestinationToNearestWormhole,
   configurationSetDestinationToSelectedStation,
+  configurationSetDestinationToSunskimEnd,
+  configurationSetDestinationToSunskimStart,
   configurationSetDestinationToWitchpoint,
   configurationSetNearbyFriendlyStationForDocking,
   configurationSetSelectedStationForDocking,

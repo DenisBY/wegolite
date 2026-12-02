@@ -21,6 +21,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
+import type { Vec3 } from "../../../../src/sim/math.js";
 import { CONFIGURATIONS } from "../../../../src/sim/ai/priority/configurations.js";
 import { PRIORITY_PARAM_KEYS } from "../../../../src/sim/ai/priority/state.js";
 import { writeConstructorState } from "../../../../src/sim/ai/priority/state.js";
@@ -84,8 +85,8 @@ describe("the sun-skimming destinations (:4648-4671)", () => {
 describe("every configuration's totality (T-23-32)", () => {
   it.each(Object.keys(CONFIGURATIONS).map((name) => [name]))(
     "should never throw and address every control call to the actor: %s",
-    async (name) => {
-      await fc.assert(
+    (name) => {
+      fc.assert(
         fc.property(caseArb, (c) => {
           // Arrange
           const { ctx, calls } = contextOf(c);
@@ -140,17 +141,28 @@ function calmDock(): {
 function setsOf(calls: readonly ReplayCall[]): string[] {
   return calls.flatMap((c) => {
     const value = c.args[1];
-    if (c.member === "setDestination" && typeof value === "object") {
-      const v = value === null ? {} : value;
-      return [
-        `setDestination ${JSON.stringify(["x", "y", "z"].map((k) => Reflect.get(v, k)))}`,
-      ];
+    if (c.member === "setDestination" && isVec3(value)) {
+      return [`setDestination ${JSON.stringify([value.x, value.y, value.z])}`];
     }
     if (c.member === "setDesiredRange" || c.member === "setDesiredSpeed") {
       return [`${c.member} ${JSON.stringify(value)}`];
     }
     return [];
   });
+}
+
+/** Whether `value` is a vector the control was given. */
+function isVec3(value: unknown): value is Vec3 {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "x" in value &&
+    "y" in value &&
+    "z" in value &&
+    typeof value.x === "number" &&
+    typeof value.y === "number" &&
+    typeof value.z === "number"
+  );
 }
 
 /** One generated case over escort/formation's world (#1 the mother, #2 and #3 her escorts, #100 the main station). */
