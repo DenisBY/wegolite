@@ -25,6 +25,7 @@ import {
   AI_SCRIPT_FILES,
   AI_SCRIPT_SHA256,
   AiFixtureSchema,
+  DRAW_SITE_PATTERN,
   type AiFixture,
   type TraceEntry,
 } from "./schema.js";
@@ -80,6 +81,28 @@ function entries<T extends TraceEntry["type"]>(f: AiFixture, type: T): Of<T>[] {
   return f.trace.filter((e): e is Of<T> => e.type === type);
 }
 
+/**
+ * The problems of every distinct draw site over `fixtures`: a site must be
+ * `Resources/(Scripts|AIs)/<file>.js:<line>:<column>` naming a pinned file,
+ * with `line` inside the file's line count in the fixture header.
+ */
+export function drawSiteProblems(fixtures: readonly AiFixture[]): string[] {
+  const problems: string[] = [];
+  for (const f of fixtures) {
+    const lines = new Map(f.header.scripts.map((s) => [s.file, s.lines]));
+    for (const draw of entries(f, "draw")) {
+      const match = DRAW_SITE_PATTERN.exec(draw.site);
+      const file = match?.[1] ?? "";
+      const line = Number(match?.[2] ?? "0");
+      const count = lines.get(file);
+      if (match === null || count === undefined || line < 1 || line > count) {
+        problems.push(`${f.scenario.id}: ${draw.site}`);
+      }
+    }
+  }
+  return problems;
+}
+
 describe("priority-AI oracle fixtures", () => {
   it("the fixtures plan 23-03 records are committed", () => {
     for (const id of REQUIRED) {
@@ -125,6 +148,35 @@ describe("priority-AI oracle fixtures", () => {
       }
     },
   );
+
+  it("draw sites are well formed and inside their pinned file (report; full coverage with the plan 23-10 manifest)", () => {
+    // Report only: the list of reached sites is printed for the scenario
+    // plans. The assertion that every reachable site is covered or listed as
+    // unreached arrives with tests/oracles/ai/fixtures/manifest.json (plan 23-10).
+    const all = FIXTURES.map((f) => f.fixture);
+    const sites = [
+      ...new Set(all.flatMap((f) => entries(f, "draw").map((d) => d.site))),
+    ].sort();
+    process.stdout.write(
+      `priority-AI draw sites reached (${String(sites.length)}):\n${sites.map((s) => `  ${s}\n`).join("")}`,
+    );
+    expect(sites.length).toBeGreaterThan(0);
+    expect(drawSiteProblems(all)).toEqual([]);
+  });
+
+  it("the draw-site check refuses a malformed or out-of-file site", () => {
+    const calm = fixture("trader/calm-dock");
+    const withSite = (site: string): AiFixture => ({
+      ...calm,
+      trace: calm.trace.map((e) => (e.type === "draw" ? { ...e, site } : e)),
+    });
+    expect(
+      drawSiteProblems([withSite("oolite-priorityai.js:578")]),
+    ).not.toEqual([]);
+    expect(
+      drawSiteProblems([withSite(`${AI_LIBRARY_FILE}:999999:1`)]),
+    ).not.toEqual([]);
+  });
 });
 
 describe("trader/calm-dock", () => {

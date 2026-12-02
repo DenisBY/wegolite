@@ -24,7 +24,9 @@
  *     -v /tmp/oolite-7437f22:/oolite:ro test \
  *     npx tsx tools/ai-harness/ai-record.ts --out tests/oracles/ai/fixtures --all
  *
- * `--scenario <id>` records one scenario. The CLI prints the written paths.
+ * `--scenario <id>` records one scenario. The CLI prints the written paths and
+ * then the distinct `Math.random()` sites the written fixtures reach, so the
+ * later scenario plans (23-07, 23-10) can see which sites remain.
  *
  * The output is one line of JSON with sorted object keys and a final newline
  * (the fixture directory is in `.prettierignore`), so a rerun with the same
@@ -750,6 +752,27 @@ export function writeAll(oolitesrc: string, outDir: string): string[] {
   return AI_SCENARIOS.map((s) => writeFixture(oolitesrc, outDir, s.id));
 }
 
+/** The distinct `Math.random()` sites of `fixtures`, sorted by file and line. */
+export function drawSites(fixtures: readonly AiFixture[]): string[] {
+  const sites = new Set<string>();
+  for (const fixture of fixtures) {
+    for (const item of fixture.trace) {
+      if (item.type === "draw") {
+        sites.add(item.site);
+      }
+    }
+  }
+  const key = (site: string): [string, number, number] => {
+    const [file = "", line = "0", column = "0"] = site.split(":");
+    return [file, Number(line), Number(column)];
+  };
+  return [...sites].sort((a, b) => {
+    const [fa, la, ca] = key(a);
+    const [fb, lb, cb] = key(b);
+    return fa < fb ? -1 : fa > fb ? 1 : la - lb || ca - cb;
+  });
+}
+
 function argument(args: readonly string[], flag: string): string | undefined {
   const at = args.indexOf(flag);
   return at >= 0 ? args[at + 1] : undefined;
@@ -767,12 +790,18 @@ function main(args: readonly string[]): void {
   const ids = args.includes("--all")
     ? AI_SCENARIOS.map((s) => s.id)
     : [argument(args, "--scenario") ?? "trader/calm-dock"];
+  const fixtures: AiFixture[] = [];
   for (const id of ids) {
     const fixture = recordAiScenario(oolitesrc, scenarioById(id));
     const path = fixturePath(resolve(out), id);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, fixtureText(fixture));
+    fixtures.push(fixture);
     process.stdout.write(`${path}\n`);
+  }
+  process.stdout.write("Math.random() sites reached:\n");
+  for (const site of drawSites(fixtures)) {
+    process.stdout.write(`  ${site}\n`);
   }
 }
 
