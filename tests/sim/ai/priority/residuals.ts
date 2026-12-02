@@ -170,7 +170,7 @@ function wormholeResiduals(): readonly KindedResidual[] {
   const why = (escort: number, by: string) =>
     `${by} gives escort ${String(escort)} the wormhole; Oolite runs its wormholeSuggested handler (:5645-5659) inside the leader's think, Wegolite in the drain, in the same order`;
   const beforeSelf =
-    "; Oolite runs it before the leader's own shipWillEnterWormhole (WormholeEntity.m:298), which Wegolite delivers inline at exitSystem";
+    "; Oolite runs it before the leader's own shipWillEnterWormhole (WormholeEntity.m:298), which only this replay delivers (the world posts nothing to a ship it retires in the same call, D-02)";
   return [
     {
       tick: 2462,

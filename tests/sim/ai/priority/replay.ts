@@ -152,7 +152,14 @@ export const FAKE_SUN_ID = 0x7ffffff2;
 /** Oolite's `SCANNER_MAX_RANGE` (`ShipEntity.h`). */
 const SCANNER_MAX_RANGE = 25600;
 
-/** The statuses of a ship that has left the universe (dead, or docked and retired). */
+/**
+ * The statuses of a ship that has left the universe (dead, or docked and
+ * retired). A ship that jumped out stays visible here, as Oolite keeps it
+ * readable in `STATUS_ENTERING_WITCHSPACE`, although Wegolite's world retires
+ * it at once (D-02; FIDELITY "Escort release when the leader dies"). The view
+ * is Oolite's so the replay judges the port's decisions, not the stand-in
+ * (Phase 23 gate test consensus Q2, 3 to 2).
+ */
 const GONE_STATUSES: readonly string[] = ["STATUS_DEAD", "STATUS_DOCKED"];
 
 /** Parse a fixture under `tests/oracles/ai/fixtures/`, e.g. `core/first-wake`. */

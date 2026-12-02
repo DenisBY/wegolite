@@ -127,7 +127,12 @@ const aiTable: readonly (readonly [string, boolean, boolean])[] = [
 
 describe("parseTestFlags", () => {
   it("should keep AI off by default until Phase 23.1's switch-on (D-19)", () => {
-    expect(AI_DEFAULT).toBe(false);
+    // Tripwire: the commit that flips this default must land the AI-on soak of
+    // todo 2026-12-02-ai-on-populated-soak.md (Phase 23 gate consensus Q3).
+    expect(
+      AI_DEFAULT,
+      "AI switch-on needs the AI-on soak first: .planning/todos/pending/2026-12-02-ai-on-populated-soak.md",
+    ).toBe(false);
   });
 
   it.each(aiTable)(
