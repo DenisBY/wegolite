@@ -564,8 +564,10 @@ interface EventSeed {
 const PLAN = (n: string): string => `plan 23-${n} (Phase 23)`;
 
 /**
- * D-18: each event's real producer today (`src/` files that post it, or
- * `none`) and the phase, plan or requirement that owns it.
+ * D-18: each event's producer (`src/` files that post it, or `none`) and the
+ * phase, plan or requirement that owns it, as seeded for a new entry. A rerun
+ * keeps the committed labels, which `tests/guards/ai-reachability.test.ts`
+ * holds to the `src/` files that post each event today (plan 23-25).
  */
 const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
   approachingPlanetSurface: { producer: "none", owner: PLAN("19") },
@@ -579,7 +581,8 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
   escortAccepted: { producer: "none", owner: PLAN("35") },
   escortDock: {
     producer: "none",
-    owner: `${PLAN("20")}: behaviourDockWithStation calls dockEscorts (D-01 stand-in)`,
+    owner:
+      "none in v2.4: the D-01 docking stand-in replaces escort release on docking clearance (the dockEscorts call is cut, FIDELITY E-265)",
   },
   helpRequestReceived: { producer: "none", owner: PLAN("35") },
   offenceCommittedNearby: {

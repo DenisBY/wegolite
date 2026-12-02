@@ -30,7 +30,7 @@ import { AI_REGISTRY } from "../ai/registry.js";
 import type { AiContext, AiEvent, AiModule } from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
-import { steerShip } from "../npc/dispatch.js";
+import { BEHAVIOUR_ROUTES, steerShip } from "../npc/dispatch.js";
 import { refreshEscorts } from "../npc/escort.js";
 import { runProximityPass } from "../npc/proximity.js";
 import { PLAYER_COLLISION_RADIUS_M, statsFor } from "../npc/stats.js";
@@ -438,6 +438,18 @@ function repairWorldFields(world: World): void {
  * the caller and never through a nested `invoke`. A throw inside an inline
  * handler is the caller's fault: it propagates to this one containment point,
  * which faults the entity with the caller's `site`.
+ *
+ * No silent idle (AI-13, plan 23-25; round-2 R2-M11): for a module that
+ * declares `drainAfterThink`, the entity's behaviour id is held in a local
+ * before the call and compared after it. When the call did not throw and it
+ * moved the ship from an id `BEHAVIOUR_ROUTES` routes into one it does not
+ * (which `steerShip` runs as the idle fallback), one `aiFaulted` with the site
+ * `idleFallback` is pushed and the AI stays. Staying in an unrouted id, or
+ * moving between two, pushes nothing; leaving to a routed id (by the AI or by
+ * the steering's own IDLE) and coming back is a new entry. An inline delivery
+ * runs inside its caller's call, so its write is the caller's. Nothing is
+ * stored on the entity or the world, and modules without the flag keep the
+ * silent fallback.
  */
 function invoke(
   world: World,
@@ -473,15 +485,26 @@ function invoke(
       depth: 0,
     };
   }
+  const behaviourBefore = entity.nav.behaviour;
+  let faulted = false;
   try {
     call(ctx);
   } catch {
+    faulted = true;
     entity.ai = null;
     events.push({ kind: "aiFaulted", id: entity.id, site });
   } finally {
     world.aiInline = previous;
   }
   entity.rng.ai = stream.s;
+  if (
+    module.drainAfterThink === true &&
+    !faulted &&
+    BEHAVIOUR_ROUTES.has(behaviourBefore) &&
+    !BEHAVIOUR_ROUTES.has(entity.nav.behaviour)
+  ) {
+    events.push({ kind: "aiFaulted", id: entity.id, site: "idleFallback" });
+  }
 }
 
 /**

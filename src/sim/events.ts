@@ -32,8 +32,14 @@ export type DockDeniedReason = "notInstalled" | "outsideAegis";
 /** Oolite's five laser weapon types (ShipEntity.h:152-162); the Thargoid laser is NPC-only. */
 export type LaserKind = "pulse" | "beam" | "military" | "mining" | "thargoid";
 
-/** Where a contained AI fault happened: a `think` call or an `onEvent` delivery. */
-export type AiFaultSite = "think" | "event";
+/**
+ * Where a contained AI fault happened: a `think` call or an `onEvent`
+ * delivery. `idleFallback` (AI-13, plan 23-25) is no throw: a module that
+ * declares `drainAfterThink` (the priority family) moved its ship from a
+ * routed behaviour id into one `BEHAVIOUR_ROUTES` does not route, which steers
+ * with the idle fallback; the module keeps running.
+ */
+export type AiFaultSite = "think" | "event" | "idleFallback";
 
 /** The player's legal standing, reserved for the legal-status phase. */
 export type LegalStatus = "clean" | "offender" | "fugitive";
@@ -288,7 +294,10 @@ export const RESERVED_EVENT_KINDS = [
  * `aiFaulted` (FOUND-15, D-04) is a diagnostic kind and is not part of
  * `RESERVED_EVENT_KINDS` (the 15-kind pin stays). `stepWorld` emits one per
  * fault: an AI module that throws in `think` or `onEvent` is replaced by nullAI
- * (`entity.ai = null`) and the entity stays in the world. The app router does
+ * (`entity.ai = null`) and the entity stays in the world. It also emits one,
+ * with the site `idleFallback` and the AI kept, each time a `drainAfterThink`
+ * module moves its ship from a routed behaviour id into an unrouted one (AI-13,
+ * plan 23-25), so no priority ship idles silently. The app router does
  * not route it (an unrouted kind is ignored). Its `id` follows the id-lifetime
  * rule above: valid only for the world and tick that emitted it. It carries no
  * exception text, only the entity id and the call site.

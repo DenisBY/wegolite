@@ -782,7 +782,9 @@
         "responseComponent_standard_approachingPlanetSurface"
       ],
       "owner": "plan 23-19 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -833,7 +835,9 @@
         "responseComponent_standard_commsMessageReceived"
       ],
       "owner": "plan 23-15 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/comms.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -850,7 +854,9 @@
         "responseComponent_standard_distressMessageReceived"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -867,7 +873,9 @@
         "responseComponent_standard_escortAccepted"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -883,7 +891,8 @@
       "handlers": [
         "responseComponent_escort_escortDock"
       ],
-      "owner": "plan 23-20 (Phase 23): behaviourDockWithStation calls dockEscorts (D-01 stand-in)",
+      "note": "Oolite posts escortDock to each escort when its mother is cleared to dock (dockEscorts, ShipEntity.m:12130); Wegolite's escorts keep formation until the mother is retired, then dock themselves (escortCheckMother, plan 23-20); the handler is ported and reached only by injection",
+      "owner": "none in v2.4: the D-01 docking stand-in replaces escort release on docking clearance (the dockEscorts call is cut, FIDELITY E-265)",
       "producer": "none",
       "roles": [
         "escort"
@@ -897,7 +906,9 @@
         "responseComponent_standard_helpRequestReceived"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -986,7 +997,9 @@
         "responseComponent_standard_shipAcceptedEscort"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1025,7 +1038,9 @@
         "responseComponent_standard_shipAttackedOther"
       ],
       "owner": "plan 23-21 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1059,7 +1074,9 @@
         "responseComponent_standard_shipAttackerDistracted"
       ],
       "owner": "plan 23-06 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/control-impl.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1076,7 +1093,9 @@
         "responseComponent_standard_shipBeingAttacked"
       ],
       "owner": "plan 23-21 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1093,7 +1112,9 @@
         "responseComponent_standard_shipBeingAttackedUnsuccessfully"
       ],
       "owner": "plan 23-21 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1163,7 +1184,9 @@
         "responseComponent_standard_shipLaunchedFromStation"
       ],
       "owner": "plan 23-18 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1208,9 +1231,10 @@
         "responseComponent_expectWitchspace_shipTargetLost",
         "responseComponent_standard_shipTargetLost"
       ],
-      "owner": "plans 23-05 and 23-06 (Phase 23)",
+      "owner": "plans 23-05, 23-06 and 23-35 (Phase 23)",
       "producer": [
         "src/sim/npc/target.ts",
+        "src/sim/world/control-impl.ts",
         "src/sim/world/kill.ts"
       ],
       "roles": [
@@ -1228,7 +1252,8 @@
       "handlers": [
         "responseComponent_standard_shipWillEnterWormhole"
       ],
-      "owner": "plan 23-19 (Phase 23)",
+      "note": "Oolite posts it to the ship a wormhole sucks in (WormholeEntity.m:298); in Wegolite that ship has already left through retireShip, so the event would reach no one and is not posted (departure.ts suckIn)",
+      "owner": "none in v2.4: the D-02 witchspace exit stand-in (plan 23-19)",
       "producer": "none",
       "roles": [
         "trader",
@@ -1246,7 +1271,9 @@
         "responseComponent_standard_shipWitchspaceBlocked"
       ],
       "owner": "plan 23-19 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1280,7 +1307,9 @@
         "responseComponent_standard_wormholeSuggested"
       ],
       "owner": "plan 23-19 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
