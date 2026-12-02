@@ -129,7 +129,7 @@ describe("applyLedger", () => {
     expect(world.store.get(id)?.dead).toBe(false);
   });
 
-  it("gives two shipHit and one LethalHit for two records on one victim, credited to the first lethal source", () => {
+  it("gives one shipHit and one LethalHit for two records on one victim: the doomed victim takes no later record (ShipEntity.m:11420-11421)", () => {
     const world = createWorld(1);
     const a = ship(world, 100);
     const b = ship(world, 100);
@@ -138,9 +138,39 @@ describe("applyLedger", () => {
       record(victim, a, 15),
       record(victim, b, 15),
     ]);
-    expect(events.filter((e) => e.kind === "shipHit")).toHaveLength(2);
+    expect(events).toEqual([
+      { kind: "shipHit", target: victim, source: a, amount: 15, shield: false },
+    ]);
     expect(lethal).toEqual([{ victim, killer: a }]);
     expect(energyOf(world, victim)).toBe(0);
+  });
+
+  it("still applies a later record on another victim after a doomed one", () => {
+    const world = createWorld(1);
+    const a = ship(world, 100);
+    const doomed = ship(world, 10);
+    const other = ship(world, 50);
+    const { events } = run(world, [
+      record(doomed, a, 15),
+      record(doomed, a, 15),
+      record(other, a, 15),
+    ]);
+    expect(
+      events.flatMap((e) => (e.kind === "shipHit" ? [e.target] : [])),
+    ).toEqual([doomed, other]);
+    expect(energyOf(world, other)).toBe(35);
+  });
+
+  it("gives a buoy doomed earlier in the call no later shipHit either", () => {
+    const world = createWorld(1);
+    const { lethal, events } = run(world, [
+      record(STATION_NAV_BUOY_ID, PLAYER_ID, 1e12),
+      record(STATION_NAV_BUOY_ID, PLAYER_ID, 15),
+    ]);
+    expect(lethal).toEqual([
+      { victim: STATION_NAV_BUOY_ID, killer: PLAYER_ID },
+    ]);
+    expect(events.filter((e) => e.kind === "shipHit")).toHaveLength(1);
   });
 
   it("credits the second source when the first record is not lethal", () => {
