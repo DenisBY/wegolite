@@ -138,6 +138,53 @@ Criteria as narrowed by plan 23-01 (D-19). Every file named here exists at the p
 
 ---
 
+## End State (plan 23-26, Task 3)
+
+Phase 23 ends where D-19 says.
+
+- **AI off in ordinary play.** `src/app/session/test-flags.ts:30` reads `export const AI_DEFAULT = false;`: a session takes the AI only from the `?test=1&ai=1` hook, so ordinary play spawns every populated ship inert. The flip is Phase 23.1's single switch-on (CBT-19).
+- **No fight world hash pinned.** No SUMMARY of the phase records a pinned fight hash or any world re-pin (see "Re-pins of the phase"); the AI-on cadence test `tests/sim/world/ai-cadence.test.ts` compares rates and a snapshot round trip with each other and pins no hash literal. The populated-fight hash at 30, 60 and 144 Hz is Phase 23.1's criterion 1.
+- **Carried to Phase 23.1** (ROADMAP Phase 23.1 entry, "Carried over from Phase 23" and "Todos", checked at the phase HEAD): D-05 (the anarchy soak with fights and the conditional `MAX_ENTITIES` 512; pods and plates never expire); D-09's flood measurement (comms per minute in the largest anarchy); D-12's sim event at the stand-in's jump-out; the slow-bump owner question, which plan 23-02 raised with its numbers (todo `2026-11-28-slow-bump-jam-against-rotated-ship.md`, "Owner question for Phase 23.1"); the fight cost re-measure (A5); the player's fleeing status; `oolite_cargoDropped`; and WR-05 of `2026-11-19-guard-scanner-hardening.md`, which closes with the commit that retires `tests/guards/fire-decision-source.test.ts`.
+- **Also for Phase 23.1, recorded outside its ROADMAP entry:** the `setWeapons` facing gate (todo `2026-12-02-set-weapons-weapon-facings.md`, `resolves_phase: 23.1`, FIDELITY E-333); the escorts of a pirate mother staying inert until the pirate trees land (plan 23-24; Key Decisions row "Escorts of a mother with no tree stay inert until Phase 23.1", added by plan 23-26); FIDELITY E-204's divergence cell, which still says Wegolite has no NPC AI, while with the AI flag on an opportunist flies the plain trader tree (plan 23-24's open question: reword the row or port `oolite-traderOpportunistAI.js` when pirates get their AI).
+
+### The eleven folded todos
+
+| Todo | State | Where it stands |
+|------|-------|-----------------|
+| `2026-11-18-narrow-kill-time-ship-target-lost.md` | completed | D-13, plan 23-05 |
+| `2026-11-17-skip-shiphit-for-a-doomed-target.md` | completed | plan 23-21 |
+| `2026-11-19-player-ident-lock-in-target-targets-self.md` | completed | plan 23-21 |
+| `2026-11-20-hud-message-word-wrap-like-oolite.md` | completed | plans 23-13, 23-31 and 23-32 (closed by 23-32, with the real blocker's name in the witch-blocked line) |
+| `2026-11-20-divergence-e147-blast-launching-player.md` | completed | E-147 kept (D-07), plan 23-29 |
+| `2026-11-20-divergence-e150-burnt-out-wreck-blast.md` | completed | E-150 ported (D-06), plan 23-29; the visible explosion continues in todo `2026-12-02-burnt-out-wreck-visible-explosion.md` (Phase 26) |
+| `2026-11-28-npc-docking-corridor-side-effects.md` | completed | plan 23-28 (its tripwire retired with it); the pod and plate cube box is FIDELITY E-221 and the Key Decisions row "Pods and plates take a cube docking-corridor box" |
+| `2026-11-25-missiles-and-ecm.md` | pending | Missiles and ECM stay v2.5 (D16); the guard `tests/guards/npc-missiles-tripwire.test.ts` landed with the AI (plans 23-24 and 23-37), noted in the todo |
+| `2026-11-19-guard-scanner-hardening.md` | pending | WR-03 done in plan 23-01; WR-05 in Phase 23.1, noted in the todo and the 23.1 entry |
+| `2026-11-14-measure-oolite-reference-in-docker.md` | pending | The wreck lifetime is done (plan 23-02, verdict SAME); the explosion-look captures stay in Phase 26, noted in the todo |
+| `2026-11-28-slow-bump-jam-against-rotated-ship.md` | pending | Measured in plan 23-02 on both sides; the port-or-keep owner question goes to Phase 23.1 before the fight goldens, noted in the todo and the 23.1 entry |
+
+### Todos the phase created
+
+| Todo | Plan | Continues in |
+|------|------|--------------|
+| `2026-12-01-comm-log-window.md` | 23-13 (D-10) | Later HUD work; FIDELITY records the absence |
+| `2026-12-01-player-fleeing-status-for-the-ai.md` | 23-34 | Phase 23.1 (`resolves_phase: 23.1`); tripwire in `tests/sim/world/view.test.ts` |
+| `2026-12-02-player-launch-and-dock-block-npc-launches.md` | 23-18 | Phase 25; tripwire in `tests/sim/world/launch.test.ts` ("the player launch-and-dock tripwire") |
+| `2026-12-02-set-weapons-weapon-facings.md` | 23-37 | Phase 23.1; guard `tests/guards/aft-weapon-tripwire.test.ts` |
+| `2026-12-02-station-threat-assessment.md` | 23-38 | Phase 25; pin in `tests/sim/world/view.test.ts` |
+| `2026-12-02-target-weapon-range-for-injector-sites.md` | 23-09 | Revisit when Phase 23.1 switches fights on; tripwire `tests/guards/target-weapon-range-tripwire.test.ts` |
+| `2026-12-02-ai-ship-status-launching-and-exiting.md` | 23-12 | Phase 25; tripwires in `tests/sim/ai/priority/conditions-combat.replay.test.ts` and `behaviours.replay.test.ts` |
+| `2026-12-02-burnt-out-wreck-visible-explosion.md` | 23-29 (open question) | Phase 26 |
+| `2026-12-02-comms-entity-params-in-the-hud.md` | 23-15 | completed in the phase |
+| `2026-12-02-speed-up-the-unit-suite-long-pole.md` | the phase gate (23-26's timeouts, fixed on main) | After Phase 23 (owner) |
+
+### Requirements
+
+- AI-02, AI-03, CBT-20 and WORLD-09 are declared by this gate plan and close with it.
+- AI-13 (staged, mapped to Phase 26) and CBT-19 (moved to Phase 23.1) stay unchecked and Pending in REQUIREMENTS.md: `- [ ] **AI-13**` and `| AI-13 | Phase 26 | Pending |`; `- [ ] **CBT-19**` and `| CBT-19 | Phase 23.1 | Pending |`. No Phase 23 plan declares either. AI-04 stays Pending, mapped to Phase 25.
+
+---
+
 ## Validation Sign-Off
 
 - [x] All tasks have `<automated>` verify or Wave 0 dependencies
