@@ -47,6 +47,7 @@ import {
   type AiRole,
   type AiValue,
   type FactChange,
+  type GroupFacts,
   type Injection,
   type ShipFacts,
   type StationFacts,
@@ -201,6 +202,35 @@ function trader(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
   };
 }
 
+/**
+ * A lone pirate (pirate AI) in a Krait: cargo scoops, an empty 20 t hold, a
+ * bounty, no witchspace drive, its supplies full (`damageAssessment` 0).
+ */
+function pirate(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "pirate",
+    primaryRole: "pirate",
+    name: "Krait",
+    maxSpeed: 300,
+    energy: 160,
+    maxEnergy: 160,
+    bounty: 40,
+    isPirate: true,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    equipment: ["EQ_CARGO_SCOOPS"],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    collisionRadius: 50,
+    orientation: [1, 0, 0, 0],
+    engine: {
+      threatAssessment: { full: 3.3, quick: 2.7 },
+      damageAssessment: 0,
+    },
+    ...overrides,
+  });
+}
+
 /** A ship without a priority AI (moved only by the scenario). */
 function bystander(id: number, overrides: Partial<ShipFacts>): ShipFacts {
   return trader(id, {
@@ -215,8 +245,13 @@ function world(
   ships: ShipFacts[],
   more: Partial<
     Pick<WorldFacts, "stations" | "system" | "groups" | "roleCategories">
-  > & { playerShip?: number; score?: number } = {},
+  > & {
+    playerShip?: number;
+    score?: number;
+    locations?: NonNullable<WorldFacts["system"]["locations"]>;
+  } = {},
 ): WorldFacts {
+  const system = more.system ?? SYSTEM;
   return {
     ships,
     stations: more.stations ?? [MAIN_STATION],
@@ -224,7 +259,10 @@ function world(
     planet: { position: [0, 0, 400000], radius: 20000 },
     sun: { position: [0, 0, -900000], radius: 80000 },
     witchpoint: [0, 0, 0],
-    system: more.system ?? SYSTEM,
+    system:
+      more.locations === undefined
+        ? system
+        : { ...system, locations: more.locations },
     ...(more.roleCategories === undefined
       ? {}
       : { roleCategories: more.roleCategories }),
@@ -386,6 +424,54 @@ const ROLE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
     "player-unknown",
     "rockhermit-pirate",
   ],
+};
+
+/**
+ * The pirate roles' categories on top of {@link ROLE_CATEGORIES}, copied from
+ * the pinned `Resources/Config/role-categories.plist` (plan 23-10).
+ */
+const PIRATE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
+  ...ROLE_CATEGORIES,
+  "oolite-pirate-victim": [
+    "player",
+    "player-unknown",
+    "trader",
+    "trader-smuggler",
+    "shuttle",
+    "delta",
+    "gemini",
+    "starseeker",
+    "liner",
+    "strelka",
+    "trident",
+    "coachwhip",
+    "coral",
+    "moraytransport",
+    "woma",
+    "fueltransport",
+    "att1",
+    "impfreighter",
+    "imptanker",
+    "sunskim-trader",
+  ],
+  "oolite-bounty-hunter": ["hunter", "hunter-medium", "hunter-heavy"],
+  "oolite-pirate-leader": [
+    "pirate-light-freighter",
+    "pirate-medium-freighter",
+    "pirate-heavy-freighter",
+  ],
+};
+
+/**
+ * The engine's answers to `system.locationFromCode` (`Universe.m:1783-1830`
+ * draws a random point in each region; these are points inside them for the
+ * scenarios' planet at z 400 km and sun at z -900 km).
+ */
+const LURK_LOCATIONS: NonNullable<WorldFacts["system"]["locations"]> = {
+  LANE_WP: [1200, -800, 150000],
+  LANE_PS: [-1500, 900, -300000],
+  LANE_WS: [700, 1100, -400000],
+  WITCHPOINT: [3000, -2000, 5000],
 };
 
 /** Engine threat figures (`OOJSShip.m:3797-3916`) of a Cobra Mk III trader. */
@@ -946,7 +1032,214 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   ...helpScenarios(),
   // --- plan 23-07, Task 3: escorts, the shared player role, startup ------
   ...escortScenarios(),
+  // --- plan 23-10: the four pirate roles (D-19) ----------------------------
+  ...pirateScenarios(),
 ];
+
+/**
+ * Plan 23-10's pirate scenarios, recorded for Phase 23.1's port (D-19). No
+ * cargo pod is ever present: salvage collection is Phase 24's, and hiding
+ * pods from the salvage predicate is the pirate port's (23-RESEARCH Pitfall
+ * 6), so every scenario's description says so.
+ */
+function pirateScenarios(): AiScenario[] {
+  const NO_PODS =
+    "No cargo pod is present: salvage collection is Phase 24's and hiding pods from the salvage predicate is the pirate port's (Phase 23.1, 23-RESEARCH Pitfall 6).";
+  /** Off the space lanes, 200 km from the station, far from sun and planet. */
+  const OFF_LANE: [number, number, number] = [200000, 0, 1000];
+  const near = (
+    dx: number,
+    dy: number,
+    dz: number,
+  ): [number, number, number] => [
+    OFF_LANE[0] + dx,
+    OFF_LANE[1] + dy,
+    OFF_LANE[2] + dz,
+  ];
+  const pirateWorld = (
+    ships: ShipFacts[],
+    more: Parameters<typeof world>[1] = {},
+  ): WorldFacts =>
+    world(ships, {
+      roleCategories: PIRATE_CATEGORIES,
+      locations: LURK_LOCATIONS,
+      ...more,
+    });
+  const many = (n: number, value = 0.5): number[] =>
+    Array.from({ length: n }, () => value);
+  /** A trader (trader AI) a pirate can rob: its hold is 20 t. */
+  const victim = (id: number, overrides: Partial<ShipFacts> = {}): ShipFacts =>
+    trader(id, {
+      position: near(0, 3000, 4000),
+      orientation: FACING_AWAY,
+      collisionRadius: 55,
+      engine: TRADER_THREAT,
+      ...overrides,
+    });
+  /** Pirate leader #1, pirate #2 and pirate fighter #3 in group 9. */
+  const pack = (): { ships: ShipFacts[]; groups: GroupFacts[] } => ({
+    ships: [
+      pirate(1, { position: OFF_LANE, group: 9 }),
+      pirate(2, { position: near(1000, 500, 1500), group: 9 }),
+      pirate(3, {
+        role: "pirateFighter",
+        primaryRole: "pirate-light-fighter",
+        name: "Sidewinder",
+        position: near(-1000, -500, 2000),
+        group: 9,
+        equipment: [],
+        cargoSpaceCapacity: 0,
+      }),
+    ],
+    groups: [{ id: 9, name: "pirate pack", leader: 1, ships: [1, 2, 3] }],
+  });
+  const packWorld = (extra: ShipFacts[] = []): WorldFacts => {
+    const p = pack();
+    return pirateWorld([...extra, ...p.ships], { groups: p.groups });
+  };
+  return [
+    scenario({
+      id: "pirate/lurk",
+      role: "pirate",
+      description: `A lone pirate with cargo scoops and an empty hold, 200 km off the space lanes and far from the sun, the planet and the station: no victim, no hunter, not enough loot, so templateLeadPirateMission's lurk entry runs configurationSetDestinationToPirateLurk (:4555-4605), which finds no lane under it, draws the lurk code (:4586; 0.75 picks LANE_PS) and asks system.locationFromCode for it. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([pirate(1, { position: OFF_LANE })]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.75] }],
+    }),
+    scenario({
+      id: "pirate/victim-scan",
+      role: "pirate",
+      description: `A lone pirate with two traders (trader AI) on its scanner: conditionScannerContainsPirateVictims walks the scan from the offset checkScannerWithPredicate draws (:705), takes the first victim from there as its scanned target, and finds the odds against that trader not good (:1448-1452), so it lurks. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        victim(1, { engine: { threatAssessment: { full: 4.1, quick: 3.0 } } }),
+        victim(2, {
+          position: near(-4000, -2000, 6000),
+          engine: { threatAssessment: { full: 4.1, quick: 3.0 } },
+        }),
+        pirate(3, { position: OFF_LANE }),
+      ]),
+      draws: [
+        { ship: 1, values: many(12) },
+        { ship: 2, values: many(12) },
+        { ship: 3, values: [0.25, 0.5, 0.5, 0.75, ...many(10)] },
+      ],
+    }),
+    scenario({
+      id: "pirate/rob-odds-good",
+      role: "pirate",
+      description: `A lone pirate (3.3) against a lone trader (quick 2.6): the odds are good (1.27, :1448-1452) but not excellent, so behaviourRobTarget (:3594-3704) computes Oolite's demand from the trader's 20 t hold (ceil(20/20 x (1 + draw :3619 + (8 - 3)/8)), capped by its own free hold and 5 t per scooping ship, at least 2), records it in its own oolite_intership.cargodemanded, writes cargodemand into the trader's, attacks, sends the priority-1 pirate demand and asks its (lone) group for help. From the robbing think on the pirate has a hostile target (Oolite's performAttack). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      // The pirate thinks first, before the trader has installed its
+      // handlers, so the demand broadcast reaches no handler here (the
+      // trader's reply is pirate/comms-target-attacks).
+      facts: pirateWorld([pirate(1, { position: OFF_LANE }), victim(2)]),
+      changes: [{ tick: 61, ship: 1, hasHostileTarget: true }],
+      draws: [
+        { ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] },
+        { ship: 2, values: many(12) },
+      ],
+    }),
+    scenario({
+      id: "pirate/rob-odds-excellent",
+      role: "pirate",
+      description: `A pack of three (pirate leader #1, pirate #2, both with cargo scoops, and pirate fighter #3 without) against a lone trader #4: the leader's odds are excellent (:1454-1458), so the demand takes the second draw (:3624) and is recorded with the group leader (itself); only the scooping ships count towards the cap (:3628-3656). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: packWorld([victim(4)]),
+      changes: [{ tick: 61, ship: 1, hasHostileTarget: true }],
+      draws: [1, 2, 3, 4].map((ship) => ({ ship, values: many(16) })),
+    }),
+    scenario({
+      id: "pirate/comms-target-attacks",
+      role: "pirate",
+      description: `pirate/rob-odds-good with the trader thinking first (its handlers installed): the pirate's demand goes out as a comms broadcast (ShipEntity.m:12373-12397) and the trader, which has no hostile target, gets commsMessageReceived from a hostile sender that targets it (:5024-5035): it targets the pirate, attacks and reconsiders at once. ${NO_PODS}`,
+      ticks: { first: 0, last: 120 },
+      facts: pirateWorld([victim(1), pirate(2, { position: OFF_LANE })]),
+      changes: [{ tick: 61, ship: 2, hasHostileTarget: true }],
+      draws: [
+        { ship: 1, values: many(16) },
+        { ship: 2, values: [0.25, 0.5, 0.5, ...many(16)] },
+      ],
+    }),
+    scenario({
+      id: "pirate/losing-flees",
+      role: "pirate",
+      description: `A pirate at a fifth of its energy in combat with an aggressive trader that targets it: conditionLosingCombat (:1573-1679) is true and behaviourFleeCombat (:3163-3288) flees from it (the pirate has no witchspace drive). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        pirate(1, {
+          position: OFF_LANE,
+          energy: 32,
+          alertCondition: 3,
+          target: 2,
+          defenseTargets: [2],
+          aggressor: 2,
+          hasHostileTarget: true,
+        }),
+        raider(2, 1, {
+          primaryRole: "trader",
+          name: "Python",
+          position: near(0, 2000, 3000),
+          bounty: 0,
+          isPirate: false,
+          engine: TRADER_THREAT,
+        }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] }],
+    }),
+    scenario({
+      id: "pirate/hunters-on-scanner",
+      role: "pirate",
+      description: `A lone pirate with a bounty hunter (primary role hunter, oolite-bounty-hunter) 6 km away: conditionScannerContainsHunters (:2223-2228) takes it as the scanned target and behaviourLeaveVicinityOfTarget flies away from it. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        pirate(1, { position: OFF_LANE }),
+        hull(2, {
+          primaryRole: "hunter",
+          name: "Cobra Mark III",
+          position: near(0, 3000, 5000),
+          engine: TRADER_THREAT,
+        }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] }],
+    }),
+    scenario({
+      id: "pirate/enough-loot-planet",
+      role: "pirate",
+      description: `A lone pirate with 15 of 20 t loaded (5 t free is under a third of its hold: enough loot, :2091-2129) just above the planet, the only station a GalCop one (hostile to a pirate with a bounty): templateReturnToBaseOrPlanet (:6344-6388) finds no friendly station and no selected planet, then the entry whose condition is the undefined conditionPlanetExists, which Oolite's walk treats as absent and so true (:117-127): configurationSelectPlanet draws the planet (:4223) and behaviourReconsider wakes it again; the next think sets the planet as its destination, is within its radius + 100 m and lands: behaviourLandOnPlanet calls performLandOnPlanet. ${NO_PODS}`,
+      ticks: { first: 0, last: 200 },
+      facts: pirateWorld([
+        pirate(1, {
+          position: [0, 0, 400000 - 20050],
+          cargoSpaceUsed: 15,
+          cargoList: [{ commodity: "computers", quantity: 15 }],
+        }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] }],
+    }),
+    scenario({
+      id: "pirate/fighter-follow-leader",
+      role: "pirate",
+      description: `A pack of three (pirate leader #1, pirate #2, pirate fighter #3) with no victim: the leader lurks, the pirate follower takes behaviourFollowGroupLeader (:3341-3357; its desired range draws at :3354), and the fighter, which has a mothership (:2581-2584), flies to its group leader. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: packWorld(),
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(16) })),
+    }),
+    scenario({
+      id: "pirate/fighter-leader-dies",
+      role: "pirate",
+      description: `The pack of pirate/fighter-follow-leader; at tick 200 the leader is killed and leaves its group (OOShipGroup.m:146-157), and both survivors reconsider: the pirate #2 runs configurationAppointGroupLeader (:4747-4767), which appoints the group's first ship (no ship has a witchspace drive); Oolite's removal moved the last member into the leader's slot (OOShipGroup.m:268-296), so the new leader is the fighter #3, and #2 follows it (:3354). The fighter, now leading, has no mothership and no pirate leader on its scanner, so it takes templateReturnToBaseOrPlanet: the undefined conditionPlanetExists entry selects the planet (:4223) and the next think heads for it. ${NO_PODS}`,
+      ticks: { first: 0, last: 400 },
+      facts: packWorld(),
+      changes: [{ tick: 200, ship: 1, status: "STATUS_DEAD" }],
+      injections: [
+        { tick: 200, ship: 2, op: { kind: "reconsiderNow" } },
+        { tick: 200, ship: 3, op: { kind: "reconsiderNow" } },
+      ],
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(24) })),
+    }),
+  ];
+}
 
 /**
  * Task 3's scenarios. The mother is a trader (#1) with two escorts (#2, #3,

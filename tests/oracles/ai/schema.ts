@@ -169,6 +169,11 @@ export const EngineAnswersSchema = z
       .object({ full: z.number(), quick: z.number() })
       .strict()
       .optional(),
+    /**
+     * `ship.damageAssessment()` (`OOJSShip.m`): the engine's count of the
+     * ship's missing supplies (plan 23-10's pirate scenarios).
+     */
+    damageAssessment: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -306,6 +311,12 @@ export const WorldFactsSchema = z
         economy: z.number().int().min(0).max(7),
         isInterstellarSpace: z.boolean(),
         neighbours: z.array(NeighbourSchema),
+        /**
+         * `system.locationFromCode(code)` (`OOJSSystem.m:880-903`): the
+         * engine draws a random point in the code's region
+         * (`Universe.m:1783-1830`); a scenario gives the point it answers.
+         */
+        locations: z.record(z.string(), Vec).optional(),
       })
       .strict(),
     player: z

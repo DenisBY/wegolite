@@ -35,7 +35,7 @@ import {
 
 const FIXTURE_DIR = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
-/** The fixtures plans 23-03 and 23-07 commit; later plans add more. */
+/** The fixtures plans 23-03, 23-07 and 23-10 commit; later plans add more. */
 const REQUIRED = [
   "core/earlier-wake",
   "core/first-wake",
@@ -87,6 +87,19 @@ const REQUIRED = [
     "offer-accepted",
   ].map((name) => `escort/${name}`),
   "core/player-threat",
+  // plan 23-10 (D-19: the pirate roles, for Phase 23.1)
+  ...[
+    "lurk",
+    "victim-scan",
+    "rob-odds-good",
+    "rob-odds-excellent",
+    "comms-target-attacks",
+    "losing-flees",
+    "hunters-on-scanner",
+    "enough-loot-planet",
+    "fighter-follow-leader",
+    "fighter-leader-dies",
+  ].map((name) => `pirate/${name}`),
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -217,7 +230,7 @@ export function drawSiteProblems(fixtures: readonly AiFixture[]): string[] {
 }
 
 describe("priority-AI oracle fixtures", () => {
-  it("the fixtures plans 23-03 and 23-07 record are committed", () => {
+  it("the fixtures plans 23-03, 23-07 and 23-10 record are committed", () => {
     for (const id of REQUIRED) {
       expect(FIXTURES.map((f) => f.id)).toContain(id);
     }
@@ -854,6 +867,160 @@ describe("escorts, the shared player role and startup (plan 23-07)", () => {
     // Escort #1 first: its leader (#2) has no oolite_intership yet.
     expect(drawLines(escortFirst, 1)).toEqual([`${lib}:1200`, `${lib}:578`]);
     expect(drawLines(escortFirst, 2)).toEqual([`${lib}:1184`, `${lib}:578`]);
+  });
+});
+
+describe("the pirate and pirate fighter roles (plan 23-10, D-19)", () => {
+  const behaviours = (id: string, ship: number): string[] =>
+    entries(fixture(id), "walk")
+      .filter((w) => w.ship === ship)
+      .map((w) => w.behaviour);
+  const sitesOf = (id: string, ship: number): string[] =>
+    entries(fixture(id), "draw")
+      .filter((d) => d.ship === ship)
+      .map((d) => d.site.split(":").slice(1, 2).join(""));
+  const calls = (id: string, ship: number, member: string) =>
+    entries(fixture(id), "call").filter(
+      (c) => c.ship === ship && c.member === member && c.on === undefined,
+    );
+  const interships = (id: string) =>
+    entries(fixture(id), "intership").filter((e) =>
+      ["cargodemand", "cargodemanded"].includes(e.key),
+    );
+
+  it("every pirate scenario is recorded with no cargo pod present", () => {
+    for (const { id, fixture: f } of FIXTURES.filter((x) =>
+      x.id.startsWith("pirate/"),
+    )) {
+      expect([
+        id,
+        f.facts.ships.some((s) => s.scanClass === "CLASS_CARGO"),
+      ]).toEqual([id, false]);
+      expect(f.scenario.description).toContain("No cargo pod is present");
+    }
+  });
+
+  it("a lone pirate off the lanes draws its lurk code (:4586) and remembers the point, without yet flying to it", () => {
+    expect(sitesOf("pirate/lurk", 1)).toContain("4586");
+    expect(behaviours("pirate/lurk", 1)).toEqual([
+      "behaviourApproachDestination",
+    ]);
+    // 0.75 picks LANE_PS (:4586-4603), whose engine answer the facts give;
+    // the first call only stores it (:4604), the destination is set on the
+    // next think (:4560).
+    const lurk = entries(fixture("pirate/lurk"), "param").filter(
+      (p) => p.key === "oolite_pirateLurk",
+    );
+    expect(lurk.map((p) => p.value)).toEqual([{ v: [-1500, 900, -300000] }]);
+    expect(
+      entries(fixture("pirate/lurk"), "set").filter(
+        (s) => s.member === "destination",
+      ),
+    ).toEqual([]);
+  });
+
+  it("the victim scan finds a victim from its offset draw but the odds are not good, so the pirate lurks", () => {
+    expect(
+      results(
+        fixture("pirate/victim-scan"),
+        "conditionScannerContainsPirateVictims",
+      ),
+    ).toContain(true);
+    expect(
+      results(fixture("pirate/victim-scan"), "conditionCombatOddsGood"),
+    ).toEqual([false]);
+    expect(behaviours("pirate/victim-scan", 3)).toEqual([
+      "behaviourApproachDestination",
+    ]);
+    expect(interships("pirate/victim-scan")).toEqual([]);
+  });
+
+  it("good odds rob with Oolite's demand: ceil(20/20 x (1 + 0.5 + 5/8)) = 3, recorded on the pirate and written to the victim", () => {
+    const id = "pirate/rob-odds-good";
+    expect(behaviours(id, 1)).toEqual(["behaviourRobTarget"]);
+    expect(sitesOf(id, 1)).toContain("3619");
+    expect(sitesOf(id, 1)).not.toContain("3624");
+    expect(interships(id).map((e) => [e.ship, e.by, e.key, e.value])).toEqual([
+      [1, 1, "cargodemanded", 3],
+      [2, 1, "cargodemand", 3],
+    ]);
+    expect(
+      entries(fixture(id), "comms")
+        .filter((c) => c.sent)
+        .map((c) => [c.key, c.priority]),
+    ).toEqual([["oolite_makePirateDemand", 1]]);
+  });
+
+  it("excellent odds take the second draw (:3624): ceil(2.125 x 1.5) = 4, recorded with the group leader", () => {
+    const id = "pirate/rob-odds-excellent";
+    expect(behaviours(id, 1)).toEqual(["behaviourRobTarget"]);
+    expect(sitesOf(id, 1)).toEqual(expect.arrayContaining(["3619", "3624"]));
+    expect(interships(id).map((e) => [e.ship, e.by, e.key, e.value])).toEqual([
+      [1, 1, "cargodemanded", 4],
+      [4, 1, "cargodemand", 4],
+    ]);
+  });
+
+  it("the pirate's target hears the demand and attacks the hostile sender (commsMessageReceived, :5024-5035)", () => {
+    const id = "pirate/comms-target-attacks";
+    const heard = entries(fixture(id), "event").filter(
+      (e) => e.name === "commsMessageReceived",
+    );
+    expect(heard.map((e) => [e.from, e.to])).toEqual([[2, 1]]);
+    expect(calls(id, 1, "performAttack")).toHaveLength(1);
+    expect(
+      entries(fixture(id), "set").some(
+        (s) =>
+          s.ship === 1 &&
+          s.member === "target" &&
+          JSON.stringify(s.value) === '{"ref":"#2"}',
+      ),
+    ).toBe(true);
+    // Without the trader's handlers the same broadcast is not observed.
+    expect(
+      entries(fixture("pirate/rob-odds-good"), "event").filter(
+        (e) => e.name === "commsMessageReceived",
+      ),
+    ).toEqual([]);
+  });
+
+  it("a losing pirate flees; one with a hunter on its scanner leaves its vicinity", () => {
+    expect(behaviours("pirate/losing-flees", 1)).toEqual([
+      "behaviourFleeCombat",
+    ]);
+    expect(calls("pirate/losing-flees", 1, "performFlee")).toHaveLength(1);
+    expect(behaviours("pirate/hunters-on-scanner", 1)).toEqual([
+      "behaviourLeaveVicinityOfTarget",
+    ]);
+  });
+
+  it("with enough loot and a hostile station the pirate selects the planet through the undefined conditionPlanetExists entry and lands", () => {
+    const id = "pirate/enough-loot-planet";
+    expect(sitesOf(id, 1)).toContain("4223");
+    expect(behaviours(id, 1)).toEqual([
+      "behaviourReconsider",
+      "behaviourLandOnPlanet",
+    ]);
+    expect(calls(id, 1, "performLandOnPlanet")).toHaveLength(1);
+  });
+
+  it("a pirate follower follows its leader (:3354) and a fighter its mothership", () => {
+    const id = "pirate/fighter-follow-leader";
+    expect(behaviours(id, 2)).toEqual(["behaviourFollowGroupLeader"]);
+    expect(sitesOf(id, 2)).toContain("3354");
+    expect(results(fixture(id), "conditionHasMothership")).toContain(true);
+    expect(behaviours(id, 3)).toEqual(["behaviourApproachDestination"]);
+  });
+
+  it("when the leader dies the group appoints the ship Oolite's removal left first, the fighter", () => {
+    const appointed = entries(
+      fixture("pirate/fighter-leader-dies"),
+      "set",
+    ).filter((s) => s.on === "group:9" && s.member === "leader");
+    expect(appointed.map((s) => [s.ship, s.value])).toEqual([
+      [2, { ref: "#3" }],
+    ]);
+    expect(sitesOf("pirate/fighter-leader-dies", 3)).toContain("4223");
   });
 });
 
