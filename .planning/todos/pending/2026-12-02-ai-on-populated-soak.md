@@ -26,7 +26,7 @@ mouth (518-584 m from its centre) between minutes 44 and 46, with no fight
 staged. The cause was not established (the D-01 stand-in's missing approach
 queue is a suspect, not a finding). Logs:
 `/tmp/claude-1027/-home-opencode-git-wegolite/e440c03f-e15b-408e-b536-43a83fe2dc6a/scratchpad/consensus-exp/`
-(may be gone after a reboot). Re-check on the current code first.
+(may be gone after a reboot). Re-checked on main `d8dcf908` (after review fix F1, 2026-12-02, local Docker, 50 simulated minutes): identical outcome, 3 `shipDestroyed` by the main station (ids #156 etc., the first a trader-courier fer-de-lance in `AVOID_COLLISION` at ~263 m/s taking 11-per-tick hits at ~550 m from the station centre), 0 faults, 0 drops, 0 repairs, 0 non-finite values, no AI asleep forever. So F1 (capture on pose) did not cause or cure it.
 
 ## Solution
 
