@@ -104,7 +104,9 @@ import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { Entity } from "./entity.js";
+import { LAUNCH_DELAY_TICKS } from "./departure.js";
 import { MAX_ENTITIES } from "./ids.js";
+import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import {
   COMMODITY_KEY_PATTERN,
@@ -931,6 +933,63 @@ export function debrisMassOf(
     return Number.isFinite(mass) && mass > 0 ? mass : undefined;
   }
   return undefined;
+}
+
+/**
+ * The docking-corridor box of a pod or a plate (plan 23-28, todo
+ * 2026-11-28-npc-docking-corridor-side-effects), in Oolite's model axes: a
+ * cube whose half-extent is the compiled collision radius of the model whose
+ * key is the entity's spec key. Oolite reads the model's own bounding box
+ * (`[ship boundingBox]`, `DockEntity.m:625`); the debris records carry only
+ * the radius, the half-diagonal bound of that box, so the cube contains the
+ * model's box and the piece's lane test is the C's with a box at most that
+ * much larger (a FIDELITY row owed at the phase gate). Undefined for a wreck,
+ * an unknown key or a model that is not an object; a radius the corridor
+ * cannot use (not finite, not positive) yields a box the corridor refuses.
+ */
+export function debrisCorridorBoxOf(
+  entity: Entity,
+  content: DebrisContent,
+): DebrisBox | undefined {
+  const candidates: unknown[] = [content.pod, content.plate];
+  for (const candidate of candidates) {
+    const model = modelOf(candidate);
+    if (model === undefined || model.key !== entity.specKey) continue;
+    const r = model.radius;
+    return { min: vec(-r, -r, -r), max: vec(r, r, r) };
+  }
+  return undefined;
+}
+
+/**
+ * A pod or a plate docks (plan 23-28): Oolite's `pullInShipIfPermitted:` calls
+ * `enterDock:` on it as on any ship (`DockEntity.m:776-783`,
+ * `ShipEntity.m:11706-11718`), which removes it from the universe and has the
+ * station note the docking. Here it is marked dead with no event, no draw, no
+ * debris and no credit, never through `killShip`; it leaves `live` at the next
+ * `commitWorld`, whose caller emits its `entityRemoved`. The station's note
+ * (`noteDockedShip:` into `noteDockingForShip:`, `StationEntity.m:1022-1038`,
+ * `DockEntity.m:525-532`) holds its launches 6 s from `tick`, as a docking
+ * ship's capture does (`./departure.ts`). Oolite's script events of a docking
+ * (`shipWillDockWithStation`, `shipDockedWithStation`, `otherShipDocked`)
+ * have no listener in Wegolite and are not posted.
+ *
+ * Returns true when the piece was removed; a missing, dead or non-cargo id
+ * changes nothing and returns false.
+ */
+export function dockDebrisPiece(
+  world: World,
+  id: EntityId,
+  tick: number,
+): boolean {
+  const entity = world.store.get(id);
+  if (entity === undefined || entity.kind !== "cargo") return false;
+  if (!world.store.kill(id)) return false;
+  world.station.launchBlockedUntil = Math.min(
+    MAX_UINT32,
+    tick + LAUNCH_DELAY_TICKS,
+  );
+  return true;
 }
 
 const f = Math.fround;

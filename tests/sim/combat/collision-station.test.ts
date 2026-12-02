@@ -673,7 +673,7 @@ describe("the docking corridor exempts before the narrow phase", () => {
     expect(sideResult.records).toEqual([]);
   });
 
-  it("a pod in the lane has no exemption: it makes a narrow test", () => {
+  it("a pod in the lane is exempt (its corridor box, plan 23-28): it makes no narrow test", () => {
     const lane = placeShipInPortFrame(layout, dock, {
       nosePastPlane: 30,
       rollFromMatched: 0,
@@ -689,7 +689,7 @@ describe("the docking corridor exempts before the narrow phase", () => {
       options(scene),
       layout,
     );
-    expect(stats.narrowTests).toBeGreaterThanOrEqual(1);
+    expect(stats.narrowTests).toBe(0);
   });
 
   it("without the dock geometry no body is exempt", () => {

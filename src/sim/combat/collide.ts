@@ -53,7 +53,7 @@
  */
 
 import { launchEndTick } from "../ai/priority/state.js";
-import { shipIsInDockingCorridor, wegoliteShipBox } from "../dock/corridor.js";
+import { shipDockingCorridor, wegoliteShipBox } from "../dock/corridor.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import {
@@ -65,7 +65,12 @@ import { add, dot, rotate, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { massFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
-import { debrisMassOf } from "../world/debris.js";
+import { DT } from "../time.js";
+import {
+  debrisCorridorBoxOf,
+  debrisMassOf,
+  dockDebrisPiece,
+} from "../world/debris.js";
 import type { Entity } from "../world/entity.js";
 import { PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -91,6 +96,7 @@ import type { BuoyKey } from "../world/statics.js";
 import type { World } from "../world/world.js";
 import { PLAYER_HULL_KEY } from "./aim.js";
 import { PLAYER_MASS_KG } from "./constants.js";
+import { DOCK_SCRAPE_DAMAGE_FACTOR } from "./dock-scrape.js";
 import type { HullData, HullTable } from "./hit.js";
 import type { HitRecord } from "./ledger.js";
 import { collideWithShip } from "./response.js";
@@ -576,9 +582,14 @@ export function stationContactByOctree(
  *    order. The station is Oolite's prime whenever it is in a pair
  *    (`CollisionRegion.m:327-340`), so it is `self` of every pair it is in.
  *    Before the octree test the station's docking corridor exempts the other
- *    body (`shipIsInDockingCorridor`, `../dock/corridor.ts`; only with
- *    `StepOptions.dock`, only the player and a ship with a compiled box): an
- *    exempt body makes no narrow test and no contact.
+ *    body (`shipDockingCorridor`, `../dock/corridor.ts`; only with
+ *    `StepOptions.dock`, only the player, a ship with a compiled box, and a
+ *    pod or plate with the debris content): an exempt body makes no narrow
+ *    test and no contact. For an NPC ship, a pod and a plate the corridor also
+ *    runs Oolite's side effects there (plan 23-28): in the band, a `"scrape"`
+ *    record of `5 x dt x speed` from the station and the auto-centring, none
+ *    for a launching ship; a pod or plate 90 % inside docks
+ *    (`dockDebrisPiece`) and takes no further part in the pass.
  * 4. Response: `runContactCalls` runs each body's list in rank order; a
  *    hull contact is answered once, a contact found through a subentity from
  *    both sides (D-03). Each
@@ -628,6 +639,7 @@ export function resolveCollisions(
   combat: PlayerCombatState | undefined,
   options: StepOptions,
   layout?: SystemLayout,
+  dt: number = DT,
 ): { records: HitRecord[]; stats: CollisionStats } {
   const records: HitRecord[] = [];
   let sweptPairs = 0;
@@ -676,29 +688,62 @@ export function resolveCollisions(
     orientation: orientationOf(c),
   });
   // Oolite's `shipIsInDockingCorridor:` for one body of a station pair
-  // (`DockEntity.m:604-774`, the boolean only; plan 22.2-03). The player's box
-  // is the dock geometry's, a ship's the conversion of its compiled bounding
-  // box; a pod, a plate, a buoy, a ship with no compiled box and a stage with
-  // no dock geometry have no exemption (a recorded divergence, todo
-  // 2026-11-28-npc-docking-corridor-side-effects). A ship launching from the
+  // (`DockEntity.m:604-774`; plans 22.2-03 and 23-28). The player's box is the
+  // dock geometry's, a ship's the conversion of its compiled bounding box, a
+  // pod's or a plate's the cube of its model's radius (`debrisCorridorBoxOf`);
+  // a buoy, a ship with no compiled box, a piece with no debris content and a
+  // stage with no dock geometry have no exemption. A ship launching from the
   // station (its AI holds a launch end, plan 23-18, D-04) is a launching body,
-  // Oolite's `STATUS_LAUNCHING` (`DockEntity.m:718-720`); the launching player is
-  // not a collider (A3).
+  // Oolite's `STATUS_LAUNCHING` (`DockEntity.m:718-720`); the launching player
+  // is not a collider (A3).
   const dockGeometry = options.dock;
-  const shipBoxOf = (
+  const corridorBoxOf = (
     c: Collider,
   ): { readonly min: Vec3; readonly max: Vec3 } | undefined => {
     if (c.id === PLAYER_ID) return dockGeometry?.ship;
-    if (c.entity?.kind !== "ship") return undefined;
-    const hull = options.combat?.debris?.hulls.get(c.entity.specKey);
+    const entity = c.entity;
+    const debris = options.combat?.debris;
+    if (entity === undefined || debris === undefined) return undefined;
+    if (entity.kind === "cargo") {
+      const box = debrisCorridorBoxOf(entity, debris);
+      return box === undefined ? undefined : wegoliteShipBox(box);
+    }
+    if (entity.kind !== "ship") return undefined;
+    const hull = debris.hulls.get(entity.specKey);
     return hull === undefined ? undefined : wegoliteShipBox(hull.boundingBox);
   };
-  const isInDockingCorridor = (c: Collider): boolean => {
+  // The corridor's answer for `c` against the station `cs`, with its side
+  // effects for an NPC ship, a pod and a plate (plan 23-28, todo
+  // 2026-11-28-npc-docking-corridor-side-effects). The player's side effects
+  // are `stepDocking`'s (`../dock/step.ts`, `./dock-scrape.ts`).
+  //
+  // In the band with the nose inside (`DockEntity.m:733-764`): the scrape
+  // damage `5 x dt x flightSpeed` from the station, queued as a `"scrape"`
+  // record on the one ledger now, before any contact record of the tick, as
+  // the C takes it inside the collision pass; the station is no store ship,
+  // so nobody is credited. A pod or plate has no flight speed (0), so it takes
+  // none. Then the auto-centring moves the body at once, as the C's
+  // `setPosition:` does. No `shipCollided` script event (RESEARCH A8). A
+  // launching ship leaves the C before the band (`:718-720`) and takes
+  // neither.
+  //
+  // The pull-in at 90 % (`:711-713`, `:765-767`): a pod or a plate docks here
+  // (`dockDebrisPiece`, never `killShip`), and from then on takes no part in
+  // this tick's stage; a ship's pull-in is `stepDepartures`' capture of a
+  // ship holding docking instructions (plan 23-17), never a second one here.
+  //
+  // Oolite also asks for pairs in the proximity-warning range whose spheres
+  // do not overlap (`CollisionRegion.m:314-321`); the stage asks only for
+  // overlapping pairs. Every pose the C acts on has its nose past the mouth
+  // plane, and the mouth lies on the hull, inside the station's collision
+  // sphere, so the overlap test passes for every one of them.
+  const visitDockingCorridor = (cs: Collider, c: Collider): boolean => {
     if (dockGeometry === undefined || layout === undefined) return false;
-    const box = shipBoxOf(c);
+    const box = corridorBoxOf(c);
     if (box === undefined) return false;
-    const ai = c.entity?.ai ?? null;
-    return shipIsInDockingCorridor(
+    const entity = c.entity;
+    const ai = entity?.ai ?? null;
+    const visit = shipDockingCorridor(
       layout,
       player.stationAngle,
       dockGeometry,
@@ -706,6 +751,27 @@ export function resolveCollisions(
       box,
       ai !== null && launchEndTick(ai) !== 0,
     );
+    if (entity !== undefined && visit.kind === "band" && visit.scraped) {
+      const amount = DOCK_SCRAPE_DAMAGE_FACTOR * dt * entity.speed;
+      if (Number.isFinite(amount) && amount > 0) {
+        records.push({
+          kind: "scrape",
+          target: c.id,
+          source: cs.id,
+          amount,
+          sourcePosition: { ...positionOf(cs) },
+        });
+      }
+      addPosition(c, visit.shift);
+    }
+    if (
+      entity?.kind === "cargo" &&
+      (visit.kind === "lane" || visit.kind === "band") &&
+      visit.capture
+    ) {
+      dockDebrisPiece(world, entity.id, player.tick);
+    }
+    return visit.kind !== "collider";
   };
   const velocityOf = (c: Collider): Vec3 => {
     // The station is at rest: its roll adds no tangential velocity
@@ -832,9 +898,13 @@ export function resolveCollisions(
       const cs = ranked[self];
       const co = ranked[other];
       if (cs === undefined || co === undefined) continue;
+      // A pod or plate that docked earlier in this pass is gone.
+      if (cs.entity?.dead === true || co.entity?.dead === true) continue;
       // The docking corridor exempts the other body before any octree test
       // (`CollisionRegion.m:314-321, 326-338`): no narrow test, no contact.
-      if (cs.stationPose !== undefined && isInDockingCorridor(co)) continue;
+      if (cs.stationPose !== undefined && visitDockingCorridor(cs, co)) {
+        continue;
+      }
       narrowTests += 1;
       const part = doOctreesCollide(
         cs.hull,
@@ -854,6 +924,8 @@ export function resolveCollisions(
     const cs = ranked[self];
     const co = ranked[other];
     if (cs === undefined || co === undefined) return false;
+    // A contact found before a pod or plate docked in this pass is not answered.
+    if (cs.entity?.dead === true || co.entity?.dead === true) return false;
     const selfPosition = positionOf(cs);
     const otherPose = poseOf(co);
     const sub =
