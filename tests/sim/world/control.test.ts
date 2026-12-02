@@ -61,6 +61,7 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 
@@ -76,6 +77,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   writeShared: true,
   standDownEscorts: true,
   noteDistraction: true,
+  appointGroupLeader: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -1304,4 +1306,97 @@ describe("noteDistraction: delivered in the tick of the call in both id orders (
       ]);
     });
   }
+});
+
+describe("appointGroupLeader (D-16; oolite-priorityai.js:4747-4760)", () => {
+  /** A group of three started ships, its record led by the first. */
+  function group() {
+    const world = createWorld(1);
+    const groupId = world.store.nextId;
+    const first = priorityShip(world, { groupId });
+    const second = priorityShip(world, { groupId });
+    const third = priorityShip(world, { groupId });
+    const outsider = priorityShip(world);
+    const otherGroup = priorityShip(world, { groupId: outsider.id + 1 });
+    world.groups = [
+      { id: groupId, leader: first.id },
+      { id: otherGroup.id, leader: otherGroup.id },
+    ];
+    return { world, groupId, first, second, third, outsider, otherGroup };
+  }
+
+  /** The `groups:` line of the world hash. */
+  function groupsLine(world: World): string | undefined {
+    const { layout } = laveFixture();
+    return hashWorld(initFlightState(layout), world)
+      .split("\n")
+      .find((line) => line.startsWith("groups:"));
+  }
+
+  it("sets the group record's leader when the actor and the leader are live members, and the hash prints it", () => {
+    const { world, groupId, second, third, otherGroup } = group();
+
+    createShipControl(world, second.id, 0).appointGroupLeader(
+      second.id,
+      groupId,
+      third.id,
+    );
+
+    expect(world.groups).toEqual([
+      { id: groupId, leader: third.id },
+      { id: otherGroup.id, leader: otherGroup.id },
+    ]);
+    expect(groupsLine(world)).toBe(
+      `groups:${groupId},${third.id};${otherGroup.id},${otherGroup.id}`,
+    );
+  });
+
+  it("lets the actor appoint itself (:4749 picks ships[0] or the first jump-capable member)", () => {
+    const { world, groupId, second } = group();
+    createShipControl(world, second.id, 0).appointGroupLeader(
+      second.id,
+      groupId,
+      second.id,
+    );
+    expect(world.groups[0]).toEqual({ id: groupId, leader: second.id });
+  });
+
+  it("changes nothing when the actor or the leader is not a live member, the group has no record, or the id is not the actor", () => {
+    const { world, groupId, first, second, third, outsider, otherGroup } =
+      group();
+    const dead = priorityShip(world, { groupId });
+    killEntity(world, dead.id);
+    const before = structuredClone(world.groups);
+    const asSecond = createShipControl(world, second.id, 0);
+    const asOutsider = createShipControl(world, outsider.id, 0);
+
+    // The leader is not a live member of the group.
+    for (const leader of [
+      outsider.id,
+      otherGroup.id,
+      dead.id,
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      NO_ENTITY,
+      9999,
+      -1,
+      1.5,
+      Number.NaN,
+      2 ** 32,
+    ]) {
+      asSecond.appointGroupLeader(second.id, groupId, leader);
+    }
+    // The actor is not a member of the group it names.
+    asOutsider.appointGroupLeader(outsider.id, groupId, third.id);
+    asSecond.appointGroupLeader(second.id, otherGroup.id, otherGroup.id);
+    // A group id with no record, or malformed.
+    for (const id of [outsider.id, NO_ENTITY, 9999, -1, Number.NaN]) {
+      asOutsider.appointGroupLeader(outsider.id, id, outsider.id);
+    }
+    // An id that is not the live actor.
+    asSecond.appointGroupLeader(first.id, groupId, third.id);
+    asSecond.appointGroupLeader(PLAYER_ID, groupId, third.id);
+
+    expect(world.groups).toEqual(before);
+  });
 });
