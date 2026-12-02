@@ -210,7 +210,7 @@ describe("applyHandlers", () => {
     module.onEvent?.(ctx, { to: 101, name: "helpRequestReceived", a: 5 });
 
     // Assert
-    expect(heard).toEqual(["docking_shipAIFrustrated()"]);
+    expect(heard).toEqual(["docking_shipAIFrustrated(null,null,null)"]);
   });
 });
 
@@ -405,8 +405,8 @@ describe("the priority onEvent", () => {
     expect(typeof priorityAi.onEvent).toBe("function");
   });
 
-  it("should never throw for any params, set id and event, with a response id that has no function", async () => {
-    await fc.assert(
+  it("should never throw for any params, set id and event, with a response id that has no function", () => {
+    fc.assert(
       fc.property(
         fc.dictionary(fc.string(), fc.jsonValue()),
         fc.oneof(fc.constantFrom(...Object.keys(HANDLER_SETS)), fc.string()),

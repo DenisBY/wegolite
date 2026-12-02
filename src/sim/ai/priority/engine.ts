@@ -50,13 +50,13 @@
 import { length, sub } from "../../math.js";
 import type { EntityId } from "../../world/ids.js";
 import { MAX_AI_TICK, wakeTickAfter } from "../time.js";
-import type {
-  AiContext,
-  AiEvent,
-  AiEventName,
-  AiModule,
-  ParamValue,
-} from "../types.js";
+import type { AiContext, AiEvent, AiModule, ParamValue } from "../types.js";
+import {
+  applyEngineEffect,
+  ENGINE_EFFECTS,
+  responseArguments,
+} from "./handlers.js";
+import type { HandlerSet, ResponseTable } from "./handlers.js";
 import {
   cachedPosition,
   clearCache,
@@ -108,26 +108,20 @@ export type PriorityList = readonly PriorityEntry[];
 /** A tree start: the role script's `aiStarted` after the constructor. */
 export type PriorityTreeStart = (ctx: PriorityCtx) => void;
 
-/** One handler of a handler set: what Oolite binds as `this.ship.AIScript.<name>`. */
-export type PriorityHandler = (ctx: AiContext, event: AiEvent) => void;
-
-/** One handler set: at most one handler per event name. */
-export type PriorityHandlerSet = Readonly<
-  Partial<Record<AiEventName, PriorityHandler>>
->;
-
-/** The handler sets by id, the id a ship stores in `params.hs`. */
-export type PriorityHandlerSets = Readonly<Record<string, PriorityHandlerSet>>;
+/** The handler sets by id, the id a ship stores in `params.hs` (`./handlers.ts`). */
+export type PriorityHandlerSets = Readonly<Record<string, HandlerSet>>;
 
 /**
  * The tables the module is built over (round-3 R3-M2; round-4 LOW names):
  * the trees and their starts by tree id (plans 23-23 and 23-33), the handler
- * sets by id (plan 23-05's table, replaced by plan 23-11's).
+ * sets by id (plan 23-11's `HANDLER_SETS`) and the response table by response
+ * id (plan 23-22).
  */
 export interface PriorityTables {
   readonly trees: Readonly<Record<string, PriorityList>>;
   readonly treeStarts: Readonly<Record<string, PriorityTreeStart>>;
   readonly handlerSets: PriorityHandlerSets;
+  readonly responses: ResponseTable;
 }
 
 /** One step of a walk path: an entry index, or the branch taken. */
@@ -404,22 +398,35 @@ export function startPriority(
 }
 
 /**
- * The event entry over `sets` (plan 23-05): read the active set's id from
- * `params.hs` and call that set's handler for `event.name`. Only own keys
- * count, so an inherited name (`toString`, `__proto__`) is never a set or a
- * handler.
+ * The event entry over `tables` (plans 23-05 and 23-11). First the engine
+ * effect of the event (`ENGINE_EFFECTS`, `applyEngineEffect`): the state
+ * Oolite's engine writes at the event's site, written whether or not a
+ * response then handles the event, and on a priority-built component that
+ * has not started. Then the active set's id is read from `params.hs`, the
+ * set's response id for `event.name` is looked up, and that response runs
+ * with Oolite's arguments (`responseArguments`); a response id the table has
+ * no function for does nothing. Only own keys count, so an inherited name
+ * (`toString`, `__proto__`) is never a set, an event or a response.
  */
 export function priorityOnEvent(
-  sets: PriorityHandlerSets,
+  tables: Pick<PriorityTables, "handlerSets" | "responses">,
 ): (ctx: AiContext, event: AiEvent) => void {
+  const sets = tables.handlerSets;
+  const responses = tables.responses;
   return (ctx, event) => {
+    if (Object.hasOwn(ENGINE_EFFECTS, event.name))
+      applyEngineEffect(ctx, event);
     const id: ParamValue | undefined = Object.hasOwn(ctx.ai.params, "hs")
       ? ctx.ai.params["hs"]
       : undefined;
     if (typeof id !== "string" || !Object.hasOwn(sets, id)) return;
     const set = sets[id];
     if (set === undefined || !Object.hasOwn(set, event.name)) return;
-    set[event.name]?.(ctx, event);
+    const responseId = set[event.name];
+    if (responseId === undefined || !Object.hasOwn(responses, responseId)) {
+      return;
+    }
+    responses[responseId]?.(ctx, responseArguments(event));
   };
 }
 
@@ -430,7 +437,9 @@ export function priorityOnEvent(
  * `nextThinkTick = MAX_AI_TICK` (it never thinks again); on an unstarted one,
  * the start; otherwise the wake: the wake is cleared (`ShipEntity.m:2481`)
  * and `reconsider` runs. `nextThinkTick` is `MAX_AI_TICK` after every think.
- * `onEvent`: `priorityOnEvent(tables.handlerSets)`.
+ * `onEvent`: `priorityOnEvent(tables)`. `drainAfterThink`: the events a think
+ * posts are delivered before the next ship thinks, and the ship's own events
+ * inline at the post (D-16, D-21; `src/sim/world/step.ts`).
  */
 export function makePriorityAi(tables: PriorityTables): AiModule {
   return Object.freeze({
@@ -444,6 +453,7 @@ export function makePriorityAi(tables: PriorityTables): AiModule {
       }
       ai.nextThinkTick = MAX_AI_TICK;
     },
-    onEvent: priorityOnEvent(tables.handlerSets),
+    onEvent: priorityOnEvent(tables),
+    drainAfterThink: true,
   });
 }
