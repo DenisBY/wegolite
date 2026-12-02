@@ -179,3 +179,24 @@ export const AI_EQUIPMENT_KEYS = [
   "EQ_MISSILE",
 ] as const;
 export type AiEquipmentKey = (typeof AI_EQUIPMENT_KEYS)[number];
+
+/**
+ * D-23 (Phase 23 CONTEXT): the closed key set of another ship's shared AI
+ * state, defined once here for both sides of the seam: the reads of
+ * `WorldView.sharedParam` (plan 23-34) and the field-by-field writes of
+ * `ShipControl.writeShared` (plan 23-06). Each key packs the priority AI
+ * state another ship reads or writes (`oolite-priorityai.js`):
+ *
+ * - `cd`: the cargo demand, the `oolite_intership` fields (`:52`)
+ *   `cargodemand`, `cargodemanded`, `cargodemandmet` and the private
+ *   `cargodemandpaid`, with the `oolite_cargoDropped` parameter (`:4813`);
+ * - `prole`: `oolite_intership.oolite_player_role`, the leader's assessed
+ *   player role;
+ * - `crp`: the communications role and personality (`commsRole`,
+ *   `commsPersonality`, `:60-61`, read through `communicationsRole` and
+ *   `communicationsPersonality`, `:404-413`).
+ *
+ * Frozen, so no code can widen the set at run time.
+ */
+export const SHARED_PARAM_KEYS = Object.freeze(["cd", "prole", "crp"] as const);
+export type SharedParamKey = (typeof SHARED_PARAM_KEYS)[number];

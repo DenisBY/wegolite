@@ -310,3 +310,95 @@ export function buildNeighbourhood(
     distanceTo,
   });
 }
+
+/** Oolite's `max_total_distance` per jump of the jump-optimised cost (`Universe.m:7785-7793`). */
+const JUMP_COST = 7 * 256;
+
+/** The starting bound of a jump-optimised route's cost (`Universe.m:7836`). */
+const MAX_ROUTE_COST = 256 * (7 * 256 + 7);
+
+/** One `RouteElement` of `routeFromSystem` (`Universe.m:7783-7904`). */
+interface RouteStep {
+  readonly location: number;
+  readonly parent: number;
+  readonly cost: number;
+}
+
+/**
+ * Oolite's `routeFromSystem:toSystem:optimizedBy:` with the default
+ * `OPTIMIZED_BY_JUMPS` (`Universe.m:7783-7904`; `SystemInfoRouteToSystem`,
+ * `OOJSSystemInfo.m:485-516`), ported as written: a level-by-level relaxation
+ * from `start` over each system's neighbours within `MAX_JUMP_RANGE` (7 LY,
+ * ascending index, as `buildRouteCache` lists them,
+ * `OOSystemDescriptionManager.m:96-118`), each jump costing `7 x 256` plus its
+ * distance, a cheaper cost replacing a dearer one only when strictly lower,
+ * and the bound tightening to the first cost that reaches `goal`. Returns the
+ * route's system ids from `start` to `goal`, both included; `[start]` when
+ * they are equal. Total: an unknown `start` or `goal`, or an unreachable
+ * `goal`, gives an empty list. Concealed systems do not exist here.
+ */
+export function routeFromSystem(
+  galaxy: readonly unknown[],
+  start: number,
+  goal: number,
+): readonly number[] {
+  const sorted = sanitiseGalaxy(galaxy);
+  const byIndex = new Map<number, NeighbourSystem>(
+    sorted.map((system) => [system.systemIndex, system]),
+  );
+  if (!byIndex.has(start) || !byIndex.has(goal)) return [];
+  const neighbours = new Map<number, readonly NeighbourSystem[]>();
+  const neighboursOfIndex = (index: number): readonly NeighbourSystem[] => {
+    const cached = neighbours.get(index);
+    if (cached !== undefined) return cached;
+    const origin = byIndex.get(index);
+    const found =
+      origin === undefined
+        ? []
+        : neighboursOf(sorted, origin, NEIGHBOUR_RANGE_LY);
+    neighbours.set(index, found);
+    return found;
+  };
+
+  const startStep: RouteStep = { location: start, parent: -1, cost: 0 };
+  const cheapest = new Map<number, RouteStep>([[start, startStep]]);
+  let maxCost = MAX_ROUTE_COST;
+  let current: RouteStep[] = [startStep];
+  while (current.length > 0) {
+    const next: RouteStep[] = [];
+    for (const step of current) {
+      for (const neighbour of neighboursOfIndex(step.location)) {
+        // The C re-reads the cheapest element of this location for every
+        // neighbour (`ce = cheapest[[elemI location]]`).
+        const from = cheapest.get(step.location) ?? step;
+        const fromSystem = byIndex.get(from.location);
+        if (fromSystem === undefined) continue;
+        const n = neighbour.systemIndex;
+        const cost = from.cost + JUMP_COST + distanceLy(neighbour, fromSystem);
+        const known = cheapest.get(n);
+        if (cost < maxCost && (known === undefined || known.cost > cost)) {
+          const reached: RouteStep = {
+            location: n,
+            parent: from.location,
+            cost,
+          };
+          cheapest.set(n, reached);
+          next.push(reached);
+          if (n === goal && cost < maxCost) maxCost = cost;
+        }
+      }
+    }
+    current = next;
+  }
+
+  const route: number[] = [];
+  let step = cheapest.get(goal);
+  // At most one entry per system: the parent chain of a cheapest element
+  // never revisits a system, and the bound stops a malformed chain anyway.
+  while (step !== undefined && route.length <= sorted.length) {
+    route.unshift(step.location);
+    if (step.parent === -1) return route;
+    step = cheapest.get(step.parent);
+  }
+  return [];
+}

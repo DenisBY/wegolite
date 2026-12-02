@@ -30,7 +30,7 @@ import type { FlightState } from "../flight/state.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
 import { axisAngle, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import type { NpcStepFacts } from "../npc/stats.js";
+import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import type { Entity } from "./entity.js";
 import {
   MAIN_STATION_ID,
@@ -41,15 +41,20 @@ import {
   SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "./ids.js";
-import type { EntityId } from "./ids.js";
+import type { AiEquipmentKey, EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
+import { routeFromSystem } from "./neighbourhood.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
 import { buoyPosition, isBuoyDestroyed } from "./statics.js";
 import type {
   BodyView,
+  CargoSpaceView,
   ScanFilter,
+  ShipSystemsView,
   ShipView,
   StandingView,
+  StationAllegiance,
+  SystemInfoView,
   WorldView,
 } from "./view.js";
 import { staticEntity } from "./world.js";
@@ -101,6 +106,141 @@ const SCANNER_RANGE2 = SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
 /** The scan classes `checkScannerIgnoringUnpowered` skips (`ShipEntity.m:8493-8522`). */
 function isUnpowered(body: BodyView): boolean {
   return body.scanClass === "CLASS_CARGO" || body.scanClass === "CLASS_ROCK";
+}
+
+/**
+ * The priority AI's aegis rule for a neutral station
+ * (`oolite-priorityai.js:1370-1373`): within this many metres of the main
+ * station it counts as `galcop`.
+ */
+const AEGIS_NEUTRAL_RANGE = 51_200;
+
+function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
+  return (
+    Number.isFinite(destination.x) &&
+    Number.isFinite(destination.y) &&
+    Number.isFinite(destination.z) &&
+    Number.isFinite(desiredRange)
+  );
+}
+
+/**
+ * The unit vector from `from` towards `to`. When they coincide, Oolite's
+ * `make_HPvector(0, 0, 1)` (`Universe.m:5343`, `:5404`), which is `(0, 0, -1)`
+ * in Wegolite's axes (Oolite's z is Wegolite's `-z`, `./layout.ts`).
+ */
+function courseDirection(from: Vec3, to: Vec3): Vec3 {
+  const x = to.x - from.x;
+  const y = to.y - from.y;
+  const z = to.z - from.z;
+  if (x === 0 && y === 0 && z === 0) return { x: 0, y: 0, z: -1 };
+  const length = Math.sqrt(x * x + y * y + z * z);
+  return { x: x / length, y: y / length, z: z / length };
+}
+
+/** A unit vector, or `fallback` for the zero vector (the C's per-axis default). */
+function unitOr(v: Vec3, fallback: Vec3): Vec3 {
+  if (v.x === 0 && v.y === 0 && v.z === 0) return fallback;
+  const length = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  return { x: v.x / length, y: v.y / length, z: v.z / length };
+}
+
+/**
+ * `hazardOnRouteFromEntity:toDistance:fromPoint:` (`Universe.m:5317-5377`)
+ * over `bodies` in their given order: the first body whose centre projects
+ * ahead of the ship and short of the destination less `dist`, within 1.1 x
+ * the two radii of the course. `NO_ENTITY` when none, or when the ship is
+ * already within `dist` of the destination.
+ */
+function hazardOnRoute(
+  ship: BodyView,
+  destination: Vec3,
+  dist: number,
+  bodies: readonly BodyView[],
+): EntityId {
+  const p1 = ship.position;
+  const nearest = Math.sqrt(distanceSquared(destination, p1)) - dist;
+  if (nearest < 0) return NO_ENTITY;
+  const f1 = courseDirection(p1, destination);
+  for (const body of bodies) {
+    const ex = body.position.x - p1.x;
+    const ey = body.position.y - p1.y;
+    const ez = body.position.z - p1.z;
+    const forward = ex * f1.x + ey * f1.y + ez * f1.z;
+    if (forward > 0 && forward < nearest) {
+      const cr = 1.1 * (body.radius + ship.radius);
+      const closest = {
+        x: p1.x + forward * f1.x,
+        y: p1.y + forward * f1.y,
+        z: p1.z + forward * f1.z,
+      };
+      if (distanceSquared(closest, body.position) < cr * cr) return body.id;
+    }
+  }
+  return NO_ENTITY;
+}
+
+/**
+ * `getSafeVectorFromEntity:toDistance:fromPoint:` (`Universe.m:5379-5491`,
+ * "heuristic three") over `bodies` in their given order: the destination
+ * itself, or, for the nearest body ahead within 1.2 x the two radii of the
+ * course, a waypoint pushed from its centre three parts back towards the ship
+ * and one part out from the course, by the ship's distance to that centre
+ * clamped to 1.25 to 5 x those radii. A fresh vector.
+ *
+ * The C jitters the centre by `Ranrot()` when the course runs exactly through
+ * it (`dist2 == 0.0`); a view draws from no stream, so that measure-zero case
+ * keeps the unjittered centre (the outward fallback `(0, 1, 0)` still applies).
+ */
+function safeVectorFrom(
+  ship: BodyView,
+  destination: Vec3,
+  dist: number,
+  bodies: readonly BodyView[],
+): Vec3 {
+  const p1 = ship.position;
+  let result: Vec3 = copyVec(destination);
+  let nearest = Math.sqrt(distanceSquared(destination, p1)) - dist;
+  const f1 = courseDirection(p1, destination);
+  for (const body of bodies) {
+    const ex = body.position.x - p1.x;
+    const ey = body.position.y - p1.y;
+    const ez = body.position.z - p1.z;
+    const forward = ex * f1.x + ey * f1.y + ez * f1.z;
+    if (!(forward > 0 && forward < nearest)) continue;
+    const cr = 1.2 * (body.radius + ship.radius);
+    const closest = {
+      x: p1.x + forward * f1.x,
+      y: p1.y + forward * f1.y,
+      z: p1.z + forward * f1.z,
+    };
+    if (!(distanceSquared(closest, body.position) < cr * cr)) continue;
+    const centre = copyVec(body.position);
+    nearest = forward;
+    const outward = unitOr(
+      {
+        x: closest.x - centre.x,
+        y: closest.y - centre.y,
+        z: closest.z - centre.z,
+      },
+      { x: 0, y: 1, z: 0 },
+    );
+    // The C's fallback `backward.z = -1.0` is `+1` in Wegolite's z.
+    const backward = unitOr(
+      { x: p1.x - centre.x, y: p1.y - centre.y, z: p1.z - centre.z },
+      { x: 0, y: 0, z: 1 },
+    );
+    const reach = Math.min(
+      Math.max(Math.sqrt(distanceSquared(centre, p1)), cr * 1.25),
+      cr * 5,
+    );
+    result = {
+      x: centre.x + 0.25 * (outward.x * reach) + 0.75 * (backward.x * reach),
+      y: centre.y + 0.25 * (outward.y * reach) + 0.75 * (backward.y * reach),
+      z: centre.z + 0.25 * (outward.z * reach) + 0.75 * (backward.z * reach),
+    };
+  }
+  return result;
 }
 
 /**
@@ -231,6 +371,39 @@ export function createWorldView(
       return undefined;
     }
     return locate(id);
+  }
+
+  /** The system facts' row for an entity's kind, undefined without facts or row. */
+  function shipKindOf(entity: Entity): AiShipKind | undefined {
+    const kinds = facts?.system?.shipKinds;
+    if (kinds === undefined) return undefined;
+    for (const kind of kinds) {
+      if (kind.specKey === entity.specKey) return kind;
+    }
+    return undefined;
+  }
+
+  /**
+   * The bodies the course checks test, other than `self`: the planet, the sun
+   * and the main station, in Oolite's `sortedEntities` order (nearest the
+   * player first, `Universe.m:5084-5094`), ties by ascending id.
+   */
+  function courseBodies(self: EntityId): BodyView[] {
+    const bodies: BodyView[] = [];
+    for (const id of [PLANET_ID, SUN_ID, MAIN_STATION_ID]) {
+      if (id === self) continue;
+      const body = locate(id);
+      if (body !== undefined) bodies.push(body);
+    }
+    return bodies
+      .map((body) => ({
+        body,
+        key: distanceSquared(body.position, player.position),
+      }))
+      .sort((a, b) =>
+        a.key < b.key ? -1 : a.key > b.key ? 1 : a.body.id - b.body.id,
+      )
+      .map((entry) => entry.body);
   }
 
   /** The memoised z order of the scanner's bodies, built at the first `scanner` call. */
@@ -373,17 +546,134 @@ export function createWorldView(
     playerIdentTarget(): EntityId {
       return facts?.playerIdentTarget ?? NO_ENTITY;
     },
-    systemInfo: () => undefined,
-    systemsInRange: () => [],
-    distanceToSystem: () => -1,
-    routeTo: () => [],
-    stationAllegiance: () => undefined,
-    equipment: () => false,
-    fuel: () => 0,
-    cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
-    systems: () => ({ home: -1, destination: -1 }),
-    shipInRoleCategory: () => false,
-    safeCourse: () => undefined,
-    courseHazard: () => NO_ENTITY,
+    systemInfo(): SystemInfoView | undefined {
+      const system = facts?.system;
+      if (system === undefined) return undefined;
+      return {
+        systemId: system.systemId,
+        galaxy: system.galaxy,
+        government: system.government,
+        economy: system.economy,
+      };
+    },
+    systemsInRange(range: number): readonly number[] {
+      const system = facts?.system;
+      return system === undefined
+        ? []
+        : [...system.neighbourhood.inRange(range)];
+    },
+    distanceToSystem(systemId: number): number {
+      return facts?.system?.neighbourhood.distanceTo(systemId) ?? -1;
+    },
+    routeTo(systemId: number): readonly number[] {
+      const system = facts?.system;
+      return system === undefined
+        ? []
+        : [...routeFromSystem(system.chart, system.systemId, systemId)];
+    },
+    stationAllegiance(id: EntityId): StationAllegiance | undefined {
+      if (id === MAIN_STATION_ID) {
+        return locate(id) === undefined ? undefined : "galcop";
+      }
+      const entity = world.store.get(id);
+      if (entity === undefined) return undefined;
+      // `oolite-priorityai.js:1332-1378` in order. No Wegolite body carries
+      // an authored `allegiance` or turret subentities, so those two branches
+      // never answer; the script's per-station cache is unobservable here
+      // because the answer is a function of state that the reach never
+      // changes for a station.
+      let allegiance: StationAllegiance = "neutral";
+      if (entity.scanClass === "CLASS_THARGOID") allegiance = "thargoid";
+      else if (
+        entity.scanClass === "CLASS_MILITARY" ||
+        entity.scanClass === "CLASS_POLICE"
+      ) {
+        allegiance = "hunter";
+      } else if (entity.bounty > 0) allegiance = "pirate";
+      const station = locate(MAIN_STATION_ID);
+      if (
+        allegiance === "neutral" &&
+        station !== undefined &&
+        distanceSquared(station.position, entity.position) <
+          AEGIS_NEUTRAL_RANGE * AEGIS_NEUTRAL_RANGE
+      ) {
+        allegiance = "galcop";
+      }
+      return allegiance;
+    },
+    equipment(id: EntityId, key: AiEquipmentKey): boolean {
+      const entity = world.store.get(id);
+      if (entity === undefined) return false;
+      switch (key) {
+        case "EQ_FUEL_INJECTION":
+          return entity.injector !== null;
+        case "EQ_FUEL_SCOOPS":
+        case "EQ_CARGO_SCOOPS":
+          return shipKindOf(entity)?.hasScoop ?? false;
+        case "EQ_ESCAPE_POD":
+        case "EQ_ECM":
+        case "EQ_MISSILE":
+          return false;
+        default: {
+          const _exhaustive: never = key;
+          return _exhaustive;
+        }
+      }
+    },
+    fuel(id: EntityId): number {
+      return world.store.get(id)?.fuel ?? 0;
+    },
+    cargoSpace(id: EntityId): CargoSpaceView {
+      const entity = world.store.get(id);
+      if (entity === undefined) return { capacity: 0, used: 0, available: 0 };
+      const capacity = shipKindOf(entity)?.maxCargo ?? 0;
+      return {
+        capacity,
+        used: entity.cargo,
+        available: Math.max(0, capacity - entity.cargo),
+      };
+    },
+    systems(id: EntityId): ShipSystemsView {
+      const entity = world.store.get(id);
+      return entity === undefined
+        ? { home: -1, destination: -1 }
+        : { home: entity.homeSystem, destination: entity.destinationSystem };
+    },
+    shipInRoleCategory(id: EntityId, category: string): boolean {
+      const entity = world.store.get(id);
+      const categories = facts?.system?.roleCategories;
+      if (entity === undefined || categories === undefined) return false;
+      for (const row of categories) {
+        if (row.category === category) return row.roles.includes(entity.role);
+      }
+      return false;
+    },
+    safeCourse(
+      self: EntityId,
+      destination: Vec3,
+      desiredRange: number,
+    ): Vec3 | undefined {
+      const ship = locate(self);
+      if (ship === undefined || !isFiniteCourse(destination, desiredRange)) {
+        return undefined;
+      }
+      return safeVectorFrom(
+        ship,
+        destination,
+        desiredRange,
+        courseBodies(self),
+      );
+    },
+    courseHazard(
+      self: EntityId,
+      destination: Vec3,
+      desiredRange: number,
+    ): EntityId {
+      const ship = locate(self);
+      if (ship === undefined || !isFiniteCourse(destination, desiredRange)) {
+        return NO_ENTITY;
+      }
+      return hazardOnRoute(ship, destination, desiredRange, courseBodies(self));
+    },
   };
 }

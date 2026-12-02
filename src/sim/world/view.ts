@@ -167,7 +167,8 @@ export interface WorldView {
    * `system.info.systemsInRange(range)` (`oolite-global-prefix.js:80-91`): the
    * ids of the other systems of the galaxy within `range` light years
    * (inclusive), ascending, as `Neighbourhood.inRange` computes them (Phase 22).
-   * Empty without the facts or for a range that is not a finite number.
+   * Empty without the facts or for a NaN or negative range; an infinite range
+   * lists every other system.
    */
   systemsInRange(range: number): readonly number[];
   /**
