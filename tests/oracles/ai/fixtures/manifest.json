@@ -1,0 +1,4476 @@
+{
+  "drawSites": {
+    "Resources/Scripts/oolite-priorityai.js:1184:93": {
+      "function": "playerRoleAssessment",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:1200:46": {
+      "function": "playerRoleAssessment",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:3354:37": {
+      "function": "behaviourFollowGroupLeader",
+      "roles": [
+        "pirate"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:3619:29": {
+      "function": "behaviourRobTarget",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:3624:21": {
+      "function": "behaviourRobTarget",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:4223:70": {
+      "function": "configurationSelectPlanet",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:4233:12": {
+      "function": "configurationSelectRandomTradeStation",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:4242:12": {
+      "function": "configurationSelectRandomTradeStation",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:4258:13": {
+      "function": "configurationSelectRandomTradeStation",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:4336:43": {
+      "function": "configurationSelectWitchspaceDestination",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:4586:22": {
+      "function": "configurationSetDestinationToPirateLurk",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:492:23": {
+      "function": "setCommunicationsRole",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:5349:13": {
+      "function": "responseComponent_standard_shipBeingAttacked",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:543:37": {
+      "function": "setCommunicationsRole",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:5456:13": {
+      "function": "responseComponent_standard_shipBeingAttacked",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:5466:98": {
+      "function": "responseComponent_standard_shipBeingAttacked",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:578:41": {
+      "function": "setPriorities",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:6492:12": {
+      "function": "waypointsSpacelanePatrol",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:6505:12": {
+      "function": "waypointsSpacelanePatrol",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:6518:12": {
+      "function": "waypointsSpacelanePatrol",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:6531:12": {
+      "function": "waypointsSpacelanePatrol",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:6543:12": {
+      "function": "waypointsSpacelanePatrol",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:6555:12": {
+      "function": "waypointsSpacelanePatrol",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "Resources/Scripts/oolite-priorityai.js:705:31": {
+      "function": "checkScannerWithPredicate",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:998:12": {
+      "function": "ignorePlayerFriendlyFire",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    }
+  },
+  "engineCalls": {
+    "addDefenseTarget": {
+      "count": 13,
+      "functions": [
+        "configurationAcquireOffensiveEscortTarget",
+        "responseComponent_escort_helpRequestReceived",
+        "responseComponent_standard_cascadeWeaponDetected",
+        "responseComponent_standard_helpRequestReceived",
+        "responseComponent_standard_offenceCommittedNearby",
+        "responseComponent_standard_shipAttackedWithMissile",
+        "responseComponent_standard_shipBeingAttacked",
+        "responseComponent_standard_shipBeingAttackedUnsuccessfully"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "broadcastDistressMessage": {
+      "count": 1,
+      "functions": [
+        "broadcastDistressMessage"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "checkCourseToDestination": {
+      "count": 3,
+      "functions": [
+        "behaviourApproachDestination",
+        "behaviourEnterWitchspace"
+      ],
+      "resultUsed": true,
+      "returns": "entity-or-null",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "checkScanner": {
+      "count": 2,
+      "functions": [
+        "configurationCheckScanner"
+      ],
+      "resultUsed": true,
+      "returns": "entities",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "clearDefenseTargets": {
+      "count": 2,
+      "functions": [
+        "responseComponent_standard_cascadeWeaponDetected",
+        "responseComponent_standard_wormholeSuggested"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "commsMessage": {
+      "count": 1,
+      "functions": [
+        "communicate"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "damageAssessment": {
+      "count": 2,
+      "functions": [
+        "conditionGroupSuppliesLow",
+        "conditionSuppliesLow"
+      ],
+      "resultUsed": true,
+      "returns": "number",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "dockEscorts": {
+      "count": 1,
+      "functions": [
+        "behaviourDockWithStation"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "dumpCargo": {
+      "count": 1,
+      "functions": [
+        "behaviourPayOffPirates"
+      ],
+      "owner": "Phase 24 (salvage and scooping)",
+      "reason": "NPC cargo dumping releases no pods before Phase 24 (the rest of behaviourPayOffPirates runs; 23-RESEARCH Pitfall 6)",
+      "resultUsed": false,
+      "roles": [
+        "trader"
+      ],
+      "status": "cut"
+    },
+    "enterWormhole": {
+      "count": 4,
+      "functions": [
+        "responseComponent_standard_playerWillEnterWitchspace",
+        "responseComponent_trackPlayer_playerWillEnterWitchspace"
+      ],
+      "owner": "after v2.4",
+      "reason": "no witchspace pursuit: the world is replaced at the player's jump, so no NPC sees playerWillEnterWitchspace",
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "exitSystem": {
+      "count": 2,
+      "functions": [
+        "behaviourEnterWitchspace",
+        "behaviourFleeCombat"
+      ],
+      "resultUsed": true,
+      "returns": "boolean",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "explode": {
+      "count": 1,
+      "functions": [
+        "responseComponent_standard_shipLaunchedEscapePod"
+      ],
+      "owner": "AI-10 (deferred)",
+      "reason": "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "findNearestStation": {
+      "count": 1,
+      "functions": [
+        "PriorityAIController"
+      ],
+      "resultUsed": true,
+      "returns": "entity-or-null",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "fireECM": {
+      "count": 1,
+      "functions": [
+        "fireECM"
+      ],
+      "owner": "after v2.4 (FIDELITY E-194)",
+      "reason": "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "getSafeCourseToDestination": {
+      "count": 4,
+      "functions": [
+        "behaviourApproachDestination",
+        "behaviourEnterWitchspace"
+      ],
+      "resultUsed": true,
+      "returns": "vector",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "hasEquipmentProviding": {
+      "count": 9,
+      "functions": [
+        "behaviourRobTarget",
+        "conditionCanScoopCargo",
+        "conditionGroupHasEnoughLoot",
+        "conditionLosingCombat",
+        "conditionSunskimPossible",
+        "responseComponent_escort_helpRequestReceived",
+        "responseComponent_standard_helpRequestReceived",
+        "responseComponent_standard_shipAttackedWithMissile"
+      ],
+      "resultUsed": true,
+      "returns": "boolean",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "notifyGroupOfWormhole": {
+      "count": 2,
+      "functions": [
+        "behaviourEnterWitchspace",
+        "behaviourFleeCombat"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "offerToEscort": {
+      "count": 1,
+      "functions": [
+        "behaviourOfferToEscort"
+      ],
+      "resultUsed": true,
+      "returns": "boolean",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "patrolReportIn": {
+      "count": 1,
+      "functions": [
+        "responseComponent_standard_shipAchievedDesiredRange"
+      ],
+      "owner": "Phase 25 (police and station AI)",
+      "reason": "only behind oolite_flag_patrolStation (:5226-5235), which only the police AI sets; none of the six roles does (D-18)",
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "unreached"
+    },
+    "performAttack": {
+      "count": 10,
+      "functions": [
+        "behaviourDestroyCurrentTarget",
+        "behaviourRepelCurrentTarget",
+        "behaviourRobTarget",
+        "responseComponent_escort_helpRequestReceived",
+        "responseComponent_standard_commsMessageReceived",
+        "responseComponent_standard_shipBeingAttacked",
+        "responseComponent_standard_shipBeingAttackedUnsuccessfully"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "performCollect": {
+      "count": 1,
+      "functions": [
+        "behaviourCollectSalvage"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "performEscort": {
+      "count": 2,
+      "functions": [
+        "behaviourEscortMothership",
+        "behaviourRejoinMothership"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "performFaceDestination": {
+      "count": 1,
+      "functions": [
+        "behaviourDockWithStation"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "performFlee": {
+      "count": 4,
+      "functions": [
+        "behaviourFleeCombat",
+        "behaviourRepelCurrentTarget",
+        "responseComponent_standard_cascadeWeaponDetected"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "performFlyToRangeFromDestination": {
+      "count": 13,
+      "functions": [
+        "behaviourApproachDestination",
+        "behaviourDockWithStation",
+        "behaviourEnterWitchspace",
+        "behaviourFleeCombat",
+        "behaviourSunskim",
+        "responseComponent_standard_helpRequestReceived",
+        "responseComponent_standard_shipLaunchedFromStation",
+        "responseComponent_standard_shipWitchspaceBlocked",
+        "responseComponent_standard_wormholeSuggested"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "performIdle": {
+      "count": 3,
+      "functions": [
+        "behaviourDockWithStation",
+        "behaviourFollowGroupLeader",
+        "behaviourJoinTargetGroup"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "performLandOnPlanet": {
+      "count": 2,
+      "functions": [
+        "behaviourLandOnPlanet",
+        "responseComponent_standard_approachingPlanetSurface"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "removeDefenseTarget": {
+      "count": 15,
+      "functions": [
+        "behaviourDestroyCurrentTarget",
+        "behaviourRepelCurrentTarget",
+        "conditionInCombatWithHostiles",
+        "configurationAcquireCombatTarget",
+        "configurationAcquireDefensiveEscortTarget",
+        "configurationAcquireHostileCombatTarget",
+        "configurationAcquireOffensiveEscortTarget",
+        "respondToThargoids",
+        "responseComponent_standard_shipFiredMissile"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "requestDockingInstructions": {
+      "count": 1,
+      "functions": [
+        "behaviourDockWithStation"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "requestHelpFromGroup": {
+      "count": 10,
+      "functions": [
+        "behaviourDestroyCurrentTarget",
+        "behaviourRepelCurrentTarget",
+        "behaviourRobTarget",
+        "respondToThargoids",
+        "responseComponent_standard_shipAttackedWithMissile",
+        "responseComponent_standard_shipBeingAttacked",
+        "responseComponent_standard_shipBeingAttackedUnsuccessfully"
+      ],
+      "resultUsed": false,
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    }
+  },
+  "events": {
+    "approachingPlanetSurface": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_approachingPlanetSurface"
+      ],
+      "owner": "plan 23-19 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "approachingPlanetSurface"
+    },
+    "cargoDumpedNearby": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_cargoDumpedNearby"
+      ],
+      "owner": "Phase 24 (cargo pods and scooping)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "cargoDumpedNearby"
+    },
+    "cascadeWeaponDetected": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_cascadeWeaponDetected"
+      ],
+      "owner": "cut: no cascade weapons (Q-mines) in v2.4",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "cascadeWeaponDetected"
+    },
+    "commsMessageReceived": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_commsMessageReceived"
+      ],
+      "owner": "plan 23-15 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "commsMessageReceived"
+    },
+    "distressMessageReceived": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_distressMessageReceived"
+      ],
+      "owner": "plan 23-35 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "distressMessageReceived"
+    },
+    "escortAccepted": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_escortAccepted"
+      ],
+      "owner": "plan 23-35 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "escortAccepted"
+    },
+    "escortDock": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_escort_escortDock"
+      ],
+      "owner": "plan 23-20 (Phase 23): behaviourDockWithStation calls dockEscorts (D-01 stand-in)",
+      "producer": "none",
+      "roles": [
+        "escort"
+      ],
+      "wegoliteName": "escortDock"
+    },
+    "helpRequestReceived": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_escort_helpRequestReceived",
+        "responseComponent_standard_helpRequestReceived"
+      ],
+      "owner": "plan 23-35 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "helpRequestReceived"
+    },
+    "offenceCommittedNearby": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_offenceCommittedNearby"
+      ],
+      "note": "no recipient until Phase 25 (Oolite's broadcastHitByLaserFrom, ShipEntity.m:12280-12305); the handler is ported with one direct-injection fixture (D-18)",
+      "owner": "Phase 25 (police and station AI)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "offenceCommittedNearby"
+    },
+    "patrolReportIn": {
+      "callers": [
+        "responseComponent_standard_shipAchievedDesiredRange"
+      ],
+      "direction": "outbound",
+      "note": "an outbound engine call, not an event: only the police AI's oolite_flag_patrolStation reaches it (D-18)",
+      "owner": "Phase 25 (police and station AI)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ]
+    },
+    "playerWillEnterWitchspace": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_playerWillEnterWitchspace",
+        "responseComponent_trackPlayer_playerWillEnterWitchspace"
+      ],
+      "owner": "cut: no witchspace pursuit: the world is replaced at the player's jump, so no NPC sees playerWillEnterWitchspace",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "playerWillEnterWitchspace"
+    },
+    "shipAIFrustrated": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_docking_shipAIFrustrated"
+      ],
+      "owner": "Phase 14 (NPC steering)",
+      "producer": [
+        "src/sim/npc/track.ts"
+      ],
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAIFrustrated"
+    },
+    "shipAcceptedEscort": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipAcceptedEscort"
+      ],
+      "owner": "plan 23-35 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAcceptedEscort"
+    },
+    "shipAchievedDesiredRange": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_docking_shipAchievedDesiredRange",
+        "responseComponent_scooping_shipAchievedDesiredRange",
+        "responseComponent_standard_shipAchievedDesiredRange"
+      ],
+      "owner": "Phase 14 (NPC steering)",
+      "producer": [
+        "src/sim/npc/behaviours/fly-to-destination.ts",
+        "src/sim/npc/behaviours/intercept.ts"
+      ],
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAchievedDesiredRange"
+    },
+    "shipAttackedOther": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipAttackedOther"
+      ],
+      "owner": "plan 23-21 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAttackedOther"
+    },
+    "shipAttackedWithMissile": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipAttackedWithMissile"
+      ],
+      "owner": "cut: NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAttackedWithMissile"
+    },
+    "shipAttackerDistracted": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipAttackerDistracted"
+      ],
+      "owner": "plan 23-06 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAttackerDistracted"
+    },
+    "shipBeingAttacked": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipBeingAttacked"
+      ],
+      "owner": "plan 23-21 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipAttacked"
+    },
+    "shipBeingAttackedUnsuccessfully": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipBeingAttackedUnsuccessfully"
+      ],
+      "owner": "plan 23-21 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipBeingAttackedUnsuccessfully"
+    },
+    "shipFiredMissile": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipFiredMissile"
+      ],
+      "owner": "cut: NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipFiredMissile"
+    },
+    "shipKilledOther": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipKilledOther"
+      ],
+      "owner": "Phase 15 (kill credit; D-13 narrowing in plan 23-05)",
+      "producer": [
+        "src/sim/world/kill.ts"
+      ],
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipKilledOther"
+    },
+    "shipLaunchedEscapePod": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipLaunchedEscapePod"
+      ],
+      "owner": "AI-10 (deferred): no escape pods in v2.4; the handler body is a recorded cut",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipLaunchedEscapePod"
+    },
+    "shipLaunchedFromStation": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipLaunchedFromStation"
+      ],
+      "owner": "plan 23-18 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipLaunchedFromStation"
+    },
+    "shipScoopedFuel": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_scooping_shipScoopedFuel"
+      ],
+      "owner": "cut: no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipScoopedFuel"
+    },
+    "shipScoopedOther": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipScoopedOther"
+      ],
+      "owner": "Phase 24 (salvage and scooping); pirate reach only (Phase 23.1)",
+      "producer": "none",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "wegoliteName": "shipScoopedOther"
+    },
+    "shipTargetLost": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_expectWitchspace_shipTargetLost",
+        "responseComponent_standard_shipTargetLost"
+      ],
+      "owner": "plans 23-05 and 23-06 (Phase 23)",
+      "producer": [
+        "src/sim/npc/target.ts",
+        "src/sim/world/kill.ts"
+      ],
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipTargetLost"
+    },
+    "shipWillEnterWormhole": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipWillEnterWormhole"
+      ],
+      "owner": "plan 23-19 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipWillEnterWormhole"
+    },
+    "shipWitchspaceBlocked": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_shipWitchspaceBlocked"
+      ],
+      "owner": "plan 23-19 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "shipWitchspaceBlocked"
+    },
+    "stationWithdrewDockingClearance": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_docking_stationWithdrewDockingClearance"
+      ],
+      "owner": "D-01 docking stand-in (plan 23-17): Oolite's station withdraws clearance from its queue, which the stand-in replaces",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "stationWithdrewDockingClearance"
+    },
+    "wormholeSuggested": {
+      "direction": "inbound",
+      "handlers": [
+        "responseComponent_standard_wormholeSuggested"
+      ],
+      "owner": "plan 23-19 (Phase 23)",
+      "producer": "none",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "wegoliteName": "wormholeSuggested"
+    }
+  },
+  "functions": {
+    "PriorityAIController": {
+      "engineCalls": [
+        "findNearestStation"
+      ],
+      "kind": "helper",
+      "lines": [
+        38,
+        658
+      ],
+      "place": "constructor",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "applyHandlers": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        255,
+        296
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourApproachDestination": {
+      "engineCalls": [
+        "checkCourseToDestination",
+        "getSafeCourseToDestination",
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        2727,
+        2792
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourCollectSalvage": {
+      "engineCalls": [
+        "performCollect"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        2882,
+        2889
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "behaviourDestroyCurrentTarget": {
+      "engineCalls": [
+        "performAttack",
+        "removeDefenseTarget",
+        "requestHelpFromGroup"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        2899,
+        2949
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourDockWithStation": {
+      "engineCalls": [
+        "dockEscorts",
+        "performFaceDestination",
+        "performFlyToRangeFromDestination",
+        "performIdle",
+        "requestDockingInstructions"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        2953,
+        3013
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourEnterWitchspace": {
+      "engineCalls": [
+        "checkCourseToDestination",
+        "exitSystem",
+        "getSafeCourseToDestination",
+        "notifyGroupOfWormhole",
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3016,
+        3127
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourEscortMothership": {
+      "engineCalls": [
+        "performEscort"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3130,
+        3143
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "behaviourFleeCombat": {
+      "engineCalls": [
+        "exitSystem",
+        "notifyGroupOfWormhole",
+        "performFlee",
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3163,
+        3285
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourFollowGroupLeader": {
+      "engineCalls": [
+        "performIdle"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3341,
+        3358
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate"
+      ],
+      "status": "deferred-23.1"
+    },
+    "behaviourJoinTargetGroup": {
+      "engineCalls": [
+        "performIdle"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3377,
+        3385
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateFighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "behaviourLandOnPlanet": {
+      "engineCalls": [
+        "performLandOnPlanet"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3388,
+        3395
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "behaviourLeaveVicinityOfDestination": {
+      "engineCalls": [],
+      "kind": "behaviour",
+      "lines": [
+        3398,
+        3404
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "port"
+    },
+    "behaviourLeaveVicinityOfTarget": {
+      "engineCalls": [],
+      "kind": "behaviour",
+      "lines": [
+        3407,
+        3419
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "port"
+    },
+    "behaviourOfferToEscort": {
+      "engineCalls": [
+        "offerToEscort"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3432,
+        3452
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "behaviourPayOffPirates": {
+      "engineCalls": [
+        "dumpCargo"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3455,
+        3462
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "behaviourReconsider": {
+      "engineCalls": [],
+      "kind": "behaviour",
+      "lines": [
+        3465,
+        3471
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "behaviourRejoinMothership": {
+      "engineCalls": [
+        "performEscort"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3476,
+        3487
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "behaviourRepelCurrentTarget": {
+      "engineCalls": [
+        "performAttack",
+        "performFlee",
+        "removeDefenseTarget",
+        "requestHelpFromGroup"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3490,
+        3553
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "port"
+    },
+    "behaviourRobTarget": {
+      "engineCalls": [
+        "hasEquipmentProviding",
+        "performAttack",
+        "requestHelpFromGroup"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3594,
+        3702
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "behaviourSunskim": {
+      "engineCalls": [
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3705,
+        3712
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "broadcastAttackMessage": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        661,
+        671
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "broadcastDistressMessage": {
+      "engineCalls": [
+        "broadcastDistressMessage"
+      ],
+      "kind": "helper",
+      "lines": [
+        674,
+        686
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "checkScannerWithPredicate": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        689,
+        726
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "cleanup": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        300,
+        322
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "clearHandlers": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        325,
+        336
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "communicate": {
+      "engineCalls": [
+        "commsMessage"
+      ],
+      "kind": "helper",
+      "lines": [
+        339,
+        401
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "communicationsPersonality": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        404,
+        407
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "communicationsRole": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        410,
+        413
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionAllEscortsInFlight": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2452,
+        2482
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionCanScoopCargo": {
+      "engineCalls": [
+        "hasEquipmentProviding"
+      ],
+      "kind": "condition",
+      "lines": [
+        2484,
+        2497
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionCanWitchspaceOnRoute": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1783,
+        1795
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionCanWitchspaceOut": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1798,
+        1805
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionCargoDemandsMet": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2028,
+        2086
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionCargoIsProfitableHere": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2500,
+        2559
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionCombatOddsBad": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1435,
+        1445
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionCombatOddsExcellent": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1454,
+        1457
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionCombatOddsGood": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1448,
+        1451
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionCombatOddsTerrible": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1422,
+        1432
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionFriendlyStationExists": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1808,
+        1826
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionFriendlyStationNearby": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1828,
+        1835
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionGroupAttritionReached": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1461,
+        1480
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionGroupHasEnoughLoot": {
+      "engineCalls": [
+        "hasEquipmentProviding"
+      ],
+      "kind": "condition",
+      "lines": [
+        2089,
+        2128
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionGroupIsSeparated": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1838,
+        1864
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionGroupSuppliesLow": {
+      "engineCalls": [
+        "damageAssessment"
+      ],
+      "kind": "condition",
+      "lines": [
+        1483,
+        1497
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionHasMothership": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2581,
+        2584
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateFighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionHasSelectedPlanet": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1867,
+        1876
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionHasSelectedStation": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1879,
+        1888
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionHasWaypoint": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2633,
+        2636
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionHostileStationNearby": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1909,
+        1916
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "port"
+    },
+    "conditionInCombat": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1500,
+        1522
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionInCombatWithHostiles": {
+      "engineCalls": [
+        "removeDefenseTarget"
+      ],
+      "kind": "condition",
+      "lines": [
+        1525,
+        1570
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionInInterstellarSpace": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1919,
+        1922
+      ],
+      "owner": "after v2.4",
+      "place": "prototype",
+      "reason": "no interstellar or nova space in v2.4: the condition is always false",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "cut"
+    },
+    "conditionInNovaSpace": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1925,
+        1928
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionIsEscorting": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2645,
+        2668
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "conditionIsGroupLeader": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2671,
+        2678
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionLosingCombat": {
+      "engineCalls": [
+        "hasEquipmentProviding"
+      ],
+      "kind": "condition",
+      "lines": [
+        1573,
+        1677
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "conditionMainPlanetNearby": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1931,
+        1942
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionMothershipInCombat": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1680,
+        1713
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "conditionMothershipIsAttacking": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1716,
+        1727
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "conditionMothershipUnderAttack": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1743,
+        1766
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "conditionNearDestination": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1945,
+        1948
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionPatrolIsOver": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2698,
+        2707
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionPiratesCanBePaidOff": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2131,
+        2147
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionReadyToSunskim": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1957,
+        1960
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "conditionScannerContainsCleanShip": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2161,
+        2166
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsHunters": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2223,
+        2228
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsPirateLeader": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2287,
+        2292
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateFighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsPirateVictims": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2295,
+        2304
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsSalvageForGroup": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2339,
+        2364
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsSalvageForMe": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2367,
+        2376
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsShipAttackingPirate": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2379,
+        2384
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionScannerContainsShipNeedingEscort": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2387,
+        2401
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "conditionScannerContainsTraderEnemy": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2420,
+        2425
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionScannerContainsTraderSmugglerEnemy": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2428,
+        2433
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionSelectedStationNearMainPlanet": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1973,
+        1985
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionSelectedStationNearby": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        1963,
+        1971
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "conditionSunskimPossible": {
+      "engineCalls": [
+        "hasEquipmentProviding"
+      ],
+      "kind": "condition",
+      "lines": [
+        1998,
+        2006
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "conditionSuppliesLow": {
+      "engineCalls": [
+        "damageAssessment"
+      ],
+      "kind": "condition",
+      "lines": [
+        1769,
+        1777
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "conditionWitchspaceEntryRequested": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2710,
+        2713
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort",
+        "pirateFighter"
+      ],
+      "status": "port"
+    },
+    "conditionWormholeNearby": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2009,
+        2022
+      ],
+      "owner": "after v2.4 (D-02 stand-in)",
+      "place": "prototype",
+      "reason": "no wormhole entity is visible to third parties (the D-02 jump stand-in leaves no wormhole object)",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "configurationAcquireCombatTarget": {
+      "engineCalls": [
+        "removeDefenseTarget"
+      ],
+      "kind": "configuration",
+      "lines": [
+        3954,
+        4033
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationAcquireDefensiveEscortTarget": {
+      "engineCalls": [
+        "removeDefenseTarget"
+      ],
+      "kind": "configuration",
+      "lines": [
+        4036,
+        4081
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "configurationAcquireHostileCombatTarget": {
+      "engineCalls": [
+        "removeDefenseTarget"
+      ],
+      "kind": "configuration",
+      "lines": [
+        4085,
+        4149
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationAcquireOffensiveEscortTarget": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "removeDefenseTarget"
+      ],
+      "kind": "configuration",
+      "lines": [
+        4152,
+        4189
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "configurationAcquireScannedTarget": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4197,
+        4200
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationAppointGroupLeader": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4747,
+        4767
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationCheckScanner": {
+      "engineCalls": [
+        "checkScanner"
+      ],
+      "kind": "configuration",
+      "lines": [
+        4203,
+        4214
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationForgetCargoDemand": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4794,
+        4818
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationLeaveEscortGroup": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4821,
+        4832
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "configurationSelectPlanet": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4220,
+        4224
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationSelectRandomTradeStation": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4227,
+        4266
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "configurationSelectWitchspaceDestination": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4320,
+        4344
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationSelectWitchspaceDestinationInbound": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4347,
+        4354
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationSelectWitchspaceDestinationOutbound": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4357,
+        4364
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationSetDestinationToGroupLeader": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4418,
+        4430
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationSetDestinationToMainPlanet": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4433,
+        4441
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "configurationSetDestinationToNearestFriendlyStation": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4453,
+        4482
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationSetDestinationToNearestStation": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4517,
+        4530
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "port"
+    },
+    "configurationSetDestinationToNearestWormhole": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4532,
+        4553
+      ],
+      "owner": "after v2.4 (D-02 stand-in)",
+      "place": "prototype",
+      "reason": "no wormhole entity is visible to third parties (the D-02 jump stand-in leaves no wormhole object)",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "configurationSetDestinationToPirateLurk": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4556,
+        4609
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationSetDestinationToSelectedPlanet": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4624,
+        4633
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationSetDestinationToSelectedStation": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4636,
+        4645
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "configurationSetDestinationToSunskimEnd": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4648,
+        4659
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "configurationSetDestinationToSunskimStart": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4662,
+        4671
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "configurationSetDestinationToWaypoint": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4674,
+        4682
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "configurationSetDestinationToWitchpoint": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4685,
+        4690
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationSetNearbyFriendlyStationForDocking": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4710,
+        4724
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "configurationSetSelectedStationForDocking": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4738,
+        4741
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "configurationSetWaypoint": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4693,
+        4701
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "cruiseSpeed": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        729,
+        777
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "distance": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        780,
+        791
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "entityCommsParams": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        795,
+        838
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "fineThreshold": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        841,
+        848
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "fireECM": {
+      "engineCalls": [
+        "fireECM"
+      ],
+      "kind": "helper",
+      "lines": [
+        416,
+        433
+      ],
+      "owner": "after v2.4 (FIDELITY E-194)",
+      "place": "member",
+      "reason": "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "friendlyStation": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        852,
+        898
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "getParameter": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        436,
+        443
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "getWaypointGenerator": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        446,
+        449
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "hostileStation": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        941,
+        985
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "ignorePlayerFriendlyFire": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        988,
+        1027
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "isAggressive": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1030,
+        1037
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "isEscaping": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1040,
+        1047
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "isFighting": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1050,
+        1057
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "noteCommsHeard": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        452,
+        455
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "noteDistraction": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1062,
+        1075
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "oddsAssessment": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1078,
+        1167
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "playerRoleAssessment": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1170,
+        1205
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "reconsiderIn": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        469,
+        475
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "reconsiderNow": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        459,
+        466
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "respondToThargoids": {
+      "engineCalls": [
+        "removeDefenseTarget",
+        "requestHelpFromGroup"
+      ],
+      "kind": "helper",
+      "lines": [
+        1209,
+        1239
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_docking_shipAIFrustrated": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6061,
+        6071
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_docking_shipAchievedDesiredRange": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6048,
+        6058
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_docking_stationWithdrewDockingClearance": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6074,
+        6078
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_escort_escortDock": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6081,
+        6084
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "responseComponent_escort_helpRequestReceived": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "hasEquipmentProviding",
+        "performAttack"
+      ],
+      "kind": "response",
+      "lines": [
+        6087,
+        6140
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "responseComponent_expectWitchspace_shipTargetLost": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6143,
+        6163
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_scooping_shipAchievedDesiredRange": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6166,
+        6169
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_scooping_shipScoopedFuel": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        6172,
+        6178
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_standard_approachingPlanetSurface": {
+      "engineCalls": [
+        "performLandOnPlanet"
+      ],
+      "kind": "response",
+      "lines": [
+        4981,
+        4995
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_cargoDumpedNearby": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        4998,
+        5010
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_cascadeWeaponDetected": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "clearDefenseTargets",
+        "performFlee"
+      ],
+      "kind": "response",
+      "lines": [
+        5013,
+        5021
+      ],
+      "owner": "after v2.4",
+      "place": "prototype",
+      "reason": "no cascade weapons (Q-mines) in v2.4",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_standard_commsMessageReceived": {
+      "engineCalls": [
+        "performAttack"
+      ],
+      "kind": "response",
+      "lines": [
+        5024,
+        5035
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_distressMessageReceived": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5038,
+        5059
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_escortAccepted": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5062,
+        5065
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_helpRequestReceived": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "hasEquipmentProviding",
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "response",
+      "lines": [
+        5069,
+        5120
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_offenceCommittedNearby": {
+      "engineCalls": [
+        "addDefenseTarget"
+      ],
+      "kind": "response",
+      "lines": [
+        5123,
+        5176
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_playerWillEnterWitchspace": {
+      "engineCalls": [
+        "enterWormhole"
+      ],
+      "kind": "response",
+      "lines": [
+        5179,
+        5191
+      ],
+      "owner": "after v2.4",
+      "place": "prototype",
+      "reason": "no witchspace pursuit: the world is replaced at the player's jump, so no NPC sees playerWillEnterWitchspace",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_standard_shipAcceptedEscort": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5194,
+        5197
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipAchievedDesiredRange": {
+      "engineCalls": [
+        "patrolReportIn"
+      ],
+      "kind": "response",
+      "lines": [
+        5201,
+        5241
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipAttackedOther": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5244,
+        5247
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipAttackedWithMissile": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "hasEquipmentProviding",
+        "requestHelpFromGroup"
+      ],
+      "kind": "response",
+      "lines": [
+        5250,
+        5291
+      ],
+      "owner": "after v2.4 (FIDELITY E-194)",
+      "place": "prototype",
+      "reason": "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_standard_shipAttackerDistracted": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5294,
+        5327
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipBeingAttacked": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "performAttack",
+        "requestHelpFromGroup"
+      ],
+      "kind": "response",
+      "lines": [
+        5330,
+        5502
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipBeingAttackedUnsuccessfully": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "performAttack",
+        "requestHelpFromGroup"
+      ],
+      "kind": "response",
+      "lines": [
+        5505,
+        5528
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipFiredMissile": {
+      "engineCalls": [
+        "removeDefenseTarget"
+      ],
+      "kind": "response",
+      "lines": [
+        5531,
+        5541
+      ],
+      "owner": "after v2.4 (FIDELITY E-194)",
+      "place": "prototype",
+      "reason": "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_standard_shipKilledOther": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5544,
+        5576
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipLaunchedEscapePod": {
+      "engineCalls": [
+        "explode"
+      ],
+      "kind": "response",
+      "lines": [
+        5579,
+        5589
+      ],
+      "owner": "AI-10 (deferred)",
+      "place": "prototype",
+      "reason": "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responseComponent_standard_shipLaunchedFromStation": {
+      "engineCalls": [
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "response",
+      "lines": [
+        5592,
+        5599
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipScoopedOther": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5602,
+        5610
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "responseComponent_standard_shipTargetLost": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5613,
+        5616
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipWillEnterWormhole": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5619,
+        5623
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_shipWitchspaceBlocked": {
+      "engineCalls": [
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "response",
+      "lines": [
+        5626,
+        5642
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_standard_wormholeSuggested": {
+      "engineCalls": [
+        "clearDefenseTargets",
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "response",
+      "lines": [
+        5645,
+        5659
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responseComponent_trackPlayer_playerWillEnterWitchspace": {
+      "engineCalls": [
+        "enterWormhole"
+      ],
+      "kind": "response",
+      "lines": [
+        6181,
+        6192
+      ],
+      "owner": "after v2.4",
+      "place": "prototype",
+      "reason": "no witchspace pursuit: the world is replaced at the player's jump, so no NPC sees playerWillEnterWitchspace",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responsesAddDocking": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        4927,
+        4932
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "responsesAddEscort": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        4935,
+        4939
+      ],
+      "place": "prototype",
+      "roles": [
+        "escort"
+      ],
+      "status": "port"
+    },
+    "responsesAddScooping": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        4942,
+        4946
+      ],
+      "owner": "after v2.4 (no sun-skimming requirement)",
+      "place": "prototype",
+      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "cut"
+    },
+    "responsesAddStandard": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        4888,
+        4924
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "setCommunicationsPersonality": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        556,
+        559
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "setCommunicationsRole": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        478,
+        553
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "setParameter": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        562,
+        565
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "setPriorities": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        567,
+        580
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "setWaypointGenerator": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        584,
+        587
+      ],
+      "place": "member",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "setWitchspaceRouteTo": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1242,
+        1278
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "shipInRoleCategory": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1313,
+        1329
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "stationAllegiance": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1332,
+        1378
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "templateLeadPirateMission": {
+      "engineCalls": [],
+      "kind": "template",
+      "lines": [
+        6263,
+        6296
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "templateReturnToBase": {
+      "engineCalls": [],
+      "kind": "template",
+      "lines": [
+        6299,
+        6341
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader"
+      ],
+      "status": "port"
+    },
+    "templateReturnToBaseOrPlanet": {
+      "engineCalls": [],
+      "kind": "template",
+      "lines": [
+        6344,
+        6386
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "templateWitchspaceJumpAnywhere": {
+      "engineCalls": [],
+      "kind": "template",
+      "lines": [
+        6389,
+        6414
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "templateWitchspaceJumpInbound": {
+      "engineCalls": [],
+      "kind": "template",
+      "lines": [
+        6417,
+        6440
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateFreighter"
+      ],
+      "status": "deferred-23.1"
+    },
+    "templateWitchspaceJumpOutbound": {
+      "engineCalls": [],
+      "kind": "template",
+      "lines": [
+        6443,
+        6466
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "threatAssessment": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        1381,
+        1395
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor"
+      ],
+      "status": "port"
+    },
+    "waypointsSpacelanePatrol": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        6477,
+        6585
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    },
+    "waypointsStationPatrol": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        6588,
+        6634
+      ],
+      "place": "prototype",
+      "roles": [
+        "pirateInterceptor"
+      ],
+      "status": "deferred-23.1"
+    }
+  },
+  "header": {
+    "method": "tools/ai-harness/ai-reach.ts: per role, the transitive closure over this.X references from the role file's ai.X references and the constructor with its members (:38-592), over-approximating (a reference in a dead branch or behind an unset flag counts); statuses, producers and owners are curated and kept across reruns",
+    "pin": "7437f22",
+    "scripts": [
+      {
+        "file": "Resources/Scripts/oolite-priorityai.js",
+        "lines": 6838,
+        "sha256": "fc3fe2a7b30f2133a8e5cfd345b55f3ccb4587e3b7bc431ee7b081864a83dcfd"
+      },
+      {
+        "file": "Resources/AIs/oolite-traderAI.js",
+        "lines": 134,
+        "sha256": "7479e46ca7399975c16c3cefd2c121eab6f8d4c05ca7db82db24e003e933c3aa"
+      },
+      {
+        "file": "Resources/AIs/oolite-escortAI.js",
+        "lines": 117,
+        "sha256": "dc24382d3aa2d17a7cc85d596b7123cf9013580445700bb51698456c2acddda6"
+      },
+      {
+        "file": "Resources/AIs/oolite-pirateAI.js",
+        "lines": 142,
+        "sha256": "b81a1d21ac610a71dfeae364f2484cefebf043378a322198efd98b032f5283a8"
+      },
+      {
+        "file": "Resources/AIs/oolite-pirateFighterAI.js",
+        "lines": 129,
+        "sha256": "0b050a326e7443f81ad844317c0b2834172c3b68d396e6627f25fec1f18c85a3"
+      },
+      {
+        "file": "Resources/AIs/oolite-pirateFreighterAI.js",
+        "lines": 163,
+        "sha256": "e084b776eb26f9c1284ffb6947cbaff9ba4d4b807d0c502624a1ab3e6b26c77b"
+      },
+      {
+        "file": "Resources/AIs/oolite-pirateInterceptorAI.js",
+        "lines": 176,
+        "sha256": "a5293941ae183c502b870d4e99234d6d28a18bec18057c62a42def89c421958d"
+      }
+    ]
+  },
+  "totals": {
+    "drawSites": {
+      "all": 36,
+      "reachable": 25
+    },
+    "functions": {
+      "escort": 104,
+      "pirate": 130,
+      "pirateFighter": 119,
+      "pirateFreighter": 138,
+      "pirateInterceptor": 121,
+      "trader": 123
+    },
+    "union": 185
+  }
+}

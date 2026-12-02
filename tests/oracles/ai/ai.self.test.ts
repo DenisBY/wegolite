@@ -25,8 +25,11 @@ import {
   AI_SCRIPT_FILES,
   AI_SCRIPT_SHA256,
   AiFixtureSchema,
+  AiManifestSchema,
   DRAW_SITE_PATTERN,
   type AiFixture,
+  type AiManifest,
+  type AiRole,
   type TraceEntry,
 } from "./schema.js";
 
@@ -109,6 +112,73 @@ const FIXTURES: readonly { id: string; fixture: AiFixture }[] =
     id: relative(FIXTURE_DIR, path).replace(/\.json$/, ""),
     fixture: AiFixtureSchema.parse(JSON.parse(readFileSync(path, "utf8"))),
   }));
+
+/**
+ * The reachability manifest (plan 23-10), written by
+ * `tools/ai-harness/ai-reach.ts` from the pinned tree, never by hand except
+ * its curated statuses, producers and owners.
+ */
+const MANIFEST: AiManifest = AiManifestSchema.parse(
+  JSON.parse(readFileSync(join(FIXTURE_DIR, "manifest.json"), "utf8")),
+);
+
+/** The roles Phase 23 ports (D-19); the four pirate roles are Phase 23.1's. */
+const PHASE_23_ROLES: readonly AiRole[] = ["trader", "escort"];
+
+/**
+ * The status-rule violations of `manifest`: an entry the trader or escort
+ * role reaches must not be `deferred-23.1` (D-19), and an entry only the
+ * pirate roles reach must not be `port` (Phase 23 ports no pirate-only code).
+ */
+export function statusProblems(manifest: AiManifest): string[] {
+  const problems: string[] = [];
+  const rows = (
+    section: string,
+    table: Readonly<
+      Record<
+        string,
+        { readonly roles: readonly AiRole[]; readonly status: string }
+      >
+    >,
+  ): [string, readonly AiRole[], string][] =>
+    Object.entries(table).map(([key, entry]) => [
+      `${section}.${key}`,
+      entry.roles,
+      entry.status,
+    ]);
+  for (const [key, roles, status] of [
+    ...rows("functions", manifest.functions),
+    ...rows("drawSites", manifest.drawSites),
+    ...rows("engineCalls", manifest.engineCalls),
+  ]) {
+    const phase23 = roles.some((r) => PHASE_23_ROLES.includes(r));
+    if (phase23 && status === "deferred-23.1") {
+      problems.push(`${key}: deferred-23.1 but reached by ${roles.join(", ")}`);
+    }
+    if (!phase23 && status === "port") {
+      problems.push(`${key}: port but reached only by ${roles.join(", ")}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * The reachable draw sites of `manifest` that no fixture's `draw` entries
+ * reach and that the manifest does not mark `unreached` with a reason.
+ */
+export function uncoveredDrawSites(
+  manifest: AiManifest,
+  fixtures: readonly AiFixture[],
+): string[] {
+  const drawn = new Set(
+    fixtures.flatMap((f) =>
+      f.trace.flatMap((e) => (e.type === "draw" ? [e.site] : [])),
+    ),
+  );
+  return Object.entries(manifest.drawSites)
+    .filter(([site, entry]) => !drawn.has(site) && entry.status !== "unreached")
+    .map(([site]) => site);
+}
 
 function fixture(id: string): AiFixture {
   const found = FIXTURES.find((f) => f.id === id);
@@ -219,6 +289,104 @@ describe("priority-AI oracle fixtures", () => {
     expect(
       drawSiteProblems([withSite(`${AI_LIBRARY_FILE}:999999:1`)]),
     ).not.toEqual([]);
+  });
+});
+
+describe("the reachability manifest (plan 23-10)", () => {
+  it("is pinned and counts what 23-RESEARCH's walk counted", () => {
+    expect(MANIFEST.header.pin).toBe(AI_ORACLE_PIN);
+    expect(MANIFEST.header.scripts.map((s) => [s.file, s.sha256])).toEqual(
+      AI_SCRIPT_FILES.map((file) => [file, AI_SCRIPT_SHA256[file]]),
+    );
+    // 23-RESEARCH "Engine Port Inventory": trader 123, escort 104, pirate
+    // 130, pirate fighter 119, pirate freighter 138, pirate interceptor 121;
+    // union 185; 25 reachable Math.random() sites of 36.
+    expect(MANIFEST.totals).toEqual({
+      functions: {
+        trader: 123,
+        escort: 104,
+        pirate: 130,
+        pirateFighter: 119,
+        pirateFreighter: 138,
+        pirateInterceptor: 121,
+      },
+      union: 185,
+      drawSites: { reachable: 25, all: 36 },
+    });
+    expect(Object.keys(MANIFEST.functions)).toHaveLength(185);
+    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(25);
+  });
+
+  it("every status follows the rule: trader and escort reach is never deferred, pirate-only reach is never ported (D-19)", () => {
+    expect(statusProblems(MANIFEST)).toEqual([]);
+    const deferred = Object.values(MANIFEST.functions).filter(
+      (f) => f.status === "deferred-23.1",
+    );
+    // 23-RESEARCH group D: the 45 pirate-only functions.
+    expect(deferred).toHaveLength(45);
+  });
+
+  it("the status check catches a trader entry marked deferred and a pirate-only entry marked port", () => {
+    const flee = MANIFEST.functions.behaviourFleeCombat;
+    const rob = MANIFEST.functions.behaviourRobTarget;
+    if (flee === undefined || rob === undefined) {
+      throw new Error(
+        "the manifest lacks behaviourFleeCombat or behaviourRobTarget",
+      );
+    }
+    const broken: AiManifest = {
+      ...MANIFEST,
+      functions: {
+        ...MANIFEST.functions,
+        behaviourFleeCombat: { ...flee, status: "deferred-23.1" },
+        behaviourRobTarget: { ...rob, status: "port" },
+      },
+    };
+    expect(statusProblems(broken)).toEqual([
+      "functions.behaviourFleeCombat: deferred-23.1 but reached by trader, escort, pirate, pirateFighter, pirateFreighter, pirateInterceptor",
+      "functions.behaviourRobTarget: port but reached only by pirate, pirateFreighter",
+    ]);
+  });
+
+  it("D-18: each event names its producer and owner; the three without a producer say so", () => {
+    expect(MANIFEST.events.offenceCommittedNearby).toMatchObject({
+      direction: "inbound",
+      producer: "none",
+      owner: "Phase 25 (police and station AI)",
+    });
+    expect(MANIFEST.events.shipLaunchedEscapePod).toMatchObject({
+      direction: "inbound",
+      producer: "none",
+    });
+    expect(MANIFEST.events.shipLaunchedEscapePod?.owner).toMatch(/^AI-10/);
+    expect(MANIFEST.events.patrolReportIn).toMatchObject({
+      direction: "outbound",
+      producer: "none",
+      owner: "Phase 25 (police and station AI)",
+    });
+    expect(MANIFEST.engineCalls.patrolReportIn?.status).toBe("unreached");
+    // Oolite's shipBeingAttacked is Wegolite's shipAttacked.
+    expect(
+      MANIFEST.events.shipBeingAttacked?.direction === "inbound" &&
+        MANIFEST.events.shipBeingAttacked.wegoliteName,
+    ).toBe("shipAttacked");
+  });
+
+  it("engine calls whose result the scripts use say what they return", () => {
+    expect(MANIFEST.engineCalls.exitSystem).toMatchObject({
+      resultUsed: true,
+      returns: "boolean",
+    });
+    expect(MANIFEST.engineCalls.offerToEscort).toMatchObject({
+      resultUsed: true,
+      returns: "boolean",
+    });
+    for (const [member, call] of Object.entries(MANIFEST.engineCalls)) {
+      expect([member, call.returns !== undefined]).toEqual([
+        member,
+        call.resultUsed,
+      ]);
+    }
   });
 });
 
