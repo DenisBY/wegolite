@@ -1,10 +1,10 @@
 ---
 phase: 23
-round: 4
-scope: "round 4: round-3 fix diff 802b1497..830df758; rounds 1-3 kept below"
+round: 5
+scope: "round 5: round-4 fix diff 494725ac..40f5202a; rounds 1-4 kept below"
 reviewers: [fable, opus, sonnet]
 reviewed_at: 2026-12-01T23:30:00Z
-plans_reviewed_at: 830df758
+plans_reviewed_at: 40f5202a
 models:
   fable: "fable (Claude Agent subagent)"
   opus: "opus (Claude Agent subagent)"
@@ -366,3 +366,44 @@ The full text of each report is in the session record. The consolidated list abo
 - **23-35/23-33 [sonnet]:** the refusal difference applies wherever an escort reads `owner`: `form_up`'s speed match and the escort destination in `update()` (`ShipEntity.m:5003`).
 - **23-19 [sonnet]:** add one sentence noting the omitted `shipTargetAcquired` (`ShipEntity.m:8658-8666`). No priority handler listens for it.
 - **23-11/23-22 [sonnet]:** the leaf-import gates match only `import { … } from`. Drop the brace requirement, or rely on the import-order test.
+
+
+---
+
+# Cross-AI Plan Review — Phase 23 (round 5, narrow: the round-4 fix diff 494725ac..40f5202a)
+
+> Verdicts:
+> - fable: **NON-BLOCKING** (0 HIGH, 0 MEDIUM, 5 LOW)
+> - opus: **NON-BLOCKING** (0 HIGH, 2 MEDIUM, 1 LOW)
+> - sonnet: **NON-BLOCKING** (0 HIGH, 0 MEDIUM, 1 LOW)
+>
+> R4-M1 to R4-M3 are resolved. The planner's additions are accepted: the 23-21 owner filter (`ShipEntity.m:11454-11465`), the 23-03 `maxEscorts` fact, and deferring the clear of the old leader to 23.1. No existing import fails the new eslint regexes.
+
+## Round-5 consolidated findings (fixed before execution)
+
+### MEDIUM
+- **R5-M1 [opus] — 23-03/23-07: a leader's `group` and `escortGroup` must be one object.**
+  - `setUpEscorts` runs `if ([self group] == nil) [self setGroup:escortGroup]` (`ShipEntity.m` ~`:1634-1638`). For a trader with escorts, `ship.group === ship.escortGroup`, and each escort's `group` is that same object.
+  - With two separate objects, `oddsAssessment` takes the `egroup != this.ship.group` branches (`oolite-priorityai.js:1121`, `:1153`) and counts escorts twice. The recorded odds would then be wrong.
+  - **Fix:**
+    - The host makes `group` and `escortGroup` the same proxy whenever the facts give escorts and no other group.
+    - The group object provides `containsShip`, `removeShip`, `addShip`, `leader` and `name` (`OOJSShipGroup.m:66-78`).
+    - Host case: a leader with escorts has `group === escortGroup`, and `containsShip(escort1)` returns true.
+- **R5-M2 [opus] — 23-19/23-35: `resumePostProximityAlert` (`src/sim/npc/avoid.ts:110`) restores `nav.targetId` but leaves the held-wormhole marker.**
+  - Oolite replaces `_primaryTarget` on resume (`ShipEntity.m:5944-5946`).
+  - **Fix:**
+    - Add `avoid.ts` to 23-19 (or 23-35), and clear the marker on restore.
+    - Add a proximity resume to the coexistence property, with a mutation.
+
+### LOW
+- **[fable] 23-08: `MAX_UINT32` comes from `src/sim/world/limits.ts`, which is outside the AI-zone allow-lists.** With `lint` now in 23-08's verify, this is a hard stop. Name an AI-zone source, for example a constant in `src/sim/ai/time.ts`.
+- **[fable] Pass the liveness check as a closure.** Write `(id) => ctx.view.isValid(id)`, not the bare method, which trips `@typescript-eslint/unbound-method`. This applies in 23-08, 23-11 and 23-35.
+- **[fable] 23-06: name the 23-08 liveness rule `isValid`.** It includes statics and the player. Add a case where a player id in `def` survives a write.
+- **[fable] 23-21 owner filter edges:**
+  - Near misses are not owner-filtered (`ShipEntity.m:10231-10234`, `:10447-10450`). Add an assertion for this.
+  - Scope the note on the offence broadcast: an owner-filtered hit skips `broadcastHitByLaserFrom` (~`:11478`).
+  - Cite `:2655`, not `:2654`.
+  - Optional [opus]: a lethal hit by the owner also skips `noteTargetDestroyed` (`:11558-11559`). Note it in the 23-33 row.
+- **[fable] 23-11/23-22 PCRE gates:** they also flag `export type { … } from` and `import type{X}`. Accept this, or note it.
+- **[sonnet] 23-08:** the depth-1 allow-list admits `./priority/*` for every `src/sim/ai/*.ts`, so only the inbound direction is lint-enforced. Reword the text, or have the guard assert that only `priority.ts` imports `./priority/`.
+- **[opus] 23-35/23-33 deferral reason:** `oolite-pirateAI.js:105` does appoint leaders. The edge is out of reach for a different reason: only `oolite-escortAI.js:93` offers to escort, and pirate-pack escorts run pirate AIs (`autoAImap.plist:28-36`). Reword the reason.
