@@ -430,6 +430,93 @@ describe("the self-addressed help request (D-21; group/help-self, group/help-mem
   );
 });
 
+describe("the escort behaviours against the oracle (Task 3)", () => {
+  it.each([
+    ["behaviourEscortMothership", 12],
+    ["behaviourOfferToEscort", 1],
+    ["behaviourDestroyCurrentTarget", 2],
+  ])("should reproduce every recorded eval of %s", (name, atLeast) => {
+    // Arrange
+    expect(Object.keys(BEHAVIOURS)).toContain(name);
+    const evals = behaviourEvals(name);
+
+    // Act
+    const found = evals.flatMap((r) => differences(r));
+
+    // Assert
+    expect(evals.length).toBeGreaterThanOrEqual(atLeast);
+    expect(found).toEqual([]);
+  });
+
+  it.each(["escort/mother-killed", "escort/mother-retired"])(
+    "should escort in formation until the mother is gone (%s)",
+    (id) => {
+      // Arrange
+      expect(Object.keys(BEHAVIOURS)).toContain("behaviourEscortMothership");
+      const evals = behaviourEvals("behaviourEscortMothership", id);
+
+      // Act
+      const found = evals.flatMap((r) => differences(r));
+      const performs = evals.flatMap((r) =>
+        replayedCalls(replayBehaviour(r).returned, r.at.entry.ship),
+      );
+
+      // Assert
+      expect(evals).toHaveLength(2);
+      expect(found).toEqual([]);
+      expect(performs).toEqual([
+        "perform FORMATION_FORM_UP",
+        "perform FORMATION_FORM_UP",
+      ]);
+    },
+  );
+
+  it("should rejoin the mothership with the escort set and FORMATION_FORM_UP, without a word", () => {
+    // Arrange
+    expect(Object.keys(BEHAVIOURS)).toContain("behaviourRejoinMothership");
+    const [escort] = behaviourEvals(
+      "behaviourEscortMothership",
+      "escort/formation",
+    );
+    if (escort === undefined) throw new Error("no formation eval");
+
+    // Act
+    const { run, entered, returned } = replayBehaviour(escort, {
+      fn: behaviourNamed("behaviourRejoinMothership"),
+    });
+
+    // Assert
+    const self = escort.at.entry.ship;
+    expect(readSlot(run.ai.params, "hs")).toBe("escort");
+    expect(replayedSets(entered, self)).toEqual(["setDesiredRange 0"]);
+    expect(replayedCalls(returned, self)).toEqual([
+      "perform FORMATION_FORM_UP",
+    ]);
+    expect(entered.map((c) => c.member)).not.toContain("commsMessage");
+  });
+
+  it("should wait for the next scheduled reconsideration when the mother refuses the offer", () => {
+    // Arrange
+    expect(Object.keys(BEHAVIOURS)).toContain("behaviourOfferToEscort");
+    const [offer] = behaviourEvals(
+      "behaviourOfferToEscort",
+      "escort/offer-accepted",
+    );
+    if (offer === undefined) throw new Error("no offer eval");
+
+    // Act
+    const accepted = replayBehaviour(offer);
+    const refused = replayBehaviour(offer, { offer: false });
+
+    // Assert
+    expect(accepted.run.ai.wakeTick).toBe(expectedWake(offer));
+    expect(refused.run.ai.wakeTick).toBe(
+      wakeTickBefore(offer.fixture, offer.at.index, offer.at.entry.ship),
+    );
+    expect(refused.run.ai.wakeTick).not.toBe(accepted.run.ai.wakeTick);
+  });
+});
+
 // Helpers
 
 /** The `trader/repels-attacker` eval in which repelling succeeds (tick 61). */
@@ -745,6 +832,8 @@ interface ReplayBehaviourOptions {
   readonly answer?: DockingInstructions | null;
   /** The behaviour to run instead of the registered one (a mutation). */
   readonly fn?: Behaviour;
+  /** The mother's answer to an escort offer instead of the recorded one. */
+  readonly offer?: boolean;
   /** Plan 23-06's walk with the actor left out (the R3-M5 mutation). */
   readonly standDownSkipsActor?: boolean;
 }
@@ -875,6 +964,10 @@ function replayBehaviour(
           const result = Reflect.apply(inner, target, args);
           if (member === "requestDockingInstructions" && "answer" in options) {
             return options.answer;
+          }
+          if (member === "offerToEscort" && options.offer !== undefined) {
+            log.push(`${member} returned ${String(options.offer)}`);
+            return options.offer;
           }
           if (typeof result === "boolean") {
             log.push(`${member} returned ${String(result)}`);
