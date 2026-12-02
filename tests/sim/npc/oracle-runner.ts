@@ -360,6 +360,8 @@ export function createSyntheticView(
     sun: () => kindId("sun"),
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
     groupLeader: () => NO_ENTITY,
+    scanner: () => [],
+    playerIdentTarget: () => NO_ENTITY,
   };
 }
 

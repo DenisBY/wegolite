@@ -133,6 +133,8 @@ function view(options: {
     sun: () => 2,
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
     groupLeader: () => NO_ENTITY,
+    scanner: () => [],
+    playerIdentTarget: () => NO_ENTITY,
   };
 }
 

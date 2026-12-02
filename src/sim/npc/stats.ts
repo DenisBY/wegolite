@@ -17,9 +17,13 @@
  * (`ShipEntity.m:263-270`), so the steering never reads a corrupt number.
  */
 
+import type { Commodity } from "../../content/types.js";
 import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { MountKey } from "../combat/mounts.js";
+import type { PodMarketEntry } from "../world/debris.js";
+import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
+import type { Neighbourhood, NeighbourSystem } from "../world/neighbourhood.js";
 import type { ShipMass } from "../world/ship-field.js";
 import {
   DEFAULT_MAX_FLIGHT_PITCH,
@@ -111,17 +115,114 @@ export function statsFor(
 }
 
 /**
+ * One compiled role category (`src/content/generated/role-categories.json`,
+ * Oolite's `role-categories.plist`): `Ship.roleIsInCategory(role, category)`
+ * is true exactly when `roles` lists `role` (`OOJSShip.m`,
+ * `ShipStaticRoleIsInCategory`).
+ */
+export interface AiRoleCategory {
+  readonly category: string;
+  readonly roles: readonly string[];
+}
+
+/**
+ * What the AI reads of one ship kind's compiled record (`ships-npc.json`):
+ * `maxCargo` is Oolite's `max_cargo` (`cargoSpaceCapacity`), `hasScoop` its
+ * `has_scoop`, which fits `EQ_FUEL_SCOOPS` (and so provides
+ * `EQ_CARGO_SCOOPS`, `equipment.plist`).
+ */
+export interface AiShipKind {
+  readonly specKey: string;
+  readonly maxCargo: number;
+  readonly hasScoop: boolean;
+}
+
+/**
+ * The system facts the priority AI reads through the view (Phase 23, plan
+ * 23-04), supplied by the app as `StepOptions.aiSystem` (plan 23-24) and carried
+ * into the world step as `NpcStepFacts.system`. The sim never imports content:
+ * every list here is handed in by the caller.
+ *
+ * - `systemId`, `galaxy`, `government`, `economy`: Oolite's `system.ID`,
+ *   `galaxyNumber`, `system.info.government` and `system.info.economy`.
+ * - `neighbourhood`: the frozen `buildNeighbourhood` of the system
+ *   (`systemsInRange`, `distanceToSystem`).
+ * - `chart`: the current galaxy's system records, for `routeToSystem`
+ *   (`Universe.m:7783-7904` walks every system's neighbours, which the
+ *   neighbourhood of one system does not hold).
+ * - `goods` and `market`: the commodity records (each carries Oolite's
+ *   `price_economic`, `peak_export` and `peak_import`) and the system's
+ *   first-generation market quantities, for the hold draw of plan 23-14 and
+ *   `conditionCargoIsProfitableHere`.
+ * - `roleCategories`: the compiled role categories (`shipInRoleCategory`).
+ * - `shipKinds`: the per-kind cargo capacity and scoop flag (`cargoSpace`,
+ *   `equipment`), built by `aiShipKindsFrom`.
+ */
+export interface AiSystemFacts {
+  readonly systemId: number;
+  readonly galaxy: number;
+  readonly government: number;
+  readonly economy: number;
+  readonly neighbourhood: Neighbourhood;
+  readonly chart: readonly NeighbourSystem[];
+  readonly goods: readonly Commodity[];
+  readonly market: readonly PodMarketEntry[];
+  readonly roleCategories: readonly AiRoleCategory[];
+  readonly shipKinds: readonly AiShipKind[];
+}
+
+/** The fields of a compiled NPC record `aiShipKindsFrom` reads. */
+export interface AiShipKindRecord {
+  readonly key: string;
+  readonly maxCargo: number;
+  readonly hasScoop: number | boolean;
+}
+
+/**
+ * The one builder of `AiSystemFacts.shipKinds`: compiled NPC records to a
+ * frozen list keyed by spec key. A `maxCargo` that is not a finite positive
+ * number becomes 0, a fraction is floored.
+ */
+export function aiShipKindsFrom(
+  records: readonly AiShipKindRecord[],
+): readonly AiShipKind[] {
+  return Object.freeze(
+    records.map((record) =>
+      Object.freeze({
+        specKey: record.key,
+        maxCargo:
+          Number.isFinite(record.maxCargo) && record.maxCargo > 0
+            ? Math.floor(record.maxCargo)
+            : 0,
+        hasScoop: record.hasScoop === true || record.hasScoop === 1,
+      }),
+    ),
+  );
+}
+
+/**
  * The read-only facts the world step hands to the steering (AI-01, plan 14-11).
  * Both lists come from the compiled NPC records through `StepOptions`
  * (`npcFlight`, `hyperspace.shipMasses`), never from a command. The player's
  * collision radius is not a fact: it is the compiled constant
  * `PLAYER_COLLISION_RADIUS_M`.
+ *
+ * Phase 23 (plan 23-04) adds the facts the view cannot compute itself:
+ * `system` (from `StepOptions.aiSystem`) and `playerIdentTarget`, the
+ * player's locked ident target (`PlayerCombatState.identTarget`; Oolite's
+ * ident lock sets the player's primary target, `PlayerEntity.m:3739-3746`).
+ * `npcStepFactsFor` in `../sim.ts` fills both and omits an absent one, so a
+ * world that never passes them reads nothing new.
  */
 export interface NpcStepFacts {
   /** One row per ship kind, from `flightTableFrom`. */
   readonly flight?: readonly NpcFlightStats[];
   /** The Phase 12 compiled masses, the fallback of `massFor`. */
   readonly masses?: readonly ShipMass[];
+  /** The priority AI's system facts; absent until the app supplies them (plan 23-24). */
+  readonly system?: AiSystemFacts;
+  /** The player's locked ident target; absent when none is locked. */
+  readonly playerIdentTarget?: EntityId;
 }
 
 /**

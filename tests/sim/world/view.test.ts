@@ -56,6 +56,8 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   sun: true,
   playerStanding: true,
   groupLeader: true,
+  scanner: true,
+  playerIdentTarget: true,
 };
 
 /** The exhaustive member set of ShipView (Phase 21 added the roster reads). */

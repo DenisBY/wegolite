@@ -119,4 +119,37 @@ export interface WorldView {
    * unknown or malformed id (Phase 23's group AI events).
    */
   groupLeader(groupId: EntityId): EntityId;
+  /**
+   * What Oolite's `ship.checkScanner(ignoreUnpowered)` sees from `self`
+   * (Phase 23, plan 23-04, pitfall M2): `checkScanner` (`ShipEntity.m:8448-8484`)
+   * or, with `ignoreUnpowered`, `checkScannerIgnoringUnpowered`
+   * (`ShipEntity.m:8486-8526`; the priority AI's
+   * `oolite_flag_scanIgnoresUnpowered` picks it, `OOJSShip.m:3705-3716`).
+   *
+   * The walk runs over Oolite's z list (`compareZOrder`: the lower edge, then
+   * ascending id): from `self` downwards first, then upwards, each direction
+   * stopping at the first ship-like body outside the `z +/- SCANNER_MAX_RANGE`
+   * window, the whole walk stopping at 32 results (`MAX_SCAN_NUMBER`,
+   * `ShipEntity.h:99`). A body is reported when it is strictly closer than
+   * `SCANNER_MAX_RANGE` (25600 m). Ship-like bodies are Oolite's `isShip`
+   * entities: every live dynamic entity (ships, stations, pods, wrecks,
+   * missiles), the main station, each buoy not destroyed, and the player
+   * unless docked or dead (`isValidTarget`, `ShipEntity.m:8638-8656`). With
+   * `ignoreUnpowered` a `CLASS_CARGO` or `CLASS_ROCK` body is skipped before
+   * the window test and never counts (a wreck is `CLASS_NO_DRAW` in Oolite and
+   * here, so it is still scanned).
+   *
+   * The z order is built once per view, at the first call; every read skips a
+   * dead or retired id and reads the live positions, so a ship killed earlier
+   * in the tick is never reported. Empty for an id that is not a ship-like
+   * body. Never contains `self`.
+   */
+  scanner(self: EntityId, ignoreUnpowered?: boolean): readonly EntityId[];
+  /**
+   * The player's locked ident target (`PlayerCombatState.identTarget`, carried
+   * as `NpcStepFacts.playerIdentTarget`; Oolite's ident lock sets the player's
+   * primary target, `PlayerEntity.m:3739-3746`), `NO_ENTITY` when none is
+   * locked or the view was made without the facts.
+   */
+  playerIdentTarget(): EntityId;
 }

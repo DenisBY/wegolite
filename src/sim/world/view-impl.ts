@@ -27,18 +27,23 @@
 
 import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
+import { SCANNER_MAX_RANGE } from "../flight/torus.js";
 import { axisAngle, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
+import type { NpcStepFacts } from "../npc/stats.js";
 import type { Entity } from "./entity.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
   PLANET_ID,
   PLAYER_ID,
+  STATION_NAV_BUOY_ID,
   SUN_ID,
+  WITCHPOINT_BUOY_ID,
 } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
+import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
 import { buoyPosition, isBuoyDestroyed } from "./statics.js";
 import type {
   BodyView,
@@ -84,6 +89,21 @@ interface ScanHit {
 }
 
 /**
+ * Oolite's `MAX_SCAN_NUMBER` (`ShipEntity.h:99`): the most ships one
+ * `checkScanner` reports. A behavioural constant of the port (fidelity), not a
+ * safety bound, so it lives here and not in `./limits.ts`.
+ */
+export const MAX_SCAN_NUMBER = 32;
+
+/** The scanner's reach squared: Oolite's `scannerRange2` for `SCANNER_MAX_RANGE`. */
+const SCANNER_RANGE2 = SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
+
+/** The scan classes `checkScannerIgnoringUnpowered` skips (`ShipEntity.m:8493-8522`). */
+function isUnpowered(body: BodyView): boolean {
+  return body.scanClass === "CLASS_CARGO" || body.scanClass === "CLASS_ROCK";
+}
+
+/**
  * A view of `world` as seen by AI code. `player` is read on every call through
  * the object it was created with; create a new view after replacing the
  * `FlightState`. The returned view is read-only and hands out copies.
@@ -95,6 +115,11 @@ interface ScanHit {
  * `standing` is the player's `PlayerCombatState.standing`, read on each
  * `playerStanding()` call and copied (Phase 21); a caller that omits it gets the
  * pristine standing. No call site passes it yet (Phase 25 does).
+ *
+ * `facts` is the tick's `NpcStepFacts` (Phase 23, plan 23-04): the members that
+ * read facts the world cannot hold (the system, the player's ident lock) answer
+ * from it, and with it absent answer their documented empty values, so a world
+ * stepped without them reads nothing new.
  */
 export function createWorldView(
   world: World,
@@ -102,6 +127,7 @@ export function createWorldView(
   layout: SystemLayout,
   playerRadius = 0,
   standing?: PlayerStanding,
+  facts?: NpcStepFacts,
 ): WorldView {
   /**
    * The body for `id` with live references inside it. Private: every public
@@ -188,6 +214,49 @@ export function createWorldView(
     };
   }
 
+  /**
+   * Oolite's `isShip` bodies the scanner may report, live at call time: every
+   * live dynamic entity, the main station, a buoy that is not destroyed and
+   * the player unless docked or dead (`isValidTarget`,
+   * `ShipEntity.m:8638-8656`, refuses a docked or dead ship; of the located
+   * bodies only the player can be either). Planet and sun are no ships (the
+   * C's "skip non-ships").
+   */
+  function scannerBody(id: EntityId): BodyView | undefined {
+    if (id === PLANET_ID || id === SUN_ID) return undefined;
+    if (
+      id === PLAYER_ID &&
+      (player.mode === "docked" || player.mode === "dead")
+    ) {
+      return undefined;
+    }
+    return locate(id);
+  }
+
+  /** The memoised z order of the scanner's bodies, built at the first `scanner` call. */
+  let zOrder: readonly EntityId[] | undefined;
+  function scannerZOrder(): readonly EntityId[] {
+    if (zOrder !== undefined) return zOrder;
+    const bodies: BodyView[] = [];
+    for (const id of [
+      MAIN_STATION_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+      PLAYER_ID,
+    ]) {
+      const body = scannerBody(id);
+      if (body !== undefined) bodies.push(body);
+    }
+    for (const entity of world.store.live) {
+      if (entity.dead) continue;
+      const body = locate(entity.id);
+      if (body !== undefined) bodies.push(body);
+    }
+    bodies.sort(compareZOrder);
+    zOrder = bodies.map((body) => body.id);
+    return zOrder;
+  }
+
   /** Every id a scan may report, ascending within each group. */
   function candidateIds(): EntityId[] {
     const ids: EntityId[] = world.statics.map((record) => record.id);
@@ -261,6 +330,48 @@ export function createWorldView(
         if (group.id === groupId) return group.leader;
       }
       return NO_ENTITY;
+    },
+    scanner(self: EntityId, ignoreUnpowered = false): readonly EntityId[] {
+      const order = scannerZOrder();
+      const origin = scannerBody(self);
+      const at = order.indexOf(self);
+      if (origin === undefined || at < 0) return [];
+      const selfZ = OOLITE_Z(origin.position);
+      const found: EntityId[] = [];
+      // One direction of the C's walk: `step` -1 follows `z_previous` (down
+      // the list), +1 `z_next`. A dead or retired id is skipped as the C skips
+      // a non-ship, and so is an unpowered body when asked, before the window
+      // test. The window test ends the direction; the range test only filters.
+      const walk = (step: -1 | 1): void => {
+        for (
+          let i = at + step;
+          i >= 0 && i < order.length && found.length < MAX_SCAN_NUMBER;
+          i += step
+        ) {
+          const id = order[i];
+          if (id === undefined) break;
+          const body = scannerBody(id);
+          if (body === undefined) continue;
+          if (ignoreUnpowered && isUnpowered(body)) continue;
+          const z = OOLITE_Z(body.position);
+          const inWindow =
+            step < 0
+              ? z > selfZ - SCANNER_MAX_RANGE
+              : z < selfZ + SCANNER_MAX_RANGE;
+          if (!inWindow) break;
+          if (
+            distanceSquared(origin.position, body.position) < SCANNER_RANGE2
+          ) {
+            found.push(id);
+          }
+        }
+      };
+      walk(-1);
+      walk(1);
+      return found;
+    },
+    playerIdentTarget(): EntityId {
+      return facts?.playerIdentTarget ?? NO_ENTITY;
     },
   };
 }

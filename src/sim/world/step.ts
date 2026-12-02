@@ -125,6 +125,8 @@ export function stepWorld(
       player,
       layout,
       PLAYER_COLLISION_RADIUS_M,
+      undefined,
+      npc,
     ));
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
@@ -412,6 +414,10 @@ function drainAiEvents(
  * `noteLostTargetAndGoIdle` on the next update (the flight script finishes on
  * the first and goes idle, so it gets one). Every `onEvent` must therefore be
  * idempotent for that event, as the flight script's is.
+ *
+ * `npc` is the tick's `NpcStepFacts` (`resolveShots` passes the ones `stepSim`
+ * built), so a handler's view reads the same system facts and ident lock as
+ * the thinks; absent, the view answers their documented empty values.
  */
 export function drainAiEventsNow(
   world: World,
@@ -420,6 +426,7 @@ export function drainAiEventsNow(
   tick: number,
   events: SimEvent[],
   registry: AiRegistry = AI_REGISTRY,
+  npc?: NpcStepFacts,
 ): void {
   if (world.aiQueue.length === 0) return;
   let view: WorldView | undefined;
@@ -429,6 +436,8 @@ export function drainAiEventsNow(
       player,
       layout,
       PLAYER_COLLISION_RADIUS_M,
+      undefined,
+      npc,
     ));
   const fireLength = world.fireQueue.length;
   drainAiEvents(world, registry, tick, getView, events);

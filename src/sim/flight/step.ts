@@ -19,7 +19,7 @@
 import type { Command } from "../commands.js";
 import type { CombatOptions } from "../combat/step.js";
 import type { SimEvent } from "../events.js";
-import type { NpcFlightStats } from "../npc/stats.js";
+import type { AiSystemFacts, NpcFlightStats } from "../npc/stats.js";
 import { nextCompassMode, resolveCompassTarget } from "../world/aegis.js";
 import type { SystemLayout } from "../world/layout.js";
 import type { ShipField, ShipMass } from "../world/ship-field.js";
@@ -121,6 +121,16 @@ export interface StepOptions {
    * the world step, where a kind with no row flies with Oolite's defaults.
    */
   readonly npcFlight?: readonly NpcFlightStats[];
+  /**
+   * The read-only system facts of the priority AI (Phase 23, plan 23-04):
+   * the system, its neighbourhood and chart, the market and goods, the role
+   * categories and the per-kind cargo and scoop facts, supplied by the app each
+   * step (plan 23-24) exactly as `npcFlight` is. Never carried in a command.
+   * `stepFlight` ignores it; `stepSim` hands it to the world step as
+   * `NpcStepFacts.system`, which the `WorldView` reads. Absent means the view's
+   * system facts answer their documented empty values.
+   */
+  readonly aiSystem?: AiSystemFacts;
 }
 
 /**
