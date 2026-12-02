@@ -25,14 +25,17 @@ import {
   AI_SCRIPT_FILES,
   AI_SCRIPT_SHA256,
   AiFixtureSchema,
+  AiManifestSchema,
   DRAW_SITE_PATTERN,
   type AiFixture,
+  type AiManifest,
+  type AiRole,
   type TraceEntry,
 } from "./schema.js";
 
 const FIXTURE_DIR = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
-/** The fixtures plans 23-03 and 23-07 commit; later plans add more. */
+/** The fixtures plans 23-03, 23-07 and 23-10 commit; later plans add more. */
 const REQUIRED = [
   "core/earlier-wake",
   "core/first-wake",
@@ -84,6 +87,28 @@ const REQUIRED = [
     "offer-accepted",
   ].map((name) => `escort/${name}`),
   "core/player-threat",
+  // plan 23-10 (D-19: the pirate roles, for Phase 23.1)
+  ...[
+    "lurk",
+    "victim-scan",
+    "rob-odds-good",
+    "rob-odds-excellent",
+    "comms-target-attacks",
+    "losing-flees",
+    "hunters-on-scanner",
+    "enough-loot-planet",
+    "fighter-follow-leader",
+    "fighter-leader-dies",
+    "freighter-lead-mission",
+    "freighter-supplies-low",
+    "freighter-attrition",
+    "interceptor-spacelane-patrol",
+    "interceptor-station-patrol",
+    "interceptor-clean-ship",
+    "attack-responses",
+  ].map((name) => `pirate/${name}`),
+  "trader/select-station-offender",
+  "trader/select-station-any",
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -109,6 +134,73 @@ const FIXTURES: readonly { id: string; fixture: AiFixture }[] =
     id: relative(FIXTURE_DIR, path).replace(/\.json$/, ""),
     fixture: AiFixtureSchema.parse(JSON.parse(readFileSync(path, "utf8"))),
   }));
+
+/**
+ * The reachability manifest (plan 23-10), written by
+ * `tools/ai-harness/ai-reach.ts` from the pinned tree, never by hand except
+ * its curated statuses, producers and owners.
+ */
+const MANIFEST: AiManifest = AiManifestSchema.parse(
+  JSON.parse(readFileSync(join(FIXTURE_DIR, "manifest.json"), "utf8")),
+);
+
+/** The roles Phase 23 ports (D-19); the four pirate roles are Phase 23.1's. */
+const PHASE_23_ROLES: readonly AiRole[] = ["trader", "escort"];
+
+/**
+ * The status-rule violations of `manifest`: an entry the trader or escort
+ * role reaches must not be `deferred-23.1` (D-19), and an entry only the
+ * pirate roles reach must not be `port` (Phase 23 ports no pirate-only code).
+ */
+export function statusProblems(manifest: AiManifest): string[] {
+  const problems: string[] = [];
+  const rows = (
+    section: string,
+    table: Readonly<
+      Record<
+        string,
+        { readonly roles: readonly AiRole[]; readonly status: string }
+      >
+    >,
+  ): [string, readonly AiRole[], string][] =>
+    Object.entries(table).map(([key, entry]) => [
+      `${section}.${key}`,
+      entry.roles,
+      entry.status,
+    ]);
+  for (const [key, roles, status] of [
+    ...rows("functions", manifest.functions),
+    ...rows("drawSites", manifest.drawSites),
+    ...rows("engineCalls", manifest.engineCalls),
+  ]) {
+    const phase23 = roles.some((r) => PHASE_23_ROLES.includes(r));
+    if (phase23 && status === "deferred-23.1") {
+      problems.push(`${key}: deferred-23.1 but reached by ${roles.join(", ")}`);
+    }
+    if (!phase23 && status === "port") {
+      problems.push(`${key}: port but reached only by ${roles.join(", ")}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * The reachable draw sites of `manifest` that no fixture's `draw` entries
+ * reach and that the manifest does not mark `unreached` with a reason.
+ */
+export function uncoveredDrawSites(
+  manifest: AiManifest,
+  fixtures: readonly AiFixture[],
+): string[] {
+  const drawn = new Set(
+    fixtures.flatMap((f) =>
+      f.trace.flatMap((e) => (e.type === "draw" ? [e.site] : [])),
+    ),
+  );
+  return Object.entries(manifest.drawSites)
+    .filter(([site, entry]) => !drawn.has(site) && entry.status !== "unreached")
+    .map(([site]) => site);
+}
 
 function fixture(id: string): AiFixture {
   const found = FIXTURES.find((f) => f.id === id);
@@ -147,7 +239,7 @@ export function drawSiteProblems(fixtures: readonly AiFixture[]): string[] {
 }
 
 describe("priority-AI oracle fixtures", () => {
-  it("the fixtures plans 23-03 and 23-07 record are committed", () => {
+  it("the fixtures plans 23-03, 23-07 and 23-10 record are committed", () => {
     for (const id of REQUIRED) {
       expect(FIXTURES.map((f) => f.id)).toContain(id);
     }
@@ -192,19 +284,53 @@ describe("priority-AI oracle fixtures", () => {
     },
   );
 
-  it("draw sites are well formed and inside their pinned file (report; full coverage with the plan 23-10 manifest)", () => {
-    // Report only: the list of reached sites is printed for the scenario
-    // plans. The assertion that every reachable site is covered or listed as
-    // unreached arrives with tests/oracles/ai/fixtures/manifest.json (plan 23-10).
-    const all = FIXTURES.map((f) => f.fixture);
-    const sites = [
-      ...new Set(all.flatMap((f) => entries(f, "draw").map((d) => d.site))),
-    ].sort();
-    process.stdout.write(
-      `priority-AI draw sites reached (${String(sites.length)}):\n${sites.map((s) => `  ${s}\n`).join("")}`,
+  it("draw sites are well formed and inside their pinned file", () => {
+    expect(drawSiteProblems(FIXTURES.map((f) => f.fixture))).toEqual([]);
+  });
+
+  it("every reachable draw site of the manifest is drawn in a fixture or marked unreached with a reason", () => {
+    expect(
+      uncoveredDrawSites(
+        MANIFEST,
+        FIXTURES.map((f) => f.fixture),
+      ),
+    ).toEqual([]);
+    // Every one of the 25 is recorded: none needs an unreached reason.
+    expect(
+      Object.values(MANIFEST.drawSites).filter((d) => d.status === "unreached"),
+    ).toEqual([]);
+  });
+
+  it("the coverage check fails when a fixture's only draw at a site is removed, and an unreached reason clears it", () => {
+    const site = `${AI_LIBRARY_FILE}:998:12`;
+    const holders = FIXTURES.filter((f) =>
+      entries(f.fixture, "draw").some((d) => d.site === site),
     );
-    expect(sites.length).toBeGreaterThan(0);
-    expect(drawSiteProblems(all)).toEqual([]);
+    expect(holders.map((f) => f.id)).toEqual(["pirate/attack-responses"]);
+    const without = FIXTURES.map((f) => ({
+      ...f.fixture,
+      trace: f.fixture.trace.filter(
+        (e) => !(e.type === "draw" && e.site === site),
+      ),
+    }));
+    expect(uncoveredDrawSites(MANIFEST, without)).toEqual([site]);
+    const entry = MANIFEST.drawSites[site];
+    if (entry === undefined) {
+      throw new Error(`the manifest lacks ${site}`);
+    }
+    const explained: AiManifest = {
+      ...MANIFEST,
+      drawSites: {
+        ...MANIFEST.drawSites,
+        [site]: {
+          function: entry.function,
+          roles: entry.roles,
+          status: "unreached",
+          reason: "a reason",
+        },
+      },
+    };
+    expect(uncoveredDrawSites(explained, without)).toEqual([]);
   });
 
   it("the draw-site check refuses a malformed or out-of-file site", () => {
@@ -219,6 +345,104 @@ describe("priority-AI oracle fixtures", () => {
     expect(
       drawSiteProblems([withSite(`${AI_LIBRARY_FILE}:999999:1`)]),
     ).not.toEqual([]);
+  });
+});
+
+describe("the reachability manifest (plan 23-10)", () => {
+  it("is pinned and counts what 23-RESEARCH's walk counted", () => {
+    expect(MANIFEST.header.pin).toBe(AI_ORACLE_PIN);
+    expect(MANIFEST.header.scripts.map((s) => [s.file, s.sha256])).toEqual(
+      AI_SCRIPT_FILES.map((file) => [file, AI_SCRIPT_SHA256[file]]),
+    );
+    // 23-RESEARCH "Engine Port Inventory": trader 123, escort 104, pirate
+    // 130, pirate fighter 119, pirate freighter 138, pirate interceptor 121;
+    // union 185; 25 reachable Math.random() sites of 36.
+    expect(MANIFEST.totals).toEqual({
+      functions: {
+        trader: 123,
+        escort: 104,
+        pirate: 130,
+        pirateFighter: 119,
+        pirateFreighter: 138,
+        pirateInterceptor: 121,
+      },
+      union: 185,
+      drawSites: { reachable: 25, all: 36 },
+    });
+    expect(Object.keys(MANIFEST.functions)).toHaveLength(185);
+    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(25);
+  });
+
+  it("every status follows the rule: trader and escort reach is never deferred, pirate-only reach is never ported (D-19)", () => {
+    expect(statusProblems(MANIFEST)).toEqual([]);
+    const deferred = Object.values(MANIFEST.functions).filter(
+      (f) => f.status === "deferred-23.1",
+    );
+    // 23-RESEARCH group D: the 45 pirate-only functions.
+    expect(deferred).toHaveLength(45);
+  });
+
+  it("the status check catches a trader entry marked deferred and a pirate-only entry marked port", () => {
+    const flee = MANIFEST.functions.behaviourFleeCombat;
+    const rob = MANIFEST.functions.behaviourRobTarget;
+    if (flee === undefined || rob === undefined) {
+      throw new Error(
+        "the manifest lacks behaviourFleeCombat or behaviourRobTarget",
+      );
+    }
+    const broken: AiManifest = {
+      ...MANIFEST,
+      functions: {
+        ...MANIFEST.functions,
+        behaviourFleeCombat: { ...flee, status: "deferred-23.1" },
+        behaviourRobTarget: { ...rob, status: "port" },
+      },
+    };
+    expect(statusProblems(broken)).toEqual([
+      "functions.behaviourFleeCombat: deferred-23.1 but reached by trader, escort, pirate, pirateFighter, pirateFreighter, pirateInterceptor",
+      "functions.behaviourRobTarget: port but reached only by pirate, pirateFreighter",
+    ]);
+  });
+
+  it("D-18: each event names its producer and owner; the three without a producer say so", () => {
+    expect(MANIFEST.events.offenceCommittedNearby).toMatchObject({
+      direction: "inbound",
+      producer: "none",
+      owner: "Phase 25 (police and station AI)",
+    });
+    expect(MANIFEST.events.shipLaunchedEscapePod).toMatchObject({
+      direction: "inbound",
+      producer: "none",
+    });
+    expect(MANIFEST.events.shipLaunchedEscapePod?.owner).toMatch(/^AI-10/);
+    expect(MANIFEST.events.patrolReportIn).toMatchObject({
+      direction: "outbound",
+      producer: "none",
+      owner: "Phase 25 (police and station AI)",
+    });
+    expect(MANIFEST.engineCalls.patrolReportIn?.status).toBe("unreached");
+    // Oolite's shipBeingAttacked is Wegolite's shipAttacked.
+    expect(
+      MANIFEST.events.shipBeingAttacked?.direction === "inbound" &&
+        MANIFEST.events.shipBeingAttacked.wegoliteName,
+    ).toBe("shipAttacked");
+  });
+
+  it("engine calls whose result the scripts use say what they return", () => {
+    expect(MANIFEST.engineCalls.exitSystem).toMatchObject({
+      resultUsed: true,
+      returns: "boolean",
+    });
+    expect(MANIFEST.engineCalls.offerToEscort).toMatchObject({
+      resultUsed: true,
+      returns: "boolean",
+    });
+    for (const [member, call] of Object.entries(MANIFEST.engineCalls)) {
+      expect([member, call.returns !== undefined]).toEqual([
+        member,
+        call.resultUsed,
+      ]);
+    }
   });
 });
 
@@ -686,6 +910,240 @@ describe("escorts, the shared player role and startup (plan 23-07)", () => {
     // Escort #1 first: its leader (#2) has no oolite_intership yet.
     expect(drawLines(escortFirst, 1)).toEqual([`${lib}:1200`, `${lib}:578`]);
     expect(drawLines(escortFirst, 2)).toEqual([`${lib}:1184`, `${lib}:578`]);
+  });
+});
+
+describe("the pirate and pirate fighter roles (plan 23-10, D-19)", () => {
+  const behaviours = (id: string, ship: number): string[] =>
+    entries(fixture(id), "walk")
+      .filter((w) => w.ship === ship)
+      .map((w) => w.behaviour);
+  const sitesOf = (id: string, ship: number): string[] =>
+    entries(fixture(id), "draw")
+      .filter((d) => d.ship === ship)
+      .map((d) => d.site.split(":").slice(1, 2).join(""));
+  const calls = (id: string, ship: number, member: string) =>
+    entries(fixture(id), "call").filter(
+      (c) => c.ship === ship && c.member === member && c.on === undefined,
+    );
+  const interships = (id: string) =>
+    entries(fixture(id), "intership").filter((e) =>
+      ["cargodemand", "cargodemanded"].includes(e.key),
+    );
+
+  it("every pirate scenario is recorded with no cargo pod present", () => {
+    for (const { id, fixture: f } of FIXTURES.filter((x) =>
+      x.id.startsWith("pirate/"),
+    )) {
+      expect([
+        id,
+        f.facts.ships.some((s) => s.scanClass === "CLASS_CARGO"),
+      ]).toEqual([id, false]);
+      expect(f.scenario.description).toContain("No cargo pod is present");
+    }
+  });
+
+  it("a lone pirate off the lanes draws its lurk code (:4586) and remembers the point, without yet flying to it", () => {
+    expect(sitesOf("pirate/lurk", 1)).toContain("4586");
+    expect(behaviours("pirate/lurk", 1)).toEqual([
+      "behaviourApproachDestination",
+    ]);
+    // 0.75 picks LANE_PS (:4586-4603), whose engine answer the facts give;
+    // the first call only stores it (:4604), the destination is set on the
+    // next think (:4560).
+    const lurk = entries(fixture("pirate/lurk"), "param").filter(
+      (p) => p.key === "oolite_pirateLurk",
+    );
+    expect(lurk.map((p) => p.value)).toEqual([{ v: [-1500, 900, -300000] }]);
+    expect(
+      entries(fixture("pirate/lurk"), "set").filter(
+        (s) => s.member === "destination",
+      ),
+    ).toEqual([]);
+  });
+
+  it("the victim scan finds a victim from its offset draw but the odds are not good, so the pirate lurks", () => {
+    expect(
+      results(
+        fixture("pirate/victim-scan"),
+        "conditionScannerContainsPirateVictims",
+      ),
+    ).toContain(true);
+    expect(
+      results(fixture("pirate/victim-scan"), "conditionCombatOddsGood"),
+    ).toEqual([false]);
+    expect(behaviours("pirate/victim-scan", 3)).toEqual([
+      "behaviourApproachDestination",
+    ]);
+    expect(interships("pirate/victim-scan")).toEqual([]);
+  });
+
+  it("good odds rob with Oolite's demand: ceil(20/20 x (1 + 0.5 + 5/8)) = 3, recorded on the pirate and written to the victim", () => {
+    const id = "pirate/rob-odds-good";
+    expect(behaviours(id, 1)).toEqual(["behaviourRobTarget"]);
+    expect(sitesOf(id, 1)).toContain("3619");
+    expect(sitesOf(id, 1)).not.toContain("3624");
+    expect(interships(id).map((e) => [e.ship, e.by, e.key, e.value])).toEqual([
+      [1, 1, "cargodemanded", 3],
+      [2, 1, "cargodemand", 3],
+    ]);
+    expect(
+      entries(fixture(id), "comms")
+        .filter((c) => c.sent)
+        .map((c) => [c.key, c.priority]),
+    ).toEqual([["oolite_makePirateDemand", 1]]);
+  });
+
+  it("excellent odds take the second draw (:3624): ceil(2.125 x 1.5) = 4, recorded with the group leader", () => {
+    const id = "pirate/rob-odds-excellent";
+    expect(behaviours(id, 1)).toEqual(["behaviourRobTarget"]);
+    expect(sitesOf(id, 1)).toEqual(expect.arrayContaining(["3619", "3624"]));
+    expect(interships(id).map((e) => [e.ship, e.by, e.key, e.value])).toEqual([
+      [1, 1, "cargodemanded", 4],
+      [4, 1, "cargodemand", 4],
+    ]);
+  });
+
+  it("the pirate's target hears the demand and attacks the hostile sender (commsMessageReceived, :5024-5035)", () => {
+    const id = "pirate/comms-target-attacks";
+    const heard = entries(fixture(id), "event").filter(
+      (e) => e.name === "commsMessageReceived",
+    );
+    expect(heard.map((e) => [e.from, e.to])).toEqual([[2, 1]]);
+    expect(calls(id, 1, "performAttack")).toHaveLength(1);
+    expect(
+      entries(fixture(id), "set").some(
+        (s) =>
+          s.ship === 1 &&
+          s.member === "target" &&
+          JSON.stringify(s.value) === '{"ref":"#2"}',
+      ),
+    ).toBe(true);
+    // Without the trader's handlers the same broadcast is not observed.
+    expect(
+      entries(fixture("pirate/rob-odds-good"), "event").filter(
+        (e) => e.name === "commsMessageReceived",
+      ),
+    ).toEqual([]);
+  });
+
+  it("a losing pirate flees; one with a hunter on its scanner leaves its vicinity", () => {
+    expect(behaviours("pirate/losing-flees", 1)).toEqual([
+      "behaviourFleeCombat",
+    ]);
+    expect(calls("pirate/losing-flees", 1, "performFlee")).toHaveLength(1);
+    expect(behaviours("pirate/hunters-on-scanner", 1)).toEqual([
+      "behaviourLeaveVicinityOfTarget",
+    ]);
+  });
+
+  it("with enough loot and a hostile station the pirate selects the planet through the undefined conditionPlanetExists entry and lands", () => {
+    const id = "pirate/enough-loot-planet";
+    expect(sitesOf(id, 1)).toContain("4223");
+    expect(behaviours(id, 1)).toEqual([
+      "behaviourReconsider",
+      "behaviourLandOnPlanet",
+    ]);
+    expect(calls(id, 1, "performLandOnPlanet")).toHaveLength(1);
+  });
+
+  it("a pirate follower follows its leader (:3354) and a fighter its mothership", () => {
+    const id = "pirate/fighter-follow-leader";
+    expect(behaviours(id, 2)).toEqual(["behaviourFollowGroupLeader"]);
+    expect(sitesOf(id, 2)).toContain("3354");
+    expect(results(fixture(id), "conditionHasMothership")).toContain(true);
+    expect(behaviours(id, 3)).toEqual(["behaviourApproachDestination"]);
+  });
+
+  it("when the leader dies the group appoints the ship Oolite's removal left first, the fighter", () => {
+    const appointed = entries(
+      fixture("pirate/fighter-leader-dies"),
+      "set",
+    ).filter((s) => s.on === "group:9" && s.member === "leader");
+    expect(appointed.map((s) => [s.ship, s.value])).toEqual([
+      [2, { ref: "#3" }],
+    ]);
+    expect(sitesOf("pirate/fighter-leader-dies", 3)).toContain("4223");
+  });
+});
+
+describe("the pirate freighter and interceptor roles and the remaining draw sites (plan 23-10)", () => {
+  const behaviours = (id: string, ship: number): string[] =>
+    entries(fixture(id), "walk")
+      .filter((w) => w.ship === ship)
+      .map((w) => w.behaviour);
+  /** The line numbers of one ship's draws, in order. */
+  const lines = (id: string, ship: number): string[] =>
+    entries(fixture(id), "draw")
+      .filter((d) => d.ship === ship)
+      .map((d) => d.site.split(":")[1] ?? "");
+  const STARTUP = new Set(["492", "543", "578", "705", "1184", "1200"]);
+
+  it("a freighter on local piracy leads the mission and robs; its fighters follow it", () => {
+    const id = "pirate/freighter-lead-mission";
+    expect(behaviours(id, 1)).toEqual(["behaviourRobTarget"]);
+    expect(behaviours(id, 2)).toEqual(["behaviourApproachDestination"]);
+    expect(results(fixture(id), "conditionHasMothership")).toContain(true);
+  });
+
+  it("low group supplies raise the loot threshold, so the freighter heads for the planet", () => {
+    const id = "pirate/freighter-supplies-low";
+    expect(results(fixture(id), "conditionGroupSuppliesLow")).toContain(true);
+    expect(results(fixture(id), "conditionGroupHasEnoughLoot")).toContain(true);
+    expect(lines(id, 1)).toContain("4223");
+    expect(behaviours(id, 1)).toEqual(["behaviourReconsider"]);
+  });
+
+  it("losing half its fighters away from home sends the freighter home through the inbound jump", () => {
+    const id = "pirate/freighter-attrition";
+    expect(results(fixture(id), "conditionGroupAttritionReached")).toEqual(
+      expect.arrayContaining([false, true]),
+    );
+    expect(behaviours(id, 1).at(-1)).toBe("behaviourEnterWitchspace");
+  });
+
+  it("the six spacelane patrol cases each draw at their own site (:6492-6555)", () => {
+    const id = "pirate/interceptor-spacelane-patrol";
+    const patrol = [1, 2, 3, 4, 5, 6].map((ship) =>
+      lines(id, ship).filter((l) => !STARTUP.has(l)),
+    );
+    expect(patrol).toEqual([
+      ["6492"],
+      ["6505"],
+      ["6518"],
+      ["6531"],
+      ["6543"],
+      ["6555"],
+    ]);
+  });
+
+  it("an aegis raider patrols the station without a draw and attacks a clean ship", () => {
+    expect(
+      lines("pirate/interceptor-station-patrol", 1).filter(
+        (l) => !STARTUP.has(l),
+      ),
+    ).toEqual([]);
+    expect(
+      entries(fixture("pirate/interceptor-station-patrol"), "param").some(
+        (p) => p.key === "oolite_waypointRange" && p.value === 100,
+      ),
+    ).toBe(true);
+    expect(behaviours("pirate/interceptor-clean-ship", 1)).toEqual([
+      "behaviourDestroyCurrentTarget",
+    ]);
+  });
+
+  it("the attack responses draw at :5349, :5456, :5466 and, for the player's friendly fire, :998", () => {
+    expect(
+      lines("pirate/attack-responses", 1).filter((l) => !STARTUP.has(l)),
+    ).toEqual(["5349", "5456", "5466", "998"]);
+  });
+
+  it("the trader's other two station choices draw at :4242 (an offender) and :4258 (the station walk)", () => {
+    expect(lines("trader/select-station-offender", 1)).toContain("4242");
+    expect(lines("trader/select-station-any", 1)).toEqual(
+      expect.arrayContaining(["4233", "4258"]),
+    );
   });
 });
 

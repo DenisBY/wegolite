@@ -47,6 +47,7 @@ import {
   type AiRole,
   type AiValue,
   type FactChange,
+  type GroupFacts,
   type Injection,
   type ShipFacts,
   type StationFacts,
@@ -201,6 +202,35 @@ function trader(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
   };
 }
 
+/**
+ * A lone pirate (pirate AI) in a Krait: cargo scoops, an empty 20 t hold, a
+ * bounty, no witchspace drive, its supplies full (`damageAssessment` 0).
+ */
+function pirate(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "pirate",
+    primaryRole: "pirate",
+    name: "Krait",
+    maxSpeed: 300,
+    energy: 160,
+    maxEnergy: 160,
+    bounty: 40,
+    isPirate: true,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    equipment: ["EQ_CARGO_SCOOPS"],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    collisionRadius: 50,
+    orientation: [1, 0, 0, 0],
+    engine: {
+      threatAssessment: { full: 3.3, quick: 2.7 },
+      damageAssessment: 0,
+    },
+    ...overrides,
+  });
+}
+
 /** A ship without a priority AI (moved only by the scenario). */
 function bystander(id: number, overrides: Partial<ShipFacts>): ShipFacts {
   return trader(id, {
@@ -215,8 +245,13 @@ function world(
   ships: ShipFacts[],
   more: Partial<
     Pick<WorldFacts, "stations" | "system" | "groups" | "roleCategories">
-  > & { playerShip?: number; score?: number } = {},
+  > & {
+    playerShip?: number;
+    score?: number;
+    locations?: NonNullable<WorldFacts["system"]["locations"]>;
+  } = {},
 ): WorldFacts {
+  const system = more.system ?? SYSTEM;
   return {
     ships,
     stations: more.stations ?? [MAIN_STATION],
@@ -224,7 +259,10 @@ function world(
     planet: { position: [0, 0, 400000], radius: 20000 },
     sun: { position: [0, 0, -900000], radius: 80000 },
     witchpoint: [0, 0, 0],
-    system: more.system ?? SYSTEM,
+    system:
+      more.locations === undefined
+        ? system
+        : { ...system, locations: more.locations },
     ...(more.roleCategories === undefined
       ? {}
       : { roleCategories: more.roleCategories }),
@@ -386,6 +424,54 @@ const ROLE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
     "player-unknown",
     "rockhermit-pirate",
   ],
+};
+
+/**
+ * The pirate roles' categories on top of {@link ROLE_CATEGORIES}, copied from
+ * the pinned `Resources/Config/role-categories.plist` (plan 23-10).
+ */
+const PIRATE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
+  ...ROLE_CATEGORIES,
+  "oolite-pirate-victim": [
+    "player",
+    "player-unknown",
+    "trader",
+    "trader-smuggler",
+    "shuttle",
+    "delta",
+    "gemini",
+    "starseeker",
+    "liner",
+    "strelka",
+    "trident",
+    "coachwhip",
+    "coral",
+    "moraytransport",
+    "woma",
+    "fueltransport",
+    "att1",
+    "impfreighter",
+    "imptanker",
+    "sunskim-trader",
+  ],
+  "oolite-bounty-hunter": ["hunter", "hunter-medium", "hunter-heavy"],
+  "oolite-pirate-leader": [
+    "pirate-light-freighter",
+    "pirate-medium-freighter",
+    "pirate-heavy-freighter",
+  ],
+};
+
+/**
+ * The engine's answers to `system.locationFromCode` (`Universe.m:1783-1830`
+ * draws a random point in each region; these are points inside them for the
+ * scenarios' planet at z 400 km and sun at z -900 km).
+ */
+const LURK_LOCATIONS: NonNullable<WorldFacts["system"]["locations"]> = {
+  LANE_WP: [1200, -800, 150000],
+  LANE_PS: [-1500, 900, -300000],
+  LANE_WS: [700, 1100, -400000],
+  WITCHPOINT: [3000, -2000, 5000],
 };
 
 /** Engine threat figures (`OOJSShip.m:3797-3916`) of a Cobra Mk III trader. */
@@ -946,7 +1032,566 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   ...helpScenarios(),
   // --- plan 23-07, Task 3: escorts, the shared player role, startup ------
   ...escortScenarios(),
+  // --- plan 23-10: the four pirate roles (D-19) ----------------------------
+  ...pirateScenarios(),
+  ...freighterAndInterceptorScenarios(),
 ];
+
+/**
+ * Plan 23-10's pirate scenarios, recorded for Phase 23.1's port (D-19). No
+ * cargo pod is ever present: salvage collection is Phase 24's, and hiding
+ * pods from the salvage predicate is the pirate port's (23-RESEARCH Pitfall
+ * 6), so every scenario's description says so.
+ */
+function pirateScenarios(): AiScenario[] {
+  const NO_PODS =
+    "No cargo pod is present: salvage collection is Phase 24's and hiding pods from the salvage predicate is the pirate port's (Phase 23.1, 23-RESEARCH Pitfall 6).";
+  /** Off the space lanes, 200 km from the station, far from sun and planet. */
+  const OFF_LANE: [number, number, number] = [200000, 0, 1000];
+  const near = (
+    dx: number,
+    dy: number,
+    dz: number,
+  ): [number, number, number] => [
+    OFF_LANE[0] + dx,
+    OFF_LANE[1] + dy,
+    OFF_LANE[2] + dz,
+  ];
+  const pirateWorld = (
+    ships: ShipFacts[],
+    more: Parameters<typeof world>[1] = {},
+  ): WorldFacts =>
+    world(ships, {
+      roleCategories: PIRATE_CATEGORIES,
+      locations: LURK_LOCATIONS,
+      ...more,
+    });
+  const many = (n: number, value = 0.5): number[] =>
+    Array.from({ length: n }, () => value);
+  /** A trader (trader AI) a pirate can rob: its hold is 20 t. */
+  const victim = (id: number, overrides: Partial<ShipFacts> = {}): ShipFacts =>
+    trader(id, {
+      position: near(0, 3000, 4000),
+      orientation: FACING_AWAY,
+      collisionRadius: 55,
+      engine: TRADER_THREAT,
+      ...overrides,
+    });
+  /** Pirate leader #1, pirate #2 and pirate fighter #3 in group 9. */
+  const pack = (): { ships: ShipFacts[]; groups: GroupFacts[] } => ({
+    ships: [
+      pirate(1, { position: OFF_LANE, group: 9 }),
+      pirate(2, { position: near(1000, 500, 1500), group: 9 }),
+      pirate(3, {
+        role: "pirateFighter",
+        primaryRole: "pirate-light-fighter",
+        name: "Sidewinder",
+        position: near(-1000, -500, 2000),
+        group: 9,
+        equipment: [],
+        cargoSpaceCapacity: 0,
+      }),
+    ],
+    groups: [{ id: 9, name: "pirate pack", leader: 1, ships: [1, 2, 3] }],
+  });
+  const packWorld = (extra: ShipFacts[] = []): WorldFacts => {
+    const p = pack();
+    return pirateWorld([...extra, ...p.ships], { groups: p.groups });
+  };
+  return [
+    scenario({
+      id: "pirate/lurk",
+      role: "pirate",
+      description: `A lone pirate with cargo scoops and an empty hold, 200 km off the space lanes and far from the sun, the planet and the station: no victim, no hunter, not enough loot, so templateLeadPirateMission's lurk entry runs configurationSetDestinationToPirateLurk (:4555-4605), which finds no lane under it, draws the lurk code (:4586; 0.75 picks LANE_PS) and asks system.locationFromCode for it. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([pirate(1, { position: OFF_LANE })]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.75] }],
+    }),
+    scenario({
+      id: "pirate/victim-scan",
+      role: "pirate",
+      description: `A lone pirate with two traders (trader AI) on its scanner: conditionScannerContainsPirateVictims walks the scan from the offset checkScannerWithPredicate draws (:705), takes the first victim from there as its scanned target, and finds the odds against that trader not good (:1448-1452), so it lurks. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        victim(1, { engine: { threatAssessment: { full: 4.1, quick: 3.0 } } }),
+        victim(2, {
+          position: near(-4000, -2000, 6000),
+          engine: { threatAssessment: { full: 4.1, quick: 3.0 } },
+        }),
+        pirate(3, { position: OFF_LANE }),
+      ]),
+      draws: [
+        { ship: 1, values: many(12) },
+        { ship: 2, values: many(12) },
+        { ship: 3, values: [0.25, 0.5, 0.5, 0.75, ...many(10)] },
+      ],
+    }),
+    scenario({
+      id: "pirate/rob-odds-good",
+      role: "pirate",
+      description: `A lone pirate (3.3) against a lone trader (quick 2.6): the odds are good (1.27, :1448-1452) but not excellent, so behaviourRobTarget (:3594-3704) computes Oolite's demand from the trader's 20 t hold (ceil(20/20 x (1 + draw :3619 + (8 - 3)/8)), capped by its own free hold and 5 t per scooping ship, at least 2), records it in its own oolite_intership.cargodemanded, writes cargodemand into the trader's, attacks, sends the priority-1 pirate demand and asks its (lone) group for help. From the robbing think on the pirate has a hostile target (Oolite's performAttack). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      // The pirate thinks first, before the trader has installed its
+      // handlers, so the demand broadcast reaches no handler here (the
+      // trader's reply is pirate/comms-target-attacks).
+      facts: pirateWorld([pirate(1, { position: OFF_LANE }), victim(2)]),
+      changes: [{ tick: 61, ship: 1, hasHostileTarget: true }],
+      draws: [
+        { ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] },
+        { ship: 2, values: many(12) },
+      ],
+    }),
+    scenario({
+      id: "pirate/rob-odds-excellent",
+      role: "pirate",
+      description: `A pack of three (pirate leader #1, pirate #2, both with cargo scoops, and pirate fighter #3 without) against a lone trader #4: the leader's odds are excellent (:1454-1458), so the demand takes the second draw (:3624) and is recorded with the group leader (itself); only the scooping ships count towards the cap (:3628-3656). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: packWorld([victim(4)]),
+      changes: [{ tick: 61, ship: 1, hasHostileTarget: true }],
+      draws: [1, 2, 3, 4].map((ship) => ({ ship, values: many(16) })),
+    }),
+    scenario({
+      id: "pirate/comms-target-attacks",
+      role: "pirate",
+      description: `pirate/rob-odds-good with the trader thinking first (its handlers installed): the pirate's demand goes out as a comms broadcast (ShipEntity.m:12373-12397) and the trader, which has no hostile target, gets commsMessageReceived from a hostile sender that targets it (:5024-5035): it targets the pirate, attacks and reconsiders at once. ${NO_PODS}`,
+      ticks: { first: 0, last: 120 },
+      facts: pirateWorld([victim(1), pirate(2, { position: OFF_LANE })]),
+      changes: [{ tick: 61, ship: 2, hasHostileTarget: true }],
+      draws: [
+        { ship: 1, values: many(16) },
+        { ship: 2, values: [0.25, 0.5, 0.5, ...many(16)] },
+      ],
+    }),
+    scenario({
+      id: "pirate/losing-flees",
+      role: "pirate",
+      description: `A pirate at a fifth of its energy in combat with an aggressive trader that targets it: conditionLosingCombat (:1573-1679) is true and behaviourFleeCombat (:3163-3288) flees from it (the pirate has no witchspace drive). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        pirate(1, {
+          position: OFF_LANE,
+          energy: 32,
+          alertCondition: 3,
+          target: 2,
+          defenseTargets: [2],
+          aggressor: 2,
+          hasHostileTarget: true,
+        }),
+        raider(2, 1, {
+          primaryRole: "trader",
+          name: "Python",
+          position: near(0, 2000, 3000),
+          bounty: 0,
+          isPirate: false,
+          engine: TRADER_THREAT,
+        }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] }],
+    }),
+    scenario({
+      id: "pirate/hunters-on-scanner",
+      role: "pirate",
+      description: `A lone pirate with a bounty hunter (primary role hunter, oolite-bounty-hunter) 6 km away: conditionScannerContainsHunters (:2223-2228) takes it as the scanned target and behaviourLeaveVicinityOfTarget flies away from it. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        pirate(1, { position: OFF_LANE }),
+        hull(2, {
+          primaryRole: "hunter",
+          name: "Cobra Mark III",
+          position: near(0, 3000, 5000),
+          engine: TRADER_THREAT,
+        }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] }],
+    }),
+    scenario({
+      id: "pirate/enough-loot-planet",
+      role: "pirate",
+      description: `A lone pirate with 15 of 20 t loaded (5 t free is under a third of its hold: enough loot, :2091-2129) just above the planet, the only station a GalCop one (hostile to a pirate with a bounty): templateReturnToBaseOrPlanet (:6344-6388) finds no friendly station and no selected planet, then the entry whose condition is the undefined conditionPlanetExists, which Oolite's walk treats as absent and so true (:117-127): configurationSelectPlanet draws the planet (:4223) and behaviourReconsider wakes it again; the next think sets the planet as its destination, is within its radius + 100 m and lands: behaviourLandOnPlanet calls performLandOnPlanet. ${NO_PODS}`,
+      ticks: { first: 0, last: 200 },
+      facts: pirateWorld([
+        pirate(1, {
+          position: [0, 0, 400000 - 20050],
+          cargoSpaceUsed: 15,
+          cargoList: [{ commodity: "computers", quantity: 15 }],
+        }),
+      ]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.5, ...many(12)] }],
+    }),
+    scenario({
+      id: "pirate/fighter-follow-leader",
+      role: "pirate",
+      description: `A pack of three (pirate leader #1, pirate #2, pirate fighter #3) with no victim: the leader lurks, the pirate follower takes behaviourFollowGroupLeader (:3341-3357; its desired range draws at :3354), and the fighter, which has a mothership (:2581-2584), flies to its group leader. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: packWorld(),
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(16) })),
+    }),
+    scenario({
+      id: "pirate/fighter-leader-dies",
+      role: "pirate",
+      description: `The pack of pirate/fighter-follow-leader; at tick 200 the leader is killed and leaves its group (OOShipGroup.m:146-157), and both survivors reconsider: the pirate #2 runs configurationAppointGroupLeader (:4747-4767), which appoints the group's first ship (no ship has a witchspace drive); Oolite's removal moved the last member into the leader's slot (OOShipGroup.m:268-296), so the new leader is the fighter #3, and #2 follows it (:3354). The fighter, now leading, has no mothership and no pirate leader on its scanner, so it takes templateReturnToBaseOrPlanet: the undefined conditionPlanetExists entry selects the planet (:4223) and the next think heads for it. ${NO_PODS}`,
+      ticks: { first: 0, last: 400 },
+      facts: packWorld(),
+      changes: [{ tick: 200, ship: 1, status: "STATUS_DEAD" }],
+      injections: [
+        { tick: 200, ship: 2, op: { kind: "reconsiderNow" } },
+        { tick: 200, ship: 3, op: { kind: "reconsiderNow" } },
+      ],
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(24) })),
+    }),
+  ];
+}
+
+/**
+ * Plan 23-10, Task 3: the pirate freighter and interceptor roles, the
+ * shared attack responses' draw sites, and the trader's two other
+ * station-choice draws, so every reachable `Math.random()` site of the
+ * manifest is recorded. No cargo pod is present in any of them.
+ */
+function freighterAndInterceptorScenarios(): AiScenario[] {
+  const NO_PODS =
+    "No cargo pod is present: salvage collection is Phase 24's and hiding pods from the salvage predicate is the pirate port's (Phase 23.1, 23-RESEARCH Pitfall 6).";
+  const OFF_LANE: [number, number, number] = [200000, 0, 1000];
+  const near = (
+    dx: number,
+    dy: number,
+    dz: number,
+  ): [number, number, number] => [
+    OFF_LANE[0] + dx,
+    OFF_LANE[1] + dy,
+    OFF_LANE[2] + dz,
+  ];
+  const many = (n: number, value = 0.5): number[] =>
+    Array.from({ length: n }, () => value);
+  const pirateWorld = (
+    ships: ShipFacts[],
+    more: Parameters<typeof world>[1] = {},
+  ): WorldFacts =>
+    world(ships, {
+      roleCategories: PIRATE_CATEGORIES,
+      locations: LURK_LOCATIONS,
+      ...more,
+    });
+  /** A pirate freighter (pirate freighter AI): a 40 t hold, a witchspace drive. */
+  const freighter = (
+    id: number,
+    overrides: Partial<ShipFacts> = {},
+  ): ShipFacts =>
+    pirate(id, {
+      role: "pirateFreighter",
+      primaryRole: "pirate-medium-freighter",
+      name: "Python",
+      position: OFF_LANE,
+      cargoSpaceCapacity: 40,
+      hasHyperspaceMotor: true,
+      fuel: 7,
+      mass: 214737,
+      ...overrides,
+    });
+  /** A pirate fighter (pirate fighter AI) with no scoops and no hold. */
+  const fighter = (
+    id: number,
+    position: [number, number, number],
+    overrides: Partial<ShipFacts> = {},
+  ): ShipFacts =>
+    pirate(id, {
+      role: "pirateFighter",
+      primaryRole: "pirate-light-fighter",
+      name: "Sidewinder",
+      position,
+      equipment: [],
+      cargoSpaceCapacity: 0,
+      ...overrides,
+    });
+  /** A pirate interceptor (pirate interceptor AI) on a local patrol. */
+  const interceptor = (
+    id: number,
+    position: [number, number, number],
+    overrides: Partial<ShipFacts> = {},
+  ): ShipFacts =>
+    pirate(id, {
+      role: "pirateInterceptor",
+      primaryRole: "pirate-interceptor",
+      name: "Asp Mark II",
+      position,
+      equipment: [],
+      cargoSpaceCapacity: 0,
+      distanceTravelled: 0,
+      ...overrides,
+    });
+  const fleet = (
+    ids: readonly number[],
+  ): { ship: number; values: readonly number[] }[] =>
+    ids.map((ship) => ({ ship, values: many(24) }));
+  /** The freighter #1 and its fighters, one facts group led by the freighter. */
+  const group = (members: readonly number[]): GroupFacts[] => [
+    { id: 9, name: "pirate pack", leader: 1, ships: [...members] },
+  ];
+  /**
+   * The six spacelane patrol cases of waypointsSpacelanePatrol
+   * (:6476-6574) for the scenarios' planet (z 400 km, radius 20 km) and sun
+   * (z -900 km, radius 80 km): near the witchpoint, near the planet, near
+   * the sun, on lane 1, on lane 2 (Oolite's unnormalised dot product,
+   * :6537), on lane 3.
+   */
+  const LANES: readonly [number, number, number][] = [
+    [3000, 2000, 5000],
+    [30000, 0, 400000],
+    [100000, 0, -900000],
+    [10000, 0, 100000],
+    [60000, 0, 0],
+    [700000, 0, -100000],
+  ];
+  /** The main station near the planet, so no patrol case sees it. */
+  const PLANET_STATION: StationFacts = {
+    ...MAIN_STATION,
+    position: [0, 0, 300000],
+  };
+  /** System 7 with the raiders' home system 3 one jump away. */
+  const RAID_SYSTEM: WorldFacts["system"] = {
+    ...ROUTE_SYSTEM,
+    neighbours: [
+      ...ROUTE_SYSTEM.neighbours,
+      { id: 3, name: "Homeworld", distance: 4.4, route: [7, 3] },
+    ],
+  };
+  return [
+    scenario({
+      id: "pirate/freighter-lead-mission",
+      role: "pirateFreighter",
+      description: `A pirate freighter #1 on local piracy (home equal to destination) leading two fighters, a trader #4 on its scanner: its hold is far from full, so templateLeadPirateMission (:6263-6296) finds the victim, the group's odds are excellent and it robs (:3594-3704) while the fighters follow their mothership. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld(
+        [
+          freighter(1, { group: 9 }),
+          fighter(2, near(1000, 500, 1500), { group: 9 }),
+          fighter(3, near(-1000, -500, 2000), { group: 9 }),
+          trader(4, {
+            position: near(0, 3000, 4000),
+            orientation: FACING_AWAY,
+            collisionRadius: 55,
+            engine: TRADER_THREAT,
+          }),
+        ],
+        { groups: group([1, 2, 3]) },
+      ),
+      changes: [{ tick: 61, ship: 1, hasHostileTarget: true }],
+      draws: fleet([1, 2, 3, 4]),
+    }),
+    scenario({
+      id: "pirate/freighter-supplies-low",
+      role: "pirateFreighter",
+      description: `A pirate freighter on local piracy with 20 of 40 t loaded and two fighters, two of the three ships short of supplies (damageAssessment 1): conditionGroupSuppliesLow (:1483-1498) raises the loot threshold from a third to 0.58 of the hold (:2116-2124), so 20 t free is enough loot and templateReturnToBaseOrPlanet (:6344-6388) takes the undefined conditionPlanetExists entry and selects the planet (:4223). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld(
+        [
+          freighter(1, {
+            group: 9,
+            cargoSpaceUsed: 20,
+            cargoList: [{ commodity: "computers", quantity: 20 }],
+            engine: {
+              threatAssessment: { full: 3.3, quick: 2.7 },
+              damageAssessment: 1,
+            },
+          }),
+          fighter(2, near(1000, 500, 1500), {
+            group: 9,
+            engine: {
+              threatAssessment: { full: 3.3, quick: 2.7 },
+              damageAssessment: 1,
+            },
+          }),
+          fighter(3, near(-1000, -500, 2000), { group: 9 }),
+        ],
+        { groups: group([1, 2, 3]) },
+      ),
+      draws: fleet([1, 2, 3]),
+    }),
+    scenario({
+      id: "pirate/freighter-attrition",
+      role: "pirateFreighter",
+      description: `A pirate freighter raiding away from home (home 3, destination this system 7) with three fighters: its first think records the group's strength, 4 (conditionGroupAttritionReached, :1461-1481); at tick 200 two fighters are killed and leave the group, and the freighter reconsiders: 2 is under three quarters of 4, so the attrition entry takes templateWitchspaceJumpInbound (:6417-6440), which routes to the home system (:4347-4354, setWitchspaceRouteTo) and starts the witchspace countdown. ${NO_PODS}`,
+      ticks: { first: 0, last: 300 },
+      facts: pirateWorld(
+        [
+          freighter(1, {
+            group: 9,
+            homeSystem: 3,
+            cargoSpaceUsed: 4,
+            cargoList: [{ commodity: "computers", quantity: 4 }],
+            orientation: FACING_AWAY,
+          }),
+          fighter(2, near(1000, 500, 1500), { group: 9 }),
+          fighter(3, near(-1000, -500, 2000), { group: 9 }),
+          fighter(4, near(1500, -1000, -1500), { group: 9 }),
+        ],
+        {
+          groups: group([1, 2, 3, 4]),
+          system: RAID_SYSTEM,
+          stations: [MASSIVE_STATION],
+        },
+      ),
+      changes: [
+        { tick: 200, ship: 3, status: "STATUS_DEAD" },
+        { tick: 200, ship: 4, status: "STATUS_DEAD" },
+      ],
+      injections: [{ tick: 200, ship: 1, op: { kind: "reconsiderNow" } }],
+      draws: fleet([1, 2, 3, 4]),
+    }),
+    scenario({
+      id: "pirate/interceptor-spacelane-patrol",
+      role: "pirateInterceptor",
+      description: `Six pirate interceptors on a local patrol (home equal to destination), one in each case of waypointsSpacelanePatrol (:6476-6574): near the witchpoint (draw :6492), near the planet (:6505), near the sun (:6518), on lane 1 (:6531), on lane 2 (:6543; Oolite's unnormalised dot product) and on lane 3 (:6555). None has a waypoint, so configurationSetWaypoint (:4693-4701) runs the generator and sets the waypoint as its destination. The main station is near the planet, out of every interceptor's scanner. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld(
+        LANES.map((position, i) => interceptor(i + 1, position)),
+        { stations: [PLANET_STATION] },
+      ),
+      draws: fleet([1, 2, 3, 4, 5, 6]),
+    }),
+    scenario({
+      id: "pirate/interceptor-station-patrol",
+      role: "pirateInterceptor",
+      description: `A pirate aegis raider (pirate interceptor AI, primary role pirate-aegis-raider) 40 km from the main station with nothing on its scanner: its search is conditionScannerContainsCleanShip and its waypoint generator waypointsStationPatrol (:6577-6635), which builds four points 25 km around the station from its forward vector (the station is turned so that it faces +x) and the sun's direction and takes the first. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld(
+        [
+          interceptor(1, [40000, 0, 1000], {
+            primaryRole: "pirate-aegis-raider",
+          }),
+        ],
+        // A half turn about the x-z diagonal, so its forward vector (+x) is
+        // not parallel to the sun's direction (-z) and the four points are
+        // not degenerate.
+        {
+          stations: [
+            {
+              ...MAIN_STATION,
+              orientation: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+            },
+          ],
+        },
+      ),
+      draws: fleet([1]),
+    }),
+    scenario({
+      id: "pirate/interceptor-clean-ship",
+      role: "pirateInterceptor",
+      description: `A pirate aegis raider with a clean trader (no AI, bounty 0) on its scanner: conditionScannerContainsCleanShip (:2161-2166) takes it as the scanned target and behaviourDestroyCurrentTarget attacks it. ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        interceptor(1, OFF_LANE, { primaryRole: "pirate-aegis-raider" }),
+        hull(2, {
+          position: near(0, 3000, 4000),
+          engine: TRADER_THREAT,
+        }),
+      ]),
+      draws: fleet([1]),
+    }),
+    scenario({
+      id: "pirate/attack-responses",
+      role: "pirate",
+      description: `The shared shipBeingAttacked response (:5330-5480) on a pirate in combat with trader #2, which is aggressive towards trader #4: at tick 100 #3, which targets #2, hits the pirate (accidental fire, draw :5349 above 0.1: ignored); at tick 110 #4, which targets the pirate, hits it (a new assailant; the pirate's target is aggressive but aims elsewhere: draw :5456); at tick 120 #2 turns on the pirate and #4 hits again (the threats are compared with a draw, :5466). At tick 130 the player's ship #5, 30 km away, distracts the pirate's attacker (shipAttackerDistracted, :5294-5328: the player becomes the last assist), and at tick 140 it hits the pirate while not targeting it: in combat, ignorePlayerFriendlyFire (:988-1028) finds the player was the last assist and draws (:998). ${NO_PODS}`,
+      ticks: { first: 0, last: 150 },
+      facts: pirateWorld(
+        [
+          pirate(1, {
+            position: OFF_LANE,
+            alertCondition: 3,
+            hasHostileTarget: true,
+            target: 2,
+            defenseTargets: [2],
+            aggressor: 2,
+          }),
+          hull(2, {
+            position: near(0, 3000, 4000),
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 4,
+            engine: TRADER_THREAT,
+          }),
+          hull(3, {
+            position: near(-3000, 0, 3000),
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 2,
+            engine: TRADER_THREAT,
+          }),
+          hull(4, {
+            position: near(3000, 1000, 2000),
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 1,
+            engine: TRADER_THREAT,
+          }),
+          hull(5, {
+            primaryRole: "player",
+            position: near(0, 0, 30000),
+            engine: TRADER_THREAT,
+          }),
+        ],
+        { playerShip: 5 },
+      ),
+      changes: [{ tick: 120, ship: 2, target: 1 }],
+      injections: [
+        ...(
+          [
+            [100, 3],
+            [110, 4],
+            [120, 4],
+          ] as const
+        ).map(([tick, by]): Injection => ({
+          tick,
+          ship: 1,
+          op: {
+            kind: "event",
+            name: "shipBeingAttacked",
+            args: [{ ref: `#${String(by)}` }],
+          },
+        })),
+        {
+          tick: 130,
+          ship: 1,
+          op: {
+            kind: "event",
+            name: "shipAttackerDistracted",
+            args: [{ ref: "#5" }],
+          },
+        },
+        {
+          tick: 140,
+          ship: 1,
+          op: {
+            kind: "event",
+            name: "shipBeingAttacked",
+            args: [{ ref: "#5" }],
+          },
+        },
+      ],
+      draws: fleet([1]),
+      engineDraws: [{ ship: 1, values: many(8) }],
+    }),
+    // The trader's other two station-choice draws (configurationSelectRandomTradeStation, :4225-4265).
+    scenario({
+      id: "trader/select-station-offender",
+      role: "trader",
+      description:
+        "trader/calm-dock for a trader with a bounty of 5, at or under the fine threshold (50 - 6 x government 3 = 32, :841-848): the 0.25 draw at :4242 is below 0.5, so the main station is chosen.",
+      ticks: { first: 0, last: 72 },
+      facts: world([trader(1, { bounty: 5 })]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.25, ...many(6)] }],
+    }),
+    scenario({
+      id: "trader/select-station-any",
+      role: "trader",
+      description:
+        "trader/calm-dock with the :4233 draw at 0.95 (not below 0.9): configurationSelectRandomTradeStation walks the system's stations from the last (:4247-4262), each friendly one replacing the choice with probability 1/friendlies (draw :4258); the only station is the main station.",
+      ticks: { first: 0, last: 72 },
+      facts: world([trader(1)]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.95, ...many(6)] }],
+    }),
+  ];
+}
 
 /**
  * Task 3's scenarios. The mother is a trader (#1) with two escorts (#2, #3,

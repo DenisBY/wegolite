@@ -169,6 +169,11 @@ export const EngineAnswersSchema = z
       .object({ full: z.number(), quick: z.number() })
       .strict()
       .optional(),
+    /**
+     * `ship.damageAssessment()` (`OOJSShip.m`): the engine's count of the
+     * ship's missing supplies (plan 23-10's pirate scenarios).
+     */
+    damageAssessment: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -227,6 +232,11 @@ export const ShipFactsSchema = z
     orientation: Quaternion.optional(),
     collisionRadius: z.number().positive().optional(),
     mass: z.number().positive().optional(),
+    /**
+     * `ship.distanceTravelled` in m (`OOJSShip.m`), read by
+     * `conditionPatrolIsOver` (plan 23-10's interceptor scenarios).
+     */
+    distanceTravelled: z.number().nonnegative().optional(),
   })
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;
@@ -306,6 +316,12 @@ export const WorldFactsSchema = z
         economy: z.number().int().min(0).max(7),
         isInterstellarSpace: z.boolean(),
         neighbours: z.array(NeighbourSchema),
+        /**
+         * `system.locationFromCode(code)` (`OOJSSystem.m:880-903`): the
+         * engine draws a random point in the code's region
+         * (`Universe.m:1783-1830`); a scenario gives the point it answers.
+         */
+        locations: z.record(z.string(), Vec).optional(),
       })
       .strict(),
     player: z
@@ -575,3 +591,206 @@ export const AiFixtureSchema = z
   })
   .strict();
 export type AiFixture = z.infer<typeof AiFixtureSchema>;
+
+// --- the reachability manifest (plan 23-10) ---------------------------------
+
+/**
+ * The kind of a library function, from Oolite's naming convention
+ * (`responseComponent_*` and `responsesAdd*` are responses; everything that is
+ * not a condition, configuration, behaviour, response or template, such as
+ * `oddsAssessment` or a waypoint generator, is a helper).
+ */
+export const MANIFEST_FUNCTION_KINDS = [
+  "condition",
+  "configuration",
+  "behaviour",
+  "response",
+  "template",
+  "helper",
+] as const;
+export type ManifestFunctionKind = (typeof MANIFEST_FUNCTION_KINDS)[number];
+
+/**
+ * The statuses of a manifest entry:
+ * - `port`: reached by the trader or escort role, ported in Phase 23;
+ * - `cut`: a recorded cut, with its reason and the phase or requirement that
+ *   owns it (plan 23-25 adds the FIDELITY row it points at);
+ * - `deferred-23.1`: reached only by the pirate roles, ported in Phase 23.1
+ *   (D-19);
+ * - `unreached`: the text walk reaches it but Oolite never runs it for these
+ *   roles (a flag no role sets, a site no scenario can reach), with the
+ *   reason.
+ */
+export const MANIFEST_STATUSES = [
+  "port",
+  "cut",
+  "deferred-23.1",
+  "unreached",
+] as const;
+export type ManifestStatus = (typeof MANIFEST_STATUSES)[number];
+
+const ManifestRoles = z.array(z.enum(AI_ROLES)).min(1);
+const Prose = z.string().min(1);
+
+/** The curated part of an entry, kept across reruns. */
+const DISPOSITION_SHAPES = {
+  port: { status: z.literal("port") },
+  cut: {
+    status: z.literal("cut"),
+    reason: Prose,
+    owner: Prose,
+    /** The FIDELITY.md row id, once plan 23-25 writes it. */
+    fidelity: Prose.optional(),
+  },
+  deferred: { status: z.literal("deferred-23.1") },
+  unreached: {
+    status: z.literal("unreached"),
+    reason: Prose,
+    owner: Prose.optional(),
+  },
+} as const;
+
+export const ManifestDispositionSchema = z.discriminatedUnion("status", [
+  z.object(DISPOSITION_SHAPES.port).strict(),
+  z.object(DISPOSITION_SHAPES.cut).strict(),
+  z.object(DISPOSITION_SHAPES.deferred).strict(),
+  z.object(DISPOSITION_SHAPES.unreached).strict(),
+]);
+export type ManifestDisposition = z.infer<typeof ManifestDispositionSchema>;
+
+/** An entry: Oolite's facts (`shape`) and one disposition, flat. */
+function withDisposition<T extends z.ZodRawShape>(shape: T) {
+  return z.discriminatedUnion("status", [
+    z.object({ ...shape, ...DISPOSITION_SHAPES.port }).strict(),
+    z.object({ ...shape, ...DISPOSITION_SHAPES.cut }).strict(),
+    z.object({ ...shape, ...DISPOSITION_SHAPES.deferred }).strict(),
+    z.object({ ...shape, ...DISPOSITION_SHAPES.unreached }).strict(),
+  ]);
+}
+
+/** A reached library function. */
+export const ManifestFunctionSchema = withDisposition({
+  kind: z.enum(MANIFEST_FUNCTION_KINDS),
+  /** First and last line in the pinned library (1-based, inclusive). */
+  lines: z.tuple([z.number().int().positive(), z.number().int().positive()]),
+  /**
+   * Where it is defined: a `PriorityAIController.prototype` method, a member
+   * the constructor installs (`this.X = function` inside `:38-593`), or the
+   * constructor itself (its body outside its members).
+   */
+  place: z.enum(["prototype", "member", "constructor"]),
+  roles: ManifestRoles,
+  /** The `this.ship.<member>(...)` calls its body makes. */
+  engineCalls: z.array(z.string().min(1)),
+});
+export type ManifestFunction = z.infer<typeof ManifestFunctionSchema>;
+
+/** A reachable `Math.random()` site, keyed `file:line:column`. */
+export const ManifestDrawSiteSchema = withDisposition({
+  function: z.string().min(1),
+  roles: ManifestRoles,
+});
+export type ManifestDrawSite = z.infer<typeof ManifestDrawSiteSchema>;
+
+/** The value types a used engine call returns (`OOJSShip.m`). */
+export const ENGINE_RETURN_TYPES = [
+  "boolean",
+  "number",
+  "entity-or-null",
+  "entities",
+  "vector",
+  "object",
+] as const;
+
+/** A `this.ship.<member>(...)` call made by reached code. */
+export const ManifestEngineCallSchema = withDisposition({
+  /** Call sites in reached functions. */
+  count: z.number().int().positive(),
+  functions: z.array(z.string().min(1)).min(1),
+  roles: ManifestRoles,
+  /** Whether any reached call site uses the result. */
+  resultUsed: z.boolean(),
+  /** The returned value's type, when a call site uses it. */
+  returns: z.enum(ENGINE_RETURN_TYPES).optional(),
+});
+export type ManifestEngineCall = z.infer<typeof ManifestEngineCallSchema>;
+
+/**
+ * Who makes an event happen in Wegolite: `none`, or the `src/` files that
+ * post the event (inbound) or make the call (outbound). D-18: plan 23-25's
+ * guard fails when a producer appears while the entry still says `none`.
+ */
+const ProducerSchema = z.union([
+  z.literal("none"),
+  z.array(z.string().regex(/^src\/[\w./-]+\.ts$/)).min(1),
+]);
+
+/**
+ * An AI event (D-18). `inbound`: a handler name a reached handler set
+ * listens to (`handlers.<name> = ...`), with `wegoliteName` its
+ * `AI_EVENT_NAMES` entry (`null` when Wegolite has none). `outbound`: an
+ * engine call that tells the world something (`patrolReportIn`).
+ */
+export const ManifestEventSchema = z.discriminatedUnion("direction", [
+  z
+    .object({
+      direction: z.literal("inbound"),
+      wegoliteName: z.string().min(1).nullable(),
+      handlers: z.array(z.string().min(1)).min(1),
+      roles: ManifestRoles,
+      producer: ProducerSchema,
+      owner: Prose,
+      note: Prose.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      direction: z.literal("outbound"),
+      callers: z.array(z.string().min(1)).min(1),
+      roles: ManifestRoles,
+      producer: ProducerSchema,
+      owner: Prose,
+      note: Prose.optional(),
+    })
+    .strict(),
+]);
+export type ManifestEvent = z.infer<typeof ManifestEventSchema>;
+
+const DrawSiteKey = z
+  .string()
+  .regex(/^Resources\/Scripts\/oolite-priorityai\.js:\d+:\d+$/);
+
+export const AiManifestSchema = z
+  .object({
+    header: z
+      .object({
+        pin: z.literal(AI_ORACLE_PIN),
+        scripts: z.array(ScriptHeaderSchema).length(AI_SCRIPT_FILES.length),
+        method: Prose,
+      })
+      .strict(),
+    totals: z
+      .object({
+        /**
+         * Functions each role reaches: prototype methods, constructor members
+         * and the constructor (RESEARCH's count).
+         */
+        functions: z.record(z.enum(AI_ROLES), z.number().int().positive()),
+        /** Functions any role reaches. */
+        union: z.number().int().positive(),
+        /** Library `Math.random()` sites: reachable by any role, and all. */
+        drawSites: z
+          .object({
+            reachable: z.number().int().nonnegative(),
+            all: z.number().int().nonnegative(),
+          })
+          .strict(),
+      })
+      .strict(),
+    functions: z.record(z.string().min(1), ManifestFunctionSchema),
+    drawSites: z.record(DrawSiteKey, ManifestDrawSiteSchema),
+    engineCalls: z.record(z.string().min(1), ManifestEngineCallSchema),
+    events: z.record(z.string().min(1), ManifestEventSchema),
+  })
+  .strict();
+export type AiManifest = z.infer<typeof AiManifestSchema>;

@@ -1347,6 +1347,14 @@ export function createAiHost(input: AiHostInput): AiHost {
       // Pods are not released until Phase 24 (the release is a recorded
       // cut); the call itself is recorded.
       dumpCargo: () => undefined,
+      // `ShipDamageAssessment` (`OOJSShip.m`): the engine's count of missing
+      // supplies (fuel, missiles, damaged equipment), an engine answer.
+      damageAssessment: () => {
+        const answer = facts.engine.damageAssessment;
+        return answer === undefined
+          ? miss("ship.damageAssessment (no engine answer)")
+          : answer;
+      },
     };
   }
 
@@ -1410,6 +1418,9 @@ export function createAiHost(input: AiHostInput): AiHost {
         return vec(f.position);
       case "velocity":
         return vec(f.velocity);
+      // `cargoSpaceAvailable` (`OOJSShip.m`): capacity less the hold in use.
+      case "cargoSpaceAvailable":
+        return f.cargoSpaceCapacity - f.cargoSpaceUsed;
       case "cargoList":
         return f.cargoList.map((c) => ({
           commodity: c.commodity,
@@ -1459,6 +1470,11 @@ export function createAiHost(input: AiHostInput): AiHost {
         return collisionRadiusOf(state);
       case "mass":
         return factOrMiss(f.mass, "ship.mass (no fact)");
+      case "distanceTravelled":
+        return factOrMiss(
+          f.distanceTravelled,
+          "ship.distanceTravelled (no fact)",
+        );
       // Read only by `entityCommsParams` (`oolite-priorityai.js:795-836`),
       // whose result feeds the stub `expandDescription` alone.
       case "shipClassName":
@@ -1991,6 +2007,9 @@ export function createAiHost(input: AiHostInput): AiHost {
       isInSpace: true,
       radius: value.radius,
       collisionRadius: value.radius,
+      // A sun that has not gone and is not going nova (`OOJSSun.m`); Wegolite
+      // has no nova space (a recorded cut).
+      ...(label === "sun" ? { hasGoneNova: false, isGoingNova: false } : {}),
     };
     const proxy = new Proxy<Record<string, unknown>>(
       {},
@@ -2091,6 +2110,17 @@ export function createAiHost(input: AiHostInput): AiHost {
     planets: planet === null ? [] : [planet],
     stations,
     sun,
+    /**
+     * `SystemLocationFromCode` (`OOJSSystem.m:880-903`): the engine draws a
+     * random point in the code's region (`Universe.m:1783-1830`); the stub
+     * answers with the scenario's recorded point for the code.
+     */
+    locationFromCode: (code: unknown) => {
+      const at = facts.system.locations?.[String(code)];
+      return at === undefined
+        ? miss(`system.locationFromCode(${String(code)}) (no location fact)`)
+        : vec(at);
+    },
     // `kSystem_wormholes` (`OOJSSystem.m`): the wormholes open in the system.
     get wormholes(): unknown[] {
       return wormholes.map((w) => w.proxy);
@@ -2123,6 +2153,10 @@ export function createAiHost(input: AiHostInput): AiHost {
   const player = readOnly("player", {
     roleWeights: facts.player.roleWeights,
     score: facts.player.score,
+    // The commander's name, read only by `entityCommsParams` for the
+    // player (`oolite-priorityai.js:795-836`), whose result feeds the stub
+    // `expandDescription` alone (plan 23-10).
+    name: "Jameson",
     ...(facts.player.ship === undefined
       ? {}
       : { ship: entityById(facts.player.ship).proxy }),
