@@ -260,6 +260,7 @@ function shipView(body: RunnerBody): ShipView {
     accuracy: 0,
     escortSlot: 0,
     ownerId: NO_ENTITY,
+    maxSpeed: 0,
   };
 }
 
@@ -292,6 +293,7 @@ function entityShip(entity: Entity): ShipView {
     accuracy: entity.steer.accuracy,
     escortSlot: entity.steer.escortSlot,
     ownerId: entity.ownerId,
+    maxSpeed: 0,
   };
 }
 
@@ -372,11 +374,13 @@ export function createSyntheticView(
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: () => false,
+    roleInCategory: () => false,
     safeCourse: () => undefined,
     courseHazard: () => NO_ENTITY,
     hasHostileTarget: () => false,
     alertCondition: () => 0,
     playerScore: () => 0,
+    threatAssessment: () => 0,
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,

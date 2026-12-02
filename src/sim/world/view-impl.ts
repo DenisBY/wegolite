@@ -36,11 +36,15 @@ import {
 } from "../ai/priority/state.js";
 import type { AiComponent } from "../ai/types.js";
 import { isBehaviourHostile } from "../combat/alert.js";
+import { isMountKey, NO_LASER } from "../combat/mounts.js";
+import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
 import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
 import { axisAngle, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
+import { ACCURACY_UNRESOLVED } from "../npc/state.js";
+import { statsFor } from "../npc/stats.js";
 import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import type { Entity } from "./entity.js";
 import {
@@ -69,6 +73,8 @@ import type {
   SystemInfoView,
   WorldView,
 } from "./view.js";
+import { shipThreatAssessment } from "./threat.js";
+import type { ThreatHull } from "./threat.js";
 import { staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -126,6 +132,23 @@ function isUnpowered(body: BodyView): boolean {
  * station it counts as `galcop`.
  */
 const AEGIS_NEUTRAL_RANGE = 51_200;
+
+/**
+ * Oolite's `weapon_facings` default, `VALID_WEAPON_FACINGS` (`OOTypes.h:196-206`,
+ * `ShipEntity.m:298`): every facing, for a ship whose kind has no facts row.
+ */
+const DEFAULT_WEAPON_FACINGS = 15;
+
+/** No weapon on any facing: a ship whose kind has no facts row. */
+const NO_WEAPONS: LaserMounts = Object.freeze({
+  fore: NO_LASER,
+  aft: NO_LASER,
+  port: NO_LASER,
+  starboard: NO_LASER,
+});
+
+/** The role `hasRole:@"thargoid-mothership"` tests (`OOJSShip.m:3887`). */
+const THARGOID_MOTHERSHIP_ROLE = "thargoid-mothership";
 
 /** Oolite's `ALERT_CONDITION_*` (`ShipEntity.h:169-172`); 0 is docked. */
 const ALERT_NONE = 0;
@@ -411,6 +434,7 @@ export function createWorldView(
       accuracy: entity.steer.accuracy,
       escortSlot: entity.steer.escortSlot,
       ownerId: entity.ownerId,
+      maxSpeed: statsFor(facts?.flight, entity.specKey).maxFlightSpeed,
     };
   }
 
@@ -441,6 +465,78 @@ export function createWorldView(
       if (kind.specKey === entity.specKey) return kind;
     }
     return undefined;
+  }
+
+  /**
+   * `Ship.roleIsInCategory(role, category)` (`Universe.m:2808-2815`): the
+   * category's compiled roles list `role`; false for an unknown category or
+   * without the facts.
+   */
+  function roleInCategoryOf(role: string, category: string): boolean {
+    const categories = facts?.system?.roleCategories;
+    if (categories === undefined) return false;
+    for (const row of categories) {
+      if (row.category === category) return row.roles.includes(role);
+    }
+    return false;
+  }
+
+  /** Oolite's `isFleeing` test of a ship's behaviour (`OOJSShip.m:982-986`). */
+  function isFleeingEntity(entity: Entity): boolean {
+    const behaviour = entity.nav.behaviour;
+    return behaviour === "FLEE_TARGET" || behaviour === "FLEE_EVASIVE_ACTION";
+  }
+
+  /**
+   * The weapon type an entity holds on each facing: its populator override
+   * (`Entity.weaponTypes`) when set, else its kind's compiled type. An override
+   * outside the mount vocabulary is corrupt and holds nothing, as the fire path
+   * reads it (`resolveNpcWeapon`, `../combat/step.ts`).
+   */
+  function weaponsOf(
+    entity: Entity,
+    kind: AiShipKind | undefined,
+  ): LaserMounts {
+    const compiled = kind?.weapons ?? NO_WEAPONS;
+    const of = (facing: Facing): MountKey => {
+      const override = entity.weaponTypes[facing];
+      if (override === null) return compiled[facing];
+      return isMountKey(override) ? override : NO_LASER;
+    };
+    return {
+      fore: of("fore"),
+      aft: of("aft"),
+      port: of("port"),
+      starboard: of("starboard"),
+    };
+  }
+
+  /**
+   * The `ThreatHull` of a live dynamic entity (see
+   * `WorldView.threatAssessment`): its kind's flight row and kind facts, its
+   * energy, injectors, accuracy and behaviour. No NPC carries ECM (E-194); an
+   * unresolved accuracy reads 0.
+   */
+  function entityThreatHull(entity: Entity): ThreatHull {
+    const kind = shipKindOf(entity);
+    const accuracy = entity.steer.accuracy;
+    return {
+      maxFlightSpeed: statsFor(facts?.flight, entity.specKey).maxFlightSpeed,
+      maxEnergy: entity.maxEnergy,
+      missileCapacity: kind?.missileCapacity ?? 0,
+      turretCount: kind?.turretCount ?? 0,
+      weaponFacings: kind?.weaponFacings ?? DEFAULT_WEAPON_FACINGS,
+      weapons: weaponsOf(entity, kind),
+      hasEcm: false,
+      hasFuelInjection: entity.injector !== null,
+      isThargoid: entity.scanClass === "CLASS_THARGOID",
+      isMothership: entity.role === THARGOID_MOTHERSHIP_ROLE,
+      isFleeing: isFleeingEntity(entity),
+      pilot: {
+        kind: "npc",
+        accuracy: accuracy === ACCURACY_UNRESOLVED ? 0 : accuracy,
+      },
+    };
   }
 
   /**
@@ -823,12 +919,10 @@ export function createWorldView(
     },
     shipInRoleCategory(id: EntityId, category: string): boolean {
       const entity = world.store.get(id);
-      const categories = facts?.system?.roleCategories;
-      if (entity === undefined || categories === undefined) return false;
-      for (const row of categories) {
-        if (row.category === category) return row.roles.includes(entity.role);
-      }
-      return false;
+      return entity !== undefined && roleInCategoryOf(entity.role, category);
+    },
+    roleInCategory(role: string, category: string): boolean {
+      return roleInCategoryOf(role, category);
     },
     safeCourse(
       self: EntityId,
@@ -871,11 +965,20 @@ export function createWorldView(
     playerScore(): number {
       return facts?.playerScore ?? 0;
     },
+    threatAssessment(id: EntityId, full: boolean): number {
+      const entity = world.store.get(id);
+      if (entity !== undefined) {
+        return shipThreatAssessment(entityThreatHull(entity), full);
+      }
+      // The main station, the buoys and every other id: 0 (see
+      // `WorldView.threatAssessment`).
+      return 0;
+    },
     isFleeing(id: EntityId): boolean {
       // The player's branch (`fleeingStatus >= PLAYER_FLEEING_CARGO`) answers
       // false in Phase 23: a recorded divergence (see `WorldView.isFleeing`).
-      const behaviour = world.store.get(id)?.nav.behaviour;
-      return behaviour === "FLEE_TARGET" || behaviour === "FLEE_EVASIVE_ACTION";
+      const entity = world.store.get(id);
+      return entity !== undefined && isFleeingEntity(entity);
     },
     defenseTargets(id: EntityId): readonly EntityId[] {
       const entity = world.store.get(id);

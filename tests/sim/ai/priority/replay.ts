@@ -164,6 +164,13 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * `player.roleWeights` and `player.score`. `sharedParam` reads the AI
  * components the replay holds (`components`, by ship id) under the world's
  * own rule (`readSharedParam`); a ship without one reads `undefined`.
+ *
+ * The plan 23-38 members: `ship(id).maxSpeed` is the facts' `maxSpeed`;
+ * `threatAssessment` is the ship's recorded engine answer
+ * (`engine.threatAssessment`, full or quick), the player's through
+ * `facts.player.ship`; the planet, the sun and an unknown id answer 0, and a
+ * ship or station without a recorded answer throws, naming the fixture and
+ * the id, rather than guess. `roleInCategory` reads `facts.roleCategories`.
  */
 export function fakeView(
   fixture: AiFixture,
@@ -201,6 +208,7 @@ export function fakeView(
       accuracy: f.accuracy,
       escortSlot: 0,
       ownerId: NO_ENTITY,
+      maxSpeed: f.maxSpeed,
     };
   };
 
@@ -272,6 +280,27 @@ export function fakeView(
       .map(({ id }) => id);
   };
 
+  const roleInCategory = (role: string, category: string): boolean => {
+    const categories = facts.roleCategories;
+    if (categories === undefined || !Object.hasOwn(categories, category)) {
+      return false;
+    }
+    return categories[category]?.includes(role) ?? false;
+  };
+
+  const threatAssessment = (id: EntityId, full: boolean): number => {
+    const shipId = id === FAKE_PLAYER_ID ? facts.player.ship : id;
+    const f = shipId === undefined ? undefined : ship(shipId);
+    if (f === undefined && station(id) === undefined) return 0;
+    const answer = f?.engine.threatAssessment;
+    if (answer === undefined) {
+      throw new Error(
+        `fakeView(${fixture.scenario.id}): no recorded threatAssessment for id ${String(id)}`,
+      );
+    }
+    return full ? answer.full : answer.quick;
+  };
+
   const neighbour = (id: number) =>
     facts.system.neighbours.find((n) => n.id === id);
 
@@ -333,11 +362,13 @@ export function fakeView(
         : { home: f.homeSystem, destination: f.destinationSystem };
     },
     shipInRoleCategory: () => false,
+    roleInCategory,
     safeCourse: (_self, destination) => ({ ...destination }),
     courseHazard: () => NO_ENTITY,
     hasHostileTarget: (id) => ship(id)?.hasHostileTarget ?? false,
     alertCondition: (id) => ship(id)?.alertCondition ?? 0,
     playerScore: () => facts.player.score,
+    threatAssessment,
     isFleeing: (id) => ship(id)?.isFleeing ?? false,
     defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,

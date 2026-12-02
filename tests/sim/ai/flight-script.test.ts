@@ -132,6 +132,7 @@ function view(options: {
     accuracy: 0,
     escortSlot: 0,
     ownerId: NO_ENTITY,
+    maxSpeed: 0,
   };
   bodies.set(SELF, ship);
   return {
@@ -158,11 +159,13 @@ function view(options: {
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: () => false,
+    roleInCategory: () => false,
     safeCourse: () => undefined,
     courseHazard: () => NO_ENTITY,
     hasHostileTarget: () => false,
     alertCondition: () => 0,
     playerScore: () => 0,
+    threatAssessment: () => 0,
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,

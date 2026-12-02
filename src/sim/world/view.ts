@@ -77,6 +77,13 @@ export interface ShipView extends BodyView {
   readonly escortSlot: number;
   /** `Entity.ownerId`: the owning ship (an escort's leader, a pod's source), `NO_ENTITY` for none. */
   readonly ownerId: EntityId;
+  /**
+   * Oolite's `ship.maxSpeed` (`OOJSShip.m:899-900`, `maxFlightSpeed`) in m/s:
+   * the `maxFlightSpeed` of the ship's kind in the flight facts (`statsFor`),
+   * the value the steering reads, Oolite's default 160 without a usable row
+   * (plan 23-38; `cruiseSpeed` and `isEscaping` read it).
+   */
+  readonly maxSpeed: number;
 }
 
 /**
@@ -241,6 +248,17 @@ export interface WorldView {
    */
   shipInRoleCategory(id: EntityId, category: string): boolean;
   /**
+   * `Ship.roleIsInCategory(role, category)` (`OOJSShip.m:3956-3970`,
+   * `Universe.m:2808-2815`): true when the compiled role categories of the
+   * system facts list `role` under `category` (plan 23-38; the player branch
+   * of the priority AI's `shipInRoleCategory`, `oolite-priorityai.js:1313-1329`,
+   * reads it). False for an unknown category, without the facts, and for a
+   * role no category lists, the empty string included: the AI passes "" for an
+   * undefined `this.playerRole`, and Oolite's nil role answers NO there too.
+   * `shipInRoleCategory` applies the same rule to a ship's role.
+   */
+  roleInCategory(role: string, category: string): boolean;
+  /**
    * `ship.getSafeCourseToDestination()` with the ship's `destination` and
    * `desiredRange` passed in: `getSafeVectorFromEntity`
    * (`Universe.m:5379-5491`, heuristic three) against the planet, the sun and
@@ -302,6 +320,35 @@ export interface WorldView {
    * without the fact. `threatAssessment`'s player term reads it (plan 23-12).
    */
   playerScore(): number;
+  /**
+   * Oolite's `ship.threatAssessment(full)` (`OOJSShip.m:3797-3916`, ported in
+   * `./threat.ts`, plan 23-38): the priority AI's `threatAssessment`
+   * (`oolite-priorityai.js:6828-6838`) for a ship.
+   *
+   * For a live dynamic entity the hull is its kind's top speed (the flight
+   * facts' row), its `maxEnergy`, the kind facts of the system facts (missile
+   * capacity, turret count, `weapon_facings` and the weapon per facing, a
+   * populator override in `Entity.weaponTypes` taking the facing's place;
+   * Oolite's defaults without a kind row: no missiles, no turrets, facings
+   * 15, no weapons), its resolved accuracy, its injectors and its fleeing
+   * behaviour (`isFleeing`). Three divergences: an NPC never counts ECM (no
+   * NPC carries ECM, FIDELITY E-194); an unresolved accuracy (Wegolite draws
+   * it lazily, Phase 14) adds 0, the mean of Oolite's setup draw for a
+   * non-police ship (`ShipEntity.m:665-672`); a Thargoid's mothership role is
+   * read from its one resolved role (no catalogue ship is a Thargoid in v2.4).
+   *
+   * For the player the hull is `NpcStepFacts.playerThreat` (the Cobra's top
+   * speed, energy, four pylons, fitted lasers and owned ECM and injectors,
+   * `weapon_facings` 15) and the score is `playerScore`; the player is never
+   * fleeing here (the Phase 23.1 todo
+   * `2026-12-01-player-fleeing-status-for-the-ai.md`). 0 without the facts.
+   *
+   * 0 for any other id, the library's answer for a target that is not a ship.
+   * The main station and the buoys also answer 0, although Oolite assesses
+   * them from their shipdata: no station hull facts reach the AI before the
+   * station AI of Phase 25 (todo `2026-12-02-station-threat-assessment.md`).
+   */
+  threatAssessment(id: EntityId, full: boolean): number;
   /**
    * Oolite's `ship.isFleeing` (`OOJSShip.m:982-986`): for a live dynamic
    * entity, true when its behaviour is `FLEE_TARGET` or `FLEE_EVASIVE_ACTION`.

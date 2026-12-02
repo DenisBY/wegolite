@@ -255,6 +255,7 @@ function fakeView(spec: FakeSpec): WorldView {
         accuracy: 0,
         escortSlot: 0,
         ownerId: NO_ENTITY,
+        maxSpeed: 0,
       });
     },
     scan: (self, range, filter) => {
@@ -278,11 +279,13 @@ function fakeView(spec: FakeSpec): WorldView {
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: () => false,
+    roleInCategory: () => false,
     safeCourse: () => undefined,
     courseHazard: () => NO_ENTITY,
     hasHostileTarget: () => false,
     alertCondition: () => 0,
     playerScore: () => 0,
+    threatAssessment: () => 0,
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,

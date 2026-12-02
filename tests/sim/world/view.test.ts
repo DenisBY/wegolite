@@ -86,11 +86,13 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   cargoSpace: true,
   systems: true,
   shipInRoleCategory: true,
+  roleInCategory: true,
   safeCourse: true,
   courseHazard: true,
   hasHostileTarget: true,
   alertCondition: true,
   playerScore: true,
+  threatAssessment: true,
   isFleeing: true,
   defenseTargets: true,
   maxEscorts: true,
@@ -123,6 +125,7 @@ const SHIP_MEMBERS: Record<keyof ShipView, true> = {
   accuracy: true,
   escortSlot: true,
   ownerId: true,
+  maxSpeed: true,
 };
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -310,6 +313,8 @@ describe("isValid, body and ship across id classes", () => {
       accuracy: ACCURACY_UNRESOLVED,
       escortSlot: 0,
       ownerId: NO_ENTITY,
+      // Oolite's default `max_flight_speed` (`ShipEntity.m:263-270`): no flight facts.
+      maxSpeed: 160,
     });
     for (const id of [1, 2, 3, 4, 5, PLAYER_ID]) {
       expect(view.ship(id)).toBeUndefined();
