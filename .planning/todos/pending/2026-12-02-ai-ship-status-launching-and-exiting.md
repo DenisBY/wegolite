@@ -10,6 +10,7 @@ files:
   - src/sim/ai/priority/conditions-combat.ts (`conditionAllEscortsInFlight`, `:2452-2482`)
   - src/sim/world/view.ts (no member gives another ship's launch or witchspace-exit status)
   - tests/sim/ai/priority/conditions-combat.replay.test.ts ("the launching and exiting status tripwire", and the `trader/jump-waits-for-escorts` tick 61 exclusion)
+  - tests/sim/ai/priority/behaviours.replay.test.ts (plan 23-20: the same tick 61 eval of `behaviourEnterWitchspace` is excluded from the sweep, and "the sweep's exclusions" checks it still differs)
 ---
 
 ## Problem

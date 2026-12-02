@@ -133,11 +133,11 @@ describe("behaviourDockWithStation against the oracle (Task 1, tracer)", () => {
     if (calm === undefined) throw new Error("no calm-dock eval");
 
     // Act
-    const { run } = replayBehaviour(calm);
+    const { run, returned } = replayBehaviour(calm);
 
     // Assert
     expect(readSlot(run.ai.params, "hs")).toBe("docking");
-    expect(replayedCalls(run.calls, calm.at.entry.ship)).toEqual([
+    expect(replayedCalls(returned, calm.at.entry.ship)).toEqual([
       "requestDockingInstructions",
       "perform FLY_RANGE_FROM_DESTINATION",
     ]);
@@ -178,10 +178,12 @@ describe("behaviourDockWithStation against the oracle (Task 1, tracer)", () => {
     if (calm === undefined) throw new Error("no calm-dock eval");
 
     // Act
-    const { run, handlersBefore } = replayBehaviour(calm, { answer: null });
+    const { run, handlersBefore, returned } = replayBehaviour(calm, {
+      answer: null,
+    });
 
     // Assert
-    expect(replayedCalls(run.calls, calm.at.entry.ship)).toEqual([
+    expect(replayedCalls(returned, calm.at.entry.ship)).toEqual([
       "requestDockingInstructions",
       "perform IDLE",
     ]);
@@ -228,7 +230,7 @@ describe("a docking through the world step under the behaviour alone (D-01, WORL
 describe("the route, flight and help behaviours against the oracle (Task 2)", () => {
   it.each([
     ["behaviourApproachDestination", 3],
-    ["behaviourEnterWitchspace", 17],
+    ["behaviourEnterWitchspace", 16],
     ["behaviourFleeCombat", 6],
     ["behaviourLeaveVicinityOfDestination", 1],
     ["behaviourLeaveVicinityOfTarget", 1],
@@ -258,16 +260,45 @@ describe("the route, flight and help behaviours against the oracle (Task 2)", ()
     if (calm === undefined) throw new Error("no calm-dock eval");
 
     // Act
-    const { run } = replayBehaviour(calm, {
+    const { run, returned } = replayBehaviour(calm, {
       fn: behaviourNamed("behaviourSunskim"),
     });
 
     // Assert
     expect(readSlot(run.ai.params, "hs")).toBe("sunskim");
-    expect(replayedCalls(run.calls, calm.at.entry.ship)).toEqual([
+    expect(replayedCalls(returned, calm.at.entry.ship)).toEqual([
       "perform FLY_RANGE_FROM_DESTINATION",
     ]);
   });
+});
+
+describe("the sweep's exclusions", () => {
+  it.each(EXCLUSIONS)(
+    "should still differ from the oracle where $fixture $fn ship $ship tick $tick is excluded",
+    (x) => {
+      // Arrange
+      const fixture = FIXTURES.find((f) => f.scenario.id === x.fixture);
+      const at = fixture?.trace
+        .flatMap((entry, index) =>
+          entry.type === "eval" &&
+          entry.fn === x.fn &&
+          entry.ship === x.ship &&
+          entry.tick === x.tick
+            ? [{ index, entry }]
+            : [],
+        )
+        .at(0);
+      if (fixture === undefined || at === undefined) {
+        throw new Error(`no excluded eval ${x.fixture} ${x.fn}`);
+      }
+
+      // Act
+      const found = differences({ fixture, at, fn: behaviourNamed(x.fn) });
+
+      // Assert
+      expect(found).not.toEqual([]);
+    },
+  );
 });
 
 describe("behaviourEnterWitchspace's engine calls (D-02, D-21)", () => {
@@ -502,7 +533,41 @@ function behaviourNamed(name: string): Behaviour {
   return found;
 }
 
-/** The recorded evals of the behaviour `name` (every family, or one fixture). */
+/** One recorded eval the sweep does not compare, with the reason. */
+interface Exclusion {
+  readonly fixture: string;
+  readonly fn: string;
+  readonly ship: number;
+  readonly tick: number;
+  readonly reason: string;
+}
+
+/**
+ * The evals the sweep does not compare. Each names why; plan 23-25 lists them
+ * in its manifest.
+ */
+const EXCLUSIONS: readonly Exclusion[] = [
+  {
+    fixture: "trader/jump-waits-for-escorts",
+    fn: "behaviourEnterWitchspace",
+    ship: 1,
+    tick: 61,
+    reason:
+      "the escorts are STATUS_LAUNCHING until tick 600, so Oolite's conditionAllEscortsInFlight is false and the trader flies 300 km ahead; no AI-visible launch status exists before Phase 25 (todo 2026-12-02-ai-ship-status-launching-and-exiting.md, the same exclusion as conditions-combat.replay.test.ts)",
+  },
+];
+
+function isExcluded(fixture: AiFixture, at: IndexedEval): boolean {
+  return EXCLUSIONS.some(
+    (x) =>
+      x.fixture === fixture.scenario.id &&
+      x.fn === at.entry.fn &&
+      x.ship === at.entry.ship &&
+      x.tick === at.entry.tick,
+  );
+}
+
+/** The recorded evals of the behaviour `name` (every family, or one fixture), the exclusions left out. */
 function behaviourEvals(name: string, fixtureId?: string): BehaviourEval[] {
   const fn = behaviourNamed(name);
   return FIXTURES.filter(
@@ -510,6 +575,7 @@ function behaviourEvals(name: string, fixtureId?: string): BehaviourEval[] {
   ).flatMap((fixture) =>
     evalsOf(fixture, name)
       .filter((at) => at.entry.kind === "behaviour")
+      .filter((at) => !isExcluded(fixture, at))
       .map((at) => ({ fixture, at, fn })),
   );
 }
@@ -537,6 +603,20 @@ function handlerSetAt(
     if (JSON.stringify(keys) === JSON.stringify(wanted)) return id;
   }
   throw new Error(`no handler set has the names ${wanted.join(",")}`);
+}
+
+/**
+ * The event names a handler set handles: two sets with the same names (the
+ * standard set and the player-tracking witchspace set differ only in the
+ * response one name maps to) are the same set in the oracle's record, which
+ * names the events only.
+ */
+function handlerNames(id: string | null): string[] {
+  const set =
+    id === null
+      ? undefined
+      : Object.entries(HANDLER_SETS).find(([k]) => k === id)?.[1];
+  return set === undefined ? [] : Object.keys(set).sort();
 }
 
 /** The ship's wake tick before `index`: its last `AIScriptWakeTime` write, 0 after a wake. */
@@ -677,6 +757,14 @@ interface BehaviourRun {
   readonly defenseBefore: readonly number[];
   readonly handlersBefore: string | null;
   readonly courseReads: number;
+  /**
+   * The actor's control calls as they were made (the oracle records a set
+   * when it is made), with the actor's own target clear inside
+   * `standDownEscorts` as the set Oolite makes at `:3525`.
+   */
+  readonly entered: readonly ReplayCall[];
+  /** The control calls as they returned (the oracle records a call when it returns). */
+  readonly returned: readonly ReplayCall[];
 }
 
 /**
@@ -699,6 +787,8 @@ function replayBehaviour(
   const holes = wormholePositions(r);
   const courses = recordedCourses(at.entry);
   let courseReads = 0;
+  const entered: ReplayCall[] = [];
+  const returned: ReplayCall[] = [];
   let current: AiContext | undefined;
   const module = loggingModule(log);
   const deliver = (event: AiEvent): void => {
@@ -742,6 +832,17 @@ function replayBehaviour(
           ...a: unknown[]
         ) => unknown;
         return (...args: unknown[]): unknown => {
+          entered.push({ member, args });
+          const result = call(member, args, inner, target);
+          returned.push({ member, args });
+          return result;
+        };
+        function call(
+          member: string,
+          args: unknown[],
+          inner: (...a: unknown[]) => unknown,
+          target: ShipControl,
+        ): unknown {
           const view = current?.view;
           if (member === "setTarget" && args[0] === self) {
             const to = typeof args[1] === "number" ? args[1] : NO_ENTITY;
@@ -764,6 +865,7 @@ function replayBehaviour(
               lost !== NO_ENTITY &&
               targetOfSelf(view) === lost
             ) {
+              entered.push({ member: "setTarget", args: [self, NO_ENTITY] });
               targets.set(self, NO_ENTITY);
               deliver({ to: self, name: "shipTargetLost", a: lost, b: lost });
             }
@@ -778,7 +880,7 @@ function replayBehaviour(
             log.push(`${member} returned ${String(result)}`);
           }
           return result;
-        };
+        }
       },
     });
   let defenseBefore: readonly number[] = [];
@@ -808,7 +910,15 @@ function replayBehaviour(
       },
     },
   );
-  return { run, log, defenseBefore, handlersBefore, courseReads };
+  return {
+    run,
+    log,
+    defenseBefore,
+    handlersBefore,
+    courseReads,
+    entered,
+    returned,
+  };
 }
 
 /** A module over `PRIORITY_TABLES` whose responses also log their runs into `log`. */
@@ -1050,7 +1160,8 @@ function differences(
   const { entry } = r.at;
   const self = entry.ship;
   const where = `${r.fixture.scenario.id} #${String(r.at.index)} ${entry.fn} ship ${String(self)} tick ${String(entry.tick)}`;
-  const { run, defenseBefore, courseReads } = replayBehaviour(r, options);
+  const { run, defenseBefore, courseReads, entered, returned } =
+    replayBehaviour(r, options);
   const out: string[] = [];
   const compare = (what: string, got: unknown, want: unknown): void => {
     if (JSON.stringify(got) !== JSON.stringify(want)) {
@@ -1066,8 +1177,8 @@ function differences(
   );
   compare("undecoded parameters", expected.undecoded, []);
   compare("parameters", parametersOf(park(run.ai)), expected.state);
-  compare("sets", replayedSets(run.calls, self), recordedSets(entry));
-  compare("calls", replayedCalls(run.calls, self), recordedCalls(entry));
+  compare("sets", replayedSets(entered, self), recordedSets(entry));
+  compare("calls", replayedCalls(returned, self), recordedCalls(entry));
   compare(
     "comms",
     replayedControlCalls(run.calls).filter((c) => c.startsWith("comms")),
@@ -1084,9 +1195,9 @@ function differences(
   compare("course reads", courseReads, recordedCourses(entry).length);
   compare("wake", run.ai.wakeTick, expectedWake(r));
   compare(
-    "handler set after",
-    readSlot(run.ai.params, "hs"),
-    handlerSetAt(r.fixture, spanEnd(r), self),
+    "handlers after",
+    handlerNames(readSlot(run.ai.params, "hs")),
+    handlerNames(handlerSetAt(r.fixture, spanEnd(r), self)),
   );
   return out;
 }
