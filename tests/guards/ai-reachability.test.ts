@@ -1,0 +1,893 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The AI-13 reachability guard for the trader and escort trees (Phase 23,
+ * plan 23-25; success criterion 4, pitfall C10; D-19).
+ *
+ * The reachability manifest (`tests/oracles/ai/fixtures/manifest.json`, plan
+ * 23-10) lists every function, engine call and event Oolite's priority
+ * library reaches from the six role files, with a status per entry: `port`,
+ * `cut` (a recorded cut with its FIDELITY row), `deferred-23.1` (pirate reach,
+ * D-19) or `unreached` (Oolite never runs it for these roles). This guard
+ * holds the statuses to the port:
+ *
+ * - every `port` function is registered in the port table of its kind
+ *   (`HELPERS` and the engine core, `COMBAT_CONDITIONS`, `ROUTE_CONDITIONS`,
+ *   `CONFIGURATIONS`, `BEHAVIOURS`, `RESPONSES`, the handler sets,
+ *   `TEMPLATES`), and every `port` engine call has its Wegolite call in the
+ *   port's source;
+ * - no entry the trader or escort role reaches is `deferred-23.1`;
+ * - every behaviour id a trader or escort entry can request through a
+ *   `perform*` engine call (`ShipEntityAI.m:350-479`), and every id the
+ *   port's own `perform` calls name, has a route in `BEHAVIOUR_ROUTES` or is
+ *   a recorded cut with a FIDELITY row;
+ * - every `cut` entry names a FIDELITY row that exists;
+ * - the trees (`TREES`, through `PRIORITY_TABLES`) use only registered
+ *   functions whose entries are `port` or `cut`, and no response
+ *   `RESPONSE_CUTS` names is `port`;
+ * - D-18: every event names the `src/` files that post it (an inbound
+ *   `name: "<event>"`, comments excluded) or make the call (the outbound
+ *   `patrolReportIn(`), and `none` only while nothing does, so a producer
+ *   that lands behind a `none` (`offenceCommittedNearby` until Phase 25,
+ *   `shipLaunchedEscapePod` with no producer in v2.4, the police AI's
+ *   `patrolReportIn`) fails here until its label is updated.
+ *
+ * Each rule has a synthetic failing input; a vacuity floor keeps the real
+ * check from passing over an emptied manifest or table.
+ */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+// The composition root first: it imports every leaf table in its order
+// (`tests/sim/ai/priority/import-order.test.ts`).
+import { PRIORITY_TABLES } from "../../src/sim/ai/priority.js";
+import { BEHAVIOURS } from "../../src/sim/ai/priority/behaviours.js";
+import {
+  broadcastAttackMessage,
+  broadcastDistressMessage,
+  communicate,
+  entityCommsParams,
+  noteCommsHeard,
+  setCommunicationsRole,
+} from "../../src/sim/ai/priority/comms.js";
+import { COMBAT_CONDITIONS } from "../../src/sim/ai/priority/conditions-combat.js";
+import { ROUTE_CONDITIONS } from "../../src/sim/ai/priority/conditions-route.js";
+import {
+  CONFIGURATIONS,
+  setWitchspaceRouteTo,
+} from "../../src/sim/ai/priority/configurations.js";
+import {
+  distance,
+  getParameter,
+  makePriorityAi,
+  reconsiderIn,
+  reconsiderNow,
+  setParameter,
+  setPriorities,
+} from "../../src/sim/ai/priority/engine.js";
+import type { PriorityList } from "../../src/sim/ai/priority/engine.js";
+import {
+  applyHandlers,
+  HANDLER_SETS,
+} from "../../src/sim/ai/priority/handlers.js";
+import { HELPERS } from "../../src/sim/ai/priority/helpers.js";
+import {
+  RESPONSE_CUTS,
+  RESPONSES,
+} from "../../src/sim/ai/priority/responses.js";
+import {
+  commsPersonality,
+  commsRole,
+  setCommsPersonality,
+} from "../../src/sim/ai/priority/state.js";
+import { TEMPLATES } from "../../src/sim/ai/priority/templates.js";
+import { BEHAVIOUR_ROUTES } from "../../src/sim/npc/dispatch.js";
+import {
+  AiManifestSchema,
+  type AiManifest,
+  type AiRole,
+  type ManifestEvent,
+  type ManifestFunctionKind,
+} from "../oracles/ai/schema.js";
+import {
+  listFilesUnder,
+  listSrcFiles,
+  withoutComments,
+} from "./source-scan.js";
+
+const REPO_ROOT = process.cwd();
+const MANIFEST_PATH = "tests/oracles/ai/fixtures/manifest.json";
+const FIDELITY_PATH = "FIDELITY.md";
+/** The port's source: where its `perform` and engine calls are written. */
+const PORT_DIR = "src/sim/ai/priority";
+
+/** The roles Phase 23 ports (D-19); the four pirate roles wait for 23.1. */
+const PHASE_23_ROLES: readonly AiRole[] = ["trader", "escort"];
+
+const RESPONSE_PREFIX = "responseComponent_";
+
+/**
+ * The behaviour ids each `perform*` engine call can set
+ * (`ShipEntityAI.m:350-479`, pin 7437f22): `performFlee` may take either
+ * evasive id (`:383-389`), `performLandOnPlanet` falls back to IDLE away from
+ * a surface (`:419-432`).
+ */
+const PERFORM_IDS: Readonly<Record<string, readonly string[]>> = {
+  performAttack: ["ATTACK_TARGET"],
+  performBuoyTumble: ["TUMBLE"],
+  performCollect: ["COLLECT_TARGET"],
+  performEscort: ["FORMATION_FORM_UP"],
+  performFaceDestination: ["FACE_DESTINATION"],
+  performFlee: ["FLEE_TARGET", "EVASIVE_ACTION", "FLEE_EVASIVE_ACTION"],
+  performFlyToRangeFromDestination: ["FLY_RANGE_FROM_DESTINATION"],
+  performHold: ["TRACK_TARGET"],
+  performIdle: ["IDLE"],
+  performIntercept: ["INTERCEPT_TARGET"],
+  performLandOnPlanet: ["LAND_ON_PLANET", "IDLE"],
+  performMining: ["ATTACK_MINING_TARGET"],
+  performScriptedAI: ["SCRIPTED_AI"],
+  performScriptedAttackAI: ["SCRIPTED_ATTACK_AI"],
+  performStop: ["STOP_STILL"],
+  performTumble: ["TUMBLE"],
+};
+
+/**
+ * Where the port makes each other engine call: the call written in the
+ * port's source (`ctx.ctl.X(`, `ctx.view.X(` or a function `X(`).
+ */
+const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
+  addDefenseTarget: "addDefenseTarget(",
+  broadcastDistressMessage: "ctx.ctl.broadcastDistressMessage(",
+  checkCourseToDestination: "ctx.view.courseHazard(",
+  checkScanner: "ctx.view.scanner(",
+  clearDefenseTargets: "clearDefenseTargets(",
+  commsMessage: "ctx.ctl.commsMessage(",
+  exitSystem: "ctx.ctl.exitSystem(",
+  findNearestStation: "nearestStation(",
+  getSafeCourseToDestination: "ctx.view.safeCourse(",
+  hasEquipmentProviding: "ctx.view.equipment(",
+  notifyGroupOfWormhole: "ctx.ctl.notifyGroupOfWormhole(",
+  offerToEscort: "ctx.ctl.offerToEscort(",
+  removeDefenseTarget: "removeDefenseTarget(",
+  requestDockingInstructions: "ctx.ctl.requestDockingInstructions(",
+  requestHelpFromGroup: "ctx.ctl.requestHelpFromGroup(",
+};
+
+/**
+ * The library's engine core outside `HELPERS`: each constructor member or
+ * prototype helper with the Wegolite function that ports it. Oolite's
+ * `clearHandlers` is the first step of `setPriorities` (`:570`), its
+ * `communicationsRole` and `communicationsPersonality` getters are the
+ * state's comms slots, and the constructor is the module itself.
+ */
+const CORE_PORTS: Readonly<Record<string, unknown>> = {
+  PriorityAIController: makePriorityAi,
+  applyHandlers,
+  broadcastAttackMessage,
+  broadcastDistressMessage,
+  clearHandlers: setPriorities,
+  communicate,
+  communicationsPersonality: commsPersonality,
+  communicationsRole: commsRole,
+  distance,
+  entityCommsParams,
+  getParameter,
+  noteCommsHeard,
+  reconsiderIn,
+  reconsiderNow,
+  setCommunicationsPersonality: setCommsPersonality,
+  setCommunicationsRole,
+  setParameter,
+  setPriorities,
+  setWitchspaceRouteTo,
+};
+
+/**
+ * The library helpers the port absorbs into the world rather than a
+ * function: `cleanup` runs on `shipDied` (`:80-83`, `:300-322`) to stop the
+ * ECM timer and unbind the handlers, and in Wegolite a dead ship's AI
+ * component leaves the world with it and a dead entity gets no event;
+ * `noteDistraction` (`:1062-1075`) is `ShipControl.noteDistraction` (plan
+ * 23-06), written as a control call.
+ */
+const ABSORBED_HELPERS: Readonly<Record<string, string>> = {
+  cleanup: "a dead ship's AI component leaves the world with the ship",
+  noteDistraction: "ctx.ctl.noteDistraction(",
+};
+
+/** `responsesAdd*` builds a handler set: the id it is registered under. */
+const HANDLER_SET_BUILDERS: Readonly<Record<string, string>> = {
+  responsesAddDocking: "docking",
+  responsesAddEscort: "escort",
+  responsesAddScooping: "sunskim",
+  responsesAddStandard: "standard",
+};
+
+/** A recorded behaviour-id cut: the FIDELITY row that records it. */
+type BehaviourCuts = Readonly<Record<string, string>>;
+
+/** Every behaviour id cut for the trader and escort reach (none today). */
+const BEHAVIOUR_CUTS: BehaviourCuts = {};
+
+/** The port's tables, by name: the keys a manifest entry must be among. */
+interface PortTables {
+  readonly conditions: ReadonlySet<string>;
+  readonly configurations: ReadonlySet<string>;
+  readonly behaviours: ReadonlySet<string>;
+  /** Response ids without the `responseComponent_` prefix. */
+  readonly responses: ReadonlySet<string>;
+  readonly handlerSets: ReadonlySet<string>;
+  readonly templates: ReadonlySet<string>;
+  readonly helpers: ReadonlySet<string>;
+}
+
+/** One `perform` call the port writes: its file and the id it names. */
+interface PerformRequest {
+  readonly file: string;
+  readonly id: string;
+}
+
+/** Everything one reachability check reads. */
+interface ReachInput {
+  readonly manifest: AiManifest;
+  readonly tables: PortTables;
+  /** `BEHAVIOUR_ROUTES` keys. */
+  readonly routed: ReadonlySet<string>;
+  readonly behaviourCuts: BehaviourCuts;
+  /** The port's comment-stripped source, joined. */
+  readonly portSource: string;
+  /** The ids the port's `perform` calls name. */
+  readonly requested: readonly PerformRequest[];
+  /** The `E-` ids of the FIDELITY.md mechanics rows. */
+  readonly fidelityRows: ReadonlySet<string>;
+  /** The trees by tree id, and every registered function by name. */
+  readonly trees: Readonly<Record<string, PriorityList>>;
+  readonly functionNames: ReadonlyMap<unknown, string>;
+  /** `RESPONSE_CUTS` keys (response ids). */
+  readonly responseCuts: readonly string[];
+}
+
+const reachedByPhase23 = (roles: readonly AiRole[]): boolean =>
+  roles.some((role) => PHASE_23_ROLES.includes(role));
+
+/** Whether the port registers the function `name` of kind `kind`. */
+function isPorted(
+  tables: PortTables,
+  portSource: string,
+  name: string,
+  kind: ManifestFunctionKind,
+): boolean {
+  switch (kind) {
+    case "condition":
+      return tables.conditions.has(name);
+    case "configuration":
+      return tables.configurations.has(name);
+    case "behaviour":
+      return tables.behaviours.has(name);
+    case "response": {
+      const set = HANDLER_SET_BUILDERS[name];
+      if (set !== undefined) return tables.handlerSets.has(set);
+      return (
+        name.startsWith(RESPONSE_PREFIX) &&
+        tables.responses.has(name.slice(RESPONSE_PREFIX.length))
+      );
+    }
+    case "template":
+      return tables.templates.has(name);
+    case "helper": {
+      if (tables.helpers.has(name)) return true;
+      const absorbed = ABSORBED_HELPERS[name];
+      if (absorbed === undefined) return false;
+      return !absorbed.endsWith("(") || portSource.includes(absorbed);
+    }
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
+}
+
+/** The behaviour ids a `perform*` call `call` can set, or undefined. */
+function performIdsOf(call: string): readonly string[] | undefined {
+  return Object.hasOwn(PERFORM_IDS, call) ? PERFORM_IDS[call] : undefined;
+}
+
+/** Every function a priority list references, depth first. */
+function treeFunctions(list: PriorityList): unknown[] {
+  const found: unknown[] = [];
+  for (const entry of list) {
+    for (const fn of [
+      entry.preconfiguration,
+      entry.notcondition,
+      entry.condition,
+      entry.configuration,
+      entry.behaviour,
+    ]) {
+      if (fn !== undefined) found.push(fn);
+    }
+    if (entry.truebranch !== undefined)
+      found.push(...treeFunctions(entry.truebranch));
+    if (entry.falsebranch !== undefined)
+      found.push(...treeFunctions(entry.falsebranch));
+  }
+  return found;
+}
+
+/** A function's own name for a message, or a placeholder. */
+function functionLabel(fn: unknown): string {
+  return typeof fn === "function" && fn.name !== ""
+    ? fn.name
+    : "an anonymous function";
+}
+
+/** A behaviour id is satisfied by a route or by a cut with an existing row. */
+function idProblem(input: ReachInput, id: string): string | null {
+  if (input.routed.has(id)) return null;
+  const row = input.behaviourCuts[id];
+  if (row === undefined) {
+    return "has no route in BEHAVIOUR_ROUTES and is no recorded cut";
+  }
+  return input.fidelityRows.has(row)
+    ? null
+    : `is cut with FIDELITY row ${row}, which does not exist`;
+}
+
+/** Every violation of the reachability rules over `input`. */
+function reachabilityViolations(input: ReachInput): string[] {
+  const found: string[] = [];
+  const { manifest } = input;
+
+  for (const [name, entry] of Object.entries(manifest.functions)) {
+    const phase23 = reachedByPhase23(entry.roles);
+    if (entry.status === "port" && !phase23) {
+      found.push(`functions.${name}: port but reached by no Phase 23 role`);
+    }
+    if (entry.status === "deferred-23.1" && phase23) {
+      found.push(
+        `functions.${name}: deferred-23.1 but reached by ${entry.roles.join(", ")}`,
+      );
+    }
+    if (
+      entry.status === "port" &&
+      !isPorted(input.tables, input.portSource, name, entry.kind)
+    ) {
+      found.push(
+        `functions.${name} (${entry.kind}): port but in no port table`,
+      );
+    }
+  }
+
+  for (const [name, entry] of Object.entries(manifest.engineCalls)) {
+    const phase23 = reachedByPhase23(entry.roles);
+    if (entry.status === "deferred-23.1" && phase23) {
+      found.push(
+        `engineCalls.${name}: deferred-23.1 but reached by ${entry.roles.join(", ")}`,
+      );
+    }
+    if (entry.status !== "port") continue;
+    if (name.startsWith("perform")) {
+      const ids = performIdsOf(name);
+      if (ids === undefined) {
+        found.push(`engineCalls.${name}: a perform call with no known ids`);
+        continue;
+      }
+      for (const id of ids) {
+        const problem = idProblem(input, id);
+        if (problem !== null) {
+          found.push(`engineCalls.${name} requests ${id}, which ${problem}`);
+        }
+      }
+    } else {
+      const call = ENGINE_CALL_PORTS[name];
+      if (call === undefined || !input.portSource.includes(call)) {
+        found.push(
+          `engineCalls.${name}: port but the port's source makes no such call`,
+        );
+      }
+    }
+  }
+
+  for (const [site, entry] of Object.entries(manifest.drawSites)) {
+    if (entry.status === "deferred-23.1" && reachedByPhase23(entry.roles)) {
+      found.push(
+        `drawSites.${site}: deferred-23.1 but reached by ${entry.roles.join(", ")}`,
+      );
+    }
+  }
+
+  for (const { file, id } of input.requested) {
+    const problem = idProblem(input, id);
+    if (problem !== null) {
+      found.push(`${file} performs ${id}, which ${problem}`);
+    }
+  }
+
+  const cuts: [string, string | undefined][] = [];
+  for (const [name, entry] of Object.entries(manifest.functions)) {
+    if (entry.status === "cut")
+      cuts.push([`functions.${name}`, entry.fidelity]);
+  }
+  for (const [name, entry] of Object.entries(manifest.engineCalls)) {
+    if (entry.status === "cut") {
+      cuts.push([`engineCalls.${name}`, entry.fidelity]);
+    }
+  }
+  for (const [key, row] of cuts) {
+    if (row === undefined) {
+      found.push(`${key}: cut with no FIDELITY row`);
+    } else if (!input.fidelityRows.has(row)) {
+      found.push(`${key}: cut with FIDELITY row ${row}, which does not exist`);
+    }
+  }
+
+  for (const [tree, list] of Object.entries(input.trees)) {
+    for (const fn of treeFunctions(list)) {
+      const name = input.functionNames.get(fn);
+      if (name === undefined) {
+        found.push(
+          `tree ${tree} uses ${functionLabel(fn)}, which no port table registers`,
+        );
+        continue;
+      }
+      const status = manifest.functions[name]?.status;
+      if (status !== "port" && status !== "cut") {
+        found.push(
+          `tree ${tree} uses ${name}, whose manifest entry is ${status ?? "missing"}`,
+        );
+      }
+    }
+  }
+
+  for (const id of input.responseCuts) {
+    const name = `${RESPONSE_PREFIX}${id}`;
+    if (manifest.functions[name]?.status === "port") {
+      found.push(
+        `functions.${name}: port, but RESPONSE_CUTS records it as doing nothing`,
+      );
+    }
+  }
+
+  return found;
+}
+
+// ---------------------------------------------------------------------------
+// The real input
+
+function read(relativePath: string): string {
+  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+}
+
+/** The `E-` ids in the last cell of the FIDELITY.md mechanics rows. */
+function fidelityRowIds(text: string): Set<string> {
+  const ids = new Set<string>();
+  for (const line of text.split("\n")) {
+    const match = /\|\s*(E-\d{2,3})\s*\|\s*$/.exec(line);
+    if (match?.[1] !== undefined) ids.add(match[1]);
+  }
+  return ids;
+}
+
+/** The ids the port's `perform` calls name, per file. */
+function performRequests(
+  files: readonly { readonly path: string; readonly source: string }[],
+): PerformRequest[] {
+  const found: PerformRequest[] = [];
+  for (const { path, source } of files) {
+    for (const match of source.matchAll(/\bperform\([^,()]*,\s*"(\w+)"/g)) {
+      if (match[1] !== undefined) found.push({ file: path, id: match[1] });
+    }
+  }
+  return found;
+}
+
+const keys = (table: object): Set<string> => new Set(Object.keys(table));
+
+function realTables(): PortTables {
+  return {
+    conditions: new Set([
+      ...Object.keys(COMBAT_CONDITIONS),
+      ...Object.keys(ROUTE_CONDITIONS),
+    ]),
+    configurations: keys(CONFIGURATIONS),
+    behaviours: keys(BEHAVIOURS),
+    responses: keys(RESPONSES),
+    handlerSets: keys(HANDLER_SETS),
+    templates: keys(TEMPLATES),
+    helpers: new Set([...Object.keys(HELPERS), ...Object.keys(CORE_PORTS)]),
+  };
+}
+
+/** Every registered tree-level function by identity, with its Oolite name. */
+function realFunctionNames(): Map<unknown, string> {
+  const names = new Map<unknown, string>();
+  for (const table of [
+    COMBAT_CONDITIONS,
+    ROUTE_CONDITIONS,
+    CONFIGURATIONS,
+    BEHAVIOURS,
+  ]) {
+    for (const [name, fn] of Object.entries(table)) names.set(fn, name);
+  }
+  return names;
+}
+
+function realInput(): ReachInput {
+  const portFiles = listFilesUnder(PORT_DIR)
+    .filter((path) => path.endsWith(".ts"))
+    .map((path) => ({ path, source: withoutComments(read(path)) }));
+  return {
+    manifest: AiManifestSchema.parse(JSON.parse(read(MANIFEST_PATH))),
+    tables: realTables(),
+    routed: new Set(BEHAVIOUR_ROUTES.keys()),
+    behaviourCuts: BEHAVIOUR_CUTS,
+    portSource: portFiles.map((file) => file.source).join("\n"),
+    requested: performRequests(portFiles),
+    fidelityRows: fidelityRowIds(read(FIDELITY_PATH)),
+    trees: PRIORITY_TABLES.trees,
+    functionNames: realFunctionNames(),
+    responseCuts: Object.keys(RESPONSE_CUTS),
+  };
+}
+
+const REAL = realInput();
+
+const isFidelityViolation = (violation: string): boolean =>
+  violation.includes("FIDELITY row");
+
+describe("AI-13: the trader and escort reach is ported or a recorded cut", () => {
+  it("checks a real manifest, real tables and real trees (vacuity floor)", () => {
+    const trader = Object.values(REAL.manifest.functions).filter((entry) =>
+      entry.roles.includes("trader"),
+    );
+    const ported = Object.values(REAL.manifest.functions).filter(
+      (entry) => entry.status === "port",
+    );
+    expect(trader.length).toBeGreaterThan(100);
+    expect(ported.length).toBeGreaterThan(100);
+    expect(REAL.requested.length).toBeGreaterThan(10);
+    expect(REAL.routed.size).toBeGreaterThan(10);
+    expect(treeFunctions(REAL.trees["trader"] ?? []).length).toBeGreaterThan(
+      30,
+    );
+    expect(treeFunctions(REAL.trees["escort"] ?? []).length).toBeGreaterThan(
+      10,
+    );
+    expect(REAL.fidelityRows.size).toBeGreaterThan(100);
+  });
+
+  it("finds every port entry in its table, every requested id routed and every tree function registered", () => {
+    expect(
+      reachabilityViolations(REAL).filter(
+        (violation) => !isFidelityViolation(violation),
+      ),
+    ).toEqual([]);
+  });
+
+  it("points every recorded cut at a FIDELITY row that exists", () => {
+    const cuts = [
+      ...Object.values(REAL.manifest.functions),
+      ...Object.values(REAL.manifest.engineCalls),
+    ].filter((entry) => entry.status === "cut");
+
+    expect(cuts.length).toBeGreaterThan(20);
+    expect(reachabilityViolations(REAL).filter(isFidelityViolation)).toEqual(
+      [],
+    );
+  });
+});
+
+describe("each reachability rule fails on a synthetic input", () => {
+  const withFunction = (
+    name: string,
+    entry: AiManifest["functions"][string],
+  ): ReachInput => ({
+    ...REAL,
+    manifest: {
+      ...REAL.manifest,
+      functions: { ...REAL.manifest.functions, [name]: entry },
+    },
+  });
+
+  it("fails when a ported behaviour leaves BEHAVIOURS, naming it", () => {
+    const behaviours = keys(BEHAVIOURS);
+    behaviours.delete("behaviourFleeCombat");
+    const input: ReachInput = {
+      ...REAL,
+      tables: { ...REAL.tables, behaviours },
+    };
+
+    expect(reachabilityViolations(input)).toContain(
+      "functions.behaviourFleeCombat (behaviour): port but in no port table",
+    );
+  });
+
+  it("fails when a trader entry is deferred to 23.1", () => {
+    const flee = REAL.manifest.functions["behaviourFleeCombat"];
+    if (flee === undefined) throw new Error("no behaviourFleeCombat entry");
+
+    const violations = reachabilityViolations(
+      withFunction("behaviourFleeCombat", {
+        ...flee,
+        status: "deferred-23.1",
+      }),
+    );
+
+    expect(violations).toContain(
+      "functions.behaviourFleeCombat: deferred-23.1 but reached by trader, escort, pirate, pirateFighter, pirateFreighter, pirateInterceptor",
+    );
+  });
+
+  it("fails when a pirate-only entry is marked port", () => {
+    const rob = REAL.manifest.functions["behaviourRobTarget"];
+    if (rob === undefined) throw new Error("no behaviourRobTarget entry");
+
+    expect(
+      reachabilityViolations(
+        withFunction("behaviourRobTarget", { ...rob, status: "port" }),
+      ),
+    ).toContain(
+      "functions.behaviourRobTarget: port but reached by no Phase 23 role",
+    );
+  });
+
+  it("fails when a requested behaviour id loses its route", () => {
+    const routed = new Set(REAL.routed);
+    routed.delete("FORMATION_FORM_UP");
+
+    const violations = reachabilityViolations({ ...REAL, routed });
+
+    expect(violations).toContain(
+      "engineCalls.performEscort requests FORMATION_FORM_UP, which has no route in BEHAVIOUR_ROUTES and is no recorded cut",
+    );
+    expect(
+      violations.some((v) =>
+        v.endsWith(
+          "performs FORMATION_FORM_UP, which has no route in BEHAVIOUR_ROUTES and is no recorded cut",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("passes an unrouted id that is a recorded cut with an existing row, and fails one whose row is missing", () => {
+    const routed = new Set(REAL.routed);
+    routed.delete("FACE_DESTINATION");
+
+    const cut = reachabilityViolations({
+      ...REAL,
+      routed,
+      behaviourCuts: { FACE_DESTINATION: "E-194" },
+    });
+    const missing = reachabilityViolations({
+      ...REAL,
+      routed,
+      behaviourCuts: { FACE_DESTINATION: "E-999" },
+    });
+
+    expect(cut.filter((v) => v.includes("FACE_DESTINATION"))).toEqual([]);
+    expect(missing).toContain(
+      "engineCalls.performFaceDestination requests FACE_DESTINATION, which is cut with FIDELITY row E-999, which does not exist",
+    );
+  });
+
+  it("fails when the port performs an id with no route", () => {
+    const violations = reachabilityViolations({
+      ...REAL,
+      requested: [
+        { file: "src/sim/ai/priority/synthetic.ts", id: "TRACK_TARGET" },
+      ],
+    });
+
+    expect(violations).toContain(
+      "src/sim/ai/priority/synthetic.ts performs TRACK_TARGET, which has no route in BEHAVIOUR_ROUTES and is no recorded cut",
+    );
+  });
+
+  it("fails when a port engine call has no call in the port's source", () => {
+    expect(
+      reachabilityViolations({
+        ...REAL,
+        portSource: REAL.portSource.replaceAll("ctx.ctl.offerToEscort(", ""),
+      }),
+    ).toContain(
+      "engineCalls.offerToEscort: port but the port's source makes no such call",
+    );
+  });
+
+  it("fails when a cut names no FIDELITY row or a row that does not exist", () => {
+    const sunskim = REAL.manifest.functions["behaviourSunskim"];
+    if (sunskim?.status !== "cut")
+      throw new Error("behaviourSunskim is not cut");
+    const bare: typeof sunskim = { ...sunskim };
+    delete bare.fidelity;
+
+    const none = reachabilityViolations(withFunction("behaviourSunskim", bare));
+    const unknown = reachabilityViolations(
+      withFunction("behaviourSunskim", { ...bare, fidelity: "E-999" }),
+    );
+
+    expect(none).toContain(
+      "functions.behaviourSunskim: cut with no FIDELITY row",
+    );
+    expect(unknown).toContain(
+      "functions.behaviourSunskim: cut with FIDELITY row E-999, which does not exist",
+    );
+  });
+
+  it("fails when a tree uses a function no table registers, or one deferred to 23.1", () => {
+    const behaviourStray = (): void => undefined;
+    const behaviourRob = (): void => undefined;
+    const names = new Map(REAL.functionNames);
+    names.set(behaviourRob, "behaviourRobTarget");
+
+    const violations = reachabilityViolations({
+      ...REAL,
+      functionNames: names,
+      trees: {
+        synthetic: [{ behaviour: behaviourStray }, { behaviour: behaviourRob }],
+      },
+    });
+
+    expect(violations).toContain(
+      "tree synthetic uses behaviourStray, which no port table registers",
+    );
+    expect(violations).toContain(
+      "tree synthetic uses behaviourRobTarget, whose manifest entry is deferred-23.1",
+    );
+  });
+
+  it("fails when RESPONSE_CUTS names a response the manifest calls port", () => {
+    expect(
+      reachabilityViolations({
+        ...REAL,
+        responseCuts: [...REAL.responseCuts, "standard_shipBeingAttacked"],
+      }),
+    ).toContain(
+      "functions.responseComponent_standard_shipBeingAttacked: port, but RESPONSE_CUTS records it as doing nothing",
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// D-18: producer labels
+
+/** A source file, comment-stripped by the caller. */
+interface SourceFile {
+  readonly path: string;
+  readonly source: string;
+}
+
+/** Characters with a meaning in a regular expression, escaped. */
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * The files that produce `event`: those that post an inbound event by its
+ * Wegolite name (`name: "<name>"`) or make the outbound call (`<key>(`).
+ */
+function producersOf(
+  key: string,
+  event: ManifestEvent,
+  files: readonly SourceFile[],
+): string[] {
+  let pattern: RegExp;
+  if (event.direction === "outbound") {
+    pattern = new RegExp(`\\b${escaped(key)}\\s*\\(`);
+  } else if (event.wegoliteName === null) {
+    return [];
+  } else {
+    pattern = new RegExp(`\\bname:\\s*"${escaped(event.wegoliteName)}"`);
+  }
+  return files
+    .filter((file) => pattern.test(file.source))
+    .map((file) => file.path)
+    .sort();
+}
+
+/** Every event whose label differs from the files that produce it today. */
+function producerViolations(
+  events: AiManifest["events"],
+  files: readonly SourceFile[],
+): string[] {
+  const found: string[] = [];
+  for (const [key, event] of Object.entries(events)) {
+    const actual = producersOf(key, event, files);
+    const declared =
+      event.producer === "none" ? [] : [...event.producer].sort();
+    if (declared.length === 0 && actual.length > 0) {
+      found.push(
+        `events.${key}: produced by ${actual.join(", ")} while the manifest says none (owner: ${event.owner})`,
+      );
+    } else if (declared.join("\n") !== actual.join("\n")) {
+      found.push(
+        `events.${key}: the manifest names ${declared.join(", ")} but ${actual.length === 0 ? "nothing" : actual.join(", ")} produces it`,
+      );
+    }
+  }
+  return found;
+}
+
+const SRC_FILES: readonly SourceFile[] = listSrcFiles().map((path) => ({
+  path,
+  source: withoutComments(read(path)),
+}));
+
+describe("D-18: every event names its real producer", () => {
+  it("scans a real src tree and finds a producer already labelled (vacuity floor)", () => {
+    expect(SRC_FILES.length).toBeGreaterThan(100);
+    const shipKilledOther = REAL.manifest.events["shipKilledOther"];
+    if (shipKilledOther === undefined) throw new Error("no shipKilledOther");
+    expect(producersOf("shipKilledOther", shipKilledOther, SRC_FILES)).toEqual([
+      "src/sim/world/kill.ts",
+    ]);
+  });
+
+  it("labels every event with the src files that produce it today", () => {
+    expect(producerViolations(REAL.manifest.events, SRC_FILES)).toEqual([]);
+  });
+
+  const posting = (name: string): SourceFile => ({
+    path: "src/sim/world/synthetic.ts",
+    source: withoutComments(
+      `postAiEvent(world, { to: id, name: "${name}" });\n`,
+    ),
+  });
+  const noneOf = (key: string): AiManifest["events"] => {
+    const event = REAL.manifest.events[key];
+    if (event === undefined) throw new Error(`no ${key} event`);
+    return { [key]: { ...event, producer: "none" } };
+  };
+
+  it.each(["offenceCommittedNearby", "shipLaunchedEscapePod"])(
+    "fails when src posts %s while the manifest says none",
+    (key) => {
+      const owner = REAL.manifest.events[key]?.owner ?? "";
+
+      expect(producerViolations(noneOf(key), [posting(key)])).toEqual([
+        `events.${key}: produced by src/sim/world/synthetic.ts while the manifest says none (owner: ${owner})`,
+      ]);
+    },
+  );
+
+  it("fails when src calls patrolReportIn while the manifest says none", () => {
+    const caller: SourceFile = {
+      path: "src/sim/ai/priority/synthetic.ts",
+      source: withoutComments("ctx.ctl.patrolReportIn(ctx.self);\n"),
+    };
+
+    expect(producerViolations(noneOf("patrolReportIn"), [caller])).toEqual([
+      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 25 (police and station AI))",
+    ]);
+  });
+
+  it("does not count a comment that names the event", () => {
+    const comment: SourceFile = {
+      path: "src/sim/world/synthetic.ts",
+      source: withoutComments(
+        '// postAiEvent(world, { to: id, name: "offenceCommittedNearby" });\n',
+      ),
+    };
+
+    expect(
+      producerViolations(noneOf("offenceCommittedNearby"), [comment]),
+    ).toEqual([]);
+  });
+
+  it("fails when a labelled producer no longer produces the event", () => {
+    const event = REAL.manifest.events["shipKilledOther"];
+    if (event === undefined) throw new Error("no shipKilledOther event");
+
+    expect(
+      producerViolations(
+        { shipKilledOther: { ...event, producer: ["src/sim/world/kill.ts"] } },
+        [],
+      ),
+    ).toEqual([
+      "events.shipKilledOther: the manifest names src/sim/world/kill.ts but nothing produces it",
+    ]);
+  });
+});

@@ -363,9 +363,12 @@
     },
     "dockEscorts": {
       "count": 1,
+      "fidelity": "E-265",
       "functions": [
         "behaviourDockWithStation"
       ],
+      "owner": "D-01 docking stand-in (plans 23-17 and 23-20)",
+      "reason": "the D-01 docking stand-in replaces escort release on docking clearance: behaviourDockWithStation's dockEscorts call is not made, and escorts keep formation until their mother is retired, then dock themselves (escortCheckMother, plan 23-20)",
       "resultUsed": false,
       "roles": [
         "trader",
@@ -375,10 +378,11 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "cut"
     },
     "dumpCargo": {
       "count": 1,
+      "fidelity": "E-325",
       "functions": [
         "behaviourPayOffPirates"
       ],
@@ -392,6 +396,7 @@
     },
     "enterWormhole": {
       "count": 4,
+      "fidelity": "E-327",
       "functions": [
         "responseComponent_standard_playerWillEnterWitchspace",
         "responseComponent_trackPlayer_playerWillEnterWitchspace"
@@ -429,6 +434,7 @@
     },
     "explode": {
       "count": 1,
+      "fidelity": "E-320",
       "functions": [
         "responseComponent_standard_shipLaunchedEscapePod"
       ],
@@ -464,6 +470,7 @@
     },
     "fireECM": {
       "count": 1,
+      "fidelity": "E-194",
       "functions": [
         "fireECM"
       ],
@@ -779,7 +786,9 @@
         "responseComponent_standard_approachingPlanetSurface"
       ],
       "owner": "plan 23-19 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -830,7 +839,9 @@
         "responseComponent_standard_commsMessageReceived"
       ],
       "owner": "plan 23-15 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/comms.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -847,7 +858,9 @@
         "responseComponent_standard_distressMessageReceived"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -864,7 +877,9 @@
         "responseComponent_standard_escortAccepted"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -880,7 +895,8 @@
       "handlers": [
         "responseComponent_escort_escortDock"
       ],
-      "owner": "plan 23-20 (Phase 23): behaviourDockWithStation calls dockEscorts (D-01 stand-in)",
+      "note": "Oolite posts escortDock to each escort when its mother is cleared to dock (dockEscorts, ShipEntity.m:12130); Wegolite's escorts keep formation until the mother is retired, then dock themselves (escortCheckMother, plan 23-20); the handler is ported and reached only by injection",
+      "owner": "none in v2.4: the D-01 docking stand-in replaces escort release on docking clearance (the dockEscorts call is cut, FIDELITY E-265)",
       "producer": "none",
       "roles": [
         "escort"
@@ -894,7 +910,9 @@
         "responseComponent_standard_helpRequestReceived"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -983,7 +1001,9 @@
         "responseComponent_standard_shipAcceptedEscort"
       ],
       "owner": "plan 23-35 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1022,7 +1042,9 @@
         "responseComponent_standard_shipAttackedOther"
       ],
       "owner": "plan 23-21 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1056,7 +1078,9 @@
         "responseComponent_standard_shipAttackerDistracted"
       ],
       "owner": "plan 23-06 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/control-impl.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1073,7 +1097,9 @@
         "responseComponent_standard_shipBeingAttacked"
       ],
       "owner": "plan 23-21 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1090,7 +1116,9 @@
         "responseComponent_standard_shipBeingAttackedUnsuccessfully"
       ],
       "owner": "plan 23-21 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1160,7 +1188,9 @@
         "responseComponent_standard_shipLaunchedFromStation"
       ],
       "owner": "plan 23-18 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1205,9 +1235,10 @@
         "responseComponent_expectWitchspace_shipTargetLost",
         "responseComponent_standard_shipTargetLost"
       ],
-      "owner": "plans 23-05 and 23-06 (Phase 23)",
+      "owner": "plans 23-05, 23-06 and 23-35 (Phase 23)",
       "producer": [
         "src/sim/npc/target.ts",
+        "src/sim/world/control-impl.ts",
         "src/sim/world/kill.ts"
       ],
       "roles": [
@@ -1225,7 +1256,8 @@
       "handlers": [
         "responseComponent_standard_shipWillEnterWormhole"
       ],
-      "owner": "plan 23-19 (Phase 23)",
+      "note": "Oolite posts it to the ship a wormhole sucks in (WormholeEntity.m:298); in Wegolite that ship has already left through retireShip, so the event would reach no one and is not posted (departure.ts suckIn)",
+      "owner": "none in v2.4: the D-02 witchspace exit stand-in (plan 23-19)",
       "producer": "none",
       "roles": [
         "trader",
@@ -1243,7 +1275,9 @@
         "responseComponent_standard_shipWitchspaceBlocked"
       ],
       "owner": "plan 23-19 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1277,7 +1311,9 @@
         "responseComponent_standard_wormholeSuggested"
       ],
       "owner": "plan 23-19 (Phase 23)",
-      "producer": "none",
+      "producer": [
+        "src/sim/world/departure.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1659,6 +1695,7 @@
       "engineCalls": [
         "performFlyToRangeFromDestination"
       ],
+      "fidelity": "E-321",
       "kind": "behaviour",
       "lines": [
         3705,
@@ -2188,6 +2225,7 @@
     },
     "conditionInInterstellarSpace": {
       "engineCalls": [],
+      "fidelity": "E-323",
       "kind": "condition",
       "lines": [
         1919,
@@ -2359,6 +2397,7 @@
     },
     "conditionReadyToSunskim": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1957,
@@ -2541,6 +2580,7 @@
       "engineCalls": [
         "hasEquipmentProviding"
       ],
+      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1998,
@@ -2587,6 +2627,7 @@
     },
     "conditionWormholeNearby": {
       "engineCalls": [],
+      "fidelity": "E-322",
       "kind": "condition",
       "lines": [
         2009,
@@ -2886,6 +2927,7 @@
     },
     "configurationSetDestinationToNearestWormhole": {
       "engineCalls": [],
+      "fidelity": "E-322",
       "kind": "configuration",
       "lines": [
         4532,
@@ -2948,6 +2990,7 @@
     },
     "configurationSetDestinationToSunskimEnd": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4648,
@@ -2965,6 +3008,7 @@
     },
     "configurationSetDestinationToSunskimStart": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4662,
@@ -3131,6 +3175,7 @@
       "engineCalls": [
         "fireECM"
       ],
+      "fidelity": "E-194",
       "kind": "helper",
       "lines": [
         416,
@@ -3192,7 +3237,9 @@
         446,
         449
       ],
+      "owner": "Phase 23.1 (pirate interceptor)",
       "place": "member",
+      "reason": "read only by configurationSetWaypoint (:4695), which only the pirate interceptor's tree reaches (deferred-23.1); the trader and escort scripts never read a waypoint generator",
       "roles": [
         "trader",
         "escort",
@@ -3201,7 +3248,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "unreached"
     },
     "hostileStation": {
       "engineCalls": [],
@@ -3512,7 +3559,9 @@
         6143,
         6163
       ],
+      "owner": "the assassin AI (not in v2.4)",
       "place": "prototype",
+      "reason": "only the witchspace-pursuit branch of responsesAddStandard installs it (:4917-4921), behind oolite_flag_witchspacePursuit, which only the assassin AI sets (oolite-assassinAI.js:48); no trader or escort sets the flag",
       "roles": [
         "trader",
         "escort",
@@ -3521,10 +3570,11 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "unreached"
     },
     "responseComponent_scooping_shipAchievedDesiredRange": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6166,
@@ -3542,6 +3592,7 @@
     },
     "responseComponent_scooping_shipScoopedFuel": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6172,
@@ -3601,6 +3652,7 @@
         "clearDefenseTargets",
         "performFlee"
       ],
+      "fidelity": "E-324",
       "kind": "response",
       "lines": [
         5013,
@@ -3721,6 +3773,7 @@
       "engineCalls": [
         "enterWormhole"
       ],
+      "fidelity": "E-327",
       "kind": "response",
       "lines": [
         5179,
@@ -3801,6 +3854,7 @@
         "hasEquipmentProviding",
         "requestHelpFromGroup"
       ],
+      "fidelity": "E-194",
       "kind": "response",
       "lines": [
         5250,
@@ -3885,6 +3939,7 @@
       "engineCalls": [
         "removeDefenseTarget"
       ],
+      "fidelity": "E-194",
       "kind": "response",
       "lines": [
         5531,
@@ -3925,6 +3980,7 @@
       "engineCalls": [
         "explode"
       ],
+      "fidelity": "E-320",
       "kind": "response",
       "lines": [
         5579,
@@ -4059,6 +4115,7 @@
       "engineCalls": [
         "enterWormhole"
       ],
+      "fidelity": "E-327",
       "kind": "response",
       "lines": [
         6181,
@@ -4110,6 +4167,7 @@
     },
     "responsesAddScooping": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         4942,
@@ -4222,7 +4280,9 @@
         584,
         587
       ],
+      "owner": "none (OXP interface)",
       "place": "member",
+      "reason": "no Oolite script calls it (only an expansion pack's AI could set a generator; no OXP support)",
       "roles": [
         "trader",
         "escort",
@@ -4231,7 +4291,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "unreached"
     },
     "setWitchspaceRouteTo": {
       "engineCalls": [],
