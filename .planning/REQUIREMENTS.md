@@ -17,7 +17,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 
 - [x] **WORLD-08**: Each system is populated with traders, pirates (independents and packs), police and light bounty hunters at Oolite's rates for its government, economy, tech level and neighbours (`oolite-populator.js`), matching recorded oracle fixtures of Oolite's own script. *(Narrowed: scavengers, shuttles, medium and heavy hunters deferred.)*
 - [ ] **WORLD-19**: The system is repopulated every 20 s by Oolite's rates (witchpoint arrivals, station launches), deterministically and bounded by a populator ceiling and entity-cap rule set from measured data.
-- [ ] **WORLD-09**: NPC ships launch from the main station and leave the system (dock at the station, jump out, land on the planet) through a simplified stand-in with one seam for a later faithful port; a departing ship never explodes, drops cargo or credits a kill. *(Recorded divergence from Oolite's station queue and NPC docking. "At the witchpoint" dropped by owner decision D-02 of Phase 23, 2026-12-01: ships jump out where the ported AI decides.)*
+- [x] **WORLD-09**: NPC ships launch from the main station and leave the system (dock at the station, jump out, land on the planet) through a simplified stand-in with one seam for a later faithful port; a departing ship never explodes, drops cargo or credits a kill. *(Recorded divergence from Oolite's station queue and NPC docking. "At the witchpoint" dropped by owner decision D-02 of Phase 23, 2026-12-01: ships jump out where the ported AI decides.)*
 - [x] **WORLD-20**: Each system's main station is the type Oolite builds from its `planetinfo.plist` `station` key (Coriolis, Dodecahedron, Icosahedron), with the measured model, mass, collision radius, dock port and launch view of that type; every Coriolis system stays byte-identical. *(Added 2026-11-26, owner request; Phase 22.1.)*
 - [x] **WORLD-21**: The system's main station is a body in the collision stage: NPC ships, pods and plates collide with it as in Oolite (octree against octree with its hull and subentities, the station as prime whenever it is in a pair, the docking-corridor exemption, no damage to the station, never moved, no kill credit), a contact found through a subentity is answered from both sides as in Oolite, and a failed station hull load is retried. *(Added 2026-11-28, owner decisions D-01 and D-03; Phase 22.2.)*
 - [x] **QUAL-09**: A full anarchy population with combat stays within the draw-call budget; a render spike measures it before the populator ships, and any budget raise is an owner decision.
@@ -38,12 +38,12 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 
 ### NPC AI
 
-- [ ] **AI-02**: Oolite's priority-AI framework (conditions, configurations, behaviours, reconsider timing, event handlers, groups, escorts, comms) is hand-ported to TypeScript as plain hashable data, and ported decisions, draws and wake times match traces recorded from the original JavaScript through the dev-only harness.
-- [ ] **AI-03**: Traders and escorts behave per Oolite's role AIs: fly their route, flee when losing, call for help, dock or jump out.
+- [x] **AI-02**: Oolite's priority-AI framework (conditions, configurations, behaviours, reconsider timing, event handlers, groups, escorts, comms) is hand-ported to TypeScript as plain hashable data, and ported decisions, draws and wake times match traces recorded from the original JavaScript through the dev-only harness.
+- [x] **AI-03**: Traders and escorts behave per Oolite's role AIs: fly their route, flee when losing, call for help, dock or jump out.
 - [ ] **AI-04**: Pirates (all four in-scope variants) pick victims by Oolite's odds rule, attack, demand cargo, collect loot and break off per Oolite's role AIs; light bounty hunters hunt offenders.
 - [ ] **AI-05**: Police attack offenders and fugitives by legal status and government; the main station acts as an authority (alert level, marks offenders seen nearby and ships that hit it, launches police). *(Narrowed: station defence ships and the full `oolite-stationAI.js` deferred.)*
 - [ ] **CBT-19**: NPC ships fire their lasers (fore and aft) at the player and at each other under their own AI in ordinary play. *(Lasers only: missiles are forced to zero at spawn behind a tripwire guard, todo `2026-11-25-missiles-and-ecm`.)*
-- [ ] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
+- [x] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
 - [ ] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
 - [ ] **AI-12**: NPC ships collect cargo pods (collect and tractored behaviours). *(Narrowed: mining and land-on-planet steering deferred.)*
 - [x] **AI-15**: The NPC proximity alert pass tests a pair (ship-ship, ship-station, ship-player, ship-buoy) only when Oolite's collision chain (`filterSortedLists`) puts both bodies in one z chain, not only the pairs that include a buoy. *(Added 2026-11-28, folded todo; Phase 22.2.)*
@@ -116,11 +116,11 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | WORLD-26 | Phase 22.3 | Complete |
 | WORLD-27 | Phase 22.3 | Complete |
 | WORLD-28 | Phase 22.3 | Complete |
-| AI-02 | Phase 23 | Pending |
-| AI-03 | Phase 23 | Pending |
+| AI-02 | Phase 23 | Complete |
+| AI-03 | Phase 23 | Complete |
 | CBT-19 | Phase 23.1 | Pending |
-| CBT-20 | Phase 23 | Pending |
-| WORLD-09 | Phase 23 | Pending |
+| CBT-20 | Phase 23 | Complete |
+| WORLD-09 | Phase 23 | Complete |
 | CBT-11 | Phase 24 | Pending |
 | LAW-06 | Phase 24 | Pending |
 | AI-12 | Phase 24 | Pending |
