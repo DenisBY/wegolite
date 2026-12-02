@@ -13,7 +13,6 @@
 
 import { expect, test } from "@playwright/test";
 
-import { MAX_MESSAGE_CHARS } from "../../src/render/hud/format.js";
 import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
@@ -36,6 +35,7 @@ interface HudFrame {
     compass: { target: string; forward: boolean };
     aegis: string;
     message: string;
+    messageRows: string[];
     bounds: Record<string, readonly [number, number, number, number]>;
   };
 }
@@ -226,7 +226,7 @@ test("the HUD set is the eleven v1 elements and letterboxes on ultrawide", async
   expect(errors).toEqual([]);
 });
 
-test("the message line is one clamped line and expires on flightTime", async ({
+test("the message line is never cut and expires on flightTime", async ({
   page,
 }) => {
   // The queue expires on simulated time, and SwiftShader advances the fixed
@@ -247,9 +247,17 @@ test("the message line is one clamped line and expires on flightTime", async ({
   await launch(page);
 
   const initial = await readHud(page);
+  // Oolite never cuts a message: the queue wraps it into rows (plans 23-13
+  // and 23-31), so the newest row is one of the drawn rows, whole, with no
+  // ellipsis and no line break.
   expect(initial.hud.message.length).toBeGreaterThan(0);
-  expect(initial.hud.message.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+  expect(initial.hud.message).not.toContain("…");
   expect(initial.hud.message).not.toContain("\n");
+  expect(initial.hud.messageRows).toContain(initial.hud.message);
+  for (const row of initial.hud.messageRows) {
+    expect(row).not.toContain("…");
+    expect(row).not.toContain("\n");
+  }
 
   // The app enqueued the launch/compass messages; the queue must drain them on
   // flightTime and leave the line empty, not keep the last string forever.

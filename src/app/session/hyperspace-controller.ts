@@ -151,17 +151,17 @@ export function createHyperspaceController(
       case "blocked":
         // The blocker is named as Oolite's witch-blocked message names it
         // (PlayerEntity.m lines 6550-6553): the system's own main station
-        // (Phase 22.1), the two buoys (Phase 18, D-09) or an NPC ship. Every
-        // line fits MAX_MESSAGE_CHARS (60, owner decisions 2026-11-20): the HUD
-        // clamps a longer line with an ellipsis, which would cut the name. The
-        // station lines are 54 (Coriolis), 58 (Dodecahedron) and 57
-        // (Icosahedron), fixed in STATION_RECORDS and proved by the HUD guard
-        // to equal the witch-blocked prefix plus the compiled station name; the
-        // beacon line is 55, the nav buoy line 53, the ship line 44. Oolite's
-        // own string, "Witchspace jump aborted (too close to [blockerName])."
-        // (descriptions.plist line 503), waits for the HUD word wrap (todo
-        // 2026-11-20-hud-message-word-wrap-like-oolite) and the wording review
-        // with the localisation work (FIDELITY.md, the witch-blocked row).
+        // (Phase 22.1), the two buoys (Phase 18, D-09) or an NPC ship. A line
+        // no longer has to fit one HUD row: the HUD wraps a longer one onto
+        // extra rows as Oolite's `printLongText:` does and never cuts it
+        // (plans 23-13 and 23-31). The station lines are fixed in
+        // STATION_RECORDS, and the controller test proves each equals the
+        // witch-blocked prefix plus the compiled station name. Oolite's own
+        // string, "Witchspace jump aborted (too close to [blockerName])."
+        // (descriptions.plist line 503), with the blocker's real name in place
+        // of "a ship", follows in plan 23-32 (todo
+        // 2026-11-20-hud-message-word-wrap-like-oolite, step 2; FIDELITY.md,
+        // the witch-blocked row).
         //
         // `ctx.core.system` is the ORIGIN at refusal time: the countdown
         // completes where the player is, in the system being left, never in

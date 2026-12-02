@@ -15,8 +15,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
-  MAX_MESSAGE_CHARS,
-  clampMessage,
   formatClock,
   formatFuel,
   formatSpeed,
@@ -65,19 +63,6 @@ describe("formatSpeed and formatFuel", () => {
     expect(formatFuel(70)).toBe("7.0 LY");
     expect(formatFuel(0)).toBe("0.0 LY");
     expect(formatFuel(65)).toBe("6.5 LY");
-  });
-});
-
-describe("clampMessage", () => {
-  it("leaves a short message alone and ellipsises an overflow", () => {
-    expect(clampMessage("abc", 5)).toBe("abc");
-    expect(clampMessage("abcdef", 6)).toBe("abcdef");
-    expect(clampMessage("abcdef", 5)).toBe("abcd…");
-    expect(clampMessage("abcdef", 0)).toBe("");
-    expect(MAX_MESSAGE_CHARS).toBeGreaterThan(0);
-    expect(
-      clampMessage("x".repeat(MAX_MESSAGE_CHARS + 10), MAX_MESSAGE_CHARS),
-    ).toHaveLength(MAX_MESSAGE_CHARS);
   });
 });
 

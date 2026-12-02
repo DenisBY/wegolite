@@ -45,7 +45,6 @@ import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { MAX_SAVE_EPOCH } from "../../../src/persistence/save.js";
-import { MAX_MESSAGE_CHARS } from "../../../src/render/hud/format.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { npcContacts } from "../../../src/sim/world/contacts.js";
@@ -53,6 +52,7 @@ import { createShipField } from "../../../src/sim/world/ship-field.js";
 import { liveEntityCount, spawnEntity } from "../../../src/sim/world/world.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { cutsOf, throughHud } from "../../helpers/hud-message-path.js";
 import { laveFixture } from "../../helpers/lave.js";
 import {
   dockGeometryOf,
@@ -459,12 +459,12 @@ describe("refusalCopy and targetSystem", () => {
     );
   });
 
-  it("names each buoy blocker by its Oolite name within the HUD message line (D-09)", () => {
+  it("names each buoy blocker by its Oolite name, shown whole on the HUD (D-09)", () => {
     const { controller } = harness();
     // Oolite's witch-blocked string names the blocker (`[blocker name]`,
-    // PlayerEntity.m lines 6552-6553); the names are shipdata.plist's. The
-    // beacon line is 55 characters, within the HUD line's budget of 60 (owner
-    // decisions of 2026-11-20), so the HUD never cuts the name.
+    // PlayerEntity.m lines 6552-6553); the names are shipdata.plist's. The HUD
+    // wraps a line wider than its row instead of cutting it (plans 23-13 and
+    // 23-31), so the name always shows whole.
     const nav = controller.refusalCopy("blocked", "navBuoy");
     const beacon = controller.refusalCopy("blocked", "witchpointBeacon");
     expect(nav).toBe("Witchspace jump aborted: too close to Navigation Buoy");
@@ -472,8 +472,8 @@ describe("refusalCopy and targetSystem", () => {
       "Witchspace jump aborted: too close to Witchpoint Beacon",
     );
     expect(beacon).toHaveLength(55);
-    expect(nav.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
-    expect(beacon.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+    expect(cutsOf(nav, throughHud(nav).rows)).toEqual([]);
+    expect(cutsOf(beacon, throughHud(beacon).rows)).toEqual([]);
     expect(controller.refusalCopy("insufficient fuel", "navBuoy")).toBe(
       "Insufficient fuel",
     );
@@ -521,7 +521,7 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
         `Witchspace jump aborted: too close to ${stationSpecOf(kind).name}`,
       );
       expect(line).toHaveLength(length);
-      expect(line.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+      expect(cutsOf(line, throughHud(line).rows)).toEqual([]);
     },
   );
 

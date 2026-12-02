@@ -94,12 +94,12 @@ export interface StationRecord {
    * PlayerEntity.m:6551-6553): the fixed witch-blocked prefix plus the compiled
    * display name (`extras.name`) of `shipKey`.
    *
-   * The three names are typed here, the one place outside the compiled data,
-   * because the HUD message guard (`tests/guards/hud-message-length.test.ts`)
-   * forbids building the line at run time (a dynamic name of any length is the
-   * first consumer of the word wrap). The same guard proves each line equals
-   * the prefix plus the name compiled into `ships-client.json` and fits
-   * `MAX_MESSAGE_CHARS`, so a rename in the content build fails there.
+   * The three names are typed here, the one place outside the compiled data;
+   * the line is no longer bounded by a HUD length clamp, since the HUD wraps a
+   * long message onto extra rows (plans 23-13 and 23-31). The hyperspace
+   * controller test (`tests/app/session/hyperspace-controller.test.ts`)
+   * proves each line equals the prefix plus the name compiled into
+   * `ships-client.json`, so a rename in the content build fails there.
    */
   readonly witchBlockedLine: string;
 }

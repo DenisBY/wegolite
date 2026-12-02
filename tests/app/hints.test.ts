@@ -20,10 +20,10 @@ import {
 } from "../../src/app/hints.js";
 import type { HintContext } from "../../src/app/hints.js";
 import { createBindingMap } from "../../src/input/bindings.js";
-import { MAX_MESSAGE_CHARS } from "../../src/render/hud/format.js";
 import type { HudBars } from "../../src/render/hud/draw.js";
 import { HINT_IDS } from "../../src/settings/schema.js";
 import type { HintId } from "../../src/settings/schema.js";
+import { cutsOf, throughHud } from "../helpers/hud-message-path.js";
 
 const bindings = createBindingMap();
 
@@ -171,9 +171,9 @@ describe("the LT gauge hint (quick task 261118-ioj, D-03 to D-05)", () => {
   const LT = "LT: laser temperature — ease off before it overheats";
   const gauges = (laserTemp: number) => ({ ...CALM_HINT_GAUGES, laserTemp });
 
-  it("has the D-04 text, within the message width", () => {
+  it("has the D-04 text and reaches the HUD whole", () => {
     expect(hintText("laserTemp", bindings)).toBe(LT);
-    expect(LT.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+    expect(cutsOf(LT, throughHud(LT).rows)).toEqual([]);
   });
 
   it("stays quiet below 0.25 and fires once at 0.25, marked seen", () => {
@@ -275,9 +275,9 @@ describe("the other gauge hints (quick task 261118-ioj, D-03 to D-08)", () => {
     const text = NEW_TEXTS.find(([textId]) => textId === id)?.[1] ?? "";
 
     describe(id, () => {
-      it("has the D-04 text, within the message width", () => {
+      it("has the D-04 text and reaches the HUD whole", () => {
         expect(hintText(id, bindings)).toBe(text);
-        expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+        expect(cutsOf(text, throughHud(text).rows)).toEqual([]);
       });
 
       it("stays quiet at calm values and fires once at its threshold", () => {
@@ -357,5 +357,13 @@ describe("the other gauge hints (quick task 261118-ioj, D-03 to D-08)", () => {
     };
     const shown = NEW_TEXTS.map(() => hints.maybeShow(context({ gauges })));
     expect(shown).toEqual(NEW_TEXTS.map(([, text]) => text));
+  });
+});
+
+describe("every hint reaches the HUD whole (plan 23-31)", () => {
+  it.each(HINT_IDS)("%s, with the default bindings", (id) => {
+    const text = hintText(id, bindings);
+    expect(text).not.toBe("");
+    expect(cutsOf(text, throughHud(text).rows)).toEqual([]);
   });
 });
