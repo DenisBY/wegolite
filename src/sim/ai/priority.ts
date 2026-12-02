@@ -15,8 +15,8 @@
  * level reads an imported value only from a module that does not import it
  * back.
  *
- * The tables hold the trader trees and their starts (plan 23-23's `TREES`
- * and `TREE_STARTS`; the escort tree is plan 23-33's), plan 23-11's
+ * The tables hold the trader and escort trees and their starts (plans 23-23
+ * and 23-33, `TREES` and `TREE_STARTS`), plan 23-11's
  * `HANDLER_SETS` with plan 23-22's kill entry spread in, and plan 23-22's
  * `RESPONSES`.
  *
@@ -64,8 +64,8 @@ function composeHandlerSets(): PriorityHandlerSets {
 }
 
 /**
- * The tables the priority module is built over: the trader trees and their
- * starts by tree id (`TREES`, `TREE_STARTS`, plan 23-23,
+ * The tables the priority module is built over: the trader and escort trees
+ * and their starts by tree id (`TREES`, `TREE_STARTS`, plans 23-23 and 23-33,
  * `./priority/trees.ts`), the composed handler sets (`composeHandlerSets`)
  * and the responses `RESPONSES` (plan 23-22, `./priority/responses.ts`).
  */

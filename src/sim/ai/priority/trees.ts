@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader tree and its start (AI-02, AI-03; Phase 23 plan 23-23): Oolite's
- * `oolite-traderAI.js` (pin 7437f22) as frozen data.
+ * The trader and escort trees and their starts (AI-02, AI-03; Phase 23 plans
+ * 23-23 and 23-33): Oolite's `oolite-traderAI.js` and `oolite-escortAI.js`
+ * (pin 7437f22) as frozen data.
  *
  * ## One script, three trees
  *
@@ -46,6 +47,20 @@
  * 4. `oolite_friendlyRoles` (`:62`): a tree constant;
  * 5. `setPriorities(list)` (`:64`), whose first wake is one draw at `:578`.
  *
+ * ## The escort tree (plan 23-33)
+ *
+ * `oolite-escortAI.js` (pin 7437f22) under the tree id `escort`: one list
+ * (`:37-121`) for every escort-script role, and its start (`:31-37`): the
+ * constructor's `playerRoleAssessment` (`oolite-priorityai.js:63`, the same
+ * quirk as the trader's), `setCommunicationsRole("escort")` (`:34`, no
+ * `oolite_personalityMatchesLeader`), the flag
+ * `oolite_flag_scanIgnoresUnpowered` (`:35`, a `TREE_CONSTANTS` entry of
+ * `escort`), then `setPriorities` (`:37`). An escort whose group leader has
+ * started copies the leader's player role without a draw; one whose leader
+ * has not started (no `oolite_intership` yet, `:52`, `:1179`) draws its own
+ * (`:1200`): `playerRoleAssessment` reads the leader through `sharedParam`,
+ * which answers only for a started priority ship (D-23).
+ *
  * The top level reads only the imported port functions and `TEMPLATES`, from
  * modules that never import this one (round-3 R3-M2); the composition root
  * `src/sim/ai/priority.ts` hands `TREES` and `TREE_STARTS` to the engine.
@@ -53,32 +68,47 @@
 
 import {
   behaviourApproachDestination,
+  behaviourDestroyCurrentTarget,
   behaviourDockWithStation,
+  behaviourEnterWitchspace,
+  behaviourEscortMothership,
   behaviourFleeCombat,
   behaviourLeaveVicinityOfDestination,
   behaviourLeaveVicinityOfTarget,
+  behaviourOfferToEscort,
   behaviourPayOffPirates,
+  behaviourRejoinMothership,
   behaviourRepelCurrentTarget,
 } from "./behaviours.js";
 import { communicationPersonalities, setCommunicationsRole } from "./comms.js";
 import {
   conditionInCombat,
+  conditionIsEscorting,
   conditionLosingCombat,
+  conditionMothershipInCombat,
+  conditionMothershipIsAttacking,
+  conditionMothershipUnderAttack,
   conditionPiratesCanBePaidOff,
+  conditionScannerContainsShipNeedingEscort,
   conditionScannerContainsTraderEnemy,
   conditionScannerContainsTraderSmugglerEnemy,
 } from "./conditions-combat.js";
 import {
+  conditionCanWitchspaceOut,
   conditionCargoIsProfitableHere,
   conditionFriendlyStationExists,
   conditionFriendlyStationNearby,
   conditionHostileStationNearby,
   conditionInInterstellarSpace,
+  conditionWitchspaceEntryRequested,
 } from "./conditions-route.js";
 import {
   configurationAcquireCombatTarget,
+  configurationAcquireDefensiveEscortTarget,
+  configurationAcquireOffensiveEscortTarget,
   configurationAcquireScannedTarget,
   configurationCheckScanner,
+  configurationSelectWitchspaceDestination,
   configurationSetDestinationToNearestFriendlyStation,
   configurationSetDestinationToNearestStation,
   configurationSetDestinationToWitchpoint,
@@ -102,6 +132,11 @@ export const TRADER_TREE_IDS = Object.freeze([
 ] as const);
 
 export type TraderTreeId = (typeof TRADER_TREE_IDS)[number];
+
+/** Every tree id this module holds: the trader script's three and the escort script's (plan 23-33). */
+export const TREE_IDS = Object.freeze([...TRADER_TREE_IDS, "escort"] as const);
+
+export type TreeId = (typeof TREE_IDS)[number];
 
 /**
  * The tree the trader script gives a ship of primary role `primaryRole`
@@ -199,13 +234,100 @@ function traderList(cautionScan: PriorityCondition): PriorityList {
 /** The plain list, shared by `trader` and `trader-courier` (the same caution scan, `:40`). */
 const PLAIN_TRADER_LIST = traderList(conditionScannerContainsTraderEnemy);
 
-/** The trader trees by tree id, frozen. */
-export const TREES: Readonly<Record<TraderTreeId, PriorityList>> =
+/**
+ * The escort's priority list (`oolite-escortAI.js:37-121`): the losing and
+ * mothership-combat entries, its own combat, the wormhole and formation
+ * entries, then (no mothership) docking, offering itself as an escort, the
+ * friendly station, a jump out and the witchpoint.
+ */
+const ESCORT_LIST: PriorityList = Object.freeze([
   Object.freeze({
-    trader: PLAIN_TRADER_LIST,
-    "trader-courier": PLAIN_TRADER_LIST,
-    "trader-smuggler": traderList(conditionScannerContainsTraderSmugglerEnemy),
-  });
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    condition: conditionMothershipInCombat,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionMothershipUnderAttack,
+        configuration: configurationAcquireDefensiveEscortTarget,
+        behaviour: behaviourRepelCurrentTarget,
+        reconsider: 5,
+      }),
+      Object.freeze({
+        condition: conditionMothershipIsAttacking,
+        configuration: configurationAcquireOffensiveEscortTarget,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 5,
+      }),
+      Object.freeze({
+        behaviour: behaviourRejoinMothership,
+        reconsider: 5,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    // if we're in combat but mothership isn't, then we need
+    // to finish this fight off and get back to them
+    condition: conditionInCombat,
+    configuration: configurationAcquireCombatTarget,
+    behaviour: behaviourRepelCurrentTarget,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    condition: conditionWitchspaceEntryRequested,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    condition: conditionIsEscorting,
+    behaviour: behaviourEscortMothership,
+    reconsider: 60,
+  }),
+  // Don't have a mothership
+  Object.freeze({
+    condition: conditionFriendlyStationNearby,
+    configuration: configurationSetNearbyFriendlyStationForDocking,
+    behaviour: behaviourDockWithStation,
+    reconsider: 30,
+  }),
+  // And it's not because they just docked either
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsShipNeedingEscort,
+    behaviour: behaviourOfferToEscort,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    condition: conditionFriendlyStationExists,
+    configuration: configurationSetDestinationToNearestFriendlyStation,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+  // No friendly stations and no nearby ships needing escort
+  Object.freeze({
+    condition: conditionCanWitchspaceOut,
+    configuration: configurationSelectWitchspaceDestination,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 20,
+  }),
+  // And we're stuck here, but something to escort will probably
+  // show up at the witchpoint sooner or later
+  Object.freeze({
+    configuration: configurationSetDestinationToWitchpoint,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+]);
+
+/** The trees by tree id, frozen: the trader script's three and the escort's. */
+export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
+  trader: PLAIN_TRADER_LIST,
+  "trader-courier": PLAIN_TRADER_LIST,
+  "trader-smuggler": traderList(conditionScannerContainsTraderSmugglerEnemy),
+  escort: ESCORT_LIST,
+});
 
 /**
  * The comms role the script sets for the tree (`:39`, `:45-48`, `:55-58`):
@@ -231,10 +353,25 @@ function traderStart(tree: TraderTreeId): PriorityTreeStart {
   };
 }
 
-/** The trader trees' starts by tree id, frozen. */
-export const TREE_STARTS: Readonly<Record<TraderTreeId, PriorityTreeStart>> =
+/**
+ * The escort script's `aiStarted` after the constructor
+ * (`oolite-escortAI.js:31-37`): the constructor's assessment with its
+ * undefined return (`oolite-priorityai.js:63`), the `escort` comms role
+ * (`:34`), the flag (`:35`, a tree constant) and the list (`:37`).
+ */
+const escortStart: PriorityTreeStart = (ctx) => {
+  playerRoleAssessment(ctx);
+  setPlayerRoleKnown(ctx.ai, false);
+  setCommunicationsRole(ctx, "escort", null);
+  // `oolite_flag_scanIgnoresUnpowered` (`:35`) is a TREE_CONSTANTS entry of `escort`.
+  setPriorities(ctx, "escort");
+};
+
+/** The starts by tree id, frozen: the trader script's three and the escort's. */
+export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
     trader: traderStart("trader"),
     "trader-courier": traderStart("trader-courier"),
     "trader-smuggler": traderStart("trader-smuggler"),
+    escort: escortStart,
   });
