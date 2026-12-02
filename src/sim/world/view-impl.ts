@@ -147,6 +147,12 @@ const NO_WEAPONS: LaserMounts = Object.freeze({
   starboard: NO_LASER,
 });
 
+/**
+ * The player's `weapon_facings`: cobra3-player authors none, so it is
+ * `VALID_WEAPON_FACINGS` 15 (`ShipEntity.m:298`), every facing.
+ */
+const PLAYER_WEAPON_FACINGS = 15;
+
 /** The role `hasRole:@"thargoid-mothership"` tests (`OOJSShip.m:3887`). */
 const THARGOID_MOTHERSHIP_ROLE = "thargoid-mothership";
 
@@ -536,6 +542,32 @@ export function createWorldView(
         kind: "npc",
         accuracy: accuracy === ACCURACY_UNRESOLVED ? 0 : accuracy,
       },
+    };
+  }
+
+  /**
+   * The player's `ThreatHull` from `NpcStepFacts.playerThreat` and the score
+   * (see `WorldView.threatAssessment`); undefined without the facts. The
+   * player is never fleeing here: Oolite reads its `fleeing_status`
+   * (`OOJSShip.m:3904-3906`), which Wegolite does not keep yet (todo
+   * `2026-12-01-player-fleeing-status-for-the-ai.md`, Phase 23.1).
+   */
+  function playerThreatHull(): ThreatHull | undefined {
+    const threat = facts?.playerThreat;
+    if (threat === undefined) return undefined;
+    return {
+      maxFlightSpeed: threat.maxFlightSpeed,
+      maxEnergy: threat.maxEnergy,
+      missileCapacity: threat.missileCapacity,
+      turretCount: 0,
+      weaponFacings: PLAYER_WEAPON_FACINGS,
+      weapons: threat.weapons,
+      hasEcm: threat.hasEcm,
+      hasFuelInjection: threat.hasFuelInjection,
+      isThargoid: false,
+      isMothership: false,
+      isFleeing: false,
+      pilot: { kind: "player", score: facts?.playerScore ?? 0 },
     };
   }
 
@@ -966,6 +998,10 @@ export function createWorldView(
       return facts?.playerScore ?? 0;
     },
     threatAssessment(id: EntityId, full: boolean): number {
+      if (id === PLAYER_ID) {
+        const hull = playerThreatHull();
+        return hull === undefined ? 0 : shipThreatAssessment(hull, full);
+      }
       const entity = world.store.get(id);
       if (entity !== undefined) {
         return shipThreatAssessment(entityThreatHull(entity), full);

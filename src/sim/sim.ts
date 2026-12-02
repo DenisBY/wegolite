@@ -28,6 +28,8 @@ import {
 import type { FlightAlertCondition } from "./combat/alert.js";
 import { stationContactByOctree } from "./combat/collide.js";
 import { COBRA_MAX_ENERGY } from "./combat/constants.js";
+import { NO_LASER } from "./combat/mounts.js";
+import type { LaserMounts } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import { resolveShots, stepPlayerCombat } from "./combat/step.js";
@@ -41,7 +43,8 @@ import type { FlightState } from "./flight/state.js";
 import { stepFlight } from "./flight/step.js";
 import type { StepOptions } from "./flight/step.js";
 import { massLocked as bodyMassLocked } from "./flight/torus.js";
-import type { NpcStepFacts } from "./npc/stats.js";
+import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
+import { MAX_MISSILES } from "./player/outfitting.js";
 import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
 import { createShipField } from "./world/ship-field.js";
@@ -150,7 +153,12 @@ export function stepSim(
     (player.mode === "launching" || player.mode === "inFlight") &&
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
-    facts = npcStepFactsFor(options, combat, { player, layout, world });
+    facts = npcStepFactsFor(
+      options,
+      combat,
+      { player, layout, world },
+      config,
+    );
     events.push(...stepWorld(world, player, layout, dt, AI_REGISTRY, facts));
     worldStepped = true;
   }
@@ -243,11 +251,19 @@ function playerAlertCondition(
  *   `shipInRoleCategory(player)` runs (`:63`, `:1316-1322`).
  * - `playerScore` (plan 23-34): `combat.standing.kills`, Oolite's
  *   `player.score`; omitted when 0 or without a combat state (the view reads 0).
+ * - `playerThreat` (plan 23-38): the player's hull facts of
+ *   `WorldView.threatAssessment` (`OOJSShip.m:3797-3916`): the top speed
+ *   `config.maxSpeed`, `COBRA_MAX_ENERGY`, the four pylons (`MAX_MISSILES`),
+ *   the fitted lasers (`options.combat.mounts`, every facing empty when
+ *   absent) and the owned `EQ_ECM` and `EQ_FUEL_INJECTION`
+ *   (`options.equipment`). Built only with both a combat state and `config`
+ *   (`stepSim` passes both); the view's player then answers 0 without it.
  */
 export function npcStepFactsFor(
   options: StepOptions | undefined,
   combat: PlayerCombatState | undefined,
   alert?: PlayerAlertInputs,
+  config?: FlightConfig,
 ): NpcStepFacts {
   const flight = options?.npcFlight;
   const masses = options?.hyperspace?.shipMasses;
@@ -263,5 +279,32 @@ export function npcStepFactsFor(
       ? {}
       : { playerAlert: playerAlertCondition(combat, alert) }),
     ...(score === 0 ? {} : { playerScore: score }),
+    ...(combat === undefined || config === undefined
+      ? {}
+      : { playerThreat: playerThreatFacts(options, config) }),
+  };
+}
+
+/** Every facing empty: a step without combat options fits no laser. */
+const NO_MOUNTS: LaserMounts = Object.freeze({
+  fore: NO_LASER,
+  aft: NO_LASER,
+  port: NO_LASER,
+  starboard: NO_LASER,
+});
+
+/** The player's hull facts of the threat assessment (see `npcStepFactsFor`). */
+function playerThreatFacts(
+  options: StepOptions | undefined,
+  config: FlightConfig,
+): PlayerThreatFacts {
+  const equipment = options?.equipment;
+  return {
+    maxFlightSpeed: config.maxSpeed,
+    maxEnergy: COBRA_MAX_ENERGY,
+    missileCapacity: MAX_MISSILES,
+    weapons: options?.combat?.mounts ?? NO_MOUNTS,
+    hasEcm: equipment?.has("EQ_ECM") ?? false,
+    hasFuelInjection: equipment?.has("EQ_FUEL_INJECTION") ?? false,
   };
 }
