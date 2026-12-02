@@ -84,7 +84,10 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   stationAllegiance: true,
   equipment: true,
   fuel: true,
+  hyperspaceMotor: true,
   cargoSpace: true,
+  holdComposition: true,
+  marketCommodity: true,
   systems: true,
   shipInRoleCategory: true,
   roleInCategory: true,
@@ -1114,6 +1117,22 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     expect(view.systems(unset.id)).toEqual({ home: -1, destination: -1 });
     expect(view.fuel(9_999)).toBe(0);
     expect(view.systems(9_999)).toEqual({ home: -1, destination: -1 });
+  });
+
+  it("should report a hyperspace motor from the kind's facts, none for a missing ship or without facts (plan 23-14)", () => {
+    // Arrange: rowSystemFacts gives the adder a motor and test-ship none.
+    const world = createWorld(1);
+    const adder = spawnOk(world, { specKey: "adder" });
+    const plain = spawnOk(world);
+    const view = factsView(world);
+    const bare = createWorldView(world, inFlight(), layout);
+
+    // Act / Assert
+    expect(view.hyperspaceMotor(adder.id)).toBe(true);
+    expect(view.hyperspaceMotor(plain.id)).toBe(false);
+    expect(view.hyperspaceMotor(9_999)).toBe(false);
+    expect(view.hyperspaceMotor(PLAYER_ID)).toBe(false);
+    expect(bare.hyperspaceMotor(adder.id)).toBe(false);
   });
 
   it("should report the hold from the kind's capacity and the ship's cargo", () => {

@@ -836,6 +836,7 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
       portWeapon: "EQ_WEAPON_NONE",
       starboardWeapon: "EQ_WEAPON_NONE",
       maxMissiles: 0,
+      hyperspaceMotor: true,
     };
     const facingsOf = (weaponFacings: number): number =>
       aiShipKindsFrom([{ ...base, weaponFacings }])[0]?.weaponFacings ?? -1;
@@ -886,6 +887,18 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
     expect(kindOf(list, "krait").missileCapacity).toBe(0);
   });
 
+  it("gives each hull Oolite's hasHyperspaceMotor (plan 23-14)", async () => {
+    // shipdata.plist: the gecko (2287), sidewinder (3569) and viper (3846)
+    // templates author hyperspace_motor = no; the anaconda and cobra3
+    // templates author none, Oolite's default YES.
+    const list = await kinds();
+    expect(kindOf(list, "gecko").hyperspaceMotor).toBe(false);
+    expect(kindOf(list, "sidewinder").hyperspaceMotor).toBe(false);
+    expect(kindOf(list, "viper").hyperspaceMotor).toBe(false);
+    expect(kindOf(list, "anaconda").hyperspaceMotor).toBe(true);
+    expect(kindOf(list, "cobra3-trader").hyperspaceMotor).toBe(true);
+  });
+
   it("reads a missile capacity outside its domain as 0, floors a fraction and bounds it by SHIPENTITY_MAX_MISSILES", () => {
     const base = {
       key: "probe",
@@ -898,6 +911,7 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
       portWeapon: "EQ_WEAPON_NONE",
       starboardWeapon: "EQ_WEAPON_NONE",
       maxMissiles: 0,
+      hyperspaceMotor: true,
     };
     const capacityOf = (maxMissiles: number): number =>
       aiShipKindsFrom([{ ...base, maxMissiles }])[0]?.missileCapacity ?? -1;

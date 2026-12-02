@@ -44,8 +44,10 @@ import { SCANNER_MAX_RANGE } from "../flight/torus.js";
 import { axisAngle, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
+import { createRngState, forkSeed } from "../rng.js";
 import { statsFor } from "../npc/stats.js";
 import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
+import { drawPodContents, resolvePodCargoKind } from "./debris.js";
 import type { Entity } from "./entity.js";
 import {
   MAIN_STATION_ID,
@@ -64,6 +66,8 @@ import { buoyPosition, isBuoyDestroyed } from "./statics.js";
 import type {
   BodyView,
   CargoSpaceView,
+  HoldCommodityView,
+  MarketCommodityView,
   ScanFilter,
   ShipSystemsView,
   SharedParamValues,
@@ -942,6 +946,57 @@ export function createWorldView(
         used: entity.cargo,
         available: Math.max(0, capacity - entity.cargo),
       };
+    },
+    holdComposition(id: EntityId): readonly HoldCommodityView[] {
+      const entity = world.store.get(id);
+      const system = facts?.system;
+      if (entity === undefined || entity.cargo <= 0 || system === undefined) {
+        return [];
+      }
+      // D-15: one draw of the whole hold through the goods sampler the pod
+      // release uses, from the stateless "hold" fork (never the "ai" or
+      // "combat" stream, never stored).
+      const pods = drawPodContents(
+        resolvePodCargoKind(entity),
+        createRngState(forkSeed(world.worldSeed, entity.id, "hold")),
+        system.goods,
+        system.market,
+        entity.cargo,
+      );
+      const amounts = new Map<string, number>();
+      for (const pod of pods) {
+        amounts.set(
+          pod.commodity,
+          (amounts.get(pod.commodity) ?? 0) + pod.amount,
+        );
+      }
+      // `cargoListForScripting` (`ShipEntity.m:7235-7267`) lists the market's
+      // goods in order, each with a non-zero quantity in the hold; the first
+      // goods entry of a key takes its sum.
+      const hold: HoldCommodityView[] = [];
+      for (const good of system.goods) {
+        const quantity = amounts.get(good.key);
+        if (quantity === undefined) continue;
+        amounts.delete(good.key);
+        hold.push({ commodity: good.key, quantity });
+      }
+      return hold;
+    },
+    hyperspaceMotor(id: EntityId): boolean {
+      const entity = world.store.get(id);
+      return (
+        entity !== undefined && (shipKindOf(entity)?.hyperspaceMotor ?? false)
+      );
+    },
+    marketCommodity(commodity: string): MarketCommodityView | undefined {
+      const good = facts?.system?.goods.find((g) => g.key === commodity);
+      return good === undefined
+        ? undefined
+        : {
+            priceEconomic: good.priceEconomic,
+            peakExport: good.peakExport,
+            peakImport: good.peakImport,
+          };
     },
     systems(id: EntityId): ShipSystemsView {
       const entity = world.store.get(id);

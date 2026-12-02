@@ -234,6 +234,38 @@ export interface WorldView {
    */
   cargoSpace(id: EntityId): CargoSpaceView;
   /**
+   * `ship.cargoList` as `conditionCargoIsProfitableHere` reads it
+   * (`oolite-priorityai.js:2537`, `ShipEntity.m:7235-7267`), drawn without
+   * stored state (Phase 23 D-15, plan 23-14): Wegolite keeps only a capsule
+   * count (`Entity.cargo`), so a live dynamic entity with `cargo > 0` has its
+   * hold drawn by one `drawPodContents` call over the system facts' goods and
+   * first-generation market, from the stateless "hold" fork of the world seed
+   * and its id, with the kind the pod release resolves. The pods are summed per
+   * commodity and listed in the goods' order, as `cargoListForScripting`
+   * lists the market's goods; a commodity with no pod is not listed. The same
+   * world and id give the same list on every call; the draw takes nothing from
+   * the "ai" or "combat" streams, and the pods a kill releases are drawn
+   * independently (FIDELITY "Trader hold for the AI's profit test", until
+   * Phase 24). Empty, without forking, for `cargo == 0`, any other id, or
+   * without the facts. A fresh array.
+   */
+  holdComposition(id: EntityId): readonly HoldCommodityView[];
+  /**
+   * `ship.hasHyperspaceMotor` (`OOJSShip.m`; `oolite-priorityai.js:1785`,
+   * `:1800`) of a live dynamic entity: its kind's compiled `hyperspace_motor`
+   * from the system facts (plan 23-14). False for any other id and without
+   * the facts.
+   */
+  hyperspaceMotor(id: EntityId): boolean;
+  /**
+   * `system.mainStation.market[commodity]` as `conditionCargoIsProfitableHere`
+   * reads it (`oolite-priorityai.js:2541-2551`): the commodity's
+   * `price_economic`, `peak_export` and `peak_import` from the system facts'
+   * goods. Undefined for a commodity the goods do not list or without the
+   * facts.
+   */
+  marketCommodity(commodity: string): MarketCommodityView | undefined;
+  /**
    * `ship.homeSystem` and `ship.destinationSystem` of a live dynamic entity
    * (-1 unset); both -1 for any other id.
    */
@@ -455,6 +487,23 @@ export interface CargoSpaceView {
   readonly capacity: number;
   readonly used: number;
   readonly available: number;
+}
+
+/** One commodity of a hold as `holdComposition` reports it (`ship.cargoList`). */
+export interface HoldCommodityView {
+  readonly commodity: string;
+  /** The summed amount of the commodity's pods, in its unit. */
+  readonly quantity: number;
+}
+
+/** A commodity's economy facts as `marketCommodity` reports them: a fresh copy. */
+export interface MarketCommodityView {
+  /** Oolite's `price_economic`. */
+  readonly priceEconomic: number;
+  /** Oolite's `peak_export` (0..7). */
+  readonly peakExport: number;
+  /** Oolite's `peak_import` (0..7). */
+  readonly peakImport: number;
 }
 
 /** A ship's home and destination system as `systems` reports them (-1 unset). */

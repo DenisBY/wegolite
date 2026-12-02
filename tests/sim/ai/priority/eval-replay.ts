@@ -65,15 +65,14 @@ export interface IndexedEval {
 }
 
 /**
- * The parameters a replay restores no slot for, because no function of plan
- * 23-12 reads them (their own port plans map them): the witchspace plan, the
- * waypoints and the lurk point; and the synthetic parameters of the core
- * scenarios.
+ * The parameters a replay restores no slot for, because no function of plans
+ * 23-12 and 23-14 reads them (their own port plans map them): the witchspace
+ * entry time (plan 23-16), the waypoints and the lurk point; and the synthetic
+ * parameters of the core scenarios. Plan 23-14 restores the witchspace
+ * destination and wormhole (`restoreEntryState`).
  */
 export const UNREAD_PARAMETERS: readonly string[] = Object.freeze([
   "oolite_witchspaceEntry",
-  "oolite_witchspaceDestination",
-  "oolite_witchspaceWormhole",
   "oolite_waypoint",
   "oolite_waypoints",
   "oolite_waypointRange",
@@ -335,6 +334,11 @@ export interface ReplayOptions {
    * pirate's); default `treeForEntry`.
    */
   readonly tree?: string;
+  /**
+   * Wrap the replay's view (plan 23-14: to record or forbid a read), applied
+   * over the view that records the threat reads.
+   */
+  readonly wrapView?: (view: WorldView) => WorldView;
 }
 
 /**
@@ -380,10 +384,11 @@ export function replayRecorded<T>(
         setPlayerRole(ctx.ai, entry.entry.playerRole);
       }
       components.set(entry.ship, ctx.ai);
-      const view = recordingView(
+      const recording = recordingView(
         fakeView(shaped, entry.tick, components),
         threatReads,
       );
+      const view = options.wrapView?.(recording) ?? recording;
       clearDefenseTargets(ctx.ai);
       for (const id of ownDefense) {
         addDefenseTarget(ctx.ai, id, (other) => view.isValid(other));
@@ -425,7 +430,7 @@ function numberOrNull(value: number): number | null {
   return value === -1 ? null : value;
 }
 
-/** The parameters, `__cache` and `__ltcache` entries of plan 23-12, decoded. */
+/** The parameters, `__cache` and `__ltcache` entries of plans 23-12 and 23-14, decoded. */
 export function oolitePark(ai: AiComponent): OoliteState {
   const position = cachedPosition(ai);
   const ff = readSlot(ai.params, "ff");
@@ -435,6 +440,7 @@ export function oolitePark(ai: AiComponent): OoliteState {
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
     oolite_lastAssist: ref(readEntry(ai, "lastAssist")),
     oolite_scanResultSpecific: ref(readEntry(ai, "scanResultSpecific")),
+    oolite_selectedStation: ref(readSlot(ai.params, "stn") ?? 0),
     oolite_playerFriendlyFireAlready: ff,
     oolite_scanResults: scan,
     oolite_cascadeDetected: cscd,
@@ -442,6 +448,9 @@ export function oolitePark(ai: AiComponent): OoliteState {
       cacheEntry(ai, "conditionInCombat"),
     ),
     "__cache.oolite_oddsAssessment": cachedOdds(ai),
+    "__cache.oolite_friendlyStationExists": flagOrNull(
+      cacheEntry(ai, "friendlyStationExists"),
+    ),
     "__cache.oolite_position":
       position === null ? null : [position.x, position.y, position.z],
     "__ltcache.oolite_cruiseSpeed": numberOrNull(
@@ -452,6 +461,9 @@ export function oolitePark(ai: AiComponent): OoliteState {
     ),
     "__ltcache.oolite_shipInRoleCategory": numberOrNull(
       ltcacheEntry(ai, "shipInRoleCategory"),
+    ),
+    "__ltcache.oolite_conditionCargoIsProfitableHere": flagOrNull(
+      ltcacheEntry(ai, "conditionCargoIsProfitableHere"),
     ),
   };
 }

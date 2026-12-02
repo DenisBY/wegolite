@@ -77,6 +77,7 @@ import {
   type TraceEntry,
 } from "../../../oracles/ai/schema.js";
 import {
+  readSlot,
   setCacheEntry,
   setCachedOdds,
   setCachedPosition,
@@ -189,6 +190,10 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * `groupId` and `ownerId` are the mother's, and `groupLeader` and
  * `groupMembers` answer for that id (`ShipEntity.m:1588-1592`, Wegolite's
  * rule in `src/sim/world/requests.ts`).
+ *
+ * Plan 23-14 (D-15): `holdComposition` is the ship's `cargoList` fact (the
+ * oracle takes the hold as a scenario fact) and `marketCommodity` the main
+ * station's market entry.
  */
 export function fakeView(
   fixture: AiFixture,
@@ -453,6 +458,7 @@ export function fakeView(
     equipment: (id, key: AiEquipmentKey) =>
       ship(id)?.equipment.includes(key) ?? false,
     fuel: (id) => (ship(id)?.fuel ?? 0) * 10,
+    hyperspaceMotor: (id) => ship(id)?.hasHyperspaceMotor ?? false,
     cargoSpace: (id): CargoSpaceView => {
       const f = ship(id);
       if (f === undefined) return { capacity: 0, used: 0, available: 0 };
@@ -461,6 +467,27 @@ export function fakeView(
         used: f.cargoSpaceUsed,
         available: Math.max(0, f.cargoSpaceCapacity - f.cargoSpaceUsed),
       };
+    },
+    // Plan 23-14 (D-15): the hold is the scenario's `cargoList` fact, and the
+    // market the main station's.
+    holdComposition: (id) =>
+      (ship(id)?.cargoList ?? []).map(({ commodity, quantity }) => ({
+        commodity,
+        quantity,
+      })),
+    marketCommodity: (commodity) => {
+      const market = facts.stations.find((s) => s.isMainStation)?.market;
+      const good =
+        market !== undefined && Object.hasOwn(market, commodity)
+          ? market[commodity]
+          : undefined;
+      return good === undefined
+        ? undefined
+        : {
+            priceEconomic: good.price_economic,
+            peakExport: good.peak_export,
+            peakImport: good.peak_import,
+          };
     },
     systems: (id): ShipSystemsView => {
       const f = ship(id);
@@ -742,6 +769,20 @@ function packedNumber(value: AiValue, unset: number): number {
   throw new Error(`restore: no packed number for ${JSON.stringify(value)}`);
 }
 
+/**
+ * A recorded wormhole reference (`{ ref: "wormhole:N" }`) as the non-zero
+ * number N the `ws` slot holds; null as 0 (none). Wegolite's wormhole has no
+ * entity id yet (plan 23-19 decides the encoding); only "held or not" is read.
+ */
+function wormholeRef(value: AiValue): number {
+  if (value === null) return 0;
+  if (typeof value === "object" && "ref" in value) {
+    const match = /^wormhole:(\d+)$/.exec(value.ref);
+    if (match !== null) return Number(match[1]);
+  }
+  throw new Error(`restore: no wormhole for ${JSON.stringify(value)}`);
+}
+
 /** A recorded vector as a `Vec3`; throws for anything else. */
 function vectorOf(name: string, value: AiValue): Vec3 {
   if (typeof value !== "object" || value === null || !("v" in value)) {
@@ -791,6 +832,22 @@ export function restoreEntryState(
         "scan",
         Array.isArray(value) ? value.map((v) => refId(v)) : null,
       );
+      continue;
+    }
+    // Plan 23-14: the witchspace plan's destination and wormhole, packed into
+    // `ws` ([entry tick, destination system, wormhole]; -1, -1 and 0 unset).
+    // `oolite_witchspaceEntry` is plan 23-16's and stays skipped.
+    if (
+      name === "oolite_witchspaceDestination" ||
+      name === "oolite_witchspaceWormhole"
+    ) {
+      const ws = [...(readSlot(params, "ws") ?? [-1, -1, 0])];
+      if (name === "oolite_witchspaceDestination") {
+        ws[1] = packedNumber(value, -1);
+      } else {
+        ws[2] = wormholeRef(value);
+      }
+      writeSlot(params, "ws", ws);
       continue;
     }
     if (name === "oolite_playerFriendlyFireAlready") {

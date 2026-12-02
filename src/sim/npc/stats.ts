@@ -141,6 +141,12 @@ export interface AiShipKind {
   readonly maxCargo: number;
   readonly hasScoop: boolean;
   /**
+   * Oolite's `hasHyperspaceMotor` (`ShipEntity.m`, `hyperspace_motor`,
+   * default YES): the compiled record's `hyperspaceMotor` (plan 23-14; the
+   * witchspace conditions read it).
+   */
+  readonly hyperspaceMotor: boolean;
+  /**
    * Oolite's `weaponFacings` (`ShipEntity.m:2901-2904`): the `weapon_facings`
    * mask, forward 1, aft 2, port 4, starboard 8 (`OOTypes.h:196-206`), always
    * within 0..15 (`ShipEntity.m:298`).
@@ -212,6 +218,7 @@ export interface AiShipKindRecord {
   readonly portWeapon: string;
   readonly starboardWeapon: string;
   readonly maxMissiles: number;
+  readonly hyperspaceMotor: boolean;
 }
 
 /** Oolite's `VALID_WEAPON_FACINGS` (`OOTypes.h:196-206`): the default and the mask. */
@@ -267,6 +274,7 @@ export function aiShipKindsFrom(
             ? Math.floor(record.maxCargo)
             : 0,
         hasScoop: record.hasScoop === true || record.hasScoop === 1,
+        hyperspaceMotor: record.hyperspaceMotor === true,
         weaponFacings: Number.isInteger(record.weaponFacings)
           ? record.weaponFacings & VALID_WEAPON_FACINGS
           : VALID_WEAPON_FACINGS,

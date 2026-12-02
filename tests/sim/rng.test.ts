@@ -203,6 +203,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       repop: 8,
       inj: 9,
       pop: 10,
+      hold: 11,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);
@@ -220,6 +221,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       "repop",
       "inj",
       "pop",
+      "hold",
     ] as const;
     // Codes are appended, never renumbered: the five old codes keep their value.
     expect(RNG_PURPOSE_CODES.world).toBe(1);
@@ -275,6 +277,20 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
     );
     expect(forkSeed(0x2b4e037c, 0, "pop")).toBe(0x80b8a953);
     expect([...ENTITY_RNG_PURPOSES]).not.toContain("pop");
+  });
+
+  it("pins the stateless hold purpose (Phase 23 D-15, code 11) apart from the stored streams", () => {
+    // `hold` is appended: no existing code moves (pop stays 10).
+    expect(RNG_PURPOSE_CODES.pop).toBe(10);
+    expect(RNG_PURPOSE_CODES.hold).toBe(11);
+    const world = worldSeedFor(LAVE_MARKET_SEED, 1);
+    const hold = forkSeed(world, 101, "hold");
+    expect(hold).toBe(mix32(mix32(world, 101), 11));
+    for (const other of ["ai", "combat", "pod", "cargo"] as const) {
+      expect(hold).not.toBe(forkSeed(world, 101, other));
+    }
+    // "hold" is forked per view read and never stored: not an entity purpose.
+    expect([...ENTITY_RNG_PURPOSES]).not.toContain("hold");
   });
 
   it("pins worldSeedFor for the Lave market seed at epochs 0, 1 and 2", () => {

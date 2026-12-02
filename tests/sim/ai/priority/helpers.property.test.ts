@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The engine helpers and the combat and escort conditions are total (Phase
- * 23 plan 23-12, threat T-23-24): over generated worlds (any ships, dead
- * ids in groups, escorts, targets and defense targets, missing groups,
- * stations or not, a player or not) and arbitrary packed params, each one
- * returns its type and never throws, 200 cases per function.
+ * The engine helpers, the combat and escort conditions and the route
+ * conditions are total (Phase 23 plans 23-12 and 23-14, threat T-23-24):
+ * over generated worlds (any ships, dead ids in groups, escorts, targets and
+ * defense targets, missing groups, stations or not, a player or not, a hold,
+ * a route and a motor or not) and arbitrary packed params, each one returns
+ * its type and never throws, 200 cases per function.
  *
  * `oddsAssessment` divides the two sides' assessments as Oolite does
  * (`:1165`), so a target whose side assesses to 0 gives Infinity or NaN, the
@@ -17,6 +18,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { COMBAT_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-combat.js";
+import { ROUTE_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-route.js";
 import { HELPERS } from "../../../../src/sim/ai/priority/helpers.js";
 import {
   PRIORITY_PARAM_KEYS,
@@ -51,6 +53,22 @@ const RUNS = { numRuns: 200 };
 describe("the helpers' and conditions' totality", () => {
   it.each(Object.entries(COMBAT_CONDITIONS))(
     "should answer a boolean and never throw: %s",
+    (_name, condition) => {
+      fc.assert(
+        fc.property(caseArb, (c) => {
+          // Act
+          const result = condition(contextOf(c));
+
+          // Assert
+          expect(typeof result).toBe("boolean");
+        }),
+        RUNS,
+      );
+    },
+  );
+
+  it.each(Object.entries(ROUTE_CONDITIONS))(
+    "should answer a boolean and never throw: %s (plan 23-14)",
     (_name, condition) => {
       fc.assert(
         fc.property(caseArb, (c) => {
@@ -430,7 +448,8 @@ function viewOf(c: Case): WorldView {
     ship,
     scan: () => [],
     mainStation: () => c.bodies.find((b) => b.kind === "station")?.id ?? 0,
-    mainPlanet: () => NO_ENTITY,
+    // Plan 23-14: a buoy stands in for the planet when the case has one.
+    mainPlanet: () => c.bodies.find((b) => b.kind === "buoy")?.id ?? NO_ENTITY,
     sun: () => NO_ENTITY,
     playerStanding: () => ({
       legalStatus: byId(c.playerId)?.bounty ?? 0,
@@ -446,8 +465,8 @@ function viewOf(c: Case): WorldView {
       c.government === null
         ? undefined
         : { systemId: 7, galaxy: 0, government: c.government, economy: 0 },
-    systemsInRange: () => [],
-    distanceToSystem: () => -1,
+    systemsInRange: (range) => (range >= 5 ? [3] : []),
+    distanceToSystem: (id) => (id < 0 ? -1 : id * 1.5),
     routeTo: () => [],
     stationAllegiance: (id) => byId(id)?.allegiance,
     equipment: (id) => (byId(id)?.bounty ?? 0) % 2 === 1,
@@ -456,7 +475,24 @@ function viewOf(c: Case): WorldView {
       const used = byId(id)?.bounty ?? 0;
       return { capacity: 20, used, available: Math.max(0, 20 - used) };
     },
-    systems: () => ({ home: -1, destination: -1 }),
+    holdComposition: (id) => {
+      const bounty = byId(id)?.bounty ?? 0;
+      return bounty === 0
+        ? []
+        : [
+            { commodity: "food", quantity: bounty },
+            { commodity: "unlisted", quantity: 1 },
+          ];
+    },
+    marketCommodity: (commodity) =>
+      commodity === "food"
+        ? { priceEconomic: 0.55, peakExport: c.government ?? 0, peakImport: 3 }
+        : undefined,
+    hyperspaceMotor: (id) => (byId(id)?.bounty ?? 0) % 3 !== 0,
+    systems: (id) => {
+      const bounty = byId(id)?.bounty ?? 0;
+      return { home: (bounty % 9) - 1, destination: (bounty % 10) - 1 };
+    },
     shipInRoleCategory: (id, category) =>
       roleIn(ship(id)?.role ?? "", category),
     roleInCategory: roleIn,
