@@ -115,7 +115,7 @@ export function statsFor(
 }
 
 /**
- * One compiled role category (`src/content/generated/role-categories.json`,
+ * One compiled role category (the content build's role-category table, from
  * Oolite's `role-categories.plist`): `Ship.roleIsInCategory(role, category)`
  * is true exactly when `roles` lists `role` (`OOJSShip.m`,
  * `ShipStaticRoleIsInCategory`).
@@ -126,7 +126,7 @@ export interface AiRoleCategory {
 }
 
 /**
- * What the AI reads of one ship kind's compiled record (`ships-npc.json`):
+ * What the AI reads of one ship kind's compiled NPC record (the lazy NPC catalogue):
  * `maxCargo` is Oolite's `max_cargo` (`cargoSpaceCapacity`), `hasScoop` its
  * `has_scoop`, which fits `EQ_FUEL_SCOOPS` (and so provides
  * `EQ_CARGO_SCOOPS`, `equipment.plist`).
