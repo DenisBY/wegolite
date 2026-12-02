@@ -1,10 +1,10 @@
 ---
 phase: 23
-round: 5
-scope: "round 5: round-4 fix diff 494725ac..40f5202a; rounds 1-4 kept below"
+round: 6
+scope: "round 6: round-5 fix diff b8fc1ec1..0e4279f9; rounds 1-5 kept below"
 reviewers: [fable, opus, sonnet]
 reviewed_at: 2026-12-01T23:30:00Z
-plans_reviewed_at: 40f5202a
+plans_reviewed_at: 0e4279f9
 models:
   fable: "fable (Claude Agent subagent)"
   opus: "opus (Claude Agent subagent)"
@@ -407,3 +407,17 @@ The full text of each report is in the session record. The consolidated list abo
 - **[fable] 23-11/23-22 PCRE gates:** they also flag `export type { … } from` and `import type{X}`. Accept this, or note it.
 - **[sonnet] 23-08:** the depth-1 allow-list admits `./priority/*` for every `src/sim/ai/*.ts`, so only the inbound direction is lint-enforced. Reword the text, or have the guard assert that only `priority.ts` imports `./priority/`.
 - **[opus] 23-35/23-33 deferral reason:** `oolite-pirateAI.js:105` does appoint leaders. The edge is out of reach for a different reason: only `oolite-escortAI.js:93` offers to escort, and pirate-pack escorts run pirate AIs (`autoAImap.plist:28-36`). Reword the reason.
+
+
+---
+
+# Cross-AI Plan Review — Phase 23 (round 6, narrow: the round-5 fix diff b8fc1ec1..0e4279f9)
+
+> Verdicts:
+> - fable: **NON-BLOCKING** (0 HIGH, 0 MEDIUM, 3 LOW)
+> - opus: **NON-BLOCKING** (0 HIGH, 0 MEDIUM, 2 LOW)
+> - sonnet: **NON-BLOCKING** (0 HIGH, 0 MEDIUM, 0 LOW)
+>
+> R5-M1 and R5-M2 are resolved. All three reviewers accept the R5-M2 variant and the deferral.
+>
+> **The review has converged.** Rounds 3 to 6 found nothing blocking. The round-6 LOWs went into plans 23-03 and 23-19 as "Round 6 — 0e4279f9" executor notes. They clarify wording only: no task, file, wave or gate changed.
