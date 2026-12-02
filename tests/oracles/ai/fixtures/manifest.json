@@ -382,6 +382,7 @@
     },
     "dumpCargo": {
       "count": 1,
+      "fidelity": "E-325",
       "functions": [
         "behaviourPayOffPirates"
       ],
@@ -395,6 +396,7 @@
     },
     "enterWormhole": {
       "count": 4,
+      "fidelity": "E-327",
       "functions": [
         "responseComponent_standard_playerWillEnterWitchspace",
         "responseComponent_trackPlayer_playerWillEnterWitchspace"
@@ -432,6 +434,7 @@
     },
     "explode": {
       "count": 1,
+      "fidelity": "E-320",
       "functions": [
         "responseComponent_standard_shipLaunchedEscapePod"
       ],
@@ -467,6 +470,7 @@
     },
     "fireECM": {
       "count": 1,
+      "fidelity": "E-194",
       "functions": [
         "fireECM"
       ],
@@ -1691,6 +1695,7 @@
       "engineCalls": [
         "performFlyToRangeFromDestination"
       ],
+      "fidelity": "E-321",
       "kind": "behaviour",
       "lines": [
         3705,
@@ -2220,6 +2225,7 @@
     },
     "conditionInInterstellarSpace": {
       "engineCalls": [],
+      "fidelity": "E-323",
       "kind": "condition",
       "lines": [
         1919,
@@ -2391,6 +2397,7 @@
     },
     "conditionReadyToSunskim": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1957,
@@ -2573,6 +2580,7 @@
       "engineCalls": [
         "hasEquipmentProviding"
       ],
+      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1998,
@@ -2619,6 +2627,7 @@
     },
     "conditionWormholeNearby": {
       "engineCalls": [],
+      "fidelity": "E-322",
       "kind": "condition",
       "lines": [
         2009,
@@ -2918,6 +2927,7 @@
     },
     "configurationSetDestinationToNearestWormhole": {
       "engineCalls": [],
+      "fidelity": "E-322",
       "kind": "configuration",
       "lines": [
         4532,
@@ -2980,6 +2990,7 @@
     },
     "configurationSetDestinationToSunskimEnd": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4648,
@@ -2997,6 +3008,7 @@
     },
     "configurationSetDestinationToSunskimStart": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4662,
@@ -3163,6 +3175,7 @@
       "engineCalls": [
         "fireECM"
       ],
+      "fidelity": "E-194",
       "kind": "helper",
       "lines": [
         416,
@@ -3561,6 +3574,7 @@
     },
     "responseComponent_scooping_shipAchievedDesiredRange": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6166,
@@ -3578,6 +3592,7 @@
     },
     "responseComponent_scooping_shipScoopedFuel": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6172,
@@ -3637,6 +3652,7 @@
         "clearDefenseTargets",
         "performFlee"
       ],
+      "fidelity": "E-324",
       "kind": "response",
       "lines": [
         5013,
@@ -3757,6 +3773,7 @@
       "engineCalls": [
         "enterWormhole"
       ],
+      "fidelity": "E-327",
       "kind": "response",
       "lines": [
         5179,
@@ -3837,6 +3854,7 @@
         "hasEquipmentProviding",
         "requestHelpFromGroup"
       ],
+      "fidelity": "E-194",
       "kind": "response",
       "lines": [
         5250,
@@ -3921,6 +3939,7 @@
       "engineCalls": [
         "removeDefenseTarget"
       ],
+      "fidelity": "E-194",
       "kind": "response",
       "lines": [
         5531,
@@ -3961,6 +3980,7 @@
       "engineCalls": [
         "explode"
       ],
+      "fidelity": "E-320",
       "kind": "response",
       "lines": [
         5579,
@@ -4095,6 +4115,7 @@
       "engineCalls": [
         "enterWormhole"
       ],
+      "fidelity": "E-327",
       "kind": "response",
       "lines": [
         6181,
@@ -4146,6 +4167,7 @@
     },
     "responsesAddScooping": {
       "engineCalls": [],
+      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         4942,

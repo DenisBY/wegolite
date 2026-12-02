@@ -535,13 +535,6 @@ function realInput(): ReachInput {
 
 const REAL = realInput();
 
-/** The violations of the real input whose text starts with `prefix`. */
-function realViolations(
-  keep: (violation: string) => boolean = () => true,
-): string[] {
-  return reachabilityViolations(REAL).filter(keep);
-}
-
 const isFidelityViolation = (violation: string): boolean =>
   violation.includes("FIDELITY row");
 
@@ -568,8 +561,22 @@ describe("AI-13: the trader and escort reach is ported or a recorded cut", () =>
 
   it("finds every port entry in its table, every requested id routed and every tree function registered", () => {
     expect(
-      realViolations((violation) => !isFidelityViolation(violation)),
+      reachabilityViolations(REAL).filter(
+        (violation) => !isFidelityViolation(violation),
+      ),
     ).toEqual([]);
+  });
+
+  it("points every recorded cut at a FIDELITY row that exists", () => {
+    const cuts = [
+      ...Object.values(REAL.manifest.functions),
+      ...Object.values(REAL.manifest.engineCalls),
+    ].filter((entry) => entry.status === "cut");
+
+    expect(cuts.length).toBeGreaterThan(20);
+    expect(reachabilityViolations(REAL).filter(isFidelityViolation)).toEqual(
+      [],
+    );
   });
 });
 
