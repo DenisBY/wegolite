@@ -93,7 +93,22 @@ export default defineConfig({
             "tests/**/*.test.ts",
             "tools/**/*.test.ts",
           ],
+          exclude: [...configDefaults.exclude, "tests/guards/**"],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // The source-text guards scan the whole `src` tree, several times per
+        // test for the probe cases. Under the full suite's load the larger
+        // ones passed 5 s at the Phase 23 gate (5.3 s and 6.2 s), so they get
+        // a wider limit sized for slower CI runners. They run with the unit
+        // group.
+        test: {
+          name: "guards",
+          environment: "node",
+          include: ["tests/guards/**/*.test.ts"],
           exclude: [...configDefaults.exclude, ...LINT_PROBE_GUARDS],
+          testTimeout: 30_000,
           sequence: { groupOrder: 0 },
         },
       },
