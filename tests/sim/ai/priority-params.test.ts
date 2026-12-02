@@ -464,20 +464,26 @@ describe("priorityAi.think is total on malformed input", () => {
 // ---------------------------------------------------------------------------
 // The event entry (plan 23-05): dispatch by the active handler set
 
-/** The handler sets a dispatch test uses: two sets, each recording what it hears. */
+/**
+ * The tables a dispatch test uses: two sets, each mapping one event to a
+ * response that records what it hears (plan 23-11: a set maps an event name to
+ * a response id, and the response table holds the functions).
+ */
 function recordingSets(heard: string[]) {
   return {
-    standard: {
-      shipTargetLost: (ctx: AiContext, event: AiEvent): void => {
-        heard.push(`standard:${event.name}:${String(ctx.self)}`);
+    handlerSets: {
+      standard: { shipTargetLost: "standard_shipTargetLost" },
+      docking: { shipAttacked: "standard_shipBeingAttacked" },
+    },
+    responses: {
+      standard_shipTargetLost: (ctx: AiContext): void => {
+        heard.push(`standard:shipTargetLost:${String(ctx.self)}`);
+      },
+      standard_shipBeingAttacked: (): void => {
+        heard.push("docking:shipAttacked");
       },
     },
-    docking: {
-      shipAttacked: (_ctx: AiContext, event: AiEvent): void => {
-        heard.push(`docking:${event.name}`);
-      },
-    },
-  };
+  } as const;
 }
 
 /** A forged event: any name, as a corrupt queue or a later caller might pass. */
