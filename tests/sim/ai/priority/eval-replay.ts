@@ -317,6 +317,11 @@ export interface ReplayOptions {
   readonly skip?: readonly string[];
   /** Arrange the component after the restore (before the function runs). */
   readonly arrange?: (ai: AiComponent) => void;
+  /**
+   * The tree id, for an entry whose constants no ported tree has yet (a
+   * pirate's); default `treeForEntry`.
+   */
+  readonly tree?: string;
 }
 
 /**
@@ -352,7 +357,7 @@ export function replayRecorded<T>(
       entry,
       skip: [...UNREAD_PARAMETERS, ...(options.skip ?? [])],
       drawFrom: drawIndexAt(fixture, at.index, entry.ship),
-      tree: treeForEntry(entry),
+      tree: options.tree ?? treeForEntry(entry),
     },
     (ctx) => {
       applyIntership(fixture, at.index, entry.ship, ctx.ai);
