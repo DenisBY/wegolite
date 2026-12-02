@@ -29,7 +29,15 @@
  * delivery.
  */
 
+import {
+  foundTarget,
+  messageExpiryTick,
+  primaryAggressor,
+  setFoundTarget,
+} from "../ai/priority/state.js";
+import { TICKS_PER_SECOND } from "../ai/time.js";
 import { targetBody } from "../npc/target.js";
+import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
 import type { EntityId } from "./ids.js";
 import { NO_ENTITY } from "./ids.js";
@@ -100,5 +108,60 @@ export function postHelpRequest(
     const ship = world.store.get(member);
     if (ship === undefined || !hasSeparateEscortGroup(ship, view)) continue;
     for (const escort of view.escortsOf(member)) post(escort);
+  }
+}
+
+/**
+ * `broadcastDistressMessageWithDumping:NO`, the call the JS
+ * `broadcastDistressMessage` makes (`OOJSShip.m:3657-3668`,
+ * `ShipEntityAI.m:683-760`), for the live ship `sender` at `tick`:
+ *
+ * - the scan is the unpowered one (`checkScannerIgnoringUnpowered`, `:685`)
+ *   and the found target is cleared (`DESTROY(_foundTarget)`, `:686`);
+ * - without a primary aggressor (`:688-690`; a weak reference, so a gone one
+ *   counts as none: the view's `isValid`) nothing more happens;
+ * - `messageTime > 2.0 * randf()` returns (`:693`): `messageTime` is the
+ *   sender's remaining message time in seconds, from its message expiry
+ *   (plan 23-08's accessor; 0 once expired, as Oolite decays it to 0,
+ *   `ShipEntity.m:2224-2227`), and the `randf()` is one draw of the sender's
+ *   own combat stream, taken only after the aggressor check;
+ * - each scanned ship in scan order: the player gets nothing from a JS AI
+ *   (the `![self hasNewAI]` branch, `:715`, and the player has no crew for
+ *   the other one), and a ship with crew gets `distressMessageReceived(a =
+ *   aggressor, b = sender)` when the sender's bounty is 0 (`:728-730`). Crew
+ *   is Oolite's piloted hull: every NPC ship has one, a pod is skipped by the
+ *   unpowered scan, and a wreck, a missile and the statics have none.
+ *
+ * JS passes `NO`, so no cargo is ever dumped (`:703-707`), and the
+ * plist-only `acceptDistressMessageFrom:` (`:737-744`) never runs.
+ */
+export function postDistress(
+  world: World,
+  view: WorldView,
+  sender: EntityId,
+  tick: number,
+): void {
+  const self = world.store.get(sender);
+  if (self === undefined || self.ai === null) return;
+  const scanned = view.scanner(sender, true);
+  if (foundTarget(self.ai) !== NO_ENTITY) setFoundTarget(self.ai, NO_ENTITY);
+  const aggressor = primaryAggressor(self.ai);
+  if (aggressor === NO_ENTITY || !view.isValid(aggressor)) return;
+  const stream = createRngState(self.rng.combat);
+  // `randf()` at `:693`, the sender's own combat stream (never the "ai" one).
+  const randf = rngNext(stream);
+  self.rng.combat = stream.s;
+  const expiry = messageExpiryTick(self.ai);
+  const messageTime = expiry > tick ? (expiry - tick) / TICKS_PER_SECOND : 0;
+  if (messageTime > 2 * randf) return;
+  for (const id of scanned) {
+    if (self.bounty !== 0) continue;
+    if (world.store.get(id)?.kind !== "ship") continue;
+    postAiEvent(world, {
+      to: id,
+      name: "distressMessageReceived",
+      a: aggressor,
+      b: sender,
+    });
   }
 }

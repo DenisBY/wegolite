@@ -32,7 +32,14 @@ import type { Vec3 } from "../math.js";
 import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
 
 export interface ShipControl {
-  /** Set the actor's target entity id (0 clears it). */
+  /**
+   * Set the actor's target entity id (0 clears it). A target write also drops
+   * a held wormhole (Oolite's one `_primaryTarget`). The script-side clear
+   * (plan 23-35, R2-H3): a clear by a ship whose module drains after its
+   * think, while that module runs, tells the ship of a lost valid target or
+   * held wormhole as Oolite's `noteLostTarget` does, with its own
+   * `shipTargetLost` delivered at the call (D-21).
+   */
   setTarget(id: EntityId, target: EntityId): void;
   setDestination(id: EntityId, destination: Vec3): void;
   setDesiredRange(id: EntityId, range: number): void;
@@ -120,4 +127,15 @@ export interface ShipControl {
    * Needs the actor's view: a control built without one does nothing.
    */
   requestHelpFromGroup(id: EntityId): void;
+  /**
+   * Broadcast a distress call (Oolite's JS `broadcastDistressMessage`,
+   * `broadcastDistressMessageWithDumping:NO`, `ShipEntityAI.m:683-760`; plan
+   * 23-35): with a primary aggressor, and unless the remaining message time
+   * beats `2 * randf()` (one draw of the actor's combat stream),
+   * `distressMessageReceived(a = aggressor, b = actor)` to every NPC ship of
+   * the unpowered scan in scan order when the actor's bounty is 0. No cargo
+   * is dumped. Needs the actor's view: a control built without one does
+   * nothing.
+   */
+  broadcastDistressMessage(id: EntityId): void;
 }

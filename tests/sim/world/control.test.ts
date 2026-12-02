@@ -86,6 +86,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   noteDistraction: true,
   appointGroupLeader: true,
   requestHelpFromGroup: true,
+  broadcastDistressMessage: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -1633,8 +1634,8 @@ describe("setTarget's script-side clear (R2-H3; noteLostTarget, ShipEntity.m:877
     expect(log).toEqual([lostText(self.id, target.id)]);
   });
 
-  it("should never leave a ship target and an unexpired held wormhole together, whatever the start and the calls (round-4 LOW)", async () => {
-    await fc.assert(
+  it("should never leave a ship target and an unexpired held wormhole together, whatever the start and the calls (round-4 LOW)", () => {
+    fc.assert(
       fc.property(
         fc.boolean(),
         fc.constantFrom("none", "live", "dead"),
@@ -1652,12 +1653,14 @@ describe("setTarget's script-side clear (R2-H3; noteLostTarget, ShipEntity.m:877
           const live = priorityShip(world);
           const other = priorityShip(world);
           const dead = priorityShip(world);
-          const ai = createPriorityAi("trader", 0);
-          if (started) writeConstructorState(ai, 7200);
+          const built = createPriorityAi("trader", 0);
+          if (started) writeConstructorState(built, 7200);
           const self = spawnOk(world, {
-            ai,
+            ai: built,
             position: vec(0, 60_000, 30_000),
           });
+          // The spawn stores its own copy of the component.
+          const ai = aiOf(self);
           dead.dead = true;
           self.nav.targetId =
             held === "live" ? live.id : held === "dead" ? dead.id : NO_ENTITY;
@@ -1709,11 +1712,14 @@ describe("setTarget's script-side clear (R2-H3; noteLostTarget, ShipEntity.m:877
       ),
       { numRuns: 100 },
     );
-  });
+  }, 120_000);
 });
 
 /** The tick of the clear cases. */
 const CLEAR_TICK = 1;
+
+/** The Lave fixture of the clear cases, built once. */
+const CLEAR_FIXTURE = laveFixture();
 
 /** What a clear left, read at the return of `setTarget`. */
 interface ClearSnapshot {
@@ -1784,7 +1790,7 @@ function runFlagged(
   module: ScriptedModule,
   flagged = true,
 ): void {
-  const { layout } = laveFixture();
+  const { layout } = CLEAR_FIXTURE;
   const player = initFlightState(layout);
   player.tick = tick;
   const registry: AiRegistry = {

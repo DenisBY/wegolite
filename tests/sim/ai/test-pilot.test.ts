@@ -311,6 +311,8 @@ function recordingControl(calls: Call[]): ShipControl {
       void calls.push(["appointGroupLeader", ...args]),
     requestHelpFromGroup: (...args) =>
       void calls.push(["requestHelpFromGroup", ...args]),
+    broadcastDistressMessage: (...args) =>
+      void calls.push(["broadcastDistressMessage", ...args]),
   };
 }
 
