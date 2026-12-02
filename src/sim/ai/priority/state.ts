@@ -5,7 +5,7 @@
  * The packed controller state of the priority AI (AI-02, Phase 23 D-24; plan
  * 23-08), as plain hashable data in `AiComponent.params`.
  *
- * Oolite's `PriorityAIController` (`oolite-priorityai.js:38-63`, pin 7437f22)
+ * Oolite's priority AI controller (`oolite-priorityai.js:38-63`, pin 7437f22)
  * keeps its state in closures (`parameters`, `lastCommSent`, the comms role
  * and personality), on itself (`__cache`, `__ltcache`, `__ltcachestart`), on
  * the ship's AI script (`oolite_intership`) and on the ship (the engine-side

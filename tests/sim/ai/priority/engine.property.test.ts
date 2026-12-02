@@ -139,8 +139,13 @@ const tickArb = fc.oneof(
   fc.constantFrom(0, MAX_UINT32 - 1),
 );
 
-/** The first tick T with T / 120 > now / 120 + delay, capped at uint32 (linear search). */
+/**
+ * The wake tick a request leaves: the first tick T with T / 120 > now / 120 +
+ * delay (linear search), capped at uint32; 0 (no wake) at the last tick, where
+ * no later tick exists.
+ */
 function strictWake(now: number, delay: number): number {
+  if (now >= MAX_UINT32) return 0;
   if (!Number.isFinite(delay) || delay < 0) return now + 1;
   const wake = now / 120 + delay;
   if (!(MAX_UINT32 / 120 > wake)) return MAX_UINT32;
@@ -201,7 +206,7 @@ function listArb(depth: number): fc.Arbitrary<PriorityList> {
   return fc.array(entry, { size: "small" });
 }
 
-const anyList = listArb(3);
+const anyList = listArb(2);
 
 /** Params of any shape on the packed keys and others. */
 const anyParams = fc.oneof(

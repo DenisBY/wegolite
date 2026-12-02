@@ -3,7 +3,7 @@
 
 /**
  * The priority AI's engine core (AI-02; Phase 23 plan 23-08): Oolite's
- * `PriorityAIController` (`oolite-priorityai.js`, pin 7437f22) as plain data
+ * priority AI controller (`oolite-priorityai.js`, pin 7437f22) as plain data
  * and pure functions.
  *
  * - **The start.** A priority component built by `createPriorityAi` thinks
