@@ -78,6 +78,7 @@ import {
 } from "../../../oracles/ai/schema.js";
 import {
   setCacheEntry,
+  setCachedOdds,
   setCachedPosition,
   setDockingClearPos,
   setLtcacheEntry,
@@ -97,6 +98,9 @@ export const FAKE_SUN_ID = 0x7ffffff2;
 
 /** Oolite's `SCANNER_MAX_RANGE` (`ShipEntity.h`). */
 const SCANNER_MAX_RANGE = 25600;
+
+/** The statuses of a ship that has left the universe (dead, or docked and retired). */
+const GONE_STATUSES: readonly string[] = ["STATUS_DEAD", "STATUS_DOCKED"];
 
 /** Parse a fixture under `tests/oracles/ai/fixtures/`, e.g. `core/first-wake`. */
 export function loadAiFixture(id: string): AiFixture {
@@ -174,6 +178,17 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * the ship's primary role) read `facts.roleCategories`, false for a category
  * the facts do not list. `scanner(self, true)` skips `CLASS_CARGO` and
  * `CLASS_ROCK` bodies (`ShipEntity.m:8486-8526`).
+ *
+ * Plan 23-12: the player's ship among the facts (`facts.player.ship`) is the
+ * view's `playerId`, a `player` body that `ship` does not answer (the real
+ * view's rule), with its target as the ident target and its bounty as the
+ * legal status. A ship whose status is `STATUS_DEAD` or `STATUS_DOCKED` has
+ * left the universe and the view no longer sees it (a dead facts-group leader
+ * reads none, the weak leader). A ship with escorts and no facts group
+ * founds its escort group: its `groupId` is its own id, each escort's
+ * `groupId` and `ownerId` are the mother's, and `groupLeader` and
+ * `groupMembers` answer for that id (`ShipEntity.m:1588-1592`, Wegolite's
+ * rule in `src/sim/world/requests.ts`).
  */
 export function fakeView(
   fixture: AiFixture,
@@ -181,14 +196,42 @@ export function fakeView(
   components: ReadonlyMap<EntityId, AiComponent> = new Map(),
 ): WorldView {
   const facts = fixture.facts;
-  const ship = (id: EntityId): ShipFacts | undefined =>
-    shipFactsAt(fixture, id, tick);
+  // Plan 23-12: the player's ship among the facts is the view's player
+  // (Oolite's `isPlayer`), else the fake id.
+  const playerId = facts.player.ship ?? FAKE_PLAYER_ID;
+  // A dead or docked ship has left the universe (Wegolite retires it), so
+  // the view no longer sees it (plan 23-12).
+  const ship = (id: EntityId): ShipFacts | undefined => {
+    const f = shipFactsAt(fixture, id, tick);
+    return f === undefined || GONE_STATUSES.includes(f.status) ? undefined : f;
+  };
   const station = (id: EntityId): StationFacts | undefined =>
     facts.stations.find((s) => s.id === id);
 
+  // Plan 23-12: a ship with escorts and no facts group shares its escort
+  // group as its group (`ShipEntity.m:1588-1592`), Wegolite's rule that the
+  // ship founds the group its escorts join (`groupId` its own id, each
+  // escort's `ownerId` the mother; `src/sim/world/requests.ts`).
+  const motherOf = (id: EntityId): EntityId => {
+    const own = shipFactsAt(fixture, id, tick);
+    if (own === undefined || own.group !== null) return NO_ENTITY;
+    const mother = facts.ships.find(
+      (s) =>
+        shipFactsAt(fixture, s.id, tick)?.escorts.includes(id) === true &&
+        shipFactsAt(fixture, s.id, tick)?.group === null,
+    );
+    return mother?.id ?? NO_ENTITY;
+  };
+  const foundsEscortGroup = (id: EntityId): boolean => {
+    const own = shipFactsAt(fixture, id, tick);
+    return own !== undefined && own.group === null && own.escorts.length > 0;
+  };
+  const groupIdOf = (id: EntityId, f: ShipFacts): EntityId =>
+    f.group ?? (foundsEscortGroup(id) ? id : motherOf(id));
+
   const shipView = (id: EntityId): ShipView | undefined => {
     const f = ship(id);
-    if (f === undefined) return undefined;
+    if (f === undefined || id === playerId) return undefined;
     return {
       id,
       kind: "ship",
@@ -204,13 +247,13 @@ export function fakeView(
       desiredSpeed: 0,
       bounty: f.bounty,
       role: f.primaryRole,
-      groupId: f.group ?? NO_ENTITY,
+      groupId: groupIdOf(id, f),
       energy: f.energy,
       maxEnergy: f.maxEnergy,
       cargo: f.cargoSpaceUsed,
       accuracy: f.accuracy,
       escortSlot: 0,
-      ownerId: NO_ENTITY,
+      ownerId: motherOf(id),
       maxSpeed: f.maxSpeed,
     };
   };
@@ -218,6 +261,18 @@ export function fakeView(
   const body = (id: EntityId): BodyView | undefined => {
     const s = shipView(id);
     if (s !== undefined) return s;
+    const p = id === playerId ? ship(id) : undefined;
+    if (p !== undefined) {
+      return {
+        id,
+        kind: "player",
+        scanClass: scanClassOf(p.scanClass),
+        position: vec3(p.position),
+        orientation: identity(),
+        speed: p.speed,
+        radius: 0,
+      };
+    }
     const st = station(id);
     if (st !== undefined) {
       const [w, x, y, z] = st.orientation;
@@ -297,7 +352,8 @@ export function fakeView(
   };
 
   const threatAssessment = (id: EntityId, full: boolean): number => {
-    const shipId = id === FAKE_PLAYER_ID ? facts.player.ship : id;
+    const shipId =
+      id === FAKE_PLAYER_ID || id === playerId ? facts.player.ship : id;
     const f = shipId === undefined ? undefined : ship(shipId);
     if (f === undefined && station(id) === undefined) return 0;
     const answer = f?.engine.threatAssessment;
@@ -321,9 +377,37 @@ export function fakeView(
   const known = (ids: readonly EntityId[]): EntityId[] =>
     ids.filter((id) => body(id) !== undefined);
 
+  /** A facts group's leader (weak: a dead one reads none), or the founder of an escort group. */
+  const groupLeaderOf = (groupId: EntityId): EntityId => {
+    const record = facts.groups.find((g) => g.id === groupId);
+    const leader =
+      record !== undefined
+        ? (record.leader ?? NO_ENTITY)
+        : foundsEscortGroup(groupId)
+          ? groupId
+          : NO_ENTITY;
+    return ship(leader) === undefined ? NO_ENTITY : leader;
+  };
+
+  /** A facts group's ships, or an escort group's founder and escorts, ascending. */
+  const groupMemberIdsOf = (groupId: EntityId): EntityId[] => {
+    const record = facts.groups.find((g) => g.id === groupId);
+    if (record !== undefined) return known(record.ships);
+    if (groupId === NO_ENTITY) return [];
+    return known(
+      facts.ships
+        .map((s) => s.id)
+        .filter((id) => {
+          const f = shipFactsAt(fixture, id, tick);
+          return f !== undefined && groupIdOf(id, f) === groupId;
+        })
+        .sort((a, b) => a - b),
+    );
+  };
+
   const view: WorldView = {
     tick,
-    playerId: FAKE_PLAYER_ID,
+    playerId,
     isValid: (id) => body(id) !== undefined,
     body,
     ship: shipView,
@@ -332,9 +416,11 @@ export function fakeView(
       facts.stations.find((s) => s.isMainStation)?.id ?? NO_ENTITY,
     mainPlanet: () => (facts.planet === null ? NO_ENTITY : FAKE_PLANET_ID),
     sun: () => (facts.sun === null ? NO_ENTITY : FAKE_SUN_ID),
-    playerStanding: () => ({ legalStatus: 0, kills: 0 }),
-    groupLeader: (groupId) =>
-      facts.groups.find((g) => g.id === groupId)?.leader ?? NO_ENTITY,
+    playerStanding: () => ({
+      legalStatus: ship(playerId)?.bounty ?? 0,
+      kills: facts.player.score,
+    }),
+    groupLeader: groupLeaderOf,
     // `checkScannerIgnoringUnpowered` (`ShipEntity.m:8486-8526`) skips a
     // `CLASS_CARGO` or `CLASS_ROCK` body before the range test and the cap.
     scanner: (self, ignoreUnpowered = false) =>
@@ -344,7 +430,7 @@ export function fakeView(
         true,
         (id) => !(ignoreUnpowered && isUnpowered(id)),
       ).slice(0, 32),
-    playerIdentTarget: () => NO_ENTITY,
+    playerIdentTarget: () => ship(playerId)?.target ?? NO_ENTITY,
     systemInfo: (): SystemInfoView => ({
       systemId: facts.system.id,
       galaxy: 0,
@@ -396,8 +482,7 @@ export function fakeView(
     isFleeing: (id) => ship(id)?.isFleeing ?? false,
     defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
-    groupMembers: (groupId) =>
-      known(facts.groups.find((g) => g.id === groupId)?.ships ?? []),
+    groupMembers: groupMemberIdsOf,
     escortsOf: (id) => known(ship(id)?.escorts ?? []),
     sharedParam: (target, key) => readSharedParam(components.get(target), key),
     playerRoleWeights: () => [...facts.player.roleWeights],
@@ -621,6 +706,7 @@ const LTCACHE_NAMES: Readonly<Record<string, LtcacheEntryName>> = {
   oolite_conditionSuppliesLow: "conditionSuppliesLow",
   oolite_considerWitchspaceFlee: "considerWitchspaceFlee",
   oolite_sentDistressMessage: "sentDistressMessage",
+  oolite_witchspaceflee: "witchspaceflee",
   oolite_shipInRoleCategory: "shipInRoleCategory",
   oolite_assassinPlayer: "assassinPlayer",
 };
@@ -682,6 +768,7 @@ export function restoreEntryState(
     if (
       name.startsWith("oolite_flag_") ||
       name === "oolite_friendlyRoles" ||
+      name === "oolite_personalityMatchesLeader" ||
       skip.includes(name)
     ) {
       continue;
@@ -715,6 +802,13 @@ export function restoreEntryState(
   for (const [name, value] of Object.entries(entry.cache)) {
     if (name === "oolite_position") {
       setCachedPosition(ai, vectorOf(name, value));
+      continue;
+    }
+    if (name === "oolite_oddsAssessment") {
+      if (typeof value !== "number") {
+        throw new Error(`restore: __cache.${name} is not a number`);
+      }
+      setCachedOdds(ai, value);
       continue;
     }
     const cacheName = CACHE_NAMES[name];
