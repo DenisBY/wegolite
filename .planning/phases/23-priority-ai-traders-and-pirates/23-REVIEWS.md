@@ -1,10 +1,10 @@
 ---
 phase: 23
-round: 2
-scope: "round 2: replan diff a8e01f80..eef93c91 (35 plans); round 1 kept below"
+round: 3
+scope: "round 3: round-2 fix diff 83f796c6..96f6de3b (36 plans); rounds 1-2 kept below"
 reviewers: [fable, opus, sonnet]
 reviewed_at: 2026-12-01T23:30:00Z
-plans_reviewed_at: eef93c91
+plans_reviewed_at: 96f6de3b
 models:
   fable: "fable (Claude Agent subagent)"
   opus: "opus (Claude Agent subagent)"
@@ -246,3 +246,65 @@ The full text of each report is in the session record. The consolidated list abo
 - `T-23-SC` is repeated in every plan. Accept it as the intentional per-plan row [sonnet, checker].
 - D-24 wording: "no new private slot" [sonnet].
 - 23-03: 14 files (13 fixtures), checker warning; accepted as fixture-heavy.
+
+
+---
+
+# Cross-AI Plan Review — Phase 23 (round 3, narrow: the round-2 fix diff 83f796c6..96f6de3b)
+
+> Brief: `.review-diagnostics/20261202-round3/brief.md`. Verdicts:
+> - fable: **NON-BLOCKING** (0 HIGH, 2 MEDIUM, 3 LOW)
+> - opus: **NON-BLOCKING** (0 HIGH, 3 MEDIUM, 6 LOW)
+> - sonnet: **NON-BLOCKING** (0 HIGH, 1 MEDIUM, 9 LOW)
+>
+> Plan checker at 96f6de3b: **VERIFICATION PASSED**.
+>
+> All round-2 HIGH and MEDIUM findings are resolved in executable plan text. All three reviewers agree with both planner deviations: the `shipKilledOther` name is allowed in `responses.ts` only, and `:1388` cannot be reached from the trader and escort trees. All three also accept the deferral of the player's own launch and dock moving the launch block (Phase 25: todo, FIDELITY row and tripwire).
+
+## Round-3 consolidated findings (MEDIUM and LOW only; fixed before execution)
+
+### MEDIUM
+- **R3-M1 [opus, sonnet] — 23-08: dead ids in `def` are never pruned.**
+  - The stored array grows over a long fight.
+  - The sanitiser truncates array params at 64 (`limits.ts:32`, `sanitize.ts:309-311`), so a snapshot round trip would change `def`.
+  - Oolite compacts its weak set on every `count` and every `containsObject` (`OOWeakSet.m:127-137`), and `addDefenseTarget` counts first (`ShipEntity.m:9669-9672`).
+  - **Fix:**
+    - Every `def` write drops non-live ids first, so the stored array never holds more than `MAX_TARGETS` (24).
+    - Property test: after any sequence of adds and deaths, `def.length` is at most 24 and the params encode within the v5 bounds.
+- **R3-M2 [fable] — 23-22/23-11: the kill-entry fragment creates a top-level import cycle (responses → engine → handlers → responses).**
+  - **Fix:** do one of these:
+    - build the standard set's kill entry where 23-23 wires `TREES` and `TREE_STARTS`, which is a point that imports both files;
+    - or state that the fragment's module imports nothing at value level from `engine.ts` or `handlers.ts`.
+  - Add a test that imports `responses.ts` first and then reads `HANDLER_SETS`.
+  - Have `responses.ts` import `ResponseId` as a type only [sonnet].
+- **R3-M3 [fable] — 23-35: escort acceptance and the `ownerId` model.**
+  - **Fix:**
+    - Name the fields that acceptance writes (`ownerId`, `escortSlot` as the first free slot, `groupId`) and write them before the events.
+    - Drop the assertion "the owner is not yet the mother".
+    - Record the two-group case as out of reach in Phase 23.
+    - On refusal, clear `ownerId` only when the offerer is not a live escort of that owner, or record the difference.
+    - Add the C's first branch: a mother with no group adopts its escort group (`ShipEntity.m:11960-11961`) [opus].
+- **R3-M4 [opus] — 23-19/23-22/23-35: the wormhole target cleared at `:5654` has no counterpart in Wegolite.**
+  - In Oolite, `addTarget:whole` comes before `wormholeSuggested` (`ShipEntityAI.m:610-630`, `:1425-1437`). The clear at `:5654` therefore always fires `shipTargetLost(null)`, which triggers `reconsiderNow`.
+  - **Fix:** do one of these:
+    - In 23-19, a "held wormhole" target marker: clear `nav.targetId` silently.
+    - In 23-35, treat that marker as a valid non-ship target: post `shipTargetLost` with no `a` and no `b`, and do no `def` or aggressor clears. Add a world case for it.
+    - Or add a FIDELITY row and drop the claim from 23-22 and 23-35.
+- **R3-M5 [opus] — 23-20/23-07/23-35: `:3530` never fires in Oolite.**
+  - The lazily created `escortGroup` includes the leader (`ShipEntity.m:5991-5999`), so the leader's own event comes from `:3525` inside the walk.
+  - **Fix:**
+    - Attribute the event to `standDownEscorts`' own-actor entry.
+    - Change the 23-20 mutation to "`standDownEscorts` skips the actor".
+    - State that `standDownEscorts` includes the actor even when it has no escort record.
+
+### LOW
+- 23-18: the launch tripwire must allow zero calls of `launchFromStation(` other than its definition [fable, opus, sonnet]. Reword "a hit taken while launching" as a `shipAttacked(a)` posted through `postAiEvent` [opus].
+- 23-35: a depth-capped target-clear event repeats its clears late. Name it in the D-16 residual row as a 23.1 check [fable]. Define "holds docking instructions" as a stage being present [sonnet]. Fix the wording of the `invoke` signature [sonnet].
+- 23-07: the citation should be `:2954`, not `:2956`. The attacked-while-docking attacker targets the trader, so it avoids the friendly-fire returns at `:5332-5350` [fable].
+- 23-32: match the browser spec against the joined rows, because the message can wrap [opus].
+- 23-05: change "exactly one per third-party holder" to "each third-party holder whose behaviour tracks its target", and make the test holders tracking ones [opus]. Record D-13's killer exception as "D-13 follows Oolite" [sonnet].
+- 23-11: mark the `rg` gate as true only at that plan's commit [sonnet].
+- 23-06/23-08: call `cargodemandpaid` "not cross-writable" rather than "private" [sonnet].
+- 23-15: `comm` has three entries. 23-15 writes entries 0 and 1 only [sonnet].
+- 23-34: the citation path should be `src/Core/Entities/PlayerEntityScriptMethods.m` [sonnet].
+- Size: 23-11 and 23-07 are about 130k tokens each. Accept, or move small tasks out [sonnet].
