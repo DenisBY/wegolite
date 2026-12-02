@@ -2,25 +2,38 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Loader of the AI-11 spike: runs the pinned Oolite priority AI library and the
- * shuttle role AI in `node:vm`, one context per script.
+ * Loader of the AI harness: runs the pinned Oolite priority AI library and its
+ * role AIs in `node:vm`, one context per script.
  *
- * `vm` is not a security boundary. It is used here only on the two fixed,
- * pinned, GPL-licensed files named below, read from an operator-supplied
- * `OOLITE_SRC` directory; no fixture, environment or network value is ever
- * evaluated by name. The environment value does choose which directory the two
- * files are read from, and nothing compares them to a recorded digest, so a
- * tampered `OOLITE_SRC` runs with the container's privileges: the loader trusts
- * the operator's own checkout (dev-only, never bundled; `check:dist` guards
- * that). Every entry into Oolite code (loading a file, `aiStarted`, every
- * `aiAwoken` wake) goes through `runInContext` with a positive integer
- * `timeout`, because the timeout covers only code run that way.
+ * `vm` is not a security boundary. It is used here only on fixed, pinned,
+ * GPL-licensed files named below, read from an operator-supplied `OOLITE_SRC`
+ * directory; no fixture, environment or network value is ever evaluated by
+ * name. Two entry points:
+ *
+ * - `readPinnedAiScripts` (the priority-AI recorder, plan 23-03) reads the
+ *   library and the six role AIs of `tests/oracles/ai/schema.ts` and checks the
+ *   SHA-256 of every file against `AI_SCRIPT_SHA256` before returning any
+ *   source, so nothing reaches `runInContext` from a tampered or moved
+ *   checkout (`AiPinError`).
+ * - `loadAiLibrary` (the AI-11 shuttle spike) reads the library and the shuttle
+ *   AI without a digest check: it trusts the operator's own checkout, as it
+ *   always has (dev-only, never bundled; `check:dist` guards that).
+ *
+ * Every entry into Oolite code (loading a file, `aiStarted`, every `aiAwoken`
+ * wake, every delivered event) goes through `runInContext` with a positive
+ * integer `timeout`, because the timeout covers only code run that way.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createContext, runInContext, type Context } from "node:vm";
 
+import {
+  AI_ORACLE_PIN,
+  AI_SCRIPT_FILES,
+  AI_SCRIPT_SHA256,
+} from "../../tests/oracles/ai/schema.js";
 import type { StubHost } from "./host.js";
 
 /** The only files the loader reads, relative to the `OOLITE_SRC` root. */
@@ -131,4 +144,123 @@ export function loadAiLibrary(oolitePath: string, host: StubHost): LoadedAi {
   );
   host.attach(role);
   return { library, role };
+}
+
+/** Thrown when a pinned AI script on disk is not the file recorded at the pin. */
+export class AiPinError extends Error {
+  public readonly expected: string;
+  public readonly actual: string;
+  public readonly file: string;
+
+  public constructor(expected: string, actual: string, file: string) {
+    super(
+      `${file} is not the pinned file: expected sha256 ${expected} (Oolite ${AI_ORACLE_PIN}), found ${actual}`,
+    );
+    this.name = "AiPinError";
+    this.expected = expected;
+    this.actual = actual;
+    this.file = file;
+  }
+}
+
+/** One pinned script read from the tree, its digest already checked. */
+export interface PinnedScript {
+  readonly file: string;
+  readonly source: string;
+  readonly sha256: string;
+  readonly lines: number;
+}
+
+/**
+ * Read the library and the six role AIs from `oolitesrc` and check each
+ * against `AI_SCRIPT_SHA256`. Every file is checked before any source is
+ * returned, so one tampered file stops the run before any `runInContext`.
+ */
+export function readPinnedAiScripts(
+  oolitesrc: string,
+): ReadonlyMap<string, PinnedScript> {
+  const scripts = new Map<string, PinnedScript>();
+  for (const file of AI_SCRIPT_FILES) {
+    // Only the fixed relative names of AI_SCRIPT_SHA256 ever reach this join.
+    const bytes = readFileSync(join(oolitesrc, file));
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const expected = AI_SCRIPT_SHA256[file] ?? "";
+    if (digest !== expected) {
+      throw new AiPinError(expected, digest, file);
+    }
+    const source = bytes.toString("utf8");
+    const breaks = source.split("\n").length - 1;
+    scripts.set(file, {
+      file,
+      source,
+      sha256: digest,
+      lines: source.endsWith("\n") ? breaks : breaks + 1,
+    });
+  }
+  return scripts;
+}
+
+/**
+ * Make a context whose globals are `members` (read-only accessors) plus a
+ * writable `__harnessEvent` slot, with `Math.random` routed to `draw`.
+ */
+export function createAiContext(
+  name: string,
+  members: Readonly<Record<string, unknown>>,
+  draw: () => number,
+): AiContext {
+  const sandbox: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(members)) {
+    Object.defineProperty(sandbox, key, {
+      configurable: true,
+      enumerable: true,
+      get: (): unknown => value,
+    });
+  }
+  Object.defineProperty(sandbox, "__harnessDraw", {
+    configurable: true,
+    enumerable: false,
+    writable: true,
+    value: draw,
+  });
+  Object.defineProperty(sandbox, "__harnessEvent", {
+    configurable: true,
+    enumerable: false,
+    writable: true,
+    value: null,
+  });
+  const context = createContext(sandbox, { name });
+  const target: AiContext = { name, context, global: sandbox, entries: [] };
+  enter(target, RANDOM_INSTALLER, "install Math.random", `harness:${name}`);
+  const global = enter(target, "this", "global", `harness:${name}`) as Record<
+    string,
+    unknown
+  >;
+  return { ...target, global };
+}
+
+/** Run one pinned script in `target` under its own file name (draw sites name it). */
+export function runPinnedScript(target: AiContext, script: PinnedScript): void {
+  enter(target, script.source, `load ${script.file}`, script.file);
+}
+
+/**
+ * Deliver an engine event to the handler `name` on the context's global, the
+ * way `doScriptEvent` does. `name` comes from the stub engine (its closed
+ * event list, or a scenario injection whose name the schema restricts to
+ * letters); the evaluated expression is fixed and the name and arguments ride
+ * in `__harnessEvent`.
+ */
+export function deliverInContext(
+  target: AiContext,
+  name: string,
+  args: readonly unknown[],
+): unknown {
+  target.global.__harnessEvent = { name, args };
+  return enter(
+    target,
+    "this[__harnessEvent.name].apply(this, __harnessEvent.args)",
+    `event ${name}`,
+    `harness:${target.name}`,
+  );
 }
