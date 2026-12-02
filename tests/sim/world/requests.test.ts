@@ -20,10 +20,18 @@ import { describe, expect, it } from "vitest";
 import { createPriorityAi, priorityAi } from "../../../src/sim/ai/priority.js";
 import {
   foundTarget,
+  setFoundTarget,
+  setMessageExpiryTick,
+  setPrimaryAggressor,
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
 import type { AiContext, AiEvent } from "../../../src/sim/ai/types.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
+import { createRngState, rngNext } from "../../../src/sim/rng.js";
+import { postDistress } from "../../../src/sim/world/requests.js";
+import type { WorldView } from "../../../src/sim/world/view.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
@@ -230,6 +238,169 @@ describe("requestHelpFromGroup (groupAttackTarget, ShipEntityAI.m:315-348)", () 
   });
 });
 
+describe("broadcastDistressMessage (broadcastDistressMessageWithDumping:NO, ShipEntityAI.m:683-760)", () => {
+  it("should post distressMessageReceived(a = aggressor, b = sender) to the scanned NPC ships in scan order", () => {
+    // Arrange: two ships, a pod, a wreck and the player around the sender.
+    const { world, player, sender, aggressor, near } = distressScene();
+    const view = viewOf(world, player);
+
+    // Act
+    postDistress(world, view, sender.id, TICK);
+
+    // Assert: the unpowered scan's ships, in its order; the pod is skipped
+    // by the scan, the wreck has no crew and the player gets nothing from a
+    // JS AI (:715).
+    const ships = view
+      .scanner(sender.id, true)
+      .filter((id) => world.store.get(id)?.kind === "ship");
+    expect(new Set(ships)).toEqual(
+      new Set([aggressor.id, ...near.map((s) => s.id)]),
+    );
+    expect(world.aiQueue).toEqual(
+      ships.map((to) => ({
+        to,
+        name: "distressMessageReceived",
+        a: aggressor.id,
+        b: sender.id,
+      })),
+    );
+  });
+
+  it("should release no cargo: the sender's cargo and the world's entities stay as they were (OOJSShip.m:3663)", () => {
+    // Arrange: low energy, which would dump cargo with dumping on (:705).
+    const { world, player, sender } = distressScene();
+    sender.cargo = 3;
+    sender.energy = 1;
+    const view = viewOf(world, player);
+    const entitiesBefore = world.store.live.map((e) => e.id);
+
+    // Act
+    postDistress(world, view, sender.id, TICK);
+
+    // Assert
+    expect(world.aiQueue.length).toBeGreaterThan(0);
+    expect(sender.cargo).toBe(3);
+    expect(world.store.live.map((e) => e.id)).toEqual(entitiesBefore);
+  });
+
+  it("should draw nothing and post nothing without a primary aggressor", () => {
+    // Arrange
+    const { world, player, sender } = distressScene();
+    setPrimaryAggressor(aiOf(sender), 0);
+    const streamBefore = sender.rng.combat;
+
+    // Act
+    postDistress(world, viewOf(world, player), sender.id, TICK);
+
+    // Assert
+    expect(sender.rng.combat).toBe(streamBefore);
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("should clear the sender's found target, aggressor or not (DESTROY(_foundTarget), :686)", () => {
+    // Arrange
+    const { world, player, sender, aggressor } = distressScene();
+    setPrimaryAggressor(aiOf(sender), 0);
+    setFoundTarget(aiOf(sender), aggressor.id);
+
+    // Act
+    postDistress(world, viewOf(world, player), sender.id, TICK);
+
+    // Assert
+    expect(foundTarget(aiOf(sender))).toBe(0);
+  });
+
+  it("should suppress the call while 1 s of message time is left and the combat draw is below 0.5 (messageTime > 2 * randf(), :693)", () => {
+    // Arrange
+    const { world, player, sender } = distressScene();
+    setMessageExpiryTick(aiOf(sender), TICK + 120);
+    sender.rng.combat = seedWithFirstDraw((r) => r < 0.5);
+
+    // Act
+    postDistress(world, viewOf(world, player), sender.id, TICK);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("should let the call through while 1 s of message time is left and the combat draw is above 0.5", () => {
+    // Arrange
+    const { world, player, sender } = distressScene();
+    setMessageExpiryTick(aiOf(sender), TICK + 120);
+    sender.rng.combat = seedWithFirstDraw((r) => r > 0.5);
+
+    // Act
+    postDistress(world, viewOf(world, player), sender.id, TICK);
+
+    // Assert
+    expect(world.aiQueue.length).toBeGreaterThan(0);
+  });
+
+  it("should always suppress the call while 3 s of message time are left (2 * randf() < 2)", () => {
+    // Arrange
+    const { world, player, sender } = distressScene();
+    setMessageExpiryTick(aiOf(sender), TICK + 360);
+    sender.rng.combat = seedWithFirstDraw((r) => r > 0.99);
+
+    // Act
+    postDistress(world, viewOf(world, player), sender.id, TICK);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("should let the call through with no message expiry or a past one, whatever the draw, taking one combat draw", () => {
+    for (const expiry of [0, TICK - 1, TICK]) {
+      // Arrange
+      const { world, player, sender } = distressScene();
+      setMessageExpiryTick(aiOf(sender), expiry);
+      const seed = seedWithFirstDraw((r) => r < 0.01);
+      sender.rng.combat = seed;
+      const reference = createRngState(seed);
+      rngNext(reference);
+
+      // Act
+      postDistress(world, viewOf(world, player), sender.id, TICK);
+
+      // Assert
+      expect(world.aiQueue.length).toBeGreaterThan(0);
+      expect(sender.rng.combat).toBe(reference.s);
+    }
+  });
+
+  it("should post nothing for a sender with a bounty (only clean ships are heard, :728)", () => {
+    // Arrange
+    const { world, player, sender } = distressScene();
+    sender.bounty = 5;
+
+    // Act
+    postDistress(world, viewOf(world, player), sender.id, TICK);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("should post nothing for a missing, dead or AI-less sender, or from a control built without a view", () => {
+    // Arrange
+    const { world, player, sender, near } = distressScene();
+    const view = viewOf(world, player);
+    const [plain] = near as [Entity, Entity];
+    plain.ai = null;
+
+    // Act
+    postDistress(world, view, 99_999, TICK);
+    postDistress(world, view, plain.id, TICK);
+    createShipControl(world, sender.id, TICK).broadcastDistressMessage(
+      sender.id,
+    );
+    sender.dead = true;
+    postDistress(world, view, sender.id, TICK);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+});
+
 // Helpers
 
 /** A think script for the ship of its id. */
@@ -326,4 +497,59 @@ function runTick(
     },
   };
   stepWorld(world, player, layout, 1 / 120, registry, facts);
+}
+
+/** The tick of the distress cases. */
+const TICK = 1000;
+
+/**
+ * A clean sender attacked by `aggressor`, with two more ships, a cargo pod, a
+ * wreck and the player in flight, all within 2 km of it; its combat stream
+ * gives a first draw below 0.01.
+ */
+function distressScene() {
+  const world = createWorld(1);
+  const sender = ship(world, { position: vec(0, 50_000, 0) });
+  const aggressor = ship(world, { position: vec(500, 50_000, 300) });
+  const near = [
+    ship(world, { position: vec(-400, 50_000, -900) }),
+    ship(world, { position: vec(900, 50_000, 1200) }),
+  ];
+  for (const [kind, scanClass, z] of [
+    ["cargo", "CLASS_CARGO", -200],
+    ["wreckage", "CLASS_NO_DRAW", 700],
+  ] as const) {
+    const result = spawnEntity(
+      world,
+      {
+        kind,
+        specKey: "test-ship",
+        scanClass,
+        position: vec(100, 50_000, z),
+        orientation: identity(),
+        radius: 5,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  }
+  setPrimaryAggressor(aiOf(sender), aggressor.id);
+  sender.rng.combat = seedWithFirstDraw((r) => r < 0.01);
+  const player = initFlightState(layout);
+  player.mode = "inFlight";
+  player.tick = TICK;
+  player.position = vec(-700, 50_000, 400);
+  return { world, player, sender, aggressor, near };
+}
+
+function viewOf(world: World, player: FlightState): WorldView {
+  return createWorldView(world, player, layout);
+}
+
+/** The first seed whose first mulberry32 draw satisfies `accept`. */
+function seedWithFirstDraw(accept: (r: number) => boolean): number {
+  for (let seed = 1; seed < 1_000_000; seed += 1) {
+    if (accept(rngNext(createRngState(seed)))) return seed;
+  }
+  throw new Error("no seed found");
 }
