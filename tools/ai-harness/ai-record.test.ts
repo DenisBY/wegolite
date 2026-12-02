@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The priority-AI recorder (Phase 23, plan 23-03): the stub engine's host
+ * cases, the byte-for-byte rerun of every committed fixture and the pin
+ * refusal.
+ *
+ * The host cases run without the Oolite tree: they drive `ai-host.ts` through
+ * its ship and group objects with a stub handler object, the way the scripts
+ * do. The rerun and pin cases execute Oolite's own JavaScript and need the
+ * pinned tree: run with `OOLITE_SRC` naming a directory built from the local
+ * Oolite checkout at 7437f22 (`git archive 7437f22 src Resources`). Without it
+ * they are reported as skipped (never passed), which is the state on the
+ * remote test machine and in CI (no checkout there): CI replays the committed
+ * files through `tests/oracles/ai/ai.self.test.ts` instead.
+ */
+
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  AI_ROLE_FILES,
+  AI_SCRIPT_FILES,
+  type ShipFacts,
+  type WorldFacts,
+} from "../../tests/oracles/ai/schema.js";
+import { createAiHost, type AiHost } from "./ai-host.js";
+import {
+  AI_SCENARIOS,
+  AiPinError,
+  fixtureText,
+  recordAiScenario,
+  writeFixture,
+} from "./ai-record.js";
+
+const OOLITE_SRC = process.env.OOLITE_SRC ?? "";
+const NEEDS_TREE = OOLITE_SRC === "";
+
+const FIXTURE_DIR = fileURLToPath(
+  new URL("../../tests/oracles/ai/fixtures/", import.meta.url),
+);
+
+/** Every committed fixture, as its scenario id (`<role>/<name>`). */
+function committedFixtureIds(): string[] {
+  const ids: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+      } else if (name.endsWith(".json") && name !== "manifest.json") {
+        ids.push(relative(FIXTURE_DIR, path).replace(/\.json$/, ""));
+      }
+    }
+  };
+  walk(FIXTURE_DIR);
+  return ids;
+}
+
+function ship(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return {
+    id,
+    role: "trader",
+    primaryRole: "trader",
+    name: `ship ${String(id)}`,
+    scanClass: "CLASS_NEUTRAL",
+    status: "STATUS_IN_FLIGHT",
+    behaviour: "BEHAVIOUR_IDLE",
+    position: [0, 0, id * 1000],
+    velocity: [0, 0, 0],
+    speed: 0,
+    maxSpeed: 300,
+    energy: 100,
+    maxEnergy: 100,
+    accuracy: 0,
+    bounty: 0,
+    isPirate: false,
+    alertCondition: 1,
+    scannerRange: 25600,
+    entityPersonality: 0,
+    hasHostileTarget: false,
+    isFleeing: false,
+    cargoSpaceCapacity: 0,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    equipment: [],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    homeSystem: 0,
+    destinationSystem: 0,
+    group: null,
+    escorts: [],
+    maxEscorts: 0,
+    target: null,
+    defenseTargets: [],
+    aggressor: null,
+    engine: {},
+    ...overrides,
+  };
+}
+
+function hostOf(ships: ShipFacts[], groups: WorldFacts["groups"] = []): AiHost {
+  return createAiHost({
+    facts: {
+      ships,
+      stations: [],
+      groups,
+      planet: null,
+      sun: null,
+      witchpoint: [0, 0, 0],
+      system: {
+        id: 0,
+        government: 0,
+        economy: 0,
+        isInterstellarSpace: false,
+        neighbours: [],
+      },
+      player: {
+        roleWeights: Array.from({ length: 8 }, () => "player-unknown" as const),
+        score: 0,
+      },
+    },
+    draws: new Map(),
+    engineDraws: new Map(),
+  });
+}
+
+/** Bind a stub handler object that notes each `shipTargetLost` argument. */
+function bindTargetLost(host: AiHost, id: number): unknown[] {
+  const received: unknown[] = [];
+  host.bind(id, {
+    global: {
+      shipTargetLost: (target: unknown): void => {
+        received.push(target);
+      },
+    },
+    start: () => undefined,
+    wake: () => undefined,
+    invoke: (name, args) => {
+      if (name === "shipTargetLost") {
+        received.push(args[0]);
+      }
+    },
+  });
+  return received;
+}
+
+describe("ai-host: script-side target clear (round-2 R2-H3)", () => {
+  it("a valid target runs noteLostTarget and delivers one shipTargetLost to the ship itself", () => {
+    const host = hostOf([
+      ship(1, { target: 2, defenseTargets: [2, 3], aggressor: 2 }),
+      ship(2, { role: "none" }),
+      ship(3, { role: "none" }),
+    ]);
+    const received = bindTargetLost(host, 1);
+    const one = host.entity(1);
+
+    host.withShip(1, () => {
+      one.target = null;
+    });
+
+    const events = host.trace.filter((e) => e.type === "event");
+    expect(events).toEqual([
+      {
+        type: "event",
+        from: 1,
+        to: 1,
+        name: "shipTargetLost",
+        args: [{ ref: "#2" }],
+        depth: 1,
+      },
+    ]);
+    expect(received).toEqual([host.entity(2)]);
+    expect(one.target).toBeNull();
+    expect(one.defenseTargets).toEqual([host.entity(3)]);
+    expect(one.AIPrimaryAggressor).toBeNull();
+  });
+
+  it("keeps an aggressor that is not the lost target", () => {
+    const host = hostOf([
+      ship(1, { target: 2, aggressor: 3 }),
+      ship(2, { role: "none" }),
+      ship(3, { role: "none" }),
+    ]);
+    bindTargetLost(host, 1);
+    host.entity(1).target = null;
+    expect(host.entity(1).AIPrimaryAggressor).toBe(host.entity(3));
+  });
+
+  it("an invalid target only clears, with no event", () => {
+    const host = hostOf([
+      ship(1, { target: 2, defenseTargets: [2], aggressor: 2 }),
+      ship(2, { role: "none", status: "STATUS_DEAD" }),
+    ]);
+    const received = bindTargetLost(host, 1);
+    const one = host.entity(1);
+
+    one.target = null;
+
+    expect(host.trace.filter((e) => e.type === "event")).toEqual([]);
+    expect(received).toEqual([]);
+    expect(one.target).toBeNull();
+  });
+});
+
+describe("ai-host: lazy escort group (round-4 R4-M3)", () => {
+  it("a lone ship's escort group holds the ship itself and is the same object on every read", () => {
+    const host = hostOf([ship(1)]);
+    const lone = host.entity(1);
+    const group = lone.escortGroup as Record<string, unknown>;
+
+    expect(group).not.toBeNull();
+    expect(group.ships).toEqual([lone]);
+    expect(group.count).toBe(1);
+    expect(group.leader).toBe(lone);
+    expect(group.name).toBe("escort group");
+    expect(lone.escortGroup).toBe(group);
+  });
+
+  it("a leader's escort group lists the leader first, then its escorts, and counts the leader", () => {
+    const host = hostOf([
+      ship(1, { escorts: [2, 3], maxEscorts: 2 }),
+      ship(2),
+      ship(3),
+    ]);
+    const group = host.entity(1).escortGroup as Record<string, unknown>;
+
+    expect(group.ships).toEqual([
+      host.entity(1),
+      host.entity(2),
+      host.entity(3),
+    ]);
+    expect(group.count).toBe(3);
+    expect(host.entity(1).maxEscorts).toBe(2);
+  });
+});
+
+describe("ai-host: shared leader group (round-5 R5-M1)", () => {
+  const facts = (): AiHost =>
+    hostOf(
+      [
+        ship(1, { escorts: [2, 3] }),
+        ship(2),
+        ship(3),
+        ship(4, { group: 9 }),
+        ship(5, { group: 9 }),
+        ship(6),
+        ship(7, { group: 9, escorts: [8] }),
+        ship(8),
+      ],
+      [{ id: 9, name: "convoy", leader: 4, ships: [4, 5, 7] }],
+    );
+
+  it("a leader with escorts and no group id reads one object as its group and its escort group, shared by its escorts", () => {
+    const host = facts();
+    // An escort read first must not make a second object.
+    const escortGroup = host.entity(2).group as Record<string, unknown>;
+    const leader = host.entity(1);
+
+    expect(leader.group).toBe(escortGroup);
+    expect(leader.escortGroup).toBe(escortGroup);
+    expect(host.entity(3).group).toBe(escortGroup);
+    const contains = escortGroup.containsShip as (s: unknown) => boolean;
+    expect(contains(host.entity(2))).toBe(true);
+    expect(contains(host.entity(4))).toBe(false);
+  });
+
+  it("ships sharing a facts group id share one object, separate from any escort group", () => {
+    const host = facts();
+    const convoy = host.entity(4).group;
+
+    expect(host.entity(5).group).toBe(convoy);
+    expect(convoy).not.toBe(host.entity(1).escortGroup);
+    expect(convoy).not.toBe(host.entity(4).escortGroup);
+    expect((convoy as Record<string, unknown>).leader).toBe(host.entity(4));
+    // The two-group case: a leader with its own group keeps it; its escort
+    // follows its escort group (`ShipEntity.m:1748`).
+    expect(host.entity(7).group).toBe(convoy);
+    expect(host.entity(7).escortGroup).not.toBe(convoy);
+    expect(host.entity(8).group).toBe(host.entity(7).escortGroup);
+  });
+
+  it("a lone ship reads its group as null", () => {
+    expect(facts().entity(6).group).toBeNull();
+  });
+
+  it("the shared group stays after the escorts leave", () => {
+    const host = facts();
+    const group = host.entity(1).group;
+    host.applyChange({ tick: 1, ship: 1, escorts: [] });
+    expect(host.entity(1).group).toBe(group);
+    expect((group as Record<string, unknown>).count).toBe(1);
+  });
+
+  it("records addShip and removeShip as calls and removes the ship's group", () => {
+    const host = facts();
+    const convoy = host.entity(4).group as Record<string, unknown>;
+    const addShip = convoy.addShip as (s: unknown) => unknown;
+    const removeShip = convoy.removeShip as (s: unknown) => unknown;
+    const contains = convoy.containsShip as (s: unknown) => boolean;
+
+    host.withShip(4, () => {
+      expect(addShip(host.entity(6))).toBe(true);
+    });
+    expect(contains(host.entity(6))).toBe(true);
+    host.withShip(4, () => {
+      expect(removeShip(host.entity(5))).toBe(true);
+    });
+    expect(contains(host.entity(5))).toBe(false);
+    expect(host.entity(5).group).toBeNull();
+    expect(
+      host.trace.flatMap((e) =>
+        e.type === "call" ? [[e.member, e.on, e.ship, e.returned]] : [],
+      ),
+    ).toEqual([
+      ["addShip", "group:9", 4, true],
+      ["removeShip", "group:9", 4, true],
+    ]);
+  });
+});
+
+describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {
+  it("every scenario has a committed fixture and nothing else is committed", () => {
+    expect(committedFixtureIds()).toEqual(AI_SCENARIOS.map((s) => s.id).sort());
+  });
+
+  it.each(AI_SCENARIOS.map((s) => s.id))("%s reruns byte for byte", (id) => {
+    const out = mkdtempSync(join(tmpdir(), "ai-record-"));
+    try {
+      const path = writeFixture(OOLITE_SRC, out, id);
+      const committed = readFileSync(join(FIXTURE_DIR, `${id}.json`), "utf8");
+      expect(readFileSync(path, "utf8")).toBe(committed);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a tree whose role AI is not the pinned file", () => {
+    const tree = mkdtempSync(join(tmpdir(), "ai-pin-"));
+    try {
+      for (const file of AI_SCRIPT_FILES) {
+        mkdirSync(dirname(join(tree, file)), { recursive: true });
+        copyFileSync(join(OOLITE_SRC, file), join(tree, file));
+      }
+      const tampered = join(tree, AI_ROLE_FILES.trader);
+      writeFileSync(tampered, `${readFileSync(tampered, "utf8")}\n// edit\n`);
+      const first = AI_SCENARIOS[0];
+      if (first === undefined) {
+        throw new Error("no scenarios");
+      }
+      let error: unknown;
+      try {
+        recordAiScenario(tree, first);
+      } catch (caught: unknown) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(AiPinError);
+      expect((error as AiPinError).file).toBe(AI_ROLE_FILES.trader);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  it("the file form parses back to the recorded fixture", () => {
+    const first = AI_SCENARIOS[0];
+    if (first === undefined) {
+      throw new Error("no scenarios");
+    }
+    const fixture = recordAiScenario(OOLITE_SRC, first);
+    expect(JSON.parse(fixtureText(fixture))).toEqual(fixture);
+  });
+});
