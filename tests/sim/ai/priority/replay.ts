@@ -88,6 +88,7 @@ import type {
   DockingInstructions,
   ShipControl,
 } from "../../../../src/sim/world/control.js";
+import { MAX_AI_INLINE_DEPTH } from "../../../../src/sim/world/limits.js";
 import { readSharedParam } from "../../../../src/sim/world/view-impl.js";
 import type {
   BodyView,
@@ -97,6 +98,7 @@ import type {
   StationAllegiance,
   SystemInfoView,
   WorldView,
+  WormholeView,
 } from "../../../../src/sim/world/view.js";
 import { identity, length, sub } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
@@ -126,7 +128,10 @@ import {
   setCachedOdds,
   setCachedPosition,
   setDockingClearPos,
+  setHeldWormhole,
   setLtcacheEntry,
+  setWormholeTargetUntil,
+  wormholeTargetUntil,
   writeConstructorState,
   writeEntry,
   writeSlot,
@@ -1380,6 +1385,11 @@ export interface TimelineExclusion {
   readonly ship: number;
   readonly tick: number;
   readonly reason: string;
+  /**
+   * Other replayed ships whose later thinks depend on the excluded think
+   * (plan 23-33): they stop with it, their remaining thinks not compared.
+   */
+  readonly stops?: readonly number[];
 }
 
 /** A nested delivery to another ship that Wegolite makes in the drain after the think (D-16). */
@@ -1432,6 +1442,11 @@ export interface TimelineOptions {
    * world's own `readSharedParam`); a mutation passes a weaker one (plan 23-33).
    */
   readonly readShared?: typeof readSharedParam;
+  /**
+   * How deep a self-addressed event is delivered inline (D-21; default 1,
+   * `MAX_AI_INLINE_DEPTH`); a mutation passes 0 to queue every one.
+   */
+  readonly inlineDepth?: number;
 }
 
 /** An excluded think with its first difference (null when it now matches). */
@@ -1443,6 +1458,12 @@ export interface ExcludedThink {
 export interface TimelineResult {
   readonly divergence: Divergence | null;
   readonly residuals: readonly Residual[];
+  /**
+   * The self-addressed events the drain delivered instead of the inline sink
+   * (D-21: none, but for a handler's own self event past the inline depth cap;
+   * plan 23-33).
+   */
+  readonly queuedSelf: readonly Residual[];
   /** The thinks compared, in order. */
   readonly compared: readonly OracleThink[];
   readonly excluded: readonly ExcludedThink[];
@@ -1609,6 +1630,7 @@ const DECODED_PARAMETERS: Readonly<
   Record<string, (value: AiValue | undefined) => TimelineValue>
 > = {
   oolite_lastFleeing: decodeValue,
+  oolite_lastAssist: decodeValue,
   oolite_selectedStation: decodeValue,
   oolite_dockingStation: decodeValue,
   oolite_scanResults: decodeValue,
@@ -1644,6 +1666,7 @@ function decodedState(
   const destination = ws[1] ?? -1;
   const state: Record<string, TimelineValue> = {
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
+    oolite_lastAssist: ref(readEntry(ai, "lastAssist")),
     oolite_selectedStation: ref(readSlot(ai.params, "stn") ?? 0),
     oolite_dockingStation: ref(readEntry(ai, "dockingStation")),
     oolite_scanResults: readSlot(ai.params, "scan"),
@@ -1741,6 +1764,30 @@ function recordedHandlerNames(names: readonly string[]): string[] {
 /** The default tree of a fixture ship: a trader's tree by its primary role. */
 function defaultTreeOf(ship: ShipFacts): string | undefined {
   return ship.role === "trader" ? traderTreeFor(ship.primaryRole) : undefined;
+}
+
+/** A recorded `{ ref: "wormhole:N" }` as N, null for anything else. */
+function wormholeRefIndex(value: AiValue | undefined): number | null {
+  if (typeof value !== "object" || value === null || !("ref" in value)) {
+    return null;
+  }
+  const match = /^wormhole:(\d+)$/.exec(value.ref);
+  return match === null ? null : Number(match[1]);
+}
+
+/** Each recorded wormhole's opener: the sender of the first event that names it. */
+function wormholeOpeners(fixture: AiFixture): Map<number, number> {
+  const openers = new Map<number, number>();
+  for (const entry of fixture.trace) {
+    if (entry.type !== "event" || typeof entry.from !== "number") continue;
+    for (const arg of entry.args) {
+      const index = wormholeRefIndex(arg);
+      if (index !== null && !openers.has(index)) {
+        openers.set(index, entry.from);
+      }
+    }
+  }
+  return openers;
 }
 
 /** The oracle's target of a ship it does not replay just before `index` (facts, changes, recorded sets). */
@@ -1987,6 +2034,7 @@ export function replayTimeline(
   const exclusions = options.exclusions ?? [];
   const mode = options.think ?? "walk";
   const readShared = options.readShared ?? readSharedParam;
+  const inlineDepth = options.inlineDepth ?? MAX_AI_INLINE_DEPTH;
   const all = oracleThinks(fixture);
   const names = new Map<PriorityStep, string>(
     Object.entries(BEHAVIOURS).map(([name, fn]) => [fn, name]),
@@ -2022,12 +2070,47 @@ export function replayTimeline(
   const unreplayed: OracleThink[] = all.filter((t) => !ships.has(t.ship));
   const compared: OracleThink[] = [];
   const residuals: Residual[] = [];
+  const queuedSelf: Residual[] = [];
   const excluded: ExcludedThink[] = [];
   const hasAi = (id: number): boolean =>
     fixture.facts.ships.some((s) => s.id === id && s.role !== "none");
 
   // The world's side of the run.
   const targets = new Map<number, number>();
+  // The D-02 stand-in's wormholes (plan 23-19): a ship whose `exitSystem`
+  // answers true leaves a wormhole named by its own id where it stood, which
+  // its followers hold (plan 23-33). Oolite's `{ ref: "wormhole:N" }` is the
+  // wormhole of the first ship that names it in an event; the replay never
+  // lets it expire (no expiry is recorded).
+  const holes = new Map<number, WormholeView>();
+  const holeOpeners = wormholeOpeners(fixture);
+  // A wormhole outlives the replay (its collapse tick lies past the end).
+  const holeCollapseTick = fixture.ticks.last + 1 + 120 * 60;
+  /**
+   * The world's side of a `wormholeSuggested` (`suggestWormhole`,
+   * `src/sim/world/departure.ts`): the follower's target is cleared with no
+   * loss posted, its held-wormhole marker set and its copy of the wormhole
+   * written, before the event is posted.
+   */
+  const suggestWormhole = (event: AiEvent): void => {
+    const hole = event.a === undefined ? undefined : holes.get(event.a);
+    const follower = ships.get(event.to);
+    targets.set(event.to, NO_ENTITY);
+    if (hole === undefined || follower === undefined) return;
+    setWormholeTargetUntil(follower.ai, holeCollapseTick);
+    setHeldWormhole(follower.ai, {
+      ref: hole.id,
+      destination: hole.destination,
+      expiry: holeCollapseTick / ORACLE_TICKS_PER_SECOND,
+      position: hole.position,
+    });
+  };
+  const argsOf = (args: readonly AiValue[]): AiValue[] =>
+    args.map((a) => {
+      const opener = wormholeRefIndex(a);
+      const id = opener === null ? undefined : holeOpeners.get(opener);
+      return id === undefined ? a : { ref: `#${String(id)}` };
+    });
   const queue: Queued[] = [];
   let inline: InlineSink | null = null;
   let current: OracleThink | undefined;
@@ -2058,7 +2141,7 @@ export function replayTimeline(
 
   const post = (event: AiEvent, from: number): void => {
     const sink = inline;
-    if (sink !== null && sink.actor === event.to && sink.depth < 1) {
+    if (sink !== null && sink.actor === event.to && sink.depth < inlineDepth) {
       sink.depth += 1;
       try {
         sink.deliver(event);
@@ -2080,6 +2163,7 @@ export function replayTimeline(
     return {
       ...base,
       sharedParam: (target, key) => readShared(components.get(target), key),
+      wormhole: (id) => holes.get(id),
       ship: (id) => {
         const ship = base.ship(id);
         return ship === undefined
@@ -2139,7 +2223,9 @@ export function replayTimeline(
       if (window.length > 0) {
         const depth = Math.min(...window.map((e) => e.depth));
         for (const e of window.filter((w) => w.depth === depth)) {
-          post(eventFromEntry(e.to, e.name, e.args), s.id);
+          const event = eventFromEntry(e.to, e.name, argsOf(e.args));
+          if (event.name === "wormholeSuggested") suggestWormhole(event);
+          post(event, s.id);
         }
       }
       return match.entry.returned;
@@ -2163,13 +2249,28 @@ export function replayTimeline(
         if (id !== s.id || target === s.id) return;
         log.sets.push(`setTarget ${String(target)}`);
         if (target !== NO_ENTITY) {
+          // `addTarget:` replaces a held wormhole (`control-impl.ts`).
+          if (wormholeTargetUntil(s.ai) !== 0) {
+            setWormholeTargetUntil(s.ai, 0);
+          }
           targets.set(s.id, target);
           return;
         }
-        // The script-side clear (plan 23-35): a valid target's loss is posted.
+        // The script-side clear (plan 23-35): a valid target's loss is posted;
+        // a held wormhole's (the marker, plan 23-19) is the target-less loss.
         const lost = targetOf(s.id, tick);
-        if (lost !== NO_ENTITY && view.isValid(lost)) loseTarget(s.id, lost);
-        else targets.set(s.id, NO_ENTITY);
+        if (lost !== NO_ENTITY && view.isValid(lost)) {
+          if (wormholeTargetUntil(s.ai) !== 0) {
+            setWormholeTargetUntil(s.ai, 0);
+          }
+          loseTarget(s.id, lost);
+          return;
+        }
+        targets.set(s.id, NO_ENTITY);
+        if (wormholeTargetUntil(s.ai) > tick) {
+          setWormholeTargetUntil(s.ai, 0);
+          post({ to: s.id, name: "shipTargetLost" }, s.id);
+        }
       },
       setDestination: (id, destination) => {
         if (id !== s.id) return;
@@ -2239,8 +2340,14 @@ export function replayTimeline(
           loseTarget(ship, target);
         }
       },
-      noteDistraction: (id) => {
-        if (id === s.id) log.calls.push("noteDistraction");
+      noteDistraction: (id, whom) => {
+        // The world's D-22 member (`control-impl.ts`), not a call Oolite
+        // records (`:1062-1074` is script-side): the actor's target as it is
+        // at the call, when a live ship, gets `shipAttackerDistracted`.
+        if (id !== s.id || whom === NO_ENTITY) return;
+        const current = targetOf(s.id, tick);
+        if (current === NO_ENTITY || view.ship(current) === undefined) return;
+        post({ to: current, name: "shipAttackerDistracted", a: whom }, s.id);
       },
       appointGroupLeader: (id) => {
         if (id === s.id) log.calls.push("appointGroupLeader");
@@ -2272,13 +2379,24 @@ export function replayTimeline(
         log.calls.push("requestDockingInstructions");
         return answer;
       },
-      exitSystem: (id) => {
+      exitSystem: (id, destination) => {
         if (id !== s.id) return false;
+        // The jump's wormhole is open before the events the call posts.
+        const position = view.ship(s.id)?.position;
+        if (position !== undefined) {
+          holes.set(s.id, {
+            id: s.id,
+            position,
+            expiryTime: holeCollapseTick / ORACLE_TICKS_PER_SECOND,
+            destination: destination ?? -1,
+          });
+        }
         const answer = recorded("exitSystem") === true;
         log.calls.push("exitSystem");
         // The D-02 stand-in retires a ship that jumped (`retireShip(id,
         // "jumped")`): it thinks no more and hears nothing after this think.
         if (answer) s.departed = true;
+        else holes.delete(s.id);
         return answer;
       },
       notifyGroupOfWormhole: (id) => {
@@ -2323,6 +2441,13 @@ export function replayTimeline(
       for (const { event, from: sender } of batch) {
         if (event.to !== sender && hasAi(event.to)) {
           posted.push({ tick, from: sender, to: event.to, name: event.name });
+        } else if (event.to === sender) {
+          queuedSelf.push({
+            tick,
+            from: sender,
+            to: event.to,
+            name: event.name,
+          });
         }
         const s = ships.get(event.to);
         if (s === undefined || s.stopped || s.departed) continue;
@@ -2372,7 +2497,7 @@ export function replayTimeline(
         reconsiderNow(ctx);
         return;
       case "event":
-        s.module.onEvent?.(ctx, eventFromEntry(s.id, op.name, op.args));
+        s.module.onEvent?.(ctx, eventFromEntry(s.id, op.name, argsOf(op.args)));
         return;
       case "intership": {
         const field = INTERSHIP_FIELDS.find((f) => f === op.key);
@@ -2614,8 +2739,14 @@ export function replayTimeline(
     );
     if (exclusion !== undefined) {
       excluded.push({ exclusion, difference });
-      s.stopped = true;
-      unreplayed.push(...s.thinks.slice(s.next));
+      for (const stopped of [
+        s,
+        ...(exclusion.stops ?? []).map((id) => ships.get(id)),
+      ]) {
+        if (stopped === undefined || stopped.stopped) continue;
+        stopped.stopped = true;
+        unreplayed.push(...stopped.thinks.slice(stopped.next));
+      }
       return null;
     }
     if (difference !== null) return difference;
@@ -2627,6 +2758,7 @@ export function replayTimeline(
   const finish = (divergence: Divergence | null): TimelineResult => ({
     divergence,
     residuals,
+    queuedSelf,
     compared,
     excluded,
     unreplayed,
@@ -2680,4 +2812,68 @@ export function replayTimeline(
     }
   }
   return finish(null);
+}
+
+// ---------------------------------------------------------------------------
+// The escort replays' shared pieces (plan 23-33)
+
+/**
+ * The tree a fixture ship runs when the escorts are replayed too: a trader's
+ * by its primary role (`traderTreeFor`), an escort's the `escort` tree
+ * (`oolite-escortAI.js`); a ship with no AI none.
+ */
+export function escortTreeOf(ship: ShipFacts): string | undefined {
+  if (ship.role === "trader") return traderTreeFor(ship.primaryRole);
+  if (ship.role === "escort") return "escort";
+  return undefined;
+}
+
+/** The first divergence on one line ("none" without one), so a failure names its tick, ship and site. */
+export function divergenceLine(result: TimelineResult): string {
+  const d = result.divergence;
+  return d === null
+    ? "none"
+    : `tick ${String(d.tick)} ship ${String(d.ship)} ${d.site}: ${JSON.stringify(d.got)} != ${JSON.stringify(d.want)}`;
+}
+
+/** A residual with the reason the oracle's nesting and Wegolite's drain differ in order. */
+export interface PinnedResidual extends Residual {
+  readonly why: string;
+}
+
+/** What differs between a replay's residuals and the pinned list of its fixture (empty when equal). */
+export function residualProblems(
+  id: string,
+  result: TimelineResult,
+  pins: Readonly<Record<string, readonly PinnedResidual[]>>,
+): string[] {
+  const want = (pins[id] ?? []).map(({ tick, from, to, name }) => ({
+    tick,
+    from,
+    to,
+    name,
+  }));
+  return JSON.stringify(result.residuals) === JSON.stringify(want)
+    ? []
+    : [
+        `${id}: residuals ${JSON.stringify(result.residuals)} != ${JSON.stringify(want)}`,
+      ];
+}
+
+/** The oracle's events at depth 1 or more from one ship to another (a residual can only be one). */
+export function nestedToOthers(fixture: AiFixture): Residual[] {
+  let tick = fixture.ticks.first;
+  const out: Residual[] = [];
+  for (const entry of fixture.trace) {
+    if ("tick" in entry) tick = entry.tick;
+    if (
+      entry.type === "event" &&
+      entry.depth >= 1 &&
+      typeof entry.from === "number" &&
+      entry.from !== entry.to
+    ) {
+      out.push({ tick, from: entry.from, to: entry.to, name: entry.name });
+    }
+  }
+  return out;
 }

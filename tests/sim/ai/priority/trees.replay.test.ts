@@ -53,6 +53,7 @@ import {
 } from "../../../../src/sim/ai/priority/state.js";
 import {
   TRADER_TREE_IDS,
+  TREE_IDS,
   TREE_STARTS,
   TREES,
   traderTreeFor,
@@ -97,8 +98,9 @@ const REPLAYED_FAMILIES = ["core", "trader"] as const;
 /** The families replayed elsewhere, with their owner. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
   escort:
-    "plan 23-33: the escort tree and the escort replays, with the D-16, D-21 and D-22 replays",
-  group: "plan 23-33: the group and startup-pair replays (D-16 delivery order)",
+    "plan 23-33: escort.replay.test.ts (the escort tree and the escort replays) and d16.replay.test.ts (the D-16, D-21 and D-22 replays)",
+  group:
+    "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
   pirate: "Phase 23.1: the pirate trees (D-19)",
 };
 
@@ -159,7 +161,8 @@ const EXCLUSIONS: Readonly<Record<string, readonly TimelineExclusion[]>> = {
 
 /** The ships of a fixture this plan does not replay, by fixture, with the owner. */
 const NOT_REPLAYED: Readonly<Record<string, readonly number[]>> = {
-  // The trader's two escorts run oolite-escortAI.js: plan 23-33's tree.
+  // The trader's two escorts run oolite-escortAI.js; d16.replay.test.ts replays
+  // this fixture with them (plan 23-33).
   "trader/repels-attacker": [2, 3],
 };
 
@@ -589,8 +592,8 @@ describe("TREE_STARTS by role (Task 3)", () => {
   );
 });
 
-describe("the trader trees' totality (Task 3, T-23-47)", () => {
-  it.each(TRADER_TREE_IDS)(
+describe("the trees' totality (Task 3, T-23-47; the escort tree, plan 23-33)", () => {
+  it.each(TREE_IDS)(
     "should start and walk %s without a throw, addressing the actor only and leaving the state inside the v5 bounds",
     (tree) => {
       fc.assert(
