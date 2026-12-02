@@ -1274,9 +1274,9 @@ describe("groupLeader and the dead leader (Phase 23, plan 23-34)", () => {
     world.groups.push({ id: leader.id, leader: leader.id });
 
     // Act / Assert
-    expect(createWorldView(world, inFlight(), layout).groupLeader(leader.id)).toBe(
-      leader.id,
-    );
+    expect(
+      createWorldView(world, inFlight(), layout).groupLeader(leader.id),
+    ).toBe(leader.id);
   });
 
   it("should return NO_ENTITY on the next view once the leader is killed", () => {
@@ -1305,9 +1305,9 @@ describe("groupLeader and the dead leader (Phase 23, plan 23-34)", () => {
     retireShip(world, leader.id, "jumped");
 
     // Act / Assert
-    expect(createWorldView(world, inFlight(), layout).groupLeader(founder.id)).toBe(
-      NO_ENTITY,
-    );
+    expect(
+      createWorldView(world, inFlight(), layout).groupLeader(founder.id),
+    ).toBe(NO_ENTITY);
   });
 });
 
@@ -1341,9 +1341,9 @@ describe("groupMembers and escortsOf (Phase 23, plan 23-34)", () => {
     ship.groupId = ship.id;
 
     // Act / Assert
-    expect(createWorldView(world, inFlight(), layout).groupMembers(ship.id)).toEqual(
-      [],
-    );
+    expect(
+      createWorldView(world, inFlight(), layout).groupMembers(ship.id),
+    ).toEqual([]);
   });
 
   it("should list a mother's live escort ships by escort slot", () => {
@@ -1427,7 +1427,11 @@ describe("defenseTargets, isFleeing, maxEscorts and the player's role weights (P
 
   it("should never call the player fleeing (recorded divergence, Phase 23.1)", () => {
     // Arrange
-    const view = createWorldView(createWorld(1), inFlight({ speed: 350 }), layout);
+    const view = createWorldView(
+      createWorld(1),
+      inFlight({ speed: 350 }),
+      layout,
+    );
 
     // Act / Assert
     expect(view.isFleeing(PLAYER_ID)).toBe(false);
@@ -1465,7 +1469,9 @@ describe("sharedParam (D-23, Phase 23, plan 23-34)", () => {
     setPlayerRole(aiOf(target), "player-unknown");
 
     // Act / Assert
-    expect(viewOf(world).sharedParam(target.id, "prole")).toBe("player-unknown");
+    expect(viewOf(world).sharedParam(target.id, "prole")).toBe(
+      "player-unknown",
+    );
   });
 
   it("should read null for a started ship that has not decided the player's role", () => {
@@ -1553,11 +1559,16 @@ describe("sharedParam (D-23, Phase 23, plan 23-34)", () => {
     const world = createWorld(1);
     const target = startedShip(world);
     const view = viewOf(world);
-    const read = view.sharedParam as (id: EntityId, key: string) => unknown;
 
-    // Act / Assert
-    expect(read(target.id, "tree")).toBeUndefined();
-    expect(read(target.id, "__proto__")).toBeUndefined();
+    // Act
+    // @ts-expect-error a key outside SHARED_PARAM_KEYS is a type error
+    const tree: unknown = view.sharedParam(target.id, "tree");
+    // @ts-expect-error a key outside SHARED_PARAM_KEYS is a type error
+    const proto: unknown = view.sharedParam(target.id, "__proto__");
+
+    // Assert
+    expect(tree).toBeUndefined();
+    expect(proto).toBeUndefined();
   });
 
   it("should hand out a copy the caller cannot write the target through", () => {

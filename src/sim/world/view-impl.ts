@@ -25,7 +25,16 @@
  * the ids of its own world only.
  */
 
-import { defenseTargets } from "../ai/priority/state.js";
+import {
+  cargoDemand,
+  commsPersonality,
+  commsRole,
+  defenseTargets,
+  isStarted,
+  maxEscorts as packedMaxEscorts,
+  playerRole,
+} from "../ai/priority/state.js";
+import type { AiComponent } from "../ai/types.js";
 import { isBehaviourHostile } from "../combat/alert.js";
 import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
@@ -123,6 +132,32 @@ const ALERT_NONE = 0;
 const ALERT_GREEN = 1;
 const ALERT_YELLOW = 2;
 const ALERT_RED = 3;
+
+/** `player.roleWeights` (D8): eight entries, every one `player-unknown`. */
+const PLAYER_ROLE_WEIGHT_COUNT = 8;
+const PLAYER_UNKNOWN_ROLE = "player-unknown";
+
+/**
+ * How `sharedParam` reads each shared key of a started priority AI, through
+ * the accessors of the state module that owns the keys, as fresh copies. `cd`
+ * is the four `oolite_intership` fields other ships read; the ship's private
+ * dropped-cargo record stays out.
+ */
+const SHARED_READERS: {
+  readonly [K in SharedParamKey]: (ai: AiComponent) => SharedParamValues[K];
+} = Object.freeze({
+  cd: (ai: AiComponent) => ({
+    cargodemand: cargoDemand(ai, "cargodemand"),
+    cargodemanded: cargoDemand(ai, "cargodemanded"),
+    cargodemandmet: cargoDemand(ai, "cargodemandmet"),
+    cargodemandpaid: cargoDemand(ai, "cargodemandpaid"),
+  }),
+  prole: (ai: AiComponent) => playerRole(ai),
+  crp: (ai: AiComponent) => ({
+    role: commsRole(ai),
+    personality: commsPersonality(ai),
+  }),
+});
 
 function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
   return (
@@ -626,7 +661,12 @@ export function createWorldView(
     groupLeader(groupId: EntityId): EntityId {
       // A linear scan: a world holds at most `MAX_WORLD_GROUPS` records.
       for (const group of world.groups) {
-        if (group.id === groupId) return group.leader;
+        if (group.id !== groupId) continue;
+        // `OOShipGroup.leader` is a weak reference (`OOShipGroup.m:146-156`):
+        // a dead or retired leader reads as none.
+        return world.store.get(group.leader) === undefined
+          ? NO_ENTITY
+          : group.leader;
       }
       return NO_ENTITY;
     },
@@ -815,26 +855,42 @@ export function createWorldView(
     playerScore(): number {
       return facts?.playerScore ?? 0;
     },
-    isFleeing(): boolean {
-      return false;
+    isFleeing(id: EntityId): boolean {
+      // The player's branch (`fleeingStatus >= PLAYER_FLEEING_CARGO`) answers
+      // false in Phase 23: a recorded divergence (see `WorldView.isFleeing`).
+      const behaviour = world.store.get(id)?.nav.behaviour;
+      return behaviour === "FLEE_TARGET" || behaviour === "FLEE_EVASIVE_ACTION";
     },
-    defenseTargets(): readonly EntityId[] {
-      return [];
+    defenseTargets(id: EntityId): readonly EntityId[] {
+      const entity = world.store.get(id);
+      return entity === undefined ? [] : [...defenseTargetsOf(entity)];
     },
-    maxEscorts(): number {
-      return 0;
+    maxEscorts(id: EntityId): number {
+      const ai = world.store.get(id)?.ai;
+      return ai === undefined || ai === null ? 0 : packedMaxEscorts(ai);
     },
-    groupMembers(): readonly EntityId[] {
-      return [];
+    groupMembers(groupId: EntityId): readonly EntityId[] {
+      return groupMemberIds(groupId);
     },
-    escortsOf(): readonly EntityId[] {
-      return [];
+    escortsOf(mother: EntityId): readonly EntityId[] {
+      return escortIds(mother);
     },
-    sharedParam<K extends SharedParamKey>(): SharedParamValues[K] | undefined {
-      return undefined;
+    sharedParam<K extends SharedParamKey>(
+      target: EntityId,
+      key: K,
+    ): SharedParamValues[K] | undefined {
+      const ai = world.store.get(target)?.ai;
+      // Oolite's guard: another ship's `oolite_intership` exists only once
+      // its priority AI ran the constructor (`oolite-priorityai.js:52`).
+      if (ai === undefined || ai === null || !isStarted(ai)) return undefined;
+      if (!Object.hasOwn(SHARED_READERS, key)) return undefined;
+      return SHARED_READERS[key](ai);
     },
     playerRoleWeights(): readonly string[] {
-      return [];
+      return Array.from(
+        { length: PLAYER_ROLE_WEIGHT_COUNT },
+        () => PLAYER_UNKNOWN_ROLE,
+      );
     },
   };
 }

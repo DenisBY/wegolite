@@ -123,7 +123,18 @@ export interface WorldView {
   playerStanding(): StandingView;
   /**
    * The leader of the `World.groups` record with this id, `NO_ENTITY` for an
-   * unknown or malformed id (Phase 23's group AI events).
+   * unknown or malformed id (Phase 23's group AI events), and `NO_ENTITY` when
+   * the stored leader is dead, retired or missing: Oolite's group holds its
+   * leader through a weak reference (`OOShipGroup.m:146-156`), so a dead
+   * leader reads as nil, which releases the escorts (plan 23-34, the escort
+   * release Phase 17 left for this phase).
+   *
+   * A leader that jumped out differs from Oolite: Wegolite's departure
+   * stand-in retires it at once, so it reads `NO_ENTITY` like a docked one,
+   * where Oolite keeps it readable in `STATUS_ENTERING_WITCHSPACE` and a
+   * left-behind escort runs `configurationLeaveEscortGroup`
+   * (`oolite-priorityai.js:2653-2662`, `:4821-4832`). Plan 23-33 records
+   * this in the escort-release FIDELITY row.
    */
   groupLeader(groupId: EntityId): EntityId;
   /**
