@@ -298,12 +298,18 @@ export function serializePopulator(populator: PopulatorClock): string {
  * The station line (FOUND-20, plan 21-06, owner decision D2): `station:` then
  * the alert level, the launch counter and the marked offender ids joined by
  * `/` (an empty list leaves the text ending at the comma, so `station:3,0,` is
- * the alert-only line and no list can forge another field). `hashWorld` prints
- * it only while the record is not pristine, after the `repop:` line and before
+ * the alert-only line and no list can forge another field). The launch block
+ * (plan 23-18) follows the marks as `,N` only when it is present, so a record
+ * without one prints exactly as before the amendment. `hashWorld` prints it
+ * only while the record is not pristine, after the `repop:` line and before
  * the combat line.
  */
 export function serializeStation(station: StationRecord): string {
-  return `station:${int(station.alert)},${int(station.launched)},${station.marks.map(int).join("/")}`;
+  const block =
+    station.launchBlockedUntil === undefined
+      ? ""
+      : `,${int(station.launchBlockedUntil)}`;
+  return `station:${int(station.alert)},${int(station.launched)},${station.marks.map(int).join("/")}${block}`;
 }
 
 /**

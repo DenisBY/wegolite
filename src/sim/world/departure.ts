@@ -101,16 +101,23 @@ import {
 import type { Quat, Vec3 } from "../math.js";
 import { SCANNER_MAX_RANGE } from "../npc/constants.js";
 import type { DockingSteer } from "../npc/dispatch.js";
+import type { FlightState } from "../flight/state.js";
 import { applyAttitude, applyThrust } from "../npc/flight.js";
-import { statsFor } from "../npc/stats.js";
+import { massFor, statsFor } from "../npc/stats.js";
 import type { NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
 import type { DockingInstructions } from "./control.js";
 import type { Entity, SpawnInit } from "./entity.js";
 import { MAIN_STATION_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
-import { MAX_STATION_LAUNCHED, MAX_UINT32 } from "./limits.js";
+import {
+  MAX_STATION_LAUNCHED,
+  MAX_UINT32,
+  STATION_ALERT_RED,
+} from "./limits.js";
 import { retireShip } from "./retire.js";
+import { buoyPosition, isBuoyDestroyed } from "./statics.js";
+import type { BuoyKey } from "./statics.js";
 import { postAiEvent, spawnEntity } from "./world.js";
 import type { SpawnRefusal, World } from "./world.js";
 
@@ -133,6 +140,8 @@ export interface DockingPort {
   readonly stationAngle: number;
   readonly hulls: NonNullable<NpcStepFacts["hulls"]>;
   readonly flight: NpcStepFacts["flight"];
+  /** The Phase 12 compiled masses, `massFor`'s fallback (the launch occupancy test). */
+  readonly masses?: NpcStepFacts["masses"];
 }
 
 /**
@@ -149,7 +158,15 @@ export function dockingPortOf(
   const hulls = npc?.hulls;
   if (geometry === undefined || hulls === undefined) return undefined;
   if (!Number.isFinite(stationAngle)) return undefined;
-  return { layout, geometry, stationAngle, hulls, flight: npc?.flight };
+  const masses = npc?.masses;
+  return {
+    layout,
+    geometry,
+    stationAngle,
+    hulls,
+    flight: npc?.flight,
+    ...(masses === undefined ? {} : { masses }),
+  };
 }
 
 /** Stage code: a pre-queue `APPROACH` held, the ship not on the approach list. */
@@ -571,8 +588,9 @@ export interface LaunchEndHooks {
  * 2. The pull-in (`DockEntity.m:766-768`, `pullInShipIfPermitted:`,
  *    `:776-783`): every live ship holding docking instructions whose pose is
  *    captured leaves through `retireShip(world, id, "docked")`, in ascending
- *    id over a length snapshot. Only with the step's port facts. The commit
- *    that follows emits its `entityRemoved`.
+ *    id over a length snapshot, and moves the station's launch block 6 s
+ *    ahead. Only with the step's port facts. The commit that follows emits its
+ *    `entityRemoved`.
  */
 export function stepDepartures(
   world: World,
@@ -588,7 +606,13 @@ export function stepDepartures(
     if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
     const ai = entity.ai;
     if (ai === null || dockInstruction(ai) === null) continue;
-    if (isCaptured(port, entity)) retireShip(world, entity.id, "docked");
+    if (!isCaptured(port, entity)) continue;
+    retireShip(world, entity.id, "docked");
+    // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,
+    // `DockEntity.m:525-532`): "avoid clashes with outgoing ships". The
+    // player never holds docking clearance in Wegolite, so the `:1027` guard
+    // always lets the station write it.
+    blockLaunches(world, hooks.tick, LAUNCH_DELAY_TICKS);
   }
 }
 
@@ -666,6 +690,128 @@ function isTick(tick: number): boolean {
   return Number.isSafeInteger(tick) && tick >= 0 && tick <= MAX_UINT32;
 }
 
+/** `STATION_DELAY_BETWEEN_LAUNCHES` (`StationEntity.h:43`), 6 s, in ticks. */
+export const LAUNCH_DELAY_TICKS = 720;
+
+/** `STATION_LAUNCH_RETRY_INTERVAL` (`StationEntity.h:45`), 2 s, in ticks. */
+export const LAUNCH_RETRY_TICKS = 240;
+
+/** `dockingCorridorIsEmpty` counts only bodies over this mass in kg (`DockEntity.m:931`). */
+const OCCUPANT_MIN_MASS = 1000;
+/** Within 5 km of the station, squared (`d2 < 25000000`, `:939`). */
+const OCCUPANT_STATION_RANGE2 = 25_000_000;
+/** Within 2 km of the port entrance, squared (`d2 < 4000000`, `:944`). */
+const OCCUPANT_PORT_RANGE2 = 4_000_000;
+/** Inside the cone around the launch vector (`vdp > 0.86`, `:957`). */
+const OCCUPANT_CONE_COS = 0.86;
+
+/**
+ * Move the station's launch block to `tick + delayTicks` (held to the uint32
+ * bound), Oolite's write of `last_launch_time`.
+ */
+function blockLaunches(world: World, tick: number, delayTicks: number): void {
+  world.station.launchBlockedUntil = Math.min(MAX_UINT32, tick + delayTicks);
+}
+
+/** What the occupancy test reads of the player: where it is and whether it is docked. */
+export type LaunchPlayer = Pick<FlightState, "position" | "mode">;
+
+/**
+ * Whether a body at `position` blocks the slot (`DockEntity.m:939-957`):
+ * within 5 km of the station, within 2 km of the port entrance and inside the
+ * `cos > 0.86` cone around the launch vector. A body exactly at the entrance
+ * takes Oolite's fallback direction `z = 1`, Wegolite's -z. A non-finite
+ * position compares false everywhere and never blocks.
+ */
+function inLaunchCone(
+  port: DockingPort,
+  frame: PortFrame,
+  position: Vec3,
+): boolean {
+  const fromStation = sub(position, port.layout.station.position);
+  if (!(dot(fromStation, fromStation) < OCCUPANT_STATION_RANGE2)) return false;
+  const fromPort = sub(position, frame.origin);
+  const d2 = dot(fromPort, fromPort);
+  if (!(d2 < OCCUPANT_PORT_RANGE2)) return false;
+  const direction = d2 > 0 ? scale(fromPort, 1 / Math.sqrt(d2)) : vec(0, 0, -1);
+  return dot(frame.k, direction) > OCCUPANT_CONE_COS;
+}
+
+/**
+ * Oolite's `dockingCorridorIsEmpty` (`DockEntity.m:906-971`), clause by
+ * clause, at `tick`:
+ *
+ * 1. Not empty while the launch block lies ahead (`unitime < last_launch_time
+ *    + STATION_DELAY_BETWEEN_LAUNCHES`, `:910`): `tick < launchBlockedUntil`.
+ *    An absent block never holds.
+ * 2. Not empty while the player has reserved this dock (`:916-919`): never in
+ *    Wegolite, which has no docking clearance request, so a constant false.
+ * 3. Not empty when a body over 1000 kg (`:931`) that is not docked lies within
+ *    5 km of the station, within 2 km of the port entrance and inside the
+ *    `cos > 0.86` cone around the launch vector (`:939-957`); the player
+ *    counts unless the station is at red alert. The bodies are the live NPC
+ *    ships (their mass from the flight table, `massFor`), the player
+ *    (`PLAYER_MASS_KG`, not while docked) and each buoy still standing (over
+ *    690 t). Pods and plates are under 1000 kg in Oolite too; wrecks are not
+ *    counted, because the world step has no debris masses (the launch
+ *    FIDELITY row). A block moves the launch block 2 s ahead (Oolite's `now -
+ *    6 s + 2 s`, `:959`), so the retry comes 2 s later.
+ *
+ * Total: arbitrary positions, ticks and records never make it throw; the only
+ * write is the block, a uint32 tick.
+ */
+export function dockingCorridorIsEmpty(
+  world: World,
+  port: DockingPort,
+  player: LaunchPlayer,
+  tick: number,
+): boolean {
+  const blockedUntil = world.station.launchBlockedUntil;
+  if (blockedUntil !== undefined && tick < blockedUntil) return false;
+  if (playerReservedDock()) return false;
+
+  const frame = portFrame(port.layout, port.stationAngle);
+  const facts: NpcStepFacts = {
+    ...(port.flight === undefined ? {} : { flight: port.flight }),
+    ...(port.masses === undefined ? {} : { masses: port.masses }),
+  };
+  let occupied = false;
+  const live = world.store.live;
+  for (let i = 0; i < live.length && !occupied; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    if (!(massFor(facts, entity.specKey) > OCCUPANT_MIN_MASS)) continue;
+    occupied = inLaunchCone(port, frame, entity.position);
+  }
+  if (
+    !occupied &&
+    world.station.alert < STATION_ALERT_RED &&
+    player.mode !== "docked"
+  ) {
+    occupied = inLaunchCone(port, frame, player.position);
+  }
+  for (const key of BUOY_KEYS) {
+    if (occupied) break;
+    if (isBuoyDestroyed(world, key)) continue;
+    occupied = inLaunchCone(port, frame, buoyPosition(world, port.layout, key));
+  }
+  if (!occupied) return true;
+  if (isTick(tick)) blockLaunches(world, tick, LAUNCH_RETRY_TICKS);
+  return false;
+}
+
+/**
+ * The player-reserved dock clause (`DockEntity.m:916-919`): the player
+ * reserves a dock only by requesting docking clearance, which Wegolite does
+ * not have, so it never holds.
+ */
+function playerReservedDock(): boolean {
+  return false;
+}
+
+/** The two buoys, the statics `dockingCorridorIsEmpty` also weighs (`isShip`, over 1000 kg). */
+const BUOY_KEYS: readonly BuoyKey[] = ["witchpoint", "navBuoy"];
+
 /** The bound of `portCorridor`'s loop. */
 const MAX_CORRIDOR_STEPS = 4096;
 
@@ -734,6 +880,12 @@ function pausedAi(ai: AiComponent): AiComponent {
  * reads it), a kind whose launch speed is not positive (its launch would
  * never end), and every refusal of `spawnEntity`.
  *
+ * The wait: while `dockingCorridorIsEmpty` is false (the launch block lies
+ * ahead, or a body occupies the slot, which moves the block 2 s ahead),
+ * nothing is spawned and the result is a wait whose `retryTick` is the
+ * station's launch block, the tick from which Oolite's station would look at
+ * its launch queue again.
+ *
  * The launch: the ship appears at the dock's position, the slot's mouth, in
  * the launch pose, with the speed and the desired speed `0.5 x
  * maxFlightSpeed` and the same speed along the launch vector as its drift
@@ -744,12 +896,14 @@ function pausedAi(ai: AiComponent): AiComponent {
  * seconds (`:847-849`; compared strictly, `ShipEntity.m:2356`, so through
  * `wakeTickAfter`), stored in the AI's engine-side timers, which plan 23-08
  * lets act before the start. The station counts the launch (saturating at
- * `MAX_STATION_LAUNCHED`). A launch draws from no stream. `stepWorld` flies
- * the ship out (`flyLaunching`) and ends the launch (`stepDepartures`).
+ * `MAX_STATION_LAUNCHED`) and moves its launch block 6 s ahead (`:846`). A
+ * launch draws from no stream. `stepWorld` flies the ship out
+ * (`flyLaunching`) and ends the launch (`stepDepartures`).
  */
 export function launchFromStation(
   world: World,
   port: DockingPort,
+  player: LaunchPlayer,
   init: SpawnInit,
   tick: number,
 ): LaunchResult {
@@ -766,6 +920,12 @@ export function launchFromStation(
     (portCorridor(port) + 2 * port.geometry.port.depth) / launchSpeed;
   if (!(launchSpeed > 0) || !Number.isFinite(delay)) {
     return refused("noSpeed");
+  }
+  if (!dockingCorridorIsEmpty(world, port, player, tick)) {
+    return {
+      kind: "wait",
+      retryTick: world.station.launchBlockedUntil ?? tick,
+    };
   }
 
   const frame = portFrame(port.layout, port.stationAngle);
@@ -793,6 +953,7 @@ export function launchFromStation(
     MAX_STATION_LAUNCHED,
     world.station.launched + 1,
   );
+  blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
   return { kind: "launched", id: entity.id };
 }
 

@@ -133,8 +133,8 @@ describe("the launch block through the snapshot", () => {
     expect(Object.hasOwn(restored.station, "launchBlockedUntil")).toBe(false);
   });
 
-  it("should refuse a block outside the uint32 tick domain with the snapshot's own error", async () => {
-    await fc.assert(
+  it("should refuse a block outside the uint32 tick domain with the snapshot's own error", () => {
+    fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ max: -1 }),
@@ -166,8 +166,8 @@ describe("the launch block through the snapshot", () => {
     );
   });
 
-  it("should accept and keep any uint32 block", async () => {
-    await fc.assert(
+  it("should accept and keep any uint32 block", () => {
+    fc.assert(
       fc.property(fc.integer({ min: 0, max: 2 ** 32 - 1 }), (tick) => {
         // Arrange
         const world = createWorld(23_18);
@@ -197,8 +197,8 @@ describe("sanitizeStation and the launch block", () => {
     expect(world.station.launchBlockedUntil).toBe(4_294_967_295);
   });
 
-  it("should drop a block outside the uint32 tick domain back to absent and count one repair", async () => {
-    await fc.assert(
+  it("should drop a block outside the uint32 tick domain back to absent and count one repair", () => {
+    fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ max: -1 }),

@@ -287,6 +287,12 @@ export interface StationSnapshot {
   launched: number;
   /** Strictly ascending, at most `MAX_STATION_MARKS`. */
   marks: number[];
+  /**
+   * The launch block, a uint32 tick (plan 23-18, the D-08 amendment); the key
+   * is absent exactly when the record has none, and a record written before
+   * the amendment parses as one with none.
+   */
+  launchBlockedUntil?: number;
 }
 
 /** One group (`GroupRecord` in `./world.ts`). */
@@ -701,6 +707,12 @@ export function snapshotWorld(world: World): WorldSnapshot {
   world.station.marks.forEach((mark, i) =>
     requireFinite(mark, `station.marks[${String(i)}]`),
   );
+  if (world.station.launchBlockedUntil !== undefined) {
+    requireFinite(
+      world.station.launchBlockedUntil,
+      "station.launchBlockedUntil",
+    );
+  }
   world.groups.forEach((group, i) => {
     requireFinite(group.id, `groups[${String(i)}].id`);
     requireFinite(group.leader, `groups[${String(i)}].leader`);
@@ -746,6 +758,14 @@ export function snapshotWorld(world: World): WorldSnapshot {
             alert: noNegativeZero(world.station.alert),
             launched: noNegativeZero(world.station.launched),
             marks: world.station.marks.map(noNegativeZero),
+            // Omitted exactly when absent (plan 23-18).
+            ...(world.station.launchBlockedUntil === undefined
+              ? {}
+              : {
+                  launchBlockedUntil: noNegativeZero(
+                    world.station.launchBlockedUntil,
+                  ),
+                }),
           },
         }),
     ...(isPristineGroups(world.groups)
@@ -1415,10 +1435,30 @@ function parseIdList(
   return out;
 }
 
-/** `World.station` (FOUND-20, plan 21-06): alert 0 to 3, launched, ascending marks. */
+/**
+ * `World.station` (FOUND-20, plan 21-06): alert 0 to 3, launched, ascending
+ * marks; the optional launch block (plan 23-18, a widening of the v5 shape) a
+ * uint32 tick, absent meaning none.
+ */
 function parseStation(value: unknown, path: string): StationSnapshot {
-  const o = asObject(value, path, ["alert", "launched", "marks"]);
+  const o = asObject(value, path, [
+    "alert",
+    "launched",
+    "marks",
+    "launchBlockedUntil",
+  ]);
+  const block = read(o, "launchBlockedUntil");
   return {
+    ...(block === undefined
+      ? {}
+      : {
+          launchBlockedUntil: integerIn(
+            block,
+            `${path}.launchBlockedUntil`,
+            0,
+            MAX_UINT32,
+          ),
+        }),
     alert: integerIn(read(o, "alert"), `${path}.alert`, 0, STATION_ALERT_RED),
     launched: integerIn(
       read(o, "launched"),
@@ -1891,6 +1931,9 @@ function restoreStation(station: StationSnapshot): StationRecord {
     alert: station.alert,
     launched: station.launched,
     marks: station.marks,
+    ...(station.launchBlockedUntil === undefined
+      ? {}
+      : { launchBlockedUntil: station.launchBlockedUntil }),
   };
 }
 

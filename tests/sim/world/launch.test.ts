@@ -31,6 +31,7 @@ import {
 } from "../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
 import type {
+  AiComponent,
   AiContext,
   AiEvent,
   AiModule,
@@ -195,7 +196,7 @@ describe("launchFromStation", () => {
   it("should refuse an init whose AI is another module, spawning nothing and leaving the station record alone", () => {
     // Arrange
     const world = createWorld(23_18);
-    const testPilot = {
+    const testPilot: AiComponent = {
       aiKey: "test-pilot",
       params: {},
       wakeTick: 0,
@@ -515,8 +516,8 @@ describe("dockingCorridorIsEmpty", () => {
     expect(shipToo).toBe(false);
   });
 
-  it("should never throw and leave the block absent or a uint32 tick, whatever the ships, the player, the tick and the record", async () => {
-    await fc.assert(
+  it("should never throw and leave the block absent or a uint32 tick, whatever the ships, the player, the tick and the record", () => {
+    fc.assert(
       fc.property(
         fc.array(fc.tuple(fc.double(), fc.double(), fc.double())),
         fc.tuple(fc.double(), fc.double(), fc.double()),
