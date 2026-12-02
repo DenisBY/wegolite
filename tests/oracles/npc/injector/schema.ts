@@ -85,3 +85,151 @@ export const ThrustFixture = z.strictObject({
   cases: z.array(InjectorCase).min(1),
 });
 export type ThrustFixture = z.infer<typeof ThrustFixture>;
+
+// ---------------------------------------------------------------------------
+// the behaviour sites (plan 23-09): `fixtures/sites.json`
+
+/** The sites fixture's format tag. */
+export const SITES_ORACLE_FORMAT = "wegolite-npc-injector-sites/1";
+
+/**
+ * The input every site case shares. The steered ship sits at the origin; its
+ * primary target is a ship `range` metres away (the centre distance minus both
+ * radii) flying at `targetSpeed`. `desiredSpeed` is the ship's desired speed
+ * before the update and `flightSpeed` its speed.
+ */
+const SiteCommon = {
+  hasFuelInjection: z.boolean(),
+  /** `fuel` (`OOFuelQuantity`, uint16). */
+  fuel: z.number().int().min(0).max(65535),
+  maxFlightSpeed: finite.positive(),
+  flightSpeed: finite.min(0),
+  desiredSpeed: finite.min(0),
+  range: finite.positive(),
+  targetSpeed: finite.min(0),
+} as const;
+
+/** `weaponRange` (`ShipEntity.m:6451-6464`): none, pulse or mining, beam, military. */
+const WeaponRange = z.union([
+  z.literal(0),
+  z.literal(12500),
+  z.literal(15000),
+  z.literal(30000),
+]);
+export type WeaponRange = z.infer<typeof WeaponRange>;
+
+/** `randf()` draws in call order. */
+const Draws = z.array(finite.min(0).lt(1));
+
+export const SiteCaseInput = z.discriminatedUnion("site", [
+  /** `behaviour_flee_target:` (4840-4901). */
+  z.strictObject({
+    site: z.literal("flee"),
+    ...SiteCommon,
+    desiredRange: finite.min(0),
+  }),
+  /**
+   * `behaviour_attack_fly_from_target:` (4733-4799). The ship's last
+   * `success_factor` is 0, so the target is "not getting away fast enough"
+   * (4747: `frustration += delta_t / 4.0`), and its accuracy is below
+   * `COMBAT_AI_ISNT_AWFUL`, so `setEvasiveJink:` draws nothing (8980-8983)
+   * and the dodge of 4790-4797 is off.
+   */
+  z.strictObject({
+    site: z.literal("flyFrom"),
+    ...SiteCommon,
+    weaponRange: WeaponRange,
+    frustration: finite.min(0),
+    draws: Draws,
+  }),
+  /** `behaviour_attack_break_off_target:` (3886-3942). */
+  z.strictObject({
+    site: z.literal("breakOff"),
+    ...SiteCommon,
+    accuracy: finite,
+    frustration: finite.min(0),
+  }),
+  /** `behaviour_evasive_action:` (3996-4036). */
+  z.strictObject({
+    site: z.literal("evasive"),
+    ...SiteCommon,
+  }),
+  /** `behaviour_attack_sniper:` (4397-4459). */
+  z.strictObject({
+    site: z.literal("sniper"),
+    ...SiteCommon,
+    weaponRange: WeaponRange,
+    /** `[target weaponRange]` (4419). */
+    targetWeaponRange: WeaponRange,
+  }),
+  /**
+   * `behaviour_fly_to_target_six:` (4461-4580). `distance` is
+   * `rangeToDestination` before the update; `universalId` is the ship's id,
+   * read by the standstill test of 4522.
+   */
+  z.strictObject({
+    site: z.literal("flyToTargetSix"),
+    ...SiteCommon,
+    weaponRange: WeaponRange,
+    behaviour: z.enum(["SIX", "TWELVE"]),
+    distance: finite.min(0),
+    universalId: z.number().int().min(0),
+  }),
+  /**
+   * `behaviour_attack_fly_to_target:` (4611-4731). `aspect` is
+   * `approachAspectToPrimaryTarget`; `targetTargetsSelf` is
+   * `[target primaryTarget] == self`.
+   */
+  z.strictObject({
+    site: z.literal("flyToTarget"),
+    ...SiteCommon,
+    weaponRange: WeaponRange,
+    /** `[target weaponRange]` (4647). */
+    targetWeaponRange: WeaponRange,
+    accuracy: finite,
+    aspect: finite.min(-1).max(1),
+    targetTargetsSelf: z.boolean(),
+  }),
+  /** `behaviour_intercept_target:` (3817-3826), the contrast: never injectors. */
+  z.strictObject({
+    site: z.literal("intercept"),
+    ...SiteCommon,
+    desiredRange: finite.min(0),
+  }),
+]);
+export type SiteCaseInput = z.infer<typeof SiteCaseInput>;
+export type SiteName = SiteCaseInput["site"];
+
+/**
+ * The desired speed the C writes. `exact`: the value after the update
+ * (float64, within `tolerance`). `atMost`: an upper bound, for intercept, whose
+ * `maxFlightSpeed x trackPrimaryTarget:` (3826) this oracle does not
+ * transliterate; the bound is `maxFlightSpeed`, since the tracking factor is at
+ * most 1.
+ */
+export const SiteCaseExpected = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("exact"), desiredSpeed: finite.min(0) }),
+  z.strictObject({ kind: z.literal("atMost"), desiredSpeed: finite.min(0) }),
+]);
+export type SiteCaseExpected = z.infer<typeof SiteCaseExpected>;
+
+export const SiteCase = z.strictObject({
+  id: z.string().regex(/^site-[a-zA-Z6]+-[a-z0-9-]+$/),
+  /** The pin lines this case exercises (`ShipEntity.m:NNNN-NNNN`). */
+  oolite: z
+    .array(z.string().regex(/^src\/Core\/Entities\/ShipEntity\.[mh]:\d+-\d+$/))
+    .min(1),
+  /** True when `canBurn` changes the desired speed the C writes (the same case without injectors writes another). */
+  injectorSpeed: z.boolean(),
+  input: SiteCaseInput,
+  expected: SiteCaseExpected,
+});
+export type SiteCase = z.infer<typeof SiteCase>;
+
+export const SitesFixture = z.strictObject({
+  format: z.literal(SITES_ORACLE_FORMAT),
+  pin: z.literal(INJECTOR_ORACLE_PIN),
+  tolerance: finite.min(0),
+  cases: z.array(SiteCase).min(1),
+});
+export type SitesFixture = z.infer<typeof SitesFixture>;

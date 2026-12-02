@@ -6,7 +6,9 @@
  * both BEHAVIOUR_EVASIVE_ACTION and BEHAVIOUR_FLEE_EVASIVE_ACTION (the switch at
  * 2575-2578 routes both here).
  *
- * Fly at full speed (no afterburner: `canBurn` is false), steer away from any
+ * Fly at `max_available_speed` (3998-4002: the injector speed for a ship that
+ * can burn, CBT-20, plan 23-09; it falls back to `maxFlightSpeed` unless the
+ * target is faster, "don't overuse the injectors", 4003-4008), steer away from any
  * proximity alert (4013-4016, the target not ignored), otherwise roll and pitch
  * at full rate (`evasiveAction:`), and after 0.5 s of that hand over: a
  * FLEE_EVASIVE_ACTION ship gets a new 400 jink and returns to FLEE_TARGET, an
@@ -27,6 +29,8 @@ import type { Entity } from "../../world/entity.js";
 import { avoidCollision, proximityAlertBody } from "../avoid.js";
 import { EVASIVE_FRUSTRATION_LIMIT, EVASIVE_JINK_Z } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { maxAvailableSpeed } from "../flight.js";
+import { targetBody } from "../target.js";
 import { evasiveAction, setEvasiveJink } from "../track.js";
 
 export function behaviourEvasiveAction(
@@ -35,7 +39,16 @@ export function behaviourEvasiveAction(
 ): void {
   const steer = entity.steer;
   const nav = entity.nav;
-  nav.desiredSpeed = ctx.stats.maxFlightSpeed;
+  const maxSpeed = ctx.stats.maxFlightSpeed;
+  nav.desiredSpeed = maxAvailableSpeed(entity, ctx.stats);
+  if (nav.desiredSpeed > maxSpeed) {
+    // 4003-4008: `[target speed]`, 0 for no target (a message to nil) and for
+    // a planet or the sun
+    const targetSpeed = targetBody(entity, ctx.view)?.speed ?? 0;
+    if (nav.desiredSpeed > targetSpeed) {
+      nav.desiredSpeed = maxSpeed; // don't overuse the injectors
+    }
+  }
 
   if (proximityAlertBody(entity, ctx) !== undefined) {
     avoidCollision(entity, ctx);

@@ -14,8 +14,11 @@
  * temperature (`entity.weapon.temperature`, Phase 17): a ship that never fires
  * stays at 0 and reads below `NPC_WEAPON_TEMP_READY`, so every non-opted-in world
  * takes the branch it always took. Every sub-behaviour skips the missile and
- * cloak calls and the afterburner (`canBurn` is false); `fireMainWeapon:` is the
- * optional `ctx.fire` request of a pilot that opted in (Phase 17, D-05).
+ * cloak calls; the sub-behaviours that ask for injector speed read
+ * `maxAvailableSpeed` and `canBurn` (CBT-20, plan 23-09, `../flight.ts`), and
+ * the target's weapon range is the scope cut of `targetOutrangesSelf` below.
+ * `fireMainWeapon:` is the optional `ctx.fire` request of a pilot that opted in
+ * (Phase 17, D-05).
  *
  * Scope cuts at the dispatcher, each ported as the branch Oolite takes when the
  * feature is absent (recorded for plan 14-19):
@@ -99,6 +102,22 @@ export const AFT_ATTACK_BRANCHES_PORTED = false;
 export function weaponRangeOf(stats: NpcFlightStats): number {
   if (stats.forwardWeapon === NO_LASER) return NO_WEAPON_RANGE;
   return LASER_STATS[stats.forwardWeapon].range;
+}
+
+/**
+ * Oolite's `[target weaponRange] > weaponRange`: the target outranges the
+ * ship, so a sniper (`ShipEntity.m:4419`) or a fly-to ship (4647) that can burn
+ * closes at its injector speed. Scope cut (plan 23-09): the world view carries
+ * no weapon range for another body (an NPC's forward weapon, or the player's
+ * current weapon, `PlayerEntity.m:5425-5432`), so the term is always false and
+ * both behaviours fly as against a target with their own weapon range. Recorded
+ * in FIDELITY.md and in the pending todo
+ * `2026-12-02-target-weapon-range-for-injector-sites.md`;
+ * `tests/guards/target-weapon-range-tripwire.test.ts` fails once the view gains
+ * a weapon range while this still answers false.
+ */
+export function targetOutrangesSelf(): boolean {
+  return false;
 }
 
 /** `aim_tolerance = 240 - 18 * accuracy` (`setAccuracy:`, `ShipEntity.m:1138`). */

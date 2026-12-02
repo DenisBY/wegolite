@@ -5,10 +5,11 @@
  * `behaviour_flee_target:` (AI-01, plan 14-13; `ShipEntity.m:4840-4901`): fly
  * away from the primary target at full speed while it is within the desired
  * range, steering by `trackPrimaryTarget:retreat:YES` with the jink offset.
+ * "Full speed" is `max_available_speed` (4842-4850, 4857): a ship that can burn
+ * (`canBurn`, fuel injectors and fuel) flees at its injector speed, any other
+ * ship at `maxFlightSpeed` (CBT-20, plan 23-09).
  *
  * Scope cuts, each recorded for plan 14-19:
- *  - no afterburner: `canBurn` is false for every ship (no fuel injection is
- *    modelled), so `max_available_speed` is `maxFlightSpeed`;
  *  - no missile, cascade-mine or turret-fire branches (4883-4896; no cascade
  *    mines in v2.2). The `fireMainWeapon:` call at 4890-4892 is guarded by
  *    `[forward_weapon_type isTurretLaser]` and needs a turret laser, which no
@@ -33,6 +34,7 @@ import {
   FLEE_FRUSTRATION_RELIEF,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { maxAvailableSpeed } from "../flight.js";
 import {
   noteLostTargetAndGoIdle,
   rangeToPrimaryTarget,
@@ -53,9 +55,9 @@ export function behaviourFleeTarget(entity: Entity, ctx: SteerContext): void {
   steer.successFactor = Math.fround(range);
 
   // `range > desired_range || range == 0` posts REACHED_SAFETY (plist-only, not
-  // posted); otherwise the ship runs at full speed.
+  // posted); otherwise the ship runs at the available speed (4857).
   if (!(range > nav.desiredRange || range === 0)) {
-    nav.desiredSpeed = ctx.stats.maxFlightSpeed;
+    nav.desiredSpeed = maxAvailableSpeed(entity, ctx.stats);
   }
 
   if (range > lastRange) {
