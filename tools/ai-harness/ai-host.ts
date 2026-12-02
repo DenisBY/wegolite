@@ -1470,6 +1470,11 @@ export function createAiHost(input: AiHostInput): AiHost {
         return collisionRadiusOf(state);
       case "mass":
         return factOrMiss(f.mass, "ship.mass (no fact)");
+      case "distanceTravelled":
+        return factOrMiss(
+          f.distanceTravelled,
+          "ship.distanceTravelled (no fact)",
+        );
       // Read only by `entityCommsParams` (`oolite-priorityai.js:795-836`),
       // whose result feeds the stub `expandDescription` alone.
       case "shipClassName":
@@ -2148,6 +2153,10 @@ export function createAiHost(input: AiHostInput): AiHost {
   const player = readOnly("player", {
     roleWeights: facts.player.roleWeights,
     score: facts.player.score,
+    // The commander's name, read only by `entityCommsParams` for the
+    // player (`oolite-priorityai.js:795-836`), whose result feeds the stub
+    // `expandDescription` alone (plan 23-10).
+    name: "Jameson",
     ...(facts.player.ship === undefined
       ? {}
       : { ship: entityById(facts.player.ship).proxy }),

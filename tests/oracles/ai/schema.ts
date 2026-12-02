@@ -232,6 +232,11 @@ export const ShipFactsSchema = z
     orientation: Quaternion.optional(),
     collisionRadius: z.number().positive().optional(),
     mass: z.number().positive().optional(),
+    /**
+     * `ship.distanceTravelled` in m (`OOJSShip.m`), read by
+     * `conditionPatrolIsOver` (plan 23-10's interceptor scenarios).
+     */
+    distanceTravelled: z.number().nonnegative().optional(),
   })
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;
