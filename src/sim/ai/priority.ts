@@ -15,9 +15,9 @@
  * level reads an imported value only from a module that does not import it
  * back.
  *
- * At this plan the tables hold no tree and no start, and the handler sets are
- * plan 23-05's table, which holds no set: plans 23-11, 23-22, 23-23 and 23-33
- * hand theirs in here.
+ * The tables hold no tree, no start and no response yet, and the handler sets
+ * are plan 23-11's `HANDLER_SETS`: plans 23-22, 23-23 and 23-33 hand theirs
+ * in here.
  *
  * `createPriorityAi` is the only builder of a priority AI record; its state
  * shape and packing live in `./priority/state.ts` (D-24), re-exported here.
@@ -25,13 +25,13 @@
 
 import type { AiComponent } from "./types.js";
 import { makePriorityAi } from "./priority/engine.js";
-import type { PriorityHandlerSets, PriorityTables } from "./priority/engine.js";
+import type { PriorityTables } from "./priority/engine.js";
+import { HANDLER_SETS } from "./priority/handlers.js";
+import type { ResponseTable } from "./priority/handlers.js";
 import { writeEntry } from "./priority/state.js";
 
 export {
   priorityOnEvent,
-  type PriorityHandler,
-  type PriorityHandlerSet,
   type PriorityHandlerSets,
 } from "./priority/engine.js";
 export {
@@ -42,17 +42,23 @@ export {
 } from "./priority/state.js";
 
 /**
- * The handler sets of the priority AI, keyed by the `hs` id (plan 23-05).
- * Empty until plan 23-11 ports `applyHandlers` and the `responseComponent_*`
- * handlers and replaces it with its `HANDLER_SETS`.
+ * The response table of the priority AI, by response id (plan 23-11). It holds
+ * no response yet: plan 23-22 ports the `responseComponent_*` functions and
+ * fills it here, with the kill-notification entry of `responsesAddStandard`
+ * (`oolite-priorityai.js:4905`) spread into every set of `STANDARD_SET_IDS`
+ * (D-17).
  */
-export const PRIORITY_HANDLER_SETS: PriorityHandlerSets = Object.freeze({});
+const PRIORITY_RESPONSES: ResponseTable = Object.freeze({});
 
-/** The tables the priority module is built over. */
+/**
+ * The tables the priority module is built over: the handler sets are
+ * `HANDLER_SETS` (plan 23-11, `./priority/handlers.ts`).
+ */
 export const PRIORITY_TABLES: PriorityTables = Object.freeze({
   trees: Object.freeze({}),
   treeStarts: Object.freeze({}),
-  handlerSets: PRIORITY_HANDLER_SETS,
+  handlerSets: HANDLER_SETS,
+  responses: PRIORITY_RESPONSES,
 });
 
 /** The registered priority module. */

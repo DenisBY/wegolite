@@ -139,4 +139,14 @@ export interface AiContext {
 export interface AiModule {
   readonly think: (ctx: AiContext) => void;
   readonly onEvent?: (ctx: AiContext, event: AiEvent) => void;
+  /**
+   * Phase 23 D-16 and D-21: when true, the world step delivers the events this
+   * module's think posted right after the think, before the next ship thinks
+   * (a queue watermark, FIFO passes, the tick's shared event budget), and an
+   * event addressed to the ship that is running this module is delivered
+   * inline, at the post, to the module's own `onEvent` on the caller's
+   * context. Absent or false: today's two drains around the thinks, and every
+   * event is queued.
+   */
+  readonly drainAfterThink?: boolean;
 }

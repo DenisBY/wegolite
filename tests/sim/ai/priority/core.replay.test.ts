@@ -222,6 +222,7 @@ describe("a priority ship in a real stepWorld", () => {
         },
       },
       handlerSets: {},
+      responses: {},
     });
     const thinkTicks: number[] = [];
     const registry = {
@@ -503,6 +504,7 @@ function standInTables(
       },
     },
     handlerSets: {},
+    responses: {},
   };
 }
 

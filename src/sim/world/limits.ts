@@ -361,3 +361,43 @@ export const POPULATION_ENTITY_LIMIT = 152;
  * as an unsigned 32-bit count (`PlayerEntity` `ship_kills`).
  */
 export const MAX_KILL_TALLY = MAX_UINT32;
+
+/**
+ * The most AI events one world tick dequeues or delivers inline (Phase 23 D-16,
+ * D-21). Every in-phase drain of a tick draws from this one budget: the drain
+ * before the thinks, the drain after each think of a module that declares
+ * `drainAfterThink`, the drain after the thinks and `drainAiEventsNow` inside
+ * `resolveShots`; so does every inline self-delivery (D-21). An event past it
+ * is dropped and counted in `World.aiDropped`, never delivered late and never
+ * thrown. The remainder lives in the transient `World.aiTickBudget`, which
+ * `stepWorld` resets to this value at the start of each tick. Not a snapshot
+ * limit: no snapshot holds it, so changing it is no format change.
+ *
+ * Derivation (2^14 = 16384):
+ *
+ * - At least 3 x 4096 = 12288, the most a tick could dequeue before D-16 (the
+ *   drains before and after the thinks and `drainAiEventsNow`, each capped at
+ *   `MAX_AI_EVENTS_PER_DRAIN` = 4096, which `step.ts` keeps). A world with no
+ *   `drainAfterThink` module therefore never meets this budget before a drain
+ *   cap, so no Phase 14 or 17 world moves, whatever its load.
+ * - A help fan-out of a group that fills the store (`MAX_ENTITIES` = 256)
+ *   reaches each ship at most twice, once as a group member and once as a
+ *   member of a separate escort group (`ShipEntityAI.m:332-345`): 512 events.
+ * - A 60-ship distress storm, every ship broadcasting to the 59 others in one
+ *   tick, is 60 x 59 = 3540 events (23-RESEARCH "Security Domain").
+ * - Both together with their first round of replies (3540 + 512, twice) is
+ *   8104, well inside; the slack covers the per-think drains, which re-run up
+ *   to `MAX_AI_EVENT_PASSES` passes each.
+ */
+export const MAX_AI_EVENTS_PER_TICK = 16384;
+
+/**
+ * The deepest inline self-delivery (Phase 23 D-21): an event a running
+ * `drainAfterThink` module addresses to its own ship is delivered inline, at
+ * the post, on the caller's context, while fewer than this many inline
+ * deliveries of that ship are running. At 1, an inline handler's own self
+ * events go to the queue, and the per-think drain delivers them after the
+ * think. Every inline delivery also spends one unit of
+ * `MAX_AI_EVENTS_PER_TICK`.
+ */
+export const MAX_AI_INLINE_DEPTH = 1;

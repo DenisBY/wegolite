@@ -41,16 +41,21 @@ import { createRngState, rngNext } from "../../../src/sim/rng.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
-import { MAX_UINT32 } from "../../../src/sim/world/limits.js";
+import {
+  MAX_AI_EVENTS_PER_TICK,
+  MAX_UINT32,
+} from "../../../src/sim/world/limits.js";
 import {
   entityHashes,
   hashWorld,
   serializeEntity,
   serializeWorldSection,
 } from "../../../src/sim/world/serialize.js";
+import { snapshotWorld } from "../../../src/sim/world/snapshot.js";
 import {
   MAX_AI_EVENT_PASSES,
   MAX_AI_EVENTS_PER_DRAIN,
+  drainAiEventsNow,
   stepWorld,
 } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
@@ -1070,5 +1075,225 @@ describe("entityRemoved and the reserved event kinds", () => {
     expect(new Set(RESERVED_EVENT_KINDS).size).toBe(15);
     expect(RESERVED_EVENT_KINDS).toHaveLength(15);
     expect([...RESERVED_EVENT_KINDS].sort()).toEqual([...kinds].sort());
+  });
+});
+
+describe("per-think delivery (Phase 23 D-16)", () => {
+  /**
+   * Two synthetic modules in a test registry: "test-pilot" declares
+   * `drainAfterThink`, "flight-script" does not. Each logs its thinks and the
+   * events it hears; a think posts what `posts` names for its ship.
+   */
+  function registryWith(
+    log: string[],
+    posts: ReadonlyMap<number, readonly AiEvent[]>,
+    world: World,
+  ): AiRegistry {
+    const think = (ctx: AiContext): void => {
+      log.push(`${String(ctx.self)}:think`);
+      for (const event of posts.get(ctx.self) ?? []) postAiEvent(world, event);
+    };
+    const onEvent = (ctx: AiContext, event: AiEvent): void => {
+      log.push(`${String(ctx.self)}:${event.name}`);
+    };
+    return {
+      "test-pilot": { think, onEvent, drainAfterThink: true },
+      "flight-script": { think, onEvent },
+    };
+  }
+
+  /** A world with ships 101, 102, 103 due this tick, with the given AI keys. */
+  function threeShips(keys: readonly [AiKey, AiKey, AiKey]) {
+    const player = flyingPlayer();
+    const world = createWorld(31);
+    const tick = player.tick + 1;
+    const ids = keys.map(
+      (key, i) =>
+        spawnOk(world, shipInit(vec(i * 1000, 0, 0), aiDueAt(tick, key))).id,
+    );
+    return { player, world, ids };
+  }
+
+  it("should deliver a lower-id sender's event to a higher-id recipient before the recipient thinks", () => {
+    // Arrange
+    const { player, world, ids } = threeShips([
+      "test-pilot",
+      "flight-script",
+      "flight-script",
+    ]);
+    const [low, high, last] = ids as [number, number, number];
+    const log: string[] = [];
+    const posts = new Map([
+      [low, [{ to: high, name: "helpRequestReceived" } as const]],
+    ]);
+
+    // Act
+    advance(player, world, registryWith(log, posts, world));
+
+    // Assert
+    expect(log).toEqual([
+      `${String(low)}:think`,
+      `${String(high)}:helpRequestReceived`,
+      `${String(high)}:think`,
+      `${String(last)}:think`,
+    ]);
+    expect(world.aiQueue).toHaveLength(0);
+  });
+
+  it("should deliver a higher-id sender's event to a lower-id recipient right after the sender's think", () => {
+    // Arrange
+    const { player, world, ids } = threeShips([
+      "flight-script",
+      "test-pilot",
+      "flight-script",
+    ]);
+    const [low, high, last] = ids as [number, number, number];
+    const log: string[] = [];
+    const posts = new Map([
+      [high, [{ to: low, name: "helpRequestReceived" } as const]],
+    ]);
+
+    // Act
+    advance(player, world, registryWith(log, posts, world));
+
+    // Assert
+    expect(log).toEqual([
+      `${String(low)}:think`,
+      `${String(high)}:think`,
+      `${String(low)}:helpRequestReceived`,
+      `${String(last)}:think`,
+    ]);
+  });
+
+  it("should keep today's timing for a module without the flag: its events wait for the drain after the thinks", () => {
+    // Arrange
+    const { player, world, ids } = threeShips([
+      "flight-script",
+      "flight-script",
+      "flight-script",
+    ]);
+    const [low, high, last] = ids as [number, number, number];
+    const log: string[] = [];
+    const posts = new Map([
+      [low, [{ to: high, name: "helpRequestReceived" } as const]],
+      [high, [{ to: low, name: "helpRequestReceived" } as const]],
+    ]);
+
+    // Act
+    advance(player, world, registryWith(log, posts, world));
+
+    // Assert
+    expect(log).toEqual([
+      `${String(low)}:think`,
+      `${String(high)}:think`,
+      `${String(last)}:think`,
+      `${String(high)}:helpRequestReceived`,
+      `${String(low)}:helpRequestReceived`,
+    ]);
+  });
+
+  it("should deliver only the events the flagged think posted, leaving earlier ones for the drain after the thinks", () => {
+    // Arrange: 101 (no flag) posts first; 102 (flag) posts after it.
+    const { player, world, ids } = threeShips([
+      "flight-script",
+      "test-pilot",
+      "flight-script",
+    ]);
+    const [low, high, last] = ids as [number, number, number];
+    const log: string[] = [];
+    const posts = new Map([
+      [low, [{ to: last, name: "shipAttacked" } as const]],
+      [high, [{ to: last, name: "helpRequestReceived" } as const]],
+    ]);
+
+    // Act
+    advance(player, world, registryWith(log, posts, world));
+
+    // Assert
+    expect(log).toEqual([
+      `${String(low)}:think`,
+      `${String(high)}:think`,
+      `${String(last)}:helpRequestReceived`,
+      `${String(last)}:think`,
+      `${String(last)}:shipAttacked`,
+    ]);
+  });
+
+  it("should share one tick budget across the per-think drains and drainAiEventsNow, dropping and counting the rest", () => {
+    // Arrange: five flagged senders each fill the queue with events to a
+    // sixth ship; the tick can deliver MAX_AI_EVENTS_PER_TICK of them.
+    const player = flyingPlayer();
+    const world = createWorld(32);
+    const tick = player.tick + 1;
+    const senders = [0, 1, 2, 3, 4].map(
+      (i) => spawnOk(world, shipInit(vec(i * 1000, 0, 0), aiDueAt(tick))).id,
+    );
+    const sink = spawnOk(
+      world,
+      shipInit(vec(9000, 0, 0), aiDueAt(1e6, "flight-script")),
+    );
+    const fill: AiEvent[] = Array.from({ length: MAX_AI_QUEUE_LENGTH }, () => ({
+      to: sink.id,
+      name: "shipAttacked",
+    }));
+    const log: string[] = [];
+    const registry = registryWith(
+      log,
+      new Map(senders.map((id) => [id, fill])),
+      world,
+    );
+
+    // Act
+    advance(player, world, registry);
+    postAiEvent(world, { to: sink.id, name: "shipTargetLost" });
+    drainAiEventsNow(world, player, layout, player.tick, [], registry);
+
+    // Assert
+    const heard = log.filter((line) => line.startsWith(`${String(sink.id)}:`));
+    expect(MAX_AI_EVENTS_PER_TICK).toBe(16384);
+    expect(heard).toHaveLength(MAX_AI_EVENTS_PER_TICK);
+    expect(heard).not.toContain(`${String(sink.id)}:shipTargetLost`);
+    expect(world.aiDropped).toBe(
+      5 * MAX_AI_QUEUE_LENGTH + 1 - MAX_AI_EVENTS_PER_TICK,
+    );
+    expect(world.aiQueue).toHaveLength(0);
+  });
+
+  it("should give the next tick a fresh budget", () => {
+    // Arrange
+    const { player, world, ids } = threeShips([
+      "flight-script",
+      "flight-script",
+      "flight-script",
+    ]);
+    const [low] = ids as [number, number, number];
+    world.aiTickBudget = 0;
+    const log: string[] = [];
+    postAiEvent(world, { to: low, name: "shipAttacked" });
+
+    // Act
+    advance(player, world, registryWith(log, new Map(), world));
+
+    // Assert
+    expect(log).toContain(`${String(low)}:shipAttacked`);
+    expect(world.aiDropped).toBe(0);
+  });
+
+  it("should hash and snapshot a world the same whatever its tick budget holds", () => {
+    // Arrange
+    const { player, world } = threeShips([
+      "flight-script",
+      "test-pilot",
+      "flight-script",
+    ]);
+    const hash = hashWorld(player, world);
+    const snapshot = JSON.stringify(snapshotWorld(world));
+
+    // Act
+    world.aiTickBudget = 7;
+
+    // Assert
+    expect(hashWorld(player, world)).toBe(hash);
+    expect(JSON.stringify(snapshotWorld(world))).toBe(snapshot);
   });
 });

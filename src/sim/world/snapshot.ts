@@ -86,6 +86,7 @@ import {
   STATION_MAX_ENERGY,
   TRACKING_SAMPLES,
   WEAPON_TYPE_PATTERN,
+  MAX_AI_EVENTS_PER_TICK,
 } from "./limits.js";
 import {
   sanitizeGroups,
@@ -1864,6 +1865,8 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     rng: createRngState(parsed.rng),
     aiQueue: [],
     fireQueue: [],
+    aiTickBudget: MAX_AI_EVENTS_PER_TICK,
+    aiInline: null,
     aiDropped: parsed.aiDropped,
     staticHealth: parsed.staticHealth,
     buoys:

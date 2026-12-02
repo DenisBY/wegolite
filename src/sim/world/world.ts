@@ -76,6 +76,8 @@ import {
   WEAPON_TYPE_PATTERN,
   STATION_ALERT_GREEN,
   STATION_MAX_ENERGY,
+  MAX_AI_EVENTS_PER_TICK,
+  MAX_AI_INLINE_DEPTH,
 } from "./limits.js";
 import { createEntityStore } from "./store.js";
 import type { EntityStore } from "./store.js";
@@ -143,6 +145,20 @@ export interface FireRequest {
  */
 export const MAX_FIRE_REQUESTS = MAX_ENTITIES * 4;
 
+/**
+ * The inline sink of a running `drainAfterThink` module (Phase 23 D-21):
+ * installed by the world step's `invoke` for the duration of one `think` or
+ * `onEvent` call of that module, and removed after it, also when it throws.
+ * `deliver` calls the module's own `onEvent` on the caller's context (the same
+ * params, the same `ctx.random`), never through a nested `invoke`; `depth`
+ * counts the inline deliveries of `actor` that are running.
+ */
+export interface AiInlineSink {
+  readonly actor: EntityId;
+  readonly deliver: (event: AiEvent) => void;
+  depth: number;
+}
+
 export interface World {
   readonly worldSeed: number;
   readonly statics: readonly StaticEntity[];
@@ -163,8 +179,25 @@ export interface World {
    */
   fireQueue: FireRequest[];
   /**
+   * The AI events the current tick may still dequeue or deliver inline
+   * (Phase 23 D-16, D-21): `stepWorld` resets it to `MAX_AI_EVENTS_PER_TICK`
+   * at the start of each tick, and every drain of the tick, `drainAiEventsNow`
+   * included, and every inline self-delivery draws from it. Transient like the
+   * fire queue: never hashed (`serialize.ts`) and never snapshotted
+   * (`restoreWorld` starts a fresh budget), so the hash and the snapshot of a
+   * world are the same whatever it holds.
+   */
+  aiTickBudget: number;
+  /**
+   * The inline sink of the module call that is running, or null (Phase 23
+   * D-21). Transient: set and cleared inside one call, so it is null at every
+   * tick boundary; never hashed or snapshotted.
+   */
+  aiInline: AiInlineSink | null;
+  /**
    * Well-formed AI events dropped by the pass cap, the per-drain delivery
-   * budget or the queue-length cap. Hashed state; saturates at `MAX_UINT32`.
+   * budget, the per-tick budget or the queue-length cap. Hashed state;
+   * saturates at `MAX_UINT32`.
    */
   aiDropped: number;
   /**
@@ -345,6 +378,8 @@ export function createWorld(worldSeed: number): World {
     rng: createRngState(forkSeed(worldSeed, NO_ENTITY, "world")),
     aiQueue: [],
     fireQueue: [],
+    aiTickBudget: MAX_AI_EVENTS_PER_TICK,
+    aiInline: null,
     aiDropped: 0,
     staticHealth: createStaticHealth(),
     buoys: createBuoyStates(),
@@ -932,26 +967,62 @@ function isWellFormedAiEvent(event: AiEvent): boolean {
 }
 
 /**
- * Queue an AI event for the next AI phase; nothing is delivered synchronously.
- * A malformed event (an id or `name` outside the shared domain, a non-finite or
- * over-large `n`) is ignored and not counted. A well-formed event posted while
- * the queue holds `MAX_AI_QUEUE_LENGTH` events is dropped and counted in
- * `aiDropped`. Otherwise a copy holding only `to`, `name` and the present `a`,
- * `b` and `n` is appended, so no extra field travels with it.
+ * True while a module that declares `drainAfterThink` is running a `think` or
+ * an `onEvent` for the ship `id`, inline deliveries included (Phase 23 D-21):
+ * exactly when an event `postAiEvent` addresses to `id` would be delivered
+ * inline rather than queued, depth and budget allowing. Read-only. Its
+ * consumer is plan 23-35's script-side target clear (round-2 R2-H3), which
+ * runs only for such an actor.
+ */
+export function inlineActorIs(world: World, id: EntityId): boolean {
+  return world.aiInline !== null && world.aiInline.actor === id;
+}
+
+/**
+ * Post an AI event. A malformed event (an id or `name` outside the shared
+ * domain, a non-finite or over-large `n`) is ignored and not counted.
+ *
+ * Inline self-delivery (Phase 23 D-21): a well-formed event addressed to the
+ * ship whose `drainAfterThink` module is running (`world.aiInline`) is handed
+ * to that module's own `onEvent` at once, on the caller's context, exactly
+ * once and never also queued, while fewer than `MAX_AI_INLINE_DEPTH` inline
+ * deliveries of it are running and the tick's budget (`aiTickBudget`) has a
+ * unit left, which it spends. Otherwise, and for every other event, it is
+ * queued for the next drain: a well-formed event posted while the queue holds
+ * `MAX_AI_QUEUE_LENGTH` events is dropped and counted in `aiDropped`, else a
+ * copy holding only `to`, `name` and the present `a`, `b` and `n` is appended,
+ * so no extra field travels with it. The inline handler gets the same copy.
  */
 export function postAiEvent(world: World, event: AiEvent): void {
   if (!isWellFormedAiEvent(event)) return;
-  if (world.aiQueue.length >= MAX_AI_QUEUE_LENGTH) {
-    countAiDropped(world, 1);
-    return;
-  }
-  world.aiQueue.push({
+  const copy: AiEvent = {
     to: event.to,
     name: event.name,
     ...(event.a === undefined ? {} : { a: event.a }),
     ...(event.b === undefined ? {} : { b: event.b }),
     ...(event.n === undefined ? {} : { n: event.n }),
-  });
+  };
+  const sink = world.aiInline;
+  if (
+    sink !== null &&
+    sink.actor === copy.to &&
+    sink.depth < MAX_AI_INLINE_DEPTH &&
+    world.aiTickBudget > 0
+  ) {
+    world.aiTickBudget -= 1;
+    sink.depth += 1;
+    try {
+      sink.deliver(copy);
+    } finally {
+      sink.depth -= 1;
+    }
+    return;
+  }
+  if (world.aiQueue.length >= MAX_AI_QUEUE_LENGTH) {
+    countAiDropped(world, 1);
+    return;
+  }
+  world.aiQueue.push(copy);
 }
 
 /**
