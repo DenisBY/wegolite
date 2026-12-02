@@ -14,6 +14,10 @@
 
 import { describe, expect, it } from "vitest";
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import * as combat from "../../../../src/sim/ai/priority/conditions-combat.js";
 import {
   conditionInCombat,
   conditionLosingCombat,
@@ -23,10 +27,15 @@ import { oddsAssessment } from "../../../../src/sim/ai/priority/helpers.js";
 import type { AiContext } from "../../../../src/sim/ai/types.js";
 import type { AiFixture } from "../../../oracles/ai/schema.js";
 import {
+  listFilesUnder,
+  withoutComments,
+} from "../../../guards/source-scan.js";
+import {
   cacheWrites,
   decodeRecorded,
   evalsOf,
   expectedAfter,
+  loadFixtures,
   nextBehaviourEval,
   parametersOf,
   recordedCache,
@@ -230,5 +239,158 @@ describe("threatAssessment's player term (core/player-threat, :1380-1394, round-
     // Assert
     expect(replayed).toEqual(odds);
     expect(odds[0]).not.toBe(odds[1]);
+  });
+});
+
+/** The fixture families of the trader and escort reach (plan 23-12 truths). */
+const FAMILIES = ["core", "trader", "escort", "group"] as const;
+
+/**
+ * The evals the sweep does not compare. Each names why; plan 23-25 lists them
+ * in its manifest.
+ */
+const EXCLUSIONS: readonly Exclusion[] = [
+  {
+    fixture: "trader/jump-waits-for-escorts",
+    fn: "conditionAllEscortsInFlight",
+    ship: 1,
+    tick: 61,
+    reason:
+      "the escorts are STATUS_LAUNCHING until tick 600; no AI-visible launch status exists before Phase 25 (todo 2026-12-02-ai-ship-status-launching-and-exiting.md)",
+  },
+];
+
+/**
+ * The conditions no fixture of the four families records an eval of, with
+ * the reason (plan 23-25's manifest status). The sweep checks they stay
+ * unreached, so a new fixture that reaches one must replay it.
+ */
+const UNREACHED: Readonly<Record<string, string>> = {
+  conditionScannerContainsTraderSmugglerEnemy:
+    "the smuggler's caution scan (oolite-traderAI.js:49, :99) runs only away from a friendly station; trader/smuggler-calm-dock docks calmly and never scans; its predicate is conditionScannerContainsTraderEnemy's with the smuggler's category, which trader/caution-scan replays",
+};
+
+/** Every ported condition by its Oolite name (`COMBAT_CONDITIONS`). */
+const CONDITION_NAMES = [
+  "conditionAllEscortsInFlight",
+  "conditionCombatOddsBad",
+  "conditionCombatOddsTerrible",
+  "conditionInCombat",
+  "conditionIsEscorting",
+  "conditionLosingCombat",
+  "conditionMothershipInCombat",
+  "conditionMothershipIsAttacking",
+  "conditionMothershipUnderAttack",
+  "conditionPiratesCanBePaidOff",
+  "conditionScannerContainsShipNeedingEscort",
+  "conditionScannerContainsTraderEnemy",
+  "conditionScannerContainsTraderSmugglerEnemy",
+] as const;
+
+describe("every combat and escort condition over the trader, escort, group and core fixtures", () => {
+  const fixtures = loadFixtures(FAMILIES);
+
+  it("should register each condition under its Oolite name", () => {
+    // Act / Assert
+    expect(Object.keys(combat.COMBAT_CONDITIONS).sort()).toEqual([
+      ...CONDITION_NAMES,
+    ]);
+    expect(Object.isFrozen(combat.COMBAT_CONDITIONS)).toBe(true);
+  });
+
+  it.each(CONDITION_NAMES.map((name) => [name]))(
+    "should reproduce every recorded %s eval",
+    (name) => {
+      // Arrange
+      const condition: Condition = (ctx) => combat.COMBAT_CONDITIONS[name](ctx);
+
+      // Act
+      let compared = 0;
+      const found: string[] = [];
+      for (const fixture of fixtures) {
+        const run = replayAll(fixture, name, condition, EXCLUSIONS);
+        compared += run.compared;
+        found.push(...run.differences);
+      }
+
+      // Assert
+      expect(found).toEqual([]);
+      if (Object.hasOwn(UNREACHED, name)) {
+        expect(compared).toBe(0);
+      } else {
+        expect(compared).toBeGreaterThan(0);
+      }
+    },
+  );
+});
+
+describe("conditionIsEscorting (:2645-2668)", () => {
+  it.each([["escort/mother-killed"], ["escort/mother-retired"]])(
+    "should hold in formation and turn false once the mother left (%s)",
+    (id) => {
+      // Arrange
+      const fixture = loadAiFixture(id);
+      const evals = evalsOf(fixture, "conditionIsEscorting");
+
+      // Act
+      const replayed = evals.map(
+        (at) =>
+          [
+            at.entry.tick,
+            replayRecorded(fixture, at, combat.conditionIsEscorting).result,
+          ] as const,
+      );
+
+      // Assert: the recorder's answers, true at tick 31, false at tick 273.
+      expect(replayed).toEqual(
+        evals.map((at) => [at.entry.tick, at.entry.result] as const),
+      );
+      expect(replayed.map(([tick, held]) => [tick, held])).toContainEqual([
+        273,
+        false,
+      ]);
+    },
+  );
+});
+
+describe("conditionMothershipUnderAttack (escort/mother-attacked, :1743-1764)", () => {
+  it("should find the mother under attack by the pirate that targets it", () => {
+    // Arrange
+    const fixture = loadAiFixture("escort/mother-attacked");
+    const evals = evalsOf(fixture, "conditionMothershipUnderAttack");
+
+    // Act
+    const replayed = evals.map(
+      (at) =>
+        replayRecorded(fixture, at, combat.conditionMothershipUnderAttack)
+          .result,
+    );
+
+    // Assert
+    expect(replayed).toEqual(evals.map((at) => at.entry.result));
+    expect(replayed).toContain(true);
+  });
+});
+
+describe("the launching and exiting status tripwire", () => {
+  it("should find no production launch of an NPC, so every live ship the AI sees is in flight", () => {
+    // Arrange: the helpers read every live ship as STATUS_IN_FLIGHT (todo
+    // 2026-12-02-ai-ship-status-launching-and-exiting.md). The first launch
+    // consumer calls `launchFromStation(` (plan 23-18) from src; then the AI
+    // needs the launch status (AllEscortsInFlight, :2452-2482).
+    const callers = listFilesUnder("src")
+      .filter((path) => path.endsWith(".ts"))
+      .filter((path) => {
+        const source = withoutComments(
+          readFileSync(join(process.cwd(), path), "utf8"),
+        );
+        const calls = source.match(/\blaunchFromStation\s*\(/g) ?? [];
+        const definitions =
+          source.match(/\bfunction\s+launchFromStation\s*\(/g) ?? [];
+        return calls.length > definitions.length;
+      });
+
+    // Assert
+    expect(callers).toEqual([]);
   });
 });
