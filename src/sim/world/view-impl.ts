@@ -982,6 +982,12 @@ export function createWorldView(
       }
       return hold;
     },
+    hyperspaceMotor(id: EntityId): boolean {
+      const entity = world.store.get(id);
+      return (
+        entity !== undefined && (shipKindOf(entity)?.hyperspaceMotor ?? false)
+      );
+    },
     marketCommodity(commodity: string): MarketCommodityView | undefined {
       const good = facts?.system?.goods.find((g) => g.key === commodity);
       return good === undefined

@@ -251,6 +251,13 @@ export interface WorldView {
    */
   holdComposition(id: EntityId): readonly HoldCommodityView[];
   /**
+   * `ship.hasHyperspaceMotor` (`OOJSShip.m`; `oolite-priorityai.js:1785`,
+   * `:1800`) of a live dynamic entity: its kind's compiled `hyperspace_motor`
+   * from the system facts (plan 23-14). False for any other id and without
+   * the facts.
+   */
+  hyperspaceMotor(id: EntityId): boolean;
+  /**
    * `system.mainStation.market[commodity]` as `conditionCargoIsProfitableHere`
    * reads it (`oolite-priorityai.js:2541-2551`): the commodity's
    * `price_economic`, `peak_export` and `peak_import` from the system facts'

@@ -159,6 +159,7 @@ function view(options: {
     fuel: () => 0,
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
+    hyperspaceMotor: () => false,
     marketCommodity: () => undefined,
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: () => false,

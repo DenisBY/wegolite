@@ -836,6 +836,7 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
       portWeapon: "EQ_WEAPON_NONE",
       starboardWeapon: "EQ_WEAPON_NONE",
       maxMissiles: 0,
+      hyperspaceMotor: true,
     };
     const facingsOf = (weaponFacings: number): number =>
       aiShipKindsFrom([{ ...base, weaponFacings }])[0]?.weaponFacings ?? -1;
@@ -910,6 +911,7 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
       portWeapon: "EQ_WEAPON_NONE",
       starboardWeapon: "EQ_WEAPON_NONE",
       maxMissiles: 0,
+      hyperspaceMotor: true,
     };
     const capacityOf = (maxMissiles: number): number =>
       aiShipKindsFrom([{ ...base, maxMissiles }])[0]?.missileCapacity ?? -1;

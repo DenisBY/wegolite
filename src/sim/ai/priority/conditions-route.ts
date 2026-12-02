@@ -13,13 +13,245 @@
  * sampler. The AI zone never draws it itself.
  */
 
+import { length, sub } from "../../math.js";
+import { NO_ENTITY } from "../../world/ids.js";
+import type { EntityId } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
+import { distance, getParameter, setParameter } from "./engine.js";
 import { treeFlag } from "./flags.js";
-import { ltcacheEntry, setLtcacheEntry } from "./state.js";
+import {
+  SCANNER_RANGE,
+  friendlyStation,
+  hostileStation,
+  isLiveBody,
+  isStation,
+} from "./helpers.js";
+import {
+  cacheEntry,
+  ltcacheEntry,
+  setCacheEntry,
+  setLtcacheEntry,
+} from "./state.js";
 
-/** A packed `__ltcache` flag (-1 unset, 0 false, 1 true). */
+/** A condition as the tree walk calls it. */
+export type RouteCondition = (ctx: AiContext) => boolean;
+
+/** A packed cache flag (-1 unset, 0 false, 1 true). */
 const FLAG_FALSE = 0;
 const FLAG_TRUE = 1;
+
+/** The distance within which a hostile station counts as nearby (`:1915`). */
+const HOSTILE_STATION_RANGE = 51200;
+
+/** `system.mainPlanet.radius * 4`: "near the main planet" (`:1937`, `:1981`). */
+const PLANET_RADII = 4;
+
+/** The `ws` slot's entries (`state.ts`): entry tick, destination system, wormhole. */
+const WS_DESTINATION = 1;
+const WS_WORMHOLE = 2;
+
+/** `this.ship.fuel` in light years: the view reports tenths (`Entity.fuel`). */
+function fuelLy(ctx: AiContext): number {
+  return ctx.view.fuel(ctx.self) / 10;
+}
+
+/** `getParameter("oolite_witchspaceDestination")`: the system id, -1 for none. */
+function witchspaceDestination(ctx: AiContext): number {
+  return getParameter(ctx, "ws")?.[WS_DESTINATION] ?? -1;
+}
+
+/** `getParameter("oolite_selectedStation")`: the station id, `NO_ENTITY` for none. */
+function selectedStation(ctx: AiContext): EntityId {
+  return getParameter(ctx, "stn") ?? NO_ENTITY;
+}
+
+/** `__ltcache.oolite_nearestStation`: the station id, `NO_ENTITY` for none. */
+function nearestStation(ctx: AiContext): EntityId {
+  const station = ltcacheEntry(ctx.ai, "nearestStation");
+  return station > 0 ? station : NO_ENTITY;
+}
+
+/** `system.mainPlanet` as a live body: its id and the body, undefined without one. */
+function mainPlanetBody(
+  ctx: AiContext,
+): { readonly id: EntityId; readonly radius: number } | undefined {
+  const id = ctx.view.mainPlanet();
+  const body = id === NO_ENTITY ? undefined : ctx.view.body(id);
+  return body === undefined ? undefined : { id, radius: body.radius };
+}
+
+/**
+ * `conditionCanWitchspaceOnRoute` (`:1783-1795`): a hyperspace motor and a
+ * chosen destination (`oolite_witchspaceDestination`, set by
+ * `setWitchspaceRouteTo`, plan 23-16) within the ship's fuel in light years
+ * (`system.info.distanceToSystem`, `view.distanceToSystem`).
+ */
+export function conditionCanWitchspaceOnRoute(ctx: AiContext): boolean {
+  if (!ctx.view.hyperspaceMotor(ctx.self)) return false;
+  const dest = witchspaceDestination(ctx);
+  if (dest === -1) return false;
+  return ctx.view.distanceToSystem(dest) <= fuelLy(ctx);
+}
+
+/**
+ * `conditionCanWitchspaceOut` (`:1798-1806`): a hyperspace motor and at
+ * least one system within the ship's fuel in light years
+ * (`system.info.systemsInRange`).
+ */
+export function conditionCanWitchspaceOut(ctx: AiContext): boolean {
+  if (!ctx.view.hyperspaceMotor(ctx.self)) return false;
+  return ctx.view.systemsInRange(fuelLy(ctx)).length > 0;
+}
+
+/**
+ * `conditionFriendlyStationExists` (`:1808-1826`), cached for the think in
+ * `__cache`: a friendly station among `system.stations`. A v2.4 system has
+ * one station, the main station (`engine.ts` `nearestStation`), so the list
+ * is the main station while it is live.
+ */
+export function conditionFriendlyStationExists(ctx: AiContext): boolean {
+  const cached = cacheEntry(ctx.ai, "friendlyStationExists");
+  if (cached === FLAG_FALSE || cached === FLAG_TRUE) {
+    return cached === FLAG_TRUE;
+  }
+  const station = ctx.view.mainStation();
+  const exists = isLiveBody(ctx, station) && friendlyStation(ctx, station);
+  setCacheEntry(
+    ctx.ai,
+    "friendlyStationExists",
+    exists ? FLAG_TRUE : FLAG_FALSE,
+  );
+  return exists;
+}
+
+/**
+ * `conditionFriendlyStationNearby` (`:1828-1835`): the nearest station is
+ * friendly and within scanner range.
+ */
+export function conditionFriendlyStationNearby(ctx: AiContext): boolean {
+  const station = nearestStation(ctx);
+  if (station === NO_ENTITY) return false;
+  return (
+    friendlyStation(ctx, station) && distance(ctx, station) < SCANNER_RANGE
+  );
+}
+
+/**
+ * `conditionHasSelectedStation` (`:1879-1887`): a selected station that is
+ * no longer valid or no station is forgotten (the parameter set to null) and
+ * answers false; otherwise true when one is selected.
+ */
+export function conditionHasSelectedStation(ctx: AiContext): boolean {
+  const station = selectedStation(ctx);
+  if (
+    station !== NO_ENTITY &&
+    (!ctx.view.isValid(station) || !isStation(ctx, station))
+  ) {
+    setParameter(ctx, "stn", null);
+    return false;
+  }
+  return station !== NO_ENTITY;
+}
+
+/**
+ * `conditionHostileStationNearby` (`:1909-1916`): the nearest station is
+ * hostile and within 51.2 km.
+ */
+export function conditionHostileStationNearby(ctx: AiContext): boolean {
+  const station = nearestStation(ctx);
+  if (station === NO_ENTITY) return false;
+  return (
+    hostileStation(ctx, station) &&
+    distance(ctx, station) < HOSTILE_STATION_RANGE
+  );
+}
+
+/**
+ * `conditionInInterstellarSpace` (`:1919-1922`): `system.isInterstellarSpace`.
+ * Always false: Wegolite has no interstellar space (no misjump), so every
+ * system the AI flies in is a star system. Plan 23-25's cut row.
+ */
+export const conditionInInterstellarSpace: RouteCondition = () => {
+  return false;
+};
+
+/**
+ * `conditionMainPlanetNearby` (`:1931-1942`): within four radii of the main
+ * planet; false without one.
+ */
+export function conditionMainPlanetNearby(ctx: AiContext): boolean {
+  const planet = mainPlanetBody(ctx);
+  if (planet === undefined) return false;
+  return distance(ctx, planet.id) < planet.radius * PLANET_RADII;
+}
+
+/**
+ * `conditionReadyToSunskim` (`:1957-1960`): within 1.15 sun radii of the sun.
+ * Always false: Wegolite has no NPC sun-skimming (no heat model or skimming
+ * behaviour for an NPC), so no tree may route a ship to the sun's surface.
+ * Plan 23-25's cut row.
+ */
+export const conditionReadyToSunskim: RouteCondition = () => {
+  return false;
+};
+
+/**
+ * `conditionSelectedStationNearby` (`:1963-1971`): a selected station within
+ * scanner range (`distance` of a station that is no longer a body is 0, as
+ * Oolite's `distance` answers for no entity).
+ */
+export function conditionSelectedStationNearby(ctx: AiContext): boolean {
+  const station = selectedStation(ctx);
+  return station !== NO_ENTITY && distance(ctx, station) < SCANNER_RANGE;
+}
+
+/**
+ * `conditionSelectedStationNearMainPlanet` (`:1973-1985`): the selected
+ * station within four radii of the main planet; false without a planet or a
+ * selected station that is a body.
+ */
+export function conditionSelectedStationNearMainPlanet(
+  ctx: AiContext,
+): boolean {
+  const planet = mainPlanetBody(ctx);
+  if (planet === undefined) return false;
+  const station = selectedStation(ctx);
+  const at =
+    station === NO_ENTITY ? undefined : ctx.view.body(station)?.position;
+  const centre = ctx.view.body(planet.id)?.position;
+  if (at === undefined || centre === undefined) return false;
+  return length(sub(centre, at)) < planet.radius * PLANET_RADII;
+}
+
+/**
+ * `conditionSunskimPossible` (`:1998-2006`): a sun, fuel under 7 LY, a fuel
+ * scoop and enough heat insulation. Always false: Wegolite has no NPC
+ * sun-skimming and no NPC heat insulation (see `conditionReadyToSunskim`).
+ * Plan 23-25's cut row.
+ */
+export const conditionSunskimPossible: RouteCondition = () => {
+  return false;
+};
+
+/**
+ * `conditionWitchspaceEntryRequested` (`:2710-2713`): a wormhole was
+ * suggested (`oolite_witchspaceWormhole` set by `wormholeSuggested`,
+ * `:5651`); the `ws` slot holds a non-zero reference while one is held.
+ */
+export function conditionWitchspaceEntryRequested(ctx: AiContext): boolean {
+  return (getParameter(ctx, "ws")?.[WS_WORMHOLE] ?? 0) > 0;
+}
+
+/**
+ * `conditionWormholeNearby` (`:2009-2022`): a live wormhole of
+ * `system.wormholes` within scanner range, cached in `__cache`. Always false:
+ * a Wegolite system holds no wormhole entity the AI can scan (an escort
+ * follows its mother through `wormholeSuggested`, plan 23-19). Plan 23-25's
+ * cut row.
+ */
+export const conditionWormholeNearby: RouteCondition = () => {
+  return false;
+};
 
 /**
  * `conditionCargoIsProfitableHere` (`:2500-2559`), in the C's order:
@@ -94,5 +326,19 @@ export function conditionCargoIsProfitableHere(ctx: AiContext): boolean {
  * reachability guard of plan 23-25 reads the keys), frozen.
  */
 export const ROUTE_CONDITIONS = Object.freeze({
+  conditionCanWitchspaceOnRoute,
+  conditionCanWitchspaceOut,
   conditionCargoIsProfitableHere,
+  conditionFriendlyStationExists,
+  conditionFriendlyStationNearby,
+  conditionHasSelectedStation,
+  conditionHostileStationNearby,
+  conditionInInterstellarSpace,
+  conditionMainPlanetNearby,
+  conditionReadyToSunskim,
+  conditionSelectedStationNearMainPlanet,
+  conditionSelectedStationNearby,
+  conditionSunskimPossible,
+  conditionWitchspaceEntryRequested,
+  conditionWormholeNearby,
 });
