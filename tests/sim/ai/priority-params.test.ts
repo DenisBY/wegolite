@@ -23,6 +23,11 @@ import {
   priorityOnEvent,
 } from "../../../src/sim/ai/priority.js";
 import type { PriorityParamKey } from "../../../src/sim/ai/priority.js";
+import {
+  PARAM_ARRAY_LENGTH,
+  PARAM_NUMBER_MAGNITUDE,
+  PARAM_STRING_LENGTH,
+} from "../../../src/sim/ai/priority/state.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../../../src/sim/ai/types.js";
 import type {
@@ -34,6 +39,9 @@ import type {
 } from "../../../src/sim/ai/types.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
+import { MAX_AI_TICK } from "../../../src/sim/ai/time.js";
+import { createShipControl } from "../../../src/sim/world/control-impl.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
   MAX_AI_PARAMS_KEYS,
   MAX_ENTITY_MAGNITUDE,
@@ -56,8 +64,11 @@ import { laveFixture } from "../../helpers/lave.js";
 
 const { layout } = laveFixture();
 
-/** The budget the plan sets: 4 keys spare under the limit of 32. */
-const MAX_PRIORITY_PARAM_KEYS = MAX_AI_PARAMS_KEYS - 4;
+/**
+ * Phase 23 D-24: the packed list holds at most 30 keys, two spare under the
+ * snapshot bound of 32 (`MAX_AI_PARAMS_KEYS`, unchanged) for Phase 23.1.
+ */
+const MAX_PRIORITY_PARAM_KEYS = MAX_AI_PARAMS_KEYS - 2;
 
 // ---------------------------------------------------------------------------
 // The key list
@@ -68,12 +79,59 @@ describe("PRIORITY_PARAM_KEYS", () => {
     expect(new Set(PRIORITY_PARAM_KEYS).size).toBe(PRIORITY_PARAM_KEYS.length);
   });
 
-  it("holds at most 28 keys, 4 spare under MAX_AI_PARAMS_KEYS", () => {
-    expect(MAX_PRIORITY_PARAM_KEYS).toBe(28);
+  it("holds at most 30 keys, 2 spare under MAX_AI_PARAMS_KEYS (D-24)", () => {
+    expect(MAX_PRIORITY_PARAM_KEYS).toBe(30);
     expect(PRIORITY_PARAM_KEYS.length).toBeLessThanOrEqual(
       MAX_PRIORITY_PARAM_KEYS,
     );
     expect(PRIORITY_PARAM_KEYS.length).toBeLessThanOrEqual(MAX_AI_PARAMS_KEYS);
+  });
+
+  it("is exactly D-24's packing by lifetime, with no alert slot (the view derives alertCondition)", () => {
+    expect([...PRIORITY_PARAM_KEYS]).toEqual([
+      "tree",
+      "beh",
+      "hs",
+      "fire",
+      "tgt",
+      "def",
+      "stn",
+      "pln",
+      "dock",
+      "wpgen",
+      "wp",
+      "wpi",
+      "wpcur",
+      "lead",
+      "cd",
+      "comm",
+      "crp",
+      "ws",
+      "dist",
+      "icpt",
+      "refs",
+      "lurk",
+      "cscd",
+      "gp",
+      "ff",
+      "prole",
+      "__cache",
+      "__ltcache",
+      "scan",
+      "timers",
+    ]);
+    expect(PRIORITY_PARAM_KEYS as readonly string[]).not.toContain("alert");
+  });
+
+  it("bounds the stored defense targets by MAX_DEFENSE_TARGETS, not by a stale count", () => {
+    expect(PRIORITY_PARAM_SOURCES.def.oolite).toContain("MAX_DEFENSE_TARGETS");
+    expect(PRIORITY_PARAM_SOURCES.def.oolite).not.toContain("at most 8 ids");
+  });
+
+  it("mirrors the v5 params bounds the AI zone may not import", () => {
+    expect(PARAM_NUMBER_MAGNITUDE).toBe(MAX_ENTITY_MAGNITUDE);
+    expect(PARAM_ARRAY_LENGTH).toBe(MAX_SNAPSHOT_PARAM_LENGTH);
+    expect(PARAM_STRING_LENGTH).toBe(MAX_SNAPSHOT_STRING_LENGTH);
   });
 
   it("is not vacuous: it covers the state Phase 23 needs", () => {
@@ -300,7 +358,7 @@ describe("a v5 snapshot holding a priority AI at its largest shape", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Totality of the inert think (milestone rule)
+// Totality of the think (milestone rule)
 
 /** A context whose `ctl`, `view` and `random` fail the test when touched. */
 function strictContext(
@@ -331,6 +389,19 @@ function strictContext(
   };
 }
 
+/** A context over a real view of an empty world: every member answers. */
+function worldContext(params: Record<string, ParamValue>): AiContext {
+  const world = createWorld(1);
+  const player = initFlightState(layout);
+  return {
+    self: 101,
+    view: createWorldView(world, player, layout),
+    ctl: createShipControl(world, 101, player.tick),
+    ai: { aiKey: "priority", params, wakeTick: 0, nextThinkTick: 0 },
+    random: () => 0.5,
+  };
+}
+
 /** A param value of any shape: malformed leaves, oversized arrays and strings. */
 const anyParam = fc.oneof(
   fc.anything(),
@@ -354,29 +425,39 @@ const anyParams = fc.oneof(
 );
 
 describe("priorityAi.think is total on malformed input", () => {
-  it("never throws and touches no ShipControl, WorldView or random draw, for any params", () => {
+  it("never throws on any params, and ends with no periodic think", () => {
     fc.assert(
       fc.property(anyParams, (params) => {
-        const touched: string[] = [];
-        const ctx = strictContext(
+        const ctx = worldContext(
           params as unknown as Record<string, ParamValue>,
-          touched,
         );
         expect(() => priorityAi.think(ctx)).not.toThrow();
-        expect(touched).toEqual([]);
-        // The params object is left exactly as it came.
-        expect(ctx.ai.params).toBe(params);
+        expect(ctx.ai.nextThinkTick).toBe(MAX_AI_TICK);
       }),
     );
   });
 
-  it("also holds through the registry entry, with the largest shape", () => {
-    const touched: string[] = [];
-    const params = largestParams();
-    const before = JSON.stringify(params);
-    AI_REGISTRY.priority.think(strictContext(params, touched));
-    expect(touched).toEqual([]);
-    expect(JSON.stringify(params)).toBe(before);
+  it("touches no ShipControl, WorldView, random draw or param when the params name no tree", () => {
+    fc.assert(
+      fc.property(anyParams, (dictionary) => {
+        const params = {
+          ...(dictionary as unknown as Record<string, ParamValue>),
+        };
+        delete params["tree"];
+        const before = JSON.stringify(params);
+        const touched: string[] = [];
+        const ctx = strictContext(params, touched);
+        expect(() => priorityAi.think(ctx)).not.toThrow();
+        expect(touched).toEqual([]);
+        expect(JSON.stringify(ctx.ai.params)).toBe(before);
+      }),
+    );
+  });
+
+  it("also never throws through the registry entry, with the largest shape", () => {
+    const ctx = worldContext(largestParams());
+    expect(() => AI_REGISTRY.priority.think(ctx)).not.toThrow();
+    expect(ctx.ai.nextThinkTick).toBe(MAX_AI_TICK);
   });
 });
 
