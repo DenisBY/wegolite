@@ -170,7 +170,10 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * (`engine.threatAssessment`, full or quick), the player's through
  * `facts.player.ship`; the planet, the sun and an unknown id answer 0, and a
  * ship or station without a recorded answer throws, naming the fixture and
- * the id, rather than guess. `roleInCategory` reads `facts.roleCategories`.
+ * the id, rather than guess. `roleInCategory` and `shipInRoleCategory` (with
+ * the ship's primary role) read `facts.roleCategories`, false for a category
+ * the facts do not list. `scanner(self, true)` skips `CLASS_CARGO` and
+ * `CLASS_ROCK` bodies (`ShipEntity.m:8486-8526`).
  */
 export function fakeView(
   fixture: AiFixture,
@@ -260,11 +263,16 @@ export function fakeView(
     ...(facts.sun === null ? [] : [FAKE_SUN_ID]),
   ];
 
-  const within = (self: EntityId, range: number, strict: boolean) => {
+  const within = (
+    self: EntityId,
+    range: number,
+    strict: boolean,
+    keep: (id: EntityId) => boolean = () => true,
+  ) => {
     const from = body(self);
     if (from === undefined || !(range >= 0)) return [];
     return allIds()
-      .filter((id) => id !== self)
+      .filter((id) => id !== self && keep(id))
       .map((id) => {
         const other = body(id);
         return {
@@ -301,6 +309,11 @@ export function fakeView(
     return full ? answer.full : answer.quick;
   };
 
+  const isUnpowered = (id: EntityId): boolean => {
+    const scanClass = body(id)?.scanClass;
+    return scanClass === "CLASS_CARGO" || scanClass === "CLASS_ROCK";
+  };
+
   const neighbour = (id: number) =>
     facts.system.neighbours.find((n) => n.id === id);
 
@@ -322,7 +335,15 @@ export function fakeView(
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
     groupLeader: (groupId) =>
       facts.groups.find((g) => g.id === groupId)?.leader ?? NO_ENTITY,
-    scanner: (self) => within(self, SCANNER_MAX_RANGE, true).slice(0, 32),
+    // `checkScannerIgnoringUnpowered` (`ShipEntity.m:8486-8526`) skips a
+    // `CLASS_CARGO` or `CLASS_ROCK` body before the range test and the cap.
+    scanner: (self, ignoreUnpowered = false) =>
+      within(
+        self,
+        SCANNER_MAX_RANGE,
+        true,
+        (id) => !(ignoreUnpowered && isUnpowered(id)),
+      ).slice(0, 32),
     playerIdentTarget: () => NO_ENTITY,
     systemInfo: (): SystemInfoView => ({
       systemId: facts.system.id,
@@ -361,7 +382,10 @@ export function fakeView(
         ? { home: -1, destination: -1 }
         : { home: f.homeSystem, destination: f.destinationSystem };
     },
-    shipInRoleCategory: () => false,
+    shipInRoleCategory: (id, category) => {
+      const f = ship(id);
+      return f !== undefined && roleInCategory(f.primaryRole, category);
+    },
     roleInCategory,
     safeCourse: (_self, destination) => ({ ...destination }),
     courseHazard: () => NO_ENTITY,

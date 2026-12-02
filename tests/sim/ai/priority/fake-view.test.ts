@@ -108,7 +108,10 @@ describe("fakeView.threatAssessment", () => {
     const view = fakeView(loadAiFixture("trader/losing-flees"), 1446);
 
     // Act
-    const answers = [view.threatAssessment(1, true), view.threatAssessment(2, true)];
+    const answers = [
+      view.threatAssessment(1, true),
+      view.threatAssessment(2, true),
+    ];
 
     // Assert: the call entries of tick 1446 returned 4.1 and 3.3
     expect(answers).toEqual([4.1, 3.3]);
