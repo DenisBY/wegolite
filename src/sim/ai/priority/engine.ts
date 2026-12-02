@@ -328,12 +328,19 @@ function ltcacheExpiry(nowTick: number): number {
 }
 
 /**
- * `findNearestStation()` (`:211`, `ShipEntity.m` `findNearestStation`): the
- * main station, the only station a v2.4 system has; 0 (null) when it is gone.
+ * `findNearestStation()` (`:211`, `ShipFindNearestStation`,
+ * `OOJSShip.m:2781-2805`): the nearest of the system's stations, 0 (null)
+ * when there is none. A v2.4 system has one station, the main station, so
+ * this is the main station while it is live; a world with more stations
+ * (the oracle's `trader/hostile-station`, whose rock hermit is nearer; plan
+ * 23-23's whole replay) gets the nearest, as Oolite's loop does. The scan
+ * keeps station bodies only and orders them by distance, then id.
  */
 function nearestStation(ctx: PriorityCtx): EntityId {
-  const station = ctx.view.mainStation();
-  return ctx.view.isValid(station) ? station : 0;
+  const nearest = ctx.view
+    .scan(ctx.self, Number.MAX_VALUE, { kinds: ["station"] })
+    .find((id) => ctx.view.body(id)?.kind === "station");
+  return nearest ?? 0;
 }
 
 /**
