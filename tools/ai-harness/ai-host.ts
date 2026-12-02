@@ -131,10 +131,23 @@ class GroupState {
   }
 }
 
+/** A wormhole a ship opened (`WormholeEntity.m:144-186`, `:283-292`). */
+interface WormholeInfo {
+  readonly label: string;
+  readonly position: readonly [number, number, number];
+  readonly destination: number;
+  readonly arrivalTime: number;
+  expiryTime: number;
+  witchMass: number;
+}
+
 interface EntityState {
   readonly id: number;
   readonly ship: ShipFacts | null;
   readonly station: StationFacts | null;
+  readonly wormhole: WormholeInfo | null;
+  /** Gone from the universe (into a wormhole): no wake, no scanner contact. */
+  removed: boolean;
   proxy: Record<string, unknown>;
   target: EntityState | null;
   defenseTargets: EntityState[];
@@ -360,7 +373,9 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
     const entity = byProxy.get(value);
     if (entity !== undefined) {
-      return { ref: `#${String(entity.id)}` };
+      return {
+        ref: entity.wormhole?.label ?? `#${String(entity.id)}`,
+      };
     }
     const group = groupsByProxy.get(value);
     if (group !== undefined) {
@@ -482,6 +497,7 @@ export function createAiHost(input: AiHostInput): AiHost {
 
   // --- entities ------------------------------------------------------------
 
+  /** `isValidTarget:` (`ShipEntity.m:8638-8656`); a wormhole is `CLASS_WORMHOLE`. */
   function isValidTarget(state: EntityState): boolean {
     if (state.ship !== null) {
       return !NON_TARGET_STATUSES.has(state.ship.status);
@@ -570,7 +586,7 @@ export function createAiHost(input: AiHostInput): AiHost {
   }
 
   function positionOf(state: EntityState): StubVector3D {
-    const facts = state.ship ?? state.station;
+    const facts = state.ship ?? state.station ?? state.wormhole;
     if (facts === null) {
       throw new Error(`entity ${String(state.id)} has no position`);
     }
@@ -683,6 +699,379 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  // --- vectors, scanner, course, witchspace (plan 23-07) ------------------
+
+  /**
+   * An entity's orientation, for the `vector*` reads. Only identity and half
+   * turns (`w` of 0 or 1) are accepted: they are their own inverse, so the
+   * result does not depend on which side of Oolite's quaternion convention
+   * `rotate` takes.
+   */
+  function orientationOf(
+    state: EntityState,
+    what: string,
+  ): readonly [number, number, number, number] | null {
+    const q = state.ship?.orientation ?? state.station?.orientation;
+    if (q === undefined || (Math.abs(q[0]) !== 1 && q[0] !== 0)) {
+      miss(`${what} (no identity or half-turn orientation fact)`);
+      return null;
+    }
+    return q;
+  }
+
+  function axis(
+    state: EntityState,
+    what: string,
+    local: readonly [number, number, number],
+  ): StubVector3D | undefined {
+    const q = orientationOf(state, what);
+    return q === null ? undefined : rotate(q, local);
+  }
+
+  function factOrMiss<T>(value: T | undefined, what: string): T | undefined {
+    if (value === undefined) {
+      miss(what);
+    }
+    return value;
+  }
+
+  function liveEntities(): EntityState[] {
+    return [...entities.values()].filter((s) => !s.removed);
+  }
+
+  /**
+   * `checkScanner` / `checkScannerIgnoringUnpowered` (`ShipEntity.m:8448-8526`):
+   * the z-chain walk, first towards lower z (nearest z first) while within
+   * `scannerRange` in z, then towards higher z; a contact counts when its
+   * squared distance (a float) is under the squared range. The plain scan
+   * keeps only valid targets; the unpowered variant skips rocks and cargo
+   * instead. A contact sharing a z with the scanner or another contact would
+   * need the z-list's insertion order, which the stub does not hold.
+   */
+  function scan(state: EntityState, ignoreUnpowered: boolean): EntityState[] {
+    const f = state.ship;
+    if (f === null) {
+      miss("station.checkScanner");
+      return [];
+    }
+    const here = positionOf(state);
+    const range = f.scannerRange;
+    const range2 = Math.fround(Math.fround(range) * Math.fround(range));
+    const ships = liveEntities().filter((s) => {
+      if (s === state || (s.ship === null && s.station === null)) {
+        return false;
+      }
+      if (ignoreUnpowered) {
+        const cls = s.ship?.scanClass ?? s.station?.scanClass;
+        return cls !== "CLASS_ROCK" && cls !== "CLASS_CARGO";
+      }
+      return true;
+    });
+    const zOf = (s: EntityState): number => positionOf(s).z;
+    const window = ships.filter((s) => Math.abs(zOf(s) - here.z) < range);
+    const zs = new Set<number>([here.z]);
+    for (const s of window) {
+      if (zs.has(zOf(s))) {
+        miss("checkScanner (two entities share a z)");
+      }
+      zs.add(zOf(s));
+    }
+    const below = window
+      .filter((s) => zOf(s) < here.z)
+      .sort((a, b) => zOf(b) - zOf(a));
+    const above = window
+      .filter((s) => zOf(s) > here.z)
+      .sort((a, b) => zOf(a) - zOf(b));
+    const found = [...below, ...above].filter(
+      (s) =>
+        (ignoreUnpowered || isValidTarget(s)) &&
+        Math.fround(here.squaredDistanceTo(positionOf(s))) < range2,
+    );
+    if (found.length > 64) {
+      miss("checkScanner (more than MAX_SCAN_NUMBER contacts)");
+    }
+    return found;
+  }
+
+  function collisionRadiusOf(state: EntityState): number | undefined {
+    if (state.station !== null) {
+      return state.station.collisionRadius;
+    }
+    return factOrMiss(
+      state.ship?.collisionRadius,
+      `ship.collisionRadius #${String(state.id)} (no fact)`,
+    );
+  }
+
+  /**
+   * `hazardOnRouteFromEntity:toDistance:fromPoint:` (`Universe.m:5317-5376`),
+   * the answer of `checkCourseToDestination` (`OOJSShip.m:3670-3682`): the
+   * first collidable entity whose centre lies within 1.1 x the summed radii
+   * of the course to the destination, short of the desired range. Planet,
+   * sun, stations and ships are collidable; more than one hazard would need
+   * the universe's sorted order and is refused.
+   */
+  function hazardOnRoute(state: EntityState): unknown {
+    const p1 = positionOf(state);
+    const v1 = state.destination.subtract(p1);
+    const nearest = v1.magnitude() - state.desiredRange;
+    if (nearest < 0) {
+      return null;
+    }
+    const f1 =
+      v1.x !== 0 || v1.y !== 0 || v1.z !== 0
+        ? v1.direction()
+        : new StubVector3D(0, 0, 1);
+    const others: {
+      proxy: unknown;
+      position: StubVector3D;
+      radius: () => number | undefined;
+    }[] = [];
+    for (const s of liveEntities()) {
+      if (s !== state && s.wormhole === null) {
+        others.push({
+          proxy: s.proxy,
+          position: positionOf(s),
+          radius: () => collisionRadiusOf(s),
+        });
+      }
+    }
+    for (const [proxy, item] of [
+      [planet, facts.planet],
+      [sun, facts.sun],
+    ] as const) {
+      if (item !== null) {
+        others.push({
+          proxy,
+          position: vec(item.position),
+          radius: () => item.radius,
+        });
+      }
+    }
+    const hazards: unknown[] = [];
+    for (const other of others) {
+      const epos = other.position.subtract(p1);
+      const forward = epos.dot(f1);
+      if (forward > 0 && forward < nearest) {
+        const own = collisionRadiusOf(state);
+        const theirs = other.radius();
+        if (own === undefined || theirs === undefined) {
+          return null;
+        }
+        const cr = 1.1 * (theirs + own);
+        const p0 = p1.add(f1.multiply(forward)).subtract(other.position);
+        if (p0.squaredMagnitude() < cr * cr) {
+          hazards.push(other.proxy);
+        }
+      }
+    }
+    if (hazards.length > 1) {
+      miss("checkCourseToDestination (several hazards)");
+    }
+    return hazards[0] ?? null;
+  }
+
+  /** `C fuel` in tenths of a light year (`ship.fuel` is `fuel / 10`). */
+  function fuelTenths(f: ShipFacts): number {
+    return Math.round(f.fuel * 10);
+  }
+
+  /**
+   * `checkShipsInVicinityForWitchJumpExit` (`ShipEntity.m:12498-12530`): a
+   * ship (stations included) within scanner range whose `0.1 * mass` exceeds
+   * the squared distance blocks the jump. Two blockers would need the sorted
+   * entity order and are refused.
+   */
+  function witchspaceBlocker(state: EntityState): EntityState | null {
+    const here = positionOf(state);
+    const k = Math.fround(0.1);
+    const blockers: EntityState[] = [];
+    for (const s of liveEntities()) {
+      if (s === state || (s.ship === null && s.station === null)) {
+        continue;
+      }
+      const d2 = Math.fround(here.squaredDistanceTo(positionOf(s)));
+      if (d2 >= Math.fround(SCANNER_MAX_RANGE * SCANNER_MAX_RANGE)) {
+        continue;
+      }
+      const mass = factOrMiss(
+        s.ship?.mass ?? s.station?.mass,
+        `mass #${String(s.id)} (no fact; blocker test)`,
+      );
+      if (mass !== undefined && Math.fround(k * Math.fround(mass)) > d2) {
+        blockers.push(s);
+      }
+    }
+    if (blockers.length > 1) {
+      miss("exitSystem (several witchspace blockers)");
+    }
+    return blockers[0] ?? null;
+  }
+
+  let wormholeCount = 0;
+  const wormholes: EntityState[] = [];
+
+  /** `wormholeEscorts` (`ShipEntityAI.m:609-633`). */
+  function wormholeEscorts(state: EntityState): void {
+    const whole = primaryTarget(state);
+    if (whole === null || whole.wormhole === null) {
+      return;
+    }
+    const group = state.escortGroup;
+    if (group !== null) {
+      for (const escort of group.members.filter((s) => s !== state)) {
+        addTarget(escort, whole);
+        deliverTo(state.id, escort, "wormholeSuggested", [whole.proxy]);
+      }
+    }
+    state.escortGroup = null;
+  }
+
+  /** `wormholeGroup` (`ShipEntityAI.m:1424-1437`). */
+  function wormholeGroup(state: EntityState): void {
+    const whole = primaryTarget(state);
+    if (whole === null || whole.wormhole === null) {
+      return;
+    }
+    for (const member of [...(state.group?.members ?? [])]) {
+      addTarget(member, whole);
+      deliverTo(state.id, member, "wormholeSuggested", [whole.proxy]);
+    }
+  }
+
+  /**
+   * `suckInShip:` (`WormholeEntity.m:236-296`) for a ship at the wormhole:
+   * the mass joins the wormhole, the expiry is recomputed and capped, the ship
+   * leaves the universe and `shipWillEnterWormhole` is delivered to it.
+   */
+  function suckInShip(whole: EntityState, ship: EntityState): boolean {
+    const w = whole.wormhole;
+    const f = ship.ship;
+    if (w === null || f === null || f.status === "STATUS_ENTERING_WITCHSPACE") {
+      return false;
+    }
+    const now = clock.adjustedSeconds;
+    if (now > w.expiryTime) {
+      return false;
+    }
+    if (positionOf(ship).distanceTo(vec(w.position)) > 0) {
+      miss("suckInShip (ship away from the wormhole)");
+      return false;
+    }
+    const mass = factOrMiss(f.mass, `ship.mass #${String(ship.id)} (no fact)`);
+    if (mass === undefined) {
+      return false;
+    }
+    w.witchMass += mass;
+    w.expiryTime = now + w.witchMass / 4000;
+    if (w.expiryTime > w.arrivalTime) {
+      w.expiryTime = w.arrivalTime - 1;
+    }
+    f.status = "STATUS_ENTERING_WITCHSPACE";
+    ship.removed = true;
+    deliverTo(ship.id, ship, "shipWillEnterWormhole", []);
+    return true;
+  }
+
+  /**
+   * `exitSystem([id])` (`OOJSShip.m:3048-3074`) through
+   * `performHyperSpaceExitReplace:toSystem:` (`ShipEntityAI.m:2392-2449`), in
+   * the C's order: no motor, already leaving, no destination within
+   * `0.1 * fuel` (clamped to 7 ly; `Universe.m:7586-7605`, the system's
+   * neighbours by id), a blocker (`shipWitchspaceBlocked` to the caller
+   * itself, `false`), the destination (`ranrot_rand() % n` at
+   * `ShipEntityAI.m:2433` when none is given and more than one is in range;
+   * an unlisted one returns `false`). Then the fuel, the wormhole
+   * (`WormholeEntity.m:144-186`) and `enterWormhole:replacing:NO`
+   * (`ShipEntity.m:11735-11763`): the wormhole becomes the target, escorts
+   * are wormholed when more than one, and the ship is sucked in.
+   */
+  function exitSystem(state: EntityState, args: readonly unknown[]): boolean {
+    const f = state.ship;
+    if (f === null) {
+      return false;
+    }
+    let systemID = -1;
+    if (args.length > 0) {
+      const raw = Number(args[0]);
+      systemID = Number.isFinite(raw) ? Math.trunc(raw) : 0;
+      if (systemID < 0 || systemID > 255) {
+        miss("ship.exitSystem (bad system id: a JS error)");
+        return false;
+      }
+    }
+    if (!f.hasHyperspaceMotor || f.status === "STATUS_ENTERING_WITCHSPACE") {
+      return false;
+    }
+    const range = Math.min(Math.fround(Math.fround(0.1) * fuelTenths(f)), 7);
+    const destinations = [...facts.system.neighbours]
+      .filter(
+        (n) =>
+          n.distance <= range &&
+          (n.id !== facts.system.id || facts.system.isInterstellarSpace),
+      )
+      .sort((a, b) => a.id - b.id);
+    if (destinations.length === 0) {
+      return false;
+    }
+    const blocker = witchspaceBlocker(state);
+    if (blocker !== null) {
+      state.foundTarget = blocker;
+      deliverTo(state.id, state, "shipWitchspaceBlocked", [blocker.proxy]);
+      return false;
+    }
+    let chosen: (typeof destinations)[number] | undefined;
+    if (systemID === -1) {
+      let i = 0;
+      if (destinations.length > 1) {
+        i =
+          engineDraw(state, "src/Core/Entities/ShipEntityAI.m:2433") %
+          destinations.length;
+      }
+      chosen = destinations[i];
+    } else {
+      chosen = destinations.find((n) => n.id === systemID);
+    }
+    if (chosen === undefined) {
+      return false;
+    }
+    const dist = Math.fround(chosen.distance);
+    f.fuel = Math.trunc(fuelTenths(f) - 10 * dist) / 10;
+    const now = clock.adjustedSeconds;
+    const travel = Math.max(chosen.distance, 0.1) ** 2 * 3600;
+    const info: WormholeInfo = {
+      label: `wormhole:${String((wormholeCount += 1))}`,
+      position: [f.position[0], f.position[1], f.position[2]],
+      destination: chosen.id,
+      arrivalTime: now + travel,
+      expiryTime: now + 200000 / 4000,
+      witchMass: 200000,
+    };
+    if (info.expiryTime > info.arrivalTime) {
+      info.expiryTime = info.arrivalTime - 1;
+    }
+    const whole = newState(-wormholeCount, null, null, info);
+    wormholes.push(whole);
+    // enterWormhole:replacing:NO
+    addTarget(state, whole);
+    state.foundTarget = whole;
+    if (
+      (state.escortGroup?.members.filter((s) => s !== state).length ?? 0) > 1
+    ) {
+      wormholeEscorts(state);
+    }
+    suckInShip(whole, state);
+    return true;
+  }
+
+  /** The ships that receive a broadcast (`broadcastMessage:`, `ShipEntity.m:12373-12397`). */
+  function broadcastComms(state: EntityState, message: unknown): void {
+    state.commsSent += 1;
+    for (const ship of scan(state, false)) {
+      deliverTo(state.id, ship, "commsMessageReceived", [message, state.proxy]);
+    }
+  }
+
   function shipMethods(state: EntityState): Record<string, Fn> {
     const facts = state.ship;
     if (facts === null) {
@@ -711,14 +1100,28 @@ export function createAiHost(input: AiHostInput): AiHost {
       },
       hasEquipmentProviding: (key) =>
         typeof key === "string" && facts.equipment.includes(key),
-      commsMessage: () => {
-        state.commsSent += 1;
-        // Delivery of `commsMessageReceived` to the ships in range is not
-        // modelled yet (plan 23-07); a fixture that sends comms is refused.
-        miss("engine.commsMessage broadcast");
+      // `ShipCommsMessage` (`OOJSShip.m:2346-2372`): one argument is the
+      // broadcast to the ships on the scanner (`ShipEntity.m:12373-12397`);
+      // the player is never in range in these scenarios. The narrowcast form
+      // is not modelled.
+      commsMessage: (...args) => {
+        if (args.length > 1) {
+          miss("ship.commsMessage (narrowcast)");
+          return;
+        }
+        broadcastComms(state, args[0]);
       },
-      exitSystem: () =>
-        facts.engine.exitSystem ?? miss("ship.exitSystem (no engine answer)"),
+      checkScanner: (onlyPowered) =>
+        scan(state, Boolean(onlyPowered)).map((s) => s.proxy),
+      checkCourseToDestination: () => hazardOnRoute(state),
+      getSafeCourseToDestination: unmodelled("ship.getSafeCourseToDestination"),
+      exitSystem: (...args) => exitSystem(state, args),
+      // `ShipNotifyGroupOfWormhole` (`OOJSShip.m:3406`): `wormholeEntireGroup`
+      // (`ShipEntityAI.m:635-639`).
+      notifyGroupOfWormhole: () => {
+        wormholeGroup(state);
+        wormholeEscorts(state);
+      },
       offerToEscort: () =>
         facts.engine.offerToEscort ??
         miss("ship.offerToEscort (no engine answer)"),
@@ -815,6 +1218,24 @@ export function createAiHost(input: AiHostInput): AiHost {
         return escortGroupOf(state)
           .members.filter((s) => s !== state)
           .map((s) => s.proxy);
+      case "vectorForward":
+        return axis(state, "ship.vectorForward", [0, 0, 1]);
+      case "vectorRight":
+        return axis(state, "ship.vectorRight", [1, 0, 0]);
+      case "vectorUp":
+        return axis(state, "ship.vectorUp", [0, 1, 0]);
+      case "collisionRadius":
+        return collisionRadiusOf(state);
+      case "mass":
+        return factOrMiss(f.mass, "ship.mass (no fact)");
+      // Read only by `entityCommsParams` (`oolite-priorityai.js:795-836`),
+      // whose result feeds the stub `expandDescription` alone.
+      case "shipClassName":
+        return f.name;
+      case "shipUniqueName":
+        return "";
+      case "crew":
+        return [];
       default:
         if (state.extra.has(key)) {
           return state.extra.get(key);
@@ -865,8 +1286,50 @@ export function createAiHost(input: AiHostInput): AiHost {
         }
         return market;
       }
+      case "vectorForward":
+        return axis(state, "station.vectorForward", [0, 0, 1]);
+      case "vectorRight":
+        return axis(state, "station.vectorRight", [1, 0, 0]);
+      case "vectorUp":
+        return axis(state, "station.vectorUp", [0, 1, 0]);
+      case "mass":
+        return factOrMiss(f.mass, "station.mass (no fact)");
       default:
         return miss(`station.${key}`);
+    }
+  }
+
+  /** A wormhole as a script reads it (`OOJSWormhole.m:55-160`). */
+  function wormholeRead(state: EntityState, key: string): unknown {
+    const w = state.wormhole;
+    if (w === null) {
+      return miss(`wormhole.${key}`);
+    }
+    switch (key) {
+      case "isWormhole":
+      case "isValid":
+      case "isInSpace":
+        return true;
+      case "isShip":
+      case "isStation":
+      case "isPlanet":
+      case "isSun":
+      case "isPlayer":
+        return false;
+      case "position":
+        return vec(w.position);
+      case "expiryTime":
+        return w.expiryTime;
+      case "arrivalTime":
+        return w.arrivalTime;
+      case "destination":
+        return w.destination;
+      case "origin":
+        return facts.system.id;
+      case "scanClass":
+        return "CLASS_WORMHOLE";
+      default:
+        return miss(`wormhole.${key}`);
     }
   }
 
@@ -929,7 +1392,12 @@ export function createAiHost(input: AiHostInput): AiHost {
   }
 
   function entityProxy(state: EntityState): Record<string, unknown> {
-    const kind = state.ship !== null ? "ship" : "station";
+    const kind =
+      state.ship !== null
+        ? "ship"
+        : state.station !== null
+          ? "station"
+          : "wormhole";
     const methods = shipMethods(state);
     const proxy = new Proxy<Record<string, unknown>>(
       {},
@@ -962,11 +1430,17 @@ export function createAiHost(input: AiHostInput): AiHost {
           }
           return kind === "ship"
             ? shipRead(state, key)
-            : stationRead(state, key);
+            : kind === "station"
+              ? stationRead(state, key)
+              : wormholeRead(state, key);
         },
         set(_target, key, value: unknown): boolean {
           if (typeof key === "symbol") {
             return false;
+          }
+          if (kind === "wormhole") {
+            miss(`wormhole.${key} (write)`);
+            return true;
           }
           recordSet({ ship: state.id, member: key, value: describe(value) });
           switch (key) {
@@ -1121,11 +1595,14 @@ export function createAiHost(input: AiHostInput): AiHost {
     id: number,
     ship: ShipFacts | null,
     station: StationFacts | null,
+    wormhole: WormholeInfo | null = null,
   ): EntityState {
     const state: EntityState = {
       id,
       ship: ship === null ? null : structuredClone(ship),
       station: station === null ? null : structuredClone(station),
+      wormhole,
+      removed: false,
       proxy: {},
       target: null,
       defenseTargets: [],
@@ -1321,7 +1798,9 @@ export function createAiHost(input: AiHostInput): AiHost {
     const id = isRecord(info) ? info.systemID : undefined;
     return facts.system.neighbours.find((n) => n.id === id);
   };
-  const info = readOnly("system.info", {
+  const ownSystem = (other: unknown): boolean =>
+    isRecord(other) && other.systemID === facts.system.id;
+  const info: Record<string, unknown> = readOnly("system.info", {
     systemID: facts.system.id,
     government: facts.system.government,
     economy: facts.system.economy,
@@ -1330,8 +1809,10 @@ export function createAiHost(input: AiHostInput): AiHost {
         .filter((n) => n.distance <= Number(range ?? 7))
         .map(neighbourInfo),
     distanceToSystem: (other: unknown) =>
-      neighbourOf(other)?.distance ??
-      miss("system.info.distanceToSystem(unknown)"),
+      ownSystem(other)
+        ? 0
+        : (neighbourOf(other)?.distance ??
+          miss("system.info.distanceToSystem(unknown)")),
     routeToSystem: (other: unknown) => {
       const n = neighbourOf(other);
       if (n === undefined) {
@@ -1350,7 +1831,34 @@ export function createAiHost(input: AiHostInput): AiHost {
     planets: planet === null ? [] : [planet],
     stations,
     sun,
+    // `kSystem_wormholes` (`OOJSSystem.m`): the wormholes open in the system.
+    get wormholes(): unknown[] {
+      return wormholes.map((w) => w.proxy);
+    },
   });
+
+  /**
+   * `System.infoForSystem(galaxy, id)` (`OOJSSystem.m:1155-1180`): the ids go
+   * through `JS_ValueToInt32` (so `null` reads as system 0); the stub answers
+   * for this system and its listed neighbours.
+   */
+  function infoForSystem(galaxy: unknown, id: unknown): unknown {
+    const toInt = (value: unknown): number => {
+      const n = Number(value);
+      return Number.isFinite(n) ? Math.trunc(n) : 0;
+    };
+    if (toInt(galaxy) !== 0) {
+      return miss("System.infoForSystem (another galaxy)");
+    }
+    const systemID = toInt(id);
+    if (systemID === facts.system.id) {
+      return info;
+    }
+    const neighbour = facts.system.neighbours.find((n) => n.id === systemID);
+    return neighbour === undefined
+      ? miss(`System.infoForSystem(${String(systemID)}) (not in the facts)`)
+      : neighbourInfo(neighbour);
+  }
 
   const player = readOnly("player", {
     roleWeights: facts.player.roleWeights,
@@ -1374,11 +1882,11 @@ export function createAiHost(input: AiHostInput): AiHost {
     Ship: readOnly("Ship", {
       roleIsInCategory: unmodelled("Ship.roleIsInCategory"),
     }),
-    System: readOnly("System", {
-      infoForSystem: unmodelled("System.infoForSystem"),
-    }),
+    System: readOnly("System", { infoForSystem }),
     Timer: unmodelled("Timer"),
-    expandDescription: unmodelled("expandDescription"),
+    // The stub does not expand: the template itself is the message, so a
+    // trace names which template was sent and never holds expanded text.
+    expandDescription: (template: unknown) => String(template),
     log: (...args: unknown[]): void => {
       logs.push(args.map(String).join(" "));
     },
@@ -1681,7 +2189,8 @@ export function createAiHost(input: AiHostInput): AiHost {
     wakeIfDue(id): void {
       const state = entityById(id);
       const wake = state.wakeTime;
-      if (!(wake > 0) || !(clock.adjustedSeconds > wake)) {
+      // A ship that left the universe is no longer updated.
+      if (state.removed || !(wake > 0) || !(clock.adjustedSeconds > wake)) {
         return;
       }
       // ShipEntity.update: clear first, then fire the event.

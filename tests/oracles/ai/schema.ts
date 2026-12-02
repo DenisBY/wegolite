@@ -137,10 +137,13 @@ export const CargoSchema = z
   })
   .strict();
 
-/** The engine answers the stub cannot derive, per ship (absent: unmodelled). */
+/**
+ * The engine answers the stub cannot derive, per ship (absent: unmodelled).
+ * `exitSystem` is derived from the facts (`ShipEntityAI.m:2392-2449`, plan
+ * 23-07) and has no answer here.
+ */
 export const EngineAnswersSchema = z
   .object({
-    exitSystem: z.boolean().optional(),
     offerToEscort: z.boolean().optional(),
   })
   .strict();
@@ -190,6 +193,16 @@ export const ShipFactsSchema = z
     defenseTargets: z.array(ShipId),
     aggressor: ShipId.nullable(),
     engine: EngineAnswersSchema,
+    /**
+     * Optional facts a scenario gives only when Oolite's code reads them
+     * (plan 23-07); an absent one that is read lands in `missing`.
+     * `orientation` is `[w, x, y, z]` (the `vector*` reads); `mass` is in kg
+     * (the witchspace blocker test, `ShipEntity.m:12498-12530`, and the
+     * wormhole's mass, `WormholeEntity.m:283-289`).
+     */
+    orientation: Quaternion.optional(),
+    collisionRadius: z.number().positive().optional(),
+    mass: z.number().positive().optional(),
   })
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;
@@ -223,6 +236,8 @@ export const StationFactsSchema = z
         })
         .strict(),
     ),
+    /** kg; read by the witchspace blocker test (absent: unmodelled). */
+    mass: z.number().positive().optional(),
   })
   .strict();
 export type StationFacts = z.infer<typeof StationFactsSchema>;

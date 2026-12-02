@@ -50,6 +50,7 @@ import {
   type Injection,
   type ShipFacts,
   type StationFacts,
+  type TraceEntry,
   type WorldFacts,
 } from "../../tests/oracles/ai/schema.js";
 import { createAiHost, type AiHost } from "./ai-host.js";
@@ -209,15 +210,18 @@ function bystander(id: number, overrides: Partial<ShipFacts>): ShipFacts {
   });
 }
 
-function world(ships: ShipFacts[]): WorldFacts {
+function world(
+  ships: ShipFacts[],
+  more: Partial<Pick<WorldFacts, "stations" | "system" | "groups">> = {},
+): WorldFacts {
   return {
     ships,
-    stations: [MAIN_STATION],
-    groups: [],
+    stations: more.stations ?? [MAIN_STATION],
+    groups: more.groups ?? [],
     planet: { position: [0, 0, 400000], radius: 20000 },
     sun: { position: [0, 0, -900000], radius: 80000 },
     witchpoint: [0, 0, 0],
-    system: SYSTEM,
+    system: more.system ?? SYSTEM,
     player: {
       roleWeights: [
         "player-unknown",
@@ -277,6 +281,57 @@ function scenario(
     ...fields,
   };
 }
+
+// --- route, jump and combat facts (plan 23-07) ------------------------------
+
+/**
+ * The scenarios' system with three neighbours (synthetic facts, listed by
+ * id): system 0 lies beyond any jump, so `System.infoForSystem(galaxy,
+ * null)` (system 0, `JS_ValueToInt32`) never reads as a preselected
+ * destination in range (`oolite-priorityai.js:4327-4332`); 12 and 31 are in
+ * range of a 7 ly tank.
+ */
+const ROUTE_SYSTEM: WorldFacts["system"] = {
+  ...SYSTEM,
+  neighbours: [
+    { id: 0, name: "Distant", distance: 41.2, route: null },
+    { id: 12, name: "Nearside", distance: 3.6, route: [7, 12] },
+    { id: 31, name: "Farside", distance: 5.2, route: [7, 31] },
+  ],
+};
+
+/**
+ * The main station with its mass, which the witchspace blocker test reads
+ * for every ship within scanner range (`ShipEntity.m:12498-12530`; the
+ * figure is the Coriolis mass the C comment uses).
+ */
+const MASSIVE_STATION: StationFacts = { ...MAIN_STATION, mass: 455223200 };
+
+/** Facing -z (a half turn about y), away from the station and the planet. */
+const FACING_AWAY: [number, number, number, number] = [0, 0, 1, 0];
+
+/**
+ * A trader that may jump: a mass for the wormhole and the blocker test, a
+ * collision radius for the course check, facing away from the station.
+ * Its hold is food, which an agricultural market exports (not profitable).
+ */
+function jumper(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    orientation: FACING_AWAY,
+    mass: 214737,
+    collisionRadius: 55,
+    cargoList: [{ commodity: "food", quantity: 10 }],
+    ...overrides,
+  });
+}
+
+/** A ship with no AI that only stands in the facts (an escort, a blocker). */
+function hull(id: number, overrides: Partial<ShipFacts>): ShipFacts {
+  return bystander(id, { mass: 30000, collisionRadius: 40, ...overrides });
+}
+
+/** Trader draws when the cargo is not profitable: role, first wake, destination. */
+const JUMPER_DRAWS: readonly number[] = [0.25, 0.5, 0.75];
 
 // --- the walker's synthetic functions ---------------------------------------
 
@@ -493,6 +548,171 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
     ],
     synthetic: WALKER_FUNCTIONS,
   }),
+  // --- plan 23-07, Task 1: route decisions, the trader flags, D-15 --------
+  scenario({
+    id: "trader/not-profitable-jump",
+    role: "trader",
+    description:
+      "A lone plain trader whose hold (food) is not profitable at an agricultural main station: the outbound jump template picks a destination in range (:4320-4344, draw), behaviourEnterWitchspace starts the 15 s countdown, and on the 20 s reconsideration exitSystem(31) returns true (no blocker; ShipEntityAI.m:2392-2449) before notifyGroupOfWormhole (:3085-3091); the ship then leaves the universe.",
+    ticks: { first: 0, last: 2500 },
+    facts: world([jumper(1)], {
+      stations: [MASSIVE_STATION],
+      system: ROUTE_SYSTEM,
+    }),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/jump-waits-for-escorts",
+    role: "trader",
+    description:
+      "The same jump with two escorts (no AI) still launching: conditionAllEscortsInFlight is false (:2452-2482), so the trader flies out without starting the countdown; the escorts are in flight from tick 600, the next reconsideration starts the countdown and the one after jumps, wormholing both escorts (ShipEntity.m:11752-11755, ShipEntityAI.m:609-633).",
+    ticks: { first: 0, last: 4900 },
+    facts: world(
+      [
+        jumper(1, { escorts: [2, 3], maxEscorts: 2 }),
+        hull(2, { position: [1000, 0, -25300], status: "STATUS_LAUNCHING" }),
+        hull(3, { position: [-1000, 0, -25500], status: "STATUS_LAUNCHING" }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    changes: [
+      { tick: 600, ship: 2, status: "STATUS_IN_FLIGHT" },
+      { tick: 600, ship: 3, status: "STATUS_IN_FLIGHT" },
+    ],
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/jump-blocked",
+    role: "trader",
+    description:
+      "The jump of trader/not-profitable-jump with a heavy hull 5 km away (0.1 x mass above the squared distance): exitSystem(31) finds the blocker (ShipEntity.m:12498-12530), delivers shipWitchspaceBlocked to the trader itself and returns false; the handler flies towards the blocker and clears the countdown (:5626-5643).",
+    ticks: { first: 0, last: 2500 },
+    facts: world(
+      [
+        jumper(1),
+        hull(2, {
+          name: "Anaconda",
+          mass: 1e9,
+          collisionRadius: 120,
+          position: [5000, 0, -24000],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/losing-flees-witchspace",
+    role: "trader",
+    description:
+      "A trader away from home at a quarter of its energy, its attacker on the scanner: conditionLosingCombat, no cargo demand, behaviourFleeCombat (:3163-3288) sets the 15 s witchspace-flee timer and, on the first reconsideration past it, calls exitSystem() with no argument; the engine picks the destination with ranrot_rand() % 2 (ShipEntityAI.m:2433) and returns true.",
+    ticks: { first: 0, last: 2500 },
+    facts: world(
+      [
+        jumper(1, {
+          homeSystem: 3,
+          destinationSystem: 3,
+          energy: 60,
+          alertCondition: 3,
+          aggressor: 2,
+          defenseTargets: [2],
+        }),
+        hull(2, {
+          primaryRole: "pirate",
+          name: "Krait",
+          scanClass: "CLASS_NEUTRAL",
+          position: [0, 3000, -24000],
+          bounty: 40,
+          isPirate: true,
+          hasHostileTarget: true,
+          alertCondition: 3,
+          target: 1,
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: [0.25, 0.5] }],
+    engineDraws: [{ ship: 1, values: [3] }],
+  }),
+  scenario({
+    id: "trader/plain-boundary-low",
+    role: "trader",
+    description:
+      "D-15 boundary, low side: a plain trader (home equal to destination) holding 11 computers (imported here, +0.24 each) and 5 food (exported, -0.55 each); the sum is -0.11, below the >= 0 test of conditionCargoIsProfitableHere (:2536-2553), so the first wake takes the outbound jump template.",
+    ticks: { first: 0, last: 72 },
+    facts: world(
+      [
+        jumper(1, {
+          cargoSpaceUsed: 16,
+          cargoList: [
+            { commodity: "computers", quantity: 11 },
+            { commodity: "food", quantity: 5 },
+          ],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/plain-boundary-high",
+    role: "trader",
+    description:
+      "D-15 boundary, high side: the same trader holding 23 computers and 10 food; the sum is 0.02, at or above the >= 0 test, so the cargo is profitable and the first wake picks a station to return to.",
+    ticks: { first: 0, last: 72 },
+    facts: world(
+      [
+        jumper(1, {
+          cargoSpaceUsed: 33,
+          cargoSpaceCapacity: 35,
+          cargoList: [
+            { commodity: "computers", quantity: 23 },
+            { commodity: "food", quantity: 10 },
+          ],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+  }),
+  scenario({
+    id: "trader/courier-transit",
+    role: "trader",
+    description:
+      "D-15 short-circuit: a courier (trader-courier, oolite_flag_noDockingUntilDestination, oolite-traderAI.js:52-59) from system 3 to system 12, in transit here; conditionCargoIsProfitableHere returns false before the hold is read (:2503-2523), and the outbound template routes to 12 (setWitchspaceRouteTo) and jumps.",
+    ticks: { first: 0, last: 2500 },
+    facts: world(
+      [
+        jumper(1, {
+          primaryRole: "trader-courier",
+          homeSystem: 3,
+          destinationSystem: 12,
+          cargoList: [{ commodity: "computers", quantity: 10 }],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+    ),
+    draws: [{ ship: 1, values: [0.25, 0.5] }],
+  }),
+  scenario({
+    id: "trader/empty-hold",
+    role: "trader",
+    description:
+      "D-15 empty hold: a plain trader with cargoSpaceUsed 0; conditionCargoIsProfitableHere caches false before any cargo is summed (:2532-2534), and the first wake takes the outbound jump template.",
+    ticks: { first: 0, last: 72 },
+    facts: world([jumper(1, { cargoSpaceUsed: 0, cargoList: [] })], {
+      stations: [MASSIVE_STATION],
+      system: ROUTE_SYSTEM,
+    }),
+    draws: [{ ship: 1, values: JUMPER_DRAWS }],
+  }),
+  scenario({
+    id: "trader/smuggler-calm-dock",
+    role: "trader",
+    description:
+      "trader/calm-dock with a smuggler (trader-smuggler, oolite-traderAI.js:43-51): the comms role stays trader (no trader-smuggler personalities), the caution scan is conditionScannerContainsTraderSmugglerEnemy and oolite_flag_fleesPreemptively is set; with no threat it docks as the plain trader does.",
+    ticks: { first: 0, last: 180 },
+    facts: world([trader(1, { primaryRole: "trader-smuggler" })]),
+  }),
 ];
 
 // --- recording --------------------------------------------------------------
@@ -580,11 +800,23 @@ function runInjection(
   }
 }
 
-/** Record one scenario from the pinned tree at `oolitesrc` and validate it. */
-export function recordAiScenario(
+/** What one run of a scenario produced, before any validation. */
+export interface AiRun {
+  readonly trace: readonly TraceEntry[];
+  readonly missing: readonly string[];
+  readonly logs: readonly string[];
+  readonly scripts: ReturnType<typeof readPinnedAiScripts>;
+}
+
+/**
+ * Run one scenario from the pinned tree at `oolitesrc` and return the raw
+ * trace and the unanswered reads, without refusing (the CLI's `--probe` uses
+ * it while a scenario is written; {@link recordAiScenario} refuses).
+ */
+export function runAiScenario(
   oolitesrc: string,
   definition: AiScenario,
-): AiFixture {
+): AiRun {
   const scripts = readPinnedAiScripts(oolitesrc);
   const host = createAiHost({
     facts: definition.facts,
@@ -670,7 +902,29 @@ export function recordAiScenario(
     }
   }
 
-  const missing = [...host.missing].sort();
+  return {
+    trace: host.trace,
+    missing: [...host.missing].sort(),
+    logs: host.logs,
+    scripts,
+  };
+}
+
+/** Record one scenario from the pinned tree at `oolitesrc` and validate it. */
+export function recordAiScenario(
+  oolitesrc: string,
+  definition: AiScenario,
+): AiFixture {
+  const { trace, missing, scripts } = runAiScenario(oolitesrc, definition);
+  const pinned = (
+    file: string,
+  ): NonNullable<ReturnType<typeof scripts.get>> => {
+    const script = scripts.get(file);
+    if (script === undefined) {
+      throw new Error(`${file} was not read`);
+    }
+    return script;
+  };
   if (missing.length > 0) {
     throw new Error(
       `${definition.id}: the stub engine could not answer ${missing.join(", ")}`,
@@ -702,7 +956,7 @@ export function recordAiScenario(
     startTicks: definition.startTicks,
     draws: definition.draws,
     engineDraws: definition.engineDraws,
-    trace: host.trace,
+    trace,
     inventory: { missing },
   };
   // Through JSON first, so the validated value is exactly what the file holds.
@@ -782,6 +1036,19 @@ function main(args: readonly string[]): void {
   const oolitesrc = process.env.OOLITE_SRC ?? "";
   if (oolitesrc === "") {
     throw new Error("OOLITE_SRC must name a tree built from Oolite 7437f22");
+  }
+  const probe = argument(args, "--probe");
+  if (probe !== undefined) {
+    // Authoring aid: the raw trace and the unanswered reads, nothing written.
+    const run = runAiScenario(oolitesrc, scenarioById(probe));
+    for (const item of run.trace) {
+      process.stdout.write(`${stableJson(item)}\n`);
+    }
+    process.stdout.write(`missing: ${run.missing.join(", ") || "(none)"}\n`);
+    for (const line of run.logs) {
+      process.stdout.write(`log: ${line}\n`);
+    }
+    return;
   }
   const out = argument(args, "--out");
   if (out === undefined) {

@@ -88,20 +88,14 @@ export class StubVector3D {
     this.z = z;
   }
 
-  public add(other: StubVector3D): StubVector3D {
-    return new StubVector3D(
-      this.x + other.x,
-      this.y + other.y,
-      this.z + other.z,
-    );
+  public add(other: unknown): StubVector3D {
+    const v = positionOf(other);
+    return new StubVector3D(this.x + v.x, this.y + v.y, this.z + v.z);
   }
 
-  public subtract(other: StubVector3D): StubVector3D {
-    return new StubVector3D(
-      this.x - other.x,
-      this.y - other.y,
-      this.z - other.z,
-    );
+  public subtract(other: unknown): StubVector3D {
+    const v = positionOf(other);
+    return new StubVector3D(this.x - v.x, this.y - v.y, this.z - v.z);
   }
 
   public multiply(k: number): StubVector3D {
@@ -122,11 +116,41 @@ export class StubVector3D {
     const target = positionOf(other);
     return this.subtract(target).magnitude();
   }
+
+  public squaredDistanceTo(other: unknown): number {
+    return this.subtract(positionOf(other)).squaredMagnitude();
+  }
+
+  public squaredMagnitude(): number {
+    return this.x * this.x + this.y * this.y + this.z * this.z;
+  }
+
+  public dot(other: unknown): number {
+    const v = positionOf(other);
+    return this.x * v.x + this.y * v.y + this.z * v.z;
+  }
+
+  public cross(other: unknown): StubVector3D {
+    const v = positionOf(other);
+    return new StubVector3D(
+      this.y * v.z - this.z * v.y,
+      this.z * v.x - this.x * v.z,
+      this.x * v.y - this.y * v.x,
+    );
+  }
 }
 
+/** A vector, an `[x, y, z]` array (Oolite's vector expression) or an entity. */
 function positionOf(value: unknown): StubVector3D {
   if (value instanceof StubVector3D) {
     return value;
+  }
+  if (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((n) => typeof n === "number")
+  ) {
+    return new StubVector3D(value[0], value[1], value[2]);
   }
   if (typeof value === "object" && value !== null) {
     const position = (value as { position?: unknown }).position;

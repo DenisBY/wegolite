@@ -218,6 +218,101 @@ describe("core/reconsider-bands", () => {
   });
 });
 
+/** The results the scripted function `fn` returned, in trace order. */
+function results(f: AiFixture, fn: string): unknown[] {
+  return entries(f, "eval")
+    .filter((e) => e.fn === fn)
+    .map((e) => e.result);
+}
+
+describe("trader route decisions (plan 23-07, D-15)", () => {
+  it("the plain-trader boundary pair records opposite results of the >= 0 test", () => {
+    expect(
+      results(
+        fixture("trader/plain-boundary-low"),
+        "conditionCargoIsProfitableHere",
+      )[0],
+    ).toBe(false);
+    expect(
+      results(
+        fixture("trader/plain-boundary-high"),
+        "conditionCargoIsProfitableHere",
+      )[0],
+    ).toBe(true);
+    for (const id of [
+      "trader/plain-boundary-low",
+      "trader/plain-boundary-high",
+    ]) {
+      const ship = fixture(id).facts.ships[0];
+      expect(ship?.homeSystem).toBe(ship?.destinationSystem);
+    }
+  });
+
+  it("the courier in transit returns false before the hold is summed (no cached profit)", () => {
+    const f = fixture("trader/courier-transit");
+    const evals = entries(f, "eval");
+    const answers = results(f, "conditionCargoIsProfitableHere");
+    expect(answers.length).toBeGreaterThan(0);
+    expect(answers.every((r) => r === false)).toBe(true);
+    // The sum caches its answer in __ltcache; the short-circuit never does.
+    expect(
+      evals.some(
+        (e) => "oolite_conditionCargoIsProfitableHere" in e.entry.ltcache,
+      ),
+    ).toBe(false);
+  });
+
+  it("an empty hold caches false", () => {
+    const f = fixture("trader/empty-hold");
+    expect(results(f, "conditionCargoIsProfitableHere")[0]).toBe(false);
+    expect(f.facts.ships[0]?.cargoSpaceUsed).toBe(0);
+  });
+
+  it("a blocked jump delivers shipWitchspaceBlocked to the trader itself and exitSystem returns false", () => {
+    const f = fixture("trader/jump-blocked");
+    const blocked = entries(f, "event").filter(
+      (e) => e.name === "shipWitchspaceBlocked",
+    );
+    expect(blocked.length).toBe(1);
+    expect(blocked[0]?.from).toBe(blocked[0]?.to);
+    expect(
+      entries(f, "call")
+        .filter((c) => c.member === "exitSystem")
+        .map((c) => c.returned),
+    ).toEqual([false]);
+  });
+
+  it("the losing trader's argument-less exitSystem draws the destination at ShipEntityAI.m:2433 and returns true", () => {
+    const f = fixture("trader/losing-flees-witchspace");
+    const exits = entries(f, "call").filter((c) => c.member === "exitSystem");
+    expect(exits.map((c) => [c.args, c.returned])).toEqual([[[], true]]);
+    expect(entries(f, "engineDraw").map((d) => d.site)).toEqual([
+      "src/Core/Entities/ShipEntityAI.m:2433",
+    ]);
+  });
+
+  it("the outbound jumps return true and notify the group", () => {
+    for (const id of [
+      "trader/not-profitable-jump",
+      "trader/jump-waits-for-escorts",
+      "trader/courier-transit",
+    ]) {
+      const calls = entries(fixture(id), "call").map((c) => c.member);
+      expect(calls).toContain("notifyGroupOfWormhole");
+      expect(
+        entries(fixture(id), "call").find((c) => c.member === "exitSystem")
+          ?.returned,
+      ).toBe(true);
+    }
+    expect(
+      results(
+        fixture("trader/jump-waits-for-escorts"),
+        "conditionAllEscortsInFlight",
+      ),
+    ).toEqual([false, true, true]);
+  });
+});
+
 describe("core/walker", () => {
   it("walks the synthetic list to [2, t, 1] on every wake", () => {
     const walks = entries(fixture("core/walker"), "walk");

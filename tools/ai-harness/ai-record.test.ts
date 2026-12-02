@@ -333,6 +333,106 @@ describe("ai-host: shared leader group (round-5 R5-M1)", () => {
   });
 });
 
+describe("ai-host: scanner, witchspace exit (plan 23-07)", () => {
+  it("checkScanner walks the z-chain: lower z nearest first, then higher z, inside the range", () => {
+    const host = hostOf([
+      ship(1, { position: [0, 0, 0] }),
+      ship(2, { position: [0, 100, -500] }),
+      ship(3, { position: [0, 100, -200] }),
+      ship(4, { position: [0, 100, 300] }),
+      ship(5, { position: [30000, 0, 100] }),
+      ship(6, { position: [0, 0, 26000] }),
+    ]);
+    const check = host.entity(1).checkScanner as (p?: boolean) => unknown[];
+    expect(host.withShip(1, () => check())).toEqual([
+      host.entity(3),
+      host.entity(2),
+      host.entity(4),
+    ]);
+  });
+
+  it("the unpowered scan skips cargo; the plain scan skips invalid targets", () => {
+    const host = hostOf([
+      ship(1, { position: [0, 0, 0] }),
+      ship(2, { position: [0, 0, 100], scanClass: "CLASS_CARGO" }),
+      ship(3, { position: [0, 0, 200], status: "STATUS_DOCKED" }),
+    ]);
+    const check = host.entity(1).checkScanner as (p?: boolean) => unknown[];
+    expect(host.withShip(1, () => check(true))).toEqual([host.entity(3)]);
+    expect(host.withShip(1, () => check(false))).toEqual([host.entity(2)]);
+  });
+
+  const jumpFacts = (blockerMass: number): AiHost => {
+    const host = createAiHost({
+      facts: {
+        ships: [
+          ship(1, {
+            position: [0, 0, 0],
+            hasHyperspaceMotor: true,
+            fuel: 7,
+            mass: 100000,
+          }),
+          ship(2, { role: "none", position: [0, 3000, 0], mass: blockerMass }),
+        ],
+        stations: [],
+        groups: [],
+        planet: null,
+        sun: null,
+        witchpoint: [0, 0, 0],
+        system: {
+          id: 7,
+          government: 0,
+          economy: 0,
+          isInterstellarSpace: false,
+          neighbours: [
+            { id: 3, name: "In range", distance: 6, route: null },
+            { id: 9, name: "Too far", distance: 7.5, route: null },
+          ],
+        },
+        player: {
+          roleWeights: Array.from(
+            { length: 8 },
+            () => "player-unknown" as const,
+          ),
+          score: 0,
+        },
+      },
+      draws: new Map(),
+      engineDraws: new Map(),
+    });
+    return host;
+  };
+
+  it("a blocker within 0.1 x mass of the squared distance blocks: the caller gets shipWitchspaceBlocked and false", () => {
+    const host = jumpFacts(1e8);
+    const received: unknown[] = [];
+    host.bind(1, {
+      global: { shipWitchspaceBlocked: () => undefined },
+      start: () => undefined,
+      wake: () => undefined,
+      invoke: (name, args) => {
+        received.push([name, args[0]]);
+      },
+    });
+    const exit = host.entity(1).exitSystem as (id?: number) => unknown;
+    expect(host.withShip(1, () => exit(3))).toBe(false);
+    expect(received).toEqual([["shipWitchspaceBlocked", host.entity(2)]]);
+    expect(host.entity(1).status).toBe("STATUS_IN_FLIGHT");
+  });
+
+  it("an unblocked jump to a listed destination in range leaves the universe; one beyond the tank returns false", () => {
+    const host = jumpFacts(1000);
+    const exit = host.entity(1).exitSystem as (id?: number) => unknown;
+    expect(host.withShip(1, () => exit(9))).toBe(false);
+    expect(host.withShip(1, () => exit(3))).toBe(true);
+    expect(host.entity(1).status).toBe("STATUS_ENTERING_WITCHSPACE");
+    expect(host.entity(1).fuel).toBe(1);
+    expect((host.entity(1).target as Record<string, unknown>).isWormhole).toBe(
+      true,
+    );
+  });
+});
+
 describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {
   it("every scenario has a committed fixture and nothing else is committed", () => {
     expect(committedFixtureIds()).toEqual(AI_SCENARIOS.map((s) => s.id).sort());
