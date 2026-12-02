@@ -557,6 +557,19 @@ export const SIX_VECTOR_IN_ASPECT = 0.75;
 /** Break-off's frustration thresholds, seconds (`ShipEntity.m:3917, 3932`). */
 export const BREAK_OFF_SLOW_FRUSTRATION = 15;
 
+/**
+ * Break-off keeps the injector speed only while it is at most this many times
+ * the target's speed, "don't overuse the injectors" (`ShipEntity.m:3904`).
+ */
+export const BREAK_OFF_INJECTOR_TARGET_FACTOR = 3;
+
+/**
+ * Six, twelve and fly-to widen their slow-down and back-off ranges by this
+ * times the injector factor while the ship burns (`ShipEntity.m:4487, 4491,
+ * 4648, 4652`: `3.0 * [self afterburnerFactor]`).
+ */
+export const INJECTOR_RANGE_WIDENING = 3;
+
 /** See `BREAK_OFF_SLOW_FRUSTRATION` (`ShipEntity.m:3932`). */
 export const BREAK_OFF_HAND_OVER_FRUSTRATION = 10;
 

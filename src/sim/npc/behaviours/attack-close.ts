@@ -6,10 +6,15 @@
  * (`ShipEntity.m:4611-4731`), fly from target (4733-4799) and fly to target six
  * and twelve, non-turret (4461-4580).
  *
+ * Injector speed (CBT-20, plan 23-09): `canBurn`, `max_available_speed`,
+ * `isUsingAfterburner` and `closeQuickly` are Oolite's (fly-to 4613-4617 and
+ * 4646-4652, six 4463-4467 and 4484-4491, fly-from's burst 4752), through
+ * `canBurn` and `maxAvailableSpeed` (`../flight.ts`). Fly-to's `closeQuickly`
+ * also needs `[target weaponRange] > weaponRange` (4647), the target-weapon-range
+ * scope cut of `targetOutrangesSelf` (`attack.ts`): it reads false.
+ *
  * Scope cuts, each ported as the branch Oolite takes when the feature is absent
  * (recorded for plan 14-19):
- *  - no afterburner: `canBurn` is false, so `max_available_speed` is
- *    `maxFlightSpeed`, `isUsingAfterburner` and `closeQuickly` are false;
  *  - no missile, no cloak (`considerFiringMissile:`, `activateCloakingDevice`);
  *    `fireMainWeapon:` is the optional `ctx.fire` call at fly-to (4711) and
  *    six/twelve (4575), present only for a pilot that opted in (Phase 17,
@@ -74,6 +79,8 @@ import {
   FLY_TO_TARGET_FRUSTRATION_LIMIT,
   FLY_TO_TARGET_SLOW_ASPECT,
   FLY_TO_TARGET_SPEEDS,
+  INJECTOR_RANGE_WIDENING,
+  INJECTOR_SPEED_FACTOR,
   NPC_WEAPON_TEMP_USABLE,
   SCANNER_MAX_RANGE,
   SIX_BEHIND_SHARE,
@@ -91,7 +98,7 @@ import {
   TWELVE_ABOVE,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
-import { maxAvailableSpeed } from "../flight.js";
+import { canBurn, maxAvailableSpeed } from "../flight.js";
 import {
   approachAspectToPrimaryTarget,
   canStillTrackPrimaryTarget,
@@ -106,7 +113,12 @@ import {
   trackDestination,
   trackPrimaryTarget,
 } from "../track.js";
-import { aimToleranceOf, targetTargetsSelf, weaponRangeOf } from "./attack.js";
+import {
+  aimToleranceOf,
+  targetOutrangesSelf,
+  targetTargetsSelf,
+  weaponRangeOf,
+} from "./attack.js";
 
 const LOCAL_UP: Vec3 = vec(0, 1, 0);
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
@@ -150,9 +162,19 @@ export function behaviourAttackFlyToTarget(
     return;
   }
 
-  // control speed (4644-4685; no afterburner)
-  const slowDownRange = weaponRange * COMBAT_WEAPON_RANGE_FACTOR;
-  const backOffRange = FLY_TO_TARGET_BACK_OFF_BASE * COMBAT_OUT_RANGE_FACTOR;
+  // control speed (4644-4685)
+  const burnable = canBurn(entity); // 4613
+  const available = maxAvailableSpeed(entity, stats); // 4614-4617
+  const isUsingAfterburner = burnable && entity.speed > maxSpeed;
+  const closeQuickly = burnable && targetOutrangesSelf() && range > weaponRange;
+  const widen = isUsingAfterburner
+    ? INJECTOR_RANGE_WIDENING * INJECTOR_SPEED_FACTOR
+    : 1;
+  const slowDownRange = closeQuickly
+    ? weaponRange * COMBAT_OUT_RANGE_FACTOR // 4649-4651
+    : weaponRange * COMBAT_WEAPON_RANGE_FACTOR * widen; // 4648
+  const backOffRange =
+    FLY_TO_TARGET_BACK_OFF_BASE * COMBAT_OUT_RANGE_FACTOR * widen; // 4652
   const targetSpeed = target.speed;
   const aspect = approachAspectToPrimaryTarget(entity, ctx);
   const speeds = FLY_TO_TARGET_SPEEDS;
@@ -206,11 +228,13 @@ export function behaviourAttackFlyToTarget(
         speeds.slowMax * maxSpeed,
       );
     }
+  } else if (closeQuickly) {
+    nav.desiredSpeed = available; // use afterburner to approach (4680)
   } else {
-    // max_available_speed is maxFlightSpeed without the afterburner (4683)
+    // possibly use afterburner to approach (4682)
     nav.desiredSpeed = Math.max(
       maxSpeed,
-      Math.min(speeds.approachTarget * targetSpeed, maxSpeed),
+      Math.min(speeds.approachTarget * targetSpeed, available),
     );
   }
 
@@ -409,9 +433,18 @@ export function behaviourFlyToTargetSix(
     return;
   }
 
-  // control speed (4484-4491; no afterburner)
-  const slowDownRange = weaponRange * COMBAT_WEAPON_RANGE_FACTOR;
-  const backOffRange = weaponRange * COMBAT_OUT_RANGE_FACTOR;
+  // control speed (4484-4491)
+  const burnable = canBurn(entity); // 4463
+  const available = maxAvailableSpeed(entity, stats); // 4464-4467
+  const isUsingAfterburner = burnable && entity.speed > maxSpeed;
+  const closeQuickly = burnable && range > weaponRange;
+  const widen = isUsingAfterburner
+    ? INJECTOR_RANGE_WIDENING * INJECTOR_SPEED_FACTOR
+    : 1;
+  const slowDownRange = closeQuickly
+    ? weaponRange * COMBAT_OUT_RANGE_FACTOR // 4488-4490
+    : weaponRange * COMBAT_WEAPON_RANGE_FACTOR * widen; // 4487
+  const backOffRange = weaponRange * COMBAT_OUT_RANGE_FACTOR * widen; // 4491
   const target = targetBody(entity, ctx.view);
   if (target === undefined) {
     // 4492-4496 (canStillTrackPrimaryTarget held, so this is not reached)
@@ -446,7 +479,7 @@ export function behaviourFlyToTargetSix(
       SIX_SPEEDS.nearMax * maxSpeed,
     );
   } else {
-    nav.desiredSpeed = maxSpeed; // use afterburner to approach
+    nav.desiredSpeed = available; // use afterburner to approach (4517)
   }
 
   // if within 0.75km of the target's six or twelve, or if target almost at

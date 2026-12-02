@@ -7,8 +7,14 @@
  * `behaviour_attack_break_off_target:` (3886-3942) and
  * `behaviour_attack_slow_dogfight:` (3944-3994).
  *
- * Scope cuts, as in `attack-close.ts`: no afterburner (`canBurn` false) and no
- * missile or cloak call. The sniper's `fireMainWeapon:` (4454) is the optional
+ * Injector speed (CBT-20, plan 23-09): break-off asks for `max_available_speed`
+ * (3893-3898) and holds it to `maxFlightSpeed` against a target slower than a
+ * third of it (3902-3907); its dogfighter slowdown applies only to a ship that
+ * cannot burn (3917). The sniper closes at the injector speed on a target that
+ * outranges it (4418-4422); that term is the target-weapon-range scope cut of
+ * `targetOutrangesSelf` (`attack.ts`), so the sniper never burns yet.
+ *
+ * Scope cuts, as in `attack-close.ts`: no missile or cloak call. The sniper's `fireMainWeapon:` (4454) is the optional
  * `ctx.fire` request of a pilot that opted in (Phase 17, D-05). The weapon
  * temperature is live (Phase 17, D-06): break-off's hand-over reads
  * `forward_weapon_temp` (3932) from `entity.weapon.temperature`, as it stands at
@@ -31,6 +37,7 @@ import {
   BREAK_OFF_FAR_RANGE,
   BREAK_OFF_HAND_OVER_ASPECT,
   BREAK_OFF_HAND_OVER_FRUSTRATION,
+  BREAK_OFF_INJECTOR_TARGET_FACTOR,
   BREAK_OFF_ROLL_COEFFICIENT,
   BREAK_OFF_SLOW_FRUSTRATION,
   COMBAT_AI_DOGFIGHTER,
@@ -52,6 +59,7 @@ import {
   SNIPER_SLOW_DIVISOR,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { canBurn, maxAvailableSpeed } from "../flight.js";
 import {
   approachAspectToPrimaryTarget,
   canStillTrackPrimaryTarget,
@@ -65,7 +73,11 @@ import {
   setEvasiveJink,
   trackPrimaryTarget,
 } from "../track.js";
-import { targetTargetsSelf, weaponRangeOf } from "./attack.js";
+import {
+  targetOutrangesSelf,
+  targetTargetsSelf,
+  weaponRangeOf,
+} from "./attack.js";
 
 /**
  * `behaviour_attack_sniper:` (`ShipEntity.m:4397-4459`): hold off at long range
@@ -93,11 +105,17 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
   if (range < SNIPER_BOUNCE_RANGE) {
     nav.behaviour = "ATTACK_TARGET";
   } else {
+    const weaponRange = weaponRangeOf(ctx.stats);
     if (
-      range > weaponRangeOf(ctx.stats) ||
+      range > weaponRange ||
       range > SCANNER_MAX_RANGE * SNIPER_SCANNER_SHARE
     ) {
-      nav.desiredSpeed = maxSpeed; // no fuel injection
+      // 4418-4423: outside our maximum weapon range but inside the target's,
+      // close to fight ASAP
+      nav.desiredSpeed =
+        canBurn(entity) && targetOutrangesSelf() && range > weaponRange
+          ? maxAvailableSpeed(entity, ctx.stats)
+          : maxSpeed;
     } else {
       nav.desiredSpeed = maxSpeed / SNIPER_SLOW_DIVISOR;
     }
@@ -158,10 +176,19 @@ export function behaviourAttackBreakOffTarget(
     return;
   }
   const range = rangeToPrimaryTarget(entity, ctx);
+  const burnable = canBurn(entity); // 3893
 
-  nav.desiredSpeed = maxSpeed; // max_available_speed, no afterburner
+  nav.desiredSpeed = maxAvailableSpeed(entity, stats); // 3898
 
   const target = targetBody(entity, ctx.view);
+
+  if (nav.desiredSpeed > maxSpeed) {
+    // 3902-3907: `[target speed]`; the target is valid (canStillTrack held)
+    const targetSpeed = target?.speed ?? 0;
+    if (nav.desiredSpeed > targetSpeed * BREAK_OFF_INJECTOR_TARGET_FACTOR) {
+      nav.desiredSpeed = maxSpeed; // don't overuse the injectors
+    }
+  }
 
   if (hasProximityAlertIgnoringTarget(entity, ctx, false)) {
     avoidCollision(entity, ctx);
@@ -171,7 +198,8 @@ export function behaviourAttackBreakOffTarget(
   steer.frustration = Math.fround(steer.frustration + ctx.dt);
   if (
     steer.frustration > BREAK_OFF_SLOW_FRUSTRATION &&
-    steer.accuracy >= COMBAT_AI_DOGFIGHTER
+    steer.accuracy >= COMBAT_AI_DOGFIGHTER &&
+    !burnable
   ) {
     nav.desiredSpeed = maxSpeed / 2;
   }
