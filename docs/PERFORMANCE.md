@@ -195,6 +195,32 @@ One call of the collision stage (`resolveCollisions`, `src/sim/combat/collide.ts
 
 The figure is the median over 1,000 calls after 200 warm-up calls, from a scratch script run in the `test` container (two runs). The sorted sweep on x looks at 1,373 of the 33,411 pairs an all-pairs loop would test, and only the 5 pairs whose bounding spheres overlap reach the octree test. Those 5 octree tests cost about 1.34 ms of the call by themselves (about 0.27 ms each); gathering, ranking and the sweep take the rest. Nothing collides in this scene, so no response or record is in the figure. At the fixed 1/120 s step the stage would take about a quarter of a tick at this load; a populated system holds far fewer than 256 entities.
 
+### Phase 23 early AI cost (A5)
+
+The early warning for assumption A5 (Phase 23 D-19): the wall time of one fixed simulation step (`stepSim`) in a Node twin of a populated session with the priority AI on, recorded on 2026-12-02. It is a measurement, not a gate. Run it with `docker compose run --rm test npx vitest run --config vitest.measure.config.ts` (`tests/measure/ai-cost.measure.ts`), which no gate picks up.
+
+The world is the Node twin of a `?test=1&ai=1` session (`tests/helpers/ai-world.ts`) in the busiest populated world scanned for plan 23-30: galaxy-0 system 166 at lifecycle epoch 2, 134 ships, the census peak of `22-12-SUMMARY.md`. Of these, 81 traders and escorts fly the priority AI. The pirates, hunters and police stay inert, as in Phase 23. The player launches, parks beside the station and idles. The AI ships fly for ten simulated minutes (72 000 steps) after the parking manoeuvre, which serves as the warm-up. No fight is staged. Four parts of each step are timed inside it through module wrappers in the measurement file:
+
+- think: every AI module's `think` and `onEvent`, the event drains included;
+- steer: `steerShip`, the native steering of every flown ship;
+- proximity: `runProximityPass`, the all-pairs proximity alert pass;
+- fire drain: `resolveShots`, the fire queue, hits and kills, with the AI handlers it delivers (so those count in think too).
+
+"Rest" is the step less the four parts: the player's flight and combat step, the ship field, drift and debris, the departures, sanitising and the commit.
+
+| Part       | Mean ms per step | p99 ms per step |
+| ---------- | ---------------- | --------------- |
+| Whole step | 0.938            | 1.610           |
+| Think      | 0.005            | 0.122           |
+| Steer      | 0.075            | 0.242           |
+| Proximity  | 0.245            | 0.511           |
+| Fire drain | 0.102            | 0.233           |
+| Rest       | 0.509            | 0.987           |
+
+The run started with 81 priority AIs and ended with 79 (two left by the stand-in's exits). The peak was 134 live entities. Machine: the remote test machine, a 13th Gen Intel Core i5-13400F with 16 threads, Node v24.22.2 in the `test` container, commit `9b98cac3`. A local run of the same commit on the development host measured a whole step at 2.149 ms mean and 3.024 ms p99.
+
+At 120 steps per second the mean step takes about 11 % of the simulation's real-time budget. At the 60 Hz frame rate, a 16.7 ms frame runs two steps, which leaves about 15 ms for the rest of the frame at the mean and about 13 ms at the p99. A5 is not at risk at this load. The all-pairs proximity pass is the largest of the four timed parts. Its cost grows with the square of the ship count, so it is the part to watch when Phase 23.1 raises the counts. The thinks are rare (each tree reconsiders every 5 to 60 seconds), so their mean is small and their p99 is a single think's spike. The fight cost and the D-05 entity-cap soak are Phase 23.1's: they need the pirate trees, which fire, and are measured there.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
