@@ -130,6 +130,47 @@ describe("the Phase 23 fact members", () => {
       }),
     );
   });
+
+  it("should always answer the documented empty value for every fact-derived member when the step passes no facts", () => {
+    // A world that never passes `NpcStepFacts.system` or `playerIdentTarget`
+    // (every Phase 14 and 17 world) reads nothing new through the view.
+    fc.assert(
+      fc.property(
+        worldArb(),
+        idArb(),
+        fc.double(),
+        fc.constantFrom("EQ_FUEL_SCOOPS", "EQ_CARGO_SCOOPS"),
+        fc.string(),
+        fc.boolean(),
+        (ships, id, range, scoop, category, emptyFacts) => {
+          // Arrange: no facts at all, or the steering facts alone.
+          const world = worldOf(ships);
+          const view = createWorldView(
+            world,
+            player(),
+            layout,
+            0,
+            undefined,
+            emptyFacts ? {} : undefined,
+          );
+          const ids = [id, ...view.scan(view.mainStation(), 1e12)];
+
+          // Act / Assert
+          expect(view.playerIdentTarget()).toBe(NO_ENTITY);
+          expect(view.systemInfo()).toBeUndefined();
+          expect(view.systemsInRange(range)).toEqual([]);
+          expect(view.distanceToSystem(id)).toBe(-1);
+          expect(view.routeTo(id)).toEqual([]);
+          for (const ship of ids) {
+            expect(view.equipment(ship, scoop)).toBe(false);
+            expect(view.shipInRoleCategory(ship, category)).toBe(false);
+            expect(view.cargoSpace(ship).capacity).toBe(0);
+            expect(view.cargoSpace(ship).available).toBe(0);
+          }
+        },
+      ),
+    );
+  });
 });
 
 // Helpers
