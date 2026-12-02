@@ -362,6 +362,13 @@ const ROLE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
     "assassin-heavy",
     "assassin-player",
   ],
+  "oolite-escort": [
+    "escort",
+    "escort-medium",
+    "escort-heavy",
+    "wingman",
+    "EQ_THARGON",
+  ],
   "oolite-trader-dislike": [
     "pirate",
     "pirate-light-fighter",
@@ -937,7 +944,255 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   }),
   // --- plan 23-07, Task 2: combat, help, comms, D-16, D-21, D-22 ----------
   ...helpScenarios(),
+  // --- plan 23-07, Task 3: escorts, the shared player role, startup ------
+  ...escortScenarios(),
 ];
+
+/**
+ * Task 3's scenarios. The mother is a trader (#1) with two escorts (#2, #3,
+ * escort AI) unless a scenario says otherwise; the escorts think first
+ * (0.25 s) and the mother at 0.5 s.
+ */
+function escortScenarios(): AiScenario[] {
+  const LEADER_DRAWS = [0.25, 0.5, ...Array.from({ length: 6 }, () => 0.375)];
+  const ESCORT_DRAWS = [0.25, ...Array.from({ length: 7 }, () => 0.5)];
+  const draws = (
+    ids: readonly number[],
+  ): { ship: number; values: readonly number[] }[] =>
+    ids.map((ship) => ({
+      ship,
+      values: ship === 1 ? LEADER_DRAWS : ESCORT_DRAWS,
+    }));
+  const flight = (overrides: Partial<ShipFacts> = {}): ShipFacts[] => [
+    trader(1, {
+      escorts: [2, 3],
+      maxEscorts: 2,
+      engine: TRADER_THREAT,
+      ...overrides,
+    }),
+    escort(2),
+    escort(3, { position: [-300, 0, -25550] }),
+  ];
+  const reconsiderNow = (tick: number, ship: number): Injection => ({
+    tick,
+    ship,
+    op: { kind: "reconsiderNow" },
+  });
+  /** The escorts in formation, then the mother leaves the universe at tick 200. */
+  const motherGone = (id: string, status: string, how: string): AiScenario =>
+    scenario({
+      id,
+      role: "escort",
+      description: `Two escorts in formation; at tick 200 the mother is ${how} (status ${status}): it leaves the universe, so the escort group's weak leader reads nil (OOShipGroup.m:146-157) and the dealloc removes it from its groups (ShipEntity.m:1044-1046). Woken at once, each escort finds conditionIsEscorting false (:2645-2668) and leaves the escort branch for the friendly station.`,
+      ticks: { first: 0, last: 400 },
+      facts: world(flight(), { roleCategories: ROLE_CATEGORIES }),
+      changes: [{ tick: 200, ship: 1, status }],
+      injections: [reconsiderNow(200, 2), reconsiderNow(200, 3)],
+      draws: draws([1, 2, 3]),
+    });
+  /** A leader and its escort starting on the same tick, the leader first or second. */
+  const startup = (id: string, leader: number, follower: number): AiScenario =>
+    scenario({
+      id,
+      role: "trader",
+      description: `Startup on one tick (review round 1): trader #${String(leader)} and its escort #${String(follower)} start their AIs at tick 0 in ascending id. The constructors run playerRoleAssessment (:1170-1205): a grouped leader writes its own role (:1184, after its constructor reset its oolite_intership at :52); an escort whose leader started first copies the leader's role without a draw, one whose leader has not started finds no oolite_intership and draws for itself (:1200); then each setPriorities draws its first wake (:578).`,
+      ticks: { first: 0, last: 10 },
+      facts: world(
+        [
+          trader(leader, {
+            escorts: [follower],
+            maxEscorts: 1,
+            position: [0, 0, -25400],
+          }),
+          escort(follower, { position: [300, 0, -25450] }),
+        ].sort((a, b) => a.id - b.id),
+      ),
+      draws: [leader, follower]
+        .map((ship) => ({
+          ship,
+          values: [0.25, 0.5, 0.75],
+        }))
+        .sort((a, b) => a.ship - b.ship),
+    });
+  return [
+    scenario({
+      id: "escort/formation",
+      role: "escort",
+      description:
+        "Two escorts with a calm docking trader: each escort's first think finds conditionIsEscorting (:2645-2668) and takes behaviourEscortMothership (:3130-3143): the escort handlers and performEscort.",
+      ticks: { first: 0, last: 140 },
+      facts: world(flight()),
+      draws: draws([1, 2, 3]),
+    }),
+    scenario({
+      id: "escort/mother-attacked",
+      role: "escort",
+      description:
+        "The mother fights an attacker that targets it: conditionMothershipInCombat and conditionMothershipUnderAttack (:1680-1764) select configurationAcquireDefensiveEscortTarget, which takes the mother's target, and behaviourRepelCurrentTarget.",
+      ticks: { first: 0, last: 50 },
+      facts: world([
+        ...flight({
+          alertCondition: 3,
+          hasHostileTarget: true,
+          target: 4,
+          defenseTargets: [4],
+        }),
+        raider(4, 1),
+      ]),
+      draws: draws([1, 2, 3]),
+    }),
+    scenario({
+      id: "escort/mother-attacking",
+      role: "escort",
+      description:
+        "The mother attacks a ship that does not fight back: conditionMothershipIsAttacking (:1716-1727) selects configurationAcquireOffensiveEscortTarget (the mother's target, added as a defense target) and behaviourDestroyCurrentTarget.",
+      ticks: { first: 0, last: 50 },
+      facts: world([
+        ...flight({ alertCondition: 3, hasHostileTarget: true, target: 4 }),
+        raider(4, 1, {
+          primaryRole: "trader",
+          name: "Python",
+          bounty: 0,
+          isPirate: false,
+          hasHostileTarget: false,
+          alertCondition: 1,
+          target: null,
+        }),
+      ]),
+      draws: draws([1, 2, 3]),
+    }),
+    motherGone("escort/mother-killed", "STATUS_DEAD", "killed"),
+    motherGone("escort/mother-retired", "STATUS_DOCKED", "docked (retired)"),
+    scenario({
+      id: "escort/escort-dock",
+      role: "escort",
+      description:
+        "The docking mother is granted clearance (from tick 200 the station's answer is APPROACH_COORDINATES at docking stage 2, a queue branch given as an engine answer) and reconsiders: behaviourDockWithStation releases its escorts (:2995-3004), dockEscorts (ShipEntity.m:12104-12136) takes them out of the escort group and posts escortDock with 1.5 s and 4.5 s; each escort's handler (:6081-6084) reconsiders and the escort, no longer escorting, docks itself.",
+      ticks: { first: 0, last: 400 },
+      facts: world(flight()),
+      changes: [
+        {
+          tick: 200,
+          ship: 1,
+          engine: {
+            ...TRADER_THREAT,
+            dockingInstructions: {
+              ai_message: "APPROACH_COORDINATES",
+              docking_stage: 2,
+              destination: [0, 0, 5000],
+              speed: 100,
+              range: 500,
+            },
+          },
+        },
+      ],
+      injections: [reconsiderNow(200, 1)],
+      draws: draws([1, 2, 3]),
+    }),
+    ...(
+      [
+        "escort/wormhole-suggested",
+        "escort/witchspace-entry-requested",
+      ] as const
+    ).map((id) =>
+      scenario({
+        id,
+        role: "escort",
+        description:
+          id === "escort/wormhole-suggested"
+            ? "The mother of trader/not-profitable-jump with two escorts in formation jumps: enterWormhole wormholes both escorts (ShipEntity.m:11752-11755, ShipEntityAI.m:609-633), each gets the wormhole as its target and wormholeSuggested (:5645-5659), which clears the target (a nested shipTargetLost); notifyGroupOfWormhole repeats it through the mother's group (ShipEntityAI.m:1424-1437)."
+            : "trader/not-profitable-jump's mother and escorts, run on: after the wormhole suggestion each escort's next think finds conditionWitchspaceEntryRequested (:2710-2713) and behaviourEnterWitchspace flies to the unexpired wormhole (:3016-3042).",
+        ticks: {
+          first: 0,
+          last: id === "escort/wormhole-suggested" ? 2462 : 2700,
+        },
+        facts: world(
+          [
+            jumper(1, { escorts: [2, 3], maxEscorts: 2 }),
+            escort(2, { mass: 30000, collisionRadius: 40 }),
+            escort(3, {
+              position: [-300, 0, -25550],
+              mass: 30000,
+              collisionRadius: 40,
+            }),
+          ],
+          { stations: [MASSIVE_STATION], system: ROUTE_SYSTEM },
+        ),
+        draws: [
+          { ship: 1, values: JUMPER_DRAWS },
+          { ship: 2, values: ESCORT_DRAWS },
+          { ship: 3, values: ESCORT_DRAWS },
+        ],
+      }),
+    ),
+    scenario({
+      id: "escort/scan-ignores-pod",
+      role: "escort",
+      description:
+        "A lone escort far from any station scans with oolite_flag_scanIgnoresUnpowered (oolite-escortAI.js:35): checkScanner(true) skips the cargo pod (ShipEntity.m:8486-8526, OOJSShip.m:3712-3716) and keeps the ship, which needs no escort (its escort group is full), so the escort heads for the station.",
+      ticks: { first: 0, last: 72 },
+      facts: world(
+        [
+          escort(1, {
+            position: [0, 0, -100000],
+            orientation: FACING_AWAY,
+            collisionRadius: 40,
+          }),
+          hull(2, {
+            primaryRole: "cargopod",
+            name: "Cargo container",
+            scanClass: "CLASS_CARGO",
+            position: [0, 500, -99800],
+          }),
+          hull(3, { position: [0, -2000, -99500] }),
+        ],
+        { roleCategories: ROLE_CATEGORIES },
+      ),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.3, 0.5] }],
+    }),
+    scenario({
+      id: "escort/offer-accepted",
+      role: "escort",
+      description:
+        "A lone escort finds a clean trader (maxEscorts 1; its lazily made escort group holds only itself, so count 1 <= 1, :2387-2402) and offers itself (behaviourOfferToEscort, :3432-3452): suggestEscortTo / acceptAsEscort (ShipEntity.m:11926-11980) puts it in the trader's escort group, posts shipAcceptedEscort to the mother and escortAccepted to the offerer itself (:11971-11972), and offerToEscort returns true.",
+      ticks: { first: 0, last: 100 },
+      facts: world(
+        [
+          trader(1, {
+            position: [0, 0, -100000],
+            maxEscorts: 1,
+            orientation: FACING_AWAY,
+            collisionRadius: 55,
+          }),
+          escort(2, { position: [0, 1000, -100300], collisionRadius: 40 }),
+        ],
+        { roleCategories: ROLE_CATEGORIES },
+      ),
+      draws: [
+        { ship: 1, values: [0.25, 0.5, 0.375, 0.375] },
+        { ship: 2, values: [0.25, 0.75, 0.3, 0.5] },
+      ],
+    }),
+    scenario({
+      id: "group/shared-player-role",
+      role: "trader",
+      description:
+        "D8 shared role: a three-trader group whose leader starts first. The leader's playerRoleAssessment (:1170-1205) draws one of the eight player-unknown weights and writes its own oolite_intership.oolite_player_role; each follower reads the leader's role and copies it into its own oolite_intership without a draw.",
+      ticks: { first: 0, last: 10 },
+      facts: world(
+        [
+          trader(1, { group: 7 }),
+          trader(2, { group: 7, position: [0, 1500, -25300] }),
+          trader(3, { group: 7, position: [0, -1500, -25500] }),
+        ],
+        { groups: [{ id: 7, name: "convoy", leader: 1, ships: [1, 2, 3] }] },
+      ),
+      draws: [1, 2, 3].map((ship) => ({ ship, values: [0.625, 0.5] })),
+    }),
+    startup("group/startup-leader-first", 1, 2),
+    startup("group/startup-escort-first", 2, 1),
+  ];
+}
 
 /**
  * Task 2's scenarios (D-16, D-21, D-22, round-2 R2-H3 and R2-M6). Attacks

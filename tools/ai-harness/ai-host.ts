@@ -327,6 +327,7 @@ export function createAiHost(input: AiHostInput): AiHost {
   const bodies = new WeakMap<object, string>();
   const fnNames = new WeakMap<object, string>();
   const controllers = new WeakMap<object, EntityState>();
+  const allGroups: GroupState[] = [];
   const stack: number[] = [];
   const evals: EvalEntry[] = [];
   const drawn = new Map<number, number>();
@@ -628,6 +629,20 @@ export function createAiHost(input: AiHostInput): AiHost {
     const facts = station.station;
     if (facts === null || ship.ship === null) {
       return null;
+    }
+    const answer = ship.ship.engine.dockingInstructions;
+    if (answer !== undefined) {
+      // The scenario's answer for a queue branch (`StationEntity.m:380-396`
+      // builds the dictionary; speed and range are floats).
+      return {
+        destination: vec(answer.destination),
+        speed: Math.fround(answer.speed),
+        range: Math.fround(answer.range),
+        station: station.proxy,
+        match_rotation: false,
+        docking_stage: answer.docking_stage,
+        ai_message: answer.ai_message,
+      };
     }
     const dock = vec(facts.position).add(rotate(facts.orientation, facts.port));
     if (positionOf(ship).distanceTo(dock) > SCANNER_MAX_RANGE) {
@@ -1142,6 +1157,112 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /** `isEscort` (`ShipEntity.m:6368-6371`): the primary role is in `oolite-escort`. */
+  function isEscortShip(state: EntityState): boolean {
+    return roleIsInCategory(state.ship?.primaryRole, "oolite-escort") === true;
+  }
+
+  /**
+   * `setGroup:` (`ShipEntity.m:5975-5989`): leave the old group (unless it is
+   * the ship's escort group; a leaving leader clears the leader), join the
+   * new one.
+   */
+  function setGroup(ship: EntityState, group: GroupState | null): void {
+    const old = ship.group;
+    if (group === old) {
+      return;
+    }
+    if (old !== null && old !== ship.escortGroup) {
+      old.remove(ship);
+    }
+    group?.add(ship);
+    ship.group = group;
+  }
+
+  /**
+   * `acceptAsEscort:` (`ShipEntity.m:11926-11980`) with `canAcceptEscort:`
+   * (`:11905-11924`); the plist-AI stack depth test never refuses a JS AI.
+   */
+  function acceptAsEscort(mother: EntityState, other: EntityState): boolean {
+    const m = mother.ship;
+    const o = other.ship;
+    if (mother === other || m === null || o === null) {
+      return false;
+    }
+    if (m.status !== "STATUS_IN_FLIGHT") {
+      return false;
+    }
+    const canAccept =
+      mother.dockingInstructions === null &&
+      m.scanClass === o.scanClass &&
+      !(m.bounty === 0 && o.bounty !== 0) &&
+      !isEscortShip(mother) &&
+      isEscortShip(other);
+    if (!canAccept) {
+      return false;
+    }
+    const escorts = escortGroupOf(mother);
+    if (escorts.contains(other)) {
+      return true;
+    }
+    if (escorts.members.length - 1 >= m.maxEscorts) {
+      return false;
+    }
+    setGroup(other, escorts);
+    if (mother.group === null) {
+      setGroup(mother, escorts);
+    } else if (mother.group !== escorts) {
+      mother.group.add(other);
+    }
+    // Both run inside the offering escort's `offerToEscort` call.
+    const caller = current()?.id ?? other.id;
+    deliverTo(caller, mother, "shipAcceptedEscort", [other.proxy]);
+    deliverTo(caller, other, "escortAccepted", [mother.proxy]);
+    return true;
+  }
+
+  /**
+   * `suggestEscortTo:` (`ShipEntityAI.m:641-675`), the answer of
+   * `offerToEscort` (`OOJSShip.m:3294-3311`). A mother with a legal status
+   * would take a `ranrot_rand()`; the scenarios' mothers are clean.
+   */
+  function suggestEscortTo(state: EntityState, mother: EntityState): boolean {
+    if (acceptAsEscort(mother, state)) {
+      if ((mother.ship?.bounty ?? 0) > 0 && (state.ship?.bounty ?? 0) <= 0) {
+        miss("offerToEscort (a mother with a legal status)");
+      }
+      setGroup(state, escortGroupOf(mother));
+      return true;
+    }
+    deliverTo(state.id, state, "escortRejected", [mother.proxy]);
+    return false;
+  }
+
+  /**
+   * `dockEscorts` (`ShipEntity.m:12104-12136`): each escort (escort array
+   * order) leaves the escort group, takes the station target and gets
+   * `escortDock` with its delay (1.5 s, then 3 s apart); the escort group
+   * is then dropped.
+   */
+  function dockEscorts(state: EntityState): void {
+    const group = state.escortGroup;
+    if (group === null || group.members.length <= 1) {
+      return;
+    }
+    let i = 0;
+    for (const escort of group.members.filter((s) => s !== state)) {
+      const delay = Math.fround(i * 3.0 + 1.5);
+      i += 1;
+      if (escort.group === group) {
+        setGroup(escort, null);
+      }
+      // `setTargetStation:` (the leader's station target) sets an engine
+      // field no script reads; the stub does not hold it.
+      deliverTo(state.id, escort, "escortDock", [delay]);
+    }
+    state.escortGroup = null;
+  }
+
   /** `Ship.roleIsInCategory` (`OOJSShip.m:3956`) over the facts' categories. */
   function roleIsInCategory(role: unknown, category: unknown): unknown {
     const members = facts.roleCategories?.[String(category)];
@@ -1203,9 +1324,16 @@ export function createAiHost(input: AiHostInput): AiHost {
         wormholeGroup(state);
         wormholeEscorts(state);
       },
-      offerToEscort: () =>
-        facts.engine.offerToEscort ??
-        miss("ship.offerToEscort (no engine answer)"),
+      offerToEscort: (mother) => {
+        const target = entity(mother);
+        if (target === null) {
+          return miss("ship.offerToEscort (not a ship: a JS error)");
+        }
+        return suggestEscortTo(state, target);
+      },
+      dockEscorts: () => {
+        dockEscorts(state);
+      },
       broadcastDistressMessage: () => {
         broadcastDistress(state);
       },
@@ -1431,6 +1559,10 @@ export function createAiHost(input: AiHostInput): AiHost {
         return facts.system.id;
       case "scanClass":
         return "CLASS_WORMHOLE";
+      // Ship properties a wormhole (an Entity) does not have.
+      case "target":
+      case "hasHostileTarget":
+        return undefined;
       default:
         return miss(`wormhole.${key}`);
     }
@@ -1715,6 +1847,7 @@ export function createAiHost(input: AiHostInput): AiHost {
   ): GroupState {
     const group = new GroupState(label, name, leader);
     group.proxy = groupProxy(group);
+    allGroups.push(group);
     return group;
   }
 
@@ -2276,6 +2409,15 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
     if (fields.group !== undefined) {
       miss("fact change of a facts group id");
+    }
+    if (fields.status === "STATUS_DEAD" || fields.status === "STATUS_DOCKED") {
+      // Killed or docked: the entity leaves the universe and is released,
+      // so every group's weak reference to it reads nil (`OOShipGroup.m:146-157`,
+      // the member enumerators skip it).
+      state.removed = true;
+      for (const group of allGroups) {
+        group.remove(state);
+      }
     }
   }
 

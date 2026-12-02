@@ -466,6 +466,73 @@ describe("ai-host: cross-ship handler call (plan 23-07, D-22)", () => {
   });
 });
 
+describe("ai-host: escorts (plan 23-07)", () => {
+  const categories = { "oolite-escort": ["escort"] };
+  const escortHost = (maxEscorts: number): AiHost =>
+    createAiHost({
+      facts: {
+        ships: [
+          ship(1, { maxEscorts }),
+          ship(2, { primaryRole: "escort" }),
+          ship(3, { primaryRole: "escort" }),
+        ],
+        stations: [],
+        groups: [],
+        planet: null,
+        sun: null,
+        witchpoint: [0, 0, 0],
+        system: {
+          id: 0,
+          government: 0,
+          economy: 0,
+          isInterstellarSpace: false,
+          neighbours: [],
+        },
+        player: {
+          roleWeights: Array.from(
+            { length: 8 },
+            () => "player-unknown" as const,
+          ),
+          score: 0,
+        },
+        roleCategories: categories,
+      },
+      draws: new Map(),
+      engineDraws: new Map(),
+    });
+
+  it("offerToEscort is accepted up to maxEscorts and joins the mother's escort group", () => {
+    const host = escortHost(1);
+    const offer = (id: number): unknown =>
+      host.withShip(id, () =>
+        (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+          host.entity(1),
+        ),
+      );
+    expect(offer(2)).toBe(true);
+    expect(offer(3)).toBe(false);
+    const group = host.entity(1).escortGroup as Record<string, unknown>;
+    expect(group.ships).toEqual([host.entity(1), host.entity(2)]);
+    expect(host.entity(2).group).toBe(group);
+    expect(host.entity(1).group).toBe(group);
+  });
+
+  it("a killed mother leaves its escort group: the leader reads null", () => {
+    const host = escortHost(2);
+    for (const id of [2, 3]) {
+      host.withShip(id, () =>
+        (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+          host.entity(1),
+        ),
+      );
+    }
+    const group = host.entity(2).group as Record<string, unknown>;
+    host.applyChange({ tick: 1, ship: 1, status: "STATUS_DEAD" });
+    expect(group.leader).toBeNull();
+    expect(group.ships).toEqual([host.entity(3), host.entity(2)]);
+  });
+});
+
 describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {
   it("every scenario has a committed fixture and nothing else is committed", () => {
     expect(committedFixtureIds().sort()).toEqual(

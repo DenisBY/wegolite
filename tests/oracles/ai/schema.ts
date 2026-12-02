@@ -144,7 +144,22 @@ export const CargoSchema = z
  */
 export const EngineAnswersSchema = z
   .object({
-    offerToEscort: z.boolean().optional(),
+    /**
+     * The station's answer to this ship's next docking request, for the
+     * queue branches of `dockingInstructionsForShip:` (`DockEntity.m:212-380`)
+     * the stub does not derive; absent, only the far-away `APPROACH` answer
+     * is derived. (`offerToEscort` is derived from the facts, plan 23-07.)
+     */
+    dockingInstructions: z
+      .object({
+        ai_message: z.string().min(1),
+        docking_stage: z.number().int(),
+        destination: Vec,
+        speed: z.number(),
+        range: z.number(),
+      })
+      .strict()
+      .optional(),
     /**
      * `ship.threatAssessment(full)` (`OOJSShip.m:3797-3916`): the engine's
      * figure from the ship's speed, energy, missiles, turrets, lasers and
