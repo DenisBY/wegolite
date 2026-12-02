@@ -24,6 +24,7 @@
  *   never runs.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
@@ -44,7 +45,9 @@ import { add, dot, rotate, scale, sub, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
+import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
 import {
+  LAUNCH_DELAY_TICKS,
   dockingPortOf,
   launchFromStation,
 } from "../../../src/sim/world/departure.js";
@@ -54,6 +57,7 @@ import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import { FIXTURE_PLATE, FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { placeShipInPortFrame } from "../../helpers/dock-pose.js";
 import { dockingFacts, npcHullBoxes } from "../../helpers/docking-port.js";
 import {
@@ -62,7 +66,10 @@ import {
   playerInFlight,
   sceneOptions,
 } from "../../helpers/station-scene.js";
-import { sideDirection } from "../../helpers/station-contact.js";
+import {
+  firstContactDistance,
+  sideDirection,
+} from "../../helpers/station-contact.js";
 
 const SCENE = SCENES.coriolis;
 const { layout, dock } = SCENE;
@@ -199,6 +206,57 @@ function collide(world: World, player: FlightState = farPlayer()) {
 
 function recordsOn(records: readonly HitRecord[], id: number): HitRecord[] {
   return records.filter((record) => record.target === id);
+}
+
+/** A point on the slot axis, `along` metres out of the mouth plane (negative inside). */
+function onAxis(along: number): Vec3 {
+  return add(FRAME.origin, scale(FRAME.k, along));
+}
+
+/** A pod (`barrel`) or a plate (`alloy`) at `position`, slot-matched, moving at `velocity`. */
+function spawnPiece(
+  world: World,
+  specKey: "barrel" | "alloy",
+  position: Vec3,
+  velocity: Vec3 = vec(0, 0, 0),
+): Entity {
+  const model = specKey === "barrel" ? FIXTURE_POD : FIXTURE_PLATE;
+  const result = spawnEntity(
+    world,
+    {
+      kind: "cargo",
+      specKey,
+      scanClass: "CLASS_CARGO",
+      position,
+      orientation: MATCHED,
+      radius: model.radius,
+      maxEnergy: DEBRIS_MAX_ENERGY,
+      velocity,
+    },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity;
+}
+
+/** The scene's options with the pod's or the plate's model radius set to `radius`. */
+function withPieceRadius(
+  specKey: "barrel" | "alloy",
+  radius: number,
+): typeof OPTIONS {
+  const combat = OPTIONS.combat;
+  const debris = combat?.debris;
+  if (combat === undefined || debris === undefined) {
+    throw new Error("the scene has no debris content");
+  }
+  const slot = specKey === "barrel" ? "pod" : "plate";
+  return {
+    ...OPTIONS,
+    combat: {
+      ...combat,
+      debris: { ...debris, [slot]: { ...debris[slot], radius } },
+    },
+  };
 }
 
 /** A registry whose priority module thinks nothing and hears nothing. */
@@ -413,5 +471,154 @@ describe("a launching ship (D-04, DockEntity.m:696, :718-720)", () => {
     expect(recordsOn(records, ship.id)).toEqual([]);
     expect(world.store.get(ship.id)).toBe(ship);
     expect(ship.energy).toBe(energy);
+  });
+});
+
+/**
+ * Pods and plates (todo 2026-11-28-npc-docking-corridor-side-effects). Oolite
+ * treats both as ships, so the corridor exempts them and pulls them in at 90 %
+ * (`pullInShipIfPermitted:` into `enterDock:`, `ShipEntity.m:11706-11718`:
+ * removed from the universe, the station notes the docking and holds its
+ * launches 6 s, `StationEntity.m:1022-1038`, `DockEntity.m:525-532`). Their
+ * corridor box is a cube of the compiled collision radius as half-extent, so a
+ * piece on the axis in the slot-matched orientation has the port-frame box
+ * `centre +- radius` on every axis, and the weighted depth
+ * `0.9 x (c + r) + 0.1 x (c - r) = c + 0.8 r` is below 0 exactly when the
+ * centre is more than `0.8 r` past the mouth plane.
+ */
+describe.each([
+  { specKey: "barrel" as const, model: FIXTURE_POD, name: "a cargo pod" },
+  { specKey: "alloy" as const, model: FIXTURE_PLATE, name: "an alloy plate" },
+])("$name in the docking lane", ({ specKey, model }) => {
+  it("should be exempt from the station collider while short of 90 % inside", () => {
+    // Arrange: centred on the axis, 20 m out of the mouth.
+    const world = createWorld(23_28);
+    const piece = spawnPiece(world, specKey, onAxis(20));
+
+    // Act
+    const { records, stats } = collide(world);
+
+    // Assert
+    expect(records).toEqual([]);
+    expect(stats.narrowTests).toBe(0);
+    expect(world.store.get(piece.id)).toBe(piece);
+  });
+
+  it("should dock at 90 % inside and not before", () => {
+    // Arrange
+    const outer = createWorld(23_28);
+    const short = spawnPiece(outer, specKey, onAxis(-0.8 * model.radius + 0.5));
+    const inner = createWorld(23_28);
+    const past = spawnPiece(inner, specKey, onAxis(-0.8 * model.radius - 0.5));
+
+    // Act
+    collide(outer);
+    collide(inner);
+
+    // Assert
+    expect(outer.store.get(short.id)).toBe(short);
+    expect(inner.store.get(past.id)).toBeUndefined();
+  });
+
+  it("should leave the world docked: removed, no kill, no debris, no credit, the launches held 6 s", () => {
+    // Arrange: 10 m past the mouth plane.
+    const world = createWorld(23_28);
+    const piece = spawnPiece(world, specKey, onAxis(-10));
+    const player = farPlayer();
+    const others = world.store.live.length - 1;
+
+    // Act
+    const events = stepSim(
+      player,
+      world,
+      layout,
+      SCENE_CONFIG,
+      ZERO_INTENT,
+      [],
+      DT,
+      OPTIONS,
+      createPlayerCombatState(),
+    );
+
+    // Assert
+    expect(world.store.get(piece.id)).toBeUndefined();
+    expect(events).toContainEqual({ kind: "entityRemoved", id: piece.id });
+    expect(events.filter((event) => event.kind === "shipDestroyed")).toEqual(
+      [],
+    );
+    expect(events.filter((event) => event.kind === "shipHit")).toEqual([]);
+    expect(world.store.live.length).toBe(others);
+    expect(world.station.launchBlockedUntil).toBe(
+      player.tick + LAUNCH_DELAY_TICKS,
+    );
+  });
+
+  it("should still be rammed by the station on the hull side, out of the lane", () => {
+    // Arrange: just inside first contact on the port plane's side, closing.
+    const dir = sideDirection(layout, 0);
+    const contact = firstContactDistance(
+      layout,
+      SCENE.hulls,
+      specKey,
+      dir,
+      0,
+      MATCHED,
+    );
+    const world = createWorld(23_28);
+    const piece = spawnPiece(
+      world,
+      specKey,
+      add(layout.station.position, scale(dir, contact - 0.2)),
+      scale(dir, -3),
+    );
+
+    // Act
+    const { records } = collide(world);
+
+    // Assert
+    expect(recordsOn(records, piece.id).map((r) => r.source)).toEqual([
+      MAIN_STATION_ID,
+    ]);
+  });
+
+  it("should never throw, whatever the piece's pose, speed and model radius", async () => {
+    await fc.assert(
+      fc.property(
+        fc.record({ x: fc.double(), y: fc.double(), z: fc.double() }),
+        fc.record({
+          w: fc.double(),
+          x: fc.double(),
+          y: fc.double(),
+          z: fc.double(),
+        }),
+        fc.double(),
+        fc.double(),
+        fc.double({ min: -60, max: 60, noNaN: true }),
+        (offset, orientation, speed, radius, along) => {
+          // Arrange: near the mouth, then poisoned by the drawn values.
+          const world = createWorld(23_28);
+          const piece = spawnPiece(world, specKey, onAxis(along));
+          piece.position = add(piece.position, offset);
+          piece.orientation = orientation;
+          piece.speed = speed;
+          const options = withPieceRadius(specKey, radius);
+
+          // Act
+          const outcome = resolveCollisions(
+            world,
+            farPlayer(),
+            createPlayerCombatState(),
+            options,
+            layout,
+            DT,
+          );
+
+          // Assert: a dock is never a kill, and nothing is credited.
+          expect(outcome.records.every((r) => r.source !== piece.id)).toBe(
+            true,
+          );
+        },
+      ),
+    );
   });
 });
