@@ -117,12 +117,12 @@ export default defineConfig({
         // ESLint config. Each builds a TypeScript program of the whole source
         // tree; run beside the ~400 other files they starved for CPU and hit
         // their timeouts (Phase 23 gate: 15 s alone, over 120 s in the
-        // suite). They run after the unit group, one file at a time.
+        // suite). They run after the unit group, at most three files at once.
         test: {
           name: "lint-probes",
           environment: "node",
           include: [...LINT_PROBE_GUARDS],
-          fileParallelism: false,
+          maxWorkers: 3,
           sequence: { groupOrder: 1 },
         },
       },
