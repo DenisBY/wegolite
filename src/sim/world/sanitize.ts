@@ -1137,11 +1137,13 @@ function cleanIdList(
 
 /**
  * Repair `world.station` in place; returns the repaired field count (at most
- * 3: `alert`, `launched`, `marks`). A record that is not an object is replaced
- * by the pristine one (1). `alert` outside the integers 0 to 3 becomes green;
- * `launched` outside the integers 0 to `MAX_STATION_LAUNCHED` becomes 0;
- * `marks` is repaired by `cleanIdList` (ids from `PLAYER_ID` up: the player and
- * the dynamic ships are the offenders a station can mark). Never throws.
+ * 4: `alert`, `launched`, `marks`, `launchBlockedUntil`). A record that is not
+ * an object is replaced by the pristine one (1). `alert` outside the integers
+ * 0 to 3 becomes green; `launched` outside the integers 0 to
+ * `MAX_STATION_LAUNCHED` becomes 0; `marks` is repaired by `cleanIdList` (ids
+ * from `PLAYER_ID` up: the player and the dynamic ships are the offenders a
+ * station can mark); a present `launchBlockedUntil` outside the uint32 ticks
+ * is removed (absent, its pristine value). Never throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1172,6 +1174,24 @@ export function sanitizeStation(world: World): number {
   const marks = cleanIdList(station.marks, PLAYER_ID, MAX_STATION_MARKS);
   if (marks.value !== null) station.marks = marks.value;
   if (marks.repaired) count += 1;
+
+  // The launch block (plan 23-18): absent, or a uint32 tick. Anything else is
+  // repaired to its pristine value, absent (plan 21-06's rule for a record
+  // leaf), which never blocks.
+  if (Object.hasOwn(station, "launchBlockedUntil")) {
+    const block: unknown = station.launchBlockedUntil;
+    if (
+      typeof block === "number" &&
+      Number.isSafeInteger(block) &&
+      block >= 0 &&
+      block <= MAX_UINT32
+    ) {
+      station.launchBlockedUntil = noNegativeZero(block);
+    } else {
+      delete station.launchBlockedUntil;
+      count += 1;
+    }
+  }
   return count;
 }
 

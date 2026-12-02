@@ -39,7 +39,13 @@ import type { NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
-import { dockingPortOf, dockingSteerFor, stepDepartures } from "./departure.js";
+import {
+  dockingPortOf,
+  dockingSteerFor,
+  flyLaunching,
+  isLaunching,
+  stepDepartures,
+} from "./departure.js";
 import type { DockingPort } from "./departure.js";
 import { wreckHeatDrain } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
@@ -183,30 +189,25 @@ export function stepWorld(
     const thinkDue = tick >= ai.nextThinkTick;
     if (!wakeDue && !thinkDue) continue;
     if (wakeDue) ai.wakeTick = 0;
-    const module = aiModuleFor(registry, ai.aiKey);
-    if (module === undefined) continue;
-    const watermark = world.aiQueue.length;
-    invoke(
-      world,
-      entity,
-      module,
-      getView(),
-      tick,
-      events,
-      port,
-      "think",
-      (ctx) => module.think(ctx),
-    );
-    if (module.drainAfterThink === true) {
-      drainAiEvents(world, registry, tick, getView, events, port, watermark);
-    }
+    thinkNow(world, registry, entity, tick, getView, events, port);
   }
   drainAiEvents(world, registry, tick, getView, events, port);
-  // The docking pull-in (plan 23-17, D-01): a ship holding docking
-  // instructions that this tick's update carried 90 % into the slot leaves
-  // through `retireShip`, after the final drain and before the proximity
-  // pass; the commit below emits its `entityRemoved`.
-  stepDepartures(world, port);
+  // The departures (plans 23-17 and 23-18, D-01, D-04), after the final drain
+  // and before the proximity pass. A launch end runs the ship's
+  // initialisation think through the think path above (`invoke` and the
+  // per-think drain), then sends `shipLaunchedFromStation` and delivers it at
+  // once. A ship holding docking instructions that this tick's update carried
+  // 90 % into the slot leaves through `retireShip`; the commit below emits its
+  // `entityRemoved`.
+  stepDepartures(world, port, {
+    tick,
+    think: (entity) => {
+      thinkNow(world, registry, entity, tick, getView, events, port);
+    },
+    drain: (from) => {
+      drainAiEvents(world, registry, tick, getView, events, port, from);
+    },
+  });
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
   // is set (ShipEntity.m:8659-8665). `setTarget` leaves the start pending, and
   // it runs here, after the final drain and before anything moves, so it samples
@@ -232,6 +233,33 @@ export function stepWorld(
   for (const id of commitWorld(world))
     events.push({ kind: "entityRemoved", id });
   return events;
+}
+
+/**
+ * One think of `entity` through the step's think path: its module's `think`
+ * inside `invoke`, then, for a module that declares `drainAfterThink`, the
+ * events that think posted, from the queue length before it on (D-16). An
+ * entity with no AI, or whose key names no module, does nothing.
+ */
+function thinkNow(
+  world: World,
+  registry: AiRegistry,
+  entity: Entity,
+  tick: number,
+  getView: () => WorldView,
+  events: SimEvent[],
+  port: DockingPort | undefined,
+): void {
+  if (entity.ai === null) return;
+  const module = aiModuleFor(registry, entity.ai.aiKey);
+  if (module === undefined) return;
+  const watermark = world.aiQueue.length;
+  invoke(world, entity, module, getView(), tick, events, port, "think", (ctx) =>
+    module.think(ctx),
+  );
+  if (module.drainAfterThink === true) {
+    drainAiEvents(world, registry, tick, getView, events, port, watermark);
+  }
 }
 
 /**
@@ -305,6 +333,12 @@ function steerEntity(
   npc: NpcStepFacts | undefined,
   port: DockingPort | undefined,
 ): void {
+  // A launching ship ignores its behaviour and keeps moving (plan 23-18,
+  // D-04; `ShipEntity.m:2364-2370`), with no draw.
+  if (isLaunching(entity)) {
+    flyLaunching(entity, statsFor(npc?.flight, entity.specKey), dt);
+    return;
+  }
   const stream = createRngState(entity.rng.combat);
   // The docking facts exist only for a ship holding docking instructions
   // (plan 23-17), so every other ship steers exactly as before.

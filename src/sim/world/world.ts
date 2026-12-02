@@ -282,6 +282,26 @@ export interface StationRecord {
   alert: number;
   launched: number;
   marks: EntityId[];
+  /**
+   * The launch block (plan 23-18, the D-08 amendment inside v5): the first
+   * tick at which the station may launch again, an unsigned tick equal to
+   * Oolite's dock `last_launch_time + STATION_DELAY_BETWEEN_LAUNCHES` (6 s),
+   * so no write ever goes below 0. A launch sets it to now + 720 ticks
+   * (`DockEntity.m:846`), a blocked slot to now + 240 (`:959`, Oolite's
+   * `now - 6 s + 2 s`), and a docking capture by the D-01 stand-in to now +
+   * 720 (`noteDockedShip:` into `noteDockingForShip:`, `StationEntity.m:1022-1038`,
+   * `DockEntity.m:525-532`); each write is held to `MAX_UINT32`.
+   *
+   * Absent is its default (no block pending): it is omitted from the
+   * `station:` hash line and the snapshot exactly when absent, and the record
+   * is not pristine while it is present, so a block set before any launch
+   * round-trips and every world without one hashes as before. Absent never
+   * blocks, where Oolite's dock starts at `last_launch_time` 0 against a
+   * session clock reset only at a new game (`DockEntity.m:910`,
+   * `Universe.m:9286`), so only a session's first 6 s differ (the launch
+   * FIDELITY row).
+   */
+  launchBlockedUntil?: number;
 }
 
 /** One group: its id is the founding leader's entity id (a leader equal to its id is valid). */
@@ -306,7 +326,8 @@ export function isPristineStation(station: StationRecord): boolean {
   return (
     station.alert === STATION_ALERT_GREEN &&
     station.launched === 0 &&
-    station.marks.length === 0
+    station.marks.length === 0 &&
+    station.launchBlockedUntil === undefined
   );
 }
 
