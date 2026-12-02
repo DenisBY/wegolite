@@ -20,10 +20,7 @@ import {
   SCANNER_WIDTH,
 } from "../../src/render/hud/draw.js";
 import { MESSAGE_ROWS } from "../../src/render/hud/messages.js";
-import {
-  MAX_MESSAGE_CHARS,
-  clampMessage,
-} from "../../src/render/hud/format.js";
+import { cutsOf, throughHud } from "../helpers/hud-message-path.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import { beginLaunch } from "../../src/sim/flight/launch.js";
 import {
@@ -583,13 +580,17 @@ describe("buildHudModel condition light (Oolite's alert rule, quick task 261117-
 describe("buildHudModel message rows (quick task 261117-pij)", () => {
   const fixture = laveFixture();
 
-  it("passes the rows through, each clamped to MAX_MESSAGE_CHARS", () => {
-    const long = "x".repeat(MAX_MESSAGE_CHARS + 10);
+  /** 120 characters: two full rows of the 60-advance message span. */
+  const LONG =
+    "Commander, station control reports a long queue at the docking slot; hold your position clear of the corridors and wait.";
+
+  it("passes the rows through whole, the message uncut", () => {
+    const row = "x".repeat(70);
     const model = buildHudModel(
       initFlightState(fixture.layout),
       fixture.layout,
       fixture.config,
-      long,
+      row,
       70,
       0,
       "",
@@ -597,15 +598,44 @@ describe("buildHudModel message rows (quick task 261117-pij)", () => {
       {
         messageRows: [
           { text: "", alpha: 0 },
-          { text: long, alpha: 0.5 },
+          { text: row, alpha: 0.5 },
+          { text: "comms", alpha: 1, tone: "comms" },
         ],
       },
     );
     expect(model.messageRows).toEqual([
       { text: "", alpha: 0 },
-      { text: clampMessage(long, MAX_MESSAGE_CHARS), alpha: 0.5 },
+      { text: row, alpha: 0.5 },
+      { text: "comms", alpha: 1, tone: "comms" },
     ]);
-    expect(model.message).toBe(clampMessage(long, MAX_MESSAGE_CHARS));
+    expect(model.message).toBe(row);
+  });
+
+  it("shows a 120-character message whole over several rows through the queue", () => {
+    expect(LONG).toHaveLength(120);
+    const view = throughHud(LONG);
+    expect(view.rows.length).toBeGreaterThan(1);
+    expect(cutsOf(LONG, view.rows)).toEqual([]);
+    expect(view.rows.some((text) => text.includes("…"))).toBe(false);
+  });
+
+  it("wraps a 120-character message without rows into full-alpha rows, uncut", () => {
+    const model = buildHudModel(
+      initFlightState(fixture.layout),
+      fixture.layout,
+      fixture.config,
+      LONG,
+      70,
+    );
+    expect(model.message).toBe(LONG);
+    expect(model.messageRows.length).toBeGreaterThan(1);
+    expect(model.messageRows.every((row) => row.alpha === 1)).toBe(true);
+    expect(
+      cutsOf(
+        LONG,
+        model.messageRows.map((row) => row.text),
+      ),
+    ).toEqual([]);
   });
 
   it("makes one full-alpha row of a non-empty message without rows", () => {

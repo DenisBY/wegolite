@@ -56,13 +56,13 @@ import type {
   HudContact,
   HudModel,
 } from "../render/hud/draw.js";
+import { HUD_MESSAGE_WRAP } from "../render/hud/messages.js";
 import type { MessageRow } from "../render/hud/messages.js";
 import {
-  MAX_MESSAGE_CHARS,
-  clampMessage,
   formatClock,
   formatFuel,
   formatSpeed,
+  wrapMessage,
 } from "../render/hud/format.js";
 import {
   projectToCompass,
@@ -235,8 +235,9 @@ export interface HudModelOptions {
   readonly viewAspect?: number | undefined;
   /**
    * The drawn message rows, top to bottom (Oolite's message area, quick task
-   * 261117-pij), each clamped to `MAX_MESSAGE_CHARS`. Absent, a non-empty
-   * `message` is one row at full alpha.
+   * 261117-pij), passed through whole: the queue already wrapped each message
+   * into rows (plan 23-13), and Oolite never cuts a row (plan 23-31). Absent,
+   * a non-empty `message` is wrapped the same way into rows at full alpha.
    */
   readonly messageRows?: readonly MessageRow[] | undefined;
   /**
@@ -299,14 +300,16 @@ function messageRowsOf(
   rows: readonly MessageRow[] | undefined,
 ): readonly MessageRow[] {
   if (rows === undefined) {
-    const text = clampMessage(message, MAX_MESSAGE_CHARS);
-    return text === "" ? [] : [{ text, alpha: 1 }];
+    if (message === "") return [];
+    return wrapMessage(
+      message,
+      HUD_MESSAGE_WRAP.width,
+      HUD_MESSAGE_WRAP.measure,
+    ).map((text) => ({ text, alpha: 1 }));
   }
-  // A comms row keeps its tone, so it is drawn in the comms colour (D-09).
-  return rows.map((row) => ({
-    ...row,
-    text: clampMessage(row.text, MAX_MESSAGE_CHARS),
-  }));
+  // Whole, as the queue wrapped them; a comms row keeps its tone, so it is
+  // drawn in the comms colour (D-09).
+  return rows;
 }
 
 function buildBars(
@@ -424,7 +427,7 @@ export function buildHudModel(
   return {
     speed: state.speed,
     clockSeconds: state.clockSeconds,
-    message: clampMessage(message, MAX_MESSAGE_CHARS),
+    message,
     messageRows: messageRowsOf(message, options.messageRows),
     condition: conditionOf(state, layout, combat, options.hostiles === true),
     // D-08: the red frame overlay is app-owned feedback, clamped so a bad
