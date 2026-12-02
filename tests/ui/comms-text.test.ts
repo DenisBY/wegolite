@@ -155,6 +155,30 @@ describe("expandComms", () => {
     expect(text).toBeUndefined();
   });
 
+  // Review finding F6: Oolite's limit is `kRecursionLimit = 100`
+  // (`OOStringExpander.m:56-63`): the template is expanded with 100, each
+  // nested expansion with one less, and a call that receives 0 returns its
+  // string unexpanded (`:250-253`).
+  it("should follow a chain of references to Oolite's recursion limit of 100 and no further", () => {
+    // Arrange: e0 -> [e1] -> ... -> [e{links}] -> "end".
+    const chain = (links: number): CommsExpansion =>
+      expansionOf({
+        entries: Array.from({ length: links + 1 }, (_, i) => ({
+          key: `e${String(i)}`,
+          value: i === links ? "end" : `[e${String(i + 1)}]`,
+        })),
+      });
+
+    // Act
+    const deepest = expandComms("e0", {}, chain(100));
+    const beyond = expandComms("e0", {}, chain(101));
+
+    // Assert: e{i}'s value is expanded with 100 - i, so e100's value is
+    // the first one handed 0 and is returned as written.
+    expect(deepest).toBe("end");
+    expect(beyond).toBe("[e101]");
+  });
+
   it("should end on a reference cycle", () => {
     // Arrange
     const expansion = expansionOf({

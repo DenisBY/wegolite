@@ -23,8 +23,9 @@
  *   (`ExpandPercentR`, `OldRandomDigrams`).
  *
  * A token that resolves to nothing (an unknown key or percent code) is kept as
- * written. Expansion stops descending at Oolite's recursion limit of 32, so a
- * reference cycle cannot loop. The random draws come from `random`, a UI-side
+ * written. Expansion stops descending at Oolite's recursion limit of 100
+ * (`kRecursionLimit`, `OOStringExpander.m:56-63`), so a reference cycle cannot
+ * loop. The random draws come from `random`, a UI-side
  * generator: never a sim stream, so the text cannot change the simulation.
  * Pure: no DOM, no clock.
  */
@@ -42,8 +43,12 @@ export interface CommsExpansion {
   readonly random: () => number;
 }
 
-/** Oolite's `kMaxRecursionLimit` in `OOStringExpander.m`. */
-const MAX_RECURSION = 32;
+/**
+ * Oolite's `kRecursionLimit` (`OOStringExpander.m:56-63`): the template is
+ * expanded with it, each nested expansion with one less, and an expansion
+ * handed 0 returns its string as written (`Expand`, `:250-253`).
+ */
+const RECURSION_LIMIT = 100;
 
 /** A uniform index below `count` (> 0) from the UI-side generator. */
 function pickIndex(random: () => number, count: number): number {
@@ -99,9 +104,10 @@ function expandText(
   text: string,
   params: Readonly<Record<string, string>>,
   expansion: CommsExpansion,
-  depth: number,
+  recursionLimit: number,
 ): string {
-  if (depth >= MAX_RECURSION) return text;
+  if (recursionLimit <= 0) return text;
+  const inner = recursionLimit - 1;
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -113,7 +119,7 @@ function expandText(
         break;
       }
       const token = text.slice(i, end);
-      const resolved = expandKey(token.slice(1, -1), params, expansion, depth);
+      const resolved = expandKey(token.slice(1, -1), params, expansion, inner);
       out += resolved ?? token;
       i = end;
     } else if (char === "%" && i + 1 < text.length) {
@@ -134,7 +140,7 @@ function expandKey(
   key: string,
   params: Readonly<Record<string, string>>,
   expansion: CommsExpansion,
-  depth: number,
+  recursionLimit: number,
 ): string | undefined {
   if (key === "") return undefined;
   if (DIGIT_KEY.test(key)) {
@@ -144,7 +150,7 @@ function expandKey(
       pick(expansion.random, row),
       params,
       expansion,
-      depth + 1,
+      recursionLimit,
     );
   }
   if (Object.hasOwn(params, key)) return params[key];
@@ -156,7 +162,7 @@ function expandKey(
     typeof entry.value === "string"
       ? entry.value
       : pick(expansion.random, entry.value);
-  return expandText(value, params, expansion, depth + 1);
+  return expandText(value, params, expansion, recursionLimit);
 }
 
 /**
@@ -171,7 +177,7 @@ export function expandComms(
   if (!expansion.strings.entries.some((entry) => entry.key === key)) {
     return undefined;
   }
-  const text = expandKey(key, params, expansion, 0) ?? "";
+  const text = expandKey(key, params, expansion, RECURSION_LIMIT) ?? "";
   if (!text.includes("%R")) return text;
   const digrams = expansion.strings.digrams;
   if (digrams === undefined) return text;
