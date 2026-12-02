@@ -23,8 +23,15 @@
  *   port's own `perform` calls name, has a route in `BEHAVIOUR_ROUTES` or is
  *   a recorded cut with a FIDELITY row;
  * - every `cut` entry names a FIDELITY row that exists;
- * - the trees (`TREES`, through `PRIORITY_TABLES`) use only registered functions whose entries are
- *   `port` or `cut`, and no response `RESPONSE_CUTS` names is `port`.
+ * - the trees (`TREES`, through `PRIORITY_TABLES`) use only registered
+ *   functions whose entries are `port` or `cut`, and no response
+ *   `RESPONSE_CUTS` names is `port`;
+ * - D-18: every event names the `src/` files that post it (an inbound
+ *   `name: "<event>"`, comments excluded) or make the call (the outbound
+ *   `patrolReportIn(`), and `none` only while nothing does, so a producer
+ *   that lands behind a `none` (`offenceCommittedNearby` until Phase 25,
+ *   `shipLaunchedEscapePod` with no producer in v2.4, the police AI's
+ *   `patrolReportIn`) fails here until its label is updated.
  *
  * Each rule has a synthetic failing input; a vacuity floor keeps the real
  * check from passing over an emptied manifest or table.
@@ -83,9 +90,14 @@ import {
   AiManifestSchema,
   type AiManifest,
   type AiRole,
+  type ManifestEvent,
   type ManifestFunctionKind,
 } from "../oracles/ai/schema.js";
-import { listFilesUnder, withoutComments } from "./source-scan.js";
+import {
+  listFilesUnder,
+  listSrcFiles,
+  withoutComments,
+} from "./source-scan.js";
 
 const REPO_ROOT = process.cwd();
 const MANIFEST_PATH = "tests/oracles/ai/fixtures/manifest.json";
@@ -729,5 +741,146 @@ describe("each reachability rule fails on a synthetic input", () => {
     ).toContain(
       "functions.responseComponent_standard_shipBeingAttacked: port, but RESPONSE_CUTS records it as doing nothing",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// D-18: producer labels
+
+/** A source file, comment-stripped by the caller. */
+interface SourceFile {
+  readonly path: string;
+  readonly source: string;
+}
+
+/** Characters with a meaning in a regular expression, escaped. */
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * The files that produce `event`: those that post an inbound event by its
+ * Wegolite name (`name: "<name>"`) or make the outbound call (`<key>(`).
+ */
+function producersOf(
+  key: string,
+  event: ManifestEvent,
+  files: readonly SourceFile[],
+): string[] {
+  let pattern: RegExp;
+  if (event.direction === "outbound") {
+    pattern = new RegExp(`\\b${escaped(key)}\\s*\\(`);
+  } else if (event.wegoliteName === null) {
+    return [];
+  } else {
+    pattern = new RegExp(`\\bname:\\s*"${escaped(event.wegoliteName)}"`);
+  }
+  return files
+    .filter((file) => pattern.test(file.source))
+    .map((file) => file.path)
+    .sort();
+}
+
+/** Every event whose label differs from the files that produce it today. */
+function producerViolations(
+  events: AiManifest["events"],
+  files: readonly SourceFile[],
+): string[] {
+  const found: string[] = [];
+  for (const [key, event] of Object.entries(events)) {
+    const actual = producersOf(key, event, files);
+    const declared =
+      event.producer === "none" ? [] : [...event.producer].sort();
+    if (declared.length === 0 && actual.length > 0) {
+      found.push(
+        `events.${key}: produced by ${actual.join(", ")} while the manifest says none (owner: ${event.owner})`,
+      );
+    } else if (declared.join("\n") !== actual.join("\n")) {
+      found.push(
+        `events.${key}: the manifest names ${declared.join(", ")} but ${actual.length === 0 ? "nothing" : actual.join(", ")} produces it`,
+      );
+    }
+  }
+  return found;
+}
+
+const SRC_FILES: readonly SourceFile[] = listSrcFiles().map((path) => ({
+  path,
+  source: withoutComments(read(path)),
+}));
+
+describe("D-18: every event names its real producer", () => {
+  it("scans a real src tree and finds a producer already labelled (vacuity floor)", () => {
+    expect(SRC_FILES.length).toBeGreaterThan(100);
+    const shipKilledOther = REAL.manifest.events["shipKilledOther"];
+    if (shipKilledOther === undefined) throw new Error("no shipKilledOther");
+    expect(producersOf("shipKilledOther", shipKilledOther, SRC_FILES)).toEqual([
+      "src/sim/world/kill.ts",
+    ]);
+  });
+
+  it("labels every event with the src files that produce it today", () => {
+    expect(producerViolations(REAL.manifest.events, SRC_FILES)).toEqual([]);
+  });
+
+  const posting = (name: string): SourceFile => ({
+    path: "src/sim/world/synthetic.ts",
+    source: withoutComments(
+      `postAiEvent(world, { to: id, name: "${name}" });\n`,
+    ),
+  });
+  const noneOf = (key: string): AiManifest["events"] => {
+    const event = REAL.manifest.events[key];
+    if (event === undefined) throw new Error(`no ${key} event`);
+    return { [key]: { ...event, producer: "none" } };
+  };
+
+  it.each(["offenceCommittedNearby", "shipLaunchedEscapePod"])(
+    "fails when src posts %s while the manifest says none",
+    (key) => {
+      const owner = REAL.manifest.events[key]?.owner ?? "";
+
+      expect(producerViolations(noneOf(key), [posting(key)])).toEqual([
+        `events.${key}: produced by src/sim/world/synthetic.ts while the manifest says none (owner: ${owner})`,
+      ]);
+    },
+  );
+
+  it("fails when src calls patrolReportIn while the manifest says none", () => {
+    const caller: SourceFile = {
+      path: "src/sim/ai/priority/synthetic.ts",
+      source: withoutComments("ctx.ctl.patrolReportIn(ctx.self);\n"),
+    };
+
+    expect(producerViolations(noneOf("patrolReportIn"), [caller])).toEqual([
+      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 25 (police and station AI))",
+    ]);
+  });
+
+  it("does not count a comment that names the event", () => {
+    const comment: SourceFile = {
+      path: "src/sim/world/synthetic.ts",
+      source: withoutComments(
+        '// postAiEvent(world, { to: id, name: "offenceCommittedNearby" });\n',
+      ),
+    };
+
+    expect(
+      producerViolations(noneOf("offenceCommittedNearby"), [comment]),
+    ).toEqual([]);
+  });
+
+  it("fails when a labelled producer no longer produces the event", () => {
+    const event = REAL.manifest.events["shipKilledOther"];
+    if (event === undefined) throw new Error("no shipKilledOther event");
+
+    expect(
+      producerViolations(
+        { shipKilledOther: { ...event, producer: ["src/sim/world/kill.ts"] } },
+        [],
+      ),
+    ).toEqual([
+      "events.shipKilledOther: the manifest names src/sim/world/kill.ts but nothing produces it",
+    ]);
   });
 });
