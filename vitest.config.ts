@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 Wegolite contributors
 
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+
+/** The guard files that run ESLint probes (see the `lint-probes` project). */
+const LINT_PROBE_GUARDS = [
+  "tests/guards/ai-zone.test.ts",
+  "tests/guards/content-boundary.test.ts",
+  "tests/guards/sim-determinism-bans.test.ts",
+  "tests/guards/sim-purity.test.ts",
+  "tests/guards/tools-determinism.test.ts",
+];
 
 export default defineConfig({
   // A Vitest path that reaches the build-time read sees the production default.
@@ -84,6 +93,22 @@ export default defineConfig({
             "tests/**/*.test.ts",
             "tools/**/*.test.ts",
           ],
+          exclude: [...configDefaults.exclude, ...LINT_PROBE_GUARDS],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // The guards that lint probe files through the real type-checked
+        // ESLint config. Each builds a TypeScript program of the whole source
+        // tree; run beside the ~400 other files they starved for CPU and hit
+        // their timeouts (Phase 23 gate: 15 s alone, over 120 s in the
+        // suite). They run after the unit group, one file at a time.
+        test: {
+          name: "lint-probes",
+          environment: "node",
+          include: [...LINT_PROBE_GUARDS],
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
         },
       },
     ],
