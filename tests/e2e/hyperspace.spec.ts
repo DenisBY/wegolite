@@ -655,11 +655,15 @@ test("a jump completed beside the station is refused as blocked", async ({
     undefined,
     { timeout: 360_000 },
   );
+  // Oolite's witch-blocked line (descriptions.plist:503). The HUD may wrap a
+  // line onto extra rows (plan 23-13), so the rows are joined with single
+  // spaces, whitespace runs collapsed, before the match.
   await page.waitForFunction(
     () =>
-      (window.__wegolite?.hud?.messageRows ?? []).some((row) =>
-        row.includes("Witchspace jump aborted: too close to Coriolis Station"),
-      ),
+      (window.__wegolite?.hud?.messageRows ?? [])
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .includes("Witchspace jump aborted (too close to Coriolis Station)."),
     undefined,
     { timeout: 30_000 },
   );

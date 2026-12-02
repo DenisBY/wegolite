@@ -452,7 +452,7 @@ describe("refusalCopy and targetSystem", () => {
       "Insufficient fuel",
     );
     expect(controller.refusalCopy("blocked")).toBe(
-      "Witchspace jump aborted: too close to Coriolis Station",
+      "Witchspace jump aborted (too close to Coriolis Station).",
     );
   });
 
@@ -463,7 +463,7 @@ describe("refusalCopy and targetSystem", () => {
       "Witchspace jump aborted (too close to a ship).",
     );
     expect(controller.refusalCopy("blocked", "station")).toBe(
-      "Witchspace jump aborted: too close to Coriolis Station",
+      "Witchspace jump aborted (too close to Coriolis Station).",
     );
     // A blocker never changes the other reasons.
     expect(controller.refusalCopy("too far", "ship")).toBe(
@@ -479,11 +479,11 @@ describe("refusalCopy and targetSystem", () => {
     // 23-31), so the name always shows whole.
     const nav = controller.refusalCopy("blocked", "navBuoy");
     const beacon = controller.refusalCopy("blocked", "witchpointBeacon");
-    expect(nav).toBe("Witchspace jump aborted: too close to Navigation Buoy");
+    expect(nav).toBe("Witchspace jump aborted (too close to Navigation Buoy).");
     expect(beacon).toBe(
-      "Witchspace jump aborted: too close to Witchpoint Beacon",
+      "Witchspace jump aborted (too close to Witchpoint Beacon).",
     );
-    expect(beacon).toHaveLength(55);
+    expect(beacon).toHaveLength(57);
     expect(cutsOf(nav, throughHud(nav).rows)).toEqual([]);
     expect(cutsOf(beacon, throughHud(beacon).rows)).toEqual([]);
     expect(controller.refusalCopy("insufficient fuel", "navBuoy")).toBe(
@@ -675,9 +675,9 @@ describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
 describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F7)", () => {
   /** The three galaxy-0 systems that author one station kind each. */
   const BY_KIND: readonly [StationKind, string, number][] = [
-    ["coriolis", "Lave", 54],
-    ["dodecahedron", "Biarge", 58],
-    ["icosahedron", "Zaonce", 57],
+    ["coriolis", "Lave", 56],
+    ["dodecahedron", "Biarge", 60],
+    ["icosahedron", "Zaonce", 59],
   ];
 
   function originNamed(name: string): System {
@@ -693,7 +693,7 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
       ctx.core.system = originNamed(name);
       const line = controller.refusalCopy("blocked", "station");
       expect(line).toBe(
-        `Witchspace jump aborted: too close to ${stationSpecOf(kind).name}`,
+        `Witchspace jump aborted (too close to ${stationSpecOf(kind).name}).`,
       );
       expect(line).toHaveLength(length);
       expect(cutsOf(line, throughHud(line).rows)).toEqual([]);
@@ -716,7 +716,7 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
     ctx.core.hyperspaceTargetId = originNamed("Zaonce").id;
     expect(ctx.core.system.id).toBe(lave.system.id);
     expect(controller.refusalCopy("blocked", "station")).toBe(
-      "Witchspace jump aborted: too close to Coriolis Station",
+      "Witchspace jump aborted (too close to Coriolis Station).",
     );
   });
 
@@ -727,7 +727,7 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
       "Witchspace jump aborted (too close to a ship).",
     );
     expect(controller.refusalCopy("blocked", "navBuoy")).toBe(
-      "Witchspace jump aborted: too close to Navigation Buoy",
+      "Witchspace jump aborted (too close to Navigation Buoy).",
     );
   });
 });
