@@ -1018,14 +1018,19 @@ function isWellFormedAiEvent(event: AiEvent): boolean {
 
 /**
  * True while a module that declares `drainAfterThink` is running a `think` or
- * an `onEvent` for the ship `id`, inline deliveries included (Phase 23 D-21):
+ * an `onEvent` for the live ship `id`, inline deliveries included (Phase 23
+ * D-21; liveness since review finding F4):
  * exactly when an event `postAiEvent` addresses to `id` would be delivered
  * inline rather than queued, depth and budget allowing. Read-only. Its
  * consumer is plan 23-35's script-side target clear (round-2 R2-H3), which
  * runs only for such an actor.
  */
 export function inlineActorIs(world: World, id: EntityId): boolean {
-  return world.aiInline !== null && world.aiInline.actor === id;
+  return (
+    world.aiInline !== null &&
+    world.aiInline.actor === id &&
+    world.store.get(id) !== undefined
+  );
 }
 
 /**
@@ -1033,7 +1038,9 @@ export function inlineActorIs(world: World, id: EntityId): boolean {
  * domain, a non-finite or over-large `n`) is ignored and not counted.
  *
  * Inline self-delivery (Phase 23 D-21): a well-formed event addressed to the
- * ship whose `drainAfterThink` module is running (`world.aiInline`) is handed
+ * ship whose `drainAfterThink` module is running (`world.aiInline`), while
+ * that ship is still live (one that left the world inside its own call, an
+ * exit through `retireShip`, is not delivered to; review finding F4), is handed
  * to that module's own `onEvent` at once, on the caller's context, exactly
  * once and never also queued, while fewer than `MAX_AI_INLINE_DEPTH` inline
  * deliveries of it are running and the tick's budget (`aiTickBudget`) has a
@@ -1056,6 +1063,7 @@ export function postAiEvent(world: World, event: AiEvent): void {
   if (
     sink !== null &&
     sink.actor === copy.to &&
+    world.store.get(copy.to) !== undefined &&
     sink.depth < MAX_AI_INLINE_DEPTH &&
     world.aiTickBudget > 0
   ) {

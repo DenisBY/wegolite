@@ -28,6 +28,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Random names in NPC comms messages are built only from the letter pairs
+  Oolite's own generator can reach (the first 32 pairs of the table), so names
+  Oolite never produces no longer appear.
 - Cargo pods and alloy plates drifting into the main station's docking slot
   are no longer treated as hitting the station's hull there: as in Oolite, they
   pass into the slot and dock once they are 90 % inside. NPC ships scraping

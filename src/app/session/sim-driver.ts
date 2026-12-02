@@ -93,7 +93,8 @@ export interface SimDriverDeps {
   readonly markHookMutation: () => void;
   /**
    * The session's galaxy list, the chart of the priority AI's system facts
-   * (plan 23-24). Absent, the chart is the current system alone.
+   * (plan 23-24). Absent, the chart is the current system alone, rebuilt when
+   * the system changes.
    */
   readonly galaxy?: readonly System[];
 }
@@ -139,11 +140,16 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     markHookMutation,
   } = deps;
 
-  /** The last AI step content and the inputs it was built from. */
+  /**
+   * The last AI step content and the inputs it was built from. `chartSystem`
+   * is the current system the one-system chart was built from when no galaxy
+   * list is given (review finding F8), else undefined.
+   */
   let aiContentCache:
     | {
         readonly ai: TrafficAi;
         readonly commodities: readonly Commodity[];
+        readonly chartSystem: System | undefined;
         readonly content: AiStepContent;
       }
     | undefined;
@@ -164,14 +170,17 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     ) {
       return undefined;
     }
+    const chartSystem = deps.galaxy === undefined ? ctx.core.system : undefined;
     if (
       aiContentCache === undefined ||
       aiContentCache.ai !== ai ||
-      aiContentCache.commodities !== commodities
+      aiContentCache.commodities !== commodities ||
+      aiContentCache.chartSystem !== chartSystem
     ) {
       aiContentCache = {
         ai,
         commodities,
+        chartSystem,
         content: Object.freeze({
           galaxy: deps.galaxy ?? [ctx.core.system],
           commodities,

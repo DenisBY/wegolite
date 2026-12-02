@@ -37,6 +37,7 @@ import {
   readSlot,
   setCargoDemand,
   setPlayerRole,
+  witchspaceDestinationOf,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { CargoDemandField } from "../../../../src/sim/ai/priority/state.js";
 import type {
@@ -477,11 +478,13 @@ export function oolitePark(ai: AiComponent): OoliteState {
   const ff = readSlot(ai.params, "ff");
   const scan = readSlot(ai.params, "scan");
   const cscd = readSlot(ai.params, "cscd");
-  // Plan 23-16: the witchspace destination (`ws` index 1, -1 for Oolite's
-  // null and its explicit -1 alike).
-  const wsDestination = readSlot(ai.params, "ws")?.[1] ?? -1;
+  // Plan 23-16: the witchspace destination (`ws` index 1; review finding F3
+  // keeps Oolite's null and its explicit -1 apart).
+  const wsDestination = witchspaceDestinationOf(
+    readSlot(ai.params, "ws")?.[1] ?? -1,
+  );
   return {
-    oolite_witchspaceDestination: wsDestination === -1 ? null : wsDestination,
+    oolite_witchspaceDestination: wsDestination,
     oolite_dockingStation: ref(readEntry(ai, "dockingStation")),
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
     oolite_lastAssist: ref(readEntry(ai, "lastAssist")),

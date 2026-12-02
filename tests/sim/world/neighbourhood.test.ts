@@ -97,6 +97,18 @@ describe("neighbourhood ranges (oolite-global-prefix.js:80-91, legacy_random.h:1
     expect(hood.distanceTo(0)).toBe(0);
     expect(hood.distanceTo(99)).toBeUndefined();
   });
+
+  // Review finding F3: Oolite's `System.infoForSystem(galaxy, -1)` is a system
+  // (`kOOMinimumSystemID`, `OOTypes.h:188`) whose coordinates are the chart
+  // origin (`OOSystemDescriptionManager.m:470-475`), not system 0's.
+  it("answers distanceTo(-1) as the distance to the chart origin", () => {
+    const hood = buildNeighbourhood([at(0, 40), at(1, 17, 34)], 1);
+    // dx = 17, dy = trunc(34 / 2) = 17: sqrt(17^2 + 17^2) truncated is 24.
+    expect(hood.distanceTo(-1)).toBe(0.4 * 24);
+    // System 0 at (40, 0): dx = 23, dy = 17, sqrt(818) truncated is 28.
+    expect(hood.distanceTo(0)).toBe(0.4 * 28);
+    expect(hood.distanceTo(-2)).toBeUndefined();
+  });
 });
 
 describe("tracer: Lave (g0-s7) reproduces the recorded populator inputs", () => {

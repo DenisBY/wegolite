@@ -41,6 +41,14 @@ export const VERY_NEAR_RANGE_LY = 3.5;
 /** `_nearbySystem(25)` of the long courier (`oolite-populator.js:1512`). */
 export const LONG_COURIER_RANGE_LY = 25;
 
+/**
+ * Oolite's `kOOMinimumSystemID` (`OOTypes.h:188`): `System.infoForSystem`
+ * accepts it, and its chart coordinates are the origin
+ * (`getCoordinatesForSystem:inGalaxy:`, `OOSystemDescriptionManager.m:470-475`),
+ * so `distanceTo` answers the distance to (0, 0) for it (review finding F3).
+ */
+const CHART_ORIGIN_SYSTEM = -1;
+
 /** The highest system index of a galaxy (256 systems per galaxy). */
 const MAX_SYSTEM_INDEX = 255;
 
@@ -85,7 +93,10 @@ export interface Neighbourhood {
   readonly bottleneck: boolean;
   /** Ids of the other systems within `rangeLy`, ascending (any range). */
   readonly inRange: (rangeLy: number) => readonly number[];
-  /** `0.4 * dist` to a system of this galaxy; `undefined` for an unknown one. */
+  /**
+   * `0.4 * dist` to a system of this galaxy, or to the chart origin for -1
+   * (Oolite's `kOOMinimumSystemID`); `undefined` for an unknown one.
+   */
   readonly distanceTo: (systemIndex: number) => number | undefined;
 }
 
@@ -265,6 +276,12 @@ export function buildNeighbourhood(
           (system) => system.systemIndex,
         );
   const distanceTo = (index: number): number | undefined => {
+    if (index === CHART_ORIGIN_SYSTEM && origin !== undefined) {
+      return (
+        CHART_LY_PER_UNIT *
+        chartDistance({ x: origin.chartX, y: origin.chartY }, { x: 0, y: 0 })
+      );
+    }
     const other = byIndex.get(index);
     return origin === undefined || other === undefined
       ? undefined

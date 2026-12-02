@@ -290,7 +290,7 @@ export const PRIORITY_PARAM_SOURCES = Object.freeze({
     side: "script",
     length: 3,
     oolite:
-      "the witchspace plan: [oolite_witchspaceEntry tick (:3105), oolite_witchspaceDestination system id (:1256, :4337, -1 for none), oolite_witchspaceWormhole id (:2661, :5651)]",
+      "the witchspace plan: [oolite_witchspaceEntry tick (:3105), oolite_witchspaceDestination system id (:1256, :4337; -1 for null, -2 for an explicit -1, :1250, :1266), oolite_witchspaceWormhole id (:2661, :5651)]",
   },
   dist: {
     shape: "numbers",
@@ -519,6 +519,36 @@ export function writeState(
   state: PriorityState,
 ): void {
   for (const key of PRIORITY_PARAM_KEYS) writeSlot(params, key, state[key]);
+}
+
+// ---------------------------------------------------------------------------
+// The witchspace destination (`ws` index 1)
+
+/** The `ws` entry for Oolite's null destination (unset): -1. */
+export const WS_DESTINATION_NULL = -1;
+
+/**
+ * The `ws` entry for Oolite's explicit -1 destination, which
+ * `setWitchspaceRouteTo` writes for the current system and for a system with
+ * no route (`oolite-priorityai.js:1250`, `:1266`). Oolite keeps it apart from
+ * null: `System.infoForSystem` takes -1 as a system id (`kOOMinimumSystemID`,
+ * `OOTypes.h:188`) whose chart coordinates are the origin
+ * (`OOSystemDescriptionManager.m:470-475`), and `destID == null` is false for
+ * it (`:3045`), where null reads as system 0 (`JS_ValueToInt32`). Review
+ * finding F3.
+ */
+export const WS_DESTINATION_MINUS_ONE = -2;
+
+/** `oolite_witchspaceDestination` from the `ws` entry: null, Oolite's -1, or a system id. */
+export function witchspaceDestinationOf(entry: number): number | null {
+  if (entry === WS_DESTINATION_MINUS_ONE) return -1;
+  return entry < 0 ? null : entry;
+}
+
+/** The `ws` entry for `oolite_witchspaceDestination` (null, -1 or a system id). */
+export function witchspaceDestinationEntry(destination: number | null): number {
+  if (destination === null) return WS_DESTINATION_NULL;
+  return destination === -1 ? WS_DESTINATION_MINUS_ONE : destination;
 }
 
 // ---------------------------------------------------------------------------

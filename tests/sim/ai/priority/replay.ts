@@ -134,6 +134,8 @@ import {
   wormholeTargetUntil,
   writeConstructorState,
   writeEntry,
+  witchspaceDestinationEntry,
+  witchspaceDestinationOf,
   writeSlot,
   type CacheEntryName,
   type CargoDemandField,
@@ -998,7 +1000,10 @@ export function restoreEntryState(
     ) {
       const ws = [...(readSlot(params, "ws") ?? [-1, -1, 0])];
       if (name === "oolite_witchspaceDestination") {
-        ws[1] = packedNumber(value, -1);
+        ws[1] =
+          value === null
+            ? witchspaceDestinationEntry(null)
+            : witchspaceDestinationEntry(packedNumber(value, -1));
       } else {
         ws[2] = wormholeRef(value);
       }
@@ -1672,7 +1677,7 @@ function decodedState(
     oolite_scanResults: readSlot(ai.params, "scan"),
     oolite_scanResultSpecific: ref(readEntry(ai, "scanResultSpecific")),
     oolite_waypoints: readSlot(ai.params, "wp"),
-    oolite_witchspaceDestination: destination === -1 ? null : destination,
+    oolite_witchspaceDestination: witchspaceDestinationOf(destination),
     oolite_witchspaceEntry: entry === -1 ? null : entry,
     oolite_witchspaceWormhole: (ws[2] ?? 0) === 0 ? null : true,
     "intership.oolite_player_role": playerRole(ai),

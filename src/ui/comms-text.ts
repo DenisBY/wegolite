@@ -19,11 +19,15 @@
  *   `system_description` (`ExpandDigitKey`), expanded again.
  * - `%H`: the current system's name; `%%`, `%[` and `%]`: the character.
  * - `%R`: after everything else, every `%R` of the result becomes one random
- *   name of one to four digrams (`ExpandPercentR`, `OldRandomDigrams`).
+ *   name of one to four digrams from the table's first 64 characters
+ *   (`ExpandPercentR`, `OldRandomDigrams`).
  *
- * A token that resolves to nothing (an unknown key or percent code) is kept as
- * written. Expansion stops descending at Oolite's recursion limit of 32, so a
- * reference cycle cannot loop. The random draws come from `random`, a UI-side
+ * An unknown percent code is kept as written. A `[` whose key gives nothing
+ * (no balancing `]`, an empty or unknown key) is copied and the scan goes on
+ * from the next character, as Oolite's `Expand` does (`OOStringExpander.m:296-300`,
+ * `:381-385`), so the keys and codes inside or after it still expand. Expansion stops descending at Oolite's recursion limit of 100
+ * (`kRecursionLimit`, `OOStringExpander.m:56-63`), so a reference cycle cannot
+ * loop. The random draws come from `random`, a UI-side
  * generator: never a sim stream, so the text cannot change the simulation.
  * Pure: no DOM, no clock.
  */
@@ -41,8 +45,12 @@ export interface CommsExpansion {
   readonly random: () => number;
 }
 
-/** Oolite's `kMaxRecursionLimit` in `OOStringExpander.m`. */
-const MAX_RECURSION = 32;
+/**
+ * Oolite's `kRecursionLimit` (`OOStringExpander.m:56-63`): the template is
+ * expanded with it, each nested expansion with one less, and an expansion
+ * handed 0 returns its string as written (`Expand`, `:250-253`).
+ */
+const RECURSION_LIMIT = 100;
 
 /** A uniform index below `count` (> 0) from the UI-side generator. */
 function pickIndex(random: () => number, count: number): number {
@@ -55,11 +63,18 @@ function pick(random: () => number, values: readonly string[]): string {
 }
 
 /**
+ * The digram pairs `OldRandomDigrams` can reach: its offset is
+ * `gen_rnd_number() & 0x3e` (`OOStringExpander.m:1144`), an even number 0 to
+ * 62, so only the first 32 pairs (64 characters) of the table are used.
+ */
+const OLD_DIGRAM_PAIRS = 32;
+
+/**
  * Oolite's `OldRandomDigrams` with the UI-side generator: one to four digrams
- * of the table, capitalised (`capitalizedString`).
+ * of the table's first 32 pairs, capitalised (`capitalizedString`).
  */
 function randomName(digrams: string, random: () => number): string {
-  const pairs = Math.floor(digrams.length / 2);
+  const pairs = Math.min(OLD_DIGRAM_PAIRS, Math.floor(digrams.length / 2));
   if (pairs === 0) return "";
   const count = pickIndex(random, 4) + 1;
   let name = "";
@@ -91,23 +106,27 @@ function expandText(
   text: string,
   params: Readonly<Record<string, string>>,
   expansion: CommsExpansion,
-  depth: number,
+  recursionLimit: number,
 ): string {
-  if (depth >= MAX_RECURSION) return text;
+  if (recursionLimit <= 0) return text;
+  const inner = recursionLimit - 1;
   let out = "";
   let i = 0;
   while (i < text.length) {
     const char = text[i] ?? "";
     if (char === "[") {
       const end = closingBracket(text, i);
-      if (end === -1) {
-        out += text.slice(i);
-        break;
+      const resolved =
+        end === -1
+          ? undefined
+          : expandKey(text.slice(i + 1, end - 1), params, expansion, inner);
+      if (resolved === undefined) {
+        out += char;
+        i += 1;
+      } else {
+        out += resolved;
+        i = end;
       }
-      const token = text.slice(i, end);
-      const resolved = expandKey(token.slice(1, -1), params, expansion, depth);
-      out += resolved ?? token;
-      i = end;
     } else if (char === "%" && i + 1 < text.length) {
       const code = text[i + 1] ?? "";
       if (code === "H") out += expansion.systemName;
@@ -126,7 +145,7 @@ function expandKey(
   key: string,
   params: Readonly<Record<string, string>>,
   expansion: CommsExpansion,
-  depth: number,
+  recursionLimit: number,
 ): string | undefined {
   if (key === "") return undefined;
   if (DIGIT_KEY.test(key)) {
@@ -136,7 +155,7 @@ function expandKey(
       pick(expansion.random, row),
       params,
       expansion,
-      depth + 1,
+      recursionLimit,
     );
   }
   if (Object.hasOwn(params, key)) return params[key];
@@ -148,7 +167,7 @@ function expandKey(
     typeof entry.value === "string"
       ? entry.value
       : pick(expansion.random, entry.value);
-  return expandText(value, params, expansion, depth + 1);
+  return expandText(value, params, expansion, recursionLimit);
 }
 
 /**
@@ -163,7 +182,7 @@ export function expandComms(
   if (!expansion.strings.entries.some((entry) => entry.key === key)) {
     return undefined;
   }
-  const text = expandKey(key, params, expansion, 0) ?? "";
+  const text = expandKey(key, params, expansion, RECURSION_LIMIT) ?? "";
   if (!text.includes("%R")) return text;
   const digrams = expansion.strings.digrams;
   if (digrams === undefined) return text;

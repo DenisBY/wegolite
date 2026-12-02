@@ -729,8 +729,9 @@ export function resolveCollisions(
   //
   // The pull-in at 90 % (`:711-713`, `:765-767`): a pod or a plate docks here
   // (`dockDebrisPiece`, never `killShip`), and from then on takes no part in
-  // this tick's stage; a ship's pull-in is `stepDepartures`' capture of a
-  // ship holding docking instructions (plan 23-17), never a second one here.
+  // this tick's stage; a ship's pull-in is `stepDepartures`' capture on the
+  // pose alone, with or without docking instructions (plan 23-17, review
+  // finding F1), never a second one here.
   //
   // Oolite also asks for pairs in the proximity-warning range whose spheres
   // do not overlap (`CollisionRegion.m:314-321`); the stage asks only for

@@ -108,6 +108,29 @@ describe("expandComms", () => {
     expect(text).toBe("Ouse bless you, Ouse!");
   });
 
+  // Review finding F5: `OldRandomDigrams` masks each draw with `& 0x3e`
+  // (`OOStringExpander.m:1144`), an even offset 0 to 62, so only the first 32
+  // pairs (64 characters) of a longer table are ever used.
+  it("should take %R's digrams from the first 32 pairs of the table only", () => {
+    // Arrange: 33 pairs; pair 31 is "ZZ", pair 32 "QQ". One digram, the
+    // highest draw.
+    const digrams = `${"AB".repeat(31)}ZZQQ`;
+    const expansion = expansionOf(
+      {
+        entries: [{ key: "thanks", value: "%R!" }],
+        variables: ["%R"],
+        digrams,
+      },
+      sequence([0, 0.999]),
+    );
+
+    // Act
+    const text = expandComms("thanks", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Zz!");
+  });
+
   it("should keep a token it cannot resolve as written", () => {
     // Arrange
     const expansion = expansionOf({
@@ -121,6 +144,39 @@ describe("expandComms", () => {
     expect(text).toBe("Hello, [oolite_entityName].");
   });
 
+  // Review finding F7: when `ExpandKey` gives nothing (no balancing bracket,
+  // an empty or unknown key), `Expand` copies only the `[` and scans on from
+  // the next character (`OOStringExpander.m:296-300`, `:381-385`), so later
+  // keys and percent codes still expand.
+  it("should copy an unbalanced [ and expand what follows it", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [
+        { key: "call", value: "Help! We are [7 by [pirates] and %H" },
+        { key: "pirates", value: "raiders" },
+      ],
+    });
+
+    // Act
+    const text = expandComms("call", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Help! We are [7 by raiders and Lave");
+  });
+
+  it("should keep the brackets of an unknown key and expand the codes inside it", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [{ key: "hail", value: "[hello %H]" }],
+    });
+
+    // Act
+    const text = expandComms("hail", {}, expansion);
+
+    // Assert
+    expect(text).toBe("[hello Lave]");
+  });
+
   it("should return undefined for a key the strings do not hold", () => {
     // Arrange
     const expansion = expansionOf({ entries: [{ key: "hail", value: "Hi" }] });
@@ -130,6 +186,30 @@ describe("expandComms", () => {
 
     // Assert
     expect(text).toBeUndefined();
+  });
+
+  // Review finding F6: Oolite's limit is `kRecursionLimit = 100`
+  // (`OOStringExpander.m:56-63`): the template is expanded with 100, each
+  // nested expansion with one less, and a call that receives 0 returns its
+  // string unexpanded (`:250-253`).
+  it("should follow a chain of references to Oolite's recursion limit of 100 and no further", () => {
+    // Arrange: e0 -> [e1] -> ... -> [e{links}] -> "end".
+    const chain = (links: number): CommsExpansion =>
+      expansionOf({
+        entries: Array.from({ length: links + 1 }, (_, i) => ({
+          key: `e${String(i)}`,
+          value: i === links ? "end" : `[e${String(i + 1)}]`,
+        })),
+      });
+
+    // Act
+    const deepest = expandComms("e0", {}, chain(100));
+    const beyond = expandComms("e0", {}, chain(101));
+
+    // Assert: e{i}'s value is expanded with 100 - i, so e100's value is
+    // the first one handed 0 and is returned as written.
+    expect(deepest).toBe("end");
+    expect(beyond).toBe("[e101]");
   });
 
   it("should end on a reference cycle", () => {

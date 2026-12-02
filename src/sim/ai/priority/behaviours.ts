@@ -60,6 +60,7 @@ import {
   targetOf,
 } from "./helpers.js";
 import {
+  PARAM_ARRAY_LENGTH,
   cargoDemand,
   defenseTargets,
   dockingClearPos,
@@ -70,6 +71,7 @@ import {
   removeDefenseTarget,
   setCargoDemand,
   setLtcacheEntry,
+  witchspaceDestinationOf,
   writeEntry,
 } from "./state.js";
 
@@ -229,13 +231,29 @@ function lastWaypoint(waypoints: readonly number[]): Vec3 | undefined {
   return { x, y, z };
 }
 
-/** Fly via `point`: the waypoint list grows by it and it becomes the destination at 100 m. */
+/**
+ * The most numbers `wp` keeps: 21 whole waypoints, the most the params bound
+ * (`PARAM_ARRAY_LENGTH`, 64 numbers, D-24) holds. Oolite's `oolite_waypoints`
+ * has no bound (`:2734-2789`); here a 22nd waypoint drops the oldest, so the
+ * list is never written over the bound, which would delete it (review
+ * finding F2, FIDELITY row).
+ */
+const MAX_WAYPOINT_NUMBERS = Math.floor(PARAM_ARRAY_LENGTH / 3) * 3;
+
+/**
+ * Fly via `point`: the waypoint list grows by it, its oldest waypoint dropped
+ * past `MAX_WAYPOINT_NUMBERS`, and it becomes the destination at 100 m.
+ */
 function addWaypoint(
   ctx: AiContext,
   waypoints: readonly number[] | null,
   point: Vec3,
 ): number[] {
-  const next = [...(waypoints ?? []), point.x, point.y, point.z];
+  const grown = [...(waypoints ?? []), point.x, point.y, point.z];
+  const next =
+    grown.length > MAX_WAYPOINT_NUMBERS
+      ? grown.slice(grown.length - MAX_WAYPOINT_NUMBERS)
+      : grown;
   ctx.ctl.setDestination(ctx.self, point);
   ctx.ctl.setDesiredRange(ctx.self, WAYPOINT_RANGE);
   return next;
@@ -484,8 +502,12 @@ export function behaviourEnterWitchspace(ctx: AiContext): void {
       return;
     }
   }
-  const destination = witchspacePlan(ctx)[WS_DESTINATION];
-  if (destination < 0) {
+  // `destID == null` (`:3045`): an explicit -1 is not null and takes the
+  // jump branch (review finding F3).
+  const destination = witchspaceDestinationOf(
+    witchspacePlan(ctx)[WS_DESTINATION],
+  );
+  if (destination === null) {
     // look for wormholes out of here; no systems in range
     applyHandlers(ctx, "witchspaceTrackPlayer");
     return;
@@ -497,8 +519,11 @@ export function behaviourEnterWitchspace(ctx: AiContext): void {
     // wait for escorts to launch
     flyClear(ctx, clearOfStation(ctx, 15000, 12000, 300000));
   } else if (entry !== -1 && entry < ctx.view.tick) {
-    // this should work; if it doesn't, we'll get blocked
-    if (ctx.ctl.exitSystem(self, destination)) {
+    // this should work; if it doesn't, we'll get blocked. `exitSystem(-1)`
+    // fails its argument check before any jump (`OOJSShip.m:3063-3067`), so
+    // an explicit -1 never reaches the control (whose -1 is the argument-less
+    // random jump of `behaviourFleeCombat`).
+    if (destination !== -1 && ctx.ctl.exitSystem(self, destination)) {
       ctx.ctl.notifyGroupOfWormhole(self);
       forgetWitchspaceEntry(ctx);
     }

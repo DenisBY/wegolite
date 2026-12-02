@@ -23,10 +23,12 @@
  *   (`:334-335`) belongs to the outermost holding lane (i = 8, since
  *   `docking_stage = corridor_count - i`, `:493`), so it never applies here.
  * - `stepDepartures` is the pull-in: once `classifyCorridor` reports capture
- *   (90 % inside, `DockEntity.m:766-768`) for a ship holding docking
- *   instructions, the ship leaves through `retireShip(world, id, "docked")`
- *   (`pullInShipIfPermitted:`, `enterDock:`, `DockEntity.m:776-783`,
- *   `ShipEntity.m:11706-11718`): no `shipDestroyed`, no debris, no credit.
+ *   (90 % inside, `DockEntity.m:711-713`, `:766-768`) for a ship's pose,
+ *   whether or not it holds docking instructions (Oolite's corridor test
+ *   reads the pose alone), the ship leaves through
+ *   `retireShip(world, id, "docked")` (`pullInShipIfPermitted:`, `enterDock:`,
+ *   `DockEntity.m:776-783`, `ShipEntity.m:11706-11718`): no `shipDestroyed`,
+ *   no debris, no credit.
  * - `launchFromStation` (plan 23-18, D-04) launches a ship from the slot as
  *   `DockEntity.launchShip:` does (`DockEntity.m:804-856`); `stepWorld` flies
  *   it out (`flyLaunching`), and `stepDepartures` ends the launch: the
@@ -126,6 +128,7 @@ import type { DockingInstructions } from "./control.js";
 import { debrisMassOf } from "./debris.js";
 import type { DebrisContent } from "./debris.js";
 import type { Entity, SpawnInit } from "./entity.js";
+import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -628,9 +631,11 @@ export interface LaunchEndHooks {
  *    `shipLaunchedFromStation` with the station as `a`, which `hooks.drain`
  *    delivers at once, in the same tick, as Oolite's synchronous script
  *    events are. Ascending id over a length snapshot of the live list.
- * 2. The pull-in (`DockEntity.m:766-768`, `pullInShipIfPermitted:`,
- *    `:776-783`): every live ship holding docking instructions whose pose is
- *    captured leaves through `retireShip(world, id, "docked")`, in ascending
+ * 2. The pull-in (`DockEntity.m:711-713`, `:766-768`,
+ *    `pullInShipIfPermitted:`, `:776-783`): every live ship whose pose is
+ *    captured, with or without docking instructions (an escort following its
+ *    mother in, a ship whose instruction was just dropped), leaves through
+ *    `retireShip(world, id, "docked")`, in ascending
  *    id over a length snapshot, and moves the station's launch block 6 s
  *    ahead. Only with the step's port facts. The commit that follows emits its
  *    `entityRemoved`.
@@ -750,8 +755,11 @@ function captureDockingShips(
   for (let i = 0; i < n; i += 1) {
     const entity = live[i];
     if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
-    const ai = entity.ai;
-    if (ai === null || dockInstruction(ai) === null) continue;
+    // The pose alone decides, as in the C: `shipIsInDockingCorridor:` calls
+    // `pullInShipIfPermitted:` for any ship 90 % inside the lane or the band,
+    // and the collision stage exempts every such ship from the station's hull
+    // (`visitDockingCorridor`), so a ship without instructions must not stay
+    // parked in the lane (review finding F1).
     if (!isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
     // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,
@@ -1378,7 +1386,7 @@ export function exitSystemFor(
   const escorts = escortIdsOf(world, id);
   if (escorts.length > 1) suggestWormhole(world, escorts, hole);
   retireShip(world, id, "jumped");
-  suggestWormhole(world, groupIdsOf(world, entity.groupId), hole);
+  suggestWormhole(world, groupMemberIdsOf(world, entity.groupId), hole);
   if (escorts.length === 1) suggestWormhole(world, escorts, hole);
   return true;
 }
@@ -1414,38 +1422,6 @@ function collapseTick(expiry: number): number {
 function wormholeRadius(hole: HeldWormhole, now: number): number {
   const witchMass = Math.max(0, WORMHOLE_SHRINK_RATE * (hole.expiry - now));
   return Math.fround(0.5 * Math.PI * Math.pow(witchMass, 1 / 3));
-}
-
-/**
- * The live escorts of `id` as `escortEnumerator` walks them: the ships it
- * owns (`ownerId`), by escort slot, ties by ascending id
- * (`WorldView.escortsOf`'s order).
- */
-function escortIdsOf(world: World, id: EntityId): EntityId[] {
-  const escorts = world.store.live.filter(
-    (ship) =>
-      !ship.dead &&
-      ship.kind === "ship" &&
-      ship.id !== id &&
-      ship.ownerId === id,
-  );
-  escorts.sort(
-    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
-  );
-  return escorts.map((ship) => ship.id);
-}
-
-/**
- * The live members of the group `groupId` in the order they joined
- * (ascending id, `WorldView.groupMembers`'s order); none without a group
- * record.
- */
-function groupIdsOf(world: World, groupId: EntityId): EntityId[] {
-  if (groupId === NO_ENTITY) return [];
-  if (!world.groups.some((group) => group.id === groupId)) return [];
-  return world.store.live
-    .filter((ship) => !ship.dead && ship.groupId === groupId)
-    .map((ship) => ship.id);
 }
 
 /**

@@ -192,8 +192,10 @@ export interface WorldView {
   systemsInRange(range: number): readonly number[];
   /**
    * `system.info.distanceToSystem(info)`: `0.4 x` the integer chart distance
-   * in light years (`legacy_random.h:154-160`); 0 for the current system, -1
-   * for an unknown system or without the facts.
+   * in light years (`legacy_random.h:154-160`); 0 for the current system; to
+   * the chart origin for system -1 (`System.infoForSystem(galaxy, -1)`,
+   * `OOSystemDescriptionManager.m:470-475`); -1 for an unknown system or
+   * without the facts.
    */
   distanceToSystem(systemId: number): number;
   /**

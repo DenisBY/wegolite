@@ -31,6 +31,7 @@ import {
   ltcacheEntry,
   setCacheEntry,
   setLtcacheEntry,
+  witchspaceDestinationOf,
 } from "./state.js";
 
 /** A condition as the tree walk calls it. */
@@ -55,9 +56,11 @@ function fuelLy(ctx: AiContext): number {
   return ctx.view.fuel(ctx.self) / 10;
 }
 
-/** `getParameter("oolite_witchspaceDestination")`: the system id, -1 for none. */
-function witchspaceDestination(ctx: AiContext): number {
-  return getParameter(ctx, "ws")?.[WS_DESTINATION] ?? -1;
+/** `getParameter("oolite_witchspaceDestination")`: a system id, Oolite's explicit -1, or null. */
+function witchspaceDestination(ctx: AiContext): number | null {
+  return witchspaceDestinationOf(
+    getParameter(ctx, "ws")?.[WS_DESTINATION] ?? -1,
+  );
 }
 
 /** `getParameter("oolite_selectedStation")`: the station id, `NO_ENTITY` for none. */
@@ -89,7 +92,7 @@ function mainPlanetBody(
 export function conditionCanWitchspaceOnRoute(ctx: AiContext): boolean {
   if (!ctx.view.hyperspaceMotor(ctx.self)) return false;
   const dest = witchspaceDestination(ctx);
-  if (dest === -1) return false;
+  if (dest === null || dest === -1) return false;
   return ctx.view.distanceToSystem(dest) <= fuelLy(ctx);
 }
 

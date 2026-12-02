@@ -64,6 +64,7 @@ import { spawnEntity } from "../../../src/sim/world/world.js";
 import type { InputFrame } from "../../../src/sim/state.js";
 import { MAX_STEPS_PER_FRAME } from "../../../src/sim/step.js";
 import { DT, MAX_FRAME_DELTA } from "../../../src/sim/time.js";
+import { committedAiTrafficContent, galaxy0 } from "../../helpers/ai-world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { sessionSources } from "../../helpers/session-source.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
@@ -577,6 +578,30 @@ describe("stepOnce, the single flight step", () => {
     // same list reaches the step, and the key is absent without traffic.
     expect(without).not.toHaveProperty("npcFlight");
     expect(withMasses?.npcFlight).toBe(flight);
+  });
+
+  // Review finding F8: without a galaxy list the AI's chart is the current
+  // system alone, so it must follow the system across a jump.
+  it("rebuilds the AI's one-system chart after a jump when no galaxy list is given", () => {
+    const charts: unknown[] = [];
+    hooks.onOptions = (options) => {
+      charts.push(
+        (options as { aiSystem?: { chart?: readonly System[] } }).aiSystem
+          ?.chart,
+      );
+    };
+    const h = harness({ mode: "inFlight" });
+    h.ctx.runtime.testFlags = parseTestFlags("?test=1&traffic=1&ai=1");
+    h.ctx.core.npcTraffic = committedAiTrafficContent();
+    h.ctx.core.commodities = commoditiesFixture();
+    const next = galaxy0().find((system) => system.systemIndex === 0);
+    if (next === undefined) throw new Error("no system 0 in galaxy 0");
+
+    h.driver.stepOnce([], IDLE);
+    h.ctx.core.system = next;
+    h.driver.stepOnce([], IDLE);
+
+    expect(charts).toEqual([[lave.system], [next]]);
   });
 
   describe("the internal-damage facts (plan 19-11, CBT-08, D-01, D-03)", () => {
