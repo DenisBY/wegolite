@@ -153,12 +153,7 @@ export function stepSim(
     (player.mode === "launching" || player.mode === "inFlight") &&
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
-    facts = npcStepFactsFor(
-      options,
-      combat,
-      { player, layout, world },
-      config,
-    );
+    facts = npcStepFactsFor(options, combat, { player, layout, world }, config);
     events.push(...stepWorld(world, player, layout, dt, AI_REGISTRY, facts));
     worldStepped = true;
   }

@@ -27,7 +27,10 @@ import { z } from "zod";
 
 import { loadNpcCatalogue } from "../../../src/content/ships-npc.js";
 import type { AiContext, AiModule } from "../../../src/sim/ai/types.js";
-import { DEFAULT_LASER_MOUNTS, NO_LASER } from "../../../src/sim/combat/mounts.js";
+import {
+  DEFAULT_LASER_MOUNTS,
+  NO_LASER,
+} from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
@@ -348,7 +351,9 @@ describe("WorldView.threatAssessment of the player through a real stepSim", () =
     const combat = withKills(64);
 
     // Act
-    const seen = playerThreatInStep(combat, { combat: { mounts: DEFAULT_LASER_MOUNTS } });
+    const seen = playerThreatInStep(combat, {
+      combat: { mounts: DEFAULT_LASER_MOUNTS },
+    });
 
     // Assert
     expect(seen).toEqual({
@@ -384,7 +389,9 @@ describe("WorldView.threatAssessment of the player through a real stepSim", () =
     const seen = playerThreatInStep(combat, { combat: { mounts } });
 
     // Assert
-    expect(seen.full).toBe(PLAYER_BASE + Math.pow(64, 0.33) / 10 + 0 + (1 + 0.5));
+    expect(seen.full).toBe(
+      PLAYER_BASE + Math.pow(64, 0.33) / 10 + 0 + (1 + 0.5),
+    );
   });
 
   it("should cap the score term at a tally of 6400", () => {
@@ -483,7 +490,9 @@ function hull(overrides: Partial<ThreatHull>): ThreatHull {
   };
 }
 
-function mounts(fit: Partial<Record<keyof LaserMounts, MountKey>>): LaserMounts {
+function mounts(
+  fit: Partial<Record<keyof LaserMounts, MountKey>>,
+): LaserMounts {
   return {
     fore: fit.fore ?? NO_LASER,
     aft: fit.aft ?? NO_LASER,
