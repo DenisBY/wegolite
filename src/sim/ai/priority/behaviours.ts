@@ -52,6 +52,7 @@ import {
   isAggressive,
   isFighting,
   isLiveBody,
+  leaderOf,
   rememberedRef,
   respondToThargoids,
   scanClassOf,
@@ -814,19 +815,94 @@ export function behaviourSunskim(ctx: AiContext): void {
   ctx.ctl.perform(ctx.self, "FLY_RANGE_FROM_DESTINATION");
 }
 
+// ---------------------------------------------------------------------------
+// Escorts
+
+/**
+ * `behaviourEscortMothership` (`:3130-3143`): with a group leader the
+ * formation is announced (priority 4); the escort set (standard, then
+ * escort) is applied and the ship takes its formation slot
+ * (`performEscort`, FORMATION_FORM_UP) at range 0. Oolite reads
+ * `this.ship.group.leader` and would throw without a group; here no group
+ * reads as no leader.
+ */
+export function behaviourEscortMothership(ctx: AiContext): void {
+  const group = groupOf(ctx, ctx.self);
+  const leader = group === NO_ENTITY ? NO_ENTITY : leaderOf(ctx, group);
+  if (leader !== NO_ENTITY) {
+    communicate(ctx, "oolite_escortFormation", leader, 4);
+  }
+  applyHandlers(ctx, "escort");
+  ctx.ctl.setDesiredRange(ctx.self, 0);
+  ctx.ctl.perform(ctx.self, "FORMATION_FORM_UP");
+}
+
+/**
+ * `behaviourRejoinMothership` (`:3476-3487`): catch up with a distant
+ * mothership as `behaviourEscortMothership` does, without the announcement.
+ */
+export function behaviourRejoinMothership(ctx: AiContext): void {
+  applyHandlers(ctx, "escort");
+  ctx.ctl.setDesiredRange(ctx.self, 0);
+  ctx.ctl.perform(ctx.self, "FORMATION_FORM_UP");
+}
+
+/**
+ * `behaviourOfferToEscort` (`:3432-3452`): the standard set; without a
+ * scanned candidate (`oolite_scanResultSpecific`), reconsider; else offer to
+ * escort it (`ShipControl.offerToEscort`, plan 23-35, whose acceptance
+ * delivers the ship's own `escortAccepted` at the call, D-21) and reconsider
+ * only when the offer was accepted; a refusal waits for the next scheduled
+ * reconsideration.
+ */
+export function behaviourOfferToEscort(ctx: AiContext): void {
+  applyStandard(ctx);
+  const possible = readEntry(ctx.ai, "scanResultSpecific");
+  if (possible === NO_ENTITY) {
+    reconsiderNow(ctx);
+    return;
+  }
+  if (ctx.ctl.offerToEscort(ctx.self, possible)) {
+    // accepted
+    reconsiderNow(ctx);
+  }
+}
+
+/**
+ * `behaviourDestroyCurrentTarget` (`:2899-2949`): the witchspace entry time
+ * is forgotten and the standard set applied; the Thargoid special case
+ * (`thargoidReaction`); with a target, the attack is announced and, when
+ * entering attack mode, the group asked for help, the ship's own
+ * `helpRequestReceived` running inline at the call (`announceAttack`, D-21);
+ * then the ship attacks (`performAttack`, whose range draw stays on the
+ * combat stream behind the control).
+ */
+export function behaviourDestroyCurrentTarget(ctx: AiContext): void {
+  forgetWitchspaceEntry(ctx);
+  applyStandard(ctx);
+  const target = targetOf(ctx, ctx.self);
+  if (target !== NO_ENTITY && thargoidReaction(ctx, target)) return;
+  announceAttack(ctx);
+  ctx.ctl.perform(ctx.self, "ATTACK_TARGET");
+}
+
 /**
  * The behaviours by Oolite name (the reachability guard of plan 23-25 reads
  * the keys), frozen.
  */
 export const BEHAVIOURS = Object.freeze({
   behaviourApproachDestination,
+  behaviourDestroyCurrentTarget,
   behaviourDockWithStation,
   behaviourEnterWitchspace,
+  behaviourEscortMothership,
   behaviourFleeCombat,
   behaviourLeaveVicinityOfDestination,
   behaviourLeaveVicinityOfTarget,
+  behaviourOfferToEscort,
   behaviourPayOffPirates,
   behaviourReconsider,
+  behaviourRejoinMothership,
   behaviourRepelCurrentTarget,
   behaviourSunskim,
 } satisfies Record<string, Behaviour>);
