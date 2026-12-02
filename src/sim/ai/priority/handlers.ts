@@ -82,6 +82,9 @@ export const RESPONSE_IDS = [
   "escort_escortDock",
   "scooping_shipAchievedDesiredRange",
   "scooping_shipScoopedFuel",
+  // Plan 23-22: the witchspace-pursuit branch's target loss (`:4920`), which
+  // no ported set uses (only the assassin AI sets the flag).
+  "expectWitchspace_shipTargetLost",
 ] as const;
 export type ResponseId = (typeof RESPONSE_IDS)[number];
 

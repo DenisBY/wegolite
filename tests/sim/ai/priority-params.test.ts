@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   PRIORITY_PARAM_KEYS,
   PRIORITY_PARAM_SOURCES,
+  PRIORITY_TABLES,
   priorityAi,
   priorityOnEvent,
 } from "../../../src/sim/ai/priority.js";
@@ -573,8 +574,15 @@ const anyEventName = fc.oneof(
 );
 
 describe("priorityAi.onEvent is total", () => {
-  it("never throws and touches no ShipControl, WorldView, random draw or param, for any params and event", () => {
-    const onEvent = priorityAi.onEvent;
+  it("never throws and touches no ShipControl, WorldView, random draw or param, for any params and event, with no response function", () => {
+    // Plan 23-22 fills the response table; a response reads the view and
+    // writes through the control (its own totality property lives in
+    // tests/sim/ai/priority/responses.property.test.ts), so the dispatch
+    // alone is checked here over the real handler sets.
+    const onEvent = priorityOnEvent({
+      handlerSets: PRIORITY_TABLES.handlerSets,
+      responses: {},
+    });
     expect(typeof onEvent).toBe("function");
     fc.assert(
       fc.property(
@@ -589,7 +597,7 @@ describe("priorityAi.onEvent is total", () => {
           const touched: string[] = [];
 
           expect(() =>
-            onEvent?.(strictContext(params, touched), forged(name)),
+            onEvent(strictContext(params, touched), forged(name)),
           ).not.toThrow();
 
           expect(touched).toEqual([]);

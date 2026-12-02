@@ -31,24 +31,48 @@
  *   (`src/sim/ai/priority.ts`).
  */
 
+import {
+  add,
+  cross,
+  length,
+  normalizeVec,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../math.js";
 import type { EntityId, ScanClass } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
-import { broadcastDistressMessage, communicate } from "./comms.js";
-import { distance, reconsiderNow } from "./engine.js";
+import {
+  broadcastDistressMessage,
+  communicate,
+  noteCommsHeard,
+} from "./comms.js";
+import {
+  distance,
+  getParameter,
+  reconsiderNow,
+  setParameter,
+} from "./engine.js";
 import { treeFlag } from "./flags.js";
+import type { TreeFlag } from "./flags.js";
 import type {
   PriorityResponse,
   ResponseArgument,
-  ResponseTable,
+  ResponseId,
 } from "./handlers.js";
 import {
   allied,
   bountyOf,
   conditionInCombatOf,
+  cruiseSpeed,
+  groupOf,
   ignorePlayerFriendlyFire,
   isAggressive,
   isPlayer,
+  isStation,
+  leaderOf,
   respondToThargoids,
   rememberedRef,
   scanClassOf,
@@ -61,12 +85,18 @@ import {
 } from "./helpers.js";
 import {
   addDefenseTarget,
+  cacheEntry,
   cargoDemand,
+  clearDefenseTargets,
   defenseTargets,
   ltcacheEntry,
   primaryAggressor,
+  removeDefenseTarget,
   setCargoDemand,
   setLtcacheEntry,
+  setPrimaryAggressor,
+  writeEntry,
+  writeSlot,
 } from "./state.js";
 
 // ---------------------------------------------------------------------------
@@ -399,18 +429,542 @@ function standardShipTargetLost(ctx: AiContext): void {
   reconsiderNow(ctx);
 }
 
+/**
+ * `responseComponent_standard_shipBeingAttackedUnsuccessfully(whom)`
+ * (`:5505-5528`). Its `this.ship.primaryAggressor = whom` writes an expando:
+ * the ship's property is `AIPrimaryAggressor` (`OOJSShip.m:334`), and the
+ * engine has already made `whom` the aggressor at the event's site
+ * (`ENGINE_EFFECTS`), so only the distress call is ported. A new attacker
+ * becomes a defense target with a reconsideration; the player's stray shot
+ * sets a cargo demand; without a hostile target the ship attacks and asks
+ * its group for help.
+ */
+function standardShipBeingAttackedUnsuccessfully(
+  ctx: AiContext,
+  args: Args,
+): void {
+  const self = ctx.self;
+  const whom = entityArg(args, 0);
+  if (treeFlag(ctx, "sendsDistressCalls")) broadcastDistressMessage(ctx);
+  if (!ownDefenseTargets(ctx).includes(whom)) {
+    addOwnDefenseTarget(ctx, whom);
+    reconsiderNow(ctx);
+  }
+  if (
+    !ctx.view.hasHostileTarget(self) &&
+    isPlayer(ctx, whom) &&
+    !packedTruthy(cargoDemand(ctx.ai, "cargodemand")) &&
+    !packedTruthy(cargoDemand(ctx.ai, "cargodemandpaid"))
+  ) {
+    const capacity = ctx.view.cargoSpace(self).capacity;
+    setCargoDemand(ctx.ai, "cargodemand", Math.ceil(capacity / 15));
+  }
+  if (!ctx.view.hasHostileTarget(self)) {
+    ctx.ctl.setTarget(self, whom);
+    ctx.ctl.perform(self, "ATTACK_TARGET");
+    ctx.ctl.requestHelpFromGroup(self);
+  }
+}
+
+/**
+ * `responseComponent_standard_shipAttackedWithMissile(missile, whom)`
+ * (`:5250-5291`): the distress call names `whom` as the aggressor; with an
+ * ECM (`fireECM` has no control: no Phase 23 ship fires missiles, so the
+ * event has no producer) both become defense targets and the ship
+ * reconsiders unless already in combat; without one it says so, targets the
+ * missile (keeping a missile it already flees) while it asks its group for
+ * help, and reconsiders.
+ */
+function standardShipAttackedWithMissile(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const missile = entityArg(args, 0);
+  const whom = entityArg(args, 1);
+  if (treeFlag(ctx, "sendsDistressCalls")) {
+    setPrimaryAggressor(ctx.ai, exists(ctx, whom) ? whom : NO_ENTITY);
+    broadcastDistressMessage(ctx);
+  }
+  if (ctx.view.equipment(self, "EQ_ECM")) {
+    // `this.fireECM()`: no ECM control (see above).
+    addOwnDefenseTarget(ctx, missile);
+    addOwnDefenseTarget(ctx, whom);
+    // but don't usually reconsider immediately, because the ECM will
+    // probably get it, unless the missile is the start of an attack
+    if (!packedTruthy(cacheEntry(ctx.ai, "conditionInCombat"))) {
+      reconsiderNow(ctx);
+    }
+    return;
+  }
+  communicate(ctx, "oolite_incomingMissile", whom, 3);
+  addOwnDefenseTarget(ctx, missile);
+  addOwnDefenseTarget(ctx, whom);
+  const target = targetOf(ctx, self);
+  if (scanClassOf(ctx, target) === "CLASS_MISSILE") {
+    // keep fleeing first missile
+    ctx.ctl.setTarget(self, missile);
+    ctx.ctl.requestHelpFromGroup(self); // anyone got an ECM?
+    ctx.ctl.setTarget(self, target);
+  } else {
+    ctx.ctl.setTarget(self, missile);
+    ctx.ctl.requestHelpFromGroup(self); // anyone got an ECM?
+  }
+  reconsiderNow(ctx);
+}
+
+/**
+ * `responseComponent_standard_shipFiredMissile(missile, target)`
+ * (`:5531-5541`): with more than one defense target the missile's target is
+ * dropped from them, the own target cleared and the ship reconsiders, to
+ * spread missiles out; then `oolite_firedMissile`.
+ */
+function standardShipFiredMissile(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const target = entityArg(args, 1);
+  if (ownDefenseTargets(ctx).length > 1) {
+    removeDefenseTarget(ctx.ai, target, (id) => ctx.view.isValid(id));
+    ctx.ctl.setTarget(self, NO_ENTITY);
+    reconsiderNow(ctx);
+  }
+  communicate(ctx, "oolite_firedMissile", target, 4);
+}
+
+/**
+ * `responseComponent_standard_cascadeWeaponDetected(weapon)` (`:5013-5021`):
+ * the weapon becomes the only defense target, its position is remembered
+ * (`oolite_cascadeDetected`), and the ship turns on it to flee. A weapon the
+ * view cannot see ends the JS handler at `weapon.position`.
+ */
+function standardCascadeWeaponDetected(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const weapon = entityArg(args, 0);
+  clearDefenseTargets(ctx.ai);
+  addOwnDefenseTarget(ctx, weapon);
+  const position = ctx.view.body(weapon)?.position;
+  if (position === undefined) return;
+  setParameter(ctx, "cscd", [position.x, position.y, position.z]);
+  ctx.ctl.setTarget(self, weapon);
+  ctx.ctl.perform(self, "FLEE_TARGET");
+  reconsiderNow(ctx);
+}
+
+/**
+ * `responseComponent_standard_commsMessageReceived(message, sender)`
+ * (`:5024-5035`): a hostile sender aiming at a ship not yet in combat is
+ * attacked at once (the pirate demand); either way the message is noted as
+ * heard. A sender the view cannot see ends the JS handler at
+ * `sender.target`.
+ */
+function standardCommsMessageReceived(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const sender = entityArg(args, 1);
+  if (!exists(ctx, sender)) return;
+  if (
+    targetOf(ctx, sender) === self &&
+    !ctx.view.hasHostileTarget(self) &&
+    ctx.view.hasHostileTarget(sender)
+  ) {
+    ctx.ctl.setTarget(self, sender);
+    ctx.ctl.perform(self, "ATTACK_TARGET");
+    reconsiderNow(ctx);
+  }
+  noteCommsHeard(ctx);
+}
+
+/**
+ * `responseComponent_standard_distressMessageReceived(aggressor, sender)`
+ * (`:5038-5059`): only for a tree that listens for distress calls (none in
+ * Phase 23); a police or GalCop aggressor is ignored; the police's bounty
+ * mark on a visible aggressor (`:5049-5055`) has no bounty control (no
+ * police ship flies here); the distress trio is remembered (the time as a
+ * tick, as the comms clock) and the ship reconsiders.
+ */
+function standardDistressMessageReceived(ctx: AiContext, args: Args): void {
+  if (!treeFlag(ctx, "listenForDistressCall")) return;
+  const aggressor = entityArg(args, 0);
+  const sender = entityArg(args, 1);
+  if (!exists(ctx, aggressor)) return;
+  if (
+    scanClassOf(ctx, aggressor) === "CLASS_POLICE" ||
+    (isStation(ctx, aggressor) &&
+      ctx.view.stationAllegiance(aggressor) === "galcop")
+  ) {
+    return;
+  }
+  setParameter(ctx, "dist", [sender, aggressor, ctx.view.tick]);
+  reconsiderNow(ctx);
+}
+
+/** `responseComponent_standard_escortAccepted(escort)` (`:5062-5065`). */
+function standardEscortAccepted(ctx: AiContext, args: Args): void {
+  communicate(ctx, "oolite_escortAccepted", entityArg(args, 0), 2);
+}
+
+/** `responseComponent_standard_shipAcceptedEscort(mother)` (`:5194-5197`). */
+function standardShipAcceptedEscort(ctx: AiContext, args: Args): void {
+  communicate(ctx, "oolite_escortMotherAccepted", entityArg(args, 0), 2);
+}
+
+/**
+ * `responseComponent_standard_offenceCommittedNearby(attacker, victim)`
+ * (`:5123-5176`): the victim's own handlers take its case; an offence beyond
+ * the scanner or by the police is ignored. Everything after is under
+ * `oolite_flag_markOffenders`, which only the police and station AIs set and
+ * which needs the bounty control (a cut flag, `CUT_FLAGS`).
+ */
+function standardOffenceCommittedNearby(ctx: AiContext, args: Args): void {
+  const attacker = entityArg(args, 0);
+  const victim = entityArg(args, 1);
+  if (ctx.self === victim) return; // other handlers can get this one
+  if (distance(ctx, attacker) > SCANNER_RANGE) return; // can't mark what you can't see
+  if (scanClassOf(ctx, attacker) === "CLASS_POLICE") return; // ignored
+  // `oolite_flag_markOffenders` (:5131-5175): a cut flag.
+}
+
+/**
+ * `responseComponent_standard_approachingPlanetSurface()` (`:4981-4995`):
+ * a ship allowed to land slows to a quarter of its top speed, lands, drops
+ * its pending wake and its handlers and says so; any other ship
+ * reconsiders. No Phase 23 tree allows landing (a cut flag, `CUT_FLAGS`:
+ * the native landing arrives with plan 23-19).
+ */
+function standardApproachingPlanetSurface(ctx: AiContext): void {
+  if (!treeFlag(ctx, "allowPlanetaryLanding")) {
+    reconsiderNow(ctx);
+    return;
+  }
+  const self = ctx.self;
+  ctx.ctl.setDesiredSpeed(self, (ctx.view.ship(self)?.maxSpeed ?? 0) / 4);
+  ctx.ctl.perform(self, "LAND_ON_PLANET");
+  ctx.ai.wakeTick = 0; // cancel reconsiderations
+  writeSlot(ctx.ai.params, "hs", null); // cancel interruptions
+  communicate(ctx, "oolite_landingOnPlanet", {}, 4);
+}
+
+/**
+ * `responseComponent_standard_cargoDumpedNearby(_cargo, _ship)`
+ * (`:4998-5010`): a tree that watches for cargo counts the drops in
+ * `oolite_cargoDropped` (unset counts as 0).
+ */
+function standardCargoDumpedNearby(ctx: AiContext): void {
+  if (!treeFlag(ctx, "watchForCargo")) return;
+  const previously = cargoDemand(ctx.ai, "cargoDropped");
+  setCargoDemand(
+    ctx.ai,
+    "cargoDropped",
+    (previously === -1 ? 0 : previously) + 1,
+  );
+}
+
+/**
+ * `responseComponent_standard_shipLaunchedEscapePod()` (`:5579-5589`):
+ * `oolite_eject` at priority 1. The self-destruct timer of an abandoned ship
+ * (`oolite_flag_selfDestructAbandonedShip`) is a cut flag (`CUT_FLAGS`): no
+ * Phase 23 tree sets it and no control explodes a ship on a timer.
+ */
+function standardShipLaunchedEscapePod(ctx: AiContext): void {
+  communicate(ctx, "oolite_eject", {}, 1);
+}
+
+/**
+ * `responseComponent_standard_shipLaunchedFromStation(station)`
+ * (`:5592-5599`): clear the station at cruise speed to 15 km. A station the
+ * view cannot see ends the JS handler at `station.position`.
+ */
+function standardShipLaunchedFromStation(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const position = ctx.view.body(entityArg(args, 0))?.position;
+  if (position === undefined) return;
+  ctx.ctl.setDestination(self, position);
+  ctx.ctl.setDesiredSpeed(self, cruiseSpeed(ctx));
+  ctx.ctl.setDesiredRange(self, 15000);
+  ctx.ctl.perform(self, "FLY_RANGE_FROM_DESTINATION");
+}
+
+/**
+ * `responseComponent_standard_shipAchievedDesiredRange()` (`:5201-5241`):
+ * the last waypoint of `oolite_waypoints` is popped (the list unset when it
+ * empties); without a list, a reached patrol point (`oolite_waypoint` within
+ * 1 km plus its range of the destination) is announced and forgotten (the
+ * station report-in under `oolite_flag_patrolStation` is a cut flag,
+ * `CUT_FLAGS`); then `reconsiderNow`. The waypoints are flat triples in `wp`.
+ */
+function standardShipAchievedDesiredRange(ctx: AiContext): void {
+  const waypoints = getParameter(ctx, "wp");
+  if (waypoints !== null) {
+    if (waypoints.length > 0) {
+      const rest = waypoints.slice(0, Math.max(0, waypoints.length - 3));
+      setParameter(ctx, "wp", rest.length === 0 ? null : rest);
+    }
+  } else {
+    const patrol = getParameter(ctx, "wpcur");
+    const destination = ctx.view.ship(ctx.self)?.destination;
+    if (patrol !== null && destination !== undefined) {
+      const [x = 0, y = 0, z = 0, range = 0] = patrol;
+      if (length(sub(destination, vec(x, y, z))) < 1000 + range) {
+        // finished patrol to waypoint: clear route
+        communicate(ctx, "oolite_waypointReached", {}, 3);
+        setParameter(ctx, "wpcur", null);
+        // `oolite_flag_patrolStation` (:5225-5237): a cut flag.
+      }
+    }
+  }
+  reconsiderNow(ctx);
+}
+
+/**
+ * `responseComponent_standard_shipWillEnterWormhole()` (`:5619-5623`): the
+ * held wormhole is forgotten and every handler dropped
+ * (`applyHandlers({})`).
+ */
+function standardShipWillEnterWormhole(ctx: AiContext): void {
+  const ws = getParameter(ctx, "ws") ?? [-1, -1, 0];
+  setParameter(ctx, "ws", [ws[0] ?? -1, ws[1] ?? -1, 0]);
+  writeSlot(ctx.ai.params, "hs", null);
+}
+
+/** Wegolite's local forward axis (-Z); Oolite's `vectorForward` is its +Z with z negated. */
+const LOCAL_FORWARD = vec(0, 0, -1);
+
+/**
+ * `responseComponent_standard_shipWitchspaceBlocked(blocker)` (`:5626-5642`):
+ * say so, then fly clear of the blocker at cruise speed without
+ * reconsidering: from a station, 12 km along its nose and 40 km along the
+ * nose crossed with the world z axis ("fixed exitVector to stop problems
+ * with rotating stations"), to within 10 km; from anything else, to 30 km of
+ * it. The witchspace entry time is forgotten. Oolite's world maps to
+ * Wegolite's by negating z, a reflection, so `nose x z` keeps its form here
+ * with Wegolite's nose and z (`M(a x b) = -(Ma x Mb)`, `Mz = -z`). A blocker
+ * the view cannot see ends the JS handler at `blocker.isStation`.
+ */
+function standardShipWitchspaceBlocked(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const blocker = entityArg(args, 0);
+  communicate(ctx, "oolite_witchspaceBlocked", blocker, 3);
+  const body = ctx.view.body(blocker);
+  if (body === undefined) return;
+  if (body.kind === "station") {
+    const nose = rotate(body.orientation, LOCAL_FORWARD);
+    const exitVector = cross(normalizeVec(nose), vec(0, 0, 1));
+    const from = ctx.view.body(self)?.position ?? vec(0, 0, 0);
+    ctx.ctl.setDestination(
+      self,
+      add(from, add(scale(nose, 12000), scale(exitVector, 40000))),
+    );
+    ctx.ctl.setDesiredRange(self, 10000);
+  } else {
+    ctx.ctl.setDestination(self, body.position);
+    ctx.ctl.setDesiredRange(self, 30000);
+  }
+  ctx.ctl.setDesiredSpeed(self, cruiseSpeed(ctx));
+  ctx.ctl.perform(self, "FLY_RANGE_FROM_DESTINATION");
+  const ws = getParameter(ctx, "ws") ?? [-1, -1, 0];
+  setParameter(ctx, "ws", [-1, ws[1] ?? -1, ws[2] ?? 0]);
+  // no reconsidering yet
+}
+
+/**
+ * `responseComponent_standard_wormholeSuggested(hole)` (`:5645-5659`): fly
+ * into the hole at top speed, hold it as `oolite_witchspaceWormhole`, clear
+ * the target the suggestion set (the wormhole, plan 23-19's held-wormhole
+ * marker: plan 23-35's clear then posts the ship's own target-less
+ * `shipTargetLost`, round-3 R3-M4) and drop the defense targets, without
+ * reconsidering. The hole's position is its view body's; a hole the view
+ * cannot see ends the JS handler at `hole.position` (plan 23-19 gives the
+ * follower's wormhole its position).
+ */
+function standardWormholeSuggested(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const hole = entityArg(args, 0);
+  const position = ctx.view.body(hole)?.position;
+  if (position === undefined) return;
+  ctx.ctl.setDestination(self, position);
+  ctx.ctl.setDesiredRange(self, 0);
+  ctx.ctl.setDesiredSpeed(self, ctx.view.ship(self)?.maxSpeed ?? 0);
+  ctx.ctl.perform(self, "FLY_RANGE_FROM_DESTINATION");
+  const ws = getParameter(ctx, "ws") ?? [-1, -1, 0];
+  setParameter(ctx, "ws", [ws[0] ?? -1, ws[1] ?? -1, hole]);
+  // wormhole suggestions include setting primary target, so unset it
+  ctx.ctl.setTarget(self, NO_ENTITY);
+  // also clear defense targets to make it more likely that the ship will
+  // reach the wormhole
+  clearDefenseTargets(ctx.ai);
+  // don't reconsider
+}
+
+// ---------------------------------------------------------------------------
+// The docking and escort responses
+
+/**
+ * `responseComponent_docking_shipAchievedDesiredRange()` (`:6048-6058`):
+ * reconsider when the held instruction says APPROACH, BACK_OFF or
+ * APPROACH_COORDINATES. The docking set is applied only once the stand-in
+ * answered (`behaviourDockWithStation`, `:2957-3012`), and the stand-in
+ * (plan 23-17) answers only those three (it keeps no queue: no
+ * HOLD_POSITION or TRY_AGAIN_LATER), so the ship always reconsiders.
+ */
+function dockingShipAchievedDesiredRange(ctx: AiContext): void {
+  reconsiderNow(ctx);
+}
+
+/**
+ * `responseComponent_docking_shipAIFrustrated()` (`:6061-6071`): abort the
+ * docking, say so, forget the station and reconsider. The stand-in keeps no
+ * clearance or queue to abort (plan 23-17), so `abortDockingForShip` has
+ * nothing to undo here.
+ */
+function dockingShipAIFrustrated(ctx: AiContext): void {
+  communicate(ctx, "oolite_abortDocking", {}, 3);
+  writeEntry(ctx.ai, "dockingStation", NO_ENTITY);
+  reconsiderNow(ctx);
+}
+
+/** `responseComponent_docking_stationWithdrewDockingClearance()` (`:6074-6078`). */
+function dockingStationWithdrewDockingClearance(ctx: AiContext): void {
+  writeEntry(ctx.ai, "dockingStation", NO_ENTITY);
+  reconsiderNow(ctx);
+}
+
+/** `responseComponent_escort_escortDock()` (`:6081-6084`): `reconsiderNow`. */
+function escortEscortDock(ctx: AiContext): void {
+  reconsiderNow(ctx);
+}
+
+/**
+ * `responseComponent_escort_helpRequestReceived(ally, enemy)`
+ * (`:6087-6140`): never against an ally; the enemy becomes a defense target
+ * (twice, as Oolite does); a Thargoid is answered first; the leader's call
+ * is always answered unless the ship already fights the leader's attacker;
+ * otherwise the ship attacks without a hostile target, or switches when it
+ * is in better shape than the ally and not already helping. The ECM against
+ * a missile has no control (no Phase 23 ship fires missiles). A ship without
+ * a group ends the JS handler at `this.ship.group.leader`.
+ */
+function escortHelpRequestReceived(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const ally = entityArg(args, 0);
+  const enemy = entityArg(args, 1);
+  if (allied(ctx, self, enemy)) return;
+  addOwnDefenseTarget(ctx, enemy);
+  // The ECM against a missile (:6094-6097): no control.
+  if (thargoidArrives(ctx, enemy)) {
+    if (respondToThargoids(ctx, enemy, false)) {
+      reconsiderNow(ctx);
+      return;
+    }
+  }
+  const group = groupOf(ctx, self);
+  if (group === NO_ENTITY) return;
+  // always help the leader
+  if (ally === leaderOf(ctx, group)) {
+    const target = targetOf(ctx, self);
+    if (
+      !hasTarget(ctx) ||
+      !ctx.view.hasHostileTarget(self) ||
+      targetOf(ctx, target) !== ally
+    ) {
+      ctx.ctl.setTarget(self, enemy);
+      reconsiderNow(ctx);
+      return;
+    }
+  }
+  addOwnDefenseTarget(ctx, enemy);
+  // The ECM against a missile (:6117-6121): no control.
+  if (!ctx.view.hasHostileTarget(self)) {
+    ctx.ctl.setTarget(self, enemy);
+    ctx.ctl.perform(self, "ATTACK_TARGET");
+    reconsiderNow(ctx);
+    return; // not in a combat mode
+  }
+  if (energyRatio(ctx, ally) < energyRatio(ctx, self)) {
+    // not in worse shape than ally
+    const target = targetOf(ctx, self);
+    if (targetOf(ctx, target) !== ally && target !== targetOf(ctx, ally)) {
+      // not already helping, go for it...
+      ctx.ctl.setTarget(self, enemy);
+      reconsiderNow(ctx);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The recorded cuts
+
+/** A recorded cut: Oolite's response has no reach in Phase 23 and does nothing here. */
+function cut(): void {
+  // Deliberately nothing: see RESPONSE_CUTS.
+}
+
+/**
+ * The responses that do nothing here, each with its reason (plan 23-25 lists
+ * them as cut rows).
+ */
+export const RESPONSE_CUTS = Object.freeze({
+  scooping_shipAchievedDesiredRange:
+    "sun-skimming is out of reach: conditionReadyToSunskim and conditionSunskimPossible are false (plan 23-14), so no ship applies the scooping set (:6166-6169)",
+  scooping_shipScoopedFuel:
+    "sun-skimming is out of reach: conditionReadyToSunskim and conditionSunskimPossible are false (plan 23-14), so no ship applies the scooping set (:6172-6178)",
+  trackPlayer_playerWillEnterWitchspace:
+    "the world is replaced at the player's jump, so no NPC follows the player into witchspace and nothing posts playerWillEnterWitchspace (:6181-6193)",
+  standard_playerWillEnterWitchspace:
+    "the world is replaced at the player's jump, so nothing posts playerWillEnterWitchspace to the ships of the old system (:5179-5191)",
+  expectWitchspace_shipTargetLost:
+    "only the witchspace-pursuit branch of responsesAddStandard uses it (:4917-4921), which only the assassin AI sets; no ported set names it, and the world keeps no wormhole list to search (:6143-6163)",
+} satisfies Readonly<Partial<Record<ResponseId, string>>>);
+
+/**
+ * The tree flags whose response branches are cut or unverified in Phase 23
+ * (no control for the bounty, the timed explosion, the station report-in;
+ * the native landing arrives with plan 23-19). No tree sets them; the first
+ * tree that does fails `tests/sim/ai/priority/responses.property.test.ts`.
+ */
+export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([
+  "markOffenders",
+  "allowPlanetaryLanding",
+  "selfDestructAbandonedShip",
+  "patrolStation",
+]);
+
 // ---------------------------------------------------------------------------
 // The table
 
 /**
  * The response table by Oolite name without the `responseComponent_` prefix
  * (`ResponseId`), frozen: the composition root hands it to the module through
- * `PRIORITY_TABLES.responses`.
+ * `PRIORITY_TABLES.responses`. Every response id has a function.
  */
-export const RESPONSES: ResponseTable = Object.freeze({
-  standard_helpRequestReceived: standardHelpRequestReceived,
-  standard_shipAttackedOther: standardShipAttackedOther,
-  standard_shipAttackerDistracted: standardShipAttackerDistracted,
-  standard_shipBeingAttacked: standardShipBeingAttacked,
-  standard_shipTargetLost: standardShipTargetLost,
-} satisfies Readonly<Record<string, PriorityResponse>>);
+export const RESPONSES: Readonly<Record<ResponseId, PriorityResponse>> =
+  Object.freeze({
+    standard_approachingPlanetSurface: standardApproachingPlanetSurface,
+    standard_cargoDumpedNearby: standardCargoDumpedNearby,
+    standard_cascadeWeaponDetected: standardCascadeWeaponDetected,
+    standard_commsMessageReceived: standardCommsMessageReceived,
+    standard_distressMessageReceived: standardDistressMessageReceived,
+    standard_escortAccepted: standardEscortAccepted,
+    standard_helpRequestReceived: standardHelpRequestReceived,
+    standard_offenceCommittedNearby: standardOffenceCommittedNearby,
+    standard_shipAcceptedEscort: standardShipAcceptedEscort,
+    standard_shipAttackedOther: standardShipAttackedOther,
+    standard_shipAttackedWithMissile: standardShipAttackedWithMissile,
+    standard_shipAttackerDistracted: standardShipAttackerDistracted,
+    standard_shipBeingAttacked: standardShipBeingAttacked,
+    standard_shipBeingAttackedUnsuccessfully:
+      standardShipBeingAttackedUnsuccessfully,
+    standard_shipFiredMissile: standardShipFiredMissile,
+    standard_shipLaunchedEscapePod: standardShipLaunchedEscapePod,
+    standard_shipLaunchedFromStation: standardShipLaunchedFromStation,
+    standard_shipWillEnterWormhole: standardShipWillEnterWormhole,
+    standard_wormholeSuggested: standardWormholeSuggested,
+    standard_shipTargetLost: standardShipTargetLost,
+    standard_playerWillEnterWitchspace: cut,
+    standard_shipAchievedDesiredRange: standardShipAchievedDesiredRange,
+    standard_shipWitchspaceBlocked: standardShipWitchspaceBlocked,
+    trackPlayer_playerWillEnterWitchspace: cut,
+    docking_stationWithdrewDockingClearance:
+      dockingStationWithdrewDockingClearance,
+    docking_shipAchievedDesiredRange: dockingShipAchievedDesiredRange,
+    docking_shipAIFrustrated: dockingShipAIFrustrated,
+    escort_helpRequestReceived: escortHelpRequestReceived,
+    escort_escortDock: escortEscortDock,
+    scooping_shipAchievedDesiredRange: cut,
+    scooping_shipScoopedFuel: cut,
+    expectWitchspace_shipTargetLost: cut,
+  });
