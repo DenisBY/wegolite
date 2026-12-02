@@ -143,7 +143,7 @@ status: complete
 - Task 3: `... test npx vitest run tools/ai-harness tests/oracles/ai`: 6 files, 362 passed, 0 skipped (every fixture and the manifest rerun byte for byte).
 - `docker compose run --rm typecheck` and `docker compose run --rm lint`: exit 0.
 - Mutation (Task 3 acceptance): removing the only `draw` at `oolite-priorityai.js:998:12` from `pirate/attack-responses.json` made the coverage test fail (with the site named) and the attack-responses draw test fail; restoring the file (byte-identical) made them pass. The same mutation is kept as a test on in-memory data, with the `unreached` reason that clears it.
-- Full suite on the remote: REMOTE_RESULT
+- Full suite on the remote (`wegolite-remote-run.sh run --rm test`, snapshot d7436531, which is this worktree's HEAD after Task 3): exit 0 in 360 s; 375 files passed and 1 skipped; 12456 tests passed and 83 skipped. The remote has no Oolite tree, so the rerun cases are skipped there.
 - No `src/` change, so the frozen 20-seed acceptance run (QUAL-12) is not due.
 
 ## Deviations from Plan
