@@ -253,6 +253,10 @@ function playerAlertCondition(
  *   absent) and the owned `EQ_ECM` and `EQ_FUEL_INJECTION`
  *   (`options.equipment`). Built only with both a combat state and `config`
  *   (`stepSim` passes both); the view's player then answers 0 without it.
+ * - `dock`, `hulls`, `debris` (plans 23-17 and 23-18): the main station's port
+ *   (`StepOptions.dock`), the NPC hull boxes and the whole debris content
+ *   (`options.combat.debris`), whose pod, plate and wreck masses the launch
+ *   occupancy test weighs.
  */
 export function npcStepFactsFor(
   options: StepOptions | undefined,
@@ -266,7 +270,8 @@ export function npcStepFactsFor(
   const identTarget = combat?.identTarget ?? NO_ENTITY;
   const score = combat?.standing.kills ?? 0;
   const dock = options?.dock;
-  const hulls = options?.combat?.debris?.hulls;
+  const debris = options?.combat?.debris;
+  const hulls = debris?.hulls;
   return {
     ...(flight === undefined ? {} : { flight }),
     ...(masses === undefined ? {} : { masses }),
@@ -281,6 +286,7 @@ export function npcStepFactsFor(
       : { playerThreat: playerThreatFacts(options, config) }),
     ...(dock === undefined ? {} : { dock }),
     ...(hulls === undefined ? {} : { hulls }),
+    ...(debris === undefined ? {} : { debris }),
   };
 }
 

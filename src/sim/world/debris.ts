@@ -104,12 +104,12 @@ import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { Entity } from "./entity.js";
-import { LAUNCH_DELAY_TICKS } from "./departure.js";
 import { MAX_ENTITIES } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import {
   COMMODITY_KEY_PATTERN,
+  LAUNCH_DELAY_TICKS,
   MAX_COMMODITY_KEY_LENGTH,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_VELOCITY,
@@ -940,10 +940,10 @@ export function debrisMassOf(
  * 2026-11-28-npc-docking-corridor-side-effects), in Oolite's model axes: a
  * cube whose half-extent is the compiled collision radius of the model whose
  * key is the entity's spec key. Oolite reads the model's own bounding box
- * (`[ship boundingBox]`, `DockEntity.m:625`); the debris records carry only
+ * (`[ship boundingBox]`, `DockEntity.m:628`); the debris records carry only
  * the radius, the half-diagonal bound of that box, so the cube contains the
  * model's box and the piece's lane test is the C's with a box at most that
- * much larger (a FIDELITY row owed at the phase gate). Undefined for a wreck,
+ * much larger (the divergence row FIDELITY E-221). Undefined for a wreck,
  * an unknown key or a model that is not an object; a radius the corridor
  * cannot use (not finite, not positive) yields a box the corridor refuses.
  */

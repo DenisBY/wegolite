@@ -44,6 +44,7 @@ import {
   shipIsInDockingCorridor,
   wegoliteShipBox,
 } from "../../../src/sim/dock/corridor.js";
+import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { portFrame } from "../../../src/sim/dock/port-frame.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightMode, FlightState } from "../../../src/sim/flight/state.js";
@@ -57,7 +58,9 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
+import type { DebrisModel } from "../../../src/sim/world/debris.js";
 import {
   dockingCorridorIsEmpty,
   dockingPortOf,
@@ -88,8 +91,15 @@ import {
   laveDockGeometry,
   placeShipInPortFrame,
 } from "../../helpers/dock-pose.js";
+import {
+  FIXTURE_PLATE,
+  FIXTURE_POD,
+  FIXTURE_WRECKS,
+  debrisFixture,
+} from "../../helpers/debris-fixture.js";
 import { dockingFacts, npcHullBoxes } from "../../helpers/docking-port.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { listFilesUnder, withoutComments } from "../../guards/source-scan.js";
 
 const { layout } = laveFixture();
@@ -476,6 +486,117 @@ describe("dockingCorridorIsEmpty", () => {
     expect(heavyEmpty).toBe(false);
   });
 
+  // Oolite weighs every `isShip` entity over 1000 kg (`DockEntity.m:931`), and
+  // wreckage, pods and plates are ShipEntities: a wreck of a heavy victim holds
+  // the launch, while a pod (993.37 kg) or a plate (273.44 kg) never does.
+  it("should be blocked by a wreck over 1000 kg in the cone, but not by a pod or a plate there", () => {
+    // Arrange
+    const [wreckModel] = FIXTURE_WRECKS;
+    if (wreckModel === undefined) throw new Error("no wreck model");
+    const withWreck = createWorld(23_18);
+    spawnDebrisAt(withWreck, "wreckage", wreckModel, offAxis(1000, 0));
+    const withPodAndPlate = createWorld(23_18);
+    spawnDebrisAt(withPodAndPlate, "cargo", FIXTURE_POD, offAxis(1000, 0));
+    spawnDebrisAt(withPodAndPlate, "cargo", FIXTURE_PLATE, offAxis(900, 0));
+
+    // Act
+    const wreckEmpty = dockingCorridorIsEmpty(
+      withWreck,
+      lavePortWithDebris(),
+      dockedPlayer(),
+      500,
+    );
+    const podEmpty = dockingCorridorIsEmpty(
+      withPodAndPlate,
+      lavePortWithDebris(),
+      dockedPlayer(),
+      500,
+    );
+
+    // Assert
+    expect(wreckEmpty).toBe(false);
+    expect(withWreck.station.launchBlockedUntil).toBe(500 + 240);
+    expect(podEmpty).toBe(true);
+    expect(Object.hasOwn(withPodAndPlate.station, "launchBlockedUntil")).toBe(
+      false,
+    );
+  });
+
+  it("should weigh a wreck by its scaled mass: not blocked at 990 kg, blocked at 1010 kg", () => {
+    // Arrange: a wreck's mass scales with the cube of its radius over the
+    // model's (`rescaleBy:`, `Universe.m:5505`), so a small victim's wreck
+    // weighs under 1000 kg.
+    const [wreckModel] = FIXTURE_WRECKS;
+    if (wreckModel === undefined) throw new Error("no wreck model");
+    const light = createWorld(23_18);
+    spawnDebrisAt(light, "wreckage", wreckModel, offAxis(1000, 0), 990);
+    const heavy = createWorld(23_18);
+    spawnDebrisAt(heavy, "wreckage", wreckModel, offAxis(1000, 0), 1010);
+
+    // Act
+    const lightEmpty = dockingCorridorIsEmpty(
+      light,
+      lavePortWithDebris(),
+      dockedPlayer(),
+      0,
+    );
+    const heavyEmpty = dockingCorridorIsEmpty(
+      heavy,
+      lavePortWithDebris(),
+      dockedPlayer(),
+      0,
+    );
+
+    // Assert
+    expect(lightEmpty).toBe(true);
+    expect(heavyEmpty).toBe(false);
+  });
+
+  it("should not be blocked by a heavy wreck outside the launch cone or beyond 2 km of the port", () => {
+    // Arrange
+    const [wreckModel] = FIXTURE_WRECKS;
+    if (wreckModel === undefined) throw new Error("no wreck model");
+    const world = createWorld(23_18);
+    spawnDebrisAt(world, "wreckage", wreckModel, offAxis(1000, degrees(32)));
+    spawnDebrisAt(world, "wreckage", wreckModel, offAxis(2001, 0));
+
+    // Act
+    const empty = dockingCorridorIsEmpty(
+      world,
+      lavePortWithDebris(),
+      dockedPlayer(),
+      0,
+    );
+
+    // Assert
+    expect(empty).toBe(true);
+  });
+
+  it("should weigh wrecks with the debris content the step facts carry", () => {
+    // Arrange: the port the world step builds from `npcStepFactsFor`, with
+    // the app's debris content in the combat options.
+    const [wreckModel] = FIXTURE_WRECKS;
+    if (wreckModel === undefined) throw new Error("no wreck model");
+    const world = createWorld(23_18);
+    spawnDebrisAt(world, "wreckage", wreckModel, offAxis(1000, 0));
+    const facts = npcStepFactsFor(
+      {
+        dock: laveDockGeometry(),
+        npcFlight: realNpcFlightTable(),
+        combat: { mounts: DEFAULT_LASER_MOUNTS, debris: debrisFixture() },
+      },
+      undefined,
+    );
+    const port = dockingPortOf(layout, 0, facts);
+    if (port === undefined) throw new Error("the step facts build no port");
+
+    // Act
+    const empty = dockingCorridorIsEmpty(world, port, dockedPlayer(), 0);
+
+    // Assert
+    expect(empty).toBe(false);
+  });
+
   it("should be blocked by the player in flight in the cone but not by a docked player", () => {
     // Arrange
     const world = createWorld(23_18);
@@ -841,6 +962,50 @@ function lavePort(stationAngle: number): DockingPort {
   const port = dockingPortOf(layout, stationAngle, dockingFacts());
   if (port === undefined) throw new Error("the Lave port facts are incomplete");
   return port;
+}
+
+/** The Lave port at station angle 0 with the sim tests' debris content. */
+function lavePortWithDebris(): DockingPort {
+  const port = dockingPortOf(layout, 0, {
+    ...dockingFacts(),
+    debris: debrisFixture(),
+  });
+  if (port === undefined) throw new Error("the Lave port facts are incomplete");
+  return port;
+}
+
+/**
+ * A debris piece of `model` at `position`: at the model's own radius, or
+ * scaled so that its mass is `massKg` (the mass goes with the cube of the
+ * radius, `Universe.m:5505`).
+ */
+function spawnDebrisAt(
+  world: World,
+  kind: "cargo" | "wreckage",
+  model: DebrisModel,
+  position: Vec3,
+  massKg?: number,
+): Entity {
+  const radius =
+    massKg === undefined
+      ? model.radius
+      : model.radius * Math.cbrt(massKg / model.mass);
+  const result = spawnEntity(
+    world,
+    {
+      kind,
+      specKey: model.key,
+      scanClass: kind === "cargo" ? "CLASS_CARGO" : "CLASS_NO_DRAW",
+      position,
+      orientation: { w: 1, x: 0, y: 0, z: 0 },
+      radius,
+      speed: 0,
+      ai: null,
+    },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity;
 }
 
 function traderInit(): SpawnInit {

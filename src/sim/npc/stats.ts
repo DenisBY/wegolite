@@ -22,7 +22,7 @@ import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
 import type { DockGeometry } from "../dock/geometry.js";
 import type { Vec3 } from "../math.js";
-import type { PodMarketEntry } from "../world/debris.js";
+import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
 import type { Neighbourhood, NeighbourSystem } from "../world/neighbourhood.js";
@@ -352,7 +352,9 @@ export interface PlayerThreatFacts {
  * (`dock`, `StepOptions.dock`) and the NPC hulls' compiled bounding boxes
  * (`hulls`, `CombatOptions.debris.hulls`, Oolite model axes). Both are static
  * content loaded with the NPC traffic; without either the stand-in answers
- * no docking request and captures no ship.
+ * no docking request and captures no ship. The launch occupancy test also
+ * reads the debris models (`debris`, `CombatOptions.debris`) to weigh the
+ * wrecks, pods and plates near the port as Oolite does.
  */
 export interface NpcStepFacts {
   /** One row per ship kind, from `flightTableFrom`. */
@@ -397,6 +399,13 @@ export interface NpcStepFacts {
       readonly boundingBox: { readonly min: Vec3; readonly max: Vec3 };
     }
   >;
+  /**
+   * The compiled debris content (`CombatOptions.debris`): the pod, plate and
+   * wreck models whose masses the launch occupancy test weighs
+   * (`dockingCorridorIsEmpty`, plan 23-18). Absent with traffic off or before
+   * the content has loaded; then no debris piece is weighed.
+   */
+  readonly debris?: DebrisContent;
 }
 
 /**
