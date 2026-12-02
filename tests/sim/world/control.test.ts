@@ -100,6 +100,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   requestDockingInstructions: true,
   exitSystem: true,
   notifyGroupOfWormhole: true,
+  enterWormhole: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {

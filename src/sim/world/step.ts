@@ -201,7 +201,7 @@ export function stepWorld(
   // once. A ship holding docking instructions that this tick's update carried
   // 90 % into the slot leaves through `retireShip`; the commit below emits its
   // `entityRemoved`.
-  stepDepartures(world, port, {
+  stepDepartures(world, exit, port, {
     tick,
     think: (entity) => {
       thinkNow(world, registry, entity, tick, getView, events, port, exit);

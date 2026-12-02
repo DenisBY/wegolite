@@ -55,7 +55,11 @@ import {
   ROLE_PATTERN,
 } from "./limits.js";
 import type { DockingInstructions, ShipControl } from "./control.js";
-import { dockingInstructionsFor, exitSystemFor } from "./departure.js";
+import {
+  dockingInstructionsFor,
+  enterWormholeFor,
+  exitSystemFor,
+} from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
 import { offerEscort, postDistress, postHelpRequest } from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
@@ -520,6 +524,11 @@ export function createShipControl(
       // `wormholeEntireGroup` after a successful exit: the actor has left and
       // `exitSystemFor` already gave its group and escorts their wormholes.
       void id;
+    },
+    enterWormhole(id: EntityId): void {
+      if (actor(id) === undefined || exit === undefined) return;
+      // The stand-in checks the held wormhole, its collapse and the reach.
+      enterWormholeFor(world, exit, id, tick);
     },
   };
 }

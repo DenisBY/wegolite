@@ -82,6 +82,7 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     },
     notifyGroupOfWormhole: (...args) =>
       calls.push(["notifyGroupOfWormhole", ...args]),
+    enterWormhole: (...args) => calls.push(["enterWormhole", ...args]),
   };
   return { ctl, calls };
 }

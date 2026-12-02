@@ -467,8 +467,9 @@ describe("the followers' virtual wormhole (D-02)", () => {
     escort.nav.targetId = enemy.id;
     addDefenseTarget(aiOf(escort), enemy.id, () => true);
     setPrimaryAggressor(aiOf(escort), enemy.id);
-    let seen: { target: number; marker: number; earlier: string[] } | null =
-      null;
+    const seen: {
+      at: { target: number; marker: number; earlier: string[] } | null;
+    } = { at: null };
     const deliveredBefore: string[] = [];
 
     // Act
@@ -479,8 +480,8 @@ describe("the followers' virtual wormhole (D-02)", () => {
         handlers: {
           [escort.id]: (ctx, event) => {
             deliveredBefore.push(event.name);
-            if (event.name === "wormholeSuggested" && seen === null) {
-              seen = {
+            if (event.name === "wormholeSuggested" && seen.at === null) {
+              seen.at = {
                 target: escort.nav.targetId,
                 marker: wormholeTargetUntil(ctx.ai),
                 earlier: deliveredBefore.slice(0, -1),
@@ -493,8 +494,8 @@ describe("the followers' virtual wormhole (D-02)", () => {
 
     // Assert
     const hole = viewOf(scene).wormhole(leader.id) ?? fail();
-    expect(seen).not.toBeNull();
-    const at = seen ?? fail();
+    expect(seen.at).not.toBeNull();
+    const at = seen.at ?? fail();
     expect(at.target).toBe(NO_ENTITY);
     expect(at.earlier).toEqual([]);
     expect(at.marker / 120).toBeGreaterThan(hole.expiryTime);
@@ -674,11 +675,11 @@ describe("the followers' virtual wormhole (D-02)", () => {
   });
 
   it("should give a follower that resumes from a collision avoidance its saved ship target and no marker (R5-M2)", () => {
-    // Arrange: the escort avoids a collision with a saved ship target when
-    // its leader jumps
+    // Arrange: a group member (no escort, so no formation refresh) avoids a
+    // collision with a saved ship target when its leader jumps
     const scene = followScene();
-    const { leader, escorts } = scene;
-    const escort = escorts[0] ?? fail();
+    const { leader } = scene;
+    const escort = groupMember(scene);
     const enemy = ship(scene.world, {
       specKey: "test-ship",
       position: vec(4_000, 50_000, 4_000),
@@ -690,6 +691,7 @@ describe("the followers' virtual wormhole (D-02)", () => {
       { handlers: { [escort.id]: () => undefined } },
     );
     expect(wormholeTargetUntil(aiOf(escort))).toBeGreaterThan(1);
+    expect(escort.steer.saved).not.toBeNull();
 
     // Act: the avoidance ends at the next update
     escort.nav.desiredRange = 0;
@@ -703,8 +705,8 @@ describe("the followers' virtual wormhole (D-02)", () => {
   it("should keep the marker of a follower whose resumed condition holds no target (R5-M2)", () => {
     // Arrange
     const scene = followScene();
-    const { leader, escorts } = scene;
-    const escort = escorts[0] ?? fail();
+    const { leader } = scene;
+    const escort = groupMember(scene);
     avoiding(escort, NO_ENTITY);
     runTick(
       scene,
@@ -849,6 +851,15 @@ function viewOf(scene: JumpScene): WorldView {
     undefined,
     scene.facts,
   );
+}
+
+/** A member of the leader's group that is no escort, 5 km out. */
+function groupMember(scene: FollowScene): Entity {
+  return ship(scene.world, {
+    specKey: "adder",
+    groupId: scene.leader.id,
+    position: vec(HERE.x, HERE.y, HERE.z + 5_000),
+  });
 }
 
 /** Make `ship0` avoid a collision with its saved condition holding `target`. */

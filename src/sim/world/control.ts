@@ -232,4 +232,16 @@ export interface ShipControl {
    * and escorts their wormholes.
    */
   notifyGroupOfWormhole(id: EntityId): void;
+  /**
+   * Enter the wormhole the actor holds from where it is (the native
+   * `enterWormhole:`, `ShipEntity.m:11730-11760`, into `suckInShip:`,
+   * `WormholeEntity.m:239-308`; plan 23-19, D-02): the actor leaves as
+   * jumped when it can fly into the wormhole at its top speed before the
+   * wormhole collapses, and nothing happens otherwise. A follower that flies
+   * into its wormhole is sucked in by the world step without this call (the
+   * collision of `manageCollisions`, `ShipEntity.m:11010-11015`). A call by
+   * anyone but the live actor, for an actor holding no wormhole, or on a
+   * control built without the step's exit facts does nothing.
+   */
+  enterWormhole(id: EntityId): void;
 }

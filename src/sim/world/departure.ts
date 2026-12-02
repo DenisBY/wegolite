@@ -66,15 +66,17 @@
 
 import {
   dockInstruction,
+  heldWormhole,
   isPriorityBuilt,
   launchEndTick,
   setDockInstruction,
+  setHeldWormhole,
   setLaunchEndTick,
   setWormholeTargetUntil,
   wormholeTargetUntil,
 } from "../ai/priority/state.js";
-import type { DockInstruction } from "../ai/priority/state.js";
-import { MAX_AI_TICK, wakeTickAfter } from "../ai/time.js";
+import type { DockInstruction, HeldWormhole } from "../ai/priority/state.js";
+import { MAX_AI_TICK, TICKS_PER_SECOND, wakeTickAfter } from "../ai/time.js";
 import type { AiComponent } from "../ai/types.js";
 import { PLAYER_MASS_KG } from "../combat/constants.js";
 import {
@@ -105,10 +107,10 @@ import {
   vec,
 } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { SCANNER_MAX_RANGE } from "../npc/constants.js";
+import { INJECTOR_SPEED_FACTOR, SCANNER_MAX_RANGE } from "../npc/constants.js";
 import type { DockingSteer } from "../npc/dispatch.js";
 import type { FlightState } from "../flight/state.js";
-import { applyAttitude, applyThrust } from "../npc/flight.js";
+import { applyAttitude, applyThrust, canBurn } from "../npc/flight.js";
 import { massFor, statsFor } from "../npc/stats.js";
 import type { NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
@@ -613,10 +615,25 @@ export interface LaunchEndHooks {
  */
 export function stepDepartures(
   world: World,
+  exit: ExitFacts,
   port: DockingPort | undefined,
   hooks: LaunchEndHooks,
 ): void {
   endLaunches(world, hooks);
+  captureDockingShips(world, port, hooks);
+  // The followers' wormholes (plan 23-19, D-02): a ship sucked in with more
+  // than one escort wormholes them, and their suggestions are delivered now.
+  const watermark = world.aiQueue.length;
+  stepWormholes(world, exit, hooks.tick);
+  if (world.aiQueue.length > watermark) hooks.drain(watermark);
+}
+
+/** The pull-in pass of `stepDepartures`; nothing without the step's port facts. */
+function captureDockingShips(
+  world: World,
+  port: DockingPort | undefined,
+  hooks: LaunchEndHooks,
+): void {
   if (port === undefined) return;
   const live = world.store.live;
   const n = live.length;
@@ -1180,11 +1197,265 @@ export function exitSystemFor(
 
   // `fuel -= 10 * dist` (`:2454`): `dist` a float, the sum a float, stored
   // back into the uint16 tenths.
-  const dist = Math.fround(view.distanceToSystem(target));
+  const distance = view.distanceToSystem(target);
+  const dist = Math.fround(distance);
   entity.fuel = Math.max(
     0,
     Math.trunc(Math.fround(entity.fuel - Math.fround(10 * dist))),
   );
+
+  // create wormhole (`:2456-2458`, `initWormholeTo:fromShip:`,
+  // `WormholeEntity.m:146-183`), with the ship's own mass already sucked in
+  // (`suckInShip:`, `:286-287`): at its position, expiring after its mass
+  // has shrunk away at 4000 kg/s, never after the far end opens.
+  const now = tick / TICKS_PER_SECOND;
+  const travel = Math.max(distance, MIN_WORMHOLE_DISTANCE) ** 2 * 3600;
+  const expiry = Math.min(
+    now +
+      (WORMHOLE_BASE_MASS + massFor(exit.npc, entity.specKey)) /
+        WORMHOLE_SHRINK_RATE,
+    now + travel - 1,
+  );
+  const hole: HeldWormhole = {
+    ref: id,
+    destination: target,
+    expiry,
+    position: { ...entity.position },
+  };
+  // `enterWormhole:replacing:` (`ShipEntity.m:11735-11760`) wormholes the
+  // escorts before the ship is sucked in when it has more than one; then
+  // `notifyGroupOfWormhole` (`wormholeEntireGroup`, `ShipEntityAI.m:635-639`)
+  // wormholes the group, and the escorts when there is exactly one (the escort
+  // group is dropped after the first pass, `:628-631`).
+  const escorts = escortIdsOf(world, id);
+  if (escorts.length > 1) suggestWormhole(world, escorts, hole);
   retireShip(world, id, "jumped");
+  suggestWormhole(world, groupIdsOf(world, entity.groupId), hole);
+  if (escorts.length === 1) suggestWormhole(world, escorts, hole);
   return true;
+}
+
+/** `witch_mass = 200000.0`, every wormhole's minimum mass (`WormholeEntity.m:166`). */
+export const WORMHOLE_BASE_MASS = 200_000;
+
+/** `WORMHOLE_SHRINK_RATE` (`WormholeEntity.h:34`), kg/s. */
+export const WORMHOLE_SHRINK_RATE = 4000;
+
+/** `distance = fmax(distance, 0.1)` (`WormholeEntity.m:165`), LY. */
+const MIN_WORMHOLE_DISTANCE = 0.1;
+
+/**
+ * The first tick at which a wormhole expiring at `expiry` clock seconds has
+ * collapsed (`now > expiry_time`, `WormholeEntity.m:254`, `:617`): the
+ * smallest tick `T` with `T / 120 > expiry`, held to `MAX_AI_TICK`. The
+ * held-wormhole marker is valid before it.
+ */
+function collapseTick(expiry: number): number {
+  if (!(expiry < MAX_AI_TICK / TICKS_PER_SECOND)) return MAX_AI_TICK;
+  let t = Math.max(0, Math.floor(expiry * TICKS_PER_SECOND));
+  while (t > 0 && (t - 1) / TICKS_PER_SECOND > expiry) t -= 1;
+  while (t / TICKS_PER_SECOND <= expiry) t += 1;
+  return Math.min(t, MAX_AI_TICK);
+}
+
+/**
+ * The wormhole's `collision_radius` at clock second `now`
+ * (`0.5 x PI x witch_mass^(1/3)`, `WormholeEntity.m:169`, `:611`), a float:
+ * its mass is what has not yet shrunk away by its expiry.
+ */
+function wormholeRadius(hole: HeldWormhole, now: number): number {
+  const witchMass = Math.max(0, WORMHOLE_SHRINK_RATE * (hole.expiry - now));
+  return Math.fround(0.5 * Math.PI * Math.pow(witchMass, 1 / 3));
+}
+
+/**
+ * The live escorts of `id` as `escortEnumerator` walks them: the ships it
+ * owns (`ownerId`), by escort slot, ties by ascending id
+ * (`WorldView.escortsOf`'s order).
+ */
+function escortIdsOf(world: World, id: EntityId): EntityId[] {
+  const escorts = world.store.live.filter(
+    (ship) =>
+      !ship.dead &&
+      ship.kind === "ship" &&
+      ship.id !== id &&
+      ship.ownerId === id,
+  );
+  escorts.sort(
+    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
+  );
+  return escorts.map((ship) => ship.id);
+}
+
+/**
+ * The live members of the group `groupId` in the order they joined
+ * (ascending id, `WorldView.groupMembers`'s order); none without a group
+ * record.
+ */
+function groupIdsOf(world: World, groupId: EntityId): EntityId[] {
+  if (groupId === NO_ENTITY) return [];
+  if (!world.groups.some((group) => group.id === groupId)) return [];
+  return world.store.live
+    .filter((ship) => !ship.dead && ship.groupId === groupId)
+    .map((ship) => ship.id);
+}
+
+/**
+ * Wormhole each live ship of `ids` (`wormholeEscorts` and `wormholeGroup`,
+ * `ShipEntityAI.m:607-633`, `:1422-1435`): `[ship addTarget:whole]`, then
+ * `wormholeSuggested` with the wormhole.
+ *
+ * `addTarget:` makes the wormhole the ship's one primary target
+ * (`ShipEntity.m:8658-8666`): the ship target is cleared with no
+ * `noteLostTarget` (its defense targets and aggressor untouched), the tracking
+ * curve restarts, and the held-wormhole marker takes the wormhole's collapse
+ * tick (plan 23-08's `setWormholeTargetUntil`; round-3 R3-M4), so the
+ * follower's own clear at `oolite-priorityai.js:5654` posts the target-less
+ * `shipTargetLost` (plan 23-35). `addTarget:` also posts
+ * `shipTargetAcquired(whole)` (`:8669-8670`); it is not posted here, because
+ * no priority-AI handler and neither role AI in the reach listens for it.
+ * The ship holds its copy of the wormhole in the engine side of its AI
+ * (`setHeldWormhole`), where the world step checks its entry and collapse
+ * and `WorldView.wormhole` reads it. Both writes are no-ops on a component
+ * that is not priority-built. The ship that opened the wormhole has left
+ * and is skipped (Oolite's own `wormholeSuggested` reaches a removed ship).
+ */
+function suggestWormhole(
+  world: World,
+  ids: readonly EntityId[],
+  hole: HeldWormhole,
+): void {
+  for (const id of ids) {
+    const ship = world.store.get(id);
+    if (ship === undefined || ship.dead || ship.kind !== "ship") continue;
+    ship.nav.targetId = NO_ENTITY;
+    ship.steer.trackingCount = 0;
+    const ai = ship.ai;
+    if (ai !== null) {
+      setWormholeTargetUntil(ai, collapseTick(hole.expiry));
+      setHeldWormhole(ai, hole);
+    }
+    postAiEvent(world, { to: id, name: "wormholeSuggested", a: hole.ref });
+  }
+}
+
+/**
+ * `suckInShip:` (`WormholeEntity.m:239-308`) for `entity`, which reaches its
+ * held wormhole at clock second `arrival` (`now` itself when it touches it):
+ * first its own escorts when it has more than one (`enterWormhole:replacing:`,
+ * `ShipEntity.m:11750-11753`), then the wormhole takes its mass
+ * (`witch_mass += mass`, `expiry_time = now + witch_mass / 4000`,
+ * `:286-287`, with `now` the arrival) and it leaves through
+ * `retireShip(id, "jumped")`. Every other ship holding the wormhole has its
+ * copy extended, and its marker when it holds one, so the shared wormhole
+ * stays one wormhole. Its `shipWillEnterWormhole` (`:298`) goes to a ship
+ * that has left and is not posted.
+ */
+function suckIn(
+  world: World,
+  exit: ExitFacts,
+  entity: Entity,
+  hole: HeldWormhole,
+  now: number,
+  arrival: number,
+): void {
+  const escorts = escortIdsOf(world, entity.id);
+  if (escorts.length > 1) suggestWormhole(world, escorts, hole);
+  const witchMass =
+    WORMHOLE_SHRINK_RATE * (hole.expiry - now) +
+    massFor(exit.npc, entity.specKey);
+  const expiry = arrival + witchMass / WORMHOLE_SHRINK_RATE;
+  retireShip(world, entity.id, "jumped");
+  for (const ship of world.store.live) {
+    if (ship.dead || ship.ai === null) continue;
+    const held = heldWormhole(ship.ai);
+    if (held === null || held.ref !== hole.ref) continue;
+    setHeldWormhole(ship.ai, { ...held, expiry });
+    if (wormholeTargetUntil(ship.ai) !== 0) {
+      setWormholeTargetUntil(ship.ai, collapseTick(expiry));
+    }
+  }
+}
+
+/** Whether `entity` touches `hole` at clock second `now`: the two spheres overlap. */
+function touchesWormhole(
+  entity: Entity,
+  hole: HeldWormhole,
+  now: number,
+): boolean {
+  const reach = entity.radius + wormholeRadius(hole, now);
+  const delta = sub(entity.position, hole.position);
+  return dot(delta, delta) < reach * reach;
+}
+
+/**
+ * Enter the held wormhole from where the ship is (the native
+ * `enterWormhole:`, `ShipEntity.m:11730-11760`, into `suckInShip:`,
+ * `WormholeEntity.m:239-277`): refused once it has collapsed, or when the
+ * ship cannot reach it before it collapses, flying the gap between the two
+ * spheres at its top speed (times the injector factor when it can burn; at
+ * least 0.1 m/s); otherwise the ship is sucked in at once. Oolite also caps
+ * an escort's speed at its group leader's (`:265-272`); the leader that
+ * opened the wormhole has left the world, so that cap is not applied (the
+ * jump FIDELITY row). Nothing for a ship holding no wormhole, or a dead one.
+ */
+export function enterWormholeFor(
+  world: World,
+  exit: ExitFacts,
+  id: EntityId,
+  tick: number,
+): void {
+  const entity = world.store.get(id);
+  if (entity === undefined || entity.dead || entity.kind !== "ship") return;
+  const ai = entity.ai;
+  if (ai === null || !isTick(tick)) return;
+  const hole = heldWormhole(ai);
+  if (hole === null) return;
+  const now = tick / TICKS_PER_SECOND;
+  if (now > hole.expiry) return;
+  const delta = sub(hole.position, entity.position);
+  const gap = Math.fround(
+    Math.fround(Math.sqrt(dot(delta, delta))) -
+      (entity.radius + wormholeRadius(hole, now)),
+  );
+  let arrival = now;
+  if (gap > 0) {
+    const factor = canBurn(entity) ? INJECTOR_SPEED_FACTOR : 1;
+    let speed = Math.fround(
+      statsFor(exit.npc?.flight, entity.specKey).maxFlightSpeed * factor,
+    );
+    if (speed <= 0) speed = Math.fround(0.1);
+    arrival += gap / speed;
+    if (arrival > hole.expiry) return;
+  }
+  suckIn(world, exit, entity, hole, now, arrival);
+}
+
+/**
+ * The followers' wormholes of one tick (D-02): every live ship holding a
+ * virtual wormhole forgets it once it has collapsed (`now > expiry`), and
+ * otherwise is sucked in when it touches it (the collision of
+ * `manageCollisions`, `ShipEntity.m:11010-11015`, into
+ * `enterWormhole:replacing:NO`). Ascending id over a length snapshot; a
+ * ship sucked in earlier in the pass extends the wormhole for later ones.
+ */
+function stepWormholes(world: World, exit: ExitFacts, tick: number): void {
+  const now = tick / TICKS_PER_SECOND;
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    const ai = entity.ai;
+    if (ai === null) continue;
+    const hole = heldWormhole(ai);
+    if (hole === null) continue;
+    if (now > hole.expiry) {
+      setHeldWormhole(ai, null);
+      continue;
+    }
+    if (touchesWormhole(entity, hole, now)) {
+      suckIn(world, exit, entity, hole, now, now);
+    }
+  }
 }

@@ -333,6 +333,7 @@ function recordingControl(calls: Call[]): ShipControl {
       calls.push(["exitSystem", ...args]);
       return false;
     },
+    enterWormhole: (...args) => void calls.push(["enterWormhole", ...args]),
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
   };
