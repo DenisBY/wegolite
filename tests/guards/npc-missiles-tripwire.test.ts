@@ -357,25 +357,83 @@ interface FlownShip {
   readonly flown: boolean;
 }
 
+/** The equipment keys an AI would fire or counter a missile with. */
+const ARMED_KEYS = ["EQ_MISSILE", "EQ_ECM"] as const;
+
 /** (c) The flown ships whose record has missiles and whose view reports missile or ECM equipment. */
 function armedAiViolations(
-  _ships: readonly FlownShip[],
-  _missilesOf: (specKey: string) => number,
-  _view: Pick<WorldView, "equipment">,
+  ships: readonly FlownShip[],
+  missilesOf: (specKey: string) => number,
+  view: Pick<WorldView, "equipment">,
 ): readonly string[] {
-  return [];
+  const found: string[] = [];
+  for (const ship of ships) {
+    if (!ship.flown || !(missilesOf(ship.specKey) > 0)) continue;
+    for (const key of ARMED_KEYS) {
+      if (view.equipment(ship.id, key)) {
+        found.push(
+          `ship ${String(ship.id)} (${ship.specKey}, missiles ${String(missilesOf(ship.specKey))}) reports ${key}: ${AI_RULE}`,
+        );
+      }
+    }
+  }
+  return found;
 }
 
-/** (d) The view's answer for `EQ_MISSILE` and `EQ_ECM` is not the literal `false`. */
+/**
+ * (d) The view's answer for `EQ_MISSILE` and `EQ_ECM` is not the literal
+ * `false`: for each key, the first `return` after its `case` must return
+ * `false`; a key with no `case` is reported too (the rule cannot be read).
+ */
 function viewEquipmentViolations(
-  _files: readonly SourceFile[],
+  files: readonly SourceFile[],
 ): readonly string[] {
-  return [];
+  const view = files.find((file) => file.path === VIEW_MODULE);
+  if (view === undefined) return [`${VIEW_MODULE}: missing: ${AI_RULE}`];
+  const cleaned = withoutComments(view.source);
+  const found: string[] = [];
+  for (const key of ARMED_KEYS) {
+    const at = cleaned.search(new RegExp(`case\\s+["'\`]${key}["'\`]\\s*:`));
+    if (at < 0) {
+      found.push(`${VIEW_MODULE}: no case answers ${key}: ${AI_RULE}`);
+      continue;
+    }
+    const answer = /\breturn\s+([^;]*);/.exec(cleaned.slice(at));
+    if (answer?.[1]?.trim() !== "false") {
+      const line = cleaned.slice(0, at).split("\n").length;
+      found.push(
+        `${VIEW_MODULE}:${String(line)}: ${key} is answered "${answer?.[1]?.trim() ?? ""}", not false: ${AI_RULE}`,
+      );
+    }
+  }
+  return found;
+}
+
+/** A missile or ECM action: a fire or launch of one, or a control call naming one. */
+const ACTION_TOKENS = [
+  /\b(?:fire|launch)(?:Missiles?|ECM|Ecm)\b/,
+  /\bctl\s*\.\s*\w*(?:[Mm]issile|ECM|Ecm)\w*\s*\(/,
+];
+
+/** Whether the AI-action scan reads `path`: the AI modules and the ship control. */
+function inAiScope(path: string): boolean {
+  return path.startsWith(AI_PREFIX) || CONTROL_MODULES.includes(path);
 }
 
 /** (e) A missile or ECM action named in the AI or the ship control. */
-function aiActionViolations(_files: readonly SourceFile[]): readonly string[] {
-  return [];
+function aiActionViolations(files: readonly SourceFile[]): readonly string[] {
+  const found: string[] = [];
+  for (const { path, source } of files) {
+    if (!inAiScope(path)) continue;
+    withoutComments(source)
+      .split("\n")
+      .forEach((line, index) => {
+        if (ACTION_TOKENS.some((token) => token.test(line))) {
+          found.push(`${path}:${String(index + 1)}: ${AI_RULE}`);
+        }
+      });
+  }
+  return found;
 }
 
 describe("no NPC with missiles reaches an AI that could fire them (plan 23-24, AI-13)", () => {
