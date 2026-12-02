@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: 23
-current_phase_name: Priority AI, Traders and Pirates
-status: executing
-stopped_at: context exhaustion at 75% (2026-12-02)
-last_updated: "2026-12-02T03:19:20.886Z"
+current_phase: "23.1"
+current_phase_name: Pirates, Fire and the Switch-On
+status: planning
+stopped_at: Phase 23 complete, ready to plan Phase 23.1
+last_updated: "2026-12-02T21:24:54.643Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 23 execution started
-state_head: 2c990d71d12baca81e8a931a3182dac88b3357da
+last_activity_desc: Phase 23 complete, transitioned to Phase 23.1
+state_head: e331f9fc3627d036babdca2c248d61103d7de049
 progress:
   total_phases: 10
-  completed_phases: 4
-  total_plans: 108
-  completed_plans: 79
-  percent: 40
+  completed_phases: 5
+  total_plans: 110
+  completed_plans: 110
+  percent: 50
 ---
 
 # Project State
@@ -29,16 +29,16 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 
 ## Current Position
 
-Phase: 23 (Priority AI, Traders and Pirates) — EXECUTING
-Plan: 1 of 36
-Status: Executing Phase 23
-Last activity: 2026-12-02 — Phase 23 execution started
+Phase: 23.1 — Pirates, Fire and the Switch-On
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-02 — Phase 23 complete, transitioned to Phase 23.1
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 289
+- Total plans completed: 327
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -70,6 +70,7 @@ Last activity: 2026-12-02 — Phase 23 execution started
 | 22.1 | 13 | - | - |
 | 22.2 | 8 | - | - |
 | 22.3 | 16 | - | - |
+| 23 | 38 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -838,7 +839,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-02T03:19:19.498Z
-Stopped at: context exhaustion at 75% (2026-12-02)
+Stopped at: Phase 23 complete, ready to plan Phase 23.1
 Resume file: .planning/phases/23-priority-ai-traders-and-pirates/23-CONTEXT.md
 
 ## Operator Next Steps
