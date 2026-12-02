@@ -2,20 +2,24 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * One `onEvent` handler tripwire (Phase 17, D-12 and D-13.3).
+ * The `onEvent` handler tripwire (Phase 17, D-12 and D-13.3; raised to two by
+ * Phase 23 plan 23-05, D-13).
  *
- * Phase 15 criterion 1 has the kill path post `shipTargetLost` to every ship
- * whose target dies, and the one AI module with an `onEvent` handler today,
- * `flight-script`, takes it idempotently. Phase 17 adds no second handler: fire
- * reads its target from `nav`, and the gate and the behaviours refuse a dead or
- * missing target. A second module with an `onEvent` is the first time the
- * broadcast matters, because it could act on a `shipTargetLost` for a ship it
- * was never meant to track. Narrowing the kill-time notification needs the
- * owner's edit to Phase 15 criterion 1; that edit is not made here.
+ * Phase 15 criterion 1 had the kill path post `shipTargetLost` to every ship
+ * whose target died, so a holder could hear it twice (at kill time, then from
+ * its own steering) and only an idempotent handler was safe. Phase 23 D-13
+ * narrowed it to Oolite's rule, with the owner's edit to that criterion: the
+ * killer whose target was the victim hears it at kill time, every other holder
+ * that tracks its target once from its own steering
+ * (`src/sim/world/kill.ts`). That settled the todo, and the same commit gave
+ * the priority AI its `onEvent`: `flight-script` and `priority` are the two
+ * handlers.
  *
  * The check is a runtime count over `AI_REGISTRY`: how many registered modules
- * define `onEvent`. It fails above one. A legitimate second handler updates
- * `MAX_ON_EVENT_HANDLERS` in the same commit as the narrowing decision.
+ * define `onEvent`. It fails above two. A third handler (a combat, escort or
+ * trader module of its own) must first show that it gets each event the kill
+ * and retire paths post exactly as Oolite delivers it, then raise
+ * `MAX_ON_EVENT_HANDLERS` in the same commit.
  */
 
 import { describe, expect, it } from "vitest";
@@ -23,12 +27,12 @@ import { describe, expect, it } from "vitest";
 import { AI_REGISTRY } from "../../src/sim/ai/registry.js";
 
 const ON_EVENT_TODO =
-  ".planning/todos/pending/2026-11-18-narrow-kill-time-ship-target-lost.md";
+  ".planning/todos/completed/2026-11-18-narrow-kill-time-ship-target-lost.md";
 
-/** How many registry modules may define `onEvent`: `flight-script` only. */
-const MAX_ON_EVENT_HANDLERS = 1;
+/** How many registry modules may define `onEvent`: `flight-script` and `priority`. */
+const MAX_ON_EVENT_HANDLERS = 2;
 
-const ON_EVENT_RULE = `a second AI module defines onEvent: narrow the kill-time shipTargetLost first (D-12), which needs the owner edit to Phase 15 criterion 1, see ${ON_EVENT_TODO}`;
+const ON_EVENT_RULE = `a third AI module defines onEvent: the kill-time shipTargetLost is already narrowed to Oolite's rule (Phase 23 D-13, settled, see ${ON_EVENT_TODO}); check that the new handler gets the kill and retire events exactly as Oolite delivers them, then raise MAX_ON_EVENT_HANDLERS to 3 in the same commit`;
 
 /** A registry of modules: `think` is required so a module is never a weak type. */
 type OnEventRegistry = Readonly<
@@ -50,46 +54,59 @@ function onEventViolation(registry: OnEventRegistry): string | null {
     : null;
 }
 
-describe("only one AI module handles events", () => {
-  it("has at least one handler in AI_REGISTRY, so the bound is not vacuous", () => {
-    // Vacuity floor only: an emptied registry or a lost flight-script handler
-    // must not pass as "at most one". Adding an unrelated pilot is fine.
+describe("at most two AI modules handle events", () => {
+  it("has both handlers in AI_REGISTRY, so the bound is not vacuous", () => {
+    // Vacuity floor: an emptied registry or a lost handler must not pass as
+    // "at most two". Adding an unrelated pilot without onEvent is fine.
     expect(Object.keys(AI_REGISTRY).length).toBeGreaterThan(0);
     expect(
       onEventHandlerCount(AI_REGISTRY),
-      `no registered AI module defines onEvent, so the one-handler bound is vacuous: see ${ON_EVENT_TODO}`,
-    ).toBeGreaterThanOrEqual(1);
+      `fewer than two registered AI modules define onEvent, so the two-handler bound is vacuous: see ${ON_EVENT_TODO}`,
+    ).toBe(MAX_ON_EVENT_HANDLERS);
   });
 
   it("holds the bound on the real registry", () => {
     expect(onEventViolation(AI_REGISTRY), ON_EVENT_RULE).toBeNull();
   });
 
-  it("fails for a registry of two modules that define onEvent, naming the todo and the owner edit", () => {
+  it("passes a registry of two modules that define onEvent", () => {
     const registry = {
       first: { think: () => undefined, onEvent: () => undefined },
       second: { think: () => undefined, onEvent: () => undefined },
     };
 
+    expect(onEventHandlerCount(registry)).toBe(2);
+    expect(onEventViolation(registry)).toBeNull();
+  });
+
+  it("fails for a registry of three modules that define onEvent, naming the settled decision and the next threshold", () => {
+    const registry = {
+      first: { think: () => undefined, onEvent: () => undefined },
+      second: { think: () => undefined, onEvent: () => undefined },
+      third: { think: () => undefined, onEvent: () => undefined },
+    };
+
     const message = onEventViolation(registry);
 
-    expect(onEventHandlerCount(registry)).toBe(2);
+    expect(onEventHandlerCount(registry)).toBe(3);
     expect(message).not.toBeNull();
     expect(message).toContain(
-      ".planning/todos/pending/2026-11-18-narrow-kill-time-ship-target-lost.md",
+      ".planning/todos/completed/2026-11-18-narrow-kill-time-ship-target-lost.md",
     );
-    expect(message).toContain("owner edit to Phase 15 criterion 1");
+    expect(message).toContain("Phase 23 D-13, settled");
+    expect(message).toContain("raise MAX_ON_EVENT_HANDLERS to 3");
   });
 
   it("does not count a module without a function onEvent", () => {
     const registry = {
       first: { think: () => undefined, onEvent: () => undefined },
-      second: { think: () => undefined },
-      third: { think: () => undefined, onEvent: undefined },
-      fourth: { think: () => undefined, onEvent: "not a function" },
+      second: { think: () => undefined, onEvent: () => undefined },
+      third: { think: () => undefined },
+      fourth: { think: () => undefined, onEvent: undefined },
+      fifth: { think: () => undefined, onEvent: "not a function" },
     };
 
-    expect(onEventHandlerCount(registry)).toBe(1);
+    expect(onEventHandlerCount(registry)).toBe(2);
     expect(onEventViolation(registry)).toBeNull();
   });
 });
