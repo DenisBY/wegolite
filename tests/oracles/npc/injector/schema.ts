@@ -219,7 +219,7 @@ export const SiteCase = z.strictObject({
   oolite: z
     .array(z.string().regex(/^src\/Core\/Entities\/ShipEntity\.[mh]:\d+-\d+$/))
     .min(1),
-  /** True when the C writes a desired speed above `maxFlightSpeed` that only `canBurn` allows. */
+  /** True when `canBurn` changes the desired speed the C writes (the same case without injectors writes another). */
   injectorSpeed: z.boolean(),
   input: SiteCaseInput,
   expected: SiteCaseExpected,

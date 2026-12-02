@@ -623,13 +623,12 @@ export function siteCitationsOf(input: SiteCaseInput): string[] {
 
 function makeSiteCase(id: string, input: SiteCaseInput): SiteCase {
   const expected = deriveSiteExpected(input);
+  const plain = deriveSiteExpected({ ...input, hasFuelInjection: false });
   return {
     id: `site-${input.site}-${id}`,
     oolite: siteCitationsOf(input),
     injectorSpeed:
-      expected.kind === "exact" &&
-      siteCanBurn(input) &&
-      expected.desiredSpeed > input.maxFlightSpeed,
+      siteCanBurn(input) && expected.desiredSpeed !== plain.desiredSpeed,
     input,
     expected,
   };
