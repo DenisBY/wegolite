@@ -1,10 +1,10 @@
 ---
 phase: 23
-round: 3
-scope: "round 3: round-2 fix diff 83f796c6..96f6de3b (36 plans); rounds 1-2 kept below"
+round: 4
+scope: "round 4: round-3 fix diff 802b1497..830df758; rounds 1-3 kept below"
 reviewers: [fable, opus, sonnet]
 reviewed_at: 2026-12-01T23:30:00Z
-plans_reviewed_at: 96f6de3b
+plans_reviewed_at: 830df758
 models:
   fable: "fable (Claude Agent subagent)"
   opus: "opus (Claude Agent subagent)"
@@ -308,3 +308,61 @@ The full text of each report is in the session record. The consolidated list abo
 - 23-15: `comm` has three entries. 23-15 writes entries 0 and 1 only [sonnet].
 - 23-34: the citation path should be `src/Core/Entities/PlayerEntityScriptMethods.m` [sonnet].
 - Size: 23-11 and 23-07 are about 130k tokens each. Accept, or move small tasks out [sonnet].
+
+
+---
+
+# Cross-AI Plan Review — Phase 23 (round 4, narrow: the round-3 fix diff 802b1497..830df758)
+
+> Brief: `.review-diagnostics/20261202-round4/brief.md`. Verdicts:
+> - fable: **NON-BLOCKING** (0 HIGH, 0 MEDIUM, 6 LOW)
+> - opus: **NON-BLOCKING** (0 HIGH, 2 MEDIUM, 5 LOW)
+> - sonnet: **NON-BLOCKING** (0 HIGH, 1 MEDIUM, 5 LOW)
+>
+> R3-M1 to R3-M5 are resolved in executable plan text. The reviewers accept three things:
+> - the broader R3-M2 composition root (`makePriorityAi` plus `PRIORITY_TABLES` in `src/sim/ai/priority.ts`);
+> - escort-offer differences recorded in 23-33's escort-release row;
+> - the rejected 23-07 citation (`:2956` is `this.ship.target = station;` at the pin).
+
+## Round-4 consolidated findings (fixed before execution)
+
+### MEDIUM
+- **R4-M1 [sonnet; verified by the orchestrator against `eslint.config.js:237`] — the AI-zone lint allow-list rejects the composition root's imports.**
+  - `AI_ZONE_IMPORT_REGEX_DEPTH1` allows only `./<name>.js`, `./pilots/<name>.js`, `../math.js` and `../world/{ids,view,control}.js`. So `src/sim/ai/priority.ts` cannot import `./priority/<name>.js`, and `lint` fails from 23-08 onward.
+  - **Fix (23-08 Task 1):**
+    - Widen the depth-1 allow-list with `\./priority/[a-z0-9-]+`.
+    - Add positive and negative probes, and update the allow-list table in `tests/guards/ai-zone.test.ts`.
+    - Add `eslint.config.js` to the plan's files.
+    - Optionally, ban `../priority.js` in the depth-2 regex so that the composition-root rule becomes mechanical.
+- **R4-M2 [opus] — 23-22/23-11: the kill entry reaches only the standard set.**
+  - Oolite sets `handlers.shipKilledOther` inside `responsesAddStandard` (`oolite-priorityai.js:4888-4924`, `:4905`), and that function underlies nearly every behaviour's handler set.
+  - **Fix:**
+    - `handlers.ts`, which stays a leaf, exports a pure builder or a frozen list of the set ids composed with `responsesAddStandard`.
+    - The root spreads `STANDARD_KILL_ENTRY` into each of those sets.
+    - The import-order test asserts that every set containing `standard_shipBeingAttacked` also maps the kill entry.
+    - The D-17 surviving-killer case also uses a non-standard set, for example the docking set.
+- **R4-M3 [opus] — 23-07/23-03: the AI host must model Oolite's lazy escort group.**
+  - The host stub has `escortGroup: null` (`tools/ai-harness/host.ts:435`). In Oolite, `escortGroup` is created on first read with the leader as the first member, and `count` includes the leader (`ShipEntity.m:5991-5999`, `OOShipGroup.m:159-167`; precedent `populator-host.ts:594-600`). The R3-M5 recording and the `:2392` scan depend on this.
+  - **Fix:**
+    - State the model in 23-07 Task 2 (`ai-host.ts`).
+    - Add a host case without `OOLITE_SRC`: a lone ship's `escortGroup.ships` is `[ship]` and `count` is 1.
+
+### LOW
+- **23-08/23-11 [fable]:**
+  - Name the `PriorityTables` member `handlerSets`.
+  - 23-11 deletes `PRIORITY_HANDLER_SETS`, and the 23-05 cases still pass.
+  - Fix the stale "at most 8 ids" source string for `def`: it becomes `MAX_DEFENSE_TARGETS` (24).
+  - Fix the "empty table" wording [sonnet].
+- **23-11 [opus, sonnet]:** name the liveness check that `ENGINE_EFFECTS` passes to `removeDefenseTarget`: `ctx.view.isValid` (`view.ts:96`). Every `def` writer uses that one rule.
+- **23-22 [fable]:** the import-order test also asserts no `undefined` anywhere in `PRIORITY_TABLES` (all four members, deep).
+- **23-18/23-21 [opus]:** "a test tree" means a module built with `makePriorityAi` over a test tree and start, in a test registry passed to `stepWorld`/`resolveShots`.
+- **23-19 [fable]:** add 23-35 to `depends_on`; the wave is unchanged.
+- **23-19/23-35 [opus]:** a ship target and the held-wormhole marker never coexist. The valid-target branch also clears the marker. Add a property test for it.
+- **23-35 [fable, opus]:** two adoption-branch edges, both out of reach in Phase 23. Reuse an existing group record with that id instead of inserting a new one. Clear the old record's leader when the offerer led it, or record both as out of reach.
+- **23-33 [fable, opus]:**
+  - Widen the row's Mechanic to "…and escort acceptance (`offerToEscort`)".
+  - Cite `src/sim/world/requests.ts`.
+  - Gate `5005-5011` as well.
+- **23-35/23-33 [sonnet]:** the refusal difference applies wherever an escort reads `owner`: `form_up`'s speed match and the escort destination in `update()` (`ShipEntity.m:5003`).
+- **23-19 [sonnet]:** add one sentence noting the omitted `shipTargetAcquired` (`ShipEntity.m:8658-8666`). No priority handler listens for it.
+- **23-11/23-22 [sonnet]:** the leaf-import gates match only `import { … } from`. Drop the brace requirement, or rely on the import-order test.
