@@ -22,7 +22,11 @@ import {
   configurationSetDestinationToWitchpoint,
   setWitchspaceRouteTo,
 } from "../../../../src/sim/ai/priority/configurations.js";
-import { readSlot } from "../../../../src/sim/ai/priority/state.js";
+import {
+  WS_DESTINATION_MINUS_ONE,
+  readSlot,
+  writeSlot,
+} from "../../../../src/sim/ai/priority/state.js";
 import type { AiContext } from "../../../../src/sim/ai/types.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
@@ -331,6 +335,54 @@ describe("the outbound witchspace choice (trader/not-profitable-jump, :4320-4364
     expect(destinationAfter(run)).toBeNull();
   });
 
+  /**
+   * Review finding F3: Oolite reads a preselected explicit -1 through
+   * `System.infoForSystem(galaxyNumber, -1)`, a system id whose chart
+   * coordinates are the origin (`OOSystemDescriptionManager.m:470-475`), not
+   * through `JS_ValueToInt32(null)` = system 0 as it reads null.
+   */
+  const preselectMinusOne = (
+    originLy: number,
+    systemZeroLy: number,
+  ): RecordedReplay<void> =>
+    replayRecorded(
+      fixture,
+      firstEval(fixture, SELECT),
+      (ctx) => {
+        writeSlot(ctx.ai.params, "ws", [-1, WS_DESTINATION_MINUS_ONE, 0]);
+        configurationSelectWitchspaceDestination(ctx);
+      },
+      {
+        wrapView: (view) => ({
+          ...view,
+          distanceToSystem: (id) =>
+            id === -1
+              ? originLy
+              : id === 0
+                ? systemZeroLy
+                : view.distanceToSystem(id),
+        }),
+      },
+    );
+
+  it("should keep an explicit -1 when the chart origin is within the fuel, without a draw", () => {
+    // Act: the origin 3 LY away, system 0 at 41.2 LY.
+    const run = preselectMinusOne(3, 41.2);
+
+    // Assert
+    expect(run.draws).toEqual([]);
+    expect(destinationAfter(run)).toBe(-1);
+  });
+
+  it("should measure an explicit -1 to the chart origin, not to system 0, and draw when the origin is out of reach", () => {
+    // Act: system 0 3 LY away, the origin at 30 LY.
+    const run = preselectMinusOne(30, 3);
+
+    // Assert: [12, 31] and 0.75 give 31, as for no preselection.
+    expect(run.draws).toEqual([0.75]);
+    expect(destinationAfter(run)).toBe(31);
+  });
+
   it("should clear the destination without a hyperspace motor or with no system in range", () => {
     // Arrange
     const at = evalsOf(fixture, SELECT)[1];
@@ -413,10 +465,10 @@ describe("setWitchspaceRouteTo (:1242-1280)", () => {
     expect(destinationAfter(routeTo(31, exact))).toBe(12);
   });
 
-  it("should store -1 for the current system and for a system without a route", () => {
-    // Act / Assert: system 0 (41.2 LY) has no route.
-    expect(destinationAfter(routeTo(7))).toBeNull();
-    expect(destinationAfter(routeTo(0))).toBeNull();
+  it("should store an explicit -1, not none, for the current system and for a system without a route", () => {
+    // Act / Assert: system 0 (41.2 LY) has no route (`:1250`, `:1266`).
+    expect(destinationAfter(routeTo(7))).toBe(-1);
+    expect(destinationAfter(routeTo(0))).toBe(-1);
   });
 
   it("should store none when the next system of the route is out of reach", () => {

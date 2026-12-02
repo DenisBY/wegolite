@@ -44,6 +44,8 @@ import {
   ltcacheEntry,
   readEntry,
   removeDefenseTarget,
+  witchspaceDestinationEntry,
+  witchspaceDestinationOf,
   writeEntry,
 } from "./state.js";
 
@@ -62,21 +64,27 @@ function fuelLy(ctx: AiContext): number {
 }
 
 /**
- * `getParameter("oolite_witchspaceDestination")`: the system id, -1 for
- * none. The `ws` slot stores Oolite's null and an explicit -1 alike as -1
- * (plan 23-14).
+ * `getParameter("oolite_witchspaceDestination")`: a system id, Oolite's
+ * explicit -1, or null (unset). The `ws` slot keeps the two apart (review
+ * finding F3, `witchspaceDestinationOf`).
  */
-function witchspaceDestination(ctx: AiContext): number {
-  return getParameter(ctx, "ws")?.[WS_DESTINATION] ?? -1;
+function witchspaceDestination(ctx: AiContext): number | null {
+  return witchspaceDestinationOf(
+    getParameter(ctx, "ws")?.[WS_DESTINATION] ?? -1,
+  );
 }
 
 /**
  * `setParameter("oolite_witchspaceDestination", dest)`: `dest` is a system
- * id, or -1 for Oolite's null and -1; the other `ws` entries are kept.
+ * id, Oolite's explicit -1 or null; the other `ws` entries are kept.
  */
-function setWitchspaceDestination(ctx: AiContext, dest: number): void {
+function setWitchspaceDestination(ctx: AiContext, dest: number | null): void {
   const ws = getParameter(ctx, "ws") ?? [-1, -1, 0];
-  setParameter(ctx, "ws", [ws[0] ?? -1, dest, ws[2] ?? 0]);
+  setParameter(ctx, "ws", [
+    ws[0] ?? -1,
+    witchspaceDestinationEntry(dest),
+    ws[2] ?? 0,
+  ]);
 }
 
 /**
@@ -113,11 +121,12 @@ function knownDistance(ctx: AiContext, id: number): number | undefined {
  * `setWitchspaceRouteTo(dest)` (`:1242-1280`):
  *
  * - no destination (null or negative): `configurationSelectWitchspaceDestination`;
- * - the current system: the destination is -1;
+ * - the current system: the destination is an explicit -1 (`:1250`);
  * - a system nearer than the fuel (strictly): that system, announced;
  * - else the next system of the route (`routeToSystem`, by jumps) when it is
- *   nearer than the fuel, announced; no route: -1; a next system out of
- *   reach: null (both stored as -1).
+ *   nearer than the fuel, announced; no route: an explicit -1 (`:1266`); a
+ *   next system out of reach: null (`:1276`). The `ws` slot keeps -1 and null
+ *   apart (review finding F3).
  */
 export function setWitchspaceRouteTo(
   ctx: AiContext,
@@ -151,7 +160,7 @@ export function setWitchspaceRouteTo(
     announceDestination(ctx, next);
     return;
   }
-  setWitchspaceDestination(ctx, -1);
+  setWitchspaceDestination(ctx, null);
 }
 
 /**
@@ -163,7 +172,11 @@ export function setWitchspaceRouteTo(
  *   `System.infoForSystem`, whose `JS_ValueToInt32` makes it system 0
  *   (`OOJSSystem.m:1155-1180`), and `null != system.ID` always holds; so an
  *   unset destination counts as preselected when system 0 is within the
- *   fuel, as it does in Oolite;
+ *   fuel, as it does in Oolite. An explicit -1 is a valid system id there
+ *   (`kOOMinimumSystemID`, `OOTypes.h:188`) whose coordinates are the chart
+ *   origin (`OOSystemDescriptionManager.m:470-475`), so it counts as
+ *   preselected when the origin is within the fuel (`view.distanceToSystem(-1)`;
+ *   review finding F3);
  * - else one draw (`:4336`) picks `possible[floor(u * n)]` of
  *   `systemsInRange(fuel)` in the view's order (Phase 22's
  *   `Neighbourhood.inRange`, ascending id), announced; none in range: no
@@ -171,14 +184,14 @@ export function setWitchspaceRouteTo(
  */
 export function configurationSelectWitchspaceDestination(ctx: AiContext): void {
   if (!ctx.view.hyperspaceMotor(ctx.self)) {
-    setWitchspaceDestination(ctx, -1);
+    setWitchspaceDestination(ctx, null);
     return;
   }
   const fuel = fuelLy(ctx);
   const preselected = witchspaceDestination(ctx);
-  const unset = preselected === -1;
-  const elsewhere = unset || preselected !== ctx.view.systemInfo()?.systemId;
-  const d = knownDistance(ctx, unset ? 0 : preselected);
+  const elsewhere = preselected !== ctx.view.systemInfo()?.systemId;
+  // `JS_ValueToInt32(null)` is system 0; -1 stays -1.
+  const d = knownDistance(ctx, preselected ?? 0);
   if (elsewhere && d !== undefined && d <= fuel) {
     // we've already got a destination
     return;
@@ -189,7 +202,7 @@ export function configurationSelectWitchspaceDestination(ctx: AiContext): void {
     setWitchspaceDestination(ctx, selected);
     announceDestination(ctx, selected);
   } else {
-    setWitchspaceDestination(ctx, -1);
+    setWitchspaceDestination(ctx, null);
   }
 }
 

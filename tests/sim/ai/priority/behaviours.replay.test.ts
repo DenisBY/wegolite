@@ -43,6 +43,7 @@ import {
   setLastCommHeard,
   setLastCommSent,
   setLtcacheEntry,
+  WS_DESTINATION_MINUS_ONE,
   writeEntry,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
@@ -340,6 +341,49 @@ describe("behaviourEnterWitchspace's engine calls (D-02, D-21)", () => {
       log.indexOf("exitSystem returned true"),
     );
     expect(park(run.ai)["oolite_witchspaceEntry"]).toBeNull();
+  });
+});
+
+describe("behaviourEnterWitchspace with an explicit -1 destination (review finding F3)", () => {
+  // Oolite's `destID == null` is false for -1 (`:3045`), so the trader takes
+  // the jump branch; `ship.exitSystem(-1)` then fails its argument check
+  // (`OOJSShip.m:3063-3067`) before any jump, and the entry time is kept.
+  const jumpAt = (): BehaviourEval => {
+    const jump = behaviourEvals(
+      "behaviourEnterWitchspace",
+      "trader/not-profitable-jump",
+    ).find((r) => r.at.entry.tick === 2462);
+    if (jump === undefined) throw new Error("no jump");
+    return jump;
+  };
+  const withDestination = (entry: number): Behaviour => {
+    return (ctx) => {
+      const ws = readSlot(ctx.ai.params, "ws") ?? [-1, -1, 0];
+      writeSlot(ctx.ai.params, "ws", [ws[0] ?? -1, entry, ws[2] ?? 0]);
+      behaviourNamed("behaviourEnterWitchspace")(ctx);
+    };
+  };
+
+  it("should take the jump branch and never jump for an explicit -1", () => {
+    // Act
+    const { run, log } = replayBehaviour(jumpAt(), {
+      fn: withDestination(WS_DESTINATION_MINUS_ONE),
+    });
+
+    // Assert
+    expect(readSlot(run.ai.params, "hs")).toBe("witchspaceJump");
+    expect(run.calls.map((c) => c.member)).not.toContain("exitSystem");
+    expect(log).not.toContain("notifyGroupOfWormhole");
+    expect(park(run.ai)["oolite_witchspaceEntry"]).not.toBeNull();
+  });
+
+  it("should look for wormholes, without the jump branch, for no destination", () => {
+    // Act
+    const { run } = replayBehaviour(jumpAt(), { fn: withDestination(-1) });
+
+    // Assert
+    expect(run.calls.map((c) => c.member)).not.toContain("exitSystem");
+    expect(readSlot(run.ai.params, "hs")).toBe("witchspaceTrackPlayer");
   });
 });
 

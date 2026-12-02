@@ -71,6 +71,7 @@ import {
   removeDefenseTarget,
   setCargoDemand,
   setLtcacheEntry,
+  witchspaceDestinationOf,
   writeEntry,
 } from "./state.js";
 
@@ -501,8 +502,12 @@ export function behaviourEnterWitchspace(ctx: AiContext): void {
       return;
     }
   }
-  const destination = witchspacePlan(ctx)[WS_DESTINATION];
-  if (destination < 0) {
+  // `destID == null` (`:3045`): an explicit -1 is not null and takes the
+  // jump branch (review finding F3).
+  const destination = witchspaceDestinationOf(
+    witchspacePlan(ctx)[WS_DESTINATION],
+  );
+  if (destination === null) {
     // look for wormholes out of here; no systems in range
     applyHandlers(ctx, "witchspaceTrackPlayer");
     return;
@@ -514,8 +519,11 @@ export function behaviourEnterWitchspace(ctx: AiContext): void {
     // wait for escorts to launch
     flyClear(ctx, clearOfStation(ctx, 15000, 12000, 300000));
   } else if (entry !== -1 && entry < ctx.view.tick) {
-    // this should work; if it doesn't, we'll get blocked
-    if (ctx.ctl.exitSystem(self, destination)) {
+    // this should work; if it doesn't, we'll get blocked. `exitSystem(-1)`
+    // fails its argument check before any jump (`OOJSShip.m:3063-3067`), so
+    // an explicit -1 never reaches the control (whose -1 is the argument-less
+    // random jump of `behaviourFleeCombat`).
+    if (destination !== -1 && ctx.ctl.exitSystem(self, destination)) {
       ctx.ctl.notifyGroupOfWormhole(self);
       forgetWitchspaceEntry(ctx);
     }
