@@ -52,6 +52,7 @@
  * `runContactCalls`) is documented where it is defined below.
  */
 
+import { launchEndTick } from "../ai/priority/state.js";
 import { shipIsInDockingCorridor, wegoliteShipBox } from "../dock/corridor.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
@@ -679,8 +680,10 @@ export function resolveCollisions(
   // is the dock geometry's, a ship's the conversion of its compiled bounding
   // box; a pod, a plate, a buoy, a ship with no compiled box and a stage with
   // no dock geometry have no exemption (a recorded divergence, todo
-  // 2026-11-28-npc-docking-corridor-side-effects). Never a launching body: the
-  // launching player is not a collider (A3), and an NPC is never launching.
+  // 2026-11-28-npc-docking-corridor-side-effects). A ship launching from the
+  // station (its AI holds a launch end, plan 23-18, D-04) is a launching body,
+  // Oolite's `STATUS_LAUNCHING` (`DockEntity.m:719`); the launching player is
+  // not a collider (A3).
   const dockGeometry = options.dock;
   const shipBoxOf = (
     c: Collider,
@@ -694,13 +697,14 @@ export function resolveCollisions(
     if (dockGeometry === undefined || layout === undefined) return false;
     const box = shipBoxOf(c);
     if (box === undefined) return false;
+    const ai = c.entity?.ai ?? null;
     return shipIsInDockingCorridor(
       layout,
       player.stationAngle,
       dockGeometry,
       poseOf(c),
       box,
-      false,
+      ai !== null && launchEndTick(ai) !== 0,
     );
   };
   const velocityOf = (c: Collider): Vec3 => {
