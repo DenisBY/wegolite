@@ -430,13 +430,17 @@ function numberOrNull(value: number): number | null {
   return value === -1 ? null : value;
 }
 
-/** The parameters, `__cache` and `__ltcache` entries of plans 23-12 and 23-14, decoded. */
+/** The parameters, `__cache` and `__ltcache` entries of plans 23-12, 23-14 and 23-16, decoded. */
 export function oolitePark(ai: AiComponent): OoliteState {
   const position = cachedPosition(ai);
   const ff = readSlot(ai.params, "ff");
   const scan = readSlot(ai.params, "scan");
   const cscd = readSlot(ai.params, "cscd");
+  // Plan 23-16: the witchspace destination (`ws` index 1, -1 for Oolite's
+  // null and its explicit -1 alike).
+  const wsDestination = readSlot(ai.params, "ws")?.[1] ?? -1;
   return {
+    oolite_witchspaceDestination: wsDestination === -1 ? null : wsDestination,
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
     oolite_lastAssist: ref(readEntry(ai, "lastAssist")),
     oolite_scanResultSpecific: ref(readEntry(ai, "scanResultSpecific")),
