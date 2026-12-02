@@ -324,6 +324,10 @@ function recordingControl(calls: Call[]): ShipControl {
       return false;
     },
     commsMessage: (...args) => void calls.push(["commsMessage", ...args]),
+    requestDockingInstructions: (...args) => {
+      calls.push(["requestDockingInstructions", ...args]);
+      return null;
+    },
   };
 }
 

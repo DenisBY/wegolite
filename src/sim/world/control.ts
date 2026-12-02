@@ -31,6 +31,28 @@
 import type { Vec3 } from "../math.js";
 import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
 
+/**
+ * The station's answer to a docking request (Oolite's `dockingInstructions`
+ * dictionary, `OOMakeDockingInstructions`, `DockEntity.m:249-403`), as the
+ * D-01 stand-in gives it (`./departure.ts`, plan 23-17). The stand-in has no
+ * queue, so it never answers `HOLD_POSITION`, `TRY_AGAIN_LATER`,
+ * `TOO_BIG_TO_DOCK` or `DOCKING_REFUSED`.
+ */
+export interface DockingInstructions {
+  /** `ai_message`: the pre-queue `APPROACH` or `BACK_OFF`, or a stage's `APPROACH_COORDINATES`. */
+  readonly aiMessage: "APPROACH" | "BACK_OFF" | "APPROACH_COORDINATES";
+  /** `destination`: where to fly, in world metres. */
+  readonly destination: Vec3;
+  /** `speed`: the advised speed in m/s (the ship takes at most its maximum). */
+  readonly speed: number;
+  /** `range`: the advised range of `destination` in metres. */
+  readonly range: number;
+  /** `match_rotation`: roll to match the station on the way. */
+  readonly matchRotation: boolean;
+  /** `docking_stage`: -1 for a pre-queue answer, 4 to 9 on the slot axis. */
+  readonly dockingStage: number;
+}
+
 export interface ShipControl {
   /**
    * Set the actor's target entity id (0 clears it). A target write also drops
@@ -168,4 +190,21 @@ export interface ShipControl {
     key: string,
     params: Readonly<Record<string, string>>,
   ): void;
+  /**
+   * Ask `station` for docking instructions and recall the answer (the JS
+   * `ship.requestDockingInstructions()`, `OOJSShip.m:3621-3637`, into
+   * `requestDockingCoordinates`, `ShipEntityAI.m:486-553`; plan 23-17, D-01):
+   * the D-01 stand-in (`dockingInstructionsFor` in `./departure.ts`) answers,
+   * the instruction is held in the actor's AI (its `dock` slot), and the
+   * actor's destination, desired speed (at most its maximum), desired range
+   * and target (the station) are set from it. Returns the answer, or null
+   * when there is none (then a held instruction is dropped). A call by
+   * anyone but the live actor, for any station but the main one, by a ship
+   * without a priority-built AI or a compiled box, or on a control built
+   * without the step's port facts answers null and writes nothing.
+   */
+  requestDockingInstructions(
+    id: EntityId,
+    station: EntityId,
+  ): DockingInstructions | null;
 }

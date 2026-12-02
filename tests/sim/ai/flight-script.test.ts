@@ -72,6 +72,10 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       return false;
     },
     commsMessage: (...args) => calls.push(["commsMessage", ...args]),
+    requestDockingInstructions: (...args) => {
+      calls.push(["requestDockingInstructions", ...args]);
+      return null;
+    },
   };
   return { ctl, calls };
 }
