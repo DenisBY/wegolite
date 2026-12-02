@@ -27,6 +27,7 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { LASER_KEYS, NO_LASER } from "../../../src/sim/combat/mounts.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
 import { DT } from "../../../src/sim/step.js";
@@ -1815,6 +1816,65 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
   });
 });
 
+describe("the plan 23-38 members over arbitrary worlds", () => {
+  it("should always answer a finite threat of at least 0.1 for a live ship and the player with facts, and 0 otherwise", () => {
+    fc.assert(
+      fc.property(
+        rosterArb(),
+        fc.array(hullModArb()),
+        threatFactsArb(),
+        (roster, mods, facts) => {
+          // Arrange
+          const world = rosterWorld(roster);
+          world.store.live.forEach((entity, i) => {
+            const mod = mods[i];
+            if (mod === undefined) return;
+            entity.steer.accuracy = mod.accuracy;
+            entity.maxEnergy = mod.maxEnergy;
+            entity.weaponTypes.fore = mod.fore;
+            entity.weaponTypes.aft = mod.aft;
+            entity.injector = mod.injector ? { accumulator: 1 } : null;
+            entity.scanClass = mod.scanClass;
+          });
+          const view = createWorldView(
+            world,
+            inFlight(),
+            layout,
+            0,
+            undefined,
+            facts,
+          );
+
+          // Act / Assert
+          for (const id of probeIds(world)) {
+            const assessed =
+              world.store.get(id) !== undefined ||
+              (id === PLAYER_ID && facts.playerThreat !== undefined);
+            for (const full of [true, false]) {
+              const threat = view.threatAssessment(id, full);
+              if (assessed) {
+                expect(Number.isFinite(threat) && threat >= 0.1).toBe(true);
+              } else {
+                expect(threat).toBe(0);
+              }
+            }
+            const maxSpeed = view.ship(id)?.maxSpeed ?? 0;
+            expect(Number.isFinite(maxSpeed) && maxSpeed >= 0).toBe(true);
+          }
+          for (const role of ["", "trader", "pirate", "player-unknown"]) {
+            for (const category of ["oolite-trader", "oolite-pirate", "x"]) {
+              expect(typeof view.roleInCategory(role, category)).toBe(
+                "boolean",
+              );
+            }
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
 // Helpers for the plan 23-34 properties
 
 /** How one ship of an arbitrary roster is built; ids are indices into the roster. */
@@ -1864,6 +1924,64 @@ function factsArb(): fc.Arbitrary<NpcStepFacts> {
       playerAlert: fc.integer({ min: 0, max: 3 }),
       playerScore: fc.nat(),
       playerIdentTarget: fc.integer({ min: 100, max: 110 }),
+    },
+    { requiredKeys: [] },
+  );
+}
+
+/** A per-ship change of the hull inputs the threat assessment reads (plan 23-38). */
+function hullModArb() {
+  const override = fc.constantFrom(null, NO_LASER, ...LASER_KEYS, "EQ_BOGUS");
+  return fc.record({
+    accuracy: fc.oneof(
+      fc.constant(ACCURACY_UNRESOLVED),
+      fc.double({ min: -5, max: 10, noNaN: true }),
+    ),
+    maxEnergy: fc.double({ min: 0, max: 1e6, noNaN: true }),
+    fore: override,
+    aft: override,
+    injector: fc.boolean(),
+    scanClass: fc.constantFrom(
+      "CLASS_NEUTRAL" as const,
+      "CLASS_THARGOID" as const,
+      "CLASS_POLICE" as const,
+    ),
+  });
+}
+
+/** The facts the threat assessment reads: the kind facts, a flight table, the player's hull and score. */
+function threatFactsArb(): fc.Arbitrary<NpcStepFacts> {
+  const mount = fc.constantFrom(NO_LASER, ...LASER_KEYS);
+  return fc.record(
+    {
+      system: fc.constant(rowSystemFacts()),
+      flight: fc
+        .double({ min: 0, max: 1e6, noNaN: true })
+        .map((maxFlightSpeed) => [
+          {
+            specKey: "test-ship",
+            maxFlightSpeed,
+            maxFlightRoll: 1,
+            maxFlightPitch: 1,
+            thrust: 10,
+            mass: 0,
+            forwardWeapon: NO_LASER,
+          },
+        ]),
+      playerScore: fc.nat(),
+      playerThreat: fc.record({
+        maxFlightSpeed: fc.double({ min: 0, max: 1e6, noNaN: true }),
+        maxEnergy: fc.double({ min: 0, max: 1e6, noNaN: true }),
+        missileCapacity: fc.nat({ max: 32 }),
+        weapons: fc.record({
+          fore: mount,
+          aft: mount,
+          port: mount,
+          starboard: mount,
+        }),
+        hasEcm: fc.boolean(),
+        hasFuelInjection: fc.boolean(),
+      }),
     },
     { requiredKeys: [] },
   );
