@@ -9,7 +9,8 @@
  *
  * - `applySticks`            ShipEntity.m:7018-7065
  * - `applyAttitudeChanges`   ShipEntity.m:5899-5902 (applyRoll:climb:andYaw: 5881-5897)
- * - `applyThrust`            ShipEntity.m:5808-5854
+ * - `applyThrust`            ShipEntity.m:5808-5854 (with the fuel-injector
+ *                            clamp and burn, `canBurn` 5811, Phase 23 CBT-20)
  * - `increase_flight_speed`  ShipEntity.m:7405-7415, `decrease_flight_speed` 7417-7429
  * - `moveForward:`           Entity.m:796-800
  * - behaviour_stop_still / idle / tumble  ShipEntity.m:3700-3727
@@ -65,6 +66,22 @@ export const SHIP_THRUST_FACTOR = 5.0;
 export const COMBAT_AI_TRACKS_CLOSER = 7.5;
 /** `MIN_HYPERSPEED_FACTOR` (`PlayerEntity.h:296`). */
 export const MIN_HYPERSPEED_FACTOR = 32.0;
+/** `MIN_FUEL` (`ShipEntity.h:104`): the fuel an injector burn needs to exceed. */
+export const MIN_FUEL = 0;
+/**
+ * `afterburner_rate` (`ShipEntity.m:273`): `injector_burn_rate`, default
+ * `AFTERBURNER_BURNRATE` 0.25f (`ShipEntity.h:47`). No in-scope record authors
+ * the key, so every ship has the default.
+ */
+export const AFTERBURNER_BURNRATE = 0.25;
+/**
+ * `afterburner_speed_factor` (`ShipEntity.m:274`): `injector_speed_factor`,
+ * default 7.0f, clamped to 1..`MIN_HYPERSPEED_FACTOR` (275-287). No in-scope
+ * record authors the key, so every ship has the default.
+ */
+export const AFTERBURNER_SPEED_FACTOR = 7.0;
+/** `OOFuelQuantity` is `uint16_t` (`OOTypes.h:158`): `fuel--` wraps at 0. */
+const FUEL_QUANTITY_MASK = 0xffff;
 
 /** GLfloat accumulator write (contract item 8): float32 in both modes. */
 export const fr = Math.fround;
@@ -122,6 +139,12 @@ export interface Ship {
   ownerId: number;
   escortSlot: number;
   previousCondition: PreviousCondition | null;
+  /** `[self hasFuelInjection]` (`ShipEntity.m:3600-3603`, `EQ_FUEL_INJECTION`). */
+  hasFuelInjection: boolean;
+  /** `fuel` (`ShipEntity.h:277`), an `OOFuelQuantity` (uint16). */
+  fuel: number;
+  /** `fuel_accumulator` (`ShipEntity.h:278`), a GLfloat: every write is `fr`. */
+  fuelAccumulator: number;
 }
 
 export interface ReplayBody {
@@ -257,14 +280,26 @@ export function applyAttitudeChanges(ship: Ship, ctx: Ctx): void {
   );
 }
 
-/** `increase_flight_speed:` (`ShipEntity.m:7405-7415`; no fuel injection). */
+/**
+ * `increase_flight_speed:` (`ShipEntity.m:7405-7415`). The factor is a
+ * double; it reads the desired speed after `applyThrust:`'s clamp (5829-5831)
+ * and the fuel before the burn (5845-5853).
+ */
 function increaseFlightSpeed(ship: Ship, mode: Mode, delta: number): void {
-  const factor = 1.0;
+  let factor = 1.0; // 7407
+  // 7408: desired_speed > maxFlightSpeed && [self hasFuelInjection] && fuel > MIN_FUEL
+  if (
+    ship.desiredSpeed > ship.stats.maxFlightSpeed &&
+    ship.hasFuelInjection &&
+    ship.fuel > MIN_FUEL
+  ) {
+    factor = AFTERBURNER_SPEED_FACTOR; // 7409: [self afterburnerFactor]
+  }
   const max = ship.stats.maxFlightSpeed;
   if (ship.flightSpeed < max * factor) {
-    ship.flightSpeed = mode.r(ship.flightSpeed + delta * factor);
+    ship.flightSpeed = mode.r(ship.flightSpeed + delta * factor); // 7411-7412
   } else {
-    ship.flightSpeed = mode.r(max * factor);
+    ship.flightSpeed = mode.r(max * factor); // 7413-7414
   }
 }
 
@@ -292,31 +327,66 @@ function moveForward(ship: Ship, mode: Mode, amount: number): void {
 }
 
 /**
- * `applyThrust:` (`ShipEntity.m:5808-5854`) for a ship with no fuel injection
- * (`canBurn` is false) and no Newtonian `velocity` (a recorded scope cut).
+ * `canBurn` of `applyThrust:` (`ShipEntity.m:5811`): fuel injectors fitted and
+ * fuel above `MIN_FUEL`.
+ */
+export function canBurn(ship: Ship): boolean {
+  return ship.hasFuelInjection && ship.fuel > MIN_FUEL;
+}
+
+/**
+ * `applyThrust:` (`ShipEntity.m:5808-5854`) with no Newtonian `velocity` (a
+ * recorded scope cut, 5817-5824).
  */
 export function applyThrust(ship: Ship, ctx: Ctx): void {
   const r = ctx.mode.r;
+  // 5810: GLfloat dt_thrust = SHIP_THRUST_FACTOR * thrust * delta_t
   const dtThrust = r(r(SHIP_THRUST_FACTOR * ship.stats.thrust) * ctx.dt);
-  const maxAvailableSpeed = ship.stats.maxFlightSpeed;
+  // 5811: BOOL canBurn = [self hasFuelInjection] && (fuel > MIN_FUEL)
+  const burn = canBurn(ship);
+  // 5812: read before the clamp and the ramp
+  const isUsingAfterburner =
+    burn &&
+    ship.flightSpeed > ship.stats.maxFlightSpeed &&
+    ship.desiredSpeed >= ship.flightSpeed;
+  // 5813-5815: float max_available_speed = maxFlightSpeed, times the factor
+  let maxAvailableSpeed = ship.stats.maxFlightSpeed;
+  if (burn) maxAvailableSpeed = r(maxAvailableSpeed * AFTERBURNER_SPEED_FACTOR);
 
+  // 5826-5827
   if (ship.behaviour === "TUMBLE") return;
 
-  // check for speed
+  // check for speed (5829-5831)
   if (ship.desiredSpeed > maxAvailableSpeed)
     ship.desiredSpeed = maxAvailableSpeed;
 
+  // 5833-5837
   if (ship.flightSpeed > ship.desiredSpeed) {
     decreaseFlightSpeed(ship, ctx.mode, dtThrust);
     if (ship.flightSpeed < ship.desiredSpeed)
       ship.flightSpeed = ship.desiredSpeed;
   }
+  // 5838-5842
   if (ship.flightSpeed < ship.desiredSpeed) {
     increaseFlightSpeed(ship, ctx.mode, dtThrust);
     if (ship.flightSpeed > ship.desiredSpeed)
       ship.flightSpeed = ship.desiredSpeed;
   }
+  // 5843
   moveForward(ship, ctx.mode, ctx.dt * ship.flightSpeed);
+
+  // burn fuel at the appropriate rate (5845-5853)
+  if (isUsingAfterburner) {
+    // 5848: fuel_accumulator -= delta_t * afterburner_rate (double, stored GLfloat)
+    ship.fuelAccumulator = fr(
+      ship.fuelAccumulator - ctx.dt * AFTERBURNER_BURNRATE,
+    );
+    // 5849-5852
+    while (ship.fuelAccumulator < 0.0) {
+      ship.fuel = (ship.fuel - 1) & FUEL_QUANTITY_MASK;
+      ship.fuelAccumulator = fr(ship.fuelAccumulator + 1.0);
+    }
+  }
 }
 
 /** `behaviour_stop_still:` (`ShipEntity.m:3700-3706`). */
@@ -450,6 +520,10 @@ export function shipFromFixture(fixture: OracleFixture, mode: Mode): Ship {
     ownerId: s.ownerId,
     escortSlot: s.escortSlot,
     previousCondition: null,
+    // The flight-model fixtures fly ships without fuel injectors.
+    hasFuelInjection: false,
+    fuel: 0,
+    fuelAccumulator: fr(1.0),
   };
 }
 
