@@ -35,6 +35,37 @@ created: "2026-12-01"
 
 ---
 
+## Phase Gate (plan 23-26)
+
+Phase HEAD: `5046276c` (all 37 other plans merged; the gate plan changes records only).
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Release gate | `~/.claude/scripts/wegolite-remote-run.sh run --rm verify-full` | ❌ `exit=1 elapsed=619s snapshot=5046276c`: unit stage, 7 failed of 422 files, every one a timeout (`damaged-equipment-in-use`, `entity-shadows-tripwire`, `tools-determinism`, `tick-flyers`, `tick-parity` populated case and `glb.test.ts` at their 5 s or 30 s limits; `sim-purity` on the guard probe lock); the e2e stage was not reached |
+| Release gate, the one rerun | same | ❌ `exit=1 elapsed=525s snapshot=5046276c`: unit stage, 1 failed of 13,716 tests (13,632 passed, 83 skipped; 420 files passed): `tests/guards/ai-zone.test.ts` "depth 1: a value import from the flight step module" timed out at 120 s (the file took 155 s); remote load 0.94 at the start, no other container; the e2e stage was not reached |
+| The timed-out files alone (diagnosis) | `~/.claude/scripts/wegolite-remote-run.sh run --rm -T test npx vitest run <the 8 files>` | ✅ `exit=0 elapsed=28s snapshot=5046276c`: 8 files, 299 passed in 25 s; the `ai-zone` probe that hit 120 s in the suite took 15 s |
+| Frozen 20-seed run (QUAL-12) | `~/.claude/scripts/wegolite-remote-run.sh run --rm test npm run test:acceptance` | ✅ `exit=0 elapsed=118s snapshot=5046276c`: **21 of 21** passed (epochs 1 to 20 and the file) |
+| Criterion 5, Node twins | `docker compose run --rm test npx vitest run tests/oracles/npc tests/app/session/tick-parity.test.ts tests/sim/world/flight-hash-pins.test.ts` | ✅ exit 0: 8 files, 555 passed in 6.5 s |
+| Criterion 5, browser twin | `~/.claude/scripts/wegolite-remote-run.sh run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/combat.spec.ts"` | ✅ `exit=0 elapsed=55s snapshot=5046276c`: 2 passed |
+
+**Gate verdict: not green.** `verify-full` did not exit 0 in the run or in its one rerun. Every failure is a timeout, a different set in each run, and the files pass alone. That points to contention inside the full suite on the remote machine, not to a regression, but plan 23-26 does not patch code and the brief allows one rerun, so the phase gate halts here. The validation map stays draft until `verify-full` exits 0 at the phase HEAD.
+
+### Re-pins of the phase (criterion 5, round-2 R2-M10)
+
+Every SUMMARY of the phase was read for re-pins. **No world was re-pinned in Phase 23**: no twin hash, flight-hash pin, v5 hash, debris golden or oracle fixture moved, so none of criterion 5's named moves was needed as a re-pin:
+
+| Named move | Plan | Outcome |
+|------------|------|---------|
+| D-13 kill-time notification | 23-05 | No twin hash, flight-hash pin, v5 hash or oracle moved; only behavioural assertions of `tests/sim/world/kill.test.ts` changed, each with its measured cause (a third-party holder learns one update later; the killer's target is cleared in the kill tick) |
+| Ident lock in `targetTargetsSelf` | 23-21 | No re-pin: the Node tick-parity twin and the browser combat twin pass unchanged (no pinned world has a heated attacker under the player's lock) |
+| Wreck heat drain (E-80, conditional) | 23-02 | Verdict SAME against real Oolite: no code change, no re-pin |
+| NPC corridor side effects (D-01, D-04, conditional) | 23-28 | No hash, snapshot, golden or twin moved; no re-pin |
+| Burnt-out wreck's blast (E-150, D-06, conditional) | 23-29 | No debris golden or twin moved (the debris twin releases no wreck at its kill, so the zero push writes nothing) |
+
+What the SUMMARYs call a "re-pin" otherwise is a source-scan guard count, not a pinned world: `tests/guards/dead-mode-gates.test.ts` gained a reviewed entry for each new flight-mode comparison (plan 23-04, `src/sim/world/view-impl.ts: 0`; plan 23-18, `src/sim/world/departure.ts: 1`; plan 23-29, `src/sim/world/step.ts: 0`), as the guard asks of the plan that adds a gate. Four files outside criterion 5's worlds changed on purpose, each with its cause in its SUMMARY: the content goldens `tests/golden/content/comms.json` (plan 23-13: the digrams table compiled when a string uses `%R`) and `tests/golden/content/ships-npc.json` (plan 23-37: `weapon_facings` and the turret count compiled, frozen run 21 of 21), and the HUD text expectations of `tests/e2e/hud.spec.ts` and `tests/e2e/hyperspace.spec.ts` (plans 23-31 and 23-32: Oolite's word wrap and witch-blocked string). The owner-approved follow-up after 23-18 (`fix(23-18): weigh wrecks in the launch occupancy test as Oolite does`) moved no pin either: the criterion-5 replays and `verify-full` above ran on a tree that contains it.
+
+---
+
 ## Per-Task Verification Map
 
 | Req | Behavior | Test Type | Automated Command | File Exists | Status |
