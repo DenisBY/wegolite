@@ -32,6 +32,11 @@
  *   With `targetSets` (plan 23-22) a `setTarget` call is matched against the
  *   actor's recorded target sets and delivers the self-addressed events the
  *   oracle recorded right after each (round-2 R2-H3).
+ * - `replayTimeline(fixture)` (plan 23-23) replays every ship with a ported
+ *   tree through the whole fixture, tick by tick, under the world step's
+ *   delivery rules, and compares each think with the oracle's (the
+ *   comparison unit of review round 1; see its section below), returning
+ *   the first divergence and the residual list.
  *
  * The oracle side never imports Wegolite code; this harness is the bridge.
  */
@@ -57,7 +62,32 @@ import {
   type AiModule,
   type ParamValue,
 } from "../../../../src/sim/ai/types.js";
-import type { ShipControl } from "../../../../src/sim/world/control.js";
+import { BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours.js";
+import {
+  makePriorityAi,
+  reconsider,
+  reconsiderIn,
+  reconsiderNow,
+  setPriorities,
+  startPriority,
+  type PriorityCondition,
+  type PriorityEntry,
+  type PriorityList,
+  type PriorityPathStep,
+  type PriorityStep,
+  type PriorityTables,
+} from "../../../../src/sim/ai/priority/engine.js";
+import { TREE_CONSTANTS } from "../../../../src/sim/ai/priority/flags.js";
+import { traderTreeFor } from "../../../../src/sim/ai/priority/trees.js";
+import {
+  createPriorityAi,
+  PRIORITY_TABLES,
+} from "../../../../src/sim/ai/priority.js";
+import { MAX_AI_TICK, wakeTickAfter } from "../../../../src/sim/ai/time.js";
+import type {
+  DockingInstructions,
+  ShipControl,
+} from "../../../../src/sim/world/control.js";
 import { readSharedParam } from "../../../../src/sim/world/view-impl.js";
 import type {
   BodyView,
@@ -69,7 +99,6 @@ import type {
   WorldView,
 } from "../../../../src/sim/world/view.js";
 import { identity, length, sub } from "../../../../src/sim/math.js";
-import { wakeTickAfter } from "../../../../src/sim/ai/time.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import {
   AiFixtureSchema,
@@ -80,7 +109,19 @@ import {
   type TraceEntry,
 } from "../../../oracles/ai/schema.js";
 import {
+  addDefenseTarget,
+  cargoDemand,
+  clearDefenseTargets,
+  isPriorityBuilt,
+  isStarted,
+  playerRole,
+  primaryAggressor,
+  readEntry,
   readSlot,
+  removeDefenseTarget,
+  setCargoDemand,
+  setPlayerRole,
+  setPrimaryAggressor,
   setCacheEntry,
   setCachedOdds,
   setCachedPosition,
@@ -90,6 +131,7 @@ import {
   writeEntry,
   writeSlot,
   type CacheEntryName,
+  type CargoDemandField,
   type LtcacheEntryName,
   type PriorityEntryName,
 } from "../../../../src/sim/ai/priority/state.js";
@@ -1184,4 +1226,1451 @@ export function wakeTimeline(
     for (const c of control.calls) calls.push({ ...c, tick });
   }
   return { thinks, wakes, draws: stream.drawn, calls, ai };
+}
+
+// ---------------------------------------------------------------------------
+// The whole timeline (plan 23-23)
+//
+// `replayTimeline(fixture)` replays every ship whose tree the tables hold
+// through the whole fixture, tick by tick, under the world step's delivery
+// rules, and compares each think with the oracle's (D-16, D-21; review round
+// 1). The comparison unit is one think: the walk and the behaviour it chose,
+// together with what the ship's own drain delivers (the inline
+// self-deliveries of D-21 and the per-think drain of the events that think
+// posted, D-16), against the oracle's same think and the handlers its
+// synchronous nesting ran.
+//
+// - Per tick, in the recorder's order (`schema.ts`): the starts due (the
+//   component's `nextThinkTick`), the scenario's injections, then the wakes
+//   due, each in ascending ship id. Wegolite's step thinks starts and wakes in
+//   one ascending pass; the two orders agree because no fixture has a start
+//   and another ship's wake in one tick (the harness throws if one does).
+// - Each think runs on the ship's own component and its one scripted random
+//   stream; its events to itself go to its own `onEvent` at the post (inline,
+//   one deep, `MAX_AI_INLINE_DEPTH`), every other event is queued, and after
+//   the think the events it posted are delivered in FIFO passes (the per-think
+//   drain), a replayed recipient's handler running on its own context.
+// - The control stands in for the world. The world's own rules run for the
+//   script-side target clear (plan 23-35: a valid target cleared posts the
+//   ship's `shipTargetLost`) and for `standDownEscorts` (plan 23-06: the actor
+//   first, then its escorts). Every other call that answers (docking
+//   instructions, exit system, an escort offer) or posts events (help,
+//   distress, comms, a wormhole) gives the oracle's recorded answer and posts
+//   the events the oracle recorded inside that call, as `recordingControl`
+//   does for one function.
+// - The view is `fakeView` at the tick, with each ship's target as the
+//   replay's own writes left it, the engine-side defense targets and
+//   aggressor of a replayed ship on its component (seeded from the facts and
+//   the fact changes, where Oolite's engine keeps them), and the course
+//   checks answered as recorded.
+//
+// Per think it compares the walk path and behaviour, the draws (index and
+// value of the ship's stream, the oracle's sites named on a difference), the
+// ship sets, the ship calls, the cross-ship effects of its script, the
+// decoded parameters with `oolite_intership` and the defense targets, the
+// handler set, the wake tick, and the events it posted to other ships. An
+// event the oracle delivered nested (depth 1 or more) to another ship, which
+// Wegolite delivers in the drain after the think, is matched by tick, sender,
+// recipient and name and returned as a residual; any other difference stops
+// the replay at the first divergence, with its tick, ship and site.
+
+/** The ticks per second of the oracle's clock (`clock.adjustedSeconds = tick / 120`). */
+const ORACLE_TICKS_PER_SECOND = 120;
+
+/** The first tick strictly past the clock time `seconds` (`AIScriptWakeTime`); 0 for 0. */
+export function wakeTickOfSeconds(seconds: number): number {
+  if (seconds === 0) return 0;
+  let tick = Math.max(0, Math.floor(seconds * ORACLE_TICKS_PER_SECOND));
+  while (tick / ORACLE_TICKS_PER_SECOND <= seconds) tick += 1;
+  while (tick > 0 && (tick - 1) / ORACLE_TICKS_PER_SECOND > seconds) tick -= 1;
+  return tick;
+}
+
+/** Oolite's `perform*` methods as `ShipControl.perform` enters them (`src/sim/npc/enter.ts`). */
+const PERFORM_BEHAVIOURS: Readonly<Record<string, string>> = {
+  performAttack: "ATTACK_TARGET",
+  performEscort: "FORMATION_FORM_UP",
+  performFlee: "FLEE_TARGET",
+  performFlyToRangeFromDestination: "FLY_RANGE_FROM_DESTINATION",
+  performFaceDestination: "FACE_DESTINATION",
+  performIdle: "IDLE",
+  performLandOnPlanet: "LAND_ON_PLANET",
+  performTumble: "TUMBLE",
+};
+
+/**
+ * The engine calls the oracle records that are not compared as calls: the
+ * view reads (`findNearestStation`, `threatAssessment`, `checkScanner`,
+ * `checkCourseToDestination`, answered by the view), the defense-target
+ * writes (compared as the state they leave), and the two calls Wegolite
+ * replaces by recorded decision: `dockEscorts` (escort release on clearance,
+ * the D-01 stand-in, FIDELITY "NPC docking stand-in (D-01)") and `dumpCargo`
+ * (a recorded cut until Phase 24, NPC jettison), as plan 23-20's sweep.
+ */
+const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
+  "findNearestStation",
+  "threatAssessment",
+  "checkScanner",
+  "checkCourseToDestination",
+  "addDefenseTarget",
+  "removeDefenseTarget",
+  "clearDefenseTargets",
+  "dockEscorts",
+  "dumpCargo",
+]);
+
+/**
+ * The control members whose answer and posted events come from the oracle's
+ * record (the call entry of the same name), with the events the world posts
+ * inside each.
+ */
+const RECORDED_CALL_EVENTS: Readonly<Record<string, readonly string[]>> = {
+  requestDockingInstructions: [],
+  exitSystem: [
+    "shipWitchspaceBlocked",
+    "shipWillEnterWormhole",
+    "wormholeSuggested",
+  ],
+  notifyGroupOfWormhole: ["wormholeSuggested"],
+  offerToEscort: ["escortAccepted", "shipAcceptedEscort"],
+  requestHelpFromGroup: ["helpRequestReceived"],
+  broadcastDistressMessage: ["distressMessageReceived"],
+  commsMessage: ["commsMessageReceived"],
+  enterWormhole: [],
+};
+
+/** The ship-set members the oracle records, as the control names them. */
+const SET_MEMBER_NAMES: Readonly<Record<string, string>> = {
+  target: "setTarget",
+  destination: "setDestination",
+  desiredRange: "setDesiredRange",
+  desiredSpeed: "setDesiredSpeed",
+};
+
+/** A decoded value of the compared state. */
+export type TimelineValue =
+  number | boolean | string | readonly number[] | null;
+
+/** A ship's compared state under Oolite's names. */
+export type TimelineState = Readonly<Record<string, TimelineValue>>;
+
+/** A scenario's synthetic parameters (`scenario.synthetic`), kept by the replay per ship. */
+export type SyntheticScratch = Map<string, TimelineValue>;
+
+/**
+ * The functions an injected list names that the scenario defines
+ * (`scenario.synthetic`), re-implemented by the test as the scenario says.
+ */
+export interface SyntheticFunctions {
+  readonly conditions?: Readonly<
+    Record<string, (ctx: AiContext, scratch: SyntheticScratch) => boolean>
+  >;
+  readonly steps?: Readonly<
+    Record<string, (ctx: AiContext, scratch: SyntheticScratch) => void>
+  >;
+}
+
+/**
+ * A think the replay runs but does not hold against the oracle, with its
+ * reason. The ship's later thinks depend on it, so they are not compared
+ * either; the result lists the think's first difference, so a test can see
+ * that it still differs.
+ */
+export interface TimelineExclusion {
+  readonly ship: number;
+  readonly tick: number;
+  readonly reason: string;
+}
+
+/** A nested delivery to another ship that Wegolite makes in the drain after the think (D-16). */
+export interface Residual {
+  readonly tick: number;
+  readonly from: number;
+  readonly to: number;
+  readonly name: string;
+}
+
+/** The first difference: where, and what differed. */
+export interface Divergence {
+  readonly tick: number;
+  readonly ship: number;
+  readonly site: string;
+  readonly got: unknown;
+  readonly want: unknown;
+}
+
+/** A think of the oracle's record. */
+export interface OracleThink {
+  readonly kind: "start" | "wake" | "inject";
+  readonly ship: number;
+  readonly tick: number;
+  /** The trace index of the think's anchor (its start, wake or injection entry). */
+  readonly from: number;
+  /** The index of the next anchor (exclusive). */
+  readonly to: number;
+  readonly op?: InjectionOp;
+}
+
+export interface TimelineOptions {
+  /** The tables (default `PRIORITY_TABLES`); a mutation passes its own. */
+  readonly tables?: PriorityTables;
+  /**
+   * The tree a ship runs, undefined when this replay does not run its AI.
+   * Default: a `trader` ship's `traderTreeFor(primaryRole)`.
+   */
+  readonly treeOf?: (ship: ShipFacts) => string | undefined;
+  readonly synthetic?: SyntheticFunctions;
+  readonly exclusions?: readonly TimelineExclusion[];
+  /**
+   * `walk` (default): the module's think as `makePriorityAi` runs it, with
+   * the walk recorded for comparison; `module`: the module's own `think`,
+   * whose walk is not observable (the walk is then not compared).
+   */
+  readonly think?: "walk" | "module";
+}
+
+/** An excluded think with its first difference (null when it now matches). */
+export interface ExcludedThink {
+  readonly exclusion: TimelineExclusion;
+  readonly difference: Divergence | null;
+}
+
+export interface TimelineResult {
+  readonly divergence: Divergence | null;
+  readonly residuals: readonly Residual[];
+  /** The thinks compared, in order. */
+  readonly compared: readonly OracleThink[];
+  readonly excluded: readonly ExcludedThink[];
+  /** The oracle's thinks the replay did not run: ships it does not replay, and thinks after an exclusion. */
+  readonly unreplayed: readonly OracleThink[];
+  /** The replayed ships' components after the run. */
+  readonly components: ReadonlyMap<number, AiComponent>;
+}
+
+type InjectionOp = AiFixture["injections"][number]["op"];
+type EventEntry = Extract<TraceEntry, { type: "event" }>;
+type CallEntry = Extract<TraceEntry, { type: "call" }>;
+type WalkEntry = Extract<TraceEntry, { type: "walk" }>;
+
+/** The oracle's thinks, in trace order: each start, wake and injection with its span. */
+export function oracleThinks(fixture: AiFixture): OracleThink[] {
+  const anchors: number[] = [];
+  fixture.trace.forEach((entry, index) => {
+    if (
+      entry.type === "start" ||
+      entry.type === "wake" ||
+      entry.type === "inject"
+    ) {
+      anchors.push(index);
+    }
+  });
+  return anchors.flatMap((index, i): OracleThink[] => {
+    const entry = fixture.trace[index];
+    const to = anchors[i + 1] ?? fixture.trace.length;
+    if (entry?.type === "inject") {
+      return [
+        {
+          kind: "inject",
+          ship: entry.ship,
+          tick: entry.tick,
+          from: index,
+          to,
+          op: entry.op,
+        },
+      ];
+    }
+    if (entry?.type === "start" || entry?.type === "wake") {
+      return [
+        {
+          kind: entry.type,
+          ship: entry.ship,
+          tick: entry.tick,
+          from: index,
+          to,
+        },
+      ];
+    }
+    return [];
+  });
+}
+
+/** The recorded event as Wegolite posts it (`RESPONSE_ARGUMENTS` read backwards). */
+function eventFromEntry(
+  to: number,
+  name: string,
+  args: readonly AiValue[],
+): AiEvent {
+  const event = eventNameOf(name);
+  const [first, second] = args;
+  if (event === "commsMessageReceived") {
+    const sender = refId(second);
+    return sender === NO_ENTITY
+      ? { to, name: event }
+      : { to, name: event, a: sender };
+  }
+  if (event === "shipTargetLost") {
+    const lost = refId(first);
+    return lost === NO_ENTITY
+      ? { to, name: event }
+      : { to, name: event, a: lost, b: lost };
+  }
+  if (typeof first === "number") return { to, name: event, n: first };
+  const a = refId(first);
+  const b = refId(second);
+  return {
+    to,
+    name: event,
+    ...(a === NO_ENTITY ? {} : { a }),
+    ...(b === NO_ENTITY ? {} : { b }),
+  };
+}
+
+function isVec3(value: unknown): value is Vec3 {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "x" in value &&
+    "y" in value &&
+    "z" in value &&
+    typeof value.x === "number" &&
+    typeof value.y === "number" &&
+    typeof value.z === "number"
+  );
+}
+
+/** A recorded docking answer as the D-01 seam returns it; null for none. */
+function dockingAnswer(value: AiValue | undefined): DockingInstructions | null {
+  if (value === undefined || value === null) return null;
+  const parsed = dockingInstructionsOf(value);
+  if (parsed === undefined) {
+    throw new Error(
+      `replayTimeline: no docking answer in ${JSON.stringify(value)}`,
+    );
+  }
+  const message = parsed["aiMessage"];
+  const destination = parsed["destination"];
+  const speed = parsed["speed"];
+  const range = parsed["range"];
+  const stage = parsed["dockingStage"];
+  if (
+    (message !== "APPROACH" &&
+      message !== "BACK_OFF" &&
+      message !== "APPROACH_COORDINATES") ||
+    !isVec3(destination) ||
+    typeof speed !== "number" ||
+    typeof range !== "number" ||
+    typeof stage !== "number"
+  ) {
+    throw new Error(
+      `replayTimeline: the docking answer ${JSON.stringify(value)} is no D-01 answer`,
+    );
+  }
+  return {
+    aiMessage: message,
+    destination,
+    speed,
+    range,
+    matchRotation: parsed["matchRotation"] === true,
+    dockingStage: stage,
+  };
+}
+
+/** A recorded value under the compared state's decoding. */
+function decodeValue(value: AiValue | undefined): TimelineValue {
+  if (value === undefined || value === null) return null;
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "string"
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((v) =>
+      typeof v === "object" && v !== null && "v" in v ? [...v.v] : [refId(v)],
+    );
+  }
+  if ("ref" in value) {
+    return /^wormhole:\d+$/.test(value.ref) ? true : refId(value);
+  }
+  if ("v" in value) return [...value.v];
+  if ("u" in value) return null;
+  if ("num" in value) return value.num === "-0" ? -0 : Number(value.num);
+  throw new Error(`replayTimeline: no decoding for ${JSON.stringify(value)}`);
+}
+
+/** The parameters the compared state decodes, with their decoding of a recorded write. */
+const DECODED_PARAMETERS: Readonly<
+  Record<string, (value: AiValue | undefined) => TimelineValue>
+> = {
+  oolite_lastFleeing: decodeValue,
+  oolite_selectedStation: decodeValue,
+  oolite_dockingStation: decodeValue,
+  oolite_scanResults: decodeValue,
+  oolite_scanResultSpecific: decodeValue,
+  oolite_waypoints: decodeValue,
+  oolite_witchspaceDestination: decodeValue,
+  // Kept in ticks (plan 23-20): exact, because both are tick / 120.
+  oolite_witchspaceEntry: (value) =>
+    typeof value === "number"
+      ? Math.round(value * ORACLE_TICKS_PER_SECOND)
+      : null,
+  // Held or not: the replay's wormholes have no Oolite index.
+  oolite_witchspaceWormhole: (value) =>
+    value === undefined || value === null ? null : true,
+};
+
+/** The `oolite_intership` fields the compared state decodes. */
+const INTERSHIP_FIELDS: readonly CargoDemandField[] = [
+  "cargodemand",
+  "cargodemanded",
+  "cargodemandmet",
+  "cargodemandpaid",
+];
+
+/** The ship's compared state, decoded from its component. */
+function decodedState(
+  ai: AiComponent,
+  scratch: SyntheticScratch,
+): TimelineState {
+  const ref = (id: number): number | null => (id === 0 ? null : id);
+  const ws = readSlot(ai.params, "ws") ?? [-1, -1, 0];
+  const entry = ws[0] ?? -1;
+  const destination = ws[1] ?? -1;
+  const state: Record<string, TimelineValue> = {
+    oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
+    oolite_selectedStation: ref(readSlot(ai.params, "stn") ?? 0),
+    oolite_dockingStation: ref(readEntry(ai, "dockingStation")),
+    oolite_scanResults: readSlot(ai.params, "scan"),
+    oolite_scanResultSpecific: ref(readEntry(ai, "scanResultSpecific")),
+    oolite_waypoints: readSlot(ai.params, "wp"),
+    oolite_witchspaceDestination: destination === -1 ? null : destination,
+    oolite_witchspaceEntry: entry === -1 ? null : entry,
+    oolite_witchspaceWormhole: (ws[2] ?? 0) === 0 ? null : true,
+    "intership.oolite_player_role": playerRole(ai),
+    defenseTargets: [...(readSlot(ai.params, "def") ?? [])],
+  };
+  for (const field of INTERSHIP_FIELDS) {
+    const packed = cargoDemand(ai, field);
+    state[`intership.${field}`] =
+      packed === -1
+        ? null
+        : field === "cargodemandmet" || field === "cargodemandpaid"
+          ? packed === 1
+          : packed;
+  }
+  for (const [name, value] of scratch) state[name] = value;
+  return state;
+}
+
+/** A recorded intership value as the compared state decodes it. */
+function decodeIntership(
+  key: string,
+  value: AiValue | undefined,
+): TimelineValue {
+  if (value === undefined || value === null) return null;
+  if (key === "cargodemandmet" || key === "cargodemandpaid") {
+    return value === true || value === 1;
+  }
+  return decodeValue(value);
+}
+
+/** One ship's log of one think (and of the handlers its drain ran on it). */
+interface ShipLog {
+  walk: { path: readonly PriorityPathStep[]; behaviour: string } | null;
+  readonly sets: string[];
+  readonly calls: string[];
+  readonly crossShip: string[];
+  readonly drawFrom: number;
+}
+
+/** A replayed ship. */
+interface Replayed {
+  readonly id: number;
+  readonly tree: string;
+  readonly ai: AiComponent;
+  readonly stream: ScriptedRandom;
+  readonly trees: Record<string, PriorityList>;
+  readonly module: AiModule;
+  readonly scratch: SyntheticScratch;
+  /** The oracle's state of the ship, from its recorded writes. */
+  readonly expected: Record<string, TimelineValue>;
+  expectedHandlers: readonly string[];
+  expectedWake: number;
+  /** The oracle's thinks of this ship, in order, and the next to compare. */
+  readonly thinks: readonly OracleThink[];
+  next: number;
+  /** Excluded: the replay no longer runs the ship (its later thinks depend on the excluded one). */
+  stopped: boolean;
+  /** Jumped out: `exitSystem` answered true, and the world retired the ship (D-02). */
+  departed: boolean;
+}
+
+interface Queued {
+  readonly event: AiEvent;
+  readonly from: number;
+}
+
+interface InlineSink {
+  readonly actor: number;
+  readonly deliver: (event: AiEvent) => void;
+  depth: number;
+}
+
+/** The handler names of the set `hs` names, with the two fixed ones (`:567-583`). */
+function handlerNamesOf(tables: PriorityTables, hs: string | null): string[] {
+  const set =
+    hs !== null && Object.hasOwn(tables.handlerSets, hs)
+      ? tables.handlerSets[hs]
+      : undefined;
+  return [...Object.keys(set ?? {}), "aiAwoken", "shipDied"].sort();
+}
+
+/** A recorded handler list in Wegolite's event names. */
+function recordedHandlerNames(names: readonly string[]): string[] {
+  return names
+    .map((n) => (n === "shipBeingAttacked" ? "shipAttacked" : n))
+    .sort();
+}
+
+/** The default tree of a fixture ship: a trader's tree by its primary role. */
+function defaultTreeOf(ship: ShipFacts): string | undefined {
+  return ship.role === "trader" ? traderTreeFor(ship.primaryRole) : undefined;
+}
+
+/** The oracle's target of a ship it does not replay just before `index` (facts, changes, recorded sets). */
+function oracleTargetAt(
+  fixture: AiFixture,
+  index: number,
+  tick: number,
+  ship: number,
+): number {
+  let target = shipFactsAt(fixture, ship, tick)?.target ?? NO_ENTITY;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (
+      entry.type === "set" &&
+      entry.ship === ship &&
+      entry.member === "target" &&
+      entry.on === undefined
+    ) {
+      target = refId(entry.value);
+    }
+  }
+  return target;
+}
+
+/** The function an injected entry field names (`{ fn }`). */
+function fnName(field: AiValue | undefined): string | undefined {
+  return typeof field === "object" && field !== null && "fn" in field
+    ? field.fn
+    : undefined;
+}
+
+/** An injected list (a `setPriorities` injection) as a priority list over the synthetic functions. */
+function injectedList(
+  value: AiValue,
+  synthetic: SyntheticFunctions,
+  scratch: SyntheticScratch,
+  names: Map<PriorityStep, string>,
+): PriorityList {
+  if (!Array.isArray(value)) {
+    throw new Error("replayTimeline: an injected list is not an array");
+  }
+  const condition = (
+    field: AiValue | undefined,
+  ): PriorityCondition | undefined => {
+    const name = fnName(field);
+    if (name === undefined) return undefined;
+    const fn = synthetic.conditions?.[name];
+    if (fn === undefined) {
+      throw new Error(`replayTimeline: no synthetic condition ${name}`);
+    }
+    return (ctx) => fn(ctx, scratch);
+  };
+  const step = (field: AiValue | undefined): PriorityStep | undefined => {
+    const name = fnName(field);
+    if (name === undefined) return undefined;
+    const fn = synthetic.steps?.[name];
+    if (fn === undefined) {
+      throw new Error(`replayTimeline: no synthetic step ${name}`);
+    }
+    const wrapped: PriorityStep = (ctx) => {
+      fn(ctx, scratch);
+    };
+    names.set(wrapped, name);
+    return wrapped;
+  };
+  return value.map((item): PriorityEntry => {
+    if (typeof item !== "object" || item === null || !("o" in item)) {
+      throw new Error("replayTimeline: an injected entry is not an object");
+    }
+    const o = item.o;
+    const preconfiguration = step(o["preconfiguration"]);
+    const notcondition = condition(o["notcondition"]);
+    const cond = condition(o["condition"]);
+    const configuration = step(o["configuration"]);
+    const behaviour = step(o["behaviour"]);
+    const reconsider = o["reconsider"];
+    const t = o["truebranch"];
+    const f = o["falsebranch"];
+    return {
+      ...(preconfiguration === undefined ? {} : { preconfiguration }),
+      ...(notcondition === undefined ? {} : { notcondition }),
+      ...(cond === undefined ? {} : { condition: cond }),
+      ...(configuration === undefined ? {} : { configuration }),
+      ...(behaviour === undefined ? {} : { behaviour }),
+      ...(typeof reconsider === "number" ? { reconsider } : {}),
+      ...(t === undefined
+        ? {}
+        : { truebranch: injectedList(t, synthetic, scratch, names) }),
+      ...(f === undefined
+        ? {}
+        : { falsebranch: injectedList(f, synthetic, scratch, names) }),
+    };
+  });
+}
+
+/** A recorded scalar as a packed `cd` field (-1 unset). */
+function packedField(value: AiValue): number {
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "number") return value;
+  return -1;
+}
+
+/** Who each entry of an oracle think belongs to: the thinker, or the ship whose nested handler ran it. */
+function spanOwners(
+  fixture: AiFixture,
+  think: OracleThink,
+): { owner: number; entry: TraceEntry }[] {
+  const out: { owner: number; entry: TraceEntry }[] = [];
+  let handler: number | null = null;
+  for (let i = think.from; i < think.to; i += 1) {
+    const entry = fixture.trace[i];
+    if (entry === undefined) continue;
+    if (entry.type === "event") {
+      handler = entry.to === think.ship ? null : entry.to;
+      continue;
+    }
+    const writer =
+      entry.type === "intership"
+        ? entry.by
+        : "ship" in entry
+          ? entry.ship
+          : think.ship;
+    if (handler !== null && writer === handler) {
+      out.push({ owner: handler, entry });
+      continue;
+    }
+    handler = null;
+    out.push({ owner: think.ship, entry });
+  }
+  return out;
+}
+
+/** The flags and friendly roles a start recorded against the tree's constants; null when equal. */
+function treeConstantsDifference(
+  fixture: AiFixture,
+  think: OracleThink,
+  tree: string,
+): { got: unknown; want: unknown } | null {
+  const flags: string[] = [];
+  let friendly: readonly string[] | null = null;
+  for (const e of fixture.trace.slice(think.from, think.to)) {
+    if (e.type !== "param" || e.ship !== think.ship) continue;
+    if (e.key.startsWith("oolite_flag_") && e.value === true) {
+      flags.push(e.key.slice("oolite_flag_".length));
+    } else if (e.key === "oolite_friendlyRoles" && Array.isArray(e.value)) {
+      friendly = e.value.map(String);
+    }
+  }
+  const constants = Object.hasOwn(TREE_CONSTANTS, tree)
+    ? TREE_CONSTANTS[tree]
+    : undefined;
+  const got = {
+    flags: [...(constants?.flags ?? [])].sort(),
+    friendlyRoles: constants?.friendlyRoles ?? null,
+  };
+  const want = { flags: flags.sort(), friendlyRoles: friendly };
+  return JSON.stringify(got) === JSON.stringify(want) ? null : { got, want };
+}
+
+/** The ids of a decoded list value. */
+function idsOf(value: TimelineValue | undefined): number[] {
+  if (!Array.isArray(value)) return [];
+  const ids: readonly number[] = value;
+  return [...ids];
+}
+
+/** The oracle's ship sets of a think in the control's notation. */
+function recordedSetsOf(
+  entries: readonly TraceEntry[],
+  ship: number,
+): string[] {
+  return entries.flatMap((e) => {
+    if (e.type !== "set" || e.ship !== ship || e.on !== undefined) return [];
+    const member = SET_MEMBER_NAMES[e.member];
+    if (member === undefined) return [];
+    const value =
+      e.member === "target"
+        ? String(refId(e.value))
+        : e.member === "destination"
+          ? JSON.stringify(decodeValue(e.value))
+          : String(decodeValue(e.value));
+    return [`${member} ${value}`];
+  });
+}
+
+/** The oracle's ship calls of a think in the control's notation. */
+function recordedCallsOf(
+  entries: readonly TraceEntry[],
+  ship: number,
+): string[] {
+  return entries.flatMap((e) => {
+    if (e.type !== "call" || e.ship !== ship || e.on !== undefined) return [];
+    if (UNCOMPARED_CALLS.has(e.member)) return [];
+    const perform = PERFORM_BEHAVIOURS[e.member];
+    if (perform !== undefined) return [`perform ${perform}`];
+    if (e.member === "commsMessage") {
+      const message = e.args[0];
+      return [
+        `commsMessage ${typeof message === "string" ? message : JSON.stringify(message)}`,
+      ];
+    }
+    return [e.member];
+  });
+}
+
+/** The oracle's cross-ship effects of a ship's script in a think, in the control's notation. */
+function recordedCrossShipOf(
+  entries: readonly TraceEntry[],
+  ship: number,
+): string[] {
+  return entries.flatMap((e) => {
+    if (e.type === "call" && e.ship !== ship && e.on === undefined) {
+      return e.member === "removeDefenseTarget"
+        ? [`${String(e.ship)}.removeDefenseTarget ${String(refId(e.args[0]))}`]
+        : [];
+    }
+    if (
+      e.type === "set" &&
+      e.ship !== ship &&
+      e.on === undefined &&
+      e.member === "target"
+    ) {
+      return [`${String(e.ship)}.setTarget ${String(refId(e.value))}`];
+    }
+    if (e.type === "intership" && e.ship !== ship && e.by === ship) {
+      return [
+        `intership ${String(e.ship)}.${e.key}=${JSON.stringify(e.value ?? null)}`,
+      ];
+    }
+    return [];
+  });
+}
+
+/**
+ * Replay `fixture` whole (see the section header): every ship `treeOf` gives
+ * a tree, from its start to the fixture's last tick, compared think by think.
+ */
+export function replayTimeline(
+  fixture: AiFixture,
+  options: TimelineOptions = {},
+): TimelineResult {
+  const tables = options.tables ?? PRIORITY_TABLES;
+  const treeOf = options.treeOf ?? defaultTreeOf;
+  const synthetic = options.synthetic ?? {};
+  const exclusions = options.exclusions ?? [];
+  const mode = options.think ?? "walk";
+  const all = oracleThinks(fixture);
+  const names = new Map<PriorityStep, string>(
+    Object.entries(BEHAVIOURS).map(([name, fn]) => [fn, name]),
+  );
+
+  // The replayed ships.
+  const ships = new Map<number, Replayed>();
+  for (const facts of [...fixture.facts.ships].sort((a, b) => a.id - b.id)) {
+    const tree = treeOf(facts);
+    const start = fixture.startTicks.find((s) => s.ship === facts.id);
+    if (tree === undefined || start === undefined) continue;
+    const trees: Record<string, PriorityList> = { ...tables.trees };
+    ships.set(facts.id, {
+      id: facts.id,
+      tree,
+      ai: createPriorityAi(tree, start.tick, facts.maxEscorts),
+      stream: scriptedRandom(fixture, facts.id),
+      trees,
+      module: makePriorityAi({ ...tables, trees }),
+      scratch: new Map(),
+      expected: {},
+      expectedHandlers: ["aiAwoken", "shipDied"],
+      expectedWake: 0,
+      thinks: all.filter((t) => t.ship === facts.id),
+      next: 0,
+      stopped: false,
+      departed: false,
+    });
+  }
+  const components = new Map<number, AiComponent>(
+    [...ships].map(([id, s]) => [id, s.ai]),
+  );
+  const unreplayed: OracleThink[] = all.filter((t) => !ships.has(t.ship));
+  const compared: OracleThink[] = [];
+  const residuals: Residual[] = [];
+  const excluded: ExcludedThink[] = [];
+  const hasAi = (id: number): boolean =>
+    fixture.facts.ships.some((s) => s.id === id && s.role !== "none");
+
+  // The world's side of the run.
+  const targets = new Map<number, number>();
+  const queue: Queued[] = [];
+  let inline: InlineSink | null = null;
+  let current: OracleThink | undefined;
+  let posted: Residual[] = [];
+  const logs = new Map<number, ShipLog>();
+  const logOf = (id: number): ShipLog => {
+    const found = logs.get(id);
+    if (found !== undefined) return found;
+    const log: ShipLog = {
+      walk: null,
+      sets: [],
+      calls: [],
+      crossShip: [],
+      drawFrom: ships.get(id)?.stream.drawn.length ?? 0,
+    };
+    logs.set(id, log);
+    return log;
+  };
+
+  const targetOf = (id: number, tick: number): number => {
+    const own = targets.get(id);
+    if (own !== undefined) return own;
+    if (ships.has(id) || current === undefined) {
+      return shipFactsAt(fixture, id, tick)?.target ?? NO_ENTITY;
+    }
+    return oracleTargetAt(fixture, current.from, tick, id);
+  };
+
+  const post = (event: AiEvent, from: number): void => {
+    const sink = inline;
+    if (sink !== null && sink.actor === event.to && sink.depth < 1) {
+      sink.depth += 1;
+      try {
+        sink.deliver(event);
+      } finally {
+        sink.depth -= 1;
+      }
+      return;
+    }
+    queue.push({ event, from });
+  };
+
+  /** The view at `tick`: the facts, the replay's targets, the actor's recorded course checks. */
+  const viewAt = (
+    tick: number,
+    actor: number,
+    courses: number[],
+  ): WorldView => {
+    const base = fakeView(fixture, tick, components);
+    return {
+      ...base,
+      ship: (id) => {
+        const ship = base.ship(id);
+        return ship === undefined
+          ? undefined
+          : { ...ship, targetId: targetOf(id, tick) };
+      },
+      hasHostileTarget: (id) =>
+        targetOf(id, tick) === NO_ENTITY ? false : base.hasHostileTarget(id),
+      courseHazard: (self, destination, range) =>
+        self === actor
+          ? (courses.shift() ?? NO_ENTITY)
+          : base.courseHazard(self, destination, range),
+    };
+  };
+
+  /** The context of replayed ship `s` at `tick` inside the oracle think `think`. */
+  const contextOf = (
+    s: Replayed,
+    tick: number,
+    think: OracleThink,
+  ): AiContext => {
+    const own: { index: number; entry: CallEntry }[] = [];
+    for (let i = think.from; i < think.to; i += 1) {
+      const entry = fixture.trace[i];
+      if (
+        entry?.type === "call" &&
+        entry.ship === s.id &&
+        entry.on === undefined
+      ) {
+        own.push({ index: i, entry });
+      }
+    }
+    const consumed = new Set<number>();
+    let windowFrom = think.from;
+    const courses = own
+      .filter(({ entry }) => entry.member === "checkCourseToDestination")
+      .map(({ entry }) => refId(entry.returned));
+    const view = viewAt(tick, s.id, courses);
+    const log = logOf(s.id);
+    const isLive = (id: number): boolean => view.isValid(id);
+
+    /** The oracle's answer to `member`, posting the events it recorded inside the call. */
+    const recorded = (member: string): AiValue | undefined => {
+      const match = own.find(
+        ({ index, entry }) => !consumed.has(index) && entry.member === member,
+      );
+      if (match === undefined) return undefined;
+      consumed.add(match.index);
+      const wanted = RECORDED_CALL_EVENTS[member] ?? [];
+      const window = fixture.trace
+        .slice(windowFrom + 1, match.index)
+        .filter(
+          (e): e is EventEntry =>
+            e.type === "event" && e.from === s.id && wanted.includes(e.name),
+        );
+      windowFrom = match.index;
+      if (window.length > 0) {
+        const depth = Math.min(...window.map((e) => e.depth));
+        for (const e of window.filter((w) => w.depth === depth)) {
+          post(eventFromEntry(e.to, e.name, e.args), s.id);
+        }
+      }
+      return match.entry.returned;
+    };
+
+    /** `noteLostTarget` on `ship` (plans 23-06 and 23-35): the target cleared, its loss posted. */
+    const loseTarget = (ship: number, lost: number): void => {
+      targets.set(ship, NO_ENTITY);
+      const other = ships.get(ship);
+      if (other !== undefined) {
+        removeDefenseTarget(other.ai, lost, isLive);
+        if (primaryAggressor(other.ai) === lost) {
+          setPrimaryAggressor(other.ai, NO_ENTITY);
+        }
+      }
+      post({ to: ship, name: "shipTargetLost", a: lost, b: lost }, s.id);
+    };
+
+    const ctl: ShipControl = {
+      setTarget: (id, target) => {
+        if (id !== s.id || target === s.id) return;
+        log.sets.push(`setTarget ${String(target)}`);
+        if (target !== NO_ENTITY) {
+          targets.set(s.id, target);
+          return;
+        }
+        // The script-side clear (plan 23-35): a valid target's loss is posted.
+        const lost = targetOf(s.id, tick);
+        if (lost !== NO_ENTITY && view.isValid(lost)) loseTarget(s.id, lost);
+        else targets.set(s.id, NO_ENTITY);
+      },
+      setDestination: (id, destination) => {
+        if (id !== s.id) return;
+        log.sets.push(
+          `setDestination ${JSON.stringify([destination.x, destination.y, destination.z])}`,
+        );
+      },
+      setDesiredRange: (id, range) => {
+        if (id === s.id) log.sets.push(`setDesiredRange ${String(range)}`);
+      },
+      setDesiredSpeed: (id, speed) => {
+        if (id === s.id) log.sets.push(`setDesiredSpeed ${String(speed)}`);
+      },
+      perform: (id, behaviour) => {
+        if (id === s.id) log.calls.push(`perform ${behaviour}`);
+      },
+      scheduleWake: (id, ticks) => {
+        if (id !== s.id || !isWakeTicks(ticks)) return;
+        const wake = tick + ticks;
+        s.ai.wakeTick =
+          s.ai.wakeTick === 0 ? wake : Math.min(s.ai.wakeTick, wake);
+      },
+      fire: (id) => {
+        if (id === s.id) log.calls.push("fire");
+      },
+      writeShared: (id, target, key, field, value) => {
+        if (id !== s.id) return;
+        const other = ships.get(target);
+        if (key === "prole" && field === "role" && typeof value === "string") {
+          log.crossShip.push(
+            `intership ${String(target)}.oolite_player_role=${JSON.stringify(value)}`,
+          );
+          if (other !== undefined) setPlayerRole(other.ai, value);
+          return;
+        }
+        const cd = INTERSHIP_FIELDS.find((f) => f === field);
+        if (key === "cd" && cd !== undefined) {
+          log.crossShip.push(
+            `intership ${String(target)}.${cd}=${JSON.stringify(value)}`,
+          );
+          if (other !== undefined) {
+            setCargoDemand(other.ai, cd, packedField(value));
+          }
+          return;
+        }
+        log.crossShip.push(
+          `writeShared ${String(target)}.${key}.${field}=${JSON.stringify(value)}`,
+        );
+      },
+      standDownEscorts: (id, target) => {
+        if (id !== s.id || target === NO_ENTITY) return;
+        // Plan 23-06's walk: the actor first, then its escorts running an AI.
+        const walked = [s.id, ...view.escortsOf(s.id).filter((e) => hasAi(e))];
+        for (const ship of walked) {
+          if (ship !== s.id) {
+            log.crossShip.push(
+              `${String(ship)}.removeDefenseTarget ${String(target)}`,
+            );
+          }
+          const other = ships.get(ship);
+          if (other !== undefined) {
+            removeDefenseTarget(other.ai, target, isLive);
+          }
+          if (targetOf(ship, tick) !== target) continue;
+          if (ship === s.id) log.sets.push("setTarget 0");
+          else log.crossShip.push(`${String(ship)}.setTarget 0`);
+          loseTarget(ship, target);
+        }
+      },
+      noteDistraction: (id) => {
+        if (id === s.id) log.calls.push("noteDistraction");
+      },
+      appointGroupLeader: (id) => {
+        if (id === s.id) log.calls.push("appointGroupLeader");
+      },
+      requestHelpFromGroup: (id) => {
+        if (id !== s.id) return;
+        recorded("requestHelpFromGroup");
+        log.calls.push("requestHelpFromGroup");
+      },
+      broadcastDistressMessage: (id) => {
+        if (id !== s.id) return;
+        recorded("broadcastDistressMessage");
+        log.calls.push("broadcastDistressMessage");
+      },
+      offerToEscort: (id) => {
+        if (id !== s.id) return false;
+        const answer = recorded("offerToEscort") === true;
+        log.calls.push("offerToEscort");
+        return answer;
+      },
+      commsMessage: (id, key) => {
+        if (id !== s.id) return;
+        recorded("commsMessage");
+        log.calls.push(`commsMessage [${key}]`);
+      },
+      requestDockingInstructions: (id) => {
+        if (id !== s.id) return null;
+        const answer = dockingAnswer(recorded("requestDockingInstructions"));
+        log.calls.push("requestDockingInstructions");
+        return answer;
+      },
+      exitSystem: (id) => {
+        if (id !== s.id) return false;
+        const answer = recorded("exitSystem") === true;
+        log.calls.push("exitSystem");
+        // The D-02 stand-in retires a ship that jumped (`retireShip(id,
+        // "jumped")`): it thinks no more and hears nothing after this think.
+        if (answer) s.departed = true;
+        return answer;
+      },
+      notifyGroupOfWormhole: (id) => {
+        if (id !== s.id) return;
+        recorded("notifyGroupOfWormhole");
+        log.calls.push("notifyGroupOfWormhole");
+      },
+      enterWormhole: (id) => {
+        if (id !== s.id) return;
+        recorded("enterWormhole");
+        log.calls.push("enterWormhole");
+      },
+    };
+    return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };
+  };
+
+  /** Run `call` on `s`'s context with the inline sink for `s` installed (`invoke`, `step.ts`). */
+  const invoke = (
+    s: Replayed,
+    ctx: AiContext,
+    call: (ctx: AiContext) => void,
+  ): void => {
+    const previous = inline;
+    inline = {
+      actor: s.id,
+      deliver: (event) => {
+        s.module.onEvent?.(ctx, event);
+      },
+      depth: 0,
+    };
+    try {
+      call(ctx);
+    } finally {
+      inline = previous;
+    }
+  };
+
+  /** Deliver the queued events from `from` on, in FIFO passes (the per-think drain, D-16). */
+  const drain = (from: number, tick: number, think: OracleThink): void => {
+    while (queue.length > from) {
+      const batch = queue.splice(from);
+      for (const { event, from: sender } of batch) {
+        if (event.to !== sender && hasAi(event.to)) {
+          posted.push({ tick, from: sender, to: event.to, name: event.name });
+        }
+        const s = ships.get(event.to);
+        if (s === undefined || s.stopped || s.departed) continue;
+        const ctx = contextOf(s, tick, think);
+        invoke(s, ctx, (c) => s.module.onEvent?.(c, event));
+      }
+    }
+  };
+
+  /** `makePriorityAi`'s think (`engine.ts`), with its walk recorded. */
+  const thinkOf = (s: Replayed, ctx: AiContext): void => {
+    if (mode === "module") {
+      s.module.think(ctx);
+      return;
+    }
+    const ai = ctx.ai;
+    if (isStarted(ai)) {
+      ai.wakeTick = 0;
+      const walk = reconsider(ctx, s.trees);
+      if (walk !== null) {
+        logOf(s.id).walk = {
+          path: walk.path,
+          behaviour: names.get(walk.behaviour) ?? "(unnamed)",
+        };
+      }
+    } else if (isPriorityBuilt(ai)) {
+      startPriority(ctx, tables.treeStarts);
+    }
+    ai.nextThinkTick = MAX_AI_TICK;
+  };
+
+  /** Apply one injected op on `s`'s context, as the scenario's world script did. */
+  const inject = (s: Replayed, ctx: AiContext, op: InjectionOp): void => {
+    switch (op.kind) {
+      case "setPriorities": {
+        // A new list keeps the parameters (Oolite's flags), so it takes the
+        // place of the ship's own tree in its tables.
+        const tree = readSlot(s.ai.params, "tree") ?? s.tree;
+        s.trees[tree] = injectedList(op.list, synthetic, s.scratch, names);
+        setPriorities(ctx, tree);
+        return;
+      }
+      case "reconsiderIn":
+        reconsiderIn(ctx, op.delta);
+        return;
+      case "reconsiderNow":
+        reconsiderNow(ctx);
+        return;
+      case "event":
+        s.module.onEvent?.(ctx, eventFromEntry(s.id, op.name, op.args));
+        return;
+      case "intership": {
+        const field = INTERSHIP_FIELDS.find((f) => f === op.key);
+        if (field === undefined) {
+          throw new Error(`replayTimeline: no intership field ${op.key}`);
+        }
+        setCargoDemand(s.ai, field, packedField(op.value));
+        return;
+      }
+      default: {
+        const unreachable: never = op;
+        throw new Error(`replayTimeline: ${JSON.stringify(unreachable)}`);
+      }
+    }
+  };
+
+  /** The engine-side facts a replayed ship keeps on its component, at the first tick or a change. */
+  const seedEngineSide = (s: Replayed, tick: number): void => {
+    const facts = shipFactsAt(fixture, s.id, tick);
+    if (facts === undefined) return;
+    const changed = fixture.changes.filter(
+      (c) => c.ship === s.id && c.tick === tick,
+    );
+    const first = tick === fixture.ticks.first;
+    if (first || changed.some((c) => c.defenseTargets !== undefined)) {
+      const view = fakeView(fixture, tick);
+      clearDefenseTargets(s.ai);
+      for (const id of facts.defenseTargets) {
+        addDefenseTarget(s.ai, id, (other) => view.isValid(other));
+      }
+      s.expected["defenseTargets"] = [...facts.defenseTargets];
+    }
+    if (first || changed.some((c) => c.aggressor !== undefined)) {
+      setPrimaryAggressor(s.ai, facts.aggressor ?? NO_ENTITY);
+    }
+    if (changed.some((c) => c.target !== undefined)) targets.delete(s.id);
+  };
+
+  /** The oracle's state writes to `p` in a think, applied to its expected state; a difference or null. */
+  const applyRecordedState = (
+    p: Replayed,
+    entries: readonly TraceEntry[],
+    tick: number,
+  ): Divergence | null => {
+    for (const e of entries) {
+      if (e.type === "param") {
+        if (
+          e.key.startsWith("oolite_flag_") ||
+          e.key === "oolite_friendlyRoles"
+        ) {
+          continue;
+        }
+        const decode = DECODED_PARAMETERS[e.key];
+        if (decode !== undefined) p.expected[e.key] = decode(e.value);
+        else if (p.scratch.has(e.key)) {
+          p.expected[e.key] = decodeValue(e.value);
+        } else {
+          return {
+            tick,
+            ship: p.id,
+            site: `parameter ${e.key} (not decoded)`,
+            got: undefined,
+            want: e.value,
+          };
+        }
+      } else if (e.type === "intership") {
+        p.expected[`intership.${e.key}`] = decodeIntership(e.key, e.value);
+      } else if (e.type === "call" && e.on === undefined) {
+        const def = idsOf(p.expected["defenseTargets"]);
+        const target = refId(e.args[0]);
+        if (
+          e.member === "addDefenseTarget" &&
+          target !== NO_ENTITY &&
+          !def.includes(target)
+        ) {
+          p.expected["defenseTargets"] = [...def, target];
+        } else if (e.member === "removeDefenseTarget") {
+          p.expected["defenseTargets"] = def.filter((d) => d !== target);
+        } else if (e.member === "clearDefenseTargets") {
+          p.expected["defenseTargets"] = [];
+        }
+      } else if (e.type === "handlers") {
+        p.expectedHandlers = recordedHandlerNames(e.names);
+      } else if (
+        e.type === "set" &&
+        e.member === "AIScriptWakeTime" &&
+        e.on === undefined &&
+        typeof e.value === "number"
+      ) {
+        p.expectedWake = wakeTickOfSeconds(e.value);
+      }
+    }
+    return null;
+  };
+
+  /** Compare one think of `s` with the oracle's; the first difference, or null. */
+  const compare = (
+    s: Replayed,
+    think: OracleThink,
+    tick: number,
+  ): Divergence | null => {
+    const owners = spanOwners(fixture, think);
+    const span = fixture.trace.slice(think.from, think.to);
+    // The thinker, then every other replayed ship the think's drain reached
+    // or the oracle's nesting ran a handler of.
+    const touched = [
+      s.id,
+      ...[...ships.keys()].filter(
+        (id) =>
+          id !== s.id && (logs.has(id) || owners.some((o) => o.owner === id)),
+      ),
+    ];
+    for (const id of touched) {
+      const p = ships.get(id);
+      if (p === undefined) continue;
+      const at = (site: string, got: unknown, want: unknown) =>
+        JSON.stringify(got) === JSON.stringify(want)
+          ? null
+          : { tick, ship: id, site, got, want };
+      const log = logOf(id);
+      const mine = owners.filter((o) => o.owner === id).map((o) => o.entry);
+      const draws = mine.flatMap((e) =>
+        e.type === "draw"
+          ? [{ index: e.index, value: e.value, site: e.site }]
+          : [],
+      );
+      const differences = [
+        at(
+          `draws (oracle sites: ${draws.map((d) => d.site).join(", ") || "none"})`,
+          p.stream.drawn
+            .slice(log.drawFrom)
+            .map((value, i) => ({ index: log.drawFrom + i, value })),
+          draws.map(({ index, value }) => ({ index, value })),
+        ),
+        id === s.id && mode === "walk"
+          ? at(
+              "walk",
+              log.walk,
+              ((w: WalkEntry | undefined) =>
+                w === undefined
+                  ? null
+                  : { path: w.path, behaviour: w.behaviour })(
+                mine.find((e): e is WalkEntry => e.type === "walk"),
+              ),
+            )
+          : null,
+        at("sets", log.sets, recordedSetsOf(mine, id)),
+        at("calls", log.calls, recordedCallsOf(mine, id)),
+        at("cross-ship effects", log.crossShip, recordedCrossShipOf(mine, id)),
+      ];
+      const first = differences.find((d) => d !== null);
+      if (first !== undefined && first !== null) return first;
+      if (think.kind === "wake" && id === s.id) p.expectedWake = 0;
+      const undecoded = applyRecordedState(
+        p,
+        span.filter((e) => "ship" in e && e.ship === id),
+        tick,
+      );
+      if (undecoded !== null) return undecoded;
+      const got = decodedState(p.ai, p.scratch);
+      for (const key of Object.keys(got)) {
+        const d = at(`state ${key}`, got[key], p.expected[key] ?? null);
+        if (d !== null) return d;
+      }
+      const handlers = at(
+        "handlers",
+        handlerNamesOf(tables, readSlot(p.ai.params, "hs")),
+        p.expectedHandlers,
+      );
+      if (handlers !== null) return handlers;
+      const wake = at("wake", p.ai.wakeTick, p.expectedWake);
+      if (wake !== null) return wake;
+      if (think.kind === "start" && id === s.id) {
+        const d = treeConstantsDifference(fixture, think, p.tree);
+        if (d !== null) return { tick, ship: id, site: "tree constants", ...d };
+      }
+    }
+    // The nested deliveries to other ships, against the drain's.
+    const nested = span
+      .filter(
+        (e): e is EventEntry =>
+          e.type === "event" &&
+          e.depth >= 1 &&
+          typeof e.from === "number" &&
+          e.from !== e.to &&
+          ships.has(e.from),
+      )
+      .map((e) => ({
+        tick,
+        from: typeof e.from === "number" ? e.from : NO_ENTITY,
+        to: e.to,
+        name: eventNameOf(e.name),
+      }));
+    if (JSON.stringify(posted) !== JSON.stringify(nested)) {
+      return {
+        tick,
+        ship: s.id,
+        site: "events to other ships",
+        got: posted,
+        want: nested,
+      };
+    }
+    return null;
+  };
+
+  /** One think of `s` (its kind and op as the run reached it), compared; a divergence or null. */
+  const runThink = (
+    s: Replayed,
+    kind: OracleThink["kind"],
+    tick: number,
+    op?: InjectionOp,
+  ): Divergence | null => {
+    const think = s.thinks[s.next];
+    if (think?.tick !== tick || think.kind !== kind) {
+      return {
+        tick,
+        ship: s.id,
+        site: "schedule",
+        got: { tick, kind },
+        want:
+          think === undefined ? null : { tick: think.tick, kind: think.kind },
+      };
+    }
+    s.next += 1;
+    current = think;
+    logs.clear();
+    posted = [];
+    logOf(s.id);
+    const ctx = contextOf(s, tick, think);
+    const watermark = queue.length;
+    invoke(s, ctx, (c) => {
+      if (op !== undefined) inject(s, c, op);
+      else thinkOf(s, c);
+    });
+    drain(watermark, tick, think);
+    const difference = compare(s, think, tick);
+    const exclusion = exclusions.find(
+      (x) => x.ship === s.id && x.tick === tick,
+    );
+    if (exclusion !== undefined) {
+      excluded.push({ exclusion, difference });
+      s.stopped = true;
+      unreplayed.push(...s.thinks.slice(s.next));
+      return null;
+    }
+    if (difference !== null) return difference;
+    compared.push(think);
+    residuals.push(...posted);
+    return null;
+  };
+
+  const finish = (divergence: Divergence | null): TimelineResult => ({
+    divergence,
+    residuals,
+    compared,
+    excluded,
+    unreplayed,
+    components,
+  });
+
+  const order = [...ships.values()];
+  for (let tick = fixture.ticks.first; tick <= fixture.ticks.last; tick += 1) {
+    for (const s of order) {
+      if (!s.stopped && !s.departed) seedEngineSide(s, tick);
+    }
+    const live = order.filter((s) => !s.stopped && !s.departed);
+    const starting = live.filter((s) => tick >= s.ai.nextThinkTick);
+    const wakeDue = (s: Replayed): boolean =>
+      s.ai.wakeTick > 0 && tick >= s.ai.wakeTick;
+    if (
+      starting.length > 0 &&
+      live.some((s) => !starting.includes(s) && wakeDue(s))
+    ) {
+      throw new Error(
+        `replayTimeline: tick ${String(tick)} starts one ship and wakes another; the step's one ascending pass and the recorder's order would differ`,
+      );
+    }
+    for (const s of starting) {
+      const d = runThink(s, "start", tick);
+      if (d !== null) return finish(d);
+    }
+    for (const injection of fixture.injections) {
+      if (injection.tick !== tick) continue;
+      const s = ships.get(injection.ship);
+      if (s === undefined || s.stopped || s.departed) continue;
+      const d = runThink(s, "inject", tick, injection.op);
+      if (d !== null) return finish(d);
+    }
+    for (const s of order) {
+      if (s.stopped || s.departed || !wakeDue(s)) continue;
+      const d = runThink(s, "wake", tick);
+      if (d !== null) return finish(d);
+    }
+  }
+  for (const s of order) {
+    const missed = s.stopped ? undefined : s.thinks[s.next];
+    if (missed !== undefined) {
+      return finish({
+        tick: missed.tick,
+        ship: s.id,
+        site: "schedule",
+        got: null,
+        want: { tick: missed.tick, kind: missed.kind },
+      });
+    }
+  }
+  return finish(null);
 }
