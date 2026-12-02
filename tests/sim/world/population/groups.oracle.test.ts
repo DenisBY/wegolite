@@ -1061,6 +1061,11 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
       "ownerIndex",
       "escortSlot",
       "groupRecord",
+      // Plan 23-24 (round-2 R2-M5): the engine's `_maxEscortCount` from the
+      // `setUpMixedEscorts` loop, not a script write. The script's own
+      // `maxEscorts` write (police, `oolite-populator.js:2094`, `:2111`) stays
+      // a cut (`POPULATOR_CUTS`).
+      "maxEscortCount",
     ]);
     for (const loaded of FIXTURES) {
       for (const plan of replaySystem(loaded).plans) {

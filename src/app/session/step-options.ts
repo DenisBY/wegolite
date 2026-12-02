@@ -32,10 +32,35 @@ import { capacityPodsFor, holdPods } from "../../sim/economy/cargo.js";
 import { firstGenerationMarket } from "../../sim/economy/market.js";
 import type { StepOptions } from "../../sim/flight/step.js";
 import { NAV_BUOY_MASS } from "../../sim/hyperspace/countdown.js";
-import type { NpcFlightStats } from "../../sim/npc/stats.js";
+import type {
+  AiRoleCategory,
+  AiShipKind,
+  AiSystemFacts,
+  NpcFlightStats,
+} from "../../sim/npc/stats.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
+import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { ShipMass } from "../../sim/world/ship-field.js";
+
+/**
+ * The static content the priority AI's system facts are derived from (Phase
+ * 23, plan 23-24): present only with the AI flag on (D-19), and absent means
+ * the step carries no `aiSystem`, as before plan 23-24.
+ */
+export interface AiStepContent {
+  /**
+   * The session's galaxy list: the arrival's galaxy gives the chart and the
+   * neighbourhood (records of another galaxy are ignored).
+   */
+  readonly galaxy: readonly System[];
+  /** The commodity catalogue: the goods and the first-generation market. */
+  readonly commodities: readonly Commodity[];
+  /** The compiled role categories. */
+  readonly roleCategories: readonly AiRoleCategory[];
+  /** The kind facts of the compiled NPC records (`aiShipKindsFrom`). */
+  readonly shipKinds: readonly AiShipKind[];
+}
 
 /** The facts one fixed step needs; every field is read live by the caller. */
 export interface StepOptionsInput {
@@ -95,6 +120,11 @@ export interface StepOptionsInput {
    * guessed.
    */
   readonly internalDamage?: InternalDamageFacts;
+  /**
+   * The priority AI's static content (plan 23-24); absent with the AI flag
+   * off, and absent means no `aiSystem`.
+   */
+  readonly ai?: AiStepContent;
 }
 
 /**
@@ -180,6 +210,69 @@ function debrisWithMarket(
 }
 
 /**
+ * The system facts per AI content object, keyed by the system's id and the
+ * fields the facts read, so no step rebuilds the neighbourhood or the market
+ * (the `debrisBySystem` pattern).
+ */
+const aiSystemBySystem = new WeakMap<
+  AiStepContent,
+  Map<string, AiSystemFacts>
+>();
+
+/**
+ * The priority AI's facts of `system` (`AiSystemFacts`, plan 23-04; filled
+ * here by plan 23-24): Oolite's `system.ID` (the system index), the galaxy,
+ * government and economy; the chart, the galaxy list's records of the
+ * system's galaxy, and its `buildNeighbourhood`; the commodity records as the
+ * goods and the system's first-generation market quantities as the market
+ * (`firstGenerationMarket`, never the player-modified live market, as the pod
+ * draw of plan 21-15); and the role categories and ship kinds as given.
+ * Frozen and cached per content object and system.
+ */
+export function aiSystemFactsFor(
+  system: System,
+  content: AiStepContent,
+): AiSystemFacts {
+  let bySystem = aiSystemBySystem.get(content);
+  if (bySystem === undefined) {
+    bySystem = new Map();
+    aiSystemBySystem.set(content, bySystem);
+  }
+  const key = [
+    system.id,
+    system.galaxy,
+    system.systemIndex,
+    system.government,
+    system.economy,
+  ].join(":");
+  const cached = bySystem.get(key);
+  if (cached !== undefined) return cached;
+  const chart = Object.freeze(
+    content.galaxy.filter((entry) => entry.galaxy === system.galaxy),
+  );
+  const market: readonly PodMarketEntry[] = Object.freeze(
+    firstGenerationMarket(system, content.commodities).goods.map(
+      (good): PodMarketEntry =>
+        Object.freeze({ key: good.key, quantity: good.stock }),
+    ),
+  );
+  const facts: AiSystemFacts = Object.freeze({
+    systemId: system.systemIndex,
+    galaxy: system.galaxy,
+    government: system.government,
+    economy: system.economy,
+    neighbourhood: buildNeighbourhood(chart, system.systemIndex),
+    chart,
+    goods: Object.freeze([...content.commodities]),
+    market,
+    roleCategories: content.roleCategories,
+    shipKinds: content.shipKinds,
+  });
+  bySystem.set(key, facts);
+  return facts;
+}
+
+/**
  * Build one step's options. `hyperspace.stationMass` is always the input's
  * `stationMass` and `hyperspace.buoyMass` is always `NAV_BUOY_MASS`.
  * Optional keys are omitted rather than set to
@@ -190,6 +283,8 @@ function debrisWithMarket(
  * `combat.internalDamage` only when the caller has them. `combat.debris`
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
+ * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
+ * 23-24, D-19).
  */
 export function buildStepOptions(input: StepOptionsInput): StepOptions {
   const {
@@ -206,6 +301,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     npcFlight,
     debris,
     internalDamage,
+    ai,
   } = input;
   const hyperspace = {
     fuel,
@@ -245,6 +341,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     hyperspace,
     combat,
     ...(npcFlight === undefined ? {} : { npcFlight }),
+    ...(ai === undefined ? {} : { aiSystem: aiSystemFactsFor(system, ai) }),
   };
   return dock === undefined ? base : { dock, ...base };
 }

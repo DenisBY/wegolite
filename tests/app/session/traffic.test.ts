@@ -35,7 +35,12 @@ import type {
   NpcShip,
   ShipHullCatalogue,
 } from "../../../src/content/types.js";
+import { AutoAiMapSchema } from "../../../src/content/schemas/auto-ai-map.js";
+import { RoleCategoriesSchema } from "../../../src/content/schemas/role-categories.js";
+import { traderTreeFor } from "../../../src/sim/ai/priority/trees.js";
 import type { Command } from "../../../src/sim/commands.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { flightTableFrom } from "../../../src/sim/npc/stats.js";
 import { liveEntityCount, createWorld } from "../../../src/sim/world/world.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
@@ -839,3 +844,115 @@ describe("mergeStationHulls (plan 22.1-09, WORLD-20)", () => {
     ).toThrow(/adder/);
   });
 });
+
+describe("the AI flag at populate (plan 23-24, D-19)", () => {
+  const galaxy = galaxySystems(0);
+  const plain = trafficContent(catalogue());
+  const withAi = trafficContent(catalogue(), {
+    autoAi: AutoAiMapSchema.parse(
+      JSON.parse(
+        readFileSync("src/content/generated/auto-ai-map.json", "utf8"),
+      ) as unknown,
+    ),
+    roleCategories: RoleCategoriesSchema.parse(
+      JSON.parse(
+        readFileSync("src/content/generated/role-categories.json", "utf8"),
+      ) as unknown,
+    ),
+  });
+  const populated = (
+    content: TrafficContent,
+    ai?: () => boolean,
+  ): ReturnType<typeof createWorld> => {
+    const world = createWorld(WORLD_SEED);
+    createSystemPopulate(
+      () => content,
+      () => lave.layout,
+      () => lave.system,
+      () => galaxy,
+      ai,
+    )(world, { traffic: true });
+    return world;
+  };
+  const player = initFlightState(lave.layout);
+
+  it("should build the AI tables only when both are supplied", () => {
+    // Assert
+    expect(plain.ai).toBeUndefined();
+    expect(withAi.ai?.autoAiMap.get("trader-courier")).toBe(
+      "oolite-traderAI.js",
+    );
+    expect(withAi.ai?.shipKinds.map((kind) => kind.specKey)).toEqual(
+      catalogue().map((ship) => ship.key),
+    );
+  });
+
+  it("should populate exactly the world of Phase 22 with the flag off", () => {
+    // Act
+    const before = populated(plain);
+    const off = populated(withAi, () => false);
+
+    // Assert
+    expect(liveEntityCount(off)).toBeGreaterThan(0);
+    expect(off.store.live.every((ship) => ship.ai === null)).toBe(true);
+    expect(hashWorld(player, off)).toBe(hashWorld(player, before));
+  });
+
+  it("should populate exactly the AI-off world with the flag on but no AI tables", () => {
+    // Act
+    const on = populated(plain, () => true);
+
+    // Assert
+    expect(hashWorld(player, on)).toBe(hashWorld(player, populated(plain)));
+  });
+
+  it("should fly every trader and every escort of a trader, and leave every other ship inert, with the flag on", () => {
+    // Act
+    const on = populated(withAi, () => true);
+
+    // Assert
+    const byId = new Map(on.store.live.map((ship) => [ship.id, ship]));
+    const flown = on.store.live.filter((ship) => ship.ai !== null);
+    expect(flown.length).toBeGreaterThan(0);
+    for (const ship of on.store.live) {
+      const tree = ship.ai?.params.tree ?? null;
+      const mother = byId.get(ship.ownerId);
+      const expected = TRADER_ROLES.has(ship.role)
+        ? traderTreeFor(ship.role)
+        : ship.role === "escort" && mother !== undefined && mother.ai !== null
+          ? "escort"
+          : null;
+      expect({ id: ship.id, role: ship.role, tree }).toEqual({
+        id: ship.id,
+        role: ship.role,
+        tree: expected,
+      });
+    }
+  });
+
+  it("should change no draw: the AI-on world holds the same ships in the same places", () => {
+    // Act
+    const off = populated(withAi);
+    const on = populated(withAi, () => true);
+
+    // Assert
+    const shape = (world: ReturnType<typeof createWorld>) =>
+      world.store.live.map((ship) => ({
+        id: ship.id,
+        specKey: ship.specKey,
+        role: ship.role,
+        position: ship.position,
+        cargo: ship.cargo,
+      }));
+    expect(shape(on)).toEqual(shape(off));
+    expect(on.rng.s).toBe(off.rng.s);
+  });
+});
+
+/** The roles `autoAImap.plist` maps to `oolite-traderAI.js`. */
+const TRADER_ROLES: ReadonlySet<string> = new Set([
+  "sunskim-trader",
+  "trader",
+  "trader-courier",
+  "trader-smuggler",
+]);

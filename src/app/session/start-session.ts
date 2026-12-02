@@ -34,6 +34,8 @@ import type { StaticName } from "../../content/ships-static-hulls.js";
 import { loadNpcCatalogue } from "../../content/ships-npc.js";
 import { loadDebrisCatalogue } from "../../content/ships-debris.js";
 import { loadExplosionCatalogue } from "../../content/explosions.js";
+import { loadAutoAiMap } from "../../content/auto-ai-map.js";
+import { loadRoleCategories } from "../../content/role-categories.js";
 import type { StationSpec, System } from "../../content/types.js";
 import { createGameLoop } from "../game-loop.js";
 import { createHintController } from "../hints.js";
@@ -222,6 +224,10 @@ export interface SessionContentLoaders {
   readonly loadDebrisCatalogue: typeof loadDebrisCatalogue;
   readonly loadExplosionCatalogue: typeof loadExplosionCatalogue;
   readonly loadStaticHulls: typeof loadStaticHulls;
+  /** The role-to-AI table; called only with traffic and the AI flag on (D-19). */
+  readonly loadAutoAiMap: typeof loadAutoAiMap;
+  /** The role categories; called only with traffic and the AI flag on (D-19). */
+  readonly loadRoleCategories: typeof loadRoleCategories;
 }
 
 /** The real content loaders the session start passes. */
@@ -235,6 +241,8 @@ export const SESSION_CONTENT_LOADERS: SessionContentLoaders = {
   loadDebrisCatalogue,
   loadExplosionCatalogue,
   loadStaticHulls,
+  loadAutoAiMap,
+  loadRoleCategories,
 };
 
 /** What the boot content load hands back beyond what it installs on `ctx`. */
@@ -290,6 +298,8 @@ export async function loadSessionContent(
       debrisCatalogue,
       explosionCatalogue,
       staticArtifact,
+      autoAiMap,
+      roleCategories,
     ] = await Promise.all([
       loaders.loadEquipment(),
       loaders.loadCommodities(),
@@ -310,6 +320,14 @@ export async function loadSessionContent(
       ctx.runtime.testFlags.traffic
         ? loaders.loadStaticHulls()
         : Promise.resolve(undefined),
+      // D-19: the AI's tables load only with the AI flag on, so an ordinary
+      // session (AI off until Phase 23.1) fetches neither chunk.
+      ctx.runtime.testFlags.traffic && ctx.runtime.testFlags.ai
+        ? loaders.loadAutoAiMap()
+        : Promise.resolve(undefined),
+      ctx.runtime.testFlags.traffic && ctx.runtime.testFlags.ai
+        ? loaders.loadRoleCategories()
+        : Promise.resolve(undefined),
     ]);
     if (ctx.runtime.disposed) return undefined;
     // Built before any install, so a throw (a repeated hull key) leaves the
@@ -322,6 +340,9 @@ export async function loadSessionContent(
             explosions: explosionCatalogue,
             // The pod draw's goods (plan 21-15, CBT-11's pod clause).
             commodities: loadedCommodities,
+            // The priority AI's tables (plan 23-24), only with the AI flag on.
+            autoAi: autoAiMap,
+            roleCategories,
           });
     const hulls =
       hullCatalogue === undefined
@@ -534,6 +555,8 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
         () => ctx.core.layout,
         () => ctx.core.system,
         () => galaxy,
+        // D-19: the AI flag, off in ordinary play until Phase 23.1.
+        () => ctx.runtime.testFlags.ai,
       ),
     });
 

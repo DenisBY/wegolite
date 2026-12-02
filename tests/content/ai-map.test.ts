@@ -7,9 +7,10 @@
  *
  * Each generated file is validated with its strict schema and compared with a
  * golden and, entry by entry, with the vendored plist parsed independently by
- * the OpenStep reader. Nothing at run time imports these files in Phase 21
- * (the populator and the priority AI of Phases 22 and 23 are their first
- * consumers), so a guard below fails if a source file starts to.
+ * the OpenStep reader. At run time each file is read by its one lazy loader
+ * (`src/content/auto-ai-map.ts`, `src/content/role-categories.ts`, plan 23-24;
+ * `src/content/comms.ts`, plan 23-13), and a guard below fails if another
+ * source file starts to import one.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -62,12 +63,15 @@ function sourceFiles(directory: string, found: string[] = []): string[] {
   return found;
 }
 
-describe("the compiled role tables are content only", () => {
-  it("are not imported by any source file in this phase", () => {
+describe("the compiled role tables reach the app through their loaders", () => {
+  it("reach the session through their one loader each (plan 23-24)", () => {
     const importers = sourceFiles("src").filter((file) =>
       /generated\/(auto-ai-map|role-categories)\.json/.test(readText(file)),
     );
-    expect(importers).toEqual([]);
+    expect(importers.sort()).toEqual([
+      "src/content/auto-ai-map.ts",
+      "src/content/role-categories.ts",
+    ]);
   });
 
   it("reach the comms strings through their one loader only (plan 23-13, D-09)", () => {

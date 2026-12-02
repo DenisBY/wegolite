@@ -17,7 +17,10 @@ import {
   buildStepOptions,
   internalDamageFactsFor,
 } from "../../../src/app/session/step-options.js";
-import type { StepOptionsInput } from "../../../src/app/session/step-options.js";
+import type {
+  AiStepContent,
+  StepOptionsInput,
+} from "../../../src/app/session/step-options.js";
 import {
   debrisContentFrom,
   trafficContent,
@@ -40,7 +43,9 @@ import type { InternalDamageFacts } from "../../../src/sim/combat/internal-damag
 import type { SimEvent } from "../../../src/sim/events.js";
 import { DAMAGEABLE_EQUIPMENT_KEYS } from "../../../src/sim/player/outfitting.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
+import { buildNeighbourhood } from "../../../src/sim/world/neighbourhood.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { galaxySystems } from "../../helpers/population-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { committedTrafficContent } from "../../helpers/tick-script.js";
 
@@ -359,5 +364,80 @@ describe("buildStepOptions and the pod market (plan 21-15, CBT-11 pod clause)", 
     expect(
       replayOptions.combat?.debris?.market?.map((entry) => entry.quantity),
     ).toEqual(LAVE_STOCK);
+  });
+});
+
+describe("the priority AI's system facts (plan 23-24, D-19)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+  const galaxy0 = galaxySystems(0);
+  const galaxy1 = galaxySystems(1);
+  const content: AiStepContent = {
+    galaxy: [...galaxy0, ...galaxy1],
+    commodities: commoditiesFixture(),
+    roleCategories: [{ category: "oolite-trader", roles: ["trader"] }],
+    shipKinds: [],
+  };
+
+  it("should carry no aiSystem without the AI content (the AI flag off)", () => {
+    // Act
+    const options = buildStepOptions(input);
+
+    // Assert
+    expect(options).not.toHaveProperty("aiSystem");
+  });
+
+  it("should fill the arrival system's facts with the AI content", () => {
+    // Act
+    const facts = buildStepOptions({ ...input, ai: content }).aiSystem;
+
+    // Assert
+    expect(facts?.systemId).toBe(lave.system.systemIndex);
+    expect(facts?.galaxy).toBe(lave.system.galaxy);
+    expect(facts?.government).toBe(lave.system.government);
+    expect(facts?.economy).toBe(lave.system.economy);
+    expect(facts?.chart).toEqual(galaxy0);
+    expect(facts?.goods).toEqual(content.commodities);
+    expect(facts?.roleCategories).toBe(content.roleCategories);
+    expect(facts?.shipKinds).toBe(content.shipKinds);
+  });
+
+  it("should give Lave's first-generation market as the AI's market", () => {
+    // Act
+    const facts = buildStepOptions({ ...input, ai: content }).aiSystem;
+
+    // Assert: the same quantities the pod draw reads (plan 21-15).
+    expect(facts?.market.map((entry) => entry.quantity)).toEqual(LAVE_STOCK);
+  });
+
+  it("should take the neighbourhood from the arrival's galaxy only", () => {
+    // Act
+    const facts = buildStepOptions({ ...input, ai: content }).aiSystem;
+
+    // Assert: Lave's 7 LY neighbours in galaxy 0, none of galaxy 1.
+    expect(
+      facts?.neighbourhood.locals.map((local) => local.systemIndex),
+    ).toEqual(
+      buildNeighbourhood(galaxy0, lave.system.systemIndex).locals.map(
+        (local) => local.systemIndex,
+      ),
+    );
+    expect(facts?.neighbourhood.locals.length).toBeGreaterThan(0);
+  });
+
+  it("should derive each system's facts once per content object", () => {
+    // Act
+    const a = buildStepOptions({ ...input, ai: content }).aiSystem;
+    const b = buildStepOptions({ ...input, ai: content }).aiSystem;
+
+    // Assert
+    expect(b).toBe(a);
   });
 });

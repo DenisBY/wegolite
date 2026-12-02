@@ -14,29 +14,50 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parseTestFlags } from "../../../src/app/session/test-flags.js";
+import {
+  AI_DEFAULT,
+  parseTestFlags,
+} from "../../../src/app/session/test-flags.js";
 import type { TestFlags } from "../../../src/app/session/test-flags.js";
 
 const table: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: true }],
-  ["?test=1", { hook: true, manualClock: false, traffic: false }],
-  ["?test=1&traffic=1", { hook: true, manualClock: false, traffic: true }],
-  ["?test=1&clock=manual", { hook: true, manualClock: true, traffic: false }],
+  ["", { hook: false, manualClock: false, traffic: true, ai: false }],
+  ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
+  [
+    "?test=1&traffic=1",
+    { hook: true, manualClock: false, traffic: true, ai: false },
+  ],
+  [
+    "?test=1&clock=manual",
+    { hook: true, manualClock: true, traffic: false, ai: false },
+  ],
   [
     "?test=1&clock=manual&traffic=1",
-    { hook: true, manualClock: true, traffic: true },
+    { hook: true, manualClock: true, traffic: true, ai: false },
   ],
   // The flags are inert without the hook.
   [
     "?clock=manual&traffic=0",
-    { hook: false, manualClock: false, traffic: true },
+    { hook: false, manualClock: false, traffic: true, ai: false },
   ],
-  ["?test=2&traffic=1", { hook: false, manualClock: false, traffic: true }],
+  [
+    "?test=2&traffic=1",
+    { hook: false, manualClock: false, traffic: true, ai: false },
+  ],
   // Exact comparisons only.
-  ["?test=1&traffic=true", { hook: true, manualClock: false, traffic: false }],
-  ["?test=1&clock=MANUAL", { hook: true, manualClock: false, traffic: false }],
+  [
+    "?test=1&traffic=true",
+    { hook: true, manualClock: false, traffic: false, ai: false },
+  ],
+  [
+    "?test=1&clock=MANUAL",
+    { hook: true, manualClock: false, traffic: false, ai: false },
+  ],
   // URLSearchParams.get returns the first value of a repeated key.
-  ["?test=1&test=2", { hook: true, manualClock: false, traffic: false }],
+  [
+    "?test=1&test=2",
+    { hook: true, manualClock: false, traffic: false, ai: false },
+  ],
 ];
 
 /**
@@ -45,30 +66,88 @@ const table: readonly (readonly [string, TestFlags])[] = [
  * traffic on without the hook (T-12-07).
  */
 const testBundleTable: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: false }],
-  ["?traffic=1", { hook: false, manualClock: false, traffic: false }],
-  ["?test=2&traffic=1", { hook: false, manualClock: false, traffic: false }],
+  ["", { hook: false, manualClock: false, traffic: false, ai: false }],
+  [
+    "?traffic=1",
+    { hook: false, manualClock: false, traffic: false, ai: false },
+  ],
+  [
+    "?test=2&traffic=1",
+    { hook: false, manualClock: false, traffic: false, ai: false },
+  ],
   [
     "?clock=manual&traffic=1",
-    { hook: false, manualClock: false, traffic: false },
+    { hook: false, manualClock: false, traffic: false, ai: false },
   ],
-  ["?test=1", { hook: true, manualClock: false, traffic: false }],
-  ["?test=1&traffic=1", { hook: true, manualClock: false, traffic: true }],
+  ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
+  [
+    "?test=1&traffic=1",
+    { hook: true, manualClock: false, traffic: true, ai: false },
+  ],
   [
     "?test=1&clock=manual&traffic=1",
-    { hook: true, manualClock: true, traffic: true },
+    { hook: true, manualClock: true, traffic: true, ai: false },
   ],
 ];
 
 /** The production default stated explicitly: identical to the one-argument call. */
 const explicitProductionTable: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: true }],
-  ["?traffic=1", { hook: false, manualClock: false, traffic: true }],
-  ["?test=1", { hook: true, manualClock: false, traffic: false }],
-  ["?test=1&traffic=1", { hook: true, manualClock: false, traffic: true }],
+  ["", { hook: false, manualClock: false, traffic: true, ai: false }],
+  ["?traffic=1", { hook: false, manualClock: false, traffic: true, ai: false }],
+  ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
+  [
+    "?test=1&traffic=1",
+    { hook: true, manualClock: false, traffic: true, ai: false },
+  ],
+];
+
+/**
+ * The AI flag (D-19, plan 23-24): "traffic on, AI off". Without the hook the
+ * setting is false whatever the URL says; with it, exactly `ai=1`.
+ */
+const aiTable: readonly (readonly [string, boolean, boolean])[] = [
+  // [search, trafficDefault, expected ai]
+  ["", true, false],
+  ["", false, false],
+  ["?ai=1", true, false],
+  ["?test=2&ai=1", true, false],
+  ["?traffic=1&ai=1", false, false],
+  ["?test=1", true, false],
+  ["?test=1&ai=1", true, true],
+  ["?test=1&ai=1", false, true],
+  ["?test=1&traffic=1&ai=1", false, true],
+  ["?test=1&clock=manual&traffic=1&ai=1", false, true],
+  // Exact comparisons only.
+  ["?test=1&ai=true", true, false],
+  ["?test=1&ai=0", true, false],
+  ["?test=1&ai=", true, false],
+  ["?test=1&ai=1&ai=0", true, true],
+  ["?test=1&ai=0&ai=1", true, false],
 ];
 
 describe("parseTestFlags", () => {
+  it("should keep AI off by default until Phase 23.1's switch-on (D-19)", () => {
+    expect(AI_DEFAULT).toBe(false);
+  });
+
+  it.each(aiTable)(
+    "should parse the AI setting of %j (traffic default %j) as %j",
+    (search, trafficDefault, expected) => {
+      expect(parseTestFlags(search, trafficDefault).ai).toBe(expected);
+    },
+  );
+
+  it("should never let the AI flag change any other setting", () => {
+    for (const search of ["", "?test=1", "?test=1&traffic=1", "?traffic=1"]) {
+      const without = parseTestFlags(search, false);
+      const withAi = parseTestFlags(
+        `${search}${search === "" ? "?" : "&"}ai=1`,
+        false,
+      );
+      expect({ ...withAi, ai: without.ai }).toEqual(without);
+    }
+  });
+
   it.each(table)("parses %j exactly", (search, expected) => {
     expect(parseTestFlags(search)).toEqual(expected);
   });

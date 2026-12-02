@@ -31,3 +31,8 @@ export type {
 } from "./schemas/explosion.js";
 export type { ShipHull, ShipHullCatalogue } from "./schemas/ship-hull.js";
 export type { ContentManifest, ManifestFileEntry } from "./schemas/manifest.js";
+export type { AutoAiEntry, AutoAiMap } from "./schemas/auto-ai-map.js";
+export type {
+  RoleCategory,
+  RoleCategories,
+} from "./schemas/role-categories.js";

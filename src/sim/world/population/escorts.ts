@@ -205,6 +205,10 @@ export function setUpEscorts(
       current += 1;
     }
   }
+  // `_maxEscortCount` counts every processed slot (`:1676`, `_maxEscortCount++`
+  // beside `currentEscortCount++`), the empty-role spare slots included. It
+  // touches no escort and no draw.
+  leader.maxEscortCount = current;
   return escorts;
 }
 
