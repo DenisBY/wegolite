@@ -24,11 +24,12 @@
  *
  * An unknown percent code is kept as written. A `[` whose key gives nothing
  * (no balancing `]`, an empty or unknown key) is copied and the scan goes on
- * from the next character, as Oolite's `Expand` does (`OOStringExpander.m:296-300`,
- * `:381-385`), so the keys and codes inside or after it still expand. Expansion stops descending at Oolite's recursion limit of 100
- * (`kRecursionLimit`, `OOStringExpander.m:56-63`), so a reference cycle cannot
- * loop. The random draws come from `random`, a UI-side
- * generator: never a sim stream, so the text cannot change the simulation.
+ * from the next character, as Oolite's `Expand` does
+ * (`OOStringExpander.m:296-300`, `:381-385`), so the keys and codes inside or
+ * after it still expand. Expansion stops descending at Oolite's recursion
+ * limit of 100 (`kRecursionLimit`, `OOStringExpander.m:56-63`), so a reference
+ * cycle cannot loop. The random draws come from `random`, a UI-side generator:
+ * never a sim stream, so the text cannot change the simulation.
  * Pure: no DOM, no clock.
  */
 
