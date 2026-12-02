@@ -21,6 +21,7 @@ import type { CombatOptions } from "../combat/step.js";
 import type { SimEvent } from "../events.js";
 import type { AiSystemFacts, NpcFlightStats } from "../npc/stats.js";
 import { nextCompassMode, resolveCompassTarget } from "../world/aegis.js";
+import { NO_ENTITY } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import type { ShipField, ShipMass } from "../world/ship-field.js";
 import { DOCK_COMPUTER_KEY, dockWithComputer } from "../dock/computer.js";
@@ -397,6 +398,8 @@ export function stepFlight(
         options?.hyperspace?.buoyMass,
         ships,
       );
+      const blockingShipId =
+        ships?.blockingShip(state.position, layout.scannerRange) ?? NO_ENTITY;
       if (
         stationMass !== undefined &&
         witchspaceBlockedAt(
@@ -424,13 +427,16 @@ export function stepFlight(
           blocker: blockingBuoy,
         });
         state.hyperspaceTarget = null;
-      } else if (ships?.blocks(state.position, layout.scannerRange) === true) {
+      } else if (blockingShipId !== NO_ENTITY) {
         // An NPC ship inside its own blockage radius (WORLD-10), checked after
-        // the station as Oolite's loop is, with the same clearing.
+        // the station as Oolite's loop is, with the same clearing. The refusal
+        // carries the ship Oolite's loop would name, the first blocker in its
+        // sortedEntities order (plan 23-32); the app names it.
         events.push({
           kind: "hyperspaceRefused",
           reason: "blocked",
           blocker: "ship",
+          blockerId: blockingShipId,
         });
         state.hyperspaceTarget = null;
       } else if (

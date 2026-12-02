@@ -23,8 +23,15 @@
  * lines 12498-12531) through the station's own predicate, `isWitchspaceBlocked`
  * (`0.1 x mass > d^2` and `d^2 < scannerRange^2`, both strict). The loop tests
  * every ship, whatever its scan class. Masses come from the compiled NPC records
- * through the step options, and Oolite's loop names the first blocker in its own
- * sorted order while Wegolite reports only the kind.
+ * through the step options. Oolite's loop names the first blocker in its own
+ * sorted order, `sortedEntities` (ascending squared distance from the player,
+ * Universe.m:5084-5099; the loop takes the first match, ShipEntity.m
+ * 12513-12531), and so does `blockingShip`: the nearest blocking ship, ties by
+ * ascending id (`precedesInSortedEntities`, plan 23-32). The refusal carries
+ * that ship's id and the app names it. Oolite's list is only approximately
+ * sorted (an entity bubbles toward the front after its own update and never
+ * back, Universe.m:6557-6567), where Wegolite sorts exactly (FIDELITY.md, the
+ * witch-blocked row).
  *
  * The two buoys are statics, not ships in the store, so the field answers for
  * them through `buoy(key)` (Phase 18, D-05, D-09, PD-01, PD-02): whether the
@@ -41,7 +48,8 @@
 
 import { isWitchspaceBlocked } from "../hyperspace/countdown.js";
 import type { Vec3 } from "../math.js";
-import type { ScanClass } from "./ids.js";
+import { NO_ENTITY } from "./ids.js";
+import type { EntityId, ScanClass } from "./ids.js";
 import {
   isBuoyDestroyed,
   isBuoySubentityAttached,
@@ -96,6 +104,13 @@ export interface ShipField {
    * (`0.1 x mass > d^2` and `d^2 < scannerRange^2`).
    */
   blocks(position: Vec3, scannerRange: number): boolean;
+  /**
+   * The first ship that blocks a jump completing at `position`, by the same
+   * predicate as `blocks`, in Oolite's `sortedEntities` order from `position`
+   * (the player's own position for the player's jump): the nearest, ties by
+   * ascending id. `NO_ENTITY` when no ship blocks.
+   */
+  blockingShip(position: Vec3, scannerRange: number): EntityId;
   /** The liveness, offset and subentity attachment of the buoy `key`. */
   buoy(key: BuoyKey): BuoyField;
 }
@@ -147,6 +162,36 @@ export function createShipField(
       }
       return false;
     },
+    blockingShip(position, scannerRange) {
+      if (masses === undefined || masses.length === 0) return NO_ENTITY;
+      const live = world.store.live;
+      let found: EntityId = NO_ENTITY;
+      let foundDistanceSquared = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < live.length; i += 1) {
+        const ship = live[i];
+        if (ship === undefined || ship.dead) continue;
+        const mass = massOf(masses, ship.specKey);
+        if (mass === undefined) continue;
+        const dx = ship.position.x - position.x;
+        const dy = ship.position.y - position.y;
+        const dz = ship.position.z - position.z;
+        const distanceSquared = dx * dx + dy * dy + dz * dz;
+        if (
+          isWitchspaceBlocked(distanceSquared, mass, scannerRange) &&
+          (found === NO_ENTITY ||
+            precedesInSortedEntities(
+              distanceSquared,
+              ship.id,
+              foundDistanceSquared,
+              found,
+            ))
+        ) {
+          found = ship.id;
+          foundDistanceSquared = distanceSquared;
+        }
+      }
+      return found;
+    },
     buoy(key) {
       return {
         alive: !isBuoyDestroyed(world, key),
@@ -155,6 +200,38 @@ export function createShipField(
       };
     },
   };
+}
+
+/**
+ * Oolite's `sortedEntities` order (plan 23-32): true when the entity at squared
+ * distance `aDistanceSquared` from the player with id `aId` comes before the
+ * one at `bDistanceSquared` with id `bId`.
+ *
+ * Oolite keeps every entity in a list sorted by `zero_distance`, the squared
+ * distance from the player: a new entity bubbles toward the front while it is
+ * strictly nearer than its predecessor (`Universe.m:5084-5099`), so of two at
+ * the same distance the one added first stays first. Wegolite's ids rise with
+ * the order of addition, so a tie goes to the lower id.
+ * `checkShipsInVicinityForWitchJumpExit` walks that list and returns the first
+ * ship that blocks (`ShipEntity.m:12513-12531`). The order origin is always the
+ * player, also when the blockage is tested around another ship (plan 23-19,
+ * the NPC exit).
+ *
+ * Oolite's list is only approximately sorted: after its own update an entity
+ * bubbles toward the front and never back (`Universe.m:6557-6567`), so a ship
+ * that moved away can sit ahead of a nearer one for a while. Wegolite sorts
+ * exactly (FIDELITY.md, the witch-blocked row). Pure: no state, no allocation.
+ */
+export function precedesInSortedEntities(
+  aDistanceSquared: number,
+  aId: EntityId,
+  bDistanceSquared: number,
+  bId: EntityId,
+): boolean {
+  if (aDistanceSquared !== bDistanceSquared) {
+    return aDistanceSquared < bDistanceSquared;
+  }
+  return aId < bId;
 }
 
 /**

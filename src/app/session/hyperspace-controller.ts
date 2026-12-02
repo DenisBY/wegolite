@@ -30,7 +30,11 @@ import {
   marketSeedForSystem,
 } from "../../sim/economy/market.js";
 import type { Market } from "../../sim/economy/market.js";
-import type { HyperspaceRefusal, WitchspaceBlocker } from "../../sim/events.js";
+import type {
+  HyperspaceRefusal,
+  SimEvent,
+  WitchspaceBlocker,
+} from "../../sim/events.js";
 import { poseOf } from "../../sim/flight/state.js";
 import {
   applyWitchpointArrival,
@@ -41,7 +45,33 @@ import type { SystemLayout } from "../../sim/world/layout.js";
 import type { SceneManager } from "../scene-manager.js";
 import type { SessionFaults } from "../game-session.js";
 import type { SessionState } from "./context.js";
+import { identName } from "./event-router.js";
 import { prefetchStationFor, stationFor } from "./station-install.js";
+
+/** The blocking ship the sim names in a `hyperspaceRefused` event. */
+type RefusalBlockerId = Extract<
+  SimEvent,
+  { kind: "hyperspaceRefused" }
+>["blockerId"];
+
+/**
+ * Oolite's `witch-blocked` string (`descriptions.plist:503` at the pin), posted
+ * for 4.5 s with `[blocker name]` (`PlayerEntity.m:6550-6554`).
+ */
+export const WITCH_BLOCKED_TEMPLATE =
+  "Witchspace jump aborted (too close to [blockerName]).";
+
+/** Oolite's witch-blocked line for the blocker named `blockerName`. */
+export function witchBlockedLine(blockerName: string): string {
+  return WITCH_BLOCKED_TEMPLATE.split("[blockerName]").join(blockerName);
+}
+
+/**
+ * The name for a blocking ship that is no longer in the world when the
+ * refusal is dispatched (it died on the tick the countdown completed): the
+ * world has no record of it left to name.
+ */
+export const UNKNOWN_SHIP_BLOCKER_NAME = "a ship";
 
 /** The message the injected destination-build fault throws (WR-04). */
 export const DESTINATION_BUILD_FAULT_MESSAGE =
@@ -136,10 +166,31 @@ export function createHyperspaceController(
     return galaxyById.get(ctx.core.hyperspaceTargetId);
   }
 
+  /**
+   * The display name of the blocking ship `id`, read from the world during the
+   * refusal's dispatch: its spec key through `identName` (the NPC catalogue's
+   * name, Oolite's `[blocker name]`, else the compiled target name, else the
+   * key). The id is never stored (per-world id scope, CONTEXT D-06 as amended
+   * 2026-11-12; `tests/guards/entity-id-scope.test.ts`).
+   */
+  function blockingShipName(id: RefusalBlockerId): string {
+    if (id === undefined) return UNKNOWN_SHIP_BLOCKER_NAME;
+    const entity = ctx.core.worldLifecycle?.world?.store.live.find(
+      (candidate) => candidate.id === id,
+    );
+    if (entity === undefined) return UNKNOWN_SHIP_BLOCKER_NAME;
+    return identName(
+      entity.specKey,
+      ctx.core.npcTraffic?.catalogue,
+      ctx.core.targetNames,
+    );
+  }
+
   /** D-06 copy is app-owned; the sim event carries a payload-free reason. */
   function refusalCopy(
     reason: HyperspaceRefusal,
     blocker?: WitchspaceBlocker,
+    blockerId?: RefusalBlockerId,
   ): string {
     switch (reason) {
       case "no target":
@@ -150,25 +201,22 @@ export function createHyperspaceController(
         return "Insufficient fuel";
       case "blocked":
         // The blocker is named as Oolite's witch-blocked message names it
-        // (PlayerEntity.m lines 6550-6553): the system's own main station
-        // (Phase 22.1), the two buoys (Phase 18, D-09) or an NPC ship. A line
-        // no longer has to fit one HUD row: the HUD wraps a longer one onto
-        // extra rows as Oolite's `printLongText:` does and never cuts it
-        // (plans 23-13 and 23-31). The station lines are fixed in
-        // STATION_RECORDS, and the controller test proves each equals the
-        // witch-blocked prefix plus the compiled station name. Oolite's own
-        // string, "Witchspace jump aborted (too close to [blockerName])."
-        // (descriptions.plist line 503), with the blocker's real name in place
-        // of "a ship", follows in plan 23-32 (todo
-        // 2026-11-20-hud-message-word-wrap-like-oolite, step 2; FIDELITY.md,
-        // the witch-blocked row).
+        // (PlayerEntity.m lines 6550-6554): the system's own main station
+        // (Phase 22.1), the two buoys (Phase 18, D-09) or an NPC ship. An NPC
+        // is named by its record's name, read from the world through the
+        // event's `blockerId`: the first blocker in Oolite's sortedEntities
+        // order (plan 23-32). A line no longer has to fit one HUD row: the HUD
+        // wraps a longer one onto extra rows as Oolite's `printLongText:` does
+        // and never cuts it (plans 23-13 and 23-31). The station lines are
+        // fixed in STATION_RECORDS, and the controller test proves each equals
+        // the witch-blocked prefix plus the compiled station name.
         //
         // `ctx.core.system` is the ORIGIN at refusal time: the countdown
         // completes where the player is, in the system being left, never in
         // the destination. An undefined blocker is the station, as before.
         switch (blocker) {
           case "ship":
-            return "Witchspace jump aborted: too close to a ship";
+            return witchBlockedLine(blockingShipName(blockerId));
           case "navBuoy":
             return "Witchspace jump aborted: too close to Navigation Buoy";
           case "witchpointBeacon":

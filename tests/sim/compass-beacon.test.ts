@@ -26,6 +26,7 @@ import { ADVANCED_COMPASS_KEY, stepFlight } from "../../src/sim/flight/step.js";
 import type { StepOptions } from "../../src/sim/flight/step.js";
 import { vec } from "../../src/sim/math.js";
 import { DT } from "../../src/sim/time.js";
+import { NO_ENTITY } from "../../src/sim/world/ids.js";
 import { createShipField } from "../../src/sim/world/ship-field.js";
 import type { ShipField } from "../../src/sim/world/ship-field.js";
 import type { BuoyKey } from "../../src/sim/world/statics.js";
@@ -60,6 +61,7 @@ function fakeField(witchpointAlive: () => boolean): ShipField {
   return {
     massLocked: () => false,
     blocks: () => false,
+    blockingShip: () => NO_ENTITY,
     buoy: (key: BuoyKey) => ({
       alive: key === "witchpoint" ? witchpointAlive() : true,
       offset: vec(0, 0, 0),
