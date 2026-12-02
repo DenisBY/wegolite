@@ -31,9 +31,12 @@
  */
 
 import { add, axisAngle, mul, normalize, rotate, scale, vec } from "../math.js";
-import type { Entity } from "../world/entity.js";
+import type { Entity, InjectorState } from "../world/entity.js";
 import {
+  AFTERBURNER_BURN_RATE,
   COMBAT_AI_TRACKS_CLOSER,
+  INJECTOR_SPEED_FACTOR,
+  MIN_FUEL,
   MIN_HYPERSPEED_FACTOR,
   SHIP_THRUST_FACTOR,
   STICK_PITCH_RATE,
@@ -143,11 +146,59 @@ export function decreaseFlightSpeed(
 }
 
 /**
+ * `canBurn` of `applyThrust:` (`ShipEntity.m:5811`, CBT-20): the ship has fuel
+ * injectors (`hasFuelInjection`, 3600-3603) and fuel above `MIN_FUEL`.
+ */
+export function canBurn(entity: Entity): boolean {
+  return entity.injector !== null && entity.fuel > MIN_FUEL;
+}
+
+/**
+ * `max_available_speed` of `applyThrust:` (`ShipEntity.m:5813-5815`, CBT-20):
+ * `maxFlightSpeed`, times `INJECTOR_SPEED_FACTOR` for a ship that can burn.
+ * The behaviours that ask for injector speed read it (plan 23-09).
+ */
+export function maxAvailableSpeed(
+  entity: Entity,
+  stats: NpcFlightStats,
+): number {
+  return canBurn(entity)
+    ? stats.maxFlightSpeed * INJECTOR_SPEED_FACTOR
+    : stats.maxFlightSpeed;
+}
+
+/**
+ * The injector burn of `applyThrust:` (`ShipEntity.m:5845-5853`): the GLfloat
+ * accumulator loses `dt x AFTERBURNER_BURN_RATE` and every wrap below 0 adds
+ * 1.0 and spends one unit of fuel. Oolite's fuel is a uint16 that would wrap
+ * past 0 (`OOTypes.h:158`); that needs a step longer than 4 s, never the fixed
+ * tick, so here the loop stops at fuel 0 and the accumulator stays at 0. The
+ * loop therefore runs at most `entity.fuel` times.
+ */
+function burnInjectorFuel(
+  entity: Entity,
+  injector: InjectorState,
+  dt: number,
+): void {
+  let accumulator = Math.fround(
+    injector.accumulator - dt * AFTERBURNER_BURN_RATE,
+  );
+  let fuel = entity.fuel;
+  while (accumulator < 0 && fuel > 0) {
+    fuel -= 1;
+    accumulator = Math.fround(accumulator + 1);
+  }
+  injector.accumulator = accumulator < 0 ? 0 : accumulator;
+  entity.fuel = fuel;
+}
+
+/**
  * `applyThrust:` (`ShipEntity.m:5808-5854`), in Oolite's order. The Newtonian
  * velocity brake of 5817-5824 lives in the world step's drift pass
  * (`stepShipDrift`, `../world/drift.ts`, Phase 18 D-02), which runs after the
- * steering loop, and the afterburner is a scope cut, so the available speed is
- * `maxFlightSpeed`.
+ * steering loop. A ship that can burn (`canBurn`) has the injector's available
+ * speed and, while it flies above `maxFlightSpeed` without slowing down, burns
+ * fuel (CBT-20); a ship without injectors is clamped to `maxFlightSpeed`.
  */
 export function applyThrust(
   entity: Entity,
@@ -155,13 +206,19 @@ export function applyThrust(
   dt: number,
 ): void {
   const thrust = SHIP_THRUST_FACTOR * stats.thrust * dt;
+  // 5811-5815: read before the clamp, the ramp and the burn
+  const isUsingAfterburner =
+    canBurn(entity) &&
+    entity.speed > stats.maxFlightSpeed &&
+    entity.nav.desiredSpeed >= entity.speed;
+  const available = maxAvailableSpeed(entity, stats);
 
-  // A tumbling ship neither ramps nor moves (5826-5827).
+  // A tumbling ship neither ramps, moves nor burns (5826-5827).
   if (entity.nav.behaviour === "TUMBLE") return;
 
   // check for speed (5829-5831): the clamp is written back
-  if (entity.nav.desiredSpeed > stats.maxFlightSpeed) {
-    entity.nav.desiredSpeed = stats.maxFlightSpeed;
+  if (entity.nav.desiredSpeed > available) {
+    entity.nav.desiredSpeed = available;
   }
   const desired = entity.nav.desiredSpeed;
 
@@ -177,4 +234,10 @@ export function applyThrust(
   // moveForward: (5843, `Entity.m:796-800`)
   const forward = rotate(entity.orientation, LOCAL_FORWARD);
   entity.position = add(entity.position, scale(forward, dt * entity.speed));
+
+  // burn fuel at the appropriate rate (5845-5853); no burn on slowdown
+  const injector = entity.injector;
+  if (isUsingAfterburner && injector !== null) {
+    burnInjectorFuel(entity, injector, dt);
+  }
 }

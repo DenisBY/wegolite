@@ -52,6 +52,26 @@ export const STICK_ZERO_FACTOR = 2;
  */
 export const MIN_HYPERSPEED_FACTOR = 32;
 
+/**
+ * The fuel-injector speed factor (CBT-20): `afterburner_speed_factor`, the
+ * `injector_speed_factor` key with its default 7.0 (`ShipEntity.m:274`, clamped
+ * to 1..`MIN_HYPERSPEED_FACTOR` at 275-287). No in-scope record authors the
+ * key, so every NPC with injectors and fuel may reach `maxFlightSpeed x 7`
+ * (`applyThrust:` 5813-5815, `increase_flight_speed:` 7408-7409).
+ */
+export const INJECTOR_SPEED_FACTOR = 7;
+
+/**
+ * The fuel-injector burn rate (CBT-20): `afterburner_rate`, the
+ * `injector_burn_rate` key with its default `AFTERBURNER_BURNRATE` 0.25f
+ * (`ShipEntity.m:273`, `ShipEntity.h:47`). No in-scope record authors the key.
+ * A burning ship spends `dt x 0.25` of its accumulator (5848).
+ */
+export const AFTERBURNER_BURN_RATE = 0.25;
+
+/** The fuel an injector burn needs to exceed (`MIN_FUEL`, `ShipEntity.h:104`). */
+export const MIN_FUEL = 0;
+
 /* ---------------------------------------------------------------------------
  * The stock flight stats a ship record does not author
  * ------------------------------------------------------------------------- */
