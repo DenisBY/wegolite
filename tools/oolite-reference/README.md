@@ -159,6 +159,9 @@ Shipped files:
 - `steps/wreck-lifetime.steps`: the Phase 23 wreck lifetime measurement (see
   "Wreck lifetime measurement (Phase 23)" below). It needs a probe OXP that is
   not in the repository.
+- `steps/bump-rotated.steps`: the Phase 23 slow-bump jam against a turned
+  Python (see "Slow-bump jam against a turned ship (Phase 23)" below). It needs
+  a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -821,6 +824,41 @@ the end of a frame, so a lifetime is the continuous one rounded up to a frame.
 Fed these frame times, `wreckHeatDrain` gives every logged energy within 0.01
 (for example 50 - 0.25 x 997.5 = -199.375, logged as `-199.375`) and the same
 dying frame: SAME, no code changed.
+
+## Slow-bump jam against a turned ship (Phase 23)
+
+**What and why.** Plan 23-02 measured how long the player's Cobra stays
+octree-overlapped with an inert Python it noses into (todo
+`.planning/todos/pending/2026-11-28-slow-bump-jam-against-rotated-ship.md`, which
+holds both tables and the owner question). Wegolite's worst pose was the Python
+turned 1 rad about its up axis, 20 m to the player's right, with the player's
+engine held at 3 m/s: still overlapped 12.5 s after the first contact. This run
+puts real Oolite in the same pose. Nothing is committed but the steps file: the
+result is numbers in the todo.
+
+`/tmp/oolite-probes/bump-rotated/bump-rotated.oxp/Config/script.js` is a world
+script (`wegolite-bump-rotated` 0.0.1). After the launch it stops the player
+300 km from the origin along unit(planet x sun), spawns the Python (frozen with
+`oolite-nullAI.js`) with the pose written in the player's own (right, up,
+forward) frame, which Wegolite's import keeps, at Wegolite's first-contact
+distance plus 1 m, caps the player's speed at 3 m/s and logs `BUMP-READY`. The
+steps press `w` (`key_increase_speed`); the probe holds the player in place
+until it reaches 3 m/s, releases it, and logs one `F` line per frame (relative
+position and both velocities in the player's frame), one `CONTACT` line per
+player `shipCollided` and `BUMP-DONE` 15 s after the first contact.
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/bump-rotated.steps \
+  --addons /tmp/oolite-probes/bump-rotated --out /tmp/oolite-bump-rotated --timeout 300
+```
+
+Result (Oolite 1.93.1-255, measured 2026-12-02): every frame ran at the 0.25 s
+cap (about 0.45 s of wall clock, the Python close to the camera), the contact
+lasted 60 consecutive updates (15.0 s) and went on after the probe stopped, and
+the player kept 3 m/s and went straight into the Python (centre 95.78 m to
+50.44 m ahead along its nose); the Python never moved. At that frame time the
+drift brake (`thrust` 32 m/s^2) removes 8 m/s per update, more than the bounce,
+so this is not what Oolite does at 60 frames per second.
 
 ## Headless notes and troubleshooting
 
