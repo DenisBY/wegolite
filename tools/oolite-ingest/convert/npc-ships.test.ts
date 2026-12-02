@@ -6,11 +6,12 @@
  *
  * The expected values live in `tests/golden/content/ships-npc.json`, which was
  * written by hand from `shipdata.plist` and is never generated. The compiled
- * records (forty-two fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
+ * records (forty-four fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
  * `radius`, the five Phase 13 combat fields, the four Phase 14 flight fields,
  * the ten Phase 15 DATA-14 fields, the Phase 16 `boundingBox`, the quick
- * 261119-i9g `laserColor`, the twelve plan 21-05 DATA-17 role fields and the
- * plan 22-05 `hyperspaceMotor`)
+ * 261119-i9g `laserColor`, the twelve plan 21-05 DATA-17 role fields, the
+ * plan 22-05 `hyperspaceMotor` and the plan 23-37 `weaponFacings` and
+ * `turretCount`)
  * are compared with it, with the resolved template parents, and with the committed generated
  * file, so a drift in any one of the four fails.
  */
@@ -79,6 +80,7 @@ import { computeShipMasses, shipMass } from "./ship-mass.js";
 import { computeShipRadii } from "./ship-radius.js";
 import { compileShips } from "./ships.js";
 import type { ShipCatalogue } from "./ships.js";
+import { aiShipKindsFrom } from "../../../src/sim/npc/stats.js";
 
 const REPO = new URL("../../../", import.meta.url);
 const SHIPDATA = "third_party/oolite/Config/shipdata.plist";
@@ -132,6 +134,7 @@ interface Golden {
     readonly likelyCargo: number;
     readonly maxCargo: number;
     readonly weaponFacings: number;
+    readonly turretCount: number;
     readonly aftWeapon: string;
     readonly portWeapon: string;
     readonly starboardWeapon: string;
@@ -276,10 +279,10 @@ describe("NPC ship records", () => {
     expect(resolved.map((entry) => entry.key)).not.toContain("shuttle");
   });
 
-  it("carries exactly the golden's forty-two fields and passes the strict schema", () => {
+  it("carries exactly the golden's forty-four fields and passes the strict schema", () => {
     for (const record of records) {
       expect(Object.keys(record).sort()).toEqual(golden.fields);
-      expect(golden.fields).toHaveLength(42);
+      expect(golden.fields).toHaveLength(44);
       expect(NpcShipSchema.safeParse(record).success).toBe(true);
     }
   });
@@ -1241,6 +1244,29 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
     );
   });
 
+  it("compiles weaponFacings, Oolite's masked weapon_facings, and hands it to the AI's kind facts (plan 23-37)", () => {
+    for (const record of records) {
+      expect(record.weaponFacings, record.key).toBe(MASKS[record.key]);
+    }
+    // ShipEntity.m:298 masks with VALID_WEAPON_FACINGS: 17 keeps the forward bit.
+    const masked = compiled(
+      withExtras("viper", (extras) => ({ ...extras, weapon_facings: 17 })),
+      "viper",
+    );
+    expect(masked.weaponFacings).toBe(1);
+    expect(aiShipKindsFrom([masked])[0]?.weaponFacings).toBe(1);
+    // An absent key is Oolite's default, VALID_WEAPON_FACINGS (15).
+    const open = compiled(
+      withExtras("viper", (extras) => {
+        delete extras["weapon_facings"];
+        return extras;
+      }),
+      "viper",
+    );
+    expect(open.weaponFacings).toBe(15);
+    expect(aiShipKindsFrom([open])[0]?.weaponFacings).toBe(15);
+  });
+
   it("fails the build naming the key and field on a negative or malformed weapon_facings (the documented narrowing of Oolite's signed read)", () => {
     for (const value of [-1, 1.5, "15"]) {
       const bad = withExtras("viper", (extras) => ({
@@ -1847,5 +1873,62 @@ describe("the model pattern (plan 21-05)", () => {
     expect(withModel("oolite_boa.dat.bak")).toBe(false);
     expect(withModel("x_oolite_boa.dat")).toBe(false);
     expect(withModel("oolite_../boa.dat")).toBe(false);
+  });
+});
+
+describe("the turret count (plan 23-37, OOShipRegistry.m:1419, ShipEntity.m:6076-6087)", () => {
+  type Subentities = ShipCatalogue["entries"][number]["shipDef"]["subentities"];
+
+  /** The catalogue with the resolved subentities of one key replaced. */
+  function withSubentities(
+    key: string,
+    subentities: Subentities,
+  ): ShipCatalogue {
+    return {
+      ...catalogue,
+      entries: catalogue.entries.map((entry) =>
+        entry.key === key
+          ? { ...entry, shipDef: { ...entry.shipDef, subentities } }
+          : entry,
+      ),
+    };
+  }
+
+  it("compiles 0 on every stock record: no NPC template declares a ball turret", () => {
+    for (const record of records) {
+      expect(record.turretCount, record.key).toBe(0);
+    }
+  });
+
+  it("counts a ball_turret subentity and skips a flasher", () => {
+    const source = withSubentities("viper", [
+      {
+        subentity_key: "probe-turret",
+        type: "ball_turret",
+        position: [0, 5, 0],
+      },
+      { type: "flasher", position: [0, 0, 10] },
+    ]);
+    expect(compiled(source, "viper").turretCount).toBe(1);
+  });
+
+  it("compiles 0 for an entry without subentities and for a subentity without a type", () => {
+    expect(compiled(withSubentities("viper", []), "viper").turretCount).toBe(0);
+    expect(
+      compiled(
+        withSubentities("viper", [
+          { subentity_key: "plain", position: [0, 0, 0] },
+        ]),
+        "viper",
+      ).turretCount,
+    ).toBe(0);
+  });
+
+  it("counts every ball turret", () => {
+    const turret = { subentity_key: "t", type: "ball_turret" };
+    expect(
+      compiled(withSubentities("viper", [turret, turret, turret]), "viper")
+        .turretCount,
+    ).toBe(3);
   });
 });

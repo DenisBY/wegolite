@@ -58,8 +58,32 @@ export function rowSystemFacts(): AiSystemFacts {
       { category: "oolite-trader", roles: ["trader", "trader-courier"] },
     ],
     shipKinds: [
-      { specKey: "adder", maxCargo: 5, hasScoop: true },
-      { specKey: "test-ship", maxCargo: 0, hasScoop: false },
+      {
+        specKey: "adder",
+        maxCargo: 5,
+        hasScoop: true,
+        weaponFacings: 1,
+        turretCount: 0,
+        weapons: {
+          fore: "EQ_WEAPON_PULSE_LASER",
+          aft: "EQ_WEAPON_NONE",
+          port: "EQ_WEAPON_NONE",
+          starboard: "EQ_WEAPON_NONE",
+        },
+      },
+      {
+        specKey: "test-ship",
+        maxCargo: 0,
+        hasScoop: false,
+        weaponFacings: 15,
+        turretCount: 0,
+        weapons: {
+          fore: "EQ_WEAPON_NONE",
+          aft: "EQ_WEAPON_NONE",
+          port: "EQ_WEAPON_NONE",
+          starboard: "EQ_WEAPON_NONE",
+        },
+      },
     ],
   };
 }

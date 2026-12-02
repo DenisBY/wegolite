@@ -43,6 +43,12 @@
  *
  * Plan 22-05 (WORLD-08) adds `hyperspaceMotor`, a plain boolean the system
  * populator reads for an independent pirate's weapon level.
+ *
+ * Plan 23-37 adds `weaponFacings`, the masked `weapon_facings` already used to
+ * gate the four weapon types, and `turretCount`, the number of subentities
+ * declared with `type = ball_turret` (see `countTurrets`): the two hull facts
+ * Oolite's `ShipThreatAssessment` (OOJSShip.m:3797-3916) reads that no other
+ * field holds.
  */
 
 import { canonicalJson } from "../canonical/json.js";
@@ -175,6 +181,22 @@ const WEAPON_FACING_FORWARD = 1;
 const WEAPON_FACING_AFT = 2;
 const WEAPON_FACING_PORT = 4;
 const WEAPON_FACING_STARBOARD = 8;
+
+/**
+ * The number of the resolved entry's subentities declared as ball turrets.
+ * Oolite's registry marks a subentity a turret exactly when its `type` string
+ * is `ball_turret` (OOShipRegistry.m:1419, :1450), and `turretCount` counts
+ * those (ShipEntity.m:6076-6087). Any other type, such as a `flasher`, or an
+ * absent type is no turret. The ships converter already refuses the legacy
+ * string form of a subentity, so every entry here is a dictionary.
+ */
+export function countTurrets(entry: ShipCatalogue["entries"][number]): number {
+  let count = 0;
+  for (const subentity of entry.shipDef.subentities) {
+    if (subentity.type === "ball_turret") count += 1;
+  }
+  return count;
+}
 
 /**
  * Oolite's aft, port and starboard weapon type default
@@ -853,6 +875,8 @@ export function compileNpcShips(
         entry.extras,
         "weapon_position_starboard",
       ),
+      weaponFacings: facings,
+      turretCount: countTurrets(entry),
       maxFlightSpeed: floatExtra(
         key,
         entry.extras,

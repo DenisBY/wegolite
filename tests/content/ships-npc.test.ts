@@ -22,8 +22,10 @@ import {
   MAX_FLIGHT_MAGNITUDE_BOUND,
   MAX_FLIGHT_RATE_BOUND,
   MAX_RECORD_BOUNTY,
+  MAX_TURRET_COUNT,
   NpcShipCatalogueSchema,
 } from "../../src/content/schemas/ship-npc.js";
+import { aiShipKindsFrom } from "../../src/sim/npc/stats.js";
 import {
   MAX_BOUNTY,
   MAX_ENTITY_MAGNITUDE,
@@ -705,6 +707,167 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     expect(accepts([without])).toBe(false);
     expect(accepts(withField("hasEscapePod", 1))).toBe(false);
     expect(accepts(withField("heatInsulation", 1))).toBe(false);
+  });
+});
+
+describe("NpcShipSchema threat-assessment hull facts (plan 23-37)", () => {
+  const accepts = (records: unknown): boolean =>
+    NpcShipCatalogueSchema.safeParse(records).success;
+  const withField = (field: string, value: unknown): unknown[] => [
+    { ...firstRecord(), [field]: value },
+  ];
+
+  it("takes weaponFacings as an integer mask within 0..15", () => {
+    for (const ok of [0, 1, 3, 15]) {
+      expect(accepts(withField("weaponFacings", ok)), String(ok)).toBe(true);
+    }
+    for (const bad of [16, -1, 1.5]) {
+      expect(accepts(withField("weaponFacings", bad)), String(bad)).toBe(false);
+    }
+  });
+
+  it("takes turretCount as an integer within 0..MAX_TURRET_COUNT", () => {
+    expect(MAX_TURRET_COUNT).toBe(64);
+    expect(accepts(withField("turretCount", 0))).toBe(true);
+    expect(accepts(withField("turretCount", MAX_TURRET_COUNT))).toBe(true);
+    for (const bad of [-1, 65, 1.5]) {
+      expect(accepts(withField("turretCount", bad)), String(bad)).toBe(false);
+    }
+  });
+
+  it("refuses a record that leaves either field out", () => {
+    for (const field of ["weaponFacings", "turretCount"]) {
+      const without = { ...firstRecord() };
+      delete without[field];
+      expect(accepts([without]), field).toBe(false);
+    }
+  });
+});
+
+describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 23-37)", () => {
+  // Expected values read from third_party/oolite/Config/shipdata.plist through
+  // like_ship, never from a converter run: `weapon_facings` is 1 on the adder,
+  // gecko, krait, mamba, morayMED, sidewinder and viper templates (and the
+  // mamba-escort, sidewinder-escort, viper-interceptor and viper-pursuit hulls
+  // that reach or author it), 3 on the asp and cobramk1 templates (cobramk1-alt
+  // through like_ship), 0 on the shuttle, and 15 or absent (Oolite's default
+  // 15, ShipEntity.m:298) on the other fourteen. No NPC template declares a
+  // `ball_turret` subentity.
+  const FACINGS_ONE = [
+    "adder",
+    "gecko",
+    "krait",
+    "mamba",
+    "mamba-escort",
+    "morayMED",
+    "sidewinder",
+    "sidewinder-escort",
+    "viper",
+    "viper-interceptor",
+    "viper-pursuit",
+  ];
+  const FACINGS_THREE = ["asp", "cobramk1", "cobramk1-alt"];
+
+  function expectedFacings(key: string): number {
+    if (key === "shuttle") return 0;
+    if (FACINGS_ONE.includes(key)) return 1;
+    if (FACINGS_THREE.includes(key)) return 3;
+    return 15;
+  }
+
+  async function kinds(): Promise<ReturnType<typeof aiShipKindsFrom>> {
+    return aiShipKindsFrom(await loadNpcCatalogue());
+  }
+
+  function kindOf(
+    list: ReturnType<typeof aiShipKindsFrom>,
+    key: string,
+  ): ReturnType<typeof aiShipKindsFrom>[number] {
+    const kind = list.find((candidate) => candidate.specKey === key);
+    if (kind === undefined) throw new Error(`no kind facts for "${key}"`);
+    return kind;
+  }
+
+  it("gives every roster hull Oolite's weapon facings and a turret count of 0", async () => {
+    const list = await kinds();
+    expect(list.map((kind) => kind.specKey)).toEqual([...NPC_SHIP_KEYS]);
+    const fifteen = list.filter((kind) => kind.weaponFacings === 15);
+    expect(fifteen).toHaveLength(14);
+    for (const kind of list) {
+      expect(kind.weaponFacings, kind.specKey).toBe(
+        expectedFacings(kind.specKey),
+      );
+      expect(kind.turretCount, kind.specKey).toBe(0);
+    }
+  });
+
+  it("hands the asp a fore beam and nothing else, the shuttle no weapon, and the anaconda a fore and an aft pulse laser", async () => {
+    const list = await kinds();
+    expect(kindOf(list, "asp").weapons).toEqual({
+      fore: "EQ_WEAPON_BEAM_LASER",
+      aft: "EQ_WEAPON_NONE",
+      port: "EQ_WEAPON_NONE",
+      starboard: "EQ_WEAPON_NONE",
+    });
+    expect(kindOf(list, "shuttle").weaponFacings).toBe(0);
+    expect(kindOf(list, "shuttle").weapons).toEqual({
+      fore: "EQ_WEAPON_NONE",
+      aft: "EQ_WEAPON_NONE",
+      port: "EQ_WEAPON_NONE",
+      starboard: "EQ_WEAPON_NONE",
+    });
+    expect(kindOf(list, "anaconda").weapons).toEqual({
+      fore: "EQ_WEAPON_PULSE_LASER",
+      aft: "EQ_WEAPON_PULSE_LASER",
+      port: "EQ_WEAPON_NONE",
+      starboard: "EQ_WEAPON_NONE",
+    });
+  });
+
+  it("falls back to Oolite's default for a value outside its domain", () => {
+    const base = {
+      key: "probe",
+      maxCargo: 0,
+      hasScoop: 0,
+      weaponFacings: 15,
+      turretCount: 0,
+      forwardWeapon: "EQ_WEAPON_NONE",
+      aftWeapon: "EQ_WEAPON_NONE",
+      portWeapon: "EQ_WEAPON_NONE",
+      starboardWeapon: "EQ_WEAPON_NONE",
+    };
+    const facingsOf = (weaponFacings: number): number =>
+      aiShipKindsFrom([{ ...base, weaponFacings }])[0]?.weaponFacings ?? -1;
+    // Masked with 15 as ShipEntity.m:298 masks Oolite's signed int read.
+    expect(facingsOf(17)).toBe(1);
+    expect(facingsOf(-1)).toBe(15);
+    expect(facingsOf(3)).toBe(3);
+    expect(facingsOf(0)).toBe(0);
+    // Not an integer: Oolite's default, VALID_WEAPON_FACINGS.
+    for (const bad of [Number.NaN, 1.5, Number.POSITIVE_INFINITY]) {
+      expect(facingsOf(bad), String(bad)).toBe(15);
+    }
+    const turretsOf = (turretCount: number): number =>
+      aiShipKindsFrom([{ ...base, turretCount }])[0]?.turretCount ?? -1;
+    expect(turretsOf(2)).toBe(2);
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(turretsOf(bad), String(bad)).toBe(0);
+    }
+    const unknown = aiShipKindsFrom([
+      {
+        ...base,
+        forwardWeapon: "WEAPON_PULSE_LASER",
+        aftWeapon: "EQ_WEAPON_THARGOID_LASER",
+        portWeapon: "",
+        starboardWeapon: "EQ_WEAPON_MINING_LASER",
+      },
+    ])[0];
+    expect(unknown?.weapons).toEqual({
+      fore: "EQ_WEAPON_NONE",
+      aft: "EQ_WEAPON_NONE",
+      port: "EQ_WEAPON_NONE",
+      starboard: "EQ_WEAPON_MINING_LASER",
+    });
   });
 });
 

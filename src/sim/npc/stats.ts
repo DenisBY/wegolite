@@ -19,7 +19,7 @@
 
 import type { Commodity } from "../../content/types.js";
 import { isMountKey, NO_LASER } from "../combat/mounts.js";
-import type { MountKey } from "../combat/mounts.js";
+import type { LaserMounts, MountKey } from "../combat/mounts.js";
 import type { PodMarketEntry } from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
@@ -130,11 +130,32 @@ export interface AiRoleCategory {
  * `maxCargo` is Oolite's `max_cargo` (`cargoSpaceCapacity`), `hasScoop` its
  * `has_scoop`, which fits `EQ_FUEL_SCOOPS` (and so provides
  * `EQ_CARGO_SCOOPS`, `equipment.plist`).
+ *
+ * Plan 23-37 adds the hull facts Oolite's `ShipThreatAssessment`
+ * (`OOJSShip.m:3797-3916`, ported into the view by plan 23-38) reads:
+ * `weaponFacings`, `turretCount` and the weapon type of each facing.
  */
 export interface AiShipKind {
   readonly specKey: string;
   readonly maxCargo: number;
   readonly hasScoop: boolean;
+  /**
+   * Oolite's `weaponFacings` (`ShipEntity.m:2901-2904`): the `weapon_facings`
+   * mask, forward 1, aft 2, port 4, starboard 8 (`OOTypes.h:196-206`), always
+   * within 0..15 (`ShipEntity.m:298`).
+   */
+  readonly weaponFacings: number;
+  /**
+   * Oolite's `turretCount` (`ShipEntity.m:6076-6087`): the number of the hull's
+   * ball-turret subentities.
+   */
+  readonly turretCount: number;
+  /**
+   * The weapon type of each facing, as `weaponTypeIDForFacing:strict:` reads it
+   * (`ShipEntity.m:2906-2941`). The compiled record already holds no weapon on
+   * a facing whose `weapon_facings` bit is clear (`ShipEntity.m:299-306`).
+   */
+  readonly weapons: LaserMounts;
 }
 
 /**
@@ -156,7 +177,8 @@ export interface AiShipKind {
  *   `conditionCargoIsProfitableHere`.
  * - `roleCategories`: the compiled role categories (`shipInRoleCategory`).
  * - `shipKinds`: the per-kind cargo capacity and scoop flag (`cargoSpace`,
- *   `equipment`), built by `aiShipKindsFrom`.
+ *   `equipment`) and the hull facts of the threat assessment (plan 23-37),
+ *   built by `aiShipKindsFrom`.
  */
 export interface AiSystemFacts {
   readonly systemId: number;
@@ -176,12 +198,34 @@ export interface AiShipKindRecord {
   readonly key: string;
   readonly maxCargo: number;
   readonly hasScoop: number | boolean;
+  readonly weaponFacings: number;
+  readonly turretCount: number;
+  readonly forwardWeapon: string;
+  readonly aftWeapon: string;
+  readonly portWeapon: string;
+  readonly starboardWeapon: string;
+}
+
+/** Oolite's `VALID_WEAPON_FACINGS` (`OOTypes.h:196-206`): the default and the mask. */
+const VALID_WEAPON_FACINGS = 15;
+
+/** A facing's weapon key, or none when the record names no mount key. */
+function mountOf(weapon: string): MountKey {
+  return isMountKey(weapon) ? weapon : NO_LASER;
 }
 
 /**
  * The one builder of `AiSystemFacts.shipKinds`: compiled NPC records to a
- * frozen list keyed by spec key. A `maxCargo` that is not a finite positive
- * number becomes 0, a fraction is floored.
+ * frozen list keyed by spec key. A value outside its domain falls back to
+ * Oolite's default, so the AI never reads a corrupt fact:
+ *
+ * - a `maxCargo` that is not a finite positive number becomes 0, a fraction is
+ *   floored;
+ * - `weaponFacings` is masked with 15, as `ShipEntity.m:298` masks it, and a
+ *   value that is not an integer becomes `VALID_WEAPON_FACINGS`, 15;
+ * - a `turretCount` that is not a non-negative integer becomes 0;
+ * - a weapon key outside the mount vocabulary reads as no weapon, as
+ *   `flightTableFrom` treats an unknown forward weapon.
  */
 export function aiShipKindsFrom(
   records: readonly AiShipKindRecord[],
@@ -195,6 +239,19 @@ export function aiShipKindsFrom(
             ? Math.floor(record.maxCargo)
             : 0,
         hasScoop: record.hasScoop === true || record.hasScoop === 1,
+        weaponFacings: Number.isInteger(record.weaponFacings)
+          ? record.weaponFacings & VALID_WEAPON_FACINGS
+          : VALID_WEAPON_FACINGS,
+        turretCount:
+          Number.isInteger(record.turretCount) && record.turretCount >= 0
+            ? record.turretCount
+            : 0,
+        weapons: Object.freeze({
+          fore: mountOf(record.forwardWeapon),
+          aft: mountOf(record.aftWeapon),
+          port: mountOf(record.portWeapon),
+          starboard: mountOf(record.starboardWeapon),
+        }),
       }),
     ),
   );

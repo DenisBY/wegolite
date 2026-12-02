@@ -81,7 +81,9 @@
       0,
       -14.5
     ],
-    "thrust": 30
+    "thrust": 30,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_PULSE_LASER",
@@ -180,7 +182,9 @@
       9.75,
       -31.56558609008789
     ],
-    "thrust": 14
+    "thrust": 14,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_BEAM_LASER",
@@ -268,7 +272,9 @@
       9.75,
       -31.56558609008789
     ],
-    "thrust": 14
+    "thrust": 14,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -354,7 +360,9 @@
       7.759329795837402,
       2.576240062713623
     ],
-    "thrust": 50
+    "thrust": 50,
+    "turretCount": 0,
+    "weaponFacings": 3
   },
   {
     "aftWeapon": "EQ_WEAPON_BEAM_LASER",
@@ -452,7 +460,9 @@
       4.883880138397217,
       15.119504928588867
     ],
-    "thrust": 36
+    "thrust": 36,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_BEAM_LASER",
@@ -551,7 +561,9 @@
       2.228950023651123,
       -5.451449871063232
     ],
-    "thrust": 40
+    "thrust": 40,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_BEAM_LASER",
@@ -634,7 +646,9 @@
       2.228950023651123,
       -5.451449871063232
     ],
-    "thrust": 40
+    "thrust": 40,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_BEAM_LASER",
@@ -718,7 +732,9 @@
       4.883880138397217,
       15.119504928588867
     ],
-    "thrust": 36
+    "thrust": 36,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -803,7 +819,9 @@
       -2.299999952316284,
       0
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -881,7 +899,9 @@
       -2.299999952316284,
       0
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -966,7 +986,9 @@
       -2.299999952316284,
       0
     ],
-    "thrust": 30
+    "thrust": 30,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1052,7 +1074,9 @@
       -1,
       0.5
     ],
-    "thrust": 25
+    "thrust": 25,
+    "turretCount": 0,
+    "weaponFacings": 3
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1132,7 +1156,9 @@
       -1,
       0.5
     ],
-    "thrust": 30
+    "thrust": 30,
+    "turretCount": 0,
+    "weaponFacings": 3
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1219,7 +1245,9 @@
       -4,
       3.5
     ],
-    "thrust": 36
+    "thrust": 36,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1302,7 +1330,9 @@
       -2.0625,
       -1.875
     ],
-    "thrust": 45
+    "thrust": 45,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1383,7 +1413,9 @@
       0,
       -13.5
     ],
-    "thrust": 35
+    "thrust": 35,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1462,7 +1494,9 @@
       -3,
       0
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1541,7 +1575,9 @@
       -3,
       0
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1627,7 +1663,9 @@
       -2,
       6.25
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1705,7 +1743,9 @@
       -2,
       6.25
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1785,7 +1825,9 @@
       0,
       4.329999923706055
     ],
-    "thrust": 20
+    "thrust": 20,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1875,7 +1917,9 @@
       0,
       4.329999923706055
     ],
-    "thrust": 20
+    "thrust": 20,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -1968,7 +2012,9 @@
       0,
       4.329999923706055
     ],
-    "thrust": 20
+    "thrust": 20,
+    "turretCount": 0,
+    "weaponFacings": 15
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -2045,7 +2091,9 @@
       0,
       11.5
     ],
-    "thrust": 16
+    "thrust": 16,
+    "turretCount": 0,
+    "weaponFacings": 0
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -2124,7 +2172,9 @@
       0,
       0
     ],
-    "thrust": 37
+    "thrust": 37,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -2202,7 +2252,9 @@
       0,
       0
     ],
-    "thrust": 37
+    "thrust": 37,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -2283,7 +2335,9 @@
       0,
       0
     ],
-    "thrust": 32
+    "thrust": 32,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -2365,7 +2419,9 @@
       0,
       -1.75
     ],
-    "thrust": 50
+    "thrust": 50,
+    "turretCount": 0,
+    "weaponFacings": 1
   },
   {
     "aftWeapon": "EQ_WEAPON_NONE",
@@ -2446,6 +2502,8 @@
       0,
       0
     ],
-    "thrust": 36
+    "thrust": 36,
+    "turretCount": 0,
+    "weaponFacings": 1
   }
 ]
