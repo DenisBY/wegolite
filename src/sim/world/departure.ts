@@ -76,6 +76,7 @@ import {
 import type { DockInstruction } from "../ai/priority/state.js";
 import { MAX_AI_TICK, wakeTickAfter } from "../ai/time.js";
 import type { AiComponent } from "../ai/types.js";
+import { PLAYER_MASS_KG } from "../combat/constants.js";
 import {
   apertureHalfExtents,
   classifyCorridor,
@@ -84,6 +85,11 @@ import {
   wegoliteShipBox,
 } from "../dock/corridor.js";
 import { DOCK_DIMENSION_MAX, DockGeometryError } from "../dock/geometry.js";
+import {
+  isWitchspaceBlocked,
+  NAV_BUOY_HULL_MASS,
+  NAV_BUOY_MASS,
+} from "../hyperspace/countdown.js";
 import type { DockGeometry } from "../dock/geometry.js";
 import { portFrame, portQuaternion } from "../dock/port-frame.js";
 import type { PortFrame } from "../dock/port-frame.js";
@@ -105,9 +111,16 @@ import type { FlightState } from "../flight/state.js";
 import { applyAttitude, applyThrust } from "../npc/flight.js";
 import { massFor, statsFor } from "../npc/stats.js";
 import type { NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
+import { createRngState, rngNext } from "../rng.js";
 import type { DockingInstructions } from "./control.js";
 import type { Entity, SpawnInit } from "./entity.js";
-import { MAIN_STATION_ID } from "./ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+  STATION_NAV_BUOY_ID,
+  WITCHPOINT_BUOY_ID,
+} from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import {
@@ -116,8 +129,14 @@ import {
   STATION_ALERT_RED,
 } from "./limits.js";
 import { retireShip } from "./retire.js";
-import { buoyPosition, isBuoyDestroyed } from "./statics.js";
+import { precedesInSortedEntities } from "./ship-field.js";
+import {
+  buoyPosition,
+  isBuoyDestroyed,
+  isBuoySubentityAttached,
+} from "./statics.js";
 import type { BuoyKey } from "./statics.js";
+import type { WorldView } from "./view.js";
 import { postAiEvent, spawnEntity } from "./world.js";
 import type { SpawnRefusal, World } from "./world.js";
 
@@ -959,4 +978,213 @@ export function launchFromStation(
 
 function refused(reason: LaunchRefusal): LaunchResult {
   return { kind: "refused", reason };
+}
+
+// ---------------------------------------------------------------------------
+// The witchspace exit (plan 23-19, D-02)
+
+/**
+ * What an NPC's exit reads of the step beyond the station port: the system
+ * layout (the station and buoys as blockers), the player (a blocker unless
+ * docked, and the origin of Oolite's sorted order) and the NPC facts (the
+ * masses, `massFor`).
+ */
+export interface ExitFacts {
+  readonly layout: SystemLayout;
+  readonly player: LaunchPlayer;
+  readonly npc?: NpcStepFacts;
+}
+
+/** The exit facts of a step: copies of the player's position and mode. */
+export function exitFactsOf(
+  layout: SystemLayout,
+  player: LaunchPlayer,
+  npc: NpcStepFacts | undefined,
+): ExitFacts {
+  return {
+    layout,
+    player: { position: { ...player.position }, mode: player.mode },
+    ...(npc === undefined ? {} : { npc }),
+  };
+}
+
+/** `MAX_JUMP_RANGE` (7 LY), the clamp of `nearbyDestinationsWithinRange:` (`Universe.m:7590`). */
+const MAX_JUMP_RANGE = 7;
+
+/** `0.1f`, the float factor of `0.1f * fuel` (`ShipEntityAI.m:2408`). */
+const FUEL_RANGE_FACTOR = Math.fround(0.1);
+
+/**
+ * The systems an NPC with `fuel` tenths can reach, as
+ * `nearbyDestinationsWithinRange:0.1f * fuel` lists them (`Universe.m:7586-7609`):
+ * the other systems within the range, clamped to 7 LY, ascending by id. The
+ * range is Oolite's float product.
+ */
+function destinationsInRange(view: WorldView, fuel: number): readonly number[] {
+  const range = Math.min(
+    Math.max(Math.fround(FUEL_RANGE_FACTOR * fuel), 0),
+    MAX_JUMP_RANGE,
+  );
+  return view.systemsInRange(range);
+}
+
+/**
+ * The first ship-like body that blocks `self`'s jump
+ * (`checkShipsInVicinityForWitchJumpExit`, `ShipEntity.m:12498-12536`), or
+ * `NO_ENTITY`. A body blocks when `0.1 x mass > d2` and `d2 < SCANNER_MAX_RANGE2`
+ * (`isWitchspaceBlocked`, `WITCH_BLOCK_K`), `d2` its squared distance from
+ * `self`. Oolite walks `sortedEntities`, ascending squared distance from the
+ * player with ties by ascending id (`precedesInSortedEntities`, plan 23-32),
+ * over every ship but `self`: the main station (its compiled mass), each live
+ * buoy (whole, or its hull once the subentity is gone), the player unless
+ * docked (`:12525`) and every live NPC ship (`massFor`). Pods and plates are
+ * not ships here and have no mass entry, so they never block (the D-08
+ * divergence of the ship field).
+ */
+function witchspaceBlocker(
+  world: World,
+  exit: ExitFacts,
+  self: Entity,
+): EntityId {
+  const from = self.position;
+  const origin = exit.player.position;
+  let found: EntityId = NO_ENTITY;
+  let foundOrder = Number.POSITIVE_INFINITY;
+  const consider = (id: EntityId, position: Vec3, mass: number): void => {
+    const delta = sub(position, from);
+    if (!isWitchspaceBlocked(dot(delta, delta), mass, SCANNER_MAX_RANGE)) {
+      return;
+    }
+    const fromPlayer = sub(position, origin);
+    const order = dot(fromPlayer, fromPlayer);
+    if (
+      found === NO_ENTITY ||
+      precedesInSortedEntities(order, id, foundOrder, found)
+    ) {
+      found = id;
+      foundOrder = order;
+    }
+  };
+  const layout = exit.layout;
+  consider(MAIN_STATION_ID, layout.station.position, layout.stationMass);
+  for (const key of BUOY_KEYS) {
+    if (isBuoyDestroyed(world, key)) continue;
+    const mass = isBuoySubentityAttached(world, key)
+      ? NAV_BUOY_MASS
+      : NAV_BUOY_HULL_MASS;
+    consider(BUOY_IDS[key], buoyPosition(world, layout, key), mass);
+  }
+  // the player doesn't block if docked (`:12525`)
+  if (!(exit.player.mode === "docked")) {
+    consider(PLAYER_ID, exit.player.position, PLAYER_MASS_KG);
+  }
+  for (const ship of world.store.live) {
+    if (ship.dead || ship.kind !== "ship" || ship.id === self.id) continue;
+    consider(ship.id, ship.position, massFor(exit.npc, ship.specKey));
+  }
+  return found;
+}
+
+/** The buoys' static ids. */
+const BUOY_IDS: Readonly<Record<BuoyKey, EntityId>> = Object.freeze({
+  witchpoint: WITCHPOINT_BUOY_ID,
+  navBuoy: STATION_NAV_BUOY_ID,
+});
+
+/** The largest system id a destination may name (`OOJSShip.m:3064`). */
+const MAX_SYSTEM_ID = 255;
+
+/**
+ * An NPC's jump out of the system (`ship.exitSystem(destination)`,
+ * `OOJSShip.m:3049-3075`, into `performHyperSpaceExitReplace:toSystem:`,
+ * `ShipEntityAI.m:2392-2459`; D-02: wherever its AI decides). The checks run
+ * in the C's order, and every refusal returns false:
+ *
+ * 1. no hyperspace motor (`:2394-2397`, `WorldView.hyperspaceMotor`);
+ * 2. already leaving (`:2398-2401`): a ship the stand-in has retired;
+ * 3. no other system within `0.1 x fuel` LY (`:2407-2418`), with no event;
+ * 4. a blocker (`witchspaceBlocker`, `:2420-2428`): `shipWitchspaceBlocked(a =
+ *    blocker)` is posted to the ship itself, which plan 23-11 delivers inline
+ *    to its running module (D-21), so its handler has run when this returns;
+ *    the found target is written by that event's engine effect;
+ * 5. a `destination` that is not in the list (`:2437-2448`).
+ *
+ * `destination` undefined or -1 picks one of the listed systems at random,
+ * `ranrot_rand() % n` when there are several (`:2430-2436`), drawn as
+ * `floor(u x n)` from the ship's own combat stream: Oolite's draw is its
+ * global `ranrot`, and engine draws stay out of the "ai" stream so the AI's
+ * draws stay one-to-one with the JS (FIDELITY "NPC witchspace exit (D-02)").
+ * Any other value outside 0..255 is refused (the JS binding throws there,
+ * `:3063-3066`).
+ *
+ * On success the fuel falls by `10 x distance` in Oolite's float arithmetic,
+ * truncated into the integer tenths (`fuel -= 10 * dist`, `:2454`; the
+ * over-range warning of `:2451-2453` refuses nothing), and the ship leaves
+ * through `retireShip(id, "jumped")`: no `shipDestroyed`, no debris, no
+ * credit. The witchspace-exit sim event of D-12 is Phase 23.1's (D-19); this
+ * function is where it will be emitted. `view` is the ship's own view (its
+ * motor, fuel and the system list); `tick` the current tick.
+ */
+export function exitSystemFor(
+  world: World,
+  view: WorldView,
+  exit: ExitFacts,
+  id: EntityId,
+  destination: number | undefined,
+  tick: number,
+): boolean {
+  const entity = world.store.get(id);
+  if (entity === undefined || entity.kind !== "ship") return false;
+  if (!view.hyperspaceMotor(id)) return false;
+  // already in a wormhole
+  if (entity.dead) return false;
+  const random = destination === undefined || destination === -1;
+  if (
+    !random &&
+    !(
+      Number.isInteger(destination) &&
+      destination >= 0 &&
+      destination <= MAX_SYSTEM_ID
+    )
+  ) {
+    return false;
+  }
+  if (!isTick(tick)) return false;
+
+  // get a list of destinations within range
+  const destinations = destinationsInRange(view, entity.fuel);
+  if (destinations.length === 0) return false;
+
+  // check if we're clear of nearby masses
+  const blocker = witchspaceBlocker(world, exit, entity);
+  if (blocker !== NO_ENTITY) {
+    postAiEvent(world, { to: id, name: "shipWitchspaceBlocked", a: blocker });
+    return false;
+  }
+
+  let index = 0;
+  if (random) {
+    // select one at random (`ranrot_rand() % n_dests`, `:2432-2434`)
+    if (destinations.length > 1) {
+      const stream = createRngState(entity.rng.combat);
+      index = Math.floor(rngNext(stream) * destinations.length);
+      entity.rng.combat = stream.s;
+    }
+  } else {
+    index = destinations.indexOf(destination);
+    // no match found
+    if (index < 0) return false;
+  }
+  const target = destinations[index];
+  if (target === undefined) return false;
+
+  // `fuel -= 10 * dist` (`:2454`): `dist` a float, the sum a float, stored
+  // back into the uint16 tenths.
+  const dist = Math.fround(view.distanceToSystem(target));
+  entity.fuel = Math.max(
+    0,
+    Math.trunc(Math.fround(entity.fuel - Math.fround(10 * dist))),
+  );
+  retireShip(world, id, "jumped");
+  return true;
 }

@@ -489,6 +489,7 @@ function viewOf(c: Case): WorldView {
         ? { priceEconomic: 0.55, peakExport: c.government ?? 0, peakImport: 3 }
         : undefined,
     hyperspaceMotor: (id) => (byId(id)?.bounty ?? 0) % 3 !== 0,
+    wormhole: () => undefined,
     systems: (id) => {
       const bounty = byId(id)?.bounty ?? 0;
       return { home: (bounty % 9) - 1, destination: (bounty % 10) - 1 };

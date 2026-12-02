@@ -336,12 +336,14 @@ function overlayFor(r: ResponseEval): Overlay {
     },
     hasHostileTarget: (id) =>
       targets.get(id) === NO_ENTITY ? false : view.hasHostileTarget(id),
-    body: (id) => {
+    wormhole: (id) => {
       if (id >= WORMHOLE_BASE && id === hole) {
         const at = view.body(opener);
-        return at === undefined ? undefined : { ...at, id, kind: "wreckage" };
+        return at === undefined
+          ? undefined
+          : { id, position: at.position, expiryTime: 0, destination: 0 };
       }
-      return view.body(id);
+      return view.wormhole(id);
     },
   });
   const wrapControl = (ctl: ShipControl): ShipControl =>

@@ -72,7 +72,10 @@ import {
 } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
-import { dockingPortOf } from "../../../src/sim/world/departure.js";
+import {
+  dockingPortOf,
+  exitFactsOf,
+} from "../../../src/sim/world/departure.js";
 import { portFrame } from "../../../src/sim/dock/port-frame.js";
 import { add, scale } from "../../../src/sim/math.js";
 import { dockingFacts } from "../../helpers/docking-port.js";
@@ -95,6 +98,8 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   offerToEscort: true,
   commsMessage: true,
   requestDockingInstructions: true,
+  exitSystem: true,
+  notifyGroupOfWormhole: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2071,5 +2076,118 @@ describe("requestDockingInstructions refuses what the stand-in cannot answer (pl
     // Assert
     expect(answers).toEqual([null, null, null, null]);
     expect([testPilot, boxless, plain]).toEqual(before);
+  });
+});
+
+describe("exitSystem refuses what the stand-in cannot perform (plan 23-19, D-02)", () => {
+  const { layout } = laveFixture();
+  const facts = {
+    system: rowSystemFacts(),
+    masses: [{ specKey: "adder", mass: 20_000 }],
+  };
+
+  /** A motored trader with 7 LY of fuel, far from every blocker. */
+  function jumper(world: World, overrides: Partial<SpawnInit> = {}) {
+    return spawnOk(world, {
+      specKey: "adder",
+      fuel: 70,
+      position: vec(0, 50_000, 0),
+      ai: createPriorityAi("trader", 0),
+      ...overrides,
+    });
+  }
+
+  function controlFor(world: World, id: number): ShipControl {
+    const player = initFlightState(layout);
+    player.mode = "inFlight";
+    player.position = vec(0, 120_000, 0);
+    const view = createWorldView(world, player, layout, 0, undefined, facts);
+    return createShipControl(
+      world,
+      id,
+      0,
+      view,
+      undefined,
+      exitFactsOf(layout, player, facts),
+    );
+  }
+
+  it("should answer true for the live actor and retire it", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = jumper(world);
+
+    // Act
+    const answer = controlFor(world, self.id).exitSystem(self.id, 3);
+
+    // Assert
+    expect(answer).toBe(true);
+    expect(self.dead).toBe(true);
+  });
+
+  it("should answer false and write nothing for another id or a malformed destination", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = jumper(world);
+    const other = jumper(world, { position: vec(9_000, 50_000, 0) });
+    const control = controlFor(world, self.id);
+    const selfBefore = structuredClone(self);
+    const otherBefore = structuredClone(other);
+
+    // Act
+    const answers = [
+      control.exitSystem(other.id, 3),
+      control.exitSystem(PLAYER_ID, 3),
+      ...[-2, 256, 1.5, Number.NaN, Number.POSITIVE_INFINITY].map(
+        (destination) => control.exitSystem(self.id, destination),
+      ),
+    ];
+
+    // Assert
+    expect(answers.every((answer) => !answer)).toBe(true);
+    expect(self).toEqual(selfBefore);
+    expect(other).toEqual(otherBefore);
+  });
+
+  it("should answer false and write nothing on a control without the view or the exit facts", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = jumper(world);
+    const before = structuredClone(self);
+    const player = initFlightState(layout);
+    const view = createWorldView(world, player, layout, 0, undefined, facts);
+
+    // Act
+    const answers = [
+      createShipControl(world, self.id, 0).exitSystem(self.id, 3),
+      createShipControl(world, self.id, 0, view).exitSystem(self.id, 3),
+      createShipControl(
+        world,
+        self.id,
+        0,
+        undefined,
+        undefined,
+        exitFactsOf(layout, player, facts),
+      ).exitSystem(self.id, 3),
+    ];
+
+    // Assert
+    expect(answers).toEqual([false, false, false]);
+    expect(self).toEqual(before);
+  });
+
+  it("should write nothing for notifyGroupOfWormhole, by the actor or anyone else", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = jumper(world);
+    const before = structuredClone(self);
+    const control = controlFor(world, self.id);
+
+    // Act
+    control.notifyGroupOfWormhole(self.id);
+    control.notifyGroupOfWormhole(PLAYER_ID);
+
+    // Assert
+    expect(self).toEqual(before);
   });
 });

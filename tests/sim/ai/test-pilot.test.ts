@@ -279,6 +279,7 @@ function fakeView(spec: FakeSpec): WorldView {
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,
+    wormhole: () => undefined,
     marketCommodity: () => undefined,
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: () => false,
@@ -328,6 +329,12 @@ function recordingControl(calls: Call[]): ShipControl {
       calls.push(["requestDockingInstructions", ...args]);
       return null;
     },
+    exitSystem: (...args) => {
+      calls.push(["exitSystem", ...args]);
+      return false;
+    },
+    notifyGroupOfWormhole: (...args) =>
+      void calls.push(["notifyGroupOfWormhole", ...args]),
   };
 }
 

@@ -462,6 +462,7 @@ export function fakeView(
       ship(id)?.equipment.includes(key) ?? false,
     fuel: (id) => (ship(id)?.fuel ?? 0) * 10,
     hyperspaceMotor: (id) => ship(id)?.hasHyperspaceMotor ?? false,
+    wormhole: () => undefined,
     cargoSpace: (id): CargoSpaceView => {
       const f = ship(id);
       if (f === undefined) return { capacity: 0, used: 0, available: 0 };

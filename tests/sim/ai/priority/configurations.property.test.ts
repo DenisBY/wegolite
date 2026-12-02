@@ -248,6 +248,7 @@ function viewOf(c: Case): WorldView {
     routeTo: () => c.route,
     fuel: () => c.fuel,
     hyperspaceMotor: () => c.motor,
+    wormhole: () => undefined,
     systems: () => ({ home: c.home, destination: c.destination }),
     hasHostileTarget: () => c.hostile,
   };

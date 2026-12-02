@@ -55,8 +55,8 @@ import {
   ROLE_PATTERN,
 } from "./limits.js";
 import type { DockingInstructions, ShipControl } from "./control.js";
-import { dockingInstructionsFor } from "./departure.js";
-import type { DockingPort } from "./departure.js";
+import { dockingInstructionsFor, exitSystemFor } from "./departure.js";
+import type { DockingPort, ExitFacts } from "./departure.js";
 import { offerEscort, postDistress, postHelpRequest } from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
 import type { WorldView } from "./view.js";
@@ -219,7 +219,10 @@ function escortGroupShips(world: World, self: Entity): Entity[] {
  * script-side target clear its liveness rule. A control built without a view
  * (a unit test) refuses the members that need one. `port` is the step's
  * docking facts (`dockingPortOf`, plan 23-17), which the docking request
- * reads; a control built without it answers no docking request.
+ * reads; a control built without it answers no docking request. `exit` is
+ * the step's exit facts (the layout, the player and the NPC masses, plan
+ * 23-19), which the witchspace exit reads; a control built without it
+ * refuses every exit.
  */
 export function createShipControl(
   world: World,
@@ -227,6 +230,7 @@ export function createShipControl(
   tick: number,
   view?: WorldView,
   port?: DockingPort,
+  exit?: ExitFacts,
 ): ShipControl {
   const actorView = view;
 
@@ -504,6 +508,18 @@ export function createShipControl(
       if (!isUint32(station)) return null;
       // The stand-in checks the ship, its AI and box, and the station.
       return dockingInstructionsFor(world, port, id, station);
+    },
+    exitSystem(id: EntityId, destination?: number): boolean {
+      if (actor(id) === undefined) return false;
+      if (actorView === undefined || exit === undefined) return false;
+      // The stand-in checks the motor, the status, the range, the blockers
+      // and the destination, in the C's order.
+      return exitSystemFor(world, actorView, exit, id, destination, tick);
+    },
+    notifyGroupOfWormhole(id: EntityId): void {
+      // `wormholeEntireGroup` after a successful exit: the actor has left and
+      // `exitSystemFor` already gave its group and escorts their wormholes.
+      void id;
     },
   };
 }

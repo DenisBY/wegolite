@@ -41,12 +41,13 @@ import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
 import {
   dockingPortOf,
+  exitFactsOf,
   dockingSteerFor,
   flyLaunching,
   isLaunching,
   stepDepartures,
 } from "./departure.js";
-import type { DockingPort } from "./departure.js";
+import type { DockingPort, ExitFacts } from "./departure.js";
 import { wreckHeatDrain } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
 import type { Entity } from "./entity.js";
@@ -148,6 +149,7 @@ export function stepWorld(
   // station angle the flight step has already advanced; undefined without a
   // port or ship boxes, and then nothing docks.
   const port = dockingPortOf(layout, player.stationAngle, npc);
+  const exit = exitFactsOf(layout, player, npc);
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead || entity.ai === null) continue;
@@ -180,7 +182,7 @@ export function stepWorld(
   // thinks in this tick, a lower-id one right after the sender's think. Events
   // queued before the watermark wait for the drain after the thinks. Every
   // drain shares the tick's budget.
-  drainAiEvents(world, registry, tick, getView, events, port);
+  drainAiEvents(world, registry, tick, getView, events, port, exit);
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead || entity.ai === null) continue;
@@ -189,9 +191,9 @@ export function stepWorld(
     const thinkDue = tick >= ai.nextThinkTick;
     if (!wakeDue && !thinkDue) continue;
     if (wakeDue) ai.wakeTick = 0;
-    thinkNow(world, registry, entity, tick, getView, events, port);
+    thinkNow(world, registry, entity, tick, getView, events, port, exit);
   }
-  drainAiEvents(world, registry, tick, getView, events, port);
+  drainAiEvents(world, registry, tick, getView, events, port, exit);
   // The departures (plans 23-17 and 23-18, D-01, D-04), after the final drain
   // and before the proximity pass. A launch end runs the ship's
   // initialisation think through the think path above (`invoke` and the
@@ -202,10 +204,10 @@ export function stepWorld(
   stepDepartures(world, port, {
     tick,
     think: (entity) => {
-      thinkNow(world, registry, entity, tick, getView, events, port);
+      thinkNow(world, registry, entity, tick, getView, events, port, exit);
     },
     drain: (from) => {
-      drainAiEvents(world, registry, tick, getView, events, port, from);
+      drainAiEvents(world, registry, tick, getView, events, port, exit, from);
     },
   });
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
@@ -249,16 +251,35 @@ function thinkNow(
   getView: () => WorldView,
   events: SimEvent[],
   port: DockingPort | undefined,
+  exit: ExitFacts | undefined,
 ): void {
   if (entity.ai === null) return;
   const module = aiModuleFor(registry, entity.ai.aiKey);
   if (module === undefined) return;
   const watermark = world.aiQueue.length;
-  invoke(world, entity, module, getView(), tick, events, port, "think", (ctx) =>
-    module.think(ctx),
+  invoke(
+    world,
+    entity,
+    module,
+    getView(),
+    tick,
+    events,
+    port,
+    exit,
+    "think",
+    (ctx) => module.think(ctx),
   );
   if (module.drainAfterThink === true) {
-    drainAiEvents(world, registry, tick, getView, events, port, watermark);
+    drainAiEvents(
+      world,
+      registry,
+      tick,
+      getView,
+      events,
+      port,
+      exit,
+      watermark,
+    );
   }
 }
 
@@ -421,6 +442,7 @@ function invoke(
   tick: number,
   events: SimEvent[],
   port: DockingPort | undefined,
+  exit: ExitFacts | undefined,
   site: AiFaultSite,
   call: (ctx: AiContext) => void,
 ): void {
@@ -431,7 +453,7 @@ function invoke(
   const ctx: AiContext = {
     self: entity.id,
     view,
-    ctl: createShipControl(world, entity.id, tick, view, port),
+    ctl: createShipControl(world, entity.id, tick, view, port, exit),
     ai: entity.ai,
     random: () => rngNext(stream),
   };
@@ -476,6 +498,7 @@ function drainAiEvents(
   getView: () => WorldView,
   events: SimEvent[],
   port: DockingPort | undefined,
+  exit: ExitFacts | undefined,
   from = 0,
 ): void {
   let passes = 0;
@@ -495,7 +518,7 @@ function drainAiEvents(
     dequeued += batch.length;
     world.aiTickBudget -= batch.length;
     for (const event of batch)
-      deliverAiEvent(world, registry, tick, getView, events, port, event);
+      deliverAiEvent(world, registry, tick, getView, events, port, exit, event);
   }
 }
 
@@ -564,7 +587,8 @@ export function drainAiEventsNow(
     ));
   const fireLength = world.fireQueue.length;
   const port = dockingPortOf(layout, player.stationAngle, npc);
-  drainAiEvents(world, registry, tick, getView, events, port);
+  const exit = exitFactsOf(layout, player, npc);
+  drainAiEvents(world, registry, tick, getView, events, port, exit);
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
   // A handler here may have sent comms the player received (plan 23-15).
   flushPlayerComms(world, events);
@@ -582,6 +606,7 @@ function deliverAiEvent(
   getView: () => WorldView,
   events: SimEvent[],
   port: DockingPort | undefined,
+  exit: ExitFacts | undefined,
   event: AiEvent,
 ): void {
   const target = world.store.get(event.to);
@@ -589,7 +614,16 @@ function deliverAiEvent(
   const module = aiModuleFor(registry, target.ai.aiKey);
   const onEvent = module?.onEvent;
   if (module === undefined || onEvent === undefined) return;
-  invoke(world, target, module, getView(), tick, events, port, "event", (ctx) =>
-    onEvent(ctx, event),
+  invoke(
+    world,
+    target,
+    module,
+    getView(),
+    tick,
+    events,
+    port,
+    exit,
+    "event",
+    (ctx) => onEvent(ctx, event),
   );
 }

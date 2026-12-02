@@ -30,6 +30,7 @@ import {
   commsPersonality,
   commsRole,
   defenseTargets,
+  heldWormhole,
   isStarted,
   maxEscorts as packedMaxEscorts,
   playerRole,
@@ -76,6 +77,7 @@ import type {
   StationAllegiance,
   SystemInfoView,
   WorldView,
+  WormholeView,
 } from "./view.js";
 import { shipThreatAssessment } from "./threat.js";
 import type { ThreatHull } from "./threat.js";
@@ -987,6 +989,21 @@ export function createWorldView(
       return (
         entity !== undefined && (shipKindOf(entity)?.hyperspaceMotor ?? false)
       );
+    },
+    wormhole(id: EntityId): WormholeView | undefined {
+      if (id === NO_ENTITY) return undefined;
+      for (const ship of world.store.live) {
+        if (ship.dead || ship.ai === null) continue;
+        const hole = heldWormhole(ship.ai);
+        if (hole === null || hole.ref !== id) continue;
+        return {
+          id,
+          position: { ...hole.position },
+          expiryTime: hole.expiry,
+          destination: hole.destination,
+        };
+      }
+      return undefined;
     },
     marketCommodity(commodity: string): MarketCommodityView | undefined {
       const good = facts?.system?.goods.find((g) => g.key === commodity);
