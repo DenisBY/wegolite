@@ -1,0 +1,20 @@
+# Phase 23 plan 02 (FIDELITY E-80): a wreck's burn-down from its creation to its removal.
+# Needs the throwaway probe OXP (outside the repository, never committed) at
+# /tmp/oolite-probes/wreck-lifetime/wreck-lifetime.oxp/Config/script.js:
+#   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/wreck-lifetime.steps \
+#     --addons /tmp/oolite-probes/wreck-lifetime --out /tmp/oolite-wreck-lifetime --timeout 300
+# The probe is a world script (wegolite-wreck-lifetime 0.0.2). Normal Start docks the player at
+# Lave and the script launches after 3 s, stops the player 300 km from the origin facing away from
+# the planet and the sun, and builds six wrecks 100 km ahead with the state addWreckageFrom gives one
+# (Universe.m:5503-5517: role wreckage, temperature 1000, heat insulation 1e7, energy the
+# half-lifetime). Version 0.0.1 exploded Pythons instead, but on llvmpipe every frame took about
+# 0.163 s and Oolite makes no wreck at a frame time of 0.125 s or more (ShipEntity.m:7939), so all
+# seven kills logged NO-WRECK. The probe logs one F line per frame, one WRECK line per live wreck per
+# frame, WRECK-GONE per wreck, and WRECK-DONE at the end (about 40 s with a cached image).
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 280 WRECK-DONE
+sleep 3

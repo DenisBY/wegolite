@@ -156,6 +156,9 @@ Shipped files:
   `steps/scene-colour-biramabi-card.steps`, `steps/scene-colour-biramabi-scene.steps`:
   the Phase 22.3 scene colour measurement (see "Scene colour measurement (Phase
   22.3)" below). They need a probe OXP that is not in the repository.
+- `steps/wreck-lifetime.steps`: the Phase 23 wreck lifetime measurement (see
+  "Wreck lifetime measurement (Phase 23)" below). It needs a probe OXP that is
+  not in the repository.
 
 ## Writing a measurement OXP
 
@@ -757,6 +760,67 @@ Bloom-off means (pass 2), raw (dither included):
   180.6 px on the outward side and 171.9 px on the inward side, as the screenshot reads (181 and 172.5).
 - **Specular card (Biramabi).** At 40 degrees incidence the lobe saturates at 0 and 20 degrees from the
   mirror direction and reads unsaturated at 40, 60 and 80 degrees.
+
+## Wreck lifetime measurement (Phase 23)
+
+**What and why.** Wegolite burns a wreck down with Oolite's heat damage
+(`wreckHeatDrain`, FIDELITY E-80): the temperature falls from 1000 by 10 per
+second and drains `dt x temperature` of energy while above 256
+(`ShipEntity.m:2254-2272`). Plan 23-02 watched wrecks burn out in this
+container before any fight golden was pinned. The numbers are committed as
+`tests/fixtures/oolite-reference/wreck-lifetime.json` (numbers only, every one
+the string `String(value)` exactly as the probe logged it), and
+`tests/sim/world/wreck-lifetime.oolite.test.ts` replays every frame through
+`wreckHeatDrain`.
+
+**The frame-time gate.** Oolite makes wreckage, pods and rocks only while the
+frame time is below 0.125 s (`ShipEntity.m:7939`, "FPS > 8"). On llvmpipe every
+in-flight frame takes about 0.15 to 0.17 s, so an exploded ship never leaves a
+wreck here: the first probe version exploded seven Pythons and logged seven
+`NO-WRECK` lines. The probe therefore builds each wreck itself with the state
+`-[Universe addWreckageFrom:withRole:at:scale:lifetime:]` gives one
+(`Universe.m:5503-5517`): a `wreckage-component`, temperature 1000 (the JS
+`temperature` is the ratio to `SHIP_MAX_CABIN_TEMP` 256), heat insulation 1e7,
+energy the half-lifetime, at rest. Only `isWreckage` stays unset, which the
+burn-down does not read. Any later measurement of debris made by an explosion
+in this container meets the same gate.
+
+### The probe (not committed)
+
+`/tmp/oolite-probes/wreck-lifetime/wreck-lifetime.oxp/Config/script.js` is a
+world script (`wegolite-wreck-lifetime` 0.0.2). After the launch it stops the
+player 300 km from the origin along unit(planet x sun), facing outward, with the
+HUD hidden, builds six wrecks of energy 50, 150, 300, 450, 600 and 675 (Oolite's
+half-lifetime range) 100 km ahead, 4 km apart, and logs one `F` line per frame,
+one `WRECK-NEW` per wreck (energy, temperature, insulation), one `WRECK` line
+per live wreck per frame, `WRECK-GONE` when a wreck is no longer valid, and
+`WRECK-DONE`. Wrecks are found with `hasRole("wreckage")`: the pinned
+`OOJSShip.m` exposes no `isWreck`.
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/wreck-lifetime.steps \
+  --addons /tmp/oolite-probes/wreck-lifetime --out /tmp/oolite-wreck-lifetime --timeout 300
+```
+
+A run takes about 40 s with a cached image.
+
+### Result (Oolite 1.93.1-255, measured 2026-12-02)
+
+| Energy | Frames | Lifetime (s) | `(1000 - sqrt(1e6 - 20 E)) / 10` (s) |
+| ------ | ------ | ------------ | ------------------------------------ |
+| 50     | 1      | 0.25         | 0.050                                |
+| 150    | 1      | 0.25         | 0.150                                |
+| 300    | 2      | 0.401        | 0.300                                |
+| 450    | 3      | 0.548        | 0.451                                |
+| 600    | 4      | 0.694        | 0.602                                |
+| 675    | 4      | 0.694        | 0.677                                |
+
+The frames took 0.25 s (the 0.25 s cap of `MINIMUM_GAME_TICK`, the hitch of
+the six spawns), then 0.151, 0.147 and 0.146 s. Oolite notices a death only at
+the end of a frame, so a lifetime is the continuous one rounded up to a frame.
+Fed these frame times, `wreckHeatDrain` gives every logged energy within 0.01
+(for example 50 - 0.25 x 997.5 = -199.375, logged as `-199.375`) and the same
+dying frame: SAME, no code changed.
 
 ## Headless notes and troubleshooting
 
