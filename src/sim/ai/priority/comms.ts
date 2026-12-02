@@ -23,7 +23,7 @@
  */
 
 import type { EntityId } from "../../world/ids.js";
-import { NO_ENTITY } from "../../world/ids.js";
+import { NO_ENTITY, PLAYER_ID } from "../../world/ids.js";
 import { TICKS_PER_SECOND } from "../time.js";
 import type { AiContext } from "../types.js";
 import {
@@ -169,6 +169,13 @@ export const COMMS_ENTITY_PARAM_NAMES = Object.freeze([
 export function commsEntityRef(id: EntityId): string {
   return `#${String(id)}`;
 }
+
+/**
+ * The player's comms reference (plan 23-24): the app names the player by this
+ * string, so no entity id crosses into the app to be compared (per-world id
+ * scope, CONTEXT D-06; `tests/guards/entity-id-scope.test.ts`).
+ */
+export const PLAYER_COMMS_REF = commsEntityRef(PLAYER_ID);
 
 /**
  * `entityCommsParams(entity)` (`:795-835`): the standard params of an entity,

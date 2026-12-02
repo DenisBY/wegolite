@@ -31,7 +31,10 @@ import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
-import { PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  PLAYER_COMMS_REF,
+  commsEntityRef,
+} from "../../../src/sim/ai/priority/comms.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -151,9 +154,9 @@ describe("the commsMessage entity params (todo 2026-12-02-comms-entity-params-in
     // Act
     h.dispatch(
       comms(sender, "oolite-comms-thanksForHelp", {
-        oolite_entityClass: `#${String(helper)}`,
-        oolite_entityName: `#${String(helper)}`,
-        oolite_entityCrew: `#${String(helper)}`,
+        oolite_entityClass: commsEntityRef(helper),
+        oolite_entityName: commsEntityRef(helper),
+        oolite_entityCrew: commsEntityRef(helper),
       }),
     );
 
@@ -165,7 +168,7 @@ describe("the commsMessage entity params (todo 2026-12-02-comms-entity-params-in
 
   it("should name the player's ship, and its commander as the crew", () => {
     // Arrange
-    const ref = `#${String(PLAYER_ID)}`;
+    const ref = PLAYER_COMMS_REF;
 
     // Act
     const params = resolveCommsParams(
@@ -175,8 +178,8 @@ describe("the commsMessage entity params (todo 2026-12-02-comms-entity-params-in
         oolite_entityCrew: ref,
         oolite_demandSize: "3",
       },
-      (id) =>
-        id === PLAYER_ID
+      (asked) =>
+        asked === PLAYER_COMMS_REF
           ? {
               className: "Cobra Mark III",
               name: "Cobra Mark III",
@@ -202,7 +205,7 @@ describe("the commsMessage entity params (todo 2026-12-02-comms-entity-params-in
     // Act
     h.dispatch(
       comms(sender, "oolite-comms-makePirateDemand", {
-        oolite_entityName: `#${String(PLAYER_ID)}`,
+        oolite_entityName: PLAYER_COMMS_REF,
         oolite_demandSize: "3",
       }),
     );

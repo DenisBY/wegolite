@@ -50,6 +50,7 @@ import type {
   WitchspaceBlocker,
 } from "../../sim/events.js";
 import { poseOf } from "../../sim/flight/state.js";
+import { PLAYER_COMMS_REF } from "../../sim/ai/priority/comms.js";
 import { expandComms } from "../../ui/comms-text.js";
 import { COMMANDER_NAME, SHIP_NAME } from "../../ui/station-model.js";
 import {
@@ -58,8 +59,6 @@ import {
 } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
-import { PLAYER_ID } from "../../sim/world/ids.js";
-import type { EntityId } from "../../sim/world/ids.js";
 import {
   shouldEmitScrapeMessage,
   shouldEmitThrottledMessage,
@@ -420,7 +419,7 @@ export interface CommsEntityNames {
 }
 
 /** An entity reference as the sim writes it (`commsEntityRef`, `#<id>`). */
-const COMMS_ENTITY_REF = /^#(\d+)$/;
+const COMMS_ENTITY_REF = /^#\d+$/;
 
 /**
  * The params of a `commsMessage` with every entity reference (`#<id>`, plan
@@ -429,22 +428,21 @@ const COMMS_ENTITY_REF = /^#(\d+)$/;
  * name and any other name the entity's name. A param that is not a reference
  * passes through unchanged. Undefined when a referenced entity has no names
  * (`names` answers undefined: it left the world, or it is a body the HUD does
- * not name), and then the message is dropped, as for a sender that left. The
- * ids are read during the event's dispatch and never stored (per-world id
- * scope, CONTEXT D-06).
+ * not name), and then the message is dropped, as for a sender that left.
+ * `names` receives the reference itself; it is read during the event's
+ * dispatch and never stored (per-world id scope, CONTEXT D-06).
  */
 export function resolveCommsParams(
   params: Readonly<Record<string, string>>,
-  names: (id: EntityId) => CommsEntityNames | undefined,
+  names: (ref: string) => CommsEntityNames | undefined,
 ): Readonly<Record<string, string>> | undefined {
   const resolved: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    const match = COMMS_ENTITY_REF.exec(value);
-    if (match === null) {
+    if (!COMMS_ENTITY_REF.test(value)) {
       resolved[key] = value;
       continue;
     }
-    const entity = names(Number(match[1]));
+    const entity = names(value);
     if (entity === undefined) return undefined;
     resolved[key] =
       key === "oolite_entityClass"
@@ -457,9 +455,10 @@ export function resolveCommsParams(
 }
 
 /**
- * The comms names of an entity at the event, read from the world: the player
- * is the standard scenario's Cobra Mark III flown by its commander
- * (`SHIP_NAME`, `COMMANDER_NAME`); an NPC in the live list is its compiled
+ * The comms names of an entity reference at the event, read from the world:
+ * the player (`PLAYER_COMMS_REF`) is the standard scenario's Cobra Mark III
+ * flown by its commander (`SHIP_NAME`, `COMMANDER_NAME`); an NPC in the live
+ * list (the one whose reference the sim wrote) is its compiled
  * name (`identName`) for all three, as Wegolite models no NPC crew (FIDELITY
  * E-310). Anything else, a ship that left or a static body (the planet, the
  * sun, the main station and the buoys, which hold no live record), has no
@@ -467,13 +466,13 @@ export function resolveCommsParams(
  */
 function commsEntityNames(
   ctx: SessionState,
-  id: EntityId,
+  ref: string,
 ): CommsEntityNames | undefined {
-  if (id === PLAYER_ID) {
+  if (ref === PLAYER_COMMS_REF) {
     return { className: SHIP_NAME, name: SHIP_NAME, crew: COMMANDER_NAME };
   }
   const entity = ctx.core.worldLifecycle?.world?.store.live.find(
-    (candidate) => candidate.id === id,
+    (candidate) => `#${String(candidate.id)}` === ref,
   );
   if (entity === undefined) return undefined;
   const name = identName(
@@ -641,8 +640,8 @@ export function createHudMessages(
         if (strings === undefined) break;
         const name = commsSenderName(ctx, event);
         if (name === undefined) break;
-        const params = resolveCommsParams(event.params, (id) =>
-          commsEntityNames(ctx, id),
+        const params = resolveCommsParams(event.params, (ref) =>
+          commsEntityNames(ctx, ref),
         );
         if (params === undefined) break;
         const text = expandComms(event.key, params, {
