@@ -51,7 +51,9 @@ import {
   ROLE_PATTERN,
 } from "./limits.js";
 import type { ShipControl } from "./control.js";
+import { postHelpRequest } from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
+import type { WorldView } from "./view.js";
 import { postAiEvent, requestFire, staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -199,12 +201,18 @@ function escortGroupShips(world: World, self: Entity): Entity[] {
 
 /**
  * The control `actorId` uses to steer itself in `world`. `tick` is the current
- * simulation tick, the base of `scheduleWake`.
+ * simulation tick, the base of `scheduleWake`. `view` is the actor's own
+ * `WorldView`, the one its think reads (`invoke` in `./step.ts` passes it;
+ * plan 23-35): the group requests read the target validity, the groups, the
+ * scan, the role categories and the escort capacity through it, and the
+ * script-side target clear its liveness rule. A control built without a view
+ * (a unit test) refuses the members that need one.
  */
 export function createShipControl(
   world: World,
   actorId: EntityId,
   tick: number,
+  view?: WorldView,
 ): ShipControl {
   /** The actor when `id` names it and it is live; otherwise undefined. */
   function actor(id: EntityId): Entity | undefined {
@@ -365,6 +373,10 @@ export function createShipControl(
       const record = world.groups.find((group) => group.id === groupId);
       if (record === undefined) return;
       record.leader = leader;
+    },
+    requestHelpFromGroup(id: EntityId): void {
+      if (actor(id) === undefined || view === undefined) return;
+      postHelpRequest(world, view, id);
     },
   };
 }

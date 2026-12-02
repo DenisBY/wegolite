@@ -81,6 +81,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   standDownEscorts: true,
   noteDistraction: true,
   appointGroupLeader: true,
+  requestHelpFromGroup: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {

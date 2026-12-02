@@ -109,4 +109,15 @@ export interface ShipControl {
    * no field is added. Which member to choose is the caller's (plan 23-16).
    */
   appointGroupLeader(id: EntityId, groupId: EntityId, leader: EntityId): void;
+  /**
+   * Ask the actor's group for help against its target (Oolite's
+   * `requestHelpFromGroup`, `groupAttackTarget`, `ShipEntityAI.m:315-348`;
+   * plan 23-35): `helpRequestReceived(a = actor, b = target)` to every live
+   * group member in group order, the actor at its own position, and to the
+   * escorts of a member with a separate escort group; a lone actor gets it
+   * itself; nothing without a valid target. The actor's own event is
+   * delivered at the call when its module drains after its think (D-21).
+   * Needs the actor's view: a control built without one does nothing.
+   */
+  requestHelpFromGroup(id: EntityId): void;
 }

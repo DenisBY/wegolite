@@ -366,7 +366,7 @@ function invoke(
   const ctx: AiContext = {
     self: entity.id,
     view,
-    ctl: createShipControl(world, entity.id, tick),
+    ctl: createShipControl(world, entity.id, tick, view),
     ai: entity.ai,
     random: () => rngNext(stream),
   };
