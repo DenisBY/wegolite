@@ -1,0 +1,196 @@
+{
+  "source": {
+    "oolite": "1.93.1-255",
+    "appimageSha256": "4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8",
+    "wrapperGitSha": "1c04fdc8",
+    "wrapperToolTree": "dirty",
+    "measured": "2026-12-02",
+    "probe": "wegolite-wreck-lifetime 0.0.2 (outside the repository)",
+    "route": "Probe 0.0.1 exploded Pythons: every frame took about 0.163 s on llvmpipe, so the explosion's FPS > 8 gate (ShipEntity.m:7939, getTimeDelta < 0.125) never opened and every kill left no wreck (noWreckRun). Probe 0.0.2 builds each wreck with the state addWreckageFrom gives one (Universe.m:5503-5517): role wreckage, temperature 1000, heat insulation 1e7, energy the half-lifetime, at rest, 100 km from the player.",
+    "note": "Numbers only, parsed from Latest.log by a scratch script; every measured number is the string String(value) exactly as logged. temperatureRatio is the JS ship.temperature, the hull temperature over SHIP_MAX_CABIN_TEMP 256. A sample is the frame callback after the update it names; lifetime is the sum of the frame times from the first update after the creation to the update that destroyed the wreck. The probe, the logs and the screenshots stay outside the repository (CC BY-NC-SA Oolite output)."
+  },
+  "noWreckRun": {
+    "kills": "7",
+    "noWreck": "7",
+    "killFrameDts": [
+      "0.16434800624847412",
+      "0.16332101821899414",
+      "0.1634589433670044",
+      "0.16561400890350342",
+      "0.16478097438812256",
+      "0.16291797161102295",
+      "0.16385400295257568"
+    ]
+  },
+  "frames": [
+    {
+      "frame": "24",
+      "dt": "0.25"
+    },
+    {
+      "frame": "25",
+      "dt": "0.15068697929382324"
+    },
+    {
+      "frame": "26",
+      "dt": "0.1474820375442505"
+    },
+    {
+      "frame": "27",
+      "dt": "0.1463249921798706"
+    }
+  ],
+  "wrecks": [
+    {
+      "id": "1",
+      "dataKey": "wreckage-component",
+      "createdFrame": "23",
+      "startEnergy": "50",
+      "startTemperatureRatio": "3.90625",
+      "heatInsulation": "10000000",
+      "samples": [],
+      "goneFrame": "24",
+      "lifetime": "0.25",
+      "frameCount": "1",
+      "finalEnergy": "-199.375",
+      "finalDt": "0.25"
+    },
+    {
+      "id": "2",
+      "dataKey": "wreckage-component",
+      "createdFrame": "23",
+      "startEnergy": "150",
+      "startTemperatureRatio": "3.90625",
+      "heatInsulation": "10000000",
+      "samples": [],
+      "goneFrame": "24",
+      "lifetime": "0.25",
+      "frameCount": "1",
+      "finalEnergy": "-99.375",
+      "finalDt": "0.25"
+    },
+    {
+      "id": "3",
+      "dataKey": "wreckage-component",
+      "createdFrame": "23",
+      "startEnergy": "300",
+      "startTemperatureRatio": "3.90625",
+      "heatInsulation": "10000000",
+      "samples": [
+        {
+          "frame": "24",
+          "dt": "0.25",
+          "t": "0.25",
+          "energy": "50.625",
+          "temperatureRatio": "3.896484375"
+        }
+      ],
+      "goneFrame": "25",
+      "lifetime": "0.40068697929382324",
+      "frameCount": "2",
+      "finalEnergy": "-99.45819091796875",
+      "finalDt": "0.15068697929382324"
+    },
+    {
+      "id": "4",
+      "dataKey": "wreckage-component",
+      "createdFrame": "23",
+      "startEnergy": "450",
+      "startTemperatureRatio": "3.90625",
+      "heatInsulation": "10000000",
+      "samples": [
+        {
+          "frame": "24",
+          "dt": "0.25",
+          "t": "0.25",
+          "energy": "200.625",
+          "temperatureRatio": "3.896484375"
+        },
+        {
+          "frame": "25",
+          "dt": "0.15068697929382324",
+          "t": "0.40068697929382324",
+          "energy": "50.54180908203125",
+          "temperatureRatio": "3.8905980587005615"
+        }
+      ],
+      "goneFrame": "26",
+      "lifetime": "0.5481690168380737",
+      "frameCount": "3",
+      "finalEnergy": "-96.13177490234375",
+      "finalDt": "0.1474820375442505"
+    },
+    {
+      "id": "5",
+      "dataKey": "wreckage-component",
+      "createdFrame": "23",
+      "startEnergy": "600",
+      "startTemperatureRatio": "3.90625",
+      "heatInsulation": "10000000",
+      "samples": [
+        {
+          "frame": "24",
+          "dt": "0.25",
+          "t": "0.25",
+          "energy": "350.625",
+          "temperatureRatio": "3.896484375"
+        },
+        {
+          "frame": "25",
+          "dt": "0.15068697929382324",
+          "t": "0.40068697929382324",
+          "energy": "200.54180908203125",
+          "temperatureRatio": "3.8905980587005615"
+        },
+        {
+          "frame": "26",
+          "dt": "0.1474820375442505",
+          "t": "0.5481690168380737",
+          "energy": "53.868221282958984",
+          "temperatureRatio": "3.8848371505737305"
+        }
+      ],
+      "goneFrame": "27",
+      "lifetime": "0.6944940090179443",
+      "frameCount": "4",
+      "finalEnergy": "-91.4405517578125",
+      "finalDt": "0.1463249921798706"
+    },
+    {
+      "id": "6",
+      "dataKey": "wreckage-component",
+      "createdFrame": "23",
+      "startEnergy": "675",
+      "startTemperatureRatio": "3.90625",
+      "heatInsulation": "10000000",
+      "samples": [
+        {
+          "frame": "24",
+          "dt": "0.25",
+          "t": "0.25",
+          "energy": "425.625",
+          "temperatureRatio": "3.896484375"
+        },
+        {
+          "frame": "25",
+          "dt": "0.15068697929382324",
+          "t": "0.40068697929382324",
+          "energy": "275.54180908203125",
+          "temperatureRatio": "3.8905980587005615"
+        },
+        {
+          "frame": "26",
+          "dt": "0.1474820375442505",
+          "t": "0.5481690168380737",
+          "energy": "128.86822509765625",
+          "temperatureRatio": "3.8848371505737305"
+        }
+      ],
+      "goneFrame": "27",
+      "lifetime": "0.6944940090179443",
+      "frameCount": "4",
+      "finalEnergy": "-16.440547943115234",
+      "finalDt": "0.1463249921798706"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+# Phase 23 plan 02 (todo 2026-11-28 slow-bump jam): the player's Cobra, engine held at 3 m/s, noses
+# into an inert Python turned 1 rad about its up axis, 20 m to the side (the worst pose of
+# Wegolite's scratch). Needs the throwaway probe OXP (outside the repository, never committed) at
+# /tmp/oolite-probes/bump-rotated/bump-rotated.oxp/Config/script.js:
+#   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/bump-rotated.steps \
+#     --addons /tmp/oolite-probes/bump-rotated --out /tmp/oolite-bump-rotated --timeout 300
+# The probe is a world script (wegolite-bump-rotated 0.0.1). Normal Start docks the player at Lave
+# and the script launches after 3 s, stops the player far from the station and the planet, spawns
+# and freezes the Python, caps the player's speed at 3 m/s and logs BUMP-READY. The steps then press
+# the speed key; the probe holds the player in place until it reaches 3 m/s, releases it, logs one F
+# line per frame and one CONTACT line per player shipCollided, and BUMP-DONE 15 s after the first
+# contact.
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 120 BUMP-READY
+key w
+sleep 1
+key w
+waitlog 150 BUMP-DONE
+sleep 3

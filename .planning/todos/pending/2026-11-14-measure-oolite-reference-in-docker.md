@@ -80,7 +80,7 @@ Plan:
    Open items and in the 261117-iuw SUMMARY. Each measurement run records its own `session.txt` and
    `wrapper.txt` in its SUMMARY.
 
-Open: only the Phase 16 wreck lifetime and explosion items below. No mass difference is waiting for the owner;
+Open: only the Phase 16 explosion-look item below (Phase 26). The wreck lifetime is done (plan 23-02). No mass difference is waiting for the owner;
 the UI differences from step 4 wait in their own three todos. The reference build is 1.93.1-255, not the
 1.93.1-241 pin; see the FIDELITY.md Open items bullet "Reference Oolite for measurements".
 
@@ -95,7 +95,15 @@ Added by Phase 16 (plan 16-09), the debris and explosion items:
   a ship that can fragment and log each wreck's `energy` and `temperature` every frame from its creation to its
   removal; compare the lifetimes with the formula. If they differ, change `wreckHeatDrain` and its pins
   (`tests/sim/world/debris.test.ts`) and update the row.
-- Explosion and debris look: screenshots of an explosion (the cloud of 10 particles, the white flash of 0.4 s)
+  **Done in plan 23-02 (2026-12-02).** Six wrecks of energy 50 to 675 burned out in a running Oolite
+  1.93.1-255 in 1 to 4 frames (0.25 to 0.694 s at frame times of 0.146 to 0.25 s), and fed the same
+  frame times `wreckHeatDrain` matches every frame's energy within 0.01 and the dying frame, so no code
+  changed; E-80 records the numbers (`tests/fixtures/oolite-reference/wreck-lifetime.json`,
+  `tests/sim/world/wreck-lifetime.oolite.test.ts`, `tools/oolite-reference/steps/wreck-lifetime.steps`).
+  The probe had to build the wrecks itself: the container runs at about 6 frames per second and
+  Oolite makes no wreck while a frame takes 0.125 s or more (`ShipEntity.m:7939`), so seven exploded
+  Pythons left none.
+- Explosion and debris look (still open, Phase 26): screenshots of an explosion (the cloud of 10 particles, the white flash of 0.4 s)
   and of the pods, the alloy plate and the burning wrecks tumbling, next to Wegolite's, at the same distance.
   The tumble is a render rule from each piece's orientation (D16-10, OC-2), so compare the spin rates, not the
   exact attitudes.
