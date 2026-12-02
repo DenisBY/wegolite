@@ -265,6 +265,8 @@ export function npcStepFactsFor(
   const system = options?.aiSystem;
   const identTarget = combat?.identTarget ?? NO_ENTITY;
   const score = combat?.standing.kills ?? 0;
+  const dock = options?.dock;
+  const hulls = options?.combat?.debris?.hulls;
   return {
     ...(flight === undefined ? {} : { flight }),
     ...(masses === undefined ? {} : { masses }),
@@ -277,6 +279,8 @@ export function npcStepFactsFor(
     ...(combat === undefined || config === undefined
       ? {}
       : { playerThreat: playerThreatFacts(options, config) }),
+    ...(dock === undefined ? {} : { dock }),
+    ...(hulls === undefined ? {} : { hulls }),
   };
 }
 

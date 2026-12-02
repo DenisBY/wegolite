@@ -52,6 +52,7 @@
  */
 
 import type { AiEventName } from "../ai/types.js";
+import type { Vec3 } from "../math.js";
 import type { Entity } from "../world/entity.js";
 import type { BehaviourId, EntityId } from "../world/ids.js";
 import type { WorldView } from "../world/view.js";
@@ -95,6 +96,26 @@ export interface SteerEvent {
   readonly b?: EntityId;
 }
 
+/**
+ * What the steering reads of a ship holding docking instructions (plan 23-17,
+ * D-01; built by `dockingSteerFor` in `../world/departure.ts`): Oolite's
+ * `dockingInstructions` as `trackDestination:retreat:` and
+ * `behaviour_fly_to_destination:` read them, with the target station's
+ * `portUpVectorForShip:` and `flightRoll`.
+ */
+export interface DockingSteer {
+  /** `docking_stage` of the held instruction: -1 or 4 to 9. */
+  readonly dockingStage: number;
+  /** `docking_match_rotation`. */
+  readonly matchRotation: boolean;
+  /** The instruction's `speed`. */
+  readonly speed: number;
+  /** `portUpVectorForShip:` (`DockEntity.m:563-572`), a unit world vector. */
+  readonly portUp: Vec3;
+  /** The station's `flightRoll`, rad/s. */
+  readonly stationRoll: number;
+}
+
 /** Everything one native update may use. */
 export interface SteerContext {
   /** The read side; `view.tick` is the current tick. */
@@ -114,6 +135,12 @@ export interface SteerContext {
    * (bounded, once per tick) and takes no draw: the gate at the drain draws.
    */
   readonly fire?: () => void;
+  /**
+   * Present only while the ship holds docking instructions (Oolite's
+   * `dockingInstructions != nil`, plan 23-17): the docking branches of the
+   * tracker and of fly-to read it. Absent, every ship steers as before.
+   */
+  readonly docking?: DockingSteer;
 }
 
 /** One behaviour of the routing table: it reads `ctx` and writes only `entity`. */

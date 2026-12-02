@@ -72,6 +72,10 @@ import {
 } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
+import { dockingPortOf } from "../../../src/sim/world/departure.js";
+import { portFrame } from "../../../src/sim/dock/port-frame.js";
+import { add, scale } from "../../../src/sim/math.js";
+import { dockingFacts } from "../../helpers/docking-port.js";
 
 /** The exhaustive member set of ShipControl: adding or removing one fails typecheck. */
 const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
@@ -90,6 +94,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   broadcastDistressMessage: true,
   offerToEscort: true,
   commsMessage: true,
+  requestDockingInstructions: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -1955,3 +1960,116 @@ function runFlagged(
   };
   stepWorld(world, player, layout, 1 / 120, registry);
 }
+
+describe("requestDockingInstructions refuses what the stand-in cannot answer (plan 23-17, D-01)", () => {
+  const { layout } = laveFixture();
+  const frame = portFrame(layout, 0);
+  const port = dockingPortOf(layout, 0, dockingFacts());
+
+  /** A Cobra trader with a priority AI 5 km out on the launch axis. */
+  function docker(world: World, overrides: Partial<SpawnInit> = {}) {
+    return spawnOk(world, {
+      specKey: "cobra3-trader",
+      radius: 72.69734954833984,
+      position: add(frame.origin, scale(frame.k, 5000)),
+      ai: createPriorityAi("trader", 0),
+      ...overrides,
+    });
+  }
+
+  it("should answer the live actor asking the main station and hold the instruction", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = docker(world);
+    const control = createShipControl(world, self.id, 0, undefined, port);
+
+    // Act
+    const answer = control.requestDockingInstructions(self.id, MAIN_STATION_ID);
+
+    // Assert
+    expect(answer?.aiMessage).toBe("APPROACH_COORDINATES");
+    expect(answer?.dockingStage).toBe(4);
+    expect(self.nav.targetId).toBe(MAIN_STATION_ID);
+  });
+
+  it("should answer null and write nothing for another id, any station but the main one, or a malformed station id", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = docker(world);
+    const other = docker(world, { position: vec(9000, 0, 0) });
+    const control = createShipControl(world, self.id, 0, undefined, port);
+    const selfBefore = structuredClone(self);
+    const otherBefore = structuredClone(other);
+
+    // Act
+    const answers = [
+      control.requestDockingInstructions(other.id, MAIN_STATION_ID),
+      control.requestDockingInstructions(PLAYER_ID, MAIN_STATION_ID),
+      ...[
+        NO_ENTITY,
+        PLANET_ID,
+        SUN_ID,
+        WITCHPOINT_BUOY_ID,
+        STATION_NAV_BUOY_ID,
+        PLAYER_ID,
+        other.id,
+        self.id,
+        -1,
+        1.5,
+        Number.NaN,
+        MAX_UINT32 + 1,
+      ].map((station) => control.requestDockingInstructions(self.id, station)),
+    ];
+
+    // Assert
+    expect(answers.every((answer) => answer === null)).toBe(true);
+    expect(self).toEqual(selfBefore);
+    expect(other).toEqual(otherBefore);
+  });
+
+  it("should answer null and write nothing for a dead actor, an actor without a priority AI or a compiled box, or without port facts", () => {
+    // Arrange
+    const world = createWorld(1);
+    const testPilot = docker(world, {
+      ai: { aiKey: "test-pilot", params: {}, wakeTick: 0, nextThinkTick: 0 },
+    });
+    const boxless = docker(world, { specKey: "test-ship" });
+    const plain = docker(world);
+    const dying = docker(world);
+    killEntity(world, dying.id);
+    const before = [testPilot, boxless, plain].map((e) => structuredClone(e));
+
+    // Act
+    const answers = [
+      createShipControl(
+        world,
+        testPilot.id,
+        0,
+        undefined,
+        port,
+      ).requestDockingInstructions(testPilot.id, MAIN_STATION_ID),
+      createShipControl(
+        world,
+        boxless.id,
+        0,
+        undefined,
+        port,
+      ).requestDockingInstructions(boxless.id, MAIN_STATION_ID),
+      createShipControl(world, plain.id, 0).requestDockingInstructions(
+        plain.id,
+        MAIN_STATION_ID,
+      ),
+      createShipControl(
+        world,
+        dying.id,
+        0,
+        undefined,
+        port,
+      ).requestDockingInstructions(dying.id, MAIN_STATION_ID),
+    ];
+
+    // Assert
+    expect(answers).toEqual([null, null, null, null]);
+    expect([testPilot, boxless, plain]).toEqual(before);
+  });
+});

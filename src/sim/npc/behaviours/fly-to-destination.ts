@@ -8,11 +8,14 @@
  * `behaviour_fly_from_destination:` (5136-5153, shared with FORMATION_BREAK at
  * 2604-2607).
  *
- * Not ported, by design:
- *  - the docking branches (`dockingInstructions`, `docking_match_rotation`:
- *    5052, 5059, 5088-5093, 5101-5115). No NPC docks in v2.2 (WORLD-09 is
- *    unscheduled), so `docking_match_rotation` is false and
- *    `dockingInstructions` is nil wherever it is read;
+ * The docking branches (plan 23-17, D-01; Phase 14 left them out) read
+ * `ctx.docking`, present only while the ship holds docking instructions: at
+ * the desired range a ship matching rotation keeps its behaviour and speed
+ * (5059); the turn-speed floor drops tenfold, twice for a fast ship
+ * (5088-5093); from `docking_stage` 7 a ship on course whose roll does not
+ * match the port holds 0.1 m/s, and takes the instruction's speed again once
+ * it matches (5101-5115). The commented-out "stop a bit earlier" line (5052)
+ * is not code.
  *
  * The proximity call sites (`hasProximityAlertIgnoringTarget:` then
  * `avoidCollision`, 4914-4915, 5131-5132, 5150-5151) are plan 14-13's
@@ -32,6 +35,11 @@
 
 import type { Entity } from "../../world/entity.js";
 import {
+  FLY_TO_DOCKING_PAUSE_SPEED,
+  FLY_TO_DOCKING_PAUSE_STAGE,
+  FLY_TO_DOCKING_PAUSED_SPEED,
+  FLY_TO_DOCKING_TURN_DIVISOR,
+  FLY_TO_DOCKING_TURN_SPEED_LIMIT,
   FLY_TO_ETA_SPEED_FACTOR,
   FLY_TO_FRUSTRATION_LIMIT,
   FLY_TO_FRUSTRATION_RELIEF,
@@ -42,12 +50,14 @@ import {
   FLY_TO_SLOWDOWN_RESET_FACTOR,
   FLY_TO_SPEED_CUT,
   FLY_TO_TURN_SPEED_COEFFICIENT,
+  MAX_COS,
 } from "../constants.js";
 import { avoidCollision, hasProximityAlertIgnoringTarget } from "../avoid.js";
 import type { SteerContext } from "../dispatch.js";
 import {
   noteFrustration,
   rangeToDestination,
+  rollMatched,
   trackDestination,
 } from "../track.js";
 
@@ -87,12 +97,15 @@ export function behaviourFlyToDestination(
   const nav = entity.nav;
   const dt = ctx.dt;
   const distance = rangeToDestination(entity);
+  const docking = ctx.docking;
   if (distance < nav.desiredRange) {
     // desired range achieved
     ctx.emit({ name: "shipAchievedDesiredRange" });
-    // `docking_match_rotation` is false for every NPC (5059).
-    nav.behaviour = "IDLE";
-    nav.desiredSpeed = 0;
+    if (docking?.matchRotation !== true) {
+      // IDLE stops rotating while docking (5059)
+      nav.behaviour = "IDLE";
+      nav.desiredSpeed = 0;
+    }
     steer.frustration = 0;
   } else {
     const lastDistance = steer.successFactor;
@@ -112,12 +125,20 @@ export function behaviourFlyToDestination(
       (FLY_TO_ETA_SPEED_FACTOR * flightSpeed * confidenceFactor);
     const slowdownTime =
       stats.thrust > 0 ? flightSpeed / stats.thrust : FLY_TO_NO_THRUST_SLOWDOWN;
-    // faster turning implies higher speeds (5087); `dockingInstructions` is
-    // nil, so the divisions of 5089-5092 do not apply.
-    const minTurnSpeedFactor =
+    // faster turning implies higher speeds (5087)
+    let minTurnSpeedFactor =
       FLY_TO_TURN_SPEED_COEFFICIENT *
       stats.maxFlightPitch *
       stats.maxFlightRoll;
+    if (docking !== undefined) {
+      minTurnSpeedFactor /= FLY_TO_DOCKING_TURN_DIVISOR; // 5088-5093
+      if (
+        minTurnSpeedFactor * stats.maxFlightSpeed >
+        FLY_TO_DOCKING_TURN_SPEED_LIMIT
+      ) {
+        minTurnSpeedFactor /= FLY_TO_DOCKING_TURN_DIVISOR;
+      }
+    }
 
     if (
       (eta < slowdownTime &&
@@ -128,7 +149,22 @@ export function behaviourFlyToDestination(
       nav.desiredSpeed = flightSpeed * FLY_TO_SPEED_CUT; // cut speed by 50%
     }
 
-    // 5099-5115: the docking flight correction block does not apply.
+    // Flight correction block to prevent one possible form of crashes in
+    // late docking (5099-5115): at this point the ship should be rotating to
+    // match the station (always the main station here).
+    if (
+      docking?.matchRotation === true &&
+      confidenceFactor >= MAX_COS &&
+      docking.dockingStage >= FLY_TO_DOCKING_PAUSE_STAGE
+    ) {
+      if (!rollMatched(entity, docking)) {
+        // not matching rotation - stop until corrected
+        nav.desiredSpeed = FLY_TO_DOCKING_PAUSE_SPEED;
+      } else if (nav.desiredSpeed <= FLY_TO_DOCKING_PAUSED_SPEED) {
+        // had previously paused, so return to normal speed
+        nav.desiredSpeed = docking.speed;
+      }
+    }
 
     if (distance < lastDistance) {
       // improvement

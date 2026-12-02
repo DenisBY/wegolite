@@ -111,6 +111,9 @@ export const TRACK_MIN_D = 0.004;
 /** `precision` of `trackDestination:` while not docking (`ShipEntity.m:9466`). */
 export const TRACK_PRECISION = 0.9025;
 
+/** `precision` of `trackDestination:` while docking (`ShipEntity.m:9466`). */
+export const TRACK_DOCKING_PRECISION = 0.25;
+
 /** The ceiling of the aim cosine when far from the range sphere (`ShipEntity.m:9488-9490`). */
 export const TRACK_MAX_COS_CEILING = 0.99999;
 
@@ -137,6 +140,21 @@ export const FLY_TO_NO_THRUST_SLOWDOWN = 4;
 
 /** `minTurnSpeedFactor = 0.05 * pitch * roll` (`ShipEntity.m:5087`). */
 export const FLY_TO_TURN_SPEED_COEFFICIENT = 0.05;
+
+/** Docking divides `minTurnSpeedFactor` by this (`ShipEntity.m:5088-5093`). */
+export const FLY_TO_DOCKING_TURN_DIVISOR = 10;
+
+/** ... and again when `minTurnSpeedFactor * maxFlightSpeed` exceeds this, m/s (`ShipEntity.m:5090`). */
+export const FLY_TO_DOCKING_TURN_SPEED_LIMIT = 20;
+
+/** The docking roll pause applies from this `docking_stage` on (`ShipEntity.m:5101`). */
+export const FLY_TO_DOCKING_PAUSE_STAGE = 7;
+
+/** The speed a docking ship holds while its roll is not matched (`ShipEntity.m:5108`). */
+export const FLY_TO_DOCKING_PAUSE_SPEED = 0.1;
+
+/** A desired speed at or below this counts as paused (`ShipEntity.m:5109`). */
+export const FLY_TO_DOCKING_PAUSED_SPEED = 0.2;
 
 /** The orbit-speed limit factor, `max_flight_pitch * 5 * ...` (`ShipEntity.m:5095`). */
 export const FLY_TO_ORBIT_FACTOR = 5;

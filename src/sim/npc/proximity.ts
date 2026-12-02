@@ -47,8 +47,9 @@
  *
  * Recorded divergences (plan 14-19): ascending-id pair order instead of
  * Oolite's collision-chain order; every listed ship is treated as crewed (see
- * `SHIPS_ARE_CREWED`); a station that is launching or docking never occurs,
- * because no NPC docks or launches in v2.2.
+ * `SHIPS_ARE_CREWED`). A ship holding docking instructions ignores the main
+ * station (6112, plan 23-17); the launching half of that exemption waits for
+ * the NPC launch of plan 23-18.
  *
  * The pass is bounded: it walks at most `MAX_ENTITIES` live entities plus four
  * bodies, with inline squared distances (T-14-25), and the prefilter sorts and
@@ -60,7 +61,9 @@ import type { FlightState } from "../flight/state.js";
 import { dot, rotate, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { Entity } from "../world/entity.js";
+import { dockInstruction } from "../ai/priority/state.js";
 import {
+  MAIN_STATION_ID,
   PLANET_ID,
   STATION_NAV_BUOY_ID,
   SUN_ID,
@@ -141,7 +144,12 @@ export function proximityAlertFor(
   if (self.kind === "station") return; // stations don't worry about colliding
   if (!SHIPS_ARE_CREWED) return; // ships without a pilot are not alarmed (6116)
 
-  // the docking and launching exemptions (6112) never apply to an NPC in v2.2
+  // Ignore station collision warnings while docking (6112; plan 23-17, D-01):
+  // a ship holding docking instructions is not alerted by the main station.
+  // The launching half waits for the NPC launch (plan 23-18).
+  if (other.id === MAIN_STATION_ID && self.ai !== null) {
+    if (dockInstruction(self.ai) !== null) return;
+  }
 
   const diff = vec(
     other.position.x - self.position.x,

@@ -17,8 +17,9 @@
  *   and at its two production callers: `src/sim/world/step.ts` (energy at 0) and
  *   `src/sim/combat/step.ts` (the kill loop), and
  * - a `retireShip(` call may appear only at its definition
- *   (`src/sim/world/retire.ts`). Its first caller is Phase 23's departure
- *   stand-in, which updates the allow-list below in its own commit.
+ *   (`src/sim/world/retire.ts`) and in Phase 23's departure stand-in
+ *   (`src/sim/world/departure.ts`, plan 23-17: the docking capture), which
+ *   joined the allow-list below in its own commit.
  *
  * It is a tripwire, not a proof: it cannot see a call through an alias.
  */
@@ -38,8 +39,11 @@ const KILL_SHIP_FILES: readonly string[] = [
   "src/sim/combat/step.ts",
 ];
 
-/** The files that may contain a `retireShip(` token: the definition only. */
-const RETIRE_SHIP_FILES: readonly string[] = ["src/sim/world/retire.ts"];
+/** The files that may contain a `retireShip(` token: the definition and the departure stand-in. */
+const RETIRE_SHIP_FILES: readonly string[] = [
+  "src/sim/world/retire.ts",
+  "src/sim/world/departure.ts",
+];
 
 const DEPARTURE_RULE =
   "a ship leaves the world through killShip when it dies and through retireShip when it departs (pitfall C11): a new caller of either updates the allow-list in tests/guards/departure-path.test.ts in its own commit (Phase 23's departure stand-in is the first retireShip caller)";
@@ -139,6 +143,18 @@ describe("departures and kills stay on separate paths", () => {
         "src/sim/world/retire.ts",
       ),
     ).toEqual([]);
+    expect(
+      violationsOf(
+        "retireShip(world, entity.id, 'docked');\n",
+        "src/sim/world/departure.ts",
+      ),
+    ).toEqual([]);
+    expect(
+      violationsOf(
+        "killShip(world, id, 0, events);\n",
+        "src/sim/world/departure.ts",
+      ),
+    ).toHaveLength(1);
     const found = violationsOf("retireShip(w, i, 'jumped');\n");
     expect(found).toHaveLength(1);
     expect(found[0]).toContain("pitfall C11");

@@ -20,6 +20,8 @@
 import type { Commodity } from "../../content/types.js";
 import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
+import type { DockGeometry } from "../dock/geometry.js";
+import type { Vec3 } from "../math.js";
 import type { PodMarketEntry } from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
@@ -344,6 +346,13 @@ export interface PlayerThreatFacts {
  * (`playerScore`), which live in the player's flight and combat state, outside
  * the world. Plan 23-38 adds the player's hull facts of the threat
  * assessment (`playerThreat`).
+ *
+ * Plan 23-17 adds what the docking stand-in (`../world/departure.ts`, D-01)
+ * reads of the station and the docking ships: the main station's port
+ * (`dock`, `StepOptions.dock`) and the NPC hulls' compiled bounding boxes
+ * (`hulls`, `CombatOptions.debris.hulls`, Oolite model axes). Both are static
+ * content loaded with the NPC traffic; without either the stand-in answers
+ * no docking request and captures no ship.
  */
 export interface NpcStepFacts {
   /** One row per ship kind, from `flightTableFrom`. */
@@ -375,6 +384,19 @@ export interface NpcStepFacts {
    * config; the player then answers 0.
    */
   readonly playerThreat?: PlayerThreatFacts;
+  /** The main station's port (plan 23-17); absent with no dock geometry. */
+  readonly dock?: DockGeometry;
+  /**
+   * The NPC hulls by spec key with their compiled bounding box in Oolite model
+   * axes (plan 23-17; `DebrisContent.hulls` satisfies it); absent with no
+   * debris content.
+   */
+  readonly hulls?: ReadonlyMap<
+    string,
+    {
+      readonly boundingBox: { readonly min: Vec3; readonly max: Vec3 };
+    }
+  >;
 }
 
 /**
