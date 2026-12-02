@@ -1836,15 +1836,14 @@ describe("commsMessage refuses a call not from the live actor and malformed comm
       { n: 1 },
       Object.create({ inherited: "x" }) as unknown,
     ];
+    // Calls that bypass the parameter types: the control still refuses them.
+    const loose = control as unknown as {
+      commsMessage(id: number, key: unknown, params: unknown): void;
+    };
     for (const params of unchecked) {
-      // A call that bypasses the type: the control still refuses it.
-      Reflect.apply(control.commsMessage, control, [
-        self.id,
-        "oolite-comms-surrender",
-        params,
-      ]);
+      loose.commsMessage(self.id, "oolite-comms-surrender", params);
     }
-    Reflect.apply(control.commsMessage, control, [self.id, 42, {}]);
+    loose.commsMessage(self.id, 42, {});
     createShipControl(world, self.id, 5000).commsMessage(
       self.id,
       "oolite-comms-surrender",

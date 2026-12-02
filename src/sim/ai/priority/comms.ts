@@ -31,7 +31,13 @@ import {
   commsRole,
   lastCommHeard,
   lastCommSent,
+  ltcacheEntry,
+  primaryAggressor,
+  setCommsPersonality,
+  setCommsRole,
+  setLastCommHeard,
   setLastCommSent,
+  setLtcacheEntry,
 } from "./state.js";
 
 /** A message's params: param name to a short string (never expanded text). */
@@ -252,33 +258,134 @@ export function communicate(
   setLastCommSent(ctx.ai, ctx.view.tick);
 }
 
-// RED scaffolding (plan 23-15 Task 2): signatures only, ported in GREEN.
-
-/** `noteCommsHeard` (`:452-455`). */
-export function noteCommsHeard(_ctx: AiContext): void {
-  return;
+/**
+ * `noteCommsHeard` (`:452-455`): `lastCommHeard` becomes now. The comms
+ * responses call it (`:5034`, `:5665`, `:5777`; plan 23-22).
+ */
+export function noteCommsHeard(ctx: AiContext): void {
+  setLastCommHeard(ctx.ai, ctx.view.tick);
 }
 
-/** `setCommunicationsRole(role)` (`:478-555`). */
+/** JS truthiness of the match chance: null, 0 and NaN mean none. */
+function matchChance(value: number | null): number | null {
+  return value === null || value === 0 || Number.isNaN(value) ? null : value;
+}
+
+/**
+ * `setCommunicationsRole(role)` (`:478-555`). `personalityMatchesLeader` is
+ * the role script's `oolite_personalityMatchesLeader` parameter, which every
+ * role script sets just before this call and nothing else reads (the pirate
+ * scripts' 0.9 and 0.95; null for a script that sets none, such as the
+ * trader's): a tree constant, passed here rather than stored.
+ *
+ * - The role is set (`:480`).
+ * - When the personality is "generic" or not one the role lists
+ *   (`:485-487`):
+ *   - with a match chance, one draw at `:492`; under it, a grouped ship whose
+ *     live leader is another started priority ship with the same comms role
+ *     and a personality other than "generic" takes that personality and
+ *     returns (`:494-510`; the leader read through `sharedParam(leader,
+ *     "crp")`, D-23);
+ *   - the role's only personality is taken (`:513-516`). The table lists at
+ *     most one per role, so the `entityPersonality` pick of `:518-535` is out
+ *     of reach (a test pins it) and the first is taken;
+ *   - a group leader with a match chance draws once at `:543` for every other
+ *     ship of its group, last first (`:538-544`), and writes its personality
+ *     to each started priority follower with the same comms role through
+ *     `writeShared(..., "crp", "personality", ...)`, field by field (D-16,
+ *     D-23).
+ */
 export function setCommunicationsRole(
-  _ctx: AiContext,
-  _role: string,
-  _personalityMatchesLeader: number | null,
+  ctx: AiContext,
+  role: string,
+  personalityMatchesLeader: number | null,
 ): void {
-  return;
+  setCommsRole(ctx.ai, role);
+  const cps = communicationPersonalities(role);
+  const current = commsPersonality(ctx.ai);
+  if (current !== GENERIC && cps.includes(current)) return;
+  const pmatch = matchChance(personalityMatchesLeader);
+  const groupId = ctx.view.ship(ctx.self)?.groupId ?? NO_ENTITY;
+  const leader =
+    groupId === NO_ENTITY ? NO_ENTITY : ctx.view.groupLeader(groupId);
+  if (pmatch !== null && ctx.random() < pmatch && groupId !== NO_ENTITY) {
+    if (leader !== NO_ENTITY && leader !== ctx.self) {
+      const comms = ctx.view.sharedParam(leader, "crp");
+      if (
+        comms !== undefined &&
+        comms.role === role &&
+        comms.personality !== GENERIC
+      ) {
+        setCommsPersonality(ctx.ai, comms.personality);
+        return;
+      }
+    }
+  }
+  const first = cps[0];
+  if (first !== undefined) setCommsPersonality(ctx.ai, first);
+  if (pmatch === null || groupId === NO_ENTITY || leader !== ctx.self) return;
+  const ships = ctx.view.groupMembers(groupId);
+  for (let i = ships.length - 1; i >= 0; i -= 1) {
+    const follower = ships[i];
+    if (follower === undefined || follower === ctx.self) continue;
+    if (!(ctx.random() < pmatch)) continue;
+    const comms = ctx.view.sharedParam(follower, "crp");
+    if (comms === undefined || comms.role !== role) continue;
+    ctx.ctl.writeShared(
+      ctx.self,
+      follower,
+      "crp",
+      "personality",
+      commsPersonality(ctx.ai),
+    );
+  }
 }
 
-/** `broadcastAttackMessage(target, code, priority)` (`:661-671`). */
+/** The scan classes `broadcastAttackMessage` calls inanimate (`:666`). */
+const INANIMATE_SCAN_CLASSES: readonly string[] = Object.freeze([
+  "CLASS_ROCK",
+  "CLASS_CARGO",
+  "CLASS_BUOY",
+  "CLASS_MISSILE",
+  "CLASS_MINE",
+]);
+
+/**
+ * `broadcastAttackMessage(target, code, priority)` (`:661-671`): the key
+ * `oolite_<code>Attack`, with `Thargoid` for a Thargoid target and
+ * `Inanimate` for a rock, cargo, buoy, missile or mine, sent through
+ * `communicate` with the target as its params. A target that is no body has
+ * no scan class and adds nothing (Oolite's callers always pass a target).
+ */
 export function broadcastAttackMessage(
-  _ctx: AiContext,
-  _target: EntityId,
-  _code: "beginning" | "continuing",
-  _priority: number,
+  ctx: AiContext,
+  target: EntityId,
+  code: "beginning" | "continuing",
+  priority: number,
 ): void {
-  return;
+  let key = `oolite_${code}Attack`;
+  const scan = ctx.view.body(target)?.scanClass;
+  if (scan === "CLASS_THARGOID") {
+    key += "Thargoid";
+  } else if (scan !== undefined && INANIMATE_SCAN_CLASSES.includes(scan)) {
+    key += "Inanimate";
+  }
+  communicate(ctx, key, target, priority);
 }
 
-/** `broadcastDistressMessage()` (`:674-685`). */
-export function broadcastDistressMessage(_ctx: AiContext): void {
-  return;
+/**
+ * The JS `broadcastDistressMessage()` helper (`:674-685`): once per long-term
+ * cache period (`oolite_sentDistressMessage` in `__ltcache`), the engine's
+ * distress call (`ShipControl.broadcastDistressMessage`, plan 23-35), then,
+ * while the primary aggressor is still a valid entity (Oolite's weak
+ * `AIPrimaryAggressor`), `oolite_makeDistressCall` naming it at priority 2.
+ */
+export function broadcastDistressMessage(ctx: AiContext): void {
+  if (ltcacheEntry(ctx.ai, "sentDistressMessage") === 1) return;
+  setLtcacheEntry(ctx.ai, "sentDistressMessage", 1);
+  ctx.ctl.broadcastDistressMessage(ctx.self);
+  const aggressor = primaryAggressor(ctx.ai);
+  if (aggressor !== NO_ENTITY && ctx.view.isValid(aggressor)) {
+    communicate(ctx, "oolite_makeDistressCall", aggressor, 2);
+  }
 }
