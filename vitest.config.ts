@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 Wegolite contributors
 
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+
+/** The guard files that run ESLint probes (see the `lint-probes` project). */
+const LINT_PROBE_GUARDS = [
+  "tests/guards/ai-zone.test.ts",
+  "tests/guards/content-boundary.test.ts",
+  "tests/guards/sim-determinism-bans.test.ts",
+  "tests/guards/sim-purity.test.ts",
+  "tests/guards/tools-determinism.test.ts",
+];
 
 export default defineConfig({
   // A Vitest path that reaches the build-time read sees the production default.
@@ -84,6 +93,44 @@ export default defineConfig({
             "tests/**/*.test.ts",
             "tools/**/*.test.ts",
           ],
+          exclude: [...configDefaults.exclude, "tests/guards/**"],
+          // Heavy simulation replays passed the 5 s default under the full
+          // suite's load at the Phase 23 gate (tick-flyers 5.4 s); 15 s keeps
+          // a hang visible while leaving room for slower CI runners.
+          testTimeout: 15_000,
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // The source-text guards scan the whole `src` tree, several times per
+        // test for the probe cases. Under the full suite's load the larger
+        // ones passed 5 s at the Phase 23 gate (5.3 s and 6.2 s), so they get
+        // a wider limit sized for slower CI runners. They run with the unit
+        // group.
+        test: {
+          name: "guards",
+          environment: "node",
+          include: ["tests/guards/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, ...LINT_PROBE_GUARDS],
+          testTimeout: 30_000,
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // The guards that lint probe files through the real type-checked
+        // ESLint config. Each builds a TypeScript program of the whole source
+        // tree; run beside the ~400 other files they starved for CPU and hit
+        // their timeouts (Phase 23 gate: 15 s alone, over 120 s in the
+        // suite). They run after the unit group, one file at a time: three at
+        // once was no faster (560 s against 573 s) and took ai-zone from 33 s to
+        // 97 s, close to its 120 s probe limit. The unit group's longest file
+        // (tools/oolite-ingest/drift.test.ts, ~450 s) sets when they start.
+        test: {
+          name: "lint-probes",
+          environment: "node",
+          include: [...LINT_PROBE_GUARDS],
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
         },
       },
     ],
