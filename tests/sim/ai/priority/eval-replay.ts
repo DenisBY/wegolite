@@ -354,6 +354,11 @@ export interface ReplayOptions {
   readonly targetSets?: boolean;
   /** Plan 23-22: wrap the replay's control, over the recording one. */
   readonly wrapControl?: (ctl: ShipControl) => ShipControl;
+  /**
+   * Plan 23-20: take the nested self-addressed events of a control call only
+   * from after the replayed eval's own trace entry (`RecordingOptions.nestedFrom`).
+   */
+  readonly nestedFromEval?: boolean;
 }
 
 /**
@@ -429,7 +434,10 @@ export function replayRecorded<T>(
       return fn(replayed);
     },
     deliverTo,
-    { targetSets: options.targetSets === true },
+    {
+      targetSets: options.targetSets === true,
+      ...(options.nestedFromEval === true ? { nestedFrom: at.index } : {}),
+    },
   );
   return {
     result: run.result,

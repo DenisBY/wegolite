@@ -548,6 +548,13 @@ export interface RecordingOptions {
    * made, so its nested events follow it, where a call's precede its entry.
    */
   readonly targetSets?: boolean;
+  /**
+   * Plan 23-20: the trace index the nested-event window of the first matched
+   * call starts after (the replayed eval's own index), so a self-addressed
+   * event of an earlier tick is never taken as nested in this tick's call.
+   * Unset: the window starts at the trace's beginning, as before.
+   */
+  readonly nestedFrom?: number;
 }
 
 export interface RecordingControl {
@@ -568,11 +575,45 @@ export function refId(value: AiValue | undefined): EntityId {
   return NO_ENTITY;
 }
 
+/**
+ * Plan 23-20: a recorded `dockingInstructions` dictionary (`{ o: {...} }`
+ * with an `ai_message`, `OOJSShip.m:3621-3637`) as the D-01 seam returns it
+ * (`DockingInstructions`, `src/sim/world/control.ts`); undefined for any
+ * other object.
+ */
+function dockingInstructionsOf(
+  value: AiValue,
+): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || !("o" in value)) {
+    return undefined;
+  }
+  const o = value.o;
+  const message = o["ai_message"];
+  const destination = o["destination"];
+  if (typeof message !== "string") return undefined;
+  return {
+    aiMessage: message,
+    destination:
+      typeof destination === "object" &&
+      destination !== null &&
+      "v" in destination
+        ? vec3(destination.v)
+        : { x: 0, y: 0, z: 0 },
+    speed: typeof o["speed"] === "number" ? o["speed"] : 0,
+    range: typeof o["range"] === "number" ? o["range"] : 0,
+    matchRotation: o["match_rotation"] === true,
+    dockingStage:
+      typeof o["docking_stage"] === "number" ? o["docking_stage"] : 0,
+  };
+}
+
 /** A recorded return value as the control returns it. */
 function returnedValue(value: AiValue | undefined): unknown {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "object") return value;
   if ("ref" in value) return refId(value);
+  const instructions = dockingInstructionsOf(value);
+  if (instructions !== undefined) return instructions;
   throw new Error(
     `recordingControl: no conversion for the returned value ${JSON.stringify(value)}`,
   );
@@ -622,7 +663,7 @@ export function recordingControl(
     }
   });
   const consumed = new Set<number>();
-  let lastIndex = -1;
+  let lastIndex = options.nestedFrom ?? -1;
   // Plan 23-22: the actor's recorded target sets at the tick, in trace order.
   const targetSets: number[] = [];
   fixture.trace.forEach((entry, index) => {
@@ -1018,7 +1059,7 @@ export function replayEval<T>(
   at: ReplayAt,
   fn: (ctx: AiContext) => T,
   module?: AiModule,
-  control: Pick<RecordingOptions, "targetSets"> = {},
+  control: Pick<RecordingOptions, "targetSets" | "nestedFrom"> = {},
 ): ReplayResult<T> {
   const ship = at.kind === "eval" ? at.entry.ship : at.ship;
   const tick = at.kind === "eval" ? at.entry.tick : at.tick;
