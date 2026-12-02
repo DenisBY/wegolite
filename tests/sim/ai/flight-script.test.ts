@@ -150,6 +150,13 @@ function view(options: {
     hasHostileTarget: () => false,
     alertCondition: () => 0,
     playerScore: () => 0,
+    isFleeing: () => false,
+    defenseTargets: () => [],
+    maxEscorts: () => 0,
+    groupMembers: () => [],
+    escortsOf: () => [],
+    sharedParam: () => undefined,
+    playerRoleWeights: () => [],
   };
 }
 

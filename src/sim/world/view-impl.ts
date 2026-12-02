@@ -43,7 +43,7 @@ import {
   SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "./ids.js";
-import type { AiEquipmentKey, EntityId } from "./ids.js";
+import type { AiEquipmentKey, EntityId, SharedParamKey } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { routeFromSystem } from "./neighbourhood.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
@@ -53,6 +53,7 @@ import type {
   CargoSpaceView,
   ScanFilter,
   ShipSystemsView,
+  SharedParamValues,
   ShipView,
   StandingView,
   StationAllegiance,
@@ -813,6 +814,27 @@ export function createWorldView(
     },
     playerScore(): number {
       return facts?.playerScore ?? 0;
+    },
+    isFleeing(): boolean {
+      return false;
+    },
+    defenseTargets(): readonly EntityId[] {
+      return [];
+    },
+    maxEscorts(): number {
+      return 0;
+    },
+    groupMembers(): readonly EntityId[] {
+      return [];
+    },
+    escortsOf(): readonly EntityId[] {
+      return [];
+    },
+    sharedParam<K extends SharedParamKey>(): SharedParamValues[K] | undefined {
+      return undefined;
+    },
+    playerRoleWeights(): readonly string[] {
+      return [];
     },
   };
 }

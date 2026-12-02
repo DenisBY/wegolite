@@ -27,6 +27,7 @@ import type {
   BodyKind,
   EntityId,
   ScanClass,
+  SharedParamKey,
 } from "./ids.js";
 
 /** What any entity looks like from outside: a pose and its classification. */
@@ -290,6 +291,91 @@ export interface WorldView {
    * without the fact. `threatAssessment`'s player term reads it (plan 23-12).
    */
   playerScore(): number;
+  /**
+   * Oolite's `ship.isFleeing` (`OOJSShip.m:982-986`): for a live dynamic
+   * entity, true when its behaviour is `FLEE_TARGET` or `FLEE_EVASIVE_ACTION`.
+   * False for the player in Phase 23, a recorded divergence: Oolite reads the
+   * player's `fleeing_status` machine (`PlayerEntity.m:3075-3100`), which
+   * needs player state Wegolite does not keep yet (todo
+   * `2026-12-01-player-fleeing-status-for-the-ai.md`, Phase 23.1). False for
+   * any other id.
+   */
+  isFleeing(id: EntityId): boolean;
+  /**
+   * The live defense targets of a priority ship (Oolite's `_defenseTargets`,
+   * read by another ship's AI as `leader.defenseTargets`,
+   * `oolite-priorityai.js:1700`, `:1752`, `:4068`), in the order they were
+   * added; a stored id that is no longer valid (`isValid`) is skipped. Empty
+   * for any other id.
+   */
+  defenseTargets(id: EntityId): readonly EntityId[];
+  /**
+   * Oolite's `_maxEscortCount` as the AI reads it (`ship.maxEscorts`,
+   * `oolite-priorityai.js:2392`, `:2398`): the escort capacity the spawn
+   * packed into a priority ship's AI (plan 23-24 takes it from
+   * `setUpEscorts`, every slot `setUpMixedEscorts` processes,
+   * `ShipEntity.m:1644-1678`); 0 for any other id.
+   */
+  maxEscorts(id: EntityId): number;
+  /**
+   * The live members of the group `groupId` (Oolite's `ship.group.ships`), in
+   * the group record's order: ascending id, which is the order they joined
+   * (the founding leader first, then its escorts as they were spawned), as
+   * Oolite's `OOShipGroup` enumerates them. Empty for an id no group record
+   * has.
+   */
+  groupMembers(groupId: EntityId): readonly EntityId[];
+  /**
+   * The live escorts of `mother` (Oolite's `ship.escorts`): the ships whose
+   * `ownerId` is `mother` (a pod's or a wreck's owner is no escort leader),
+   * by escort slot, ties by ascending id. Empty for any other id.
+   */
+  escortsOf(mother: EntityId): readonly EntityId[];
+  /**
+   * Another ship's shared AI state for a key of `SHARED_PARAM_KEYS` (D-23):
+   * what Oolite's AI reads as `ship.AIScript.oolite_intership`
+   * (`oolite-priorityai.js:1179`, `:1638`, `:2042-2055`, `:2302`) and the
+   * comms role and personality. A fresh copy read at call time; `undefined`
+   * unless `target` is a live ship whose AI is a started priority component
+   * (Oolite's `oolite_intership` exists only after the constructor, `:52`).
+   * No group test: `:2302` reads a scanned ship outside the group. A key
+   * outside the set answers `undefined` at run time.
+   */
+  sharedParam<K extends SharedParamKey>(
+    target: EntityId,
+    key: K,
+  ): SharedParamValues[K] | undefined;
+  /**
+   * `player.roleWeights` (D8): eight `"player-unknown"` entries, since
+   * Wegolite keeps no player role history yet. A fresh array.
+   */
+  playerRoleWeights(): readonly string[];
+}
+
+/**
+ * The cargo demand another ship can read in `oolite_intership`
+ * (`oolite-priorityai.js:1638`, `:2042-2055`, `:2302`), -1 for a field not
+ * set. The ship's own dropped-cargo record is private and not here.
+ */
+export interface SharedCargoDemandView {
+  readonly cargodemand: number;
+  readonly cargodemanded: number;
+  readonly cargodemandmet: number;
+  readonly cargodemandpaid: number;
+}
+
+/** A ship's comms role and personality (`oolite-priorityai.js:60-61`). */
+export interface SharedCommsView {
+  readonly role: string;
+  readonly personality: string;
+}
+
+/** What `sharedParam` answers for each shared key. */
+export interface SharedParamValues {
+  readonly cd: SharedCargoDemandView;
+  /** `oolite_intership.oolite_player_role`; null while undecided (`undefined` in Oolite). */
+  readonly prole: string | null;
+  readonly crp: SharedCommsView;
 }
 
 /** The current system as `systemInfo` reports it: a fresh copy. */

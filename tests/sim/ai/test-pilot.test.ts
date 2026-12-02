@@ -283,6 +283,13 @@ function fakeView(spec: FakeSpec): WorldView {
     hasHostileTarget: () => false,
     alertCondition: () => 0,
     playerScore: () => 0,
+    isFleeing: () => false,
+    defenseTargets: () => [],
+    maxEscorts: () => 0,
+    groupMembers: () => [],
+    escortsOf: () => [],
+    sharedParam: () => undefined,
+    playerRoleWeights: () => [],
   };
 }
 

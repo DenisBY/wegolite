@@ -322,6 +322,13 @@ export function fakeView(fixture: AiFixture, tick: number): WorldView {
     hasHostileTarget: (id) => ship(id)?.hasHostileTarget ?? false,
     alertCondition: (id) => ship(id)?.alertCondition ?? 0,
     playerScore: () => facts.player.score,
+    isFleeing: () => false,
+    defenseTargets: () => [],
+    maxEscorts: () => 0,
+    groupMembers: () => [],
+    escortsOf: () => [],
+    sharedParam: () => undefined,
+    playerRoleWeights: () => [],
   };
   return view;
 }
