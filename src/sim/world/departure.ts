@@ -841,7 +841,7 @@ function portCorridor(port: DockingPort): number {
 }
 
 /**
- * The launch pose (`DockEntity.launchShip:`, `:815-827`): the dock's
+ * The launch pose (`DockEntity.launchShip:`, `:819-827`): the dock's
  * orientation times the station's, which is the port frame's quaternion at
  * this tick's station angle, turned a quarter about the launch vector when
  * the slot's aspect and the hull's differ (`slotTwistedForShip`; the sign as

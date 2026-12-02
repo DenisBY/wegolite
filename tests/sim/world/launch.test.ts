@@ -19,6 +19,9 @@
  * Cobra Mk III trader's `maxFlightSpeed` is 300 (`ships-npc.json`).
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
@@ -87,11 +90,12 @@ import {
 } from "../../helpers/dock-pose.js";
 import { dockingFacts, npcHullBoxes } from "../../helpers/docking-port.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { listFilesUnder, withoutComments } from "../../guards/source-scan.js";
 
 const { layout } = laveFixture();
 const TRADER = "cobra3-trader";
 const TRADER_RADIUS = 72.69734954833984;
-/** Half the trader's `maxFlightSpeed` of 300 (`DockEntity.m:811`). */
+/** Half the trader's `maxFlightSpeed` of 300 (`DockEntity.m:814`). */
 const LAUNCH_SPEED = 150;
 /** `(port_corridor + 2 x port depth) / launchSpeed` = (0 + 2 x 250) / 150 s. */
 const LAUNCH_DELAY_S = (0 + 2 * 250) / LAUNCH_SPEED;
@@ -681,7 +685,108 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
   });
 });
 
+/**
+ * Tripwire (round-2 R2-M3, round-3 LOW): Oolite's player launch
+ * (`PlayerEntity.m:6467` into `DockEntity.m:846`) and player docking
+ * (`PlayerEntity.m:6292` into `StationEntity.m:1022-1038`) move the dock's
+ * launch time too. Wegolite's player launch and dock run outside the world
+ * step, and nothing launches an NPC in Phase 23, so that wiring waits for the
+ * first production caller of `launchFromStation`. In comment-stripped `src/**`
+ * the only occurrence of `launchFromStation(` is its definition in
+ * `src/sim/world/departure.ts`: a call anywhere, that file included, fails.
+ */
+describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and-dock-block-npc-launches)", () => {
+  it("should find no caller of launchFromStation in src, and see its one definition", () => {
+    // Arrange
+    const files = listFilesUnder("src")
+      .filter((path) => path.endsWith(".ts"))
+      .map((path) => ({
+        path,
+        source: readFileSync(join(process.cwd(), path), "utf8"),
+      }));
+
+    // Act
+    const scan = scanLaunchCallers(files);
+
+    // Assert
+    expect(scan.definitions).toEqual([LAUNCH_DEFINITION_FILE]);
+    expect(scan.callers, LAUNCH_TRIPWIRE_RULE).toEqual([]);
+  });
+
+  it("should fail on a call inside the stand-in's own file", () => {
+    // Arrange
+    const source = `export function launchFromStation(world) {}\nfunction stepDepartures(world) { launchFromStation(world); }\n`;
+
+    // Act
+    const scan = scanLaunchCallers([{ path: LAUNCH_DEFINITION_FILE, source }]);
+
+    // Assert
+    expect(scan.callers).toEqual([LAUNCH_DEFINITION_FILE]);
+  });
+
+  it("should fail on a call in any other file, and ignore one in a comment", () => {
+    // Arrange
+    const call =
+      "const result = launchFromStation(world, port, player, init, tick);\n";
+    const comment = "// launchFromStation(world, port, player, init, tick)\n";
+
+    // Act
+    const called = scanLaunchCallers([
+      { path: "src/sim/sim.ts", source: call },
+    ]);
+    const commented = scanLaunchCallers([
+      { path: "src/sim/sim.ts", source: comment },
+    ]);
+
+    // Assert
+    expect(called.callers).toEqual(["src/sim/sim.ts"]);
+    expect(commented.callers).toEqual([]);
+  });
+
+  it("should count a second definition outside the stand-in as a caller", () => {
+    // Arrange
+    const source = "export function launchFromStation() {}\n";
+
+    // Act
+    const scan = scanLaunchCallers([{ path: "src/sim/other.ts", source }]);
+
+    // Assert
+    expect(scan.callers).toEqual(["src/sim/other.ts"]);
+    expect(scan.definitions).toEqual([]);
+  });
+});
+
 // Helpers
+
+const LAUNCH_DEFINITION_FILE = "src/sim/world/departure.ts";
+
+const LAUNCH_TRIPWIRE_RULE =
+  "the first production caller of launchFromStation wires the player's own launch (PlayerEntity.m:6467) and docking (PlayerEntity.m:6292) into StationRecord.launchBlockedUntil and closes .planning/todos/pending/2026-12-02-player-launch-and-dock-block-npc-launches.md; then update this tripwire";
+
+/**
+ * The files of `files` that call `launchFromStation(` on a non-comment line,
+ * and the files where its one allowed definition was found. Only
+ * `export function launchFromStation(` in the stand-in's file is a
+ * definition; every other occurrence is a caller.
+ */
+function scanLaunchCallers(
+  files: readonly { readonly path: string; readonly source: string }[],
+): { readonly callers: string[]; readonly definitions: string[] } {
+  const callers: string[] = [];
+  const definitions: string[] = [];
+  for (const { path, source } of files) {
+    const code = withoutComments(source);
+    const occurrences = code.match(/\blaunchFromStation\s*\(/g)?.length ?? 0;
+    const defined =
+      path === LAUNCH_DEFINITION_FILE
+        ? (code.match(/\bexport\s+function\s+launchFromStation\s*\(/g)
+            ?.length ?? 0)
+        : 0;
+    if (defined > 0) definitions.push(path);
+    if (occurrences > Math.min(defined, 1)) callers.push(path);
+  }
+  return { callers, definitions };
+}
 
 function dockedPlayer(): LaunchPlayer {
   return { position: layout.station.position, mode: "docked" };

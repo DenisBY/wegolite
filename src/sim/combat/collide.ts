@@ -682,7 +682,7 @@ export function resolveCollisions(
   // no dock geometry have no exemption (a recorded divergence, todo
   // 2026-11-28-npc-docking-corridor-side-effects). A ship launching from the
   // station (its AI holds a launch end, plan 23-18, D-04) is a launching body,
-  // Oolite's `STATUS_LAUNCHING` (`DockEntity.m:719`); the launching player is
+  // Oolite's `STATUS_LAUNCHING` (`DockEntity.m:718-720`); the launching player is
   // not a collider (A3).
   const dockGeometry = options.dock;
   const shipBoxOf = (
