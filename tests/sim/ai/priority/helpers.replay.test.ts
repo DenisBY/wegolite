@@ -71,8 +71,9 @@ describe("cruiseSpeed (:729-778)", () => {
     const writes = ltcacheFirstWrites(FIXTURES, "oolite_cruiseSpeed");
 
     // Act
-    const replayed = writes.map(({ fixture, at }) =>
-      replayRecorded(fixture, at, (ctx) => cruiseSpeed(ctx)).result,
+    const replayed = writes.map(
+      ({ fixture, at }) =>
+        replayRecorded(fixture, at, (ctx) => cruiseSpeed(ctx)).result,
     );
 
     // Assert
@@ -87,8 +88,10 @@ describe("cruiseSpeed (:729-778)", () => {
     const fixture = loadAiFixture("escort/formation");
 
     // Act
-    const run = replayEval(fixture, { kind: "point", ship: 1, tick: 31 }, (ctx) =>
-      cruiseSpeed(ctx),
+    const run = replayEval(
+      fixture,
+      { kind: "point", ship: 1, tick: 31 },
+      (ctx) => cruiseSpeed(ctx),
     );
 
     // Assert
@@ -129,8 +132,9 @@ describe("fineThreshold (:838-845)", () => {
     const writes = ltcacheFirstWrites(FIXTURES, "oolite_fineThreshold");
 
     // Act
-    const replayed = writes.map(({ fixture, at }) =>
-      replayRecorded(fixture, at, (ctx) => fineThreshold(ctx)).result,
+    const replayed = writes.map(
+      ({ fixture, at }) =>
+        replayRecorded(fixture, at, (ctx) => fineThreshold(ctx)).result,
     );
 
     // Assert
@@ -201,7 +205,9 @@ describe("shipInRoleCategory's player branch (core/player-threat, :1310-1329)", 
     expect(playerRoleKnown(run.ai)).toBe(true);
     expect(playerRole(run.ai)).toBe(next.entry.entry.playerRole);
     expect(ltcacheEntry(run.ai, "shipInRoleCategory")).toBe(
-      decodeRecorded(next.entry.entry.ltcache["oolite_shipInRoleCategory"] ?? null),
+      decodeRecorded(
+        next.entry.entry.ltcache["oolite_shipInRoleCategory"] ?? null,
+      ),
     );
   });
 
@@ -254,15 +260,21 @@ describe("ignorePlayerFriendlyFire (pirate/attack-responses, :988-1028)", () => 
     // Arrange: tick 140, the player (#5, the last assist) hits the pirate
     // while not targeting it; the oracle drew 0.5 at :998 and then said
     // oolite_friendlyFire, so the helper answered true.
-    const at = evalsOf(fixture, "responseComponent_standard_shipBeingAttacked").find(
-      (e) => e.entry.tick === 140,
-    );
+    const at = evalsOf(
+      fixture,
+      "responseComponent_standard_shipBeingAttacked",
+    ).find((e) => e.entry.tick === 140);
     if (at === undefined) throw new Error("no tick 140 response");
 
     // Act
-    const run = replayRecorded(fixture, at, (ctx) => ignorePlayerFriendlyFire(ctx), {
-      tree: "replay",
-    });
+    const run = replayRecorded(
+      fixture,
+      at,
+      (ctx) => ignorePlayerFriendlyFire(ctx),
+      {
+        tree: "replay",
+      },
+    );
 
     // Assert
     expect(run.result).toBe(true);
@@ -272,14 +284,18 @@ describe("ignorePlayerFriendlyFire (pirate/attack-responses, :988-1028)", () => 
 
   it("should forget the assist when the draw is under 0.5 (:999-1003)", () => {
     // Arrange: the same state with a draw of 0.25.
-    const at = evalsOf(fixture, "responseComponent_standard_shipBeingAttacked").find(
-      (e) => e.entry.tick === 140,
-    );
+    const at = evalsOf(
+      fixture,
+      "responseComponent_standard_shipBeingAttacked",
+    ).find((e) => e.entry.tick === 140);
     if (at === undefined) throw new Error("no tick 140 response");
 
     // Act
     const run = replayRecorded(
-      { ...fixture, draws: [{ ship: 1, values: replaceDraw(fixture, 1, 6, 0.25) }] },
+      {
+        ...fixture,
+        draws: [{ ship: 1, values: replaceDraw(fixture, 1, 6, 0.25) }],
+      },
       at,
       (ctx) => ignorePlayerFriendlyFire(ctx),
       { tree: "replay" },
@@ -483,18 +499,40 @@ function replayStartsUpTo(
     const ai = startedComponent("replay", start.tick);
     components.set(start.ship, ai);
     const crossWrites: [number, string][] = [];
-    const base = recordingControl(fixture, { ship: start.ship, tick: start.tick });
-    const ctl: ShipControl = {
-      ...base.ctl,
-      writeShared: (id, target, key, field, value) => {
-        const other = components.get(target);
-        if (key === "prole" && field === "role" && typeof value === "string") {
-          crossWrites.push([target, value]);
-          if (other !== undefined) setPlayerRole(other, value);
-        }
-      },
+    const base = recordingControl(fixture, {
+      ship: start.ship,
+      tick: start.tick,
+    });
+    const writeShared: ShipControl["writeShared"] = (
+      id,
+      target,
+      key,
+      field,
+      value,
+    ) => {
+      const other = components.get(target);
+      if (
+        id === start.ship &&
+        key === "prole" &&
+        field === "role" &&
+        typeof value === "string"
+      ) {
+        crossWrites.push([target, value]);
+        if (other !== undefined) setPlayerRole(other, value);
+      }
     };
-    const stream = scriptedRandom(fixture, start.ship, drawsBefore(fixture, start));
+    // Every other member records through the harness's control.
+    const ctl = new Proxy(base.ctl, {
+      get: (target, member, receiver): unknown =>
+        member === "writeShared"
+          ? writeShared
+          : Reflect.get(target, member, receiver),
+    });
+    const stream = scriptedRandom(
+      fixture,
+      start.ship,
+      drawsBefore(fixture, start),
+    );
     const ctx: AiContext = {
       self: start.ship,
       view: fakeView(fixture, start.tick, components),
@@ -544,7 +582,9 @@ function threatRoleCheck(entry: EvalEntry): (ctx: AiContext) => void {
 function friendlyStationNearby(ctx: AiContext): boolean {
   const nearest = ltcacheEntry(ctx.ai, "nearestStation");
   if (nearest <= 0) return false;
-  return friendlyStation(ctx, nearest) && distance(ctx, nearest) < SCANNER_RANGE;
+  return (
+    friendlyStation(ctx, nearest) && distance(ctx, nearest) < SCANNER_RANGE
+  );
 }
 
 /** `conditionHostileStationNearby` (`:1909-1916`), re-implemented over the ported `hostileStation`. */
@@ -573,7 +613,9 @@ function replayConditionEverywhere(
         );
       }
       if (JSON.stringify(run.draws) !== JSON.stringify(at.entry.draws)) {
-        differences.push(`${fixture.scenario.id}: draws ${JSON.stringify(run.draws)}`);
+        differences.push(
+          `${fixture.scenario.id}: draws ${JSON.stringify(run.draws)}`,
+        );
       }
     }
   }
@@ -587,7 +629,9 @@ function replaceDraw(
   index: number,
   value: number,
 ): number[] {
-  const values = [...(fixture.draws.find((d) => d.ship === ship)?.values ?? [])];
+  const values = [
+    ...(fixture.draws.find((d) => d.ship === ship)?.values ?? []),
+  ];
   values[index] = value;
   return values;
 }
@@ -623,7 +667,11 @@ function atPointWithControl<T>(
   fixture: AiFixture,
   ship: number,
   fn: (ctx: AiContext) => T,
-): { result: T; calls: readonly { member: string; args: readonly unknown[] }[]; defense: EntityId[] } {
+): {
+  result: T;
+  calls: readonly { member: string; args: readonly unknown[] }[];
+  defense: EntityId[];
+} {
   let defense: EntityId[] = [];
   const run = replayEval(fixture, { kind: "point", ship, tick: 0 }, (ctx) => {
     const result = fn(ctx);

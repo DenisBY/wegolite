@@ -46,20 +46,23 @@ import type { EntityId, ScanClass } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { StationAllegiance } from "../../world/view.js";
 import type { AiContext } from "../types.js";
+import { communicate } from "./comms.js";
 import {
   distance,
   getParameter,
   reconsiderIn,
   setParameter,
 } from "./engine.js";
-import { treeFlag } from "./flags.js";
+import { friendlyRoles, treeFlag } from "./flags.js";
 import {
   cacheEntry,
   cachedOdds,
+  defenseTargets,
   ltcacheEntry,
   playerRole,
   playerRoleKnown,
   readEntry,
+  removeDefenseTarget,
   setCacheEntry,
   setCachedOdds,
   setLtcacheEntry,
@@ -524,6 +527,277 @@ function writeCacheFlag(
   setCacheEntry(ctx.ai, name, value ? 1 : 0);
 }
 
+/** Oolite's `isShip`: a body other than the planet and the sun. */
+function isShipBody(ctx: AiContext, id: EntityId): boolean {
+  const kind = ctx.view.body(id)?.kind;
+  return kind !== undefined && kind !== "planet" && kind !== "sun";
+}
+
+/** Whether `ship` is one of `group`'s ships (`group.containsShip`). */
+function inGroup(ctx: AiContext, group: EntityId, ship: EntityId): boolean {
+  return group !== NO_ENTITY && groupShips(ctx, group).includes(ship);
+}
+
+/** A station that sides with the police: GalCop or the main station (`:647-654`). */
+function sidesWithPolice(ctx: AiContext, id: EntityId): boolean {
+  return (
+    isStation(ctx, id) &&
+    (stationAllegiance(ctx, id) === "galcop" || id === ctx.view.mainStation())
+  );
+}
+
+/**
+ * `allied(ship1, ship2)` (`:601-657`): two ships of one group, or one the
+ * escort of a ship of the other's group, or both escorts of ships of one
+ * group; Thargoids with Thargoids and police with police; a GalCop or main
+ * station with the police. Oolite reads a station's `allegiance` property
+ * (its shipdata value, or the one `stationAllegiance` cached); the view's
+ * derived allegiance gives the same answer for the stations of v2.4.
+ */
+export function allied(
+  ctx: AiContext,
+  ship1: EntityId,
+  ship2: EntityId,
+): boolean {
+  if (!isShipBody(ctx, ship1) || !isShipBody(ctx, ship2)) return false;
+  const g1 = groupOf(ctx, ship1);
+  if (inGroup(ctx, g1, ship2)) return true;
+  const leader1 = leaderOf(ctx, g1);
+  if (leader1 !== NO_ENTITY && inGroup(ctx, groupOf(ctx, leader1), ship2)) {
+    return true;
+  }
+  const g2 = groupOf(ctx, ship2);
+  const leader2 = leaderOf(ctx, g2);
+  if (leader2 !== NO_ENTITY && inGroup(ctx, groupOf(ctx, leader2), ship1)) {
+    return true;
+  }
+  if (
+    leader1 !== NO_ENTITY &&
+    leader2 !== NO_ENTITY &&
+    inGroup(ctx, groupOf(ctx, leader1), leader2)
+  ) {
+    return true;
+  }
+  const class1 = scanClassOf(ctx, ship1);
+  if (
+    (class1 === "CLASS_THARGOID" || class1 === "CLASS_POLICE") &&
+    class1 === scanClassOf(ctx, ship2)
+  ) {
+    return true;
+  }
+  if (
+    sidesWithPolice(ctx, ship1) &&
+    scanClassOf(ctx, ship2) === "CLASS_POLICE"
+  ) {
+    return true;
+  }
+  return (
+    sidesWithPolice(ctx, ship2) && scanClassOf(ctx, ship1) === "CLASS_POLICE"
+  );
+}
+
+/** A ship's `maxSpeed` (`ShipView.maxSpeed`, plan 23-38); 0 for anything else. */
+function maxSpeedOf(ctx: AiContext, id: EntityId): number {
+  return ctx.view.ship(id)?.maxSpeed ?? 0;
+}
+
+/**
+ * `cruiseSpeed()` (`:729-778`), kept in `__ltcache`: 0.8 of the top speed,
+ * lowered to 0.95 of the speed of a slower ship of the group and to the speed
+ * of a slower ship of the escort group (ships under a quarter of the top
+ * speed ignored, last first); the top speed itself for a ship that is
+ * neither grouped nor escorted.
+ */
+export function cruiseSpeed(ctx: AiContext): number {
+  const cached = ltcacheEntry(ctx.ai, "cruiseSpeed");
+  if (packedTruthy(cached)) return cached;
+  const max = maxSpeedOf(ctx, ctx.self);
+  let cruise = max * 0.8;
+  const ignore = max / 4;
+  let grouped = false;
+  const group = groupOf(ctx, ctx.self);
+  if (group !== NO_ENTITY) {
+    const gs = groupShips(ctx, group);
+    if (gs.length > 1) grouped = true;
+    for (let i = gs.length - 1; i >= 0; i -= 1) {
+      const spd = maxSpeedOf(ctx, gs[i] ?? NO_ENTITY);
+      if (spd >= ignore && cruise > spd) cruise = spd * 0.95;
+    }
+  }
+  const escorts = escortGroupShips(ctx, ctx.self);
+  if (escorts.length > 1) grouped = true;
+  for (let i = escorts.length - 1; i >= 0; i -= 1) {
+    const spd = maxSpeedOf(ctx, escorts[i] ?? NO_ENTITY);
+    if (spd >= ignore && cruise > spd) cruise = spd;
+  }
+  // not in a group, so no need to slow down for others to catch up
+  if (!grouped) cruise = max;
+  setLtcacheEntry(ctx.ai, "cruiseSpeed", cruise);
+  return cruise;
+}
+
+/**
+ * `friendlyStation(station)` (`:886-933`): not friendly when it is no valid
+ * body; unless it is the home station, unfriendly by its allegiance against
+ * the actor (Thargoid lines, a hunter station and a bounty, a GalCop station
+ * and a bounty over `fineThreshold` or a pirate, a pirate station and a clean
+ * or pirate-victim ship, a neutral station and a pirate); then friendly
+ * unless it targets the actor with a hostile target. Oolite's `restricted`
+ * and `private` allegiances are not ones the view derives.
+ */
+export function friendlyStation(ctx: AiContext, station: EntityId): boolean {
+  if (!exists(ctx, station)) return false;
+  const self = ctx.self;
+  if (station !== ltcacheEntry(ctx.ai, "homeStation")) {
+    const allegiance = stationAllegiance(ctx, station);
+    const thargoid = scanClassOf(ctx, self) === "CLASS_THARGOID";
+    if (allegiance === "thargoid" && !thargoid) return false;
+    if (allegiance !== "thargoid" && thargoid) return false;
+    const bounty = bountyOf(ctx, self);
+    if (allegiance === "hunter" && bounty > 0) return false;
+    if (
+      allegiance === "galcop" &&
+      (bounty > fineThreshold(ctx) || isPirate(ctx, self))
+    ) {
+      return false;
+    }
+    if (
+      allegiance === "pirate" &&
+      (bounty === 0 || shipInRoleCategory(ctx, self, "oolite-pirate-victim"))
+    ) {
+      return false;
+    }
+    if (allegiance === "neutral" && isPirate(ctx, self)) return false;
+  }
+  return targetOf(ctx, station) !== self || !ctx.view.hasHostileTarget(station);
+}
+
+/**
+ * `ignorePlayerFriendlyFire()` (`:988-1028`): never when the player targets
+ * the actor; when the player was the last assist, forgiven, and forgotten as
+ * the assist under a draw of 0.5 (`:998`); else, between ships of the same
+ * legal standing, forgiven once when the player is in one of the tree's
+ * friendly role categories (last first), which sets
+ * `oolite_playerFriendlyFireAlready`.
+ */
+export function ignorePlayerFriendlyFire(ctx: AiContext): boolean {
+  const whom = ctx.view.playerId;
+  if (targetOf(ctx, whom) === ctx.self) return false; // probably intentional
+  if (whom !== NO_ENTITY && readEntry(ctx.ai, "lastAssist") === whom) {
+    // don't forgive too often
+    if (ctx.random() < 0.5) writeEntry(ctx.ai, "lastAssist", NO_ENTITY);
+    return true;
+  }
+  if ((bountyOf(ctx, ctx.self) === 0) === (bountyOf(ctx, whom) === 0)) {
+    if (getParameter(ctx, "ff") !== true) {
+      const roles = friendlyRoles(ctx);
+      if (roles !== null) {
+        for (let i = roles.length - 1; i >= 0; i -= 1) {
+          if (shipInRoleCategory(ctx, whom, roles[i] ?? "")) {
+            setParameter(ctx, "ff", true); // only allow one
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** Oolite's `isDerelict`: a wreck. */
+function isDerelict(ctx: AiContext, id: EntityId): boolean {
+  return ctx.view.body(id)?.kind === "wreckage";
+}
+
+/**
+ * `isAggressive(ship)` (`:1030-1037`): the player while it is not fleeing;
+ * any other ship with a hostile target that is neither fleeing nor a wreck.
+ */
+export function isAggressive(ctx: AiContext, ship: EntityId): boolean {
+  if (isPlayer(ctx, ship)) return !ctx.view.isFleeing(ship);
+  return (
+    exists(ctx, ship) &&
+    ctx.view.hasHostileTarget(ship) &&
+    !ctx.view.isFleeing(ship) &&
+    !isDerelict(ctx, ship)
+  );
+}
+
+/**
+ * `isEscaping(ship)` (`:1040-1047`): never when the tree pursues unlikely
+ * targets; else a ship that is not aggressive, more than 15 km away (the
+ * cached position) and faster than both the actor's top speed and its speed.
+ */
+export function isEscaping(ctx: AiContext, ship: EntityId): boolean {
+  if (treeFlag(ctx, "continueUnlikelyPursuits")) return false;
+  const own = ctx.view.ship(ctx.self);
+  const speed = ctx.view.body(ship)?.speed ?? 0;
+  return (
+    !isAggressive(ctx, ship) &&
+    distance(ctx, ship) > 15000 &&
+    speed > (own?.maxSpeed ?? 0) &&
+    speed > (own?.speed ?? 0)
+  );
+}
+
+/**
+ * `isFighting(ship)` (`:1050-1057`): the player while it is not fleeing
+ * ("have to assume aggressive"); any other ship with a target and a hostile
+ * target.
+ */
+export function isFighting(ctx: AiContext, ship: EntityId): boolean {
+  if (isPlayer(ctx, ship)) return !ctx.view.isFleeing(ship);
+  return (
+    exists(ctx, ship) &&
+    targetOf(ctx, ship) !== NO_ENTITY &&
+    ctx.view.hasHostileTarget(ship)
+  );
+}
+
+/**
+ * `respondToThargoids(whom, passon)` (`:1209-1237`): nothing when the tree
+ * has no special Thargoid reaction. A ship whose target is no Thargoid (a
+ * held wormhole included) turns on `whom`; with `passon` it first tells its
+ * target of the distraction (`noteDistraction`, plan 23-06), then asks its
+ * group for help (`requestHelpFromGroup`, plan 23-35) and says so
+ * (`communicate`, plan 23-15). Every defense target but Thargoids, missiles
+ * and mines is dropped. No ship is a Thargoid in v2.4, so no fixture reaches
+ * it (plan 23-25's manifest).
+ */
+export function respondToThargoids(
+  ctx: AiContext,
+  whom: EntityId,
+  passon: boolean,
+): boolean {
+  if (treeFlag(ctx, "noSpecialThargoidReaction")) return false;
+  const self = ctx.self;
+  const target = targetOf(ctx, self);
+  const turns =
+    target === NO_ENTITY
+      ? targetIsWormhole(ctx)
+      : scanClassOf(ctx, target) !== "CLASS_THARGOID";
+  if (turns) {
+    if (passon) ctx.ctl.noteDistraction(self, whom);
+    ctx.ctl.setTarget(self, whom); // thargoid gets priority
+    if (passon) {
+      ctx.ctl.requestHelpFromGroup(self); // tell the rest!
+      communicate(ctx, "oolite_thargoidAttack", whom, 2);
+    }
+  }
+  const isLive = (id: EntityId): boolean => ctx.view.isValid(id);
+  for (const dt of defenseTargets(ctx.ai, isLive)) {
+    const scanClass = scanClassOf(ctx, dt);
+    if (
+      scanClass !== "CLASS_THARGOID" &&
+      scanClass !== "CLASS_MISSILE" &&
+      scanClass !== "CLASS_MINE"
+    ) {
+      removeDefenseTarget(ctx.ai, dt, isLive);
+    }
+  }
+  return true;
+}
+
 /** `getParameter("oolite_lastFleeing")` and friends: a remembered reference, 0 for none. */
 export function rememberedRef(
   ctx: AiContext,
@@ -570,11 +844,19 @@ export function isPackedTruthy(value: number): boolean {
  * keys), frozen. `conditionInCombat` is registered by `COMBAT_CONDITIONS`.
  */
 export const HELPERS = Object.freeze({
+  allied,
   checkScannerWithPredicate,
+  cruiseSpeed,
   fineThreshold,
+  friendlyStation,
   hostileStation,
+  ignorePlayerFriendlyFire,
+  isAggressive,
+  isEscaping,
+  isFighting,
   oddsAssessment,
   playerRoleAssessment,
+  respondToThargoids,
   shipInRoleCategory,
   stationAllegiance,
   threatAssessment,
