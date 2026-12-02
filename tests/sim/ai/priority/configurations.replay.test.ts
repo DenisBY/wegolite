@@ -495,7 +495,10 @@ const CONFIGURATION_NAMES = [
   "configurationSetDestinationToMainPlanet",
   "configurationSetDestinationToNearestFriendlyStation",
   "configurationSetDestinationToNearestStation",
+  "configurationSetDestinationToNearestWormhole",
   "configurationSetDestinationToSelectedStation",
+  "configurationSetDestinationToSunskimEnd",
+  "configurationSetDestinationToSunskimStart",
   "configurationSetDestinationToWitchpoint",
   "configurationSetNearbyFriendlyStationForDocking",
   "configurationSetSelectedStationForDocking",
@@ -516,6 +519,12 @@ const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
     "templateReturnToBase's approach branch (:6238, :6325); every recorded trader starts within scanner range of its station and docks; cases below",
   configurationSetDestinationToWitchpoint:
     "the trader's and escort's jump that waits for the witchpoint (oolite-traderAI.js, oolite-escortAI.js); no recorded jump flies to the witchpoint; cases below",
+  configurationSetDestinationToNearestWormhole:
+    "templateWitchspaceJumpAnywhere (:6395) after conditionWormholeNearby, which is false in Wegolite (no wormhole entities; plan 23-25 cut row); cases in configurations.property.test.ts",
+  configurationSetDestinationToSunskimEnd:
+    "the sun-skimming branches (:6429, :6455) after conditionReadyToSunskim, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
+  configurationSetDestinationToSunskimStart:
+    "the sun-skimming branches (:6435, :6461) after conditionSunskimPossible, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
   configurationLeaveEscortGroup:
     "only conditionIsEscorting's left-behind branch calls it (:2653-2662), which never runs in Wegolite: a jumped leader is retired and reads as no leader (plan 23-34; the escort-release FIDELITY row of plan 23-33); cases below",
 };
