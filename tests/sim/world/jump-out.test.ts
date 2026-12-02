@@ -754,7 +754,7 @@ describe("followers over arbitrary sequences (properties)", () => {
     fc.record({ kind: fc.constant("enter" as const), follower: fc.nat(3) }),
     fc.record({
       kind: fc.constant("wait" as const),
-      ticks: fc.integer({ min: 1, max: 4000 }),
+      ticks: fc.integer({ min: 1, max: 8000 }),
     }),
   );
 
