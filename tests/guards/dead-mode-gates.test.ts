@@ -103,6 +103,13 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/sim/hyperspace/arrival.ts": 0,
   "src/sim/npc/proximity.ts": 1,
   "src/sim/sim.ts": 0,
+  // The launch occupancy test (plan 23-18, `dockingCorridorIsEmpty`) weighs
+  // the player in every mode but "docked", as Oolite weighs every ship whose
+  // status is not STATUS_DOCKED (`DockEntity.m:939`): "launching", "inFlight"
+  // and "dead" block a launch, and a later mode fails toward blocking (a
+  // waiting launch), never toward a launch into the player; reviewed
+  // 2026-12-02.
+  "src/sim/world/departure.ts": 1,
   // The scanner (plan 23-04) leaves the player out when "docked" or "dead"
   // (Oolite's `isValidTarget` refuses STATUS_DOCKED and STATUS_DEAD), so
   // "launching" and "inFlight" are scanned; reviewed 2026-12-02.
