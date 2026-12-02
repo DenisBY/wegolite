@@ -1867,6 +1867,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     fireQueue: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
+    playerComms: [],
     aiDropped: parsed.aiDropped,
     staticHealth: parsed.staticHealth,
     buoys:

@@ -32,7 +32,7 @@ const PRIORITY_FILES: readonly string[] = [
 ];
 
 const PRIORITY_RULE =
-  'something spawns or names a "priority" AI before Phase 23 (AI-02): the first consumer updates PRIORITY_FILES in tests/guards/priority-ai-unspawned.test.ts in the same commit';
+  'something spawns or names a "priority" AI before Phase 23 (AI-02): the first consumer updates PRIORITY_FILES in tests/guards/priority-ai-unspawned.test.ts in the same commit, after the comms entity params resolve in the HUD (.planning/todos/pending/2026-12-02-comms-entity-params-in-the-hud.md, plan 23-15)';
 
 interface SourceFile {
   readonly path: string;

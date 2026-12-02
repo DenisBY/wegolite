@@ -37,6 +37,7 @@ import { PLAYER_COLLISION_RADIUS_M, statsFor } from "../npc/stats.js";
 import { startPendingTrackingCurves } from "../npc/tracking-curve.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
+import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
 import { wreckHeatDrain } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
@@ -196,6 +197,10 @@ export function stepWorld(
   // new ones (CollisionRegion.m:269-312); `setProximityAlert:` is read by the
   // next update, so an alert set at the end of tick N steers tick N+1.
   runProximityPass(world, player, getView, npc);
+  // The NPC comms the player received this tick (plan 23-15, D-09), in
+  // posting order, before the commit's removals: the queue is empty when the
+  // step returns.
+  flushPlayerComms(world, events);
 
   // Sanitize every live entity before the commit, so no non-finite or
   // out-of-domain value reaches a hash or a snapshot (T-08-21, T-08-44).
@@ -482,7 +487,10 @@ export function drainAiEventsNow(
   registry: AiRegistry = AI_REGISTRY,
   npc?: NpcStepFacts,
 ): void {
-  if (world.aiQueue.length === 0) return;
+  if (world.aiQueue.length === 0) {
+    flushPlayerComms(world, events);
+    return;
+  }
   let view: WorldView | undefined;
   const getView = (): WorldView =>
     (view ??= createWorldView(
@@ -496,6 +504,8 @@ export function drainAiEventsNow(
   const fireLength = world.fireQueue.length;
   drainAiEvents(world, registry, tick, getView, events);
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
+  // A handler here may have sent comms the player received (plan 23-15).
+  flushPlayerComms(world, events);
   for (let i = 0; i < world.store.live.length; i += 1) {
     const entity = world.store.live[i];
     if (entity !== undefined && !entity.dead) sanitizeEntity(entity);

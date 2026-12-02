@@ -151,4 +151,21 @@ export interface ShipControl {
    * nothing.
    */
   offerToEscort(id: EntityId, mother: EntityId): boolean;
+  /**
+   * Broadcast a comms message (Oolite's JS `ship.commsMessage(message)`, the
+   * generic broadcast with the unpiloted override, `OOJSShip.m:2363-2364`,
+   * `ShipEntity.m:12373-12397`; plan 23-15, D-09): `key` is a compiled comms
+   * key and `params` a flat record of short strings, never text. Every
+   * scanned NPC with an AI gets `commsMessageReceived` with the actor in `a`;
+   * when the player is within `SCANNER_MAX_RANGE` the actor's message expiry
+   * runs 6 s and, unless the player is docked, the player gets a
+   * `commsMessage` sim event. A malformed key or params is ignored (see
+   * `broadcastComms` in `./comms.ts`). Needs the actor's view: a control
+   * built without one does nothing.
+   */
+  commsMessage(
+    id: EntityId,
+    key: string,
+    params: Readonly<Record<string, string>>,
+  ): void;
 }

@@ -317,6 +317,7 @@ function recordingControl(calls: Call[]): ShipControl {
       calls.push(["offerToEscort", ...args]);
       return false;
     },
+    commsMessage: (...args) => void calls.push(["commsMessage", ...args]),
   };
 }
 
