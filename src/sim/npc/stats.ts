@@ -133,7 +133,8 @@ export interface AiRoleCategory {
  *
  * Plan 23-37 adds the hull facts Oolite's `ShipThreatAssessment`
  * (`OOJSShip.m:3797-3916`, ported into the view by plan 23-38) reads:
- * `weaponFacings`, `turretCount` and the weapon type of each facing.
+ * `weaponFacings`, `turretCount`, the weapon type of each facing and
+ * `missileCapacity`.
  */
 export interface AiShipKind {
   readonly specKey: string;
@@ -156,6 +157,12 @@ export interface AiShipKind {
    * a facing whose `weapon_facings` bit is clear (`ShipEntity.m:299-306`).
    */
   readonly weapons: LaserMounts;
+  /**
+   * Oolite's `missileCapacity` (`ShipEntity.m:3521-3524`): the hull's
+   * `max_missiles`. The capacity only: the zero-missiles spawn rule (FIDELITY
+   * E-194) sets the load, never the capacity.
+   */
+  readonly missileCapacity: number;
 }
 
 /**
@@ -204,14 +211,33 @@ export interface AiShipKindRecord {
   readonly aftWeapon: string;
   readonly portWeapon: string;
   readonly starboardWeapon: string;
+  readonly maxMissiles: number;
 }
 
 /** Oolite's `VALID_WEAPON_FACINGS` (`OOTypes.h:196-206`): the default and the mask. */
 const VALID_WEAPON_FACINGS = 15;
 
+/**
+ * Oolite's `SHIPENTITY_MAX_MISSILES` (`ShipEntity.h:79`), the cap on
+ * `max_missiles` (`ShipEntity.m:327-328`); the NPC schema bounds `maxMissiles`
+ * by the same 32.
+ */
+const SHIPENTITY_MAX_MISSILES = 32;
+
 /** A facing's weapon key, or none when the record names no mount key. */
 function mountOf(weapon: string): MountKey {
   return isMountKey(weapon) ? weapon : NO_LASER;
+}
+
+/**
+ * Oolite's `missileCapacity` (`ShipEntity.m:3521-3524`), which returns the
+ * hull's `max_missiles`: a non-finite or negative value reads 0, a fraction is
+ * floored, and the result is bounded by `SHIPENTITY_MAX_MISSILES`.
+ */
+function missileCapacityOf(capacity: number): number {
+  return Number.isFinite(capacity) && capacity > 0
+    ? Math.min(Math.floor(capacity), SHIPENTITY_MAX_MISSILES)
+    : 0;
 }
 
 /**
@@ -225,7 +251,9 @@ function mountOf(weapon: string): MountKey {
  *   value that is not an integer becomes `VALID_WEAPON_FACINGS`, 15;
  * - a `turretCount` that is not a non-negative integer becomes 0;
  * - a weapon key outside the mount vocabulary reads as no weapon, as
- *   `flightTableFrom` treats an unknown forward weapon.
+ *   `flightTableFrom` treats an unknown forward weapon;
+ * - a `maxMissiles` that is not a finite positive number becomes a capacity
+ *   of 0, a fraction is floored, and the capacity is at most 32.
  */
 export function aiShipKindsFrom(
   records: readonly AiShipKindRecord[],
@@ -252,6 +280,11 @@ export function aiShipKindsFrom(
           port: mountOf(record.portWeapon),
           starboard: mountOf(record.starboardWeapon),
         }),
+        // The one read of the record's `maxMissiles` under `src/sim/`, the
+        // missiles tripwire's single exemption (plan 23-37). It is the
+        // capacity, never the load: every NPC still spawns with no missile
+        // (FIDELITY E-194).
+        missileCapacity: missileCapacityOf(record.maxMissiles),
       }),
     ),
   );
