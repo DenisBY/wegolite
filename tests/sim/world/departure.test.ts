@@ -413,13 +413,50 @@ describe("the pull-in at 90 % (DockEntity.m:766-783, retireShip)", () => {
     expect(debris).toEqual([]);
   });
 
-  it("leaves a ship holding no instruction in the slot", () => {
+  // Oolite's pull-in belongs to the corridor test itself and reads the pose
+  // alone (`DockEntity.m:711-713`, `:765-767`): a ship holding no docking
+  // instructions is pulled in on the same tick as one holding them (review
+  // finding F1, WR-01).
+  it("pulls in a ship holding no instruction on its pose alone, on the same tick", () => {
+    const expectedTick = firstCaptureTick();
     const { world, player, ship } = laneScene(false);
-    for (let tick = 1; tick <= 600; tick += 1) {
+    for (let tick = 1; tick <= expectedTick; tick += 1) {
       player.tick = tick;
       stepWorld(world, player, layout, DT, registry([]), dockingFacts());
+      if (tick < expectedTick) expect(world.store.get(ship.id)).toBeDefined();
     }
-    expect(world.store.get(ship.id)).toBeDefined();
+    expect(world.store.get(ship.id)).toBeUndefined();
+    expect(world.station.launchBlockedUntil).toBe(expectedTick + 720);
+  });
+
+  it("pulls in an escort that follows its docking mother into the slot without instructions", () => {
+    const { world, player, ship: mother } = laneScene(true);
+    const behind = placeShipInPortFrame(layout, laveDockGeometry(), {
+      nosePastPlane: -230,
+      forwardSpeed: 40,
+    });
+    const escort = spawnTrader(world, behind.position, {
+      orientation: behind.orientation,
+      speed: 40,
+    });
+    escort.nav.desiredSpeed = 40;
+    escort.ownerId = mother.id;
+    expect(held(escort)).toBeNull();
+
+    let motherGone = 0;
+    let escortGone = 0;
+    for (let tick = 1; tick <= 1_200 && escortGone === 0; tick += 1) {
+      player.tick = tick;
+      stepWorld(world, player, layout, DT, registry([]), dockingFacts());
+      if (motherGone === 0 && world.store.get(mother.id) === undefined) {
+        motherGone = tick;
+      }
+      if (world.store.get(escort.id) === undefined) escortGone = tick;
+    }
+
+    expect(motherGone).toBeGreaterThan(0);
+    expect(escortGone).toBeGreaterThan(motherGone);
+    expect(world.station.launchBlockedUntil).toBe(escortGone + 720);
   });
 
   it("captures nothing when the step has no port facts", () => {

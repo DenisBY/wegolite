@@ -23,10 +23,12 @@
  *   (`:334-335`) belongs to the outermost holding lane (i = 8, since
  *   `docking_stage = corridor_count - i`, `:493`), so it never applies here.
  * - `stepDepartures` is the pull-in: once `classifyCorridor` reports capture
- *   (90 % inside, `DockEntity.m:766-768`) for a ship holding docking
- *   instructions, the ship leaves through `retireShip(world, id, "docked")`
- *   (`pullInShipIfPermitted:`, `enterDock:`, `DockEntity.m:776-783`,
- *   `ShipEntity.m:11706-11718`): no `shipDestroyed`, no debris, no credit.
+ *   (90 % inside, `DockEntity.m:711-713`, `:766-768`) for a ship's pose,
+ *   whether or not it holds docking instructions (Oolite's corridor test
+ *   reads the pose alone), the ship leaves through
+ *   `retireShip(world, id, "docked")` (`pullInShipIfPermitted:`, `enterDock:`,
+ *   `DockEntity.m:776-783`, `ShipEntity.m:11706-11718`): no `shipDestroyed`,
+ *   no debris, no credit.
  * - `launchFromStation` (plan 23-18, D-04) launches a ship from the slot as
  *   `DockEntity.launchShip:` does (`DockEntity.m:804-856`); `stepWorld` flies
  *   it out (`flyLaunching`), and `stepDepartures` ends the launch: the
@@ -628,9 +630,11 @@ export interface LaunchEndHooks {
  *    `shipLaunchedFromStation` with the station as `a`, which `hooks.drain`
  *    delivers at once, in the same tick, as Oolite's synchronous script
  *    events are. Ascending id over a length snapshot of the live list.
- * 2. The pull-in (`DockEntity.m:766-768`, `pullInShipIfPermitted:`,
- *    `:776-783`): every live ship holding docking instructions whose pose is
- *    captured leaves through `retireShip(world, id, "docked")`, in ascending
+ * 2. The pull-in (`DockEntity.m:711-713`, `:766-768`,
+ *    `pullInShipIfPermitted:`, `:776-783`): every live ship whose pose is
+ *    captured, with or without docking instructions (an escort following its
+ *    mother in, a ship whose instruction was just dropped), leaves through
+ *    `retireShip(world, id, "docked")`, in ascending
  *    id over a length snapshot, and moves the station's launch block 6 s
  *    ahead. Only with the step's port facts. The commit that follows emits its
  *    `entityRemoved`.
@@ -750,8 +754,11 @@ function captureDockingShips(
   for (let i = 0; i < n; i += 1) {
     const entity = live[i];
     if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
-    const ai = entity.ai;
-    if (ai === null || dockInstruction(ai) === null) continue;
+    // The pose alone decides, as in the C: `shipIsInDockingCorridor:` calls
+    // `pullInShipIfPermitted:` for any ship 90 % inside the lane or the band,
+    // and the collision stage exempts every such ship from the station's hull
+    // (`visitDockingCorridor`), so a ship without instructions must not stay
+    // parked in the lane (review finding F1).
     if (!isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
     // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,
