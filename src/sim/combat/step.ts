@@ -995,8 +995,10 @@ function debrisContext(
  * Add the blasts' accumulated push to the player's drift, once, after the
  * tick's kills (D-03), each component clamped at `MAX_ENTITY_VELOCITY`. A zero
  * push writes nothing, so a tick whose kills push nobody hashes as before.
+ * `stepSim` also applies, right after the world step, the push of the wrecks
+ * that burnt out in it (plan 23-29).
  */
-function applyPlayerPush(player: FlightState, push: BlastPush): void {
+export function applyPlayerPush(player: FlightState, push: BlastPush): void {
   if (push.x === 0 && push.y === 0 && push.z === 0) return;
   const drift = player.drift;
   player.drift = clampDebrisVelocity({

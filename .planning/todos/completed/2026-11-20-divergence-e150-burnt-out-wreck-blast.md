@@ -22,3 +22,11 @@ Key sentence from the row: "the wreck leaves through `killShip` with no blast, w
 (`ShipEntity.m:8123-8126`)."
 
 Goal: decide with the owner, when this is scheduled, whether to port Oolite's behaviour or keep the recorded divergence (owner undecided, 2026-11-20).
+
+## Resolution
+
+Ported (Phase 23 D-06, plan 23-29, 2026-12-02). A wreck that burns down to 0 energy now explodes with one blast
+of its own mass and collision radius (`stepDebris` passes the tick's blast context into `killShip`), with no
+killer, no kill credit and no bounty. It releases nothing and draws nothing: a wreck's `fragment_chance` is 0,
+and its sub-wreckage needs the detail level EXTRAS (`ShipEntity.m:7918`, `:8053`), above Wegolite's reference
+level (E-84). FIDELITY E-150 is now `faithful`; the test is `tests/sim/world/heat-death-blast.test.ts`.

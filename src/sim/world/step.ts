@@ -27,6 +27,7 @@
  */
 
 import { AI_REGISTRY } from "../ai/registry.js";
+import { PLAYER_MASS_KG } from "../combat/constants.js";
 import type { AiContext, AiEvent, AiModule } from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
@@ -50,6 +51,7 @@ import {
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
 import { wreckHeatDrain } from "./debris.js";
+import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
 import type { Entity } from "./entity.js";
 import { NO_ENTITY } from "./ids.js";
@@ -100,6 +102,12 @@ function aiModuleFor(registry: AiRegistry, key: string): AiModule | undefined {
 /**
  * Advance the world one fixed step. `tick` is `player.tick`, which the flight
  * step already advanced this step. Returns the events of this tick.
+ *
+ * `playerPush` is the caller's accumulator of the blasts' push on the player
+ * during this step (plan 23-29: a wreck that burns out explodes, FIDELITY
+ * E-150); the player is pushed only in flight and only with it, and the
+ * caller adds it to the player's drift (`stepSim`), so the world step itself
+ * never writes the `FlightState`.
  */
 export function stepWorld(
   world: World,
@@ -108,6 +116,7 @@ export function stepWorld(
   dt: number,
   registry: AiRegistry = AI_REGISTRY,
   npc?: NpcStepFacts,
+  playerPush?: BlastPush,
 ): SimEvent[] {
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new RangeError(
@@ -170,10 +179,17 @@ export function stepWorld(
   // (ShipEntity.m:5816-5823, Entity.m:878-881), steered or not, and so is each
   // live buoy with its thrust 100; a body at rest is never written. Then the
   // debris drift (D-01, D16-19): every live cargo or wreckage piece moves by
-  // its velocity, and wreckage burns down (D16-11).
+  // its velocity, and wreckage burns down (D16-11); a wreck that burns out
+  // explodes with a blast when the step has debris content (plan 23-29).
   stepShipDrift(world, dt, npc);
   stepBuoyDrift(world, dt);
-  stepDebris(world, tick, dt, events);
+  stepDebris(
+    world,
+    tick,
+    dt,
+    events,
+    heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
+  );
 
   // Think. The view is shared with the update phase and built lazily, only when
   // a steered ship or a module is about to run, so a world with no AI allocates
@@ -302,9 +318,15 @@ function thinkNow(
  *   term dropped). This is arithmetic from the C, LOW confidence, never measured
  *   in a running Oolite. The energy is floored at 0 in the same write, so the
  *   sanitiser never repairs it, and at 0 the wreck leaves through `killShip`
- *   with no killer: it is only marked dead, posts no `shipDestroyed` (Pitfall
- *   10), and the commit at the end of `stepWorld` emits its `entityRemoved`.
- *   No new state is read or written: the age comes from the hashed `spawnTick`.
+ *   with no killer: it is marked dead, posts no `shipDestroyed` (Pitfall 10),
+ *   credits nobody, and the commit at the end of `stepWorld` emits its
+ *   `entityRemoved`. With a `blast` context it explodes as Oolite's does
+ *   (`takeHeatDamage:` into `getDestroyedBy:nil`, `ShipEntity.m:11690-11697`,
+ *   whose `becomeExplosion` deals momentum, `8123-8126`; plan 23-29, Phase 23
+ *   D-06, FIDELITY E-150): one blast with its own mass and radius
+ *   (`blastDebrisPiece`), which draws nothing. A receiver with a higher id
+ *   drifts with its push in this same pass, a lower one from the next tick.
+ *   No new state is read: the age comes from the hashed `spawnTick`.
  *
  * Total: a non-finite result is repaired by the sanitise pass that follows in
  * `stepWorld`, as for any other field.
@@ -314,6 +336,7 @@ export function stepDebris(
   tick: number,
   dt: number,
   events: SimEvent[],
+  blast?: DebrisContext,
 ): void {
   const live = world.store.live;
   const n = live.length;
@@ -325,8 +348,45 @@ export function stepDebris(
     if (entity.kind !== "wreckage") continue;
     const ageSeconds = (tick - entity.spawnTick) * dt;
     entity.energy = Math.max(0, entity.energy - wreckHeatDrain(ageSeconds, dt));
-    if (entity.energy === 0) killShip(world, entity.id, NO_ENTITY, events);
+    if (entity.energy === 0) {
+      killShip(world, entity.id, NO_ENTITY, events, blast);
+    }
   }
+}
+
+/**
+ * The blast context of a wreck that burns out on `tick` (plan 23-29), or
+ * undefined without debris content (no blast, as before). It carries the
+ * layout, so the live buoys are receivers, and, while the player is in flight
+ * and the caller passed an accumulator, the player's body (its position,
+ * `PLAYER_COLLISION_RADIUS_M`, `PLAYER_MASS_KG`) with `playerPush`. A
+ * launching or docked player is never pushed (FIDELITY E-147, kept by Phase 23
+ * D-07), the same rule as the kills' context (`../combat/step.ts`). No hull
+ * octrees: a wreck releases nothing.
+ */
+function heatDeathBlastContext(
+  tick: number,
+  layout: SystemLayout,
+  player: FlightState,
+  content: DebrisContent | undefined,
+  playerPush: BlastPush | undefined,
+): DebrisContext | undefined {
+  if (content === undefined) return undefined;
+  return {
+    tick,
+    content,
+    layout,
+    ...(player.mode === "inFlight" && playerPush !== undefined
+      ? {
+          player: {
+            position: player.position,
+            radius: PLAYER_COLLISION_RADIUS_M,
+            mass: PLAYER_MASS_KG,
+          },
+          playerPush,
+        }
+      : {}),
+  };
 }
 
 /** Move `entity` by `velocity * dt` (nothing for a zero or malformed velocity). */

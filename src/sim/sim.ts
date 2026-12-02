@@ -6,13 +6,14 @@
  *
  * `stepSim` is the one function the session calls per fixed step: it runs the
  * unchanged `stepFlight` first and then `stepWorld`. The world side mutates
- * the `FlightState` in two places only, both inside `resolveShots`: the
- * collision stage (`./combat/collide.ts`, CBT-18, D-01), which writes the
- * player's `drift` and `position` when the player's hull touches a ship, pod
- * or plate (only with the app's `CombatOptions.collisions` opt-in), and the
- * explosion blast (`./world/debris.ts`, D-03), whose push on the in-flight
- * player is added to its `drift` after the tick's kills (only with debris
- * content). The world
+ * the `FlightState` in two places only: the collision stage
+ * (`./combat/collide.ts`, CBT-18, D-01), inside `resolveShots`, which writes
+ * the player's `drift` and `position` when the player's hull touches a ship,
+ * pod or plate (only with the app's `CombatOptions.collisions` opt-in), and
+ * the explosion blast (`./world/debris.ts`, D-03), whose push on the in-flight
+ * player is added to its `drift` (only with debris content): the push of the
+ * wrecks that burnt out in `stepWorld` right after it (plan 23-29, here), and
+ * the push of the tick's kills after them (`resolveShots`). The world
  * enters `stepFlight` read-only, as a ship field (WORLD-10): mass lock and
  * jump blockage count the NPC ships, and `stepFlight` never mutates the
  * world.
@@ -32,7 +33,11 @@ import { NO_LASER } from "./combat/mounts.js";
 import type { LaserMounts } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { cabinTempGauge } from "./combat/shields.js";
-import { resolveShots, stepPlayerCombat } from "./combat/step.js";
+import {
+  applyPlayerPush,
+  resolveShots,
+  stepPlayerCombat,
+} from "./combat/step.js";
 import type { ShotRequest } from "./combat/step.js";
 import type { PlayerCombatState } from "./combat/state.js";
 import type { Command } from "./commands.js";
@@ -47,6 +52,7 @@ import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { MAX_MISSILES } from "./player/outfitting.js";
 import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
+import type { BlastPush } from "./world/debris.js";
 import { createShipField } from "./world/ship-field.js";
 import { stepWorld } from "./world/step.js";
 import type { World } from "./world/world.js";
@@ -154,7 +160,21 @@ export function stepSim(
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
     facts = npcStepFactsFor(options, combat, { player, layout, world }, config);
-    events.push(...stepWorld(world, player, layout, dt, AI_REGISTRY, facts));
+    // The burnt-out wrecks' blasts on the in-flight player (plan 23-29): the
+    // world step accumulates, this step adds it to the drift once.
+    const heatDeathPush: BlastPush = { x: 0, y: 0, z: 0 };
+    events.push(
+      ...stepWorld(
+        world,
+        player,
+        layout,
+        dt,
+        AI_REGISTRY,
+        facts,
+        heatDeathPush,
+      ),
+    );
+    applyPlayerPush(player, heatDeathPush);
     worldStepped = true;
   }
 

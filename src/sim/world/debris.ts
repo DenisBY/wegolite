@@ -1226,10 +1226,12 @@ export function blastBuoy(
 }
 
 /**
- * The explosion of a destroyed pod or plate (`becomeExplosion`,
- * `ShipEntity.m:8123-8126`, which deals momentum for every exploding ship):
- * one blast from its centre with its `debrisMassOf` mass and its radius,
- * after `killShip` marked it dead. Nothing for an unknown spec key.
+ * The explosion of a destroyed pod or plate, or of a wreck that burnt out
+ * (`becomeExplosion`, `ShipEntity.m:8123-8126`, which deals momentum for
+ * every exploding ship; a wreck's through `takeHeatDamage:`, `11690-11697`,
+ * plan 23-29): one blast from its centre with its `debrisMassOf` mass (a
+ * wreck's rescaled mass) and its radius, after `killShip` marked it dead. It
+ * draws nothing. Nothing for an unknown spec key.
  */
 export function blastDebrisPiece(
   world: World,

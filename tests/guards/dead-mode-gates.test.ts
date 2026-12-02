@@ -110,6 +110,12 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // waiting launch), never toward a launch into the player; reviewed
   // 2026-12-02.
   "src/sim/world/departure.ts": 1,
+  // A burnt-out wreck's blast (plan 23-29, `heatDeathBlastContext`) pushes
+  // the player only when "inFlight", the kills' rule (`../combat/step.ts`):
+  // "launching" is kept unpushed (FIDELITY E-147, Phase 23 D-07), and
+  // "docked", "dead" and a later mode fail closed (no push); reviewed
+  // 2026-12-02.
+  "src/sim/world/step.ts": 0,
   // The scanner (plan 23-04) leaves the player out when "docked" or "dead"
   // (Oolite's `isValidTarget` refuses STATUS_DOCKED and STATUS_DEAD), so
   // "launching" and "inFlight" are scanned; reviewed 2026-12-02.
