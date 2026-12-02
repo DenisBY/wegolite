@@ -1700,7 +1700,10 @@ interface Replayed {
   /** The oracle's thinks of this ship, in order, and the next to compare. */
   readonly thinks: readonly OracleThink[];
   next: number;
+  /** Excluded: the replay no longer runs the ship (its later thinks depend on the excluded one). */
   stopped: boolean;
+  /** Jumped out: `exitSystem` answered true, and the world retired the ship (D-02). */
+  departed: boolean;
 }
 
 interface Queued {
@@ -2004,6 +2007,7 @@ export function replayTimeline(
       thinks: all.filter((t) => t.ship === facts.id),
       next: 0,
       stopped: false,
+      departed: false,
     });
   }
   const components = new Map<number, AiComponent>(
@@ -2265,6 +2269,9 @@ export function replayTimeline(
         if (id !== s.id) return false;
         const answer = recorded("exitSystem") === true;
         log.calls.push("exitSystem");
+        // The D-02 stand-in retires a ship that jumped (`retireShip(id,
+        // "jumped")`): it thinks no more and hears nothing after this think.
+        if (answer) s.departed = true;
         return answer;
       },
       notifyGroupOfWormhole: (id) => {
@@ -2311,7 +2318,7 @@ export function replayTimeline(
           posted.push({ tick, from: sender, to: event.to, name: event.name });
         }
         const s = ships.get(event.to);
-        if (s === undefined || s.stopped) continue;
+        if (s === undefined || s.stopped || s.departed) continue;
         const ctx = contextOf(s, tick, think);
         invoke(s, ctx, (c) => s.module.onEvent?.(c, event));
       }
@@ -2622,9 +2629,9 @@ export function replayTimeline(
   const order = [...ships.values()];
   for (let tick = fixture.ticks.first; tick <= fixture.ticks.last; tick += 1) {
     for (const s of order) {
-      if (!s.stopped) seedEngineSide(s, tick);
+      if (!s.stopped && !s.departed) seedEngineSide(s, tick);
     }
-    const live = order.filter((s) => !s.stopped);
+    const live = order.filter((s) => !s.stopped && !s.departed);
     const starting = live.filter((s) => tick >= s.ai.nextThinkTick);
     const wakeDue = (s: Replayed): boolean =>
       s.ai.wakeTick > 0 && tick >= s.ai.wakeTick;
@@ -2643,12 +2650,12 @@ export function replayTimeline(
     for (const injection of fixture.injections) {
       if (injection.tick !== tick) continue;
       const s = ships.get(injection.ship);
-      if (s === undefined || s.stopped) continue;
+      if (s === undefined || s.stopped || s.departed) continue;
       const d = runThink(s, "inject", tick, injection.op);
       if (d !== null) return finish(d);
     }
     for (const s of order) {
-      if (s.stopped || !wakeDue(s)) continue;
+      if (s.stopped || s.departed || !wakeDue(s)) continue;
       const d = runThink(s, "wake", tick);
       if (d !== null) return finish(d);
     }
