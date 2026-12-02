@@ -441,6 +441,7 @@ export function oolitePark(ai: AiComponent): OoliteState {
   const wsDestination = readSlot(ai.params, "ws")?.[1] ?? -1;
   return {
     oolite_witchspaceDestination: wsDestination === -1 ? null : wsDestination,
+    oolite_dockingStation: ref(readEntry(ai, "dockingStation")),
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
     oolite_lastAssist: ref(readEntry(ai, "lastAssist")),
     oolite_scanResultSpecific: ref(readEntry(ai, "scanResultSpecific")),

@@ -28,6 +28,7 @@ import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
 import {
   cacheWrites,
+  loadFixtures,
   decodeRecorded,
   evalsOf,
   expectedAfter,
@@ -477,11 +478,615 @@ describe("configurationSetDestinationToWitchpoint (:4685-4690)", () => {
   });
 });
 
-describe("CONFIGURATIONS", () => {
-  it("should be frozen and register the outbound choice under its Oolite name", () => {
+/** The fixture families of the trader and escort reach (plan 23-12 truths). */
+const FAMILIES = ["core", "trader", "escort", "group"] as const;
+
+/** Every ported configuration by its Oolite name (`CONFIGURATIONS`). */
+const CONFIGURATION_NAMES = [
+  "configurationAcquireCombatTarget",
+  "configurationAcquireDefensiveEscortTarget",
+  "configurationAcquireOffensiveEscortTarget",
+  "configurationAcquireScannedTarget",
+  "configurationCheckScanner",
+  "configurationLeaveEscortGroup",
+  "configurationSelectRandomTradeStation",
+  "configurationSelectWitchspaceDestination",
+  "configurationSelectWitchspaceDestinationOutbound",
+  "configurationSetDestinationToMainPlanet",
+  "configurationSetDestinationToNearestFriendlyStation",
+  "configurationSetDestinationToNearestStation",
+  "configurationSetDestinationToSelectedStation",
+  "configurationSetDestinationToWitchpoint",
+  "configurationSetNearbyFriendlyStationForDocking",
+  "configurationSetSelectedStationForDocking",
+] as const;
+
+type ConfigurationName = (typeof CONFIGURATION_NAMES)[number];
+
+/**
+ * The configurations no fixture of the four families records an eval of,
+ * with the fixture that would reach each and why none does (plan 23-25's
+ * manifest status). The sweep checks they stay unreached, so a new fixture
+ * that reaches one must replay it; each has its own cases below.
+ */
+const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
+  configurationSetDestinationToMainPlanet:
+    "templateReturnToBase's approach branch (:6230, :6317) for a station near the planet; every recorded trader starts within scanner range of its station and docks; cases below",
+  configurationSetDestinationToSelectedStation:
+    "templateReturnToBase's approach branch (:6238, :6325); every recorded trader starts within scanner range of its station and docks; cases below",
+  configurationSetDestinationToWitchpoint:
+    "the trader's and escort's jump that waits for the witchpoint (oolite-traderAI.js, oolite-escortAI.js); no recorded jump flies to the witchpoint; cases below",
+  configurationLeaveEscortGroup:
+    "only conditionIsEscorting's left-behind branch calls it (:2653-2662), which never runs in Wegolite: a jumped leader is retired and reads as no leader (plan 23-34; the escort-release FIDELITY row of plan 23-33); cases below",
+};
+
+/** The registry viewed by name, so a missing entry reads as undefined. */
+const REGISTRY: Readonly<Record<string, Configuration | undefined>> =
+  CONFIGURATIONS;
+
+/** The configuration registered under `name`; throws when none is. */
+function configurationNamed(name: string): Configuration {
+  return (ctx) => {
+    const fn = REGISTRY[name];
+    if (fn === undefined) throw new Error(`${name} is not registered`);
+    fn(ctx);
+  };
+}
+
+describe("every configuration over the trader, escort, group and core fixtures", () => {
+  const fixtures = loadFixtures(FAMILIES);
+
+  it("should register each configuration under its Oolite name, frozen", () => {
+    // Act / Assert
+    expect(Object.keys(CONFIGURATIONS).sort()).toEqual([
+      ...CONFIGURATION_NAMES,
+    ]);
     expect(Object.isFrozen(CONFIGURATIONS)).toBe(true);
-    expect(
-      CONFIGURATIONS.configurationSelectWitchspaceDestinationOutbound,
-    ).toBe(configurationSelectWitchspaceDestinationOutbound);
+  });
+
+  it.each(CONFIGURATION_NAMES.map((name) => [name]))(
+    "should reproduce every recorded %s eval",
+    (name) => {
+      // Act
+      let compared = 0;
+      const found: string[] = [];
+      for (const fixture of fixtures) {
+        const run = replayAll(fixture, name, configurationNamed(name));
+        compared += run.compared;
+        found.push(...run.differences);
+      }
+
+      // Assert
+      expect(found).toEqual([]);
+      if (Object.hasOwn(UNREACHED, name)) {
+        expect(compared).toBe(0);
+      } else {
+        expect(compared).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  it("should replay the draw sites :4233, :4242 and :4258 of SelectRandomTradeStation", () => {
+    // Arrange: the draw sites recorded inside its evals, by fixture.
+    const sites = new Set<string>();
+    for (const fixture of fixtures) {
+      const draws = fixture.trace.filter((e) => e.type === "draw");
+      for (const at of evalsOf(fixture, "configurationSelectRandomTradeStation")) {
+        const before = fixture.trace
+          .slice(0, at.index)
+          .filter((e) => e.type === "draw" && e.ship === at.entry.ship).length;
+        for (let k = 0; k < at.entry.draws.length; k += 1) {
+          const draw = draws.filter((e) => e.ship === at.entry.ship)[before + k];
+          if (draw?.type === "draw") sites.add(draw.site.replace(/:\d+$/, ""));
+        }
+      }
+    }
+
+    // Assert: the sweep above replayed evals drawing at each site.
+    expect([...sites].sort()).toEqual([
+      "Resources/Scripts/oolite-priorityai.js:4233",
+      "Resources/Scripts/oolite-priorityai.js:4242",
+      "Resources/Scripts/oolite-priorityai.js:4258",
+    ]);
+  });
+});
+
+/** A view where `ship`'s target is `target` and `id`'s scan class is `scanClass`. */
+function withTarget(
+  ship: number,
+  target: number,
+  change: (view: WorldView) => WorldView = (view) => view,
+): ReplayOptions {
+  return {
+    wrapView: (view) => {
+      const changed = change(view);
+      return {
+        ...changed,
+        ship: (id) => {
+          const s = changed.ship(id);
+          return s !== undefined && id === ship ? { ...s, targetId: target } : s;
+        },
+      };
+    },
+  };
+}
+
+/** A view where the body `id` has the scan class `scanClass`. */
+function withScanClass(
+  id: number,
+  scanClass: "CLASS_CARGO" | "CLASS_BUOY",
+): (view: WorldView) => WorldView {
+  return (view) => ({
+    ...view,
+    body: (other) => {
+      const b = view.body(other);
+      return b !== undefined && other === id ? { ...b, scanClass } : b;
+    },
+    ship: (other) => {
+      const s = view.ship(other);
+      return s !== undefined && other === id ? { ...s, scanClass } : s;
+    },
+  });
+}
+
+const COMBAT = "configurationAcquireCombatTarget";
+const DEFENSIVE = "configurationAcquireDefensiveEscortTarget";
+const OFFENSIVE = "configurationAcquireOffensiveEscortTarget";
+
+describe("configurationAcquireCombatTarget (:3954-4033)", () => {
+  // attacked-while-docking's trader at tick 213 holds the attacker #2 as its
+  // defense target and takes it (the recorded set).
+  const fixture = loadAiFixture("trader/attacked-while-docking");
+  const at = firstEval(fixture, COMBAT);
+
+  it("should drop a cargo target through the control's clear and take no other (R2-H3)", () => {
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed(COMBAT),
+      withTarget(1, 2, withScanClass(2, "CLASS_CARGO")),
+    );
+
+    // Assert: removeDefenseTarget, then ship.target = null, then the
+    // still-held target is in space, so it returns (:3963-3977).
+    expect(replay.defenseBefore).toContain(2);
+    expect(replay.defenseAfter).not.toContain(2);
+    expect(replayedSets(replay.run.calls)).toEqual(["setTarget 0"]);
+  });
+
+  it("should keep a valid target that is neither allied nor cargo (:3972-3977)", () => {
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed(COMBAT),
+      withTarget(1, 2),
+    );
+
+    // Assert
+    expect(replayedSets(replay.run.calls)).toEqual([]);
+    expect(replay.defenseAfter).toEqual(replay.defenseBefore);
+  });
+
+  it("should forget a defense target beyond scanner range and take none (:3984-3998)", () => {
+    // Arrange: #2 moved 30 km away.
+    const far: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        body: (id) => {
+          const b = view.body(id);
+          return b !== undefined && id === 2
+            ? { ...b, position: { x: 0, y: 30000, z: -25400 } }
+            : b;
+        },
+      }),
+    };
+
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed(COMBAT),
+      far,
+    );
+
+    // Assert
+    expect(replay.defenseAfter).not.toContain(2);
+    expect(replayedSets(replay.run.calls)).toEqual([]);
+  });
+});
+
+describe("configurationAcquireDefensiveEscortTarget (:4036-4081)", () => {
+  // mother-attacked: the mother #1 fights #4, which targets it; escorts #2
+  // and #3 (escort group of #1).
+  const fixture = loadAiFixture("escort/mother-attacked");
+  const at = firstEval(fixture, DEFENSIVE);
+
+  it("should take an attacker of the mother from her defense targets when she is not fighting (:4066-4078)", () => {
+    // Arrange: the mother has no target; #4 is her defense target.
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed(DEFENSIVE),
+      withTarget(1, 0),
+    );
+
+    // Assert
+    expect(replayedSets(replay.run.calls)).toEqual(["setTarget 4"]);
+  });
+
+  it("should drop a target that is not aggressive and then take the mother's (:4047-4058)", () => {
+    // Arrange: escort #2 targets #4, made calm (no hostile target), so not
+    // aggressive.
+    const calm: ReplayOptions = withTarget(2, 4, (view) => ({
+      ...view,
+      hasHostileTarget: (id) => (id === 4 ? false : view.hasHostileTarget(id)),
+    }));
+
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed(DEFENSIVE),
+      calm,
+    );
+
+    // Assert: cleared, then the mother is fighting #4, but #4's own target
+    // is the mother, so it is taken again.
+    expect(replayedSets(replay.run.calls)).toEqual([
+      "setTarget 0",
+      "setTarget 4",
+    ]);
+  });
+
+  it("should read its target again after clearing an ally (write-through, R2-M7)", () => {
+    // Arrange: escort #2 targets its fellow escort #3; the control's clear
+    // empties the view's target, as the world's does.
+    let target = 3;
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        ship: (id) => {
+          const s = view.ship(id);
+          return s !== undefined && id === 2 ? { ...s, targetId: target } : s;
+        },
+      }),
+    };
+    const fn: Configuration = (ctx) => {
+      const ctl = new Proxy(ctx.ctl, {
+        get(inner, member, receiver): unknown {
+          if (member === "setTarget") {
+            return (id: number, to: number): void => {
+              target = to;
+              inner.setTarget(id, to);
+            };
+          }
+          return Reflect.get(inner, member, receiver);
+        },
+      });
+      configurationNamed(DEFENSIVE)({ ...ctx, ctl });
+    };
+
+    // Act
+    const replay = replayConfiguration(fixture, at, fn, options);
+
+    // Assert: one clear (the ally), none for a target already gone, then
+    // the mother's attacker.
+    expect(replayedSets(replay.run.calls)).toEqual([
+      "setTarget 0",
+      "setTarget 4",
+    ]);
+  });
+});
+
+describe("configurationAcquireOffensiveEscortTarget (:4152-4188)", () => {
+  const fixture = loadAiFixture("escort/mother-attacking");
+  const at = firstEval(fixture, OFFENSIVE);
+
+  it("should take nothing when the mother's target is out of scanner range", () => {
+    // Arrange: the mother's target moved 30 km away.
+    const far: ReplayOptions = {
+      wrapView: (view) => {
+        const target = view.ship(1)?.targetId ?? 0;
+        return {
+          ...view,
+          body: (id) => {
+            const b = view.body(id);
+            return b !== undefined && id === target
+              ? { ...b, position: { x: 0, y: 30000, z: 0 } }
+              : b;
+          },
+        };
+      },
+    };
+
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed(OFFENSIVE),
+      far,
+    );
+
+    // Assert
+    expect(replayedSets(replay.run.calls)).toEqual([]);
+    expect(replay.defenseAfter).toEqual(replay.defenseBefore);
+  });
+});
+
+describe("configurationCheckScanner (:4203-4213)", () => {
+  it("should scan ignoring the unpowered for the escort tree, so the pod is not listed (escort/scan-ignores-pod)", () => {
+    // Arrange: the escort #1, the pod #2 at 540 m, the ship #3 at 2.1 km.
+    const fixture = loadAiFixture("escort/scan-ignores-pod");
+    const at = firstEval(fixture, "configurationCheckScanner");
+
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed("configurationCheckScanner"),
+    );
+
+    // Assert
+    expect(replay.scannerReads).toEqual(["checkScanner [true]"]);
+    expect(replay.run.after["oolite_scanResults"]).toEqual([3]);
+    expect(replay.run.after["oolite_scanResultSpecific"]).toBeNull();
+  });
+
+  it("should scan everything for the trader tree (trader/caution-scan)", () => {
+    // Arrange
+    const fixture = loadAiFixture("trader/caution-scan");
+    const at = firstEval(fixture, "configurationCheckScanner");
+
+    // Act
+    const replay = replayConfiguration(
+      fixture,
+      at,
+      configurationNamed("configurationCheckScanner"),
+    );
+
+    // Assert
+    expect(replay.scannerReads).toEqual(["checkScanner []"]);
+  });
+});
+
+const TRADE = "configurationSelectRandomTradeStation";
+
+describe("configurationSelectRandomTradeStation (:4227-4266)", () => {
+  it("should take the :4233 draw before asking whether the main station is friendly (pitfall C4)", () => {
+    // Arrange: core/first-wake's clean trader with the main station made a
+    // pirate station, which a clean ship finds unfriendly.
+    const fixture = loadAiFixture("core/first-wake");
+    const pirate: ReplayOptions = {
+      wrapView: (view) => ({ ...view, stationAllegiance: () => "pirate" }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      firstEval(fixture, TRADE),
+      configurationNamed(TRADE),
+      pirate,
+    );
+
+    // Assert: the 0.375 draw is taken, no friendly station is found, so none
+    // is drawn for and none selected.
+    expect(run.draws).toEqual([0.375]);
+    expect(run.after["oolite_selectedStation"]).toBeNull();
+  });
+
+  it("should take no early draw over the fine threshold and draw once per friendly station (:4258)", () => {
+    // Arrange: the offender with a bounty of 40 (over 32) at a neutral main
+    // station, friendly to a ship that is no pirate.
+    const fixture = loadAiFixture("trader/select-station-offender");
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        stationAllegiance: () => "neutral",
+        ship: (id) => {
+          const s = view.ship(id);
+          return s !== undefined && id === 1 ? { ...s, bounty: 40 } : s;
+        },
+      }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      firstEval(fixture, TRADE),
+      configurationNamed(TRADE),
+      options,
+    );
+
+    // Assert: the 0.25 draw is the loop's, below 1/1.
+    expect(run.draws).toEqual([0.25]);
+    expect(run.after["oolite_selectedStation"]).toBe(100);
+  });
+});
+
+/** calm-dock's first think: the trader at z = -25400, station #100 at the origin, the planet (radius 20 km) at z = 400 km. */
+function calmDock(): { fixture: AiFixture; at: IndexedEval } {
+  const fixture = loadAiFixture("trader/calm-dock");
+  return { fixture, at: firstEval(fixture, TRADE) };
+}
+
+describe("the destination configurations", () => {
+  it("should head for the main planet at three radii (:4433-4441), and do nothing without one", () => {
+    // Arrange
+    const { fixture, at } = calmDock();
+    const noPlanet: ReplayOptions = {
+      wrapView: (view) => ({ ...view, mainPlanet: () => 0 }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetDestinationToMainPlanet"),
+    );
+    const none = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetDestinationToMainPlanet"),
+      noPlanet,
+    );
+
+    // Assert
+    expect(replayedSets(run.calls)).toEqual([
+      "setDestination [0,0,400000]",
+      "setDesiredRange 60000",
+      "setDesiredSpeed 350",
+    ]);
+    expect(replayedSets(none.calls)).toEqual([]);
+  });
+
+  it("should head for the selected station at 15 km (:4636-4645), and do nothing without one", () => {
+    // Arrange
+    const { fixture, at } = calmDock();
+    const selected: ReplayOptions = {
+      arrange: (ai) => {
+        ai.params["stn"] = 100;
+      },
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetDestinationToSelectedStation"),
+      selected,
+    );
+    const none = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetDestinationToSelectedStation"),
+    );
+
+    // Assert
+    expect(replayedSets(run.calls)).toEqual([
+      "setDestination [0,0,0]",
+      "setDesiredRange 15000",
+      "setDesiredSpeed 350",
+    ]);
+    expect(replayedSets(none.calls)).toEqual([]);
+  });
+
+  it("should stop where it is without a friendly station or a valid nearest station (:4471-4475, :4526-4529)", () => {
+    // Arrange: a pirate main station, and no nearest station remembered.
+    const { fixture, at } = calmDock();
+    const unfriendly: ReplayOptions = {
+      wrapView: (view) => ({ ...view, stationAllegiance: () => "pirate" }),
+    };
+    const noNearest: ReplayOptions = {
+      arrange: (ai) => {
+        const lt = readSlot(ai.params, "__ltcache");
+        if (lt !== null) ai.params["__ltcache"] = [lt[0] ?? 0, -1, ...lt.slice(2)];
+      },
+    };
+
+    // Act
+    const friendly = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetDestinationToNearestFriendlyStation"),
+      unfriendly,
+    );
+    const nearest = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetDestinationToNearestStation"),
+      noNearest,
+    );
+
+    // Assert
+    const stay = ["setDestination [0,0,-25400]", "setDesiredRange 0"];
+    expect(replayedSets(friendly.calls)).toEqual(stay);
+    expect(replayedSets(nearest.calls)).toEqual(stay);
+  });
+});
+
+describe("the docking-station configurations (:4710-4741)", () => {
+  const NEARBY = "configurationSetNearbyFriendlyStationForDocking";
+
+  it("should not choose a nearest station beyond scanner range or none at all", () => {
+    // Arrange: the station 30 km away; or no nearest station remembered.
+    const { fixture, at } = calmDock();
+    const far: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        body: (id) => {
+          const b = view.body(id);
+          return b !== undefined && id === 100
+            ? { ...b, position: { x: 0, y: 30000, z: -25400 } }
+            : b;
+        },
+      }),
+    };
+    const noNearest: ReplayOptions = {
+      arrange: (ai) => {
+        const lt = readSlot(ai.params, "__ltcache");
+        if (lt !== null) ai.params["__ltcache"] = [lt[0] ?? 0, -1, ...lt.slice(2)];
+      },
+    };
+
+    // Act
+    const runs = [far, noNearest].map(
+      (options) =>
+        replayRecorded(fixture, at, configurationNamed(NEARBY), options).after[
+          "oolite_dockingStation"
+        ],
+    );
+
+    // Assert
+    expect(runs).toEqual([null, null]);
+  });
+
+  it("should dock at the selected station, and at none without one", () => {
+    // Arrange
+    const { fixture, at } = calmDock();
+
+    // Act
+    const chosen = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetSelectedStationForDocking"),
+      {
+        arrange: (ai) => {
+          ai.params["stn"] = 100;
+        },
+      },
+    );
+    const none = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationSetSelectedStationForDocking"),
+    );
+
+    // Assert
+    expect(chosen.after["oolite_dockingStation"]).toBe(100);
+    expect(none.after["oolite_dockingStation"]).toBeNull();
+  });
+});
+
+describe("configurationLeaveEscortGroup (:4821-4832)", () => {
+  it("should leave the escort's state and the world as they were (the left-behind branch never runs)", () => {
+    // Arrange: escort #2 of escort/formation, in its mother's escort group.
+    const fixture = loadAiFixture("escort/formation");
+    const at = evalsOf(fixture, "conditionIsEscorting").find(
+      (e) => e.entry.ship === 2,
+    );
+    if (at === undefined) throw new Error("no IsEscorting eval of #2");
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed("configurationLeaveEscortGroup"),
+    );
+
+    // Assert
+    expect(run.calls).toEqual([]);
+    expect(run.after).toEqual(run.before);
   });
 });
