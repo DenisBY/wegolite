@@ -18,8 +18,9 @@
  * trees they need (D-19).
  */
 
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
@@ -27,17 +28,59 @@ import {
   communicate,
   setCommunicationsRole,
 } from "../../../../src/sim/ai/priority/comms.js";
-import { setPriorities } from "../../../../src/sim/ai/priority/engine.js";
+import { BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours.js";
+import {
+  reconsider,
+  setPriorities,
+  startPriority,
+} from "../../../../src/sim/ai/priority/engine.js";
+import { treeFlag } from "../../../../src/sim/ai/priority/flags.js";
+import type { TreeFlag } from "../../../../src/sim/ai/priority/flags.js";
 import { applyHandlers } from "../../../../src/sim/ai/priority/handlers.js";
 import {
   oddsAssessment,
   shipInRoleCategory,
 } from "../../../../src/sim/ai/priority/helpers.js";
-import { readSlot } from "../../../../src/sim/ai/priority/state.js";
-import { traderTreeFor } from "../../../../src/sim/ai/priority/trees.js";
-import type { AiContext } from "../../../../src/sim/ai/types.js";
+import {
+  commsRole,
+  isStarted,
+  PRIORITY_PARAM_KEYS,
+  playerRole,
+  playerRoleKnown,
+  readSlot,
+  readState,
+  writeState,
+} from "../../../../src/sim/ai/priority/state.js";
+import {
+  TRADER_TREE_IDS,
+  TREE_STARTS,
+  TREES,
+  traderTreeFor,
+} from "../../../../src/sim/ai/priority/trees.js";
+import type {
+  AiComponent,
+  AiContext,
+  ParamValue,
+} from "../../../../src/sim/ai/types.js";
+import type { DockingInstructions } from "../../../../src/sim/world/control.js";
+import type { EntityId } from "../../../../src/sim/world/ids.js";
+import {
+  MAX_AI_PARAMS_KEYS,
+  MAX_ENTITY_MAGNITUDE,
+  MAX_SNAPSHOT_PARAM_LENGTH,
+  MAX_SNAPSHOT_STRING_LENGTH,
+  MAX_UINT32,
+} from "../../../../src/sim/world/limits.js";
+import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture } from "../../../oracles/ai/schema.js";
-import { loadAiFixture, oracleThinks, replayTimeline } from "./replay.js";
+import {
+  fakeView,
+  loadAiFixture,
+  oracleThinks,
+  replayEval,
+  replayTimeline,
+} from "./replay.js";
+import type { ReplayCall } from "./replay.js";
 import type {
   Residual,
   SyntheticFunctions,
@@ -438,3 +481,392 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     expect(ELSEWHERE["pirate"]).toMatch(/23\.1/);
   });
 });
+
+describe("traderTreeFor (Task 3)", () => {
+  it("should give each role the trader script serves the tree its branch picks (oolite-traderAI.js:43-59)", () => {
+    // Arrange: the roles the generated auto-AI map gives oolite-traderAI.js.
+    const roles = traderScriptRoles();
+
+    // Act
+    const trees = Object.fromEntries(roles.map((r) => [r, traderTreeFor(r)]));
+
+    // Assert: smuggler and courier their own, everything else (sun-skimming
+    // traders included) the plain trader tree.
+    expect(trees).toEqual({
+      "sunskim-trader": "trader",
+      trader: "trader",
+      "trader-courier": "trader-courier",
+      "trader-smuggler": "trader-smuggler",
+    });
+  });
+
+  it("should give every trader tree id a tree and a start", () => {
+    // Assert
+    for (const tree of TRADER_TREE_IDS) {
+      expect(TREES[tree].length).toBeGreaterThan(0);
+      expect(typeof TREE_STARTS[tree]).toBe("function");
+    }
+  });
+});
+
+describe("TREE_STARTS by role (Task 3)", () => {
+  it.each([
+    ["trader", [], ["fleesPreemptively", "noDockingUntilDestination"]],
+    ["trader-courier", ["noDockingUntilDestination"], ["fleesPreemptively"]],
+    ["trader-smuggler", ["fleesPreemptively"], ["noDockingUntilDestination"]],
+  ] as const)(
+    "should start %s with its own flags and the shared trader flags",
+    (tree, set, unset) => {
+      // Act
+      const run = startOf(tree);
+
+      // Assert
+      for (const flag of [
+        "sendsDistressCalls",
+        "surrendersEarly",
+        "escortsCoverRetreat",
+        ...set,
+      ] as const) {
+        expect(run.result.flag(flag), flag).toBe(true);
+      }
+      for (const flag of unset) expect(run.result.flag(flag), flag).toBe(false);
+    },
+  );
+
+  it.each(TRADER_TREE_IDS)(
+    "should start %s with the trader comms role, the pin's settings listing no smuggler or courier personality",
+    (tree) => {
+      // Act
+      const run = startOf(tree);
+
+      // Assert (oolite-priorityai.js:6680-6716 has no trader-smuggler or trader-courier entry)
+      expect(commsRole(run.ai)).toBe("trader");
+    },
+  );
+
+  it.each(TRADER_TREE_IDS)(
+    "should start %s with the role assessed but this.playerRole unset (:63)",
+    (tree) => {
+      // Act
+      const run = startOf(tree);
+
+      // Assert
+      expect(isStarted(run.ai)).toBe(true);
+      expect(playerRole(run.ai)).toBe("player-unknown");
+      expect(playerRoleKnown(run.ai)).toBe(false);
+      expect(readSlot(run.ai.params, "tree")).toBe(tree);
+    },
+  );
+
+  it.each([
+    ["a pirate", "pirate", "trader", true],
+    ["a pirate", "pirate", "trader-smuggler", false],
+    ["a police ship", "police", "trader", false],
+    ["a police ship", "police", "trader-smuggler", true],
+  ] as const)(
+    "should leave the vicinity of %s (%s) away from stations on the %s tree only when its caution scan dislikes it",
+    (_what, role, tree, leaves) => {
+      // Arrange: caution-scan's trader, 100 km from the station, ship 2 of
+      // the given role on its scanner.
+      const fixture = cautionWorld(role);
+
+      // Act
+      const run = replayEval(
+        fixture,
+        { kind: "point", ship: 1, tick: 61, params: { tree } },
+        (ctx) => {
+          startPriority(ctx, TREE_STARTS);
+          ctx.ai.wakeTick = 0;
+          return reconsider(ctx, TREES);
+        },
+      );
+
+      // Assert
+      expect(
+        run.result?.behaviour === BEHAVIOURS.behaviourLeaveVicinityOfTarget,
+      ).toBe(leaves);
+    },
+  );
+});
+
+describe("the trader trees' totality (Task 3, T-23-47)", () => {
+  it.each(TRADER_TREE_IDS)(
+    "should start and walk %s without a throw, addressing the actor only and leaving the state inside the v5 bounds",
+    (tree) => {
+      fc.assert(
+        fc.property(caseArb, (c) => {
+          // Arrange
+          const { ctx, calls } = contextOf(c, tree);
+
+          // Act
+          if (!isStarted(ctx.ai)) startPriority(ctx, TREE_STARTS);
+          ctx.ai.wakeTick = 0;
+          reconsider(ctx, TREES);
+
+          // Assert
+          expect(calls.every((call) => call.args[0] === c.self)).toBe(true);
+          expect(Number.isSafeInteger(ctx.ai.wakeTick)).toBe(true);
+          expect(ctx.ai.wakeTick).toBeGreaterThanOrEqual(0);
+          expect(ctx.ai.wakeTick).toBeLessThanOrEqual(MAX_UINT32);
+          expect(Object.keys(ctx.ai.params).length).toBeLessThanOrEqual(
+            MAX_AI_PARAMS_KEYS,
+          );
+          for (const value of Object.values(ctx.ai.params)) {
+            expectInBounds(value);
+          }
+          expect(reEncoded(ctx.ai.params)).toEqual(priorityKeys(ctx.ai.params));
+        }),
+        { numRuns: 200 },
+      );
+    },
+  );
+});
+
+// Helpers
+
+/** The roles `src/content/generated/auto-ai-map.json` gives the trader script. */
+function traderScriptRoles(): string[] {
+  const map: unknown = JSON.parse(
+    readFileSync(
+      join(process.cwd(), "src/content/generated/auto-ai-map.json"),
+      "utf8",
+    ),
+  );
+  if (!Array.isArray(map)) throw new Error("auto-ai-map.json is no list");
+  return map.flatMap((entry: unknown) =>
+    typeof entry === "object" &&
+    entry !== null &&
+    "ai" in entry &&
+    "role" in entry &&
+    entry.ai === "oolite-traderAI.js" &&
+    typeof entry.role === "string"
+      ? [entry.role]
+      : [],
+  );
+}
+
+/** The start of `tree` on calm-dock's lone trader at its start tick. */
+function startOf(tree: string) {
+  return replayEval(
+    loadAiFixture("trader/calm-dock"),
+    { kind: "point", ship: 1, tick: 0, params: { tree } },
+    (ctx) => {
+      startPriority(ctx, TREE_STARTS);
+      return { flag: (name: TreeFlag) => treeFlag(ctx, name) };
+    },
+  );
+}
+
+/**
+ * caution-scan's world with ship 2 in the role `role`, a smuggler-dislike
+ * category holding the police role, and enough draws for the start, the scan
+ * offset and a trade-station pick.
+ */
+function cautionWorld(role: string): AiFixture {
+  const fixture = loadAiFixture("trader/caution-scan");
+  return {
+    ...fixture,
+    facts: {
+      ...fixture.facts,
+      ships: fixture.facts.ships.map((s) =>
+        s.id === 2 ? { ...s, primaryRole: role } : s,
+      ),
+      roleCategories: {
+        ...fixture.facts.roleCategories,
+        "oolite-smuggler-dislike": ["police", "interceptor", "wingman"],
+      },
+    },
+    draws: [{ ship: 1, values: [0.25, 0.5, 0.375, 0.5, 0.5, 0.5] }],
+  };
+}
+
+/** Every docking message Oolite's station can give (`oolite-priorityai.js:2967-3011`). */
+const MESSAGES = [
+  "APPROACH",
+  "BACK_OFF",
+  "APPROACH_COORDINATES",
+  "HOLD_POSITION",
+  "TRY_AGAIN_LATER",
+  "TOO_BIG_TO_DOCK",
+  "DOCKING_REFUSED",
+] as const;
+
+/** One generated case over losing-flees' world (#1 the trader, #2 a pirate, #100 the station). */
+interface Case {
+  readonly self: EntityId;
+  readonly started: boolean;
+  readonly params: Record<string, ParamValue>;
+  readonly target: EntityId;
+  readonly hostile: boolean;
+  readonly scanner: readonly EntityId[];
+  readonly mainStation: EntityId;
+  readonly inRange: readonly number[];
+  readonly fuel: number;
+  readonly motor: boolean;
+  readonly home: number;
+  readonly hazard: EntityId;
+  readonly docking: (typeof MESSAGES)[number] | null;
+  readonly exit: boolean;
+  readonly draws: readonly number[];
+  readonly tick: number;
+  readonly threat: number;
+}
+
+const idArb = fc.constantFrom<EntityId>(0, 1, 2, 100, 999);
+
+/** A param value of any shape, as `priority-state.property.test.ts` generates them. */
+const anyParam = fc.oneof(
+  fc.anything(),
+  fc.double(),
+  fc.array(fc.oneof(fc.double(), fc.integer(), fc.string())),
+  fc.array(fc.integer({ min: -2, max: 200 })),
+);
+
+/** Any packed state: arbitrary params through the decoder and encoder (`readState`, `writeState`). */
+const paramsArb: fc.Arbitrary<Record<string, ParamValue>> = fc
+  .dictionary(fc.constantFrom(...PRIORITY_PARAM_KEYS), anyParam)
+  .map((raw) => {
+    const out: Record<string, ParamValue> = {};
+    writeState(out, readState(raw as Record<string, ParamValue>));
+    return out;
+  });
+
+const caseArb: fc.Arbitrary<Case> = fc.record({
+  self: fc.constantFrom<EntityId>(1, 2),
+  started: fc.boolean(),
+  params: paramsArb,
+  target: idArb,
+  hostile: fc.boolean(),
+  scanner: fc.array(idArb),
+  mainStation: idArb,
+  inRange: fc.array(fc.integer({ min: -1, max: 255 })),
+  fuel: fc.nat({ max: 70 }),
+  motor: fc.boolean(),
+  home: fc.integer({ min: -1, max: 255 }),
+  hazard: idArb,
+  docking: fc.option(fc.constantFrom(...MESSAGES), { nil: null }),
+  exit: fc.boolean(),
+  draws: fc.array(
+    fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }),
+    { minLength: 1 },
+  ),
+  tick: fc.integer({ min: 0, max: 1_000_000 }),
+  threat: fc.double({ noNaN: true }),
+});
+
+const LOSING = loadAiFixture("trader/losing-flees");
+
+/** The case's view: losing-flees' facts at the case's tick, the generated facts over them. */
+function viewOf(c: Case): WorldView {
+  const view = fakeView(LOSING, c.tick);
+  return {
+    ...view,
+    ship: (id) => {
+      const s = view.ship(id);
+      return s !== undefined && id === c.self
+        ? { ...s, targetId: c.target }
+        : s;
+    },
+    hasHostileTarget: () => c.hostile,
+    scanner: () => c.scanner,
+    mainStation: () => c.mainStation,
+    systemsInRange: () => c.inRange,
+    fuel: () => c.fuel,
+    hyperspaceMotor: () => c.motor,
+    systems: () => ({ home: c.home, destination: -1 }),
+    courseHazard: () => c.hazard,
+    threatAssessment: () => c.threat,
+  };
+}
+
+/** The case's component of `tree`: unstarted, or started with the generated state. */
+function componentOf(c: Case, tree: string): AiComponent {
+  const params: Record<string, ParamValue> = c.started
+    ? { ...c.params, tree }
+    : { tree };
+  return { aiKey: "priority", params, wakeTick: 0, nextThinkTick: c.tick };
+}
+
+/** The station's answer of the case: the message at a point 1 km out. */
+function answerOf(c: Case): DockingInstructions | null {
+  if (c.docking === null) return null;
+  const answer: unknown = {
+    aiMessage: c.docking,
+    destination: { x: 0, y: 0, z: -1000 },
+    speed: 100,
+    range: 500,
+    matchRotation: false,
+    dockingStage: 4,
+  };
+  return answer as DockingInstructions;
+}
+
+/** The case's context for `tree`, with a control that records every call and answers as the case says. */
+function contextOf(
+  c: Case,
+  tree: string,
+): { readonly ctx: AiContext; readonly calls: readonly ReplayCall[] } {
+  const calls: ReplayCall[] = [];
+  const answers: Readonly<Record<string, unknown>> = {
+    requestDockingInstructions: answerOf(c),
+    exitSystem: c.exit,
+    offerToEscort: false,
+  };
+  const ctl = new Proxy({} as AiContext["ctl"], {
+    get(_target, member) {
+      if (typeof member !== "string") return undefined;
+      return (...args: unknown[]) => {
+        calls.push({ member, args });
+        return answers[member];
+      };
+    },
+  });
+  let next = 0;
+  return {
+    ctx: {
+      self: c.self,
+      view: viewOf(c),
+      ctl,
+      ai: componentOf(c, tree),
+      random: () => {
+        const value = c.draws[next % c.draws.length] ?? 0;
+        next += 1;
+        return value;
+      },
+    },
+    calls,
+  };
+}
+
+/** The priority keys of `params`. */
+function priorityKeys(
+  params: Record<string, ParamValue>,
+): Record<string, ParamValue> {
+  return Object.fromEntries(
+    Object.entries(params).filter(([key]) =>
+      (PRIORITY_PARAM_KEYS as readonly string[]).includes(key),
+    ),
+  );
+}
+
+/** `params` decoded and encoded again: equal to its priority keys when it is a valid state. */
+function reEncoded(
+  params: Record<string, ParamValue>,
+): Record<string, ParamValue> {
+  const out: Record<string, ParamValue> = {};
+  writeState(out, readState(params));
+  return out;
+}
+
+function expectInBounds(value: ParamValue): void {
+  if (typeof value === "number") {
+    expect(Number.isFinite(value)).toBe(true);
+    expect(Math.abs(value)).toBeLessThanOrEqual(MAX_ENTITY_MAGNITUDE);
+  } else if (typeof value === "string") {
+    expect(value.length).toBeLessThanOrEqual(MAX_SNAPSHOT_STRING_LENGTH);
+  } else if (value !== null && typeof value === "object") {
+    const items: readonly (number | string)[] = value;
+    expect(items.length).toBeLessThanOrEqual(MAX_SNAPSHOT_PARAM_LENGTH);
+    for (const item of items) expectInBounds(item);
+  }
+}
