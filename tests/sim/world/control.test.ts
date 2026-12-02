@@ -1769,6 +1769,95 @@ describe("the group-request members refuse a call not from the live actor (plan 
   });
 });
 
+describe("commsMessage refuses a call not from the live actor and malformed comms (plan 23-15, T-23-30)", () => {
+  /** A sender and a listener with AIs, 1 km apart, beside the player. */
+  function commsScene() {
+    const world = createWorld(1);
+    const player = initFlightState(CLEAR_FIXTURE.layout);
+    player.mode = "inFlight";
+    const at = player.position;
+    const self = priorityShip(world, { position: vec(at.x, at.y, at.z + 500) });
+    const listener = priorityShip(world, {
+      position: vec(at.x, at.y, at.z + 1500),
+    });
+    const view = createWorldView(world, player, CLEAR_FIXTURE.layout);
+    return { world, self, listener, view };
+  }
+
+  it("should reach the listener and the player for a well-formed call by the live actor", () => {
+    // Arrange
+    const { world, self, listener, view } = commsScene();
+    const control = createShipControl(world, self.id, 5000, view);
+
+    // Act
+    control.commsMessage(self.id, "oolite-comms-surrender", {
+      oolite_entityName: "#7",
+    });
+
+    // Assert
+    expect(world.aiQueue).toEqual([
+      { to: listener.id, name: "commsMessageReceived", a: self.id },
+    ]);
+    expect(world.playerComms).toEqual([
+      {
+        from: self.id,
+        key: "oolite-comms-surrender",
+        params: { oolite_entityName: "#7" },
+      },
+    ]);
+  });
+
+  it("should post and queue nothing for another id, a bad key or bad params, and nothing without a view", () => {
+    // Arrange
+    const { world, self, listener, view } = commsScene();
+    const control = createShipControl(world, self.id, 5000, view);
+    const tooMany = Object.fromEntries(
+      Array.from({ length: 9 }, (_, i) => [`p${String(i)}`, "x"]),
+    );
+    const before = structuredClone(self);
+
+    // Act
+    control.commsMessage(listener.id, "oolite-comms-surrender", {});
+    control.commsMessage(PLAYER_ID, "oolite-comms-surrender", {});
+    for (const key of ["", "-lead", "has space", "a".repeat(97), "[x]"]) {
+      control.commsMessage(self.id, key, {});
+    }
+    for (const params of [
+      { "bad name": "x" },
+      { __proto__name: "x" },
+      { ok: "x".repeat(129) },
+      tooMany,
+    ]) {
+      control.commsMessage(self.id, "oolite-comms-surrender", params);
+    }
+    const unchecked: unknown[] = [
+      null,
+      ["x"],
+      { n: 1 },
+      Object.create({ inherited: "x" }) as unknown,
+    ];
+    for (const params of unchecked) {
+      // A call that bypasses the type: the control still refuses it.
+      Reflect.apply(control.commsMessage, control, [
+        self.id,
+        "oolite-comms-surrender",
+        params,
+      ]);
+    }
+    Reflect.apply(control.commsMessage, control, [self.id, 42, {}]);
+    createShipControl(world, self.id, 5000).commsMessage(
+      self.id,
+      "oolite-comms-surrender",
+      {},
+    );
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+    expect(world.playerComms).toEqual([]);
+    expect(self).toEqual(before);
+  });
+});
+
 /** A view of `world` whose facts place "escort" in the `oolite-escort` category. */
 function viewWithEscorts(world: World) {
   const { layout } = CLEAR_FIXTURE;

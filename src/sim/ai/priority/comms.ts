@@ -251,3 +251,34 @@ export function communicate(
   ctx.ctl.commsMessage(ctx.self, template, values);
   setLastCommSent(ctx.ai, ctx.view.tick);
 }
+
+// RED scaffolding (plan 23-15 Task 2): signatures only, ported in GREEN.
+
+/** `noteCommsHeard` (`:452-455`). */
+export function noteCommsHeard(_ctx: AiContext): void {
+  return;
+}
+
+/** `setCommunicationsRole(role)` (`:478-555`). */
+export function setCommunicationsRole(
+  _ctx: AiContext,
+  _role: string,
+  _personalityMatchesLeader: number | null,
+): void {
+  return;
+}
+
+/** `broadcastAttackMessage(target, code, priority)` (`:661-671`). */
+export function broadcastAttackMessage(
+  _ctx: AiContext,
+  _target: EntityId,
+  _code: "beginning" | "continuing",
+  _priority: number,
+): void {
+  return;
+}
+
+/** `broadcastDistressMessage()` (`:674-685`). */
+export function broadcastDistressMessage(_ctx: AiContext): void {
+  return;
+}
