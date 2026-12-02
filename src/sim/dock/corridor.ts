@@ -30,14 +30,15 @@
  * ship box, which the collision stage asks before the narrow phase
  * (`CollisionRegion.m:327-340`, E-135). It differs from `classifyCorridor` in
  * the 1.5x footprint when the nose is not yet inside (`min.z >= 0`): the
- * classifier returns `outside` there, the boolean is YES (exempt). Only the
- * boolean is ported. The C's side effects (the band's scrape damage and
- * centring, the docking-clearance message, `pullInShipIfPermitted:`) stay with
- * `stepDocking` for the player and are deferred for NPC ships (todo
- * 2026-11-28-npc-docking-corridor-side-effects).
+ * classifier returns `outside` there, the boolean is YES (exempt).
+ * `shipDockingCorridor` answers the same question with what the C does beside
+ * it (plan 23-28): the band's scrape and auto-centring and whether
+ * `pullInShipIfPermitted:` is reached. The player's side effects stay with
+ * `stepDocking`; the collision stage runs them for NPC ships, pods and plates
+ * (`../combat/collide.ts`). The docking-clearance message is the player's only.
  */
 
-import { add, dot, rotate, sub, vec } from "../math.js";
+import { add, dot, rotate, scale, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { FlightState } from "../flight/state.js";
 import type { SystemLayout } from "../world/layout.js";
@@ -305,6 +306,42 @@ export function captureWeight(box: PortAxisBox): number {
 }
 
 /**
+ * The band's auto-centring shift on one port-frame box whose nose is inside
+ * and which does not straddle (`DockEntity.m:733-757`): the proportion of the
+ * ship inside, `-min.z / (max.z - min.z)`, times the box centre on each axis,
+ * zero on an axis that is inside the lane, and zero for a value that is not
+ * finite.
+ */
+function bandCorrection(
+  box: PortAxisBox,
+  ww: number,
+  hh: number,
+): { readonly deltaX: number; readonly deltaY: number } {
+  const span = box.max.z - box.min.z;
+  let deltaX = 0;
+  let deltaY = 0;
+  if (Number.isFinite(span) && span > 0) {
+    const factor = -box.min.z / span;
+    if (Number.isFinite(factor)) {
+      deltaX = 0.5 * (box.max.x + box.min.x) * factor;
+      deltaY = 0.5 * (box.max.y + box.min.y) * factor;
+
+      // x is inside the lane: no correction.
+      if (box.max.x < ww && box.min.x > -ww) deltaX = 0;
+      // Symmetric y guard. Oolite's `DockEntity.m:752` uses `max.y > hh`,
+      // which disables correction exactly when the ship protrudes above the
+      // top edge; Wegolite deliberately mirrors the x guard instead. The
+      // deviation is recorded in PROJECT.md's Key Decisions.
+      if (box.max.y < hh && box.min.y > -hh) deltaY = 0;
+
+      if (!Number.isFinite(deltaX)) deltaX = 0;
+      if (!Number.isFinite(deltaY)) deltaY = 0;
+    }
+  }
+  return { deltaX, deltaY };
+}
+
+/**
  * Classify one snapshot with Oolite's strict inequalities. No epsilon is used;
  * the classifier is pure and never mutates state.
  *
@@ -349,27 +386,7 @@ export function classifyCorridor(
       (box.min.y < -hh && box.max.y > hh);
     if (straddles) return result("straddle");
 
-    const span = box.max.z - box.min.z;
-    let deltaX = 0;
-    let deltaY = 0;
-    if (Number.isFinite(span) && span > 0) {
-      const factor = -box.min.z / span;
-      if (Number.isFinite(factor)) {
-        deltaX = 0.5 * (box.max.x + box.min.x) * factor;
-        deltaY = 0.5 * (box.max.y + box.min.y) * factor;
-
-        // x is inside the lane: no correction.
-        if (box.max.x < ww && box.min.x > -ww) deltaX = 0;
-        // Symmetric y guard. Oolite's `DockEntity.m:752` uses `max.y > hh`,
-        // which disables correction exactly when the ship protrudes above the
-        // top edge; Wegolite deliberately mirrors the x guard instead. The
-        // deviation is recorded in PROJECT.md's Key Decisions.
-        if (box.max.y < hh && box.min.y > -hh) deltaY = 0;
-
-        if (!Number.isFinite(deltaX)) deltaX = 0;
-        if (!Number.isFinite(deltaY)) deltaY = 0;
-      }
-    }
+    const { deltaX, deltaY } = bandCorrection(box, ww, hh);
 
     if (captureWeight(box) < 0) {
       return result("capture", true, deltaX, deltaY);
@@ -382,15 +399,92 @@ export function classifyCorridor(
 }
 
 /**
- * Oolite's docking-corridor boolean on one port-frame box
- * (`DockEntity.m:691-773`, the branches that return, without their side
- * effects), with the aperture already grown and halved.
+ * What Oolite's corridor function does with one port-frame box
+ * (`DockEntity.m:691-773`), the branch it leaves by:
+ *
+ * - `collider`: NO, the station collider decides (past the tunnel end, a
+ *   straddle with the nose inside, outside the 1.5x footprint, a non-finite
+ *   box);
+ * - `lane`: YES in the lane (`:695-716`); `capture` when the weighted depth is
+ *   below 0, where the C calls `pullInShipIfPermitted:` (`:711-713`);
+ * - `launching`: YES for a launching ship outside the lane (`:718-720`),
+ *   before the band and with none of its effects;
+ * - `band`: YES in the 1.5x footprint (`:722-771`). With the nose inside
+ *   (`scraped`), the C takes the scrape damage `5 x dt x flightSpeed` from the
+ *   station and moves the ship back toward the port centre by `deltaX` along
+ *   `i` and `deltaY` along `j` (`:733-764`, Wegolite's symmetric y guard);
+ *   `capture` as in the lane (`:765-767`). With the nose outside it does
+ *   neither and the deltas are 0.
+ *
+ * Main-station docks allow docking, so the launch-only dock's lane scrape
+ * (`:696-709`, skipped for `STATUS_LAUNCHING`) never runs and is not ported.
+ */
+export type CorridorVisit =
+  | { readonly kind: "collider" }
+  | { readonly kind: "lane"; readonly capture: boolean }
+  | { readonly kind: "launching" }
+  | {
+      readonly kind: "band";
+      readonly scraped: boolean;
+      readonly capture: boolean;
+      readonly deltaX: number;
+      readonly deltaY: number;
+    };
+
+const COLLIDER: { readonly kind: "collider" } = { kind: "collider" };
+const LAUNCHING: { readonly kind: "launching" } = { kind: "launching" };
+
+/**
+ * Oolite's corridor function on one port-frame box, with the aperture already
+ * grown and halved: which branch it leaves by and what it does there (see
+ * `CorridorVisit`).
  *
  * The order and every strict inequality are the C's: past the tunnel end is NO
  * before anything else (so a launching ship past the end is not exempt); the
  * lane is YES at any z; a launching ship is YES; the 1.5x footprint is YES
  * unless the nose is inside (`min.z < 0`) and opposite edges are crossed;
- * everything else is NO. A non-finite box is NO.
+ * everything else is NO. A non-finite box is NO. Pure and total.
+ */
+export function corridorVisit(
+  box: PortAxisBox,
+  depth: number,
+  ww: number,
+  hh: number,
+  launching: boolean,
+): CorridorVisit {
+  if (!isFiniteBox(box)) return COLLIDER;
+
+  if (box.max.z < -depth) return COLLIDER;
+
+  const inLane =
+    box.max.x < ww && box.min.x > -ww && box.max.y < hh && box.min.y > -hh;
+  if (inLane) return { kind: "lane", capture: captureWeight(box) < 0 };
+
+  if (launching) return LAUNCHING;
+
+  const inFootprint =
+    box.min.x > -SAFETY_FACTOR * ww &&
+    box.max.x < SAFETY_FACTOR * ww &&
+    box.min.y > -SAFETY_FACTOR * hh &&
+    box.max.y < SAFETY_FACTOR * hh;
+  if (!inFootprint) return COLLIDER;
+
+  const capture = captureWeight(box) < 0;
+  if (box.min.z < 0) {
+    const straddles =
+      (box.min.x < -ww && box.max.x > ww) ||
+      (box.min.y < -hh && box.max.y > hh);
+    if (straddles) return COLLIDER;
+    const { deltaX, deltaY } = bandCorrection(box, ww, hh);
+    return { kind: "band", scraped: true, capture, deltaX, deltaY };
+  }
+  return { kind: "band", scraped: false, capture, deltaX: 0, deltaY: 0 };
+}
+
+/**
+ * Oolite's docking-corridor boolean on one port-frame box: true exactly when
+ * `corridorVisit` leaves by a YES branch (the body is exempt from the station
+ * collider).
  */
 export function corridorExempt(
   box: PortAxisBox,
@@ -399,30 +493,7 @@ export function corridorExempt(
   hh: number,
   launching: boolean,
 ): boolean {
-  if (!isFiniteBox(box)) return false;
-
-  if (box.max.z < -depth) return false;
-
-  const inLane =
-    box.max.x < ww && box.min.x > -ww && box.max.y < hh && box.min.y > -hh;
-  if (inLane) return true;
-
-  if (launching) return true;
-
-  const inFootprint =
-    box.min.x > -SAFETY_FACTOR * ww &&
-    box.max.x < SAFETY_FACTOR * ww &&
-    box.min.y > -SAFETY_FACTOR * hh &&
-    box.max.y < SAFETY_FACTOR * hh;
-  if (!inFootprint) return false;
-
-  if (box.min.z < 0) {
-    const straddles =
-      (box.min.x < -ww && box.max.x > ww) ||
-      (box.min.y < -hh && box.max.y > hh);
-    return !straddles;
-  }
-  return true;
+  return corridorVisit(box, depth, ww, hh, launching).kind !== "collider";
 }
 
 /**
@@ -469,9 +540,24 @@ function usableShipBox(box: {
 }
 
 /**
- * Oolite's `-[DockEntity shipIsInDockingCorridor:]` boolean for one ship at one
- * pose: is this ship in the docking corridor of this station, so that its
- * contact with the station is a docking and not a collision?
+ * `CorridorVisit` for one ship at one pose, with the band's centring as the
+ * world-space `shift` to add to the ship's position (Oolite's
+ * `pos -= delta.y * vj + delta.x * vi`, `DockEntity.m:759-763`).
+ */
+export type ShipCorridorVisit =
+  | Exclude<CorridorVisit, { readonly kind: "band" }>
+  | {
+      readonly kind: "band";
+      readonly scraped: boolean;
+      readonly capture: boolean;
+      readonly shift: Vec3;
+    };
+
+/**
+ * Oolite's `-[DockEntity shipIsInDockingCorridor:]` for one ship at one pose:
+ * is this ship in the docking corridor of this station, so that its contact
+ * with the station is a docking and not a collision, and what does the C do to
+ * it there (`ShipCorridorVisit`)? The caller applies the effects.
  *
  * `shipBox` is the ship's own bounding box in the dock geometry's frame (the
  * player's is `geometry.ship`; an NPC's compiled box goes through
@@ -479,20 +565,22 @@ function usableShipBox(box: {
  * port (`apertureHalfExtents`), so every station kind uses its own port.
  *
  * Total and side-effect free: a non-finite pose or box, or a box with a
- * non-positive or oversized extent, is not exempt (false), and the function
- * never throws, so the collision stage can call it for any body.
+ * non-positive or oversized extent, is `collider` (not exempt, no effect), and
+ * the function never throws, so the collision stage can call it for any body.
  */
-export function shipIsInDockingCorridor(
+export function shipDockingCorridor(
   layout: SystemLayout,
   stationAngle: number,
   geometry: DockGeometry,
   pose: DockShipPose,
   shipBox: { readonly min: Vec3; readonly max: Vec3 },
   launching: boolean,
-): boolean {
-  if (!Number.isFinite(stationAngle)) return false;
-  if (!finiteVec(pose.position) || !finiteQuat(pose.orientation)) return false;
-  if (!usableShipBox(shipBox)) return false;
+): ShipCorridorVisit {
+  if (!Number.isFinite(stationAngle)) return COLLIDER;
+  if (!finiteVec(pose.position) || !finiteQuat(pose.orientation)) {
+    return COLLIDER;
+  }
+  if (!usableShipBox(shipBox)) return COLLIDER;
 
   let aperture: { readonly ww: number; readonly hh: number };
   try {
@@ -504,7 +592,7 @@ export function shipIsInDockingCorridor(
     // The geometry is validated at its boundary, so the only way left to a
     // DockGeometryError here is a ship box too large for the port's growth
     // cap: such a ship fits no aperture and is not exempt.
-    if (error instanceof DockGeometryError) return false;
+    if (error instanceof DockGeometryError) return COLLIDER;
     throw error;
   }
 
@@ -514,11 +602,44 @@ export function shipIsInDockingCorridor(
     { ...geometry, ship: shipBox },
     stationAngle,
   );
-  return corridorExempt(
+  const visit = corridorVisit(
     snapshot.box,
     geometry.port.depth,
     aperture.ww,
     aperture.hh,
     launching,
+  );
+  if (visit.kind !== "band") return visit;
+  const { frame } = snapshot;
+  return {
+    kind: "band",
+    scraped: visit.scraped,
+    capture: visit.capture,
+    shift: add(scale(frame.i, -visit.deltaX), scale(frame.j, -visit.deltaY)),
+  };
+}
+
+/**
+ * Oolite's docking-corridor boolean for one ship at one pose: true exactly
+ * when `shipDockingCorridor` leaves by a YES branch. Total and side-effect
+ * free.
+ */
+export function shipIsInDockingCorridor(
+  layout: SystemLayout,
+  stationAngle: number,
+  geometry: DockGeometry,
+  pose: DockShipPose,
+  shipBox: { readonly min: Vec3; readonly max: Vec3 },
+  launching: boolean,
+): boolean {
+  return (
+    shipDockingCorridor(
+      layout,
+      stationAngle,
+      geometry,
+      pose,
+      shipBox,
+      launching,
+    ).kind !== "collider"
   );
 }

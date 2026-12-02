@@ -936,9 +936,10 @@ export function resolveShots(
     options?.combat?.collisions === true &&
     options.combat.hulls !== undefined
   ) {
-    // The collision records join the one ledger after the laser records (A5).
+    // The collision records join the one ledger after the laser records (A5),
+    // the corridor's band scrapes on NPC ships among them (plan 23-28).
     records.push(
-      ...resolveCollisions(world, player, combat, options, layout).records,
+      ...resolveCollisions(world, player, combat, options, layout, dt).records,
     );
   }
   // The docking slot's band records join after the collision records, as
