@@ -39,6 +39,7 @@
 import type { FlightState } from "../flight/state.js";
 import { rotate, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
+import { hasCutThrustToLand } from "../npc/behaviours/land.js";
 import { statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import type { BuoyState, Entity } from "./entity.js";
@@ -213,7 +214,12 @@ export function stepShipDrift(
     const v: unknown = entity.velocity;
     if (typeof v !== "object" || v === null) continue;
     if (isZero(entity.velocity)) continue;
-    const thrust = statsFor(npc?.flight, entity.specKey).thrust;
+    // A landing ship backing into the planet has cut its thrust
+    // (`thrust = 0.0`, ShipEntity.m:4991), so its drift is not braked
+    // (`if (thrust)`, :5816; plan 23-19, D-03).
+    const thrust = hasCutThrustToLand(entity)
+      ? 0
+      : statsFor(npc?.flight, entity.specKey).thrust;
     const next = clampVelocity(brakeShipDrift(entity.velocity, thrust, dt));
     entity.velocity = next;
     if (isZero(next)) continue;

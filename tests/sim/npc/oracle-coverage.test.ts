@@ -45,6 +45,7 @@ import {
   behaviourStopStill,
 } from "../../../src/sim/npc/behaviours/idle.js";
 import { behaviourInterceptTarget } from "../../../src/sim/npc/behaviours/intercept.js";
+import { behaviourLandOnPlanet } from "../../../src/sim/npc/behaviours/land.js";
 import { behaviourTumble } from "../../../src/sim/npc/behaviours/tumble.js";
 import { BEHAVIOUR_ROUTES } from "../../../src/sim/npc/dispatch.js";
 import type { BehaviourStep } from "../../../src/sim/npc/dispatch.js";
@@ -207,6 +208,8 @@ const IN_SCOPE: readonly BehaviourId[] = [
   "ATTACK_SLOW_DOGFIGHT",
   "FORMATION_FORM_UP",
   "AVOID_COLLISION",
+  // the native landing (plan 23-19, D-03)
+  "LAND_ON_PLANET",
 ];
 
 /** The behaviour each in-scope id runs, written from Oolite's switch (`ShipEntity.m:2485-2638`). */
@@ -234,6 +237,7 @@ const EXPECTED: readonly (readonly [BehaviourId, BehaviourStep])[] = [
   ["ATTACK_SLOW_DOGFIGHT", behaviourAttackSlowDogfight],
   ["FORMATION_FORM_UP", behaviourFormationFormUp],
   ["AVOID_COLLISION", behaviourAvoidCollision],
+  ["LAND_ON_PLANET", behaviourLandOnPlanet], // 2592-2594
 ];
 
 describe("every in-scope behaviour id routes to its own behaviour", () => {

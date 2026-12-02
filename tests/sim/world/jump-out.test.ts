@@ -737,6 +737,7 @@ type Step =
       readonly saved: boolean;
     }
   | { readonly kind: "move"; readonly follower: number }
+  | { readonly kind: "enter"; readonly follower: number }
   | { readonly kind: "wait"; readonly ticks: number };
 
 describe("followers over arbitrary sequences (properties)", () => {
@@ -750,6 +751,7 @@ describe("followers over arbitrary sequences (properties)", () => {
       saved: fc.boolean(),
     }),
     fc.record({ kind: fc.constant("move" as const), follower: fc.nat(3) }),
+    fc.record({ kind: fc.constant("enter" as const), follower: fc.nat(3) }),
     fc.record({
       kind: fc.constant("wait" as const),
       ticks: fc.integer({ min: 1, max: 4000 }),
@@ -949,6 +951,11 @@ function scriptFor(
         follower.nav.desiredRange = 0;
       }
       return {};
+    }
+    case "enter": {
+      const follower = scene.followers[step.follower];
+      if (follower === undefined || follower.dead) return {};
+      return { [follower.id]: (ctx) => ctx.ctl.enterWormhole(ctx.self) };
     }
     case "move": {
       const follower = scene.followers[step.follower];

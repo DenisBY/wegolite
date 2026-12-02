@@ -30,6 +30,7 @@
  * once per call.
  */
 
+import { NO_ENTITY } from "../world/ids.js";
 import type { BehaviourId } from "../world/ids.js";
 import type { Entity } from "../world/entity.js";
 import {
@@ -43,6 +44,7 @@ import {
   FLEE_EVASIVE_CHANCE,
 } from "./constants.js";
 import type { SteerContext } from "./dispatch.js";
+import { nearSurfaceBody } from "./behaviours/land.js";
 import { approachAspectToPrimaryTarget } from "./target.js";
 import { setEvasiveJink } from "./track.js";
 import { MAX_ACCURACY, MIN_ACCURACY } from "../world/limits.js";
@@ -122,6 +124,12 @@ export function enterBehaviour(entity: Entity, behaviour: BehaviourId): void {
         steer.entryPending = true;
       }
       break;
+    case "LAND_ON_PLANET": // performLandOnPlanet, ShipEntityAI.m:419-432
+      nav.behaviour = "LAND_ON_PLANET";
+      steer.frustration = 0;
+      // the near-surface rule and the planet need the view: deferred
+      steer.entryPending = true;
+      break;
     default:
       nav.behaviour = behaviour;
       steer.entryPending = false;
@@ -168,6 +176,25 @@ export function completeEntry(entity: Entity, ctx: SteerContext): void {
       entity.nav.desiredRange =
         ATTACK_DESIRED_RANGE_SPAN * ctx.draw() + ATTACK_DESIRED_RANGE_BASE;
       break;
+    case "LAND_ON_PLANET": {
+      // performLandOnPlanet, ShipEntityAI.m:419-432: near a surface, land on
+      // the nearest planet (Wegolite's main planet) with its centre as the
+      // destination; else IDLE. Oolite reads the flag its last aegis check
+      // left; it is read here from the position, one update later (as the
+      // FLEE_TARGET aspect above).
+      const planet = ctx.view.body(ctx.view.mainPlanet());
+      const sun = ctx.view.body(ctx.view.sun());
+      if (
+        planet !== undefined &&
+        sun !== undefined &&
+        nearSurfaceBody(entity.position, planet, sun) !== NO_ENTITY
+      ) {
+        entity.nav.destination = { ...planet.position };
+      } else {
+        entity.nav.behaviour = "IDLE";
+      }
+      break;
+    }
     default:
       break;
   }

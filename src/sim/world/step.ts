@@ -45,6 +45,7 @@ import {
   dockingSteerFor,
   flyLaunching,
   isLaunching,
+  nearSurfaceShips,
   stepDepartures,
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
@@ -121,6 +122,9 @@ export function stepWorld(
   world.aiTickBudget = MAX_AI_EVENTS_PER_TICK;
   // The length snapshot: spawns made during the tick land at indices >= n.
   const n = world.store.live.length;
+  // The ships near a stellar surface as the previous tick left them, the
+  // "before" of `approachingPlanetSurface` (plan 23-19, D-03).
+  const nearSurface = nearSurfaceShips(world, layout);
 
   // Update. Every live entity that has an AI is flown by the native steering
   // (`steerShip`, plan 14-11), in ascending id order over the length snapshot,
@@ -209,6 +213,7 @@ export function stepWorld(
     drain: (from) => {
       drainAiEvents(world, registry, tick, getView, events, port, exit, from);
     },
+    nearSurface,
   });
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
   // is set (ShipEntity.m:8659-8665). `setTarget` leaves the start pending, and

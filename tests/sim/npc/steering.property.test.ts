@@ -73,7 +73,6 @@ const OUT_OF_SCOPE: readonly BehaviourId[] = [
   "ATTACK_MINING_TARGET",
   "TRACK_AS_TURRET",
   "FLY_THRU_NAVPOINTS",
-  "LAND_ON_PLANET",
   "COLLECT_TARGET",
   "ENERGY_BOMB_COUNTDOWN",
   "TRACTORED",
@@ -129,6 +128,9 @@ const FORMATION: readonly BehaviourId[] = [
   "AVOID_COLLISION",
 ];
 
+/** The native landing (plan 23-19, D-03; `ShipEntity.m:4966-5000`). */
+const LANDING: readonly BehaviourId[] = ["LAND_ON_PLANET"];
+
 /** The behaviours the property sweeps. Later plans add their ids. */
 const SWEPT_BEHAVIOURS: readonly BehaviourId[] = [
   ...IDLE_FAMILY,
@@ -137,6 +139,7 @@ const SWEPT_BEHAVIOURS: readonly BehaviourId[] = [
   ...FLIGHT,
   ...ATTACK,
   ...FORMATION,
+  ...LANDING,
   ...OUT_OF_SCOPE,
 ];
 

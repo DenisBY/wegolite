@@ -343,7 +343,7 @@ function runTicks(
       drainAfterThink: true,
     },
   };
-  const scripted = Object.keys(scripts).map(Number) as EntityId[];
+  const scripted: EntityId[] = Object.keys(scripts).map(Number);
   for (let i = 0; i < count; i += 1) {
     tick = from + i;
     scene.player.tick = tick;

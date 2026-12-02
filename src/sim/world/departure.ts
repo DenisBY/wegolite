@@ -110,6 +110,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { INJECTOR_SPEED_FACTOR, SCANNER_MAX_RANGE } from "../npc/constants.js";
 import type { DockingSteer } from "../npc/dispatch.js";
 import type { FlightState } from "../flight/state.js";
+import { hasLanded, nearSurfaceBody } from "../npc/behaviours/land.js";
 import { applyAttitude, applyThrust, canBurn } from "../npc/flight.js";
 import { massFor, statsFor } from "../npc/stats.js";
 import type { NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
@@ -593,6 +594,13 @@ export interface LaunchEndHooks {
   readonly tick: number;
   readonly think: (entity: Entity) => void;
   readonly drain: (from: number) => void;
+  /**
+   * The ships near a stellar surface when the tick began
+   * (`nearSurfaceShips`; plan 23-19): Oolite's `isNearPlanetSurface` as the
+   * previous check left it, from which `approachingPlanetSurface` is the
+   * transition.
+   */
+  readonly nearSurface: ReadonlySet<EntityId>;
 }
 
 /**
@@ -625,7 +633,88 @@ export function stepDepartures(
   // than one escort wormholes them, and their suggestions are delivered now.
   const watermark = world.aiQueue.length;
   stepWormholes(world, exit, hooks.tick);
+  stepLandings(world, exit, hooks.nearSurface);
   if (world.aiQueue.length > watermark) hooks.drain(watermark);
+}
+
+/**
+ * The ids of the live ships with a priority-built AI whose position lies near
+ * a stellar surface (`nearSurfaceBody`), read at the start of a tick: the
+ * "before" of `approachingPlanetSurface` (plan 23-19). Stateless: the near
+ * state at the start of a tick is the one the previous tick ended with, so
+ * no flag is stored (D-08).
+ */
+export function nearSurfaceShips(
+  world: World,
+  layout: SystemLayout,
+): ReadonlySet<EntityId> {
+  const near = new Set<EntityId>();
+  for (const entity of world.store.live) {
+    if (!isSurfaceWatcher(entity)) continue;
+    if (
+      nearSurfaceBody(entity.position, layout.planet, layout.sun) !== NO_ENTITY
+    ) {
+      near.add(entity.id);
+    }
+  }
+  return near;
+}
+
+/** A live ship whose AI hears `approachingPlanetSurface`: priority-built only, so no Phase 14 or 17 world moves. */
+function isSurfaceWatcher(entity: Entity): boolean {
+  return (
+    !entity.dead &&
+    entity.kind === "ship" &&
+    entity.ai !== null &&
+    isPriorityBuilt(entity.ai)
+  );
+}
+
+/**
+ * The landings of one tick (plan 23-19, D-03), ascending id over a length
+ * snapshot:
+ *
+ * - a ship in LAND_ON_PLANET that is wholly inside the main planet
+ *   (`distance + collisionRadius < planet radius`, `ShipEntity.m:4981-4985`)
+ *   leaves through `retireShip(id, "landed")` (`landOnPlanet:`,
+ *   `:12219-12233`; its `shipLandedOnPlanet` goes to a ship that has left
+ *   and is not posted): no `shipDestroyed`, no debris, no credit. Oolite
+ *   tests it at the start of the behaviour's update, before the ship moves;
+ *   here at the end of the tick, after the move, which is the same position;
+ * - a ship with a priority-built AI that is near a stellar surface now and
+ *   was not when the tick began is sent `approachingPlanetSurface` with the
+ *   body (`checkForAegis`, `ShipEntity.m:6679-6686`). Oolite checks every
+ *   100 m travelled near a planet (every 1 km in open space, `:2318-2332`),
+ *   Wegolite every tick, so the event can come a little earlier.
+ */
+function stepLandings(
+  world: World,
+  exit: ExitFacts,
+  nearBefore: ReadonlySet<EntityId>,
+): void {
+  const { planet, sun } = exit.layout;
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    if (
+      entity.nav.behaviour === "LAND_ON_PLANET" &&
+      hasLanded(entity, planet)
+    ) {
+      retireShip(world, entity.id, "landed");
+      continue;
+    }
+    if (!isSurfaceWatcher(entity) || nearBefore.has(entity.id)) continue;
+    const body = nearSurfaceBody(entity.position, planet, sun);
+    if (body !== NO_ENTITY) {
+      postAiEvent(world, {
+        to: entity.id,
+        name: "approachingPlanetSurface",
+        a: body,
+      });
+    }
+  }
 }
 
 /** The pull-in pass of `stepDepartures`; nothing without the step's port facts. */
