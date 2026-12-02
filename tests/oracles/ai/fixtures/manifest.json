@@ -363,9 +363,12 @@
     },
     "dockEscorts": {
       "count": 1,
+      "fidelity": "E-265",
       "functions": [
         "behaviourDockWithStation"
       ],
+      "owner": "D-01 docking stand-in (plans 23-17 and 23-20)",
+      "reason": "the D-01 docking stand-in replaces escort release on docking clearance: behaviourDockWithStation's dockEscorts call is not made, and escorts keep formation until their mother is retired, then dock themselves (escortCheckMother, plan 23-20)",
       "resultUsed": false,
       "roles": [
         "trader",
@@ -375,7 +378,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "cut"
     },
     "dumpCargo": {
       "count": 1,
@@ -3192,7 +3195,9 @@
         446,
         449
       ],
+      "owner": "Phase 23.1 (pirate interceptor)",
       "place": "member",
+      "reason": "read only by configurationSetWaypoint (:4695), which only the pirate interceptor's tree reaches (deferred-23.1); the trader and escort scripts never read a waypoint generator",
       "roles": [
         "trader",
         "escort",
@@ -3201,7 +3206,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "unreached"
     },
     "hostileStation": {
       "engineCalls": [],
@@ -3512,7 +3517,9 @@
         6143,
         6163
       ],
+      "owner": "the assassin AI (not in v2.4)",
       "place": "prototype",
+      "reason": "only the witchspace-pursuit branch of responsesAddStandard installs it (:4917-4921), behind oolite_flag_witchspacePursuit, which only the assassin AI sets (oolite-assassinAI.js:48); no trader or escort sets the flag",
       "roles": [
         "trader",
         "escort",
@@ -3521,7 +3528,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "unreached"
     },
     "responseComponent_scooping_shipAchievedDesiredRange": {
       "engineCalls": [],
@@ -4222,7 +4229,9 @@
         584,
         587
       ],
+      "owner": "none (OXP interface)",
       "place": "member",
+      "reason": "no Oolite script calls it (only an expansion pack's AI could set a generator; no OXP support)",
       "roles": [
         "trader",
         "escort",
@@ -4231,7 +4240,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "port"
+      "status": "unreached"
     },
     "setWitchspaceRouteTo": {
       "engineCalls": [],
