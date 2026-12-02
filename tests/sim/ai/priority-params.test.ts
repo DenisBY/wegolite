@@ -20,6 +20,7 @@ import {
   PRIORITY_PARAM_KEYS,
   PRIORITY_PARAM_SOURCES,
   priorityAi,
+  priorityOnEvent,
 } from "../../../src/sim/ai/priority.js";
 import type { PriorityParamKey } from "../../../src/sim/ai/priority.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
@@ -27,6 +28,8 @@ import { AI_EVENT_NAMES, AI_KEYS } from "../../../src/sim/ai/types.js";
 import type {
   AiComponent,
   AiContext,
+  AiEvent,
+  AiEventName,
   ParamValue,
 } from "../../../src/sim/ai/types.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
@@ -104,11 +107,11 @@ describe("PRIORITY_PARAM_KEYS", () => {
 // The registered module
 
 describe("the priority AI module", () => {
-  it("is a registered AI key with an inert module and no onEvent", () => {
+  it("is a registered AI key whose module has its think and its onEvent entry (plan 23-05)", () => {
     expect(AI_KEYS).toEqual(["test-pilot", "flight-script", "priority"]);
     expect(AI_REGISTRY.priority).toBe(priorityAi);
     expect(typeof AI_REGISTRY.priority.think).toBe("function");
-    expect(AI_REGISTRY.priority.onEvent).toBeUndefined();
+    expect(typeof AI_REGISTRY.priority.onEvent).toBe("function");
     expect(Object.isFrozen(AI_REGISTRY.priority)).toBe(true);
   });
 });
@@ -374,5 +377,167 @@ describe("priorityAi.think is total on malformed input", () => {
     AI_REGISTRY.priority.think(strictContext(params, touched));
     expect(touched).toEqual([]);
     expect(JSON.stringify(params)).toBe(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The event entry (plan 23-05): dispatch by the active handler set
+
+/** The handler sets a dispatch test uses: two sets, each recording what it hears. */
+function recordingSets(heard: string[]) {
+  return {
+    standard: {
+      shipTargetLost: (ctx: AiContext, event: AiEvent): void => {
+        heard.push(`standard:${event.name}:${String(ctx.self)}`);
+      },
+    },
+    docking: {
+      shipAttacked: (_ctx: AiContext, event: AiEvent): void => {
+        heard.push(`docking:${event.name}`);
+      },
+    },
+  };
+}
+
+/** A forged event: any name, as a corrupt queue or a later caller might pass. */
+function forged(name: string): AiEvent {
+  return { to: 101, name: name as AiEventName };
+}
+
+describe("priorityOnEvent", () => {
+  it("calls the handler the active handler set has for the event, with the context and the event", () => {
+    const heard: string[] = [];
+    const onEvent = priorityOnEvent(recordingSets(heard));
+    const touched: string[] = [];
+
+    onEvent(strictContext({ hs: "standard" }, touched), {
+      to: 101,
+      name: "shipTargetLost",
+      b: 7,
+    });
+
+    expect(heard).toEqual(["standard:shipTargetLost:101"]);
+  });
+
+  it("calls nothing for an event the active set does not handle, even when another set does", () => {
+    const heard: string[] = [];
+    const onEvent = priorityOnEvent(recordingSets(heard));
+    const touched: string[] = [];
+
+    onEvent(strictContext({ hs: "standard" }, touched), {
+      to: 101,
+      name: "shipAttacked",
+    });
+
+    expect(heard).toEqual([]);
+    expect(touched).toEqual([]);
+  });
+
+  it.each([
+    ["no hs", {}],
+    ["an unknown hs", { hs: "trader" }],
+    ["a numeric hs", { hs: 5 }],
+    ["an array hs", { hs: ["standard"] }],
+    ["a null hs", { hs: null }],
+    ["an inherited key as hs", { hs: "toString" }],
+    ["__proto__ as hs", { hs: "__proto__" }],
+  ] as const)("changes nothing with %s", (_label, params) => {
+    const heard: string[] = [];
+    const onEvent = priorityOnEvent(recordingSets(heard));
+    const touched: string[] = [];
+    const own: Record<string, ParamValue> = { ...params };
+
+    onEvent(strictContext(own, touched), forged("shipTargetLost"));
+
+    expect(heard).toEqual([]);
+    expect(touched).toEqual([]);
+    expect(own).toEqual({ ...params });
+  });
+
+  it.each([["toString"], ["constructor"], ["__proto__"], ["hasOwnProperty"]])(
+    "changes nothing for the forged event name %s",
+    (name) => {
+      const heard: string[] = [];
+      const onEvent = priorityOnEvent(recordingSets(heard));
+      const touched: string[] = [];
+
+      expect(() => {
+        onEvent(strictContext({ hs: "standard" }, touched), forged(name));
+      }).not.toThrow();
+
+      expect(heard).toEqual([]);
+      expect(touched).toEqual([]);
+    },
+  );
+});
+
+/** Any `hs` value: the two set ids, inherited names, and anything at all. */
+const anyHs = fc.oneof(
+  fc.constantFrom("standard", "docking", "toString", "__proto__", "valueOf"),
+  fc.string(),
+  fc.anything(),
+);
+
+/** Any event name: the closed list, inherited names, and any string. */
+const anyEventName = fc.oneof(
+  fc.constantFrom(...AI_EVENT_NAMES),
+  fc.constantFrom("toString", "constructor", "__proto__", "valueOf"),
+  fc.string(),
+);
+
+describe("priorityAi.onEvent is total", () => {
+  it("never throws and touches no ShipControl, WorldView, random draw or param, for any params and event", () => {
+    const onEvent = priorityAi.onEvent;
+    expect(typeof onEvent).toBe("function");
+    fc.assert(
+      fc.property(
+        anyParams,
+        fc.option(anyHs, { nil: undefined }),
+        anyEventName,
+        (dictionary, hs, name) => {
+          const params = { ...(dictionary as Record<string, ParamValue>) };
+          if (hs === undefined) delete params["hs"];
+          else params["hs"] = hs as ParamValue;
+          const before = Object.entries(params);
+          const touched: string[] = [];
+
+          expect(() =>
+            onEvent?.(strictContext(params, touched), forged(name)),
+          ).not.toThrow();
+
+          expect(touched).toEqual([]);
+          expect(Object.entries(params)).toEqual(before);
+        },
+      ),
+    );
+  });
+
+  it("dispatches exactly when hs names a set that handles the event, for any params and event", () => {
+    fc.assert(
+      fc.property(
+        anyParams,
+        fc.option(anyHs, { nil: undefined }),
+        anyEventName,
+        (dictionary, hs, name) => {
+          const params = { ...(dictionary as Record<string, ParamValue>) };
+          if (hs === undefined) delete params["hs"];
+          else params["hs"] = hs as ParamValue;
+          const heard: string[] = [];
+          const onEvent = priorityOnEvent(recordingSets(heard));
+
+          expect(() =>
+            onEvent(strictContext(params, []), forged(name)),
+          ).not.toThrow();
+
+          const expected =
+            hs === "standard" && name === "shipTargetLost"
+              ? ["standard:shipTargetLost:101"]
+              : hs === "docking" && name === "shipAttacked"
+                ? ["docking:shipAttacked"]
+                : [];
+          expect(heard).toEqual(expected);
+        },
+      ),
+    );
   });
 });
