@@ -76,6 +76,7 @@ import {
   WEAPON_TYPE_PATTERN,
   STATION_ALERT_GREEN,
   STATION_MAX_ENERGY,
+  MAX_AI_EVENTS_PER_TICK,
 } from "./limits.js";
 import { createEntityStore } from "./store.js";
 import type { EntityStore } from "./store.js";
@@ -163,8 +164,19 @@ export interface World {
    */
   fireQueue: FireRequest[];
   /**
+   * The AI events the current tick may still dequeue or deliver inline
+   * (Phase 23 D-16, D-21): `stepWorld` resets it to `MAX_AI_EVENTS_PER_TICK`
+   * at the start of each tick, and every drain of the tick, `drainAiEventsNow`
+   * included, and every inline self-delivery draws from it. Transient like the
+   * fire queue: never hashed (`serialize.ts`) and never snapshotted
+   * (`restoreWorld` starts a fresh budget), so the hash and the snapshot of a
+   * world are the same whatever it holds.
+   */
+  aiTickBudget: number;
+  /**
    * Well-formed AI events dropped by the pass cap, the per-drain delivery
-   * budget or the queue-length cap. Hashed state; saturates at `MAX_UINT32`.
+   * budget, the per-tick budget or the queue-length cap. Hashed state;
+   * saturates at `MAX_UINT32`.
    */
   aiDropped: number;
   /**
@@ -345,6 +357,7 @@ export function createWorld(worldSeed: number): World {
     rng: createRngState(forkSeed(worldSeed, NO_ENTITY, "world")),
     aiQueue: [],
     fireQueue: [],
+    aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiDropped: 0,
     staticHealth: createStaticHealth(),
     buoys: createBuoyStates(),

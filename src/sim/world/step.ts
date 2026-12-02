@@ -44,7 +44,7 @@ import type { Entity } from "./entity.js";
 import { NO_ENTITY } from "./ids.js";
 import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
-import { MAX_UINT32 } from "./limits.js";
+import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
 import {
   sanitizeBuoyStates,
   sanitizeEntity,
@@ -66,7 +66,11 @@ import type { World } from "./world.js";
 /** The most passes one AI event drain makes; events posted in a pass arrive in the next. */
 export const MAX_AI_EVENT_PASSES = 8;
 
-/** The most events one drain dequeues, counting events skipped at delivery. */
+/**
+ * The most events one drain dequeues, counting events skipped at delivery. Every
+ * drain also draws from the tick's shared budget (`MAX_AI_EVENTS_PER_TICK`,
+ * `World.aiTickBudget`, Phase 23 D-16).
+ */
 export const MAX_AI_EVENTS_PER_DRAIN = 4096;
 
 /** A registry of AI modules keyed by `AiKey`; injectable for tests. */
@@ -102,6 +106,9 @@ export function stepWorld(
   const tick = player.tick;
   const events: SimEvent[] = [];
   repairWorldFields(world);
+  // The tick's shared AI event budget (D-16): every drain below, the per-think
+  // drains and `drainAiEventsNow` after this step draw from it.
+  world.aiTickBudget = MAX_AI_EVENTS_PER_TICK;
   // The length snapshot: spawns made during the tick land at indices >= n.
   const n = world.store.live.length;
 
@@ -152,8 +159,14 @@ export function stepWorld(
   // Think. The view is shared with the update phase and built lazily, only when
   // a steered ship or a module is about to run, so a world with no AI allocates
   // no closures per tick. Queued AI events are delivered first in first out
-  // before and after the thinks (Pitfall 7): nothing is delivered
-  // synchronously, and the queue is empty when the step returns.
+  // before and after the thinks (Pitfall 7), and the queue is empty when the
+  // step returns. After the think of a module that declares `drainAfterThink`
+  // (Phase 23 D-16), the events that think posted, from the queue length
+  // before it (the watermark) on, are delivered at once, with what their
+  // handlers post, in FIFO passes: a higher-id recipient hears them before it
+  // thinks in this tick, a lower-id one right after the sender's think. Events
+  // queued before the watermark wait for the drain after the thinks. Every
+  // drain shares the tick's budget.
   drainAiEvents(world, registry, tick, getView, events);
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
@@ -165,9 +178,13 @@ export function stepWorld(
     if (wakeDue) ai.wakeTick = 0;
     const module = aiModuleFor(registry, ai.aiKey);
     if (module === undefined) continue;
+    const watermark = world.aiQueue.length;
     invoke(world, entity, getView(), tick, events, "think", (ctx) =>
       module.think(ctx),
     );
+    if (module.drainAfterThink === true) {
+      drainAiEvents(world, registry, tick, getView, events, watermark);
+    }
   }
   drainAiEvents(world, registry, tick, getView, events);
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
@@ -352,12 +369,16 @@ function invoke(
 }
 
 /**
- * Deliver the queued events first in first out, in passes: a pass takes the
- * events queued when it starts, and events posted during it arrive in the next.
- * At most `MAX_AI_EVENT_PASSES` passes and `MAX_AI_EVENTS_PER_DRAIN` dequeued
- * events (an event skipped at delivery still spends one unit of the budget);
- * when either bound is reached every event still queued is dropped and
- * counted in `world.aiDropped`, so a fan-out handler costs bounded work.
+ * Deliver the queued events from index `from` on (0: the whole queue; a
+ * watermark: only the events posted since, D-16) first in first out, in
+ * passes: a pass takes the events queued at or after `from` when it starts,
+ * and events posted during it arrive in the next. At most
+ * `MAX_AI_EVENT_PASSES` passes, `MAX_AI_EVENTS_PER_DRAIN` dequeued events and
+ * what is left of the tick's shared budget (`world.aiTickBudget`; an event
+ * skipped at delivery still spends one unit of each); when a bound is reached
+ * every event still queued at or after `from` is dropped and counted in
+ * `world.aiDropped`, so a fan-out handler costs bounded work. Events before
+ * `from` are left in place for a later drain.
  */
 function drainAiEvents(
   world: World,
@@ -365,18 +386,24 @@ function drainAiEvents(
   tick: number,
   getView: () => WorldView,
   events: SimEvent[],
+  from = 0,
 ): void {
   let passes = 0;
   let dequeued = 0;
-  while (world.aiQueue.length > 0) {
-    if (passes >= MAX_AI_EVENT_PASSES || dequeued >= MAX_AI_EVENTS_PER_DRAIN) {
-      countAiDropped(world, world.aiQueue.length);
-      world.aiQueue.length = 0;
+  while (world.aiQueue.length > from) {
+    const budget = Math.min(
+      MAX_AI_EVENTS_PER_DRAIN - dequeued,
+      world.aiTickBudget,
+    );
+    if (passes >= MAX_AI_EVENT_PASSES || !(budget > 0)) {
+      countAiDropped(world, world.aiQueue.length - from);
+      world.aiQueue.length = from;
       return;
     }
     passes += 1;
-    const batch = world.aiQueue.splice(0, MAX_AI_EVENTS_PER_DRAIN - dequeued);
+    const batch = world.aiQueue.splice(from, budget);
     dequeued += batch.length;
+    world.aiTickBudget -= batch.length;
     for (const event of batch)
       deliverAiEvent(world, registry, tick, getView, events, event);
   }
@@ -391,7 +418,8 @@ function drainAiEvents(
  * run; the common case, because `stepWorld` already drained). Otherwise it
  * builds the view lazily exactly as `stepWorld` does, runs the same drain (same
  * pass and budget caps, same `aiDropped` accounting, same containment in
- * `invoke`) and truncates `world.fireQueue` back to its length on entry, so a
+ * `invoke`; it draws from the same tick's budget, `world.aiTickBudget`, which
+ * the `stepWorld` before it reset, Phase 23 D-16) and truncates `world.fireQueue` back to its length on entry, so a
  * `ctl.fire` request made by an `onEvent` handler during this drain is
  * discarded (fire is a think-time action; inside `resolveShots` the length on
  * entry is 0, and a later in-step caller keeps the think phase's requests).
