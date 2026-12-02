@@ -234,12 +234,16 @@ describe("the defense targets", () => {
   it("should never store more than MAX_DEFENSE_TARGETS ids, and survive a snapshot unchanged, over any history", () => {
     fc.assert(
       fc.property(
-        fc.array(defenseOperation, { minLength: 1 }),
+        // Long histories: a list has to fill before the bound is at stake.
+        fc.array(defenseOperation, { minLength: 1, size: "medium" }),
         (operations) => {
-          // Arrange
+          // Arrange: every id of the pool starts alive.
           const ai = createPriorityAi("trader", 0);
           const alive = new Set<number>();
+          for (let id = 1; id <= POOL_SIZE; id += 1) alive.add(id);
           const isLive = (id: number): boolean => alive.has(id);
+          let longest = 0;
+          let deadAfterWrite = 0;
 
           // Act
           for (const op of operations) {
@@ -260,13 +264,25 @@ describe("the defense targets", () => {
                 clearDefenseTargets(ai);
                 break;
             }
+            const stored = ai.params["def"];
+            if (op.kind === "add" || op.kind === "remove") {
+              // Every write first drops the ids no longer live (round-3 R3-M1).
+              const ids = Array.isArray(stored) ? stored : [];
+              deadAfterWrite += ids.filter(
+                (id) => typeof id !== "number" || !isLive(id),
+              ).length;
+            }
+            longest = Math.max(
+              longest,
+              Array.isArray(stored) ? stored.length : 0,
+            );
           }
 
-          // Assert
-          const stored = ai.params["def"];
-          const length = Array.isArray(stored) ? stored.length : 0;
-          expect(length).toBeLessThanOrEqual(MAX_DEFENSE_TARGETS);
-          expect(roundTrip(ai.params)["def"]).toEqual(stored);
+          // Assert: the stored list never passed the bound and never kept a
+          // dead id past a write, and the snapshot gives it back unchanged.
+          expect(longest).toBeLessThanOrEqual(MAX_DEFENSE_TARGETS);
+          expect(deadAfterWrite).toBe(0);
+          expect(roundTrip(ai.params)["def"]).toEqual(ai.params["def"]);
         },
       ),
     );
@@ -428,9 +444,10 @@ function expectInBounds(value: ParamValue): void {
     expect(Math.abs(value)).toBeLessThanOrEqual(MAX_ENTITY_MAGNITUDE);
   } else if (typeof value === "string") {
     expect(value.length).toBeLessThanOrEqual(MAX_SNAPSHOT_STRING_LENGTH);
-  } else if (Array.isArray(value)) {
-    expect(value.length).toBeLessThanOrEqual(MAX_SNAPSHOT_PARAM_LENGTH);
-    for (const item of value) expectInBounds(item);
+  } else if (value !== null && typeof value === "object") {
+    const items: readonly (number | string)[] = value;
+    expect(items.length).toBeLessThanOrEqual(MAX_SNAPSHOT_PARAM_LENGTH);
+    for (const item of items) expectInBounds(item);
   }
 }
 
@@ -438,16 +455,32 @@ type DefenseOperation =
   | { readonly kind: "spawn" | "die" | "add" | "remove"; readonly id: number }
   | { readonly kind: "clear" };
 
-/** Ids from a small pool, so lists fill and ids are reused (MAX_ENTITIES allows it). */
-const poolId = fc.integer({ min: 1, max: 60 });
+/**
+ * Ids from a pool a little larger than the bound, so lists fill, ships die
+ * while listed and ids are reused (as `MAX_ENTITIES` allows).
+ */
+const POOL_SIZE = 32;
+const poolId = fc.integer({ min: 1, max: POOL_SIZE });
 
+/** Adds weighted up so a history reaches a full list. */
 const defenseOperation: fc.Arbitrary<DefenseOperation> = fc.oneof(
-  fc.record({ kind: fc.constant("spawn" as const), id: poolId }),
-  fc.record({ kind: fc.constant("die" as const), id: poolId }),
-  fc.record({ kind: fc.constant("add" as const), id: poolId }),
-  fc.record({ kind: fc.constant("add" as const), id: poolId }),
-  fc.record({ kind: fc.constant("remove" as const), id: poolId }),
-  fc.record({ kind: fc.constant("clear" as const) }),
+  {
+    arbitrary: fc.record({ kind: fc.constant("add" as const), id: poolId }),
+    weight: 8,
+  },
+  {
+    arbitrary: fc.record({ kind: fc.constant("die" as const), id: poolId }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({ kind: fc.constant("spawn" as const), id: poolId }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({ kind: fc.constant("remove" as const), id: poolId }),
+    weight: 1,
+  },
+  { arbitrary: fc.record({ kind: fc.constant("clear" as const) }), weight: 1 },
 );
 
 /** A param value of any shape: malformed leaves, oversized arrays and strings. */

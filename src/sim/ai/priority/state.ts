@@ -61,11 +61,32 @@
  * erase it. Read through the accessors where a value is used and write at
  * once. `readState` and `writeState` serve the start and the round trip only.
  *
+ * ## The liveness rule of `def`
+ *
+ * `def` may hold ids that are no longer live, as Oolite's `_defenseTargets` is
+ * a weak set that drops dead references when it is counted or tested
+ * (`OOWeakSet.m:129-138`, `:214-235`) and that the JS getter validates
+ * (`OOJSShip.m:708-710`). Every `def` reader and writer takes a liveness check
+ * from its caller, and it is one rule, the one `WorldView.isValid` states
+ * (`src/sim/world/view.ts:96`: true exactly when `body(id)` is defined). AI
+ * code passes it as the closure `(id) => ctx.view.isValid(id)`, never as the
+ * bare method (`isValid` is a method of the interface, so
+ * `@typescript-eslint/unbound-method` rejects it); world code passes a closure
+ * over its view or, without a view, a function with that same definition
+ * (plans 23-06, 23-11 and 23-35). Readers filter through it and
+ * `addDefenseTarget` counts live ids only against `MAX_DEFENSE_TARGETS`; every
+ * write first drops the ids it rejects (round-3 R3-M1, `addDefenseTarget:`
+ * counts before it adds, `ShipEntity.m:9669-9672`), so the stored array never
+ * holds more than 24 ids, never reaches the sanitiser's 64-element truncation
+ * (`src/sim/world/sanitize.ts:309-311`), and a snapshot round trip never
+ * changes it.
+ *
  * This module recognises a priority component by its own keys, never by the AI
  * key: `isPriorityBuilt` and `isStarted`, each defined once here.
  */
 
 import type { Vec3 } from "../../math.js";
+import type { EntityId } from "../../world/ids.js";
 import type { AiComponent, ParamValue } from "../types.js";
 
 /**
@@ -626,7 +647,284 @@ export function writeEntry(
   setTupleEntries(ai, slot.key, [[slot.index, value]]);
 }
 
-// <accessors: plan 23-08 Task 2>
+const GENERIC = "generic";
+
+// ---------------------------------------------------------------------------
+// Engine-side accessors (any priority-built component, started or not)
+
+/** `_primaryAggressor` (ShipEntityAI.m), the last ship to attack; 0 for none. */
+export function primaryAggressor(ai: AiComponent): EntityId {
+  return readEntry(ai, "primaryAggressor");
+}
+export function setPrimaryAggressor(ai: AiComponent, id: EntityId): void {
+  writeEntry(ai, "primaryAggressor", id);
+}
+
+/** `_foundTarget` (ShipEntityAI.m), the target a scan found; 0 for none. */
+export function foundTarget(ai: AiComponent): EntityId {
+  return readEntry(ai, "foundTarget");
+}
+export function setFoundTarget(ai: AiComponent, id: EntityId): void {
+  writeEntry(ai, "foundTarget", id);
+}
+
+/** `messageTime` (ShipEntityAI.m): the comms message expiry as a tick, 0 for none. */
+export function messageExpiryTick(ai: AiComponent): number {
+  return readEntry(ai, "messageExpiryTick");
+}
+export function setMessageExpiryTick(ai: AiComponent, tick: number): void {
+  writeEntry(ai, "messageExpiryTick", tick);
+}
+
+/**
+ * The launch end (`launch_time + launch_delay`, DockEntity.m:847) as a tick,
+ * 0 for none; written before the start by plan 23-18.
+ */
+export function launchEndTick(ai: AiComponent): number {
+  return readEntry(ai, "launchEndTick");
+}
+export function setLaunchEndTick(ai: AiComponent, tick: number): void {
+  writeEntry(ai, "launchEndTick", tick);
+}
+
+/**
+ * The expiry tick of the wormhole `addTarget:whole` made the primary target
+ * (`_primaryTarget`, ShipEntityAI.m:615-626, :1428-1435; round-3 R3-M4), 0 for
+ * none: plan 23-19 writes it before `wormholeSuggested`, plan 23-35's target
+ * clear reads it.
+ */
+export function wormholeTargetUntil(ai: AiComponent): number {
+  return readEntry(ai, "wormholeTargetUntil");
+}
+export function setWormholeTargetUntil(ai: AiComponent, tick: number): void {
+  writeEntry(ai, "wormholeTargetUntil", tick);
+}
+
+/** `_maxEscortCount` (ShipEntity.m:1644-1678; the AI reads ship.maxEscorts, :2392). */
+export function maxEscorts(ai: AiComponent): number {
+  return readEntry(ai, "maxEscorts");
+}
+export function setMaxEscorts(ai: AiComponent, count: number): void {
+  writeEntry(ai, "maxEscorts", count);
+}
+
+/** The stand-in's current docking instruction (plan 23-17, D-01). */
+export interface DockInstruction {
+  readonly stage: number;
+  readonly matchRotation: number;
+  readonly speed: number;
+  readonly range: number;
+}
+
+/** The docking instruction the station gave, null when there is none (stage 0). */
+export function dockInstruction(ai: AiComponent): DockInstruction | null {
+  const stage = readEntry(ai, "dockStage");
+  if (stage === 0) return null;
+  return {
+    stage,
+    matchRotation: readEntry(ai, "dockMatchRotation"),
+    speed: readEntry(ai, "dockSpeed"),
+    range: readEntry(ai, "dockRange"),
+  };
+}
+
+/**
+ * Write the docking instruction in one step (null clears it), leaving the
+ * docking station entry as it was; refused whole when a value is outside the
+ * params domain.
+ */
+export function setDockInstruction(
+  ai: AiComponent,
+  instruction: DockInstruction | null,
+): void {
+  if (!isPriorityBuilt(ai)) return;
+  const values =
+    instruction === null
+      ? [0, 0, 0, 0]
+      : [
+          instruction.stage,
+          instruction.matchRotation,
+          instruction.speed,
+          instruction.range,
+        ];
+  if (!values.every(isParamNumber)) return;
+  setTupleEntries(
+    ai,
+    "dock",
+    values.map((value, i) => [i + 1, value] as const),
+  );
+}
+
+/** A liveness check: the rule of `WorldView.isValid` (see the module header). */
+export type IsLive = (id: EntityId) => boolean;
+
+function storedDefenseTargets(ai: AiComponent): readonly number[] {
+  return readSlot(ai.params, "def") ?? [];
+}
+
+/** The live defense targets (`_defenseTargets` read through the weak set, OOJSShip.m:708-710). */
+export function defenseTargets(
+  ai: AiComponent,
+  isLive: IsLive,
+): readonly EntityId[] {
+  if (!isPriorityBuilt(ai)) return [];
+  return storedDefenseTargets(ai).filter((id) => isLive(id));
+}
+
+/** `isDefenseTarget:` (ShipEntity.m): true when `id` is a live defense target. */
+export function isDefenseTarget(
+  ai: AiComponent,
+  id: EntityId,
+  isLive: IsLive,
+): boolean {
+  return defenseTargets(ai, isLive).includes(id);
+}
+
+/** Store the live ids only: the weak set's compaction on every count (OOWeakSet.m:129-138). */
+function compactDefenseTargets(
+  ai: AiComponent,
+  isLive: IsLive,
+): readonly EntityId[] {
+  const live = storedDefenseTargets(ai).filter(
+    (id) => validEntry("id", id) && isLive(id),
+  );
+  if (live.length === 0) Reflect.deleteProperty(ai.params, "def");
+  else ai.params["def"] = [...live];
+  return live;
+}
+
+/**
+ * `addDefenseTarget:` (ShipEntity.m:9669-9683): drop the stored ids `isLive`
+ * rejects, then add `id` unless `MAX_DEFENSE_TARGETS` live ids are stored, `id`
+ * is already there, or `id` is not a live entity. True when it was added.
+ */
+export function addDefenseTarget(
+  ai: AiComponent,
+  id: EntityId,
+  isLive: IsLive,
+): boolean {
+  if (!isPriorityBuilt(ai)) return false;
+  const live = compactDefenseTargets(ai, isLive);
+  if (live.length >= MAX_DEFENSE_TARGETS) return false;
+  if (!validEntry("id", id) || id === 0 || live.includes(id) || !isLive(id)) {
+    return false;
+  }
+  ai.params["def"] = [...live, id];
+  return true;
+}
+
+/** `removeDefenseTarget:` (ShipEntity.m): drop the stored ids `isLive` rejects, then `id`. */
+export function removeDefenseTarget(
+  ai: AiComponent,
+  id: EntityId,
+  isLive: IsLive,
+): void {
+  if (!isPriorityBuilt(ai)) return;
+  const live = compactDefenseTargets(ai, isLive);
+  if (!live.includes(id)) return;
+  const rest = live.filter((other) => other !== id);
+  if (rest.length === 0) Reflect.deleteProperty(ai.params, "def");
+  else ai.params["def"] = rest;
+}
+
+/** `removeAllDefenseTargets` (ShipEntity.m): an empty list. */
+export function clearDefenseTargets(ai: AiComponent): void {
+  if (!isPriorityBuilt(ai)) return;
+  Reflect.deleteProperty(ai.params, "def");
+}
+
+// ---------------------------------------------------------------------------
+// Script-side and shared accessors (a started component only)
+
+/** `lastCommSent` (:58, :393), a tick, 0 for never. */
+export function lastCommSent(ai: AiComponent): number {
+  return readEntry(ai, "lastCommSent");
+}
+export function setLastCommSent(ai: AiComponent, tick: number): void {
+  writeEntry(ai, "lastCommSent", tick);
+}
+
+/** `lastCommHeard` (:59, `noteCommsHeard` :454), a tick, 0 for never. */
+export function lastCommHeard(ai: AiComponent): number {
+  return readEntry(ai, "lastCommHeard");
+}
+export function setLastCommHeard(ai: AiComponent, tick: number): void {
+  writeEntry(ai, "lastCommHeard", tick);
+}
+
+/**
+ * Whether `this.playerRole` holds the assessed role (round-2 R2-M6): false
+ * after the constructor, whose `this.playerRole = this.playerRoleAssessment()`
+ * (`:63`) stores the function's undefined return; true once
+ * `playerRoleAssessment` ran outside it (`:1316-1322`). The role is `prole`.
+ */
+export function playerRoleKnown(ai: AiComponent): boolean {
+  return readEntry(ai, "playerRoleKnown") === 1;
+}
+export function setPlayerRoleKnown(ai: AiComponent, known: boolean): void {
+  writeEntry(ai, "playerRoleKnown", known ? 1 : 0);
+}
+
+/** The fields of `cd` (D-23; plan 23-06 refuses `cargodemandpaid` and `cargoDropped` cross-ship). */
+export type CargoDemandField =
+  | "cargodemand"
+  | "cargodemanded"
+  | "cargodemandmet"
+  | "cargodemandpaid"
+  | "cargoDropped";
+
+/** One `cd` field, -1 unset. */
+export function cargoDemand(ai: AiComponent, field: CargoDemandField): number {
+  return readEntry(ai, field);
+}
+export function setCargoDemand(
+  ai: AiComponent,
+  field: CargoDemandField,
+  value: number,
+): void {
+  writeEntry(ai, field, value);
+}
+
+/** `oolite_intership.oolite_player_role` (:1182-1201), null when undecided. */
+export function playerRole(ai: AiComponent): string | null {
+  return isStarted(ai) ? readSlot(ai.params, "prole") : null;
+}
+export function setPlayerRole(ai: AiComponent, role: string | null): void {
+  if (!isStarted(ai)) return;
+  writeSlot(ai.params, "prole", role);
+}
+
+function commsPair(ai: AiComponent): readonly string[] {
+  return (
+    (isStarted(ai) ? readSlot(ai.params, "crp") : null) ?? [GENERIC, GENERIC]
+  );
+}
+
+function setCommsPair(ai: AiComponent, index: 0 | 1, value: string): void {
+  if (!isStarted(ai) || !isParamString(value)) return;
+  const next = [...commsPair(ai)];
+  next[index] = value;
+  ai.params["crp"] = next;
+}
+
+/** `commsRole` (:60, `communicationsRole` :410), "generic" by default. */
+export function commsRole(ai: AiComponent): string {
+  return commsPair(ai)[0] ?? GENERIC;
+}
+export function setCommsRole(ai: AiComponent, role: string): void {
+  setCommsPair(ai, 0, role);
+}
+
+/** `commsPersonality` (:61, `communicationsPersonality` :404), "generic" by default. */
+export function commsPersonality(ai: AiComponent): string {
+  return commsPair(ai)[1] ?? GENERIC;
+}
+export function setCommsPersonality(
+  ai: AiComponent,
+  personality: string,
+): void {
+  setCommsPair(ai, 1, personality);
+}
 
 // ---------------------------------------------------------------------------
 // The caches (script-side, written by the engine)
@@ -809,8 +1107,6 @@ export function setDockingClearPos(ai: AiComponent, position: Vec3): void {
 
 // ---------------------------------------------------------------------------
 // The constructor's state
-
-const GENERIC = "generic";
 
 /** The mixed tuples: script entries reset by the start, engine entries kept. */
 const MIXED_KEYS = Object.freeze(["dock", "refs", "gp"] as const);
