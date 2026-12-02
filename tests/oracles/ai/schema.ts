@@ -145,6 +145,15 @@ export const CargoSchema = z
 export const EngineAnswersSchema = z
   .object({
     offerToEscort: z.boolean().optional(),
+    /**
+     * `ship.threatAssessment(full)` (`OOJSShip.m:3797-3916`): the engine's
+     * figure from the ship's speed, energy, missiles, turrets, lasers and
+     * equipment, given per ship for `full` true and false.
+     */
+    threatAssessment: z
+      .object({ full: z.number(), quick: z.number() })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -288,8 +297,16 @@ export const WorldFactsSchema = z
       .object({
         roleWeights: z.array(z.literal("player-unknown")).length(8),
         score: z.number().int().nonnegative(),
+        /** The player's ship among `ships` (`isPlayer`), when it is in space. */
+        ship: ShipId.optional(),
       })
       .strict(),
+    /**
+     * The `role-categories.plist` categories the scenario's scripts ask
+     * `Ship.roleIsInCategory` about (copied from the pinned file); a
+     * category not listed is unmodelled.
+     */
+    roleCategories: z.record(z.string(), z.array(z.string())).optional(),
   })
   .strict();
 export type WorldFacts = z.infer<typeof WorldFactsSchema>;
@@ -317,6 +334,19 @@ export const InjectionOpSchema = z.discriminatedUnion("kind", [
       kind: z.literal("event"),
       name: z.string().regex(/^[A-Za-z]+$/),
       args: z.array(AiValueSchema),
+    })
+    .strict(),
+  /**
+   * A write into the ship's `oolite_intership` by another ship's AI (`by`),
+   * such as a pirate's cargo demand (`oolite-priorityai.js:3680-3690`),
+   * whose AI the scenario does not run.
+   */
+  z
+    .object({
+      kind: z.literal("intership"),
+      by: ShipId,
+      key: z.string().regex(/^[A-Za-z_]+$/),
+      value: AiValueSchema,
     })
     .strict(),
 ]);

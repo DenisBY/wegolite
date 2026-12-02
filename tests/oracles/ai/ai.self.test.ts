@@ -313,6 +313,197 @@ describe("trader route decisions (plan 23-07, D-15)", () => {
   });
 });
 
+/** Swap ship ids `a` and `b` everywhere a value names a ship. */
+function swapIds(value: unknown, a: number, b: number, key = ""): unknown {
+  const swap = (n: unknown): unknown => (n === a ? b : n === b ? a : n);
+  if (Array.isArray(value)) {
+    const ids = ["defenseTargets", "escorts", "ships"].includes(key);
+    return value.map((item: unknown) =>
+      ids && typeof item === "number" ? swap(item) : swapIds(item, a, b),
+    );
+  }
+  if (typeof value === "string") {
+    return value === `#${String(a)}`
+      ? `#${String(b)}`
+      : value === `#${String(b)}`
+        ? `#${String(a)}`
+        : value;
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [
+        k,
+        ["id", "ship", "target", "aggressor", "leader"].includes(k)
+          ? swap(v)
+          : swapIds(v, a, b, k),
+      ]),
+    );
+  }
+  return value;
+}
+
+function byShip<T extends { ship: number }>(items: readonly T[]): T[] {
+  return [...items].sort((x, y) => x.ship - y.ship);
+}
+
+describe("combat, help and comms (plan 23-07, D-16, D-21, D-22)", () => {
+  it("self-delivered help: the lone requester and the grouped requester get their own helpRequestReceived", () => {
+    for (const id of ["group/help-self", "group/help-member-self"]) {
+      const self = entries(fixture(id), "event").filter(
+        (e) => e.name === "helpRequestReceived" && e.from === e.to,
+      );
+      expect(self.length).toBeGreaterThan(0);
+    }
+    // The grouped requester (#2) is reached at its enumeration position.
+    const fanOut = entries(fixture("group/help-member-self"), "event").filter(
+      (e) => e.name === "helpRequestReceived" && e.from === 2,
+    );
+    expect(fanOut.map((e) => e.to)).toEqual([1, 2, 3]);
+  });
+
+  it("the same-tick pair differs only in id order and delivers help nested in the requester's think", () => {
+    const low = fixture("group/help-same-tick-low-first");
+    const high = fixture("group/help-same-tick-high-first");
+    const swapped = swapIds(
+      {
+        facts: low.facts,
+        changes: low.changes,
+        injections: low.injections,
+        draws: low.draws,
+      },
+      1,
+      2,
+    ) as Pick<AiFixture, "facts" | "changes" | "injections" | "draws">;
+    expect({
+      ...swapped,
+      facts: {
+        ...swapped.facts,
+        ships: [...swapped.facts.ships].sort((x, y) => x.id - y.id),
+      },
+      injections: byShip(swapped.injections),
+      draws: byShip(swapped.draws),
+    }).toEqual({
+      facts: high.facts,
+      changes: high.changes,
+      injections: byShip(high.injections),
+      draws: byShip(high.draws),
+    });
+    for (const f of [low, high]) {
+      const help = entries(f, "event").filter(
+        (e) => e.name === "helpRequestReceived",
+      );
+      expect(help.length).toBe(2);
+      expect(help.every((e) => e.depth >= 1)).toBe(true);
+      const wakes = entries(f, "wake").filter((w) => w.tick === 321);
+      expect(wakes.map((w) => w.ship)).toEqual([1, 2]);
+    }
+  });
+
+  it("noteDistraction posts shipAttackerDistracted to the old target before the switch", () => {
+    const f = fixture("group/attacker-distracted");
+    const distracted = entries(f, "event").filter(
+      (e) => e.name === "shipAttackerDistracted",
+    );
+    expect(distracted.map((e) => [e.from, e.to, e.args])).toEqual([
+      [1, 2, [{ ref: "#3" }]],
+    ]);
+  });
+
+  it("repelling succeeded: the trader's own shipTargetLost first, then each escort's, and none at :3530", () => {
+    const f = fixture("trader/repels-attacker");
+    const leader = f.facts.ships.find((s) => s.id === 1);
+    expect(leader?.escorts).toEqual([2, 3]);
+    expect(leader?.group).toBeNull();
+    const walk = entries(f, "walk").find(
+      (w) => w.ship === 1 && w.behaviour === "behaviourRepelCurrentTarget",
+    );
+    const lost = entries(f, "event").filter(
+      (e) => e.name === "shipTargetLost" && e.from === 1,
+    );
+    expect(walk).toBeDefined();
+    expect(lost.map((e) => [e.to, e.args])).toEqual([
+      [1, [{ ref: "#4" }]],
+      [2, [{ ref: "#4" }]],
+      [3, [{ ref: "#4" }]],
+    ]);
+    expect(
+      entries(f, "event").filter(
+        (e) => e.name === "shipTargetLost" && e.to === 1 && e.from === 1,
+      ).length,
+    ).toBe(1);
+  });
+
+  it("an attack on a docking trader clears the station target inside the response (R2-H3)", () => {
+    const f = fixture("trader/attacked-while-docking");
+    expect(f.facts.ships.find((s) => s.id === 2)?.target).toBe(1);
+    const attackAt = f.trace.findIndex(
+      (e) => e.type === "event" && e.name === "shipBeingAttacked",
+    );
+    const attack = f.trace[attackAt];
+    const lost = f.trace
+      .slice(attackAt)
+      .find((e) => e.type === "event" && e.name === "shipTargetLost");
+    expect(attack?.type === "event" ? attack.depth : -1).toBe(0);
+    expect(
+      lost?.type === "event" ? [lost.from, lost.to, lost.args] : [],
+    ).toEqual([1, 1, [{ ref: "#100" }]]);
+    expect(lost?.type === "event" ? lost.depth : 0).toBeGreaterThan(0);
+    const response = entries(f, "eval").find(
+      (e) => e.fn === "responseComponent_standard_shipBeingAttacked",
+    );
+    expect(response?.draws).toEqual([]);
+  });
+
+  it("the distress call draws its messageTime gate at ShipEntityAI.m:693 and reaches the scanned trader", () => {
+    const f = fixture("group/distress");
+    expect(entries(f, "engineDraw").map((d) => d.site)).toEqual([
+      "src/Core/Entities/ShipEntityAI.m:693",
+    ]);
+    expect(
+      entries(f, "event")
+        .filter((e) => e.name === "distressMessageReceived")
+        .map((e) => [e.from, e.to]),
+    ).toEqual([[1, 2]]);
+  });
+
+  it("the comms windows let through priority 3, 2, 3, then 4 after 60 s of silence", () => {
+    const sent = entries(fixture("trader/comms-windows"), "comms").filter(
+      (c) => c.sent,
+    );
+    expect(sent.map((c) => c.priority)).toEqual([3, 2, 3, 4]);
+  });
+
+  it("paying off pirates dumps the demanded cargo and broadcasts the acceptance", () => {
+    const f = fixture("trader/pays-off-pirates");
+    expect(
+      entries(f, "call")
+        .filter((c) => c.member === "dumpCargo")
+        .map((c) => c.args),
+    ).toEqual([[2]]);
+    expect(
+      entries(f, "comms").find((c) => c.key === "oolite_agreeingToDumpCargo")
+        ?.sent,
+    ).toBe(true);
+  });
+
+  it("the player term enters the odds before the first shipInRoleCategory(player) and not after (R2-M6)", () => {
+    const f = fixture("core/player-threat");
+    expect(f.facts.player.score).toBeGreaterThan(0);
+    const odds = entries(f, "eval").filter(
+      (e) => e.fn === "conditionThreatOdds",
+    );
+    expect(odds.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = odds;
+    const written = (e: typeof first): unknown =>
+      e?.params.find((p) => p.key === "threat_odds")?.value;
+    expect(first?.entry.playerRole).toBeUndefined();
+    expect(second?.entry.playerRole).toBe("player-unknown");
+    // us / (them + the player term) against us / them.
+    expect(written(first)).toBeCloseTo(4.1 / (2.6 + 64 ** 0.33 / 10), 12);
+    expect(written(second)).toBeCloseTo(4.1 / 2.6, 12);
+  });
+});
+
 describe("core/walker", () => {
   it("walks the synthetic list to [2, t, 1] on every wake", () => {
     const walks = entries(fixture("core/walker"), "walk");

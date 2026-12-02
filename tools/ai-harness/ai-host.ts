@@ -198,6 +198,11 @@ const OBJECT_MEMBERS = new Set([
   "then",
 ]);
 
+/** What an NPC's `ship.script` holds for the AI: no event handler. */
+const DEFAULT_SHIP_SCRIPT: Readonly<Record<string, unknown>> = Object.freeze({
+  name: "oolite-default-ship-script",
+});
+
 const EVAL_PREFIXES: readonly (readonly [string, EvalKind])[] = [
   ["condition", "condition"],
   ["configuration", "configuration"],
@@ -282,6 +287,14 @@ export interface AiHost {
   wakeIfDue(id: number): void;
   /** Run `perform` as an injected script call into ship `id`. */
   inject(id: number, op: InjectionOp, perform: () => void): void;
+  /** Record `op` and write `value` into ship `id`'s `oolite_intership` as ship `by`. */
+  writeIntership(
+    id: number,
+    op: InjectionOp,
+    by: number,
+    key: string,
+    value: unknown,
+  ): void;
   /** `doScriptEvent`: run `to`'s handler `name` synchronously if it exists. */
   deliver(
     from: number | "engine",
@@ -518,10 +531,16 @@ export function createAiHost(input: AiHostInput): AiHost {
       return;
     }
     state.target = target;
-    deliverTo(state.id, state, "shipTargetAcquired", [target.proxy]);
+    deliverTo(current()?.id ?? state.id, state, "shipTargetAcquired", [
+      target.proxy,
+    ]);
   }
 
-  /** `noteLostTarget` (`ShipEntity.m:8774-8797`). */
+  /**
+   * `noteLostTarget` (`ShipEntity.m:8774-8797`). The event is recorded as
+   * sent by the ship whose script cleared the target (the ship itself, or a
+   * leader standing its escorts down).
+   */
   function noteLostTarget(state: EntityState): void {
     const target = primaryTarget(state);
     let argument: EntityState | null = null;
@@ -537,7 +556,9 @@ export function createAiHost(input: AiHostInput): AiHost {
       }
       state.target = null;
     }
-    deliverTo(state.id, state, "shipTargetLost", [argument?.proxy ?? null]);
+    deliverTo(current()?.id ?? state.id, state, "shipTargetLost", [
+      argument?.proxy ?? null,
+    ]);
   }
 
   /** The script-side `ship.target = value` (`OOJSShip.m:1383-1389`). */
@@ -1064,12 +1085,72 @@ export function createAiHost(input: AiHostInput): AiHost {
     return true;
   }
 
-  /** The ships that receive a broadcast (`broadcastMessage:`, `ShipEntity.m:12373-12397`). */
+  function isPlayerShip(state: EntityState): boolean {
+    return facts.player.ship !== undefined && state.id === facts.player.ship;
+  }
+
+  /**
+   * The ships that receive a broadcast (`broadcastMessage:`,
+   * `ShipEntity.m:12373-12397`). A player within range would set the
+   * sender's `messageTime`, which the stub does not hold, so that is refused.
+   */
   function broadcastComms(state: EntityState, message: unknown): void {
     state.commsSent += 1;
     for (const ship of scan(state, false)) {
+      if (isPlayerShip(ship)) {
+        miss("comms broadcast in range of the player (messageTime)");
+        continue;
+      }
       deliverTo(state.id, ship, "commsMessageReceived", [message, state.proxy]);
     }
+  }
+
+  /**
+   * `broadcastDistressMessageWithDumping:NO` (`ShipEntityAI.m:681-743`, the
+   * JS call's form, `OOJSShip.m:3657-3663`): the unpowered scan, the found
+   * target cleared, no primary aggressor ends it, then the `messageTime >
+   * 2 * randf()` gate (`:693`, an engine draw; `messageTime` is 0 because no
+   * player is ever in comms range here), then `distressMessageReceived` to
+   * every scanned ship when the sender is clean (bounty 0; every NPC here
+   * has a crew).
+   */
+  function broadcastDistress(state: EntityState): void {
+    const scanned = scan(state, true);
+    state.foundTarget = null;
+    const aggressor = state.aggressor;
+    if (aggressor === null) {
+      return;
+    }
+    const messageTime = 0;
+    if (
+      messageTime >
+      2 * engineDraw(state, "src/Core/Entities/ShipEntityAI.m:693")
+    ) {
+      return;
+    }
+    for (const ship of scanned) {
+      if (isPlayerShip(ship)) {
+        miss("distress call in range of the player");
+        continue;
+      }
+      if ((state.ship?.bounty ?? 0) === 0) {
+        deliverTo(state.id, ship, "distressMessageReceived", [
+          aggressor.proxy,
+          state.proxy,
+        ]);
+      }
+    }
+  }
+
+  /** `Ship.roleIsInCategory` (`OOJSShip.m:3956`) over the facts' categories. */
+  function roleIsInCategory(role: unknown, category: unknown): unknown {
+    const members = facts.roleCategories?.[String(category)];
+    if (members === undefined) {
+      return miss(
+        `Ship.roleIsInCategory(${String(category)}) (no category fact)`,
+      );
+    }
+    return members.includes(String(role));
   }
 
   function shipMethods(state: EntityState): Record<string, Fn> {
@@ -1125,6 +1206,19 @@ export function createAiHost(input: AiHostInput): AiHost {
       offerToEscort: () =>
         facts.engine.offerToEscort ??
         miss("ship.offerToEscort (no engine answer)"),
+      broadcastDistressMessage: () => {
+        broadcastDistress(state);
+      },
+      threatAssessment: (full) => {
+        const answer = facts.engine.threatAssessment;
+        if (answer === undefined) {
+          return miss("ship.threatAssessment (no engine answer)");
+        }
+        return full ? answer.full : answer.quick;
+      },
+      // Pods are not released until Phase 24 (the release is a recorded
+      // cut); the call itself is recorded.
+      dumpCargo: () => undefined,
     };
   }
 
@@ -1136,13 +1230,22 @@ export function createAiHost(input: AiHostInput): AiHost {
     switch (key) {
       case "isShip":
         return true;
+      case "isPlayer":
+        return isPlayerShip(state);
+      // No ship in these scenarios carries a cloaking device (`isCloaked`).
       case "isStation":
       case "isPlanet":
       case "isSun":
-      case "isPlayer":
       case "isWormhole":
       case "isDerelict":
+      case "isCloaked":
         return false;
+      // NPCs run `oolite-default-ship-script.js`, which defines no AI
+      // event handler; the player's ship script is not modelled.
+      case "script":
+        return isPlayerShip(state)
+          ? miss("player.ship.script")
+          : DEFAULT_SHIP_SCRIPT;
       case "isValid":
         return f.status !== "STATUS_DEAD";
       case "isInSpace":
@@ -1377,7 +1480,31 @@ export function createAiHost(input: AiHostInput): AiHost {
         if (key === "oolite_intership" && owner.intership !== null) {
           return owner.intership;
         }
-        return Reflect.get(target, key) as unknown;
+        const value = Reflect.get(target, key) as unknown;
+        const caller = current();
+        if (
+          typeof key === "string" &&
+          isFn(value) &&
+          caller !== null &&
+          caller !== owner
+        ) {
+          // Another ship's script calls this ship's handler directly (as
+          // `noteDistraction` does, `oolite-priorityai.js:1062-1074`): the
+          // call runs synchronously inside the caller, as an event to the
+          // owner with its nesting depth.
+          return (...args: unknown[]): unknown => {
+            trace.push({
+              type: "event",
+              from: caller.id,
+              to: owner.id,
+              name: key,
+              args: args.map((arg) => describe(arg)),
+              depth: stack.length,
+            });
+            return withShip(owner.id, () => Reflect.apply(value, target, args));
+          };
+        }
+        return value;
       },
       set(target, key, value: unknown): boolean {
         if (key === "oolite_intership" && isRecord(value)) {
@@ -1863,6 +1990,9 @@ export function createAiHost(input: AiHostInput): AiHost {
   const player = readOnly("player", {
     roleWeights: facts.player.roleWeights,
     score: facts.player.score,
+    ...(facts.player.ship === undefined
+      ? {}
+      : { ship: entityById(facts.player.ship).proxy }),
   });
 
   class AiVector3D extends StubVector3D {
@@ -1879,9 +2009,7 @@ export function createAiHost(input: AiHostInput): AiHost {
     player,
     galaxyNumber: 0,
     Vector3D: AiVector3D,
-    Ship: readOnly("Ship", {
-      roleIsInCategory: unmodelled("Ship.roleIsInCategory"),
-    }),
+    Ship: readOnly("Ship", { roleIsInCategory }),
     System: readOnly("System", { infoForSystem }),
     Timer: unmodelled("Timer"),
     // The stub does not expand: the template itself is the message, so a
@@ -2206,6 +2334,17 @@ export function createAiHost(input: AiHostInput): AiHost {
       entityById(id);
       trace.push({ type: "inject", ship: id, tick, op });
       withShip(id, perform);
+    },
+    writeIntership(id, op, by, key, value): void {
+      const shared = entityById(id).intership;
+      entityById(by);
+      if (shared === null) {
+        throw new Error(`ship #${String(id)} has no oolite_intership yet`);
+      }
+      trace.push({ type: "inject", ship: id, tick, op });
+      withShip(by, () => {
+        shared[key] = value;
+      });
     },
     deliver(from, to, name, args): void {
       deliverTo(from, entityById(to), name, args);

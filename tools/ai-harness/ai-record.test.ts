@@ -433,9 +433,44 @@ describe("ai-host: scanner, witchspace exit (plan 23-07)", () => {
   });
 });
 
+describe("ai-host: cross-ship handler call (plan 23-07, D-22)", () => {
+  it("another ship's direct call of a handler runs inside the caller as a nested event", () => {
+    const host = hostOf([ship(1), ship(2)]);
+    const seen: unknown[] = [];
+    host.bind(2, {
+      global: {
+        shipAttackerDistracted: (whom: unknown): void => {
+          seen.push(whom);
+        },
+      },
+      start: () => undefined,
+      wake: () => undefined,
+      invoke: () => undefined,
+    });
+    const script = host.entity(2).AIScript as Record<string, unknown>;
+    host.withShip(1, () => {
+      const handler = script.shipAttackerDistracted as (w: unknown) => void;
+      handler(host.entity(1));
+    });
+    expect(seen).toEqual([host.entity(1)]);
+    expect(host.trace.filter((e) => e.type === "event")).toEqual([
+      {
+        type: "event",
+        from: 1,
+        to: 2,
+        name: "shipAttackerDistracted",
+        args: [{ ref: "#1" }],
+        depth: 1,
+      },
+    ]);
+  });
+});
+
 describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {
   it("every scenario has a committed fixture and nothing else is committed", () => {
-    expect(committedFixtureIds()).toEqual(AI_SCENARIOS.map((s) => s.id).sort());
+    expect(committedFixtureIds().sort()).toEqual(
+      AI_SCENARIOS.map((s) => s.id).sort(),
+    );
   });
 
   it.each(AI_SCENARIOS.map((s) => s.id))("%s reruns byte for byte", (id) => {
