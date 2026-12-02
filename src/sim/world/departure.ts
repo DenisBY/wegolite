@@ -33,6 +33,13 @@
  *   ship's initialisation think, then `shipLaunchedFromStation`
  *   (`ShipEntity.m:2355-2363`). The launch end lives in the engine side of
  *   the AI's `timers` param (`launchEndTick`), so no new entity field.
+ * - `exitSystemFor` (plan 23-19, D-02) is an NPC's witchspace jump wherever
+ *   its AI decides (`ShipControl.exitSystem`): Oolite's checks, then the exit
+ *   through `retireShip(id, "jumped")`, and its group and escorts are given a
+ *   virtual wormhole they enter by touching it (`stepDepartures`) or through
+ *   `enterWormholeFor` before it collapses. The landing (D-03) is the
+ *   native LAND_ON_PLANET behaviour (`../npc/behaviours/land.ts`) and its
+ *   removal here through `retireShip(id, "landed")`.
  *
  * Where the instruction lives (no new hashed field, D-08): in the engine side
  * of the AI's `dock` param (`[station, stage, matchRotation, speed, range]`,
@@ -620,6 +627,13 @@ export interface LaunchEndHooks {
  *    id over a length snapshot, and moves the station's launch block 6 s
  *    ahead. Only with the step's port facts. The commit that follows emits its
  *    `entityRemoved`.
+ * 3. The followers' wormholes (plan 23-19, D-02, `stepWormholes`): a held
+ *    wormhole that has collapsed is dropped; a ship that touches its wormhole
+ *    is sucked in and leaves as jumped.
+ * 4. The landings (plan 23-19, D-03, `stepLandings`): a landing ship wholly
+ *    inside the planet leaves as landed, and a ship entering the
+ *    near-surface zone is sent `approachingPlanetSurface`. The events of 3
+ *    and 4 are delivered at once through `hooks.drain`.
  */
 export function stepDepartures(
   world: World,
