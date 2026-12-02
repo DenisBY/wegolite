@@ -86,7 +86,7 @@ function body(
 
 interface Captured {
   readonly ctx: SteerContext;
-  readonly events: { name: AiEventName; a?: number }[];
+  readonly events: { name: AiEventName; a?: number; b?: number }[];
   readonly draws: () => number;
 }
 
@@ -96,7 +96,7 @@ function contextFor(
   bodies: readonly RunnerBody[],
   values: readonly number[] = [],
 ): Captured {
-  const events: { name: AiEventName; a?: number }[] = [];
+  const events: { name: AiEventName; a?: number; b?: number }[] = [];
   let used = 0;
   return {
     events,
@@ -112,7 +112,7 @@ function contextFor(
         return value;
       },
       emit: (event) => {
-        events.push(event.a === undefined ? { name: event.name } : event);
+        events.push(event);
       },
     },
   };
@@ -355,7 +355,7 @@ describe("behaviour_flee_target (ShipEntity.m:4840-4901)", () => {
     behaviourFleeTarget(entity, c.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
     expect(entity.nav.targetId).toBe(0);
-    expect(c.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(c.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
     expect(entity.nav.desiredSpeed).toBe(7);
   });
 

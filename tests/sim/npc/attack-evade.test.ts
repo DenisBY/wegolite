@@ -115,14 +115,16 @@ describe("behaviour_attack_sniper (ShipEntity.m:4397-4459)", () => {
     const none = harness(entity, [], BEAM);
     behaviourAttackSniper(entity, none.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(none.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(none.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
 
     const far = ship(2);
     far.nav.behaviour = "ATTACK_SNIPER";
     const h = harness(far, [target(33000)], BEAM);
     behaviourAttackSniper(far, h.ctx);
     expect(far.nav.behaviour).toBe("IDLE");
-    expect(h.events).toEqual([{ name: "shipTargetLost", a: TARGET_ID }]);
+    expect(h.events).toEqual([
+      { name: "shipTargetLost", a: TARGET_ID, b: TARGET_ID },
+    ]);
   });
 });
 
@@ -268,7 +270,7 @@ describe("behaviour_attack_break_off_target (ShipEntity.m:3886-3942)", () => {
     const h = harness(entity, [], PULSE);
     behaviourAttackBreakOffTarget(entity, h.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(h.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(h.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
   });
 });
 
@@ -395,6 +397,6 @@ describe("behaviour_attack_slow_dogfight (ShipEntity.m:3944-3994)", () => {
     const h = harness(entity, [], PULSE);
     behaviourAttackSlowDogfight(entity, h.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(h.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(h.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
   });
 });

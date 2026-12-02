@@ -12,18 +12,28 @@
  * so Phase 23's state needs no second snapshot bump (pitfall C2): the key list
  * below, and a test that round-trips every key at its largest shape.
  *
- * The module is INERT. Nothing spawns a `priority` AI before Phase 23
- * (`tests/guards/priority-ai-unspawned.test.ts`), and `think` does nothing: it
- * reads nothing from `params`, so any params value, however malformed, is safe.
- * It defines no `onEvent`, because `tests/guards/on-event-handlers.test.ts`
- * allows one handler (`flight-script`) and Phase 23 takes that tripwire first.
+ * Nothing spawns a `priority` AI yet (`tests/guards/priority-ai-unspawned.test.ts`),
+ * and `think` stays inert until plan 23-08: it reads nothing from `params`, so
+ * any params value, however malformed, is safe.
+ *
+ * `onEvent` (plan 23-05) is the module's event entry, Oolite's handlers that
+ * `applyHandlers` binds to the ship's AI script (`oolite-priorityai.js:255-295`
+ * at pin 7437f22). The active handler set is stored by id in `params.hs`; the
+ * entry looks it up in `PRIORITY_HANDLER_SETS` and calls the set's handler for
+ * the event's name, if it has one. The table is empty here; plan 23-11 fills it
+ * and ports `applyHandlers`. It is the second `onEvent` in `AI_REGISTRY`, which
+ * the kill-time narrowing of Phase 23 D-13 made safe
+ * (`tests/guards/on-event-handlers.test.ts` allows exactly two). It is total:
+ * a missing, unknown, inherited or non-string `hs`, or an event name the set
+ * does not handle, changes nothing and never throws.
  *
  * Packing: Oolite writes about 27 distinct `oolite_*` parameters plus the
  * `oolite_intership` record, and stores several related values together. They
  * are packed here into flat arrays of numbers so the list stays at 27 keys, 5
  * under the limit (the unit test allows at most 28, leaving 4 spare). Stored
  * entity ids are re-checked with `view.isValid` at each use (the flight-script
- * precedent); `killShip` never rewrites references. An absent key means "unset"
+ * precedent); `killShip` rewrites no reference but the killer's own
+ * `nav.targetId` (Phase 23 D-13). An absent key means "unset"
  * (Oolite's `null` or `undefined`); a packed array uses -1 for an unset slot,
  * as Oolite itself does for `oolite_witchspaceDestination` (:1250).
  *
@@ -38,14 +48,50 @@
  *    by `tree`, never state.
  */
 
-import type { AiModule } from "./types.js";
+import type { AiContext, AiEvent, AiEventName, AiModule } from "./types.js";
+
+/** One handler of a handler set: what Oolite binds as `this.ship.AIScript.<name>`. */
+export type PriorityHandler = (ctx: AiContext, event: AiEvent) => void;
+
+/** One handler set: at most one handler per event name. */
+export type PriorityHandlerSet = Readonly<
+  Partial<Record<AiEventName, PriorityHandler>>
+>;
+
+/** The handler sets by id, the id a ship stores in `params.hs`. */
+export type PriorityHandlerSets = Readonly<Record<string, PriorityHandlerSet>>;
 
 /**
- * The inert priority module: `think` does nothing and reads nothing from
- * `params` (total on any input); no `onEvent`.
+ * The handler sets of the priority AI, keyed by the `hs` id. Empty until plan
+ * 23-11 ports `applyHandlers` and the `responseComponent_*` handlers.
+ */
+export const PRIORITY_HANDLER_SETS: PriorityHandlerSets = Object.freeze({});
+
+/**
+ * The event entry over `sets`: read the active set's id from `params.hs` and
+ * call that set's handler for `event.name`. Only own keys count, so an
+ * inherited name (`toString`, `__proto__`) is never a set or a handler.
+ */
+export function priorityOnEvent(
+  sets: PriorityHandlerSets,
+): (ctx: AiContext, event: AiEvent) => void {
+  return (ctx, event) => {
+    const id = ctx.ai.params["hs"];
+    if (typeof id !== "string" || !Object.hasOwn(sets, id)) return;
+    const set = sets[id];
+    if (set === undefined || !Object.hasOwn(set, event.name)) return;
+    set[event.name]?.(ctx, event);
+  };
+}
+
+/**
+ * The priority module: `think` does nothing and reads nothing from `params`
+ * (total on any input) until plan 23-08; `onEvent` dispatches through
+ * `PRIORITY_HANDLER_SETS`.
  */
 export const priorityAi: AiModule = Object.freeze({
   think: (): void => undefined,
+  onEvent: priorityOnEvent(PRIORITY_HANDLER_SETS),
 });
 
 /**

@@ -644,7 +644,7 @@ describe("evasive and flee-evasive ask once, after the hand-over (ShipEntity.m:4
 
   it("asks with a target lost during evasiveAction: no target guard, the gate refuses later (D-12)", () => {
     const lost = evasive("EVASIVE_ACTION", { targetPresent: false })(true);
-    expect(lost.h.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(lost.h.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
     expect(lost.calls()).toBe(1);
   });
 });

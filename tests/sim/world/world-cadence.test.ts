@@ -640,13 +640,15 @@ describe("combat cross-cadence determinism (CBT-06, CBT-07)", () => {
 // D-08 (plan 17-05): the Viper's shots now pass the NPC fire gate, and its hold
 // think asks on every tick and holds its target as its nav target: it calls
 // `setTarget` toward the Sidewinder on its first hold think (the old R2-11b
-// "never targeted" property is gone), so it is a `nav.targetId` holder and
-// `killShip` posts it `shipTargetLost`. The test pilot has no `onEvent`, so
-// nothing handles it; its next hold think sees the target gone and goes back to
-// seek. Under `stepSim` the registry is `AI_REGISTRY`, so a delivered event
-// cannot be recorded here; the scenario instead records after every tick whether
-// the Viper's `nav.targetId` is the Sidewinder's id, and asserts that it holds it
-// from its first stepped tick to the Sidewinder's death.
+// "never targeted" property is gone), so it is the killer whose target was the
+// victim: `killShip` posts it `shipTargetLost` and `shipTargetDestroyed` and
+// clears its `nav.targetId` in the kill tick, as Oolite's `noteTargetDestroyed`
+// does (Phase 23 D-13). The test pilot has no `onEvent`, so nothing handles
+// them; its next hold think sees the target gone and goes back to seek. Under
+// `stepSim` the registry is `AI_REGISTRY`, so a delivered event cannot be
+// recorded here; the scenario instead records after every tick whether the
+// Viper's `nav.targetId` is the Sidewinder's id, and asserts that it holds it
+// from its first stepped tick to the tick before the Sidewinder's death.
 //
 // The seeded weapon record `{ temperature: 12.5, lastShotTick: 7, missedShots:
 // 2 }` is no longer hash-only: the gate reads it. `lastShotTick` 7 lies after the
@@ -920,13 +922,13 @@ describe("kill cross-cadence determinism (FOUND-18, FOUND-19, QUAL-11)", () => {
     expect(killReference.sectionAtPin).toContain(";wpn:");
     expect(killReference.sectionAtPin).toContain(";vel:");
     // D-08: the gated Viper holds the Sidewinder as its nav target from its
-    // first stepped tick to the Sidewinder's death (the kill posts it
-    // `shipTargetLost`, which nothing handles), and the run ended after both
-    // kills.
+    // first stepped tick to the tick before the Sidewinder's death: its own
+    // kill clears its target in the kill tick (Phase 23 D-13, Oolite's
+    // `noteTargetDestroyed`), and the run ended after both kills.
     const held = killReference.viperHoldsSidewinderTicks;
     expect(held[0]).toBe(KILL_START_TICK + 1);
-    expect(held.at(-1)).toBe(sidewinder?.tick);
-    expect(held).toHaveLength((sidewinder?.tick ?? 0) - KILL_START_TICK);
+    expect(held.at(-1)).toBe((sidewinder?.tick ?? 0) - 1);
+    expect(held).toHaveLength((sidewinder?.tick ?? 0) - KILL_START_TICK - 1);
     expect(killReference.endTick).toBe(KILL_START_TICK + KILL_STEPS);
     expect(Math.max(...kills.map((kill) => kill.tick))).toBeLessThan(
       KILL_START_TICK + KILL_STEPS,

@@ -149,7 +149,7 @@ export function other(id: number, position: Vec3, radius = 20): RunnerBody {
 
 export interface Harness {
   readonly ctx: SteerContext;
-  readonly events: { name: AiEventName; a?: number }[];
+  readonly events: { name: AiEventName; a?: number; b?: number }[];
   readonly used: () => number;
 }
 
@@ -160,7 +160,7 @@ export function harness(
   stats: NpcFlightStats,
   values: readonly number[] = [],
 ): Harness {
-  const events: { name: AiEventName; a?: number }[] = [];
+  const events: { name: AiEventName; a?: number; b?: number }[] = [];
   let used = 0;
   return {
     events,
@@ -176,7 +176,7 @@ export function harness(
         return value;
       },
       emit: (event) => {
-        events.push(event.a === undefined ? { name: event.name } : event);
+        events.push(event);
       },
     },
   };

@@ -99,6 +99,7 @@ interface Delivery {
   readonly to: number;
   readonly name: string;
   readonly a: number | undefined;
+  readonly b: number | undefined;
 }
 
 /**
@@ -115,6 +116,7 @@ function recordingRegistry(log: Delivery[]): AiRegistry {
         to: ctx.self,
         name: event.name,
         a: event.a,
+        b: event.b,
       });
       module.onEvent?.(ctx, event);
     },
@@ -361,12 +363,18 @@ describe("a test pilot shoots an NPC to zero energy through the gate and the kil
       { tick: ticks, to: viper, name: "shipKilledOther", a: adder },
     ]);
     // The Viper also held the Adder as its nav target, so it is told it was
-    // lost, once, at kill time.
+    // lost, once, at kill time, before shipTargetDestroyed and with the Adder
+    // still a valid target (Phase 23 D-13, ShipEntity.m:8806-8813, 8785).
     expect(
       arena.told(viper, "shipTargetLost").filter((d) => d.tick === ticks),
     ).toEqual([
-      { tick: ticks, to: viper, name: "shipTargetLost", a: undefined },
+      { tick: ticks, to: viper, name: "shipTargetLost", a: adder, b: adder },
     ]);
+    expect(
+      arena.deliveries
+        .filter((d) => d.to === viper && d.tick === ticks)
+        .map((d) => d.name),
+    ).toEqual(["shipTargetLost", "shipTargetDestroyed", "shipKilledOther"]);
 
     // The hold sees the target gone and drops to seek within one think.
     const viperEntity = arena.world.store.get(viper);
@@ -457,7 +465,7 @@ function attackerFight(seed: number, energyA: number, energyB: number) {
 }
 
 describe("two opted-in attackers fight each other through the steering route (D-05, D-12, D-16)", () => {
-  it("kills the weaker fighter through the kill path with the other credited, and tells exactly the holder of the victim", () => {
+  it("kills the weaker fighter through the kill path with the other credited, and tells at kill time only the killer that held the victim", () => {
     // B has 10 energy and A 40: every beam hit costs 6, and a ship also pays
     // 0.5 a shot with no recharge, so B is dead by its second hit and A is
     // never close to dying.
@@ -480,7 +488,10 @@ describe("two opted-in attackers fight each other through the steering route (D-
       expect(hit.source).toBe(a);
       expect(hit.amount).toBe(BEAM_DAMAGE);
     }
-    // The killer is told twice over, and each holder of the victim once.
+    // The killer held the victim, so it hears shipTargetLost and
+    // shipTargetDestroyed, then shipKilledOther; a third-party holder hears
+    // nothing at kill time, only from its own steering when it tracks its
+    // target (Phase 23 D-13).
     expect(arena.told(a, "shipTargetDestroyed")).toEqual([
       { tick: ticks, to: a, name: "shipTargetDestroyed", a: b },
     ]);
@@ -490,7 +501,10 @@ describe("two opted-in attackers fight each other through the steering route (D-
     const lost = arena.deliveries.filter(
       (d) => d.name === "shipTargetLost" && d.tick === ticks,
     );
-    expect(lost.map((d) => d.to)).toEqual([a, holdsB]);
+    expect(lost.map((d) => d.to)).toEqual([a]);
+    expect(
+      arena.told(holdsB, "shipTargetLost").filter((d) => d.tick === ticks),
+    ).toEqual([]);
     expect(arena.told(holdsA, "shipTargetLost")).toEqual([]);
     expect(arena.world.store.get(a)).toBeDefined();
   });

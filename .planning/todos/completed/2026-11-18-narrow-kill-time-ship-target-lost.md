@@ -49,3 +49,24 @@ handler must:
 `tests/guards/on-event-handlers.test.ts` (D-13.3) counts the modules in `AI_REGISTRY` that define `onEvent` and
 fails above one. Its failure message names this file and the owner edit to Phase 15 criterion 1. The commit that
 adds the second handler raises `MAX_ON_EVENT_HANDLERS` together with the narrowing decision.
+
+## Resolution (2026-12-02, plan 23-05, Phase 23 D-13)
+
+The owner approved the narrowing and the criterion edit (Phase 23 D-13). Recipients, as in Oolite:
+
+- `notifyKill` (`src/sim/world/kill.ts`) tells only the normalised NPC killer. When the victim was its
+  `nav.targetId` it gets `shipTargetLost` (`a` = `b` = the victim) and `shipTargetDestroyed`, and its target is
+  cleared (`noteTargetDestroyed`, `ShipEntity.m:8806-8813`); then every NPC killer gets `shipKilledOther`
+  (`:7758-7762`). A killer still in a tracking behaviour hears a second, target-less `shipTargetLost` from its own
+  steering on its next update, as Oolite's `noteLostTargetAndGoIdle` does.
+- Third-party holders are not told at kill time: one whose behaviour tracks its target learns one update later
+  from its own steering, exactly once; one that does not track never hears of it. `retireShip`
+  (`src/sim/world/retire.ts`) follows the same rule and posts no event.
+- `shipTargetLost` from the steering now carries the held id in `b` (absent when none was held), for plan 23-11's
+  `noteLostTarget` clears.
+
+Tests: `tests/sim/world/kill.test.ts` (two tracking holders get exactly one each, a non-tracking holder none; the
+killer's order and its second event), `tests/sim/world/retire.test.ts`, and `tests/sim/ai/flight-script.test.ts`
+(idempotent on a double delivery). Phase 15 criterion 1 in `.planning/milestones/v2.3-ROADMAP.md` is edited to
+Oolite's rule, citing D-13. `tests/guards/on-event-handlers.test.ts` now allows two handlers (`flight-script`,
+`priority`), raised in the commit that gives `priorityAi` its `onEvent`.

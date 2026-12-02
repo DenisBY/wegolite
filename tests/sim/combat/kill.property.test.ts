@@ -1044,6 +1044,9 @@ function runFight(
   let spawnNowKill = false;
   let holderTargetKill = false;
   let npcKill = false;
+  // Holders of a destroyed ship that have not been told yet (Phase 23 D-13):
+  // holder id to the dead target's id.
+  const untold = new Map<number, number>();
 
   for (let s = 0; s < steps; s += 1) {
     let fire = plan.script[s] === true;
@@ -1095,25 +1098,44 @@ function runFight(
     }
     const liveDebris = noteDebris(world, log, tallies);
 
-    const destroyedNow = new Set<number>();
+    const destroyedNow = new Map<number, number>();
     for (const event of ofKind(events, "shipDestroyed")) {
-      destroyedNow.add(event.id);
+      destroyedNow.set(event.id, event.killer);
       if (spawnTicks.get(event.id) === player.tick) {
         spawnTickKill = true;
         if (spawnNowIds.has(event.id)) spawnNowKill = true;
       }
     }
     if (mutualKillsOf(events) > 0) mutual = true;
+    // D-13, as Oolite: a killer that held its victim is told at kill time;
+    // any other holder is told by its own steering when it next tracks the
+    // target, so it is told no later than the step that drops the dead id.
     for (const { holder, target } of holders) {
       if (!destroyedNow.has(target)) continue;
       const survivor = world.store.get(holder);
       if (survivor === undefined) continue;
-      if (survivor.ai?.params.phase !== "done") {
+      if (
+        destroyedNow.get(target) === holder &&
+        survivor.ai?.params.phase !== "done"
+      ) {
         throw new Error(
-          `holder ${String(holder)} of destroyed ${String(target)} was not told`,
+          `killer ${String(holder)} of destroyed ${String(target)} was not told`,
         );
       }
-      holderTargetKill = true;
+      untold.set(holder, target);
+    }
+    for (const [holder, target] of untold) {
+      const survivor = world.store.get(holder);
+      if (survivor === undefined) {
+        untold.delete(holder);
+      } else if (survivor.ai?.params.phase === "done") {
+        untold.delete(holder);
+        holderTargetKill = true;
+      } else if (survivor.nav.targetId !== target) {
+        throw new Error(
+          `holder ${String(holder)} of destroyed ${String(target)} dropped it untold`,
+        );
+      }
     }
     if (s === snapAt) {
       fork = forkRun(world, player, combat);

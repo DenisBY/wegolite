@@ -503,6 +503,36 @@ describe("the goal events", () => {
     });
   }
 
+  it("handles shipTargetLost delivered twice exactly as once: a killer's kill-time event, then its steering's target-less one (Phase 23 D-13)", () => {
+    const once = aiFor("attack");
+    once.params["phase"] = "flying";
+    const twice = aiFor("attack");
+    twice.params["phase"] = "flying";
+    const onceCalls = recorder();
+    const twiceCalls = recorder();
+    const atKill: AiEvent = {
+      to: SELF,
+      name: "shipTargetLost",
+      a: PLAYER_ID,
+      b: PLAYER_ID,
+    };
+    const fromSteering: AiEvent = { to: SELF, name: "shipTargetLost" };
+
+    FLIGHT_SCRIPT.onEvent?.(context(once, view({}), onceCalls.ctl), atKill);
+    FLIGHT_SCRIPT.onEvent?.(context(twice, view({}), twiceCalls.ctl), atKill);
+    FLIGHT_SCRIPT.onEvent?.(
+      context(twice, view({}), twiceCalls.ctl),
+      fromSteering,
+    );
+
+    expect(twiceCalls.calls).toEqual(onceCalls.calls);
+    expect(twiceCalls.calls).toEqual([
+      ["setDesiredSpeed", SELF, 0],
+      ["perform", SELF, "IDLE"],
+    ]);
+    expect(JSON.stringify(twice)).toBe(JSON.stringify(once));
+  });
+
   it("counts every shipAIFrustrated, in every phase, and makes no call for it", () => {
     const ai = aiFor("station");
     const { ctl, calls } = recorder();

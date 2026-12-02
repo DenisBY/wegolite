@@ -13,10 +13,12 @@
  *
  * It marks the ship dead through `world.store.kill`; it leaves `live` at the
  * next `commitWorld`, whose caller emits the `entityRemoved` (`stepWorld` and
- * the second commit of `resolveShots`). Every live ship that held the departed
- * ship as its target is told `shipTargetLost`, in ascending id, through
- * `postAiEvent` (never delivered here), exactly as `killShip` tells the holders
- * of a victim, minus the killer's pair.
+ * the second commit of `resolveShots`). It posts no AI event (Phase 23 D-13):
+ * as for a third party of a kill (`./kill.ts`), a ship that held the departed
+ * ship as its target learns of it as in Oolite, one update later through its
+ * own steering when its behaviour tracks its target
+ * (`noteLostTargetAndGoIdle`, `ShipEntity.m:8696-8716`, `:8799-8804`), exactly
+ * once, and never when it does not track.
  *
  * WORLD-09's departure stand-in (Phase 23) is the first caller. Until then no
  * production path calls it; `tests/guards/departure-path.test.ts` keeps the
@@ -27,7 +29,6 @@
  */
 
 import type { EntityId } from "./ids.js";
-import { postAiEvent } from "./world.js";
 import type { World } from "./world.js";
 
 /**
@@ -52,11 +53,5 @@ export function retireShip(
   if (entity === undefined || entity.dead || entity.kind !== "ship") {
     return false;
   }
-  if (!world.store.kill(id)) return false;
-  for (const holder of world.store.live) {
-    if (holder.dead || holder.kind !== "ship" || holder.id === id) continue;
-    if (holder.nav.targetId !== id) continue;
-    postAiEvent(world, { to: holder.id, name: "shipTargetLost" });
-  }
-  return true;
+  return world.store.kill(id);
 }

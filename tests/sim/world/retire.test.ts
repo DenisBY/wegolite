@@ -4,15 +4,22 @@
 /**
  * `retireShip`, the non-lethal removal path (Phase 21, pitfall C11): a departing
  * ship leaves the world without a `shipDestroyed`, debris, cargo or credit, and
- * its holders hear `shipTargetLost`.
+ * posts no AI event: a holder whose behaviour tracks its target hears
+ * `shipTargetLost` once, one update later, from its own steering (Phase 23
+ * D-13).
  */
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
+import type { AiEvent } from "../../../src/sim/ai/types.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import { stepFlight } from "../../../src/sim/flight/step.js";
 import { identity, vec } from "../../../src/sim/math.js";
+import { DT } from "../../../src/sim/time.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -28,6 +35,23 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
+import type { AiRegistry } from "../../../src/sim/world/step.js";
+import { laveFixture } from "../../helpers/lave.js";
+
+const { layout, config } = laveFixture();
+
+/** A registry whose "test-pilot" module only records what it is delivered. */
+function recorder(log: AiEvent[]): AiRegistry {
+  return {
+    "test-pilot": {
+      think: () => undefined,
+      onEvent: (_ctx, event) => {
+        log.push(event);
+      },
+    },
+  };
+}
 
 const REASONS: readonly RetireReason[] = [
   "docked",
@@ -65,7 +89,7 @@ function target(world: World, holder: number, victim: number): void {
 }
 
 describe("retireShip", () => {
-  it("removes a targeted ship without dying: one shipTargetLost, no debris, no credit, nextId unchanged", () => {
+  it("removes a targeted ship without dying: no AI event, no debris, no credit, nextId unchanged", () => {
     const world = createWorld(1);
     const holder = spawn(world);
     const departing = spawn(world);
@@ -76,7 +100,7 @@ describe("retireShip", () => {
 
     expect(retireShip(world, departing, "docked")).toBe(true);
 
-    expect(world.aiQueue).toEqual([{ to: holder, name: "shipTargetLost" }]);
+    expect(world.aiQueue).toEqual([]);
     expect(world.store.get(departing)).toBeUndefined();
     // The commit reports the removal (the caller emits entityRemoved).
     expect(commitWorld(world)).toEqual([departing]);
@@ -85,6 +109,43 @@ describe("retireShip", () => {
     expect(kinds).toEqual(["ship", "ship"]);
     expect(world.store.get(holder)).toBeDefined();
     expect(world.store.get(bystander)).toBeDefined();
+  });
+
+  it("gives each holder whose behaviour tracks its target exactly one shipTargetLost on its next update, and a non-tracking holder none (D-13)", () => {
+    const world = createWorld(1);
+    const departing = spawn(world);
+    const holderA = spawn(world);
+    const holderB = spawn(world);
+    const drifter = spawn(world);
+    target(world, holderA, departing);
+    target(world, holderB, departing);
+    target(world, drifter, departing);
+    const behaviours = [
+      [holderA, "ATTACK_FLY_TO_TARGET"],
+      [holderB, "FLEE_TARGET"],
+      [drifter, "FLY_TO_DESTINATION"],
+    ] as const;
+    for (const [id, behaviour] of behaviours) {
+      const entity = world.store.get(id);
+      if (entity === undefined) throw new Error(`no ship ${String(id)}`);
+      entity.nav.behaviour = behaviour;
+    }
+    const log: AiEvent[] = [];
+
+    expect(retireShip(world, departing, "jumped")).toBe(true);
+    commitWorld(world);
+    expect(world.aiQueue).toEqual([]);
+    const player = initFlightState(layout);
+    for (let i = 0; i < 2; i += 1) {
+      stepFlight(player, layout, config, ZERO_INTENT, [], DT);
+      stepWorld(world, player, layout, DT, recorder(log));
+    }
+
+    expect(log.filter((event) => event.name === "shipTargetLost")).toEqual([
+      { to: holderA, name: "shipTargetLost", b: departing },
+      { to: holderB, name: "shipTargetLost", b: departing },
+    ]);
+    expect(world.store.get(drifter)?.nav.targetId).toBe(departing);
   });
 
   it("posts no AI event for a ship nobody targets, and the credit pair never", () => {
@@ -199,9 +260,7 @@ describe("retireShip", () => {
           }
 
           expect(world.store.nextId).toBe(nextId);
-          for (const event of world.aiQueue) {
-            expect(event.name).toBe("shipTargetLost");
-          }
+          expect(world.aiQueue).toEqual([]);
           for (const entity of world.store.live) {
             if (retired.has(entity.id)) continue;
             expect(JSON.stringify(entity)).toBe(before.get(entity.id));
