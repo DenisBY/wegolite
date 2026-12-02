@@ -37,18 +37,19 @@ created: "2026-12-01"
 
 ## Phase Gate (plan 23-26)
 
-Phase HEAD: `5046276c` (all 37 other plans merged; the gate plan changes records only).
+Phase HEAD: `00828f6f`, which is `5046276c` (all 37 other plans merged) with main merged in for the suite timeout fix (`f16cd328`, `431b59b1`, `a496aa26`, `34b14382`: `vitest.config.ts` splits the run into the `unit`, `guards` and `lint-probes` projects, the five ESLint-probe guards last and one file at a time). Nothing under `src/`, `tests/` or `tools/` changed between the two, so the runs at `5046276c` below test the same code. The gate plan changes records only.
 
 | Gate | Command | Result |
 |------|---------|--------|
-| Release gate | `~/.claude/scripts/wegolite-remote-run.sh run --rm verify-full` | ❌ `exit=1 elapsed=619s snapshot=5046276c`: unit stage, 7 failed of 422 files, every one a timeout (`damaged-equipment-in-use`, `entity-shadows-tripwire`, `tools-determinism`, `tick-flyers`, `tick-parity` populated case and `glb.test.ts` at their 5 s or 30 s limits; `sim-purity` on the guard probe lock); the e2e stage was not reached |
-| Release gate, the one rerun | same | ❌ `exit=1 elapsed=525s snapshot=5046276c`: unit stage, 1 failed of 13,716 tests (13,632 passed, 83 skipped; 420 files passed): `tests/guards/ai-zone.test.ts` "depth 1: a value import from the flight step module" timed out at 120 s (the file took 155 s); remote load 0.94 at the start, no other container; the e2e stage was not reached |
+| Release gate | `~/.claude/scripts/wegolite-remote-run.sh run --rm verify-full` | ✅ `exit=0 elapsed=2651s snapshot=00828f6f`: unit stage 421 files passed, 1 skipped (13,633 tests passed, 83 skipped, 555 s); Chromium e2e 182 passed with 2 workers (32.2 min, `tests/e2e/combat.spec.ts` 2 of 2 among them); the last e2e stage 2 passed |
+| Release gate, before the timeout fix | same | ❌ `exit=1 elapsed=619s snapshot=5046276c`: unit stage, 7 failed of 422 files, every one a timeout (`damaged-equipment-in-use`, `entity-shadows-tripwire`, `tools-determinism`, `tick-flyers`, `tick-parity` populated case and `glb.test.ts` at their 5 s or 30 s limits; `sim-purity` on the guard probe lock); the e2e stage was not reached |
+| Release gate, its rerun before the fix | same | ❌ `exit=1 elapsed=525s snapshot=5046276c`: unit stage, 1 failed of 13,716 tests (13,632 passed, 83 skipped; 420 files passed): `tests/guards/ai-zone.test.ts` "depth 1: a value import from the flight step module" timed out at 120 s (the file took 155 s); remote load 0.94 at the start, no other container; the e2e stage was not reached |
 | The timed-out files alone (diagnosis) | `~/.claude/scripts/wegolite-remote-run.sh run --rm -T test npx vitest run <the 8 files>` | ✅ `exit=0 elapsed=28s snapshot=5046276c`: 8 files, 299 passed in 25 s; the `ai-zone` probe that hit 120 s in the suite took 15 s |
 | Frozen 20-seed run (QUAL-12) | `~/.claude/scripts/wegolite-remote-run.sh run --rm test npm run test:acceptance` | ✅ `exit=0 elapsed=118s snapshot=5046276c`: **21 of 21** passed (epochs 1 to 20 and the file) |
 | Criterion 5, Node twins | `docker compose run --rm test npx vitest run tests/oracles/npc tests/app/session/tick-parity.test.ts tests/sim/world/flight-hash-pins.test.ts` | ✅ exit 0: 8 files, 555 passed in 6.5 s |
 | Criterion 5, browser twin | `~/.claude/scripts/wegolite-remote-run.sh run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/combat.spec.ts"` | ✅ `exit=0 elapsed=55s snapshot=5046276c`: 2 passed |
 
-**Gate verdict: not green.** `verify-full` did not exit 0 in the run or in its one rerun. Every failure is a timeout, a different set in each run, and the files pass alone. That points to contention inside the full suite on the remote machine, not to a regression, but plan 23-26 does not patch code and the brief allows one rerun, so the phase gate halts here. The validation map stays draft until `verify-full` exits 0 at the phase HEAD.
+**Gate verdict: green.** `verify-full` exits 0 on the remote at the phase HEAD `00828f6f`, run automatically with no owner checkpoint. The two runs at `5046276c` failed in the unit stage on timeouts only, a different set each time; the eight files passed alone (diagnosis row), and the suite timeout fix on main (`f16cd328`, `431b59b1`, `a496aa26`, `34b14382`, test configuration only) removed the contention. The frozen run is 21 of 21 and criterion 5's Node and browser twins pass on the same code.
 
 ### Re-pins of the phase (criterion 5, round-2 R2-M10)
 
