@@ -571,12 +571,17 @@ describe("every configuration over the trader, escort, group and core fixtures",
     const sites = new Set<string>();
     for (const fixture of fixtures) {
       const draws = fixture.trace.filter((e) => e.type === "draw");
-      for (const at of evalsOf(fixture, "configurationSelectRandomTradeStation")) {
+      for (const at of evalsOf(
+        fixture,
+        "configurationSelectRandomTradeStation",
+      )) {
         const before = fixture.trace
           .slice(0, at.index)
           .filter((e) => e.type === "draw" && e.ship === at.entry.ship).length;
         for (let k = 0; k < at.entry.draws.length; k += 1) {
-          const draw = draws.filter((e) => e.ship === at.entry.ship)[before + k];
+          const draw = draws.filter((e) => e.ship === at.entry.ship)[
+            before + k
+          ];
           if (draw?.type === "draw") sites.add(draw.site.replace(/:\d+$/, ""));
         }
       }
@@ -604,7 +609,9 @@ function withTarget(
         ...changed,
         ship: (id) => {
           const s = changed.ship(id);
-          return s !== undefined && id === ship ? { ...s, targetId: target } : s;
+          return s !== undefined && id === ship
+            ? { ...s, targetId: target }
+            : s;
         },
       };
     },
@@ -981,7 +988,8 @@ describe("the destination configurations", () => {
     const noNearest: ReplayOptions = {
       arrange: (ai) => {
         const lt = readSlot(ai.params, "__ltcache");
-        if (lt !== null) ai.params["__ltcache"] = [lt[0] ?? 0, -1, ...lt.slice(2)];
+        if (lt !== null)
+          ai.params["__ltcache"] = [lt[0] ?? 0, -1, ...lt.slice(2)];
       },
     };
 
@@ -1026,7 +1034,8 @@ describe("the docking-station configurations (:4710-4741)", () => {
     const noNearest: ReplayOptions = {
       arrange: (ai) => {
         const lt = readSlot(ai.params, "__ltcache");
-        if (lt !== null) ai.params["__ltcache"] = [lt[0] ?? 0, -1, ...lt.slice(2)];
+        if (lt !== null)
+          ai.params["__ltcache"] = [lt[0] ?? 0, -1, ...lt.slice(2)];
       },
     };
 

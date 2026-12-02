@@ -14,10 +14,38 @@
  * inline during the call; every value read after a call is read again.
  */
 
+import type { Vec3 } from "../../math.js";
+import { NO_ENTITY } from "../../world/ids.js";
+import type { EntityId } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
 import { communicate } from "./comms.js";
-import { cruiseSpeed } from "./helpers.js";
-import { getParameter, setParameter } from "./engine.js";
+import { distance, getParameter, setParameter } from "./engine.js";
+import { treeFlag } from "./flags.js";
+import {
+  SCANNER_RANGE,
+  allied,
+  bountyOf,
+  cruiseSpeed,
+  escortGroupShips,
+  fineThreshold,
+  friendlyStation,
+  groupOf,
+  groupShips,
+  isAggressive,
+  isFighting,
+  isLiveBody,
+  leaderOf,
+  targetIsWormhole,
+  targetOf,
+} from "./helpers.js";
+import {
+  addDefenseTarget,
+  defenseTargets,
+  ltcacheEntry,
+  readEntry,
+  removeDefenseTarget,
+  writeEntry,
+} from "./state.js";
 
 /** A configuration as the tree walk calls it. */
 export type Configuration = (ctx: AiContext) => void;
@@ -191,12 +219,431 @@ export function configurationSetDestinationToWitchpoint(ctx: AiContext): void {
   ctx.ctl.setDesiredSpeed(ctx.self, cruiseSpeed(ctx));
 }
 
+// ---------------------------------------------------------------------------
+// Target acquisition (`:3952-4214`)
+
+/** The view's liveness rule for the defense targets (`OOWeakSet`). */
+function isLive(ctx: AiContext): (id: EntityId) => boolean {
+  return (id) => ctx.view.isValid(id);
+}
+
+/** Oolite's `entity.isShip`: any body but the planet and the sun. */
+function isShipEntity(ctx: AiContext, id: EntityId): boolean {
+  const kind = ctx.view.body(id)?.kind;
+  return kind !== undefined && kind !== "planet" && kind !== "sun";
+}
+
+/**
+ * `this.ship.target` as the target configurations read it: the valid ship
+ * target, else a held wormhole (plan 23-08's marker), else none. Every valid
+ * entity the view knows is in space (`Entity.isInSpace`, `Entity.m:1033-1048`:
+ * a dead or retired id is no longer valid), and so is a wormhole
+ * (`STATUS_EFFECT`, `WormholeEntity.m:64`).
+ */
+type HeldTarget =
+  | { readonly kind: "none" }
+  | { readonly kind: "ship"; readonly id: EntityId }
+  | { readonly kind: "wormhole" };
+
+function heldTarget(ctx: AiContext): HeldTarget {
+  const id = targetOf(ctx, ctx.self);
+  if (id !== NO_ENTITY) return { kind: "ship", id };
+  return targetIsWormhole(ctx) ? { kind: "wormhole" } : { kind: "none" };
+}
+
+/** `ship.target = null`: the control's clear (plan 23-35's script-side clear, R2-H3). */
+function clearTarget(ctx: AiContext): void {
+  ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+}
+
+/**
+ * The opening of the escort target configurations (`:4038-4057`, `:4154-4170`):
+ * an allied ship target is dropped (no Oolite ally is a wormhole: `allied`
+ * reads ship groups and scan classes); then a target still held that is not
+ * aggressive (a wormhole never is) is dropped, a ship one also from the
+ * defense targets. True when a ship target is kept (`return`). The target is
+ * read again after the first clear (write-through).
+ */
+function keepAggressiveTarget(ctx: AiContext): boolean {
+  const first = heldTarget(ctx);
+  if (first.kind === "ship" && allied(ctx, ctx.self, first.id)) {
+    // don't shoot at allies even if they have ended up as a target...
+    removeDefenseTarget(ctx.ai, first.id, isLive(ctx));
+    clearTarget(ctx);
+  }
+  const target = heldTarget(ctx);
+  if (target.kind === "none") return false;
+  if (target.kind === "ship") {
+    if (isAggressive(ctx, target.id)) return true;
+    if (isShipEntity(ctx, target.id)) {
+      removeDefenseTarget(ctx.ai, target.id, isLive(ctx));
+    }
+  }
+  clearTarget(ctx);
+  return false;
+}
+
+/**
+ * Take the first ship of `ships` (walked from the last, the actor skipped)
+ * that is fighting a ship target within scanner range (`:4000-4031`); true
+ * when one was taken.
+ */
+function joinFight(ctx: AiContext, ships: readonly EntityId[]): boolean {
+  for (let i = ships.length - 1; i >= 0; i -= 1) {
+    const ship = ships[i] ?? NO_ENTITY;
+    if (ship === ctx.self || !isFighting(ctx, ship)) continue;
+    const target = targetOf(ctx, ship);
+    if (distance(ctx, target) < SCANNER_RANGE && isShipEntity(ctx, target)) {
+      ctx.ctl.setTarget(ctx.self, target);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * `configurationAcquireCombatTarget` (`:3954-4033`):
+ *
+ * - an allied target is dropped (`removeDefenseTarget`, then the clear); a
+ *   cargo or buoy target too (from the defense targets only when it is a
+ *   ship); Oolite tests the target it read first both times;
+ * - that target (or a held wormhole) is in space, so the configuration
+ *   returns, a dropped one included (`:3972-3977`); the not-in-space branch
+ *   (`:3978-3982`) cannot occur here (see `heldTarget`);
+ * - else the first defense target within scanner range, ascending; one
+ *   beyond it is forgotten (the list read once, `:3984`; nothing is cloaked
+ *   in Wegolite);
+ * - else the target of a fighting ship of the group, then of the escort
+ *   group (the ship and its escorts; Oolite's `escortGroup` always exists),
+ *   each walked from the last.
+ */
+export function configurationAcquireCombatTarget(ctx: AiContext): void {
+  const target = heldTarget(ctx);
+  if (target.kind === "ship") {
+    if (allied(ctx, ctx.self, target.id)) {
+      // don't shoot at allies even if they have ended up as a target...
+      removeDefenseTarget(ctx.ai, target.id, isLive(ctx));
+      clearTarget(ctx);
+    }
+    const scanClass = ctx.view.body(target.id)?.scanClass;
+    if (scanClass === "CLASS_CARGO" || scanClass === "CLASS_BUOY") {
+      if (isShipEntity(ctx, target.id)) {
+        removeDefenseTarget(ctx.ai, target.id, isLive(ctx));
+      }
+      clearTarget(ctx);
+    }
+  }
+  if (target.kind !== "none") return;
+  const dts = defenseTargets(ctx.ai, isLive(ctx));
+  for (const dt of dts) {
+    if (distance(ctx, dt) < SCANNER_RANGE) {
+      ctx.ctl.setTarget(ctx.self, dt);
+      return;
+    }
+    removeDefenseTarget(ctx.ai, dt, isLive(ctx));
+  }
+  const group = groupOf(ctx, ctx.self);
+  if (group !== NO_ENTITY && joinFight(ctx, groupShips(ctx, group))) return;
+  joinFight(ctx, escortGroupShips(ctx, ctx.self));
+}
+
+/**
+ * `configurationAcquireDefensiveEscortTarget` (`:4036-4081`): keep an
+ * aggressive target (`keepAggressiveTarget`); else, with a group leader, the
+ * leader's target when the leader fights it, it targets the leader and it is
+ * within scanner range; otherwise every defense target of the leader that
+ * targets the leader, is aggressive and within range, in order, each one
+ * taken over the last (Oolite's loop does not return).
+ */
+export function configurationAcquireDefensiveEscortTarget(
+  ctx: AiContext,
+): void {
+  if (keepAggressiveTarget(ctx)) return;
+  const leader = leaderOf(ctx, groupOf(ctx, ctx.self));
+  if (leader === NO_ENTITY) return;
+  const lt = targetOf(ctx, leader);
+  if (
+    isFighting(ctx, leader) &&
+    targetOf(ctx, lt) === leader &&
+    distance(ctx, lt) < SCANNER_RANGE
+  ) {
+    ctx.ctl.setTarget(ctx.self, lt);
+    return;
+  }
+  for (const dt of ctx.view.defenseTargets(leader)) {
+    if (
+      targetOf(ctx, dt) === leader &&
+      isAggressive(ctx, dt) &&
+      distance(ctx, dt) < SCANNER_RANGE
+    ) {
+      ctx.ctl.setTarget(ctx.self, dt);
+    }
+  }
+}
+
+/**
+ * `configurationAcquireOffensiveEscortTarget` (`:4152-4188`): keep an
+ * aggressive target (`keepAggressiveTarget`); else, with a group leader whose
+ * ship target is hostile (`hasHostileTarget`) and within scanner range, take
+ * that target and add it to the defense targets.
+ */
+export function configurationAcquireOffensiveEscortTarget(
+  ctx: AiContext,
+): void {
+  if (keepAggressiveTarget(ctx)) return;
+  const leader = leaderOf(ctx, groupOf(ctx, ctx.self));
+  if (leader === NO_ENTITY) return;
+  const lt = targetOf(ctx, leader);
+  if (
+    lt === NO_ENTITY ||
+    !isShipEntity(ctx, lt) ||
+    !ctx.view.hasHostileTarget(leader)
+  ) {
+    return;
+  }
+  if (distance(ctx, lt) < SCANNER_RANGE) {
+    ctx.ctl.setTarget(ctx.self, lt);
+    addDefenseTarget(ctx.ai, lt, isLive(ctx));
+  }
+}
+
+/**
+ * `configurationAcquireScannedTarget` (`:4197-4200`): the scan's match
+ * (`oolite_scanResultSpecific`) becomes the target; none clears it.
+ */
+export function configurationAcquireScannedTarget(ctx: AiContext): void {
+  ctx.ctl.setTarget(ctx.self, readEntry(ctx.ai, "scanResultSpecific"));
+}
+
+/**
+ * `configurationCheckScanner` (`:4203-4214`): the scan (`ship.checkScanner`,
+ * the view's z-chain scanner) is kept in `oolite_scanResults`, the unpowered
+ * skipped when the tree sets `oolite_flag_scanIgnoresUnpowered` (the escort
+ * tree, `oolite-escortAI.js:35`); the last match is forgotten.
+ */
+export function configurationCheckScanner(ctx: AiContext): void {
+  const ignoreUnpowered = treeFlag(ctx, "scanIgnoresUnpowered");
+  setParameter(ctx, "scan", [...ctx.view.scanner(ctx.self, ignoreUnpowered)]);
+  writeEntry(ctx.ai, "scanResultSpecific", NO_ENTITY);
+}
+
+// ---------------------------------------------------------------------------
+// Stations and destinations (`:4227-4266`, `:4433-4529`, `:4636-4645`,
+// `:4710-4741`)
+
+/**
+ * `system.stations`: a v2.4 system has one station, the main station
+ * (`engine.ts` `nearestStation`; plan 23-14's `FriendlyStationExists`), so
+ * the list is the main station while it is live.
+ */
+function systemStations(ctx: AiContext): readonly EntityId[] {
+  const main = ctx.view.mainStation();
+  return isLiveBody(ctx, main) ? [main] : [];
+}
+
+/** `setParameter("oolite_selectedStation", station)` and its announcement (`:4235-4236`, `:4264-4265`). */
+function selectStation(ctx: AiContext, station: EntityId): void {
+  setParameter(ctx, "stn", station === NO_ENTITY ? null : station);
+  communicate(ctx, "oolite_selectedStation", station, 4);
+}
+
+/**
+ * `configurationSelectRandomTradeStation` (`:4227-4266`):
+ *
+ * - a clean ship draws first (`:4233`) and, under 0.9, takes the main
+ *   station when it is friendly (the short-circuit draws before the
+ *   friendliness test, pitfall C4);
+ * - a ship with a bounty within the fine threshold draws (`:4242`) and,
+ *   under 0.5, takes the main station when it is friendly;
+ * - else each friendly station, from the last, replaces the choice with
+ *   probability 1/friendlies (one draw each, `:4258`); none: no station.
+ *
+ * The choice is announced (`communicate`, priority 4).
+ */
+export function configurationSelectRandomTradeStation(ctx: AiContext): void {
+  const main = ctx.view.mainStation();
+  const bounty = bountyOf(ctx, ctx.self);
+  if (bounty === 0) {
+    if (ctx.random() < 0.9 && friendlyStation(ctx, main)) {
+      selectStation(ctx, main);
+      return;
+    }
+  } else if (bounty <= fineThreshold(ctx)) {
+    if (ctx.random() < 0.5 && friendlyStation(ctx, main)) {
+      selectStation(ctx, main);
+      return;
+    }
+  }
+  const stations = systemStations(ctx);
+  let friendlies = 0;
+  let chosen: EntityId = NO_ENTITY;
+  for (let i = stations.length - 1; i >= 0; i -= 1) {
+    const station = stations[i] ?? NO_ENTITY;
+    if (friendlyStation(ctx, station)) {
+      friendlies += 1;
+      // equivalent to filtering the list to only contain friendlies, then
+      // picking a random element.
+      if (ctx.random() < 1 / friendlies) chosen = station;
+    }
+  }
+  selectStation(ctx, chosen);
+}
+
+/** Head for `at` within `range` at cruise speed (`destination`, `desiredRange`, `desiredSpeed`). */
+function headFor(ctx: AiContext, at: Vec3, range: number): void {
+  ctx.ctl.setDestination(ctx.self, at);
+  ctx.ctl.setDesiredRange(ctx.self, range);
+  ctx.ctl.setDesiredSpeed(ctx.self, cruiseSpeed(ctx));
+}
+
+/** Stay where the ship is: its position as the destination, range 0. */
+function stayPut(ctx: AiContext): void {
+  const here = ctx.view.body(ctx.self)?.position;
+  if (here !== undefined) ctx.ctl.setDestination(ctx.self, here);
+  ctx.ctl.setDesiredRange(ctx.self, 0);
+}
+
+/** The station approach range (`:4479`, `:4522`, `:4642`). */
+const STATION_RANGE = 15000;
+
+/** `system.mainPlanet.radius * 3` (`:4438`). */
+const PLANET_APPROACH_RADII = 3;
+
+/**
+ * `configurationSetDestinationToMainPlanet` (`:4433-4441`): the main planet at
+ * three radii, cruise speed; nothing without one.
+ */
+export function configurationSetDestinationToMainPlanet(ctx: AiContext): void {
+  const id = ctx.view.mainPlanet();
+  const planet = id === NO_ENTITY ? undefined : ctx.view.body(id);
+  if (planet === undefined) return;
+  headFor(ctx, planet.position, planet.radius * PLANET_APPROACH_RADII);
+}
+
+/**
+ * `configurationSetDestinationToNearestFriendlyStation` (`:4453-4482`): the
+ * nearest friendly station (strictly nearer than the last, from 1E16), 15 km,
+ * cruise speed; none: stay where it is.
+ */
+export function configurationSetDestinationToNearestFriendlyStation(
+  ctx: AiContext,
+): void {
+  let threshold = 1e16;
+  let chosen: EntityId = NO_ENTITY;
+  for (const station of systemStations(ctx)) {
+    if (!friendlyStation(ctx, station)) continue;
+    const d = distance(ctx, station);
+    if (d < threshold) {
+      threshold = d;
+      chosen = station;
+    }
+  }
+  const at = chosen === NO_ENTITY ? undefined : ctx.view.body(chosen);
+  if (at === undefined) {
+    stayPut(ctx);
+    return;
+  }
+  headFor(ctx, at.position, STATION_RANGE);
+}
+
+/** `__ltcache.oolite_nearestStation`: the station id, `NO_ENTITY` for none. */
+function nearestStation(ctx: AiContext): EntityId {
+  const station = ltcacheEntry(ctx.ai, "nearestStation");
+  return station > 0 ? station : NO_ENTITY;
+}
+
+/**
+ * `configurationSetDestinationToNearestStation` (`:4517-4529`): the nearest
+ * station while it is valid, 15 km, cruise speed; else stay where it is.
+ */
+export function configurationSetDestinationToNearestStation(
+  ctx: AiContext,
+): void {
+  const station = nearestStation(ctx);
+  const at = station === NO_ENTITY ? undefined : ctx.view.body(station);
+  if (at === undefined) {
+    stayPut(ctx);
+    return;
+  }
+  headFor(ctx, at.position, STATION_RANGE);
+}
+
+/**
+ * `configurationSetDestinationToSelectedStation` (`:4636-4645`): the selected
+ * station, 15 km, cruise speed; nothing without one. A selected station that
+ * is no longer a body is skipped (Oolite would read the stale entity's
+ * position; `conditionHasSelectedStation` forgets it first in the trees).
+ */
+export function configurationSetDestinationToSelectedStation(
+  ctx: AiContext,
+): void {
+  const station = getParameter(ctx, "stn") ?? NO_ENTITY;
+  const at = station === NO_ENTITY ? undefined : ctx.view.body(station);
+  if (at === undefined) return;
+  headFor(ctx, at.position, STATION_RANGE);
+}
+
+/**
+ * `configurationSetNearbyFriendlyStationForDocking` (`:4710-4724`): the
+ * nearest station becomes the docking station when it is friendly and within
+ * scanner range; nothing otherwise (Oolite's `return false` for no nearest
+ * station is a configuration's ignored result).
+ */
+export function configurationSetNearbyFriendlyStationForDocking(
+  ctx: AiContext,
+): void {
+  const station = nearestStation(ctx);
+  if (station === NO_ENTITY) return;
+  if (friendlyStation(ctx, station) && distance(ctx, station) < SCANNER_RANGE) {
+    writeEntry(ctx.ai, "dockingStation", station);
+  }
+}
+
+/**
+ * `configurationSetSelectedStationForDocking` (`:4738-4741`): the selected
+ * station (or none) becomes the docking station.
+ */
+export function configurationSetSelectedStationForDocking(
+  ctx: AiContext,
+): void {
+  writeEntry(ctx.ai, "dockingStation", getParameter(ctx, "stn") ?? NO_ENTITY);
+}
+
+/**
+ * `configurationLeaveEscortGroup` (`:4821-4832`): a ship in its leader's
+ * escort group leaves it and its group. Its only caller is
+ * `conditionIsEscorting`'s left-behind branch (`:2653-2662`), for a leader in
+ * `STATUS_ENTERING_WITCHSPACE`; Wegolite retires a leader that jumped and
+ * reads it as no leader (`WorldView.groupLeader`, plan 23-34), so that
+ * branch never runs (plan 23-12's `conditionIsEscorting`) and no world write
+ * leaves an escort group. Registered for the reach and left as Oolite leaves
+ * the state when its guard fails; plan 23-25 lists it as unreachable and the
+ * escort-release FIDELITY row (plan 23-33) records the jumped-leader
+ * difference.
+ */
+export const configurationLeaveEscortGroup: Configuration = () => {
+  // No caller in Wegolite (see above).
+};
+
 /**
  * The configurations by Oolite name (the reachability guard of plan 23-25
  * reads the keys), frozen.
  */
 export const CONFIGURATIONS = Object.freeze({
+  configurationAcquireCombatTarget,
+  configurationAcquireDefensiveEscortTarget,
+  configurationAcquireOffensiveEscortTarget,
+  configurationAcquireScannedTarget,
+  configurationCheckScanner,
+  configurationLeaveEscortGroup,
+  configurationSelectRandomTradeStation,
   configurationSelectWitchspaceDestination,
   configurationSelectWitchspaceDestinationOutbound,
+  configurationSetDestinationToMainPlanet,
+  configurationSetDestinationToNearestFriendlyStation,
+  configurationSetDestinationToNearestStation,
+  configurationSetDestinationToSelectedStation,
   configurationSetDestinationToWitchpoint,
+  configurationSetNearbyFriendlyStationForDocking,
+  configurationSetSelectedStationForDocking,
 } satisfies Record<string, Configuration>);
