@@ -368,9 +368,9 @@ export const PRIORITY_PARAM_SOURCES = Object.freeze({
   timers: {
     shape: "numbers",
     side: "engine",
-    length: 3,
+    length: 9,
     oolite:
-      "engine-side ticks, 0 for none: [the message expiry `messageTime` (ShipEntityAI.m), the launch end (the launch delay, DockEntity.m:847; plan 23-18), the expiry tick of a held wormhole target (`_primaryTarget` after `addTarget:whole`, ShipEntityAI.m:615-626, :1428-1435; plan 23-19)]",
+      "engine-side ticks, 0 for none: [the message expiry `messageTime` (ShipEntityAI.m), the launch end (the launch delay, DockEntity.m:847; plan 23-18), the expiry tick of a held wormhole target (`_primaryTarget` after `addTarget:whole`, ShipEntityAI.m:615-626, :1428-1435; plan 23-19)], then the virtual wormhole the ship was given (plan 23-19, D-02; WormholeEntity.m:146-183): [its reference (the id of the ship that opened it, 0 for none), its destination system, its `expiry_time` in clock seconds, its position x, y, z]",
   },
 } as const satisfies Readonly<Record<PriorityParamKey, PrioritySlotSource>>);
 
@@ -545,7 +545,7 @@ const TUPLE_DEFAULTS = Object.freeze({
   comm: Object.freeze([0, 0, 0]),
   refs: Object.freeze([0, 0, 0, 0, 0, 0]),
   gp: Object.freeze([-1, 0]),
-  timers: Object.freeze([0, 0, 0]),
+  timers: Object.freeze([0, 0, 0, 0, 0, 0, 0, 0, 0]),
   __cache: Object.freeze([-1, 0, 0, 0, -1, 0, -1, -1, -1, -1]),
   __ltcache: Object.freeze([
     0, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, 0, 0, 0,
@@ -580,6 +580,22 @@ const ENTRIES = Object.freeze({
   messageExpiryTick: { key: "timers", index: 0, side: "engine", kind: "id" },
   launchEndTick: { key: "timers", index: 1, side: "engine", kind: "id" },
   wormholeTargetUntil: { key: "timers", index: 2, side: "engine", kind: "id" },
+  heldWormholeRef: { key: "timers", index: 3, side: "engine", kind: "id" },
+  heldWormholeDestination: {
+    key: "timers",
+    index: 4,
+    side: "engine",
+    kind: "id",
+  },
+  heldWormholeExpiry: {
+    key: "timers",
+    index: 5,
+    side: "engine",
+    kind: "number",
+  },
+  heldWormholeX: { key: "timers", index: 6, side: "engine", kind: "number" },
+  heldWormholeY: { key: "timers", index: 7, side: "engine", kind: "number" },
+  heldWormholeZ: { key: "timers", index: 8, side: "engine", kind: "number" },
 } satisfies Record<string, EntrySlot>);
 
 /** The name of one packed entry (an accessor name, never a params key). */
@@ -698,6 +714,78 @@ export function wormholeTargetUntil(ai: AiComponent): number {
 }
 export function setWormholeTargetUntil(ai: AiComponent, tick: number): void {
   writeEntry(ai, "wormholeTargetUntil", tick);
+}
+
+/**
+ * The virtual wormhole a ship was given when its leader jumped (plan 23-19,
+ * D-02): Wegolite keeps no wormhole entity, so each follower holds its own
+ * copy of the one its leader opened (`WormholeEntity.m:146-183`), in the
+ * engine side of `timers`.
+ */
+export interface HeldWormhole {
+  /** The reference the AI holds (`oolite_witchspaceWormhole`): the opener's id, never 0. */
+  readonly ref: EntityId;
+  /** The destination system id. */
+  readonly destination: number;
+  /** `expiry_time`, in clock seconds (`tick / TICKS_PER_SECOND`). */
+  readonly expiry: number;
+  /** Where the wormhole opened, in world metres. */
+  readonly position: Vec3;
+}
+
+/** The virtual wormhole `ai` holds, null for none (reference 0). */
+export function heldWormhole(ai: AiComponent): HeldWormhole | null {
+  const ref = readEntry(ai, "heldWormholeRef");
+  if (ref === 0) return null;
+  return {
+    ref,
+    destination: readEntry(ai, "heldWormholeDestination"),
+    expiry: readEntry(ai, "heldWormholeExpiry"),
+    position: {
+      x: readEntry(ai, "heldWormholeX"),
+      y: readEntry(ai, "heldWormholeY"),
+      z: readEntry(ai, "heldWormholeZ"),
+    },
+  };
+}
+
+/** The six `timers` entries of a held wormhole, from index 3. */
+const HELD_WORMHOLE_FIRST = 3;
+
+/**
+ * Give `ai` the virtual wormhole `hole`, or drop the one it holds (null): the
+ * six entries at once, the other `timers` entries left as they were. A no-op
+ * on a component that is not priority-built, and for a wormhole whose
+ * reference is not a positive id or with an entry outside its domain.
+ */
+export function setHeldWormhole(
+  ai: AiComponent,
+  hole: HeldWormhole | null,
+): void {
+  if (!isPriorityBuilt(ai)) return;
+  const values =
+    hole === null
+      ? [0, 0, 0, 0, 0, 0]
+      : [
+          hole.ref,
+          hole.destination,
+          hole.expiry,
+          hole.position.x,
+          hole.position.y,
+          hole.position.z,
+        ];
+  if (hole !== null) {
+    if (!(hole.ref > 0) || !validEntry("id", hole.ref)) return;
+    if (!validEntry("id", hole.destination)) return;
+    if (!values.slice(2).every((value) => validEntry("number", value))) {
+      return;
+    }
+  }
+  setTupleEntries(
+    ai,
+    "timers",
+    values.map((value, i) => [HELD_WORMHOLE_FIRST + i, value] as const),
+  );
 }
 
 /** `_maxEscortCount` (ShipEntity.m:1644-1678; the AI reads ship.maxEscorts, :2392). */

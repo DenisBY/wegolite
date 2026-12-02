@@ -33,6 +33,13 @@
  *   ship's initialisation think, then `shipLaunchedFromStation`
  *   (`ShipEntity.m:2355-2363`). The launch end lives in the engine side of
  *   the AI's `timers` param (`launchEndTick`), so no new entity field.
+ * - `exitSystemFor` (plan 23-19, D-02) is an NPC's witchspace jump wherever
+ *   its AI decides (`ShipControl.exitSystem`): Oolite's checks, then the exit
+ *   through `retireShip(id, "jumped")`, and its group and escorts are given a
+ *   virtual wormhole they enter by touching it (`stepDepartures`) or through
+ *   `enterWormholeFor` before it collapses. The landing (D-03) is the
+ *   native LAND_ON_PLANET behaviour (`../npc/behaviours/land.ts`) and its
+ *   removal here through `retireShip(id, "landed")`.
  *
  * Where the instruction lives (no new hashed field, D-08): in the engine side
  * of the AI's `dock` param (`[station, stage, matchRotation, speed, range]`,
@@ -66,16 +73,19 @@
 
 import {
   dockInstruction,
+  heldWormhole,
   isPriorityBuilt,
   launchEndTick,
   setDockInstruction,
+  setHeldWormhole,
   setLaunchEndTick,
   setWormholeTargetUntil,
   wormholeTargetUntil,
 } from "../ai/priority/state.js";
-import type { DockInstruction } from "../ai/priority/state.js";
-import { MAX_AI_TICK, wakeTickAfter } from "../ai/time.js";
+import type { DockInstruction, HeldWormhole } from "../ai/priority/state.js";
+import { MAX_AI_TICK, TICKS_PER_SECOND, wakeTickAfter } from "../ai/time.js";
 import type { AiComponent } from "../ai/types.js";
+import { PLAYER_MASS_KG } from "../combat/constants.js";
 import {
   apertureHalfExtents,
   classifyCorridor,
@@ -84,6 +94,11 @@ import {
   wegoliteShipBox,
 } from "../dock/corridor.js";
 import { DOCK_DIMENSION_MAX, DockGeometryError } from "../dock/geometry.js";
+import {
+  isWitchspaceBlocked,
+  NAV_BUOY_HULL_MASS,
+  NAV_BUOY_MASS,
+} from "../hyperspace/countdown.js";
 import type { DockGeometry } from "../dock/geometry.js";
 import { portFrame, portQuaternion } from "../dock/port-frame.js";
 import type { PortFrame } from "../dock/port-frame.js";
@@ -99,15 +114,23 @@ import {
   vec,
 } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { SCANNER_MAX_RANGE } from "../npc/constants.js";
+import { INJECTOR_SPEED_FACTOR, SCANNER_MAX_RANGE } from "../npc/constants.js";
 import type { DockingSteer } from "../npc/dispatch.js";
 import type { FlightState } from "../flight/state.js";
-import { applyAttitude, applyThrust } from "../npc/flight.js";
+import { hasLanded, nearSurfaceBody } from "../npc/behaviours/land.js";
+import { applyAttitude, applyThrust, canBurn } from "../npc/flight.js";
 import { massFor, statsFor } from "../npc/stats.js";
 import type { NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
+import { createRngState, rngNext } from "../rng.js";
 import type { DockingInstructions } from "./control.js";
 import type { Entity, SpawnInit } from "./entity.js";
-import { MAIN_STATION_ID } from "./ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+  STATION_NAV_BUOY_ID,
+  WITCHPOINT_BUOY_ID,
+} from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import {
@@ -116,8 +139,14 @@ import {
   STATION_ALERT_RED,
 } from "./limits.js";
 import { retireShip } from "./retire.js";
-import { buoyPosition, isBuoyDestroyed } from "./statics.js";
+import { precedesInSortedEntities } from "./ship-field.js";
+import {
+  buoyPosition,
+  isBuoyDestroyed,
+  isBuoySubentityAttached,
+} from "./statics.js";
 import type { BuoyKey } from "./statics.js";
+import type { WorldView } from "./view.js";
 import { postAiEvent, spawnEntity } from "./world.js";
 import type { SpawnRefusal, World } from "./world.js";
 
@@ -572,6 +601,13 @@ export interface LaunchEndHooks {
   readonly tick: number;
   readonly think: (entity: Entity) => void;
   readonly drain: (from: number) => void;
+  /**
+   * The ships near a stellar surface when the tick began
+   * (`nearSurfaceShips`; plan 23-19): Oolite's `isNearPlanetSurface` as the
+   * previous check left it, from which `approachingPlanetSurface` is the
+   * transition.
+   */
+  readonly nearSurface: ReadonlySet<EntityId>;
 }
 
 /**
@@ -591,13 +627,116 @@ export interface LaunchEndHooks {
  *    id over a length snapshot, and moves the station's launch block 6 s
  *    ahead. Only with the step's port facts. The commit that follows emits its
  *    `entityRemoved`.
+ * 3. The followers' wormholes (plan 23-19, D-02, `stepWormholes`): a held
+ *    wormhole that has collapsed is dropped; a ship that touches its wormhole
+ *    is sucked in and leaves as jumped.
+ * 4. The landings (plan 23-19, D-03, `stepLandings`): a landing ship wholly
+ *    inside the planet leaves as landed, and a ship entering the
+ *    near-surface zone is sent `approachingPlanetSurface`. The events of 3
+ *    and 4 are delivered at once through `hooks.drain`.
  */
 export function stepDepartures(
   world: World,
+  exit: ExitFacts,
   port: DockingPort | undefined,
   hooks: LaunchEndHooks,
 ): void {
   endLaunches(world, hooks);
+  captureDockingShips(world, port, hooks);
+  // The followers' wormholes (plan 23-19, D-02): a ship sucked in with more
+  // than one escort wormholes them, and their suggestions are delivered now.
+  const watermark = world.aiQueue.length;
+  stepWormholes(world, exit, hooks.tick);
+  stepLandings(world, exit, hooks.nearSurface);
+  if (world.aiQueue.length > watermark) hooks.drain(watermark);
+}
+
+/**
+ * The ids of the live ships with a priority-built AI whose position lies near
+ * a stellar surface (`nearSurfaceBody`), read at the start of a tick: the
+ * "before" of `approachingPlanetSurface` (plan 23-19). Stateless: the near
+ * state at the start of a tick is the one the previous tick ended with, so
+ * no flag is stored (D-08).
+ */
+export function nearSurfaceShips(
+  world: World,
+  layout: SystemLayout,
+): ReadonlySet<EntityId> {
+  const near = new Set<EntityId>();
+  for (const entity of world.store.live) {
+    if (!isSurfaceWatcher(entity)) continue;
+    if (
+      nearSurfaceBody(entity.position, layout.planet, layout.sun) !== NO_ENTITY
+    ) {
+      near.add(entity.id);
+    }
+  }
+  return near;
+}
+
+/** A live ship whose AI hears `approachingPlanetSurface`: priority-built only, so no Phase 14 or 17 world moves. */
+function isSurfaceWatcher(entity: Entity): boolean {
+  return (
+    !entity.dead &&
+    entity.kind === "ship" &&
+    entity.ai !== null &&
+    isPriorityBuilt(entity.ai)
+  );
+}
+
+/**
+ * The landings of one tick (plan 23-19, D-03), ascending id over a length
+ * snapshot:
+ *
+ * - a ship in LAND_ON_PLANET that is wholly inside the main planet
+ *   (`distance + collisionRadius < planet radius`, `ShipEntity.m:4981-4985`)
+ *   leaves through `retireShip(id, "landed")` (`landOnPlanet:`,
+ *   `:12219-12233`; its `shipLandedOnPlanet` goes to a ship that has left
+ *   and is not posted): no `shipDestroyed`, no debris, no credit. Oolite
+ *   tests it at the start of the behaviour's update, before the ship moves;
+ *   here at the end of the tick, after the move, which is the same position;
+ * - a ship with a priority-built AI that is near a stellar surface now and
+ *   was not when the tick began is sent `approachingPlanetSurface` with the
+ *   body (`checkForAegis`, `ShipEntity.m:6679-6686`). Oolite checks every
+ *   100 m travelled near a planet (every 1 km in open space, `:2318-2332`),
+ *   Wegolite every tick, so the event can come a little earlier.
+ */
+function stepLandings(
+  world: World,
+  exit: ExitFacts,
+  nearBefore: ReadonlySet<EntityId>,
+): void {
+  const { planet, sun } = exit.layout;
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    if (
+      entity.nav.behaviour === "LAND_ON_PLANET" &&
+      hasLanded(entity, planet)
+    ) {
+      retireShip(world, entity.id, "landed");
+      continue;
+    }
+    if (!isSurfaceWatcher(entity) || nearBefore.has(entity.id)) continue;
+    const body = nearSurfaceBody(entity.position, planet, sun);
+    if (body !== NO_ENTITY) {
+      postAiEvent(world, {
+        to: entity.id,
+        name: "approachingPlanetSurface",
+        a: body,
+      });
+    }
+  }
+}
+
+/** The pull-in pass of `stepDepartures`; nothing without the step's port facts. */
+function captureDockingShips(
+  world: World,
+  port: DockingPort | undefined,
+  hooks: LaunchEndHooks,
+): void {
   if (port === undefined) return;
   const live = world.store.live;
   const n = live.length;
@@ -959,4 +1098,467 @@ export function launchFromStation(
 
 function refused(reason: LaunchRefusal): LaunchResult {
   return { kind: "refused", reason };
+}
+
+// ---------------------------------------------------------------------------
+// The witchspace exit (plan 23-19, D-02)
+
+/**
+ * What an NPC's exit reads of the step beyond the station port: the system
+ * layout (the station and buoys as blockers), the player (a blocker unless
+ * docked, and the origin of Oolite's sorted order) and the NPC facts (the
+ * masses, `massFor`).
+ */
+export interface ExitFacts {
+  readonly layout: SystemLayout;
+  readonly player: LaunchPlayer;
+  readonly npc?: NpcStepFacts;
+}
+
+/** The exit facts of a step: copies of the player's position and mode. */
+export function exitFactsOf(
+  layout: SystemLayout,
+  player: LaunchPlayer,
+  npc: NpcStepFacts | undefined,
+): ExitFacts {
+  return {
+    layout,
+    player: { position: { ...player.position }, mode: player.mode },
+    ...(npc === undefined ? {} : { npc }),
+  };
+}
+
+/** `MAX_JUMP_RANGE` (7 LY), the clamp of `nearbyDestinationsWithinRange:` (`Universe.m:7590`). */
+const MAX_JUMP_RANGE = 7;
+
+/** `0.1f`, the float factor of `0.1f * fuel` (`ShipEntityAI.m:2408`). */
+const FUEL_RANGE_FACTOR = Math.fround(0.1);
+
+/**
+ * The systems an NPC with `fuel` tenths can reach, as
+ * `nearbyDestinationsWithinRange:0.1f * fuel` lists them (`Universe.m:7586-7609`):
+ * the other systems within the range, clamped to 7 LY, ascending by id. The
+ * range is Oolite's float product.
+ */
+function destinationsInRange(view: WorldView, fuel: number): readonly number[] {
+  const range = Math.min(
+    Math.max(Math.fround(FUEL_RANGE_FACTOR * fuel), 0),
+    MAX_JUMP_RANGE,
+  );
+  return view.systemsInRange(range);
+}
+
+/**
+ * The first ship-like body that blocks `self`'s jump
+ * (`checkShipsInVicinityForWitchJumpExit`, `ShipEntity.m:12498-12536`), or
+ * `NO_ENTITY`. A body blocks when `0.1 x mass > d2` and `d2 < SCANNER_MAX_RANGE2`
+ * (`isWitchspaceBlocked`, `WITCH_BLOCK_K`), `d2` its squared distance from
+ * `self`. Oolite walks `sortedEntities`, ascending squared distance from the
+ * player with ties by ascending id (`precedesInSortedEntities`, plan 23-32),
+ * over every ship but `self`: the main station (its compiled mass), each live
+ * buoy (whole, or its hull once the subentity is gone), the player unless
+ * docked (`:12525`) and every live NPC ship (`massFor`). Pods and plates are
+ * not ships here and have no mass entry, so they never block (the D-08
+ * divergence of the ship field).
+ */
+function witchspaceBlocker(
+  world: World,
+  exit: ExitFacts,
+  self: Entity,
+): EntityId {
+  const from = self.position;
+  const origin = exit.player.position;
+  let found: EntityId = NO_ENTITY;
+  let foundOrder = Number.POSITIVE_INFINITY;
+  const consider = (id: EntityId, position: Vec3, mass: number): void => {
+    const delta = sub(position, from);
+    if (!isWitchspaceBlocked(dot(delta, delta), mass, SCANNER_MAX_RANGE)) {
+      return;
+    }
+    const fromPlayer = sub(position, origin);
+    const order = dot(fromPlayer, fromPlayer);
+    if (
+      found === NO_ENTITY ||
+      precedesInSortedEntities(order, id, foundOrder, found)
+    ) {
+      found = id;
+      foundOrder = order;
+    }
+  };
+  const layout = exit.layout;
+  consider(MAIN_STATION_ID, layout.station.position, layout.stationMass);
+  for (const key of BUOY_KEYS) {
+    if (isBuoyDestroyed(world, key)) continue;
+    const mass = isBuoySubentityAttached(world, key)
+      ? NAV_BUOY_MASS
+      : NAV_BUOY_HULL_MASS;
+    consider(BUOY_IDS[key], buoyPosition(world, layout, key), mass);
+  }
+  // the player doesn't block if docked (`:12525`)
+  if (!(exit.player.mode === "docked")) {
+    consider(PLAYER_ID, exit.player.position, PLAYER_MASS_KG);
+  }
+  for (const ship of world.store.live) {
+    if (ship.dead || ship.kind !== "ship" || ship.id === self.id) continue;
+    consider(ship.id, ship.position, massFor(exit.npc, ship.specKey));
+  }
+  return found;
+}
+
+/** The buoys' static ids. */
+const BUOY_IDS: Readonly<Record<BuoyKey, EntityId>> = Object.freeze({
+  witchpoint: WITCHPOINT_BUOY_ID,
+  navBuoy: STATION_NAV_BUOY_ID,
+});
+
+/** The largest system id a destination may name (`OOJSShip.m:3064`). */
+const MAX_SYSTEM_ID = 255;
+
+/**
+ * An NPC's jump out of the system (`ship.exitSystem(destination)`,
+ * `OOJSShip.m:3049-3075`, into `performHyperSpaceExitReplace:toSystem:`,
+ * `ShipEntityAI.m:2392-2459`; D-02: wherever its AI decides). The checks run
+ * in the C's order, and every refusal returns false:
+ *
+ * 1. no hyperspace motor (`:2394-2397`, `WorldView.hyperspaceMotor`);
+ * 2. already leaving (`:2398-2401`): a ship the stand-in has retired;
+ * 3. no other system within `0.1 x fuel` LY (`:2407-2418`), with no event;
+ * 4. a blocker (`witchspaceBlocker`, `:2420-2428`): `shipWitchspaceBlocked(a =
+ *    blocker)` is posted to the ship itself, which plan 23-11 delivers inline
+ *    to its running module (D-21), so its handler has run when this returns;
+ *    the found target is written by that event's engine effect;
+ * 5. a `destination` that is not in the list (`:2437-2448`).
+ *
+ * `destination` undefined or -1 picks one of the listed systems at random,
+ * `ranrot_rand() % n` when there are several (`:2430-2436`), drawn as
+ * `floor(u x n)` from the ship's own combat stream: Oolite's draw is its
+ * global `ranrot`, and engine draws stay out of the "ai" stream so the AI's
+ * draws stay one-to-one with the JS (FIDELITY "NPC witchspace exit (D-02)").
+ * Any other value outside 0..255 is refused (the JS binding throws there,
+ * `:3063-3066`).
+ *
+ * On success the fuel falls by `10 x distance` in Oolite's float arithmetic,
+ * truncated into the integer tenths (`fuel -= 10 * dist`, `:2454`; the
+ * over-range warning of `:2451-2453` refuses nothing), and the ship leaves
+ * through `retireShip(id, "jumped")`: no `shipDestroyed`, no debris, no
+ * credit. The witchspace-exit sim event of D-12 is Phase 23.1's (D-19); this
+ * function is where it will be emitted. `view` is the ship's own view (its
+ * motor, fuel and the system list); `tick` the current tick.
+ */
+export function exitSystemFor(
+  world: World,
+  view: WorldView,
+  exit: ExitFacts,
+  id: EntityId,
+  destination: number | undefined,
+  tick: number,
+): boolean {
+  const entity = world.store.get(id);
+  if (entity === undefined || entity.kind !== "ship") return false;
+  if (!view.hyperspaceMotor(id)) return false;
+  // already in a wormhole
+  if (entity.dead) return false;
+  const random = destination === undefined || destination === -1;
+  if (
+    !random &&
+    !(
+      Number.isInteger(destination) &&
+      destination >= 0 &&
+      destination <= MAX_SYSTEM_ID
+    )
+  ) {
+    return false;
+  }
+  if (!isTick(tick)) return false;
+
+  // get a list of destinations within range
+  const destinations = destinationsInRange(view, entity.fuel);
+  if (destinations.length === 0) return false;
+
+  // check if we're clear of nearby masses
+  const blocker = witchspaceBlocker(world, exit, entity);
+  if (blocker !== NO_ENTITY) {
+    postAiEvent(world, { to: id, name: "shipWitchspaceBlocked", a: blocker });
+    return false;
+  }
+
+  let index = 0;
+  if (random) {
+    // select one at random (`ranrot_rand() % n_dests`, `:2432-2434`)
+    if (destinations.length > 1) {
+      const stream = createRngState(entity.rng.combat);
+      index = Math.floor(rngNext(stream) * destinations.length);
+      entity.rng.combat = stream.s;
+    }
+  } else {
+    index = destinations.indexOf(destination);
+    // no match found
+    if (index < 0) return false;
+  }
+  const target = destinations[index];
+  if (target === undefined) return false;
+
+  // `fuel -= 10 * dist` (`:2454`): `dist` a float, the sum a float, stored
+  // back into the uint16 tenths.
+  const distance = view.distanceToSystem(target);
+  const dist = Math.fround(distance);
+  entity.fuel = Math.max(
+    0,
+    Math.trunc(Math.fround(entity.fuel - Math.fround(10 * dist))),
+  );
+
+  // create wormhole (`:2456-2458`, `initWormholeTo:fromShip:`,
+  // `WormholeEntity.m:146-183`), with the ship's own mass already sucked in
+  // (`suckInShip:`, `:286-287`): at its position, expiring after its mass
+  // has shrunk away at 4000 kg/s, never after the far end opens.
+  const now = tick / TICKS_PER_SECOND;
+  const travel = Math.max(distance, MIN_WORMHOLE_DISTANCE) ** 2 * 3600;
+  const expiry = Math.min(
+    now +
+      (WORMHOLE_BASE_MASS + massFor(exit.npc, entity.specKey)) /
+        WORMHOLE_SHRINK_RATE,
+    now + travel - 1,
+  );
+  const hole: HeldWormhole = {
+    ref: id,
+    destination: target,
+    expiry,
+    position: { ...entity.position },
+  };
+  // `enterWormhole:replacing:` (`ShipEntity.m:11735-11760`) wormholes the
+  // escorts before the ship is sucked in when it has more than one; then
+  // `notifyGroupOfWormhole` (`wormholeEntireGroup`, `ShipEntityAI.m:635-639`)
+  // wormholes the group, and the escorts when there is exactly one (the escort
+  // group is dropped after the first pass, `:628-631`).
+  const escorts = escortIdsOf(world, id);
+  if (escorts.length > 1) suggestWormhole(world, escorts, hole);
+  retireShip(world, id, "jumped");
+  suggestWormhole(world, groupIdsOf(world, entity.groupId), hole);
+  if (escorts.length === 1) suggestWormhole(world, escorts, hole);
+  return true;
+}
+
+/** `witch_mass = 200000.0`, every wormhole's minimum mass (`WormholeEntity.m:166`). */
+export const WORMHOLE_BASE_MASS = 200_000;
+
+/** `WORMHOLE_SHRINK_RATE` (`WormholeEntity.h:34`), kg/s. */
+export const WORMHOLE_SHRINK_RATE = 4000;
+
+/** `distance = fmax(distance, 0.1)` (`WormholeEntity.m:165`), LY. */
+const MIN_WORMHOLE_DISTANCE = 0.1;
+
+/**
+ * The first tick at which a wormhole expiring at `expiry` clock seconds has
+ * collapsed (`now > expiry_time`, `WormholeEntity.m:254`, `:617`): the
+ * smallest tick `T` with `T / 120 > expiry`, held to `MAX_AI_TICK`. The
+ * held-wormhole marker is valid before it.
+ */
+function collapseTick(expiry: number): number {
+  if (!(expiry < MAX_AI_TICK / TICKS_PER_SECOND)) return MAX_AI_TICK;
+  let t = Math.max(0, Math.floor(expiry * TICKS_PER_SECOND));
+  while (t > 0 && (t - 1) / TICKS_PER_SECOND > expiry) t -= 1;
+  while (t / TICKS_PER_SECOND <= expiry) t += 1;
+  return Math.min(t, MAX_AI_TICK);
+}
+
+/**
+ * The wormhole's `collision_radius` at clock second `now`
+ * (`0.5 x PI x witch_mass^(1/3)`, `WormholeEntity.m:169`, `:611`), a float:
+ * its mass is what has not yet shrunk away by its expiry.
+ */
+function wormholeRadius(hole: HeldWormhole, now: number): number {
+  const witchMass = Math.max(0, WORMHOLE_SHRINK_RATE * (hole.expiry - now));
+  return Math.fround(0.5 * Math.PI * Math.pow(witchMass, 1 / 3));
+}
+
+/**
+ * The live escorts of `id` as `escortEnumerator` walks them: the ships it
+ * owns (`ownerId`), by escort slot, ties by ascending id
+ * (`WorldView.escortsOf`'s order).
+ */
+function escortIdsOf(world: World, id: EntityId): EntityId[] {
+  const escorts = world.store.live.filter(
+    (ship) =>
+      !ship.dead &&
+      ship.kind === "ship" &&
+      ship.id !== id &&
+      ship.ownerId === id,
+  );
+  escorts.sort(
+    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
+  );
+  return escorts.map((ship) => ship.id);
+}
+
+/**
+ * The live members of the group `groupId` in the order they joined
+ * (ascending id, `WorldView.groupMembers`'s order); none without a group
+ * record.
+ */
+function groupIdsOf(world: World, groupId: EntityId): EntityId[] {
+  if (groupId === NO_ENTITY) return [];
+  if (!world.groups.some((group) => group.id === groupId)) return [];
+  return world.store.live
+    .filter((ship) => !ship.dead && ship.groupId === groupId)
+    .map((ship) => ship.id);
+}
+
+/**
+ * Wormhole each live ship of `ids` (`wormholeEscorts` and `wormholeGroup`,
+ * `ShipEntityAI.m:607-633`, `:1422-1435`): `[ship addTarget:whole]`, then
+ * `wormholeSuggested` with the wormhole.
+ *
+ * `addTarget:` makes the wormhole the ship's one primary target
+ * (`ShipEntity.m:8658-8666`): the ship target is cleared with no
+ * `noteLostTarget` (its defense targets and aggressor untouched), the tracking
+ * curve restarts, and the held-wormhole marker takes the wormhole's collapse
+ * tick (plan 23-08's `setWormholeTargetUntil`; round-3 R3-M4), so the
+ * follower's own clear at `oolite-priorityai.js:5654` posts the target-less
+ * `shipTargetLost` (plan 23-35). `addTarget:` also posts
+ * `shipTargetAcquired(whole)` (`:8669-8670`); it is not posted here, because
+ * no priority-AI handler and neither role AI in the reach listens for it.
+ * The ship holds its copy of the wormhole in the engine side of its AI
+ * (`setHeldWormhole`), where the world step checks its entry and collapse
+ * and `WorldView.wormhole` reads it. Both writes are no-ops on a component
+ * that is not priority-built. The ship that opened the wormhole has left
+ * and is skipped (Oolite's own `wormholeSuggested` reaches a removed ship).
+ */
+function suggestWormhole(
+  world: World,
+  ids: readonly EntityId[],
+  hole: HeldWormhole,
+): void {
+  for (const id of ids) {
+    const ship = world.store.get(id);
+    if (ship === undefined || ship.dead || ship.kind !== "ship") continue;
+    ship.nav.targetId = NO_ENTITY;
+    ship.steer.trackingCount = 0;
+    const ai = ship.ai;
+    if (ai !== null) {
+      setWormholeTargetUntil(ai, collapseTick(hole.expiry));
+      setHeldWormhole(ai, hole);
+    }
+    postAiEvent(world, { to: id, name: "wormholeSuggested", a: hole.ref });
+  }
+}
+
+/**
+ * `suckInShip:` (`WormholeEntity.m:239-308`) for `entity`, which reaches its
+ * held wormhole at clock second `arrival` (`now` itself when it touches it):
+ * first its own escorts when it has more than one (`enterWormhole:replacing:`,
+ * `ShipEntity.m:11750-11753`), then the wormhole takes its mass
+ * (`witch_mass += mass`, `expiry_time = now + witch_mass / 4000`,
+ * `:286-287`, with `now` the arrival) and it leaves through
+ * `retireShip(id, "jumped")`. Every other ship holding the wormhole has its
+ * copy extended, and its marker when it holds one, so the shared wormhole
+ * stays one wormhole. Its `shipWillEnterWormhole` (`:298`) goes to a ship
+ * that has left and is not posted.
+ */
+function suckIn(
+  world: World,
+  exit: ExitFacts,
+  entity: Entity,
+  hole: HeldWormhole,
+  now: number,
+  arrival: number,
+): void {
+  const escorts = escortIdsOf(world, entity.id);
+  if (escorts.length > 1) suggestWormhole(world, escorts, hole);
+  const witchMass =
+    WORMHOLE_SHRINK_RATE * (hole.expiry - now) +
+    massFor(exit.npc, entity.specKey);
+  const expiry = arrival + witchMass / WORMHOLE_SHRINK_RATE;
+  retireShip(world, entity.id, "jumped");
+  for (const ship of world.store.live) {
+    if (ship.dead || ship.ai === null) continue;
+    const held = heldWormhole(ship.ai);
+    if (held === null || held.ref !== hole.ref) continue;
+    setHeldWormhole(ship.ai, { ...held, expiry });
+    if (wormholeTargetUntil(ship.ai) !== 0) {
+      setWormholeTargetUntil(ship.ai, collapseTick(expiry));
+    }
+  }
+}
+
+/** Whether `entity` touches `hole` at clock second `now`: the two spheres overlap. */
+function touchesWormhole(
+  entity: Entity,
+  hole: HeldWormhole,
+  now: number,
+): boolean {
+  const reach = entity.radius + wormholeRadius(hole, now);
+  const delta = sub(entity.position, hole.position);
+  return dot(delta, delta) < reach * reach;
+}
+
+/**
+ * Enter the held wormhole from where the ship is (the native
+ * `enterWormhole:`, `ShipEntity.m:11730-11760`, into `suckInShip:`,
+ * `WormholeEntity.m:239-277`): refused once it has collapsed, or when the
+ * ship cannot reach it before it collapses, flying the gap between the two
+ * spheres at its top speed (times the injector factor when it can burn; at
+ * least 0.1 m/s); otherwise the ship is sucked in at once. Oolite also caps
+ * an escort's speed at its group leader's (`:265-272`); the leader that
+ * opened the wormhole has left the world, so that cap is not applied (the
+ * jump FIDELITY row). Nothing for a ship holding no wormhole, or a dead one.
+ */
+export function enterWormholeFor(
+  world: World,
+  exit: ExitFacts,
+  id: EntityId,
+  tick: number,
+): void {
+  const entity = world.store.get(id);
+  if (entity === undefined || entity.dead || entity.kind !== "ship") return;
+  const ai = entity.ai;
+  if (ai === null || !isTick(tick)) return;
+  const hole = heldWormhole(ai);
+  if (hole === null) return;
+  const now = tick / TICKS_PER_SECOND;
+  if (now > hole.expiry) return;
+  const delta = sub(hole.position, entity.position);
+  const gap = Math.fround(
+    Math.fround(Math.sqrt(dot(delta, delta))) -
+      (entity.radius + wormholeRadius(hole, now)),
+  );
+  let arrival = now;
+  if (gap > 0) {
+    const factor = canBurn(entity) ? INJECTOR_SPEED_FACTOR : 1;
+    let speed = Math.fround(
+      statsFor(exit.npc?.flight, entity.specKey).maxFlightSpeed * factor,
+    );
+    if (speed <= 0) speed = Math.fround(0.1);
+    arrival += gap / speed;
+    if (arrival > hole.expiry) return;
+  }
+  suckIn(world, exit, entity, hole, now, arrival);
+}
+
+/**
+ * The followers' wormholes of one tick (D-02): every live ship holding a
+ * virtual wormhole forgets it once it has collapsed (`now > expiry`), and
+ * otherwise is sucked in when it touches it (the collision of
+ * `manageCollisions`, `ShipEntity.m:11010-11015`, into
+ * `enterWormhole:replacing:NO`). Ascending id over a length snapshot; a
+ * ship sucked in earlier in the pass extends the wormhole for later ones.
+ */
+function stepWormholes(world: World, exit: ExitFacts, tick: number): void {
+  const now = tick / TICKS_PER_SECOND;
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    const ai = entity.ai;
+    if (ai === null) continue;
+    const hole = heldWormhole(ai);
+    if (hole === null) continue;
+    if (now > hole.expiry) {
+      setHeldWormhole(ai, null);
+      continue;
+    }
+    if (touchesWormhole(entity, hole, now)) {
+      suckIn(world, exit, entity, hole, now, now);
+    }
+  }
 }

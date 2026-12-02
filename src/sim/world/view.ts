@@ -258,6 +258,17 @@ export interface WorldView {
    */
   hyperspaceMotor(id: EntityId): boolean;
   /**
+   * The wormhole with reference `id`, as the AI reads `wormhole.position`,
+   * `wormhole.expiryTime` and `wormhole.isWormhole` (`oolite-priorityai.js:3020-3036`,
+   * `:5647`): Wegolite keeps no wormhole entity, so a wormhole is the virtual
+   * one a leader's jump gave its followers (plan 23-19, D-02; the reference is
+   * the id of the ship that opened it). It is found on the first live ship, in
+   * ascending id, that holds it. Undefined once no live ship holds it: every
+   * holder entered it or it collapsed (`WormholeEntity.m:615-618`; the world
+   * step drops a collapsed one), and for any other id.
+   */
+  wormhole(id: EntityId): WormholeView | undefined;
+  /**
    * `system.mainStation.market[commodity]` as `conditionCargoIsProfitableHere`
    * reads it (`oolite-priorityai.js:2541-2551`): the commodity's
    * `price_economic`, `peak_export` and `peak_import` from the system facts'
@@ -483,6 +494,18 @@ export type StationAllegiance =
   "galcop" | "hunter" | "neutral" | "pirate" | "thargoid";
 
 /** A ship's hold as `cargoSpace` reports it: a fresh copy. */
+/** A virtual wormhole as the AI reads it (`WorldView.wormhole`; plan 23-19). */
+export interface WormholeView {
+  /** The reference: the id of the ship that opened it. */
+  readonly id: EntityId;
+  /** Where it opened, in world metres. */
+  readonly position: Vec3;
+  /** `wormhole.expiryTime` in clock seconds (`tick / 120`). */
+  readonly expiryTime: number;
+  /** The destination system id. */
+  readonly destination: number;
+}
+
 export interface CargoSpaceView {
   readonly capacity: number;
   readonly used: number;

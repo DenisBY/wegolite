@@ -79,6 +79,7 @@ import {
 } from "./behaviours/fly-to-destination.js";
 import { behaviourIdle, behaviourStopStill } from "./behaviours/idle.js";
 import { behaviourInterceptTarget } from "./behaviours/intercept.js";
+import { behaviourLandOnPlanet } from "./behaviours/land.js";
 import { behaviourTumble } from "./behaviours/tumble.js";
 import { completeEntry, resolveAccuracy } from "./enter.js";
 import { applyAttitude, applyThrust } from "./flight.js";
@@ -180,6 +181,7 @@ export const BEHAVIOUR_ROUTES: ReadonlyMap<BehaviourId, BehaviourStep> =
     ["ATTACK_SLOW_DOGFIGHT", behaviourAttackSlowDogfight],
     ["FORMATION_FORM_UP", behaviourFormationFormUp],
     ["AVOID_COLLISION", behaviourAvoidCollision],
+    ["LAND_ON_PLANET", behaviourLandOnPlanet],
   ]);
 
 /**

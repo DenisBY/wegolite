@@ -768,14 +768,14 @@ function standardShipWitchspaceBlocked(ctx: AiContext, args: Args): void {
  * the target the suggestion set (the wormhole, plan 23-19's held-wormhole
  * marker: plan 23-35's clear then posts the ship's own target-less
  * `shipTargetLost`, round-3 R3-M4) and drop the defense targets, without
- * reconsidering. The hole's position is its view body's; a hole the view
- * cannot see ends the JS handler at `hole.position` (plan 23-19 gives the
- * follower's wormhole its position).
+ * reconsidering. The hole's position is the view's `wormhole(hole)` (plan
+ * 23-19: the virtual wormhole the leader's jump gave its followers); a hole
+ * the view cannot see ends the JS handler at `hole.position`.
  */
 function standardWormholeSuggested(ctx: AiContext, args: Args): void {
   const self = ctx.self;
   const hole = entityArg(args, 0);
-  const position = ctx.view.body(hole)?.position;
+  const position = ctx.view.wormhole(hole)?.position;
   if (position === undefined) return;
   ctx.ctl.setDestination(self, position);
   ctx.ctl.setDesiredRange(self, 0);

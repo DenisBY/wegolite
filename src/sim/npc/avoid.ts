@@ -18,8 +18,14 @@
  * range and speed and the destination.
  */
 
+import {
+  isPriorityBuilt,
+  setWormholeTargetUntil,
+  wormholeTargetUntil,
+} from "../ai/priority/state.js";
 import { vec } from "../math.js";
 import type { Entity } from "../world/entity.js";
+import { NO_ENTITY } from "../world/ids.js";
 import type { BodyView } from "../world/view.js";
 import {
   AVOID_MIDPOINT,
@@ -96,6 +102,17 @@ export function avoidCollision(entity: Entity, ctx: SteerContext): void {
  * `resumePostProximityAlert` (5938-5958): restore the saved condition, restart
  * the tracking curve (5946), zero the frustration (5953) and clear the saved
  * condition and the alert. Does nothing when nothing is saved.
+ *
+ * The restored target replaces `_primaryTarget`, a held wormhole included
+ * (5944-5945; plan 23-19, round-5 R5-M2): when a ship target comes back, the
+ * held-wormhole marker of a priority-built AI is cleared through
+ * `setWormholeTargetUntil` (written only when set, so a ship with no marker,
+ * and every Phase 14 and 17 world, is untouched). When no target comes back
+ * the marker is kept: the saved condition holds a ship id or none
+ * (`avoidCollision` above) and cannot tell Oolite's saved nil from a saved
+ * wormhole, and a marker held at the resume was in practice held when the
+ * avoidance began, which Oolite restores (the FIDELITY row "NPC witchspace
+ * exit (D-02)" names the cases where it was not).
  */
 export function resumePostProximityAlert(
   entity: Entity,
@@ -108,6 +125,15 @@ export function resumePostProximityAlert(
   const nav = entity.nav;
   nav.behaviour = saved.behaviour;
   nav.targetId = saved.targetId;
+  const ai = entity.ai;
+  if (
+    saved.targetId !== NO_ENTITY &&
+    ai !== null &&
+    isPriorityBuilt(ai) &&
+    wormholeTargetUntil(ai) !== 0
+  ) {
+    setWormholeTargetUntil(ai, 0);
+  }
   startTrackingCurve(entity, ctx.view, ctx.view.tick);
   nav.desiredRange = saved.desiredRange;
   nav.desiredSpeed = saved.desiredSpeed;

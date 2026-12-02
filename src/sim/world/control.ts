@@ -207,4 +207,41 @@ export interface ShipControl {
     id: EntityId,
     station: EntityId,
   ): DockingInstructions | null;
+  /**
+   * Jump out of the system (the JS `ship.exitSystem(destination)`,
+   * `OOJSShip.m:3049-3075`, into `performHyperSpaceExitReplace:toSystem:`,
+   * `ShipEntityAI.m:2392-2459`; plan 23-19, D-02) and answer Oolite's
+   * boolean: false with no motor, when already leaving, with no system within
+   * `0.1 x fuel` LY, when blocked (the actor's own `shipWitchspaceBlocked`
+   * with the blocker in `a` is delivered at the call, D-21) and for a
+   * destination outside the list; true once the fuel is spent, the group
+   * and escorts are given the wormhole and the actor has left through the
+   * D-02 stand-in (`exitSystemFor` in `./departure.ts`). Without a
+   * `destination` (or -1) a listed system is drawn from the actor's combat
+   * stream. A call by anyone but the live actor, or on a control built
+   * without the actor's view or the step's exit facts, answers false and
+   * writes nothing.
+   */
+  exitSystem(id: EntityId, destination?: number): boolean;
+  /**
+   * Tell the group and escorts of the wormhole the actor opened (the JS
+   * `ship.notifyGroupOfWormhole()`, `wormholeEntireGroup`,
+   * `ShipEntityAI.m:635-639`). Writes nothing: the JS calls it only right
+   * after `exitSystem` answered true (`oolite-priorityai.js:3089`, `:3256`),
+   * when the actor has left and `exitSystemFor` has already given its group
+   * and escorts their wormholes.
+   */
+  notifyGroupOfWormhole(id: EntityId): void;
+  /**
+   * Enter the wormhole the actor holds from where it is (the native
+   * `enterWormhole:`, `ShipEntity.m:11730-11760`, into `suckInShip:`,
+   * `WormholeEntity.m:239-308`; plan 23-19, D-02): the actor leaves as
+   * jumped when it can fly into the wormhole at its top speed before the
+   * wormhole collapses, and nothing happens otherwise. A follower that flies
+   * into its wormhole is sucked in by the world step without this call (the
+   * collision of `manageCollisions`, `ShipEntity.m:11010-11015`). A call by
+   * anyone but the live actor, for an actor holding no wormhole, or on a
+   * control built without the step's exit facts does nothing.
+   */
+  enterWormhole(id: EntityId): void;
 }

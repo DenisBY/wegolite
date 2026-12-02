@@ -76,6 +76,13 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       calls.push(["requestDockingInstructions", ...args]);
       return null;
     },
+    exitSystem: (...args) => {
+      calls.push(["exitSystem", ...args]);
+      return false;
+    },
+    notifyGroupOfWormhole: (...args) =>
+      calls.push(["notifyGroupOfWormhole", ...args]),
+    enterWormhole: (...args) => calls.push(["enterWormhole", ...args]),
   };
   return { ctl, calls };
 }
@@ -164,6 +171,7 @@ function view(options: {
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,
+    wormhole: () => undefined,
     marketCommodity: () => undefined,
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: () => false,

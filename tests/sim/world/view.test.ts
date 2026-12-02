@@ -85,6 +85,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   equipment: true,
   fuel: true,
   hyperspaceMotor: true,
+  wormhole: true,
   cargoSpace: true,
   holdComposition: true,
   marketCommodity: true,
