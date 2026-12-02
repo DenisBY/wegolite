@@ -225,7 +225,245 @@ describe("a docking through the world step under the behaviour alone (D-01, WORL
   });
 });
 
+describe("the route, flight and help behaviours against the oracle (Task 2)", () => {
+  it.each([
+    ["behaviourApproachDestination", 3],
+    ["behaviourEnterWitchspace", 17],
+    ["behaviourFleeCombat", 6],
+    ["behaviourLeaveVicinityOfDestination", 1],
+    ["behaviourLeaveVicinityOfTarget", 1],
+    ["behaviourPayOffPirates", 1],
+    ["behaviourReconsider", 40],
+    ["behaviourRepelCurrentTarget", 15],
+  ])("should reproduce every recorded eval of %s", (name, atLeast) => {
+    // Arrange
+    expect(Object.keys(BEHAVIOURS)).toContain(name);
+    const evals = behaviourEvals(name);
+
+    // Act
+    const found = evals.flatMap((r) => differences(r));
+
+    // Assert
+    expect(evals.length).toBeGreaterThanOrEqual(atLeast);
+    expect(found).toEqual([]);
+  });
+
+  it("should register Sunskim as a recorded cut that applies the scooping set and flies to range", () => {
+    // Arrange
+    expect(Object.keys(BEHAVIOURS)).toContain("behaviourSunskim");
+    const [calm] = behaviourEvals(
+      "behaviourDockWithStation",
+      "trader/calm-dock",
+    );
+    if (calm === undefined) throw new Error("no calm-dock eval");
+
+    // Act
+    const { run } = replayBehaviour(calm, {
+      fn: behaviourNamed("behaviourSunskim"),
+    });
+
+    // Assert
+    expect(readSlot(run.ai.params, "hs")).toBe("sunskim");
+    expect(replayedCalls(run.calls, calm.at.entry.ship)).toEqual([
+      "perform FLY_RANGE_FROM_DESTINATION",
+    ]);
+  });
+});
+
+describe("behaviourEnterWitchspace's engine calls (D-02, D-21)", () => {
+  it("should deliver shipWitchspaceBlocked to its handler before a blocked exitSystem returns false (trader/jump-blocked)", () => {
+    // Arrange
+    const blocked = behaviourEvals(
+      "behaviourEnterWitchspace",
+      "trader/jump-blocked",
+    ).find((r) => r.at.entry.tick === 2462);
+    if (blocked === undefined) throw new Error("no blocked jump");
+
+    // Act
+    const { log } = replayBehaviour(blocked);
+
+    // Assert
+    const call = log.indexOf("exitSystem");
+    const response = log.indexOf("response standard_shipWitchspaceBlocked");
+    const returned = log.indexOf("exitSystem returned false");
+    expect(call).toBeGreaterThanOrEqual(0);
+    expect(response).toBeGreaterThan(call);
+    expect(returned).toBeGreaterThan(response);
+    expect(log.slice(returned + 1)).not.toContain("notifyGroupOfWormhole");
+  });
+
+  it("should clear its entry time and notify the group only when exitSystem returns true (trader/not-profitable-jump)", () => {
+    // Arrange
+    const jump = behaviourEvals(
+      "behaviourEnterWitchspace",
+      "trader/not-profitable-jump",
+    ).find((r) => r.at.entry.tick === 2462);
+    if (jump === undefined) throw new Error("no jump");
+
+    // Act
+    const { run, log } = replayBehaviour(jump);
+
+    // Assert
+    expect(log).toContain("exitSystem returned true");
+    expect(log.indexOf("notifyGroupOfWormhole")).toBeGreaterThan(
+      log.indexOf("exitSystem returned true"),
+    );
+    expect(park(run.ai)["oolite_witchspaceEntry"]).toBeNull();
+  });
+});
+
+describe("behaviourFleeCombat's witchspace flight (trader/losing-flees-witchspace)", () => {
+  it("should call the argument-less exitSystem after 15 s and notify the group when it returns true", () => {
+    // Arrange
+    const flee = behaviourEvals(
+      "behaviourFleeCombat",
+      "trader/losing-flees-witchspace",
+    ).find((r) => r.at.entry.tick === 1863);
+    if (flee === undefined) throw new Error("no witchspace flee");
+
+    // Act
+    const { run, log } = replayBehaviour(flee);
+
+    // Assert
+    const exits = run.calls.filter((c) => c.member === "exitSystem");
+    expect(exits.map((c) => c.args)).toEqual([[flee.at.entry.ship]]);
+    expect(log.indexOf("notifyGroupOfWormhole")).toBeGreaterThan(
+      log.indexOf("exitSystem returned true"),
+    );
+  });
+
+  it("should not try the jump before its 15 s have passed", () => {
+    // Arrange
+    const early = behaviourEvals(
+      "behaviourFleeCombat",
+      "trader/losing-flees-witchspace",
+    ).filter((r) => r.at.entry.tick < 1863);
+
+    // Act
+    const calls = early.flatMap((r) => replayBehaviour(r).run.calls);
+
+    // Assert
+    expect(early.length).toBeGreaterThanOrEqual(3);
+    expect(calls.map((c) => c.member)).not.toContain("exitSystem");
+  });
+});
+
+describe("behaviourRepelCurrentTarget standing its escorts down (trader/repels-attacker, D-22, R3-M5)", () => {
+  it("should get its own shipTargetLost inside standDownEscorts and none inside the :3530 clear, with the oracle's wake", () => {
+    // Arrange
+    const repel = repelSuccess();
+
+    // Act
+    const { log } = replayBehaviour(repel);
+    const found = differences(repel);
+
+    // Assert
+    expect(selfLossAttribution(log)).toEqual(oracleSelfLossAttribution(repel));
+    expect(found).toEqual([]);
+  });
+
+  it("should fail the replay when the replayed standDownEscorts skips the actor (mutation)", () => {
+    // Arrange
+    const repel = repelSuccess();
+
+    // Act
+    const { log } = replayBehaviour(repel, { standDownSkipsActor: true });
+
+    // Assert
+    expect(selfLossAttribution(log)).not.toEqual(
+      oracleSelfLossAttribution(repel),
+    );
+  });
+});
+
+describe("the self-addressed help request (D-21; group/help-self, group/help-member-self)", () => {
+  it.each(["group/help-self", "group/help-member-self"])(
+    "should run its own helpRequestReceived inside requestHelpFromGroup and leave the oracle's wake (%s)",
+    (id) => {
+      // Arrange
+      const [repel] = behaviourEvals("behaviourRepelCurrentTarget", id);
+      if (repel === undefined) throw new Error(`no repel in ${id}`);
+
+      // Act
+      const { log } = replayBehaviour(repel);
+      const found = differences(repel);
+
+      // Assert
+      const help = log.indexOf("requestHelpFromGroup");
+      const response = log.indexOf("response standard_helpRequestReceived");
+      expect(help).toBeGreaterThanOrEqual(0);
+      expect(response).toBeGreaterThan(help);
+      expect(log.indexOf("perform")).toBeGreaterThan(response);
+      expect(found).toEqual([]);
+    },
+  );
+});
+
 // Helpers
+
+/** The `trader/repels-attacker` eval in which repelling succeeds (tick 61). */
+function repelSuccess(): BehaviourEval {
+  const repel = behaviourEvals(
+    "behaviourRepelCurrentTarget",
+    "trader/repels-attacker",
+  ).find((r) => r.at.entry.tick === 61);
+  if (repel === undefined) throw new Error("no successful repel");
+  return repel;
+}
+
+/**
+ * Where the replay delivered the actor's own `shipTargetLost`: the events
+ * delivered inside each `standDownEscorts` call and each target clear, in
+ * order (`["standDownEscorts", [events]]`, `["setTarget 0", [events]]`).
+ */
+function selfLossAttribution(log: readonly string[]): [string, string[]][] {
+  const out: [string, string[]][] = [];
+  for (const line of log) {
+    if (line.startsWith("standDownEscorts")) out.push(["standDownEscorts", []]);
+    else if (line === "setTarget 0") out.push(["setTarget 0", []]);
+    else if (line.startsWith("event shipTargetLost"))
+      out.at(-1)?.[1].push(line);
+    else if (!line.startsWith("response") && line !== "scheduleWake") {
+      out.push([line, []]);
+    }
+  }
+  return out.filter(
+    ([what]) => what === "standDownEscorts" || what === "setTarget 0",
+  );
+}
+
+/**
+ * The same attribution in the oracle's record: the actor's own target
+ * clears in the eval's span, the first being the escort-group walk's entry
+ * for the actor itself (`:3525`) and the last the `:3530` clear, each with
+ * the self-addressed `shipTargetLost` events recorded right after it.
+ */
+function oracleSelfLossAttribution(r: BehaviourEval): [string, string[]][] {
+  const self = r.at.entry.ship;
+  const out: [string, string[]][] = [];
+  const end = spanEnd(r);
+  for (let i = r.at.index + 1; i < end; i += 1) {
+    const entry = r.fixture.trace[i];
+    if (
+      entry?.type === "set" &&
+      entry.member === "target" &&
+      entry.ship === self &&
+      entry.value === null
+    ) {
+      out.push([out.length === 0 ? "standDownEscorts" : "setTarget 0", []]);
+    } else if (
+      entry?.type === "event" &&
+      entry.name === "shipTargetLost" &&
+      entry.from === self &&
+      entry.to === self
+    ) {
+      out
+        .at(-1)?.[1]
+        .push(`event shipTargetLost ${String(refId(entry.args[0]))}`);
+    }
+  }
+  return out;
+}
 
 /** The replay's ids for Oolite's wormholes (`{ ref: "wormhole:N" }`): outside every fixture id. */
 const WORMHOLE_BASE = 0x7fffff00;
@@ -535,6 +773,9 @@ function replayBehaviour(
           const result = Reflect.apply(inner, target, args);
           if (member === "requestDockingInstructions" && "answer" in options) {
             return options.answer;
+          }
+          if (typeof result === "boolean") {
+            log.push(`${member} returned ${String(result)}`);
           }
           return result;
         };
