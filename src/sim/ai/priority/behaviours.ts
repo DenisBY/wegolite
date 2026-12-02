@@ -60,6 +60,7 @@ import {
   targetOf,
 } from "./helpers.js";
 import {
+  PARAM_ARRAY_LENGTH,
   cargoDemand,
   defenseTargets,
   dockingClearPos,
@@ -229,13 +230,29 @@ function lastWaypoint(waypoints: readonly number[]): Vec3 | undefined {
   return { x, y, z };
 }
 
-/** Fly via `point`: the waypoint list grows by it and it becomes the destination at 100 m. */
+/**
+ * The most numbers `wp` keeps: 21 whole waypoints, the most the params bound
+ * (`PARAM_ARRAY_LENGTH`, 64 numbers, D-24) holds. Oolite's `oolite_waypoints`
+ * has no bound (`:2734-2789`); here a 22nd waypoint drops the oldest, so the
+ * list is never written over the bound, which would delete it (review
+ * finding F2, FIDELITY row).
+ */
+const MAX_WAYPOINT_NUMBERS = Math.floor(PARAM_ARRAY_LENGTH / 3) * 3;
+
+/**
+ * Fly via `point`: the waypoint list grows by it, its oldest waypoint dropped
+ * past `MAX_WAYPOINT_NUMBERS`, and it becomes the destination at 100 m.
+ */
 function addWaypoint(
   ctx: AiContext,
   waypoints: readonly number[] | null,
   point: Vec3,
 ): number[] {
-  const next = [...(waypoints ?? []), point.x, point.y, point.z];
+  const grown = [...(waypoints ?? []), point.x, point.y, point.z];
+  const next =
+    grown.length > MAX_WAYPOINT_NUMBERS
+      ? grown.slice(grown.length - MAX_WAYPOINT_NUMBERS)
+      : grown;
   ctx.ctl.setDestination(ctx.self, point);
   ctx.ctl.setDesiredRange(ctx.self, WAYPOINT_RANGE);
   return next;

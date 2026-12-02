@@ -33,7 +33,7 @@ import type {
 import type { Vec3 } from "../../../../src/sim/math.js";
 import type { DockingInstructions } from "../../../../src/sim/world/control.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
-import type { WorldView } from "../../../../src/sim/world/view.js";
+import type { BodyView, WorldView } from "../../../../src/sim/world/view.js";
 import {
   FAKE_PLANET_ID,
   FAKE_SUN_ID,
@@ -148,6 +148,55 @@ describe("behaviourFleeCombat's injector speeds (CBT-20, :3190, :3275)", () => {
     // Assert
     expect(setsOf(calls)).toEqual(["setDesiredRange 25600"]);
     expect(performsOf(calls)).toEqual(["FLEE_TARGET"]);
+  });
+});
+
+/**
+ * The waypoint bound (review finding F2, D-24 param bound): Oolite's
+ * `oolite_waypoints` grows without bound (`:2734-2789`), but the `wp` slot
+ * holds at most `PARAM_ARRAY_LENGTH` (64) numbers, 21 whole waypoints. A 22nd
+ * waypoint drops the oldest one; the list is never lost.
+ */
+describe("behaviourApproachDestination's waypoint bound (F2)", () => {
+  /** A list of `count` waypoints, waypoint k at (3k+1, 3k+2, 3k+3). */
+  function waypoints(count: number): number[] {
+    return Array.from({ length: count * 3 }, (_, index) => index + 1);
+  }
+
+  /** Escort #2 with `held` waypoints, its course blocked by a sun 2 radii away and a safe course at (7, 8, 9). */
+  function blockedRun(held: number): readonly number[] | undefined {
+    const c: Case = { ...fleeCase(), hazard: FAKE_SUN_ID, safe: SAFE };
+    const base = fakeView(FORMATION, 61);
+    const here = base.body(2)?.position;
+    if (here === undefined) throw new Error("escort #2 is not in the fixture");
+    const sun: BodyView = {
+      id: FAKE_SUN_ID,
+      kind: "sun",
+      scanClass: "CLASS_NO_DRAW",
+      position: { x: here.x + 2_000, y: here.y, z: here.z },
+      orientation: { w: 1, x: 0, y: 0, z: 0 },
+      speed: 0,
+      radius: 1_000,
+    };
+    const { ctx } = contextOf(c, {
+      body: (id) => (id === FAKE_SUN_ID ? sun : base.body(id)),
+    });
+    writeSlot(ctx.ai.params, "wp", waypoints(held));
+
+    behaviourNamed("behaviourApproachDestination")(ctx);
+
+    const after = ctx.ai.params["wp"];
+    return Array.isArray(after) ? after.map(Number) : undefined;
+  }
+
+  const SAFE: Vec3 = { x: 7, y: 8, z: 9 };
+
+  it("should keep every waypoint when the 21st is added", () => {
+    expect(blockedRun(20)).toEqual([...waypoints(20), 7, 8, 9]);
+  });
+
+  it("should drop the oldest waypoint, never the list, when the 22nd is added", () => {
+    expect(blockedRun(21)).toEqual([...waypoints(21).slice(3), 7, 8, 9]);
   });
 });
 
