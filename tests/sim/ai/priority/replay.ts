@@ -1427,6 +1427,11 @@ export interface TimelineOptions {
    * whose walk is not observable (the walk is then not compared).
    */
   readonly think?: "walk" | "module";
+  /**
+   * The rule `sharedParam` reads another ship's component under (default the
+   * world's own `readSharedParam`); a mutation passes a weaker one (plan 23-33).
+   */
+  readonly readShared?: typeof readSharedParam;
 }
 
 /** An excluded think with its first difference (null when it now matches). */
@@ -1981,6 +1986,7 @@ export function replayTimeline(
   const synthetic = options.synthetic ?? {};
   const exclusions = options.exclusions ?? [];
   const mode = options.think ?? "walk";
+  const readShared = options.readShared ?? readSharedParam;
   const all = oracleThinks(fixture);
   const names = new Map<PriorityStep, string>(
     Object.entries(BEHAVIOURS).map(([name, fn]) => [fn, name]),
@@ -2073,6 +2079,7 @@ export function replayTimeline(
     const base = fakeView(fixture, tick, components);
     return {
       ...base,
+      sharedParam: (target, key) => readShared(components.get(target), key),
       ship: (id) => {
         const ship = base.ship(id);
         return ship === undefined
