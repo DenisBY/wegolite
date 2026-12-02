@@ -19,8 +19,17 @@
  */
 
 import { AI_REGISTRY } from "./ai/registry.js";
+import {
+  alertFlags,
+  dialAltitude,
+  flightAlertCondition,
+  hostilesNearPlayer,
+} from "./combat/alert.js";
+import type { FlightAlertCondition } from "./combat/alert.js";
 import { stationContactByOctree } from "./combat/collide.js";
+import { COBRA_MAX_ENERGY } from "./combat/constants.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
+import { cabinTempGauge } from "./combat/shields.js";
 import { resolveShots, stepPlayerCombat } from "./combat/step.js";
 import type { ShotRequest } from "./combat/step.js";
 import type { PlayerCombatState } from "./combat/state.js";
@@ -31,6 +40,7 @@ import type { ControlIntent } from "./flight/controller.js";
 import type { FlightState } from "./flight/state.js";
 import { stepFlight } from "./flight/step.js";
 import type { StepOptions } from "./flight/step.js";
+import { massLocked as bodyMassLocked } from "./flight/torus.js";
 import type { NpcStepFacts } from "./npc/stats.js";
 import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
@@ -140,7 +150,7 @@ export function stepSim(
     (player.mode === "launching" || player.mode === "inFlight") &&
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
-    facts = npcStepFactsFor(options, combat);
+    facts = npcStepFactsFor(options, combat, { player, layout, world });
     events.push(...stepWorld(world, player, layout, dt, AI_REGISTRY, facts));
     worldStepped = true;
   }
@@ -164,6 +174,46 @@ export function stepSim(
   return events;
 }
 
+/** What the player's alert condition is read from besides the combat state. */
+export interface PlayerAlertInputs {
+  readonly player: FlightState;
+  readonly layout: SystemLayout;
+  /** The world whose ships may be hostile to the player; none when absent. */
+  readonly world: World | undefined;
+}
+
+/** Oolite's `ALERT_CONDITION_*` (`ShipEntity.h:169-172`) for a flight alert. */
+const ALERT_CONDITION: Readonly<Record<FlightAlertCondition, number>> = {
+  green: 1,
+  yellow: 2,
+  red: 3,
+};
+
+/**
+ * The player's alert condition (`PlayerEntity.m:5117-5137`): 0 docked, else
+ * the flight alert from the flags (`PlayerEntity.m:2976-2993`) with the inputs
+ * the HUD's condition light uses (`conditionOf`, `src/app/hud-model.ts`): the
+ * torus mass lock or the body mass lock, the energy, the cabin temperature,
+ * the altitude dial and the hostiles near the player.
+ */
+function playerAlertCondition(
+  combat: PlayerCombatState,
+  inputs: PlayerAlertInputs,
+): number {
+  const { player, layout, world } = inputs;
+  if (player.mode === "docked") return 0;
+  const flags = alertFlags({
+    massLocked:
+      player.torus.massLocked || bodyMassLocked(player.position, layout),
+    energy: combat.energy,
+    maxEnergy: COBRA_MAX_ENERGY,
+    heatLevel: cabinTempGauge(combat),
+    altitudeDial: dialAltitude(player.position, layout),
+    hostiles: hostilesNearPlayer(world, player.position),
+  });
+  return ALERT_CONDITION[flightAlertCondition(flags)];
+}
+
 /**
  * The facts `stepSim` hands to the world step and to the tick's immediate AI
  * drain, built once per stepped tick. Absent keys are omitted
@@ -180,19 +230,38 @@ export function stepSim(
  *   omitted when none is locked (`NO_ENTITY`) or when there is no combat state.
  *   Oolite's ident lock makes the locked ship the player's primary target
  *   (`PlayerEntity.m:3739-3746`), which the NPC AI reads.
+ * - `playerAlert` (plan 23-34): the player's alert condition, read by
+ *   `WorldView.alertCondition(PLAYER_ID)`; built only with both a combat state
+ *   and `alert`, the inputs besides it (`stepSim` passes both). Its reader in
+ *   the priority AI is `threatAssessment`'s player term
+ *   (`oolite-priorityai.js:1386-1392`), which needs `full` false: in the
+ *   trader and escort reach `oddsAssessment` runs only after
+ *   `conditionInCombat()` returned true (`:1573-1590`, `full` from it at
+ *   `:1138-1140`), so the term first matters for the pirate conditions of
+ *   Phase 23.1 (`:3621`, `:6278`). D8's fixed player role does not make it
+ *   false, because `this.playerRole` is undefined after the constructor until
+ *   `shipInRoleCategory(player)` runs (`:63`, `:1316-1322`).
+ * - `playerScore` (plan 23-34): `combat.standing.kills`, Oolite's
+ *   `player.score`; omitted when 0 or without a combat state (the view reads 0).
  */
 export function npcStepFactsFor(
   options: StepOptions | undefined,
   combat: PlayerCombatState | undefined,
+  alert?: PlayerAlertInputs,
 ): NpcStepFacts {
   const flight = options?.npcFlight;
   const masses = options?.hyperspace?.shipMasses;
   const system = options?.aiSystem;
   const identTarget = combat?.identTarget ?? NO_ENTITY;
+  const score = combat?.standing.kills ?? 0;
   return {
     ...(flight === undefined ? {} : { flight }),
     ...(masses === undefined ? {} : { masses }),
     ...(system === undefined ? {} : { system }),
     ...(identTarget === NO_ENTITY ? {} : { playerIdentTarget: identTarget }),
+    ...(combat === undefined || alert === undefined
+      ? {}
+      : { playerAlert: playerAlertCondition(combat, alert) }),
+    ...(score === 0 ? {} : { playerScore: score }),
   };
 }

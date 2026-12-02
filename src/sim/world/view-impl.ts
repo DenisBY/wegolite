@@ -25,6 +25,17 @@
  * the ids of its own world only.
  */
 
+import {
+  cargoDemand,
+  commsPersonality,
+  commsRole,
+  defenseTargets,
+  isStarted,
+  maxEscorts as packedMaxEscorts,
+  playerRole,
+} from "../ai/priority/state.js";
+import type { AiComponent } from "../ai/types.js";
+import { isBehaviourHostile } from "../combat/alert.js";
 import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
@@ -41,7 +52,7 @@ import {
   SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "./ids.js";
-import type { AiEquipmentKey, EntityId } from "./ids.js";
+import type { AiEquipmentKey, EntityId, SharedParamKey } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { routeFromSystem } from "./neighbourhood.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
@@ -51,6 +62,7 @@ import type {
   CargoSpaceView,
   ScanFilter,
   ShipSystemsView,
+  SharedParamValues,
   ShipView,
   StandingView,
   StationAllegiance,
@@ -114,6 +126,54 @@ function isUnpowered(body: BodyView): boolean {
  * station it counts as `galcop`.
  */
 const AEGIS_NEUTRAL_RANGE = 51_200;
+
+/** Oolite's `ALERT_CONDITION_*` (`ShipEntity.h:169-172`); 0 is docked. */
+const ALERT_NONE = 0;
+const ALERT_GREEN = 1;
+const ALERT_YELLOW = 2;
+const ALERT_RED = 3;
+
+/** `player.roleWeights` (D8): eight entries, every one `player-unknown`. */
+const PLAYER_ROLE_WEIGHT_COUNT = 8;
+const PLAYER_UNKNOWN_ROLE = "player-unknown";
+
+/**
+ * How `sharedParam` reads each shared key of a started priority AI, through
+ * the accessors of the state module that owns the keys, as fresh copies. `cd`
+ * is the four `oolite_intership` fields other ships read; the ship's private
+ * dropped-cargo record stays out.
+ */
+const SHARED_READERS: {
+  readonly [K in SharedParamKey]: (ai: AiComponent) => SharedParamValues[K];
+} = Object.freeze({
+  cd: (ai: AiComponent) => ({
+    cargodemand: cargoDemand(ai, "cargodemand"),
+    cargodemanded: cargoDemand(ai, "cargodemanded"),
+    cargodemandmet: cargoDemand(ai, "cargodemandmet"),
+    cargodemandpaid: cargoDemand(ai, "cargodemandpaid"),
+  }),
+  prole: (ai: AiComponent) => playerRole(ai),
+  crp: (ai: AiComponent) => ({
+    role: commsRole(ai),
+    personality: commsPersonality(ai),
+  }),
+});
+
+/**
+ * `WorldView.sharedParam`'s rule over one AI component (D-23): `undefined`
+ * unless the component is a started priority AI (Oolite's `oolite_intership`
+ * exists only after the constructor, `oolite-priorityai.js:52`) and `key` is a
+ * shared key; else a fresh copy. The view applies it to a live ship's
+ * component, the replay harness to the components it holds.
+ */
+export function readSharedParam<K extends SharedParamKey>(
+  ai: AiComponent | null | undefined,
+  key: K,
+): SharedParamValues[K] | undefined {
+  if (ai === undefined || ai === null || !isStarted(ai)) return undefined;
+  if (!Object.hasOwn(SHARED_READERS, key)) return undefined;
+  return SHARED_READERS[key](ai);
+}
 
 function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
   return (
@@ -406,6 +466,123 @@ export function createWorldView(
       .map((entry) => entry.body);
   }
 
+  /**
+   * Oolite's `primaryTarget` validity and `isShip` for a target of `self`: a
+   * ship-like body (`scannerBody`: not the planet or the sun, not a docked or
+   * dead player, not a dead entity or a destroyed buoy) other than `self`
+   * (`ShipEntity.m:8718-8733`, `isValidTarget` at `:8638-8656`).
+   */
+  function isShipTarget(target: EntityId, self: EntityId): boolean {
+    return target !== self && scannerBody(target) !== undefined;
+  }
+
+  /** `hasHostileTarget` of a live dynamic entity (`ShipEntity.m:6430-6444`). */
+  function entityHasHostileTarget(entity: Entity): boolean {
+    if (!isShipTarget(entity.nav.targetId, entity.id)) return false;
+    if (entity.kind === "missile" || entity.scanClass === "CLASS_MISSILE") {
+      return true;
+    }
+    // `(behaviour == BEHAVIOUR_AVOID_COLLISION) && previousCondition` reads
+    // the saved behaviour; without one the C falls through to
+    // `IsBehaviourHostile(AVOID_COLLISION)`, which is false.
+    const saved = entity.steer.saved;
+    if (entity.nav.behaviour === "AVOID_COLLISION" && saved !== null) {
+      return isBehaviourHostile(saved.behaviour);
+    }
+    return isBehaviourHostile(entity.nav.behaviour);
+  }
+
+  /** `hasHostileTarget` for any id: an NPC, the player, else false. */
+  function hasHostileTargetOf(id: EntityId): boolean {
+    if (id === PLAYER_ID) {
+      // `PlayerEntity.m:10434-10438`: the player's primary target (its ident
+      // lock) must be a ship with a hostile target aimed at the player.
+      const target = facts?.playerIdentTarget ?? NO_ENTITY;
+      if (!isShipTarget(target, PLAYER_ID)) return false;
+      const entity = world.store.get(target);
+      return (
+        entity !== undefined &&
+        entityHasHostileTarget(entity) &&
+        entity.nav.targetId === PLAYER_ID
+      );
+    }
+    const entity = world.store.get(id);
+    return entity !== undefined && entityHasHostileTarget(entity);
+  }
+
+  /** The live defense targets of an entity's AI (the one liveness rule, `isValid`). */
+  function defenseTargetsOf(entity: Entity): readonly EntityId[] {
+    return entity.ai === null
+      ? []
+      : defenseTargets(entity.ai, (id) => locate(id) !== undefined);
+  }
+
+  /**
+   * The live members of the group record `groupId`, ascending by id: the
+   * order they were spawned in, which is the insertion order of Oolite's
+   * `OOShipGroup` (the founding leader first). Empty when no record has that
+   * id.
+   */
+  function groupMemberIds(groupId: EntityId): EntityId[] {
+    if (groupId === NO_ENTITY) return [];
+    if (!world.groups.some((group) => group.id === groupId)) return [];
+    const members: EntityId[] = [];
+    for (const entity of world.store.live) {
+      if (!entity.dead && entity.groupId === groupId) members.push(entity.id);
+    }
+    return members;
+  }
+
+  /**
+   * The live escorts of `mother`: the ships it owns (`ownerId`; the owner of
+   * a pod, a missile or a wreck leads no escort), by escort slot, ties by
+   * ascending id.
+   */
+  function escortIds(mother: EntityId): EntityId[] {
+    if (mother === NO_ENTITY) return [];
+    const escorts: Entity[] = [];
+    for (const entity of world.store.live) {
+      if (
+        !entity.dead &&
+        entity.kind === "ship" &&
+        entity.id !== mother &&
+        entity.ownerId === mother
+      ) {
+        escorts.push(entity);
+      }
+    }
+    escorts.sort(
+      (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
+    );
+    return escorts.map((entity) => entity.id);
+  }
+
+  /** `realAlertCondition` of a live dynamic entity (`ShipEntity.m:12879-12932`). */
+  function entityAlertCondition(entity: Entity): number {
+    if (entityHasHostileTarget(entity)) return ALERT_RED;
+    // `[ship hasHostileTarget] || ([ship isPlayer] && [PLAYER weaponsOnline])`
+    // within `scannerRange`: the player's weapons are always online here.
+    const threatens = (id: EntityId): boolean => {
+      if (id !== PLAYER_ID && !hasHostileTargetOf(id)) return false;
+      const other = locate(id);
+      return (
+        other !== undefined &&
+        distanceSquared(other.position, entity.position) < SCANNER_RANGE2
+      );
+    };
+    if (defenseTargetsOf(entity).some(threatens)) return ALERT_RED;
+    // `:12898-12909` "also need to check primary target separately" sits in
+    // the `else` of `hasHostileTarget`, so its own `hasHostileTarget` test is
+    // always false there and the block never fires; it is left out as the C
+    // leaves it dead.
+    if (groupMemberIds(entity.groupId).some(threatens)) return ALERT_RED;
+    // `_escortGroup` when it is not `_group`: the ship and its escorts. When
+    // it is the same group its members were tested above, so testing them
+    // again changes no answer.
+    if ([entity.id, ...escortIds(entity.id)].some(threatens)) return ALERT_RED;
+    return ALERT_YELLOW;
+  }
+
   /** The memoised z order of the scanner's bodies, built at the first `scanner` call. */
   let zOrder: readonly EntityId[] | undefined;
   function scannerZOrder(): readonly EntityId[] {
@@ -500,7 +677,12 @@ export function createWorldView(
     groupLeader(groupId: EntityId): EntityId {
       // A linear scan: a world holds at most `MAX_WORLD_GROUPS` records.
       for (const group of world.groups) {
-        if (group.id === groupId) return group.leader;
+        if (group.id !== groupId) continue;
+        // `OOShipGroup.leader` is a weak reference (`OOShipGroup.m:146-156`):
+        // a dead or retired leader reads as none.
+        return world.store.get(group.leader) === undefined
+          ? NO_ENTITY
+          : group.leader;
       }
       return NO_ENTITY;
     },
@@ -674,6 +856,53 @@ export function createWorldView(
         return NO_ENTITY;
       }
       return hazardOnRoute(ship, destination, desiredRange, courseBodies(self));
+    },
+    hasHostileTarget(id: EntityId): boolean {
+      return hasHostileTargetOf(id);
+    },
+    alertCondition(id: EntityId): number {
+      if (id === PLAYER_ID) return facts?.playerAlert ?? ALERT_GREEN;
+      const entity = world.store.get(id);
+      if (entity !== undefined) return entityAlertCondition(entity);
+      // The main station and a live buoy: no target, no defense targets and
+      // no group, so `realAlertCondition` is YELLOW.
+      return scannerBody(id) === undefined ? ALERT_NONE : ALERT_YELLOW;
+    },
+    playerScore(): number {
+      return facts?.playerScore ?? 0;
+    },
+    isFleeing(id: EntityId): boolean {
+      // The player's branch (`fleeingStatus >= PLAYER_FLEEING_CARGO`) answers
+      // false in Phase 23: a recorded divergence (see `WorldView.isFleeing`).
+      const behaviour = world.store.get(id)?.nav.behaviour;
+      return behaviour === "FLEE_TARGET" || behaviour === "FLEE_EVASIVE_ACTION";
+    },
+    defenseTargets(id: EntityId): readonly EntityId[] {
+      const entity = world.store.get(id);
+      return entity === undefined ? [] : [...defenseTargetsOf(entity)];
+    },
+    maxEscorts(id: EntityId): number {
+      const ai = world.store.get(id)?.ai;
+      return ai === undefined || ai === null ? 0 : packedMaxEscorts(ai);
+    },
+    groupMembers(groupId: EntityId): readonly EntityId[] {
+      return groupMemberIds(groupId);
+    },
+    escortsOf(mother: EntityId): readonly EntityId[] {
+      return escortIds(mother);
+    },
+    sharedParam<K extends SharedParamKey>(
+      target: EntityId,
+      key: K,
+    ): SharedParamValues[K] | undefined {
+      // A dead or missing target has no component, so it reads `undefined`.
+      return readSharedParam(world.store.get(target)?.ai, key);
+    },
+    playerRoleWeights(): readonly string[] {
+      return Array.from(
+        { length: PLAYER_ROLE_WEIGHT_COUNT },
+        () => PLAYER_UNKNOWN_ROLE,
+      );
     },
   };
 }

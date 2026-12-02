@@ -280,6 +280,16 @@ function fakeView(spec: FakeSpec): WorldView {
     shipInRoleCategory: () => false,
     safeCourse: () => undefined,
     courseHazard: () => NO_ENTITY,
+    hasHostileTarget: () => false,
+    alertCondition: () => 0,
+    playerScore: () => 0,
+    isFleeing: () => false,
+    defenseTargets: () => [],
+    maxEscorts: () => 0,
+    groupMembers: () => [],
+    escortsOf: () => [],
+    sharedParam: () => undefined,
+    playerRoleWeights: () => [],
   };
 }
 

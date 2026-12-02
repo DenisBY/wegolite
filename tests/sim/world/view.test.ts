@@ -11,12 +11,25 @@ import fc from "fast-check";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 
+import { createFlightScriptAi } from "../../../src/sim/ai/pilots/flight-script.js";
+import {
+  addDefenseTarget,
+  setCargoDemand,
+  setCommsPersonality,
+  setCommsRole,
+  setPlayerRole,
+  writeConstructorState,
+} from "../../../src/sim/ai/priority/state.js";
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import type { AiComponent, AiModule } from "../../../src/sim/ai/types.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
+import { DT } from "../../../src/sim/step.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import {
@@ -29,9 +42,12 @@ import {
   SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
-import type { EntityId } from "../../../src/sim/world/ids.js";
+import type { BehaviourId, EntityId } from "../../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import type { ShipView, WorldView } from "../../../src/sim/world/view.js";
+import { retireShip } from "../../../src/sim/world/retire.js";
+import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
   commitWorld,
@@ -72,6 +88,16 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   shipInRoleCategory: true,
   safeCourse: true,
   courseHazard: true,
+  hasHostileTarget: true,
+  alertCondition: true,
+  playerScore: true,
+  isFleeing: true,
+  defenseTargets: true,
+  maxEscorts: true,
+  groupMembers: true,
+  escortsOf: true,
+  sharedParam: true,
+  playerRoleWeights: true,
 };
 
 /** The exhaustive member set of ShipView (Phase 21 added the roster reads). */
@@ -879,14 +905,20 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
     expect(view.playerStanding()).toEqual({ legalStatus: 0, kills: 0 });
   });
 
-  it("resolves a group id to its leader, else NO_ENTITY", () => {
+  it("resolves a group id to its live leader, else NO_ENTITY", () => {
     const world = createWorld(1);
-    world.groups.push({ id: 101, leader: 101 }, { id: 105, leader: 107 });
+    const founder = spawnOk(world);
+    const other = spawnOk(world);
+    const successor = spawnOk(world);
+    world.groups.push(
+      { id: founder.id, leader: founder.id },
+      { id: other.id, leader: successor.id },
+    );
     const view = createWorldView(world, inFlight(), layout);
 
-    expect(view.groupLeader(101)).toBe(101);
-    expect(view.groupLeader(105)).toBe(107);
-    expect(view.groupLeader(106)).toBe(NO_ENTITY);
+    expect(view.groupLeader(founder.id)).toBe(founder.id);
+    expect(view.groupLeader(other.id)).toBe(successor.id);
+    expect(view.groupLeader(successor.id)).toBe(NO_ENTITY);
     expect(view.groupLeader(NO_ENTITY)).toBe(NO_ENTITY);
     expect(view.groupLeader(1.5)).toBe(NO_ENTITY);
     expect(view.groupLeader(Number.NaN)).toBe(NO_ENTITY);
@@ -903,9 +935,19 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
       fc.property(
         fc.uniqueArray(fc.integer({ min: 101, max: 400 }), { maxLength: 12 }),
         fc.array(fc.integer({ min: 0, max: 400 }), { maxLength: 12 }),
+        fc.array(fc.boolean(), { maxLength: 12 }),
         fc.anything(),
-        (groupIds, leaders, arbitrary) => {
+        (groupIds, leaders, alive, arbitrary) => {
           const world = createWorld(1);
+          // Spawned ships take ids from the first dynamic id up; the ones
+          // flagged false die, so a leader id may name a live ship, a dead
+          // one or none.
+          const live = new Set<EntityId>();
+          for (const keep of alive) {
+            const ship = spawnOk(world);
+            if (keep) live.add(ship.id);
+            else killEntity(world, ship.id);
+          }
           groupIds.forEach((id, index) => {
             world.groups.push({ id, leader: leaders[index] ?? NO_ENTITY });
           });
@@ -923,7 +965,11 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
           for (const probe of probes) {
             const result = view.groupLeader(probe as EntityId);
             const match = world.groups.find((group) => group.id === probe);
-            expect(result).toBe(match === undefined ? NO_ENTITY : match.leader);
+            expect(result).toBe(
+              match === undefined || !live.has(match.leader)
+                ? NO_ENTITY
+                : match.leader,
+            );
           }
         },
       ),
@@ -1221,6 +1267,632 @@ describe("SHARED_PARAM_KEYS (D-23)", () => {
     expect(Object.isFrozen(SHARED_PARAM_KEYS)).toBe(true);
   });
 });
+
+describe("groupLeader and the dead leader (Phase 23, plan 23-34)", () => {
+  it("should return a live leader", () => {
+    // Arrange
+    const world = createWorld(1);
+    const leader = spawnOk(world);
+    world.groups.push({ id: leader.id, leader: leader.id });
+
+    // Act / Assert
+    expect(
+      createWorldView(world, inFlight(), layout).groupLeader(leader.id),
+    ).toBe(leader.id);
+  });
+
+  it("should return NO_ENTITY on the next view once the leader is killed", () => {
+    // Arrange
+    const world = createWorld(1);
+    const leader = spawnOk(world);
+    const member = spawnOk(world);
+    world.groups.push({ id: leader.id, leader: leader.id });
+    member.groupId = leader.id;
+    killEntity(world, leader.id);
+    commitWorld(world);
+
+    // Act
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert
+    expect(view.groupLeader(leader.id)).toBe(NO_ENTITY);
+  });
+
+  it("should return NO_ENTITY for a leader that retired", () => {
+    // Arrange
+    const world = createWorld(1);
+    const founder = spawnOk(world);
+    const leader = spawnOk(world);
+    world.groups.push({ id: founder.id, leader: leader.id });
+    retireShip(world, leader.id, "jumped");
+
+    // Act / Assert
+    expect(
+      createWorldView(world, inFlight(), layout).groupLeader(founder.id),
+    ).toBe(NO_ENTITY);
+  });
+});
+
+describe("groupMembers and escortsOf (Phase 23, plan 23-34)", () => {
+  it("should list the live members of a group in spawn order", () => {
+    // Arrange
+    const world = createWorld(1);
+    const leader = spawnOk(world);
+    const outsider = spawnOk(world);
+    const first = spawnOk(world);
+    const dead = spawnOk(world);
+    const second = spawnOk(world);
+    world.groups.push({ id: leader.id, leader: leader.id });
+    for (const ship of [leader, first, dead, second]) ship.groupId = leader.id;
+    killEntity(world, dead.id);
+
+    // Act
+    const members = createWorldView(world, inFlight(), layout).groupMembers(
+      leader.id,
+    );
+
+    // Assert
+    expect(members).toEqual([leader.id, first.id, second.id]);
+    expect(members).not.toContain(outsider.id);
+  });
+
+  it("should list no member for a group id without a record", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    ship.groupId = ship.id;
+
+    // Act / Assert
+    expect(
+      createWorldView(world, inFlight(), layout).groupMembers(ship.id),
+    ).toEqual([]);
+  });
+
+  it("should list a mother's live escort ships by escort slot", () => {
+    // Arrange
+    const world = createWorld(1);
+    const mother = spawnOk(world);
+    const slot2 = spawnOk(world, { ownerId: mother.id, escortSlot: 2 });
+    const slot0 = spawnOk(world, { ownerId: mother.id, escortSlot: 0 });
+    const gone = spawnOk(world, { ownerId: mother.id, escortSlot: 1 });
+    spawnOk(world, {
+      kind: "cargo",
+      specKey: "cargo",
+      scanClass: "CLASS_CARGO",
+      ai: null,
+      ownerId: mother.id,
+    });
+    killEntity(world, gone.id);
+
+    // Act
+    const escorts = createWorldView(world, inFlight(), layout).escortsOf(
+      mother.id,
+    );
+
+    // Assert
+    expect(escorts).toEqual([slot0.id, slot2.id]);
+  });
+});
+
+describe("defenseTargets, isFleeing, maxEscorts and the player's role weights (Phase 23, plan 23-34)", () => {
+  it("should list the live defense targets only, though the stored list still holds a dead one", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world, { ai: createPriorityAi("trader", 0) });
+    const kept = spawnOk(world);
+    const killed = spawnOk(world);
+    const ai = aiOf(ship);
+    const live = (id: EntityId) => world.store.get(id) !== undefined;
+    addDefenseTarget(ai, kept.id, live);
+    addDefenseTarget(ai, killed.id, live);
+    killEntity(world, killed.id);
+
+    // Act
+    const targets = createWorldView(world, inFlight(), layout).defenseTargets(
+      ship.id,
+    );
+
+    // Assert
+    expect(targets).toEqual([kept.id]);
+  });
+
+  it("should list no defense target for a ship without a priority AI or a missing id", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act / Assert
+    expect(view.defenseTargets(ship.id)).toEqual([]);
+    expect(view.defenseTargets(9_999)).toEqual([]);
+  });
+
+  it("should be fleeing exactly in FLEE_TARGET and FLEE_EVASIVE_ACTION", () => {
+    // Arrange
+    const world = createWorld(1);
+    const fleeing = spawnOk(world);
+    fleeing.nav.behaviour = "FLEE_TARGET";
+    const evading = spawnOk(world);
+    evading.nav.behaviour = "FLEE_EVASIVE_ACTION";
+    const attacking = spawnOk(world);
+    attacking.nav.behaviour = "ATTACK_TARGET";
+    const evasive = spawnOk(world);
+    evasive.nav.behaviour = "EVASIVE_ACTION";
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act / Assert
+    expect(view.isFleeing(fleeing.id)).toBe(true);
+    expect(view.isFleeing(evading.id)).toBe(true);
+    expect(view.isFleeing(attacking.id)).toBe(false);
+    expect(view.isFleeing(evasive.id)).toBe(false);
+  });
+
+  it("should never call the player fleeing (recorded divergence, Phase 23.1)", () => {
+    // Arrange
+    const view = createWorldView(
+      createWorld(1),
+      inFlight({ speed: 350 }),
+      layout,
+    );
+
+    // Act / Assert
+    expect(view.isFleeing(PLAYER_ID)).toBe(false);
+  });
+
+  it("should read the escort capacity a priority ship's spawn packed", () => {
+    // Arrange
+    const world = createWorld(1);
+    const anaconda = spawnOk(world, { ai: createPriorityAi("trader", 0, 5) });
+    const inert = spawnOk(world, { ai: null });
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act / Assert
+    expect(view.maxEscorts(anaconda.id)).toBe(5);
+    expect(view.maxEscorts(inert.id)).toBe(0);
+    expect(view.maxEscorts(9_999)).toBe(0);
+  });
+
+  it("should give the player eight player-unknown role weights", () => {
+    // Arrange
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+
+    // Act / Assert
+    expect(view.playerRoleWeights()).toEqual(
+      Array.from({ length: 8 }, () => "player-unknown"),
+    );
+  });
+});
+
+describe("sharedParam (D-23, Phase 23, plan 23-34)", () => {
+  it("should read a started priority ship's player role", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+    setPlayerRole(aiOf(target), "player-unknown");
+
+    // Act / Assert
+    expect(viewOf(world).sharedParam(target.id, "prole")).toBe(
+      "player-unknown",
+    );
+  });
+
+  it("should read null for a started ship that has not decided the player's role", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+
+    // Act / Assert
+    expect(viewOf(world).sharedParam(target.id, "prole")).toBeNull();
+  });
+
+  it("should read the four oolite_intership cargo fields and never the dropped-cargo record", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+    const ai = aiOf(target);
+    setCargoDemand(ai, "cargodemand", 3);
+    setCargoDemand(ai, "cargodemanded", 2);
+    setCargoDemand(ai, "cargodemandmet", 1);
+    setCargoDemand(ai, "cargodemandpaid", 7);
+    setCargoDemand(ai, "cargoDropped", 9);
+
+    // Act
+    const demand = viewOf(world).sharedParam(target.id, "cd");
+
+    // Assert
+    expect(demand).toEqual({
+      cargodemand: 3,
+      cargodemanded: 2,
+      cargodemandmet: 1,
+      cargodemandpaid: 7,
+    });
+  });
+
+  it("should read the comms role and personality", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+    setCommsRole(aiOf(target), "trader");
+    setCommsPersonality(aiOf(target), "nervous");
+
+    // Act / Assert
+    expect(viewOf(world).sharedParam(target.id, "crp")).toEqual({
+      role: "trader",
+      personality: "nervous",
+    });
+  });
+
+  it("should answer undefined for a priority ship not yet started", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = spawnOk(world, { ai: createPriorityAi("trader", 0) });
+
+    // Act / Assert
+    expect(viewOf(world).sharedParam(target.id, "crp")).toBeUndefined();
+  });
+
+  it("should answer undefined for a ship running a non-priority AI", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = spawnOk(world, {
+      ai: createFlightScriptAi(0, { script: "station" }),
+    });
+    const inert = spawnOk(world, { ai: null });
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.sharedParam(target.id, "crp")).toBeUndefined();
+    expect(view.sharedParam(inert.id, "crp")).toBeUndefined();
+  });
+
+  it("should answer undefined for a dead target", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+    setPlayerRole(aiOf(target), "player-unknown");
+    killEntity(world, target.id);
+
+    // Act / Assert
+    expect(viewOf(world).sharedParam(target.id, "prole")).toBeUndefined();
+  });
+
+  it("should answer undefined for a key outside the shared set", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+    const view = viewOf(world);
+
+    // Act
+    // @ts-expect-error a key outside SHARED_PARAM_KEYS is a type error
+    const tree: unknown = view.sharedParam(target.id, "tree");
+    // @ts-expect-error a key outside SHARED_PARAM_KEYS is a type error
+    const proto: unknown = view.sharedParam(target.id, "__proto__");
+
+    // Assert
+    expect(tree).toBeUndefined();
+    expect(proto).toBeUndefined();
+  });
+
+  it("should hand out a copy the caller cannot write the target through", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = startedShip(world);
+    setCommsRole(aiOf(target), "trader");
+    const view = viewOf(world);
+    const first = view.sharedParam(target.id, "crp");
+    if (first === undefined) throw new Error("no comms state");
+
+    // Act
+    mutable(first).role = "pirate";
+
+    // Assert
+    expect(view.sharedParam(target.id, "crp")?.role).toBe("trader");
+  });
+});
+
+describe("sharedParam within one tick (D-23, both id orders)", () => {
+  it("should let a higher-id reader see the role a lower-id target wrote in the same tick", () => {
+    // Arrange
+    const world = createWorld(1);
+    const writer = startedShip(world);
+    const reader = startedShip(world);
+
+    // Act
+    const seen = stepSharedRoles(world, writer.id, reader.id, 1);
+
+    // Assert
+    expect(seen).toEqual(["player-unknown"]);
+  });
+
+  it("should let a lower-id reader see it at its next think", () => {
+    // Arrange
+    const world = createWorld(1);
+    const reader = startedShip(world);
+    const writer = startedShip(world);
+
+    // Act
+    const seen = stepSharedRoles(world, writer.id, reader.id, 2);
+
+    // Assert
+    expect(seen).toEqual([null, "player-unknown"]);
+  });
+});
+
+describe("the plan 23-34 members over arbitrary worlds", () => {
+  it("should always answer a documented value for every id and never throw", () => {
+    fc.assert(
+      fc.property(rosterArb(), factsArb(), (roster, facts) => {
+        // Arrange
+        const world = rosterWorld(roster);
+        const view = createWorldView(
+          world,
+          inFlight(),
+          layout,
+          0,
+          undefined,
+          facts,
+        );
+
+        // Act / Assert
+        expect(view.playerScore()).toBe(facts.playerScore ?? 0);
+        expect(view.playerRoleWeights()).toEqual(
+          Array.from({ length: 8 }, () => "player-unknown"),
+        );
+        for (const id of probeIds(world)) {
+          expect([0, 1, 2, 3]).toContain(view.alertCondition(id));
+          expect(typeof view.hasHostileTarget(id)).toBe("boolean");
+          expect(typeof view.isFleeing(id)).toBe("boolean");
+          const capacity = view.maxEscorts(id);
+          expect(Number.isInteger(capacity) && capacity >= 0).toBe(true);
+          for (const target of view.defenseTargets(id)) {
+            expect(view.isValid(target)).toBe(true);
+          }
+          for (const member of view.groupMembers(id)) {
+            expect(view.ship(member)?.groupId).toBe(id);
+          }
+          for (const escort of view.escortsOf(id)) {
+            expect(view.ship(escort)?.ownerId).toBe(id);
+          }
+          for (const key of SHARED_PARAM_KEYS) {
+            const value = view.sharedParam(id, key);
+            if (value !== undefined) {
+              expect(view.ship(id)).toBeDefined();
+            }
+          }
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("should never let a caller change the world or a later answer through a returned object", () => {
+    fc.assert(
+      fc.property(rosterArb(), factsArb(), (roster, facts) => {
+        // Arrange
+        const world = rosterWorld(roster);
+        const view = createWorldView(
+          world,
+          inFlight(),
+          layout,
+          0,
+          undefined,
+          facts,
+        );
+        const ids = probeIds(world);
+        const before = serializeWorldSection(world);
+        const answersBefore = rosterAnswers(view, ids);
+
+        // Act: corrupt every array and object the members hand out.
+        scribble(view.playerRoleWeights());
+        for (const id of ids) {
+          scribble(view.defenseTargets(id));
+          scribble(view.groupMembers(id));
+          scribble(view.escortsOf(id));
+          for (const key of SHARED_PARAM_KEYS) {
+            scribble(view.sharedParam(id, key));
+          }
+        }
+
+        // Assert
+        expect(serializeWorldSection(world)).toBe(before);
+        expect(rosterAnswers(view, ids)).toEqual(answersBefore);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+// Helpers for the plan 23-34 properties
+
+/** How one ship of an arbitrary roster is built; ids are indices into the roster. */
+interface RosterShip {
+  readonly behaviour: BehaviourId;
+  /** The roster index of the target (out of range: no ship). */
+  readonly target: number;
+  readonly group: number;
+  readonly owner: number;
+  readonly escortSlot: number;
+  readonly ai: "none" | "unstarted" | "started" | "script";
+  readonly defends: readonly number[];
+  readonly role: string | null;
+  readonly dies: boolean;
+}
+
+const ROSTER_BEHAVIOURS: readonly BehaviourId[] = [
+  "IDLE",
+  "ATTACK_TARGET",
+  "FLEE_TARGET",
+  "FLEE_EVASIVE_ACTION",
+  "AVOID_COLLISION",
+  "FORMATION_FORM_UP",
+];
+
+function rosterArb(): fc.Arbitrary<readonly RosterShip[]> {
+  const index = fc.integer({ min: -1, max: 9 });
+  return fc.array(
+    fc.record({
+      behaviour: fc.constantFrom(...ROSTER_BEHAVIOURS),
+      target: index,
+      group: index,
+      owner: index,
+      escortSlot: fc.integer({ min: 0, max: 15 }),
+      ai: fc.constantFrom("none", "unstarted", "started", "script"),
+      defends: fc.array(index),
+      role: fc.option(fc.constantFrom("player-unknown", "trader")),
+      dies: fc.boolean(),
+    }),
+    { maxLength: 8 },
+  );
+}
+
+function factsArb(): fc.Arbitrary<NpcStepFacts> {
+  return fc.record(
+    {
+      playerAlert: fc.integer({ min: 0, max: 3 }),
+      playerScore: fc.nat(),
+      playerIdentTarget: fc.integer({ min: 100, max: 110 }),
+    },
+    { requiredKeys: [] },
+  );
+}
+
+/** Build the roster: ids are assigned in order, then links, AIs, groups and deaths. */
+function rosterWorld(roster: readonly RosterShip[]): World {
+  const world = createWorld(1);
+  const ships = roster.map((spec, i) =>
+    spawnOk(world, {
+      position: vec(1_000 + 3_000 * i, 2_000, -3_000),
+      ai:
+        spec.ai === "none"
+          ? null
+          : spec.ai === "script"
+            ? createFlightScriptAi(0, { script: "station" })
+            : createPriorityAi("trader", 0, i),
+    }),
+  );
+  const idOf = (index: number): EntityId => ships[index]?.id ?? NO_ENTITY;
+  roster.forEach((spec, i) => {
+    const ship = ships[i];
+    if (ship === undefined) return;
+    ship.nav.behaviour = spec.behaviour;
+    ship.nav.targetId = idOf(spec.target);
+    ship.ownerId = idOf(spec.owner);
+    ship.steer.escortSlot = spec.escortSlot;
+    const group = idOf(spec.group);
+    if (group !== NO_ENTITY) {
+      ship.groupId = group;
+      if (!world.groups.some((record) => record.id === group)) {
+        world.groups.push({ id: group, leader: group });
+      }
+    }
+    const ai = ship.ai;
+    if (ai === null) return;
+    if (spec.ai === "started") {
+      writeConstructorState(ai, 7_200);
+      setPlayerRole(ai, spec.role);
+      setCargoDemand(ai, "cargodemand", i);
+    }
+    for (const defended of spec.defends) {
+      addDefenseTarget(
+        ai,
+        idOf(defended),
+        (id) => world.store.get(id) !== undefined,
+      );
+    }
+  });
+  world.groups.sort((a, b) => a.id - b.id);
+  roster.forEach((spec, i) => {
+    const ship = ships[i];
+    if (spec.dies && ship !== undefined) killEntity(world, ship.id);
+  });
+  return world;
+}
+
+/** Every id class: statics, the player, the roster (live and dead), unused and malformed. */
+function probeIds(world: World): EntityId[] {
+  return [
+    NO_ENTITY,
+    PLANET_ID,
+    SUN_ID,
+    MAIN_STATION_ID,
+    WITCHPOINT_BUOY_ID,
+    STATION_NAV_BUOY_ID,
+    PLAYER_ID,
+    ...world.store.live.map((entity) => entity.id),
+    9_999,
+    -1,
+    0.5,
+    Number.NaN,
+  ];
+}
+
+function rosterAnswers(view: WorldView, ids: readonly EntityId[]) {
+  return {
+    weights: view.playerRoleWeights(),
+    score: view.playerScore(),
+    ids: ids.map((id) => ({
+      alert: view.alertCondition(id),
+      hostile: view.hasHostileTarget(id),
+      fleeing: view.isFleeing(id),
+      capacity: view.maxEscorts(id),
+      defense: view.defenseTargets(id),
+      members: view.groupMembers(id),
+      escorts: view.escortsOf(id),
+      shared: SHARED_PARAM_KEYS.map((key) => view.sharedParam(id, key)),
+    })),
+  };
+}
+
+function scribble(value: unknown): void {
+  if (typeof value !== "object" || value === null) return;
+  for (const key of Reflect.ownKeys(value)) {
+    if (key !== "length") Reflect.set(value, key, -12_345);
+  }
+  if (Array.isArray(value)) Reflect.set(value, value.length, -12_345);
+}
+
+// Helpers for the plan 23-34 members
+
+function aiOf(entity: { readonly ai: AiComponent | null }): AiComponent {
+  if (entity.ai === null) throw new Error("the ship has no AI");
+  return entity.ai;
+}
+
+/** A ship whose priority AI has run Oolite's constructor (`isStarted`). */
+function startedShip(world: World) {
+  const ship = spawnOk(world, { ai: createPriorityAi("trader", 0) });
+  writeConstructorState(aiOf(ship), 7_200);
+  return ship;
+}
+
+function viewOf(world: World): WorldView {
+  return createWorldView(world, inFlight(), layout);
+}
+
+/**
+ * Step the world `ticks` times with a module under which `writer` decides the
+ * player's role in every think and `reader` reads it through `sharedParam`.
+ */
+function stepSharedRoles(
+  world: World,
+  writer: EntityId,
+  reader: EntityId,
+  ticks: number,
+): (string | null | undefined)[] {
+  const seen: (string | null | undefined)[] = [];
+  const module: AiModule = {
+    think: (ctx) => {
+      if (ctx.self === writer) setPlayerRole(ctx.ai, "player-unknown");
+      if (ctx.self === reader) seen.push(ctx.view.sharedParam(writer, "prole"));
+    },
+  };
+  const player = inFlight();
+  for (let i = 0; i < ticks; i += 1) {
+    player.tick += 1;
+    stepWorld(world, player, layout, DT, { priority: module });
+  }
+  return seen;
+}
 
 // Helpers for the Phase 23 facts
 

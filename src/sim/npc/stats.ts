@@ -213,6 +213,10 @@ export function aiShipKindsFrom(
  * ident lock sets the player's primary target, `PlayerEntity.m:3739-3746`).
  * `npcStepFactsFor` in `../sim.ts` fills both and omits an absent one, so a
  * world that never passes them reads nothing new.
+ *
+ * Plan 23-34 adds the player's alert condition (`playerAlert`) and kill tally
+ * (`playerScore`), which live in the player's flight and combat state, outside
+ * the world.
  */
 export interface NpcStepFacts {
   /** One row per ship kind, from `flightTableFrom`. */
@@ -223,6 +227,21 @@ export interface NpcStepFacts {
   readonly system?: AiSystemFacts;
   /** The player's locked ident target; absent when none is locked. */
   readonly playerIdentTarget?: EntityId;
+  /**
+   * The player's alert condition as Oolite's `player.alertCondition` reads it
+   * (`PlayerEntity.m:5117-5137`): 0 docked, else 1 green, 2 yellow or 3 red
+   * from the flight alert flags, built as the HUD's condition light builds
+   * them. Absent when the step has no combat state to read the energy and
+   * cabin temperature from; `WorldView.alertCondition(PLAYER_ID)` then reads 1.
+   */
+  readonly playerAlert?: number;
+  /**
+   * Oolite's `player.score`, the kill tally (`PlayerCombatState.standing.kills`;
+   * `src/Core/Scripting/OOJSPlayer.m:198-199`,
+   * `src/Core/Entities/PlayerEntityScriptMethods.m:40-43`). Absent (read as 0)
+   * when there is no combat state or the tally is 0.
+   */
+  readonly playerScore?: number;
 }
 
 /**
