@@ -14,6 +14,7 @@
  * `classifyCorridor` on the pose of a twin ship that holds no instruction.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
@@ -428,5 +429,35 @@ describe("the pull-in at 90 % (DockEntity.m:766-783, retireShip)", () => {
       stepWorld(world, player, layout, DT, registry([]));
     }
     expect(world.store.get(ship.id)).toBeDefined();
+  });
+});
+
+describe("the stand-in on malformed dock slots (T-23-35)", () => {
+  it("should never throw on a malformed dock slot, whatever the request or the step", () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.oneof(fc.double(), fc.integer(), fc.string(), fc.constant(null)),
+        ),
+        fc.double({ min: -30_000, max: 30_000, noNaN: true }),
+        (slot, out) => {
+          // Arrange
+          const world = createWorld(1);
+          const ship = spawnTrader(world, along(out));
+          Reflect.set(ship.ai?.params ?? {}, "dock", slot);
+          const player = initFlightState(layout);
+          player.tick = 1;
+
+          // Act
+          const act = (): void => {
+            requestFrom(world, ship);
+            stepWorld(world, player, layout, DT, {}, dockingFacts());
+          };
+
+          // Assert
+          expect(act).not.toThrow();
+        },
+      ),
+    );
   });
 });

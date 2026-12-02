@@ -16,9 +16,13 @@
  * 9550) convert a double to a C int, which truncates toward zero: `Math.trunc`.
  * (`trackPrimaryTarget` has the same three lines at 9178, 9187 and 9197, below.)
  *
- * Not ported: the docking branches (`we_are_docking`, `docking_match_rotation`,
- * 9455, 9466 and 9568-9575). No NPC docks in v2.2 (WORLD-09 is unscheduled), so
- * `we_are_docking` is false and the `precision` is 0.9025.
+ * The docking branches (plan 23-17, D-01; Phase 14 left them out): while the
+ * ship holds docking instructions (`we_are_docking`, 9455, read from
+ * `ctx.docking`, which the world step builds only for such a ship) the
+ * `precision` is 0.25 instead of 0.9025 (9466), and with
+ * `docking_match_rotation` a ship on course rolls to match the station
+ * (9568-9575, `rollToMatchUp:rotating:`, 9577-9600). A ship holding none steers
+ * as before.
  *
  * `isPlayer` is false for every NPC, so `reverse` is 1 (or -1 for a retreat)
  * and `reversePlayer` is 1.
@@ -54,13 +58,14 @@ import {
   PRIMARY_PRECISE_MULTIPLIER,
   PRIMARY_R_MAX_FACTOR,
   TRACK_FACTOR_CAP,
+  TRACK_DOCKING_PRECISION,
   TRACK_MAX_COS_CEILING,
   TRACK_MIN_D,
   TRACK_PITCH_FALLBACK,
   TRACK_PRECISION,
   TRACK_STICK_STEP,
 } from "./constants.js";
-import type { SteerContext } from "./dispatch.js";
+import type { DockingSteer, SteerContext } from "./dispatch.js";
 import { applySticks } from "./flight.js";
 import {
   canStillTrackPrimaryTarget,
@@ -134,7 +139,10 @@ export function trackDestination(
   let reverse = 1;
   const minD = TRACK_MIN_D;
   let maxCos = MAX_COS;
-  const precision = TRACK_PRECISION;
+  const docking = ctx.docking;
+  // lower values force a direction closer to the target (9466)
+  const precision =
+    docking === undefined ? TRACK_PRECISION : TRACK_DOCKING_PRECISION;
 
   if (retreat) reverse = -reverse;
 
@@ -234,6 +242,17 @@ export function trackDestination(
     }
   }
 
+  if (docking?.matchRotation === true && dForward > maxCos) {
+    // we are docking and need to consider the rotation of the docking port
+    // (9568-9575); the target station is always the main station
+    steer.stickRoll = rollToMatchUp(
+      entity,
+      maxFlightRoll,
+      docking.portUp,
+      docking.stationRoll,
+    );
+  }
+
   // end rule-of-thumb manoeuvres
 
   applySticks(entity, dt);
@@ -245,6 +264,40 @@ export function trackDestination(
   if (steer.flightRoll === 0 && steer.flightPitch === 0) return 1; // no correction
 
   return dForward;
+}
+
+/**
+ * `rollToMatchUp:rotating:` (`ShipEntity.m:9577-9600`) for an NPC: the roll
+ * that turns the ship's up toward `up` while turning with a station that rolls
+ * at `matchRoll`. The NPC corrections (`!isPlayer`) negate the station's rate
+ * and the sine; an up vector more than 90 degrees away is matched upside down.
+ */
+export function rollToMatchUp(
+  entity: Entity,
+  maxFlightRoll: number,
+  up: Vec3,
+  matchRoll: number,
+): number {
+  let cosTheta = dot(up, rotate(entity.orientation, LOCAL_UP)); // == cos of angle between up vectors
+  let sinTheta = dot(up, rotate(entity.orientation, LOCAL_RIGHT));
+  const rotating = -matchRoll; // make necessary corrections for a different viewpoint
+  sinTheta = -sinTheta;
+  if (cosTheta < 0) {
+    cosTheta = -cosTheta;
+    sinTheta = -sinTheta;
+  }
+  if (sinTheta > 0) {
+    // increase roll rate
+    return cosTheta * cosTheta * rotating + sinTheta * sinTheta * maxFlightRoll;
+  }
+  // decrease roll rate
+  return cosTheta * cosTheta * rotating - sinTheta * sinTheta * maxFlightRoll;
+}
+
+/** Whether the ship's up matches `docking`'s port up within `MAX_COS` either way up (`ShipEntity.m:5106-5107`). */
+export function rollMatched(entity: Entity, docking: DockingSteer): boolean {
+  const rollMatch = dot(docking.portUp, rotate(entity.orientation, LOCAL_UP));
+  return !(rollMatch < MAX_COS && rollMatch > -MAX_COS);
 }
 
 /* ---------------------------------------------------------------------------

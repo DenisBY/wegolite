@@ -69,6 +69,7 @@ import {
   apertureHalfExtents,
   classifyCorridor,
   dockSnapshot,
+  slotTwistedForShip,
   wegoliteShipBox,
 } from "../dock/corridor.js";
 import { DOCK_DIMENSION_MAX, DockGeometryError } from "../dock/geometry.js";
@@ -78,6 +79,7 @@ import type { PortFrame } from "../dock/port-frame.js";
 import { add, cross, dot, scale, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { SCANNER_MAX_RANGE } from "../npc/constants.js";
+import type { DockingSteer } from "../npc/dispatch.js";
 import { statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import type { DockingInstructions } from "./control.js";
@@ -457,6 +459,40 @@ function recall(
   }
   nav.targetId = MAIN_STATION_ID;
   entity.steer.trackingCount = 0;
+}
+
+/**
+ * What the native steering reads of a ship holding docking instructions
+ * (`trackDestination:retreat:` and `behaviour_fly_to_destination:`): the held
+ * `docking_stage`, `docking_match_rotation`, the instruction's speed, the
+ * port's up vector for this ship (`portUpVectorForShip:`,
+ * `DockEntity.m:563-572`: the port's up, or its right when exactly one of the
+ * slot and the ship is taller than wide) and the station's roll rate (its
+ * `flightRoll`). Undefined for a ship holding none or whose kind has no
+ * usable box, which then steers as any other.
+ */
+export function dockingSteerFor(
+  port: DockingPort,
+  entity: Entity,
+): DockingSteer | undefined {
+  const ai = entity.ai;
+  if (ai === null) return undefined;
+  const held = dockInstruction(ai);
+  if (held === null) return undefined;
+  const box = shipBoxOf(port, entity);
+  if (box === undefined) return undefined;
+  const frame = portFrame(port.layout, port.stationAngle);
+  const twisted = slotTwistedForShip(port.geometry.port, {
+    width: box.max.x - box.min.x,
+    height: box.max.y - box.min.y,
+  });
+  return {
+    dockingStage: held.stage > 0 ? held.stage : PRE_QUEUE_DOCKING_STAGE,
+    matchRotation: held.matchRotation === 1,
+    speed: held.speed,
+    portUp: twisted ? frame.i : frame.j,
+    stationRoll: port.layout.stationRollRadPerSec,
+  };
 }
 
 /**

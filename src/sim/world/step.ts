@@ -39,7 +39,7 @@ import type { NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
-import { dockingPortOf, stepDepartures } from "./departure.js";
+import { dockingPortOf, dockingSteerFor, stepDepartures } from "./departure.js";
 import type { DockingPort } from "./departure.js";
 import { wreckHeatDrain } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
@@ -145,7 +145,7 @@ export function stepWorld(
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead || entity.ai === null) continue;
-    steerEntity(world, entity, getView(), dt, npc);
+    steerEntity(world, entity, getView(), dt, npc, port);
     // The escort leader refresh (ShipEntity.m:2427-2436): right after the
     // leader's own update, every steered ship it owns gets its formation
     // destination. It writes other ships, so it lives here and not in
@@ -303,8 +303,13 @@ function steerEntity(
   view: WorldView,
   dt: number,
   npc: NpcStepFacts | undefined,
+  port: DockingPort | undefined,
 ): void {
   const stream = createRngState(entity.rng.combat);
+  // The docking facts exist only for a ship holding docking instructions
+  // (plan 23-17), so every other ship steers exactly as before.
+  const docking =
+    port === undefined ? undefined : dockingSteerFor(port, entity);
   // D-05: `ctx.fire` exists only for a pilot that opted in through its AI params
   // (`fire: true`). A ship with no AI is never steered, so an inert or populated
   // ship has no way to ask. The call queues the ship's id through the one push
@@ -324,6 +329,7 @@ function steerEntity(
       });
     },
     ...(fires ? { fire: () => requestFire(world, entity.id) } : {}),
+    ...(docking === undefined ? {} : { docking }),
   });
   entity.rng.combat = stream.s;
 }
