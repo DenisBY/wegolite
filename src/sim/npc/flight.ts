@@ -111,18 +111,25 @@ export function applyAttitude(entity: Entity, dt: number): void {
 }
 
 /**
- * `increase_flight_speed:` (`ShipEntity.m:7405-7415`). The afterburner factor is
- * a scope cut, so the factor is 1.
+ * `increase_flight_speed:` (`ShipEntity.m:7405-7415`). A ship asked for more
+ * than its `maxFlightSpeed` that can burn (`canBurn`) ramps by
+ * `INJECTOR_SPEED_FACTOR` times the step toward `maxFlightSpeed` times the
+ * factor (7408-7409, CBT-20); any other ship keeps the factor 1. The desired
+ * speed read is the one `applyThrust` has already clamped (5829-5831).
  */
 export function increaseFlightSpeed(
   entity: Entity,
   stats: NpcFlightStats,
   delta: number,
 ): void {
-  if (entity.speed < stats.maxFlightSpeed) {
-    entity.speed += delta;
+  const factor =
+    entity.nav.desiredSpeed > stats.maxFlightSpeed && canBurn(entity)
+      ? INJECTOR_SPEED_FACTOR
+      : 1;
+  if (entity.speed < stats.maxFlightSpeed * factor) {
+    entity.speed += delta * factor;
   } else {
-    entity.speed = stats.maxFlightSpeed;
+    entity.speed = stats.maxFlightSpeed * factor;
   }
 }
 
