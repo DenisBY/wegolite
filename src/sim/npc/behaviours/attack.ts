@@ -53,6 +53,7 @@ import { NO_LASER } from "../../combat/mounts.js";
 import { clamp, rotate, vec } from "../../math.js";
 import type { Vec3 } from "../../math.js";
 import type { Entity } from "../../world/entity.js";
+import { PLAYER_ID } from "../../world/ids.js";
 import type { EntityId } from "../../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE } from "../../world/limits.js";
 import type { BodyView, WorldView } from "../../world/view.js";
@@ -127,17 +128,23 @@ export function aimToleranceOf(accuracy: number): number {
 
 /**
  * Oolite's `[target primaryTarget] == self` for the target of `selfId`
- * (`ShipEntity.m:3921, 4122, 4658, 4669`): false for the player (who never
- * targets an NPC, a recorded scope cut), and for an NPC target true exactly when
- * the view returns that ship and its `targetId` is `selfId`. Oolite's validity
- * check of the target's own primary target (`isValidTarget:`, 8718-8733) holds
- * by construction: the steered ship is live and a ship.
+ * (`ShipEntity.m:3921, 4122, 4658, 4669`). For the player it is the ident
+ * lock: Oolite's lock makes the locked ship the player's primary target
+ * (`PlayerEntity.m:3739-3746`), carried to the view as
+ * `WorldView.playerIdentTarget` (`NpcStepFacts.playerIdentTarget`, plan
+ * 23-04), so an attacker the player has locked keeps attacking when its weapon
+ * heats (4122) (plan 23-21, which reverses the Phase 14 cut "the player never
+ * targets an NPC"). For an NPC target it is true exactly when the view returns
+ * that ship and its `targetId` is `selfId`. Oolite's validity check of the
+ * target's own primary target (`isValidTarget:`, 8718-8733) holds by
+ * construction: the steered ship is live and a ship.
  */
 export function targetTargetsSelf(
   view: WorldView,
   targetId: EntityId,
   selfId: EntityId,
 ): boolean {
+  if (targetId === PLAYER_ID) return view.playerIdentTarget() === selfId;
   const ship = view.ship(targetId);
   return ship !== undefined && ship.targetId === selfId;
 }

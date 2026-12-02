@@ -1368,8 +1368,9 @@ describe("the nav buoy shot to destruction at its live pose (tracer, CBT-17)", (
       layout,
     );
 
+    // The second record finds the buoy doomed and is skipped (plan 23-21,
+    // `ShipEntity.m:11420-11421`).
     expect(ofKind(events, "shipHit").map((h) => h.target)).toEqual([
-      WITCHPOINT_BUOY_ID,
       WITCHPOINT_BUOY_ID,
     ]);
     expect(ofKind(events, "shipDestroyed")).toEqual([
@@ -1490,9 +1491,9 @@ describe("buoy records in the ledger are total (probe CBT-17)", () => {
       { victim: STATION_NAV_BUOY_ID, killer: PLAYER_ID },
     ]);
     expect(Object.is(world.staticHealth.navBuoy, 0)).toBe(true);
-    // As for a ship doomed earlier in the same tick, the later record still
-    // shows as a hit.
-    expect(ofKind(events, "shipHit")).toHaveLength(2);
+    // A buoy doomed earlier in the same tick takes no later record, as a
+    // doomed ship does not (`ShipEntity.m:11420-11421`, plan 23-21).
+    expect(ofKind(events, "shipHit")).toHaveLength(1);
   });
 });
 

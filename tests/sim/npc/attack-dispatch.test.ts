@@ -633,7 +633,7 @@ describe("targetTargetsSelf (ShipEntity.m:3921, 4122, 4658, 4669, 8718-8733)", (
     expect(targetTargetsSelf(view, 202, SELF)).toBe(false);
   });
 
-  it("is false for the player, who never targets an NPC (recorded scope cut), a planet and an unknown id", () => {
+  it("is false for the player without an ident lock (even with a body whose targetId is self; the lock is tests/sim/npc/attack.test.ts), a planet and an unknown id", () => {
     expect(targetTargetsSelf(view, 100, SELF)).toBe(false);
     expect(targetTargetsSelf(view, 203, SELF)).toBe(false);
     expect(targetTargetsSelf(view, 999, SELF)).toBe(false);

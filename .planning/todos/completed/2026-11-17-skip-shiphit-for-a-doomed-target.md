@@ -34,3 +34,13 @@ emits one `shipDestroyed` and no `shipHit` after the lethal one.
 `src/sim/events.ts` and `src/sim/combat/ledger.ts` names `shipHit`, which includes a subscriber row in the event
 router. Its failure message names this file. The commit that adds the first consumer takes the skip with it and
 updates the guard's allowlist. This todo stays pending until then.
+
+## Closed
+
+Closed by plan 23-21 (Phase 23), folded into the phase as a `resolves_phase: 23` todo. `applyLedger` now skips a
+record on a ship, pod or buoy that an earlier record of the same call brought to 0, as Oolite's `takeEnergyDamage`
+returns at once for a dead ship (`ShipEntity.m:11420-11421`): no write, no `shipHit`, no `HitReaction`. A ship
+killed by two hits in one tick gets one `shipHit` and one `shipDestroyed`, and no AI event after the lethal hit
+(`tests/sim/combat/ledger.test.ts`, `tests/sim/combat/hit-reaction.test.ts`). `shipHit` still has no consumer: the
+priority AI reads the ledger's hit reactions, not `shipHit`, so `tests/guards/ship-hit-consumers.test.ts` keeps its
+rule (its message still names this todo's old pending path; the next consumer's commit updates it).

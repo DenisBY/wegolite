@@ -16,10 +16,13 @@
  * them dead afterwards. The ledger itself marks nothing dead.
  *
  * Every record applies before lethality is decided (the Phase 13 rule that
- * damage is never applied mid-resolution), so a ship already doomed by an
- * earlier record of the same tick still receives `shipHit` for a later record,
- * where in Oolite it would already be dead. Consumers of `shipHit` (the HUD,
- * future audio) may therefore show a hit on a ship that dies on that tick.
+ * damage is never applied mid-resolution). A ship, pod or buoy that an earlier
+ * record of the same call brought to 0 is doomed: in Oolite it is already dead
+ * (`getDestroyedBy:` at the lethal hit) and `takeEnergyDamage` returns at once
+ * for a dead ship (`ShipEntity.m:11420-11421`), so a later record on it is
+ * skipped: no write, no `shipHit`, no `HitReaction` (plan 23-21, the folded
+ * todo `2026-11-17-skip-shiphit-for-a-doomed-target.md`). Two hits in one tick
+ * on a ship that the first kills give one `shipHit` and one `shipDestroyed`.
  *
  * The player is a target too: a hit on the player goes through `routeDamage`
  * (the facing shield first, then energy, heating the cabin), a collision's
@@ -80,8 +83,9 @@
  * explosion for it; Wegolite draws none (a FIDELITY divergence).
  *
  * Total (D-15): a record with a non-finite or non-positive amount, a target
- * that is missing, dead or neither a ship nor cargo, and a record on a non-player target
- * applied to a world that was not stepped are skipped, never thrown on.
+ * that is missing, dead or neither a ship nor cargo, a record on a non-player target
+ * applied to a world that was not stepped, and a record on a target doomed
+ * earlier in the call are skipped, never thrown on.
  */
 
 import type { PlayerDeathCause, SimEvent } from "../events.js";
@@ -153,10 +157,14 @@ export interface LethalHit {
  * applied, whatever the target kind (ship, pod, buoy, buoy subentity, station,
  * the player) and the lethal record included. Oolite records the aggressor, the
  * found target and the offence broadcast for every laser hit before its energy
- * check and skips only the retaliation for a doomed target
+ * check and skips only the retaliation for the hit that kills
  * (`ShipEntity.m:11418-11590`, `broadcastHitByLaserFrom:` `:12280-12310`), so
- * the lethal hit is flagged here, never dropped. A `"scrape"` record produces
- * none: `takeScrapeDamage` is not an offence (`ShipEntity.m:11640-11667`).
+ * the lethal hit is flagged here, never dropped. A record on a target already
+ * doomed earlier in the call is not applied and has no reaction (Oolite's dead
+ * return, `:11420-11421`). A `"scrape"` record produces none:
+ * `takeScrapeDamage` is not an offence (`ShipEntity.m:11640-11667`).
+ * `resolveShots` (`./step.ts`) turns the reactions into the AI's events
+ * (plan 23-21).
  *
  * It reads the applied record, not the `shipHit` event, and is output only:
  * nothing in the ledger reads it back.
@@ -206,8 +214,9 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  *   is 0, and posts `shipHit` with `shield: false`; never lethal.
  * - The station (`staticTargetById`) posts `shipHit` with `shield: false` and
  *   nothing else: no write, never lethal (A6).
- * - A buoy reads its `staticHealth` once. At 0 or below it is skipped, unless
- *   an earlier record of this call collected it (then `shipHit` only).
+ * - A record on a ship, pod or buoy that an earlier record of this call
+ *   brought to 0 (doomed) is skipped (`ShipEntity.m:11420-11421`).
+ * - A buoy reads its `staticHealth` once. At 0 or below it is skipped.
  *   Otherwise it writes `Math.max(0, before - amount)`, posts `shipHit` with
  *   `shield: false`, and is collected once, with the record's credit, when the
  *   unfloored result is 0 or below.
@@ -219,7 +228,7 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  *   lethal record's credit: `PLAYER_ID` for a player shot, the source when it is
  *   a live ship other than the victim, else `NO_ENTITY`.
  *
- * Every record applies before lethality is decided; see the module comment.
+ * Every record up to a victim's lethal one applies; see the module comment.
  * Nothing is marked dead here, and energy is never read again after the write.
  *
  * `reactions`, when passed, receives one `HitReaction` per applied laser record
@@ -321,6 +330,8 @@ export function applyLedger(
       continue;
     }
     if (world === undefined || !worldStepped) continue;
+    // Doomed earlier in this call: Oolite's dead early return (11420-11421).
+    if (lethal.has(record.target)) continue;
     const subentity = buoySubentityTargetById(record.target);
     if (subentity !== undefined) {
       // A buoy's frangible subentity (PD-01): never lethal.
@@ -347,21 +358,8 @@ export function applyLedger(
       if (row.layoutKey !== "station") {
         // A buoy holds its damage (CBT-17, D-04).
         const before = world.staticHealth[row.healthKey];
-        if (!(before > 0)) {
-          // Destroyed before this call: nothing. Doomed earlier in this call:
-          // the hit still shows, as a doomed ship's does.
-          if (lethal.has(record.target)) {
-            events.push({
-              kind: "shipHit",
-              target: record.target,
-              source: record.source,
-              amount: record.amount,
-              shield: false,
-            });
-            react(record, false, 0);
-          }
-          continue;
-        }
+        // Destroyed before this call: nothing.
+        if (!(before > 0)) continue;
         const after = before - record.amount;
         world.staticHealth[row.healthKey] = Math.max(0, after);
         events.push({
@@ -404,9 +402,7 @@ export function applyLedger(
     });
     // The floored value written above, never a re-read of the energy.
     react(record, after <= 0, Math.max(0, after));
-    if (after <= 0 && !lethal.has(record.target)) {
-      lethal.set(record.target, creditedKiller(world, record));
-    }
+    if (after <= 0) lethal.set(record.target, creditedKiller(world, record));
   }
   return [...lethal.entries()]
     .map(([victim, killer]) => ({ victim, killer }))

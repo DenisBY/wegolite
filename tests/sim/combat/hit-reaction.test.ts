@@ -7,12 +7,36 @@
  * flagged. Scrape (collision) records produce none. The stage reads the applied
  * record, posts nothing and changes no state, so every existing hash and event
  * list stays as it was.
+ *
+ * Plan 23-21: `resolveShots` turns the reactions into Oolite's AI events
+ * (`respondToAttackFrom:becauseOf:`, `ShipEntity.m:2647-2695`, after the owner
+ * filter and the energy test of `takeEnergyDamage`, `:11454-11465`,
+ * `:11481-11483`; the player's side, `PlayerEntity.m:5630-5632`) and posts the
+ * near miss `shipBeingAttackedUnsuccessfully` (`ShipEntity.m:10225-10235`,
+ * `:10437-10451`). The world-level cases observe the events a listening AI
+ * module receives, and, for priority ships, the primary aggressor and found
+ * target the engine writes at delivery (plan 23-11).
  */
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
+import {
+  PRIORITY_TABLES,
+  createPriorityAi,
+} from "../../../src/sim/ai/priority.js";
+import { makePriorityAi } from "../../../src/sim/ai/priority/engine.js";
+import { applyHandlers } from "../../../src/sim/ai/priority/handlers.js";
+import {
+  foundTarget,
+  primaryAggressor,
+} from "../../../src/sim/ai/priority/state.js";
+import type {
+  AiComponent,
+  AiEvent,
+  AiModule,
+} from "../../../src/sim/ai/types.js";
 import { npcLaserRay } from "../../../src/sim/combat/aim.js";
 import type { NpcWeapon } from "../../../src/sim/combat/aim.js";
 import { applyLedger } from "../../../src/sim/combat/ledger.js";
@@ -28,14 +52,18 @@ import type { FlightState } from "../../../src/sim/flight/state.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { identity, vec } from "../../../src/sim/math.js";
-import type { Quat } from "../../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { DT } from "../../../src/sim/time.js";
 import {
   MAIN_STATION_ID,
+  NO_ENTITY,
   PLAYER_ID,
   STATION_NAV_BUOY_ID,
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../src/sim/world/ids.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
+import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
@@ -160,7 +188,7 @@ describe("the hit-reaction stage", () => {
     expect(events.filter((event) => event.kind === "shipHit")).toHaveLength(2);
   });
 
-  it("flags the lethal record once per victim: a hit on the doomed ship is still recorded, unflagged", () => {
+  it("records only the lethal hit of a ship doomed by it: later records on it are skipped (ShipEntity.m:11420-11421)", () => {
     const world = createWorld(1);
     const attacker = ship(world, 50);
     const victim = ship(world, 5);
@@ -171,13 +199,14 @@ describe("the hit-reaction stage", () => {
       record(victim, attacker, 9),
     ]);
 
-    expect(reactions.map((reaction) => reaction.lethal)).toEqual([
-      true,
-      false,
-      false,
-    ]);
-    expect(reactions.map((reaction) => reaction.energyRemaining)).toEqual([
-      0, 0, 0,
+    expect(reactions).toEqual([
+      {
+        victim,
+        aggressor: attacker,
+        kind: "laser",
+        lethal: true,
+        energyRemaining: 0,
+      },
     ]);
   });
 
@@ -662,5 +691,508 @@ describe("the reaction sink is total on malformed ledgers", () => {
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Plan 23-21: hit reactions as AI events
+
+/** One event a listening module received: recipient, name and `a`. */
+interface Heard {
+  readonly to: EntityId;
+  readonly name: AiEvent["name"];
+  readonly a: EntityId | null;
+}
+
+/** Far from the station and the planet. */
+const FAR: Vec3 = vec(1e7, 0, 0);
+
+/** A launched player in flight at `FAR`, nose to -Z, at rest. */
+function flyingPlayer(): FlightState {
+  const state = initFlightState(layout);
+  stepFlight(state, layout, config, ZERO_INTENT, [{ kind: "launch" }], DT);
+  stepFlight(state, layout, config, ZERO_INTENT, [{ kind: "skipLaunch" }], DT);
+  state.position = FAR;
+  state.orientation = identity();
+  state.speed = 0;
+  return state;
+}
+
+/** The real hull table, so injected beams hit or miss real hulls. */
+const BEAM_OPTIONS: StepOptions = {
+  combat: { mounts: DEFAULT_LASER_MOUNTS, hulls: realHullTable() },
+};
+
+interface ReactionScene {
+  readonly world: World;
+  readonly player: FlightState;
+  readonly registry: AiRegistry;
+}
+
+interface ListeningScene extends ReactionScene {
+  readonly heard: Heard[];
+}
+
+/**
+ * A world whose ships carry the test-pilot key, served in the test registry by
+ * a module that records every event it receives and does nothing else.
+ */
+function listeningScene(): ListeningScene {
+  const heard: Heard[] = [];
+  const module: AiModule = {
+    think: () => undefined,
+    onEvent: (ctx, event) => {
+      heard.push({ to: ctx.self, name: event.name, a: event.a ?? null });
+    },
+  };
+  return {
+    world: createWorld(7),
+    player: flyingPlayer(),
+    registry: { "test-pilot": module },
+    heard,
+  };
+}
+
+/** A listening Adder at `offset` from `FAR`. */
+function listener(
+  world: World,
+  offset: Vec3,
+  extra: { maxEnergy?: number; ownerId?: EntityId } = {},
+): EntityId {
+  const result = spawnEntity(
+    world,
+    {
+      kind: "ship",
+      specKey: "adder",
+      scanClass: "CLASS_NEUTRAL",
+      position: vec(FAR.x + offset.x, FAR.y + offset.y, FAR.z + offset.z),
+      orientation: identity(),
+      radius: 30,
+      maxEnergy: extra.maxEnergy ?? 85,
+      ai: createTestPilotAi(0),
+      ...(extra.ownerId === undefined ? {} : { ownerId: extra.ownerId }),
+    },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity.id;
+}
+
+/** A laser (or scrape) damage record from `source` on `target`. */
+function hitRecord(
+  source: EntityId,
+  target: EntityId,
+  amount: number,
+  kind: HitRecord["kind"] = "laser",
+): HitRecord {
+  return { kind, source, target, amount, sourcePosition: FAR };
+}
+
+/** One `resolveShots` tick with `records` as its damage and `shots` as its beams. */
+function reactionTick(
+  scene: ReactionScene,
+  records: readonly HitRecord[],
+  shots: readonly ShotRequest[] = [],
+  combat?: ReturnType<typeof createPlayerCombatState>,
+): SimEvent[] {
+  return resolveShots(
+    scene.world,
+    true,
+    scene.player,
+    combat,
+    shots,
+    BEAM_OPTIONS,
+    DT,
+    layout,
+    scene.registry,
+    undefined,
+    records,
+  );
+}
+
+/**
+ * A beam from `from` whose direction is turned `degrees` away from `to`, in
+ * the plane of `to - from` and +X (the test geometry keeps `to - from` off the
+ * X axis), so its cosine to the target direction is `cos(degrees)`.
+ */
+function beamTowards(
+  shooter: EntityId,
+  from: Vec3,
+  to: Vec3,
+  degrees: number,
+): ShotRequest {
+  const d = vec(to.x - from.x, to.y - from.y, to.z - from.z);
+  const length = Math.hypot(d.x, d.y, d.z);
+  const u = vec(d.x / length, d.y / length, d.z / length);
+  // The unit vector perpendicular to u, towards +X.
+  const p0 = vec(1 - u.x * u.x, -u.x * u.y, -u.x * u.z);
+  const pLength = Math.hypot(p0.x, p0.y, p0.z);
+  const p = vec(p0.x / pLength, p0.y / pLength, p0.z / pLength);
+  const angle = (degrees * Math.PI) / 180;
+  const forward = vec(
+    u.x * Math.cos(angle) + p.x * Math.sin(angle),
+    u.y * Math.cos(angle) + p.y * Math.sin(angle),
+    u.z * Math.cos(angle) + p.z * Math.sin(angle),
+  );
+  const up = vec(
+    forward.y * p.z - forward.z * p.y,
+    forward.z * p.x - forward.x * p.z,
+    forward.x * p.y - forward.y * p.x,
+  );
+  return {
+    shooter,
+    laser: "EQ_WEAPON_BEAM_LASER",
+    ray: { origin: { ...from }, forward, right: p, up, range: 15_000 },
+  };
+}
+
+function positionOf(world: World, id: EntityId): Vec3 {
+  const entity = world.store.get(id);
+  if (entity === undefined) throw new Error(`no entity ${String(id)}`);
+  return entity.position;
+}
+
+describe("a laser hit as AI events (ShipEntity.m:2692-2694, :11454-11483)", () => {
+  it("should tell the victim it was attacked and the attacker that it attacked, in that order", () => {
+    // Arrange
+    const scene = listeningScene();
+    const attacker = listener(scene.world, vec(0, 1000, 0));
+    const victim = listener(scene.world, vec(0, 2000, 0));
+
+    // Act
+    reactionTick(scene, [hitRecord(attacker, victim, 15)]);
+
+    // Assert
+    expect(scene.heard).toEqual([
+      { to: victim, name: "shipAttacked", a: attacker },
+      { to: attacker, name: "shipAttackedOther", a: victim },
+    ]);
+  });
+
+  it("should post nothing for a lethal hit, which leaves only the kill notification behind", () => {
+    // Arrange
+    const scene = listeningScene();
+    const attacker = listener(scene.world, vec(0, 1000, 0));
+    const victim = listener(scene.world, vec(0, 2000, 0), { maxEnergy: 10 });
+
+    // Act
+    const events = reactionTick(scene, [hitRecord(attacker, victim, 15)]);
+
+    // Assert
+    expect(scene.heard).toEqual([
+      { to: attacker, name: "shipKilledOther", a: victim },
+    ]);
+    expect(scene.world.aiQueue).toEqual([]);
+    expect(
+      events.filter((event) => event.kind === "shipDestroyed"),
+    ).toHaveLength(1);
+  });
+
+  it("should give a 1-energy ship hit twice in one tick one shipHit, one shipDestroyed and no event after the lethal hit", () => {
+    // Arrange
+    const scene = listeningScene();
+    const first = listener(scene.world, vec(0, 1000, 0));
+    const second = listener(scene.world, vec(0, 3000, 0));
+    const victim = listener(scene.world, vec(0, 2000, 0), { maxEnergy: 1 });
+
+    // Act
+    const events = reactionTick(scene, [
+      hitRecord(first, victim, 15),
+      hitRecord(second, victim, 15),
+    ]);
+
+    // Assert
+    expect(
+      events.filter(
+        (event) => event.kind === "shipHit" && event.target === victim,
+      ),
+    ).toHaveLength(1);
+    expect(
+      events.filter(
+        (event) => event.kind === "shipDestroyed" && event.id === victim,
+      ),
+    ).toHaveLength(1);
+    expect(scene.heard).toEqual([
+      { to: first, name: "shipKilledOther", a: victim },
+    ]);
+  });
+
+  it("should post nothing for a hit by the victim's own owner (ShipEntity.m:11454-11465, :1749)", () => {
+    // Arrange
+    const scene = listeningScene();
+    const mother = listener(scene.world, vec(0, 1000, 0));
+    const escort = listener(scene.world, vec(0, 2000, 0), { ownerId: mother });
+    const stranger = listener(scene.world, vec(0, 3000, 0));
+
+    // Act: the mother's hit, then a stranger's, on the same escort.
+    reactionTick(scene, [
+      hitRecord(mother, escort, 5),
+      hitRecord(stranger, escort, 5),
+    ]);
+
+    // Assert: only the stranger's hit is an attack.
+    expect(scene.heard).toEqual([
+      { to: escort, name: "shipAttacked", a: stranger },
+      { to: stranger, name: "shipAttackedOther", a: escort },
+    ]);
+  });
+
+  it("should post nothing for a scrape, which is no attack (ShipEntity.m:11636-11676)", () => {
+    // Arrange
+    const scene = listeningScene();
+    const rammer = listener(scene.world, vec(0, 1000, 0));
+    const victim = listener(scene.world, vec(0, 2000, 0));
+
+    // Act
+    reactionTick(scene, [hitRecord(rammer, victim, 5, "scrape")]);
+
+    // Assert
+    expect(scene.heard).toEqual([]);
+    expect(scene.world.store.get(victim)?.energy).toBeLessThan(85);
+  });
+
+  it("should tell the attacker of the main station that it attacked it (StationEntity.m:1150-1153)", () => {
+    // Arrange
+    const scene = listeningScene();
+    const attacker = listener(scene.world, vec(0, 1000, 0));
+
+    // Act
+    reactionTick(scene, [hitRecord(attacker, MAIN_STATION_ID, 15)]);
+
+    // Assert
+    expect(scene.heard).toEqual([
+      { to: attacker, name: "shipAttackedOther", a: MAIN_STATION_ID },
+    ]);
+  });
+
+  it.each([
+    ["a hit the bank survives", 50],
+    ["the hit that empties the bank", 5],
+  ] as const)(
+    "should tell an NPC that hit the player that it attacked it, for %s (PlayerEntity.m:5630-5632)",
+    (_name, energy) => {
+      // Arrange
+      const scene = listeningScene();
+      const attacker = listener(scene.world, vec(0, 0, -1000));
+      const combat = createPlayerCombatState();
+      combat.fwdShield = 0;
+      combat.aftShield = 0;
+      combat.energy = energy;
+
+      // Act
+      reactionTick(scene, [hitRecord(attacker, PLAYER_ID, 20)], [], combat);
+
+      // Assert
+      expect(scene.heard).toEqual([
+        { to: attacker, name: "shipAttackedOther", a: PLAYER_ID },
+      ]);
+    },
+  );
+});
+
+describe("a near miss as an AI event (ShipEntity.m:10225-10235, :10437-10451)", () => {
+  it.each([
+    ["4 degrees off, inside the 0.995 cone", 4, true],
+    ["10 degrees off, outside the cone", 10, false],
+  ] as const)(
+    "should tell the shooter's target it was narrowly missed only when the beam was aimed at it: %s",
+    (_name, degrees, told) => {
+      // Arrange
+      const scene = listeningScene();
+      const shooter = listener(scene.world, vec(0, 0, -1000));
+      const target = listener(scene.world, vec(0, 2000, -1000));
+      const shooterEntity = scene.world.store.get(shooter);
+      if (shooterEntity === undefined) throw new Error("no shooter");
+      shooterEntity.nav.targetId = target;
+      const shot = beamTowards(
+        shooter,
+        positionOf(scene.world, shooter),
+        positionOf(scene.world, target),
+        degrees,
+      );
+
+      // Act
+      const events = reactionTick(scene, [], [shot]);
+
+      // Assert: a miss, then the event or none.
+      expect(events.filter((event) => event.kind === "shipHit")).toEqual([]);
+      expect(scene.heard).toEqual(
+        told
+          ? [
+              {
+                to: target,
+                name: "shipBeingAttackedUnsuccessfully",
+                a: shooter,
+              },
+            ]
+          : [],
+      );
+    },
+  );
+
+  it("should tell no one when the shooter has no target", () => {
+    // Arrange
+    const scene = listeningScene();
+    const shooter = listener(scene.world, vec(0, 0, -1000));
+    const ahead = listener(scene.world, vec(0, 2000, -1000));
+    const shot = beamTowards(
+      shooter,
+      positionOf(scene.world, shooter),
+      positionOf(scene.world, ahead),
+      4,
+    );
+
+    // Act
+    reactionTick(scene, [], [shot]);
+
+    // Assert
+    expect(scene.heard).toEqual([]);
+  });
+
+  it("should tell the ship the player has locked when the player's beam narrowly misses it", () => {
+    // Arrange
+    const scene = listeningScene();
+    const locked = listener(scene.world, vec(0, 2000, -1000));
+    const combat = createPlayerCombatState();
+    combat.identTarget = locked;
+    const shot = beamTowards(
+      PLAYER_ID,
+      scene.player.position,
+      positionOf(scene.world, locked),
+      4,
+    );
+
+    // Act
+    reactionTick(scene, [], [shot], combat);
+
+    // Assert
+    expect(scene.heard).toEqual([
+      { to: locked, name: "shipBeingAttackedUnsuccessfully", a: PLAYER_ID },
+    ]);
+  });
+});
+
+describe("the engine's writes at a hit for priority ships (plan 23-11's engine effect)", () => {
+  interface Group extends ReactionScene {
+    readonly mother: EntityId;
+    readonly escorts: readonly [EntityId, EntityId];
+  }
+
+  /**
+   * A mother and two escorts she owns (`ShipEntity.m:1749`), one group led by
+   * the mother, each with a priority AI of a test tree whose start applies the
+   * standard handler set; one `stepWorld` starts them.
+   */
+  function group(): Group {
+    const world = createWorld(7);
+    const player = flyingPlayer();
+    const module = makePriorityAi({
+      trees: { "hit-standard": [{ behaviour: () => undefined }] },
+      treeStarts: {
+        "hit-standard": (ctx) => {
+          applyHandlers(ctx, "standard");
+        },
+      },
+      handlerSets: PRIORITY_TABLES.handlerSets,
+      responses: PRIORITY_TABLES.responses,
+    });
+    const registry: AiRegistry = { priority: module };
+    const spawnAt = (offset: Vec3, ownerId: EntityId): EntityId => {
+      const result = spawnEntity(
+        world,
+        {
+          kind: "ship",
+          specKey: "adder",
+          scanClass: "CLASS_NEUTRAL",
+          position: vec(FAR.x + offset.x, FAR.y + offset.y, FAR.z + offset.z),
+          orientation: identity(),
+          radius: 30,
+          maxEnergy: 85,
+          ai: createPriorityAi("hit-standard", player.tick),
+          ownerId,
+        },
+        player.tick,
+      );
+      if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+      return result.entity.id;
+    };
+    const mother = spawnAt(vec(0, 0, -1000), NO_ENTITY);
+    const first = spawnAt(vec(0, 2000, -1000), mother);
+    const second = spawnAt(vec(0, -2000, -1000), mother);
+    world.groups = [{ id: mother, leader: mother }];
+    for (const id of [mother, first, second]) {
+      const entity = world.store.get(id);
+      if (entity === undefined) throw new Error("spawn failed");
+      entity.groupId = mother;
+    }
+    stepWorld(world, player, layout, DT, registry);
+    for (const id of [mother, first, second]) {
+      expect(world.store.get(id)?.ai?.params["hs"]).toBe("standard");
+    }
+    return { world, player, registry, mother, escorts: [first, second] };
+  }
+
+  function aiOf(world: World, id: EntityId): AiComponent {
+    const ai = world.store.get(id)?.ai;
+    if (ai === undefined || ai === null) throw new Error("no AI");
+    return ai;
+  }
+
+  it("should make the shooter the victim's aggressor and found target for friendly fire the response ignores", () => {
+    // Arrange: one escort hits the other; neither owns the other.
+    const scene = group();
+    const [shooter, victim] = scene.escorts;
+
+    // Act
+    reactionTick(scene, [hitRecord(shooter, victim, 5)]);
+
+    // Assert: the engine wrote both; the response took the hit for an ally's
+    // stray shot (oolite-priorityai.js:5332-5340), so the victim took no target.
+    const ai = aiOf(scene.world, victim);
+    expect(primaryAggressor(ai)).toBe(shooter);
+    expect(foundTarget(ai)).toBe(shooter);
+    expect(scene.world.store.get(victim)?.nav.targetId).toBe(NO_ENTITY);
+  });
+
+  it("should leave an escort's aggressor and found target as they were after its mother's hit", () => {
+    // Arrange
+    const scene = group();
+    const [escort] = scene.escorts;
+    const before = aiOf(scene.world, escort);
+    expect(primaryAggressor(before)).toBe(NO_ENTITY);
+    expect(foundTarget(before)).toBe(NO_ENTITY);
+
+    // Act
+    reactionTick(scene, [hitRecord(scene.mother, escort, 5)]);
+
+    // Assert: the hit applied, and wrote nothing.
+    const ai = aiOf(scene.world, escort);
+    expect(scene.world.store.get(escort)?.energy).toBeLessThan(85);
+    expect(primaryAggressor(ai)).toBe(NO_ENTITY);
+    expect(foundTarget(ai)).toBe(NO_ENTITY);
+  });
+
+  it("should make the mother an escort's aggressor and found target after her near miss aimed at it (no owner filter)", () => {
+    // Arrange
+    const scene = group();
+    const [escort] = scene.escorts;
+    const mother = scene.world.store.get(scene.mother);
+    if (mother === undefined) throw new Error("no mother");
+    mother.nav.targetId = escort;
+    const shot = beamTowards(
+      scene.mother,
+      positionOf(scene.world, scene.mother),
+      positionOf(scene.world, escort),
+      4,
+    );
+
+    // Act
+    const events = reactionTick(scene, [], [shot]);
+
+    // Assert
+    expect(events.filter((event) => event.kind === "shipHit")).toEqual([]);
+    const ai = aiOf(scene.world, escort);
+    expect(primaryAggressor(ai)).toBe(scene.mother);
+    expect(foundTarget(ai)).toBe(scene.mother);
   });
 });
