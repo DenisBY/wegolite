@@ -835,6 +835,7 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
       aftWeapon: "EQ_WEAPON_NONE",
       portWeapon: "EQ_WEAPON_NONE",
       starboardWeapon: "EQ_WEAPON_NONE",
+      maxMissiles: 0,
     };
     const facingsOf = (weaponFacings: number): number =>
       aiShipKindsFrom([{ ...base, weaponFacings }])[0]?.weaponFacings ?? -1;
@@ -868,6 +869,45 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
       port: "EQ_WEAPON_NONE",
       starboard: "EQ_WEAPON_MINING_LASER",
     });
+  });
+
+  it("gives each hull Oolite's missile capacity, its max_missiles (ShipEntity.m:3521-3524)", async () => {
+    // shipdata.plist: the anaconda template authors max_missiles 7 (349), the
+    // cobra3 template 4 (1337, which cobra3-trader reaches through like_ship),
+    // the boa-mk2 template 5 (923). The gecko authors missiles 1 (2324) and no
+    // max_missiles, so it defaults to missiles (ShipEntity.m:326): 1. The krait
+    // authors missiles 0 (2555) and no max_missiles: 0. Every NPC still spawns
+    // with no missile (E-194): the capacity is read, the load is not.
+    const list = await kinds();
+    expect(kindOf(list, "anaconda").missileCapacity).toBe(7);
+    expect(kindOf(list, "cobra3-trader").missileCapacity).toBe(4);
+    expect(kindOf(list, "boa-mk2").missileCapacity).toBe(5);
+    expect(kindOf(list, "gecko").missileCapacity).toBe(1);
+    expect(kindOf(list, "krait").missileCapacity).toBe(0);
+  });
+
+  it("reads a missile capacity outside its domain as 0, floors a fraction and bounds it by SHIPENTITY_MAX_MISSILES", () => {
+    const base = {
+      key: "probe",
+      maxCargo: 0,
+      hasScoop: 0,
+      weaponFacings: 15,
+      turretCount: 0,
+      forwardWeapon: "EQ_WEAPON_NONE",
+      aftWeapon: "EQ_WEAPON_NONE",
+      portWeapon: "EQ_WEAPON_NONE",
+      starboardWeapon: "EQ_WEAPON_NONE",
+      maxMissiles: 0,
+    };
+    const capacityOf = (maxMissiles: number): number =>
+      aiShipKindsFrom([{ ...base, maxMissiles }])[0]?.missileCapacity ?? -1;
+    expect(capacityOf(3)).toBe(3);
+    expect(capacityOf(2.7)).toBe(2);
+    expect(capacityOf(32)).toBe(32);
+    expect(capacityOf(33)).toBe(32);
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(capacityOf(bad), String(bad)).toBe(0);
+    }
   });
 });
 

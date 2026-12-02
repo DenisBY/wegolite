@@ -64,6 +64,7 @@ export function rowSystemFacts(): AiSystemFacts {
         hasScoop: true,
         weaponFacings: 1,
         turretCount: 0,
+        missileCapacity: 1,
         weapons: {
           fore: "EQ_WEAPON_PULSE_LASER",
           aft: "EQ_WEAPON_NONE",
@@ -77,6 +78,7 @@ export function rowSystemFacts(): AiSystemFacts {
         hasScoop: false,
         weaponFacings: 15,
         turretCount: 0,
+        missileCapacity: 0,
         weapons: {
           fore: "EQ_WEAPON_NONE",
           aft: "EQ_WEAPON_NONE",
