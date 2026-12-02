@@ -45,24 +45,72 @@
  * spent docked (the flight time stands still while docked), never `Date` or
  * `performance` read here, so a paused game freezes the rows instead of
  * expiring them. The 6 s repeat window runs on the clock of the queue's latest
- * read. Oolite's word wrap of a long message into extra rows is not ported;
- * the HUD clamps a long line instead.
+ * read.
+ *
+ * Word wrap (plan 23-13): `showGUIMessage:` hands a scrolling message to
+ * `printLongText:` (`Universe.m:6403`), which writes it as one row per wrapped
+ * line, each with the message's time. `enqueue` does the same through
+ * `wrapMessage` (`format.ts`), against the area width and with the font
+ * measure the queue was created with (by default the HUD's own), so every
+ * caller wraps without an edit. Each row scrolls the area up one row, as each
+ * `printLongText:` row does (`scrollUp`, `GuiDisplayGen.m:753-754`), so a
+ * message of n rows pushes n rows off the top. The repeat rule still compares
+ * whole messages, as `addMessage:` does before it wraps. A countdown write is
+ * never wrapped: `printLineNoScroll` writes one row as it is.
+ *
+ * Comms (D-09): `addCommsMessage:` (`Universe.m:6362-6389`) shares the repeat
+ * rule and the wrap, and writes in `text_comms_color` instead of `text_color`;
+ * a row posted with the `"comms"` tone carries it to the draw.
  */
 
-/** One drawn message row: its text and its alpha (0 for a blank row). */
+import {
+  MESSAGE_AREA_ADVANCES,
+  measureMessageAdvances,
+  wrapMessage,
+} from "./format.js";
+import type { MeasureText } from "./format.js";
+
+/**
+ * The colour class of a row: `"comms"` for an incoming comms message
+ * (`text_comms_color`, green in the stock HUD). A row without a tone is an
+ * ordinary message (`text_color`, yellow).
+ */
+export type MessageTone = "comms";
+
+/**
+ * One drawn message row: its text, its alpha (0 for a blank row) and, for a
+ * comms row only, its tone.
+ */
 export interface MessageRow {
   readonly text: string;
   readonly alpha: number;
+  readonly tone?: MessageTone;
 }
+
+/** How a queue wraps a posted message: the area width and the text measure. */
+export interface MessageWrap {
+  /** The area width the rows wrap against, in the measure's units. */
+  readonly width: number;
+  readonly measure: MeasureText;
+}
+
+/** The HUD's wrap: the 60-advance message span (x 830.4 to 1665.6) and the monospace measure. */
+export const HUD_MESSAGE_WRAP: MessageWrap = {
+  width: MESSAGE_AREA_ADVANCES,
+  measure: measureMessageAdvances,
+};
 
 export interface MessageQueue {
   /**
-   * Post `text` for `seconds` of message-clock time on the bottom row, scrolling the
-   * other rows up one. Ignored for empty text or a non-finite or non-positive
-   * duration, and dropped when `text` equals the last shown message within
-   * `MESSAGE_REPEAT_SECONDS` of it (`Universe.m:6340-6355`).
+   * Post `text` for `seconds` of message-clock time, wrapped into rows
+   * (`printLongText:`): each row takes the bottom row and scrolls the others
+   * up one, and every row of the message has its time. Ignored for empty text
+   * or a non-finite or non-positive duration, and dropped when `text` equals
+   * the last shown message within `MESSAGE_REPEAT_SECONDS` of it
+   * (`Universe.m:6340-6355`, `:6369`). `tone` `"comms"` marks the rows as an
+   * incoming comms message (`addCommsMessage:`).
    */
-  enqueue(text: string, seconds: number): void;
+  enqueue(text: string, seconds: number, tone?: MessageTone): void;
   /**
    * Oolite's `displayCountdownMessage:forCount:` (`Universe.m:6258-6267`):
    * write `text` into the bottom row without scrolling the others
@@ -125,14 +173,26 @@ interface Slot {
   duration: number;
   /** Set at the first read after posting; null until then. */
   expiresAt: number | null;
+  tone: MessageTone | undefined;
 }
 
 function blankSlot(): Slot {
-  return { text: "", duration: 0, expiresAt: null };
+  return { text: "", duration: 0, expiresAt: null, tone: undefined };
 }
 
-export function createMessageQueue(rows = MESSAGE_ROWS): MessageQueue {
-  const count = Math.max(1, Math.floor(rows));
+/** What a queue is created with; every field has the HUD's default. */
+export interface MessageQueueOptions {
+  /** The number of rows the area holds; `MESSAGE_ROWS` by default. */
+  readonly rows?: number;
+  /** How a posted message is wrapped; `HUD_MESSAGE_WRAP` by default. */
+  readonly wrap?: MessageWrap;
+}
+
+export function createMessageQueue(
+  options: MessageQueueOptions = {},
+): MessageQueue {
+  const count = Math.max(1, Math.floor(options.rows ?? MESSAGE_ROWS));
+  const wrap = options.wrap ?? HUD_MESSAGE_WRAP;
   const slots: Slot[] = Array.from({ length: count }, blankSlot);
   let lastShown: string | null = null;
   let repeatDeadline = -Infinity;
@@ -151,6 +211,7 @@ export function createMessageQueue(rows = MESSAGE_ROWS): MessageQueue {
         slot.text = "";
         slot.duration = 0;
         slot.expiresAt = null;
+        slot.tone = undefined;
       }
     }
   }
@@ -163,12 +224,16 @@ export function createMessageQueue(rows = MESSAGE_ROWS): MessageQueue {
   }
 
   return {
-    enqueue(text: string, seconds: number): void {
+    enqueue(text: string, seconds: number, tone?: MessageTone): void {
       if (text === "") return;
       if (!Number.isFinite(seconds) || seconds <= 0) return;
       if (text === lastShown && clock < repeatDeadline) return;
-      slots.shift();
-      slots.push({ text, duration: seconds, expiresAt: null });
+      // A message of more rows than the area keeps its last rows, as
+      // Oolite's scrolling does; the queue never holds more than `count`.
+      for (const row of wrapMessage(text, wrap.width, wrap.measure)) {
+        slots.shift();
+        slots.push({ text: row, duration: seconds, expiresAt: null, tone });
+      }
       lastShown = text;
       repeatDeadline = clock + MESSAGE_REPEAT_SECONDS;
     },
@@ -183,6 +248,7 @@ export function createMessageQueue(rows = MESSAGE_ROWS): MessageQueue {
         text,
         duration: seconds,
         expiresAt: null,
+        tone: undefined,
       };
     },
     clearPrevious(): void {
@@ -194,9 +260,12 @@ export function createMessageQueue(rows = MESSAGE_ROWS): MessageQueue {
       const n = Number.isFinite(wanted)
         ? Math.max(0, Math.min(slots.length, Math.floor(wanted)))
         : 0;
-      return slots
-        .slice(slots.length - n)
-        .map((slot) => ({ text: slot.text, alpha: alphaOf(slot) }));
+      return slots.slice(slots.length - n).map((slot): MessageRow => {
+        const row = { text: slot.text, alpha: alphaOf(slot) };
+        return slot.tone === undefined || slot.text === ""
+          ? row
+          : { ...row, tone: slot.tone };
+      });
     },
     clear(): void {
       for (let i = 0; i < slots.length; i += 1) slots[i] = blankSlot();

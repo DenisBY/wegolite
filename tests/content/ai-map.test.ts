@@ -65,11 +65,16 @@ function sourceFiles(directory: string, found: string[] = []): string[] {
 describe("the compiled role tables are content only", () => {
   it("are not imported by any source file in this phase", () => {
     const importers = sourceFiles("src").filter((file) =>
-      /generated\/(auto-ai-map|role-categories|comms)\.json/.test(
-        readText(file),
-      ),
+      /generated\/(auto-ai-map|role-categories)\.json/.test(readText(file)),
     );
     expect(importers).toEqual([]);
+  });
+
+  it("reach the comms strings through their one loader only (plan 23-13, D-09)", () => {
+    const importers = sourceFiles("src").filter((file) =>
+      /generated\/comms\.json/.test(readText(file)),
+    );
+    expect(importers).toEqual(["src/content/comms.ts"]);
   });
 });
 

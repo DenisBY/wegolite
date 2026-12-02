@@ -297,6 +297,34 @@ describe("compileComms", () => {
     expect(number.construct).toBe("oolite-comms-contractAttack");
   });
 
+  it("carries the digram table exactly when a reached string uses %R (plan 23-13)", () => {
+    const stock = compileComms(vendored);
+    if (vendored.kind !== "dict") throw new Error("not a dictionary");
+    expect(textsOf(dictToMap(vendored).get("digrams"))).toEqual([
+      stock.digrams,
+    ]);
+
+    const without = compileComms(
+      synthetic('"oolite-comms-contractAttack" = "%H Police";'),
+    );
+    expect(without.digrams).toBeUndefined();
+
+    const withTable = compileComms(
+      synthetic(
+        '"digrams" = "ABOUSEIT"; "oolite-comms-contractAttack" = "%R!";',
+      ),
+    );
+    expect(withTable.digrams).toBe("ABOUSEIT");
+  });
+
+  it("refuses %R when the plist has no digrams string", () => {
+    const error = caught(() =>
+      compileComms(synthetic('"oolite-comms-contractAttack" = "%R!";')),
+    );
+    expect(error.code).toBe("SCHEMA");
+    expect(error.construct).toBe("digrams");
+  });
+
   it("does not compile a key no root reaches", () => {
     const comms = compileComms(synthetic('"orphan" = "text";'));
     expect(comms.entries.map((entry) => entry.key)).not.toContain("orphan");

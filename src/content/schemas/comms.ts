@@ -24,10 +24,15 @@
  * `systemDescription[7]` ("beset", "plagued", ...), with the expansion rules of
  * the system description (TOOLS-WR-03).
  *
- * The compiled file is `{ descriptionIndexes, entries, variables }`. `entries`
- * is an array of `{ key, value }` in code-unit order of `key`, never an object
- * keyed by description key (T-21-15). Every pattern is anchored and every list
- * and string is bounded.
+ * The compiled file is `{ descriptionIndexes, digrams?, entries, variables }`.
+ * `entries` is an array of `{ key, value }` in code-unit order of `key`, never
+ * an object keyed by description key (T-21-15). Every pattern is anchored and
+ * every list and string is bounded.
+ *
+ * `digrams` (plan 23-13) is `descriptions.plist`'s `digrams` string, present
+ * exactly when a reached string uses `%R`: Oolite expands `%R` to a random
+ * name of one to four digrams of it (`OOStringExpander.m`
+ * `OldRandomDigrams`), so the UI needs the table to expand the message.
  */
 
 import { z } from "zod";
@@ -56,6 +61,9 @@ export const MAX_COMMS_DESCRIPTION_INDEX = 35;
 /** A description key: letters, digits, `_` and `-`, starting alphanumeric. */
 export const COMMS_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
+/** The longest `digrams` string accepted; the stock table has 64 characters. */
+export const MAX_COMMS_DIGRAMS_LENGTH = 256;
+
 /** A variable: a bracketed name (no nested brackets) or a `%` code letter. */
 export const COMMS_VARIABLE_PATTERN = /^(?:\[[^[\]]{1,64}\]|%[A-Za-z])$/;
 
@@ -69,49 +77,65 @@ export const CommsEntrySchema = z.strictObject({
   ]),
 });
 
-export const CommsStringsSchema = z.strictObject({
-  descriptionIndexes: z
-    .array(z.number().int().min(0).max(MAX_COMMS_DESCRIPTION_INDEX))
-    .max(MAX_COMMS_DESCRIPTION_INDEX + 1)
-    .refine(
-      (indexes) =>
-        indexes.every(
-          (value, index) => index === 0 || (indexes[index - 1] ?? -1) < value,
-        ),
-      { message: "comms description indexes must be unique and ascending" },
-    ),
-  entries: z
-    .array(CommsEntrySchema)
-    .min(1)
-    .max(MAX_COMMS_ENTRIES)
-    .refine(
-      (entries) =>
-        new Set(entries.map((entry) => entry.key)).size === entries.length,
-      { message: "comms keys must be unique" },
-    )
-    .refine(
-      (entries) =>
-        entries.every(
-          (entry, index) =>
-            index === 0 || (entries[index - 1]?.key ?? "") < entry.key,
-        ),
-      { message: "comms entries must be in code-unit order of key" },
-    ),
-  variables: z
-    .array(z.string().regex(COMMS_VARIABLE_PATTERN))
-    .max(MAX_COMMS_VARIABLES)
-    .refine((variables) => new Set(variables).size === variables.length, {
-      message: "comms variables must be unique",
-    })
-    .refine(
-      (variables) =>
-        variables.every(
-          (variable, index) =>
-            index === 0 || (variables[index - 1] ?? "") < variable,
-        ),
-      { message: "comms variables must be in code-unit order" },
-    ),
-});
+export const CommsStringsSchema = z
+  .strictObject({
+    descriptionIndexes: z
+      .array(z.number().int().min(0).max(MAX_COMMS_DESCRIPTION_INDEX))
+      .max(MAX_COMMS_DESCRIPTION_INDEX + 1)
+      .refine(
+        (indexes) =>
+          indexes.every(
+            (value, index) => index === 0 || (indexes[index - 1] ?? -1) < value,
+          ),
+        { message: "comms description indexes must be unique and ascending" },
+      ),
+    entries: z
+      .array(CommsEntrySchema)
+      .min(1)
+      .max(MAX_COMMS_ENTRIES)
+      .refine(
+        (entries) =>
+          new Set(entries.map((entry) => entry.key)).size === entries.length,
+        { message: "comms keys must be unique" },
+      )
+      .refine(
+        (entries) =>
+          entries.every(
+            (entry, index) =>
+              index === 0 || (entries[index - 1]?.key ?? "") < entry.key,
+          ),
+        { message: "comms entries must be in code-unit order of key" },
+      ),
+    variables: z
+      .array(z.string().regex(COMMS_VARIABLE_PATTERN))
+      .max(MAX_COMMS_VARIABLES)
+      .refine((variables) => new Set(variables).size === variables.length, {
+        message: "comms variables must be unique",
+      })
+      .refine(
+        (variables) =>
+          variables.every(
+            (variable, index) =>
+              index === 0 || (variables[index - 1] ?? "") < variable,
+          ),
+        { message: "comms variables must be in code-unit order" },
+      ),
+    digrams: z
+      .string()
+      .min(2)
+      .max(MAX_COMMS_DIGRAMS_LENGTH)
+      .refine((digrams) => digrams.length % 2 === 0, {
+        message: "comms digrams must be whole pairs",
+      })
+      .optional(),
+  })
+  .refine(
+    (comms) => comms.variables.includes("%R") === (comms.digrams !== undefined),
+    {
+      message: "comms digrams must be present exactly when a string uses %R",
+      path: ["digrams"],
+    },
+  );
 
 export type CommsEntry = z.infer<typeof CommsEntrySchema>;
 export type CommsStrings = z.infer<typeof CommsStringsSchema>;
