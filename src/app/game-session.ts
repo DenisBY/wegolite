@@ -517,6 +517,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
   });
   const simDriver = createSimDriver(ctx, {
     pending,
+    galaxy,
     player,
     scripted,
     launchSequence,

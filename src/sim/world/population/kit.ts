@@ -605,6 +605,9 @@ export function finishShips(
       ownerIndex: indexOf(draft.owner),
       escortSlot: draft.escortSlot,
       groupRecord: draft.groupRecord,
+      ...(draft.maxEscortCount === undefined
+        ? {}
+        : { maxEscortCount: draft.maxEscortCount }),
     }),
   );
 }

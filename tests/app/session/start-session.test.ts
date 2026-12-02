@@ -825,6 +825,59 @@ describe("loadSessionContent (plan 18-13)", () => {
     expect(ctx.core.commodities).toBeDefined();
   });
 
+  it("with traffic and the AI flag on loads the AI tables and installs them with the NPC content (plan 23-24)", async () => {
+    // Arrange
+    const ctx = contentCtx(true);
+    ctx.runtime.testFlags = { ...ctx.runtime.testFlags, ai: true };
+    const calls: string[] = [];
+    const loaders: SessionContentLoaders = {
+      ...SESSION_CONTENT_LOADERS,
+      loadAutoAiMap: () => {
+        calls.push("loadAutoAiMap");
+        return SESSION_CONTENT_LOADERS.loadAutoAiMap();
+      },
+      loadRoleCategories: () => {
+        calls.push("loadRoleCategories");
+        return SESSION_CONTENT_LOADERS.loadRoleCategories();
+      },
+    };
+
+    // Act
+    await loadSessionContent(ctx, loaders, () => undefined);
+
+    // Assert
+    expect(calls.sort()).toEqual(["loadAutoAiMap", "loadRoleCategories"]);
+    expect(ctx.core.npcTraffic?.ai?.autoAiMap.get("trader")).toBe(
+      "oolite-traderAI.js",
+    );
+  });
+
+  it("with the AI flag off (D-19) fetches neither AI table and installs no AI content", async () => {
+    // Arrange
+    const ctx = contentCtx(true);
+    const calls: string[] = [];
+    const loaders: SessionContentLoaders = {
+      ...SESSION_CONTENT_LOADERS,
+      loadAutoAiMap: () => {
+        calls.push("loadAutoAiMap");
+        return SESSION_CONTENT_LOADERS.loadAutoAiMap();
+      },
+      loadRoleCategories: () => {
+        calls.push("loadRoleCategories");
+        return SESSION_CONTENT_LOADERS.loadRoleCategories();
+      },
+    };
+
+    // Act
+    await loadSessionContent(ctx, loaders, () => undefined);
+
+    // Assert
+    expect(ctx.runtime.testFlags.ai).toBe(false);
+    expect(calls).toEqual([]);
+    expect(ctx.core.npcTraffic).toBeDefined();
+    expect(ctx.core.npcTraffic?.ai).toBeUndefined();
+  });
+
   it("installs nothing when the session is disposed during the load", async () => {
     const ctx = contentCtx(true);
     const failures: string[] = [];

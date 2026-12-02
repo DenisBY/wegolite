@@ -37,10 +37,12 @@
  */
 
 import type {
+  AutoAiEntry,
   Commodity,
   DebrisRecord,
   ExplosionRecord,
   NpcShip,
+  RoleCategory,
   ShipHullCatalogue,
 } from "../../content/types.js";
 import type { FlyerRecords } from "../../sim/ai/test-spawn.js";
@@ -53,8 +55,12 @@ import type {
 import { NO_LASER } from "../../sim/combat/mounts.js";
 import type { HullOctree } from "../../sim/combat/octree.js";
 import { vec } from "../../sim/math.js";
-import { flightTableFrom } from "../../sim/npc/stats.js";
-import type { NpcFlightStats } from "../../sim/npc/stats.js";
+import { aiShipKindsFrom, flightTableFrom } from "../../sim/npc/stats.js";
+import type {
+  AiRoleCategory,
+  AiShipKind,
+  NpcFlightStats,
+} from "../../sim/npc/stats.js";
 import type {
   DebrisContent,
   DebrisHull,
@@ -66,10 +72,28 @@ import type { PopulationRecord } from "../../sim/world/population/groups.js";
 import { systemFactsFrom } from "../../sim/world/population/plan.js";
 import type { SystemFactsSource } from "../../sim/world/population/plan.js";
 import { populateSystemWorld } from "../../sim/world/population/spawn.js";
+import type { AutoAiTable } from "../../sim/world/population/spawn.js";
 import { populateInertWorld } from "../../sim/world/populate.js";
 import type { InertShipRecord } from "../../sim/world/populate.js";
 import type { ShipMass } from "../../sim/world/ship-field.js";
 import type { World } from "../../sim/world/world.js";
+
+/**
+ * The static content the priority AI needs beside the NPC records (Phase 23,
+ * plan 23-24), built by `trafficContent` when the role-to-AI table and the
+ * role categories are loaded (only with the AI flag on, D-19). No entity id.
+ */
+export interface TrafficAi {
+  /** Oolite's `autoAImap.plist`, role to AI file: the populator's `ai` option. */
+  readonly autoAiMap: AutoAiTable;
+  /** Oolite's `role-categories.plist`: `AiSystemFacts.roleCategories`. */
+  readonly roleCategories: readonly AiRoleCategory[];
+  /**
+   * The per-kind facts of every compiled NPC record (`aiShipKindsFrom`, plan
+   * 23-37's hull facts included): `AiSystemFacts.shipKinds`.
+   */
+  readonly shipKinds: readonly AiShipKind[];
+}
 
 /** The loaded NPC catalogue as the session uses it. Static content, no entity id. */
 export interface TrafficContent {
@@ -118,6 +142,11 @@ export interface TrafficContent {
    * D16-22). Render-only static content; the sim never reads it.
    */
   readonly explosion?: ExplosionRecord;
+  /**
+   * The priority AI's static content (plan 23-24); present only when both the
+   * role-to-AI table and the role categories were supplied (the AI flag on).
+   */
+  readonly ai?: TrafficAi;
 }
 
 /**
@@ -133,6 +162,40 @@ export interface TrafficExtras {
    * `DebrisContent.goods`; absent, pods stay anonymous.
    */
   readonly commodities?: readonly Commodity[] | undefined;
+  /**
+   * The compiled `autoAImap.plist` (plan 23-24). With `roleCategories` it
+   * becomes `TrafficContent.ai`; either absent, there is no AI content.
+   */
+  readonly autoAi?: readonly AutoAiEntry[] | undefined;
+  /** The compiled `role-categories.plist` (plan 23-24); see `autoAi`. */
+  readonly roleCategories?: readonly RoleCategory[] | undefined;
+}
+
+/**
+ * The priority AI's static content from the catalogue and the two compiled
+ * tables (plan 23-24): the role-to-AI map in table order, the role categories
+ * as compiled, and the kind facts of every record through the one builder
+ * `aiShipKindsFrom`. Frozen.
+ */
+export function trafficAiFrom(
+  catalogue: readonly NpcShip[],
+  autoAi: readonly AutoAiEntry[],
+  roleCategories: readonly RoleCategory[],
+): TrafficAi {
+  return Object.freeze({
+    autoAiMap: new Map(
+      autoAi.map((entry): [string, string] => [entry.role, entry.ai]),
+    ),
+    roleCategories: Object.freeze(
+      roleCategories.map((entry) =>
+        Object.freeze({
+          category: entry.category,
+          roles: Object.freeze([...entry.roles]),
+        }),
+      ),
+    ),
+    shipKinds: aiShipKindsFrom(catalogue),
+  });
 }
 
 /**
@@ -288,6 +351,10 @@ export function trafficContent(
   const explosion = extras.explosions?.find(
     (record) => record.key === DEFAULT_SHIP_EXPLOSION_KEY,
   );
+  const ai =
+    extras.autoAi === undefined || extras.roleCategories === undefined
+      ? undefined
+      : trafficAiFrom(ships, extras.autoAi, extras.roleCategories);
   return Object.freeze({
     catalogue: ships,
     records: Object.freeze(
@@ -320,6 +387,7 @@ export function trafficContent(
       ? {}
       : { debrisModels: Object.freeze([...extras.debris]) }),
     ...(explosion === undefined ? {} : { explosion }),
+    ...(ai === undefined ? {} : { ai }),
   });
 }
 
@@ -564,12 +632,19 @@ function sameGalaxyOnly(
  * the `galaxy` is its galaxy's system list. A record of another galaxy than the
  * arrival's is ignored (`sameGalaxyOnly`), so a mismatched list yields no
  * neighbours instead of the wrong ones.
+ *
+ * `ai` is the session's AI flag (D-19, plan 23-24), read at call time. When it
+ * answers true and the content carries the AI tables (`TrafficContent.ai`),
+ * the populator gets the role-to-AI map and traders and their escorts spawn
+ * with their priority AI; otherwise, the default, every ship spawns inert and
+ * the world is exactly the one before plan 23-24.
  */
 export function createSystemPopulate(
   content: () => TrafficContent | undefined,
   layout: () => SystemLayout | undefined,
   system: () => SystemFactsSource | undefined,
   galaxy: () => readonly unknown[] | undefined,
+  ai: () => boolean = () => false,
 ): (world: World, options: { readonly traffic: boolean }) => void {
   return (world, { traffic }) => {
     if (!traffic) return;
@@ -587,11 +662,13 @@ export function createSystemPopulate(
       sameGalaxyOnly(galaxy() ?? [], arrival.galaxy),
       arrival.systemIndex,
     );
+    const autoAiMap = ai() ? loaded.ai?.autoAiMap : undefined;
     populateSystemWorld(
       world,
       systemLayout,
       systemFactsFrom(arrival, neighbourhood, systemLayout),
       loaded.populationRecords,
+      autoAiMap === undefined ? {} : { ai: autoAiMap },
     );
   };
 }

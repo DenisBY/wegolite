@@ -48,6 +48,7 @@ import type {
 } from "../probe.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { SceneManager } from "../scene-manager.js";
+import { AI_DEFAULT } from "./test-flags.js";
 import type { TestFlags } from "./test-flags.js";
 import type { StationRecords } from "./station-install.js";
 import type { TrafficContent } from "./traffic.js";
@@ -523,7 +524,12 @@ export function createSessionState(init: SessionStateInit): SessionState {
       gameOverCause: undefined,
       testTainted: false,
       testHookEnabled: false,
-      testFlags: { hook: false, manualClock: false, traffic: true },
+      testFlags: {
+        hook: false,
+        manualClock: false,
+        traffic: true,
+        ai: AI_DEFAULT,
+      },
       lastMs: 0,
       dockedMessageSeconds: 0,
       rafId: 0,

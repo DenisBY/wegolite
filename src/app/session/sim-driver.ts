@@ -34,7 +34,7 @@
  * input frame.
  */
 
-import type { System } from "../../content/types.js";
+import type { Commodity, System } from "../../content/types.js";
 import type { KeyboardInputSource } from "../../input/keyboard.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
 import type { Command } from "../../sim/commands.js";
@@ -53,6 +53,8 @@ import type { LaunchSequence } from "../launch-sequence.js";
 import type { SessionState } from "./context.js";
 import type { EventRouter } from "./event-router.js";
 import { buildStepOptions, internalDamageFactsFor } from "./step-options.js";
+import type { AiStepContent } from "./step-options.js";
+import type { TrafficAi } from "./traffic.js";
 
 /** What the driver calls outside the session context. */
 export interface SimDriverDeps {
@@ -89,6 +91,11 @@ export interface SimDriverDeps {
    * during and after the call is skipped.
    */
   readonly markHookMutation: () => void;
+  /**
+   * The session's galaxy list, the chart of the priority AI's system facts
+   * (plan 23-24). Absent, the chart is the current system alone.
+   */
+  readonly galaxy?: readonly System[];
 }
 
 /**
@@ -131,6 +138,50 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     onPreRollStart,
     markHookMutation,
   } = deps;
+
+  /** The last AI step content and the inputs it was built from. */
+  let aiContentCache:
+    | {
+        readonly ai: TrafficAi;
+        readonly commodities: readonly Commodity[];
+        readonly content: AiStepContent;
+      }
+    | undefined;
+
+  /**
+   * The priority AI's step content (plan 23-24): only with the AI flag on
+   * (D-19) and the AI tables and commodities loaded; undefined otherwise, so
+   * the step carries no `aiSystem` and AI-off play is unchanged. One object per
+   * loaded content, so `buildStepOptions` derives each system's facts once.
+   */
+  function aiStepContent(): AiStepContent | undefined {
+    const ai = ctx.core.npcTraffic?.ai;
+    const { commodities } = ctx.core;
+    if (
+      !ctx.runtime.testFlags.ai ||
+      ai === undefined ||
+      commodities === undefined
+    ) {
+      return undefined;
+    }
+    if (
+      aiContentCache === undefined ||
+      aiContentCache.ai !== ai ||
+      aiContentCache.commodities !== commodities
+    ) {
+      aiContentCache = {
+        ai,
+        commodities,
+        content: Object.freeze({
+          galaxy: deps.galaxy ?? [ctx.core.system],
+          commodities,
+          roleCategories: ai.roleCategories,
+          shipKinds: ai.shipKinds,
+        }),
+      };
+    }
+    return aiContentCache.content;
+  }
 
   /**
    * The player's internal-damage facts for the step (CBT-08, D-01, D-03), cached
@@ -196,6 +247,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     // Ownership travels beside the command, never inside it: one read-only
     // set per step, derived from the profile (T-04-19).
     const internalDamage = internalDamageFacts();
+    const aiContent = aiStepContent();
     const stepOptions = buildStepOptions({
       fuel: ctx.core.profile.fuel,
       system: ctx.core.system,
@@ -232,6 +284,8 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       // The player's internal-damage facts (CBT-08), present only with both
       // catalogues loaded; omitted otherwise (no roll).
       ...(internalDamage === undefined ? {} : { internalDamage }),
+      // The priority AI's system facts (plan 23-24), only with the AI flag on.
+      ...(aiContent === undefined ? {} : { ai: aiContent }),
     });
     // The one integration point (D-14): the world is read live on every step,
     // so a launch in one step creates the world the next step runs.

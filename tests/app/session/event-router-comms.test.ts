@@ -20,6 +20,7 @@ import type { SessionState } from "../../../src/app/session/context.js";
 import {
   createEventRouter,
   createHudMessages,
+  resolveCommsParams,
 } from "../../../src/app/session/event-router.js";
 import {
   SESSION_CONTENT_LOADERS,
@@ -30,6 +31,10 @@ import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import {
+  PLAYER_COMMS_REF,
+  commsEntityRef,
+} from "../../../src/sim/ai/priority/comms.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -136,6 +141,106 @@ describe("the commsMessage subscriber (tracer)", () => {
 
     // Assert
     expect(h.texts(0)).toEqual([]);
+  });
+});
+
+describe("the commsMessage entity params (todo 2026-12-02-comms-entity-params-in-the-hud)", () => {
+  it("should name a referenced NPC by its catalogue name", async () => {
+    // Arrange: the police thank a helper ship, referenced as the sim writes it.
+    const h = await inFlight(() => 0);
+    const sender = h.spawnSender();
+    const helper = h.spawnSender();
+
+    // Act
+    h.dispatch(
+      comms(sender, "oolite-comms-thanksForHelp", {
+        oolite_entityClass: commsEntityRef(helper),
+        oolite_entityName: commsEntityRef(helper),
+        oolite_entityCrew: commsEntityRef(helper),
+      }),
+    );
+
+    // Assert
+    const text = h.texts(0).join("");
+    expect(text).toContain(h.senderName());
+    expect(text).not.toContain("#");
+  });
+
+  it("should name the player's ship, and its commander as the crew", () => {
+    // Arrange
+    const ref = PLAYER_COMMS_REF;
+
+    // Act
+    const params = resolveCommsParams(
+      {
+        oolite_entityClass: ref,
+        oolite_entityName: ref,
+        oolite_entityCrew: ref,
+        oolite_demandSize: "3",
+      },
+      (asked) =>
+        asked === PLAYER_COMMS_REF
+          ? {
+              className: "Cobra Mark III",
+              name: "Cobra Mark III",
+              crew: "Jameson",
+            }
+          : undefined,
+    );
+
+    // Assert
+    expect(params).toEqual({
+      oolite_entityClass: "Cobra Mark III",
+      oolite_entityName: "Cobra Mark III",
+      oolite_entityCrew: "Jameson",
+      oolite_demandSize: "3",
+    });
+  });
+
+  it("should demand the player's cargo by the player's ship name", async () => {
+    // Arrange
+    const h = await inFlight();
+    const sender = h.spawnSender();
+
+    // Act
+    h.dispatch(
+      comms(sender, "oolite-comms-makePirateDemand", {
+        oolite_entityName: PLAYER_COMMS_REF,
+        oolite_demandSize: "3",
+      }),
+    );
+
+    // Assert
+    expect(h.texts(0).join("")).toContain(
+      "Your cargo or your life, Cobra Mark III.",
+    );
+  });
+
+  it("should drop a message that references an entity no longer in the world", async () => {
+    // Arrange
+    const h = await inFlight();
+    const sender = h.spawnSender();
+
+    // Act
+    h.dispatch(
+      comms(sender, "oolite-comms-thanksForHelp", {
+        oolite_entityName: "#4000",
+      }),
+    );
+
+    // Assert
+    expect(h.texts(0)).toEqual([]);
+  });
+
+  it("should pass a param that only looks like a reference in part unchanged", () => {
+    // Act
+    const params = resolveCommsParams(
+      { oolite_demandSize: "#3 barrels", other: "12" },
+      () => undefined,
+    );
+
+    // Assert
+    expect(params).toEqual({ oolite_demandSize: "#3 barrels", other: "12" });
   });
 });
 

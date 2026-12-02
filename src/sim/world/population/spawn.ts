@@ -44,7 +44,10 @@
  * `groupId` = that id; an escort carries `ownerId` = its mother's id and its
  * slot. The records stay strictly ascending.
  *
- * Every ship is inert (`ai: null`) and carries its kit: bounty, primary role,
+ * A ship is inert (`ai: null`) unless the caller passes the role-to-AI table
+ * (`PopulateOptions.ai`, plan 23-24, D-19): then a trader and the escorts of a
+ * trader get the priority AI (`priorityTreeOf`). Every ship carries its kit:
+ * bounty, primary role,
  * cargo count and kind together (the folded pod-kind todo, spawn half), fuel,
  * home and destination system, injector, weapon types and, written after
  * `spawnEntity`, `steer.accuracy`. No ship carries a missile (T-22-14, a cut).
@@ -54,6 +57,9 @@
  * take is skipped whole.
  */
 
+import { createPriorityAi } from "../../ai/priority.js";
+import { traderTreeFor } from "../../ai/priority/trees.js";
+import type { TreeId } from "../../ai/priority/trees.js";
 import { add, identity, vec } from "../../math.js";
 import type { Quat, Vec3 } from "../../math.js";
 import { rngNext } from "../../rng.js";
@@ -80,6 +86,7 @@ import { createWorld, liveEntityCount, spawnEntity } from "../world.js";
 import type { World } from "../world.js";
 import { planSystemGroups } from "./groups.js";
 import type { GroupPlan, PlannedPopShip, PopulationRecord } from "./groups.js";
+import { ESCORT_PRIMARY_ROLE } from "./escorts.js";
 import { remotePackZ } from "./pirates.js";
 import type { SystemFacts } from "./plan.js";
 import { POPULATOR_ENTRIES } from "./table.js";
@@ -117,6 +124,86 @@ export interface PopulateOptions {
   readonly entityLimit?: number;
   /** The spawn tick of every ship; default 0 ("present at world creation"). */
   readonly tick?: number;
+  /**
+   * Oolite's `autoAImap.plist` (the compiled `auto-ai-map` table): the
+   * AI file of each role, built by the app from the compiled table (D-19: only
+   * with the `ai` test flag until Phase 23.1's switch-on). Absent, every ship
+   * spawns inert (`ai: null`), exactly as before plan 23-24. Present, a ship
+   * gets the priority tree `priorityTreeOf` picks for it.
+   */
+  readonly ai?: AutoAiTable;
+}
+
+/** Role to AI file, as `autoAImap.plist` maps it. */
+export type AutoAiTable = ReadonlyMap<string, string>;
+
+/**
+ * The AI file of every trader role (`autoAImap.plist`: `trader`,
+ * `trader-courier`, `trader-smuggler`, `sunskim-trader`).
+ */
+export const TRADER_AI_FILE = "oolite-traderAI.js";
+
+/** The AI file `setUpOneEscort:` gives an escort (`autoAImap.plist`, `escort`). */
+export const ESCORT_AI_FILE = "oolite-escortAI.js";
+
+/**
+ * `setUpOneEscort:`'s `defaultRole` (`ShipEntity.m:1717-1726`): `wingman`
+ * under a police mother, else `escort`.
+ */
+function escortDefaultRole(mother: PopulationRecord): string {
+  return mother.scanClass === "CLASS_POLICE" ? "wingman" : ESCORT_PRIMARY_ROLE;
+}
+
+/**
+ * `oo_fuzzyBooleanForKey:@"auto_ai"` of the compiled probability, tested as
+ * the builders test it (`> 0`; every shipped record holds 1).
+ */
+function allowsAutoAi(record: PopulationRecord): boolean {
+  return typeof record.autoAi === "number" && record.autoAi > 0;
+}
+
+/**
+ * The priority tree of ship `index` of a planned group (`records[index]` is its
+ * record), or null for a ship that stays inert (plan 23-24, AI-03):
+ *
+ * - A ship added by role takes the AI `newShipWithRole:` gives it
+ *   (`Universe.m:3638-3643`): with `auto_ai`, `table[role]` for the role it was
+ *   added with. When that is `oolite-traderAI.js` it flies the trader tree its
+ *   primary role selects (`traderTreeFor`, `oolite-traderAI.js:43-59`). The
+ *   opportunist's `switchAI` is a recorded cut (FIDELITY E-204), so an
+ *   opportunist flies the trader tree as well.
+ * - An escort takes the AI `setUpOneEscort:` gives it (`ShipEntity.m:1731-1746`):
+ *   `table[defaultRole]`, else `table["escort"]`, with `auto_ai`. When that is
+ *   `oolite-escortAI.js` it flies the `escort` tree, but only when its mother
+ *   flies a tree: the escorts of a pirate mother stay inert with their mother
+ *   until Phase 23.1 brings the pirate AI.
+ * - Every other AI file (pirates, police, hunters) has no tree in Phase 23, so
+ *   the ship stays inert.
+ */
+export function priorityTreeOf(
+  ships: readonly PlannedPopShip[],
+  records: readonly PopulationRecord[],
+  index: number,
+  table: AutoAiTable,
+): TreeId | null {
+  const ship = ships[index];
+  const record = records[index];
+  if (ship === undefined || record === undefined || !allowsAutoAi(record)) {
+    return null;
+  }
+  const owner = ship.ownerIndex;
+  if (ship.escortSlot !== null && owner !== null) {
+    if (!Number.isInteger(owner) || owner < 0 || owner >= index) return null;
+    const mother = records[owner];
+    if (mother === undefined) return null;
+    if (priorityTreeOf(ships, records, owner, table) === null) return null;
+    const file =
+      table.get(escortDefaultRole(mother)) ?? table.get(ESCORT_PRIMARY_ROLE);
+    return file === ESCORT_AI_FILE ? "escort" : null;
+  }
+  return table.get(ship.role) === TRADER_AI_FILE
+    ? traderTreeFor(ship.primaryRole)
+    : null;
 }
 
 /** The largest group index a stream can key (`streams.ts`). */
@@ -258,6 +345,8 @@ function buildGroupSpawn(
   plan: GroupPlan,
   byKey: ReadonlyMap<string, PopulationRecord>,
   firstId: number,
+  tick: number,
+  ai: AutoAiTable | undefined,
 ): GroupSpawn | undefined {
   const { ships } = plan;
   if (ships.length === 0 || !isPlaceable(plan.location)) return undefined;
@@ -351,6 +440,11 @@ function buildGroupSpawn(
     const key = groupKeyOf(ships, i, firstLeaderless);
     if (key === i) recordLeaders.push(i);
     const cargo = cargoCountForKind(ship.cargoKind, record, cargoStream);
+    // D-19: no table, no AI. With one, the record comes from the one builder,
+    // its initialisation think due at the spawn tick (`aiStarted`,
+    // `ShipEntity.m:2347-2351`), with the mother's `_maxEscortCount`.
+    const tree =
+      ai === undefined ? null : priorityTreeOf(ships, records, i, ai);
     // Cargo and its kind are named together in every init (the pod-kind guard).
     const init: SpawnInit = {
       kind: "ship",
@@ -360,7 +454,10 @@ function buildGroupSpawn(
       orientation,
       radius: record.radius,
       speed: 0,
-      ai: null,
+      ai:
+        tree === null
+          ? null
+          : createPriorityAi(tree, tick, ship.maxEscortCount ?? 0),
       maxEnergy: record.maxEnergy,
       energyRechargeRate: record.energyRechargeRate,
       escortSlot: ship.escortSlot ?? 0,
@@ -436,7 +533,15 @@ export function spawnPlannedGroups(
       firstId + size - 1 <= MAX_UINT32 &&
       size <= limit - liveEntityCount(world);
     const built = fits
-      ? buildGroupSpawn(world.worldSeed, layout, plan, byKey, firstId)
+      ? buildGroupSpawn(
+          world.worldSeed,
+          layout,
+          plan,
+          byKey,
+          firstId,
+          tick,
+          options.ai,
+        )
       : undefined;
     if (
       built === undefined ||

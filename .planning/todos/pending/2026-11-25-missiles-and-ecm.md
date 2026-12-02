@@ -38,3 +38,13 @@ a compiled NPC record with missiles is given to an AI that would fire them, or
   false. The missiles tripwire (`tests/guards/npc-missiles-tripwire.test.ts`)
   allows that one read and still fails, naming this todo, on any other. This
   todo stays pending.
+- 2026-12-02 (plan 23-24): traders and their escorts can now spawn with a
+  priority AI (behind the AI flag, off in ordinary play until Phase 23.1,
+  D-19), and most compiled records carry missiles. The missiles tripwire
+  (`tests/guards/npc-missiles-tripwire.test.ts`) gains the AI side, success
+  criterion 4 (AI-13's staged part): it fails, naming this todo, when a flown
+  ship of a populated world (AI on) whose record has `missiles > 0` gets a
+  view that reports `EQ_MISSILE` or `EQ_ECM`, when `src/sim/world/view-impl.ts`
+  answers either key with anything but `false`, or when `src/sim/ai/**` or
+  the ship control names a missile or ECM action. Plan 23-37's one
+  `maxMissiles` exemption is unchanged. This todo stays pending for v2.5 (D16).

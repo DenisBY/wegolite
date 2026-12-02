@@ -104,7 +104,9 @@ export interface PopulationRecord {
  * an escort group for the ship (the leader of a set-up escort run, and every
  * escort in it).
  */
-export interface PlannedPopShip {
+export interface PlannedPopShip extends Readonly<
+  Pick<ShipDraft, "maxEscortCount">
+> {
   readonly recordKey: string;
   /** The role the ship was added with (`addShips`'s role, or the escort role). */
   readonly role: string;
@@ -164,6 +166,16 @@ export interface ShipDraft {
   owner: ShipDraft | null;
   /** The leader of the ship's escort group. */
   groupLeader: ShipDraft | null;
+  /**
+   * Oolite's `_maxEscortCount` of a mother whose `setUpMixedEscorts` loop ran
+   * (`ShipEntity.m:1644-1678`): every slot the loop processed, placed escorts
+   * and empty-role spare slots alike. Set by `setUpEscorts` only; absent means
+   * 0 (no loop ran: no `escort_roles`, or the escorts were removed before
+   * set-up), so no other draft changes. The planned ship carries it
+   * (`PlannedPopShip`), and the spawn gives it to the priority AI as the
+   * ship's escort capacity (plan 23-24, round-2 R2-M5).
+   */
+  maxEscortCount?: number;
 }
 
 export interface BuildOptions {
