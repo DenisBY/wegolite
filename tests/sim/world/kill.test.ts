@@ -3,8 +3,9 @@
 
 /**
  * `killShip`, the one idempotent kill path (FOUND-19, D-02, D-04, D-13), and
- * the notifications it posts (D-04) with the immediate drain that delivers them
- * (`drainAiEventsNow`, D-12). The plan-15-04 cases kill with ships that have no
+ * the notifications it posts (D-04, narrowed to Oolite's rule by Phase 23
+ * D-13) with the immediate drain that delivers them (`drainAiEventsNow`,
+ * D-12). The plan-15-04 cases kill with ships that have no
  * AI, so none of them snapshots or asserts an empty queue after a kill with a
  * live NPC killer, and none needed an added drain.
  */
@@ -341,8 +342,8 @@ function drain(
   drainAiEventsNow(world, initFlightState(layout), layout, 0, events, registry);
 }
 
-describe("kill notifications (D-04)", () => {
-  it("tells the holders of the victim and a live NPC killer, in order, and nobody else", () => {
+describe("kill notifications (D-04, narrowed by Phase 23 D-13)", () => {
+  it("tells only a live NPC killer, and only shipKilledOther when the victim was not its target: third-party holders hear nothing at kill time", () => {
     const world = createWorld(1);
     const bystander = spawnAi(world);
     const victim = spawnAi(world);
@@ -356,26 +357,22 @@ describe("kill notifications (D-04)", () => {
     const events: SimEvent[] = [];
 
     expect(killShip(world, victim, killer, events)).toBe(true);
-    expect(world.aiQueue).toHaveLength(4);
     drain(world, recorder(log), events);
 
     expect(log).toEqual([
-      { to: holderA, event: { to: holderA, name: "shipTargetLost" } },
-      { to: holderB, event: { to: holderB, name: "shipTargetLost" } },
-      {
-        to: killer,
-        event: { to: killer, name: "shipTargetDestroyed", a: victim },
-      },
       {
         to: killer,
         event: { to: killer, name: "shipKilledOther", a: victim },
       },
     ]);
+    // The holders keep their stale id until their own steering drops it.
+    expect(world.store.get(holderA)?.nav.targetId).toBe(victim);
+    expect(world.store.get(holderB)?.nav.targetId).toBe(victim);
     expect(world.aiQueue).toEqual([]);
     expect(world.aiDropped).toBe(0);
   });
 
-  it("tells a killer that also held the victim as its target all three events", () => {
+  it("tells a killer whose target was the victim shipTargetLost, shipTargetDestroyed and shipKilledOther, in Oolite's order, and clears its target (ShipEntity.m:8806-8813, 7758-7762)", () => {
     const world = createWorld(1);
     const victim = spawnAi(world);
     const killer = spawnAi(world);
@@ -383,11 +380,12 @@ describe("kill notifications (D-04)", () => {
     const log: Delivered[] = [];
     killShip(world, victim, killer, []);
     drain(world, recorder(log));
-    expect(log.map((entry) => entry.event.name)).toEqual([
-      "shipTargetLost",
-      "shipTargetDestroyed",
-      "shipKilledOther",
+    expect(log.map((entry) => entry.event)).toEqual([
+      { to: killer, name: "shipTargetLost", a: victim, b: victim },
+      { to: killer, name: "shipTargetDestroyed", a: victim },
+      { to: killer, name: "shipKilledOther", a: victim },
     ]);
+    expect(world.store.get(killer)?.nav.targetId).toBe(NO_ENTITY);
   });
 
   it("tells nobody when the killer is the player, and the player is never notified", () => {
@@ -496,46 +494,130 @@ describe("kill notifications (D-04)", () => {
     const victim = spawnAi(world);
     const killer = spawnAi(world);
     for (let i = 0; i < 5; i += 1) target(world, spawnAi(world), victim);
+    target(world, killer, victim);
     for (let i = 0; i < MAX_AI_QUEUE_LENGTH - 1; i += 1) {
       world.aiQueue.push({ to: bystander, name: "shipAIFrustrated" });
     }
     expect(world.aiDropped).toBe(0);
     killShip(world, victim, killer, []);
-    // Five holders and the killer's pair post 7 events; one fits.
+    // The targeting killer's three events (the holders get none); one fits.
     expect(world.aiQueue).toHaveLength(MAX_AI_QUEUE_LENGTH);
-    expect(world.aiDropped).toBe(6);
+    expect(world.aiDropped).toBe(2);
     drain(world, recorder([]));
     expect(world.aiQueue).toEqual([]);
-    expect(world.aiDropped).toBe(6);
+    expect(world.aiDropped).toBe(2);
   });
 
-  it("gives a holder whose handler changes nothing shipTargetLost twice: at kill time, then from its own steering (Pitfall 9)", () => {
-    const world = createWorld(1);
-    const player = initFlightState(layout);
-    const victim = spawnAi(world);
-    const holder = spawnAi(world);
+  /** Set `holder`'s target and behaviour. */
+  function hold(
+    world: World,
+    holder: number,
+    victim: number,
+    behaviour: Entity["nav"]["behaviour"],
+  ): void {
     const entity = world.store.get(holder);
-    if (entity === undefined) throw new Error("no holder");
+    if (entity === undefined) throw new Error(`no ship ${String(holder)}`);
     entity.nav.targetId = victim;
-    entity.nav.behaviour = "FLEE_TARGET";
-    const log: Delivered[] = [];
-    const registry = recorder(log);
+    entity.nav.behaviour = behaviour;
+  }
 
-    killShip(world, victim, PLAYER_ID, []);
+  /** The kill tick's tail (kill, drain, commit), then one full update. */
+  function killThenUpdate(
+    world: World,
+    victim: number,
+    killer: number,
+    registry: AiRegistry,
+  ): void {
+    const player = initFlightState(layout);
+    killShip(world, victim, killer, []);
     drainAiEventsNow(world, player, layout, 0, [], registry);
     commitWorld(world);
-    expect(log.map((entry) => entry.event)).toEqual([
-      { to: holder, name: "shipTargetLost" },
-    ]);
-
     stepFlight(player, layout, config, ZERO_INTENT, [], DT);
     stepWorld(world, player, layout, DT, registry);
+  }
+
+  it("gives each third-party holder whose behaviour tracks its target exactly one shipTargetLost, one update later from its own steering, and a non-tracking holder none (D-13)", () => {
+    const world = createWorld(1);
+    const victim = spawnAi(world);
+    const holderA = spawnAi(world);
+    const holderB = spawnAi(world);
+    const drifter = spawnAi(world);
+    const killer = spawnAi(world);
+    hold(world, holderA, victim, "ATTACK_FLY_TO_TARGET");
+    hold(world, holderB, victim, "ATTACK_FLY_TO_TARGET");
+    hold(world, drifter, victim, "FLY_TO_DESTINATION");
+    const log: Delivered[] = [];
+
+    killShip(world, victim, killer, []);
+    drain(world, recorder(log));
+    commitWorld(world);
+    // At kill time only the killer hears of it.
     expect(log.map((entry) => entry.event)).toEqual([
-      { to: holder, name: "shipTargetLost" },
-      { to: holder, name: "shipTargetLost" },
+      { to: killer, name: "shipKilledOther", a: victim },
     ]);
-    expect(world.store.get(holder)?.nav.targetId).toBe(0);
+
+    const player = initFlightState(layout);
+    stepFlight(player, layout, config, ZERO_INTENT, [], DT);
+    stepWorld(world, player, layout, DT, recorder(log));
+    const lost = (id: number): AiEvent[] =>
+      log
+        .filter((entry) => entry.to === id)
+        .map((entry) => entry.event)
+        .filter((event) => event.name === "shipTargetLost");
+    // Gone, so no handler argument; the held id in b.
+    expect(lost(holderA)).toEqual([
+      { to: holderA, name: "shipTargetLost", b: victim },
+    ]);
+    expect(lost(holderB)).toEqual([
+      { to: holderB, name: "shipTargetLost", b: victim },
+    ]);
+    expect(lost(drifter)).toEqual([]);
+    expect(lost(killer)).toEqual([]);
+    expect(
+      log.filter((entry) => entry.event.name === "shipTargetDestroyed"),
+    ).toEqual([]);
+    expect(world.store.get(holderA)?.nav.behaviour).toBe("IDLE");
+    expect(world.store.get(holderB)?.nav.behaviour).toBe("IDLE");
+    expect(world.store.get(drifter)?.nav.targetId).toBe(victim);
   });
+
+  it("a killer whose target was the victim and that still tracks hears a second, target-less shipTargetLost on its next update and goes idle, as Oolite's noteLostTargetAndGoIdle (ShipEntity.m:8696-8701, 8791-8792)", () => {
+    const world = createWorld(1);
+    const victim = spawnAi(world);
+    const killer = spawnAi(world);
+    hold(world, killer, victim, "ATTACK_FLY_TO_TARGET");
+    const log: Delivered[] = [];
+
+    killThenUpdate(world, victim, killer, recorder(log));
+
+    expect(log.map((entry) => entry.event)).toEqual([
+      { to: killer, name: "shipTargetLost", a: victim, b: victim },
+      { to: killer, name: "shipTargetDestroyed", a: victim },
+      { to: killer, name: "shipKilledOther", a: victim },
+      { to: killer, name: "shipTargetLost" },
+    ]);
+    expect(world.store.get(killer)?.nav.behaviour).toBe("IDLE");
+    expect(world.store.get(killer)?.nav.targetId).toBe(NO_ENTITY);
+  });
+
+  it.each([["IDLE"], ["FLY_TO_DESTINATION"]] as const)(
+    "a killer whose target was the victim and whose behaviour %s does not track hears no second shipTargetLost",
+    (behaviour) => {
+      const world = createWorld(1);
+      const victim = spawnAi(world);
+      const killer = spawnAi(world);
+      hold(world, killer, victim, behaviour);
+      const log: Delivered[] = [];
+
+      killThenUpdate(world, victim, killer, recorder(log));
+
+      expect(log.map((entry) => entry.event.name)).toEqual([
+        "shipTargetLost",
+        "shipTargetDestroyed",
+        "shipKilledOther",
+      ]);
+    },
+  );
 });
 
 const VIPER_BEAM: NpcWeapon = {
@@ -663,11 +745,12 @@ describe("the immediate drain inside resolveShots", () => {
       "shipDestroyed",
       "entityRemoved",
     ]);
+    // The holder learns on its next update (D-13); the killer, which did not
+    // target the victim, hears only shipKilledOther.
     expect(log.map((entry) => [entry.to, entry.event.name])).toEqual([
-      [holder, "shipTargetLost"],
-      [killer, "shipTargetDestroyed"],
       [killer, "shipKilledOther"],
     ]);
+    expect(world.store.get(holder)?.nav.targetId).toBe(victim);
     expect(world.aiQueue).toEqual([]);
     expect(world.fireQueue).toEqual([]);
     expect(world.store.get(victim)).toBeUndefined();
@@ -677,7 +760,7 @@ describe("the immediate drain inside resolveShots", () => {
   it("puts an aiFaulted from the drain between shipDestroyed and entityRemoved", () => {
     const { world, player, shots } = lethalWorld();
     const registry = recorder([], (ctx, event) => {
-      if (event.name === "shipTargetLost")
+      if (event.name === "shipKilledOther")
         throw new Error(`fault ${String(ctx.self)}`);
     });
     const events = resolveShots(
@@ -791,6 +874,7 @@ describe("the post-drain repair (T-15-20)", () => {
   it("repairs an out-of-domain write by a handler before the boundary and counts it once", () => {
     const world = createWorld(1);
     const victim = spawnAi(world);
+    const other = spawnAi(world);
     const bad = spawnAi(world);
     const good = spawn(
       world,
@@ -798,7 +882,7 @@ describe("the post-drain repair (T-15-20)", () => {
       createFlightScriptAi(1_000_000, { script: "face" }),
     );
     target(world, bad, victim);
-    target(world, good, victim);
+    target(world, good, other);
     const registry: AiRegistry = {
       "test-pilot": {
         think: () => undefined,
@@ -818,7 +902,9 @@ describe("the post-drain repair (T-15-20)", () => {
     const badBefore = repairsOf(bad);
     const goodBefore = repairsOf(good);
 
-    killShip(world, victim, PLAYER_ID, []);
+    // Each killer targeted its victim, so each handler runs (D-13).
+    killShip(world, victim, bad, []);
+    killShip(world, other, good, []);
     drain(world, registry);
     commitWorld(world);
 
@@ -950,7 +1036,9 @@ describe("survivors holding the dead ship's id (T-15-21)", () => {
     drainAiEventsNow(world, player, layout, player.tick, tail);
     commitWorld(world);
     expect(world.store.get(victim)).toBeUndefined();
-    expect(entity(attacker).ai?.params.phase).toBe("done");
+    // A third party learns of the loss on its next update, through its own
+    // steering (D-13), not at kill time.
+    expect(entity(attacker).ai?.params.phase).toBe("flying");
 
     const boundaryHolds = (): void => {
       expect(world.store.live.some((e) => e.dead)).toBe(false);

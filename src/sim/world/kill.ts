@@ -29,22 +29,35 @@
  * the lower-id victim is credited to the other ship and the higher-id victim
  * carries `NO_ENTITY`.
  *
- * Notifications (D-04, FOUND-19). After `shipDestroyed`, a ship's death posts AI
- * events through `postAiEvent` (never delivered here, never a write to another
- * ship's `nav` or `steer`): `shipTargetLost` to every live ship other than the
- * victim whose `nav.targetId` is the victim, in ascending id; then, when the
- * normalised killer is a live NPC ship, `shipTargetDestroyed` and
- * `shipKilledOther` to it, both with `a` the victim. A killer normalised to
- * `NO_ENTITY` (dead or missing at this call) is told nothing, and the player has
- * no AI (its lock ends through `updateIdentTarget`). The caller delivers them
- * with `drainAiEventsNow` before the tick's second commit. Oolite gates
- * `noteTargetDestroyed` on the primary target and tells third parties one
- * update later through `noteLostTargetAndGoIdle` (`ShipEntity.m:8774-8812`);
- * here the killer is told regardless of its own target and third parties at
- * kill time, so a holder whose handler does not change its behaviour can get
- * `shipTargetLost` twice (at kill time, then from its own steering on its next
- * update), and every `onEvent` must be idempotent for that event.
+ * Notifications (D-04, FOUND-19; narrowed to Oolite's rule by Phase 23 D-13).
+ * After `shipDestroyed`, a ship's death posts AI events through `postAiEvent`
+ * (never delivered here), only to the normalised killer when it is a live NPC
+ * ship, in Oolite's order. Oolite's laser kill calls `[hunter
+ * noteTargetDestroyed:self]` before the victim dies (`ShipEntity.m:11560-11562`);
+ * when the victim was the hunter's primary target, `noteTargetDestroyed`
+ * (8806-8813) calls `removeTarget:` (8673-8676), whose `noteLostTarget`
+ * (8774-8797) clears the target and posts `shipTargetLost` with the victim,
+ * still a valid target at that moment (8785), then posts
+ * `shipTargetDestroyed`. Then `noteKilledBy` posts `shipKilledOther` to the
+ * killer (7758-7762). So: when the killer's `nav.targetId` is the victim, it
+ * gets `shipTargetLost` (`a` and `b` the victim), then `shipTargetDestroyed`
+ * (`a` the victim), and its `nav.targetId` becomes `NO_ENTITY`; then every NPC
+ * killer gets `shipKilledOther` (`a` the victim). The killer's behaviour is
+ * left as it was: one still in a tracking behaviour finds no target on its
+ * next update and its steering posts a second, target-less `shipTargetLost`
+ * and goes idle (`noteLostTargetAndGoIdle`, `../npc/target.ts`), as Oolite's
+ * `canStillTrackPrimaryTarget` answers NO for no target (8696-8701).
  *
+ * Third parties that held the victim are told nothing here: as in Oolite, a
+ * holder whose behaviour tracks its target learns of the loss one update later
+ * through its own steering (`noteLostTargetAndGoIdle`, 8799-8804), exactly
+ * once, and a holder whose behaviour does not track never hears of it. A
+ * killer normalised to `NO_ENTITY` (dead or missing at this call) is told
+ * nothing, and the player has no AI (its lock ends through
+ * `updateIdentTarget`). The caller delivers the events with `drainAiEventsNow`
+ * before the tick's second commit.
+ *
+ * Apart from the killer's own `nav.targetId` above (Oolite's `removeTarget:`),
  * `killShip` never rewrites another ship's reference to the victim. Every field
  * that holds another entity's id tolerates a removed id:
  *
@@ -114,18 +127,24 @@ function normaliseKiller(
 }
 
 /**
- * Tell the ships that care: `shipTargetLost` to every live ship that held
- * `victim` as its target (one bounded ascending pass over at most `MAX_ENTITIES`
- * ships), then the killer's pair when it is an NPC ship.
+ * Tell the killer, in Oolite's order (D-13): when the victim was its target,
+ * `shipTargetLost` then `shipTargetDestroyed` and its target cleared
+ * (`noteTargetDestroyed`), then `shipKilledOther` (`noteKilledBy`). Nobody
+ * else is told: third parties learn from their own steering.
  */
 function notifyKill(world: World, victim: EntityId, killer: EntityId): void {
-  for (const holder of world.store.live) {
-    if (holder.dead || holder.kind !== "ship" || holder.id === victim) continue;
-    if (holder.nav.targetId !== victim) continue;
-    postAiEvent(world, { to: holder.id, name: "shipTargetLost" });
-  }
   if (killer === NO_ENTITY || killer === PLAYER_ID) return;
-  postAiEvent(world, { to: killer, name: "shipTargetDestroyed", a: victim });
+  const hunter = world.store.get(killer);
+  if (hunter?.kind === "ship" && hunter.nav.targetId === victim) {
+    hunter.nav.targetId = NO_ENTITY;
+    postAiEvent(world, {
+      to: killer,
+      name: "shipTargetLost",
+      a: victim,
+      b: victim,
+    });
+    postAiEvent(world, { to: killer, name: "shipTargetDestroyed", a: victim });
+  }
   postAiEvent(world, { to: killer, name: "shipKilledOther", a: victim });
 }
 

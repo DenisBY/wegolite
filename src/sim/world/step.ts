@@ -252,7 +252,7 @@ function driftEntity(entity: Entity, dt: number): void {
  * One native update of `entity` (plan 14-11): its own flight stats, a draw over
  * a local copy of its own "combat" stream written back after the call, and an
  * emit that queues the event for the ship's own AI. The event is built without
- * an `a` key when it has no argument (exactOptionalPropertyTypes).
+ * an `a` or `b` key when it has no such argument (exactOptionalPropertyTypes).
  */
 function steerEntity(
   world: World,
@@ -273,12 +273,12 @@ function steerEntity(
     dt,
     draw: () => rngNext(stream),
     emit: (event) => {
-      postAiEvent(
-        world,
-        event.a === undefined
-          ? { to: entity.id, name: event.name }
-          : { to: entity.id, name: event.name, a: event.a },
-      );
+      postAiEvent(world, {
+        to: entity.id,
+        name: event.name,
+        ...(event.a === undefined ? {} : { a: event.a }),
+        ...(event.b === undefined ? {} : { b: event.b }),
+      });
     },
     ...(fires ? { fire: () => requestFire(world, entity.id) } : {}),
   });
@@ -407,11 +407,13 @@ function drainAiEvents(
  *   `steerShip` starts it on the next update, one tick later than the
  *   think-tick rule, deterministically.
  *
- * A holder whose handler does not change its behaviour receives
- * `shipTargetLost` twice: at kill time, then from its own steering's
- * `noteLostTargetAndGoIdle` on the next update (the flight script finishes on
- * the first and goes idle, so it gets one). Every `onEvent` must therefore be
- * idempotent for that event, as the flight script's is.
+ * The kill path posts `shipTargetLost` only to a killer whose target was the
+ * victim (Phase 23 D-13, `./kill.ts`); every other holder learns of the loss
+ * from its own steering's `noteLostTargetAndGoIdle` on its next update, once,
+ * as in Oolite. Such a killer still in a tracking behaviour hears a second,
+ * target-less `shipTargetLost` from its steering on its next update, as
+ * Oolite's does, so an `onEvent` stays idempotent for that event, as the
+ * flight script's is.
  */
 export function drainAiEventsNow(
   world: World,

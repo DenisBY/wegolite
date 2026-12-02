@@ -92,7 +92,7 @@ function body(
 
 interface Captured {
   readonly ctx: SteerContext;
-  readonly events: { name: AiEventName; a?: number }[];
+  readonly events: { name: AiEventName; a?: number; b?: number }[];
 }
 
 function contextFor(
@@ -100,7 +100,7 @@ function contextFor(
   bodies: readonly RunnerBody[],
   stats: NpcFlightStats = STATS,
 ): Captured {
-  const events: { name: AiEventName; a?: number }[] = [];
+  const events: { name: AiEventName; a?: number; b?: number }[] = [];
   return {
     events,
     ctx: {
@@ -111,7 +111,7 @@ function contextFor(
         throw new Error("no draw expected");
       },
       emit: (event) => {
-        events.push(event.a === undefined ? { name: event.name } : event);
+        events.push(event);
       },
     },
   };
@@ -337,20 +337,41 @@ describe("noteLostTargetAndGoIdle (ShipEntity.m:8779-8803)", () => {
     expect(entity.nav.behaviour).toBe("IDLE");
     expect(entity.steer.frustration).toBe(0);
     expect(entity.nav.targetId).toBe(0);
-    expect(captured.events).toEqual([{ name: "shipTargetLost", a: TARGET_ID }]);
+    expect(captured.events).toEqual([
+      { name: "shipTargetLost", a: TARGET_ID, b: TARGET_ID },
+    ]);
   });
 
-  it("posts shipTargetLost with no argument for a gone target", () => {
+  it("posts shipTargetLost with no handler argument for a gone target, the held id in b (D-13)", () => {
     const { entity, bodies } = pursuit(vec(0, 0, -100));
     entity.nav.targetId = 555;
     const captured = contextFor(entity, bodies);
     noteLostTargetAndGoIdle(entity, captured.ctx);
-    expect(captured.events).toEqual([{ name: "shipTargetLost" }]);
-    expect(Object.keys(captured.events[0] ?? {})).toEqual(["name"]);
+    expect(captured.events).toEqual([{ name: "shipTargetLost", b: 555 }]);
+    expect(Object.keys(captured.events[0] ?? {})).toEqual(["name", "b"]);
   });
 
-  it("posts it with no argument for a planet", () => {
+  it("posts it with no handler argument for a planet, the held id in b", () => {
     const { entity, bodies } = pursuit(vec(0, 0, -100), { kind: "planet" });
+    const captured = contextFor(entity, bodies);
+    noteLostTargetAndGoIdle(entity, captured.ctx);
+    expect(captured.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
+  });
+
+  it("posts it with neither a nor b when the ship held no target, and still goes idle (8777, 8791-8792)", () => {
+    const { entity, bodies } = pursuit(vec(0, 0, -100));
+    entity.nav.targetId = 0;
+    entity.nav.behaviour = "ATTACK_TARGET";
+    const captured = contextFor(entity, bodies);
+    noteLostTargetAndGoIdle(entity, captured.ctx);
+    expect(captured.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(Object.keys(captured.events[0] ?? {})).toEqual(["name"]);
+    expect(entity.nav.behaviour).toBe("IDLE");
+  });
+
+  it("posts it with neither a nor b when the ship held its own id (8725-8730)", () => {
+    const { entity, bodies } = pursuit(vec(0, 0, -100));
+    entity.nav.targetId = entity.id;
     const captured = contextFor(entity, bodies);
     noteLostTargetAndGoIdle(entity, captured.ctx);
     expect(captured.events).toEqual([{ name: "shipTargetLost" }]);
@@ -503,14 +524,16 @@ describe("trackPrimaryTarget (ShipEntity.m:9034-9244)", () => {
     expect(trackPrimaryTarget(entity, captured.ctx, false)).toBe(0);
     expect(entity.nav.behaviour).toBe("IDLE");
     expect(entity.nav.targetId).toBe(0);
-    expect(captured.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(captured.events).toEqual([{ name: "shipTargetLost", b: 888 }]);
   });
 
   it("a target beyond 1.25 scanner ranges takes the lost-target path with the id (9043-9047)", () => {
     const { entity, confidence, events } = track(vec(0, 0, -33000));
     expect(confidence).toBe(0);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(events).toEqual([{ name: "shipTargetLost", a: TARGET_ID }]);
+    expect(events).toEqual([
+      { name: "shipTargetLost", a: TARGET_ID, b: TARGET_ID },
+    ]);
   });
 
   it("the ship's own id as the target takes the lost-target path", () => {
@@ -645,7 +668,7 @@ describe("behaviour_intercept_target (ShipEntity.m:3817-3826)", () => {
     behaviourInterceptTarget(entity, captured.ctx);
     expect(captured.events).toEqual([
       { name: "shipAchievedDesiredRange" },
-      { name: "shipTargetLost" },
+      { name: "shipTargetLost", b: 777 },
     ]);
     expect(entity.nav.behaviour).toBe("IDLE");
     expect(entity.nav.desiredSpeed).toBe(0);
@@ -657,7 +680,7 @@ describe("behaviour_intercept_target (ShipEntity.m:3817-3826)", () => {
     entity.nav.behaviour = "INTERCEPT_TARGET";
     const captured = contextFor(entity, bodies);
     behaviourInterceptTarget(entity, captured.ctx);
-    expect(captured.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(captured.events).toEqual([{ name: "shipTargetLost", b: 777 }]);
   });
 });
 

@@ -83,7 +83,7 @@ function body(
 
 interface Captured {
   readonly ctx: SteerContext;
-  readonly events: { name: AiEventName; a?: number }[];
+  readonly events: { name: AiEventName; a?: number; b?: number }[];
   readonly draws: () => number;
 }
 
@@ -93,7 +93,7 @@ function contextFor(
   bodies: readonly RunnerBody[],
   values: readonly number[] = [],
 ): Captured {
-  const events: { name: AiEventName; a?: number }[] = [];
+  const events: { name: AiEventName; a?: number; b?: number }[] = [];
   let used = 0;
   return {
     events,
@@ -109,7 +109,7 @@ function contextFor(
         return value;
       },
       emit: (event) => {
-        events.push(event.a === undefined ? { name: event.name } : event);
+        events.push(event);
       },
     },
   };
@@ -169,7 +169,7 @@ describe("evasiveAction (ShipEntity.m:9003-9032)", () => {
     const a = evading(identity(), 0.3, -0.2);
     const c = contextFor(a.entity, []);
     evasiveAction(a.entity, c.ctx);
-    expect(c.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(c.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
     expect(a.entity.nav.behaviour).toBe("IDLE");
     expect(a.entity.steer.stickRoll).toBe(0.3);
     expect(a.entity.steer.stickPitch).toBe(-0.2);
@@ -243,7 +243,7 @@ describe("behaviour_evasive_action (ShipEntity.m:3996-4036)", () => {
     entity.steer.frustration = Math.fround(0.3);
     const c = contextFor(entity, []);
     behaviourEvasiveAction(entity, c.ctx);
-    expect(c.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(c.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
     expect(entity.nav.behaviour).toBe("IDLE");
     expect(entity.steer.frustration).toBe(Math.fround(DT));
   });

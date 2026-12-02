@@ -163,7 +163,7 @@ describe("behaviour_attack_fly_to_target: frustration, entry and proximity (Ship
     behaviourAttackFlyToTarget(entity, ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
     expect(entity.nav.targetId).toBe(0);
-    expect(events).toEqual([{ name: "shipTargetLost" }]);
+    expect(events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
   });
 
   it("a target beyond 1.25 scanner ranges (32,000 m) outside the close range is lost (4638-4641)", () => {
@@ -172,7 +172,9 @@ describe("behaviour_attack_fly_to_target: frustration, entry and proximity (Ship
     const h = harness(entity, [target(33000)], PULSE);
     behaviourAttackFlyToTarget(entity, h.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(h.events).toEqual([{ name: "shipTargetLost", a: TARGET_ID }]);
+    expect(h.events).toEqual([
+      { name: "shipTargetLost", a: TARGET_ID, b: TARGET_ID },
+    ]);
   });
 
   it("inside 0.035 x the weapon range (437.5 m) it returns to ATTACK_TARGET, and the rest of the call still runs (4630-4633)", () => {
@@ -301,7 +303,7 @@ describe("behaviour_attack_fly_from_target (ShipEntity.m:4733-4799)", () => {
     const h = harness(entity, [], PULSE);
     behaviourAttackFlyFromTarget(entity, h.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(h.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(h.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
   });
 
   it("past 10 s the first draw below 0.3 sets full speed, the third rerolls the jink, and the frustration halves (4750-4763)", () => {
@@ -603,6 +605,6 @@ describe("behaviour_fly_to_target_six and twelve (ShipEntity.m:4461-4580)", () =
     const h = harness(entity, [], PULSE);
     behaviourFlyToTargetSix(entity, h.ctx);
     expect(entity.nav.behaviour).toBe("IDLE");
-    expect(h.events).toEqual([{ name: "shipTargetLost" }]);
+    expect(h.events).toEqual([{ name: "shipTargetLost", b: TARGET_ID }]);
   });
 });

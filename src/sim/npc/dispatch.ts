@@ -84,10 +84,15 @@ import { applyAttitude, applyThrust } from "./flight.js";
 import type { NpcFlightStats } from "./stats.js";
 import { startTrackingCurve, updateTrackingCurve } from "./tracking-curve.js";
 
-/** One event the steering posts: a name and, for some, an entity id. */
+/**
+ * One event the steering posts: a name and, for some, entity ids. Only
+ * `shipTargetLost` carries `b`: the id the ship held as its target when it lost
+ * it (Phase 23 D-13, see `noteLostTargetAndGoIdle` in `./target.ts`).
+ */
 export interface SteerEvent {
   readonly name: AiEventName;
   readonly a?: EntityId;
+  readonly b?: EntityId;
 }
 
 /** Everything one native update may use. */

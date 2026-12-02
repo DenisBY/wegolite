@@ -22,6 +22,7 @@
 import type { Vec3 } from "../math.js";
 import { dot, normalizeVec, rotate, sub, vec } from "../math.js";
 import type { Entity } from "../world/entity.js";
+import { NO_ENTITY } from "../world/ids.js";
 import type { BodyView, WorldView } from "../world/view.js";
 import {
   AIM_BEST_COS_AWFUL,
@@ -156,24 +157,34 @@ export function currentAimTolerance(entity: Entity): number {
 }
 
 /**
- * `noteLostTargetAndGoIdle` (`ShipEntity.m:8798-8803`) with `noteLostTarget`
- * (8779-8792): behaviour IDLE, frustration 0 (a GLfloat write), the target
- * cleared, and one `shipTargetLost`. The event carries the target id only when
- * the target is still a valid ship (it was lost by range); a gone or invalid
- * target posts it with no argument. The plist-only `TARGET_LOST` AI message has
- * no consumer and is not posted.
+ * `noteLostTargetAndGoIdle` (`ShipEntity.m:8799-8804`) with `noteLostTarget`
+ * (8774-8797): behaviour IDLE, frustration 0 (a GLfloat write), the target
+ * cleared, and one `shipTargetLost`, which Oolite always posts (8791-8792).
+ *
+ * `a` is the handler argument: the target id only while the target is still a
+ * valid ship (it was lost by range, 8785); a gone or invalid target posts no
+ * `a`, as Oolite passes nil. `b` (Phase 23 D-13) is the id the ship held as its
+ * target, read before it is cleared, so the receiving AI can drop the matching
+ * defense target and primary aggressor that `noteLostTarget` clears
+ * (8779-8789; plan 23-11 applies them at delivery). It is absent when the ship
+ * held no target (the id 0) or its own id, where Oolite's `primaryTarget` is
+ * nil and `noteLostTarget` skips those clears (8777, 8725-8730): a killer
+ * whose target the kill cleared (`../world/kill.ts`) and that still tracks
+ * hears this target-less second event on its next update, as in Oolite. The
+ * plist-only `TARGET_LOST` AI message has no consumer and is not posted.
  */
 export function noteLostTargetAndGoIdle(
   entity: Entity,
   ctx: SteerContext,
 ): void {
   const target = targetBody(entity, ctx.view);
+  const held = entity.nav.targetId;
   entity.nav.behaviour = "IDLE";
   entity.steer.frustration = Math.fround(0);
-  entity.nav.targetId = 0;
-  ctx.emit(
-    target === undefined
-      ? { name: "shipTargetLost" }
-      : { name: "shipTargetLost", a: target.id },
-  );
+  entity.nav.targetId = NO_ENTITY;
+  ctx.emit({
+    name: "shipTargetLost",
+    ...(target === undefined ? {} : { a: target.id }),
+    ...(held === NO_ENTITY || held === entity.id ? {} : { b: held }),
+  });
 }
