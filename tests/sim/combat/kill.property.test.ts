@@ -412,13 +412,13 @@ describe("a repeated kill request (FOUND-19)", () => {
       shotOf(world, shooter),
     ]);
 
+    // The player's record (the lower id) is lethal; the shooter's then finds
+    // the Adder doomed and is skipped (plan 23-21, `ShipEntity.m:11420-11421`).
     const hits = ofKind(events, "shipHit").filter(
       (event) => event.target === adder,
     );
-    expect(hits.map((event) => event.source).sort((a, b) => a - b)).toEqual([
-      PLAYER_ID,
-      shooter,
-    ]);
+    expect(hits.map((event) => event.source)).toEqual([PLAYER_ID]);
+    expect(shooter).toBeGreaterThan(PLAYER_ID);
     expect(ofKind(events, "shipDestroyed")).toHaveLength(1);
     expect(ofKind(events, "shipDestroyed")[0]?.id).toBe(adder);
     expect(ofKind(events, "entityRemoved")).toEqual([

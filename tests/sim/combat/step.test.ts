@@ -1368,8 +1368,9 @@ describe("the nav buoy shot to destruction at its live pose (tracer, CBT-17)", (
       layout,
     );
 
+    // The second record finds the buoy doomed and is skipped (plan 23-21,
+    // `ShipEntity.m:11420-11421`).
     expect(ofKind(events, "shipHit").map((h) => h.target)).toEqual([
-      WITCHPOINT_BUOY_ID,
       WITCHPOINT_BUOY_ID,
     ]);
     expect(ofKind(events, "shipDestroyed")).toEqual([

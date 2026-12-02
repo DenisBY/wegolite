@@ -610,8 +610,10 @@ describe("two ships hit a third on one tick: the ledger runs in ascending shoote
       low,
       high,
     ]);
+    // The higher id's record finds the Adder doomed and is skipped (plan
+    // 23-21, `ShipEntity.m:11420-11421`): one hit.
     const hits = ofKind(events, "shipHit");
-    expect(hits.map((hit) => hit.source)).toEqual([low, high]);
+    expect(hits.map((hit) => hit.source)).toEqual([low]);
     const destroyed = ofKind(events, "shipDestroyed");
     expect(destroyed).toHaveLength(1);
     expect(destroyed[0]).toMatchObject({ id: adder, killer: low });

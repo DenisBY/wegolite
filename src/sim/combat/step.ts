@@ -33,11 +33,19 @@
  * `ShipEntity.m:2214-2218, 2414-2425`). Resolution moves the shooter's
  * `missedShots` (`ShipEntity.m:10396, 10425`).
  *
+ * Hits reach the AI as Oolite's events (plan 23-21, `postCombatReactions`): a
+ * laser hit the victim survives posts `shipAttacked` to the victim and
+ * `shipAttackedOther` to its attacker, and a miss aimed at the shooter's
+ * primary target posts `shipBeingAttackedUnsuccessfully`, all delivered by the
+ * immediate drain of the same call.
+ *
  * Neither function reads the clock. `resolveShots` draws no random value from
- * the world stream: the gate's draw is the shooter's own, and a kill tick runs
- * the immediate AI drain (`drainAiEventsNow`), whose `onEvent` handlers may draw
- * from the entity's hashed `ai` stream; those draws are deterministic and part
- * of the world hash.
+ * the world stream: the gate's draw is the shooter's own, and the immediate AI
+ * drain (`drainAiEventsNow`) runs handlers whose `onEvent` may draw from the
+ * entity's hashed `ai` stream; those draws are deterministic and part of the
+ * world hash. No forgiveness draw is taken for a hit: Oolite draws it only for
+ * a ship without a JavaScript AI (`if (![self hasNewAI])`,
+ * `ShipEntity.m:2655`), and every Wegolite AI module is of that family.
  */
 
 import type { PlayerDeathCause, SimEvent } from "../events.js";
@@ -46,7 +54,7 @@ import type { ControlIntent } from "../flight/controller.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { AI_REGISTRY } from "../ai/registry.js";
-import { add, scale, vec } from "../math.js";
+import { add, dot, length, scale, sub, vec } from "../math.js";
 import {
   adjustMissedShots,
   coolWeapon,
@@ -60,7 +68,7 @@ import type { NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
-import { PLAYER_ID } from "../world/ids.js";
+import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import {
   BUOY_ENERGY_RECHARGE_RATE,
@@ -90,7 +98,7 @@ import { drainAiEventsNow } from "../world/step.js";
 import type { AiRegistry } from "../world/step.js";
 import type { WorldView } from "../world/view.js";
 import { createWorldView } from "../world/view-impl.js";
-import { commitWorld } from "../world/world.js";
+import { commitWorld, postAiEvent } from "../world/world.js";
 import type { FireRequest, World } from "../world/world.js";
 import { PLAYER_HULL_KEY, npcLaserRay, playerLaserRay } from "./aim.js";
 import type { NpcWeapon, NpcWeapons } from "./aim.js";
@@ -583,8 +591,13 @@ function coolShips(world: World, dt: number): void {
  * candidate again, so a flag it kept is inert; the state resets with the
  * world.
  *
- * Returns the beam events and the `HitRecord` list; `resolveShots` applies the
- * list through the ledger.
+ * A shot that hits nothing is a near miss (`NearMiss`, `nearMissOf`) when it
+ * was aimed at its shooter's primary target within Oolite's cone; only a
+ * stepped tick has any.
+ *
+ * Returns the beam events, the `HitRecord` list and the near misses in shot
+ * order; `resolveShots` applies the list through the ledger and posts the
+ * reactions.
  */
 function resolveShotHits(
   world: World | undefined,
@@ -596,8 +609,9 @@ function resolveShotHits(
   dt: number,
   layout: SystemLayout,
   npc: NpcStepFacts | undefined,
-): { events: SimEvent[]; records: HitRecord[] } {
+): { events: SimEvent[]; records: HitRecord[]; nearMisses: NearMiss[] } {
   const events: SimEvent[] = [];
+  const nearMisses: NearMiss[] = [];
   const npcShots =
     world === undefined
       ? []
@@ -609,7 +623,7 @@ function resolveShotHits(
     coolShips(world, dt);
   }
   const all = [...shots, ...npcShots];
-  if (all.length === 0) return { events, records: [] };
+  if (all.length === 0) return { events, records: [], nearMisses };
 
   const hulls = options?.combat?.hulls;
   const targets: HitTarget[] = [];
@@ -689,6 +703,10 @@ function resolveShotHits(
         hit === null ? 1 : -1,
       );
     }
+    if (hit === null && world !== undefined && worldStepped) {
+      const miss = nearMissOf(world, player, combat, shot, shooter);
+      if (miss !== undefined) nearMisses.push(miss);
+    }
     const reach = hit === null ? shot.ray.range : hit.distance;
     const stats = LASER_STATS[shot.laser];
     events.push({
@@ -736,7 +754,171 @@ function resolveShotHits(
     }
   }
 
-  return { events, records };
+  return { events, records, nearMisses };
+}
+
+/**
+ * A beam that hit nothing but was aimed at its shooter's primary target: the
+ * target is told `shipBeingAttackedUnsuccessfully` with the shooter (plan
+ * 23-21).
+ */
+interface NearMiss {
+  readonly victim: EntityId;
+  readonly aggressor: EntityId;
+}
+
+/**
+ * Oolite's "plausibly aimed at target" test, `dot_product(shotDirection,
+ * victimDirection) > 0.995` (`ShipEntity.m:10226`, `:10437`): about 5.7
+ * degrees (the source comment's "84.26 degrees" is a slip).
+ */
+const NEAR_MISS_COSINE = 0.995;
+
+/**
+ * The near miss of one shot that hit nothing (`ShipEntity.m:10218-10235` for a
+ * ship's beam, `:10425-10451` for the player's): the shooter's primary target
+ * (an NPC's `nav.targetId`, the player's ident lock, `PlayerEntity.m:3739-3746`)
+ * when the beam's direction is within `NEAR_MISS_COSINE` of the direction from
+ * the shooter to it. Oolite then writes the target's aggressor and found
+ * target and posts the event; here plan 23-11's engine effect makes the writes
+ * at delivery. Unlike a hit, a near miss has no owner filter
+ * (`:10231-10234`, `:10447-10450`): a mother's near miss on her own escort
+ * counts. Cloaking (`![parent isCloaked]`) does not exist here.
+ *
+ * Undefined when the shooter or its target is gone, when the target has no AI
+ * (the drain delivers only to an AI, `deliverAiEvent`; the player has none),
+ * for a degenerate direction, or outside the cone.
+ */
+function nearMissOf(
+  world: World,
+  player: FlightState,
+  combat: PlayerCombatState | undefined,
+  shot: ShotRequest,
+  shooter: Entity | undefined,
+): NearMiss | undefined {
+  const fromPlayer = shot.shooter === PLAYER_ID;
+  const targetId = fromPlayer
+    ? (combat?.identTarget ?? NO_ENTITY)
+    : (shooter?.nav.targetId ?? NO_ENTITY);
+  if (targetId === NO_ENTITY || targetId === shot.shooter) return undefined;
+  const victim = world.store.get(targetId);
+  if (victim === undefined || victim.ai === null) return undefined;
+  const from = fromPlayer ? player.position : shooter?.position;
+  if (from === undefined) return undefined;
+  const toVictim = sub(victim.position, from);
+  const scaleBoth = length(toVictim) * length(shot.ray.forward);
+  if (!(scaleBoth > 0) || !Number.isFinite(scaleBoth)) return undefined;
+  const cosine = dot(shot.ray.forward, toVictim) / scaleBoth;
+  return cosine > NEAR_MISS_COSINE
+    ? { victim: targetId, aggressor: shot.shooter }
+    : undefined;
+}
+
+/**
+ * Post the AI events of this tick's hits and near misses (plan 23-21), in shot
+ * order: both lists are in ascending shooter id (the ledger's laser records
+ * follow the shots, `byShooter`), merged with a shooter's hits before its
+ * near misses (a shooter fires at most one beam a tick).
+ *
+ * A hit (`HitReaction`), as Oolite's `takeEnergyDamage` and
+ * `respondToAttackFrom:becauseOf:` (`ShipEntity.m:11454-11483`, `:2647-2695`):
+ *
+ * - The owner filter (`:11454-11465`): a hit by the victim's own owner (an
+ *   escort hit by its mother, whom Oolite makes the escort's owner, `:1749`;
+ *   Wegolite's `ownerId`) is no attack: no event, so no aggressor write
+ *   either. In Oolite the filter also skips the offence broadcast
+ *   (`broadcastHitByLaserFrom:`, `:11478`), and a lethal hit by the owner
+ *   skips `noteTargetDestroyed` (`:11560-11561`).
+ * - The energy test (`if (energy > 0)`, `:11481`): only a hit the victim
+ *   survives (energy above 0 after it) is answered, so a lethal hit posts
+ *   nothing. The offence broadcast, when Phase 25 adds it, sits before this
+ *   test (`:11478`): it is never skipped for a lethal hit, only for a hit by
+ *   the victim's owner.
+ * - `shipAttacked` (Oolite's `shipBeingAttacked`) to the victim with the
+ *   attacker as `a`, when the victim is a ship with an AI; then
+ *   `shipAttackedOther` to the attacker with the victim as `a`, when the
+ *   attacker is a live ship with an AI (`:2692-2694`). The victim may be a
+ *   station, buoy or buoy part (each a ship in Oolite, `StationEntity.m:1150-1153`
+ *   hands the main station's damage to the ship's path): only the attacker
+ *   hears of those.
+ * - No forgiveness draw: the friendly-fire branch of `respondToAttackFrom`
+ *   runs only `if (![self hasNewAI])` (`ShipEntity.m:2655`), and every
+ *   Wegolite AI module answers as a JavaScript AI does.
+ * - The player as the victim (`PlayerEntity.m:5630-5632`): the player's
+ *   `takeEnergyDamage` posts `shipAttackedOther` to a ship attacker before the
+ *   damage, with no owner filter and no energy test, so a lethal hit on the
+ *   player still tells its attacker. The player has no AI to tell.
+ *
+ * A near miss posts `shipBeingAttackedUnsuccessfully` to its victim with the
+ * shooter as `a` (`ShipEntity.m:10234`, `:10450`).
+ *
+ * The engine-side writes Oolite makes before the event (the aggressor and the
+ * found target, `:11474-11475`, `:10231-10232`, `:10447-10448`) are plan
+ * 23-11's engine effect at delivery, so a hit the response ignores still
+ * writes them. Events go through `postAiEvent` only to recipients with an AI,
+ * the only ones the drain delivers to; a recipient that dies later in the
+ * tick is skipped at delivery (a dead entity gets no event).
+ */
+function postCombatReactions(
+  world: World,
+  hits: readonly HitReaction[],
+  misses: readonly NearMiss[],
+): void {
+  let next = 0;
+  const postMissesBefore = (shooter: EntityId): void => {
+    for (; next < misses.length; next += 1) {
+      const miss = misses[next];
+      if (miss === undefined || miss.aggressor >= shooter) return;
+      postNearMiss(world, miss);
+    }
+  };
+  for (const hit of hits) {
+    postMissesBefore(hit.aggressor);
+    postHitReaction(world, hit);
+  }
+  postMissesBefore(Number.POSITIVE_INFINITY);
+}
+
+/** Whether `id` is a live ship of the store with an AI. */
+function hasAi(world: World, id: EntityId): boolean {
+  const entity = world.store.get(id);
+  return entity !== undefined && entity.kind === "ship" && entity.ai !== null;
+}
+
+/** One hit's events; see `postCombatReactions`. */
+function postHitReaction(world: World, hit: HitReaction): void {
+  const { victim, aggressor } = hit;
+  if (victim === PLAYER_ID) {
+    // PlayerEntity.m:5630-5632: before the damage, no owner or energy test.
+    if (hasAi(world, aggressor)) {
+      postAiEvent(world, {
+        to: aggressor,
+        name: "shipAttackedOther",
+        a: victim,
+      });
+    }
+    return;
+  }
+  // The owner filter (ShipEntity.m:11454-11465).
+  const owner = world.store.get(victim)?.ownerId ?? NO_ENTITY;
+  if (owner !== NO_ENTITY && owner === aggressor) return;
+  // respondToAttackFrom only while energy > 0 after the damage (11481-11483).
+  if (!(hit.energyRemaining > 0)) return;
+  if (hasAi(world, victim)) {
+    postAiEvent(world, { to: victim, name: "shipAttacked", a: aggressor });
+  }
+  if (hasAi(world, aggressor)) {
+    postAiEvent(world, { to: aggressor, name: "shipAttackedOther", a: victim });
+  }
+}
+
+/** One near miss's event; see `postCombatReactions`. */
+function postNearMiss(world: World, miss: NearMiss): void {
+  postAiEvent(world, {
+    to: miss.victim,
+    name: "shipBeingAttackedUnsuccessfully",
+    a: miss.aggressor,
+  });
 }
 
 /**
@@ -856,8 +1038,10 @@ function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *    kills, from the buoy's centre; the event order below is unchanged.
  *    The player's share of the blasts is accumulated and added to its drift
  *    once, after the kills (`applyPlayerPush`), only while it is in flight.
- * 4. `drainAiEventsNow` (`../world/step.ts`) delivers the AI events the kills
- *    posted (`shipTargetLost`, `shipTargetDestroyed`, `shipKilledOther`, D-04)
+ * 4. `drainAiEventsNow` (`../world/step.ts`) delivers the AI events the hits
+ *    and near misses posted (`postCombatReactions`, right after the ledger and
+ *    before the kills, plan 23-21) and those the kills posted
+ *    (`shipTargetLost`, `shipTargetDestroyed`, `shipKilledOther`, D-04)
  *    before the commit, discarding any fire request a handler makes meanwhile,
  *    so the tick boundary holds no queued AI event or fire request.
  * 5. The second `commitWorld` removes the dead on every stepped tick (gated on
@@ -894,8 +1078,8 @@ function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *
  * `reactions`, when passed, receives the ledger's `HitReaction`s (one per
  * applied laser record, in ledger order, the lethal one included; Phase 21,
- * pitfall C6). No production caller passes one yet; it changes no event, order
- * or state.
+ * pitfall C6). No production caller passes one; the hit reactions become AI
+ * events whether or not it is passed, so it changes no event, order or state.
  *
  * `npc` is the tick's `NpcStepFacts` as `stepSim` built them for the world step
  * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view and the
@@ -919,7 +1103,7 @@ export function resolveShots(
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
   if (player.mode === "dead") return [];
-  const { events, records } = resolveShotHits(
+  const { events, records, nearMisses } = resolveShotHits(
     world,
     worldStepped,
     player,
@@ -955,6 +1139,8 @@ export function resolveShots(
           navBuoy: world.buoys.navBuoy.subentityEnergy,
         };
   const outcome: { playerDeath?: PlayerDeathCause } = {};
+  const hitReactions: HitReaction[] = reactions ?? [];
+  const firstReaction = hitReactions.length;
   const lethal = applyLedger(
     world,
     worldStepped,
@@ -964,10 +1150,12 @@ export function resolveShots(
     events,
     options?.combat?.internalDamage,
     outcome,
-    reactions,
+    hitReactions,
     layout,
   );
   if (world !== undefined && worldStepped) {
+    // Hits before deaths, as in Oolite, where each hit answers at once.
+    postCombatReactions(world, hitReactions.slice(firstReaction), nearMisses);
     const playerPush: BlastPush = { x: 0, y: 0, z: 0 };
     const debris = debrisContext(options, player, playerPush, layout);
     if (debris !== undefined && subentityBefore !== undefined) {
