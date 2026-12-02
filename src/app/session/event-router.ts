@@ -50,7 +50,6 @@ import type {
   WitchspaceBlocker,
 } from "../../sim/events.js";
 import { poseOf } from "../../sim/flight/state.js";
-import type { EntityId } from "../../sim/world/ids.js";
 import { expandComms } from "../../ui/comms-text.js";
 import {
   applyCargoDestroyed,
@@ -385,14 +384,16 @@ export function formatCommsLine(senderName: string, text: string): string {
  * entity's spec key through `identName` (the NPC catalogue's name, else the
  * compiled target name, else the key). The live list still holds a ship that
  * died this tick until the tick-end commit; a sender no longer in the world
- * has no name to show (undefined).
+ * has no name to show (undefined). The sender's id is read from the event
+ * during its dispatch and never stored (per-world id scope, CONTEXT D-06 as
+ * amended 2026-11-12; `tests/guards/entity-id-scope.test.ts`).
  */
 function commsSenderName(
   ctx: SessionState,
-  sender: EntityId,
+  event: Extract<SimEvent, { kind: "commsMessage" }>,
 ): string | undefined {
   const entity = ctx.core.worldLifecycle?.world?.store.live.find(
-    (candidate) => candidate.id === sender,
+    (candidate) => candidate.id === event.from,
   );
   if (entity === undefined) return undefined;
   return identName(
@@ -557,7 +558,7 @@ export function createHudMessages(
         if (ctx.runtime.gameOver || ctx.core.state?.mode === "docked") break;
         const strings = ctx.core.comms;
         if (strings === undefined) break;
-        const name = commsSenderName(ctx, event.from);
+        const name = commsSenderName(ctx, event);
         if (name === undefined) break;
         const text = expandComms(event.key, event.params, {
           strings,
