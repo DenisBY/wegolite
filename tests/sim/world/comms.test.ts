@@ -16,6 +16,7 @@
  * in a test registry: the trees arrive in plan 23-23.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
@@ -33,7 +34,10 @@ import { identity, vec } from "../../../src/sim/math.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { broadcastComms } from "../../../src/sim/world/comms.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { drainAiEventsNow, stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -188,6 +192,121 @@ describe("the player comms queue is transient", () => {
   });
 });
 
+describe("broadcastComms", () => {
+  it("should never throw, post at most one event per scanned ship and queue at most one player entry, for any sender, key and params", () => {
+    fc.assert(
+      fc.property(
+        arbitraryCommsWorld(),
+        fc.oneof(fc.nat(), fc.integer(), fc.double()),
+        arbitraryKey(),
+        arbitraryParams(),
+        (spec, senderPick, key, params) => {
+          // Arrange
+          const { world, player } = buildCommsWorld(spec);
+          const view = createWorldView(world, player, layout);
+          const sender = pickSender(world, senderPick);
+          const scanned = new Set(view.scanner(sender));
+
+          // Act
+          broadcastComms(world, view, sender, key, params, TICK);
+
+          // Assert
+          const recipients = world.aiQueue.map((e) => e.to);
+          expect(new Set(recipients).size).toBe(recipients.length);
+          expect(recipients.every((id) => scanned.has(id))).toBe(true);
+          expect(
+            world.aiQueue.every(
+              (e) => e.name === "commsMessageReceived" && e.a === sender,
+            ),
+          ).toBe(true);
+          expect(world.playerComms.length).toBeLessThanOrEqual(1);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it("should never change the world hash when no AI ship hears the message and the player is out of range", () => {
+    fc.assert(
+      fc.property(
+        arbitraryCommsWorld(),
+        fc.nat(),
+        arbitraryKey(),
+        arbitraryParams(),
+        (spec, senderPick, key, params) => {
+          // Arrange: the player beyond the scanner range of every ship.
+          const { world, player } = buildCommsWorld(spec);
+          player.position = vec(0, 500_000, 0);
+          const view = createWorldView(world, player, layout);
+          const sender = pickSender(world, senderPick);
+          const before = hashWorld(player, world);
+
+          // Act
+          broadcastComms(world, view, sender, key, params, TICK);
+
+          // Assert: a message no AI ship heard moved nothing hashed.
+          expect(world.playerComms).toEqual([]);
+          if (world.aiQueue.length === 0) {
+            expect(hashWorld(player, world)).toBe(before);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe("stepWorld and the player comms queue", () => {
+  it("should always leave the queue empty and emit each queued or sent message once, in posting order", () => {
+    fc.assert(
+      fc.property(
+        arbitraryCommsWorld(),
+        fc.array(fc.constantFrom("oolite-comms-surrender", "distress-call")),
+        fc.array(fc.nat()),
+        (spec, queued, speakers) => {
+          // Arrange: messages left from before the step, then thinks that
+          // each send one comms at priority 1 (never held back).
+          const { world, player } = buildCommsWorld(spec);
+          for (const key of queued) {
+            world.playerComms.push({ from: 1, key, params: {} });
+          }
+          const ids = new Set(speakers.map((n) => pickSender(world, n)));
+          const registry: AiRegistry = {
+            priority: {
+              think: (ctx: AiContext) => {
+                if (!ids.has(ctx.self)) return;
+                setCommsRole(ctx.ai, "trader");
+                communicate(ctx, "oolite_agreeingToDumpCargo", {}, 1);
+              },
+              drainAfterThink: true,
+            },
+          };
+
+          // Act
+          const events = stepWorld(world, player, layout, 1 / 120, registry);
+          // The positions after the step are the think-time ones: nothing
+          // moves a ship after the thinks.
+          const expectedSent = sendersHeardByPlayer(world, player, ids);
+
+          // Assert
+          expect(world.playerComms).toEqual([]);
+          const comms = events.flatMap((e) =>
+            e.kind === "commsMessage" ? [e] : [],
+          );
+          expect(comms.map((e) => e.key)).toEqual([
+            ...queued,
+            ...expectedSent.map(() => "oolite-comms-acceptPirateDemand"),
+          ]);
+          expect(comms.slice(queued.length).map((e) => e.from)).toEqual(
+            expectedSent,
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 
@@ -300,4 +419,131 @@ function runTick(
     facts,
   );
   return { events, delivered };
+}
+
+/** One entity of a generated comms world: what it is and where. */
+interface CommsBodySpec {
+  readonly kind: "listener" | "inert" | "pod";
+  readonly at: readonly [number, number, number];
+}
+
+interface CommsWorldSpec {
+  readonly bodies: readonly CommsBodySpec[];
+  readonly player: readonly [number, number, number];
+}
+
+const coordinate = () => fc.integer({ min: -30_000, max: 30_000 });
+const point = () => fc.tuple(coordinate(), coordinate(), coordinate());
+
+/** Ships with and without AIs and cargo pods around the player, all within 30 km. */
+function arbitraryCommsWorld(): fc.Arbitrary<CommsWorldSpec> {
+  return fc.record({
+    bodies: fc.array(
+      fc.record({
+        kind: fc.constantFrom<CommsBodySpec["kind"]>(
+          "listener",
+          "inert",
+          "pod",
+        ),
+        at: point(),
+      }),
+    ),
+    player: point(),
+  });
+}
+
+/** A key: a compiled one, any string, or anything at all. */
+function arbitraryKey(): fc.Arbitrary<unknown> {
+  return fc.oneof(
+    fc.constantFrom("oolite-comms-surrender", "thargoid_curses"),
+    fc.string(),
+    fc.anything(),
+  );
+}
+
+/** Params: none, any record of strings, or anything at all. */
+function arbitraryParams(): fc.Arbitrary<unknown> {
+  return fc.oneof(
+    fc.constant({}),
+    fc.dictionary(fc.string(), fc.string()),
+    fc.anything(),
+  );
+}
+
+function buildCommsWorld(spec: CommsWorldSpec): {
+  world: World;
+  player: FlightState;
+} {
+  const world = createWorld(1);
+  for (const body of spec.bodies) {
+    const position = vec(body.at[0], 50_000 + body.at[1], body.at[2]);
+    if (body.kind === "pod") {
+      const pod = spawnEntity(
+        world,
+        {
+          kind: "cargo",
+          specKey: "test-pod",
+          scanClass: "CLASS_CARGO",
+          position,
+          orientation: identity(),
+          radius: 5,
+        },
+        0,
+      );
+      if (!pod.ok) throw new Error(`spawn refused: ${pod.reason}`);
+    } else {
+      ship(world, position, body.kind === "listener");
+    }
+  }
+  const player = initFlightState(layout);
+  player.mode = "inFlight";
+  player.tick = TICK;
+  player.position = vec(
+    spec.player[0],
+    50_000 + spec.player[1],
+    spec.player[2],
+  );
+  return { world, player };
+}
+
+/**
+ * A sender id: for a natural number, one of the live ids, the statics, the
+ * player, 0 or an unused id; any other number as it is.
+ */
+function pickSender(world: World, pick: number): EntityId {
+  const candidates = [
+    ...world.store.live.map((e) => e.id),
+    1,
+    2,
+    3,
+    4,
+    5,
+    PLAYER_ID,
+    0,
+    999_999,
+  ];
+  if (!Number.isSafeInteger(pick) || pick < 0) return pick;
+  return candidates[pick % candidates.length] ?? 0;
+}
+
+/**
+ * The ships of `ids` with an AI strictly within the scanner range of the
+ * player (`ShipEntity.m:12390`), in ascending id: the think order.
+ */
+function sendersHeardByPlayer(
+  world: World,
+  player: FlightState,
+  ids: ReadonlySet<EntityId>,
+): EntityId[] {
+  const range2 = 25_600 * 25_600;
+  return world.store.live
+    .filter((e) => ids.has(e.id) && e.kind === "ship" && e.ai !== null)
+    .filter((e) => {
+      const dx = e.position.x - player.position.x;
+      const dy = e.position.y - player.position.y;
+      const dz = e.position.z - player.position.z;
+      return dx * dx + dy * dy + dz * dz < range2;
+    })
+    .map((e) => e.id)
+    .sort((a, b) => a - b);
 }
