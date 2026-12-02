@@ -1,0 +1,857 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The packed controller state of the priority AI (AI-02, Phase 23 D-24; plan
+ * 23-08), as plain hashable data in `AiComponent.params`.
+ *
+ * Oolite's `PriorityAIController` (`oolite-priorityai.js:38-63`, pin 7437f22)
+ * keeps its state in closures (`parameters`, `lastCommSent`, the comms role
+ * and personality), on itself (`__cache`, `__ltcache`, `__ltcachestart`), on
+ * the ship's AI script (`oolite_intership`) and on the ship (the engine-side
+ * ivars). The v5 snapshot bounds `params` to `MAX_AI_PARAMS_KEYS` (32) keys
+ * and the sanitiser truncates past it (`src/sim/world/sanitize.ts:365-366`,
+ * `src/sim/world/snapshot.ts:939`), so D-24 packs the state by lifetime into
+ * the 30 keys of `PRIORITY_PARAM_KEYS` (a test caps the list at 30, two spare
+ * for Phase 23.1):
+ *
+ * - one `__cache` key (cleared only in `_reconsider`, `:202`, so a handler
+ *   between two thinks reads what the last think cached, `distance()`
+ *   `:786-790`) and one `__ltcache` key (60 s of game time, `:205-209`, its
+ *   expiry tick first; the docking clearance point is folded in);
+ * - the remembered references in one `refs` array; the scan results in one
+ *   `scan` array, because `oolite_scanResults` persists in `parameters` until
+ *   the next `configurationCheckScanner` (`:4203-4213`) and is not a per-think
+ *   memo; the engine-side ticks in one `timers` array;
+ * - `comm` = the constructor's controller scalars `[lastCommSent,
+ *   lastCommHeard, playerRoleKnown]` (`:58-63`); no `alert` slot, because the
+ *   view derives `alertCondition` (plan 23-34).
+ *
+ * D-24's "nothing private goes into `cd`, `prole` or `crp`" reads as "no new
+ * private slot": no slot added here goes into the shared keys. `cd`'s
+ * `cargodemandpaid` and `oolite_cargoDropped`, which Oolite writes only on the
+ * ship itself while other ships read the first (`:1638`), are not
+ * cross-writable (plan 23-06 refuses them cross-ship).
+ *
+ * An absent key or a malformed value reads as the documented default; a
+ * packed array uses -1 (0 for an entity reference) for an unset entry.
+ *
+ * ## Engine-side and script-side state (round-2 R2-H2)
+ *
+ * | Side     | Keys and entries                                                    | Gate              | The start |
+ * |----------|---------------------------------------------------------------------|-------------------|-----------|
+ * | identity | `tree`                                                              | the builder       | keeps     |
+ * | engine   | `fire`, `def`, `lead`, `timers`, `refs` 3-4, `gp` 1, `dock` 1-4     | `isPriorityBuilt` | keeps     |
+ * | script   | `beh`, `hs`, `tgt`, `stn`, `pln`, `wpgen`, `wp`, `wpi`, `wpcur`, `ws`, `dist`, `icpt`, `lurk`, `cscd`, `ff`, `scan`, `comm`, `__cache`, `__ltcache`, `refs` 0-2 and 5, `gp` 0, `dock` 0 | `isStarted` | resets |
+ * | shared   | `cd`, `prole`, `crp` (D-23, `SHARED_PARAM_KEYS`)                    | `isStarted`       | resets    |
+ *
+ * Oolite's constructor never touches the engine-side ivars (`_primaryAggressor`,
+ * `_foundTarget`, `_defenseTargets`, `messageTime`, the launch delay,
+ * `_maxEscortCount`, `_primaryTarget`), so the engine-side accessors act on any
+ * priority-built component, started or not: a launch end written before the
+ * start (plan 23-18) and the escort capacity written at spawn (plan 23-24)
+ * survive it. Every accessor is total and a no-op on any other component.
+ *
+ * ## The write-through rule (round-2 R2-M7)
+ *
+ * Accessors read and write `params` at call time. No engine or port function
+ * holds a decoded `PriorityState`, or a slot value it will write back, across
+ * a `ctx.ctl` call: an event delivered inline during the call (D-21, plan
+ * 23-11) may write the same slot, and a stale copy written afterwards would
+ * erase it. Read through the accessors where a value is used and write at
+ * once. `readState` and `writeState` serve the start and the round trip only.
+ *
+ * This module recognises a priority component by its own keys, never by the AI
+ * key: `isPriorityBuilt` and `isStarted`, each defined once here.
+ */
+
+import type { Vec3 } from "../../math.js";
+import type { AiComponent, ParamValue } from "../types.js";
+
+/**
+ * Oolite's `MAX_TARGETS` (`ShipEntity.h:38`): at most 24 defense targets. A
+ * test pins it at or below `MAX_SNAPSHOT_PARAM_LENGTH` (the AI zone does not
+ * import `world/limits.ts`).
+ */
+export const MAX_DEFENSE_TARGETS = 24;
+
+/** Oolite's `MAX_SCAN_NUMBER` (`ShipEntity.h:99`): a scan reports at most 32 ships. */
+export const MAX_SCAN_RESULTS = 32;
+
+/**
+ * The v5 params bounds, mirrored because the AI zone may not import
+ * `world/limits.ts`; `tests/sim/ai/priority-params.test.ts` pins each against
+ * the real constant (`MAX_ENTITY_MAGNITUDE`, `MAX_SNAPSHOT_PARAM_LENGTH`,
+ * `MAX_SNAPSHOT_STRING_LENGTH`).
+ */
+export const PARAM_NUMBER_MAGNITUDE = 1e12;
+export const PARAM_ARRAY_LENGTH = 64;
+export const PARAM_STRING_LENGTH = 128;
+
+/** The largest entity id or tick an entry holds (uint32, as `MAX_AI_TICK`). */
+const MAX_ID = 0xffffffff;
+
+/** The `params` keys of the priority AI, frozen, in documentation order (D-24: at most 30). */
+export const PRIORITY_PARAM_KEYS = Object.freeze([
+  "tree",
+  "beh",
+  "hs",
+  "fire",
+  "tgt",
+  "def",
+  "stn",
+  "pln",
+  "dock",
+  "wpgen",
+  "wp",
+  "wpi",
+  "wpcur",
+  "lead",
+  "cd",
+  "comm",
+  "crp",
+  "ws",
+  "dist",
+  "icpt",
+  "refs",
+  "lurk",
+  "cscd",
+  "gp",
+  "ff",
+  "prole",
+  "__cache",
+  "__ltcache",
+  "scan",
+  "timers",
+] as const);
+
+export type PriorityParamKey = (typeof PRIORITY_PARAM_KEYS)[number];
+
+/** The persisted shape of one key. */
+export type PriorityParamShape =
+  /** A closed id string (at most 128 code units). */
+  | "id"
+  /** A finite number: an entity id, a tick, a count. */
+  | "number"
+  /** A boolean. */
+  | "flag"
+  /** A flat array of finite numbers. */
+  | "numbers"
+  /** A flat array of strings. */
+  | "strings";
+
+/** Who owns a key: see the side table in the module header. */
+export type PrioritySlotSide =
+  "identity" | "engine" | "script" | "shared" | "mixed";
+
+/** One key's documentation and its decoding contract. */
+export interface PrioritySlotSource {
+  readonly shape: PriorityParamShape;
+  readonly side: PrioritySlotSide;
+  /** For an array: its exact length (a packed tuple). */
+  readonly length?: number;
+  /** For an array without an exact length: its longest legal length (64 when absent). */
+  readonly maxLength?: number;
+  /** The Oolite parameter or controller state it stores (pin 7437f22). */
+  readonly oolite: string;
+}
+
+/**
+ * Each key's shape, side and Oolite source (`oolite-priorityai.js` at pin
+ * 7437f22 unless named). `tests/sim/ai/priority-params.test.ts` pins this
+ * table against the key list.
+ */
+export const PRIORITY_PARAM_SOURCES = Object.freeze({
+  tree: {
+    shape: "id",
+    side: "identity",
+    oolite:
+      "the priority list a role script gives the controller (`priorityList`, :56, set by `setPriorities` :567), selected here by tree id; the tree start runs from it",
+  },
+  beh: {
+    shape: "id",
+    side: "script",
+    oolite:
+      "the current behaviour function (`applyHandlers` follows it; ARCHITECTURE 4.1)",
+  },
+  hs: {
+    shape: "id",
+    side: "script",
+    oolite:
+      "the active handler set built per behaviour (`applyHandlers`, :255-295); absent after `setPriorities` (`applyHandlers({})`, :570)",
+  },
+  fire: {
+    shape: "flag",
+    side: "engine",
+    oolite: "whether the hull has a forward weapon (ARCHITECTURE 4.2)",
+  },
+  tgt: {
+    shape: "number",
+    side: "script",
+    oolite: "oolite_rememberedTarget (:2621, :3332)",
+  },
+  def: {
+    shape: "numbers",
+    side: "engine",
+    maxLength: MAX_DEFENSE_TARGETS,
+    oolite:
+      "ship.defenseTargets (:1229, :1531, :1620), Oolite's weak set `_defenseTargets` (OOWeakSet.m:129-138): at most MAX_DEFENSE_TARGETS (24, ShipEntity.h:38) ids, the dead ones dropped on every write",
+  },
+  stn: {
+    shape: "number",
+    side: "script",
+    oolite: "oolite_selectedStation (:1884, :4264)",
+  },
+  pln: {
+    shape: "number",
+    side: "script",
+    oolite: "oolite_selectedPlanet (:1872, :4223)",
+  },
+  dock: {
+    shape: "numbers",
+    side: "mixed",
+    length: 5,
+    oolite:
+      "[oolite_dockingStation (:2971, :4732; script), then the stand-in's current docking instruction (engine; RESEARCH 'Where the instruction state lives', plan 23-17): stage, matchRotation, speed, range]",
+  },
+  wpgen: {
+    shape: "id",
+    side: "script",
+    oolite:
+      "the waypoint generator closure (`waypointgenerator`, :62, :2789, :5213): stationPatrol, witchpointPatrol or spacelanePatrol",
+  },
+  wp: {
+    shape: "numbers",
+    side: "script",
+    oolite: "oolite_waypoints (:2789, :5213), flat [x,y,z,...]",
+  },
+  wpi: {
+    shape: "number",
+    side: "script",
+    oolite: "the index into oolite_waypoints (ARCHITECTURE 4.2)",
+  },
+  wpcur: {
+    shape: "numbers",
+    side: "script",
+    length: 4,
+    oolite:
+      "oolite_waypoint and oolite_waypointRange (:6482-6483, :6631-6632): [x, y, z, range]",
+  },
+  lead: {
+    shape: "number",
+    side: "engine",
+    oolite:
+      "the group leader hint, re-validated at use (ship.group.leader, :1178; the group is engine state the constructor never touches)",
+  },
+  cd: {
+    shape: "numbers",
+    side: "shared",
+    length: 5,
+    oolite:
+      "oolite_intership cargo demand and oolite_cargoDropped: [cargodemand (:2138, :3681), cargodemanded (:2042, :3672), cargodemandmet (:2044, :2081), cargodemandpaid (:1519, :3460), oolite_cargoDropped (:5008, :5608)], -1 unset",
+  },
+  comm: {
+    shape: "numbers",
+    side: "script",
+    length: 3,
+    oolite:
+      "the constructor's controller scalars (:58-63): [lastCommSent, lastCommHeard (:393, :454) in ticks, playerRoleKnown (0 after the constructor, whose `this.playerRole = this.playerRoleAssessment()` stores undefined; 1 once `playerRoleAssessment` ran outside it, :1316-1322)]",
+  },
+  crp: {
+    shape: "strings",
+    side: "shared",
+    length: 2,
+    oolite:
+      "commsRole and commsPersonality (:60-61, :480, :558): [role, personality], 'generic' after the constructor",
+  },
+  ws: {
+    shape: "numbers",
+    side: "script",
+    length: 3,
+    oolite:
+      "the witchspace plan: [oolite_witchspaceEntry tick (:3105), oolite_witchspaceDestination system id (:1256, :4337, -1 for none), oolite_witchspaceWormhole id (:2661, :5651)]",
+  },
+  dist: {
+    shape: "numbers",
+    side: "script",
+    length: 3,
+    oolite:
+      "the distress trio (:2602-2604, :5055-5057): [oolite_distressSender, oolite_distressAggressor, oolite_distressTimestamp]",
+  },
+  icpt: {
+    shape: "numbers",
+    side: "script",
+    length: 4,
+    oolite:
+      "oolite_interceptTarget and oolite_interceptCoordinates (:5720-5721): [target, x, y, z]",
+  },
+  refs: {
+    shape: "numbers",
+    side: "mixed",
+    length: 6,
+    oolite:
+      "the remembered references, 0 for none: [oolite_lastFleeing (:3230), oolite_lastAssist (:5324), oolite_lastPirateVictim (:3690) (script), the primary aggressor `_primaryAggressor` and the found target `_foundTarget` (engine, ShipEntityAI.m), oolite_scanResultSpecific (:4212, script)]",
+  },
+  lurk: {
+    shape: "numbers",
+    side: "script",
+    length: 3,
+    oolite: "oolite_pirateLurk (:4605), the pirate lurk point: [x, y, z]",
+  },
+  cscd: {
+    shape: "numbers",
+    side: "script",
+    length: 3,
+    oolite:
+      "oolite_cascadeDetected (:5017), the cascade weapon position: [x, y, z]; absent when none",
+  },
+  gp: {
+    shape: "numbers",
+    side: "mixed",
+    length: 2,
+    oolite:
+      "[oolite_groupPower (:1471, :1476; script, -1 unset), the escort capacity `_maxEscortCount` (engine; read by the AI as ship.maxEscorts, :2392; its value comes from the spawn, plan 23-24, ShipEntity.m:1644-1678)]",
+  },
+  ff: {
+    shape: "flag",
+    side: "script",
+    oolite: "oolite_playerFriendlyFireAlready (:1019)",
+  },
+  prole: {
+    shape: "id",
+    side: "shared",
+    oolite:
+      "oolite_intership.oolite_player_role (:1182-1201), the player role (an entry of player.roleWeights) this group decided",
+  },
+  __cache: {
+    shape: "numbers",
+    side: "script",
+    length: 10,
+    oolite:
+      "this.__cache (:48, cleared only in _reconsider :202): [position set (-1/1), x, y, z (:786-790), odds kind (-1 unset, 0 finite, 1 +Infinity, 2 NaN, 3 -Infinity), odds (:1165), conditionInCombat (:1516), conditionCanScoopCargo (:2492-2495), friendlyStationExists (:1820-1824) as -1/0/1, wormholeNearby (:2017, -1 unset)]",
+  },
+  __ltcache: {
+    shape: "numbers",
+    side: "script",
+    length: 17,
+    oolite:
+      "this.__ltcache and __ltcachestart (:49-50, :205-209): [expiry tick (the first tick past __ltcachestart), then one slot per long-term key, -1 unset: nearestStation, homeStation (0 for null), cruiseSpeed, fineThreshold, conditionCargoIsProfitableHere, conditionScannerContainsSalvageForGroup, conditionSuppliesLow, considerWitchspaceFlee (0 unset, else 1 or -1), witchspaceflee (expiry tick), sentDistressMessage, shipInRoleCategory, assassinPlayer, then the docking clearance point dockingclearpos (:2991): set (-1/1), x, y, z]",
+  },
+  scan: {
+    shape: "numbers",
+    side: "script",
+    maxLength: MAX_SCAN_RESULTS,
+    oolite:
+      "oolite_scanResults (:4203-4213), persistent in `parameters` until the next scan: at most 32 ids (MAX_SCAN_NUMBER); absent for null",
+  },
+  timers: {
+    shape: "numbers",
+    side: "engine",
+    length: 3,
+    oolite:
+      "engine-side ticks, 0 for none: [the message expiry `messageTime` (ShipEntityAI.m), the launch end (the launch delay, DockEntity.m:847; plan 23-18), the expiry tick of a held wormhole target (`_primaryTarget` after `addTarget:whole`, ShipEntityAI.m:615-626, :1428-1435; plan 23-19)]",
+  },
+} as const satisfies Readonly<Record<PriorityParamKey, PrioritySlotSource>>);
+
+type SourceOf<K extends PriorityParamKey> = (typeof PRIORITY_PARAM_SOURCES)[K];
+
+/** The decoded value of one shape. */
+type DecodedShape<S extends PriorityParamShape> = S extends "id"
+  ? string
+  : S extends "number"
+    ? number
+    : S extends "flag"
+      ? boolean
+      : S extends "numbers"
+        ? readonly number[]
+        : readonly string[];
+
+/**
+ * The decoded state: every key's value, or null when it is absent or
+ * malformed (Oolite's `null` or `undefined`: the documented default).
+ */
+export type PriorityState = {
+  readonly [K in PriorityParamKey]: DecodedShape<SourceOf<K>["shape"]> | null;
+};
+
+// ---------------------------------------------------------------------------
+// Recognition
+
+/** True for a component `createPriorityAi` built: its own `tree` is a string. */
+export function isPriorityBuilt(ai: AiComponent): boolean {
+  return typeof ownValue(ai.params, "tree") === "string";
+}
+
+/**
+ * True once the initialisation think ran Oolite's constructor: the component
+ * is priority-built and its own `__ltcache` key is present (as
+ * `oolite_intership` exists only after `:52`).
+ */
+export function isStarted(ai: AiComponent): boolean {
+  return isPriorityBuilt(ai) && Object.hasOwn(ai.params, "__ltcache");
+}
+
+// ---------------------------------------------------------------------------
+// Decoding and encoding
+
+function ownValue(
+  params: Record<string, ParamValue>,
+  key: string,
+): ParamValue | undefined {
+  return Object.hasOwn(params, key) ? params[key] : undefined;
+}
+
+/** A number the v5 params domain holds: finite, magnitude at most 1e12. */
+export function isParamNumber(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Math.abs(value) <= PARAM_NUMBER_MAGNITUDE
+  );
+}
+
+function isParamString(value: unknown): value is string {
+  return typeof value === "string" && value.length <= PARAM_STRING_LENGTH;
+}
+
+/** -0 written as 0, so the sanitiser never sees a change. */
+function plain(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
+function arrayFits(
+  source: PrioritySlotSource,
+  list: readonly unknown[],
+): boolean {
+  if (source.length !== undefined) return list.length === source.length;
+  return list.length <= (source.maxLength ?? PARAM_ARRAY_LENGTH);
+}
+
+type Decoded =
+  string | number | boolean | readonly number[] | readonly string[] | null;
+
+/** One key's decoded value, or null for absent or malformed. */
+function decodeSlot(source: PrioritySlotSource, value: unknown): Decoded {
+  switch (source.shape) {
+    case "id":
+      return isParamString(value) ? value : null;
+    case "number":
+      return isParamNumber(value) ? value : null;
+    case "flag":
+      return typeof value === "boolean" ? value : null;
+    case "numbers":
+      return Array.isArray(value) &&
+        arrayFits(source, value) &&
+        value.every(isParamNumber)
+        ? value
+        : null;
+    case "strings":
+      return Array.isArray(value) &&
+        arrayFits(source, value) &&
+        value.every(isParamString)
+        ? value
+        : null;
+  }
+}
+
+/** The decoded value of `key` in `params` (null when absent or malformed). */
+export function readSlot<K extends PriorityParamKey>(
+  params: Record<string, ParamValue>,
+  key: K,
+): PriorityState[K] {
+  return decodeSlot(
+    PRIORITY_PARAM_SOURCES[key],
+    ownValue(params, key),
+  ) as PriorityState[K];
+}
+
+/** Write `value` under `key` as a fresh copy; null or a malformed value deletes the key. */
+export function writeSlot<K extends PriorityParamKey>(
+  params: Record<string, ParamValue>,
+  key: K,
+  value: PriorityState[K],
+): void {
+  const decoded = decodeSlot(PRIORITY_PARAM_SOURCES[key], value);
+  if (decoded === null) {
+    Reflect.deleteProperty(params, key);
+  } else if (typeof decoded === "number") {
+    params[key] = plain(decoded);
+  } else if (typeof decoded === "string" || typeof decoded === "boolean") {
+    params[key] = decoded;
+  } else {
+    params[key] = decoded.map((item: number | string) =>
+      typeof item === "number" ? plain(item) : item,
+    );
+  }
+}
+
+/** Every key decoded from `params`; never throws, whatever `params` holds. */
+export function readState(params: Record<string, ParamValue>): PriorityState {
+  const state: Partial<Record<PriorityParamKey, Decoded>> = {};
+  for (const key of PRIORITY_PARAM_KEYS) state[key] = readSlot(params, key);
+  return state as PriorityState;
+}
+
+/** Write every key of `state` into `params`, inside the v5 bounds; other keys are left alone. */
+export function writeState(
+  params: Record<string, ParamValue>,
+  state: PriorityState,
+): void {
+  for (const key of PRIORITY_PARAM_KEYS) writeSlot(params, key, state[key]);
+}
+
+// ---------------------------------------------------------------------------
+// Packed entries
+
+/** How an entry's value is validated on write. */
+type EntryKind =
+  /** An entity id or a tick: an integer in 0..uint32. */
+  | "id"
+  /** Any finite number inside the params magnitude. */
+  | "number";
+
+interface EntrySlot {
+  readonly key: TupleKey;
+  readonly index: number;
+  readonly side: "engine" | "script";
+  readonly kind: EntryKind;
+}
+
+/** The tuple keys and the defaults of their entries. */
+const TUPLE_DEFAULTS = Object.freeze({
+  dock: Object.freeze([0, 0, 0, 0, 0]),
+  cd: Object.freeze([-1, -1, -1, -1, -1]),
+  comm: Object.freeze([0, 0, 0]),
+  refs: Object.freeze([0, 0, 0, 0, 0, 0]),
+  gp: Object.freeze([-1, 0]),
+  timers: Object.freeze([0, 0, 0]),
+  __cache: Object.freeze([-1, 0, 0, 0, -1, 0, -1, -1, -1, -1]),
+  __ltcache: Object.freeze([
+    0, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, 0, 0, 0,
+  ]),
+} satisfies Partial<Record<PriorityParamKey, readonly number[]>>);
+
+type TupleKey = keyof typeof TUPLE_DEFAULTS;
+
+/** Every named entry of a packed tuple: its key, index, side and kind. */
+const ENTRIES = Object.freeze({
+  dockingStation: { key: "dock", index: 0, side: "script", kind: "id" },
+  dockStage: { key: "dock", index: 1, side: "engine", kind: "number" },
+  dockMatchRotation: { key: "dock", index: 2, side: "engine", kind: "number" },
+  dockSpeed: { key: "dock", index: 3, side: "engine", kind: "number" },
+  dockRange: { key: "dock", index: 4, side: "engine", kind: "number" },
+  cargodemand: { key: "cd", index: 0, side: "script", kind: "number" },
+  cargodemanded: { key: "cd", index: 1, side: "script", kind: "number" },
+  cargodemandmet: { key: "cd", index: 2, side: "script", kind: "number" },
+  cargodemandpaid: { key: "cd", index: 3, side: "script", kind: "number" },
+  cargoDropped: { key: "cd", index: 4, side: "script", kind: "number" },
+  lastCommSent: { key: "comm", index: 0, side: "script", kind: "id" },
+  lastCommHeard: { key: "comm", index: 1, side: "script", kind: "id" },
+  playerRoleKnown: { key: "comm", index: 2, side: "script", kind: "id" },
+  lastFleeing: { key: "refs", index: 0, side: "script", kind: "id" },
+  lastAssist: { key: "refs", index: 1, side: "script", kind: "id" },
+  lastPirateVictim: { key: "refs", index: 2, side: "script", kind: "id" },
+  primaryAggressor: { key: "refs", index: 3, side: "engine", kind: "id" },
+  foundTarget: { key: "refs", index: 4, side: "engine", kind: "id" },
+  scanResultSpecific: { key: "refs", index: 5, side: "script", kind: "id" },
+  groupPower: { key: "gp", index: 0, side: "script", kind: "number" },
+  maxEscorts: { key: "gp", index: 1, side: "engine", kind: "id" },
+  messageExpiryTick: { key: "timers", index: 0, side: "engine", kind: "id" },
+  launchEndTick: { key: "timers", index: 1, side: "engine", kind: "id" },
+  wormholeTargetUntil: { key: "timers", index: 2, side: "engine", kind: "id" },
+} satisfies Record<string, EntrySlot>);
+
+/** The name of one packed entry (an accessor name, never a params key). */
+export type PriorityEntryName = keyof typeof ENTRIES;
+
+/** Every packed entry name. */
+export const PRIORITY_ENTRY_NAMES = Object.freeze(
+  Object.keys(ENTRIES) as PriorityEntryName[],
+);
+
+/** The side of a packed entry: engine-side entries act before the start. */
+export function entrySide(name: PriorityEntryName): "engine" | "script" {
+  return ENTRIES[name].side;
+}
+
+function gate(ai: AiComponent, side: "engine" | "script"): boolean {
+  return side === "engine" ? isPriorityBuilt(ai) : isStarted(ai);
+}
+
+function tupleOf(ai: AiComponent, key: TupleKey): readonly number[] {
+  return readSlot(ai.params, key) ?? TUPLE_DEFAULTS[key];
+}
+
+function setTupleEntries(
+  ai: AiComponent,
+  key: TupleKey,
+  writes: readonly (readonly [number, number])[],
+): void {
+  const next = [...tupleOf(ai, key)];
+  for (const [index, value] of writes) next[index] = plain(value);
+  ai.params[key] = next;
+}
+
+function validEntry(kind: EntryKind, value: number): boolean {
+  return kind === "id"
+    ? Number.isInteger(value) && value >= 0 && value <= MAX_ID
+    : isParamNumber(value);
+}
+
+function entryDefault(slot: EntrySlot): number {
+  return TUPLE_DEFAULTS[slot.key][slot.index] ?? 0;
+}
+
+/** The value of a packed entry; its default when the gate refuses or the key is absent or malformed. */
+export function readEntry(ai: AiComponent, name: PriorityEntryName): number {
+  const slot: EntrySlot = ENTRIES[name];
+  if (!gate(ai, slot.side)) return entryDefault(slot);
+  return tupleOf(ai, slot.key)[slot.index] ?? entryDefault(slot);
+}
+
+/**
+ * Write one packed entry, leaving every other entry and key as it was (a
+ * malformed tuple is rebuilt from its defaults). A no-op when the gate refuses
+ * or `value` is outside the entry's domain; the entry's default is always
+ * accepted.
+ */
+export function writeEntry(
+  ai: AiComponent,
+  name: PriorityEntryName,
+  value: number,
+): void {
+  const slot: EntrySlot = ENTRIES[name];
+  if (!gate(ai, slot.side)) return;
+  if (value !== entryDefault(slot) && !validEntry(slot.kind, value)) return;
+  setTupleEntries(ai, slot.key, [[slot.index, value]]);
+}
+
+// <accessors: plan 23-08 Task 2>
+
+// ---------------------------------------------------------------------------
+// The caches (script-side, written by the engine)
+
+/** The `__cache` entries (see `PRIORITY_PARAM_SOURCES.__cache`). */
+export const CACHE_INDEX = Object.freeze({
+  positionSet: 0,
+  positionX: 1,
+  positionY: 2,
+  positionZ: 3,
+  oddsKind: 4,
+  odds: 5,
+  conditionInCombat: 6,
+  conditionCanScoopCargo: 7,
+  friendlyStationExists: 8,
+  wormholeNearby: 9,
+});
+export type CacheEntryName = keyof typeof CACHE_INDEX;
+
+/** The `__ltcache` entries (see `PRIORITY_PARAM_SOURCES.__ltcache`). */
+export const LTCACHE_INDEX = Object.freeze({
+  expiryTick: 0,
+  nearestStation: 1,
+  homeStation: 2,
+  cruiseSpeed: 3,
+  fineThreshold: 4,
+  conditionCargoIsProfitableHere: 5,
+  conditionScannerContainsSalvageForGroup: 6,
+  conditionSuppliesLow: 7,
+  considerWitchspaceFlee: 8,
+  witchspaceflee: 9,
+  sentDistressMessage: 10,
+  shipInRoleCategory: 11,
+  assassinPlayer: 12,
+  dockingClearSet: 13,
+  dockingClearX: 14,
+  dockingClearY: 15,
+  dockingClearZ: 16,
+});
+export type LtcacheEntryName = keyof typeof LTCACHE_INDEX;
+
+/** One `__cache` entry; its default (-1 for a flag) on an unstarted component or an empty cache. */
+export function cacheEntry(ai: AiComponent, name: CacheEntryName): number {
+  const index = CACHE_INDEX[name];
+  const fallback = TUPLE_DEFAULTS.__cache[index] ?? -1;
+  if (!isStarted(ai)) return fallback;
+  return tupleOf(ai, "__cache")[index] ?? fallback;
+}
+
+/** Write one `__cache` entry (a started component, a params number). */
+export function setCacheEntry(
+  ai: AiComponent,
+  name: CacheEntryName,
+  value: number,
+): void {
+  if (!isStarted(ai) || !isParamNumber(value)) return;
+  setTupleEntries(ai, "__cache", [[CACHE_INDEX[name], value]]);
+}
+
+/** `this.__cache = {}` (:48, :202). */
+export function clearCache(ai: AiComponent): void {
+  if (!isStarted(ai)) return;
+  Reflect.deleteProperty(ai.params, "__cache");
+}
+
+function isParamVec(position: Vec3): boolean {
+  return (
+    isParamNumber(position.x) &&
+    isParamNumber(position.y) &&
+    isParamNumber(position.z)
+  );
+}
+
+/** `__cache.oolite_position` (:786-790), null when unset. */
+export function cachedPosition(ai: AiComponent): Vec3 | null {
+  if (cacheEntry(ai, "positionSet") !== 1) return null;
+  return {
+    x: cacheEntry(ai, "positionX"),
+    y: cacheEntry(ai, "positionY"),
+    z: cacheEntry(ai, "positionZ"),
+  };
+}
+
+/** Cache `position`; refused when a component is outside the params domain. */
+export function setCachedPosition(ai: AiComponent, position: Vec3): void {
+  if (!isStarted(ai) || !isParamVec(position)) return;
+  setTupleEntries(ai, "__cache", [
+    [CACHE_INDEX.positionSet, 1],
+    [CACHE_INDEX.positionX, position.x],
+    [CACHE_INDEX.positionY, position.y],
+    [CACHE_INDEX.positionZ, position.z],
+  ]);
+}
+
+/** `__cache.oolite_oddsAssessment` (:1165), null when unset; the infinities and NaN are kept. */
+export function cachedOdds(ai: AiComponent): number | null {
+  switch (cacheEntry(ai, "oddsKind")) {
+    case 0:
+      return cacheEntry(ai, "odds");
+    case 1:
+      return Infinity;
+    case 2:
+      return Number.NaN;
+    case 3:
+      return -Infinity;
+    default:
+      return null;
+  }
+}
+
+/** Cache the odds `us / them`, whatever IEEE value it is. */
+export function setCachedOdds(ai: AiComponent, odds: number): void {
+  if (!isStarted(ai)) return;
+  const kind = Number.isNaN(odds)
+    ? 2
+    : odds === Infinity
+      ? 1
+      : odds === -Infinity
+        ? 3
+        : isParamNumber(odds)
+          ? 0
+          : -1;
+  if (kind === -1) return;
+  setTupleEntries(ai, "__cache", [
+    [CACHE_INDEX.oddsKind, kind],
+    [CACHE_INDEX.odds, kind === 0 ? odds : 0],
+  ]);
+}
+
+/** One `__ltcache` entry; its default on an unstarted component. */
+export function ltcacheEntry(ai: AiComponent, name: LtcacheEntryName): number {
+  const index = LTCACHE_INDEX[name];
+  const fallback = TUPLE_DEFAULTS.__ltcache[index] ?? -1;
+  if (!isStarted(ai)) return fallback;
+  return tupleOf(ai, "__ltcache")[index] ?? fallback;
+}
+
+/** Write one `__ltcache` entry (a started component, a params number). */
+export function setLtcacheEntry(
+  ai: AiComponent,
+  name: LtcacheEntryName,
+  value: number,
+): void {
+  if (!isStarted(ai) || !isParamNumber(value)) return;
+  setTupleEntries(ai, "__ltcache", [[LTCACHE_INDEX[name], value]]);
+}
+
+/**
+ * `this.__ltcache = {}; this.__ltcachestart = clock + 60` (:49-50, :207-208):
+ * every long-term entry unset and the expiry at `expiryTick`. Acts on a
+ * priority-built component, because this is what starts it.
+ */
+export function resetLtcache(ai: AiComponent, expiryTick: number): void {
+  if (!isPriorityBuilt(ai) || !validEntry("id", expiryTick)) return;
+  const next = [...TUPLE_DEFAULTS.__ltcache];
+  next[LTCACHE_INDEX.expiryTick] = expiryTick;
+  ai.params["__ltcache"] = next;
+}
+
+/** `__ltcache.oolite_dockingclearpos` (:2991), null when unset. */
+export function dockingClearPos(ai: AiComponent): Vec3 | null {
+  if (ltcacheEntry(ai, "dockingClearSet") !== 1) return null;
+  return {
+    x: ltcacheEntry(ai, "dockingClearX"),
+    y: ltcacheEntry(ai, "dockingClearY"),
+    z: ltcacheEntry(ai, "dockingClearZ"),
+  };
+}
+
+/** Keep the docking clearance point; refused outside the params domain. */
+export function setDockingClearPos(ai: AiComponent, position: Vec3): void {
+  if (!isStarted(ai) || !isParamVec(position)) return;
+  setTupleEntries(ai, "__ltcache", [
+    [LTCACHE_INDEX.dockingClearSet, 1],
+    [LTCACHE_INDEX.dockingClearX, position.x],
+    [LTCACHE_INDEX.dockingClearY, position.y],
+    [LTCACHE_INDEX.dockingClearZ, position.z],
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// The constructor's state
+
+const GENERIC = "generic";
+
+/** The mixed tuples: script entries reset by the start, engine entries kept. */
+const MIXED_KEYS = Object.freeze(["dock", "refs", "gp"] as const);
+
+/**
+ * Oolite's constructor state (`oolite-priorityai.js:48-62`) on a
+ * priority-built component: every script-side and shared key and entry is
+ * reset (`__cache` and `parameters` empty, `oolite_intership` empty,
+ * `lastCommSent` and `lastCommHeard` 0, the player-role flag 0, comms role
+ * and personality "generic"), and `__ltcache` is empty with its expiry at
+ * `ltcacheExpiryTick` (now + 60 s). `tree` and every engine-side key and
+ * entry are kept as they were, as the constructor never touches the ship's
+ * ivars. A no-op on any other component.
+ */
+export function writeConstructorState(
+  ai: AiComponent,
+  ltcacheExpiryTick: number,
+): void {
+  if (!isPriorityBuilt(ai) || !validEntry("id", ltcacheExpiryTick)) return;
+  const params = ai.params;
+  // The mixed tuples are read before anything is cleared.
+  const kept = MIXED_KEYS.map((key) => {
+    const before = tupleOf(ai, key);
+    const next = before.map((value, index) => {
+      const slot = Object.values(ENTRIES).find(
+        (entry: EntrySlot) => entry.key === key && entry.index === index,
+      );
+      return slot?.side === "engine" ? value : TUPLE_DEFAULTS[key][index];
+    });
+    return { key, next, present: Object.hasOwn(params, key) };
+  });
+  for (const key of PRIORITY_PARAM_KEYS) {
+    const side: PrioritySlotSide = PRIORITY_PARAM_SOURCES[key].side;
+    if (side === "script" || side === "shared") {
+      Reflect.deleteProperty(params, key);
+    }
+  }
+  for (const { key, next, present } of kept) {
+    if (present) params[key] = next.map((value) => plain(value ?? 0));
+  }
+  resetLtcache(ai, ltcacheExpiryTick);
+  params["comm"] = [...TUPLE_DEFAULTS.comm];
+  params["crp"] = [GENERIC, GENERIC];
+}

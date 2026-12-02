@@ -230,19 +230,28 @@ const MATH_1ULP_MESSAGE =
  * `regex` pattern against the import specifier and reports a match, so each
  * regex matches every specifier EXCEPT the allowed ones (a negative lookahead
  * at the start). Allowed: `./<name>.js` (an AI sibling), `./pilots/<name>.js`,
+ * `./priority/<name>.js` (the priority engine's modules, which the composition
+ * root `src/sim/ai/priority.ts` imports; Phase 23 plan 23-08, round-4 R4-M1),
  * `../math.js`, `../world/ids.js`, `../world/view.js`, `../world/control.js`.
- * Names are limited to lowercase letters, digits and hyphens, so `./../` and
- * `.//` cannot sneak past.
+ * Names are limited to lowercase letters, digits and hyphens, one level, so
+ * `./../`, `./priority/a/b.js` and `.//` cannot sneak past. Lint admits
+ * `./priority/` to every file directly in `src/sim/ai/`; that only the
+ * composition root uses it (the outbound half of the composition-root rule)
+ * is the source scan in `tests/guards/ai-zone.test.ts`.
  */
-const AI_ZONE_IMPORT_REGEX_DEPTH1 = String.raw`^(?!(?:\./[a-z0-9-]+|\./pilots/[a-z0-9-]+|\.\./math|\.\./world/(?:ids|view|control))\.js$)`;
+const AI_ZONE_IMPORT_REGEX_DEPTH1 = String.raw`^(?!(?:\./[a-z0-9-]+|\./pilots/[a-z0-9-]+|\./priority/[a-z0-9-]+|\.\./math|\.\./world/(?:ids|view|control))\.js$)`;
 
 /**
  * The same allow-list for `src/sim/ai/pilots/*.ts` and any other one-level `src/sim/ai/<subdir>` file.
- * Allowed: `./<name>.js`, `../<name>.js` (an AI sibling one level up),
- * `../../math.js`, `../../world/ids.js`, `../../world/view.js`,
- * `../../world/control.js`.
+ * Allowed: `./<name>.js`, `../<name>.js` (an AI sibling one level up) except
+ * `../priority.js`, `../../math.js`, `../../world/ids.js`,
+ * `../../world/view.js`, `../../world/control.js`. `../priority.js` is the
+ * composition root (Phase 23 plan 23-08, round-4 R4-M1): no file one level
+ * down imports it, so no import cycle runs through the priority engine. Lint
+ * enforces this inbound half of the composition-root rule; the outbound half
+ * is the source scan in `tests/guards/ai-zone.test.ts`.
  */
-const AI_ZONE_IMPORT_REGEX_DEPTH2 = String.raw`^(?!(?:\./[a-z0-9-]+|\.\./[a-z0-9-]+|\.\./\.\./math|\.\./\.\./world/(?:ids|view|control))\.js$)`;
+const AI_ZONE_IMPORT_REGEX_DEPTH2 = String.raw`^(?!(?:\./[a-z0-9-]+|\.\./(?!priority\.js$)[a-z0-9-]+|\.\./\.\./math|\.\./\.\./world/(?:ids|view|control))\.js$)`;
 
 /**
  * `src/sim/math.ts` still exports `createSeededRandom`, a closure-held stream
@@ -549,7 +558,7 @@ export default tseslint.config(
               regex: AI_ZONE_IMPORT_REGEX_DEPTH2,
               caseSensitive: true,
               message:
-                "AI modules may import only AI siblings, sim math, world/ids, world/view and world/control (FOUND-13).",
+                "AI modules may import only AI siblings, sim math, world/ids, world/view and world/control (FOUND-13); no file one level down imports the composition root ../priority.js (Phase 23 plan 23-08, round-3 R3-M2).",
             },
           ],
         },

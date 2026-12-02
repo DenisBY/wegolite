@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { lintProbe } from "./eslint-gate.js";
 import type { GateRun } from "./eslint-gate.js";
 import { withSimProbe } from "./sim-probe.js";
+import { listFilesUnder, withoutComments } from "./source-scan.js";
 
 const TIMEOUT = 120_000;
 const REPO_ROOT = process.cwd();
@@ -275,6 +276,77 @@ describe("the AI zone accepts the seam", () => {
     },
     TIMEOUT,
   );
+
+  it(
+    "depth 1: the priority engine's modules lint clean as imports (the composition root's, round-4 R4-M1)",
+    async () => {
+      const run = await lint(
+        DEPTH1,
+        lines(
+          'import { isStarted } from "./priority/state.js";',
+          'import type { PriorityTables } from "./priority/engine.js";',
+          "export const started = isStarted;",
+          "export type Tables = PriorityTables;",
+        ),
+      );
+      expectZoneClean(run);
+    },
+    TIMEOUT,
+  );
+});
+
+describe("the composition root is imported only from the AI zone's top level (round-3 R3-M2)", () => {
+  it(
+    "depth 2: an import of ../priority.js fails with the composition-root clause",
+    async () => {
+      // The NESTED zone, not src/sim/ai/priority/: no transient probe ever sits
+      // in the directory plan 23-22's import-order test lists.
+      const run = await lint(
+        NESTED,
+        lines(
+          'import { priorityAi } from "../priority.js";',
+          "export const module = priorityAi;",
+        ),
+      );
+      expectFires(run, IMPORTS, "composition root ../priority.js");
+    },
+    TIMEOUT,
+  );
+
+  it("no file directly in src/sim/ai/ but priority.ts imports or re-exports from ./priority/", () => {
+    // Arrange: the outbound half of the rule, which the depth-1 allow-list
+    // cannot state (it admits ./priority/ to every file directly in the zone).
+    const files = listFilesUnder("src/sim/ai").filter((path) =>
+      /^src\/sim\/ai\/[^/]+\.ts$/.test(path),
+    );
+    expect(files).toContain("src/sim/ai/priority.ts");
+    expect(files).toContain("src/sim/ai/registry.ts");
+
+    // Act
+    const offenders = files.filter(
+      (path) =>
+        path !== "src/sim/ai/priority.ts" &&
+        importsFromPriorityDirectory(withoutComments(read(path))),
+    );
+
+    // Assert
+    expect(offenders).toEqual([]);
+  });
+
+  it("the outbound scan sees every import and re-export form", () => {
+    for (const text of [
+      'import { a } from "./priority/state.js";',
+      'import type { A } from "./priority/engine.js";',
+      'export { a } from "./priority/state.js";',
+      'export * from "./priority/engine.js";',
+      "import './priority/state.js';",
+    ]) {
+      expect(importsFromPriorityDirectory(text), text).toBe(true);
+    }
+    expect(
+      importsFromPriorityDirectory('import { a } from "./priority.js";'),
+    ).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -556,6 +628,9 @@ describe("the real AI modules lint clean", () => {
     "src/sim/ai/registry.ts",
     "src/sim/ai/types.ts",
     "src/sim/ai/time.ts",
+    "src/sim/ai/priority.ts",
+    "src/sim/ai/priority/engine.ts",
+    "src/sim/ai/priority/state.ts",
     // The one carve-out (plan 13-14): a world-side `?test=1` seam that needs the
     // world and the flight state, so it lints under the sim zone, not the AI zone.
     "src/sim/ai/test-spawn.ts",
@@ -689,6 +764,8 @@ const TABLES: readonly TableCase[] = [
       "./time.js",
       "./registry.js",
       "./pilots/test-pilot.js",
+      "./priority/engine.js",
+      "./priority/state.js",
       "../math.js",
       "../world/ids.js",
       "../world/view.js",
@@ -707,6 +784,10 @@ const TABLES: readonly TableCase[] = [
       "./types",
       ".//types.js",
       "../../content/types.js",
+      "./priority/../flight/step.js",
+      "./priority/a/b.js",
+      "./priority/Engine.js",
+      "./priority/engine",
       "three",
       "zod",
     ],
@@ -730,6 +811,7 @@ const TABLES: readonly TableCase[] = [
       "../pilots/../../flight/step.js",
       "../../../app/game-session.js",
       "../Types.js",
+      "../priority.js",
       "three",
     ],
   },
@@ -775,3 +857,10 @@ describe("AI import allow-list table", () => {
     });
   }
 });
+
+// Helpers
+
+/** True when `source` has an import or re-export specifier starting with `./priority/`. */
+function importsFromPriorityDirectory(source: string): boolean {
+  return /\b(?:from|import)\s*["']\.\/priority\//.test(source);
+}
