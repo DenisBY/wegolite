@@ -139,6 +139,88 @@ describe("hand anchors: behaviour_attack_fly_from_target: (ShipEntity.m:4733-477
   });
 });
 
+describe("hand anchors: the attack sites", () => {
+  it("should break off at the injector speed unless it is over 3x the target's (3898-3907)", () => {
+    // 2450 > 3 x 300; 2450 <= 3 x 1000
+    expect(byId("site-breakOff-fuel70-slowtarget").expected.desiredSpeed).toBe(
+      MAX,
+    );
+    expect(byId("site-breakOff-fuel70-fasttarget").expected.desiredSpeed).toBe(
+      MAX * FACTOR,
+    );
+  });
+
+  it("should slow a tired dogfighter to half speed only when it cannot burn (3916-3919)", () => {
+    expect(
+      byId("site-breakOff-plain-dogfighter-tired").expected.desiredSpeed,
+    ).toBe(MAX / 2);
+    expect(
+      byId("site-breakOff-fuel70-dogfighter-tired").expected.desiredSpeed,
+    ).toBe(MAX * FACTOR);
+  });
+
+  it("should evade at the injector speed only from a target faster than it (4002-4008)", () => {
+    expect(byId("site-evasive-fuel70-fasttarget").expected.desiredSpeed).toBe(
+      MAX * FACTOR,
+    );
+    expect(byId("site-evasive-fuel70-slowtarget").expected.desiredSpeed).toBe(
+      MAX,
+    );
+  });
+
+  it("should close a sniper on a target that outranges it at the injector speed (4418-4423)", () => {
+    expect(byId("site-sniper-fuel70-far-outranged").expected.desiredSpeed).toBe(
+      MAX * FACTOR,
+    );
+    expect(byId("site-sniper-fuel70-far-even").expected.desiredSpeed).toBe(MAX);
+    expect(byId("site-sniper-fuel70-slow").expected.desiredSpeed).toBe(
+      MAX / 10,
+    );
+  });
+
+  it("should approach the six at the injector speed from beyond the weapon range (4486-4490, 4517)", () => {
+    // closeQuickly: slow_down_range is 0.5 x 12500, so 14 km is "far"
+    expect(
+      byId("site-flyToTargetSix-fuel70-closequickly").expected.desiredSpeed,
+    ).toBe(MAX * FACTOR);
+    expect(
+      byId("site-flyToTargetSix-plain-closequickly").expected.desiredSpeed,
+    ).toBe(MAX);
+  });
+
+  it("should back off inside the 21x range while already burning (4485, 4491, 4515)", () => {
+    // back_off_range = 12500 x 0.5 x 21; fmax(0.9 x 200, 0.8 x 350)
+    expect(
+      byId("site-flyToTargetSix-fuel70-burning").expected.desiredSpeed,
+    ).toBe(280);
+  });
+
+  it("should approach with fmax(maxFlightSpeed, fmin(3 x target, available)) (4682)", () => {
+    expect(
+      byId("site-flyToTarget-fuel70-approach-fasttarget").expected.desiredSpeed,
+    ).toBe(1200);
+    expect(
+      byId("site-flyToTarget-fuel70-approach-veryfast").expected.desiredSpeed,
+    ).toBe(MAX * FACTOR);
+    expect(
+      byId("site-flyToTarget-plain-approach-veryfast").expected.desiredSpeed,
+    ).toBe(MAX);
+  });
+
+  it("should close quickly on a target that outranges it (4647-4650, 4680)", () => {
+    expect(
+      byId("site-flyToTarget-fuel70-outranged").expected.desiredSpeed,
+    ).toBe(MAX * FACTOR);
+  });
+
+  it("should never give intercept more than maxFlightSpeed (3821-3826)", () => {
+    expect(byId("site-intercept-fuel70-chase").expected).toEqual({
+      kind: "atMost",
+      desiredSpeed: MAX,
+    });
+  });
+});
+
 // Helpers
 
 function byId(id: string): SiteCase {

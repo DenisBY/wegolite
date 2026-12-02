@@ -782,9 +782,272 @@ function flyFromCases(): SiteCase[] {
   return cases;
 }
 
+/** The poses of one site, crossed with every equipment of the grid. */
+function acrossEquipment<P extends { readonly name: string }>(
+  poses: readonly P[],
+  build: (equipment: SiteEquipment, pose: P) => SiteCaseInput,
+): SiteCase[] {
+  const cases: SiteCase[] = [];
+  for (const equipment of SITE_EQUIPMENT) {
+    for (const pose of poses) {
+      cases.push(
+        makeSiteCase(`${equipment.name}-${pose.name}`, build(equipment, pose)),
+      );
+    }
+  }
+  return cases;
+}
+
+/**
+ * Break-off: the injector speed unless it would be more than three times the
+ * target's (3902-3907), and a dogfighter's 15 s slowdown only without it
+ * (3916-3919).
+ */
+function breakOffCases(): SiteCase[] {
+  const poses = [
+    { name: "slowtarget", targetSpeed: 300, accuracy: 0, frustration: 0 },
+    { name: "fasttarget", targetSpeed: 1000, accuracy: 0, frustration: 0 },
+    {
+      name: "dogfighter-tired",
+      targetSpeed: 1000,
+      accuracy: 7,
+      frustration: 15,
+    },
+  ] as const;
+  return acrossEquipment(poses, (equipment, pose) => ({
+    site: "breakOff",
+    ...common(equipment, {
+      flightSpeed: 300,
+      desiredSpeed: 100,
+      range: 5000,
+      targetSpeed: pose.targetSpeed,
+    }),
+    accuracy: pose.accuracy,
+    frustration: pose.frustration,
+  }));
+}
+
+/** Evasive: the injector speed only against a target faster than it (4003-4008). */
+function evasiveCases(): SiteCase[] {
+  const poses = [
+    { name: "slowtarget", targetSpeed: 300 },
+    { name: "fasttarget", targetSpeed: 3000 },
+  ] as const;
+  return acrossEquipment(poses, (equipment, pose) => ({
+    site: "evasive",
+    ...common(equipment, {
+      flightSpeed: 300,
+      desiredSpeed: 100,
+      range: 5000,
+      targetSpeed: pose.targetSpeed,
+    }),
+  }));
+}
+
+/**
+ * Sniper (a beam laser, 15 km): the injector speed only outside its own range
+ * and inside the target's (4418-4422); the slow approach of 4425 (a military
+ * laser, 30 km) and the bounce inside 15 km (4413-4414) never burn.
+ */
+function sniperCases(): SiteCase[] {
+  const poses = [
+    {
+      name: "far-outranged",
+      range: 22000,
+      weaponRange: 15000,
+      targetWeaponRange: 30000,
+    },
+    {
+      name: "far-even",
+      range: 22000,
+      weaponRange: 15000,
+      targetWeaponRange: 15000,
+    },
+    {
+      name: "slow",
+      range: 18000,
+      weaponRange: 30000,
+      targetWeaponRange: 30000,
+    },
+    {
+      name: "bounce",
+      range: 14000,
+      weaponRange: 15000,
+      targetWeaponRange: 30000,
+    },
+  ] as const;
+  return acrossEquipment(poses, (equipment, pose) => ({
+    site: "sniper",
+    ...common(equipment, {
+      flightSpeed: 300,
+      desiredSpeed: 100,
+      range: pose.range,
+      targetSpeed: 200,
+    }),
+    weaponRange: pose.weaponRange,
+    targetWeaponRange: pose.targetWeaponRange,
+  }));
+}
+
+/**
+ * Six and twelve (a pulse laser, 12.5 km): the injector approach (4517), the
+ * close-quickly range (4486-4490), the ranges widened 21x while burning
+ * (4485-4491) and the vector-in that never burns (4522-4526).
+ */
+function flyToTargetSixCases(): SiteCase[] {
+  const poses = [
+    {
+      name: "far",
+      behaviour: "SIX",
+      range: 20000,
+      flightSpeed: 300,
+      distance: 5000,
+    },
+    {
+      name: "slowdown",
+      behaviour: "SIX",
+      range: 10000,
+      flightSpeed: 300,
+      distance: 30000,
+    },
+    {
+      name: "closequickly",
+      behaviour: "SIX",
+      range: 14000,
+      flightSpeed: 300,
+      distance: 30000,
+    },
+    {
+      name: "burning",
+      behaviour: "SIX",
+      range: 20000,
+      flightSpeed: 1000,
+      distance: 5000,
+    },
+    {
+      name: "vectorin",
+      behaviour: "SIX",
+      range: 20000,
+      flightSpeed: 300,
+      distance: 500,
+    },
+    {
+      name: "twelve",
+      behaviour: "TWELVE",
+      range: 10000,
+      flightSpeed: 300,
+      distance: 5000,
+    },
+  ] as const;
+  return acrossEquipment(poses, (equipment, pose) => ({
+    site: "flyToTargetSix",
+    ...common(equipment, {
+      flightSpeed: pose.flightSpeed,
+      desiredSpeed: 100,
+      range: pose.range,
+      targetSpeed: 200,
+    }),
+    weaponRange: 12500,
+    behaviour: pose.behaviour,
+    distance: pose.distance,
+    universalId: 101,
+  }));
+}
+
+/**
+ * Fly-to (a pulse laser, 12.5 km, target facing away, accuracy 0): the
+ * approach `fmax(maxFlightSpeed, fmin(3 x target, max_available_speed))`
+ * (4682), closing quickly on a target that outranges it (4647, 4679-4680),
+ * the ranges widened 21x while burning (4646-4652) and the in-range match
+ * that never burns.
+ */
+function flyToTargetCases(): SiteCase[] {
+  const poses = [
+    {
+      name: "approach-slowtarget",
+      range: 20000,
+      flightSpeed: 300,
+      targetSpeed: 100,
+      targetWeaponRange: 12500,
+    },
+    {
+      name: "approach-fasttarget",
+      range: 20000,
+      flightSpeed: 300,
+      targetSpeed: 400,
+      targetWeaponRange: 12500,
+    },
+    {
+      name: "approach-veryfast",
+      range: 20000,
+      flightSpeed: 300,
+      targetSpeed: 1000,
+      targetWeaponRange: 12500,
+    },
+    {
+      name: "outranged",
+      range: 20000,
+      flightSpeed: 300,
+      targetSpeed: 100,
+      targetWeaponRange: 15000,
+    },
+    {
+      name: "burning",
+      range: 20000,
+      flightSpeed: 1000,
+      targetSpeed: 100,
+      targetWeaponRange: 12500,
+    },
+    {
+      name: "inrange",
+      range: 10000,
+      flightSpeed: 300,
+      targetSpeed: 100,
+      targetWeaponRange: 12500,
+    },
+  ] as const;
+  return acrossEquipment(poses, (equipment, pose) => ({
+    site: "flyToTarget",
+    ...common(equipment, {
+      flightSpeed: pose.flightSpeed,
+      desiredSpeed: 100,
+      range: pose.range,
+      targetSpeed: pose.targetSpeed,
+    }),
+    weaponRange: 12500,
+    targetWeaponRange: pose.targetWeaponRange,
+    accuracy: 0,
+    aspect: -1,
+    targetTargetsSelf: false,
+  }));
+}
+
+/** Intercept, the contrast: `maxFlightSpeed` at most, injectors or not (3821-3826). */
+function interceptCases(): SiteCase[] {
+  return acrossEquipment([{ name: "chase" }], (equipment) => ({
+    site: "intercept",
+    ...common(equipment, {
+      flightSpeed: 300,
+      desiredSpeed: 100,
+      range: 5000,
+      targetSpeed: 1000,
+    }),
+    desiredRange: 100,
+  }));
+}
+
 /** The sites grid, in file order. */
 export function siteCases(): SiteCase[] {
-  return [...fleeCases(), ...flyFromCases()];
+  return [
+    ...fleeCases(),
+    ...flyFromCases(),
+    ...breakOffCases(),
+    ...evasiveCases(),
+    ...sniperCases(),
+    ...flyToTargetSixCases(),
+    ...flyToTargetCases(),
+    ...interceptCases(),
+  ];
 }
 
 /** The whole sites fixture. */

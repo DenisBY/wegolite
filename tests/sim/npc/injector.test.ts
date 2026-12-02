@@ -191,26 +191,27 @@ describe("applyThrust for a ship with fuel injectors (CBT-20)", () => {
 });
 
 describe("the behaviour sites (plan 23-09) against the site fixtures", () => {
-  it.each(sites.cases.map((entry) => [entry.id, entry] as const))(
-    "should replay %s",
-    (_id, entry) => {
-      // Arrange
-      const run = siteRun(entry.input);
+  it.each(
+    sites.cases
+      .filter((entry) => !outrangedCutApplies(entry.input))
+      .map((entry) => [entry.id, entry] as const),
+  )("should replay %s", (_id, entry) => {
+    // Arrange
+    const run = siteRun(entry.input);
 
-      // Act
-      run.behaviour(run.entity, run.ctx);
+    // Act
+    run.behaviour(run.entity, run.ctx);
 
-      // Assert
-      const desired = run.entity.nav.desiredSpeed;
-      if (entry.expected.kind === "exact") {
-        expect(
-          Math.abs(desired - entry.expected.desiredSpeed),
-        ).toBeLessThanOrEqual(sites.tolerance);
-      } else {
-        expect(desired).toBeLessThanOrEqual(entry.expected.desiredSpeed);
-      }
-    },
-  );
+    // Assert
+    const desired = run.entity.nav.desiredSpeed;
+    if (entry.expected.kind === "exact") {
+      expect(
+        Math.abs(desired - entry.expected.desiredSpeed),
+      ).toBeLessThanOrEqual(sites.tolerance);
+    } else {
+      expect(desired).toBeLessThanOrEqual(entry.expected.desiredSpeed);
+    }
+  });
 
   it.each(
     sites.cases
@@ -233,6 +234,43 @@ describe("the behaviour sites (plan 23-09) against the site fixtures", () => {
           Math.abs(run.entity.nav.desiredSpeed - expected.desiredSpeed),
         ).toBeLessThanOrEqual(sites.tolerance);
       }
+    },
+  );
+});
+
+describe("the target-weapon-range scope cut (ShipEntity.m:4419, 4647)", () => {
+  // The view carries no weapon range of the target, so `[target weaponRange]
+  // > weaponRange` is false in the port: a sniper or fly-to ship that could
+  // burn does not close quickly on a target that outranges it. The port flies
+  // as the C would against a target with its own weapon range.
+  const cut = sites.cases.filter((entry) => outrangedCutApplies(entry.input));
+
+  it("should cover the cut with at least one sniper and one fly-to case", () => {
+    expect(cut.some((entry) => entry.input.site === "sniper")).toBe(true);
+    expect(cut.some((entry) => entry.input.site === "flyToTarget")).toBe(true);
+  });
+
+  it.each(cut.map((entry) => [entry.id, entry] as const))(
+    "should fly %s as against a target with its own weapon range",
+    (_id, entry) => {
+      // Arrange
+      const input = entry.input;
+      if (input.site !== "sniper" && input.site !== "flyToTarget") {
+        throw new Error("the cut applies to sniper and fly-to only");
+      }
+      const expected = deriveSiteExpected({
+        ...input,
+        targetWeaponRange: input.weaponRange,
+      });
+      const run = siteRun(input);
+
+      // Act
+      run.behaviour(run.entity, run.ctx);
+
+      // Assert
+      expect(
+        Math.abs(run.entity.nav.desiredSpeed - expected.desiredSpeed),
+      ).toBeLessThanOrEqual(sites.tolerance);
     },
   );
 });
@@ -357,6 +395,21 @@ function shipFrom(input: InjectorCaseInput): Entity {
   return entity;
 }
 
+/**
+ * True when the C's speed for the case depends on the target outranging the
+ * ship (`[target weaponRange] > weaponRange`, 4419 and 4647), which the port
+ * does not see (the target-weapon-range scope cut).
+ */
+function outrangedCutApplies(input: SiteCaseInput): boolean {
+  if (input.site !== "sniper" && input.site !== "flyToTarget") return false;
+  if (input.targetWeaponRange <= input.weaponRange) return false;
+  const even = deriveSiteExpected({
+    ...input,
+    targetWeaponRange: input.weaponRange,
+  });
+  return even.desiredSpeed !== deriveSiteExpected(input).desiredSpeed;
+}
+
 /** A behaviour function of the port. */
 type Behaviour = (entity: Entity, ctx: SteerContext) => void;
 
@@ -452,6 +505,9 @@ function siteSetup(input: SiteCaseInput): SiteSetup {
         id: "ATTACK_BREAK_OFF_TARGET",
         accuracy: input.accuracy,
         frustration: input.frustration,
+        // a retreating track may renew the jink (two draws each); they steer
+        // the ship and never touch its desired speed
+        draws: [0.5, 0.5, 0.5, 0.5],
       };
     case "evasive":
       return {
