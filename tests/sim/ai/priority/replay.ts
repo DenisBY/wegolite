@@ -76,9 +76,10 @@ import {
   type TraceEntry,
 } from "../../../oracles/ai/schema.js";
 import {
-  CACHE_INDEX,
-  LTCACHE_INDEX,
-  readSlot,
+  setCacheEntry,
+  setCachedPosition,
+  setDockingClearPos,
+  setLtcacheEntry,
   writeConstructorState,
   writeEntry,
   writeSlot,
@@ -573,17 +574,12 @@ function packedNumber(value: AiValue, unset: number): number {
   throw new Error(`restore: no packed number for ${JSON.stringify(value)}`);
 }
 
-function setTupleIndex(
-  params: Record<string, ParamValue>,
-  key: "__cache" | "__ltcache",
-  index: number,
-  value: number,
-): void {
-  const tuple = readSlot(params, key);
-  if (tuple === null) throw new Error(`restore: ${key} is not packed yet`);
-  const next = [...tuple];
-  next[index] = value;
-  params[key] = next;
+/** A recorded vector as a `Vec3`; throws for anything else. */
+function vectorOf(name: string, value: AiValue): Vec3 {
+  if (typeof value !== "object" || value === null || !("v" in value)) {
+    throw new Error(`restore: ${name} is not a vector`);
+  }
+  return vec3(value.v);
 }
 
 /**
@@ -636,60 +632,27 @@ export function restoreEntryState(
   }
   for (const [name, value] of Object.entries(entry.cache)) {
     if (name === "oolite_position") {
-      if (typeof value !== "object" || value === null || !("v" in value)) {
-        throw new Error("restore: oolite_position is not a vector");
-      }
-      setTupleIndex(params, "__cache", CACHE_INDEX.positionSet, 1);
-      setTupleIndex(params, "__cache", CACHE_INDEX.positionX, value.v[0]);
-      setTupleIndex(params, "__cache", CACHE_INDEX.positionY, value.v[1]);
-      setTupleIndex(params, "__cache", CACHE_INDEX.positionZ, value.v[2]);
+      setCachedPosition(ai, vectorOf(name, value));
       continue;
     }
     const cacheName = CACHE_NAMES[name];
     if (cacheName === undefined) {
       throw new Error(`restore: no packed slot for __cache.${name}`);
     }
-    setTupleIndex(
-      params,
-      "__cache",
-      CACHE_INDEX[cacheName],
-      packedNumber(value, -1),
-    );
+    setCacheEntry(ai, cacheName, packedNumber(value, -1));
   }
   for (const [name, value] of Object.entries(entry.ltcache)) {
     if (name === "oolite_dockingclearpos") {
-      if (typeof value !== "object" || value === null || !("v" in value)) {
-        throw new Error("restore: oolite_dockingclearpos is not a vector");
-      }
-      setTupleIndex(params, "__ltcache", LTCACHE_INDEX.dockingClearSet, 1);
-      setTupleIndex(
-        params,
-        "__ltcache",
-        LTCACHE_INDEX.dockingClearX,
-        value.v[0],
-      );
-      setTupleIndex(
-        params,
-        "__ltcache",
-        LTCACHE_INDEX.dockingClearY,
-        value.v[1],
-      );
-      setTupleIndex(
-        params,
-        "__ltcache",
-        LTCACHE_INDEX.dockingClearZ,
-        value.v[2],
-      );
+      setDockingClearPos(ai, vectorOf(name, value));
       continue;
     }
     const ltName = LTCACHE_NAMES[name];
     if (ltName === undefined) {
       throw new Error(`restore: no packed slot for __ltcache.${name}`);
     }
-    setTupleIndex(
-      params,
-      "__ltcache",
-      LTCACHE_INDEX[ltName],
+    setLtcacheEntry(
+      ai,
+      ltName,
       packedNumber(value, ltName === "homeStation" ? 0 : -1),
     );
   }

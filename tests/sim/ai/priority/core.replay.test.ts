@@ -14,7 +14,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  distance,
+  getParameter,
   makePriorityAi,
+  reconsiderIn,
+  reconsiderNow,
+  setParameter,
   setPriorities,
   walkPriorities,
 } from "../../../../src/sim/ai/priority/engine.js";
@@ -24,7 +29,13 @@ import type {
   PriorityStep,
   PriorityTables,
 } from "../../../../src/sim/ai/priority/engine.js";
-import { isStarted, readSlot } from "../../../../src/sim/ai/priority/state.js";
+import {
+  cachedPosition,
+  isStarted,
+  ltcacheEntry,
+  readSlot,
+  setLtcacheEntry,
+} from "../../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../../src/sim/ai/priority.js";
 import { MAX_AI_TICK } from "../../../../src/sim/ai/time.js";
 import type { AiContext } from "../../../../src/sim/ai/types.js";
@@ -40,6 +51,7 @@ import type { AiFixture } from "../../../oracles/ai/schema.js";
 import {
   drawSites,
   loadAiFixture,
+  refId,
   replayEval,
   wakeTicks,
   wakeTimeline,
@@ -264,6 +276,216 @@ describe("a priority ship in a real stepWorld", () => {
     );
   });
 });
+
+describe("reconsiderNow, reconsiderIn and the caches over a trader's wakes", () => {
+  it.each([
+    ["core/reconsider-bands"],
+    ["core/earlier-wake"],
+    ["core/ltcache-expiry"],
+    ["core/stale-cache-handler"],
+  ])("should wake every ship of %s on the oracle's ticks", (id) => {
+    // Arrange
+    const fixture = loadAiFixture(id);
+    const traders = fixture.facts.ships.filter((s) => s.role === "trader");
+    expect(traders.length).toBeGreaterThan(0);
+
+    for (const trader of traders) {
+      const module = makePriorityAi(
+        standInTables({ trader: standInTraderList([]) }),
+      );
+      const ai = createPriorityAi("trader", 0);
+
+      // Act
+      const run = wakeTimeline(fixture, trader.id, module, ai, (ctx, tick) => {
+        applyInjections(fixture, trader.id, ctx, tick);
+      });
+
+      // Assert
+      expect(run.wakes, `ship ${String(trader.id)}`).toEqual(
+        wakeTicks(fixture, trader.id),
+      );
+    }
+  });
+
+  it("should wake each accuracy band on the oracle's tick from a cleared wake (core/reconsider-bands)", () => {
+    // Arrange
+    const fixture = loadAiFixture("core/reconsider-bands");
+
+    for (const trader of fixture.facts.ships) {
+      const [first, second] = wakeTicks(fixture, trader.id);
+      if (first === undefined) throw new Error("no first wake");
+
+      // Act: behaviourReconsider's reconsiderNow (:3470) on the first wake.
+      const run = replayEval(
+        fixture,
+        { kind: "point", ship: trader.id, tick: first },
+        (ctx) => {
+          reconsiderNow(ctx);
+        },
+      );
+
+      // Assert
+      expect(run.wakeTick, `accuracy ${String(trader.accuracy)}`).toBe(second);
+    }
+  });
+
+  it("should clear __ltcache only once its 60 s are past, and __cache on every reconsideration (core/ltcache-expiry)", () => {
+    // Arrange
+    const fixture = loadAiFixture("core/ltcache-expiry");
+    const seen: CacheSnapshot[] = [];
+    const module = makePriorityAi(
+      standInTables({ trader: standInTraderList(seen) }),
+    );
+
+    // Act
+    wakeTimeline(fixture, 1, module, createPriorityAi("trader", 0));
+
+    // Assert: what the first function of each walk read, as the oracle's
+    // first eval entry of that tick records it.
+    expect(seen).toEqual(oracleCacheSnapshots(fixture, 1));
+  });
+
+  it("should let a handler between two thinks read the position the last reconsideration cached (core/stale-cache-handler)", () => {
+    // Arrange: the handler's eval entry, restored; the pending wake is the
+    // one the first wake set.
+    const fixture = loadAiFixture("core/stale-cache-handler");
+    const response = fixture.trace.find(
+      (e) =>
+        e.type === "eval" &&
+        e.fn === "responseComponent_standard_helpRequestReceived",
+    );
+    if (response?.type !== "eval") throw new Error("no handler eval");
+    const pending = wakeTicks(fixture, 1)[1] ?? 0;
+
+    // Act
+    const run = replayEval(
+      fixture,
+      { kind: "eval", entry: response, tree: "trader" },
+      (ctx) => {
+        ctx.ai.wakeTick = pending;
+        return standInHelpRequestReceived(ctx, 2);
+      },
+    );
+
+    // Assert: 24 km from the cached point, not 27 km from where the ship is
+    // now, so the handler asks to reconsider (earlier wake kept) and flies
+    // nowhere.
+    expect(run.result).toBe(24000);
+    expect(run.calls.filter((c) => c.member === "perform")).toEqual([]);
+    expect(run.wakeTick).toBe(pending);
+  });
+});
+
+// Helpers (Task 3)
+
+/** Scanner range of the fixtures' traders (`scannerRange` fact). */
+const SCANNER_RANGE = 25600;
+
+interface CacheSnapshot {
+  readonly tick: number;
+  readonly fineThreshold: number;
+  readonly nearestStation: number;
+  readonly positionCached: boolean;
+}
+
+/**
+ * The trader's list as the timing fixtures walk it (`oolite-traderAI.js`,
+ * paths `[4,t,0,f,0]` and `[4,t,0,t,0]`), stood in: a station selected means
+ * `behaviourDockWithStation` with `reconsider: 30` (`:121-126`); none means
+ * the trade-station configuration (its `:4233` draw, the conditions' caching
+ * of the position and the fine threshold) and `behaviourReconsider`
+ * (`reconsiderNow`, `:3465-3471`). The first entry records the caches the
+ * walk starts with.
+ */
+function standInTraderList(seen: CacheSnapshot[]): PriorityList {
+  return [
+    {
+      preconfiguration: (ctx) => {
+        seen.push({
+          tick: ctx.view.tick,
+          fineThreshold: ltcacheEntry(ctx.ai, "fineThreshold"),
+          nearestStation: ltcacheEntry(ctx.ai, "nearestStation"),
+          positionCached: cachedPosition(ctx.ai) !== null,
+        });
+      },
+      condition: () => false,
+    },
+    {
+      condition: (ctx) => getParameter(ctx, "stn") !== null,
+      behaviour: () => undefined,
+      reconsider: 30,
+    },
+    {
+      configuration: (ctx) => {
+        distance(ctx, ctx.view.mainStation());
+        setLtcacheEntry(ctx.ai, "fineThreshold", 32);
+        ctx.random();
+        setParameter(ctx, "stn", ctx.view.mainStation());
+      },
+      behaviour: (ctx) => {
+        reconsiderNow(ctx);
+      },
+    },
+  ];
+}
+
+/**
+ * `responseComponent_standard_helpRequestReceived`'s branch for a ship with
+ * no hostile target (`:5093-5107`): too far by the cached `distance()`, fly
+ * to it; else `reconsiderNow`. Returns the distance it read.
+ */
+function standInHelpRequestReceived(ctx: PriorityCtx, enemy: number): number {
+  const d = distance(ctx, enemy);
+  if (d > SCANNER_RANGE) {
+    ctx.ctl.perform(ctx.self, "TRACK_TARGET");
+    return d;
+  }
+  reconsiderNow(ctx);
+  return d;
+}
+
+/** The fixture's injected calls for `ship` at `tick`, applied on `ctx`. */
+function applyInjections(
+  fixture: AiFixture,
+  ship: number,
+  ctx: PriorityCtx,
+  tick: number,
+): void {
+  for (const injection of fixture.injections) {
+    if (injection.ship !== ship || injection.tick !== tick) continue;
+    const op = injection.op;
+    if (op.kind === "reconsiderIn") reconsiderIn(ctx, op.delta);
+    else if (op.kind === "reconsiderNow") reconsiderNow(ctx);
+    else if (op.kind === "event" && op.name === "helpRequestReceived") {
+      standInHelpRequestReceived(ctx, refId(op.args[1]));
+    } else {
+      throw new Error(`no stand-in for the injection ${op.kind}`);
+    }
+  }
+}
+
+/** The caches each walk of `ship` started with, from the oracle's first eval entry per wake. */
+function oracleCacheSnapshots(
+  fixture: AiFixture,
+  ship: number,
+): CacheSnapshot[] {
+  const out: CacheSnapshot[] = [];
+  const wakes = new Set(wakeTicks(fixture, ship));
+  for (const entry of fixture.trace) {
+    if (entry.type !== "eval" || entry.ship !== ship) continue;
+    if (!wakes.has(entry.tick) || out.some((s) => s.tick === entry.tick)) {
+      continue;
+    }
+    const fine = entry.entry.ltcache["oolite_fineThreshold"];
+    out.push({
+      tick: entry.tick,
+      fineThreshold: typeof fine === "number" ? fine : -1,
+      nearestStation: refId(entry.entry.ltcache["oolite_nearestStation"]),
+      positionCached: "oolite_position" in entry.entry.cache,
+    });
+  }
+  return out;
+}
 
 // Helpers
 
