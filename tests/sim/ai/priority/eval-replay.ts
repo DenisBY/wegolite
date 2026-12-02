@@ -335,6 +335,11 @@ export interface ReplayOptions {
    * pirate's); default `treeForEntry`.
    */
   readonly tree?: string;
+  /**
+   * Wrap the replay's view (plan 23-14: to record or forbid a read), applied
+   * over the view that records the threat reads.
+   */
+  readonly wrapView?: (view: WorldView) => WorldView;
 }
 
 /**
@@ -380,10 +385,11 @@ export function replayRecorded<T>(
         setPlayerRole(ctx.ai, entry.entry.playerRole);
       }
       components.set(entry.ship, ctx.ai);
-      const view = recordingView(
+      const recording = recordingView(
         fakeView(shaped, entry.tick, components),
         threatReads,
       );
+      const view = options.wrapView?.(recording) ?? recording;
       clearDefenseTargets(ctx.ai);
       for (const id of ownDefense) {
         addDefenseTarget(ctx.ai, id, (other) => view.isValid(other));
@@ -452,6 +458,9 @@ export function oolitePark(ai: AiComponent): OoliteState {
     ),
     "__ltcache.oolite_shipInRoleCategory": numberOrNull(
       ltcacheEntry(ai, "shipInRoleCategory"),
+    ),
+    "__ltcache.oolite_conditionCargoIsProfitableHere": flagOrNull(
+      ltcacheEntry(ai, "conditionCargoIsProfitableHere"),
     ),
   };
 }

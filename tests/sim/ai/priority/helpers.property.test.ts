@@ -456,6 +456,8 @@ function viewOf(c: Case): WorldView {
       const used = byId(id)?.bounty ?? 0;
       return { capacity: 20, used, available: Math.max(0, 20 - used) };
     },
+    holdComposition: () => [],
+    marketCommodity: () => undefined,
     systems: () => ({ home: -1, destination: -1 }),
     shipInRoleCategory: (id, category) =>
       roleIn(ship(id)?.role ?? "", category),

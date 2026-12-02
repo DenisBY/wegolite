@@ -189,6 +189,10 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * `groupId` and `ownerId` are the mother's, and `groupLeader` and
  * `groupMembers` answer for that id (`ShipEntity.m:1588-1592`, Wegolite's
  * rule in `src/sim/world/requests.ts`).
+ *
+ * Plan 23-14 (D-15): `holdComposition` is the ship's `cargoList` fact (the
+ * oracle takes the hold as a scenario fact) and `marketCommodity` the main
+ * station's market entry.
  */
 export function fakeView(
   fixture: AiFixture,
@@ -461,6 +465,27 @@ export function fakeView(
         used: f.cargoSpaceUsed,
         available: Math.max(0, f.cargoSpaceCapacity - f.cargoSpaceUsed),
       };
+    },
+    // Plan 23-14 (D-15): the hold is the scenario's `cargoList` fact, and the
+    // market the main station's.
+    holdComposition: (id) =>
+      (ship(id)?.cargoList ?? []).map(({ commodity, quantity }) => ({
+        commodity,
+        quantity,
+      })),
+    marketCommodity: (commodity) => {
+      const market = facts.stations.find((s) => s.isMainStation)?.market;
+      const good =
+        market !== undefined && Object.hasOwn(market, commodity)
+          ? market[commodity]
+          : undefined;
+      return good === undefined
+        ? undefined
+        : {
+            priceEconomic: good.price_economic,
+            peakExport: good.peak_export,
+            peakImport: good.peak_import,
+          };
     },
     systems: (id): ShipSystemsView => {
       const f = ship(id);

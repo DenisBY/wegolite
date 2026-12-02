@@ -86,6 +86,15 @@ export function mix32(a: number, b: number): number {
  * the entity id) and then per group and per draw site
  * (`src/sim/world/population/streams.ts`), never stored on an entity and never
  * in `ENTITY_RNG_PURPOSES`.
+ *
+ * "hold" (code 11, plan 23-14, Phase 23 D-15) is the priority AI's view of a
+ * trader's hold, stateless like "pod": `WorldView.holdComposition` forks it
+ * per call from the world seed and the ship's id, draws the hold through the
+ * one goods sampler (`drawPodContents`) and discards it, so it is never stored
+ * on an entity, never in `ENTITY_RNG_PURPOSES`, and takes nothing from the
+ * "ai" or "combat" streams. The pods a kill releases are drawn from "pod",
+ * independently of it until Phase 24 (FIDELITY "Trader hold for the AI's
+ * profit test").
  */
 export type RngPurpose =
   | "world"
@@ -97,12 +106,14 @@ export type RngPurpose =
   | "scoop"
   | "repop"
   | "inj"
-  | "pop";
+  | "pop"
+  | "hold";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
- * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj" and "pop" are
- * not listed: each is forked per spawn, per tick or per event and never stored.
+ * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop" and
+ * "hold" are not listed: each is forked per spawn, per tick, per event or per
+ * read and never stored.
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -123,6 +134,7 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     repop: 8,
     inj: 9,
     pop: 10,
+    hold: 11,
   });
 
 const MAX_UINT32 = 0xffffffff;
