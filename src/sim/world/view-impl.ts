@@ -50,6 +50,7 @@ import { statsFor } from "../npc/stats.js";
 import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import { drawPodContents, resolvePodCargoKind } from "./debris.js";
 import type { Entity } from "./entity.js";
+import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -651,46 +652,6 @@ export function createWorldView(
       : defenseTargets(entity.ai, (id) => locate(id) !== undefined);
   }
 
-  /**
-   * The live members of the group record `groupId`, ascending by id: the
-   * order they were spawned in, which is the insertion order of Oolite's
-   * `OOShipGroup` (the founding leader first). Empty when no record has that
-   * id.
-   */
-  function groupMemberIds(groupId: EntityId): EntityId[] {
-    if (groupId === NO_ENTITY) return [];
-    if (!world.groups.some((group) => group.id === groupId)) return [];
-    const members: EntityId[] = [];
-    for (const entity of world.store.live) {
-      if (!entity.dead && entity.groupId === groupId) members.push(entity.id);
-    }
-    return members;
-  }
-
-  /**
-   * The live escorts of `mother`: the ships it owns (`ownerId`; the owner of
-   * a pod, a missile or a wreck leads no escort), by escort slot, ties by
-   * ascending id.
-   */
-  function escortIds(mother: EntityId): EntityId[] {
-    if (mother === NO_ENTITY) return [];
-    const escorts: Entity[] = [];
-    for (const entity of world.store.live) {
-      if (
-        !entity.dead &&
-        entity.kind === "ship" &&
-        entity.id !== mother &&
-        entity.ownerId === mother
-      ) {
-        escorts.push(entity);
-      }
-    }
-    escorts.sort(
-      (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
-    );
-    return escorts.map((entity) => entity.id);
-  }
-
   /** `realAlertCondition` of a live dynamic entity (`ShipEntity.m:12879-12932`). */
   function entityAlertCondition(entity: Entity): number {
     if (entityHasHostileTarget(entity)) return ALERT_RED;
@@ -709,11 +670,15 @@ export function createWorldView(
     // the `else` of `hasHostileTarget`, so its own `hasHostileTarget` test is
     // always false there and the block never fires; it is left out as the C
     // leaves it dead.
-    if (groupMemberIds(entity.groupId).some(threatens)) return ALERT_RED;
+    if (groupMemberIdsOf(world, entity.groupId).some(threatens)) {
+      return ALERT_RED;
+    }
     // `_escortGroup` when it is not `_group`: the ship and its escorts. When
     // it is the same group its members were tested above, so testing them
     // again changes no answer.
-    if ([entity.id, ...escortIds(entity.id)].some(threatens)) return ALERT_RED;
+    if ([entity.id, ...escortIdsOf(world, entity.id)].some(threatens)) {
+      return ALERT_RED;
+    }
     return ALERT_YELLOW;
   }
 
@@ -1097,10 +1062,10 @@ export function createWorldView(
       return ai === undefined || ai === null ? 0 : packedMaxEscorts(ai);
     },
     groupMembers(groupId: EntityId): readonly EntityId[] {
-      return groupMemberIds(groupId);
+      return groupMemberIdsOf(world, groupId);
     },
     escortsOf(mother: EntityId): readonly EntityId[] {
-      return escortIds(mother);
+      return escortIdsOf(world, mother);
     },
     sharedParam<K extends SharedParamKey>(
       target: EntityId,

@@ -128,6 +128,7 @@ import type { DockingInstructions } from "./control.js";
 import { debrisMassOf } from "./debris.js";
 import type { DebrisContent } from "./debris.js";
 import type { Entity, SpawnInit } from "./entity.js";
+import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -1385,7 +1386,7 @@ export function exitSystemFor(
   const escorts = escortIdsOf(world, id);
   if (escorts.length > 1) suggestWormhole(world, escorts, hole);
   retireShip(world, id, "jumped");
-  suggestWormhole(world, groupIdsOf(world, entity.groupId), hole);
+  suggestWormhole(world, groupMemberIdsOf(world, entity.groupId), hole);
   if (escorts.length === 1) suggestWormhole(world, escorts, hole);
   return true;
 }
@@ -1421,38 +1422,6 @@ function collapseTick(expiry: number): number {
 function wormholeRadius(hole: HeldWormhole, now: number): number {
   const witchMass = Math.max(0, WORMHOLE_SHRINK_RATE * (hole.expiry - now));
   return Math.fround(0.5 * Math.PI * Math.pow(witchMass, 1 / 3));
-}
-
-/**
- * The live escorts of `id` as `escortEnumerator` walks them: the ships it
- * owns (`ownerId`), by escort slot, ties by ascending id
- * (`WorldView.escortsOf`'s order).
- */
-function escortIdsOf(world: World, id: EntityId): EntityId[] {
-  const escorts = world.store.live.filter(
-    (ship) =>
-      !ship.dead &&
-      ship.kind === "ship" &&
-      ship.id !== id &&
-      ship.ownerId === id,
-  );
-  escorts.sort(
-    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
-  );
-  return escorts.map((ship) => ship.id);
-}
-
-/**
- * The live members of the group `groupId` in the order they joined
- * (ascending id, `WorldView.groupMembers`'s order); none without a group
- * record.
- */
-function groupIdsOf(world: World, groupId: EntityId): EntityId[] {
-  if (groupId === NO_ENTITY) return [];
-  if (!world.groups.some((group) => group.id === groupId)) return [];
-  return world.store.live
-    .filter((ship) => !ship.dead && ship.groupId === groupId)
-    .map((ship) => ship.id);
 }
 
 /**

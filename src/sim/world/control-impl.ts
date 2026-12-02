@@ -40,6 +40,7 @@ import { enterBehaviour } from "../npc/enter.js";
 import { targetBody } from "../npc/target.js";
 import { broadcastComms } from "./comms.js";
 import type { Entity } from "./entity.js";
+import { escortsOf } from "./escort-order.js";
 import {
   BEHAVIOUR_IDS,
   NO_ENTITY,
@@ -199,17 +200,8 @@ export function isValidInWorld(world: World, id: EntityId): boolean {
  */
 function escortGroupShips(world: World, self: Entity): Entity[] {
   const aiKey = self.ai?.aiKey;
-  const escorts = world.store.live.filter(
-    (ship) =>
-      !ship.dead &&
-      ship.kind === "ship" &&
-      ship.id !== self.id &&
-      ship.ownerId === self.id &&
-      ship.ai !== null &&
-      ship.ai.aiKey === aiKey,
-  );
-  escorts.sort(
-    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
+  const escorts = escortsOf(world, self.id).filter(
+    (ship) => ship.ai !== null && ship.ai.aiKey === aiKey,
   );
   return [self, ...escorts];
 }
