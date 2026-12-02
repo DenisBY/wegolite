@@ -38,6 +38,7 @@ import type { Facing } from "../combat/mounts.js";
 import type { Vec3 } from "../math.js";
 import { enterBehaviour } from "../npc/enter.js";
 import { targetBody } from "../npc/target.js";
+import { broadcastComms } from "./comms.js";
 import type { Entity } from "./entity.js";
 import {
   BEHAVIOUR_IDS,
@@ -480,6 +481,15 @@ export function createShipControl(
       if (actor(id) === undefined || actorView === undefined) return false;
       if (!isUint32(mother)) return false;
       return offerEscort(world, actorView, id, mother, tick);
+    },
+    commsMessage(
+      id: EntityId,
+      key: string,
+      params: Readonly<Record<string, string>>,
+    ): void {
+      if (actor(id) === undefined || actorView === undefined) return;
+      // `broadcastComms` checks the key and the params (T-23-30).
+      broadcastComms(world, actorView, id, key, params, tick);
     },
   };
 }

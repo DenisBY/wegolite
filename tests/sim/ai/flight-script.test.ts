@@ -71,6 +71,7 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       calls.push(["offerToEscort", ...args]);
       return false;
     },
+    commsMessage: (...args) => calls.push(["commsMessage", ...args]),
   };
   return { ctl, calls };
 }

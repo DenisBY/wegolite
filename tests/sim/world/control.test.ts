@@ -89,6 +89,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   requestHelpFromGroup: true,
   broadcastDistressMessage: true,
   offerToEscort: true,
+  commsMessage: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {

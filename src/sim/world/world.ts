@@ -146,6 +146,26 @@ export interface FireRequest {
 export const MAX_FIRE_REQUESTS = MAX_ENTITIES * 4;
 
 /**
+ * One NPC comms message the player received this tick (Phase 23 D-09, plan
+ * 23-15): the sender, the compiled comms key and its params, never text.
+ * `broadcastComms` (`./comms.ts`) queues it; the world step turns it into a
+ * `commsMessage` sim event.
+ */
+export interface PlayerComms {
+  readonly from: EntityId;
+  readonly key: string;
+  readonly params: Readonly<Record<string, string>>;
+}
+
+/**
+ * The most player comms one tick queues, the bound of `MAX_AI_QUEUE_LENGTH`.
+ * Unreachable: a broadcast queues at most one, and every broadcast comes from
+ * a think or a handler, which the tick's event budget bounds; past it a
+ * message is not shown (display only, nothing hashed moves; T-23-31).
+ */
+export const MAX_PLAYER_COMMS = MAX_AI_QUEUE_LENGTH;
+
+/**
  * The inline sink of a running `drainAfterThink` module (Phase 23 D-21):
  * installed by the world step's `invoke` for the duration of one `think` or
  * `onEvent` call of that module, and removed after it, also when it throws.
@@ -194,6 +214,14 @@ export interface World {
    * tick boundary; never hashed or snapshotted.
    */
   aiInline: AiInlineSink | null;
+  /**
+   * The NPC comms the player received this tick, in posting order (Phase 23
+   * D-09, plan 23-15). `stepWorld` and `drainAiEventsNow` turn them into
+   * `commsMessage` sim events and empty the queue, so it is empty at every
+   * tick boundary. Transient like the fire queue: never hashed and never
+   * snapshotted (`restoreWorld` starts it empty).
+   */
+  playerComms: PlayerComms[];
   /**
    * Well-formed AI events dropped by the pass cap, the per-drain delivery
    * budget, the per-tick budget or the queue-length cap. Hashed state;
@@ -380,6 +408,7 @@ export function createWorld(worldSeed: number): World {
     fireQueue: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
+    playerComms: [],
     aiDropped: 0,
     staticHealth: createStaticHealth(),
     buoys: createBuoyStates(),
