@@ -55,6 +55,7 @@ import {
   type ParamValue,
 } from "../../../../src/sim/ai/types.js";
 import type { ShipControl } from "../../../../src/sim/world/control.js";
+import { readSharedParam } from "../../../../src/sim/world/view-impl.js";
 import type {
   BodyView,
   CargoSpaceView,
@@ -156,8 +157,19 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
 /**
  * A `WorldView` over the fixture's facts at `tick`. Ship and station ids are
  * the fixture's; the player, planet and sun get the `FAKE_*` ids.
+ *
+ * The plan 23-34 members read the recorded facts: `alertCondition`,
+ * `hasHostileTarget`, `isFleeing`, `maxEscorts`, the escorts and the defense
+ * targets per ship (ids the view knows only), the facts groups' ships,
+ * `player.roleWeights` and `player.score`. `sharedParam` reads the AI
+ * components the replay holds (`components`, by ship id) under the world's
+ * own rule (`readSharedParam`); a ship without one reads `undefined`.
  */
-export function fakeView(fixture: AiFixture, tick: number): WorldView {
+export function fakeView(
+  fixture: AiFixture,
+  tick: number,
+  components: ReadonlyMap<EntityId, AiComponent> = new Map(),
+): WorldView {
   const facts = fixture.facts;
   const ship = (id: EntityId): ShipFacts | undefined =>
     shipFactsAt(fixture, id, tick);
@@ -263,6 +275,10 @@ export function fakeView(fixture: AiFixture, tick: number): WorldView {
   const neighbour = (id: number) =>
     facts.system.neighbours.find((n) => n.id === id);
 
+  /** A fresh list of the ids the view knows, in the facts' order. */
+  const known = (ids: readonly EntityId[]): EntityId[] =>
+    ids.filter((id) => body(id) !== undefined);
+
   const view: WorldView = {
     tick,
     playerId: FAKE_PLAYER_ID,
@@ -322,13 +338,14 @@ export function fakeView(fixture: AiFixture, tick: number): WorldView {
     hasHostileTarget: (id) => ship(id)?.hasHostileTarget ?? false,
     alertCondition: (id) => ship(id)?.alertCondition ?? 0,
     playerScore: () => facts.player.score,
-    isFleeing: () => false,
-    defenseTargets: () => [],
-    maxEscorts: () => 0,
-    groupMembers: () => [],
-    escortsOf: () => [],
-    sharedParam: () => undefined,
-    playerRoleWeights: () => [],
+    isFleeing: (id) => ship(id)?.isFleeing ?? false,
+    defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
+    maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
+    groupMembers: (groupId) =>
+      known(facts.groups.find((g) => g.id === groupId)?.ships ?? []),
+    escortsOf: (id) => known(ship(id)?.escorts ?? []),
+    sharedParam: (target, key) => readSharedParam(components.get(target), key),
+    playerRoleWeights: () => [...facts.player.roleWeights],
   };
   return view;
 }

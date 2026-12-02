@@ -1624,7 +1624,14 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
       fc.property(rosterArb(), factsArb(), (roster, facts) => {
         // Arrange
         const world = rosterWorld(roster);
-        const view = createWorldView(world, inFlight(), layout, 0, undefined, facts);
+        const view = createWorldView(
+          world,
+          inFlight(),
+          layout,
+          0,
+          undefined,
+          facts,
+        );
 
         // Act / Assert
         expect(view.playerScore()).toBe(facts.playerScore ?? 0);
@@ -1663,7 +1670,14 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
       fc.property(rosterArb(), factsArb(), (roster, facts) => {
         // Arrange
         const world = rosterWorld(roster);
-        const view = createWorldView(world, inFlight(), layout, 0, undefined, facts);
+        const view = createWorldView(
+          world,
+          inFlight(),
+          layout,
+          0,
+          undefined,
+          facts,
+        );
         const ids = probeIds(world);
         const before = serializeWorldSection(world);
         const answersBefore = rosterAnswers(view, ids);
@@ -1779,7 +1793,11 @@ function rosterWorld(roster: readonly RosterShip[]): World {
       setCargoDemand(ai, "cargodemand", i);
     }
     for (const defended of spec.defends) {
-      addDefenseTarget(ai, idOf(defended), (id) => world.store.get(id) !== undefined);
+      addDefenseTarget(
+        ai,
+        idOf(defended),
+        (id) => world.store.get(id) !== undefined,
+      );
     }
   });
   world.groups.sort((a, b) => a.id - b.id);

@@ -159,6 +159,22 @@ const SHARED_READERS: {
   }),
 });
 
+/**
+ * `WorldView.sharedParam`'s rule over one AI component (D-23): `undefined`
+ * unless the component is a started priority AI (Oolite's `oolite_intership`
+ * exists only after the constructor, `oolite-priorityai.js:52`) and `key` is a
+ * shared key; else a fresh copy. The view applies it to a live ship's
+ * component, the replay harness to the components it holds.
+ */
+export function readSharedParam<K extends SharedParamKey>(
+  ai: AiComponent | null | undefined,
+  key: K,
+): SharedParamValues[K] | undefined {
+  if (ai === undefined || ai === null || !isStarted(ai)) return undefined;
+  if (!Object.hasOwn(SHARED_READERS, key)) return undefined;
+  return SHARED_READERS[key](ai);
+}
+
 function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
   return (
     Number.isFinite(destination.x) &&
@@ -879,12 +895,8 @@ export function createWorldView(
       target: EntityId,
       key: K,
     ): SharedParamValues[K] | undefined {
-      const ai = world.store.get(target)?.ai;
-      // Oolite's guard: another ship's `oolite_intership` exists only once
-      // its priority AI ran the constructor (`oolite-priorityai.js:52`).
-      if (ai === undefined || ai === null || !isStarted(ai)) return undefined;
-      if (!Object.hasOwn(SHARED_READERS, key)) return undefined;
-      return SHARED_READERS[key](ai);
+      // A dead or missing target has no component, so it reads `undefined`.
+      return readSharedParam(world.store.get(target)?.ai, key);
     },
     playerRoleWeights(): readonly string[] {
       return Array.from(
