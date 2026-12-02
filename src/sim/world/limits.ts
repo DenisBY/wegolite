@@ -283,6 +283,15 @@ export const STATION_ALERT_YELLOW = 2;
 export const STATION_ALERT_RED = 3;
 
 /**
+ * `STATION_DELAY_BETWEEN_LAUNCHES` (`StationEntity.h:43`), 6 s, in ticks: how
+ * long a launch or a docking holds the station's next launch
+ * (`World.station.launchBlockedUntil`). Here, not in `./departure.ts`, so that
+ * `./debris.ts` (a pod or plate docking) and `./departure.ts` (which weighs
+ * debris in the launch occupancy test) need no import of each other.
+ */
+export const LAUNCH_DELAY_TICKS = 720;
+
+/**
  * The most ships the main station records as launched (`World.station.launched`,
  * an integer 0 to 255; Oolite's `STATION_MAX_POLICE` is 8, `StationEntity.h:41`,
  * the police cap, and launches are counted per station visit). A format bound.

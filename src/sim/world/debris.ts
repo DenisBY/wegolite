@@ -104,12 +104,12 @@ import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { Entity } from "./entity.js";
-import { LAUNCH_DELAY_TICKS } from "./departure.js";
 import { MAX_ENTITIES } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import {
   COMMODITY_KEY_PATTERN,
+  LAUNCH_DELAY_TICKS,
   MAX_COMMODITY_KEY_LENGTH,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_VELOCITY,

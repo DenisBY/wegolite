@@ -123,6 +123,8 @@ import { massFor, statsFor } from "../npc/stats.js";
 import type { NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { DockingInstructions } from "./control.js";
+import { debrisMassOf } from "./debris.js";
+import type { DebrisContent } from "./debris.js";
 import type { Entity, SpawnInit } from "./entity.js";
 import {
   MAIN_STATION_ID,
@@ -134,6 +136,7 @@ import {
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import {
+  LAUNCH_DELAY_TICKS,
   MAX_STATION_LAUNCHED,
   MAX_UINT32,
   STATION_ALERT_RED,
@@ -171,6 +174,8 @@ export interface DockingPort {
   readonly flight: NpcStepFacts["flight"];
   /** The Phase 12 compiled masses, `massFor`'s fallback (the launch occupancy test). */
   readonly masses?: NpcStepFacts["masses"];
+  /** The debris models, whose masses the launch occupancy test weighs (`debrisMassOf`). */
+  readonly debris?: DebrisContent;
 }
 
 /**
@@ -188,6 +193,7 @@ export function dockingPortOf(
   if (geometry === undefined || hulls === undefined) return undefined;
   if (!Number.isFinite(stationAngle)) return undefined;
   const masses = npc?.masses;
+  const debris = npc?.debris;
   return {
     layout,
     geometry,
@@ -195,6 +201,7 @@ export function dockingPortOf(
     hulls,
     flight: npc?.flight,
     ...(masses === undefined ? {} : { masses }),
+    ...(debris === undefined ? {} : { debris }),
   };
 }
 
@@ -829,8 +836,8 @@ function isTick(tick: number): boolean {
   return Number.isSafeInteger(tick) && tick >= 0 && tick <= MAX_UINT32;
 }
 
-/** `STATION_DELAY_BETWEEN_LAUNCHES` (`StationEntity.h:43`), 6 s, in ticks. */
-export const LAUNCH_DELAY_TICKS = 720;
+/** `STATION_DELAY_BETWEEN_LAUNCHES` (`StationEntity.h:43`), 6 s, in ticks (defined in `./limits.ts`). */
+export { LAUNCH_DELAY_TICKS };
 
 /** `STATION_LAUNCH_RETRY_INTERVAL` (`StationEntity.h:45`), 2 s, in ticks. */
 export const LAUNCH_RETRY_TICKS = 240;
@@ -888,13 +895,16 @@ function inLaunchCone(
  * 3. Not empty when a body over 1000 kg (`:931`) that is not docked lies within
  *    5 km of the station, within 2 km of the port entrance and inside the
  *    `cos > 0.86` cone around the launch vector (`:939-957`); the player
- *    counts unless the station is at red alert. The bodies are the live NPC
- *    ships (their mass from the flight table, `massFor`), the player
- *    (`PLAYER_MASS_KG`, not while docked) and each buoy still standing (over
- *    690 t). Pods and plates are under 1000 kg in Oolite too; wrecks are not
- *    counted, because the world step has no debris masses (the launch
- *    FIDELITY row). A block moves the launch block 2 s ahead (Oolite's `now -
- *    6 s + 2 s`, `:959`), so the retry comes 2 s later.
+ *    counts unless the station is at red alert. Oolite weighs every `isShip`
+ *    entity, and its wreckage, pods and plates are ShipEntities, so the bodies
+ *    are every live store entity with a mass (`occupantMassOf`: the NPC ships
+ *    from the flight table, the wrecks, pods and plates from the debris
+ *    models), the player (`PLAYER_MASS_KG`, not while docked) and each buoy
+ *    still standing (over 690 t). The one mass test sorts them as in Oolite: a
+ *    pod (993 kg) or a plate (273 kg) never blocks, a wreck blocks when its
+ *    victim was heavy enough (a tenth of the victim's mass, 0.75 to 1.25 times
+ *    that). A block moves the launch block 2 s ahead (Oolite's `now - 6 s +
+ *    2 s`, `:959`), so the retry comes 2 s later.
  *
  * Total: arbitrary positions, ticks and records never make it throw; the only
  * write is the block, a uint32 tick.
@@ -918,8 +928,10 @@ export function dockingCorridorIsEmpty(
   const live = world.store.live;
   for (let i = 0; i < live.length && !occupied; i += 1) {
     const entity = live[i];
-    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
-    if (!(massFor(facts, entity.specKey) > OCCUPANT_MIN_MASS)) continue;
+    if (entity === undefined || entity.dead) continue;
+    if (!(occupantMassOf(entity, facts, port.debris) > OCCUPANT_MIN_MASS)) {
+      continue;
+    }
     occupied = inLaunchCone(port, frame, entity.position);
   }
   if (
@@ -937,6 +949,39 @@ export function dockingCorridorIsEmpty(
   if (!occupied) return true;
   if (isTick(tick)) blockLaunches(world, tick, LAUNCH_RETRY_TICKS);
   return false;
+}
+
+/**
+ * The mass in kg `dockingCorridorIsEmpty` weighs a store entity by (Oolite's
+ * `[entity mass]` of an `isShip` entity, `DockEntity.m:931`), 0 when it has
+ * none the step knows:
+ * - a ship or a missile: its flight-table mass (`massFor`, 0 for an unknown
+ *   kind);
+ * - a pod, a plate or a wreck: its model mass scaled by the cube of its
+ *   radius (`debrisMassOf`), 0 without the debris content;
+ * - a station: 0. Oolite skips the main station itself (`ship != station`,
+ *   `:939`); the main station is a static, outside the store, and no other
+ *   station is spawned, so a stored station is never weighed.
+ */
+function occupantMassOf(
+  entity: Entity,
+  facts: NpcStepFacts,
+  debris: DebrisContent | undefined,
+): number {
+  switch (entity.kind) {
+    case "ship":
+    case "missile":
+      return massFor(facts, entity.specKey);
+    case "cargo":
+    case "wreckage":
+      return debris === undefined ? 0 : (debrisMassOf(entity, debris) ?? 0);
+    case "station":
+      return 0;
+    default: {
+      const _exhaustive: never = entity.kind;
+      return _exhaustive;
+    }
+  }
 }
 
 /**
