@@ -87,6 +87,14 @@ export type SimEvent =
       reason: HyperspaceRefusal;
       /** Present exactly when `reason` is `blocked`: what blocked the jump. */
       blocker?: WitchspaceBlocker;
+      /**
+       * Present exactly when `blocker` is `ship`: the blocking ship, the first
+       * that blocks in Oolite's `sortedEntities` order (`ShipField.blockingShip`,
+       * plan 23-32). The app names it from the world during the event's
+       * dispatch (Oolite's `[blocker name]`, PlayerEntity.m:6552) and never
+       * stores it (per-world id scope, CONTEXT D-06). Not hashed.
+       */
+      blockerId?: EntityId;
     }
   | { kind: "scrape" }
   | {

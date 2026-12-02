@@ -57,3 +57,20 @@ Owner decision 2026-11-20 (option C plus this todo, after plan 18-07): raise the
 line uses the plan's wording now; the word wrap and Oolite's exact string come later. Owner decision
 2026-11-20 (follow-up): raise the limit to 60 so the two docking bounce lines and the default pitch and roll
 hint are no longer cut; the message rows then span x 830.4 to 1665.6 of 1920 and overlap nothing new.
+
+## Resolution (2026-12-02, plans 23-13, 23-31 and 23-32, Phase 23)
+
+Folded into Phase 23 by the owner on 2026-11-28. Every step is done:
+
+1. Plan 23-13 ported `printLongText:`'s word wrap (`wrapMessage` in `src/render/hud/format.ts`);
+   every message posted through the queue wraps into rows that share its time.
+2. Plan 23-32 switched the four witch-blocked lines to Oolite's string "Witchspace jump aborted (too
+   close to [blockerName])." with the blocker's name: the station's, "Navigation Buoy", "Witchpoint
+   Beacon", and an NPC ship's record name (for example "Sidewinder Scout Ship") in place of "a ship".
+   The sim names the blocking NPC (`ShipField.blockingShip`, the first blocker in Oolite's
+   `sortedEntities` order) and the refusal carries it as `blockerId`.
+3. Plan 23-31 dropped `clampMessage` and `MAX_MESSAGE_CHARS` and rewrote
+   `tests/guards/hud-message-length.test.ts` as a wrap tripwire.
+4. Plan 23-31 amended the PROJECT.md rows for WORLD-10 and Phase 18 D-09; plan 23-32 updated the beacon
+   pin in `tests/app/session/hyperspace-controller.test.ts` and amended the PROJECT.md row and the
+   FIDELITY row for the witch-blocked line.

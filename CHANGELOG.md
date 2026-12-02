@@ -21,6 +21,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - HUD messages wrap onto extra lines as in Oolite instead of being cut, with no
   length limit left: even a single word too long for one row is shown whole
   instead of ending in an ellipsis.
+- The witchspace refusal names the ship or beacon that blocks the jump, in
+  Oolite's words: "Witchspace jump aborted (too close to Sidewinder Scout
+  Ship)." names the nearest blocking NPC ship by its name instead of "a ship",
+  and the station and buoy lines use the same wording.
 
 ## [0.9.0] - 2026-12-01
 

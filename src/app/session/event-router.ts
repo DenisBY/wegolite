@@ -682,9 +682,15 @@ export function createDockFeedbackFlow(
 /** What the hyperspace subscriber calls outside the session context. */
 export interface HyperspaceFlowDeps {
   readonly messages: Pick<MessageQueue, "enqueue" | "clearPrevious">;
+  /**
+   * The refusal's HUD line. `blockerId` is the blocking ship of a `ship`
+   * refusal, passed through from the event during its dispatch and never
+   * stored (plan 23-32).
+   */
   readonly refusalCopy: (
     reason: HyperspaceRefusal,
     blocker?: WitchspaceBlocker,
+    blockerId?: Extract<SimEvent, { kind: "hyperspaceRefused" }>["blockerId"],
   ) => string;
   readonly handleHyperspaceJumped: (event: {
     destinationId: string;
@@ -723,7 +729,10 @@ export function createHyperspaceFlow(
         // witchJumpChecklist clears the last message and posts every refusal
         // for 4.5 s (PlayerEntity.m:6552-6600).
         messages.clearPrevious();
-        messages.enqueue(refusalCopy(event.reason, event.blocker), 4.5);
+        messages.enqueue(
+          refusalCopy(event.reason, event.blocker, event.blockerId),
+          4.5,
+        );
         break;
       case "hyperspaceJumped":
         handleHyperspaceJumped(event);

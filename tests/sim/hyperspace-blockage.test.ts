@@ -49,6 +49,7 @@ import {
 import { chartDistance } from "../../src/sim/hyperspace/jump.js";
 import { add, vec } from "../../src/sim/math.js";
 import type { Vec3 } from "../../src/sim/math.js";
+import { FIRST_DYNAMIC_ID } from "../../src/sim/world/ids.js";
 import type { ShipField } from "../../src/sim/world/ship-field.js";
 import { DT } from "../../src/sim/time.js";
 import { deriveSystemLayout } from "../../src/sim/world/layout.js";
@@ -466,6 +467,7 @@ describe("witchspace buoy blockage (D-09)", () => {
     const everyShipBlocks: ShipField = {
       massLocked: () => false,
       blocks: () => true,
+      blockingShip: () => FIRST_DYNAMIC_ID,
       buoy: () => ({
         alive: true,
         offset: vec(0, 0, 0),

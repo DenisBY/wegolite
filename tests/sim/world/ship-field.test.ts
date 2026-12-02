@@ -36,9 +36,11 @@ import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { SCAN_CLASSES } from "../../../src/sim/world/ids.js";
 import type { ScanClass } from "../../../src/sim/world/ids.js";
+import { NO_ENTITY } from "../../../src/sim/world/ids.js";
 import {
   NON_LOCKING_SCAN_CLASSES,
   createShipField,
+  precedesInSortedEntities,
 } from "../../../src/sim/world/ship-field.js";
 import type { ShipMass } from "../../../src/sim/world/ship-field.js";
 import {
@@ -404,6 +406,91 @@ describe("ship field: jump blockage radius (WORLD-10)", () => {
   });
 });
 
+/**
+ * The blocking ship Oolite's loop names (plan 23-32):
+ * `checkShipsInVicinityForWitchJumpExit` walks `sortedEntities`, sorted by the
+ * squared distance from the player (Universe.m:5084-5099; an equal distance
+ * keeps the order of addition), and returns the first ship that blocks
+ * (ShipEntity.m:12513-12531). Wegolite's ids rise with the order of addition,
+ * so a tie goes to the lower id.
+ */
+describe("ship field: the blocking ship in Oolite's sorted order (plan 23-32)", () => {
+  it("names the nearer of two blockers, even when it was added later", () => {
+    // Viper radius 58.34 m, krait radius 96.59 m: both block at the origin.
+    // The krait (added first, lower id) is 90 m away, the viper 40 m away.
+    const world = createWorld(1);
+    const farther = addShip(world, vec(90, 0, 0), "CLASS_NEUTRAL", "krait");
+    const nearer = addShip(world, vec(0, 40, 0));
+    expect(farther.id).toBeLessThan(nearer.id);
+    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
+      nearer.id,
+    );
+  });
+
+  it("names the lower id of two blockers at the same distance", () => {
+    const world = createWorld(1);
+    const first = addShip(world, vec(0, 0, 30));
+    const second = addShip(world, vec(-30, 0, 0));
+    expect(first.id).toBeLessThan(second.id);
+    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
+      first.id,
+    );
+  });
+
+  it("skips a nearer ship that does not block for the farther one that does", () => {
+    // The kind at 10 m has no mass entry and never blocks; the viper at 40 m does.
+    const world = createWorld(1);
+    addShip(world, vec(10, 0, 0), "CLASS_NEUTRAL", "no-such-kind");
+    const blocker = addShip(world, vec(40, 0, 0));
+    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
+      blocker.id,
+    );
+  });
+
+  it("returns NO_ENTITY when no ship blocks", () => {
+    expect(
+      createShipField(createWorld(1), MASSES).blockingShip(ORIGIN, RANGE),
+    ).toBe(NO_ENTITY);
+    expect(
+      createShipField(worldWithShipAt(70), MASSES).blockingShip(ORIGIN, RANGE),
+    ).toBe(NO_ENTITY);
+    expect(
+      createShipField(worldWithShipAt(10), undefined).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(NO_ENTITY);
+    const world = createWorld(1);
+    const ship = addShip(world, vec(10, 0, 0));
+    killEntity(world, ship.id);
+    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
+      NO_ENTITY,
+    );
+  });
+
+  it("agrees with blocks on whether any ship blocks", () => {
+    for (const distance of [0, 30, 58, 58.5, 96, 97, 25_599, 30_000]) {
+      for (const specKey of ["viper", "krait", "no-such-kind"]) {
+        const field = createShipField(
+          worldWithShipAt(distance, "CLASS_NEUTRAL", specKey),
+          MASSES,
+        );
+        expect(field.blockingShip(ORIGIN, RANGE) !== NO_ENTITY).toBe(
+          field.blocks(ORIGIN, RANGE),
+        );
+      }
+    }
+  });
+
+  it("orders by squared distance first and by id only on a tie", () => {
+    expect(precedesInSortedEntities(100, 200, 400, 101)).toBe(true);
+    expect(precedesInSortedEntities(400, 101, 100, 200)).toBe(false);
+    expect(precedesInSortedEntities(100, 101, 100, 200)).toBe(true);
+    expect(precedesInSortedEntities(100, 200, 100, 101)).toBe(false);
+    expect(precedesInSortedEntities(100, 101, 100, 101)).toBe(false);
+  });
+});
+
 interface ChartSystem {
   readonly id: string;
   readonly name: string;
@@ -468,13 +555,18 @@ describe("ship field: jump blockage through stepSim (WORLD-10)", () => {
   it("refuses a countdown that completes with a viper 50 m away, naming the ship", () => {
     const state = hoveringAt(OPEN_SPACE);
     const world = createWorld(5);
-    addShip(world, add(OPEN_SPACE, vec(50, 0, 0)));
+    const viper = addShip(world, add(OPEN_SPACE, vec(50, 0, 0)));
     const clockBefore = state.clockSeconds;
 
     const events = runCountdown(state, world, jumpOptions(true));
 
     expect(events).toEqual([
-      { kind: "hyperspaceRefused", reason: "blocked", blocker: "ship" },
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: viper.id,
+      },
     ]);
     expect(state.hyperspaceTarget).toBeNull();
     expect(state.hyperspaceCountdown).toBe(0);
@@ -533,12 +625,35 @@ describe("ship field: jump blockage through stepSim (WORLD-10)", () => {
     const position = add(layout.station.position, vec(7_100, 0, 0));
     const state = hoveringAt(position);
     const world = createWorld(5);
-    addShip(world, add(position, vec(50, 0, 0)));
+    const viper = addShip(world, add(position, vec(50, 0, 0)));
 
     const events = runCountdown(state, world, jumpOptions(false));
 
     expect(events).toEqual([
-      { kind: "hyperspaceRefused", reason: "blocked", blocker: "ship" },
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: viper.id,
+      },
+    ]);
+  });
+
+  it("names the nearer of two blocking ships, as Oolite's sorted loop does", () => {
+    const state = hoveringAt(OPEN_SPACE);
+    const world = createWorld(5);
+    addShip(world, add(OPEN_SPACE, vec(90, 0, 0)), "CLASS_NEUTRAL", "krait");
+    const nearer = addShip(world, add(OPEN_SPACE, vec(0, 0, -45)));
+
+    const events = runCountdown(state, world, jumpOptions(true));
+
+    expect(events).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: nearer.id,
+      },
     ]);
   });
 
@@ -595,9 +710,14 @@ describe("ship field: the buoys (D-05, D-08, D-09)", () => {
 
   const navBuoy = layout.navBuoy.position;
 
-  it("pins the field's members: massLocked, blocks and buoy", () => {
+  it("pins the field's members: massLocked, blocks, blockingShip and buoy", () => {
     const field = createShipField(createWorld(1), undefined);
-    expect(Object.keys(field).sort()).toEqual(["blocks", "buoy", "massLocked"]);
+    expect(Object.keys(field).sort()).toEqual([
+      "blockingShip",
+      "blocks",
+      "buoy",
+      "massLocked",
+    ]);
   });
 
   it("reports a fresh world's buoys alive, unmoved and whole", () => {

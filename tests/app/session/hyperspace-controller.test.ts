@@ -30,7 +30,11 @@ import {
 } from "../../../src/app/session/traffic.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
-import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
+import {
+  createHyperspaceController,
+  witchBlockedLine,
+} from "../../../src/app/session/hyperspace-controller.js";
+import { createHyperspaceFlow } from "../../../src/app/session/event-router.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
@@ -45,11 +49,18 @@ import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { MAX_SAVE_EPOCH } from "../../../src/persistence/save.js";
+import type { SimEvent } from "../../../src/sim/events.js";
+import { HYPERSPACE_COUNTDOWN_STEPS } from "../../../src/sim/hyperspace/countdown.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { npcContacts } from "../../../src/sim/world/contacts.js";
 import { createShipField } from "../../../src/sim/world/ship-field.js";
-import { liveEntityCount, spawnEntity } from "../../../src/sim/world/world.js";
+import {
+  commitWorld,
+  killEntity,
+  liveEntityCount,
+  spawnEntity,
+} from "../../../src/sim/world/world.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { cutsOf, throughHud } from "../../helpers/hud-message-path.js";
@@ -441,17 +452,18 @@ describe("refusalCopy and targetSystem", () => {
       "Insufficient fuel",
     );
     expect(controller.refusalCopy("blocked")).toBe(
-      "Witchspace jump aborted: too close to Coriolis Station",
+      "Witchspace jump aborted (too close to Coriolis Station).",
     );
   });
 
-  it("names a ship blocker with its own copy and keeps the station copy otherwise", () => {
+  it("says a ship when the blocking ship is not in the world, and keeps the station copy otherwise", () => {
     const { controller } = harness();
-    const shipCopy = controller.refusalCopy("blocked", "ship");
-    expect(shipCopy).toBe("Witchspace jump aborted: too close to a ship");
-    expect(shipCopy).toHaveLength(44);
+    // No world and no id: the world has no ship left to name.
+    expect(controller.refusalCopy("blocked", "ship")).toBe(
+      "Witchspace jump aborted (too close to a ship).",
+    );
     expect(controller.refusalCopy("blocked", "station")).toBe(
-      "Witchspace jump aborted: too close to Coriolis Station",
+      "Witchspace jump aborted (too close to Coriolis Station).",
     );
     // A blocker never changes the other reasons.
     expect(controller.refusalCopy("too far", "ship")).toBe(
@@ -467,11 +479,11 @@ describe("refusalCopy and targetSystem", () => {
     // 23-31), so the name always shows whole.
     const nav = controller.refusalCopy("blocked", "navBuoy");
     const beacon = controller.refusalCopy("blocked", "witchpointBeacon");
-    expect(nav).toBe("Witchspace jump aborted: too close to Navigation Buoy");
+    expect(nav).toBe("Witchspace jump aborted (too close to Navigation Buoy).");
     expect(beacon).toBe(
-      "Witchspace jump aborted: too close to Witchpoint Beacon",
+      "Witchspace jump aborted (too close to Witchpoint Beacon).",
     );
-    expect(beacon).toHaveLength(55);
+    expect(beacon).toHaveLength(57);
     expect(cutsOf(nav, throughHud(nav).rows)).toEqual([]);
     expect(cutsOf(beacon, throughHud(beacon).rows)).toEqual([]);
     expect(controller.refusalCopy("insufficient fuel", "navBuoy")).toBe(
@@ -497,12 +509,175 @@ describe("refusalCopy and targetSystem", () => {
   });
 });
 
+/**
+ * A jump blocked by an NPC ship names that ship (plan 23-32): the sim's ship
+ * field picks the first blocker in Oolite's sortedEntities order (the nearest
+ * to the player) and the refusal carries its id; the hyperspace flow posts
+ * Oolite's `witch-blocked` string (`descriptions.plist:503`) with the ship's
+ * record name, Oolite's `[blocker name]` (`PlayerEntity.m:6550-6554`).
+ */
+describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
+  /** In flight far from the station, the planet and both buoys. */
+  function openSpaceFlight(): ReturnType<typeof initFlightState> {
+    const state = initFlightState(lave.layout);
+    state.mode = "inFlight";
+    state.dockArmed = false;
+    state.position = vec(
+      lave.layout.station.position.x + 600_000,
+      lave.layout.station.position.y,
+      lave.layout.station.position.z,
+    );
+    return state;
+  }
+
+  function spawnAt(
+    world: NonNullable<WorldLifecycle["world"]>,
+    specKey: string,
+    offsetX: number,
+  ): number {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "ship",
+        specKey,
+        scanClass: "CLASS_NEUTRAL",
+        position: vec(
+          lave.layout.station.position.x + 600_000 + offsetX,
+          lave.layout.station.position.y,
+          lave.layout.station.position.z,
+        ),
+        orientation: identity(),
+        radius: 50,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    return result.entity.id;
+  }
+
+  /** Run a countdown to completion in `world`; the last step's events. */
+  function blockedCompletion(
+    ctx: SessionState,
+    world: NonNullable<WorldLifecycle["world"]>,
+  ): SimEvent[] {
+    // Diso is inside the 7 LY jump range from Lave.
+    const diso = galaxy.find((entry) => entry.name === "Diso");
+    if (diso === undefined) throw new Error("the galaxy has no Diso");
+    const masses = ctx.core.npcTraffic?.masses;
+    if (masses === undefined) throw new Error("expected the NPC masses");
+    const state = openSpaceFlight();
+    const options = {
+      hyperspace: {
+        fuel: 70,
+        origin: {
+          id: lave.system.id,
+          x: lave.system.chartX,
+          y: lave.system.chartY,
+        },
+        target: { id: diso.id, x: diso.chartX, y: diso.chartY },
+        shipMasses: masses,
+      },
+    };
+    const step = (commands: Parameters<typeof stepSim>[5]): SimEvent[] =>
+      stepSim(
+        state,
+        world,
+        lave.layout,
+        lave.config,
+        ZERO_INTENT,
+        commands,
+        DT,
+        options,
+      );
+    step([{ kind: "beginHyperspace" }]);
+    let last: SimEvent[] = [];
+    for (let i = 0; i < HYPERSPACE_COUNTDOWN_STEPS; i += 1) last = step([]);
+    return last;
+  }
+
+  /** Dispatch `events` through the session's hyperspace flow; the posted lines. */
+  function postedLines(
+    ctx: SessionState,
+    controller: Harness["controller"],
+    events: readonly SimEvent[],
+  ): string[] {
+    const lines: string[] = [];
+    const flow = createHyperspaceFlow(ctx, {
+      messages: {
+        enqueue: (text) => lines.push(text),
+        clearPrevious: () => undefined,
+      },
+      refusalCopy: controller.refusalCopy,
+      handleHyperspaceJumped: () => undefined,
+      prefetchStation: () => undefined,
+    });
+    for (const event of events) flow(event);
+    return lines;
+  }
+
+  it("posts Oolite's line with the nearer blocker's record name, whole on the HUD", () => {
+    const { ctx, controller, lifecycle } = harness({ lifecycleEpoch: 1 });
+    const world = lifecycle?.world;
+    if (world === undefined) throw new Error("expected the origin world");
+    // A Python (radius sqrt(0.1 x 266,518.47) = 163.3 m) spawned first, 120 m
+    // away, and a Sidewinder (radius sqrt(0.1 x 25,087.62) = 50.1 m) spawned
+    // second, 40 m away: both block, and Oolite's sorted loop names the nearer.
+    const python = spawnAt(world, "python", 120);
+    const sidewinder = spawnAt(world, "sidewinder", -40);
+
+    const events = blockedCompletion(ctx, world);
+
+    expect(events).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: sidewinder,
+      },
+    ]);
+    const line =
+      "Witchspace jump aborted (too close to Sidewinder Scout Ship).";
+    expect(postedLines(ctx, controller, events)).toEqual([line]);
+    expect(cutsOf(line, throughHud(line).rows)).toEqual([]);
+
+    // With the Sidewinder gone, the same completion names the Python.
+    killEntity(world, sidewinder);
+    const after = blockedCompletion(ctx, world);
+    expect(after).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: python,
+      },
+    ]);
+    expect(postedLines(ctx, controller, after)).toEqual([
+      "Witchspace jump aborted (too close to Python).",
+    ]);
+  });
+
+  it("says a ship when the id no longer resolves in the world", () => {
+    const { controller, lifecycle } = harness({ lifecycleEpoch: 1 });
+    const world = lifecycle?.world;
+    if (world === undefined) throw new Error("expected the origin world");
+    const gone = spawnAt(world, "sidewinder", 40);
+    expect(controller.refusalCopy("blocked", "ship", gone)).toBe(
+      witchBlockedLine("Sidewinder Scout Ship"),
+    );
+    killEntity(world, gone);
+    commitWorld(world);
+    expect(controller.refusalCopy("blocked", "ship", gone)).toBe(
+      "Witchspace jump aborted (too close to a ship).",
+    );
+  });
+});
+
 describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F7)", () => {
   /** The three galaxy-0 systems that author one station kind each. */
   const BY_KIND: readonly [StationKind, string, number][] = [
-    ["coriolis", "Lave", 54],
-    ["dodecahedron", "Biarge", 58],
-    ["icosahedron", "Zaonce", 57],
+    ["coriolis", "Lave", 56],
+    ["dodecahedron", "Biarge", 60],
+    ["icosahedron", "Zaonce", 59],
   ];
 
   function originNamed(name: string): System {
@@ -518,7 +693,7 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
       ctx.core.system = originNamed(name);
       const line = controller.refusalCopy("blocked", "station");
       expect(line).toBe(
-        `Witchspace jump aborted: too close to ${stationSpecOf(kind).name}`,
+        `Witchspace jump aborted (too close to ${stationSpecOf(kind).name}).`,
       );
       expect(line).toHaveLength(length);
       expect(cutsOf(line, throughHud(line).rows)).toEqual([]);
@@ -541,7 +716,7 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
     ctx.core.hyperspaceTargetId = originNamed("Zaonce").id;
     expect(ctx.core.system.id).toBe(lave.system.id);
     expect(controller.refusalCopy("blocked", "station")).toBe(
-      "Witchspace jump aborted: too close to Coriolis Station",
+      "Witchspace jump aborted (too close to Coriolis Station).",
     );
   });
 
@@ -549,10 +724,10 @@ describe("refusalCopy names the origin system's station (Phase 22.1, WORLD-20, F
     const { ctx, controller } = harness();
     ctx.core.system = originNamed("Zaonce");
     expect(controller.refusalCopy("blocked", "ship")).toBe(
-      "Witchspace jump aborted: too close to a ship",
+      "Witchspace jump aborted (too close to a ship).",
     );
     expect(controller.refusalCopy("blocked", "navBuoy")).toBe(
-      "Witchspace jump aborted: too close to Navigation Buoy",
+      "Witchspace jump aborted (too close to Navigation Buoy).",
     );
   });
 });
