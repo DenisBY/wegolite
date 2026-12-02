@@ -32,7 +32,15 @@ import {
 const FIXTURE_DIR = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
 /** The fixtures plan 23-03 commits; later plans add more. */
-const REQUIRED = ["trader/calm-dock"];
+const REQUIRED = [
+  "core/earlier-wake",
+  "core/first-wake",
+  "core/ltcache-expiry",
+  "core/reconsider-bands",
+  "core/stale-cache-handler",
+  "core/walker",
+  "trader/calm-dock",
+];
 
 const TICKS_PER_SECOND = 120;
 
@@ -138,5 +146,33 @@ describe("trader/calm-dock", () => {
     expect(
       entries(f, "call").some((c) => c.member === "requestDockingInstructions"),
     ).toBe(true);
+  });
+});
+
+describe("core/reconsider-bands", () => {
+  const f = fixture("core/reconsider-bands");
+
+  it("records, per accuracy band, the wake reconsiderNow wrote: clock + 0.1 + (10 - accuracy) / 10", () => {
+    const bands = f.facts.ships.map((s) => s.accuracy).sort((a, b) => a - b);
+    expect(bands).toEqual(Array.from({ length: 16 }, (_, i) => i - 5));
+    for (const ship of f.facts.ships) {
+      const wakes = entries(f, "wake").filter((w) => w.ship === ship.id);
+      const first = wakes[0];
+      expect(first).toBeDefined();
+      const clock = (first?.tick ?? 0) / TICKS_PER_SECOND;
+      const expected = clock + (0.1 + (10 - ship.accuracy) / 10);
+      expect(wakes.map((w) => w.wakeTimeWritten)).toContain(expected);
+    }
+  });
+});
+
+describe("core/walker", () => {
+  it("walks the synthetic list to [2, t, 1] on every wake", () => {
+    const walks = entries(fixture("core/walker"), "walk");
+    expect(walks.length).toBeGreaterThanOrEqual(2);
+    for (const walk of walks) {
+      expect(walk.path).toEqual([2, "t", 1]);
+      expect(walk.behaviour).toBe("behaviourWalkerIdle");
+    }
   });
 });

@@ -197,6 +197,16 @@ function trader(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
   };
 }
 
+/** A ship without a priority AI (moved only by the scenario). */
+function bystander(id: number, overrides: Partial<ShipFacts>): ShipFacts {
+  return trader(id, {
+    role: "none",
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    ...overrides,
+  });
+}
+
 function world(ships: ShipFacts[]): WorldFacts {
   return {
     ships,
@@ -266,7 +276,115 @@ function scenario(
   };
 }
 
+// --- the walker's synthetic functions ---------------------------------------
+
+function callOn(self: unknown, method: string, ...args: unknown[]): unknown {
+  const fn = isRecord(self) ? self[method] : undefined;
+  if (typeof fn !== "function") {
+    throw new Error(`synthetic function: no ${method} on the controller`);
+  }
+  return Reflect.apply(fn, self, args);
+}
+
+function performOnShip(self: unknown, member: string): void {
+  const ship = isRecord(self) ? self.ship : undefined;
+  callOn(ship, member);
+}
+
+/** The scenario-defined functions of `core/walker`, installed on the prototype. */
+const WALKER_FUNCTIONS: Readonly<Record<string, SyntheticFunction>> = {
+  conditionWalkerTrue: {
+    semantics: "returns true",
+    fn: () => true,
+  },
+  conditionWalkerFalse: {
+    semantics: "returns false",
+    fn: () => false,
+  },
+  configurationWalkerCount: {
+    semantics:
+      'setParameter("walker_count", (getParameter("walker_count") || 0) + 1)',
+    fn: function (this: unknown): void {
+      const count = callOn(this, "getParameter", "walker_count");
+      callOn(
+        this,
+        "setParameter",
+        "walker_count",
+        (typeof count === "number" ? count : 0) + 1,
+      );
+    },
+  },
+  behaviourWalkerIdle: {
+    semantics: "ship.performIdle()",
+    fn: function (this: unknown): void {
+      performOnShip(this, "performIdle");
+    },
+  },
+  behaviourWalkerWrong: {
+    semantics: "ship.performTumble() (a walk that reaches it is wrong)",
+    fn: function (this: unknown): void {
+      performOnShip(this, "performTumble");
+    },
+  },
+};
+
+const fn = (name: string): AiValue => ({ fn: name });
+const entry = (fields: Record<string, AiValue>): AiValue => ({ o: fields });
+
+/**
+ * Every field `_reconsiderList` reads (`oolite-priorityai.js:84-195`):
+ * `preconfiguration`, `notcondition` (both outcomes), `condition`, an absent
+ * condition, `configuration`, `behaviour` with `reconsider`, `truebranch` and
+ * `falsebranch`, and nested lists that return nothing. The walk ends at
+ * `[2, "t", 1]`.
+ */
+const WALKER_LIST: AiValue = [
+  entry({
+    label: "falsebranch that returns nothing",
+    preconfiguration: fn("configurationWalkerCount"),
+    condition: fn("conditionWalkerFalse"),
+    falsebranch: [
+      entry({
+        notcondition: fn("conditionWalkerTrue"),
+        behaviour: fn("behaviourWalkerWrong"),
+      }),
+      entry({
+        condition: fn("conditionWalkerTrue"),
+        truebranch: [
+          entry({
+            condition: fn("conditionWalkerFalse"),
+            behaviour: fn("behaviourWalkerWrong"),
+          }),
+        ],
+      }),
+    ],
+  }),
+  entry({
+    notcondition: fn("conditionWalkerTrue"),
+    truebranch: [entry({ behaviour: fn("behaviourWalkerWrong") })],
+  }),
+  entry({
+    notcondition: fn("conditionWalkerFalse"),
+    configuration: fn("configurationWalkerCount"),
+    truebranch: [
+      entry({
+        condition: fn("conditionWalkerFalse"),
+        behaviour: fn("behaviourWalkerWrong"),
+      }),
+      entry({
+        configuration: fn("configurationWalkerCount"),
+        behaviour: fn("behaviourWalkerIdle"),
+        reconsider: 7,
+      }),
+    ],
+  }),
+  entry({ behaviour: fn("behaviourWalkerWrong") }),
+];
+
 // --- the scenarios ----------------------------------------------------------
+
+/** Accuracy bands -5..10 (`reconsiderNow`, `:459-468`). */
+const BANDS: readonly number[] = Array.from({ length: 16 }, (_, i) => i - 5);
 
 export const AI_SCENARIOS: readonly AiScenario[] = [
   scenario({
@@ -276,6 +394,102 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
       "A plain trader near a GalCop main station, no threats, its cargo profitable here: it starts, picks the main station on its first wake (templateReturnToBase falsebranch, behaviourReconsider), then takes the docking entry and calls requestDockingInstructions (the far-away pre-queue APPROACH answer, DockEntity.m:268-272).",
     ticks: { first: 0, last: 180 },
     facts: world([trader(1)]),
+  }),
+  scenario({
+    id: "core/first-wake",
+    role: "trader",
+    description:
+      "A lone trader's start: the constructor's playerRoleAssessment draw (:1200), the setPriorities first-wake draw (:578, 0.5 s), and the first wake strictly after it (tick 61).",
+    ticks: { first: 0, last: 72 },
+    facts: world([trader(1)]),
+  }),
+  scenario({
+    id: "core/reconsider-bands",
+    role: "trader",
+    description:
+      "One trader per accuracy band from -5 to 10. Each first wake ends in behaviourReconsider, whose reconsiderNow (:459-468) writes clock + 0.1 + (10 - accuracy) / 10 into a cleared wake time; the second wake records each band's float64 wake time.",
+    ticks: { first: 0, last: 300 },
+    facts: world(
+      BANDS.map((accuracy, i) => {
+        const angle = (i * Math.PI) / 8;
+        return trader(i + 1, {
+          accuracy,
+          position: [
+            Math.round(2000 * Math.cos(angle)),
+            Math.round(2000 * Math.sin(angle)),
+            -25400,
+          ],
+        });
+      }),
+    ),
+  }),
+  scenario({
+    id: "core/earlier-wake",
+    role: "trader",
+    description:
+      "Two traders, each with two reconsiderIn requests in one tick (tick 12) on top of the 0.5 s first wake: ship 1 asks for a later wake (ignored) then an earlier one (taken), ship 2 an earlier one (taken) then a later one (ignored); a cleared wake time (0) takes any request.",
+    ticks: { first: 0, last: 240 },
+    facts: world([trader(1), trader(2, { position: [0, 2000, -25400] })]),
+    injections: [
+      { tick: 12, ship: 1, op: { kind: "reconsiderIn", delta: 1 } },
+      { tick: 12, ship: 1, op: { kind: "reconsiderIn", delta: 0.125 } },
+      { tick: 12, ship: 2, op: { kind: "reconsiderIn", delta: 0.25 } },
+      { tick: 12, ship: 2, op: { kind: "reconsiderIn", delta: 0.5 } },
+    ],
+  }),
+  scenario({
+    id: "core/ltcache-expiry",
+    role: "trader",
+    description:
+      "A docking trader run past 60 game seconds: the constructor sets __ltcachestart to 60, and the first reconsideration after the clock passes it clears __ltcache (:205-209) and restarts it at clock + 60.",
+    ticks: { first: 0, last: 7500 },
+    facts: world([trader(1)]),
+  }),
+  scenario({
+    id: "core/stale-cache-handler",
+    role: "trader",
+    description:
+      "Between two reconsiderations the trader moves 3 km and a helpRequestReceived arrives; the handler's this.distance() (:786-790) reads the position cached at the last reconsideration, so the enemy 24 km from there (27 km from the new position) counts as in range: reconsiderNow, not a flight towards it (:5093-5107).",
+    ticks: { first: 0, last: 180 },
+    facts: world([
+      trader(1),
+      bystander(2, {
+        primaryRole: "pirate",
+        name: "Krait",
+        position: [0, -24000, -25400],
+        bounty: 40,
+      }),
+      bystander(3, {
+        primaryRole: "trader",
+        name: "Python",
+        position: [0, -500, -25400],
+      }),
+    ]),
+    changes: [{ tick: 70, ship: 1, position: [0, 3000, -25400] }],
+    injections: [
+      {
+        tick: 70,
+        ship: 1,
+        op: {
+          kind: "event",
+          name: "helpRequestReceived",
+          args: [{ ref: "#3" }, { ref: "#2" }],
+        },
+      },
+    ],
+  }),
+  scenario({
+    id: "core/walker",
+    role: "trader",
+    description:
+      "A synthetic priority list installed through the controller's setPriorities right after the trader's start (its 0.75 s wake loses to the trader's own 0.5 s), walked on the first wake: every entry field of _reconsiderList (:84-195), ending at [2, t, 1] with reconsider 7.",
+    ticks: { first: 0, last: 960 },
+    facts: world([trader(1)]),
+    draws: [{ ship: 1, values: [0.25, 0.5, 0.75] }],
+    injections: [
+      { tick: 0, ship: 1, op: { kind: "setPriorities", list: WALKER_LIST } },
+    ],
+    synthetic: WALKER_FUNCTIONS,
   }),
 ];
 
