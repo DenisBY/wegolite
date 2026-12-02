@@ -27,6 +27,7 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { LASER_KEYS, NO_LASER } from "../../../src/sim/combat/mounts.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
 import { DT } from "../../../src/sim/step.js";
@@ -86,11 +87,13 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   cargoSpace: true,
   systems: true,
   shipInRoleCategory: true,
+  roleInCategory: true,
   safeCourse: true,
   courseHazard: true,
   hasHostileTarget: true,
   alertCondition: true,
   playerScore: true,
+  threatAssessment: true,
   isFleeing: true,
   defenseTargets: true,
   maxEscorts: true,
@@ -123,6 +126,7 @@ const SHIP_MEMBERS: Record<keyof ShipView, true> = {
   accuracy: true,
   escortSlot: true,
   ownerId: true,
+  maxSpeed: true,
 };
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -310,6 +314,8 @@ describe("isValid, body and ship across id classes", () => {
       accuracy: ACCURACY_UNRESOLVED,
       escortSlot: 0,
       ownerId: NO_ENTITY,
+      // Oolite's default `max_flight_speed` (`ShipEntity.m:263-270`): no flight facts.
+      maxSpeed: 160,
     });
     for (const id of [1, 2, 3, 4, 5, PLAYER_ID]) {
       expect(view.ship(id)).toBeUndefined();
@@ -1618,6 +1624,114 @@ describe("sharedParam within one tick (D-23, both id orders)", () => {
   });
 });
 
+describe("WorldView.roleInCategory (Ship.roleIsInCategory, plan 23-38)", () => {
+  it("should be true for a role its category lists", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const listed = view.roleInCategory("trader", "oolite-trader");
+
+    // Assert
+    expect(listed).toBe(true);
+  });
+
+  it("should be false for a role outside the category", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const outside = view.roleInCategory("pirate", "oolite-trader");
+
+    // Assert
+    expect(outside).toBe(false);
+  });
+
+  it("should be false for a category the facts do not list", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const unknown = view.roleInCategory("trader", "oolite-bounty-hunter");
+
+    // Assert
+    expect(unknown).toBe(false);
+  });
+
+  it("should be false for the empty role the AI passes for an undefined player role", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const empty = view.roleInCategory("", "oolite-trader");
+
+    // Assert
+    expect(empty).toBe(false);
+  });
+
+  it("should be false without the system facts", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    // Act
+    const without = view.roleInCategory("trader", "oolite-trader");
+
+    // Assert
+    expect(without).toBe(false);
+  });
+
+  it("should agree with shipInRoleCategory for a spawned trader", () => {
+    // Arrange
+    const world = createWorld(1);
+    const trader = spawnOk(world, { role: "trader" });
+    const view = factsView(world);
+
+    // Act
+    const answers = ["oolite-trader", "oolite-pirate", "oolite-unknown"].map(
+      (category) => [
+        view.shipInRoleCategory(trader.id, category),
+        view.roleInCategory("trader", category),
+      ],
+    );
+
+    // Assert
+    expect(answers).toEqual([
+      [true, true],
+      [false, false],
+      [false, false],
+    ]);
+  });
+});
+
+describe("WorldView.threatAssessment of the main station and the buoys (pinned divergence)", () => {
+  // Oolite assesses a station or a buoy from its shipdata (a Coriolis full
+  // assessment is about 24.6 plus its drawn accuracy over 5); Wegolite answers
+  // 0 until the station AI of Phase 25 brings station hull facts. Todo
+  // `2026-12-02-station-threat-assessment.md`; plan 23-25 adds the FIDELITY
+  // row. This test fails, as a tripwire, once a station or a buoy is assessed.
+  it("should answer 0, full and quick, for the main station and both buoys", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const answers = [
+      MAIN_STATION_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+    ].map((id) => [
+      view.threatAssessment(id, true),
+      view.threatAssessment(id, false),
+    ]);
+
+    // Assert
+    expect(answers).toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+});
+
 describe("the plan 23-34 members over arbitrary worlds", () => {
   it("should always answer a documented value for every id and never throw", () => {
     fc.assert(
@@ -1702,6 +1816,65 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
   });
 });
 
+describe("the plan 23-38 members over arbitrary worlds", () => {
+  it("should always answer a finite threat of at least 0.1 for a live ship and the player with facts, and 0 otherwise", () => {
+    fc.assert(
+      fc.property(
+        rosterArb(),
+        fc.array(hullModArb()),
+        threatFactsArb(),
+        (roster, mods, facts) => {
+          // Arrange
+          const world = rosterWorld(roster);
+          world.store.live.forEach((entity, i) => {
+            const mod = mods[i];
+            if (mod === undefined) return;
+            entity.steer.accuracy = mod.accuracy;
+            entity.maxEnergy = mod.maxEnergy;
+            entity.weaponTypes.fore = mod.fore;
+            entity.weaponTypes.aft = mod.aft;
+            entity.injector = mod.injector ? { accumulator: 1 } : null;
+            entity.scanClass = mod.scanClass;
+          });
+          const view = createWorldView(
+            world,
+            inFlight(),
+            layout,
+            0,
+            undefined,
+            facts,
+          );
+
+          // Act / Assert
+          for (const id of probeIds(world)) {
+            const assessed =
+              world.store.get(id) !== undefined ||
+              (id === PLAYER_ID && facts.playerThreat !== undefined);
+            for (const full of [true, false]) {
+              const threat = view.threatAssessment(id, full);
+              if (assessed) {
+                expect(Number.isFinite(threat) && threat >= 0.1).toBe(true);
+              } else {
+                expect(threat).toBe(0);
+              }
+            }
+            const maxSpeed = view.ship(id)?.maxSpeed ?? 0;
+            expect(Number.isFinite(maxSpeed) && maxSpeed >= 0).toBe(true);
+          }
+          for (const role of ["", "trader", "pirate", "player-unknown"]) {
+            for (const category of ["oolite-trader", "oolite-pirate", "x"]) {
+              expect(typeof view.roleInCategory(role, category)).toBe(
+                "boolean",
+              );
+            }
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
 // Helpers for the plan 23-34 properties
 
 /** How one ship of an arbitrary roster is built; ids are indices into the roster. */
@@ -1751,6 +1924,64 @@ function factsArb(): fc.Arbitrary<NpcStepFacts> {
       playerAlert: fc.integer({ min: 0, max: 3 }),
       playerScore: fc.nat(),
       playerIdentTarget: fc.integer({ min: 100, max: 110 }),
+    },
+    { requiredKeys: [] },
+  );
+}
+
+/** A per-ship change of the hull inputs the threat assessment reads (plan 23-38). */
+function hullModArb() {
+  const override = fc.constantFrom(null, NO_LASER, ...LASER_KEYS, "EQ_BOGUS");
+  return fc.record({
+    accuracy: fc.oneof(
+      fc.constant(ACCURACY_UNRESOLVED),
+      fc.double({ min: -5, max: 10, noNaN: true }),
+    ),
+    maxEnergy: fc.double({ min: 0, max: 1e6, noNaN: true }),
+    fore: override,
+    aft: override,
+    injector: fc.boolean(),
+    scanClass: fc.constantFrom(
+      "CLASS_NEUTRAL" as const,
+      "CLASS_THARGOID" as const,
+      "CLASS_POLICE" as const,
+    ),
+  });
+}
+
+/** The facts the threat assessment reads: the kind facts, a flight table, the player's hull and score. */
+function threatFactsArb(): fc.Arbitrary<NpcStepFacts> {
+  const mount = fc.constantFrom(NO_LASER, ...LASER_KEYS);
+  return fc.record(
+    {
+      system: fc.constant(rowSystemFacts()),
+      flight: fc
+        .double({ min: 0, max: 1e6, noNaN: true })
+        .map((maxFlightSpeed) => [
+          {
+            specKey: "test-ship",
+            maxFlightSpeed,
+            maxFlightRoll: 1,
+            maxFlightPitch: 1,
+            thrust: 10,
+            mass: 0,
+            forwardWeapon: NO_LASER,
+          },
+        ]),
+      playerScore: fc.nat(),
+      playerThreat: fc.record({
+        maxFlightSpeed: fc.double({ min: 0, max: 1e6, noNaN: true }),
+        maxEnergy: fc.double({ min: 0, max: 1e6, noNaN: true }),
+        missileCapacity: fc.nat({ max: 32 }),
+        weapons: fc.record({
+          fore: mount,
+          aft: mount,
+          port: mount,
+          starboard: mount,
+        }),
+        hasEcm: fc.boolean(),
+        hasFuelInjection: fc.boolean(),
+      }),
     },
     { requiredKeys: [] },
   );

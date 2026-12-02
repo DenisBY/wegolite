@@ -291,6 +291,34 @@ export function aiShipKindsFrom(
 }
 
 /**
+ * The player's hull facts of Oolite's `ShipThreatAssessment`
+ * (`OOJSShip.m:3797-3916`, `../world/threat.ts`; plan 23-38), which live in the
+ * player's flight config, fit and equipment, outside the world.
+ * `npcStepFactsFor` in `../sim.ts` builds them each stepped tick.
+ */
+export interface PlayerThreatFacts {
+  /**
+   * The Cobra's `maxFlightSpeed`: `FlightConfig.maxSpeed`, the cobra3-player
+   * record's `max_flight_speed` (350 m/s).
+   */
+  readonly maxFlightSpeed: number;
+  /** The Cobra's `maxEnergy`: `COBRA_MAX_ENERGY` (256). */
+  readonly maxEnergy: number;
+  /** The Cobra's `missileCapacity`: its four pylons, `MAX_MISSILES`. */
+  readonly missileCapacity: number;
+  /**
+   * The laser fitted on each facing, `StepOptions.combat.mounts`; every
+   * facing empty when the step has no combat options. The Cobra mounts all
+   * four facings (cobra3-player `weapon_facings` 15).
+   */
+  readonly weapons: LaserMounts;
+  /** The player owns `EQ_ECM` (`StepOptions.equipment`; Oolite's `hasECM`). */
+  readonly hasEcm: boolean;
+  /** The player owns `EQ_FUEL_INJECTION` (Oolite's `hasFuelInjection`). */
+  readonly hasFuelInjection: boolean;
+}
+
+/**
  * The read-only facts the world step hands to the steering (AI-01, plan 14-11).
  * Both lists come from the compiled NPC records through `StepOptions`
  * (`npcFlight`, `hyperspace.shipMasses`), never from a command. The player's
@@ -306,7 +334,8 @@ export function aiShipKindsFrom(
  *
  * Plan 23-34 adds the player's alert condition (`playerAlert`) and kill tally
  * (`playerScore`), which live in the player's flight and combat state, outside
- * the world.
+ * the world. Plan 23-38 adds the player's hull facts of the threat
+ * assessment (`playerThreat`).
  */
 export interface NpcStepFacts {
   /** One row per ship kind, from `flightTableFrom`. */
@@ -332,6 +361,12 @@ export interface NpcStepFacts {
    * when there is no combat state or the tally is 0.
    */
   readonly playerScore?: number;
+  /**
+   * The player's hull facts of `WorldView.threatAssessment(PLAYER_ID, full)`
+   * (plan 23-38). Absent when the step has no combat state or no flight
+   * config; the player then answers 0.
+   */
+  readonly playerThreat?: PlayerThreatFacts;
 }
 
 /**

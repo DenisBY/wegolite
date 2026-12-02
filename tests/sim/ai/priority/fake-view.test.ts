@@ -6,6 +6,10 @@
  * the fixture's facts (the recorder's own values), so a later replay reads
  * them as the oracle saw them. Expected values are the fixtures' recorded
  * facts.
+ *
+ * Plan 23-38 adds `threatAssessment` (the recorded engine answers, checked
+ * against the recorded call entries), `ShipView.maxSpeed`, the role-category
+ * lookups and the scanner's unpowered skip (`ShipEntity.m:8486-8526`).
  */
 
 import { describe, expect, it } from "vitest";
@@ -16,7 +20,12 @@ import {
 } from "../../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../../src/sim/ai/priority.js";
 import type { AiComponent } from "../../../../src/sim/ai/types.js";
-import { fakeView, loadAiFixture } from "./replay.js";
+import {
+  FAKE_PLANET_ID,
+  FAKE_PLAYER_ID,
+  fakeView,
+  loadAiFixture,
+} from "./replay.js";
 
 describe("fakeView over escort/mother-attacked", () => {
   const fixture = loadAiFixture("escort/mother-attacked");
@@ -90,6 +99,106 @@ describe("fakeView over group/shared-player-role", () => {
 
     // Act / Assert
     expect(view.sharedParam(1, "crp")).toBeUndefined();
+  });
+});
+
+describe("fakeView.threatAssessment", () => {
+  it("should answer the trader's and the pirate's recorded full assessments at tick 1446", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("trader/losing-flees"), 1446);
+
+    // Act
+    const answers = [
+      view.threatAssessment(1, true),
+      view.threatAssessment(2, true),
+    ];
+
+    // Assert: the call entries of tick 1446 returned 4.1 and 3.3
+    expect(answers).toEqual([4.1, 3.3]);
+  });
+
+  it("should answer the player's recorded quick assessment through the player's ship", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("core/player-threat"), 61);
+
+    // Act
+    const quick = view.threatAssessment(FAKE_PLAYER_ID, false);
+
+    // Assert: the call entry of tick 61 returned 2.6
+    expect(quick).toBe(2.6);
+  });
+
+  it("should throw, naming the fixture and the id, for a ship with no recorded answer", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("escort/scan-ignores-pod"), 0);
+
+    // Act
+    const read = () => view.threatAssessment(2, true);
+
+    // Assert
+    expect(read).toThrow(/escort\/scan-ignores-pod.*\b2\b/);
+  });
+
+  it("should throw for a station, which records no answer", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("escort/scan-ignores-pod"), 0);
+
+    // Act
+    const read = () => view.threatAssessment(100, false);
+
+    // Assert
+    expect(read).toThrow(/escort\/scan-ignores-pod.*\b100\b/);
+  });
+
+  it("should answer 0 for the planet and for an id the facts do not hold", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("escort/scan-ignores-pod"), 0);
+
+    // Act
+    const answers = [
+      view.threatAssessment(FAKE_PLANET_ID, true),
+      view.threatAssessment(99, false),
+    ];
+
+    // Assert
+    expect(answers).toEqual([0, 0]);
+  });
+});
+
+describe("fakeView over escort/scan-ignores-pod", () => {
+  const fixture = loadAiFixture("escort/scan-ignores-pod");
+  const view = fakeView(fixture, 0);
+
+  it("should give a ship's view the facts' top speed", () => {
+    // Act / Assert
+    expect(view.ship(1)?.maxSpeed).toBe(370);
+  });
+
+  it("should read the role categories of the facts", () => {
+    // Act
+    const answers = [
+      view.roleInCategory("pirate", "oolite-pirate"),
+      view.roleInCategory("trader", "oolite-pirate"),
+      view.roleInCategory("pirate", "oolite-bounty-hunter"),
+      view.shipInRoleCategory(1, "oolite-escort"),
+      view.shipInRoleCategory(1, "oolite-pirate"),
+      view.shipInRoleCategory(1, "oolite-bounty-hunter"),
+    ];
+
+    // Assert
+    expect(answers).toEqual([true, false, false, true, false, false]);
+  });
+
+  it("should leave the cargo pod out of the scanner when unpowered bodies are ignored", () => {
+    // Act
+    const all = view.scanner(1, false);
+    const powered = view.scanner(1, true);
+
+    // Assert: the call entry of tick 61 returned [#3]
+    expect(all).toContain(2);
+    expect(powered).not.toContain(2);
+    expect(all).toEqual([2, 3]);
+    expect(powered).toEqual([3]);
   });
 });
 
