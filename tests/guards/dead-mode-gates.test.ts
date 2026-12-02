@@ -103,6 +103,10 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/sim/hyperspace/arrival.ts": 0,
   "src/sim/npc/proximity.ts": 1,
   "src/sim/sim.ts": 0,
+  // The scanner (plan 23-04) leaves the player out when "docked" or "dead"
+  // (Oolite's `isValidTarget` refuses STATUS_DOCKED and STATUS_DEAD), so
+  // "launching" and "inFlight" are scanned; reviewed 2026-12-02.
+  "src/sim/world/view-impl.ts": 0,
   "src/ui/station-nav.ts": 1,
   "src/ui/station-tabs.ts": 1,
 });

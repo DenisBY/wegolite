@@ -360,6 +360,20 @@ export function createSyntheticView(
     sun: () => kindId("sun"),
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
     groupLeader: () => NO_ENTITY,
+    scanner: () => [],
+    playerIdentTarget: () => NO_ENTITY,
+    systemInfo: () => undefined,
+    systemsInRange: () => [],
+    distanceToSystem: () => -1,
+    routeTo: () => [],
+    stationAllegiance: () => undefined,
+    equipment: () => false,
+    fuel: () => 0,
+    cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
+    systems: () => ({ home: -1, destination: -1 }),
+    shipInRoleCategory: () => false,
+    safeCourse: () => undefined,
+    courseHazard: () => NO_ENTITY,
   };
 }
 

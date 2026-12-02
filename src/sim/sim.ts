@@ -32,6 +32,7 @@ import type { FlightState } from "./flight/state.js";
 import { stepFlight } from "./flight/step.js";
 import type { StepOptions } from "./flight/step.js";
 import type { NpcStepFacts } from "./npc/stats.js";
+import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
 import { createShipField } from "./world/ship-field.js";
 import { stepWorld } from "./world/step.js";
@@ -133,20 +134,13 @@ export function stepSim(
   }
 
   let worldStepped = false;
+  let facts: NpcStepFacts | undefined;
   if (
     world !== undefined &&
     (player.mode === "launching" || player.mode === "inFlight") &&
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
-    // The steering facts: absent keys are omitted (exactOptionalPropertyTypes).
-    // The player's collision radius is the compiled constant, so no hull table
-    // is read here.
-    const flight = options?.npcFlight;
-    const masses = options?.hyperspace?.shipMasses;
-    const facts: NpcStepFacts = {
-      ...(flight === undefined ? {} : { flight }),
-      ...(masses === undefined ? {} : { masses }),
-    };
+    facts = npcStepFactsFor(options, combat);
     events.push(...stepWorld(world, player, layout, dt, AI_REGISTRY, facts));
     worldStepped = true;
   }
@@ -164,7 +158,41 @@ export function stepSim(
       undefined,
       undefined,
       stationScrapes,
+      facts,
     ),
   );
   return events;
+}
+
+/**
+ * The facts `stepSim` hands to the world step and to the tick's immediate AI
+ * drain, built once per stepped tick. Absent keys are omitted
+ * (exactOptionalPropertyTypes), so a caller that supplies none of them builds
+ * `{}` and every world steps as before.
+ *
+ * - `flight`, `masses`: the steering facts (`StepOptions.npcFlight`,
+ *   `hyperspace.shipMasses`). The player's collision radius is the compiled
+ *   constant, so no hull table is read here.
+ * - `system`: `StepOptions.aiSystem` (Phase 23, plan 23-04; the app fills it in
+ *   plan 23-24).
+ * - `playerIdentTarget`: the player's locked ident target
+ *   (`PlayerCombatState.identTarget` as `stepPlayerCombat` left it this tick),
+ *   omitted when none is locked (`NO_ENTITY`) or when there is no combat state.
+ *   Oolite's ident lock makes the locked ship the player's primary target
+ *   (`PlayerEntity.m:3739-3746`), which the NPC AI reads.
+ */
+export function npcStepFactsFor(
+  options: StepOptions | undefined,
+  combat: PlayerCombatState | undefined,
+): NpcStepFacts {
+  const flight = options?.npcFlight;
+  const masses = options?.hyperspace?.shipMasses;
+  const system = options?.aiSystem;
+  const identTarget = combat?.identTarget ?? NO_ENTITY;
+  return {
+    ...(flight === undefined ? {} : { flight }),
+    ...(masses === undefined ? {} : { masses }),
+    ...(system === undefined ? {} : { system }),
+    ...(identTarget === NO_ENTITY ? {} : { playerIdentTarget: identTarget }),
+  };
 }

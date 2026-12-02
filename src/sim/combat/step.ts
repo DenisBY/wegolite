@@ -56,6 +56,7 @@ import {
   npcOnTarget,
 } from "../npc/fire.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
+import type { NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
@@ -298,6 +299,7 @@ function drainFireQueue(
   player: FlightState,
   layout: SystemLayout,
   options: StepOptions | undefined,
+  npc: NpcStepFacts | undefined,
 ): ShotRequest[] {
   const queued = [...world.fireQueue].sort(compareFireRequests);
   world.fireQueue.length = 0;
@@ -322,6 +324,8 @@ function drainFireQueue(
       player,
       layout,
       PLAYER_COLLISION_RADIUS_M,
+      undefined,
+      npc,
     ));
     const stream = createRngState(shooter.rng.combat);
     const result = npcFireGate(
@@ -591,12 +595,13 @@ function resolveShotHits(
   options: StepOptions | undefined,
   dt: number,
   layout: SystemLayout,
+  npc: NpcStepFacts | undefined,
 ): { events: SimEvent[]; records: HitRecord[] } {
   const events: SimEvent[] = [];
   const npcShots =
     world === undefined
       ? []
-      : drainFireQueue(world, worldStepped, player, layout, options);
+      : drainFireQueue(world, worldStepped, player, layout, options, npc);
   if (world !== undefined && worldStepped) {
     rechargeShips(world, dt);
     rechargeStatics(world, dt);
@@ -891,6 +896,11 @@ function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * applied laser record, in ledger order, the lethal one included; Phase 21,
  * pitfall C6). No production caller passes one yet; it changes no event, order
  * or state.
+ *
+ * `npc` is the tick's `NpcStepFacts` as `stepSim` built them for the world step
+ * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view and the
+ * immediate drain's view read the same system facts and ident lock as the
+ * thinks. Absent, both views answer the facts' documented empty values.
  */
 export function resolveShots(
   world: World | undefined,
@@ -904,6 +914,7 @@ export function resolveShots(
   registry: AiRegistry = AI_REGISTRY,
   reactions?: HitReaction[],
   stationScrapes: readonly HitRecord[] = [],
+  npc?: NpcStepFacts,
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -917,6 +928,7 @@ export function resolveShots(
     options,
     dt,
     layout,
+    npc,
   );
   if (
     world !== undefined &&
@@ -988,7 +1000,7 @@ export function resolveShots(
     killPlayer(player, combat, outcome.playerDeath, events);
   }
   if (world !== undefined && worldStepped) {
-    drainAiEventsNow(world, player, layout, player.tick, events, registry);
+    drainAiEventsNow(world, player, layout, player.tick, events, registry, npc);
     for (const id of commitWorld(world))
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)
