@@ -518,17 +518,17 @@ Plans:
 **Pitfalls to address**: C3 (closure state does not fit `params`), C4 (draw order and short-circuit order), C5 (strict-greater timing), C10 (silent idle fallbacks), C11 (removal paths), M1 (groups, leaders and escorts), M2 (scan order and the 32-ship cap), M3 (comms change behaviour), M4 (the player's role, static by D8), M5 (per-tick cost with tens of ships), M9 (the HUD message FIFO), M10 (behaviour that never ends)
 **Decisions to settle**: the stand-in's approach and retire distances and where station launches and planet departures place ships; the `shipTargetLost` narrowing; which requested behaviours are recorded cuts. Before the phase pins its goldens: the pod and plate lifetime rule (D-05: pods and plates still never expire) and whether `MAX_ENTITIES` widens (the census peak is 134 of 152; the measurement and the conditional 512 moved to Phase 23.1 with D-05); whether the NPC scoop state and the player's "marked for fines" flag need fields (the snapshot stays v5 unless the owner approves an amendment; the save bump is Phase 24's)
 **Todos**: `2026-11-18-narrow-kill-time-ship-target-lost.md` (tripwire `on-event-handlers`); `2026-11-25-missiles-and-ecm.md` (the guard named in CBT-19); `2026-11-17-skip-shiphit-for-a-doomed-target.md` and `2026-11-19-player-ident-lock-in-target-targets-self.md` (both `resolves_phase: 23`); `2026-11-20-hud-message-word-wrap-like-oolite.md` (folded in by the owner 2026-11-28: the pirate demand, `descriptions.plist:653`, is longer than the 60-character clamp, and the tripwire `hud-message-length` fires on it; also the real ship name in the jump-blocked line); `2026-11-20-divergence-e147-blast-launching-player.md` and `2026-11-20-divergence-e150-burnt-out-wreck-blast.md` (the explosion-near-station decisions of the implied work, port-or-keep with the owner); `2026-11-19-guard-scanner-hardening.md` (first plan, before the phase's new tripwires lean on `tests/guards/source-scan.ts`; WR-05 closes in Phase 23.1 with the commit that retires `fire-decision-source`); the wreck-lifetime measurement of `2026-11-14-measure-oolite-reference-in-docker.md` (first plan, with the pod and plate lifetime rule, so a change to the wreck burn-down, FIDELITY E-80, lands before the phase pins its fight goldens; the explosion-look captures stay in Phase 26)
-**Plans:** 36 plans in 14 waves (Phase 23 as split by D-19; revised after the round-1 and round-2 plan reviews and the D-21 to D-24 amendments; Phase 23.1 is planned by its own `/gsd-plan-phase` run)
+**Plans:** 7/36 plans executed in 14 waves (Phase 23 as split by D-19; revised after the round-1 and round-2 plan reviews and the D-21 to D-24 amendments; Phase 23.1 is planned by its own `/gsd-plan-phase` run)
 
 Plans:
 **Wave 1**
-- [ ] 23-01-PLAN.md — Wave 1: Phase 23.1 inserted and Phase 23 narrowed (D-19), "at the witchpoint" dropped (D-02), plumes removed (D-11), criterion 5 reworded to name every allowed re-pin (two intended, three conditional), the split and D-13 recorded; the guard scanner on the TypeScript scanner (WR-03)
-- [ ] 23-02-PLAN.md — Wave 1: wreck lifetime measured in real Oolite (E-80) and the slow-bump jam on both sides; pods and plates still never expire (D-05)
-- [ ] 23-03-PLAN.md — Wave 1: the AI trace recorder (seven pinned files, many ships, `aiStarted` per ship, per-ship draws by site, engine draws and return values, the script-side target clear, `tick / 120`, strict wake) and the core and first trader traces
-- [ ] 23-04-PLAN.md — Wave 1: the scanner (Oolite's walk, 32 cap, unpowered variant), the system, route, equipment and cargo facts, the ident lock through `NpcStepFacts`, the D-23 key set
-- [ ] 23-05-PLAN.md — Wave 1: the kill-time notification in Oolite's order (D-13: the killer's `shipTargetLost` then `shipTargetDestroyed`, and its own target-less loss next update while it still tracks) with Phase 15 criterion 1 edited; the priority AI's `onEvent` under the raised tripwire
-- [ ] 23-27-PLAN.md — Wave 1: NPC fuel injection, the flight model fixtures first: `canBurn`, `maxAvailableSpeed`, the clamp and burn in `applyThrust`, `increase_flight_speed`'s factor (CBT-20, D-19)
-- [ ] 23-36-PLAN.md — Wave 1: the strict-greater wake tick `wakeTickAfter`, proven against brute force and through one real wake (split from 23-08 in the round-2 review)
+- [x] 23-01-PLAN.md — Wave 1: Phase 23.1 inserted and Phase 23 narrowed (D-19), "at the witchpoint" dropped (D-02), plumes removed (D-11), criterion 5 reworded to name every allowed re-pin (two intended, three conditional), the split and D-13 recorded; the guard scanner on the TypeScript scanner (WR-03)
+- [x] 23-02-PLAN.md — Wave 1: wreck lifetime measured in real Oolite (E-80) and the slow-bump jam on both sides; pods and plates still never expire (D-05)
+- [x] 23-03-PLAN.md — Wave 1: the AI trace recorder (seven pinned files, many ships, `aiStarted` per ship, per-ship draws by site, engine draws and return values, the script-side target clear, `tick / 120`, strict wake) and the core and first trader traces
+- [x] 23-04-PLAN.md — Wave 1: the scanner (Oolite's walk, 32 cap, unpowered variant), the system, route, equipment and cargo facts, the ident lock through `NpcStepFacts`, the D-23 key set
+- [x] 23-05-PLAN.md — Wave 1: the kill-time notification in Oolite's order (D-13: the killer's `shipTargetLost` then `shipTargetDestroyed`, and its own target-less loss next update while it still tracks) with Phase 15 criterion 1 edited; the priority AI's `onEvent` under the raised tripwire
+- [x] 23-27-PLAN.md — Wave 1: NPC fuel injection, the flight model fixtures first: `canBurn`, `maxAvailableSpeed`, the clamp and burn in `applyThrust`, `increase_flight_speed`'s factor (CBT-20, D-19)
+- [x] 23-36-PLAN.md — Wave 1: the strict-greater wake tick `wakeTickAfter`, proven against brute force and through one real wake (split from 23-08 in the round-2 review)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 23-07-PLAN.md — Wave 2: trader, courier, smuggler, escort and group traces, with the startup pair, the D-15 plain-trader boundary, and the D-16, D-21 and D-22 fixtures
@@ -746,7 +746,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22. Initial Population | v2.4 | 16/16 | Complete    | 2026-11-26 |
 | 22.1 Per-system main stations | v2.4 | 13/13 | Complete    | 2026-11-27 |
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
-| 23. Priority AI, Traders and Pirates | v2.4 | 0/30 | Planned | - |
+| 23. Priority AI, Traders and Pirates | v2.4 | 7/36 | In Progress | - |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 0/TBD | Not started | - |
 | 24. Loot, Scooping and Jettison | v2.4 | 0/TBD | Not started | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
