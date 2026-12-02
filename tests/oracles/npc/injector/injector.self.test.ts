@@ -25,6 +25,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   GRID_MAX_FLIGHT_SPEED,
+  branchesOf,
   deriveThrustFixture,
   serializeThrustFixture,
 } from "./derive.js";
@@ -68,6 +69,13 @@ describe("thrust.json", () => {
         entry.input.maxFlightSpeed * 7,
       );
     }
+  });
+
+  it("should cover ramps with the afterburner factor (ShipEntity.m:7408-7409)", () => {
+    const ramps = fixture.cases.filter(
+      (entry) => branchesOf(entry.input).afterburnerFactor,
+    );
+    expect(ramps.length).toBeGreaterThan(0);
   });
 
   it("should cover a burn, an accumulator wrap and the last unit of fuel", () => {
@@ -153,6 +161,45 @@ describe("hand anchors (ShipEntity.m:5808-5854)", () => {
     const entry = byId("thrust-fuel70-at-hold-dt120-a0");
     expect(entry.expected.fuel).toBe(70);
     expect(entry.expected.accumulator).toBe(0);
+  });
+
+  it("should ramp a ship that can burn by 7 x dt_thrust toward a 7x desired speed", () => {
+    // Arrange: 175 < 2450, desired 2450 > 350 and fuel 70 > 0 (7408-7409)
+    const entry = byId("thrust-fuel70-below-d7x-dt120-a1");
+
+    // Assert: 7411-7412 adds delta x 7; 175 is not above 350, so no burn
+    expect(entry.expected.flightSpeed).toBeCloseTo(
+      max * 0.5 + dtThrust(1 / 120) * 7,
+      9,
+    );
+    expect(entry.expected.accumulator).toBe(1);
+    expect(entry.expected.fuel).toBe(70);
+  });
+
+  it("should ramp and burn together above maxFlightSpeed", () => {
+    // Arrange: 1050 > 350 and desired 2450 >= 1050 (5812), factor 7 (7409)
+    const entry = byId("thrust-fuel70-above-d7x-dt120-a1");
+
+    // Assert
+    expect(entry.expected.flightSpeed).toBeCloseTo(
+      max * 3 + dtThrust(1 / 120) * 7,
+      9,
+    );
+    expect(entry.expected.accumulator).toBe(Math.fround(1 - (1 / 120) * 0.25));
+  });
+
+  it("should ramp a ship without injectors by dt_thrust up to maxFlightSpeed", () => {
+    // Arrange: canBurn is NO, so 7x is clamped to 350 and the factor is 1
+    const plain = byId("thrust-plain-below-d7x-dt120-a1");
+    const dry = byId("thrust-dry-below-d7x-dt120-a1");
+
+    // Assert
+    expect(plain.expected.desiredSpeed).toBe(max);
+    expect(plain.expected.flightSpeed).toBeCloseTo(
+      max * 0.5 + dtThrust(1 / 120),
+      9,
+    );
+    expect(dry.expected).toEqual({ ...plain.expected, fuel: 0 });
   });
 
   it("should neither ramp nor burn while tumbling", () => {

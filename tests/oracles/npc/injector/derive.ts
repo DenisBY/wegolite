@@ -230,9 +230,9 @@ function makeCase(id: string, input: InjectorCaseInput): InjectorCase {
 }
 
 /**
- * The case inputs, in file order. Cases whose ramp takes the afterburner
- * factor of `increase_flight_speed:` (7408-7409) are left out until the
- * reference transliterates it.
+ * The case inputs, in file order: the whole grid, the ramps that take the
+ * afterburner factor of `increase_flight_speed:` (7408-7409) included, then
+ * the two tumbling ships.
  */
 export function thrustCases(): InjectorCase[] {
   const cases: InjectorCase[] = [];
@@ -259,7 +259,6 @@ export function thrustCases(): InjectorCase[] {
               dt: step.dt,
               behaviour: "OTHER",
             };
-            if (branchesOf(input).afterburnerFactor) continue;
             const id = [
               "thrust",
               equipment.name,

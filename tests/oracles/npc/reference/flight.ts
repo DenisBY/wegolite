@@ -281,16 +281,19 @@ export function applyAttitudeChanges(ship: Ship, ctx: Ctx): void {
 }
 
 /**
- * `increase_flight_speed:` (`ShipEntity.m:7405-7415`). The afterburner factor
- * of 7408-7409 is not transliterated yet: a ship that would take it throws, so
- * no fixture can be derived from an unfaithful ramp.
+ * `increase_flight_speed:` (`ShipEntity.m:7405-7415`). The factor is a
+ * double; it reads the desired speed after `applyThrust:`'s clamp (5829-5831)
+ * and the fuel before the burn (5845-5853).
  */
 function increaseFlightSpeed(ship: Ship, mode: Mode, delta: number): void {
-  const factor = 1.0; // 7407
-  if (ship.desiredSpeed > ship.stats.maxFlightSpeed && canBurn(ship)) {
-    throw new Error(
-      "increase_flight_speed: the afterburner factor (ShipEntity.m:7408-7409) is not transliterated",
-    );
+  let factor = 1.0; // 7407
+  // 7408: desired_speed > maxFlightSpeed && [self hasFuelInjection] && fuel > MIN_FUEL
+  if (
+    ship.desiredSpeed > ship.stats.maxFlightSpeed &&
+    ship.hasFuelInjection &&
+    ship.fuel > MIN_FUEL
+  ) {
+    factor = AFTERBURNER_SPEED_FACTOR; // 7409: [self afterburnerFactor]
   }
   const max = ship.stats.maxFlightSpeed;
   if (ship.flightSpeed < max * factor) {
