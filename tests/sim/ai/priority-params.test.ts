@@ -23,6 +23,11 @@ import {
   priorityOnEvent,
 } from "../../../src/sim/ai/priority.js";
 import type { PriorityParamKey } from "../../../src/sim/ai/priority.js";
+import {
+  PARAM_ARRAY_LENGTH,
+  PARAM_NUMBER_MAGNITUDE,
+  PARAM_STRING_LENGTH,
+} from "../../../src/sim/ai/priority/state.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../../../src/sim/ai/types.js";
 import type {
@@ -80,6 +85,53 @@ describe("PRIORITY_PARAM_KEYS", () => {
       MAX_PRIORITY_PARAM_KEYS,
     );
     expect(PRIORITY_PARAM_KEYS.length).toBeLessThanOrEqual(MAX_AI_PARAMS_KEYS);
+  });
+
+  it("is exactly D-24's packing by lifetime, with no alert slot (the view derives alertCondition)", () => {
+    expect([...PRIORITY_PARAM_KEYS]).toEqual([
+      "tree",
+      "beh",
+      "hs",
+      "fire",
+      "tgt",
+      "def",
+      "stn",
+      "pln",
+      "dock",
+      "wpgen",
+      "wp",
+      "wpi",
+      "wpcur",
+      "lead",
+      "cd",
+      "comm",
+      "crp",
+      "ws",
+      "dist",
+      "icpt",
+      "refs",
+      "lurk",
+      "cscd",
+      "gp",
+      "ff",
+      "prole",
+      "__cache",
+      "__ltcache",
+      "scan",
+      "timers",
+    ]);
+    expect(PRIORITY_PARAM_KEYS as readonly string[]).not.toContain("alert");
+  });
+
+  it("bounds the stored defense targets by MAX_DEFENSE_TARGETS, not by a stale count", () => {
+    expect(PRIORITY_PARAM_SOURCES.def.oolite).toContain("MAX_DEFENSE_TARGETS");
+    expect(PRIORITY_PARAM_SOURCES.def.oolite).not.toContain("at most 8 ids");
+  });
+
+  it("mirrors the v5 params bounds the AI zone may not import", () => {
+    expect(PARAM_NUMBER_MAGNITUDE).toBe(MAX_ENTITY_MAGNITUDE);
+    expect(PARAM_ARRAY_LENGTH).toBe(MAX_SNAPSHOT_PARAM_LENGTH);
+    expect(PARAM_STRING_LENGTH).toBe(MAX_SNAPSHOT_STRING_LENGTH);
   });
 
   it("is not vacuous: it covers the state Phase 23 needs", () => {
