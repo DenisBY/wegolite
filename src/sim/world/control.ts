@@ -79,4 +79,25 @@ export interface ShipControl {
     field: string,
     value: number | boolean | string,
   ): void;
+  /**
+   * Stand the actor's escort group down from `target` (D-22;
+   * `behaviourRepelCurrentTarget`, `oolite-priorityai.js:3517-3530`). The walk
+   * is Oolite's `escortGroup.ships` order: the actor first, always, even with
+   * no escort (Oolite creates the group on first read with the ship as its
+   * leader and member, `ShipEntity.m:5991-5999`), then its live escorts by
+   * formation slot, each counted only when it runs the actor's AI key. Each
+   * ship walked loses `target` from its defense targets; each whose target is
+   * `target` has it cleared, its primary aggressor cleared when that is
+   * `target`, and gets one `shipTargetLost` (`a` and `b` = `target`;
+   * `noteLostTarget`, `ShipEntity.m:8774-8797`). It only narrows.
+   */
+  standDownEscorts(id: EntityId, target: EntityId): void;
+  /**
+   * Tell the actor's current target, read at the call (before the target
+   * switch that follows it in Oolite), that the actor turned to `whom`:
+   * `shipAttackerDistracted` with `a` = `whom`, posted when that target is a
+   * live ship (D-22; `noteDistraction`, `oolite-priorityai.js:1062-1074`).
+   * The actor's target is not changed.
+   */
+  noteDistraction(id: EntityId, whom: EntityId): void;
 }

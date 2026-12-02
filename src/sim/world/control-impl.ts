@@ -24,16 +24,24 @@
 
 import {
   isStarted,
+  primaryAggressor,
+  removeDefenseTarget,
   setCargoDemand,
   setCommsPersonality,
   setPlayerRole,
+  setPrimaryAggressor,
 } from "../ai/priority/state.js";
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
 import type { Vec3 } from "../math.js";
 import { enterBehaviour } from "../npc/enter.js";
 import type { Entity } from "./entity.js";
-import { BEHAVIOUR_IDS, SHARED_PARAM_KEYS } from "./ids.js";
+import {
+  BEHAVIOUR_IDS,
+  NO_ENTITY,
+  PLAYER_ID,
+  SHARED_PARAM_KEYS,
+} from "./ids.js";
 import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
 import {
   MAX_ENTITY_MAGNITUDE,
@@ -43,7 +51,8 @@ import {
   ROLE_PATTERN,
 } from "./limits.js";
 import type { ShipControl } from "./control.js";
-import { requestFire } from "./world.js";
+import { isBuoyDestroyed } from "./statics.js";
+import { postAiEvent, requestFire, staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
 function isUint32(n: number): boolean {
@@ -141,6 +150,51 @@ function sharedFieldWriter(
   if (!(SHARED_PARAM_KEYS as readonly string[]).includes(key)) return undefined;
   const fields = SHARED_FIELDS[key as SharedParamKey];
   return Object.hasOwn(fields, field) ? fields[field] : undefined;
+}
+
+/**
+ * True exactly when `createWorldView(world, ...).isValid(id)` is
+ * (`./view-impl.ts`, its `locate`): the player, a static unless it is a
+ * destroyed buoy, or a live dynamic entity. The one liveness rule of the
+ * priority AI's defense targets (plan 23-08's `IsLive`), for world code that
+ * has no view; never a live-ship test, so a defense target that is the player
+ * or the station survives a write (plan 23-06 round-5 LOW).
+ */
+export function isValidInWorld(world: World, id: EntityId): boolean {
+  if (id === PLAYER_ID) return true;
+  const record = staticEntity(world, id);
+  if (record !== undefined) {
+    const key = record.layoutKey;
+    return !(
+      (key === "witchpoint" || key === "navBuoy") &&
+      isBuoyDestroyed(world, key)
+    );
+  }
+  return world.store.get(id) !== undefined;
+}
+
+/**
+ * The actor's escort group in Oolite's `escortGroup.ships` order: the actor
+ * first, always (`ShipEntity.m:5991-5999` makes a lone ship its own group's
+ * leader and member, `OOShipGroup.m:159-167`), then the live ships whose
+ * owner is the actor, by formation slot and then id, each only when it runs
+ * the actor's AI key.
+ */
+function escortGroupShips(world: World, self: Entity): Entity[] {
+  const aiKey = self.ai?.aiKey;
+  const escorts = world.store.live.filter(
+    (ship) =>
+      !ship.dead &&
+      ship.kind === "ship" &&
+      ship.id !== self.id &&
+      ship.ownerId === self.id &&
+      ship.ai !== null &&
+      ship.ai.aiKey === aiKey,
+  );
+  escorts.sort(
+    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
+  );
+  return [self, ...escorts];
 }
 
 /**
@@ -250,6 +304,50 @@ export function createShipControl(
       // One field, at once, through the state accessor: the key's other
       // fields stay as they were (D-23).
       writer(other.ai, value);
+    },
+    standDownEscorts(id: EntityId, target: EntityId): void {
+      const self = actor(id);
+      if (self === undefined || self.ai === null) return;
+      if (!isUint32(target) || target === NO_ENTITY) return;
+      const isLive = (other: EntityId): boolean => isValidInWorld(world, other);
+      // `behaviourRepelCurrentTarget` (`oolite-priorityai.js:3517-3530`): every
+      // ship of the escort group drops `target` from its defense targets
+      // (`:3521`), and one targeting it has it cleared (`:3522-3525`); the
+      // leader's own `:3529-3530` then find nothing left to clear.
+      for (const ship of escortGroupShips(world, self)) {
+        const ai = ship.ai;
+        if (ai === null) continue;
+        removeDefenseTarget(ai, target, isLive);
+        if (ship.nav.targetId !== target) continue;
+        // `ship.target = null` runs `removeTarget:` and so `noteLostTarget`
+        // (`EntityOOJavaScriptExtensions.m:126-147`, `ShipEntity.m:8673-8676`,
+        // `:8774-8797`): the aggressor goes with the target when it is the
+        // same ship, then `shipTargetLost`.
+        if (primaryAggressor(ai) === target) {
+          setPrimaryAggressor(ai, NO_ENTITY);
+        }
+        ship.nav.targetId = NO_ENTITY;
+        postAiEvent(world, {
+          to: ship.id,
+          name: "shipTargetLost",
+          a: target,
+          b: target,
+        });
+      }
+    },
+    noteDistraction(id: EntityId, whom: EntityId): void {
+      const self = actor(id);
+      if (self === undefined) return;
+      if (!isUint32(whom) || whom === NO_ENTITY) return;
+      // The target as it is at the call (`:1064`), before any switch.
+      const current = self.nav.targetId;
+      if (current === NO_ENTITY) return;
+      if (world.store.get(current)?.kind !== "ship") return;
+      postAiEvent(world, {
+        to: current,
+        name: "shipAttackerDistracted",
+        a: whom,
+      });
     },
   };
 }

@@ -294,6 +294,9 @@ function recordingControl(calls: Call[]): ShipControl {
     scheduleWake: (...args) => void calls.push(["scheduleWake", ...args]),
     fire: (...args) => void calls.push(["fire", ...args]),
     writeShared: (...args) => void calls.push(["writeShared", ...args]),
+    standDownEscorts: (...args) =>
+      void calls.push(["standDownEscorts", ...args]),
+    noteDistraction: (...args) => void calls.push(["noteDistraction", ...args]),
   };
 }
 

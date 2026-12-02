@@ -1297,7 +1297,10 @@ describe("noteDistraction: delivered in the tick of the call in both id orders (
     it(`${order}: the target hears shipAttackerDistracted once, in tick 1`, () => {
       const { heard, whom } = run(order);
       expect(heard).toEqual([
-        [1, expect.objectContaining({ name: "shipAttackerDistracted", a: whom })],
+        [
+          1,
+          expect.objectContaining({ name: "shipAttackerDistracted", a: whom }),
+        ],
       ]);
     });
   }
