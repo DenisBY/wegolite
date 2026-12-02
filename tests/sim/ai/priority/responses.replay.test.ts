@@ -28,18 +28,25 @@ import { communicationPersonalities } from "../../../../src/sim/ai/priority/comm
 import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
 import type {
   PriorityResponse,
+  ResponseArgument,
   ResponseTable,
 } from "../../../../src/sim/ai/priority/handlers.js";
 import {
+  lastCommHeard,
+  primaryAggressor,
+  readEntry,
   readSlot,
   setCommsPersonality,
   setCommsRole,
   setLastCommHeard,
   setLastCommSent,
+  writeEntry,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
+import type { Quat } from "../../../../src/sim/math.js";
 import type {
   AiComponent,
+  AiContext,
   AiEvent,
   AiEventName,
   AiModule,
@@ -68,7 +75,13 @@ import type {
   OoliteValue,
   RecordedReplay,
 } from "./eval-replay.js";
-import { loadAiFixture, refId } from "./replay.js";
+import {
+  fakeView,
+  loadAiFixture,
+  recordingControl,
+  refId,
+  startedComponent,
+} from "./replay.js";
 import type { ReplayCall } from "./replay.js";
 
 const PREFIX = "responseComponent_";
@@ -525,6 +538,22 @@ function recordedCalls(r: ResponseEval): string[] {
 }
 
 /**
+ * The end of the eval's span: the first entry after it at a later tick, a
+ * wake, an injection or the next eval of the actor.
+ */
+function spanEnd(r: ResponseEval): number {
+  const ship = r.at.entry.ship;
+  for (let i = r.at.index + 1; i < r.fixture.trace.length; i += 1) {
+    const entry = r.fixture.trace[i];
+    if (entry === undefined) break;
+    if ("tick" in entry && entry.tick > r.at.entry.tick) return i;
+    if (entry.type === "wake" || entry.type === "inject") return i;
+    if (entry.type === "eval" && entry.ship === ship) return i;
+  }
+  return r.fixture.trace.length;
+}
+
+/**
  * The `noteDistraction` calls of the eval: Oolite runs the old target's
  * `shipAttackerDistracted` inside the call (`:1062-1074`), recorded as an
  * event from the actor to that target, between the eval and the next eval or
@@ -533,10 +562,7 @@ function recordedCalls(r: ResponseEval): string[] {
 function distractionsOf(r: ResponseEval): string[] {
   const ship = r.at.entry.ship;
   const found: string[] = [];
-  for (const entry of r.fixture.trace.slice(r.at.index + 1)) {
-    if ("tick" in entry && entry.tick > r.at.entry.tick) break;
-    if (entry.type === "wake" || entry.type === "inject") break;
-    if (entry.type === "eval" && entry.ship === ship) break;
+  for (const entry of r.fixture.trace.slice(r.at.index + 1, spanEnd(r))) {
     if (
       entry.type === "event" &&
       entry.name === "shipAttackerDistracted" &&
@@ -642,6 +668,19 @@ function differences(r: ResponseEval): string[] {
   );
   compare("threat reads", run.threatReads, recordedThreatReads(entry));
   compare("wake", run.ai.wakeTick, expectedWake(r));
+  compare("registered", Object.hasOwn(PRIORITY_TABLES.responses, r.id), true);
+  compare(
+    "handler set after",
+    readSlot(run.ai.params, "hs"),
+    handlerSetAt(r.fixture, spanEnd(r), self),
+  );
+  compare(
+    "last comms heard",
+    lastCommHeard(run.ai),
+    r.id === "standard_commsMessageReceived"
+      ? entry.tick
+      : commsClockAt(r.fixture, r.at.index, self).heard,
+  );
   return out;
 }
 
@@ -808,7 +847,362 @@ describe("standard_shipAttackedOther (:5244-5247, no recorded eval)", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Task 2: the remaining trader and escort responses
+
+describe("the remaining recorded responses against the oracle (Task 2)", () => {
+  it.each([
+    ["standard_commsMessageReceived", 2],
+    ["standard_distressMessageReceived", 2],
+    ["standard_escortAccepted", 1],
+    ["standard_shipAcceptedEscort", 1],
+    ["standard_shipWillEnterWormhole", 6],
+    ["standard_shipWitchspaceBlocked", 1],
+    ["standard_wormholeSuggested", 8],
+    ["escort_escortDock", 2],
+  ])("should reproduce every recorded eval of %s", (id, count) => {
+    // Arrange
+    const evals = evalsOfResponse(id);
+
+    // Act
+    const found = evals.flatMap((r) => differences(r));
+
+    // Assert
+    expect(found).toEqual([]);
+    expect(evals).toHaveLength(count);
+  });
+
+  it("should register every response a recorded eval runs", () => {
+    // Act
+    const missing = [...new Set(ALL.map((r) => r.id))].filter(
+      (id) => !Object.hasOwn(PRIORITY_TABLES.responses, id),
+    );
+
+    // Assert
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("the wormhole a leader suggests (escort/wormhole-suggested, :5645-5659)", () => {
+  it("should fly to the hole, hold it, clear its target with its own target-less shipTargetLost, and drop its defense targets", () => {
+    // Arrange
+    const fixture = loadAiFixture("escort/wormhole-suggested");
+    const [suggested] = responseEvalsOf(fixture, "standard_wormholeSuggested");
+    if (suggested === undefined) throw new Error("no wormholeSuggested eval");
+
+    // Act
+    const { run, log } = replayResponse(suggested);
+
+    // Assert: the hole opened at the mother (0, 0, -25400); the escort's top
+    // speed is 370.
+    expect(replayedSets(run.calls, 2)).toEqual([
+      "setDestination [0,0,-25400]",
+      "setDesiredRange 0",
+      "setDesiredSpeed 370",
+      "setTarget 0",
+    ]);
+    expect(log).toContain("response standard_shipTargetLost");
+    expect(park(run.ai)["oolite_witchspaceWormhole"]).toBe(1);
+    expect(readSlot(run.ai.params, "def")).toBeNull();
+  });
+});
+
+describe("the escort's help response (escort_helpRequestReceived, :6087-6140)", () => {
+  it("should turn on the enemy and reconsider when its leader asks and it has no target", () => {
+    // Arrange: escort #2 of mother #1, attacked by #4 (escort/mother-attacked).
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+
+    // Act
+    respond(point, "escort_helpRequestReceived", [1, 4]);
+
+    // Assert
+    expect(setsOf(point)).toEqual(["setTarget 4"]);
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+    expect(readSlot(point.ai.params, "def")).toEqual([4]);
+  });
+
+  it("should attack a group member's enemy when it has no hostile target", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+
+    // Act
+    respond(point, "escort_helpRequestReceived", [3, 4]);
+
+    // Assert
+    expect(setsOf(point)).toEqual(["setTarget 4"]);
+    expect(callsOf(point)).toEqual(["perform ATTACK_TARGET"]);
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should ignore an enemy allied with it", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+
+    // Act
+    respond(point, "escort_helpRequestReceived", [1, 3]);
+
+    // Assert
+    expect(point.calls).toEqual([]);
+    expect(readSlot(point.ai.params, "def")).toBeNull();
+  });
+});
+
+describe("the docking responses (:6048-6078)", () => {
+  it("should forget the docking station and reconsider when the station withdraws clearance", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader");
+    writeEntry(point.ai, "dockingStation", 100);
+
+    // Act
+    respond(point, "docking_stationWithdrewDockingClearance", []);
+
+    // Assert
+    expect(readEntry(point.ai, "dockingStation")).toBe(0);
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should forget the docking station and reconsider when frustrated", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader");
+    writeEntry(point.ai, "dockingStation", 100);
+
+    // Act
+    respond(point, "docking_shipAIFrustrated", []);
+
+    // Assert: no `oolite_abortDocking` template exists, so nothing is sent.
+    expect(readEntry(point.ai, "dockingStation")).toBe(0);
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+    expect(callsOf(point)).toEqual([]);
+  });
+
+  it("should reconsider when it reaches the range of the stand-in's instruction", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader");
+
+    // Act
+    respond(point, "docking_shipAchievedDesiredRange", []);
+
+    // Assert
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+});
+
+describe("the standard responses no fixture records", () => {
+  it("should clear the launch station at cruise speed (shipLaunchedFromStation, :5592-5599)", () => {
+    // Arrange: escort #2, top speed 370, of a group with a 350 m/s mother.
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+
+    // Act
+    respond(point, "standard_shipLaunchedFromStation", [100]);
+
+    // Assert: 0.8 x 370 = 296, below the mother's 350.
+    expect(setsOf(point)).toEqual([
+      "setDestination [0,0,0]",
+      "setDesiredSpeed 296",
+      "setDesiredRange 15000",
+    ]);
+    expect(callsOf(point)).toEqual(["perform FLY_RANGE_FROM_DESTINATION"]);
+  });
+
+  it("should take the attacker as defense target and attack it without a hostile target (shipBeingAttackedUnsuccessfully, :5505-5528)", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+
+    // Act
+    respond(point, "standard_shipBeingAttackedUnsuccessfully", [4]);
+
+    // Assert
+    expect(readSlot(point.ai.params, "def")).toEqual([4]);
+    expect(setsOf(point)).toEqual(["setTarget 4"]);
+    expect(callsOf(point)).toEqual([
+      "perform ATTACK_TARGET",
+      "requestHelpFromGroup",
+    ]);
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should drop the missile's target and its own target with two defense targets (shipFiredMissile, :5531-5541)", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+    point.ai.params["def"] = [4, 3];
+
+    // Act
+    respond(point, "standard_shipFiredMissile", [999, 4]);
+
+    // Assert
+    expect(readSlot(point.ai.params, "def")).toEqual([3]);
+    expect(setsOf(point)).toEqual(["setTarget 0"]);
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should flee a cascade weapon and remember where it is (cascadeWeaponDetected, :5013-5021)", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 2, "escort");
+    point.ai.params["def"] = [3];
+
+    // Act
+    respond(point, "standard_cascadeWeaponDetected", [4]);
+
+    // Assert
+    expect(readSlot(point.ai.params, "def")).toEqual([4]);
+    expect(readSlot(point.ai.params, "cscd")).toEqual([0, 3000, -24000]);
+    expect(setsOf(point)).toEqual(["setTarget 4"]);
+    expect(callsOf(point)).toEqual(["perform FLEE_TARGET"]);
+  });
+
+  it("should call for help against a missile and target it, with a distress call first (shipAttackedWithMissile, :5250-5291)", () => {
+    // Arrange: the trader mother #1 sends distress calls and has no ECM.
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader", {
+      targetId: 0,
+    });
+
+    // Act
+    respond(point, "standard_shipAttackedWithMissile", [4, 3]);
+
+    // Assert
+    expect(primaryAggressor(point.ai)).toBe(3);
+    expect(readSlot(point.ai.params, "def")).toEqual([4, 3]);
+    expect(setsOf(point)).toEqual(["setTarget 4"]);
+    expect(callsOf(point)).toEqual([
+      "broadcastDistressMessage",
+      "requestHelpFromGroup",
+    ]);
+  });
+
+  it("should pop the last waypoint and reconsider (shipAchievedDesiredRange, :5201-5241)", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader");
+    point.ai.params["wp"] = [1, 2, 3, 4, 5, 6];
+
+    // Act
+    respond(point, "standard_shipAchievedDesiredRange", []);
+    const first = readSlot(point.ai.params, "wp");
+    respond(point, "standard_shipAchievedDesiredRange", []);
+
+    // Assert
+    expect(first).toEqual([1, 2, 3]);
+    expect(readSlot(point.ai.params, "wp")).toBeNull();
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should exit a station's blocking zone sideways (shipWitchspaceBlocked by a station, :5626-5642)", () => {
+    // Arrange: the station turned a quarter about y, so its nose (local -z
+    // here, Oolite's +z with z negated) points along -x, and the exit vector
+    // nose x (0, 0, 1) is +y; the ship is at (0, 0, -25400).
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader", {
+      stationOrientation: { w: Math.SQRT1_2, x: 0, y: Math.SQRT1_2, z: 0 },
+    });
+
+    // Act
+    respond(point, "standard_shipWitchspaceBlocked", [100]);
+
+    // Assert
+    const [destination, ...rest] = setsOf(point);
+    const at = JSON.parse(destination?.split(" ")[1] ?? "[]") as number[];
+    expect(at.map((v) => Math.round(v))).toEqual([-12000, 40000, -25400]);
+    expect(rest).toEqual(["setDesiredRange 10000", "setDesiredSpeed 280"]);
+  });
+
+  it.each([
+    ["standard_approachingPlanetSurface", []],
+    ["standard_offenceCommittedNearby", [4, 2]],
+    ["standard_cargoDumpedNearby", [999, 4]],
+    ["standard_shipLaunchedEscapePod", []],
+  ] as const)(
+    "should take the path of a tree without the response's flag: %s",
+    (id, args) => {
+      // Arrange
+      const point = pointContext("escort/mother-attacked", 31, 1, "trader");
+
+      // Act
+      respond(point, id, args);
+
+      // Assert: only the planet approach reconsiders (`:4993-4996`).
+      expect(setsOf(point)).toEqual([]);
+      expect(callsOf(point)).toEqual([]);
+      expect(point.ai.wakeTick).toBe(
+        id === "standard_approachingPlanetSurface"
+          ? tickAfter(31 / 120 + 0.6)
+          : 0,
+      );
+    },
+  );
+});
+
+// Helpers
+
 /** The response evals of `id` in `fixture`, in trace order. */
 function responseEvalsOf(fixture: AiFixture, id: string): ResponseEval[] {
   return responseEvals(fixture).filter((r) => r.id === id);
+}
+
+/** A started component of `tree` on `self` at `tick` of a fixture, with a recording control. */
+interface Point {
+  readonly ctx: AiContext;
+  readonly ai: AiComponent;
+  readonly calls: readonly ReplayCall[];
+}
+
+function pointContext(
+  fixtureId: string,
+  tick: number,
+  self: number,
+  tree: string,
+  overrides: {
+    readonly targetId?: number;
+    readonly stationOrientation?: Quat;
+  } = {},
+): Point {
+  const fixture = loadAiFixture(fixtureId);
+  const ai = startedComponent(tree, tick);
+  const control = recordingControl(fixture, { ship: self, tick, ai });
+  const view = fakeView(fixture, tick);
+  const ctx: AiContext = {
+    self,
+    view: {
+      ...view,
+      ship: (id) => {
+        const ship = view.ship(id);
+        return ship !== undefined &&
+          id === self &&
+          overrides.targetId !== undefined
+          ? { ...ship, targetId: overrides.targetId }
+          : ship;
+      },
+      body: (id) => {
+        const body = view.body(id);
+        return body?.kind === "station" &&
+          overrides.stationOrientation !== undefined
+          ? { ...body, orientation: overrides.stationOrientation }
+          : body;
+      },
+    },
+    ctl: control.ctl,
+    ai,
+    random: () => {
+      throw new Error("these responses draw nothing");
+    },
+  };
+  return { ctx, ai, calls: control.calls };
+}
+
+/** Run the registered response `id` on the point. */
+function respond(
+  point: Point,
+  id: string,
+  args: readonly ResponseArgument[],
+): void {
+  const table: Readonly<Record<string, PriorityResponse | undefined>> =
+    PRIORITY_TABLES.responses;
+  const response = Object.hasOwn(table, id) ? table[id] : undefined;
+  if (response === undefined) throw new Error(`${id} is not registered`);
+  response(point.ctx, args);
+}
+
+function setsOf(point: Point): string[] {
+  return replayedSets(point.calls, point.ctx.self);
+}
+
+function callsOf(point: Point): string[] {
+  return replayedCalls(point.calls, point.ctx.self);
 }
