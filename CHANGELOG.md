@@ -26,6 +26,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Ship)." names the nearest blocking NPC ship by its name instead of "a ship",
   and the station and buoy lines use the same wording.
 
+### Fixed
+
+- Cargo pods and alloy plates drifting into the main station's docking slot
+  are no longer treated as hitting the station's hull there: as in Oolite, they
+  pass into the slot and dock once they are 90 % inside. NPC ships scraping
+  the edge of the slot take Oolite's scrape damage and are nudged back to its
+  centre, as your own ship is.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added

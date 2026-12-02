@@ -581,8 +581,8 @@ describe.each([
     ]);
   });
 
-  it("should never throw, whatever the piece's pose, speed and model radius", async () => {
-    await fc.assert(
+  it("should never throw, whatever the piece's pose, speed and model radius", () => {
+    fc.assert(
       fc.property(
         fc.record({ x: fc.double(), y: fc.double(), z: fc.double() }),
         fc.record({
