@@ -8,7 +8,7 @@
  *
  * Comms are keys and params, never text (PITFALLS C4 point 6): a message is
  * the compiled comms key its template names (`[oolite-comms-x]` is the key
- * `oolite-comms-x` of `src/content/generated/comms.json`) and a flat record of
+ * `oolite-comms-x` of the compiled `comms.json`) and a flat record of
  * short strings; the app expands it (plan 23-13). The control broadcasts it
  * (`ShipControl.commsMessage`, `src/sim/world/comms.ts`).
  *

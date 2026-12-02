@@ -10,7 +10,7 @@
  * pin 7437f22).
  *
  * The sim never builds text (PITFALLS C4 point 6): a message is a compiled
- * comms key (`src/content/generated/comms.json`) and its params, and the app
+ * comms key (the compiled `comms.json`) and its params, and the app
  * expands it (plan 23-13). So the expansion, the planet-description reseed
  * (`:12404-12412`, a `rand()` the sim does not model) and the message colour
  * stay out of here.
