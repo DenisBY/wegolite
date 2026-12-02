@@ -19,10 +19,21 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi, priorityAi } from "../../../src/sim/ai/priority.js";
+import { RESPONSES } from "../../../src/sim/ai/priority/responses.js";
 import {
+  addDefenseTarget,
+  defenseTargets,
   foundTarget,
+  heldWormhole,
+  primaryAggressor,
+  readSlot,
+  setPrimaryAggressor,
+  wormholeTargetUntil,
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
+import { NO_ENTITY } from "../../../src/sim/world/ids.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
+import type { WorldView } from "../../../src/sim/world/view.js";
 import type { AiContext, AiEvent } from "../../../src/sim/ai/types.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
@@ -396,7 +407,567 @@ describe("exitSystemFor over arbitrary ships (totality)", () => {
   });
 });
 
+describe("the followers' virtual wormhole (D-02)", () => {
+  it("should suggest the wormhole to each escort and hold it at the leader's position with Oolite's expiry", () => {
+    // Arrange
+    const scene = followScene();
+    const { leader, escorts } = scene;
+
+    // Act
+    const { delivered } = runTick(scene, {
+      [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+
+    // Assert: 220,000 kg sucked in (the base mass and the leader's) shrink at 4000 kg/s
+    for (const escort of escorts) {
+      expect(delivered).toContain(
+        `${escort.id}:wormholeSuggested(${leader.id})`,
+      );
+    }
+    const hole = viewOf(scene).wormhole(leader.id);
+    expect(hole?.position).toEqual(HERE);
+    expect(hole?.destination).toBe(3);
+    expect(hole?.expiryTime).toBeCloseTo(1 / 120 + 220_000 / 4000, 9);
+  });
+
+  it("should store the wormhole in each follower's ws slot through its wormholeSuggested response", () => {
+    // Arrange
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const respond: EventScript = (ctx, event) => {
+      if (event.name === "wormholeSuggested") {
+        RESPONSES.standard_wormholeSuggested(ctx, [event.a ?? null]);
+      }
+    };
+
+    // Act
+    runTick(
+      scene,
+      { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) },
+      { handlers: Object.fromEntries(escorts.map((e) => [e.id, respond])) },
+    );
+
+    // Assert: the escort holds the reference and flies into the hole
+    for (const escort of escorts) {
+      expect(readSlot(aiOf(escort).params, "ws")?.[2]).toBe(leader.id);
+      expect(escort.nav.destination).toEqual(HERE);
+      expect(escort.nav.desiredRange).toBe(0);
+    }
+  });
+
+  it("should clear the follower's target silently and hold the marker at the wormhole's expiry when the suggestion arrives (R3-M4)", () => {
+    // Arrange: the escort holds a ship target, a defense target and an aggressor
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    const enemy = ship(scene.world, {
+      specKey: "test-ship",
+      position: vec(4_000, 50_000, 4_000),
+    });
+    escort.nav.targetId = enemy.id;
+    addDefenseTarget(aiOf(escort), enemy.id, () => true);
+    setPrimaryAggressor(aiOf(escort), enemy.id);
+    let seen: { target: number; marker: number; earlier: string[] } | null =
+      null;
+    const deliveredBefore: string[] = [];
+
+    // Act
+    const { delivered } = runTick(
+      scene,
+      { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) },
+      {
+        handlers: {
+          [escort.id]: (ctx, event) => {
+            deliveredBefore.push(event.name);
+            if (event.name === "wormholeSuggested" && seen === null) {
+              seen = {
+                target: escort.nav.targetId,
+                marker: wormholeTargetUntil(ctx.ai),
+                earlier: deliveredBefore.slice(0, -1),
+              };
+            }
+          },
+        },
+      },
+    );
+
+    // Assert
+    const hole = viewOf(scene).wormhole(leader.id) ?? fail();
+    expect(seen).not.toBeNull();
+    const at = seen ?? fail();
+    expect(at.target).toBe(NO_ENTITY);
+    expect(at.earlier).toEqual([]);
+    expect(at.marker / 120).toBeGreaterThan(hole.expiryTime);
+    expect((at.marker - 1) / 120).toBeLessThanOrEqual(hole.expiryTime);
+    expect(defenseTargets(aiOf(escort), () => true)).toEqual([enemy.id]);
+    expect(primaryAggressor(aiOf(escort))).toBe(enemy.id);
+    expect(
+      delivered.filter((d) => d.startsWith(`${escort.id}:shipTargetLost`)),
+    ).toEqual([]);
+  });
+
+  it("should deliver the target-less shipTargetLost inline when the follower's handler clears its target, then drop the marker (:5654)", () => {
+    // Arrange
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    const order: string[] = [];
+
+    // Act
+    runTick(
+      scene,
+      { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) },
+      {
+        handlers: {
+          [escort.id]: (ctx, event) => {
+            order.push(describeEvent(event));
+            if (event.name === "wormholeSuggested") {
+              ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+              order.push("cleared");
+            }
+          },
+        },
+      },
+    );
+
+    // Assert
+    expect(order.slice(0, 3)).toEqual([
+      `${escort.id}:wormholeSuggested(${leader.id})`,
+      `${escort.id}:shipTargetLost()`,
+      "cleared",
+    ]);
+    expect(wormholeTargetUntil(aiOf(escort))).toBe(0);
+  });
+
+  it("should keep the marker of a follower that does not clear until the wormhole collapses, after which a clear posts nothing", () => {
+    // Arrange
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    const quiet: EventScript = () => undefined;
+    runTick(
+      scene,
+      { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) },
+      { handlers: { [escort.id]: quiet } },
+    );
+    const marker = wormholeTargetUntil(aiOf(escort));
+
+    // Act
+    const { delivered } = runTick(
+      scene,
+      { [escort.id]: (ctx) => ctx.ctl.setTarget(ctx.self, NO_ENTITY) },
+      { tick: marker, handlers: { [escort.id]: quiet } },
+    );
+
+    // Assert
+    expect(marker).toBeGreaterThan(1);
+    expect(delivered).toEqual([]);
+  });
+
+  it("should retire two escorts that reach the wormhole in time as jumped and keep a third that arrives after it collapsed", () => {
+    // Arrange: two escorts inside the wormhole's radius, a third 5 km out
+    const scene = followScene({ near: 2 });
+    const { leader, escorts } = scene;
+    const [first, second, late] = escorts;
+    if (first === undefined || second === undefined || late === undefined) {
+      fail();
+    }
+    runTick(scene, {
+      [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+    const expiry = viewOf(scene).wormhole(leader.id)?.expiryTime ?? fail();
+    const collapsed = Math.floor(expiry * 120) + 1;
+
+    // Act: the third reaches the wormhole's position after it collapsed
+    late.position = HERE;
+    const { events } = runTick(scene, {}, { tick: collapsed });
+
+    // Assert
+    expect(first.dead).toBe(true);
+    expect(second.dead).toBe(true);
+    expect(late.dead).toBe(false);
+    expect(events.map((e) => e.kind)).not.toContain("entityRemoved");
+    expect(viewOf(scene).wormhole(leader.id)).toBeUndefined();
+  });
+
+  it("should retire a late escort that reaches the wormhole on the last tick before it collapses", () => {
+    // Arrange
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    runTick(scene, {
+      [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+    const expiry = viewOf(scene).wormhole(leader.id)?.expiryTime ?? fail();
+    const lastOpen = Math.floor(expiry * 120);
+
+    // Act
+    escort.position = HERE;
+    const { events } = runTick(scene, {}, { tick: lastOpen });
+
+    // Assert
+    expect(escort.dead).toBe(true);
+    expect(events).toContainEqual({ kind: "entityRemoved", id: escort.id });
+  });
+
+  it("should extend the wormhole for the other followers by each mass it sucks in", () => {
+    // Arrange: one escort inside the radius, one 5 km out
+    const scene = followScene({ near: 1 });
+    const { leader, escorts } = scene;
+    const far = escorts[1] ?? fail();
+
+    // Act
+    runTick(scene, {
+      [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+
+    // Assert: the base mass, the leader's and the first escort's
+    expect(heldWormhole(aiOf(far))?.expiry).toBeCloseTo(
+      1 / 120 + (220_000 + TRADER_MASS) / 4000,
+      9,
+    );
+  });
+
+  it("should enter the wormhole at once through enterWormhole when it can fly there before the wormhole collapses", () => {
+    // Arrange: 5 km out at 160 m/s, a little over 30 s
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    runTick(scene, {
+      [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+
+    // Act
+    runTick(
+      scene,
+      { [escort.id]: (ctx) => ctx.ctl.enterWormhole(ctx.self) },
+      {
+        tick: 2,
+      },
+    );
+
+    // Assert
+    expect(escort.dead).toBe(true);
+  });
+
+  it("should refuse enterWormhole when the follower cannot fly there before the wormhole collapses", () => {
+    // Arrange: 30 s of flight with 10 s left
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    runTick(scene, {
+      [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+    const expiry = viewOf(scene).wormhole(leader.id)?.expiryTime ?? fail();
+
+    // Act
+    runTick(
+      scene,
+      { [escort.id]: (ctx) => ctx.ctl.enterWormhole(ctx.self) },
+      {
+        tick: Math.floor((expiry - 10) * 120),
+      },
+    );
+
+    // Assert
+    expect(escort.dead).toBe(false);
+  });
+
+  it("should give a follower that resumes from a collision avoidance its saved ship target and no marker (R5-M2)", () => {
+    // Arrange: the escort avoids a collision with a saved ship target when
+    // its leader jumps
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    const enemy = ship(scene.world, {
+      specKey: "test-ship",
+      position: vec(4_000, 50_000, 4_000),
+    });
+    avoiding(escort, enemy.id);
+    runTick(
+      scene,
+      { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) },
+      { handlers: { [escort.id]: () => undefined } },
+    );
+    expect(wormholeTargetUntil(aiOf(escort))).toBeGreaterThan(1);
+
+    // Act: the avoidance ends at the next update
+    escort.nav.desiredRange = 0;
+    runTick(scene, {}, { tick: 2, handlers: { [escort.id]: () => undefined } });
+
+    // Assert
+    expect(escort.nav.targetId).toBe(enemy.id);
+    expect(wormholeTargetUntil(aiOf(escort))).toBe(0);
+  });
+
+  it("should keep the marker of a follower whose resumed condition holds no target (R5-M2)", () => {
+    // Arrange
+    const scene = followScene();
+    const { leader, escorts } = scene;
+    const escort = escorts[0] ?? fail();
+    avoiding(escort, NO_ENTITY);
+    runTick(
+      scene,
+      { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) },
+      { handlers: { [escort.id]: () => undefined } },
+    );
+    const marker = wormholeTargetUntil(aiOf(escort));
+
+    // Act
+    escort.nav.desiredRange = 0;
+    runTick(scene, {}, { tick: 2, handlers: { [escort.id]: () => undefined } });
+
+    // Assert
+    expect(escort.nav.targetId).toBe(NO_ENTITY);
+    expect(escort.steer.saved).toBeNull();
+    expect(wormholeTargetUntil(aiOf(escort))).toBe(marker);
+  });
+});
+
+/** One step of a sequence: what one ship does at the next tick. */
+type Step =
+  | { readonly kind: "jump"; readonly leader: number }
+  | { readonly kind: "target"; readonly follower: number }
+  | { readonly kind: "clear"; readonly follower: number }
+  | {
+      readonly kind: "resume";
+      readonly follower: number;
+      readonly saved: boolean;
+    }
+  | { readonly kind: "move"; readonly follower: number }
+  | { readonly kind: "wait"; readonly ticks: number };
+
+describe("followers over arbitrary sequences (properties)", () => {
+  const stepArb: fc.Arbitrary<Step> = fc.oneof(
+    fc.record({ kind: fc.constant("jump" as const), leader: fc.nat(1) }),
+    fc.record({ kind: fc.constant("target" as const), follower: fc.nat(3) }),
+    fc.record({ kind: fc.constant("clear" as const), follower: fc.nat(3) }),
+    fc.record({
+      kind: fc.constant("resume" as const),
+      follower: fc.nat(3),
+      saved: fc.boolean(),
+    }),
+    fc.record({ kind: fc.constant("move" as const), follower: fc.nat(3) }),
+    fc.record({
+      kind: fc.constant("wait" as const),
+      ticks: fc.integer({ min: 1, max: 4000 }),
+    }),
+  );
+
+  it("should never let a priority ship hold a ship target and an unexpired wormhole marker at once (round-4 LOW)", () => {
+    fc.assert(
+      fc.property(fc.array(stepArb, { minLength: 1 }), (steps) => {
+        const scene = twoLeaderScene();
+        let tick = 1;
+        for (const step of steps) {
+          const scripts = scriptFor(scene, step);
+          if (step.kind === "wait") tick += step.ticks;
+          runTick(scene, scripts, {
+            tick,
+            handlers: clearingHandlers(scene, tick),
+          });
+          tick += 1;
+          for (const ship0 of scene.world.store.live) {
+            if (ship0.dead || ship0.ai === null) continue;
+            const marked = wormholeTargetUntil(ship0.ai) > tick - 1;
+            expect(marked && ship0.nav.targetId !== NO_ENTITY).toBe(false);
+          }
+        }
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it("should never retire a follower without a held, unexpired wormhole", () => {
+    fc.assert(
+      fc.property(fc.array(stepArb, { minLength: 1 }), (steps) => {
+        const scene = twoLeaderScene();
+        let tick = 1;
+        for (const step of steps) {
+          const scripts = scriptFor(scene, step);
+          if (step.kind === "wait") tick += step.ticks;
+          runTick(scene, scripts, { tick });
+          for (const follower of scene.followers) {
+            if (!follower.dead || follower.ai === null) continue;
+            const hole = heldWormhole(follower.ai);
+            expect(hole).not.toBeNull();
+            expect(tick / 120).toBeLessThanOrEqual(hole?.expiry ?? -1);
+          }
+          scene.followers = scene.followers.filter((f) => !f.dead);
+          tick += 1;
+        }
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
+
 // Helpers
+
+/** Fail a test whose fixture is missing a ship. */
+function fail(): never {
+  throw new Error("the scene is missing a ship");
+}
+
+interface FollowScene extends JumpScene {
+  readonly leader: Entity;
+  readonly escorts: readonly Entity[];
+}
+
+/**
+ * A motored trader at `HERE` with three escorts in its group (the group it
+ * founded, as `setUpEscorts` makes it): `near` of them 60 m away, inside the
+ * wormhole's radius, the others 5 km out.
+ */
+function followScene(options: { readonly near?: number } = {}): FollowScene {
+  const scene = jumpScene();
+  const leader = ship(scene.world, { specKey: "adder", fuel: 70 });
+  const near = options.near ?? 0;
+  const escorts = [0, 1, 2].map((slot) =>
+    ship(scene.world, {
+      specKey: "adder",
+      ownerId: leader.id,
+      escortSlot: slot,
+      groupId: leader.id,
+      position:
+        slot < near
+          ? vec(HERE.x + (slot === 0 ? 60 : -60), HERE.y, HERE.z)
+          : vec(HERE.x + 5_000 * (slot + 1), HERE.y, HERE.z),
+    }),
+  );
+  leader.groupId = leader.id;
+  scene.world.groups = [{ id: leader.id, leader: leader.id }];
+  return { ...scene, leader, escorts };
+}
+
+function viewOf(scene: JumpScene): WorldView {
+  return createWorldView(
+    scene.world,
+    scene.player,
+    layout,
+    0,
+    undefined,
+    scene.facts,
+  );
+}
+
+/** Make `ship0` avoid a collision with its saved condition holding `target`. */
+function avoiding(ship0: Entity, target: EntityId): void {
+  ship0.steer.saved = {
+    behaviour: "IDLE",
+    targetId: target,
+    desiredRange: 0,
+    desiredSpeed: 0,
+    destination: vec(ship0.position.x, ship0.position.y, ship0.position.z),
+  };
+  ship0.nav.behaviour = "AVOID_COLLISION";
+  ship0.nav.destination = vec(
+    ship0.position.x,
+    ship0.position.y + 10,
+    ship0.position.z,
+  );
+  ship0.nav.desiredRange = 1_000;
+  ship0.nav.targetId = NO_ENTITY;
+}
+
+interface TwoLeaderScene extends JumpScene {
+  readonly leaders: readonly Entity[];
+  followers: Entity[];
+  readonly enemy: Entity;
+}
+
+/** Two motored leaders 30 km apart, each with two escorts 200 m away, and an enemy ship. */
+function twoLeaderScene(): TwoLeaderScene {
+  const scene = jumpScene();
+  const leaders = [0, 1].map((i) =>
+    ship(scene.world, {
+      specKey: "adder",
+      fuel: 70,
+      position: vec(i * 30_000, 50_000, 0),
+    }),
+  );
+  const followers = leaders.flatMap((leader) =>
+    [0, 1].map((slot) =>
+      ship(scene.world, {
+        specKey: "adder",
+        ownerId: leader.id,
+        escortSlot: slot,
+        groupId: leader.id,
+        position: vec(
+          leader.position.x + (slot === 0 ? 200 : -200),
+          leader.position.y,
+          leader.position.z,
+        ),
+      }),
+    ),
+  );
+  for (const leader of leaders) leader.groupId = leader.id;
+  scene.world.groups = leaders.map((leader) => ({
+    id: leader.id,
+    leader: leader.id,
+  }));
+  const enemy = ship(scene.world, {
+    specKey: "test-ship",
+    position: vec(15_000, 60_000, 0),
+  });
+  return { ...scene, leaders, followers, enemy };
+}
+
+/** The think scripts that carry out one step of a sequence. */
+function scriptFor(
+  scene: TwoLeaderScene,
+  step: Step,
+): Readonly<Record<number, ThinkScript>> {
+  switch (step.kind) {
+    case "jump": {
+      const leader = scene.leaders[step.leader];
+      if (leader === undefined || leader.dead) return {};
+      return { [leader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3) };
+    }
+    case "target":
+    case "clear": {
+      const follower = scene.followers[step.follower];
+      if (follower === undefined || follower.dead) return {};
+      const target = step.kind === "target" ? scene.enemy.id : NO_ENTITY;
+      return { [follower.id]: (ctx) => ctx.ctl.setTarget(ctx.self, target) };
+    }
+    case "resume": {
+      const follower = scene.followers[step.follower];
+      if (follower !== undefined && !follower.dead) {
+        avoiding(follower, step.saved ? scene.enemy.id : NO_ENTITY);
+        follower.nav.desiredRange = 0;
+      }
+      return {};
+    }
+    case "move": {
+      const follower = scene.followers[step.follower];
+      const leader = scene.leaders.find((l) => l.id === follower?.ownerId);
+      if (follower !== undefined && leader !== undefined) {
+        follower.position = { ...leader.position };
+      }
+      return {};
+    }
+    case "wait":
+      return {};
+    default: {
+      const exhaustive: never = step;
+      return exhaustive;
+    }
+  }
+}
+
+/** Every follower's `wormholeSuggested` handler clears its target, as `:5654` does, on odd ticks only. */
+function clearingHandlers(
+  scene: TwoLeaderScene,
+  tick: number,
+): Readonly<Record<number, EventScript>> {
+  const handler: EventScript = (ctx, event) => {
+    if (event.name === "wormholeSuggested" && tick % 2 === 1) {
+      ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+    }
+  };
+  return Object.fromEntries(scene.followers.map((f) => [f.id, handler]));
+}
 
 type ThinkScript = (ctx: AiContext) => unknown;
 
@@ -460,19 +1031,32 @@ interface TickResult {
   readonly events: SimEvent[];
 }
 
+/** A synthetic handler: runs instead of the priority `onEvent` for its ship. */
+type EventScript = (ctx: AiContext, event: AiEvent) => void;
+
+interface TickOptions {
+  /** The tick to step (1 by default). */
+  readonly tick?: number;
+  /** Per-ship handlers that replace the real priority `onEvent`. */
+  readonly handlers?: Readonly<Record<number, EventScript>>;
+}
+
 /**
- * One world step at tick 1 with a test module under the priority key that
- * drains after its think (D-16, D-21): a ship's think runs its script; every
- * delivery is logged, then handled by the real priority `onEvent`.
+ * One world step (at tick 1 by default) with a test module under the priority
+ * key that drains after its think (D-16, D-21): a ship's think runs its
+ * script; every delivery is logged, then handled by the ship's synthetic
+ * handler when it has one, else by the real priority `onEvent`.
  */
 function runTick(
   scene: JumpScene,
   scripts: Readonly<Record<number, ThinkScript>>,
+  options: TickOptions = {},
 ): TickResult {
   const results = new Map<EntityId, unknown[]>();
   const delivered: string[] = [];
   const deliveredAt = new Map<EntityId, string[]>();
-  scene.player.tick = 1;
+  scene.player.tick = options.tick ?? 1;
+  const handlers = options.handlers ?? {};
   const registry: AiRegistry = {
     priority: {
       think: (ctx) => {
@@ -485,7 +1069,9 @@ function runTick(
       },
       onEvent: (ctx, event) => {
         delivered.push(describeEvent(event));
-        priorityAi.onEvent?.(ctx, event);
+        const handler = handlers[ctx.self];
+        if (handler === undefined) priorityAi.onEvent?.(ctx, event);
+        else handler(ctx, event);
       },
       drainAfterThink: true,
     },
