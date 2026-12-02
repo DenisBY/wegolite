@@ -319,6 +319,9 @@ export function fakeView(fixture: AiFixture, tick: number): WorldView {
     shipInRoleCategory: () => false,
     safeCourse: (_self, destination) => ({ ...destination }),
     courseHazard: () => NO_ENTITY,
+    hasHostileTarget: (id) => ship(id)?.hasHostileTarget ?? false,
+    alertCondition: (id) => ship(id)?.alertCondition ?? 0,
+    playerScore: () => facts.player.score,
   };
   return view;
 }

@@ -253,6 +253,43 @@ export interface WorldView {
     destination: Vec3,
     desiredRange: number,
   ): EntityId;
+  /**
+   * Oolite's `hasHostileTarget` (`ShipEntity.m:6430-6444`), derived at call
+   * time: a live dynamic entity whose target is a valid ship (`primaryTarget`,
+   * `isShip`: a live dynamic entity, the main station, a buoy not destroyed
+   * or the player in flight; never itself, the planet or the sun) and that is
+   * a missile, or whose behaviour is hostile (`IsBehaviourHostile`,
+   * `:6398-6427`; the behaviour it saved while it avoids a collision). For
+   * the player, `PlayerEntity.m:10434-10438`: its ident-locked target (the
+   * player's primary target, `NpcStepFacts.playerIdentTarget`) has a hostile
+   * target and targets the player. False for any other id.
+   */
+  hasHostileTarget(id: EntityId): boolean;
+  /**
+   * Oolite's `ship.alertCondition`, which is `realAlertCondition`
+   * (`OOJSShip.m:658-659`, `ShipEntity.m:12879-12932`), derived at call time
+   * and never stored (D-24). For a live dynamic entity: 3 (RED) when it
+   * `hasHostileTarget`; else 3 when one of its live defense targets, its
+   * group's members (`groupId`) or its escort group (itself and its escorts,
+   * `ownerId`) strictly within the scanner range (`SCANNER_MAX_RANGE`) has a
+   * hostile target or is the player (Wegolite has no weapons-offline switch,
+   * so the player's weapons are always online); else 2 (YELLOW). An NPC is
+   * never docked here (a docked ship is retired), so it never reads 0 or 1.
+   * The main station and a buoy not destroyed read 2 (no target, no defense
+   * targets, no group). The player reads its own flight alert, 0 docked, 1
+   * green, 2 yellow, 3 red (`PlayerEntity.m:5117-5137`), carried as
+   * `NpcStepFacts.playerAlert` (1 without it). 0 for any other id: Oolite's
+   * property belongs to ships only.
+   */
+  alertCondition(id: EntityId): number;
+  /**
+   * Oolite's `player.score`, the player's kill tally
+   * (`src/Core/Scripting/OOJSPlayer.m:198-199`,
+   * `src/Core/Entities/PlayerEntityScriptMethods.m:40-43`), carried as
+   * `NpcStepFacts.playerScore` from `PlayerCombatState.standing.kills`; 0
+   * without the fact. `threatAssessment`'s player term reads it (plan 23-12).
+   */
+  playerScore(): number;
 }
 
 /** The current system as `systemInfo` reports it: a fresh copy. */

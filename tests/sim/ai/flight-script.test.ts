@@ -147,6 +147,9 @@ function view(options: {
     shipInRoleCategory: () => false,
     safeCourse: () => undefined,
     courseHazard: () => NO_ENTITY,
+    hasHostileTarget: () => false,
+    alertCondition: () => 0,
+    playerScore: () => 0,
   };
 }
 

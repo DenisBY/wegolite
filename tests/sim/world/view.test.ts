@@ -72,6 +72,9 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   shipInRoleCategory: true,
   safeCourse: true,
   courseHazard: true,
+  hasHostileTarget: true,
+  alertCondition: true,
+  playerScore: true,
 };
 
 /** The exhaustive member set of ShipView (Phase 21 added the roster reads). */
