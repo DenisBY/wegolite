@@ -75,6 +75,9 @@ const DIGIT_KEY_WITH_OPERATOR = /^[0-9]+\|/;
 /** The array whose rows the digit keys index (`descriptions.plist`). */
 const SYSTEM_DESCRIPTION_KEY = "system_description";
 
+/** The digram table `%R` draws a random name from (`descriptions.plist`). */
+const DIGRAMS_KEY = "digrams";
+
 /** A `%H`-style code: a percent sign and one letter. */
 const PERCENT_TOKEN = /%[A-Za-z]/g;
 
@@ -99,7 +102,8 @@ function compareCodeUnits(a: string, b: string): number {
  * @throws {ContentError} SCHEMA naming the key when the plist is not a
  * dictionary, a root key is missing, a reached value is not a string or a list
  * of strings, a digit key names no `system_description` row or carries an
- * operator, or the subset fails `CommsStringsSchema`.
+ * operator, a string uses `%R` and the plist has no `digrams` string, or the
+ * subset fails `CommsStringsSchema`.
  */
 export function compileComms(plist: PlistValue): CommsStrings {
   if (plist.kind !== "dict") {
@@ -175,11 +179,27 @@ export function compileComms(plist: PlistValue): CommsStrings {
     }
   }
 
+  // `%R` expands to a random name built from the `digrams` table
+  // (`OOStringExpander.m` `OldRandomDigrams`), so the table travels with the
+  // strings exactly when one of them uses `%R` (plan 23-13).
+  let digrams: string | undefined;
+  if (variables.has("%R")) {
+    const table = dictionary.get(DIGRAMS_KEY);
+    if (table?.kind !== "string") {
+      return fail(
+        DIGRAMS_KEY,
+        `a string uses %R and descriptions.plist has no "${DIGRAMS_KEY}" string`,
+      );
+    }
+    digrams = table.value;
+  }
+
   entries.sort((left, right) => compareCodeUnits(left.key, right.key));
   const candidate = {
     descriptionIndexes: [...descriptionIndexes].sort((a, b) => a - b),
     entries,
     variables: [...variables].sort(compareCodeUnits),
+    ...(digrams === undefined ? {} : { digrams }),
   };
 
   const parsed = CommsStringsSchema.safeParse(candidate);
@@ -212,6 +232,7 @@ export function emitComms(plist: PlistValue): {
       value: typeof entry.value === "string" ? entry.value : [...entry.value],
     })),
     variables: [...comms.variables],
+    ...(comms.digrams === undefined ? {} : { digrams: comms.digrams }),
   };
   return {
     path: COMMS_PATH,

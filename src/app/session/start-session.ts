@@ -26,6 +26,7 @@
 import { loadShipCatalogue, playerShip } from "../../content/ships.js";
 import { loadEquipment } from "../../content/equipment.js";
 import { loadCommodities } from "../../content/commodities.js";
+import { loadComms } from "../../content/comms.js";
 import { loadLabels } from "../../content/labels.js";
 import { loadShipHulls } from "../../content/ships-hulls.js";
 import { loadStaticHulls } from "../../content/ships-static-hulls.js";
@@ -215,6 +216,7 @@ export interface SessionContentLoaders {
   readonly loadEquipment: typeof loadEquipment;
   readonly loadCommodities: typeof loadCommodities;
   readonly loadLabels: typeof loadLabels;
+  readonly loadComms: typeof loadComms;
   readonly loadNpcCatalogue: typeof loadNpcCatalogue;
   readonly loadShipHulls: typeof loadShipHulls;
   readonly loadDebrisCatalogue: typeof loadDebrisCatalogue;
@@ -227,6 +229,7 @@ export const SESSION_CONTENT_LOADERS: SessionContentLoaders = {
   loadEquipment,
   loadCommodities,
   loadLabels,
+  loadComms,
   loadNpcCatalogue,
   loadShipHulls,
   loadDebrisCatalogue,
@@ -281,6 +284,7 @@ export async function loadSessionContent(
       equipment,
       loadedCommodities,
       loadedLabels,
+      loadedComms,
       npcCatalogue,
       hullCatalogue,
       debrisCatalogue,
@@ -290,6 +294,7 @@ export async function loadSessionContent(
       loaders.loadEquipment(),
       loaders.loadCommodities(),
       loaders.loadLabels(),
+      loaders.loadComms(),
       ctx.runtime.testFlags.traffic
         ? loaders.loadNpcCatalogue()
         : Promise.resolve(undefined),
@@ -327,6 +332,7 @@ export async function loadSessionContent(
     ctx.core.equipmentCatalogue = equipment;
     ctx.core.commodities = loadedCommodities;
     ctx.core.labels = loadedLabels;
+    ctx.core.comms = loadedComms;
     ctx.core.commodityUnits = new Map(
       loadedCommodities.map((commodity) => [commodity.key, commodity.unit]),
     );

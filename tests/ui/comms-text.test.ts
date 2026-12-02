@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Comms text expansion (plan 23-13, D-09): the subset of Oolite's string
+ * expander (`OOStringExpander.m`) the compiled comms strings use, run in the UI
+ * with a UI-side generator. Small hand-written tables keep each rule visible;
+ * one case reads the committed `comms.json`.
+ */
+
+import { readFileSync } from "node:fs";
+
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+
+import { parseComms } from "../../src/content/comms.js";
+import { parseLabels } from "../../src/content/labels.js";
+import type { CommsStrings } from "../../src/content/schemas/comms.js";
+import { expandComms } from "../../src/ui/comms-text.js";
+import type { CommsExpansion } from "../../src/ui/comms-text.js";
+
+describe("expandComms", () => {
+  it("should substitute the params into the template", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [
+        { key: "demand", value: "Your cargo, [name]. [size] barrels." },
+      ],
+    });
+
+    // Act
+    const text = expandComms(
+      "demand",
+      { name: "Jameson", size: "3" },
+      expansion,
+    );
+
+    // Assert
+    expect(text).toBe("Your cargo, Jameson. 3 barrels.");
+  });
+
+  it("should follow a referenced entry and pick one of its alternatives with the generator", () => {
+    // Arrange
+    const expansion = expansionOf(
+      {
+        entries: [
+          { key: "beg", value: ["No!", "Help!", "Mercy!"] },
+          { key: "surrender", value: "[beg]" },
+        ],
+      },
+      sequence([0.4]),
+    );
+
+    // Act
+    const text = expandComms("surrender", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Help!");
+  });
+
+  it("should expand a digit key from its system_description row", () => {
+    // Arrange
+    const expansion = expansionOf(
+      {
+        descriptionIndexes: [1],
+        entries: [{ key: "call", value: "We are [1] by pirates!" }],
+      },
+      sequence([0.5]),
+      [["fabled"], ["beset", "plagued"]],
+    );
+
+    // Act
+    const text = expandComms("call", {}, expansion);
+
+    // Assert
+    expect(text).toBe("We are plagued by pirates!");
+  });
+
+  it("should write the system's name for %H and one percent sign for %%", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [{ key: "police", value: "%H Police: 100%% sure." }],
+      variables: ["%H"],
+    });
+
+    // Act
+    const text = expandComms("police", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Lave Police: 100% sure.");
+  });
+
+  it("should replace every %R with one capitalised name of digrams", () => {
+    // Arrange: two digrams (0.3 x 4 -> 1, plus one), then pairs 1 and 2.
+    const expansion = expansionOf(
+      {
+        entries: [{ key: "thanks", value: "%R bless you, %R!" }],
+        variables: ["%R"],
+        digrams: "ABOUSEIT",
+      },
+      sequence([0.3, 0.3, 0.6]),
+    );
+
+    // Act
+    const text = expandComms("thanks", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Ouse bless you, Ouse!");
+  });
+
+  it("should keep a token it cannot resolve as written", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [{ key: "hail", value: "Hello, [oolite_entityName]." }],
+    });
+
+    // Act
+    const text = expandComms("hail", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Hello, [oolite_entityName].");
+  });
+
+  it("should return undefined for a key the strings do not hold", () => {
+    // Arrange
+    const expansion = expansionOf({ entries: [{ key: "hail", value: "Hi" }] });
+
+    // Act
+    const text = expandComms("missing", {}, expansion);
+
+    // Assert
+    expect(text).toBeUndefined();
+  });
+
+  it("should end on a reference cycle", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [
+        { key: "a", value: "[b]" },
+        { key: "b", value: "[a]" },
+      ],
+    });
+
+    // Act
+    const text = expandComms("a", {}, expansion);
+
+    // Assert
+    expect(typeof text).toBe("string");
+  });
+
+  it("should expand every committed comms key to text without a bracket or a percent code", () => {
+    const strings = parseComms(
+      JSON.parse(readFileSync("src/content/generated/comms.json", "utf8")),
+    );
+    const params = { oolite_entityName: "Jameson", oolite_demandSize: "3" };
+    const rows = parseLabels(
+      JSON.parse(readFileSync("src/content/generated/labels.json", "utf8")),
+    ).systemDescription;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...strings.entries.map((entry) => entry.key)),
+        fc.array(fc.double({ min: 0, max: 1, maxExcluded: true }), {
+          minLength: 1,
+        }),
+        (key, draws) => {
+          // Act
+          const text = expandComms(key, params, {
+            strings,
+            systemDescription: rows,
+            systemName: "Lave",
+            random: cycle(draws),
+          });
+
+          // Assert
+          expect(text).toBeDefined();
+          expect(text).not.toMatch(/[[\]]|%[A-Za-z]/u);
+        },
+      ),
+    );
+  });
+});
+
+// Helpers
+
+function expansionOf(
+  strings: Partial<CommsStrings> & Pick<CommsStrings, "entries">,
+  random: () => number = () => 0,
+  systemDescription: readonly (readonly string[])[] = [],
+): CommsExpansion {
+  return {
+    strings: { descriptionIndexes: [], variables: [], ...strings },
+    systemDescription,
+    systemName: "Lave",
+    random,
+  };
+}
+
+/** The draws in order, then the last one forever. */
+function sequence(draws: readonly number[]): () => number {
+  let at = 0;
+  return () => {
+    const value = draws[Math.min(at, draws.length - 1)] ?? 0;
+    at += 1;
+    return value;
+  };
+}
+
+/** The draws in order, round and round. */
+function cycle(draws: readonly number[]): () => number {
+  let at = 0;
+  return () => {
+    const value = draws[at % draws.length] ?? 0;
+    at += 1;
+    return value;
+  };
+}

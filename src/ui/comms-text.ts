@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Comms text expansion (plan 23-13, D-09): a comms key and its params, as the
+ * sim's `commsMessage` event carries them, to the text Oolite's player reads.
+ *
+ * The priority AI expands a comms template with its parameters
+ * (`oolite-priorityai.js` `communicate`, `expandDescription`) and the player
+ * receives the result (`PlayerEntity.m:10440-10448`). Wegolite keeps all text
+ * out of the sim (PITFALLS C4 point 6), so the UI expands the key from the
+ * compiled `comms.json` here, with the subset of Oolite's string expander
+ * (`OOStringExpander.m`) that the compiled strings use:
+ *
+ * - `[name]`: a param named `name` first (overrides have top priority,
+ *   `ExpandStringKey`), else the comms entry `name`, expanded again; an entry
+ *   that lists alternatives picks one at random.
+ * - `[7]`, a key of digits only: one random string of that row of
+ *   `system_description` (`ExpandDigitKey`), expanded again.
+ * - `%H`: the current system's name; `%%`, `%[` and `%]`: the character.
+ * - `%R`: after everything else, every `%R` of the result becomes one random
+ *   name of one to four digrams (`ExpandPercentR`, `OldRandomDigrams`).
+ *
+ * A token that resolves to nothing (an unknown key or percent code) is kept as
+ * written. Expansion stops descending at Oolite's recursion limit of 32, so a
+ * reference cycle cannot loop. The random draws come from `random`, a UI-side
+ * generator: never a sim stream, so the text cannot change the simulation.
+ * Pure: no DOM, no clock.
+ */
+
+import type { CommsStrings } from "../content/schemas/comms.js";
+
+/** What an expansion reads besides the key and its params. */
+export interface CommsExpansion {
+  readonly strings: CommsStrings;
+  /** `labels.json` `systemDescription`: the rows a digit key names. */
+  readonly systemDescription: readonly (readonly string[])[];
+  /** The current system's name, for `%H`. */
+  readonly systemName: string;
+  /** A UI-side generator of numbers in [0, 1). */
+  readonly random: () => number;
+}
+
+/** Oolite's `kMaxRecursionLimit` in `OOStringExpander.m`. */
+const MAX_RECURSION = 32;
+
+/** A uniform index below `count` (> 0) from the UI-side generator. */
+function pickIndex(random: () => number, count: number): number {
+  const index = Math.floor(random() * count);
+  return Math.min(count - 1, Math.max(0, Number.isFinite(index) ? index : 0));
+}
+
+function pick(random: () => number, values: readonly string[]): string {
+  return values[pickIndex(random, values.length)] ?? "";
+}
+
+/**
+ * Oolite's `OldRandomDigrams` with the UI-side generator: one to four digrams
+ * of the table, capitalised (`capitalizedString`).
+ */
+function randomName(digrams: string, random: () => number): string {
+  const pairs = Math.floor(digrams.length / 2);
+  if (pairs === 0) return "";
+  const count = pickIndex(random, 4) + 1;
+  let name = "";
+  for (let i = 0; i < count; i += 1) {
+    const at = pickIndex(random, pairs) * 2;
+    name += digrams.slice(at, at + 2);
+  }
+  const lower = name.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+/** The index just past the `]` that balances the `[` at `start`, or -1. */
+function closingBracket(text: string, start: number): number {
+  let depth = 0;
+  for (let i = start; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === "[") depth += 1;
+    else if (char === "]") {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+const DIGIT_KEY = /^[0-9]+$/u;
+
+function expandText(
+  text: string,
+  params: Readonly<Record<string, string>>,
+  expansion: CommsExpansion,
+  depth: number,
+): string {
+  if (depth >= MAX_RECURSION) return text;
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i] ?? "";
+    if (char === "[") {
+      const end = closingBracket(text, i);
+      if (end === -1) {
+        out += text.slice(i);
+        break;
+      }
+      const token = text.slice(i, end);
+      const resolved = expandKey(token.slice(1, -1), params, expansion, depth);
+      out += resolved ?? token;
+      i = end;
+    } else if (char === "%" && i + 1 < text.length) {
+      const code = text[i + 1] ?? "";
+      if (code === "H") out += expansion.systemName;
+      else if (code === "%" || code === "[" || code === "]") out += code;
+      else out += `%${code}`;
+      i += 2;
+    } else {
+      out += char;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function expandKey(
+  key: string,
+  params: Readonly<Record<string, string>>,
+  expansion: CommsExpansion,
+  depth: number,
+): string | undefined {
+  if (key === "") return undefined;
+  if (DIGIT_KEY.test(key)) {
+    const row = expansion.systemDescription[Number.parseInt(key, 10)];
+    if (row === undefined || row.length === 0) return undefined;
+    return expandText(
+      pick(expansion.random, row),
+      params,
+      expansion,
+      depth + 1,
+    );
+  }
+  if (Object.hasOwn(params, key)) return params[key];
+  const entry = expansion.strings.entries.find(
+    (candidate) => candidate.key === key,
+  );
+  if (entry === undefined) return undefined;
+  const value =
+    typeof entry.value === "string"
+      ? entry.value
+      : pick(expansion.random, entry.value);
+  return expandText(value, params, expansion, depth + 1);
+}
+
+/**
+ * The text of comms `key` with `params`, or `undefined` when the compiled
+ * strings have no such key (the sender's message cannot be shown).
+ */
+export function expandComms(
+  key: string,
+  params: Readonly<Record<string, string>>,
+  expansion: CommsExpansion,
+): string | undefined {
+  if (!expansion.strings.entries.some((entry) => entry.key === key)) {
+    return undefined;
+  }
+  const text = expandKey(key, params, expansion, 0) ?? "";
+  if (!text.includes("%R")) return text;
+  const digrams = expansion.strings.digrams;
+  if (digrams === undefined) return text;
+  const name = randomName(digrams, expansion.random);
+  return text.replaceAll("%R", name);
+}

@@ -30,7 +30,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 25 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 26 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -50,6 +50,8 @@ import type {
   WitchspaceBlocker,
 } from "../../sim/events.js";
 import { poseOf } from "../../sim/flight/state.js";
+import type { EntityId } from "../../sim/world/ids.js";
+import { expandComms } from "../../ui/comms-text.js";
 import {
   applyCargoDestroyed,
   applyEquipmentDamaged,
@@ -121,6 +123,8 @@ export const ROUTED_EVENT_KINDS = [
   "cargoDestroyed",
   // Phase 20 (DEATH-01): the player's death, handled by `deathFlow` alone.
   "playerDestroyed",
+  // Plan 23-13 (D-09): an NPC's comms message reaching the player.
+  "commsMessage",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -158,6 +162,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   equipmentDamaged: ["damageFlow"],
   cargoDestroyed: ["damageFlow"],
   playerDestroyed: ["deathFlow"],
+  commsMessage: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -360,9 +365,52 @@ export function identName(
   );
 }
 
+/**
+ * Oolite's time for an incoming comms message:
+ * `addCommsMessage:... forCount:4.5` (`PlayerEntity.m:10446`).
+ */
+export const COMMS_MESSAGE_SECONDS = 4.5;
+
+/**
+ * Oolite's comms line as the player receives it (`PlayerEntity.m:10446`):
+ * the sender's display name, a colon, a line break and the text after one
+ * space, so the name and the text are separate rows once wrapped.
+ */
+export function formatCommsLine(senderName: string, text: string): string {
+  return `${senderName}:\n ${text}`;
+}
+
+/**
+ * The display name of a comms sender, read from the world at the event: the
+ * entity's spec key through `identName` (the NPC catalogue's name, else the
+ * compiled target name, else the key). The live list still holds a ship that
+ * died this tick until the tick-end commit; a sender no longer in the world
+ * has no name to show (undefined).
+ */
+function commsSenderName(
+  ctx: SessionState,
+  sender: EntityId,
+): string | undefined {
+  const entity = ctx.core.worldLifecycle?.world?.store.live.find(
+    (candidate) => candidate.id === sender,
+  );
+  if (entity === undefined) return undefined;
+  return identName(
+    entity.specKey,
+    ctx.core.npcTraffic?.catalogue,
+    ctx.core.targetNames,
+  );
+}
+
 /** What the HUD message subscriber calls outside the session context. */
 export interface HudMessagesDeps {
   readonly messages: Pick<MessageQueue, "enqueue" | "clearPrevious">;
+  /**
+   * The UI-side generator in [0, 1) that picks among a comms entry's
+   * alternatives and draws `%R` names (D-09: never a sim stream);
+   * `Math.random` by default.
+   */
+  readonly commsRandom?: () => number;
 }
 
 /**
@@ -371,12 +419,20 @@ export interface HudMessagesDeps {
  * otherwise. `ctx` supplies the flight clock and the per-kind one-second gate
  * of the weapon and ident messages, and the NPC records the lock message names
  * a ship from.
+ *
+ * `commsMessage` (plan 23-13, D-09) shows an NPC's comms as Oolite's player
+ * receives it (`PlayerEntity.m:10440-10448`): only in flight (not docked, not
+ * dead), as `"<displayName>:\n <text>"` for 4.5 s in the comms colour, the
+ * text expanded here from the compiled comms strings (`expandComms`); the
+ * queue wraps it and applies the repeat rule (`Universe.m:6362-6389`).
+ * Wegolite adds no cap of its own.
  */
 export function createHudMessages(
   deps: HudMessagesDeps,
   ctx: SessionState,
 ): EventSubscriber {
   const { messages } = deps;
+  const commsRandom = deps.commsRandom ?? Math.random;
   /**
    * Post `text` for `seconds` for `kind` unless that kind posted within the
    * last simulated second (OQ5, Pitfall 9, T-13-25). Every message shows at
@@ -496,6 +552,27 @@ export function createHudMessages(
             : "Missiles on safety.",
         );
         break;
+      case "commsMessage": {
+        // `receiveCommsMessage:from:` shows a message only in flight.
+        if (ctx.runtime.gameOver || ctx.core.state?.mode === "docked") break;
+        const strings = ctx.core.comms;
+        if (strings === undefined) break;
+        const name = commsSenderName(ctx, event.from);
+        if (name === undefined) break;
+        const text = expandComms(event.key, event.params, {
+          strings,
+          systemDescription: ctx.core.labels?.systemDescription ?? [],
+          systemName: ctx.core.system.name,
+          random: commsRandom,
+        });
+        if (text === undefined) break;
+        messages.enqueue(
+          formatCommsLine(name, text),
+          COMMS_MESSAGE_SECONDS,
+          "comms",
+        );
+        break;
+      }
     }
   };
 }

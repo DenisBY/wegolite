@@ -302,9 +302,10 @@ function messageRowsOf(
     const text = clampMessage(message, MAX_MESSAGE_CHARS);
     return text === "" ? [] : [{ text, alpha: 1 }];
   }
+  // A comms row keeps its tone, so it is drawn in the comms colour (D-09).
   return rows.map((row) => ({
+    ...row,
     text: clampMessage(row.text, MAX_MESSAGE_CHARS),
-    alpha: row.alpha,
   }));
 }
 

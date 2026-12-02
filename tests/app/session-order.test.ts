@@ -134,6 +134,12 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     position: { x: 1, y: 2, z: 3 },
     cause: { damage: "laser", culprit: "viper" },
   },
+  commsMessage: {
+    kind: "commsMessage",
+    from: 101,
+    key: "oolite-comms-surrender",
+    params: {},
+  },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -149,7 +155,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 25 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 26 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -176,12 +182,13 @@ describe("the pinned subscriber order and routing table", () => {
       equipmentDamaged: ["damageFlow"],
       cargoDestroyed: ["damageFlow"],
       playerDestroyed: ["deathFlow"],
+      commsMessage: ["hudMessages"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(25);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(26);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
-    // Twenty-two kinds have one subscriber. launched and docked have the
+    // Twenty-three kinds have one subscriber. launched and docked have the
     // ordered pair (plan 08-15), so the world lifecycle runs after the station
     // flow; the countdown start has the HUD message first and then the
     // hyperspace subscriber's station prefetch (plan 22.1-09).
@@ -1231,6 +1238,9 @@ describe("an unrouted kind", () => {
       // playerDestroyed is routed to deathFlow (DEATH-01): the table pins above
       // and the death-flow tests cover it, so it is no longer a silent kind.
       if (kind === "playerDestroyed") continue;
+      // commsMessage is routed to hudMessages (plan 23-13, D-09); its own
+      // tests are tests/app/session/event-router-comms.test.ts.
+      if (kind === "commsMessage") continue;
       const { ctx, log, router } = harness();
       ctx.core.marketSeed = 7;
       const real = createWorldLifecycle({ traffic: false });

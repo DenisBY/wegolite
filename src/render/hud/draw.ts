@@ -41,6 +41,7 @@ import type { Facing } from "../../sim/combat/mounts.js";
 import { SCANNER_MAX_RANGE } from "./projection.js";
 import type { CompassBlip, IdentFrame, ScannerBlip } from "./projection.js";
 import { drawCapText } from "./cap-text.js";
+import { HUD_MESSAGE_FONT_PX, NOMINAL_ADVANCE } from "./format.js";
 import { MESSAGE_ROWS } from "./messages.js";
 import type { MessageRow } from "./messages.js";
 
@@ -75,6 +76,12 @@ export const HUD_SCANNER_NEUTRAL_COLOR = "#ffee33";
 export const HUD_SCANNER_POLICE_COLOR = "#8000ff";
 /** `hud.plist` `message_gui` `text_color = "yellowColor"` (D-08). */
 export const HUD_MESSAGE_COLOR = "rgb(255, 255, 0)";
+/**
+ * `hud.plist` `message_gui` `text_comms_color = "greenColor"` (0, 1, 0): the
+ * colour `addCommsMessage:` writes an incoming comms message in
+ * (`Universe.m:6379`, `textCommsColor`; plan 23-13, D-09).
+ */
+export const HUD_COMMS_COLOR = "rgb(0, 255, 0)";
 /** `drawCompass:` `rgb_color = (0.0, 0.0, 1.0)` (`hud.plist:45-52`). */
 const COMPASS_RING_COLOR = "rgb(0, 0, 255)";
 /** `SetCompassBlipColor`: green in front, red behind (`HeadUpDisplay.m`). */
@@ -89,9 +96,10 @@ const HUD_FONT_FAMILY =
   "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace";
 /** The clock and its hyperspace line (D-01: unchanged). */
 export const HUD_SMALL_FONT = `20px ${HUD_FONT_FAMILY}`;
-/**
+/*
  * The message rows' size, in design px of a font whose glyphs advance 0.6 em
- * (`NOMINAL_ADVANCE`). Oolite's font is proportional and the HUD's is
+ * (`HUD_MESSAGE_FONT_PX` and `NOMINAL_ADVANCE`, kept in `format.ts`, whose word
+ * wrap measures by the same advance). Oolite's font is proportional and the HUD's is
  * monospace, so only the message rows are sized by width, calibrated on
  * Oolite's own text at 1280x720 (quick task 261118-cyn): "Hyperspeed
  * mass-locked." (cell 14) is 208 screen px wide there, 312 design px, which
@@ -102,9 +110,6 @@ export const HUD_SMALL_FONT = `20px ${HUD_FONT_FAMILY}`;
  * are sized by capital height instead, in `cap-text.ts` (owner option 1,
  * 2026-11-18, quick task 261118-ih8).
  */
-const NOMINAL_ADVANCE = 0.6;
-const HUD_MESSAGE_FONT_PX = 23.2;
-
 /** The message font at the nominal advance (what a context without `measureText` gets). */
 export const HUD_MESSAGE_FONT = `${String(HUD_MESSAGE_FONT_PX)}px ${HUD_FONT_FAMILY}`;
 
@@ -1178,7 +1183,8 @@ function drawFlash(context: CanvasRenderingContext2D, alpha: number): void {
  * Oolite's message area (`hud.plist` `message_gui`, `GuiDisplayGen.m:1327-1336`):
  * slot i of `HUD_MESSAGE_ROWS` is centred in the ith of ten 31.5 px bands of
  * the message rectangle, the newest at the bottom, centred on its x, in
- * Oolite's yellow, each at its own alpha (a row fades over its last second).
+ * Oolite's yellow (an incoming comms row in Oolite's green, `HUD_COMMS_COLOR`),
+ * each at its own alpha (a row fades over its last second).
  */
 function drawMessageRows(
   context: CanvasRenderingContext2D,
@@ -1191,10 +1197,11 @@ function drawMessageRows(
   context.font = hudFont(context, HUD_MESSAGE_FONT_PX);
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = HUD_MESSAGE_COLOR;
   slots.forEach((row, index) => {
     if (row.text === "" || !(row.alpha > 0)) return;
     const slot = offset + index;
+    context.fillStyle =
+      row.tone === "comms" ? HUD_COMMS_COLOR : HUD_MESSAGE_COLOR;
     context.globalAlpha = clamp(row.alpha, 0, 1);
     context.fillText(
       row.text,

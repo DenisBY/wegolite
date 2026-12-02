@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- A HUD message too long for one row now continues on the next row, broken
+  between words as Oolite's message area does, instead of being cut off with
+  an ellipsis. A line of exactly 60 characters, such as "Too wide for the slot -
+  roll 90 degrees to match the opening", now takes two rows.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added

@@ -29,6 +29,7 @@ import type {
   StationSpec,
   System,
 } from "../../content/types.js";
+import type { CommsStrings } from "../../content/schemas/comms.js";
 import type { DockFeedback } from "../dock-feedback.js";
 import { createDockFeedback } from "../dock-feedback.js";
 import type { GameLoop } from "../game-loop.js";
@@ -142,6 +143,11 @@ export interface SessionCore {
   equipmentCatalogue: readonly Equipment[] | undefined;
   commodities: readonly Commodity[] | undefined;
   labels: Labels | undefined;
+  /**
+   * The compiled comms strings (plan 23-13, D-09), loaded once at boot: the
+   * HUD expands a `commsMessage` event's key from them. Static content.
+   */
+  comms: CommsStrings | undefined;
   commodityUnits: ReadonlyMap<string, CommodityUnit>;
   /** Economy state lives beside the flight state, never inside it (D-10). */
   profile: PlayerProfile;
@@ -428,6 +434,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       equipmentCatalogue: undefined,
       commodities: undefined,
       labels: undefined,
+      comms: undefined,
       commodityUnits: new Map(),
       profile: newProfile(),
       lastDockClockDelta: 0,
