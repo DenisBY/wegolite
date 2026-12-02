@@ -1623,6 +1623,114 @@ describe("sharedParam within one tick (D-23, both id orders)", () => {
   });
 });
 
+describe("WorldView.roleInCategory (Ship.roleIsInCategory, plan 23-38)", () => {
+  it("should be true for a role its category lists", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const listed = view.roleInCategory("trader", "oolite-trader");
+
+    // Assert
+    expect(listed).toBe(true);
+  });
+
+  it("should be false for a role outside the category", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const outside = view.roleInCategory("pirate", "oolite-trader");
+
+    // Assert
+    expect(outside).toBe(false);
+  });
+
+  it("should be false for a category the facts do not list", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const unknown = view.roleInCategory("trader", "oolite-bounty-hunter");
+
+    // Assert
+    expect(unknown).toBe(false);
+  });
+
+  it("should be false for the empty role the AI passes for an undefined player role", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const empty = view.roleInCategory("", "oolite-trader");
+
+    // Assert
+    expect(empty).toBe(false);
+  });
+
+  it("should be false without the system facts", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    // Act
+    const without = view.roleInCategory("trader", "oolite-trader");
+
+    // Assert
+    expect(without).toBe(false);
+  });
+
+  it("should agree with shipInRoleCategory for a spawned trader", () => {
+    // Arrange
+    const world = createWorld(1);
+    const trader = spawnOk(world, { role: "trader" });
+    const view = factsView(world);
+
+    // Act
+    const answers = ["oolite-trader", "oolite-pirate", "oolite-unknown"].map(
+      (category) => [
+        view.shipInRoleCategory(trader.id, category),
+        view.roleInCategory("trader", category),
+      ],
+    );
+
+    // Assert
+    expect(answers).toEqual([
+      [true, true],
+      [false, false],
+      [false, false],
+    ]);
+  });
+});
+
+describe("WorldView.threatAssessment of the main station and the buoys (pinned divergence)", () => {
+  // Oolite assesses a station or a buoy from its shipdata (a Coriolis full
+  // assessment is about 24.6 plus its drawn accuracy over 5); Wegolite answers
+  // 0 until the station AI of Phase 25 brings station hull facts. Todo
+  // `2026-12-02-station-threat-assessment.md`; plan 23-25 adds the FIDELITY
+  // row. This test fails, as a tripwire, once a station or a buoy is assessed.
+  it("should answer 0, full and quick, for the main station and both buoys", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const answers = [
+      MAIN_STATION_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+    ].map((id) => [
+      view.threatAssessment(id, true),
+      view.threatAssessment(id, false),
+    ]);
+
+    // Assert
+    expect(answers).toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+});
+
 describe("the plan 23-34 members over arbitrary worlds", () => {
   it("should always answer a documented value for every id and never throw", () => {
     fc.assert(

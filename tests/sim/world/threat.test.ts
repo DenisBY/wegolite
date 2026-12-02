@@ -12,17 +12,26 @@
  * calling the port. `f` is `Math.fround`: the C computes the speed, energy and
  * accuracy terms in `GLfloat`. The weapon threats are `equipment.plist`'s
  * `threat_assessment`: none -1, pulse 0, beam 0.5, mining -0.5, military 1.
+ *
+ * The player's assessment is read by a think inside a real `stepSim`: the
+ * world's AI registry is replaced by a recorder (the `view-alert.test.ts`
+ * pattern), so the facts reach the view exactly as the session builds them.
+ * The formula cases never touch the registry.
  */
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { loadNpcCatalogue } from "../../../src/content/ships-npc.js";
 import type { AiContext, AiModule } from "../../../src/sim/ai/types.js";
-import { NO_LASER } from "../../../src/sim/combat/mounts.js";
+import { DEFAULT_LASER_MOUNTS, NO_LASER } from "../../../src/sim/combat/mounts.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import type { StepOptions } from "../../../src/sim/flight/step.js";
 import type { LaserMounts, MountKey } from "../../../src/sim/combat/mounts.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
@@ -32,7 +41,9 @@ import {
   flightTableFrom,
 } from "../../../src/sim/npc/stats.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
+import { npcStepFactsFor, stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/step.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import {
@@ -40,12 +51,45 @@ import {
   WEAPON_THREAT_ASSESSMENT,
 } from "../../../src/sim/world/threat.js";
 import type { ThreatHull } from "../../../src/sim/world/threat.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { laveFixture } from "../../helpers/lave.js";
 
+/** What the recorder's think read of the player. */
+interface PlayerSeen {
+  readonly full: number;
+  readonly quick: number;
+}
+
+const probe = vi.hoisted(() => ({ seen: [] as PlayerSeen[] }));
+
+vi.mock("../../../src/sim/ai/registry.js", () => {
+  const module: AiModule = {
+    think: (ctx: AiContext): void => {
+      probe.seen.push({
+        full: ctx.view.threatAssessment(ctx.view.playerId, true),
+        quick: ctx.view.threatAssessment(ctx.view.playerId, false),
+      });
+    },
+  };
+  return {
+    AI_REGISTRY: Object.freeze({
+      "test-pilot": module,
+      "flight-script": module,
+      priority: module,
+    }),
+  };
+});
+
 const f = Math.fround;
+
+/**
+ * The player's Cobra Mk III: 350 m/s (cobra3-player `max_flight_speed`),
+ * energy 256, four pylons (more than two: 0.5), no turrets.
+ */
+const PLAYER_BASE = 2.5 + f(50 / 1000) + f(56 / 1000) + 0.5 + 0;
 
 const PULSE = "EQ_WEAPON_PULSE_LASER";
 const BEAM = "EQ_WEAPON_BEAM_LASER";
@@ -298,9 +342,105 @@ describe("WorldView.threatAssessment of an NPC in a real world step", () => {
   });
 });
 
+describe("WorldView.threatAssessment of the player through a real stepSim", () => {
+  it("should assess the Cobra with its score, a fore pulse laser and no extras", () => {
+    // Arrange
+    const combat = withKills(64);
+
+    // Act
+    const seen = playerThreatInStep(combat, { combat: { mounts: DEFAULT_LASER_MOUNTS } });
+
+    // Assert
+    expect(seen).toEqual({
+      full: PLAYER_BASE + Math.pow(64, 0.33) / 10 + 0,
+      quick: PLAYER_BASE + 0.5,
+    });
+  });
+
+  it("should add 0.5 each for owned ECM and fuel injection to the full assessment only", () => {
+    // Arrange
+    const combat = withKills(64);
+    const options: StepOptions = {
+      combat: { mounts: DEFAULT_LASER_MOUNTS },
+      equipment: new Set(["EQ_ECM", "EQ_FUEL_INJECTION"]),
+    };
+
+    // Act
+    const seen = playerThreatInStep(combat, options);
+
+    // Assert
+    expect(seen).toEqual({
+      full: PLAYER_BASE + Math.pow(64, 0.33) / 10 + 0 + 0.5 + 0.5,
+      quick: PLAYER_BASE + 0.5,
+    });
+  });
+
+  it("should add one plus the beam's threat for an aft beam laser", () => {
+    // Arrange
+    const combat = withKills(64);
+    const mounts: LaserMounts = { ...DEFAULT_LASER_MOUNTS, aft: BEAM };
+
+    // Act
+    const seen = playerThreatInStep(combat, { combat: { mounts } });
+
+    // Assert
+    expect(seen.full).toBe(PLAYER_BASE + Math.pow(64, 0.33) / 10 + 0 + (1 + 0.5));
+  });
+
+  it("should cap the score term at a tally of 6400", () => {
+    // Arrange
+    const options: StepOptions = { combat: { mounts: DEFAULT_LASER_MOUNTS } };
+
+    // Act
+    const capped = playerThreatInStep(withKills(10_000), options);
+
+    // Assert
+    expect(capped.full).toBe(PLAYER_BASE + Math.pow(6400, 0.33) / 10 + 0);
+  });
+
+  it("should count an empty fore mount as no forward weapon when the step has no lasers", () => {
+    // Arrange
+    const combat = withKills(0);
+
+    // Act
+    const seen = playerThreatInStep(combat, undefined);
+
+    // Assert
+    expect(seen.full).toBe(PLAYER_BASE + Math.pow(0, 0.33) / 10 + -1 - 1.5);
+  });
+
+  it("should answer 0 for the player without a combat state", () => {
+    // Act
+    const seen = playerThreatInStep(undefined, undefined);
+
+    // Assert
+    expect(seen).toEqual({ full: 0, quick: 0 });
+  });
+});
+
+describe("npcStepFactsFor and the player's threat facts", () => {
+  it("should leave the player's threat out without the flight config, so the player answers 0", () => {
+    // Arrange
+    const world = createWorld(1);
+    const player = flyingFar();
+    const facts = npcStepFactsFor(undefined, withKills(64), {
+      player,
+      layout,
+      world,
+    });
+
+    // Act
+    const view = createWorldView(world, player, layout, 0, undefined, facts);
+
+    // Assert
+    expect(facts.playerThreat).toBeUndefined();
+    expect(view.threatAssessment(PLAYER_ID, true)).toBe(0);
+  });
+});
+
 // Helpers
 
-const { layout } = laveFixture();
+const { layout, config } = laveFixture();
 
 /** The compiled equipment's `weapon_info.threat_assessment` by key. */
 function compiledWeaponThreats(): ReadonlyMap<string, number> {
@@ -376,6 +516,38 @@ function flyingFar(): FlightState {
   state.mode = "inFlight";
   state.position = vec(1e7, 0, 0);
   return state;
+}
+
+function withKills(kills: number): PlayerCombatState {
+  const combat = createPlayerCombatState();
+  combat.standing.kills = kills;
+  return combat;
+}
+
+/** One real `stepSim`: what an observer's think read of the player's threat. */
+function playerThreatInStep(
+  combat: PlayerCombatState | undefined,
+  options: StepOptions | undefined,
+): PlayerSeen {
+  const world = createWorld(1);
+  spawnThinker(world, "test-ship", 100);
+  probe.seen = [];
+  stepSim(
+    flyingFar(),
+    world,
+    layout,
+    config,
+    ZERO_INTENT,
+    [],
+    DT,
+    options,
+    combat,
+  );
+  const [seen] = probe.seen;
+  if (seen === undefined || probe.seen.length !== 1) {
+    throw new Error(`expected one think, saw ${String(probe.seen.length)}`);
+  }
+  return seen;
 }
 
 interface Seen {
