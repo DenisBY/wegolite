@@ -16,10 +16,20 @@
  * a `setTarget` target are ids of the control's own world. The control writes
  * only to its own world, and an id means something only in the world that
  * issued it.
+ *
+ * The closed cross-ship set (Phase 23 D-16, amended by D-22 and D-23; plan
+ * 23-06). Oolite's priority AI writes a few things on other ships
+ * synchronously: the shared `oolite_intership` fields and the group leader.
+ * Those writes are the members below that name a second ship. Each is still
+ * addressed by the actor's id (a call from anyone else is ignored), each
+ * writes at once, so a ship that thinks later in the same tick (a higher id)
+ * reads the new value in that tick and a ship that already thought reads it at
+ * its next think, and each refuses, without clamping or throwing, anything
+ * outside its closed contract.
  */
 
 import type { Vec3 } from "../math.js";
-import type { BehaviourId, EntityId } from "./ids.js";
+import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
 
 export interface ShipControl {
   /** Set the actor's target entity id (0 clears it). */
@@ -48,4 +58,25 @@ export interface ShipControl {
    * together.
    */
   fire(id: EntityId, facing?: "fore" | "aft" | "port" | "starboard"): void;
+  /**
+   * Write one field of another ship's shared AI state (D-16, D-23), never a
+   * whole key. The fields are the ones Oolite writes cross-ship
+   * (`oolite-priorityai.js`, pin 7437f22): `cd` `cargodemand` (`:3681`) and
+   * `cargodemanded` (`:3672`), non-negative finite counts, and
+   * `cargodemandmet` (`:2081`), a boolean; `prole` `role` (`:1184`), a role
+   * string; `crp` `personality` (`:547`), a string. Every other field is
+   * refused: `cd`'s `cargodemandpaid` and `cargoDropped`, which Oolite writes
+   * only on the ship itself (`:3460`, `:1519`, `:1568`; `:4813` waits for
+   * Phase 23.1, D-22), and the comms role. Applied only when `id` is the live
+   * actor and `target` is a live ship running the actor's AI key whose AI has
+   * started (Oolite's `oolite_intership` exists only after the constructor,
+   * `:52`).
+   */
+  writeShared(
+    id: EntityId,
+    target: EntityId,
+    key: SharedParamKey,
+    field: string,
+    value: number | boolean | string,
+  ): void;
 }

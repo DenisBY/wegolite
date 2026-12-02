@@ -58,6 +58,7 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     perform: (id, behaviour) => calls.push(["perform", id, behaviour]),
     scheduleWake: (id, ticks) => calls.push(["scheduleWake", id, ticks]),
     fire: (id) => calls.push(["fire", id]),
+    writeShared: (...args) => calls.push(["writeShared", ...args]),
   };
   return { ctl, calls };
 }

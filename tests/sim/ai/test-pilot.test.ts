@@ -293,6 +293,7 @@ function recordingControl(calls: Call[]): ShipControl {
     perform: (...args) => void calls.push(["perform", ...args]),
     scheduleWake: (...args) => void calls.push(["scheduleWake", ...args]),
     fire: (...args) => void calls.push(["fire", ...args]),
+    writeShared: (...args) => void calls.push(["writeShared", ...args]),
   };
 }
 

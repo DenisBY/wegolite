@@ -9,6 +9,20 @@
 
 import { describe, expect, it } from "vitest";
 
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import {
+  cargoDemand,
+  commsPersonality,
+  commsRole,
+  playerRole,
+  setCargoDemand,
+  writeConstructorState,
+} from "../../../src/sim/ai/priority/state.js";
+import type {
+  AiComponent,
+  AiContext,
+  AiEvent,
+} from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { steerShip } from "../../../src/sim/npc/dispatch.js";
 import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
@@ -36,6 +50,8 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
+import type { AiRegistry } from "../../../src/sim/world/step.js";
 
 /** The exhaustive member set of ShipControl: adding or removing one fails typecheck. */
 const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
@@ -46,6 +62,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   perform: true,
   scheduleWake: true,
   fire: true,
+  writeShared: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -634,5 +651,285 @@ describe("perform entry effects (ShipEntityAI.m:350-480, plan 14-09)", () => {
     const before = structuredClone(other);
     control.perform(other.id, "TUMBLE");
     expect(other).toEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The closed cross-ship set (Phase 23 D-16, D-22, D-23; plan 23-06). Expected
+// values come from the decisions and from `oolite-priorityai.js` (pin
+// 7437f22), never from a run of the implementation.
+
+/**
+ * A ship whose priority AI has started (Oolite's constructor ran, `:48-63`),
+ * 5 km from every other ship this helper spawns, so no collision or proximity
+ * alert touches a stepped world.
+ */
+function priorityShip(world: World, overrides: Partial<SpawnInit> = {}) {
+  const ai = createPriorityAi("trader", 0);
+  writeConstructorState(ai, 7200);
+  const position = vec(world.store.nextId * 5000, 20_000, 30_000);
+  return spawnOk(world, { ai, position, ...overrides });
+}
+
+/** The AI of `entity`, which the test spawned with one. */
+function aiOf(entity: { readonly ai: AiComponent | null }): AiComponent {
+  if (entity.ai === null) throw new Error("the ship has no AI");
+  return entity.ai;
+}
+
+/** A think script: what one ship does in its think at `tick`. */
+type ThinkScript = (ctx: AiContext, tick: number) => void;
+
+/** What one ship does with an event delivered to it at `tick`. */
+type EventScript = (ctx: AiContext, event: AiEvent, tick: number) => void;
+
+/**
+ * Run the world step for `ticks` with a test module under the priority key:
+ * every due AI thinks once per tick in ascending id (`src/sim/world/step.ts`),
+ * a ship's think runs the script registered for its id, and an event the
+ * world delivers to a ship runs its event script.
+ */
+function runThinks(
+  world: World,
+  scripts: ReadonlyMap<number, ThinkScript>,
+  ticks: readonly number[],
+  handlers: ReadonlyMap<number, EventScript> = new Map(),
+): void {
+  const { layout } = laveFixture();
+  const player = initFlightState(layout);
+  const registry: AiRegistry = {
+    priority: {
+      think: (ctx) => {
+        scripts.get(ctx.self)?.(ctx, ctx.view.tick);
+      },
+      onEvent: (ctx, event) => {
+        handlers.get(ctx.self)?.(ctx, event, ctx.view.tick);
+      },
+    },
+  };
+  for (const tick of ticks) {
+    player.tick = tick;
+    stepWorld(world, player, layout, 1 / 120, registry);
+  }
+}
+
+describe("writeShared: the same-tick read (D-16, D-23)", () => {
+  /** The escort writes the leader's player role at tick 1 (`:1184`). */
+  function writeRoleAtTick1(leaderId: number): ThinkScript {
+    return (ctx, tick) => {
+      if (tick !== 1) return;
+      ctx.ctl.writeShared(ctx.self, leaderId, "prole", "role", "player-trader");
+    };
+  }
+
+  it("a lower-id escort writes the leader's player role in its think; the higher-id leader reads it in the same tick", () => {
+    const world = createWorld(1);
+    const escort = priorityShip(world);
+    const leader = priorityShip(world);
+    expect(escort.id).toBeLessThan(leader.id);
+    const read: (string | null)[] = [];
+    runThinks(
+      world,
+      new Map<number, ThinkScript>([
+        [escort.id, writeRoleAtTick1(leader.id)],
+        [leader.id, (ctx) => read.push(playerRole(ctx.ai))],
+      ]),
+      [1],
+    );
+    expect(read).toEqual(["player-trader"]);
+  });
+
+  it("a higher-id escort writes into a lower-id leader; the leader reads it at its next think", () => {
+    const world = createWorld(1);
+    const leader = priorityShip(world);
+    const escort = priorityShip(world);
+    expect(leader.id).toBeLessThan(escort.id);
+    const read: (string | null)[] = [];
+    runThinks(
+      world,
+      new Map<number, ThinkScript>([
+        [leader.id, (ctx) => read.push(playerRole(ctx.ai))],
+        [escort.id, writeRoleAtTick1(leader.id)],
+      ]),
+      [1, 2],
+    );
+    // Tick 1: the leader thought before the escort wrote; tick 2: it reads it.
+    expect(read).toEqual([null, "player-trader"]);
+  });
+});
+
+describe("writeShared: field by field under a closed table (D-23, R2-M1, T-23-12)", () => {
+  /** An actor and a started target whose `cd` was filled on its own side. */
+  function pair() {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const target = priorityShip(world);
+    const ai = aiOf(target);
+    // Oolite writes these on the ship itself (`:3460`, `:5008`).
+    setCargoDemand(ai, "cargodemand", 3);
+    setCargoDemand(ai, "cargodemanded", 4);
+    setCargoDemand(ai, "cargodemandpaid", 1);
+    setCargoDemand(ai, "cargoDropped", 5);
+    const control = createShipControl(world, actor.id, 0);
+    return { actor, target, ai, control };
+  }
+
+  it("cargodemandmet (:2081) is written as met and leaves every other cd field as it was, the ones not cross-writable included", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargodemandmet", true);
+    expect(cargoDemand(ai, "cargodemandmet")).toBe(1);
+    expect(cargoDemand(ai, "cargodemand")).toBe(3);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(4);
+    expect(cargoDemand(ai, "cargodemandpaid")).toBe(1);
+    expect(cargoDemand(ai, "cargoDropped")).toBe(5);
+  });
+
+  it("cargodemand (:3681) and cargodemanded (:3672) take a count, each alone", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargodemand", 2);
+    expect(cargoDemand(ai, "cargodemand")).toBe(2);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(4);
+    control.writeShared(actor.id, target.id, "cd", "cargodemanded", 7);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(7);
+    expect(cargoDemand(ai, "cargodemand")).toBe(2);
+    control.writeShared(actor.id, target.id, "cd", "cargodemand", 0);
+    expect(cargoDemand(ai, "cargodemand")).toBe(0);
+    control.writeShared(
+      actor.id,
+      target.id,
+      "cd",
+      "cargodemand",
+      MAX_ENTITY_MAGNITUDE,
+    );
+    expect(cargoDemand(ai, "cargodemand")).toBe(MAX_ENTITY_MAGNITUDE);
+  });
+
+  it("crp personality (:547) is written and the comms role is left as it was", () => {
+    const { actor, target, ai, control } = pair();
+    const personality = "x".repeat(128);
+    control.writeShared(actor.id, target.id, "crp", "personality", personality);
+    expect(commsPersonality(ai)).toBe(personality);
+    expect(commsRole(ai)).toBe("generic");
+  });
+
+  it("refuses a cross-ship write of the paid flag: Oolite sets it only on the ship itself (:3460)", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargodemandpaid", 0);
+    control.writeShared(actor.id, target.id, "cd", "cargodemandpaid", 9);
+    control.writeShared(actor.id, target.id, "cd", "cargodemandpaid", true);
+    expect(cargoDemand(ai, "cargodemandpaid")).toBe(1);
+  });
+
+  it("refuses a cross-ship write of the dropped-cargo record (:4813 waits for Phase 23.1, D-22)", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", 0);
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", 8);
+    control.writeShared(actor.id, target.id, "cd", "oolite_cargoDropped", 8);
+    expect(cargoDemand(ai, "cargoDropped")).toBe(5);
+  });
+
+  it("refuses the comms role, a key outside SHARED_PARAM_KEYS and a field outside the table, prototype names included", () => {
+    const { actor, target, ai, control } = pair();
+    const before = structuredClone(ai);
+    const cases: readonly (readonly [string, string, number | string])[] = [
+      ["crp", "role", "pirate"],
+      ["crp", "commsRole", "pirate"],
+      ["comm", "lastCommSent", 5],
+      ["refs", "primaryAggressor", 5],
+      ["def", "0", 5],
+      ["__proto__", "role", "player-trader"],
+      ["constructor", "role", "player-trader"],
+      ["cd", "toString", 1],
+      ["cd", "constructor", 1],
+      ["cd", "__proto__", 1],
+      ["cd", "role", "player-trader"],
+      ["prole", "personality", "x"],
+      ["prole", "hasOwnProperty", "x"],
+    ];
+    for (const [key, field, value] of cases) {
+      expect(() =>
+        control.writeShared(actor.id, target.id, key as never, field, value),
+      ).not.toThrow();
+    }
+    expect(ai).toEqual(before);
+  });
+
+  it("ignores each malformed value without clamping or throwing", () => {
+    const { actor, target, ai, control } = pair();
+    const before = structuredClone(ai);
+    const cases: readonly (readonly [
+      "cd" | "prole" | "crp",
+      string,
+      number | boolean | string,
+    ])[] = [
+      ["cd", "cargodemand", -1],
+      ["cd", "cargodemand", Number.NaN],
+      ["cd", "cargodemand", Number.POSITIVE_INFINITY],
+      ["cd", "cargodemand", 1e13],
+      ["cd", "cargodemand", "3"],
+      ["cd", "cargodemand", true],
+      ["cd", "cargodemanded", -0.5],
+      ["cd", "cargodemanded", false],
+      ["cd", "cargodemandmet", 1],
+      ["cd", "cargodemandmet", "true"],
+      ["prole", "role", ""],
+      ["prole", "role", "Player-Trader"],
+      ["prole", "role", "player trader"],
+      ["prole", "role", "a".repeat(33)],
+      ["prole", "role", 5],
+      ["prole", "role", true],
+      ["crp", "personality", "x".repeat(129)],
+      ["crp", "personality", 3],
+      ["crp", "personality", false],
+    ];
+    for (const [key, field, value] of cases) {
+      expect(() =>
+        control.writeShared(actor.id, target.id, key, field, value),
+      ).not.toThrow();
+    }
+    expect(ai).toEqual(before);
+  });
+
+  it("changes nothing for a target with no AI, a dead target, another AI key, an unstarted AI, the player or a static", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const inert = spawnOk(world, { ai: null });
+    const dead = priorityShip(world);
+    const other = spawnOk(world); // the test pilot
+    const unstarted = spawnOk(world, { ai: createPriorityAi("trader", 0) });
+    killEntity(world, dead.id);
+    const control = createShipControl(world, actor.id, 0);
+    const before = structuredClone([inert, dead, other, unstarted]);
+    for (const target of [
+      inert.id,
+      dead.id,
+      other.id,
+      unstarted.id,
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      NO_ENTITY,
+      9999,
+    ]) {
+      control.writeShared(actor.id, target, "prole", "role", "player-trader");
+      control.writeShared(actor.id, target, "cd", "cargodemand", 2);
+      control.writeShared(actor.id, target, "crp", "personality", "x");
+    }
+    expect([inert, dead, other, unstarted]).toEqual(before);
+  });
+
+  it("changes nothing when the id is not the live actor", () => {
+    const world = createWorld(1);
+    const actor = priorityShip(world);
+    const bystander = priorityShip(world);
+    const target = priorityShip(world);
+    const control = createShipControl(world, actor.id, 0);
+    const before = structuredClone(target);
+    for (const id of [bystander.id, target.id, PLAYER_ID, NO_ENTITY, 9999]) {
+      control.writeShared(id, target.id, "prole", "role", "player-trader");
+    }
+    killEntity(world, actor.id);
+    control.writeShared(actor.id, target.id, "prole", "role", "player-trader");
+    expect(target).toEqual(before);
+    expect(playerRole(aiOf(target))).toBeNull();
   });
 });
