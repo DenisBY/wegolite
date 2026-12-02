@@ -144,6 +144,39 @@ describe("expandComms", () => {
     expect(text).toBe("Hello, [oolite_entityName].");
   });
 
+  // Review finding F7: when `ExpandKey` gives nothing (no balancing bracket,
+  // an empty or unknown key), `Expand` copies only the `[` and scans on from
+  // the next character (`OOStringExpander.m:296-300`, `:381-385`), so later
+  // keys and percent codes still expand.
+  it("should copy an unbalanced [ and expand what follows it", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [
+        { key: "call", value: "Help! We are [7 by [pirates] and %H" },
+        { key: "pirates", value: "raiders" },
+      ],
+    });
+
+    // Act
+    const text = expandComms("call", {}, expansion);
+
+    // Assert
+    expect(text).toBe("Help! We are [7 by raiders and Lave");
+  });
+
+  it("should keep the brackets of an unknown key and expand the codes inside it", () => {
+    // Arrange
+    const expansion = expansionOf({
+      entries: [{ key: "hail", value: "[hello %H]" }],
+    });
+
+    // Act
+    const text = expandComms("hail", {}, expansion);
+
+    // Assert
+    expect(text).toBe("[hello Lave]");
+  });
+
   it("should return undefined for a key the strings do not hold", () => {
     // Arrange
     const expansion = expansionOf({ entries: [{ key: "hail", value: "Hi" }] });

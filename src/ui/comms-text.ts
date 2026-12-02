@@ -22,8 +22,10 @@
  *   name of one to four digrams from the table's first 64 characters
  *   (`ExpandPercentR`, `OldRandomDigrams`).
  *
- * A token that resolves to nothing (an unknown key or percent code) is kept as
- * written. Expansion stops descending at Oolite's recursion limit of 100
+ * An unknown percent code is kept as written. A `[` whose key gives nothing
+ * (no balancing `]`, an empty or unknown key) is copied and the scan goes on
+ * from the next character, as Oolite's `Expand` does (`OOStringExpander.m:296-300`,
+ * `:381-385`), so the keys and codes inside or after it still expand. Expansion stops descending at Oolite's recursion limit of 100
  * (`kRecursionLimit`, `OOStringExpander.m:56-63`), so a reference cycle cannot
  * loop. The random draws come from `random`, a UI-side
  * generator: never a sim stream, so the text cannot change the simulation.
@@ -114,14 +116,17 @@ function expandText(
     const char = text[i] ?? "";
     if (char === "[") {
       const end = closingBracket(text, i);
-      if (end === -1) {
-        out += text.slice(i);
-        break;
+      const resolved =
+        end === -1
+          ? undefined
+          : expandKey(text.slice(i + 1, end - 1), params, expansion, inner);
+      if (resolved === undefined) {
+        out += char;
+        i += 1;
+      } else {
+        out += resolved;
+        i = end;
       }
-      const token = text.slice(i, end);
-      const resolved = expandKey(token.slice(1, -1), params, expansion, inner);
-      out += resolved ?? token;
-      i = end;
     } else if (char === "%" && i + 1 < text.length) {
       const code = text[i + 1] ?? "";
       if (code === "H") out += expansion.systemName;
