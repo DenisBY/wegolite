@@ -19,6 +19,7 @@
  * Cobra Mk III trader's `maxFlightSpeed` is 300 (`ships-npc.json`).
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { setPriorities } from "../../../src/sim/ai/priority/engine.js";
@@ -26,6 +27,7 @@ import { makePriorityAi } from "../../../src/sim/ai/priority/engine.js";
 import {
   isStarted,
   primaryAggressor,
+  setDockInstruction,
 } from "../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
 import type {
@@ -40,30 +42,48 @@ import {
 } from "../../../src/sim/dock/corridor.js";
 import { portFrame } from "../../../src/sim/dock/port-frame.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
-import type { FlightState } from "../../../src/sim/flight/state.js";
-import { dot, rotate, sub, vec } from "../../../src/sim/math.js";
+import type { FlightMode, FlightState } from "../../../src/sim/flight/state.js";
+import {
+  add,
+  axisAngle,
+  dot,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { DT } from "../../../src/sim/time.js";
 import {
+  dockingCorridorIsEmpty,
   dockingPortOf,
   launchFromStation,
 } from "../../../src/sim/world/departure.js";
 import type {
   DockingPort,
+  LaunchPlayer,
   LaunchResult,
 } from "../../../src/sim/world/departure.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { MAIN_STATION_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAX_UINT32,
+  STATION_ALERT_RED,
+} from "../../../src/sim/world/limits.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import {
   createStationRecord,
   createWorld,
   postAiEvent,
+  spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
-import { laveDockGeometry } from "../../helpers/dock-pose.js";
+import {
+  laveDockGeometry,
+  placeShipInPortFrame,
+} from "../../helpers/dock-pose.js";
 import { dockingFacts, npcHullBoxes } from "../../helpers/docking-port.js";
 import { laveFixture } from "../../helpers/lave.js";
 
@@ -84,7 +104,7 @@ describe("launchFromStation", () => {
     // Act
     const ship = launched(
       world,
-      launchFromStation(world, lavePort(0), traderInit(), 0),
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
     );
 
     // Assert
@@ -102,7 +122,7 @@ describe("launchFromStation", () => {
     // Act
     const ship = launched(
       world,
-      launchFromStation(world, lavePort(0), traderInit(), 0),
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
     );
 
     // Assert
@@ -123,7 +143,7 @@ describe("launchFromStation", () => {
     // Act
     const ship = launched(
       world,
-      launchFromStation(world, lavePort(0), traderInit(), 0),
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
     );
 
     // Assert: the wings lie along the slot's long side, the port's up axis.
@@ -140,7 +160,13 @@ describe("launchFromStation", () => {
     // Act
     const ship = launched(
       world,
-      launchFromStation(world, lavePort(angle), traderInit(), 0),
+      launchFromStation(
+        world,
+        lavePort(angle),
+        dockedPlayer(),
+        traderInit(),
+        0,
+      ),
     );
 
     // Assert
@@ -155,6 +181,7 @@ describe("launchFromStation", () => {
     const result = launchFromStation(
       world,
       lavePort(0),
+      dockedPlayer(),
       { ...traderInit(), ai: null },
       0,
     );
@@ -179,6 +206,7 @@ describe("launchFromStation", () => {
     const result = launchFromStation(
       world,
       lavePort(0),
+      dockedPlayer(),
       { ...traderInit(), ai: testPilot },
       0,
     );
@@ -314,7 +342,387 @@ describe("a launch through the world step (D-04, WORLD-09)", () => {
   });
 });
 
+describe("dockingCorridorIsEmpty", () => {
+  it("should hold launches while the launch block lies ahead and release them on its tick", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    world.station.launchBlockedUntil = 720;
+
+    // Act
+    const before = dockingCorridorIsEmpty(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      719,
+    );
+    const on = dockingCorridorIsEmpty(world, lavePort(0), dockedPlayer(), 720);
+
+    // Assert
+    expect(before).toBe(false);
+    expect(on).toBe(true);
+  });
+
+  it("should be blocked by a ship over 1000 kg within 2 km of the port inside the launch cone, and move the block 2 s ahead", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    spawnShipAt(world, offAxis(1000, 0));
+
+    // Act
+    const empty = dockingCorridorIsEmpty(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      500,
+    );
+
+    // Assert
+    expect(empty).toBe(false);
+    expect(world.station.launchBlockedUntil).toBe(500 + 240);
+  });
+
+  it("should not be blocked by a ship just outside the cos 0.86 cone, and be blocked just inside it", () => {
+    // Arrange
+    const outside = createWorld(23_18);
+    spawnShipAt(outside, offAxis(1000, degrees(32)));
+    const inside = createWorld(23_18);
+    spawnShipAt(inside, offAxis(1000, degrees(29)));
+
+    // Act
+    const outsideEmpty = dockingCorridorIsEmpty(
+      outside,
+      lavePort(0),
+      dockedPlayer(),
+      0,
+    );
+    const insideEmpty = dockingCorridorIsEmpty(
+      inside,
+      lavePort(0),
+      dockedPlayer(),
+      0,
+    );
+
+    // Assert
+    expect(outsideEmpty).toBe(true);
+    expect(Object.hasOwn(outside.station, "launchBlockedUntil")).toBe(false);
+    expect(insideEmpty).toBe(false);
+  });
+
+  it("should not be blocked by a ship more than 2 km from the port entrance, and be blocked by one inside 2 km", () => {
+    // Arrange
+    const far = createWorld(23_18);
+    spawnShipAt(far, offAxis(2001, 0));
+    const near = createWorld(23_18);
+    spawnShipAt(near, offAxis(1999, 0));
+
+    // Act
+    const farEmpty = dockingCorridorIsEmpty(
+      far,
+      lavePort(0),
+      dockedPlayer(),
+      0,
+    );
+    const nearEmpty = dockingCorridorIsEmpty(
+      near,
+      lavePort(0),
+      dockedPlayer(),
+      0,
+    );
+
+    // Assert
+    expect(farEmpty).toBe(true);
+    expect(nearEmpty).toBe(false);
+  });
+
+  it("should not be blocked by a ship beyond 5 km of the station", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    spawnShipAt(world, offAxis(6000, 0));
+
+    // Act
+    const empty = dockingCorridorIsEmpty(world, lavePort(0), dockedPlayer(), 0);
+
+    // Assert
+    expect(empty).toBe(true);
+  });
+
+  it("should not be blocked by a ship of 1000 kg or less, and be blocked by one just over", () => {
+    // Arrange
+    const light = createWorld(23_18);
+    spawnShipAt(light, offAxis(1000, 0));
+    const heavy = createWorld(23_18);
+    spawnShipAt(heavy, offAxis(1000, 0));
+
+    // Act
+    const lightEmpty = dockingCorridorIsEmpty(
+      light,
+      portWithTraderMass(1000),
+      dockedPlayer(),
+      0,
+    );
+    const heavyEmpty = dockingCorridorIsEmpty(
+      heavy,
+      portWithTraderMass(1000.5),
+      dockedPlayer(),
+      0,
+    );
+
+    // Assert
+    expect(lightEmpty).toBe(true);
+    expect(heavyEmpty).toBe(false);
+  });
+
+  it("should be blocked by the player in flight in the cone but not by a docked player", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    const flying: LaunchPlayer = {
+      position: offAxis(1000, 0),
+      mode: "inFlight",
+    };
+    const docked: LaunchPlayer = { position: offAxis(1000, 0), mode: "docked" };
+
+    // Act
+    const dockedEmpty = dockingCorridorIsEmpty(world, lavePort(0), docked, 0);
+    const flyingEmpty = dockingCorridorIsEmpty(world, lavePort(0), flying, 0);
+
+    // Assert
+    expect(dockedEmpty).toBe(true);
+    expect(flyingEmpty).toBe(false);
+  });
+
+  it("should launch past the player at red alert, but still wait for another ship", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    world.station.alert = STATION_ALERT_RED;
+    const flying: LaunchPlayer = {
+      position: offAxis(1000, 0),
+      mode: "inFlight",
+    };
+    const withShip = createWorld(23_18);
+    withShip.station.alert = STATION_ALERT_RED;
+    spawnShipAt(withShip, offAxis(1000, 0));
+
+    // Act
+    const playerOnly = dockingCorridorIsEmpty(world, lavePort(0), flying, 0);
+    const shipToo = dockingCorridorIsEmpty(
+      withShip,
+      lavePort(0),
+      dockedPlayer(),
+      0,
+    );
+
+    // Assert
+    expect(playerOnly).toBe(true);
+    expect(shipToo).toBe(false);
+  });
+
+  it("should never throw and leave the block absent or a uint32 tick, whatever the ships, the player, the tick and the record", async () => {
+    await fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.double(), fc.double(), fc.double())),
+        fc.tuple(fc.double(), fc.double(), fc.double()),
+        fc.constantFrom<FlightMode>("docked", "launching", "inFlight", "dead"),
+        fc.integer({ min: 0, max: MAX_UINT32 }),
+        fc.option(fc.integer({ min: 0, max: MAX_UINT32 }), { nil: undefined }),
+        fc.integer({ min: 0, max: STATION_ALERT_RED }),
+        (ships, playerAt, mode, tick, blockedUntil, alert) => {
+          // Arrange
+          const world = createWorld(23_18);
+          world.station.alert = alert;
+          if (blockedUntil !== undefined) {
+            world.station.launchBlockedUntil = blockedUntil;
+          }
+          for (const [x, y, z] of ships) {
+            spawnShipAt(world, offAxis(1000, 0)).position = { x, y, z };
+          }
+          const [px, py, pz] = playerAt;
+
+          // Act
+          const empty = dockingCorridorIsEmpty(
+            world,
+            lavePort(0),
+            { position: { x: px, y: py, z: pz }, mode },
+            tick,
+          );
+
+          // Assert
+          expect(typeof empty).toBe("boolean");
+          const block = world.station.launchBlockedUntil;
+          if (block !== undefined) {
+            expect(Number.isSafeInteger(block)).toBe(true);
+            expect(block).toBeGreaterThanOrEqual(0);
+            expect(block).toBeLessThanOrEqual(MAX_UINT32);
+          }
+        },
+      ),
+    );
+  });
+});
+
+describe("the launch block and the occupancy wait (D-04, D-08)", () => {
+  it("should set the block 6 s ahead on a launch, from tick 0 on", () => {
+    // Arrange
+    const world = createWorld(23_18);
+
+    // Act
+    launched(
+      world,
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
+    );
+
+    // Assert
+    expect(world.station.launchBlockedUntil).toBe(720);
+  });
+
+  it("should make a second launch within 6 s wait for the block's tick", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    launched(
+      world,
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 100),
+    );
+
+    // Act
+    const second = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      819,
+    );
+
+    // Assert
+    expect(second).toEqual({ kind: "wait", retryTick: 820 });
+    expect(world.store.live).toHaveLength(1);
+    expect(world.station.launched).toBe(1);
+  });
+
+  it("should wait while a ship sits in the cone, retry 2 s later and launch once the slot is clear", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    const blocker = spawnShipAt(world, offAxis(1000, 0));
+
+    // Act
+    const first = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      100,
+    );
+    const early = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      339,
+    );
+    blocker.position = offAxis(6000, 0);
+    const retried = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      340,
+    );
+
+    // Assert
+    expect(first).toEqual({ kind: "wait", retryTick: 340 });
+    expect(early).toEqual({ kind: "wait", retryTick: 340 });
+    expect(retried.kind).toBe("launched");
+    expect(world.station.launchBlockedUntil).toBe(340 + 720);
+  });
+
+  it("should hold the block at the uint32 bound for a launch near it", () => {
+    // Arrange
+    const world = createWorld(23_18);
+
+    // Act
+    launched(
+      world,
+      launchFromStation(
+        world,
+        lavePort(0),
+        dockedPlayer(),
+        traderInit(),
+        MAX_UINT32 - 10,
+      ),
+    );
+
+    // Assert
+    expect(world.station.launchBlockedUntil).toBe(MAX_UINT32);
+  });
+
+  it("should move the block 6 s ahead when the docking stand-in pulls a ship in", () => {
+    // Arrange
+    const world = createWorld(23_18);
+    const player = initFlightState(layout);
+    const pose = placeShipInPortFrame(layout, laveDockGeometry(), {
+      nosePastPlane: 200,
+    });
+    const ship = spawnShipAt(world, pose.position);
+    ship.orientation = pose.orientation;
+    if (ship.ai !== null) {
+      setDockInstruction(ship.ai, {
+        stage: 9,
+        matchRotation: 1,
+        speed: 96,
+        range: 24,
+      });
+    }
+    player.tick = 5;
+
+    // Act
+    stepWorld(world, player, layout, DT, recordingRegistry([]), dockingFacts());
+
+    // Assert
+    expect(world.store.get(ship.id)).toBeUndefined();
+    expect(world.station.launchBlockedUntil).toBe(5 + 720);
+  });
+});
+
 // Helpers
+
+function dockedPlayer(): LaunchPlayer {
+  return { position: layout.station.position, mode: "docked" };
+}
+
+function degrees(value: number): number {
+  return (value * Math.PI) / 180;
+}
+
+/** A point `distance` from the port entrance at `angle` off the launch axis, toward the port's right. */
+function offAxis(distance: number, angle: number): Vec3 {
+  const frame = portFrame(layout, 0);
+  const direction = rotate(
+    axisAngle(frame.j.x, frame.j.y, frame.j.z, -angle),
+    frame.k,
+  );
+  const point = add(frame.origin, scale(direction, distance));
+  const tilt = dot(sub(point, frame.origin), frame.k) / distance;
+  if (Math.abs(tilt - Math.cos(angle)) > 1e-9) {
+    throw new Error("offAxis: the point is not at the asked angle");
+  }
+  return point;
+}
+
+function spawnShipAt(world: World, position: Vec3): Entity {
+  const result = spawnEntity(
+    world,
+    { ...traderInit(), position, ai: createPriorityAi("test", 1_000_000_000) },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity;
+}
+
+/** The Lave port with the trader's mass in the flight table set to `mass` kg. */
+function portWithTraderMass(mass: number): DockingPort {
+  const port = lavePort(0);
+  const flight = port.flight?.map((row) =>
+    row.specKey === TRADER ? { ...row, mass } : row,
+  );
+  return { ...port, flight };
+}
 
 /** The first tick past the launch delay from `launchTick`, by Oolite's strict float64 test. */
 function launchEndTick(launchTick: number): number {
@@ -446,7 +854,7 @@ function launchRun(): {
   const facts = dockingFacts();
   const id = launched(
     world,
-    launchFromStation(world, lavePort(0), traderInit(), 0),
+    launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
   ).id;
   const ship = (): Entity => {
     const entity = world.store.get(id);
