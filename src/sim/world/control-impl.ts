@@ -54,7 +54,7 @@ import {
   ROLE_PATTERN,
 } from "./limits.js";
 import type { ShipControl } from "./control.js";
-import { postDistress, postHelpRequest } from "./requests.js";
+import { offerEscort, postDistress, postHelpRequest } from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
 import type { WorldView } from "./view.js";
 import {
@@ -475,6 +475,11 @@ export function createShipControl(
     broadcastDistressMessage(id: EntityId): void {
       if (actor(id) === undefined || actorView === undefined) return;
       postDistress(world, actorView, id, tick);
+    },
+    offerToEscort(id: EntityId, mother: EntityId): boolean {
+      if (actor(id) === undefined || actorView === undefined) return false;
+      if (!isUint32(mother)) return false;
+      return offerEscort(world, actorView, id, mother, tick);
     },
   };
 }

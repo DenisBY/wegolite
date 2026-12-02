@@ -313,6 +313,10 @@ function recordingControl(calls: Call[]): ShipControl {
       void calls.push(["requestHelpFromGroup", ...args]),
     broadcastDistressMessage: (...args) =>
       void calls.push(["broadcastDistressMessage", ...args]),
+    offerToEscort: (...args) => {
+      calls.push(["offerToEscort", ...args]);
+      return false;
+    },
   };
 }
 

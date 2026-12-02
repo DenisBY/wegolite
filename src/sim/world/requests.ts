@@ -30,7 +30,9 @@
  */
 
 import {
+  dockInstruction,
   foundTarget,
+  launchEndTick,
   messageExpiryTick,
   primaryAggressor,
   setFoundTarget,
@@ -41,6 +43,7 @@ import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
 import type { EntityId } from "./ids.js";
 import { NO_ENTITY } from "./ids.js";
+import { MAX_ESCORT_SLOT, MAX_WORLD_GROUPS } from "./limits.js";
 import type { WorldView } from "./view.js";
 import { postAiEvent } from "./world.js";
 import type { World } from "./world.js";
@@ -164,4 +167,164 @@ export function postDistress(
       b: sender,
     });
   }
+}
+
+/** The role category of an escort (`isEscort`, `ShipEntity.m:6368-6371`). */
+const ESCORT_CATEGORY = "oolite-escort";
+
+/**
+ * `canAcceptEscort:` (`ShipEntity.m:11905-11924`), clause by clause in the
+ * C's order: the mother holds docking instructions (its `dock` slot carries a
+ * stage: plan 23-08's `dockInstruction` returns one; a docking station id
+ * alone does not count, `:11907`); the scan classes differ (`:11911`); a
+ * clean mother meets an offerer with a bounty (`:11915`); the mother is an
+ * escort by primary role, or the offerer is not (`:11919-11922`).
+ */
+function canAcceptEscort(
+  view: WorldView,
+  mother: Entity,
+  offerer: Entity,
+): boolean {
+  if (mother.ai !== null && dockInstruction(mother.ai) !== null) return false;
+  if (mother.scanClass !== offerer.scanClass) return false;
+  if (mother.bounty === 0 && offerer.bounty !== 0) return false;
+  if (view.shipInRoleCategory(mother.id, ESCORT_CATEGORY)) return false;
+  return view.shipInRoleCategory(offerer.id, ESCORT_CATEGORY);
+}
+
+/**
+ * The answer of `acceptAsEscort:` (`ShipEntity.m:11926-11983`) before any
+ * write: "refused", "member" (already in the mother's escort group,
+ * `:11946-11947`) or "accept".
+ */
+function acceptance(
+  world: World,
+  view: WorldView,
+  offerer: Entity,
+  motherId: EntityId,
+  tick: number,
+): "refused" | "member" | "accept" {
+  // Can't pair with self (`:11929-11930`).
+  if (motherId === offerer.id) return "refused";
+  // In flight (`:11933`): live, not retired, and not launching (plan 23-18's
+  // launch end, read through plan 23-08's engine-side accessor). The AI stack
+  // depth test (`:11938`) concerns plist AIs and never refuses a JS-AI mother.
+  const mother = world.store.get(motherId);
+  if (mother === undefined) return "refused";
+  if (mother.ai !== null && launchEndTick(mother.ai) > tick) return "refused";
+  if (!canAcceptEscort(view, mother, offerer)) return "refused";
+  const escorts = view.escortsOf(motherId);
+  if (escorts.includes(offerer.id)) return "member";
+  // `_maxEscortCount`, never above `MAX_ESCORTS` (`:11954`): Wegolite's 16
+  // formation slots. The police and hunter rule (`:11951-11953`) waits for
+  // Phase 25.
+  const capacity = Math.min(view.maxEscorts(motherId), MAX_ESCORT_SLOT + 1);
+  return escorts.length < capacity ? "accept" : "refused";
+}
+
+/**
+ * The lowest formation slot from 0 to `MAX_ESCORT_SLOT` that no live escort
+ * of `mother` holds (Wegolite's fixed slots, plan 14-19); -1 when all are
+ * held, which the capacity test makes unreachable.
+ */
+function freeEscortSlot(
+  world: World,
+  view: WorldView,
+  mother: EntityId,
+): number {
+  const held = new Set(
+    view.escortsOf(mother).map((id) => world.store.get(id)?.steer.escortSlot),
+  );
+  for (let slot = 0; slot <= MAX_ESCORT_SLOT; slot += 1) {
+    if (!held.has(slot)) return slot;
+  }
+  return -1;
+}
+
+/**
+ * A mother with no group adopts its escort group (`[self setGroup:
+ * escortGroup]`, `ShipEntity.m:11960-11961`): its `groupId` becomes its own
+ * id, with a `{ id, leader }` record in `World.groups` in ascending order.
+ * When a record of that id already exists it is reused with the mother as its
+ * leader, never inserted twice (the sanitiser keeps only the first record of
+ * an id, `./sanitize.ts`); only a group the mother founded and left while it
+ * lives on can hold that id, which no Phase 23 writer makes. With
+ * `MAX_WORLD_GROUPS` records and none of that id, no group is made and the
+ * mother stays without one, a bound Oolite lacks and Phase 23 cannot reach.
+ */
+function adoptEscortGroup(world: World, mother: Entity): void {
+  if (mother.groupId !== NO_ENTITY) return;
+  const existing = world.groups.find((record) => record.id === mother.id);
+  if (existing !== undefined) {
+    existing.leader = mother.id;
+  } else if (world.groups.length < MAX_WORLD_GROUPS) {
+    world.groups = [...world.groups, { id: mother.id, leader: mother.id }].sort(
+      (a, b) => a.id - b.id,
+    );
+  } else {
+    return;
+  }
+  mother.groupId = mother.id;
+}
+
+/**
+ * `offerToEscort(mother)`: `suggestEscortTo:` (`ShipEntityAI.m:641-675`)
+ * through `acceptAsEscort:` (`ShipEntity.m:11926-11983`) and
+ * `canAcceptEscort:` (`:11905-11924`), returning Oolite's boolean
+ * (`OOJSShip.m:3294-3311`). The live ship `offerer` asks `mother` at `tick`.
+ *
+ * - Refused (false, no event): itself; a mother not in flight; any clause of
+ *   `canAcceptEscort:`; a full escort group. On a refusal Oolite sets the
+ *   offerer's owner to itself (`setOwner:self`, `:671`) and leaves its groups
+ *   alone; Wegolite's `ownerId` is also the escort-group membership, so it is
+ *   cleared only when the owner is no longer a live ship and a live owner is
+ *   kept (a recorded difference, out of reach in Phase 23). No
+ *   `escortRejected` is posted (`:673`): no priority-AI response listens
+ *   (`oolite-priorityai.js:4895-4898`).
+ * - Already in the escort group: true, with no write and no event
+ *   (`:11946-11947`), before the capacity test.
+ * - Accepted: first, before any event, the three fields that make the
+ *   offerer the mother's escort in Wegolite's model (round-3 R3-M3; Oolite
+ *   adds it to the escort group before the events, `:11959`, and sets the
+ *   owner after them, `ShipEntityAI.m:659-660`, which no handler in the reach
+ *   reads): `ownerId` the mother, `steer.escortSlot` the lowest free slot,
+ *   `groupId` the mother's after a mother with no group adopted its escort
+ *   group. Then `shipAcceptedEscort(a = offerer)` to the mother (queued) and
+ *   `escortAccepted(a = mother)` to the offerer, delivered at the call when
+ *   its module drains after its think (D-21, `:11971-11972`); true.
+ *
+ * Recorded, not ported: the mother's `cruiseSpeed` write (`:11965-11967`) has
+ * no reader in the priority reach (the JS `cruiseSpeed()` computes its own,
+ * `oolite-priorityai.js:729-760`); the legal-status copy with its
+ * `ranrot_rand` draw (`ShipEntityAI.m:651-657`) is a recorded cut until
+ * Phase 25; the two-group case (`:11962-11963`, a mother whose group is not
+ * its escort group) is out of reach in Phase 23, where every mother leads its
+ * own group, so the offerer always takes the mother's `groupId`.
+ */
+export function offerEscort(
+  world: World,
+  view: WorldView,
+  offerer: EntityId,
+  mother: EntityId,
+  tick: number,
+): boolean {
+  const self = world.store.get(offerer);
+  if (self === undefined) return false;
+  const answer = acceptance(world, view, self, mother, tick);
+  if (answer === "member") return true;
+  const motherShip = world.store.get(mother);
+  const slot = freeEscortSlot(world, view, mother);
+  if (answer === "refused" || motherShip === undefined || slot < 0) {
+    if (world.store.get(self.ownerId)?.kind !== "ship") {
+      self.ownerId = NO_ENTITY;
+    }
+    return false;
+  }
+  adoptEscortGroup(world, motherShip);
+  self.ownerId = mother;
+  self.steer.escortSlot = slot;
+  self.groupId = motherShip.groupId;
+  postAiEvent(world, { to: mother, name: "shipAcceptedEscort", a: offerer });
+  postAiEvent(world, { to: offerer, name: "escortAccepted", a: mother });
+  return true;
 }

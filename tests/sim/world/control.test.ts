@@ -35,6 +35,7 @@ import { steerShip } from "../../../src/sim/npc/dispatch.js";
 import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
 import { OOLITE_DEFAULT_FLIGHT_STATS } from "../../../src/sim/npc/stats.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
+import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { ShipControl } from "../../../src/sim/world/control.js";
@@ -87,6 +88,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   appointGroupLeader: true,
   requestHelpFromGroup: true,
   broadcastDistressMessage: true,
+  offerToEscort: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -1714,6 +1716,72 @@ describe("setTarget's script-side clear (R2-H3; noteLostTarget, ShipEntity.m:877
     );
   }, 120_000);
 });
+
+describe("the group-request members refuse a call not from the live actor (plan 23-35)", () => {
+  it("should answer false and write nothing for an offer whose id is not the live actor, or whose mother is malformed", () => {
+    // Arrange
+    const world = createWorld(1);
+    const mother = priorityShip(world, { role: "trader" });
+    const offerer = priorityShip(world, { role: "escort" });
+    const view = viewWithEscorts(world);
+    const asOfferer = createShipControl(world, offerer.id, 0, view);
+    const before = structuredClone(offerer);
+
+    // Act
+    const answers = [
+      asOfferer.offerToEscort(mother.id, mother.id),
+      asOfferer.offerToEscort(PLAYER_ID, mother.id),
+      asOfferer.offerToEscort(offerer.id, -1),
+      asOfferer.offerToEscort(offerer.id, 2 ** 32),
+      asOfferer.offerToEscort(offerer.id, Number.NaN),
+      createShipControl(world, 777, 0, view).offerToEscort(777, mother.id),
+    ];
+
+    // Assert
+    expect(answers).toEqual([false, false, false, false, false, false]);
+    expect(offerer).toEqual(before);
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("should post nothing for a help or distress call whose id is not the live actor", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    self.nav.targetId = target.id;
+    setPrimaryAggressor(aiOf(self), target.id);
+    const control = createShipControl(
+      world,
+      self.id,
+      0,
+      viewWithEscorts(world),
+    );
+
+    // Act
+    control.requestHelpFromGroup(target.id);
+    control.broadcastDistressMessage(target.id);
+    control.requestHelpFromGroup(PLAYER_ID);
+    control.broadcastDistressMessage(MAIN_STATION_ID);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+});
+
+/** A view of `world` whose facts place "escort" in the `oolite-escort` category. */
+function viewWithEscorts(world: World) {
+  const { layout } = CLEAR_FIXTURE;
+  const system = rowSystemFacts();
+  return createWorldView(world, initFlightState(layout), layout, 0, undefined, {
+    system: {
+      ...system,
+      roleCategories: [
+        ...system.roleCategories,
+        { category: "oolite-escort", roles: ["escort"] },
+      ],
+    },
+  });
+}
 
 /** The tick of the clear cases. */
 const CLEAR_TICK = 1;

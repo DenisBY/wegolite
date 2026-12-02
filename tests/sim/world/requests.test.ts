@@ -486,18 +486,16 @@ describe("offerToEscort (suggestEscortTo:, acceptAsEscort:, canAcceptEscort:; Sh
   });
 
   it("should make a mother with no group adopt its escort group, the record inserted in ascending order", () => {
-    // Arrange: the offerer leaves a group of its own; records below and above the mother's id.
-    const { world, mother, offerer } = offerScene();
+    // Arrange: the offerer leaves a group of its own; a second mother whose
+    // id lies between two existing records.
+    const { world, offerer } = offerScene();
     const low = ship(world);
+    const mother = ship(world, { role: "trader" });
+    setMaxEscorts(aiOf(mother), 4);
     const high = ship(world);
     group(world, offerer.id, [offerer]);
-    world.groups = [
-      { id: 101, leader: low.id },
-      ...world.groups,
-      { id: high.id, leader: high.id },
-    ];
-    low.groupId = 101;
-    high.groupId = high.id;
+    group(world, low.id, [low]);
+    group(world, high.id, [high]);
     expect(mother.groupId).toBe(0);
 
     // Act
@@ -505,9 +503,13 @@ describe("offerToEscort (suggestEscortTo:, acceptAsEscort:, canAcceptEscort:; Sh
 
     // Assert
     expect([mother.groupId, offerer.groupId]).toEqual([mother.id, mother.id]);
-    expect(world.groups.map((g) => g.id)).toEqual(
-      [...new Set([101, offerer.id, mother.id, high.id])].sort((a, b) => a - b),
-    );
+    expect(world.groups.map((g) => g.id)).toEqual([
+      offerer.id,
+      low.id,
+      mother.id,
+      high.id,
+    ]);
+    expect(low.id < mother.id && mother.id < high.id).toBe(true);
     expect(world.groups.find((g) => g.id === mother.id)).toEqual({
       id: mother.id,
       leader: mother.id,

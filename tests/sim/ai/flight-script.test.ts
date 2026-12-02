@@ -67,6 +67,10 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       calls.push(["requestHelpFromGroup", ...args]),
     broadcastDistressMessage: (...args) =>
       calls.push(["broadcastDistressMessage", ...args]),
+    offerToEscort: (...args) => {
+      calls.push(["offerToEscort", ...args]);
+      return false;
+    },
   };
   return { ctl, calls };
 }

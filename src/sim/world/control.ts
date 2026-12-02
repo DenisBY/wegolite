@@ -138,4 +138,17 @@ export interface ShipControl {
    * nothing.
    */
   broadcastDistressMessage(id: EntityId): void;
+  /**
+   * Offer to escort `mother` and answer Oolite's boolean (`offerToEscort`,
+   * `suggestEscortTo:`, `acceptAsEscort:` and `canAcceptEscort:`,
+   * `ShipEntityAI.m:641-675`, `ShipEntity.m:11905-11983`; plan 23-35):
+   * false on any refusal, in the C's order; true without an event for a ship
+   * already in the mother's escort group; on acceptance the actor becomes the
+   * mother's escort (owner, the lowest free formation slot, the mother's
+   * group) before `shipAcceptedEscort` goes to the mother and the actor's own
+   * `escortAccepted` is delivered at the call (D-21), then true. Needs the
+   * actor's view: a control built without one answers false and writes
+   * nothing.
+   */
+  offerToEscort(id: EntityId, mother: EntityId): boolean;
 }
