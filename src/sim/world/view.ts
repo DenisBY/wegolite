@@ -21,7 +21,13 @@
  */
 
 import type { Quat, Vec3 } from "../math.js";
-import type { BehaviourId, BodyKind, EntityId, ScanClass } from "./ids.js";
+import type {
+  AiEquipmentKey,
+  BehaviourId,
+  BodyKind,
+  EntityId,
+  ScanClass,
+} from "./ids.js";
 
 /** What any entity looks like from outside: a pose and its classification. */
 export interface BodyView {
@@ -152,4 +158,125 @@ export interface WorldView {
    * locked or the view was made without the facts.
    */
   playerIdentTarget(): EntityId;
+  /**
+   * The current system as the AI reads `system` and `system.info` (Phase 23,
+   * plan 23-04), from `NpcStepFacts.system`; undefined without the facts.
+   */
+  systemInfo(): SystemInfoView | undefined;
+  /**
+   * `system.info.systemsInRange(range)` (`oolite-global-prefix.js:80-91`): the
+   * ids of the other systems of the galaxy within `range` light years
+   * (inclusive), ascending, as `Neighbourhood.inRange` computes them (Phase 22).
+   * Empty without the facts or for a range that is not a finite number.
+   */
+  systemsInRange(range: number): readonly number[];
+  /**
+   * `system.info.distanceToSystem(info)`: `0.4 x` the integer chart distance
+   * in light years (`legacy_random.h:154-160`); 0 for the current system, -1
+   * for an unknown system or without the facts.
+   */
+  distanceToSystem(systemId: number): number;
+  /**
+   * `system.info.routeToSystem(info).route` (`Universe.m:7783-7904`, optimised
+   * by jumps): the system ids from the current system to `systemId`, both
+   * included; `[current]` for the current system; empty for an unknown or
+   * unreachable system or without the facts.
+   */
+  routeTo(systemId: number): readonly number[];
+  /**
+   * The priority AI's `stationAllegiance(station)` (`oolite-priorityai.js:1332-1378`):
+   * `galcop` for the main station; for a live dynamic body, `thargoid`,
+   * `hunter`, `pirate` or `neutral` from its scan class and bounty, a neutral
+   * one within 51200 m of the main station `galcop`. Undefined for the
+   * planet, the sun, the buoys, the player and a missing or dead id.
+   */
+  stationAllegiance(id: EntityId): StationAllegiance | undefined;
+  /**
+   * `ship.hasEquipmentProviding(key)` (`OOJSShip.m:2023`,
+   * `ShipEntity.m:2803-2818`) for a live dynamic entity: `EQ_FUEL_INJECTION`
+   * from its injector state, `EQ_FUEL_SCOOPS` and `EQ_CARGO_SCOOPS` (which the
+   * scoops provide, `equipment.plist`) from its kind's `has_scoop` in the
+   * system facts; false for `EQ_ESCAPE_POD` (no escape pods, E-194),
+   * `EQ_ECM` and `EQ_MISSILE`, and for any other id.
+   */
+  equipment(id: EntityId, key: AiEquipmentKey): boolean;
+  /**
+   * The fuel of a live dynamic entity in tenths of a light year
+   * (`Entity.fuel`, Oolite's `fuel`; the script's `ship.fuel` is this over 10);
+   * 0 for any other id.
+   */
+  fuel(id: EntityId): number;
+  /**
+   * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
+   * dynamic entity: the capacity is its kind's `max_cargo` from the system
+   * facts (0 without them), the use its `Entity.cargo`, the space available
+   * the capacity less the use, never below 0. All zero for any other id.
+   */
+  cargoSpace(id: EntityId): CargoSpaceView;
+  /**
+   * `ship.homeSystem` and `ship.destinationSystem` of a live dynamic entity
+   * (-1 unset); both -1 for any other id.
+   */
+  systems(id: EntityId): ShipSystemsView;
+  /**
+   * `Ship.roleIsInCategory(ship.primaryRole, category)`, the NPC branch of the
+   * priority AI's `shipInRoleCategory` (`oolite-priorityai.js:1313-1329`): true
+   * when the compiled role categories of the system facts list the live
+   * dynamic entity's role under `category`. False for an unknown category,
+   * without the facts, and for any other id (the player's branch reads the
+   * controller's player role, plan 23-12).
+   */
+  shipInRoleCategory(id: EntityId, category: string): boolean;
+  /**
+   * `ship.getSafeCourseToDestination()` with the ship's `destination` and
+   * `desiredRange` passed in: `getSafeVectorFromEntity`
+   * (`Universe.m:5379-5491`, heuristic three) against the planet, the sun and
+   * the main station. `destination` itself when no body lies on the course,
+   * else a waypoint beside the nearest one. Undefined for a `self` the view
+   * cannot locate or a non-finite input. A fresh copy.
+   */
+  safeCourse(
+    self: EntityId,
+    destination: Vec3,
+    desiredRange: number,
+  ): Vec3 | undefined;
+  /**
+   * `ship.checkCourseToDestination()` with the ship's `destination` and
+   * `desiredRange` passed in: `hazardOnRouteFromEntity` (`Universe.m:5317-5377`)
+   * against the planet, the sun and the main station; the first body on the
+   * course, `NO_ENTITY` when none, when already within range, or for a `self`
+   * the view cannot locate or a non-finite input.
+   */
+  courseHazard(
+    self: EntityId,
+    destination: Vec3,
+    desiredRange: number,
+  ): EntityId;
+}
+
+/** The current system as `systemInfo` reports it: a fresh copy. */
+export interface SystemInfoView {
+  /** Oolite's `system.ID`: the galaxy-local system index. */
+  readonly systemId: number;
+  /** Oolite's `galaxyNumber`. */
+  readonly galaxy: number;
+  readonly government: number;
+  readonly economy: number;
+}
+
+/** The allegiances the priority AI derives for a station (`oolite-priorityai.js:1332-1378`). */
+export type StationAllegiance =
+  "galcop" | "hunter" | "neutral" | "pirate" | "thargoid";
+
+/** A ship's hold as `cargoSpace` reports it: a fresh copy. */
+export interface CargoSpaceView {
+  readonly capacity: number;
+  readonly used: number;
+  readonly available: number;
+}
+
+/** A ship's home and destination system as `systems` reports them (-1 unset). */
+export interface ShipSystemsView {
+  readonly home: number;
+  readonly destination: number;
 }

@@ -163,3 +163,19 @@ export const BODY_KINDS = [
   "wreckage",
 ] as const;
 export type BodyKind = (typeof BODY_KINDS)[number];
+
+/**
+ * The equipment keys the AI asks `WorldView.equipment` about (Phase 23, plan
+ * 23-04): the `hasEquipmentProviding` keys the priority AI's trader and escort
+ * reach reads (`oolite-priorityai.js`, for example `:1602`, `:2004`, `:2096`,
+ * `:5080`). A closed set, so a typo is a type error rather than a silent false.
+ */
+export const AI_EQUIPMENT_KEYS = [
+  "EQ_FUEL_INJECTION",
+  "EQ_FUEL_SCOOPS",
+  "EQ_CARGO_SCOOPS",
+  "EQ_ESCAPE_POD",
+  "EQ_ECM",
+  "EQ_MISSILE",
+] as const;
+export type AiEquipmentKey = (typeof AI_EQUIPMENT_KEYS)[number];

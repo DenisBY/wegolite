@@ -24,6 +24,7 @@ import {
   NO_ENTITY,
   PLANET_ID,
   PLAYER_ID,
+  SHARED_PARAM_KEYS,
   STATION_NAV_BUOY_ID,
   SUN_ID,
   WITCHPOINT_BUOY_ID,
@@ -39,6 +40,7 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { layout } = laveFixture();
@@ -58,6 +60,18 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   groupLeader: true,
   scanner: true,
   playerIdentTarget: true,
+  systemInfo: true,
+  systemsInRange: true,
+  distanceToSystem: true,
+  routeTo: true,
+  stationAllegiance: true,
+  equipment: true,
+  fuel: true,
+  cargoSpace: true,
+  systems: true,
+  shipInRoleCategory: true,
+  safeCourse: true,
+  courseHazard: true,
 };
 
 /** The exhaustive member set of ShipView (Phase 21 added the roster reads). */
@@ -917,3 +931,353 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
     );
   });
 });
+
+describe("the system facts (Phase 23, plan 23-04)", () => {
+  it("should report the current system from the facts", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act
+    const info = view.systemInfo();
+
+    // Assert
+    expect(info).toEqual({ systemId: 0, galaxy: 2, government: 3, economy: 5 });
+  });
+
+  it("should list the other systems within a range, inclusive and ascending", () => {
+    // Arrange: 1 is 6.8 LY away, 3 is 3.6 LY (tests/helpers/ai-facts.ts).
+    const view = factsView(createWorld(1));
+
+    // Act / Assert
+    expect(view.systemsInRange(7)).toEqual([1, 3]);
+    expect(view.systemsInRange(4)).toEqual([3]);
+    expect(view.systemsInRange(1)).toEqual([]);
+    expect(view.systemsInRange(Number.POSITIVE_INFINITY)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+  });
+
+  it("should give Oolite's chart distance in light years, 0 here and -1 for an unknown system", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act / Assert: 0.4 x the integer chart distance.
+    expect(view.distanceToSystem(2)).toBe(0.4 * 34);
+    expect(view.distanceToSystem(5)).toBe(0.4 * 120);
+    expect(view.distanceToSystem(0)).toBe(0);
+    expect(view.distanceToSystem(99)).toBe(-1);
+  });
+
+  it("should route by the fewest jumps, from here to the destination", () => {
+    // Arrange: 2 is two jumps away through 1 (13.6 LY) and three through 3
+    // and 4 (13.6 LY too); routeToSystem optimises by jumps by default.
+    const view = factsView(createWorld(1));
+
+    // Act / Assert
+    expect(view.routeTo(2)).toEqual([0, 1, 2]);
+    expect(view.routeTo(3)).toEqual([0, 3]);
+    expect(view.routeTo(0)).toEqual([0]);
+  });
+
+  it("should find no route to an unreachable or unknown system", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act / Assert
+    expect(view.routeTo(5)).toEqual([]);
+    expect(view.routeTo(99)).toEqual([]);
+  });
+
+  it("should answer every system fact with its empty value without the facts", () => {
+    // Arrange
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+
+    // Act / Assert
+    expect(view.systemInfo()).toBeUndefined();
+    expect(view.systemsInRange(7)).toEqual([]);
+    expect(view.distanceToSystem(0)).toBe(-1);
+    expect(view.routeTo(0)).toEqual([]);
+  });
+});
+
+describe("the ship facts (Phase 23, plan 23-04)", () => {
+  it("should report fuel injection from the injector and scoops from the kind", () => {
+    // Arrange
+    const world = createWorld(1);
+    const scooper = spawnOk(world, {
+      specKey: "adder",
+      injector: { accumulator: 0 },
+    });
+    const plain = spawnOk(world, { specKey: "test-ship" });
+    const view = factsView(world);
+
+    // Act / Assert
+    expect(view.equipment(scooper.id, "EQ_FUEL_INJECTION")).toBe(true);
+    expect(view.equipment(scooper.id, "EQ_FUEL_SCOOPS")).toBe(true);
+    expect(view.equipment(scooper.id, "EQ_CARGO_SCOOPS")).toBe(true);
+    expect(view.equipment(plain.id, "EQ_FUEL_INJECTION")).toBe(false);
+    expect(view.equipment(plain.id, "EQ_FUEL_SCOOPS")).toBe(false);
+    expect(view.equipment(plain.id, "EQ_CARGO_SCOOPS")).toBe(false);
+  });
+
+  it("should report no escape pod, ECM or missile for any ship", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world, {
+      specKey: "adder",
+      injector: { accumulator: 0 },
+    });
+    const view = factsView(world);
+
+    // Act / Assert
+    expect(view.equipment(ship.id, "EQ_ESCAPE_POD")).toBe(false);
+    expect(view.equipment(ship.id, "EQ_ECM")).toBe(false);
+    expect(view.equipment(ship.id, "EQ_MISSILE")).toBe(false);
+  });
+
+  it("should report no scoops without the facts", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world, { specKey: "adder" });
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act / Assert
+    expect(view.equipment(ship.id, "EQ_FUEL_SCOOPS")).toBe(false);
+  });
+
+  it("should report fuel in tenths, home and destination, and 0 or -1 for a missing ship", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world, {
+      fuel: 70,
+      homeSystem: 4,
+      destinationSystem: 7,
+    });
+    const unset = spawnOk(world);
+    const view = factsView(world);
+
+    // Act / Assert
+    expect(view.fuel(ship.id)).toBe(70);
+    expect(view.systems(ship.id)).toEqual({ home: 4, destination: 7 });
+    expect(view.systems(unset.id)).toEqual({ home: -1, destination: -1 });
+    expect(view.fuel(9_999)).toBe(0);
+    expect(view.systems(9_999)).toEqual({ home: -1, destination: -1 });
+  });
+
+  it("should report the hold from the kind's capacity and the ship's cargo", () => {
+    // Arrange
+    const world = createWorld(1);
+    const partly = spawnOk(world, { specKey: "adder", cargo: 3 });
+    const over = spawnOk(world, { specKey: "adder", cargo: 7 });
+    const view = factsView(world);
+
+    // Act / Assert
+    expect(view.cargoSpace(partly.id)).toEqual({
+      capacity: 5,
+      used: 3,
+      available: 2,
+    });
+    expect(view.cargoSpace(over.id)).toEqual({
+      capacity: 5,
+      used: 7,
+      available: 0,
+    });
+    expect(view.cargoSpace(9_999)).toEqual({
+      capacity: 0,
+      used: 0,
+      available: 0,
+    });
+  });
+
+  it("should place a ship's role in the compiled categories", () => {
+    // Arrange
+    const world = createWorld(1);
+    const pirate = spawnOk(world, { role: "pirate" });
+    const view = factsView(world);
+    const withoutFacts = createWorldView(world, inFlight(), layout);
+
+    // Act / Assert
+    expect(view.shipInRoleCategory(pirate.id, "oolite-pirate")).toBe(true);
+    expect(view.shipInRoleCategory(pirate.id, "oolite-trader")).toBe(false);
+    expect(view.shipInRoleCategory(pirate.id, "no-such-category")).toBe(false);
+    expect(view.shipInRoleCategory(PLAYER_ID, "oolite-pirate")).toBe(false);
+    expect(withoutFacts.shipInRoleCategory(pirate.id, "oolite-pirate")).toBe(
+      false,
+    );
+  });
+
+  it("should derive a station's allegiance as the priority AI does", () => {
+    // Arrange: far from the main station unless placed within 51200 m of it.
+    const world = createWorld(1);
+    const far = vec(
+      layout.station.position.x + 200_000,
+      layout.station.position.y,
+      layout.station.position.z,
+    );
+    const near = vec(
+      layout.station.position.x + 51_000,
+      layout.station.position.y,
+      layout.station.position.z,
+    );
+    const police = spawnOk(world, { scanClass: "CLASS_POLICE", position: far });
+    const thargoid = spawnOk(world, {
+      scanClass: "CLASS_THARGOID",
+      position: far,
+    });
+    const wanted = spawnOk(world, { bounty: 20, position: far });
+    const wantedNear = spawnOk(world, { bounty: 20, position: near });
+    const neutral = spawnOk(world, { position: far });
+    const neutralNear = spawnOk(world, { position: near });
+    const view = factsView(world);
+
+    // Act / Assert
+    expect(view.stationAllegiance(MAIN_STATION_ID)).toBe("galcop");
+    expect(view.stationAllegiance(police.id)).toBe("hunter");
+    expect(view.stationAllegiance(thargoid.id)).toBe("thargoid");
+    expect(view.stationAllegiance(wanted.id)).toBe("pirate");
+    expect(view.stationAllegiance(wantedNear.id)).toBe("pirate");
+    expect(view.stationAllegiance(neutral.id)).toBe("neutral");
+    expect(view.stationAllegiance(neutralNear.id)).toBe("galcop");
+    expect(view.stationAllegiance(PLANET_ID)).toBeUndefined();
+    expect(view.stationAllegiance(PLAYER_ID)).toBeUndefined();
+    expect(view.stationAllegiance(9_999)).toBeUndefined();
+  });
+});
+
+describe("the course checks (Phase 23, plan 23-04)", () => {
+  it("should name the planet when the course passes within 1.1 x the radii", () => {
+    // Arrange
+    const { world, self, from, to } = courseAcrossPlanet(0.5);
+    const view = factsView(world, playerBeside(from));
+
+    // Act
+    const hazard = view.courseHazard(self, to, 0);
+
+    // Assert
+    expect(hazard).toBe(PLANET_ID);
+  });
+
+  it("should steer beside the planet, three parts back and one part out", () => {
+    // Arrange: heuristic three (Universe.m:5379-5491) worked by hand for one
+    // body: the waypoint is the planet's centre pushed by 0.25 x outward and
+    // 0.75 x backward, scaled by the distance from the ship to that centre,
+    // clamped to [1.25, 5] x 1.2 x the radii.
+    const { world, self, from, to, centre, outward, back } =
+      courseAcrossPlanet(0.5);
+    const view = factsView(world, playerBeside(from));
+    const cr = 1.2 * (layout.planet.radius + SHIP_RADIUS);
+    const toCentre = Math.sqrt(distanceSquared(from, centre));
+    const reach = Math.min(Math.max(toCentre, 1.25 * cr), 5 * cr);
+    const expected = {
+      x: centre.x + 0.25 * outward.x * reach + 0.75 * back.x * reach,
+      y: centre.y + 0.25 * outward.y * reach + 0.75 * back.y * reach,
+      z: centre.z + 0.25 * outward.z * reach + 0.75 * back.z * reach,
+    };
+
+    // Act
+    const waypoint = view.safeCourse(self, to, 0);
+
+    // Assert
+    expect(waypoint).toBeDefined();
+    expect(waypoint?.x).toBeCloseTo(expected.x, 3);
+    expect(waypoint?.y).toBeCloseTo(expected.y, 3);
+    expect(waypoint?.z).toBeCloseTo(expected.z, 3);
+  });
+
+  it("should keep the destination and name no hazard when the course is clear", () => {
+    // Arrange: the line passes 3 radii from the planet's centre.
+    const { world, self, from, to } = courseAcrossPlanet(3);
+    const view = factsView(world, playerBeside(from));
+
+    // Act / Assert
+    expect(view.courseHazard(self, to, 0)).toBe(NO_ENTITY);
+    expect(view.safeCourse(self, to, 0)).toEqual(to);
+  });
+
+  it("should name no hazard when the ship is already within range of the destination", () => {
+    // Arrange
+    const { world, self, from, to } = courseAcrossPlanet(0.5);
+    const view = factsView(world, playerBeside(from));
+    const range = Math.sqrt(distanceSquared(from, to)) + 1;
+
+    // Act / Assert
+    expect(view.courseHazard(self, to, range)).toBe(NO_ENTITY);
+  });
+
+  it("should answer undefined and NO_ENTITY for a ship it cannot locate", () => {
+    // Arrange
+    const view = factsView(createWorld(1));
+
+    // Act / Assert
+    expect(view.safeCourse(9_999, vec(0, 0, 0), 0)).toBeUndefined();
+    expect(view.courseHazard(9_999, vec(0, 0, 0), 0)).toBe(NO_ENTITY);
+  });
+});
+
+describe("SHARED_PARAM_KEYS (D-23)", () => {
+  it("should be exactly cd, prole and crp, frozen", () => {
+    // Act / Assert
+    expect(SHARED_PARAM_KEYS).toEqual(["cd", "prole", "crp"]);
+    expect(Object.isFrozen(SHARED_PARAM_KEYS)).toBe(true);
+  });
+});
+
+// Helpers for the Phase 23 facts
+
+const SHIP_RADIUS = 50;
+
+function factsView(world: World, player: FlightState = inFlight()): WorldView {
+  return createWorldView(world, player, layout, 0, undefined, {
+    system: rowSystemFacts(),
+  });
+}
+
+/** The player 400 km off the course, out of the way. */
+function playerBeside(near: Vec3): FlightState {
+  return inFlight({ position: vec(near.x, near.y + 400_000, near.z) });
+}
+
+function unit(v: Vec3): Vec3 {
+  const length = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  return { x: v.x / length, y: v.y / length, z: v.z / length };
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+/**
+ * A ship four planet radii before the planet and a destination four radii
+ * past it, on a line square to the planet-station axis and `offset` radii from
+ * the planet's centre, so the station is never near the line.
+ */
+function courseAcrossPlanet(offset: number) {
+  const centre = layout.planet.position;
+  const radius = layout.planet.radius;
+  const toStation = unit({
+    x: layout.station.position.x - centre.x,
+    y: layout.station.position.y - centre.y,
+    z: layout.station.position.z - centre.z,
+  });
+  const along = unit(cross(toStation, { x: 0, y: 1, z: 0 }));
+  const outward = unit(cross(along, toStation));
+  const at = (t: number): Vec3 => ({
+    x: centre.x + t * radius * along.x + offset * radius * outward.x,
+    y: centre.y + t * radius * along.y + offset * radius * outward.y,
+    z: centre.z + t * radius * along.z + offset * radius * outward.z,
+  });
+  const from = at(-4);
+  const to = at(4);
+  const world = createWorld(1);
+  const self = spawnOk(world, { position: from, radius: SHIP_RADIUS }).id;
+  const back = unit({
+    x: from.x - centre.x,
+    y: from.y - centre.y,
+    z: from.z - centre.z,
+  });
+  return { world, self, from, to, centre, outward, back };
+}
