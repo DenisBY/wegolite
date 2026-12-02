@@ -32,7 +32,14 @@ import type { Vec3 } from "../math.js";
 import type { BehaviourId, EntityId, SharedParamKey } from "./ids.js";
 
 export interface ShipControl {
-  /** Set the actor's target entity id (0 clears it). */
+  /**
+   * Set the actor's target entity id (0 clears it). A target write also drops
+   * a held wormhole (Oolite's one `_primaryTarget`). The script-side clear
+   * (plan 23-35, R2-H3): a clear by a ship whose module drains after its
+   * think, while that module runs, tells the ship of a lost valid target or
+   * held wormhole as Oolite's `noteLostTarget` does, with its own
+   * `shipTargetLost` delivered at the call (D-21).
+   */
   setTarget(id: EntityId, target: EntityId): void;
   setDestination(id: EntityId, destination: Vec3): void;
   setDesiredRange(id: EntityId, range: number): void;
@@ -109,4 +116,39 @@ export interface ShipControl {
    * no field is added. Which member to choose is the caller's (plan 23-16).
    */
   appointGroupLeader(id: EntityId, groupId: EntityId, leader: EntityId): void;
+  /**
+   * Ask the actor's group for help against its target (Oolite's
+   * `requestHelpFromGroup`, `groupAttackTarget`, `ShipEntityAI.m:315-348`;
+   * plan 23-35): `helpRequestReceived(a = actor, b = target)` to every live
+   * group member in group order, the actor at its own position, and to the
+   * escorts of a member with a separate escort group; a lone actor gets it
+   * itself; nothing without a valid target. The actor's own event is
+   * delivered at the call when its module drains after its think (D-21).
+   * Needs the actor's view: a control built without one does nothing.
+   */
+  requestHelpFromGroup(id: EntityId): void;
+  /**
+   * Broadcast a distress call (Oolite's JS `broadcastDistressMessage`,
+   * `broadcastDistressMessageWithDumping:NO`, `ShipEntityAI.m:683-760`; plan
+   * 23-35): with a primary aggressor, and unless the remaining message time
+   * beats `2 * randf()` (one draw of the actor's combat stream),
+   * `distressMessageReceived(a = aggressor, b = actor)` to every NPC ship of
+   * the unpowered scan in scan order when the actor's bounty is 0. No cargo
+   * is dumped. Needs the actor's view: a control built without one does
+   * nothing.
+   */
+  broadcastDistressMessage(id: EntityId): void;
+  /**
+   * Offer to escort `mother` and answer Oolite's boolean (`offerToEscort`,
+   * `suggestEscortTo:`, `acceptAsEscort:` and `canAcceptEscort:`,
+   * `ShipEntityAI.m:641-675`, `ShipEntity.m:11905-11983`; plan 23-35):
+   * false on any refusal, in the C's order; true without an event for a ship
+   * already in the mother's escort group; on acceptance the actor becomes the
+   * mother's escort (owner, the lowest free formation slot, the mother's
+   * group) before `shipAcceptedEscort` goes to the mother and the actor's own
+   * `escortAccepted` is delivered at the call (D-21), then true. Needs the
+   * actor's view: a control built without one answers false and writes
+   * nothing.
+   */
+  offerToEscort(id: EntityId, mother: EntityId): boolean;
 }

@@ -30,11 +30,14 @@ import {
   setCommsPersonality,
   setPlayerRole,
   setPrimaryAggressor,
+  setWormholeTargetUntil,
+  wormholeTargetUntil,
 } from "../ai/priority/state.js";
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
 import type { Vec3 } from "../math.js";
 import { enterBehaviour } from "../npc/enter.js";
+import { targetBody } from "../npc/target.js";
 import type { Entity } from "./entity.js";
 import {
   BEHAVIOUR_IDS,
@@ -51,8 +54,15 @@ import {
   ROLE_PATTERN,
 } from "./limits.js";
 import type { ShipControl } from "./control.js";
+import { offerEscort, postDistress, postHelpRequest } from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
-import { postAiEvent, requestFire, staticEntity } from "./world.js";
+import type { WorldView } from "./view.js";
+import {
+  inlineActorIs,
+  postAiEvent,
+  requestFire,
+  staticEntity,
+} from "./world.js";
 import type { World } from "./world.js";
 
 function isUint32(n: number): boolean {
@@ -199,16 +209,101 @@ function escortGroupShips(world: World, self: Entity): Entity[] {
 
 /**
  * The control `actorId` uses to steer itself in `world`. `tick` is the current
- * simulation tick, the base of `scheduleWake`.
+ * simulation tick, the base of `scheduleWake`. `view` is the actor's own
+ * `WorldView`, the one its think reads (`invoke` in `./step.ts` passes it;
+ * plan 23-35): the group requests read the target validity, the groups, the
+ * scan, the role categories and the escort capacity through it, and the
+ * script-side target clear its liveness rule. A control built without a view
+ * (a unit test) refuses the members that need one.
  */
 export function createShipControl(
   world: World,
   actorId: EntityId,
   tick: number,
+  view?: WorldView,
 ): ShipControl {
+  const actorView = view;
+
   /** The actor when `id` names it and it is live; otherwise undefined. */
   function actor(id: EntityId): Entity | undefined {
     return id === actorId ? world.store.get(id) : undefined;
+  }
+
+  /**
+   * Drop the held-wormhole marker (plan 23-08's `wormholeTargetUntil`; plan
+   * 23-19 writes it): Oolite's one `_primaryTarget` holds a ship or a
+   * wormhole, never both. Written only when set, so a component without one
+   * is never touched.
+   */
+  function dropHeldWormhole(entity: Entity): void {
+    const ai = entity.ai;
+    if (ai !== null && wormholeTargetUntil(ai) !== 0) {
+      setWormholeTargetUntil(ai, 0);
+    }
+  }
+
+  /**
+   * `this.ship.target = null` (`OOJSShip.m:1383-1385`): `removeTarget:` with
+   * the validated `primaryTarget` (`EntityOOJavaScriptExtensions.m:126-147`,
+   * `ShipEntity.m:8673-8678`, `:8718-8735`). It runs Oolite's
+   * `noteLostTarget` (`:8774-8797`) only for the script-side clear (plan
+   * 23-35, round-2 R2-H3): the actor's `drainAfterThink` module is running
+   * (`inlineActorIs`, plan 23-11) and the control holds its view; for every
+   * other module (the Phase 14 and 17 pilots) it stays the plain clear, so
+   * their worlds do not move.
+   *
+   * - A valid ship target (the rule of `targetBody`, which
+   *   `noteLostTargetAndGoIdle` uses): it leaves the defense targets
+   *   (`removeDefenseTarget` with the view's `isValid` as the liveness check,
+   *   plan 23-08's one rule), the aggressor is cleared when it is the target,
+   *   the target and any held wormhole are cleared, and `shipTargetLost(a =
+   *   b = target)` is posted to the actor, which plan 23-11 delivers inline,
+   *   at the call.
+   * - Else an unexpired held wormhole (plan 23-08's `wormholeTargetUntil`
+   *   after now; a wormhole is valid until it collapses,
+   *   `WormholeEntity.m:615-618`): the marker is cleared and `shipTargetLost`
+   *   is posted with neither `a` nor `b` (a wormhole is no ship, no defense
+   *   target and no aggressor, `ShipEntity.m:8777-8789`), so
+   *   `standard_shipTargetLost` reconsiders (`oolite-priorityai.js:5613-5616`,
+   *   `:5654`).
+   * - Else only the clear: no event (`:8673-8678`).
+   *
+   * The delivery's engine effect (plan 23-11) repeats the `def` and aggressor
+   * clears: a no-op inline; when D-21's depth cap queues the event (a clear
+   * inside an inline handler), it runs at the drain, late, so a defense
+   * target or aggressor the ship took again in between is removed then. Plan
+   * 23-33's D-16 row names this as a 23.1 check.
+   */
+  function clearTarget(entity: Entity): void {
+    const ai = entity.ai;
+    if (
+      actorView === undefined ||
+      ai === null ||
+      !inlineActorIs(world, actorId)
+    ) {
+      entity.nav.targetId = NO_ENTITY;
+      return;
+    }
+    const lost = targetBody(entity, actorView);
+    entity.nav.targetId = NO_ENTITY;
+    if (lost !== undefined) {
+      removeDefenseTarget(ai, lost.id, (id) => actorView.isValid(id));
+      if (primaryAggressor(ai) === lost.id) {
+        setPrimaryAggressor(ai, NO_ENTITY);
+      }
+      dropHeldWormhole(entity);
+      postAiEvent(world, {
+        to: actorId,
+        name: "shipTargetLost",
+        a: lost.id,
+        b: lost.id,
+      });
+      return;
+    }
+    if (wormholeTargetUntil(ai) > tick) {
+      setWormholeTargetUntil(ai, 0);
+      postAiEvent(world, { to: actorId, name: "shipTargetLost" });
+    }
   }
 
   return {
@@ -218,7 +313,14 @@ export function createShipControl(
       // Oolite's `addTarget:` returns for the ship itself (ShipEntity.m:8661-8662):
       // nothing changes, the previous target included (T-14-46).
       if (target === actorId) return;
-      entity.nav.targetId = target;
+      if (target === NO_ENTITY) {
+        clearTarget(entity);
+      } else {
+        // `addTarget:` replaces whatever `_primaryTarget` held, a wormhole
+        // included (ShipEntity.m:8658-8666), so the held-wormhole marker goes.
+        dropHeldWormhole(entity);
+        entity.nav.targetId = target;
+      }
       // `addTarget:` restarts the reaction-time tracking curve (8659-8665). The
       // start needs the target's position, so it is left pending: the world
       // step runs the literal start after the think phase's final drain, at the
@@ -365,6 +467,19 @@ export function createShipControl(
       const record = world.groups.find((group) => group.id === groupId);
       if (record === undefined) return;
       record.leader = leader;
+    },
+    requestHelpFromGroup(id: EntityId): void {
+      if (actor(id) === undefined || actorView === undefined) return;
+      postHelpRequest(world, actorView, id);
+    },
+    broadcastDistressMessage(id: EntityId): void {
+      if (actor(id) === undefined || actorView === undefined) return;
+      postDistress(world, actorView, id, tick);
+    },
+    offerToEscort(id: EntityId, mother: EntityId): boolean {
+      if (actor(id) === undefined || actorView === undefined) return false;
+      if (!isUint32(mother)) return false;
+      return offerEscort(world, actorView, id, mother, tick);
     },
   };
 }

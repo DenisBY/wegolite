@@ -7,6 +7,7 @@
  * from running the implementation.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
@@ -20,6 +21,8 @@ import {
   primaryAggressor,
   setCargoDemand,
   setPrimaryAggressor,
+  setWormholeTargetUntil,
+  wormholeTargetUntil,
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
 import type {
@@ -32,6 +35,7 @@ import { steerShip } from "../../../src/sim/npc/dispatch.js";
 import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
 import { OOLITE_DEFAULT_FLIGHT_STATS } from "../../../src/sim/npc/stats.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
+import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { ShipControl } from "../../../src/sim/world/control.js";
@@ -39,7 +43,7 @@ import {
   createShipControl,
   isValidInWorld,
 } from "../../../src/sim/world/control-impl.js";
-import type { SpawnInit } from "../../../src/sim/world/entity.js";
+import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -58,6 +62,7 @@ import {
   commitWorld,
   createWorld,
   killEntity,
+  postAiEvent,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
@@ -81,6 +86,9 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   standDownEscorts: true,
   noteDistraction: true,
   appointGroupLeader: true,
+  requestHelpFromGroup: true,
+  broadcastDistressMessage: true,
+  offerToEscort: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -1409,3 +1417,452 @@ describe("appointGroupLeader (D-16; oolite-priorityai.js:4747-4760)", () => {
     expect(world.groups).toEqual(before);
   });
 });
+
+// ---------------------------------------------------------------------------
+// setTarget's script-side clear (plan 23-35, round-2 R2-H3; D-21's fourth
+// example). `this.ship.target = null` runs `removeTarget:[me primaryTarget]`
+// (`OOJSShip.m:1383-1385`, `EntityOOJavaScriptExtensions.m:126-147`): a valid
+// target runs `noteLostTarget` (`ShipEntity.m:8774-8797`), an invalid one is
+// only cleared (`:8673-8678`). Expected values come from those lines.
+
+describe("setTarget's script-side clear (R2-H3; noteLostTarget, ShipEntity.m:8774-8797)", () => {
+  it("should remove the def entry, clear the aggressor and the target, and handle shipTargetLost(a = b = target) before the call returns", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    holdTarget(world, self, target.id);
+    const log: string[] = [];
+    let atReturn: ClearSnapshot | undefined;
+
+    // Act
+    runFlagged(world, CLEAR_TICK, {
+      think: (ctx) => {
+        if (ctx.self !== self.id) return;
+        ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+        atReturn = snapshotClear(world, self, log);
+      },
+      onEvent: (ctx, event) => log.push(eventText(ctx.self, event)),
+    });
+
+    // Assert
+    expect(atReturn).toEqual({
+      target: NO_ENTITY,
+      def: [],
+      aggressor: NO_ENTITY,
+      handled: [lostText(self.id, target.id)],
+      queuedForSelf: 0,
+    });
+  });
+
+  it("should drop a defense target the view no longer answers (the isValid rule, round-5 LOW)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const gone = priorityShip(world);
+    const self = priorityShip(world);
+    holdTarget(world, self, target.id);
+    addDefenseTarget(aiOf(self), gone.id, viewIsValid(world));
+    gone.dead = true;
+
+    // Act
+    runFlagged(world, CLEAR_TICK, clearIn(self.id));
+
+    // Assert
+    expect(storedDefense(aiOf(self))).toEqual([]);
+  });
+
+  it("should only clear a target that is no longer valid, posting nothing", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    holdTarget(world, self, target.id);
+    target.dead = true;
+    const log: string[] = [];
+
+    // Act
+    runFlagged(world, CLEAR_TICK, clearIn(self.id, log));
+
+    // Assert
+    expect(self.nav.targetId).toBe(NO_ENTITY);
+    expect(log).toEqual([]);
+  });
+
+  it("should do nothing observable for a ship without a target", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = priorityShip(world);
+    const log: string[] = [];
+
+    // Act
+    runFlagged(world, CLEAR_TICK, clearIn(self.id, log));
+
+    // Assert
+    expect(self.nav.targetId).toBe(NO_ENTITY);
+    expect(log).toEqual([]);
+  });
+
+  it("should stay a plain clear for a module that does not drain after its think (the Phase 14 and 17 pilots)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    holdTarget(world, self, target.id);
+    const log: string[] = [];
+
+    // Act
+    runFlagged(world, CLEAR_TICK, clearIn(self.id, log), false);
+
+    // Assert
+    expect(self.nav.targetId).toBe(NO_ENTITY);
+    expect(log).toEqual([]);
+    expect(storedDefense(aiOf(self))).toEqual([target.id]);
+    expect(primaryAggressor(aiOf(self))).toBe(target.id);
+  });
+
+  it("should queue the event of a clear made inside an inline handler (D-21's depth cap)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    holdTarget(world, self, target.id);
+    const log: string[] = [];
+    let queuedAtReturn: readonly string[] = [];
+
+    // Act: the think's own event runs inline; its handler clears the target.
+    runFlagged(world, CLEAR_TICK, {
+      think: (ctx) => {
+        if (ctx.self !== self.id) return;
+        postAiEvent(world, { to: ctx.self, name: "shipCloseContact" });
+        queuedAtReturn = world.aiQueue.map((e) => eventText(e.to, e));
+      },
+      onEvent: (ctx, event) => {
+        log.push(eventText(ctx.self, event));
+        if (event.name === "shipCloseContact") {
+          ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+        }
+      },
+    });
+
+    // Assert
+    const lost = lostText(self.id, target.id);
+    expect(queuedAtReturn).toEqual([lost]);
+    expect(log).toEqual([`${String(self.id)}:shipCloseContact:-:-`, lost]);
+  });
+
+  it("should clear an unexpired held wormhole and handle shipTargetLost with neither a nor b, leaving def and the aggressor (round-3 R3-M4)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const attacker = priorityShip(world);
+    const self = priorityShip(world);
+    addDefenseTarget(aiOf(self), attacker.id, viewIsValid(world));
+    setPrimaryAggressor(aiOf(self), attacker.id);
+    setWormholeTargetUntil(aiOf(self), CLEAR_TICK + 600);
+    const log: string[] = [];
+    let atReturn: ClearSnapshot | undefined;
+
+    // Act
+    runFlagged(world, CLEAR_TICK, {
+      think: (ctx) => {
+        if (ctx.self !== self.id) return;
+        ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+        atReturn = snapshotClear(world, self, log);
+      },
+      onEvent: (ctx, event) => log.push(eventText(ctx.self, event)),
+    });
+
+    // Assert
+    expect(atReturn).toEqual({
+      target: NO_ENTITY,
+      def: [attacker.id],
+      aggressor: attacker.id,
+      handled: [`${String(self.id)}:shipTargetLost:-:-`],
+      queuedForSelf: 0,
+    });
+    expect(wormholeTargetUntil(aiOf(self))).toBe(0);
+  });
+
+  it("should post nothing for an expired held wormhole", () => {
+    // Arrange
+    const world = createWorld(1);
+    const self = priorityShip(world);
+    setWormholeTargetUntil(aiOf(self), CLEAR_TICK);
+    const log: string[] = [];
+
+    // Act
+    runFlagged(world, CLEAR_TICK, clearIn(self.id, log));
+
+    // Assert
+    expect(log).toEqual([]);
+  });
+
+  it("should clear the held wormhole and post nothing on a setTarget to a ship (addTarget: replaces it, ShipEntity.m:8658-8666)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const other = priorityShip(world);
+    const self = priorityShip(world);
+    setWormholeTargetUntil(aiOf(self), CLEAR_TICK + 600);
+    const log: string[] = [];
+
+    // Act
+    runFlagged(world, CLEAR_TICK, {
+      think: (ctx) => {
+        if (ctx.self === self.id) ctx.ctl.setTarget(ctx.self, other.id);
+      },
+      onEvent: (ctx, event) => log.push(eventText(ctx.self, event)),
+    });
+
+    // Assert
+    expect(self.nav.targetId).toBe(other.id);
+    expect(wormholeTargetUntil(aiOf(self))).toBe(0);
+    expect(log).toEqual([]);
+  });
+
+  it("should also clear an unexpired held wormhole when it clears a valid ship target (round-4 LOW)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    holdTarget(world, self, target.id);
+    setWormholeTargetUntil(aiOf(self), CLEAR_TICK + 600);
+    const log: string[] = [];
+
+    // Act
+    runFlagged(world, CLEAR_TICK, clearIn(self.id, log));
+
+    // Assert
+    expect(wormholeTargetUntil(aiOf(self))).toBe(0);
+    expect(log).toEqual([lostText(self.id, target.id)]);
+  });
+
+  it("should never leave a ship target and an unexpired held wormhole together, whatever the start and the calls (round-4 LOW)", () => {
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.constantFrom("none", "live", "dead"),
+        fc.constantFrom("none", "past", "future"),
+        fc.array(
+          fc.record({
+            target: fc.constantFrom("none", "live", "other"),
+            via: fc.constantFrom("think", "handler", "unflagged"),
+          }),
+          { minLength: 1 },
+        ),
+        (started, held, marker, calls) => {
+          // Arrange
+          const world = createWorld(1);
+          const live = priorityShip(world);
+          const other = priorityShip(world);
+          const dead = priorityShip(world);
+          const built = createPriorityAi("trader", 0);
+          if (started) writeConstructorState(built, 7200);
+          const self = spawnOk(world, {
+            ai: built,
+            position: vec(0, 60_000, 30_000),
+          });
+          // The spawn stores its own copy of the component.
+          const ai = aiOf(self);
+          dead.dead = true;
+          self.nav.targetId =
+            held === "live" ? live.id : held === "dead" ? dead.id : NO_ENTITY;
+          if (marker !== "none") {
+            setWormholeTargetUntil(ai, marker === "past" ? 5 : 10_000);
+          }
+          const ids = { none: NO_ENTITY, live: live.id, other: other.id };
+          const broken: number[] = [];
+
+          // Act: one call per tick, from the think, from an inline handler,
+          // or from a module that does not drain after its think.
+          calls.forEach((call, i) => {
+            const tick = 10 + i;
+            const act = (ctx: AiContext): void => {
+              ctx.ctl.setTarget(ctx.self, ids[call.target]);
+              if (
+                self.nav.targetId !== NO_ENTITY &&
+                wormholeTargetUntil(ai) > tick
+              ) {
+                broken.push(i);
+              }
+            };
+            runFlagged(
+              world,
+              tick,
+              {
+                think: (ctx) => {
+                  if (ctx.self !== self.id) return;
+                  if (call.via === "handler") {
+                    postAiEvent(world, {
+                      to: ctx.self,
+                      name: "shipCloseContact",
+                    });
+                  } else {
+                    act(ctx);
+                  }
+                },
+                onEvent: (ctx, event) => {
+                  if (event.name === "shipCloseContact") act(ctx);
+                },
+              },
+              call.via !== "unflagged",
+            );
+          });
+
+          // Assert
+          expect(broken).toEqual([]);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  }, 120_000);
+});
+
+describe("the group-request members refuse a call not from the live actor (plan 23-35)", () => {
+  it("should answer false and write nothing for an offer whose id is not the live actor, or whose mother is malformed", () => {
+    // Arrange
+    const world = createWorld(1);
+    const mother = priorityShip(world, { role: "trader" });
+    const offerer = priorityShip(world, { role: "escort" });
+    const view = viewWithEscorts(world);
+    const asOfferer = createShipControl(world, offerer.id, 0, view);
+    const before = structuredClone(offerer);
+
+    // Act
+    const answers = [
+      asOfferer.offerToEscort(mother.id, mother.id),
+      asOfferer.offerToEscort(PLAYER_ID, mother.id),
+      asOfferer.offerToEscort(offerer.id, -1),
+      asOfferer.offerToEscort(offerer.id, 2 ** 32),
+      asOfferer.offerToEscort(offerer.id, Number.NaN),
+      createShipControl(world, 777, 0, view).offerToEscort(777, mother.id),
+    ];
+
+    // Assert
+    expect(answers).toEqual([false, false, false, false, false, false]);
+    expect(offerer).toEqual(before);
+    expect(world.aiQueue).toEqual([]);
+  });
+
+  it("should post nothing for a help or distress call whose id is not the live actor", () => {
+    // Arrange
+    const world = createWorld(1);
+    const target = priorityShip(world);
+    const self = priorityShip(world);
+    self.nav.targetId = target.id;
+    setPrimaryAggressor(aiOf(self), target.id);
+    const control = createShipControl(
+      world,
+      self.id,
+      0,
+      viewWithEscorts(world),
+    );
+
+    // Act
+    control.requestHelpFromGroup(target.id);
+    control.broadcastDistressMessage(target.id);
+    control.requestHelpFromGroup(PLAYER_ID);
+    control.broadcastDistressMessage(MAIN_STATION_ID);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+});
+
+/** A view of `world` whose facts place "escort" in the `oolite-escort` category. */
+function viewWithEscorts(world: World) {
+  const { layout } = CLEAR_FIXTURE;
+  const system = rowSystemFacts();
+  return createWorldView(world, initFlightState(layout), layout, 0, undefined, {
+    system: {
+      ...system,
+      roleCategories: [
+        ...system.roleCategories,
+        { category: "oolite-escort", roles: ["escort"] },
+      ],
+    },
+  });
+}
+
+/** The tick of the clear cases. */
+const CLEAR_TICK = 1;
+
+/** The Lave fixture of the clear cases, built once. */
+const CLEAR_FIXTURE = laveFixture();
+
+/** What a clear left, read at the return of `setTarget`. */
+interface ClearSnapshot {
+  readonly target: number;
+  readonly def: readonly number[];
+  readonly aggressor: number;
+  readonly handled: readonly string[];
+  readonly queuedForSelf: number;
+}
+
+function snapshotClear(
+  world: World,
+  self: Entity,
+  log: readonly string[],
+): ClearSnapshot {
+  return {
+    target: self.nav.targetId,
+    def: storedDefense(aiOf(self)),
+    aggressor: primaryAggressor(aiOf(self)),
+    handled: [...log],
+    queuedForSelf: world.aiQueue.filter((e) => e.to === self.id).length,
+  };
+}
+
+/** `self` targets `target`, which is also its defense target and aggressor. */
+function holdTarget(world: World, self: Entity, target: number): void {
+  self.nav.targetId = target;
+  addDefenseTarget(aiOf(self), target, viewIsValid(world));
+  setPrimaryAggressor(aiOf(self), target);
+}
+
+/** `<to>:<name>:<a>:<b>`, "-" for an absent field. */
+function eventText(to: number, event: AiEvent): string {
+  const a = event.a === undefined ? "-" : String(event.a);
+  const b = event.b === undefined ? "-" : String(event.b);
+  return `${String(to)}:${event.name}:${a}:${b}`;
+}
+
+/** The text of `shipTargetLost(a = b = target)` delivered to `to`. */
+function lostText(to: number, target: number): string {
+  return `${String(to)}:shipTargetLost:${String(target)}:${String(target)}`;
+}
+
+/** A synthetic module: its think and its event handler. */
+interface ScriptedModule {
+  readonly think: (ctx: AiContext) => void;
+  readonly onEvent: (ctx: AiContext, event: AiEvent) => void;
+}
+
+/** A module whose think clears the target of `id` and logs every delivery. */
+function clearIn(id: number, log: string[] = []): ScriptedModule {
+  return {
+    think: (ctx) => {
+      if (ctx.self === id) ctx.ctl.setTarget(ctx.self, NO_ENTITY);
+    },
+    onEvent: (ctx, event) => log.push(eventText(ctx.self, event)),
+  };
+}
+
+/**
+ * One world step at `tick` with `module` under the priority key: draining
+ * after its think and delivering its own events inline when `flagged` (D-16,
+ * D-21), today's queued delivery otherwise.
+ */
+function runFlagged(
+  world: World,
+  tick: number,
+  module: ScriptedModule,
+  flagged = true,
+): void {
+  const { layout } = CLEAR_FIXTURE;
+  const player = initFlightState(layout);
+  player.tick = tick;
+  const registry: AiRegistry = {
+    priority: { ...module, drainAfterThink: flagged },
+  };
+  stepWorld(world, player, layout, 1 / 120, registry);
+}

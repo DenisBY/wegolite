@@ -309,6 +309,14 @@ function recordingControl(calls: Call[]): ShipControl {
     noteDistraction: (...args) => void calls.push(["noteDistraction", ...args]),
     appointGroupLeader: (...args) =>
       void calls.push(["appointGroupLeader", ...args]),
+    requestHelpFromGroup: (...args) =>
+      void calls.push(["requestHelpFromGroup", ...args]),
+    broadcastDistressMessage: (...args) =>
+      void calls.push(["broadcastDistressMessage", ...args]),
+    offerToEscort: (...args) => {
+      calls.push(["offerToEscort", ...args]);
+      return false;
+    },
   };
 }
 
