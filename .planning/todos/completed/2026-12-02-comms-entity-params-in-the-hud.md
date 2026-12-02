@@ -42,3 +42,14 @@ otherwise (Wegolite models no NPC crew; record that in FIDELITY.md). An id no
 longer in the world resolves to nothing and the message is dropped, as for a
 sender that left. Tripwire: the priority-ai-unspawned guard; add a router test
 with a `#<id>` param in the same commit.
+
+## Resolution
+
+- 2026-12-02 (plan 23-24, the first plan that spawns priority ships): the
+  router's `commsMessage` arm resolves every `#<id>` param before
+  `expandComms` (`resolveCommsParams` in `src/app/session/event-router.ts`):
+  `oolite_entityClass` and `oolite_entityName` the NPC's compiled name,
+  `oolite_entityCrew` the same name (no NPC crew, FIDELITY E-310); the player
+  is the Cobra Mark III with the commander's name as crew. A reference to an
+  entity no longer in the live list, or to a static body, drops the message
+  (FIDELITY E-311). Router tests in `tests/app/session/event-router-comms.test.ts`.

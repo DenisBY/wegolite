@@ -601,12 +601,13 @@ const FACING_LABELS: Readonly<Record<Facing, string>> = Object.freeze({
   starboard: "Starboard",
 });
 
-const COMMANDER_NAME = "Jameson";
+/** The standard scenario's commander name, `player.name` (`oolite-standard.oolite-save`). */
+export const COMMANDER_NAME = "Jameson";
 /**
  * The standard scenario's `ship_name` and `ship_class_name`
  * (`Resources/Scenarios/oolite-standard.oolite-save`).
  */
-const SHIP_NAME = "Cobra Mark III";
+export const SHIP_NAME = "Cobra Mark III";
 const UNKNOWN_HYPERSPACE_SYSTEM = "(Unknown)";
 
 /**
