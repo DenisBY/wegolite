@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The NPC fuel-injector flight model (CBT-20, plan 23-27) against the
- * injector oracle. Every expected value comes from the committed fixtures
- * (`tests/oracles/npc/injector/fixtures/thrust.json`) or, in the properties,
- * from the oracle's transliteration of the Oolite source (`deriveExpected`),
- * never from this port.
+ * The NPC fuel-injector flight model (CBT-20, plan 23-27) and the behaviour
+ * sites that ask for injector speed (plan 23-09) against the injector oracle.
+ * Every expected value comes from the committed fixtures
+ * (`tests/oracles/npc/injector/fixtures/thrust.json` and `sites.json`) or from
+ * the oracle's transliteration of the Oolite source (`deriveExpected`,
+ * `deriveSiteExpected`), never from this port.
  */
 
 import { readFileSync } from "node:fs";
@@ -15,22 +16,62 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { identity, vec } from "../../../src/sim/math.js";
+import {
+  behaviourAttackFlyFromTarget,
+  behaviourAttackFlyToTarget,
+  behaviourFlyToTargetSix,
+} from "../../../src/sim/npc/behaviours/attack-close.js";
+import {
+  behaviourAttackBreakOffTarget,
+  behaviourAttackSniper,
+} from "../../../src/sim/npc/behaviours/attack-evade.js";
+import { behaviourEvasiveAction } from "../../../src/sim/npc/behaviours/evasive.js";
+import { behaviourFleeTarget } from "../../../src/sim/npc/behaviours/flee.js";
+import { behaviourInterceptTarget } from "../../../src/sim/npc/behaviours/intercept.js";
 import { INJECTOR_SPEED_FACTOR } from "../../../src/sim/npc/constants.js";
+import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
 import { applyThrust } from "../../../src/sim/npc/flight.js";
 import type { NpcFlightStats } from "../../../src/sim/npc/stats.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
+import type { BehaviourId } from "../../../src/sim/world/ids.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
-import { deriveExpected } from "../../oracles/npc/injector/derive.js";
 import {
+  deriveExpected,
+  deriveSiteExpected,
+} from "../../oracles/npc/injector/derive.js";
+import {
+  SitesFixture,
   ThrustFixture,
   type InjectorCaseInput,
+  type SiteCaseInput,
+  type WeaponRange,
 } from "../../oracles/npc/injector/schema.js";
+import {
+  facingAspect,
+  harness,
+  ship,
+  statsWith,
+  target,
+  type Weapon,
+} from "./attack-support.js";
 
 const fixture = ThrustFixture.parse(
   JSON.parse(
     readFileSync(
       new URL(
         "../../oracles/npc/injector/fixtures/thrust.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ),
+);
+
+const sites = SitesFixture.parse(
+  JSON.parse(
+    readFileSync(
+      new URL(
+        "../../oracles/npc/injector/fixtures/sites.json",
         import.meta.url,
       ),
       "utf8",
@@ -147,6 +188,53 @@ describe("applyThrust for a ship with fuel injectors (CBT-20)", () => {
       ),
     );
   });
+});
+
+describe("the behaviour sites (plan 23-09) against the site fixtures", () => {
+  it.each(sites.cases.map((entry) => [entry.id, entry] as const))(
+    "should replay %s",
+    (_id, entry) => {
+      // Arrange
+      const run = siteRun(entry.input);
+
+      // Act
+      run.behaviour(run.entity, run.ctx);
+
+      // Assert
+      const desired = run.entity.nav.desiredSpeed;
+      if (entry.expected.kind === "exact") {
+        expect(
+          Math.abs(desired - entry.expected.desiredSpeed),
+        ).toBeLessThanOrEqual(sites.tolerance);
+      } else {
+        expect(desired).toBeLessThanOrEqual(entry.expected.desiredSpeed);
+      }
+    },
+  );
+
+  it.each(
+    sites.cases
+      .filter((entry) => entry.injectorSpeed)
+      .map((entry) => [entry.id, entry] as const),
+  )(
+    "should fly %s without injectors at the C's plain speed (criterion 5)",
+    (_id, entry) => {
+      // Arrange: the same pose with the injectors removed
+      const twin: SiteCaseInput = { ...entry.input, hasFuelInjection: false };
+      const expected = deriveSiteExpected(twin);
+      const run = siteRun(twin);
+
+      // Act
+      run.behaviour(run.entity, run.ctx);
+
+      // Assert
+      if (expected.kind === "exact") {
+        expect(
+          Math.abs(run.entity.nav.desiredSpeed - expected.desiredSpeed),
+        ).toBeLessThanOrEqual(sites.tolerance);
+      }
+    },
+  );
 });
 
 // Helpers
@@ -267,4 +355,155 @@ function shipFrom(input: InjectorCaseInput): Entity {
   entity.nav.behaviour =
     input.behaviour === "TUMBLE" ? "TUMBLE" : "FLY_TO_DESTINATION";
   return entity;
+}
+
+/** A behaviour function of the port. */
+type Behaviour = (entity: Entity, ctx: SteerContext) => void;
+
+/** One update of a site, ready to run: the steered ship, its context, the behaviour. */
+interface SiteRun {
+  readonly entity: Entity;
+  readonly ctx: SteerContext;
+  readonly behaviour: Behaviour;
+}
+
+/** The forward weapon that has the fixture's `weaponRange` (`LASER_STATS`). */
+const WEAPON_OF_RANGE: Readonly<Record<WeaponRange, Weapon>> = {
+  0: "EQ_WEAPON_NONE",
+  12500: "EQ_WEAPON_PULSE_LASER",
+  15000: "EQ_WEAPON_BEAM_LASER",
+  30000: "EQ_WEAPON_MILITARY_LASER",
+};
+
+/**
+ * The steered ship of `attack-support.ts` (id 101 at the origin facing -Z,
+ * its target `range` metres ahead) in the site case's state, with the
+ * behaviour the case names. Fly-from runs below `COMBAT_AI_ISNT_AWFUL`, as its
+ * input contract says, so its jink draws nothing.
+ */
+function siteRun(input: SiteCaseInput): SiteRun {
+  const setup = siteSetup(input);
+  const entity = ship(setup.accuracy);
+  entity.injector = input.hasFuelInjection ? { accumulator: 1 } : null;
+  entity.fuel = input.fuel;
+  entity.speed = input.flightSpeed;
+  entity.nav.desiredSpeed = input.desiredSpeed;
+  entity.nav.behaviour = setup.id;
+  entity.steer.frustration = setup.frustration;
+  setup.prepare?.(entity);
+  const stats = statsWith(WEAPON_OF_RANGE[setup.weaponRange], {
+    maxFlightSpeed: input.maxFlightSpeed,
+  });
+  const body = target(input.range, {
+    speed: input.targetSpeed,
+    orientation: facingAspect(setup.aspect),
+    targetId: setup.targetTargetsSelf ? entity.id : 0,
+  });
+  const { ctx } = harness(entity, [body], stats, setup.draws);
+  return { entity, ctx, behaviour: setup.behaviour };
+}
+
+/** What each site needs beyond the shared state. */
+interface SiteSetup {
+  readonly behaviour: Behaviour;
+  readonly id: BehaviourId;
+  readonly accuracy: number;
+  readonly frustration: number;
+  readonly weaponRange: WeaponRange;
+  readonly aspect: number;
+  readonly targetTargetsSelf: boolean;
+  readonly draws: readonly number[];
+  readonly prepare?: (entity: Entity) => void;
+}
+
+function siteSetup(input: SiteCaseInput): SiteSetup {
+  const base = {
+    accuracy: 0,
+    frustration: 0,
+    weaponRange: 12500,
+    aspect: -1,
+    targetTargetsSelf: false,
+    draws: [],
+  } as const;
+  switch (input.site) {
+    case "flee":
+      return {
+        ...base,
+        behaviour: behaviourFleeTarget,
+        id: "FLEE_TARGET",
+        prepare: (entity) => {
+          entity.nav.desiredRange = input.desiredRange;
+        },
+      };
+    case "flyFrom":
+      return {
+        ...base,
+        behaviour: behaviourAttackFlyFromTarget,
+        id: "ATTACK_FLY_FROM_TARGET",
+        accuracy: -1,
+        frustration: input.frustration,
+        weaponRange: input.weaponRange,
+        draws: input.draws,
+      };
+    case "breakOff":
+      return {
+        ...base,
+        behaviour: behaviourAttackBreakOffTarget,
+        id: "ATTACK_BREAK_OFF_TARGET",
+        accuracy: input.accuracy,
+        frustration: input.frustration,
+      };
+    case "evasive":
+      return {
+        ...base,
+        behaviour: behaviourEvasiveAction,
+        id: "EVASIVE_ACTION",
+      };
+    case "sniper":
+      return {
+        ...base,
+        behaviour: behaviourAttackSniper,
+        id: "ATTACK_SNIPER",
+        weaponRange: input.weaponRange,
+      };
+    case "flyToTargetSix":
+      return {
+        ...base,
+        behaviour: behaviourFlyToTargetSix,
+        id:
+          input.behaviour === "SIX"
+            ? "ATTACK_FLY_TO_TARGET_SIX"
+            : "ATTACK_FLY_TO_TARGET_TWELVE",
+        weaponRange: input.weaponRange,
+        prepare: (entity) => {
+          if (entity.id !== input.universalId) {
+            throw new Error("the case's universalId is not the ship's id");
+          }
+          entity.nav.destination = vec(input.distance, 0, 0);
+        },
+      };
+    case "flyToTarget":
+      return {
+        ...base,
+        behaviour: behaviourAttackFlyToTarget,
+        id: "ATTACK_FLY_TO_TARGET",
+        accuracy: input.accuracy,
+        weaponRange: input.weaponRange,
+        aspect: input.aspect,
+        targetTargetsSelf: input.targetTargetsSelf,
+      };
+    case "intercept":
+      return {
+        ...base,
+        behaviour: behaviourInterceptTarget,
+        id: "INTERCEPT_TARGET",
+        prepare: (entity) => {
+          entity.nav.desiredRange = input.desiredRange;
+        },
+      };
+    default: {
+      const exhaustive: never = input;
+      return exhaustive;
+    }
+  }
 }

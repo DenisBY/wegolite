@@ -91,6 +91,7 @@ import {
   TWELVE_ABOVE,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { maxAvailableSpeed } from "../flight.js";
 import {
   approachAspectToPrimaryTarget,
   canStillTrackPrimaryTarget,
@@ -302,7 +303,8 @@ export function behaviourAttackFlyFromTarget(
 
   if (steer.frustration > FLY_FROM_FRUSTRATION_LIMIT) {
     if (ctx.draw() < FLY_FROM_CHANCE) {
-      nav.desiredSpeed = maxSpeed; // no fuel injection
+      // 4752: `maxFlightSpeed x afterburnerFactor` for a ship that can burn
+      nav.desiredSpeed = maxAvailableSpeed(entity, stats);
     } else if (range > COMBAT_IN_RANGE_FACTOR * weaponRange) {
       // the second draw is made only inside this branch (4753)
       if (ctx.draw() < FLY_FROM_CHANCE) nav.behaviour = "ATTACK_TARGET";
