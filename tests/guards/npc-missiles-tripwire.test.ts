@@ -27,6 +27,22 @@
  * load stays zero. A second `maxMissiles` read there, or any `missiles` read
  * there, still fails and names the todo.
  *
+ * The AI side (plan 23-24; success criterion 4, AI-13's staged part): from
+ * plan 23-24 traders and their escorts can spawn with a priority AI, and most
+ * compiled records carry missiles. A record with missiles must not reach an
+ * AI that could fire them. The guard fails, naming the todo, on any of
+ *
+ * - (c) a flown ship of a populated world (AI on) whose compiled record has
+ *   `missiles > 0` and whose view reports `EQ_MISSILE` or `EQ_ECM` (the
+ *   runtime check, with the kind facts present, so a view that answered from
+ *   `missileCapacity` would be seen);
+ * - (d) `src/sim/world/view-impl.ts` answering `EQ_MISSILE` or `EQ_ECM` with
+ *   anything but the literal `false` (the same rule, read from the source);
+ * - (e) a missile or ECM action named in `src/sim/ai/**` or in the ship
+ *   control (`src/sim/world/control.ts`, `control-impl.ts`): a `fire` or
+ *   `launch` of a missile or an ECM, or a control call whose name holds
+ *   `missile` or `ECM`.
+ *
  * It keys on tokens, so it is green on the current tree and each trigger has a
  * synthetic input that fails. It is a tripwire, not a proof: a consumer spelled
  * without the tokens is not seen.
@@ -37,6 +53,21 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { listSrcFiles, withoutComments } from "./source-scan.js";
+import {
+  createSystemPopulate,
+  trafficContent,
+} from "../../src/app/session/traffic.js";
+import { aiSystemFactsFor } from "../../src/app/session/step-options.js";
+import { AutoAiMapSchema } from "../../src/content/schemas/auto-ai-map.js";
+import { RoleCategoriesSchema } from "../../src/content/schemas/role-categories.js";
+import type { NpcShip } from "../../src/content/types.js";
+import { initFlightState } from "../../src/sim/flight/state.js";
+import type { WorldView } from "../../src/sim/world/view.js";
+import { createWorldView } from "../../src/sim/world/view-impl.js";
+import { createWorld } from "../../src/sim/world/world.js";
+import { commoditiesFixture } from "../helpers/commodities.js";
+import { laveFixture } from "../helpers/lave.js";
+import { galaxySystems } from "../helpers/population-fixtures.js";
 
 const REPO_ROOT = process.cwd();
 
@@ -305,3 +336,277 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
     expect(missileViolations(player)).toEqual([]);
   });
 });
+
+// --- The AI side (plan 23-24; success criterion 4, AI-13's staged part) ---
+
+const VIEW_MODULE = "src/sim/world/view-impl.ts";
+const AI_PREFIX = "src/sim/ai/";
+const CONTROL_MODULES: readonly string[] = [
+  "src/sim/world/control.ts",
+  "src/sim/world/control-impl.ts",
+];
+
+const AI_RULE =
+  `a compiled NPC record with missiles must not reach an AI that could fire them ` +
+  `(plan 23-24, success criterion 4, AI-13): ${RULE}`;
+
+/** A flown ship as the runtime check reads it. */
+interface FlownShip {
+  readonly id: number;
+  readonly specKey: string;
+  readonly flown: boolean;
+}
+
+/** (c) The flown ships whose record has missiles and whose view reports missile or ECM equipment. */
+function armedAiViolations(
+  _ships: readonly FlownShip[],
+  _missilesOf: (specKey: string) => number,
+  _view: Pick<WorldView, "equipment">,
+): readonly string[] {
+  return [];
+}
+
+/** (d) The view's answer for `EQ_MISSILE` and `EQ_ECM` is not the literal `false`. */
+function viewEquipmentViolations(
+  _files: readonly SourceFile[],
+): readonly string[] {
+  return [];
+}
+
+/** (e) A missile or ECM action named in the AI or the ship control. */
+function aiActionViolations(_files: readonly SourceFile[]): readonly string[] {
+  return [];
+}
+
+describe("no NPC with missiles reaches an AI that could fire them (plan 23-24, AI-13)", () => {
+  const tree = srcTree();
+
+  it("passes on the current tree, with the AI and the control in scope", () => {
+    // Vacuity floor: the scope holds the AI modules and the control.
+    const aiFiles = tree.filter(
+      (file) =>
+        file.path.startsWith(AI_PREFIX) || CONTROL_MODULES.includes(file.path),
+    );
+    expect(aiFiles.length).toBeGreaterThanOrEqual(20);
+    expect(aiFiles.map((file) => file.path)).toEqual(
+      expect.arrayContaining([
+        "src/sim/ai/priority/responses.ts",
+        ...CONTROL_MODULES,
+      ]),
+    );
+    expect(tree.map((file) => file.path)).toContain(VIEW_MODULE);
+    expect(AI_RULE).toContain("23-24");
+    const found = [
+      ...viewEquipmentViolations(tree),
+      ...aiActionViolations(tree),
+    ];
+    expect(found, found.join("\n")).toEqual([]);
+  });
+
+  it("finds no flown ship with missiles whose view reports missile or ECM equipment (AI on, Lave)", () => {
+    // Arrange
+    const { ships, missilesOf, view } = flownLave();
+    // Vacuity floor: the check reaches flown ships whose record has missiles.
+    expect(
+      ships.filter((ship) => ship.flown && missilesOf(ship.specKey) > 0).length,
+    ).toBeGreaterThan(0);
+
+    // Act
+    const found = armedAiViolations(ships, missilesOf, view);
+
+    // Assert
+    expect(found, found.join("\n")).toEqual([]);
+  });
+
+  it("(c) fails on a view that reports a missile for a flown ship with missiles, naming the todo", () => {
+    // Arrange: a view that answers from the record, as a careless port would.
+    const ships: readonly FlownShip[] = [
+      { id: 101, specKey: "anaconda", flown: true },
+      { id: 102, specKey: "anaconda", flown: false },
+    ];
+    const view: Pick<WorldView, "equipment"> = {
+      equipment: (_id, key) => key === "EQ_MISSILE",
+    };
+
+    // Act
+    const found = armedAiViolations(ships, () => 7, view);
+
+    // Assert: the flown ship only; the inert one cannot fire.
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("101");
+    expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+    expect(found[0]).toContain("23-24");
+  });
+
+  it("(c) fails on a view that reports ECM for a flown ship with missiles", () => {
+    // Arrange
+    const view: Pick<WorldView, "equipment"> = {
+      equipment: (_id, key) => key === "EQ_ECM",
+    };
+
+    // Act
+    const found = armedAiViolations(
+      [{ id: 101, specKey: "boa", flown: true }],
+      () => 4,
+      view,
+    );
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("EQ_ECM");
+  });
+
+  it("(d) fails when the view answers EQ_MISSILE from the kind's capacity", () => {
+    // Arrange
+    const source = sourceOf(tree, VIEW_MODULE).replace(
+      /case "EQ_ECM":\s*case "EQ_MISSILE":\s*return false;/,
+      'case "EQ_ECM":\n        return false;\n        case "EQ_MISSILE":\n          return (shipKindOf(entity)?.missileCapacity ?? 0) > 0;',
+    );
+    expect(source).not.toBe(sourceOf(tree, VIEW_MODULE));
+
+    // Act
+    const found = viewEquipmentViolations(withFile(tree, VIEW_MODULE, source));
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(VIEW_MODULE);
+    expect(found[0]).toContain("EQ_MISSILE");
+    expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+  });
+
+  it("(d) fails when the view no longer answers EQ_ECM at all", () => {
+    // Arrange
+    const source = sourceOf(tree, VIEW_MODULE).replace(/case "EQ_ECM":/, "");
+    expect(source).not.toBe(sourceOf(tree, VIEW_MODULE));
+
+    // Act
+    const found = viewEquipmentViolations(withFile(tree, VIEW_MODULE, source));
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("EQ_ECM");
+  });
+
+  it("(e) fails on a missile or ECM action in the AI, naming the todo and the line", () => {
+    const responses = "src/sim/ai/priority/responses.ts";
+    for (const line of [
+      "ctx.ctl.fireMissile(self, target);",
+      "ctx.ctl.fireECM(self);",
+      "launchMissile(ctx, target);",
+      "ctx.ctl.launchMissiles(self);",
+      "ctx.ctl . missileLock(self, target);",
+    ]) {
+      // Act
+      const found = aiActionViolations(
+        withFile(tree, responses, `${sourceOf(tree, responses)}\n${line}\n`),
+      );
+
+      // Assert
+      expect(found, line).toHaveLength(1);
+      expect(found[0]).toMatch(/responses\.ts:\d+: /);
+      expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+    }
+  });
+
+  it("(e) fails on a missile action added to the ship control", () => {
+    // Arrange
+    const control = "src/sim/world/control.ts";
+    const source = `${sourceOf(tree, control)}\ninterface Probe {\n  fireMissile(id: number, target: number): void;\n}\n`;
+
+    // Act
+    const found = aiActionViolations(withFile(tree, control, source));
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(control);
+  });
+
+  it("(e) passes on the action named in a comment, on event names the AI receives, and outside the scope", () => {
+    const responses = "src/sim/ai/priority/responses.ts";
+    const commented = withFile(
+      tree,
+      responses,
+      `${sourceOf(tree, responses)}\n// this.fireECM(); ctx.ctl.fireMissile(self)\nconst event = "shipFiredMissile";\n`,
+    );
+    expect(aiActionViolations(commented)).toEqual([]);
+    const player = withFile(
+      tree,
+      "src/sim/player/outfitting.ts",
+      `${sourceOf(tree, "src/sim/player/outfitting.ts")}\nfireMissile(profile);\n`,
+    );
+    expect(aiActionViolations(player)).toEqual([]);
+  });
+});
+
+/**
+ * Lave populated with traffic and the AI flag on, from the committed catalogue
+ * and the compiled AI tables (the session's own builders), with the view the
+ * AI reads, its kind facts present.
+ */
+function flownLave(): {
+  readonly ships: readonly FlownShip[];
+  readonly missilesOf: (specKey: string) => number;
+  readonly view: WorldView;
+} {
+  const lave = laveFixture();
+  const catalogue = JSON.parse(
+    readFileSync(
+      join(REPO_ROOT, "src/content/generated/ships-npc.json"),
+      "utf8",
+    ),
+  ) as NpcShip[];
+  const content = trafficContent(catalogue, {
+    autoAi: AutoAiMapSchema.parse(
+      JSON.parse(
+        readFileSync(
+          join(REPO_ROOT, "src/content/generated/auto-ai-map.json"),
+          "utf8",
+        ),
+      ) as unknown,
+    ),
+    roleCategories: RoleCategoriesSchema.parse(
+      JSON.parse(
+        readFileSync(
+          join(REPO_ROOT, "src/content/generated/role-categories.json"),
+          "utf8",
+        ),
+      ) as unknown,
+    ),
+  });
+  const ai = content.ai;
+  if (ai === undefined) throw new Error("no AI content");
+  const galaxy = galaxySystems(0);
+  const world = createWorld(0x2b4e037c);
+  createSystemPopulate(
+    () => content,
+    () => lave.layout,
+    () => lave.system,
+    () => galaxy,
+    () => true,
+  )(world, { traffic: true });
+  const system = aiSystemFactsFor(lave.system, {
+    galaxy,
+    commodities: commoditiesFixture(),
+    roleCategories: ai.roleCategories,
+    shipKinds: ai.shipKinds,
+  });
+  const view = createWorldView(
+    world,
+    initFlightState(lave.layout),
+    lave.layout,
+    0,
+    undefined,
+    { system },
+  );
+  // The test reads the record's missiles: tests are outside the guard's scope.
+  const missiles = new Map(catalogue.map((ship) => [ship.key, ship.missiles]));
+  return {
+    ships: world.store.live.map((ship) => ({
+      id: ship.id,
+      specKey: ship.specKey,
+      flown: ship.ai !== null,
+    })),
+    missilesOf: (specKey) => missiles.get(specKey) ?? 0,
+    view,
+  };
+}
