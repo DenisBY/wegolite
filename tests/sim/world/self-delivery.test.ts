@@ -32,6 +32,7 @@ import { identity, vec } from "../../../src/sim/math.js";
 import { createRngState, rngNext } from "../../../src/sim/rng.js";
 import { DT } from "../../../src/sim/time.js";
 import { MAX_AI_INLINE_DEPTH } from "../../../src/sim/world/limits.js";
+import { retireShip } from "../../../src/sim/world/retire.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import {
@@ -131,6 +132,32 @@ describe("inline self-delivery (D-21)", () => {
     expect(queuedAfterPost).toBe(0);
     expect(handled).toBe(1);
     expect(world.aiDropped).toBe(0);
+  });
+
+  // Review finding F4 (IN-03): a ship that leaves the world inside its own
+  // think (an exit through `retireShip`) is not a live actor any more; an
+  // event it then posts to itself is queued, and the drain skips the gone
+  // recipient, so no handler runs on it.
+  it("should not deliver inline to an actor that left the world during its own think", () => {
+    // Arrange
+    const { player, world } = shipsDue(["test-pilot"]);
+    const log: string[] = [];
+    let queuedAfterPost = -1;
+    const registry = flagged({
+      think: (ctx) => {
+        retireShip(world, ctx.self, "jumped");
+        postAiEvent(world, { to: ctx.self, name: "helpRequestReceived" });
+        queuedAfterPost = world.aiQueue.length;
+      },
+      onEvent: (_ctx, event) => log.push(`handler:${event.name}`),
+    });
+
+    // Act
+    step(player, world, registry);
+
+    // Assert
+    expect(queuedAfterPost).toBe(1);
+    expect(log).toEqual([]);
   });
 
   it("should queue a self event posted by an inline handler (depth cap) and deliver it right after the think", () => {
