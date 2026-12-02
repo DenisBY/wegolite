@@ -249,7 +249,11 @@ function callArb(): fc.Arbitrary<Call> {
       kind: fc.constant("appointGroupLeader" as const),
       actor,
       id: fc.option(idArb(), { freq: 2 }),
-      groupId: idArb(),
+      // Mostly the scene's two groups, so the membership checks are reached.
+      groupId: fc.oneof(
+        { weight: 3, arbitrary: fc.constantFrom(101, 104) },
+        { weight: 1, arbitrary: idArb() },
+      ),
       leader: idArb(),
     }),
   );

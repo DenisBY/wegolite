@@ -61,6 +61,8 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     writeShared: (...args) => calls.push(["writeShared", ...args]),
     standDownEscorts: (...args) => calls.push(["standDownEscorts", ...args]),
     noteDistraction: (...args) => calls.push(["noteDistraction", ...args]),
+    appointGroupLeader: (...args) =>
+      calls.push(["appointGroupLeader", ...args]),
   };
   return { ctl, calls };
 }

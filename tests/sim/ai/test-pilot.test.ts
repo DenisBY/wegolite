@@ -297,6 +297,8 @@ function recordingControl(calls: Call[]): ShipControl {
     standDownEscorts: (...args) =>
       void calls.push(["standDownEscorts", ...args]),
     noteDistraction: (...args) => void calls.push(["noteDistraction", ...args]),
+    appointGroupLeader: (...args) =>
+      void calls.push(["appointGroupLeader", ...args]),
   };
 }
 

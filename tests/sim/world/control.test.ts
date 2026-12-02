@@ -61,7 +61,10 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
-import { hashWorld } from "../../../src/sim/world/serialize.js";
+import {
+  hashWorld,
+  serializeGroups,
+} from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 
@@ -1325,16 +1328,20 @@ describe("appointGroupLeader (D-16; oolite-priorityai.js:4747-4760)", () => {
     return { world, groupId, first, second, third, outsider, otherGroup };
   }
 
-  /** The `groups:` line of the world hash. */
-  function groupsLine(world: World): string | undefined {
+  /** The world hash (`groups:` prints every record's leader). */
+  function worldHash(world: World): string {
     const { layout } = laveFixture();
-    return hashWorld(initFlightState(layout), world)
-      .split("\n")
-      .find((line) => line.startsWith("groups:"));
+    return hashWorld(initFlightState(layout), world);
   }
 
   it("sets the group record's leader when the actor and the leader are live members, and the hash prints it", () => {
     const { world, groupId, second, third, otherGroup } = group();
+    // A twin whose record names the new leader from the start.
+    const twin = group().world;
+    const recordOf = twin.groups[0];
+    if (recordOf === undefined) throw new Error("no record");
+    recordOf.leader = third.id;
+    const before = worldHash(world);
 
     createShipControl(world, second.id, 0).appointGroupLeader(
       second.id,
@@ -1346,9 +1353,11 @@ describe("appointGroupLeader (D-16; oolite-priorityai.js:4747-4760)", () => {
       { id: groupId, leader: third.id },
       { id: otherGroup.id, leader: otherGroup.id },
     ]);
-    expect(groupsLine(world)).toBe(
+    expect(serializeGroups(world.groups)).toBe(
       `groups:${groupId},${third.id};${otherGroup.id},${otherGroup.id}`,
     );
+    expect(worldHash(world)).not.toBe(before);
+    expect(worldHash(world)).toBe(worldHash(twin));
   });
 
   it("lets the actor appoint itself (:4749 picks ships[0] or the first jump-capable member)", () => {

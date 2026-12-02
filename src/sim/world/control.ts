@@ -100,4 +100,13 @@ export interface ShipControl {
    * The actor's target is not changed.
    */
   noteDistraction(id: EntityId, whom: EntityId): void;
+  /**
+   * Make `leader` the leader of the group `groupId` (`group.leader = ...`,
+   * `configurationAppointGroupLeader`, `oolite-priorityai.js:4747-4760`): the
+   * group's record takes the new leader when the actor and `leader` are both
+   * live members of that group (their `groupId` is `groupId`). The record
+   * already holds the leader, so the hash prints it on the `groups:` line and
+   * no field is added. Which member to choose is the caller's (plan 23-16).
+   */
+  appointGroupLeader(id: EntityId, groupId: EntityId, leader: EntityId): void;
 }

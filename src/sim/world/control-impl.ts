@@ -349,5 +349,22 @@ export function createShipControl(
         a: whom,
       });
     },
+    appointGroupLeader(
+      id: EntityId,
+      groupId: EntityId,
+      leader: EntityId,
+    ): void {
+      const self = actor(id);
+      if (self === undefined || !isUint32(groupId) || !isUint32(leader)) {
+        return;
+      }
+      // `this.ship.group.leader = ...` (`oolite-priorityai.js:4749-4757`): the
+      // actor's own group, and a leader from its ships.
+      if (groupId === NO_ENTITY || self.groupId !== groupId) return;
+      if (world.store.get(leader)?.groupId !== groupId) return;
+      const record = world.groups.find((group) => group.id === groupId);
+      if (record === undefined) return;
+      record.leader = leader;
+    },
   };
 }
