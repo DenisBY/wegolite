@@ -24,7 +24,9 @@
  * Plan 21-05 (DATA-17) adds the role fields: bounty, auto-AI and auto-weapons,
  * scoop, fuel injection, fuel, scoop position, `countsAsKill`, escorts and
  * escort roles, and the missile counts (data only). Plan 22-05 (WORLD-08) adds
- * `hyperspaceMotor`, read by the system populator. No other combat or flight
+ * `hyperspaceMotor`, read by the system populator. Plan 23-37 adds
+ * `weaponFacings` and `turretCount`, the two hull facts Oolite's
+ * `ShipThreatAssessment` reads that no other field holds. No other combat or flight
  * stat is compiled here, and the strict object rejects any extra field.
  *
  * `glb` is a locator, not inert-world data: it is never copied from the plist
@@ -64,6 +66,14 @@ export const MAX_RECORD_BOUNTY = 65535;
  * schema.
  */
 export const MAX_ESCORT_ROLE_ENTRIES = 16;
+
+/**
+ * The most `ball_turret` subentities a record may count. Like
+ * `MAX_ESCORT_ROLE_ENTRIES`, this is a defensive input bound of this schema,
+ * not an Oolite rule: Oolite leaves the subentity list unbounded. No stock NPC
+ * hull declares a turret, so the bound never refuses stock data.
+ */
+export const MAX_TURRET_COUNT = 64;
 
 /** The longest escort role name accepted (the role-categories bound). */
 export const MAX_ESCORT_ROLE_LENGTH = 64;
@@ -136,6 +146,18 @@ export const NpcShipSchema = z.strictObject({
   portWeaponPosition: POSITION,
   starboardWeapon: WEAPON_KEY,
   starboardWeaponPosition: POSITION,
+  // `weapon_facings` (plan 23-37): Oolite reads it with `oo_intForKey`, default
+  // `VALID_WEAPON_FACINGS` (15), and masks it with 15 (ShipEntity.m:298; the
+  // bits forward 1, aft 2, port 4, starboard 8, OOTypes.h:196-206). The four
+  // weapon types above are already gated by it; the record keeps the mask for
+  // `ShipThreatAssessment` (OOJSShip.m:3797-3916, ported by plan 23-38), which
+  // reads each facing's weapon only when its bit is set.
+  weaponFacings: z.number().int().min(0).max(15),
+  // The number of subentities declared with `type = ball_turret`
+  // (OOShipRegistry.m:1419, :1450), which is what Oolite's `turretCount` counts
+  // (ShipEntity.m:6076-6087). Read by `ShipThreatAssessment`
+  // (OOJSShip.m:3797-3916, plan 23-38). Every stock NPC hull compiles 0.
+  turretCount: z.number().int().min(0).max(MAX_TURRET_COUNT),
   // The flight constants of the NPC flight model (AI-01, the minimum of
   // DATA-15), float32, in Oolite's units. Finite and non-negative; `z.number()`
   // already rejects NaN and Infinity.
