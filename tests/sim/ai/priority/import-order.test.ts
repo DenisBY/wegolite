@@ -49,8 +49,10 @@ describe("the priority files' import order (round-3 R3-M2)", () => {
 
       // Act
       await import(/* @vite-ignore */ file);
-      const root = await import(/* @vite-ignore */ join(ROOT, "priority.ts"));
-      const tables: unknown = root.PRIORITY_TABLES;
+      const root: unknown = await import(
+        /* @vite-ignore */ join(ROOT, "priority.ts")
+      );
+      const tables = isRecord(root) ? root["PRIORITY_TABLES"] : undefined;
 
       // Assert
       expect(problemsOf(tables)).toEqual([]);

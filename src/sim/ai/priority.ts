@@ -16,8 +16,9 @@
  * back.
  *
  * The tables hold no tree and no start yet; the handler sets are plan 23-11's
- * `HANDLER_SETS` and the responses plan 23-22's `RESPONSES`: plans 23-23 and
- * 23-33 hand their trees and starts in here.
+ * `HANDLER_SETS` with plan 23-22's kill entry spread in, and the responses
+ * plan 23-22's `RESPONSES`: plans 23-23 and 23-33 hand their trees and starts
+ * in here.
  *
  * `createPriorityAi` is the only builder of a priority AI record; its state
  * shape and packing live in `./priority/state.ts` (D-24), re-exported here.
@@ -25,9 +26,10 @@
 
 import type { AiComponent } from "./types.js";
 import { makePriorityAi } from "./priority/engine.js";
-import type { PriorityTables } from "./priority/engine.js";
-import { HANDLER_SETS } from "./priority/handlers.js";
-import { RESPONSES } from "./priority/responses.js";
+import type { PriorityHandlerSets, PriorityTables } from "./priority/engine.js";
+import { HANDLER_SETS, STANDARD_SET_IDS } from "./priority/handlers.js";
+import type { HandlerSet } from "./priority/handlers.js";
+import { RESPONSES, STANDARD_KILL_ENTRY } from "./priority/responses.js";
 import { writeEntry } from "./priority/state.js";
 
 export {
@@ -42,14 +44,33 @@ export {
 } from "./priority/state.js";
 
 /**
- * The tables the priority module is built over: the handler sets are
- * `HANDLER_SETS` (plan 23-11, `./priority/handlers.ts`) and the responses
- * `RESPONSES` (plan 23-22, `./priority/responses.ts`).
+ * The handler sets the module is built over: plan 23-11's `HANDLER_SETS`,
+ * with plan 23-22's kill entry of `responsesAddStandard`
+ * (`STANDARD_KILL_ENTRY`, `oolite-priorityai.js:4905`) spread into every set
+ * of `STANDARD_SET_IDS`, the sets composed from `responsesAddStandard`
+ * (`:4888-4924`; round-4 R4-M2), each result frozen. The entry is spread, not
+ * spelled, so the event name stays in `./priority/responses.ts` alone (D-17,
+ * round-2 R2-H1); the spread happens here, not in the leaf
+ * `./priority/handlers.ts`, so no top-level read crosses an import cycle
+ * (round-3 R3-M2).
+ */
+function composeHandlerSets(): PriorityHandlerSets {
+  const sets: Record<string, HandlerSet> = { ...HANDLER_SETS };
+  for (const id of STANDARD_SET_IDS) {
+    sets[id] = Object.freeze({ ...HANDLER_SETS[id], ...STANDARD_KILL_ENTRY });
+  }
+  return Object.freeze(sets);
+}
+
+/**
+ * The tables the priority module is built over: the composed handler sets
+ * (`composeHandlerSets`) and the responses `RESPONSES` (plan 23-22,
+ * `./priority/responses.ts`).
  */
 export const PRIORITY_TABLES: PriorityTables = Object.freeze({
   trees: Object.freeze({}),
   treeStarts: Object.freeze({}),
-  handlerSets: HANDLER_SETS,
+  handlerSets: composeHandlerSets(),
   responses: RESPONSES,
 });
 

@@ -58,3 +58,22 @@ Checked in Phase 20 (D-09, plan 20-10): the player-versus-NPC mutual kill adds n
 credit. The cause line names the culprit from the lethal ledger record's source (D-04) and the
 score reads no kill tally (D-05), so `tests/guards/kill-credit-consumers.test.ts` stays as it is
 and this todo stays open for LAW-*.
+
+## Phase 23 check (D-17, 2026-12-02)
+
+Checked in Phase 23 (D-17, plan 23-22): the priority AI's `standard_shipKilledOther`
+(`src/sim/ai/priority/responses.ts`, `oolite-priorityai.js:5544-5576`) handles the kill notification with
+comms only and reads no credit. It is not a consumer of the asymmetry:
+
+- dead killers get no events: every kill of a tick is resolved before the one drain that delivers the
+  notifications, and a dead entity is skipped, so in a same-tick mutual kill neither killer is told
+  (`tests/sim/world/mutual-kill-ai.test.ts`, a laser and a ram kill in both id orders); a surviving killer
+  is told once per kill;
+- no `oolite_killed*` template exists in `$commsSettings` or the compiled comms table, so no kill message
+  reaches the player; `tests/guards/comms-killed-template.test.ts` fails on the first one.
+
+`tests/guards/kill-credit-consumers.test.ts` now allows the event name `shipKilledOther` in
+`src/sim/ai/priority/responses.ts` only; `shipTargetDestroyed` and reads of `killer` stay banned there, and
+every other file stays banned for the name. This todo stays open for Phase 25 (D11, LAW-*). Oolite tells
+the killer that dies second in a frame (it is still alive when the first victim dies); Wegolite tells none.
+Plan 23-33 records that FIDELITY row with the other event-delivery rows.

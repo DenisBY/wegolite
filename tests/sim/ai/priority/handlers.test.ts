@@ -155,8 +155,14 @@ describe("HANDLER_SETS", () => {
     }
   });
 
-  it("should be what PRIORITY_TABLES hands to the module, with plan 23-22's frozen response table", () => {
-    expect(PRIORITY_TABLES.handlerSets).toBe(HANDLER_SETS);
+  it("should be what PRIORITY_TABLES hands to the module, with plan 23-22's kill entry and frozen response table", () => {
+    // Plan 23-22 spreads its kill entry into the standard-composed sets.
+    expect(Object.keys(PRIORITY_TABLES.handlerSets)).toEqual(
+      Object.keys(HANDLER_SETS),
+    );
+    for (const [id, set] of Object.entries(HANDLER_SETS)) {
+      expect(PRIORITY_TABLES.handlerSets[id]).toMatchObject(set);
+    }
     expect(PRIORITY_TABLES.responses).toBe(RESPONSES);
     expect(Object.isFrozen(PRIORITY_TABLES.responses)).toBe(true);
   });

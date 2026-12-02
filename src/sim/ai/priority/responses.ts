@@ -58,6 +58,7 @@ import {
 import { treeFlag } from "./flags.js";
 import type { TreeFlag } from "./flags.js";
 import type {
+  HandlerSet,
   PriorityResponse,
   ResponseArgument,
   ResponseId,
@@ -791,6 +792,63 @@ function standardWormholeSuggested(ctx: AiContext, args: Args): void {
 }
 
 // ---------------------------------------------------------------------------
+// The kill notification (D-17)
+
+/**
+ * `responseComponent_standard_shipKilledOther(other)` (`:5544-5576`), comms
+ * only: an ally's death is regretted; else the message names the victim as
+ * the target or not, crewed or not. D-17: this is the one priority file that
+ * names the kill notification (`tests/guards/kill-credit-consumers.test.ts`);
+ * the handler never reads the credit, and a killer that died in the same tick
+ * is never told (every kill of a tick is resolved before the drain, and a dead
+ * entity gets no event), so the asymmetric same-tick credit (D-10) cannot
+ * reach it. No `oolite_killed*` template exists in `$commsSettings`
+ * (`:6674-6719`) or the compiled table, so nothing is sent
+ * (`tests/guards/comms-killed-template.test.ts` fails on the first one, where
+ * the credit and the reads below are settled, Phase 25).
+ *
+ * By the drain the victim is gone from the view, and the kill path has
+ * already cleared a target that was the victim (`noteTargetDestroyed` before
+ * `noteKilledBy`, D-13, `src/sim/world/kill.ts`): `allied` reads false and
+ * the target test reads the cleared target. Wegolite keeps no crew roster;
+ * the kill path names only ship victims, every one piloted, so a named
+ * victim reads as crewed.
+ */
+function standardShipKilledOther(ctx: AiContext, args: Args): void {
+  const self = ctx.self;
+  const other = entityArg(args, 0);
+  const crewed = other !== NO_ENTITY;
+  const ally = allied(ctx, self, other);
+  if ((ctx.view.ship(self)?.targetId ?? NO_ENTITY) === other) {
+    if (ally) {
+      communicate(ctx, "oolite_killedAlly", other, 3);
+    } else if (crewed) {
+      communicate(ctx, "oolite_killedTarget", other, 2);
+    } else {
+      communicate(ctx, "oolite_killedUncrewedTarget", other, 3);
+    }
+  } else if (ally) {
+    communicate(ctx, "oolite_killedAlly", other, 3);
+  } else if (crewed) {
+    communicate(ctx, "oolite_killedNonTarget", other, 3);
+  } else {
+    communicate(ctx, "oolite_killedUncrewedNonTarget", other, 3);
+  }
+}
+
+/**
+ * The kill entry of `responsesAddStandard` (`:4905`), the event name to
+ * `standard_shipKilledOther`, frozen. The composition root
+ * (`src/sim/ai/priority.ts`) spreads it into every handler set of
+ * `STANDARD_SET_IDS` without spelling the name (D-17, round-2 R2-H1,
+ * round-3 R3-M2, round-4 R4-M2), so this file stays the only priority file
+ * that names it.
+ */
+export const STANDARD_KILL_ENTRY: HandlerSet = Object.freeze({
+  shipKilledOther: "standard_shipKilledOther",
+} satisfies HandlerSet);
+
+// ---------------------------------------------------------------------------
 // The docking and escort responses
 
 /**
@@ -949,6 +1007,7 @@ export const RESPONSES: Readonly<Record<ResponseId, PriorityResponse>> =
     standard_shipBeingAttackedUnsuccessfully:
       standardShipBeingAttackedUnsuccessfully,
     standard_shipFiredMissile: standardShipFiredMissile,
+    standard_shipKilledOther: standardShipKilledOther,
     standard_shipLaunchedEscapePod: standardShipLaunchedEscapePod,
     standard_shipLaunchedFromStation: standardShipLaunchedFromStation,
     standard_shipWillEnterWormhole: standardShipWillEnterWormhole,
