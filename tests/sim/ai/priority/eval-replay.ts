@@ -65,15 +65,14 @@ export interface IndexedEval {
 }
 
 /**
- * The parameters a replay restores no slot for, because no function of plan
- * 23-12 reads them (their own port plans map them): the witchspace plan, the
- * waypoints and the lurk point; and the synthetic parameters of the core
- * scenarios.
+ * The parameters a replay restores no slot for, because no function of plans
+ * 23-12 and 23-14 reads them (their own port plans map them): the witchspace
+ * entry time (plan 23-16), the waypoints and the lurk point; and the synthetic
+ * parameters of the core scenarios. Plan 23-14 restores the witchspace
+ * destination and wormhole (`restoreEntryState`).
  */
 export const UNREAD_PARAMETERS: readonly string[] = Object.freeze([
   "oolite_witchspaceEntry",
-  "oolite_witchspaceDestination",
-  "oolite_witchspaceWormhole",
   "oolite_waypoint",
   "oolite_waypoints",
   "oolite_waypointRange",
@@ -431,7 +430,7 @@ function numberOrNull(value: number): number | null {
   return value === -1 ? null : value;
 }
 
-/** The parameters, `__cache` and `__ltcache` entries of plan 23-12, decoded. */
+/** The parameters, `__cache` and `__ltcache` entries of plans 23-12 and 23-14, decoded. */
 export function oolitePark(ai: AiComponent): OoliteState {
   const position = cachedPosition(ai);
   const ff = readSlot(ai.params, "ff");
@@ -441,6 +440,7 @@ export function oolitePark(ai: AiComponent): OoliteState {
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
     oolite_lastAssist: ref(readEntry(ai, "lastAssist")),
     oolite_scanResultSpecific: ref(readEntry(ai, "scanResultSpecific")),
+    oolite_selectedStation: ref(readSlot(ai.params, "stn") ?? 0),
     oolite_playerFriendlyFireAlready: ff,
     oolite_scanResults: scan,
     oolite_cascadeDetected: cscd,
@@ -448,6 +448,9 @@ export function oolitePark(ai: AiComponent): OoliteState {
       cacheEntry(ai, "conditionInCombat"),
     ),
     "__cache.oolite_oddsAssessment": cachedOdds(ai),
+    "__cache.oolite_friendlyStationExists": flagOrNull(
+      cacheEntry(ai, "friendlyStationExists"),
+    ),
     "__cache.oolite_position":
       position === null ? null : [position.x, position.y, position.z],
     "__ltcache.oolite_cruiseSpeed": numberOrNull(
