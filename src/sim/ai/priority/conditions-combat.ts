@@ -19,12 +19,16 @@ import { distance } from "./engine.js";
 import { treeFlag } from "./flags.js";
 import {
   SCANNER_RANGE,
+  bountyOf,
   cascadeDetected,
   checkScannerWithPredicate,
   conditionInCombatOf,
+  escortGroupShips,
   forgetCascade,
   groupOf,
+  groupShips,
   hostileStation,
+  isFighting,
   isLiveBody,
   isPackedTruthy,
   leaderOf,
@@ -33,6 +37,7 @@ import {
   scanClassOf,
   setRememberedRef,
   shipInRoleCategory,
+  statusOf,
   targetOf,
 } from "./helpers.js";
 import { cargoDemand, defenseTargets, ltcacheEntry } from "./state.js";
@@ -205,15 +210,162 @@ export function conditionScannerContainsTraderSmugglerEnemy(
   );
 }
 
+/** The actor's group leader when it is another ship (`group.leader`, none for a dead one). */
+function mothership(ctx: AiContext): EntityId {
+  const leader = leaderOf(ctx, groupOf(ctx, ctx.self));
+  return leader === ctx.self ? NO_ENTITY : leader;
+}
+
+/** Whether `ship` targets `leader` with a hostile target. */
+function attacks(ctx: AiContext, ship: EntityId, leader: EntityId): boolean {
+  return targetOf(ctx, ship) === leader && ctx.view.hasHostileTarget(ship);
+}
+
+/**
+ * `conditionMothershipInCombat` (`:1680-1712`): the group leader, when it is
+ * another ship within scanner range (cached position; beyond it "can't
+ * tell"), is fighting, or its target or one of its defense targets
+ * (`leader.defenseTargets`, plan 23-34) attacks it.
+ */
+export function conditionMothershipInCombat(ctx: AiContext): boolean {
+  const leader = mothership(ctx);
+  if (leader === NO_ENTITY) return false; // no mothership
+  if (distance(ctx, leader) > SCANNER_RANGE) return false; // can't tell
+  if (isFighting(ctx, leader)) return true;
+  const ltarget = targetOf(ctx, leader);
+  if (ltarget !== NO_ENTITY && attacks(ctx, ltarget, leader)) return true;
+  const dts = ctx.view.defenseTargets(leader);
+  for (let i = dts.length - 1; i >= 0; i -= 1) {
+    if (attacks(ctx, dts[i] ?? NO_ENTITY, leader)) return true;
+  }
+  return false;
+}
+
+/**
+ * `conditionMothershipIsAttacking` (`:1715-1727`): a group whose leader is
+ * not the actor, with a leader that has a target, is fighting, and whose
+ * target is within scanner range (cached position).
+ */
+export function conditionMothershipIsAttacking(ctx: AiContext): boolean {
+  if (groupOf(ctx, ctx.self) === NO_ENTITY) return false;
+  const leader = mothership(ctx);
+  if (leader === NO_ENTITY) return false;
+  const ltarget = targetOf(ctx, leader);
+  return (
+    ltarget !== NO_ENTITY &&
+    isFighting(ctx, leader) &&
+    distance(ctx, ltarget) < SCANNER_RANGE
+  );
+}
+
+/**
+ * `conditionMothershipUnderAttack` (`:1743-1764`): a group whose leader is
+ * not the actor, with a leader whose target, or one of whose defense targets
+ * (in order), attacks it within scanner range (cached position). Oolite reads
+ * `leader.defenseTargets` of a dead leader (`:1752`) and throws; here a dead
+ * leader is no mothership and the answer is false.
+ */
+export function conditionMothershipUnderAttack(ctx: AiContext): boolean {
+  if (groupOf(ctx, ctx.self) === NO_ENTITY) return false;
+  const leader = mothership(ctx);
+  if (leader === NO_ENTITY) return false;
+  const ltarget = targetOf(ctx, leader);
+  if (
+    ltarget !== NO_ENTITY &&
+    attacks(ctx, ltarget, leader) &&
+    distance(ctx, ltarget) < SCANNER_RANGE
+  ) {
+    return true;
+  }
+  for (const dt of ctx.view.defenseTargets(leader)) {
+    if (attacks(ctx, dt, leader) && distance(ctx, dt) < SCANNER_RANGE) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * `conditionIsEscorting` (`:2645-2668`): a grouped ship whose live leader is
+ * another ship and holds it in its escort group (`escortsOf`). Oolite's
+ * left-behind branch for a leader in `STATUS_ENTERING_WITCHSPACE`
+ * (`:2653-2662`) never runs here: a leader that jumped is retired at once and
+ * reads as no leader (`WorldView.groupLeader`; plan 23-33's escort-release
+ * FIDELITY row), so the condition is false, as Oolite's is after
+ * `configurationLeaveEscortGroup`.
+ */
+export function conditionIsEscorting(ctx: AiContext): boolean {
+  const leader = mothership(ctx);
+  if (leader === NO_ENTITY) return false;
+  return escortGroupShips(ctx, leader).includes(ctx.self);
+}
+
+/**
+ * `conditionAllEscortsInFlight` (`:2452-2482`): every ship of the escort
+ * group, then of the group, is in flight. Every live ship the AI sees is in
+ * flight in Phase 23 (`statusOf`; todo
+ * `2026-12-02-ai-ship-status-launching-and-exiting.md`), and the group and
+ * escort lists hold live ships only, so this is true until a launch status
+ * reaches the AI.
+ */
+export function conditionAllEscortsInFlight(ctx: AiContext): boolean {
+  const inFlight = (ships: readonly EntityId[]): boolean =>
+    ships.every((ship) => statusOf(ctx, ship) === "STATUS_IN_FLIGHT");
+  if (!inFlight(escortGroupShips(ctx, ctx.self))) return false;
+  const group = groupOf(ctx, ctx.self);
+  // if just exited witchspace, escorts might not have rejoined escort group yet
+  if (group === NO_ENTITY) return true;
+  return inFlight(groupShips(ctx, group));
+}
+
+/**
+ * `conditionScannerContainsShipNeedingEscort` (`:2387-2403`): a scanned ship
+ * of the actor's scan class and legal standing (clean for a clean actor,
+ * with a bounty otherwise) whose escort group (itself and its escorts) is no
+ * larger than its escort capacity (`view.maxEscorts`).
+ */
+export function conditionScannerContainsShipNeedingEscort(
+  ctx: AiContext,
+): boolean {
+  const clean = bountyOf(ctx, ctx.self) === 0;
+  return checkScannerWithPredicate(ctx, (c, s) => {
+    if (scanClassOf(c, s) !== scanClassOf(c, c.self)) return false;
+    const bounty = bountyOf(c, s);
+    if (clean ? bounty !== 0 : !(bounty > 0)) return false;
+    return escortGroupShips(c, s).length <= c.view.maxEscorts(s);
+  });
+}
+
+/**
+ * `conditionPiratesCanBePaidOff` (`:2131-2148`): not after paying, not
+ * without a demand, not with less cargo than the demand
+ * (`cargoSpaceUsed`); else true.
+ */
+export function conditionPiratesCanBePaidOff(ctx: AiContext): boolean {
+  if (ownDemandPaid(ctx)) return false;
+  const demand = cargoDemand(ctx.ai, "cargodemand");
+  // Upstream note (:2137): the player has no way to set a demand yet.
+  if (!isPackedTruthy(demand)) return false;
+  if (ctx.view.cargoSpace(ctx.self).used < demand) return false;
+  return true;
+}
+
 /**
  * The combat and escort conditions by Oolite name (the reachability guard of
  * plan 23-25 reads the keys), frozen.
  */
 export const COMBAT_CONDITIONS = Object.freeze({
+  conditionAllEscortsInFlight,
   conditionCombatOddsBad,
   conditionCombatOddsTerrible,
   conditionInCombat,
+  conditionIsEscorting,
   conditionLosingCombat,
+  conditionMothershipInCombat,
+  conditionMothershipIsAttacking,
+  conditionMothershipUnderAttack,
+  conditionPiratesCanBePaidOff,
+  conditionScannerContainsShipNeedingEscort,
   conditionScannerContainsTraderEnemy,
   conditionScannerContainsTraderSmugglerEnemy,
 });

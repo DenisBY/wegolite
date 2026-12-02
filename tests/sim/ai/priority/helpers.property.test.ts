@@ -22,6 +22,7 @@ import {
   PRIORITY_PARAM_KEYS,
   cachedOdds,
   playerRole,
+  playerRoleKnown,
 } from "../../../../src/sim/ai/priority/state.js";
 import { writeConstructorState } from "../../../../src/sim/ai/priority/state.js";
 import type {
@@ -50,8 +51,8 @@ const RUNS = { numRuns: 200 };
 describe("the helpers' and conditions' totality", () => {
   it.each(Object.entries(COMBAT_CONDITIONS))(
     "should answer a boolean and never throw: %s",
-    async (_name, condition) => {
-      await fc.assert(
+    (_name, condition) => {
+      fc.assert(
         fc.property(caseArb, (c) => {
           // Act
           const result = condition(contextOf(c));
@@ -66,8 +67,8 @@ describe("the helpers' and conditions' totality", () => {
 
   it.each(BOOLEAN_HELPERS.map((name) => [name]))(
     "should answer a boolean and never throw: %s",
-    async (name) => {
-      await fc.assert(
+    (name) => {
+      fc.assert(
         fc.property(caseArb, (c) => {
           // Act
           const result = callHelper(name, contextOf(c), c);
@@ -82,8 +83,8 @@ describe("the helpers' and conditions' totality", () => {
 
   it.each([["cruiseSpeed"], ["fineThreshold"], ["threatAssessment"]] as const)(
     "should answer a finite number and never throw: %s",
-    async (name) => {
-      await fc.assert(
+    (name) => {
+      fc.assert(
         fc.property(caseArb, (c) => {
           // Act
           const result = callHelper(name, contextOf(c), c);
@@ -96,8 +97,8 @@ describe("the helpers' and conditions' totality", () => {
     },
   );
 
-  it("should answer a number that it caches and never throw: oddsAssessment", async () => {
-    await fc.assert(
+  it("should answer a number that it caches and never throw: oddsAssessment", () => {
+    fc.assert(
       fc.property(caseArb, (c) => {
         // Arrange
         const ctx = contextOf(c);
@@ -114,8 +115,8 @@ describe("the helpers' and conditions' totality", () => {
     );
   });
 
-  it("should answer an allegiance the view knows and never throw: stationAllegiance", async () => {
-    await fc.assert(
+  it("should answer an allegiance the view knows and never throw: stationAllegiance", () => {
+    fc.assert(
       fc.property(caseArb, (c) => {
         // Act
         const allegiance = HELPERS.stationAllegiance(contextOf(c), c.other);
@@ -127,19 +128,20 @@ describe("the helpers' and conditions' totality", () => {
     );
   });
 
-  it("should decide one of the player's role weights and never throw: playerRoleAssessment", async () => {
-    await fc.assert(
+  it("should keep a decided role, decide one of the weights otherwise, and never throw: playerRoleAssessment", () => {
+    fc.assert(
       fc.property(caseArb, (c) => {
-        // Arrange
+        // Arrange: the generated view has no started leader, so the ship
+        // decides alone (:1192-1202).
         const ctx = contextOf(c);
+        const before = playerRole(ctx.ai);
 
         // Act
         HELPERS.playerRoleAssessment(ctx);
 
-        // Assert: the own decision is a weight, unless the leader's write
-        // (another ship's state) was all it took.
-        const role = playerRole(ctx.ai);
-        expect(role === null || role === "player-unknown").toBe(true);
+        // Assert
+        expect(playerRole(ctx.ai)).toBe(before ?? "player-unknown");
+        expect(playerRoleKnown(ctx.ai)).toBe(true);
       }),
       RUNS,
     );

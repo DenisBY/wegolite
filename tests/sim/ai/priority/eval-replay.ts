@@ -193,20 +193,22 @@ export function applyIntership(
   }
 }
 
-/** A ship's engine-side target and defense targets as the trace left them. */
+/** A ship's engine-side target, defense targets and escorts as the trace left them. */
 interface EngineSide {
   target: number | null;
   defenseTargets: number[];
+  escorts: number[];
 }
 
 /**
- * Every ship's target and defense targets just before the trace position
- * `index`: the facts, then, in trace order, the scenario's fact changes (each
- * at the start of its tick) and the script's writes the oracle recorded
- * (`ship.target = x`, whose clear also drops the target from the defense
- * targets, `noteLostTarget`; `addDefenseTarget`, `removeDefenseTarget`,
- * `clearDefenseTargets`), as the oracle's stub engine applies them
- * (`tools/ai-harness/ai-host.ts`).
+ * Every ship's target, defense targets and escorts just before the trace
+ * position `index`: the facts, then, in trace order, the scenario's fact
+ * changes (each at the start of its tick) and the script's writes the oracle
+ * recorded (`ship.target = x`, whose clear also drops the target from the
+ * defense targets, `noteLostTarget`; `addDefenseTarget`,
+ * `removeDefenseTarget`, `clearDefenseTargets`; `dockEscorts`, which leaves
+ * the ship with no escorts, `ShipEntity.m:12104-12136`), as the oracle's stub
+ * engine applies them (`tools/ai-harness/ai-host.ts`).
  */
 export function engineSideAt(
   fixture: AiFixture,
@@ -218,6 +220,7 @@ export function engineSideAt(
     sides.set(s.id, {
       target: s.target,
       defenseTargets: [...s.defenseTargets],
+      escorts: [...s.escorts],
     });
   }
   const changes = [...fixture.changes].sort((a, b) => a.tick - b.tick);
@@ -235,6 +238,7 @@ export function engineSideAt(
       if (change.defenseTargets !== undefined) {
         side.defenseTargets = [...change.defenseTargets];
       }
+      if (change.escorts !== undefined) side.escorts = [...change.escorts];
     }
   };
   for (const e of fixture.trace.slice(0, index)) {
@@ -261,6 +265,14 @@ export function engineSideAt(
         side.defenseTargets = side.defenseTargets.filter((t) => t !== arg);
       } else if (e.member === "clearDefenseTargets") {
         side.defenseTargets = [];
+      } else if (e.member === "dockEscorts") {
+        side.escorts = [];
+      } else if (e.member === "offerToEscort" && e.returned === true) {
+        // An accepted offer puts the ship in the mother's escort group.
+        const mother = sides.get(arg);
+        if (mother !== undefined && !mother.escorts.includes(e.ship)) {
+          mother.escorts.push(e.ship);
+        }
       }
     }
   }
@@ -280,6 +292,7 @@ function withEngineSide(
     ship,
     target: side.target,
     defenseTargets: [...side.defenseTargets],
+    escorts: [...side.escorts],
   }));
   return { ...fixture, changes: [...fixture.changes, ...extra] };
 }
