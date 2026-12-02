@@ -518,7 +518,7 @@ Plans:
 **Pitfalls to address**: C3 (closure state does not fit `params`), C4 (draw order and short-circuit order), C5 (strict-greater timing), C10 (silent idle fallbacks), C11 (removal paths), M1 (groups, leaders and escorts), M2 (scan order and the 32-ship cap), M3 (comms change behaviour), M4 (the player's role, static by D8), M5 (per-tick cost with tens of ships), M9 (the HUD message FIFO), M10 (behaviour that never ends)
 **Decisions to settle**: the stand-in's approach and retire distances and where station launches and planet departures place ships; the `shipTargetLost` narrowing; which requested behaviours are recorded cuts. Before the phase pins its goldens: the pod and plate lifetime rule (D-05: pods and plates still never expire) and whether `MAX_ENTITIES` widens (the census peak is 134 of 152; the measurement and the conditional 512 moved to Phase 23.1 with D-05); whether the NPC scoop state and the player's "marked for fines" flag need fields (the snapshot stays v5 unless the owner approves an amendment; the save bump is Phase 24's)
 **Todos**: `2026-11-18-narrow-kill-time-ship-target-lost.md` (tripwire `on-event-handlers`); `2026-11-25-missiles-and-ecm.md` (the guard named in CBT-19); `2026-11-17-skip-shiphit-for-a-doomed-target.md` and `2026-11-19-player-ident-lock-in-target-targets-self.md` (both `resolves_phase: 23`); `2026-11-20-hud-message-word-wrap-like-oolite.md` (folded in by the owner 2026-11-28: the pirate demand, `descriptions.plist:653`, is longer than the 60-character clamp, and the tripwire `hud-message-length` fires on it; also the real ship name in the jump-blocked line); `2026-11-20-divergence-e147-blast-launching-player.md` and `2026-11-20-divergence-e150-burnt-out-wreck-blast.md` (the explosion-near-station decisions of the implied work, port-or-keep with the owner); `2026-11-19-guard-scanner-hardening.md` (first plan, before the phase's new tripwires lean on `tests/guards/source-scan.ts`; WR-05 closes in Phase 23.1 with the commit that retires `fire-decision-source`); the wreck-lifetime measurement of `2026-11-14-measure-oolite-reference-in-docker.md` (first plan, with the pod and plate lifetime rule, so a change to the wreck burn-down, FIDELITY E-80, lands before the phase pins its fight goldens; the explosion-look captures stay in Phase 26)
-**Plans:** 32/38 plans executed in 16 waves (Phase 23 as split by D-19; revised after the round-1 and round-2 plan reviews and the D-21 to D-24 amendments, and at the execution checkpoint of 23-12, which added 23-37 and 23-38 and moved 23-12 after 23-15 and 23-35; Phase 23.1 is planned by its own `/gsd-plan-phase` run)
+**Plans:** 33/38 plans executed in 16 waves (Phase 23 as split by D-19; revised after the round-1 and round-2 plan reviews and the D-21 to D-24 amendments, and at the execution checkpoint of 23-12, which added 23-37 and 23-38 and moved 23-12 after 23-15 and 23-35; Phase 23.1 is planned by its own `/gsd-plan-phase` run)
 
 Plans:
 **Wave 1**
@@ -578,7 +578,7 @@ Plans:
 - [x] 23-23-PLAN.md — Wave 12: the trader trees and their starts, the per-think comparison unit, every core and trader trace replayed whole
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 23-33-PLAN.md — Wave 13: the escort tree, the startup pair, escort and group traces, the D-16, D-21 and D-22 replays; delivery-order, escort-release and mutual-kill records
+- [x] 23-33-PLAN.md — Wave 13: the escort tree, the startup pair, escort and group traces, the D-16, D-21 and D-22 replays; delivery-order, escort-release and mutual-kill records
 
 **Wave 14** *(blocked on Wave 13 completion)*
 - [ ] 23-24-PLAN.md — Wave 14: "traffic on, AI off" flag and AI at spawn by role behind it (D-19); the missiles-to-AI guard
@@ -752,7 +752,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22. Initial Population | v2.4 | 16/16 | Complete    | 2026-11-26 |
 | 22.1 Per-system main stations | v2.4 | 13/13 | Complete    | 2026-11-27 |
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
-| 23. Priority AI, Traders and Pirates | v2.4 | 32/38 | In Progress | - |
+| 23. Priority AI, Traders and Pirates | v2.4 | 33/38 | In Progress | - |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 0/TBD | Not started | - |
 | 24. Loot, Scooping and Jettison | v2.4 | 0/TBD | Not started | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
