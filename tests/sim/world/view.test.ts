@@ -27,6 +27,7 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
 import { DT } from "../../../src/sim/step.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
@@ -41,10 +42,11 @@ import {
   SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
-import type { EntityId } from "../../../src/sim/world/ids.js";
+import type { BehaviourId, EntityId } from "../../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import type { ShipView, WorldView } from "../../../src/sim/world/view.js";
 import { retireShip } from "../../../src/sim/world/retire.js";
+import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
@@ -1615,6 +1617,221 @@ describe("sharedParam within one tick (D-23, both id orders)", () => {
     expect(seen).toEqual([null, "player-unknown"]);
   });
 });
+
+describe("the plan 23-34 members over arbitrary worlds", () => {
+  it("should always answer a documented value for every id and never throw", () => {
+    fc.assert(
+      fc.property(rosterArb(), factsArb(), (roster, facts) => {
+        // Arrange
+        const world = rosterWorld(roster);
+        const view = createWorldView(world, inFlight(), layout, 0, undefined, facts);
+
+        // Act / Assert
+        expect(view.playerScore()).toBe(facts.playerScore ?? 0);
+        expect(view.playerRoleWeights()).toEqual(
+          Array.from({ length: 8 }, () => "player-unknown"),
+        );
+        for (const id of probeIds(world)) {
+          expect([0, 1, 2, 3]).toContain(view.alertCondition(id));
+          expect(typeof view.hasHostileTarget(id)).toBe("boolean");
+          expect(typeof view.isFleeing(id)).toBe("boolean");
+          const capacity = view.maxEscorts(id);
+          expect(Number.isInteger(capacity) && capacity >= 0).toBe(true);
+          for (const target of view.defenseTargets(id)) {
+            expect(view.isValid(target)).toBe(true);
+          }
+          for (const member of view.groupMembers(id)) {
+            expect(view.ship(member)?.groupId).toBe(id);
+          }
+          for (const escort of view.escortsOf(id)) {
+            expect(view.ship(escort)?.ownerId).toBe(id);
+          }
+          for (const key of SHARED_PARAM_KEYS) {
+            const value = view.sharedParam(id, key);
+            if (value !== undefined) {
+              expect(view.ship(id)).toBeDefined();
+            }
+          }
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("should never let a caller change the world or a later answer through a returned object", () => {
+    fc.assert(
+      fc.property(rosterArb(), factsArb(), (roster, facts) => {
+        // Arrange
+        const world = rosterWorld(roster);
+        const view = createWorldView(world, inFlight(), layout, 0, undefined, facts);
+        const ids = probeIds(world);
+        const before = serializeWorldSection(world);
+        const answersBefore = rosterAnswers(view, ids);
+
+        // Act: corrupt every array and object the members hand out.
+        scribble(view.playerRoleWeights());
+        for (const id of ids) {
+          scribble(view.defenseTargets(id));
+          scribble(view.groupMembers(id));
+          scribble(view.escortsOf(id));
+          for (const key of SHARED_PARAM_KEYS) {
+            scribble(view.sharedParam(id, key));
+          }
+        }
+
+        // Assert
+        expect(serializeWorldSection(world)).toBe(before);
+        expect(rosterAnswers(view, ids)).toEqual(answersBefore);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+// Helpers for the plan 23-34 properties
+
+/** How one ship of an arbitrary roster is built; ids are indices into the roster. */
+interface RosterShip {
+  readonly behaviour: BehaviourId;
+  /** The roster index of the target (out of range: no ship). */
+  readonly target: number;
+  readonly group: number;
+  readonly owner: number;
+  readonly escortSlot: number;
+  readonly ai: "none" | "unstarted" | "started" | "script";
+  readonly defends: readonly number[];
+  readonly role: string | null;
+  readonly dies: boolean;
+}
+
+const ROSTER_BEHAVIOURS: readonly BehaviourId[] = [
+  "IDLE",
+  "ATTACK_TARGET",
+  "FLEE_TARGET",
+  "FLEE_EVASIVE_ACTION",
+  "AVOID_COLLISION",
+  "FORMATION_FORM_UP",
+];
+
+function rosterArb(): fc.Arbitrary<readonly RosterShip[]> {
+  const index = fc.integer({ min: -1, max: 9 });
+  return fc.array(
+    fc.record({
+      behaviour: fc.constantFrom(...ROSTER_BEHAVIOURS),
+      target: index,
+      group: index,
+      owner: index,
+      escortSlot: fc.integer({ min: 0, max: 15 }),
+      ai: fc.constantFrom("none", "unstarted", "started", "script"),
+      defends: fc.array(index),
+      role: fc.option(fc.constantFrom("player-unknown", "trader")),
+      dies: fc.boolean(),
+    }),
+    { maxLength: 8 },
+  );
+}
+
+function factsArb(): fc.Arbitrary<NpcStepFacts> {
+  return fc.record(
+    {
+      playerAlert: fc.integer({ min: 0, max: 3 }),
+      playerScore: fc.nat(),
+      playerIdentTarget: fc.integer({ min: 100, max: 110 }),
+    },
+    { requiredKeys: [] },
+  );
+}
+
+/** Build the roster: ids are assigned in order, then links, AIs, groups and deaths. */
+function rosterWorld(roster: readonly RosterShip[]): World {
+  const world = createWorld(1);
+  const ships = roster.map((spec, i) =>
+    spawnOk(world, {
+      position: vec(1_000 + 3_000 * i, 2_000, -3_000),
+      ai:
+        spec.ai === "none"
+          ? null
+          : spec.ai === "script"
+            ? createFlightScriptAi(0, { script: "station" })
+            : createPriorityAi("trader", 0, i),
+    }),
+  );
+  const idOf = (index: number): EntityId => ships[index]?.id ?? NO_ENTITY;
+  roster.forEach((spec, i) => {
+    const ship = ships[i];
+    if (ship === undefined) return;
+    ship.nav.behaviour = spec.behaviour;
+    ship.nav.targetId = idOf(spec.target);
+    ship.ownerId = idOf(spec.owner);
+    ship.steer.escortSlot = spec.escortSlot;
+    const group = idOf(spec.group);
+    if (group !== NO_ENTITY) {
+      ship.groupId = group;
+      if (!world.groups.some((record) => record.id === group)) {
+        world.groups.push({ id: group, leader: group });
+      }
+    }
+    const ai = ship.ai;
+    if (ai === null) return;
+    if (spec.ai === "started") {
+      writeConstructorState(ai, 7_200);
+      setPlayerRole(ai, spec.role);
+      setCargoDemand(ai, "cargodemand", i);
+    }
+    for (const defended of spec.defends) {
+      addDefenseTarget(ai, idOf(defended), (id) => world.store.get(id) !== undefined);
+    }
+  });
+  world.groups.sort((a, b) => a.id - b.id);
+  roster.forEach((spec, i) => {
+    const ship = ships[i];
+    if (spec.dies && ship !== undefined) killEntity(world, ship.id);
+  });
+  return world;
+}
+
+/** Every id class: statics, the player, the roster (live and dead), unused and malformed. */
+function probeIds(world: World): EntityId[] {
+  return [
+    NO_ENTITY,
+    PLANET_ID,
+    SUN_ID,
+    MAIN_STATION_ID,
+    WITCHPOINT_BUOY_ID,
+    STATION_NAV_BUOY_ID,
+    PLAYER_ID,
+    ...world.store.live.map((entity) => entity.id),
+    9_999,
+    -1,
+    0.5,
+    Number.NaN,
+  ];
+}
+
+function rosterAnswers(view: WorldView, ids: readonly EntityId[]) {
+  return {
+    weights: view.playerRoleWeights(),
+    score: view.playerScore(),
+    ids: ids.map((id) => ({
+      alert: view.alertCondition(id),
+      hostile: view.hasHostileTarget(id),
+      fleeing: view.isFleeing(id),
+      capacity: view.maxEscorts(id),
+      defense: view.defenseTargets(id),
+      members: view.groupMembers(id),
+      escorts: view.escortsOf(id),
+      shared: SHARED_PARAM_KEYS.map((key) => view.sharedParam(id, key)),
+    })),
+  };
+}
+
+function scribble(value: unknown): void {
+  if (typeof value !== "object" || value === null) return;
+  for (const key of Reflect.ownKeys(value)) {
+    if (key !== "length") Reflect.set(value, key, -12_345);
+  }
+  if (Array.isArray(value)) Reflect.set(value, value.length, -12_345);
+}
 
 // Helpers for the plan 23-34 members
 
