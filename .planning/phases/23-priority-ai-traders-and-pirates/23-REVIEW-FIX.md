@@ -82,3 +82,22 @@ committed HEAD.
 _Fixed: 2026-12-02_
 _Fixer: Claude (gsd-code-fixer)_
 _Iteration: 1_
+
+## Second fix review (2026-12-03)
+
+The fix diff (`git diff 9f2b44b5 0dbf2b16`) was reviewed again, because the
+first fix review had only one model (step-5) and F1/F3 are critical
+simulation code that needs a Claude reviewer (sonnet floor):
+
+- sonnet (simulation fixes F1-F4, F9): no finding. It checked the F1 capture
+  weight on all 29 NPC hulls at the launch pose (no ship is pulled in on
+  launch) and ran the sim, combat, dock, npc, AI and guard tests in Docker
+  (213 files, all green).
+- nvidia nemotron-3-ultra-550b (F1-F9, E-339): no finding; E-339 agreed.
+- nvidia kimi-k3.1-pro (F1-F9, E-339): one low finding, fixed: the E-339 row
+  in FIDELITY.md named `reconsiderNow` as a caller the exception unwinds, but
+  `reconsiderNow` only reschedules the next think (`oolite-priorityai.js:459-465`);
+  the row now names the real path (`_handlerAIAwoken` → `_reconsider` → the
+  behaviour, `:71-77`, `:198-228`). E-339 agreed.
+
+FIDELITY contract with the pinned tree mounted: 24 of 24.
