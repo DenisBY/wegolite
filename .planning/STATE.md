@@ -5,11 +5,11 @@ milestone_name: Pirates and Police
 current_phase: "23.1"
 current_phase_name: Pirates, Fire and the Switch-On
 status: planning
-stopped_at: Phase 23 complete, ready to plan Phase 23.1
-last_updated: "2026-12-02T21:24:54.643Z"
+stopped_at: Phase 23.1 context gathered
+last_updated: "2026-12-04T12:28:33.712Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 23 complete, transitioned to Phase 23.1
-state_head: e331f9fc3627d036babdca2c248d61103d7de049
+state_head: f3d767527218abc0d0e0251d971cea3d15b805ed
 progress:
   total_phases: 10
   completed_phases: 5
@@ -838,9 +838,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T03:19:19.498Z
-Stopped at: Phase 23 complete, ready to plan Phase 23.1
-Resume file: .planning/phases/23-priority-ai-traders-and-pirates/23-CONTEXT.md
+Last session: 2026-12-04T12:28:32.393Z
+Stopped at: Phase 23.1 context gathered
+Resume file: .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-CONTEXT.md
 
 ## Operator Next Steps
 
