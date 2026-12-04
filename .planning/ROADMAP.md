@@ -641,7 +641,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write
-- [ ] 23.1-12-PLAN.md — The loaded weapon's range and temperature read as Oolite does after a fire attempt
+- [ ] 23.1-12-PLAN.md — The ship's own weapon types (one lookup) and the loaded weapon's range and temperature read as Oolite does after a fire attempt
 - [ ] 23.1-13-PLAN.md — D-25 slow-bump FIDELITY row, AI-04 unticked, E-204 wording, D-27 checked
 
 **Wave 6** *(blocked on Wave 5 completion)*
