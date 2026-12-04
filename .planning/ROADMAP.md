@@ -618,7 +618,7 @@ Plans:
 **Todos**: `2026-11-19-guard-scanner-hardening.md` (WR-03 landed in plan 23-01; WR-05 closes with the commit that retires `tests/guards/fire-decision-source.test.ts`)
 **Note**: after the switch-on, systems thin out through Phases 24 and 25 (ships that dock, jump out, land or die are not replaced) until Phase 26's repopulation (D-19).
 **Standing gate**: QUAL-12
-**Plans:** 21 plans
+**Plans:** 22 plans
 
 Plans:
 **Wave 1**
@@ -652,18 +652,21 @@ Plans:
 - [ ] 23.1-16-PLAN.md — Running defense, close-with-target and the dispatcher's aft and broadside terms
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 23.1-17-PLAN.md — Pirates take their trees at spawn (switchAI ported); rob, player-victim and break-off scenarios
+- [ ] 23.1-22-PLAN.md — Fly-to's hand-over on the ship's own weapons, then the records of 23.1-16's port and this one (Phase 14 rows, E-67, E-345) and the remote runs at its tip
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 23.1-18-PLAN.md — Jump-out sim event (D-12); the AI-on fight soak with correctness checks and the D-05, D-09, A5 readings
+- [ ] 23.1-17-PLAN.md — Pirates take their trees at spawn (switchAI ported); rob, player-victim and break-off scenarios
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 23.1-19-PLAN.md — D-05 entity cap decision (512 raise with re-derived bounds, or 256 kept)
+- [ ] 23.1-18-PLAN.md — Jump-out sim event (D-12); the AI-on fight soak with correctness checks and the D-05, D-09, A5 readings
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 23.1-20-PLAN.md — The switch-on: AI and fire on in ordinary play in one commit, CBT-15 guard retired, one re-pin wave
+- [ ] 23.1-19-PLAN.md — D-05 entity cap decision (512 raise with re-derived bounds, or 256 kept)
 
 **Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 23.1-20-PLAN.md — The switch-on: AI and fire on in ordinary play in one commit, CBT-15 guard retired, one re-pin wave
+
+**Wave 13** *(blocked on Wave 12 completion)*
 - [ ] 23.1-21-PLAN.md — Phase gate: verify-full, the frozen run and the D-26 variant at one HEAD; CBT-19 complete
 
 ### Phase 24: Loot, Scooping and Jettison
