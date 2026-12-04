@@ -618,10 +618,30 @@ Plans:
 **Todos**: `2026-11-19-guard-scanner-hardening.md` (WR-03 landed in plan 23-01; WR-05 closes with the commit that retires `tests/guards/fire-decision-source.test.ts`)
 **Note**: after the switch-on, systems thin out through Phases 24 and 25 (ships that dock, jump out, land or die are not replaced) until Phase 26's repopulation (D-19).
 **Standing gate**: QUAL-12
-**Plans:** 0 plans
+**Plans:** 21 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 23.1 to break down)
+- [ ] 23.1-01-PLAN.md — D-26 collisions-on 20-seed variant (own file, config, script; thresholds before the first run)
+- [ ] 23.1-02-PLAN.md — New pirate and escort oracle fixtures recorded from the pinned JavaScript
+- [ ] 23.1-03-PLAN.md — D-28: explain the main-station kills at the dock mouth (fix, or owner decision)
+- [ ] 23.1-04-PLAN.md — Per-ship loaded weapon facing and the aft fire request path, checked on an aft fire oracle
+- [ ] 23.1-05-PLAN.md — Target weapon range in the world view; the injector sites compare it (E-255, E-257 closed)
+- [ ] 23.1-06-PLAN.md — The player's fleeing status machine, read by the AI
+- [ ] 23.1-07-PLAN.md — damageAssessment (D-29), the supplies conditions, the audited pirate view reads
+- [ ] 23.1-08-PLAN.md — The odometer, locationFromCode and conditionPatrolIsOver
+- [ ] 23.1-09-PLAN.md — The 21 pirate conditions, replayed
+- [ ] 23.1-10-PLAN.md — setWeapons gated by the hull's weapon facings (E-333 closed)
+- [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write
+- [ ] 23.1-12-PLAN.md — The loaded weapon's range and temperature read as Oolite does after a fire attempt
+- [ ] 23.1-13-PLAN.md — D-25 slow-bump FIDELITY row, AI-04 unticked, E-204 wording, D-27 checked
+- [ ] 23.1-14-PLAN.md — The pirate behaviours and templates, the group-join closed write, the Phase 24 salvage cuts
+- [ ] 23.1-15-PLAN.md — The four pirate trees replayed whole; no deferred-23.1 reachability entry left
+- [ ] 23.1-16-PLAN.md — Running defense, close-with-target and the dispatcher's aft and broadside terms
+- [ ] 23.1-17-PLAN.md — Pirates take their trees at spawn (switchAI ported); rob, player-victim and break-off scenarios
+- [ ] 23.1-18-PLAN.md — Jump-out sim event (D-12); the AI-on fight soak with correctness checks and the D-05, D-09, A5 readings
+- [ ] 23.1-19-PLAN.md — D-05 entity cap decision (512 raise with re-derived bounds, or 256 kept)
+- [ ] 23.1-20-PLAN.md — The switch-on: AI and fire on in ordinary play in one commit, CBT-15 guard retired, one re-pin wave
+- [ ] 23.1-21-PLAN.md — Phase gate: verify-full, the frozen run and the D-26 variant at one HEAD; CBT-19 complete
 
 ### Phase 24: Loot, Scooping and Jettison
 
