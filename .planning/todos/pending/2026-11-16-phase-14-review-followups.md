@@ -31,3 +31,9 @@ Items the Phase 14 review triage deferred (see `14-REVIEW-DISPOSITION.md`).
 - WINDOWS.md entry 3 (waived): the stage-A boundary test at `tests/acceptance/detectors.test.ts:164-177`
   asserts only a boolean. Strengthen it with a known-answer point when the acceptance harness is next
   opened (trailer plus a 20-epoch rerun).
+
+## IN-04 answered (owner, 2026-12-04, Phase 23.1 D-27)
+
+Revisited at Phase 23.1, the phase that switches NPC AI and fire on: the frozen 20-seed run stays a manual rerun
+after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json`; it is not added to `verify-full`
+or CI. The other items of this todo stay pending.
