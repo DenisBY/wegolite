@@ -81,6 +81,7 @@ Deferred, tracked but not in this roadmap.
 - **WORLD-13**: Faithful port of Oolite's station launch/dock queue and NPC docking
 - **WORLD-08b**: Scavengers, shuttles, medium and heavy hunter packs, assassins, trader opportunists
 - **CBT-21**: Player fuel injectors
+- **WORLD-12**: Asteroid fields and rock hermits placed as Oolite places them; **DEATH-04**: mining asteroids with a mining laser and scooping the splinters as Minerals; **AI-09**: the rock hermit's AI (todo `2026-12-04-asteroids-mining-and-rock-hermits`; owner 2026-12-04: after Phase 24's scooping, placed at the next milestone's triage)
 - Escape pod and insurance for the player; sun fuel scooping and hazards; sound and music; QUAL-01 steady frame rate
 
 ## Out of Scope
