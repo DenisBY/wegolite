@@ -38,6 +38,8 @@ threat formula should either use the target system alone or say how it treats th
   to protection (`pirates / (police + hlight + interceptors)`); (c) a banded label (for example Low / Moderate /
   High / Extreme) from (a) or (b), with fixed thresholds. Pick one, calibrate it against the eight governments on a
   few known systems (Lave, an anarchy, a corporate state), and pin the values in a unit test.
+- **The presentation (owner, 2026-12-04).** Show it either as a bar (a small gauge) or as plain text (a banded
+  label such as Low / Moderate / High / Extreme), not as a raw number. Pick one of the two when scheduled.
 - **The text.** A new row on the F7 system data screen, near the government line, with the label and the value
   wording. Under the newcomer-friendly text rule, a short legend may say what it measures.
 - **Fidelity.** Oolite's system data screen has no threat line, so this is a recorded divergence. Add a FIDELITY.md row
