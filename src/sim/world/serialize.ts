@@ -182,13 +182,21 @@ export function serializeEntity(entity: Entity): string {
   if (velocity.x !== 0 || velocity.y !== 0 || velocity.z !== 0) {
     segments.push(`vel:${vecText(velocity)}`);
   }
+  // The loaded facing (plan 23.1-04) follows the three counters only when it
+  // is not "fore", its pristine value: a forward-only ship never loads another
+  // facing, so every hash pinned before the field existed holds, and a
+  // non-forward facing alone still prints the segment (pristine-omit never
+  // hides a difference). The value is one of the four facings (sanitize).
+  const loaded =
+    weapon.loadedFacing === "fore" ? "" : `,${weapon.loadedFacing}`;
   if (
     weapon.temperature !== 0 ||
     weapon.lastShotTick !== 0 ||
-    weapon.missedShots !== 0
+    weapon.missedShots !== 0 ||
+    loaded !== ""
   ) {
     segments.push(
-      `wpn:${canon(weapon.temperature)},${int(weapon.lastShotTick)},${int(weapon.missedShots)}`,
+      `wpn:${canon(weapon.temperature)},${int(weapon.lastShotTick)},${int(weapon.missedShots)}${loaded}`,
     );
   }
   if (entity.cargo !== 0) segments.push(`cargo:${int(entity.cargo)}`);

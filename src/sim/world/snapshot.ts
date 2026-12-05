@@ -35,6 +35,7 @@
 
 import type { AiComponent, AiKey, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
+import { FACINGS } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
@@ -624,6 +625,10 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
       aftTemperature: noNegativeZero(entity.weapon.aftTemperature),
       portTemperature: noNegativeZero(entity.weapon.portTemperature),
       starboardTemperature: noNegativeZero(entity.weapon.starboardTemperature),
+      // Pristine-omit (plan 23.1-04): written only when not "fore".
+      ...(entity.weapon.loadedFacing === "fore"
+        ? {}
+        : { loadedFacing: entity.weapon.loadedFacing }),
     },
     cargo: noNegativeZero(entity.cargo),
     bounty: noNegativeZero(entity.bounty),
@@ -1271,8 +1276,22 @@ function parseWeapon(value: unknown, path: string): WeaponSnapshot {
     "aftTemperature",
     "portTemperature",
     "starboardTemperature",
+    "loadedFacing",
   ]);
+  // The loaded facing (plan 23.1-04, a D-08 widen-only amendment inside
+  // version 5): optional, absent meaning "fore", else one of the four facings
+  // (T-23.1-08).
+  const loaded = read(o, "loadedFacing");
   return {
+    ...(loaded === undefined
+      ? {}
+      : {
+          loadedFacing: vocabulary(
+            loaded,
+            `${path}.loadedFacing`,
+            FACINGS,
+          ) as Facing,
+        }),
     temperature: limitedNumber(
       read(o, "temperature"),
       `${path}.temperature`,
