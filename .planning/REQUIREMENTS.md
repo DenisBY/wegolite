@@ -78,7 +78,7 @@ Deferred, tracked but not in this roadmap.
 - **AI-10**: NPC escape capsules; **LAW-05**: scooping capsules for a reward
 - **LAW-09**: Dynamic player roles (pirate victim choice, police forgiveness)
 - **AI-14**: Station defence ships and the full `oolite-stationAI.js`
-- **WORLD-13**: Faithful port of Oolite's station launch/dock queue and NPC docking
+- **WORLD-13**: Faithful port of Oolite's station launch/dock queue and NPC docking. *Placed in the next milestone (v2.5) by the owner, 2026-12-05 (ROADMAP D18): until it lands, the stand-in's missing approach queue lets docking traders dodge each other into a congested station (Phase 23.1 D-28, FIDELITY E-343).*
 - **WORLD-08b**: Scavengers, shuttles, medium and heavy hunter packs, assassins, trader opportunists
 - **CBT-21**: Player fuel injectors
 - **WORLD-12**: Asteroid fields and rock hermits placed as Oolite places them; **DEATH-04**: mining asteroids with a mining laser and scooping the splinters as Minerals; **AI-09**: the rock hermit's AI (todo `2026-12-04-asteroids-mining-and-rock-hermits`; owner 2026-12-04: after Phase 24's scooping, placed at the next milestone's triage)
