@@ -175,6 +175,13 @@ export const ORACLE_FORWARD_WEAPONS = [
   "EQ_WEAPON_MILITARY_LASER",
 ] as const;
 
+/**
+ * The facings a fixture may load (plan 23.1-12): `currentWeaponFacing` after a
+ * forward or an aft fire attempt (`ShipEntity.m:10013-10014`, `10051-10052`).
+ * No fixture ship mounts a side weapon.
+ */
+export const ORACLE_LOADED_FACINGS = ["fore", "aft"] as const;
+
 export const ORACLE_BODY_KINDS = [
   "ship",
   "player",
@@ -215,8 +222,13 @@ const stats = z.strictObject({
   thrust: positive,
   mass: positive,
   forwardWeapon: z.enum(ORACLE_FORWARD_WEAPONS),
+  /** `aft_weapon_type` (plan 23.1-12); absent means no aft weapon. */
+  aftWeapon: z.enum(ORACLE_FORWARD_WEAPONS).optional(),
   scannerRange: positive,
 });
+
+/** A weapon temperature: Oolite's float in `[0, NPC_MAX_WEAPON_TEMP]`. */
+const weaponTemp = z.number().min(0).max(256);
 
 const self = z.strictObject({
   id: z.literal(ORACLE_SELF_ID),
@@ -243,6 +255,27 @@ const self = z.strictObject({
   desiredSpeed: finite,
   ownerId: entityId,
   escortSlot: z.number().int().min(0),
+  /**
+   * Plan 23.1-12: `forward_weapon_temp` and `aft_weapon_temp` as the behaviour
+   * reads them at update 1, and `currentWeaponFacing`; absent means 0, 0 and
+   * forward, so a fixture without them runs exactly as before.
+   */
+  forwardWeaponTemp: weaponTemp.optional(),
+  aftWeaponTemp: weaponTemp.optional(),
+  loadedFacing: z.enum(ORACLE_LOADED_FACINGS).optional(),
+});
+
+/**
+ * The hull's compiled weapons, a runner-only row (plan 23.1-12, R3-H1): when a
+ * fixture carries it, the runner builds the flight row's weapons from it and
+ * writes the fixture's own `stats.forwardWeapon` / `stats.aftWeapon` into the
+ * entity's populator overrides. Oolite never sees a per-hull row (it reads the
+ * ship's own `forward_weapon_type` / `aft_weapon_type` ivars), so the
+ * derivation never reads this field.
+ */
+const compiledWeapons = z.strictObject({
+  fore: z.enum(ORACLE_FORWARD_WEAPONS),
+  aft: z.enum(ORACLE_FORWARD_WEAPONS),
 });
 
 const body = z.strictObject({
@@ -360,6 +393,7 @@ export const OracleFixtureSchema = z
     draws: z.array(z.number().min(0).lt(1)),
     checks: z.array(check).min(1),
     events: z.array(event),
+    compiledWeapons: compiledWeapons.optional(),
   })
   .superRefine((fixture, ctx) => {
     const issue = (path: (string | number)[], message: string): void => {

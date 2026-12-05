@@ -230,6 +230,33 @@ export function weaponRange(weapon: ForwardWeapon): number {
   }
 }
 
+/**
+ * Oolite's `currentWeaponFacing` as the steering reads it (plan 23.1-12): the
+ * facing whose weapon data the ship holds loaded. `fireMainWeapon:` loads the
+ * forward weapon (`ShipEntity.m:10013-10014`) and `fireAftWeapon:` the aft one
+ * (10051-10052), before any refusal, and nothing restores it.
+ */
+export type LoadedFacing = "fore" | "aft";
+
+/**
+ * The `weaponRange` ivar: `setWeaponDataFromType:` (`ShipEntity.m:6461-6463`)
+ * loads `getWeaponRangeFromType` of the facing a fire attempt last loaded
+ * (10013-10014 forward, 10051-10052 aft). A ship with no aft weapon has none
+ * there, range 0. (Oolite's init loads the shipdata forward type, 466, and the
+ * populator's `setWeaponMount:toWeapon:`, 3137-3166, does not reload it; an
+ * oracle ship's weapons are its own from the start, so that stale value never
+ * arises here.)
+ */
+export function loadedRange(
+  forwardWeapon: ForwardWeapon,
+  aftWeapon: ForwardWeapon | undefined,
+  loadedFacing: LoadedFacing,
+): number {
+  return weaponRange(
+    loadedFacing === "aft" ? (aftWeapon ?? "EQ_WEAPON_NONE") : forwardWeapon,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // the world a step reads
 
@@ -246,6 +273,8 @@ export interface Stats {
   thrust: number;
   mass: number;
   forwardWeapon: ForwardWeapon;
+  /** `aft_weapon_type` (plan 23.1-12); absent means no aft weapon. */
+  aftWeapon?: ForwardWeapon | undefined;
   scannerRange: number;
 }
 
@@ -274,6 +303,16 @@ export interface SelfState {
   desiredSpeed: number;
   ownerId: number;
   escortSlot: number;
+  /**
+   * `forward_weapon_temp` as the behaviour reads it at update 1 (plan
+   * 23.1-12); absent means 0. A fixture states it here or in a fire-site
+   * `weapon` block, never both.
+   */
+  forwardWeaponTemp?: number | undefined;
+  /** `aft_weapon_temp` at update 1 (plan 23.1-12); absent means 0. */
+  aftWeaponTemp?: number | undefined;
+  /** `currentWeaponFacing` (plan 23.1-12); absent means forward, as at init (211). */
+  loadedFacing?: LoadedFacing | undefined;
 }
 
 export interface Body {
@@ -358,8 +397,11 @@ export interface World {
   events: { tick: number; name: EventName }[];
   /** The tracking curve's constant position before its first sample (tick 60). */
   aimBase: V3 | null;
-  /** The forward weapon temperature (as read at the current update) and `missedShots`. */
-  weapon: WeaponState;
+  /**
+   * The forward and aft weapon temperatures (as read at the current update),
+   * `missedShots` and the loaded facing (plan 23.1-12).
+   */
+  weapon: WeaponState & { aftWeaponTemp: number; loadedFacing: LoadedFacing };
   /** The updates (1-based) at which the behaviour reached a `fireMainWeapon:` call. */
   fireRequests: number[];
 }
@@ -369,6 +411,13 @@ function cloneSelf(s: SelfState): SelfState {
 }
 
 export function buildWorld(fixture: FixtureLike): World {
+  const blockTemp = fixture.weapon?.forwardWeaponTemp;
+  const selfTemp = fixture.self.forwardWeaponTemp;
+  if (blockTemp !== undefined && selfTemp !== undefined) {
+    throw new Error(
+      `${fixture.id} states the forward weapon temperature twice (weapon block and self)`,
+    );
+  }
   return {
     stats: fixture.stats,
     self: cloneSelf(fixture.self),
@@ -379,8 +428,10 @@ export function buildWorld(fixture: FixtureLike): World {
     events: [],
     aimBase: null,
     weapon: {
-      forwardWeaponTemp: Math.fround(fixture.weapon?.forwardWeaponTemp ?? 0),
+      forwardWeaponTemp: Math.fround(blockTemp ?? selfTemp ?? 0),
       missedShots: fixture.weapon?.missedShots ?? 0,
+      aftWeaponTemp: Math.fround(fixture.self.aftWeaponTemp ?? 0),
+      loadedFacing: fixture.self.loadedFacing ?? "fore",
     },
     fireRequests: [],
   };
@@ -853,6 +904,8 @@ function writeSuccessFactor(world: World, value: number): void {
 
 export interface DispatchInput {
   forwardWeapon: ForwardWeapon;
+  /** `aft_weapon_type` (plan 23.1-12); absent means no aft weapon. */
+  aftWeapon?: ForwardWeapon | undefined;
   range: number;
   accuracy: number;
   pitchingOver: boolean;
@@ -864,7 +917,15 @@ export interface DispatchInput {
    * `forward_weapon_temp` (4053), a float32 value; absent means 0 (every armed
    * forward weapon ready, the Phase 14 cut).
    */
-  forwardWeaponTemp?: number;
+  forwardWeaponTemp?: number | undefined;
+  /** `aft_weapon_temp` (4078, 4086), a float32 value; absent means 0. */
+  aftWeaponTemp?: number | undefined;
+  /**
+   * `currentWeaponFacing` (plan 23.1-12): the facing whose weapon data is
+   * loaded, so the `weaponRange` ivar read at 4114 and 4122 is that facing's
+   * type range (10013-10014, 10051-10052). Absent means forward.
+   */
+  loadedFacing?: LoadedFacing | undefined;
   /** `[target isShip]` (4122); needed once the temperature reaches READY. */
   targetIsShip?: boolean;
   /** `[target primaryTarget] == self` (4122); needed once the temperature reaches READY. */
@@ -883,29 +944,51 @@ export interface DispatchResult {
 }
 
 /**
- * The dispatcher over one forward weapon (4038-4185). The forward weapon is
- * READY below `WEAPON_TEMP_READY` (4079); with none ready the dispatcher is
- * "less picky" and accepts a temperature below USABLE (4084-4090, the heating
- * case); a forward weapon that is not even usable is the overheated case
- * (4095-4120). Aft, port and starboard weapons are none on every compiled
- * record, so RUNNING_DEFENSE and ATTACK_BROADSIDE (4131-4136, 4171-4176) are
- * unreachable, and so is the turret-laser branch (4073-4074).
+ * The dispatcher (4038-4185) over a forward and an aft weapon. Port and
+ * starboard weapons are none on every compiled record (ATTACK_BROADSIDE,
+ * 4134-4136 and 4171-4173, is unreachable), no laser is a turret (4073-4074)
+ * and no weapon sits on a subentity (4056-4071), so `forward_weapon_real_type`
+ * is the forward weapon.
+ *
+ * Readiness (4076-4090): a weapon is READY below `WEAPON_TEMP_READY`; the aft
+ * one also needs `in_good_range` (4078), the forward one does not (4079). With
+ * none ready the dispatcher is "less picky" and accepts a temperature below
+ * USABLE (4084-4090, the heating case); with none usable it takes the
+ * overheated chain (4095-4120).
+ *
+ * Two kinds of range (plan 23.1-12, R1-H2). The `weaponRange` ivar, the loaded
+ * facing's type range (10013-10014, 10051-10052), is read by the overheated
+ * chain's running-away test (4114) and the heating back-off (4122). The type
+ * ranges of `getWeaponRangeFromType` are read by `nearby` (4128, the forward
+ * type), `midrange` (4129, the aft type) and the sniper test (4160, the forward
+ * real type).
  */
 export function dispatchAttack(input: DispatchInput): DispatchResult {
-  const wRange = weaponRange(input.forwardWeapon);
-  const armed = input.forwardWeapon !== "EQ_WEAPON_NONE";
-  const temperature = input.forwardWeaponTemp ?? 0;
+  const aftWeapon: ForwardWeapon = input.aftWeapon ?? "EQ_WEAPON_NONE";
+  const ivarRange = loadedRange(
+    input.forwardWeapon,
+    aftWeapon,
+    input.loadedFacing ?? "fore",
+  );
+  const forwardArmed = input.forwardWeapon !== "EQ_WEAPON_NONE";
+  const aftArmed = aftWeapon !== "EQ_WEAPON_NONE";
+  const forwardTemp = input.forwardWeaponTemp ?? 0;
+  const aftTemp = input.aftWeaponTemp ?? 0;
   const inGoodRange =
     aimTolerance(input.accuracy) * input.range < COMBAT_AI_CONFIDENCE_FACTOR;
-  let forwardReady = armed && temperature < WEAPON_TEMP_READY;
+  // 4078-4079
+  let aftReady = aftArmed && aftTemp < WEAPON_TEMP_READY && inGoodRange;
+  let forwardReady = forwardArmed && forwardTemp < WEAPON_TEMP_READY;
   let weaponsHeating = false;
-  if (!forwardReady) {
+  if (!forwardReady && !aftReady) {
+    // if no weapons cool enough to be good choices, be less picky (4083-4090)
     weaponsHeating = true;
-    forwardReady = armed && temperature < WEAPON_TEMP_USABLE;
+    aftReady = aftArmed && aftTemp < WEAPON_TEMP_USABLE && inGoodRange;
+    forwardReady = forwardArmed && forwardTemp < WEAPON_TEMP_USABLE;
   }
-  if (!forwardReady) {
+  if (!forwardReady && !aftReady) {
     // no usable weapons: not fitted or overheated (4095-4120)
-    if (!armed) {
+    if (!forwardArmed && !aftArmed) {
       return {
         behaviour: "ATTACK_FLY_FROM_TARGET",
         jink: "keep",
@@ -942,9 +1025,10 @@ export function dispatchAttack(input: DispatchInput): DispatchResult {
         line: "ShipEntity.m:4107-4110",
       };
     }
+    // 4114: the `weaponRange` ivar, the loaded weapon's range
     return {
       behaviour:
-        input.range < COMBAT_IN_RANGE_FACTOR * wRange
+        input.range < COMBAT_IN_RANGE_FACTOR * ivarRange
           ? "ATTACK_FLY_FROM_TARGET"
           : "ATTACK_FLY_TO_TARGET",
       jink: "keep",
@@ -953,8 +1037,9 @@ export function dispatchAttack(input: DispatchInput): DispatchResult {
     };
   }
   if (weaponsHeating) {
-    // 4122: a usable but hot forward weapon, a competent pilot, a target that
-    // is not shooting back and fairly close: back off to let it cool
+    // 4122: a usable but hot weapon, a competent pilot, a target that is not
+    // shooting back and fairly close (the `weaponRange` ivar): back off to let
+    // it cool
     if (
       input.targetIsShip === undefined ||
       input.targetTargetsSelf === undefined
@@ -965,7 +1050,7 @@ export function dispatchAttack(input: DispatchInput): DispatchResult {
       input.accuracy >= COMBAT_AI_ISNT_AWFUL &&
       input.targetIsShip &&
       !input.targetTargetsSelf &&
-      input.range < COMBAT_OUT_RANGE_FACTOR * wRange
+      input.range < COMBAT_OUT_RANGE_FACTOR * ivarRange
     ) {
       return {
         behaviour: "ATTACK_FLY_FROM_TARGET",
@@ -978,7 +1063,19 @@ export function dispatchAttack(input: DispatchInput): DispatchResult {
       };
     }
   }
-  const nearby = input.range < COMBAT_IN_RANGE_FACTOR * wRange;
+  // 4128-4129: the type ranges of the forward and the aft weapon
+  const nearby =
+    input.range < COMBAT_IN_RANGE_FACTOR * weaponRange(input.forwardWeapon);
+  const midrange =
+    input.range < COMBAT_OUT_RANGE_FACTOR * weaponRange(aftWeapon);
+  if (nearby && aftReady) {
+    return {
+      behaviour: "RUNNING_DEFENSE",
+      jink: "zero",
+      jinkZ: 0,
+      line: "ShipEntity.m:4131-4133",
+    };
+  }
   if (nearby) {
     const jinkZ =
       input.range +
@@ -998,35 +1095,53 @@ export function dispatchAttack(input: DispatchInput): DispatchResult {
           : "ShipEntity.m:4137-4154",
     };
   }
-  if (wRange > 12500 && input.range > 12500) {
+  if (forwardReady) {
+    // 4160: the forward real type's range, not the loaded one
+    if (weaponRange(input.forwardWeapon) > 12500 && input.range > 12500) {
+      return {
+        behaviour: "ATTACK_SNIPER",
+        jink: "zero",
+        jinkZ: 0,
+        line: "ShipEntity.m:4156-4161",
+      };
+    }
+    if (input.accuracy < COMBAT_AI_ISNT_AWFUL && input.aspect < 0) {
+      return {
+        behaviour: "ATTACK_FLY_TO_TARGET_SIX",
+        jink: "zero",
+        jinkZ: 0,
+        line: "ShipEntity.m:4164-4165",
+      };
+    }
+    if (input.accuracy < COMBAT_AI_ISNT_AWFUL) {
+      return {
+        behaviour: "ATTACK_FLY_TO_TARGET_TWELVE",
+        jink: "zero",
+        jinkZ: 0,
+        line: "ShipEntity.m:4166-4167",
+      };
+    }
     return {
-      behaviour: "ATTACK_SNIPER",
+      behaviour: "ATTACK_FLY_TO_TARGET",
       jink: "zero",
       jinkZ: 0,
-      line: "ShipEntity.m:4156-4161",
+      line: "ShipEntity.m:4168-4170",
     };
   }
-  if (input.accuracy < COMBAT_AI_ISNT_AWFUL && input.aspect < 0) {
+  // (4171-4173, the side weapons, are none)
+  if (aftReady && midrange) {
     return {
-      behaviour: "ATTACK_FLY_TO_TARGET_SIX",
+      behaviour: "RUNNING_DEFENSE",
       jink: "zero",
       jinkZ: 0,
-      line: "ShipEntity.m:4164-4165",
-    };
-  }
-  if (input.accuracy < COMBAT_AI_ISNT_AWFUL) {
-    return {
-      behaviour: "ATTACK_FLY_TO_TARGET_TWELVE",
-      jink: "zero",
-      jinkZ: 0,
-      line: "ShipEntity.m:4166-4167",
+      line: "ShipEntity.m:4174-4176",
     };
   }
   return {
     behaviour: "ATTACK_FLY_TO_TARGET",
     jink: "zero",
     jinkZ: 0,
-    line: "ShipEntity.m:4168-4170",
+    line: "ShipEntity.m:4177-4180",
   };
 }
 
@@ -1068,8 +1183,13 @@ export function vectorsInAtStandstill(universalId: number): boolean {
 // ---------------------------------------------------------------------------
 // behaviours: one update each
 
+/** The `weaponRange` ivar the behaviours read: the loaded weapon's range (plan 23.1-12). */
 function weaponRangeOf(world: World): number {
-  return weaponRange(world.stats.forwardWeapon);
+  return loadedRange(
+    world.stats.forwardWeapon,
+    world.stats.aftWeapon,
+    world.weapon.loadedFacing,
+  );
 }
 
 function targetSpeed(target: Body): number {
@@ -1139,6 +1259,11 @@ function behaviourAttackTarget(world: World): void {
     relativeSpeed,
     maxFlightPitch: world.stats.maxFlightPitch,
     forwardWeaponTemp: world.weapon.forwardWeaponTemp,
+    ...(world.stats.aftWeapon === undefined
+      ? {}
+      : { aftWeapon: world.stats.aftWeapon }),
+    aftWeaponTemp: world.weapon.aftWeaponTemp,
+    loadedFacing: world.weapon.loadedFacing,
     targetIsShip: target !== null,
     targetTargetsSelf: target !== null && target.targetId === s.id,
     unit: () => world.draws.unit(),
@@ -1580,6 +1705,7 @@ export function stepTick(world: World, options: StepOptions = {}): void {
   // cooling at the top of the update (2214-2218); update 1 reads the stated value
   if (world.tick > 1) {
     world.weapon.forwardWeaponTemp = coolOnce(world.weapon.forwardWeaponTemp);
+    world.weapon.aftWeaponTemp = coolOnce(world.weapon.aftWeaponTemp);
   }
   const s = world.self;
   switch (s.behaviour) {

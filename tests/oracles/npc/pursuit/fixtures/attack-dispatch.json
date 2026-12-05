@@ -2290,5 +2290,544 @@
       }
     ],
     "events": []
+  },
+  {
+    "id": "attack-dispatch-aft-loaded-nearby-reads-the-forward-type-range",
+    "title": "ATTACK_TARGET with the aft beam loaded and a forward military laser at range 800 is nearby on the forward type range and dispatches to ATTACK_FLY_FROM_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4076-4090",
+      "src/Core/Entities/ShipEntity.m:4128-4128",
+      "src/Core/Entities/ShipEntity.m:4137-4155",
+      "src/Core/Entities/ShipEntity.m:10048-10052",
+      "src/Core/Entities/ShipEntity.m:8982-8984",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "Plan 23.1-12 (R1-H2): a ship with the level-4 kit of setWeapons, forward military laser (range 30000) and aft beam laser (range 15000), whose last fire attempt was aft, so fireAftWeapon: loaded the aft data and the weaponRange ivar is 15000 (10051-10052, setWeaponDataFromType: 6461-6463). Accuracy -2, forward temperature 0 (ready below COMBAT_AI_WEAPON_TEMP_READY 64, 4079), aft temperature 230 (at or above COMBAT_AI_WEAPON_TEMP_USABLE 217.6, so aft_weapon_ready is false, 4078, and with the forward weapon ready there is no less picky pass), against a stationary ship (nose pointing away, aspect -1) at range 800. The weapons are not heating, so the else branch runs: nearby reads getWeaponRangeFromType(forward_weapon_type), 800 < 0.035 * 30000 = 1050 (4128), true; aft_weapon_ready is false and no side weapon exists, so `else if (nearby)` (4137): pitching_over is false, setEvasiveJink at accuracy below COMBAT_AI_ISNT_AWFUL zeroes the jink with no draw (8982-8984), and accuracy -2 is below COMBAT_AI_FLEES_BETTER, so ATTACK_FLY_FROM_TARGET (4153-4154). A mutant reading the loaded ivar for nearby (800 is not below 0.035 * 15000 = 525) falls to the forward-ready branch and selects ATTACK_FLY_TO_TARGET_SIX (accuracy -2, aspect -1, 4164-4165). Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "aftWeapon": "EQ_WEAPON_BEAM_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": -2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "forwardWeaponTemp": 0,
+      "aftWeaponTemp": 230,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 880],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_FLY_FROM_TARGET",
+        "tolerance": 0,
+        "note": "nearby on the forward type range (800 < 1050, 4128), accuracy -2 below FLEES_BETTER (4153-4154)"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "4184"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "setEvasiveJink zeroes the jink below ISNT_AWFUL (8982-8984)"
+      },
+      {
+        "tick": 1,
+        "field": "jinkY",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "8982-8984"
+      },
+      {
+        "tick": 1,
+        "field": "jinkZ",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "8982-8984"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "attack-dispatch-aft-loaded-sniper-reads-the-forward-real-type",
+    "title": "ATTACK_TARGET with the aft military laser loaded and a forward pulse laser at range 20000 does not snipe and dispatches to ATTACK_FLY_TO_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4076-4090",
+      "src/Core/Entities/ShipEntity.m:4156-4170",
+      "src/Core/Entities/ShipEntity.m:10048-10052",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "Plan 23.1-12 (R1-H2, R2-M1): a ship with a forward pulse laser (range 12500) and an aft military laser (range 30000), whose last fire attempt was aft, so the weaponRange ivar is 30000 (10051-10052). Accuracy 2 (at or above COMBAT_AI_ISNT_AWFUL), forward temperature 0 (ready, 4079), aft temperature 230 (at or above COMBAT_AI_WEAPON_TEMP_USABLE, so aft_weapon_ready is false, 4078), against a stationary ship (nose pointing away, aspect -1) at range 20000. Not nearby: 20000 is not below 0.035 * 12500 = 437.5 (4128). The forward weapon is ready (4156): the jink is zeroed (4157), and the sniper test reads getWeaponRangeFromType(forward_weapon_real_type) = 12500, which is not above 12500 (4160), so no ATTACK_SNIPER; accuracy 2 is not below 0, so the default ATTACK_FLY_TO_TARGET (4168-4170). A mutant reading the loaded ivar in the sniper test (30000 > 12500 and 20000 > 12500) selects ATTACK_SNIPER; the forward real type's range is 12500 or less, so only the loaded range can pass the term. Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "aftWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "forwardWeaponTemp": 0,
+      "aftWeaponTemp": 230,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 20080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_FLY_TO_TARGET",
+        "tolerance": 0,
+        "note": "the sniper test reads the forward real type, 12500 is not above 12500 (4160); accuracy 2 takes the default (4168-4170)"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "4184"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4157"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "attack-dispatch-aft-loaded-overheated-running-away-reads-the-loaded-range",
+    "title": "ATTACK_TARGET with no usable weapon, the aft beam loaded and a forward military laser, target running away at range 800, dispatches to ATTACK_FLY_TO_TARGET on the loaded range",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4076-4090",
+      "src/Core/Entities/ShipEntity.m:4095-4120",
+      "src/Core/Entities/ShipEntity.m:10048-10052",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "Plan 23.1-12 (R1-H2): a ship with a forward military laser (range 30000) and an aft beam laser (range 15000), whose last fire attempt was aft, so the weaponRange ivar is 15000 (10051-10052). Accuracy 2, forward and aft temperatures 230, both at or above COMBAT_AI_WEAPON_TEMP_USABLE 217.6: no weapon is ready (4078-4079) and none is usable in the less picky pass (4084-4090), so the no-usable-weapons chain runs (4095). The ship is armed (4098), the target's nose points away (aspect -1, so `aspect > 0` is false), and the running-away test reads the ivar: 800 is not below 0.035 * 15000 = 525 (4114), so ATTACK_FLY_TO_TARGET (4117). The jink is left as it is (the chain never touches it). A mutant reading the forward range (800 < 0.035 * 30000 = 1050) selects ATTACK_FLY_FROM_TARGET. Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "aftWeapon": "EQ_WEAPON_BEAM_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "forwardWeaponTemp": 230,
+      "aftWeaponTemp": 230,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 880],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_FLY_TO_TARGET",
+        "tolerance": 0,
+        "note": "no usable weapon, aspect -1, 800 is not below 0.035 * 15000 = 525 on the loaded aft range (4114, 4117)"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "4184"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 30,
+        "tolerance": 1e-9,
+        "note": "the overheated chain keeps the jink"
+      },
+      {
+        "tick": 1,
+        "field": "jinkZ",
+        "expected": 50,
+        "tolerance": 1e-9,
+        "note": "the overheated chain keeps the jink"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "attack-dispatch-override-forward-military-on-a-pulse-hull-snipes",
+    "title": "ATTACK_TARGET with the ship's own forward military laser (populator override over a compiled pulse laser) at range 20000 dispatches to ATTACK_SNIPER",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4156-4170",
+      "src/Core/Entities/ShipEntity.m:3137-3166",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "Plan 23.1-12 (R3-H1): the ship's forward_weapon_type is a military laser (range 30000), written by the populator over the hull's shipdata pulse laser (setWeaponMount:toWeapon: 3137-3166 writes the type ivar). The dispatcher reads the ship's own ivar (4053, 4160), never a per-hull row. No aft weapon, temperature 0 (ready, 4079), accuracy 2, against a stationary ship (nose pointing away, aspect -1) at range 20000. Not nearby: 20000 is not below 0.035 * 30000 = 1050 (4128). The forward weapon is ready (4156): the jink is zeroed (4157), and the sniper test reads the ship's own forward type, 30000 > 12500 and 20000 > 12500 (4160), so ATTACK_SNIPER (4161). The runner-only compiledWeapons row holds the hull's pulse laser; a mutant reading it (12500, not above 12500) takes ATTACK_FLY_TO_TARGET (4168-4170). Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 20080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_SNIPER",
+        "tolerance": 0,
+        "note": "the ship's own forward military laser, 30000 > 12500 and 20000 > 12500 (4160-4161)"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "4184"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4157"
+      }
+    ],
+    "events": [],
+    "compiledWeapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_NONE"
+    }
+  },
+  {
+    "id": "attack-dispatch-override-aft-beam-on-an-aft-none-hull-reads-the-loaded-aft-range",
+    "title": "ATTACK_TARGET with no usable weapon and the ship's own aft beam loaded (populator override over a compiled aft none), target running away at range 450, dispatches to ATTACK_FLY_FROM_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4076-4090",
+      "src/Core/Entities/ShipEntity.m:4095-4120",
+      "src/Core/Entities/ShipEntity.m:10048-10052",
+      "src/Core/Entities/ShipEntity.m:3137-3166",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "Plan 23.1-12 (R3-H1): the ship's aft_weapon_type is a beam laser (range 15000), written by the populator (setWeaponMount:toWeapon: 3137-3166) on a hull whose shipdata mounts no aft weapon; its forward weapon is a pulse laser (range 12500). Its last fire attempt was aft, so the weaponRange ivar is 15000 (10051-10052). Accuracy 2, forward and aft temperatures 230, both at or above COMBAT_AI_WEAPON_TEMP_USABLE: no weapon is ready or usable (4078-4090), so the no-usable-weapons chain runs (4095); the ship is not unarmed (4098), the target's nose points away (aspect -1), and the running-away test reads the ivar: 450 < 0.035 * 15000 = 525 (4114), so ATTACK_FLY_FROM_TARGET (4115). The jink is left as it is. The runner-only compiledWeapons row holds the hull's aft none: a mutant reading it (aft range 0, 450 is not below 0) and a mutant reading the forward range (450 is not below 0.035 * 12500 = 437.5) both take ATTACK_FLY_TO_TARGET (4117). Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "aftWeapon": "EQ_WEAPON_BEAM_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "forwardWeaponTemp": 230,
+      "aftWeaponTemp": 230,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 530],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_FLY_FROM_TARGET",
+        "tolerance": 0,
+        "note": "no usable weapon, aspect -1, 450 < 0.035 * 15000 = 525 on the ship's own loaded aft beam (4114-4115)"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "4184"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 30,
+        "tolerance": 1e-9,
+        "note": "the overheated chain keeps the jink"
+      },
+      {
+        "tick": 1,
+        "field": "jinkZ",
+        "expected": 50,
+        "tolerance": 1e-9,
+        "note": "the overheated chain keeps the jink"
+      }
+    ],
+    "events": [],
+    "compiledWeapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_NONE"
+    }
   }
 ]

@@ -179,6 +179,7 @@ const ShapeSchema = z
       thrust: z.number().positive(),
       mass: z.number().positive(),
       forwardWeapon: z.enum(WEAPONS),
+      aftWeapon: z.enum(WEAPONS).optional(),
       scannerRange: z.literal(25600),
     }),
     self: z.strictObject({
@@ -203,6 +204,9 @@ const ShapeSchema = z
       desiredSpeed: z.number(),
       ownerId: z.number().int().min(0),
       escortSlot: z.number().int().min(0),
+      forwardWeaponTemp: z.number().min(0).max(256).optional(),
+      aftWeaponTemp: z.number().min(0).max(256).optional(),
+      loadedFacing: z.enum(["fore", "aft"]).optional(),
     }),
     bodies: z.array(
       z.strictObject({
@@ -248,6 +252,10 @@ const ShapeSchema = z
         name: z.enum(EVENTS),
       }),
     ),
+    // runner-only (plan 23.1-12, R3-H1): the hull's compiled row, never derived
+    compiledWeapons: z
+      .strictObject({ fore: z.enum(WEAPONS), aft: z.enum(WEAPONS) })
+      .optional(),
   })
   .superRefine((fixture, ctx) => {
     const bad = (message: string): void => {
@@ -948,6 +956,202 @@ describe("the attack dispatcher (ShipEntity.m:4038-4185)", () => {
       300 + 500 - 160 / 1.4,
       9,
     );
+  });
+
+  it("reads the loaded range at 4114 and 4122 and the type ranges at 4128, 4129 and 4160 (plan 23.1-12, R1-H2)", () => {
+    const base = {
+      range: 800,
+      accuracy: 2,
+      pitchingOver: false,
+      aspect: -1,
+      relativeSpeed: 0,
+      maxFlightPitch: 1.4,
+      targetIsShip: true,
+      targetTargetsSelf: false,
+    };
+    // the loaded range is the loaded facing's type range (10013-10014, 10051-10052)
+    expect(
+      derive.loadedRange(
+        "EQ_WEAPON_MILITARY_LASER",
+        "EQ_WEAPON_BEAM_LASER",
+        "aft",
+      ),
+    ).toBe(15000);
+    expect(
+      derive.loadedRange(
+        "EQ_WEAPON_MILITARY_LASER",
+        "EQ_WEAPON_BEAM_LASER",
+        "fore",
+      ),
+    ).toBe(30000);
+    expect(derive.loadedRange("EQ_WEAPON_PULSE_LASER", undefined, "aft")).toBe(
+      0,
+    );
+    const overheated = {
+      ...base,
+      forwardWeapon: "EQ_WEAPON_MILITARY_LASER" as const,
+      aftWeapon: "EQ_WEAPON_BEAM_LASER" as const,
+      forwardWeaponTemp: 230,
+      aftWeaponTemp: 230,
+    };
+    // 4114 with no usable weapon: 800 < 0.035 * 30000 but not < 0.035 * 15000
+    expect(
+      derive.dispatchAttack({ ...overheated, loadedFacing: "aft" }).behaviour,
+    ).toBe("ATTACK_FLY_TO_TARGET");
+    expect(
+      derive.dispatchAttack({ ...overheated, loadedFacing: "fore" }).behaviour,
+    ).toBe("ATTACK_FLY_FROM_TARGET");
+    // 4122, the heating back-off: forward hot but usable, range 10000 lies
+    // inside 0.5 * 30000 and outside 0.5 * 15000
+    const heating = {
+      ...overheated,
+      range: 10000,
+      forwardWeaponTemp: 100,
+    };
+    expect(
+      derive.dispatchAttack({ ...heating, loadedFacing: "fore" }).line,
+    ).toBe("ShipEntity.m:4122-4126");
+    expect(
+      derive.dispatchAttack({ ...heating, loadedFacing: "aft" }).line,
+    ).not.toBe("ShipEntity.m:4122-4126");
+    // 4128 nearby reads the forward type whatever is loaded
+    const ready = { ...overheated, forwardWeaponTemp: 0, accuracy: -2 };
+    expect(
+      derive.dispatchAttack({ ...ready, loadedFacing: "aft" }).behaviour,
+    ).toBe("ATTACK_FLY_FROM_TARGET");
+    // 4160 the sniper term reads the forward real type, not the loaded aft military
+    const sniper = {
+      ...base,
+      range: 20000,
+      forwardWeapon: "EQ_WEAPON_PULSE_LASER" as const,
+      aftWeapon: "EQ_WEAPON_MILITARY_LASER" as const,
+      aftWeaponTemp: 230,
+      loadedFacing: "aft" as const,
+    };
+    expect(derive.dispatchAttack(sniper).behaviour).toBe(
+      "ATTACK_FLY_TO_TARGET",
+    );
+    expect(
+      derive.dispatchAttack({
+        ...sniper,
+        forwardWeapon: "EQ_WEAPON_MILITARY_LASER",
+      }).behaviour,
+    ).toBe("ATTACK_SNIPER");
+    // 4129 midrange reads the aft type: an aft-ready ship out of nearby range
+    // with the forward weapon too hot to be usable runs its defence inside
+    // 0.5 * the aft range (4174-4176) and flies to the target beyond it
+    const aftOnly = {
+      ...base,
+      accuracy: 8,
+      forwardWeapon: "EQ_WEAPON_MILITARY_LASER" as const,
+      aftWeapon: "EQ_WEAPON_PULSE_LASER" as const,
+      forwardWeaponTemp: 230,
+    };
+    expect(derive.dispatchAttack({ ...aftOnly, range: 6000 }).behaviour).toBe(
+      "RUNNING_DEFENSE",
+    );
+    expect(derive.dispatchAttack({ ...aftOnly, range: 6000 }).line).toBe(
+      "ShipEntity.m:4174-4176",
+    );
+    expect(derive.dispatchAttack({ ...aftOnly, range: 13000 }).line).toBe(
+      "ShipEntity.m:4177-4180",
+    );
+  });
+
+  it("re-derives the five aft-loaded and override cases from their stated weapons, and each named mutant answers otherwise (plan 23.1-12)", () => {
+    const cases: readonly [string, string, string][] = [
+      // [id, Oolite's behaviour, the named mutant's behaviour]
+      [
+        "attack-dispatch-aft-loaded-nearby-reads-the-forward-type-range",
+        "ATTACK_FLY_FROM_TARGET",
+        "ATTACK_FLY_TO_TARGET_SIX",
+      ],
+      [
+        "attack-dispatch-aft-loaded-sniper-reads-the-forward-real-type",
+        "ATTACK_FLY_TO_TARGET",
+        "ATTACK_SNIPER",
+      ],
+      [
+        "attack-dispatch-aft-loaded-overheated-running-away-reads-the-loaded-range",
+        "ATTACK_FLY_TO_TARGET",
+        "ATTACK_FLY_FROM_TARGET",
+      ],
+      [
+        "attack-dispatch-override-forward-military-on-a-pulse-hull-snipes",
+        "ATTACK_SNIPER",
+        "ATTACK_FLY_TO_TARGET",
+      ],
+      [
+        "attack-dispatch-override-aft-beam-on-an-aft-none-hull-reads-the-loaded-aft-range",
+        "ATTACK_FLY_FROM_TARGET",
+        "ATTACK_FLY_TO_TARGET",
+      ],
+    ];
+    for (const [id, oolite, mutant] of cases) {
+      const fixture = byId(id);
+      const range = derive.rangeBetween(
+        fixture.self.position,
+        fixture.self.radius,
+        fixture.bodies[0]?.position ?? [0, 0, 0],
+        fixture.bodies[0]?.radius ?? 0,
+      );
+      const input: derive.DispatchInput = {
+        forwardWeapon: fixture.stats.forwardWeapon,
+        ...(fixture.stats.aftWeapon === undefined
+          ? {}
+          : { aftWeapon: fixture.stats.aftWeapon }),
+        range,
+        accuracy: fixture.self.accuracy,
+        pitchingOver: fixture.self.pitchingOver === 1,
+        aspect: -1,
+        relativeSpeed: 0,
+        maxFlightPitch: fixture.stats.maxFlightPitch,
+        forwardWeaponTemp: fixture.self.forwardWeaponTemp ?? 0,
+        aftWeaponTemp: fixture.self.aftWeaponTemp ?? 0,
+        loadedFacing: fixture.self.loadedFacing ?? "fore",
+        targetIsShip: true,
+        targetTargetsSelf: false,
+      };
+      expect(derive.dispatchAttack(input).behaviour, id).toBe(oolite);
+      expect(checkAt(fixture, 1, "behaviour").expected, id).toBe(oolite);
+      // the mutant each derivation names
+      const compiled = fixture.compiledWeapons;
+      let mutated: derive.DispatchInput;
+      if (compiled !== undefined) {
+        // reads the hull's compiled row instead of the ship's own weapons
+        mutated = {
+          ...input,
+          forwardWeapon: compiled.fore,
+          aftWeapon: compiled.aft,
+        };
+      } else if (id.includes("nearby")) {
+        // nearby on the loaded aft range: as if the forward type were the aft one
+        mutated = {
+          ...input,
+          forwardWeapon: fixture.stats.aftWeapon ?? "EQ_WEAPON_NONE",
+        };
+        const loaded = derive.weaponRange(input.aftWeapon ?? "EQ_WEAPON_NONE");
+        expect(range < 0.035 * loaded, id).toBe(false);
+      } else if (id.includes("sniper")) {
+        // the sniper term on the loaded aft military
+        mutated = { ...input, forwardWeapon: "EQ_WEAPON_MILITARY_LASER" };
+      } else {
+        // the running-away test on the forward range
+        mutated = { ...input, loadedFacing: "fore" };
+      }
+      expect(derive.dispatchAttack(mutated).behaviour, `${id} mutant`).toBe(
+        mutant,
+      );
+    }
+    // the second mutant of the aft override case: the forward range (450 > 437.5)
+    const e = byId(
+      "attack-dispatch-override-aft-beam-on-an-aft-none-hull-reads-the-loaded-aft-range",
+    );
+    expect(checkAt(e, 1, "behaviour").expected).toBe("ATTACK_FLY_FROM_TARGET");
+    expect(450 < 0.035 * derive.weaponRange("EQ_WEAPON_PULSE_LASER")).toBe(
+      false,
+    );
+    expect(450 < 0.035 * derive.weaponRange("EQ_WEAPON_BEAM_LASER")).toBe(true);
   });
 
   it("never reaches an OUT sub-behaviour from a stock record", () => {
