@@ -206,8 +206,8 @@ describe("stepFleeing", () => {
     ]);
   });
 
-  it("should always give NONE when docked or at green, from any status", async () => {
-    await fc.assert(
+  it("should always give NONE when docked or at green, from any status", () => {
+    fc.assert(
       fc.property(
         fc.constantFrom(...ALL_STATUSES),
         inputsArb(fc.constantFrom(DOCKED, GREEN)),
@@ -218,8 +218,8 @@ describe("stepFleeing", () => {
     );
   });
 
-  it("should always give NONE at yellow with full energy, from any status", async () => {
-    await fc.assert(
+  it("should always give NONE at yellow with full energy, from any status", () => {
+    fc.assert(
       fc.property(
         fc.constantFrom(...ALL_STATUSES),
         inputsArb(fc.constant(YELLOW)),
@@ -232,10 +232,10 @@ describe("stepFleeing", () => {
     );
   });
 
-  it("should always keep a fresh state at NONE at green, for any input", async () => {
+  it("should always keep a fresh state at NONE at green, for any input", () => {
     // The empty edge: the pristine status never leaves NONE without red or
     // yellow, so a run that stays green hashes as before.
-    await fc.assert(
+    fc.assert(
       fc.property(inputsArb(fc.constant(GREEN)), (inputs) => {
         expect(stepFleeing(PLAYER_FLEEING_NONE, inputs)).toBe(
           PLAYER_FLEEING_NONE,
@@ -244,9 +244,9 @@ describe("stepFleeing", () => {
     );
   });
 
-  it("should always pass through MAYBE to reach LIKELY from NONE", async () => {
+  it("should always pass through MAYBE to reach LIKELY from NONE", () => {
     // From NONE the next status is NONE or MAYBE, never CARGO or LIKELY.
-    await fc.assert(
+    fc.assert(
       fc.property(inputsArb(fc.constantFrom(...ALERTS)), (inputs) => {
         expect([PLAYER_FLEEING_NONE, PLAYER_FLEEING_MAYBE]).toContain(
           stepFleeing(PLAYER_FLEEING_NONE, inputs),
@@ -261,8 +261,8 @@ describe("stepFleeing at the 10-second boundary (1199, 1200, 1201 ticks)", () =>
     expect(FLEE_WINDOW_TICKS).toBe(1200);
   });
 
-  it("should always drop MAYBE to NONE at 1199 ticks and keep it at 1200", async () => {
-    await fc.assert(
+  it("should always drop MAYBE to NONE at 1199 ticks and keep it at 1200", () => {
+    fc.assert(
       fc.property(redInputsArb(), (inputs) => {
         const at = (ticksSinceShot: number): PlayerFleeingStatus =>
           stepFleeing(PLAYER_FLEEING_MAYBE, { ...inputs, ticksSinceShot });
@@ -272,8 +272,8 @@ describe("stepFleeing at the 10-second boundary (1199, 1200, 1201 ticks)", () =>
     );
   });
 
-  it("should always take MAYBE to LIKELY at 1201 ticks exactly when the run is fast and weak", async () => {
-    await fc.assert(
+  it("should always take MAYBE to LIKELY at 1201 ticks exactly when the run is fast and weak", () => {
+    fc.assert(
       fc.property(redInputsArb(), (inputs) => {
         const weakAndFast =
           inputs.speed > 262.5 &&
@@ -290,8 +290,8 @@ describe("stepFleeing at the 10-second boundary (1199, 1200, 1201 ticks)", () =>
     );
   });
 
-  it("should always turn a fast NONE into MAYBE at 1201 ticks only", async () => {
-    await fc.assert(
+  it("should always turn a fast NONE into MAYBE at 1201 ticks only", () => {
+    fc.assert(
       fc.property(redInputsArb(), (inputs) => {
         const fast = { ...inputs, speed: 300 };
         const at = (ticksSinceShot: number): PlayerFleeingStatus =>
@@ -303,8 +303,8 @@ describe("stepFleeing at the 10-second boundary (1199, 1200, 1201 ticks)", () =>
     );
   });
 
-  it("should always drop LIKELY to UNLIKELY at 1199 ticks and keep it at 1200 and 1201", async () => {
-    await fc.assert(
+  it("should always drop LIKELY to UNLIKELY at 1199 ticks and keep it at 1200 and 1201", () => {
+    fc.assert(
       fc.property(redInputsArb(), (inputs) => {
         const at = (ticksSinceShot: number): PlayerFleeingStatus =>
           stepFleeing(PLAYER_FLEEING_LIKELY, { ...inputs, ticksSinceShot });

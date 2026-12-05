@@ -54,3 +54,13 @@ Keep the status and the last-fired tick in the player's combat state, run the ma
 step with Oolite's order and thresholds, carry the status to the view as a step fact, and answer
 `isFleeing(PLAYER_ID)` as `status >= CARGO`. Replace the false-pinning test with Oolite's cases, and close the
 FIDELITY row.
+
+## Closed
+
+Closed by plan 23.1-06 (Phase 23.1, 2026-12-05). `PlayerCombatState.fleeing` holds Oolite's status, stepped once per
+stepped tick by `stepFleeing` (`src/sim/combat/fleeing.ts`, `PlayerEntity.m:3081-3097`) with the shot time as the
+update start sees it; `NpcStepFacts.playerFleeing` carries `status >= CARGO` to `WorldView.isFleeing(PLAYER_ID)` and the
+player's threat hull. The tripwire test is replaced by positive cases, and the combat line prints `|flee:<n>` only
+when the status is not NONE. Only the CARGO branch stays open (no jettison before Phase 24): FIDELITY E-329 is narrowed
+to it, with the todo `2026-12-04-player-fleeing-cargo-branch.md` and the guard
+`tests/guards/player-flee-cargo-tripwire.test.ts`.

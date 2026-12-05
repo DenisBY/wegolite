@@ -338,8 +338,8 @@ describe("sanitizeCombat on the fleeing status (plan 23.1-06, T-23.1-11)", () =>
     }
   });
 
-  it("property: any value in the fleeing slot is repaired to a status and stays serialisable", async () => {
-    await fc.assert(
+  it("property: any value in the fleeing slot is repaired to a status and stays serialisable", () => {
+    fc.assert(
       fc.property(fc.anything(), (value) => {
         const state = createPlayerCombatState();
         (state as { fleeing: unknown }).fleeing = value;

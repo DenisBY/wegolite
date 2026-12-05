@@ -11,7 +11,7 @@
  * within the world that issued them (`src/sim/world/ids.ts`).
  */
 
-import { PLAYER_FLEEING_NONE } from "./fleeing.js";
+import { PLAYER_FLEEING_NONE, isPlayerFleeingStatus } from "./fleeing.js";
 import type { PlayerFleeingStatus } from "./fleeing.js";
 import { FACINGS, isFacing } from "./mounts.js";
 import type { Facing } from "./mounts.js";
@@ -190,7 +190,9 @@ function repaired(
  * `0..SHOT_TIMER_SATURATION_TICKS` is saturated; a target that is not a uint32
  * is cleared; a non-boolean ident flag is off; a standing that is not an object
  * is pristine, and a legal status or kill tally that is not an integer within
- * its bound (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own.
+ * its bound (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own; a
+ * fleeing status that is not one of the five integers `-1..3` is NONE
+ * (T-23.1-11).
  *
  * @returns the number of repaired fields; 0 for a valid state. Idempotent.
  */
@@ -279,6 +281,11 @@ export function sanitizeCombat(state: PlayerCombatState): number {
     count += repairStandingLeaf(held, "legalStatus", MAX_BOUNTY);
     count += repairStandingLeaf(held, "kills", MAX_KILL_TALLY);
   }
+
+  if (!isPlayerFleeingStatus(state.fleeing)) {
+    state.fleeing = PLAYER_FLEEING_NONE;
+    count += 1;
+  }
   return count;
 }
 
@@ -306,8 +313,10 @@ function repairStandingLeaf(
  * Canonical text: one `combat=` line, fixed field order, every number through
  * `canon`, never `JSON.stringify`. Throws on a non-finite number, so call
  * `sanitizeCombat` first. The standing (FOUND-20, plan 21-06) is the optional
- * last part, `|std:<legalStatus>,<kills>`, printed only while it is not
- * pristine, so a state that never set it prints the text it printed before.
+ * part, `|std:<legalStatus>,<kills>`, printed only while it is not pristine,
+ * and the fleeing status (plan 23.1-06) the optional last part,
+ * `|flee:<status>`, printed only while it is not NONE, so a state that never
+ * set either prints the text it printed before (pristine-omit, D-08).
  */
 export function serializeCombat(state: PlayerCombatState): string {
   const temps = FACINGS.map((facing) => canon(state.laserTemp[facing]));
@@ -324,6 +333,9 @@ export function serializeCombat(state: PlayerCombatState): string {
   const { legalStatus, kills } = state.standing;
   if (legalStatus !== 0 || kills !== 0) {
     parts.push(`std:${canon(legalStatus, 0)},${canon(kills, 0)}`);
+  }
+  if (state.fleeing !== PLAYER_FLEEING_NONE) {
+    parts.push(`flee:${canon(state.fleeing, 0)}`);
   }
   return parts.join("|");
 }
