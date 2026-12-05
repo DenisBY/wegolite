@@ -28,3 +28,14 @@ run is wanted, as a separate variant.
 
 This todo is a test-coverage item, not a divergence: its goal is a collisions-on acceptance measurement
 alongside the frozen run.
+
+## Resolution
+
+Closed by plan 23.1-01 (Phase 23.1 D-26, owner approval 2026-12-04). The collisions-on variant lives beside the
+frozen run in its own files: `tests/acceptance/thresholds-collisions.ts` (the frozen values re-exported unchanged,
+plus `MAX_FLYER_DEATHS = 0` and an empty accepted-crossings list, committed before the first run in commit
+`22b0a9be`), `tests/acceptance/npc-flight-collisions.variant.ts`, `tests/acceptance/collisions-run.ts`,
+`vitest.acceptance-collisions.config.ts` and the npm script `test:acceptance:collisions`. The frozen harness, its
+thresholds and detectors are unchanged, and the variant is in no gate. The first run on the remote (snapshot
+`22b0a9be`, 2026-12-05) passed 21 of 21 cases with no flyer death; the per-seed record is in `23.1-01-SUMMARY.md`.
+Plan 23.1-21 reruns the variant by hand after the switch-on (`AI_DEFAULT = true`, plan 23.1-20).
