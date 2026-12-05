@@ -619,7 +619,7 @@ Plans:
 **Todos**: `2026-11-19-guard-scanner-hardening.md` (WR-03 landed in plan 23-01; WR-05 closes with the commit that retires `tests/guards/fire-decision-source.test.ts`)
 **Note**: after the switch-on, systems thin out through Phases 24 and 25 (ships that dock, jump out, land or die are not replaced) until Phase 26's repopulation (D-19).
 **Standing gate**: QUAL-12
-**Plans:** 10/22 plans executed
+**Plans:** 10/23 plans executed
 
 Plans:
 **Wave 1**
@@ -641,9 +641,10 @@ Plans:
 - [x] 23.1-10-PLAN.md — setWeapons gated by the hull's weapon facings (E-333 closed)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write
+- [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write (runs after 23.1-23)
 - [ ] 23.1-12-PLAN.md — The ship's own weapon types (one lookup) and the loaded weapon's range and temperature read as Oolite does after a fire attempt
 - [ ] 23.1-13-PLAN.md — D-25 slow-bump FIDELITY row, AI-04 unticked, E-204 wording, D-27 checked
+- [ ] 23.1-23-PLAN.md — Oolite's group member order after a member leaves (swap-remove), hashed only when not ascending (owner decision 2026-12-05)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 23.1-14-PLAN.md — The pirate behaviours and templates, the group-join closed write, the Phase 24 salvage cuts
