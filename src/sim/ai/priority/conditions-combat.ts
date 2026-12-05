@@ -33,10 +33,10 @@ import {
   isPackedTruthy,
   leaderOf,
   oddsAssessment,
+  primaryRoleIn,
   rememberedRef,
   scanClassOf,
   setRememberedRef,
-  shipInRoleCategory,
   statusOf,
   targetOf,
 } from "./helpers.js";
@@ -178,26 +178,10 @@ export function conditionLosingCombat(ctx: AiContext): boolean {
   return false; // not losing yet
 }
 
-/**
- * `s.primaryRole && this.shipInRoleCategory(s, category)` (`:2423`, `:2431`):
- * a ship with a primary role (the player's is "player"; a station's and a
- * buoy's are their shipdata roles) in `category`.
- */
-function roleIn(ctx: AiContext, ship: EntityId, category: string): boolean {
-  const kind = ctx.view.body(ship)?.kind;
-  const hasRole =
-    kind !== undefined &&
-    (kind === "player" ||
-      kind === "station" ||
-      kind === "buoy" ||
-      (ctx.view.ship(ship)?.role ?? "") !== "");
-  return hasRole && shipInRoleCategory(ctx, ship, category);
-}
-
 /** `conditionScannerContainsTraderEnemy` (`:2420-2425`): a ship in `oolite-trader-dislike`. */
 export function conditionScannerContainsTraderEnemy(ctx: AiContext): boolean {
   return checkScannerWithPredicate(ctx, (c, s) =>
-    roleIn(c, s, "oolite-trader-dislike"),
+    primaryRoleIn(c, s, "oolite-trader-dislike"),
   );
 }
 
@@ -206,7 +190,7 @@ export function conditionScannerContainsTraderSmugglerEnemy(
   ctx: AiContext,
 ): boolean {
   return checkScannerWithPredicate(ctx, (c, s) =>
-    roleIn(c, s, "oolite-smuggler-dislike"),
+    primaryRoleIn(c, s, "oolite-smuggler-dislike"),
   );
 }
 

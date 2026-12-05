@@ -265,15 +265,22 @@ export function differences(
   expect("result", run.result, recordedResult(entry));
   expect("draws", run.draws, entry.draws);
   expect("threat reads", run.threatReads, recordedThreatReads(entry));
+  // The group reads are compared as multisets, as in the supplies replay
+  // (plan 23.1-07): a pure read's order is not observable (every group loop
+  // here sums or takes a maximum), and after a member's death Oolite's
+  // `group.ships` holds the swap-removed order (`OOShipGroup.m:268-290`)
+  // where the view lists ascending ids (pirate/fighter-leader-dies tick 273
+  // reads 3, 2 in Oolite and 2, 3 here; todo
+  // 2026-12-05-group-member-order-after-removal.md: return to the exact order
+  // when the view keeps Oolite's). The exact order where no ship left is
+  // pinned below ("the order of the group reads").
   expect(
     "cargo scoop reads",
-    scoops,
-    recordedCallShips(entry, "hasEquipmentProviding", "EQ_CARGO_SCOOPS"),
+    [...scoops].sort((a, b) => a - b),
+    recordedCallShips(entry, "hasEquipmentProviding", "EQ_CARGO_SCOOPS").sort(
+      (a, b) => a - b,
+    ),
   );
-  // As in the supplies replay (plan 23.1-07): a pure read's order is not
-  // observable, and after a member's death Oolite's `group.ships` holds the
-  // swap-removed order (`OOShipGroup.m:268-290`) where the view lists
-  // ascending ids (todo 2026-12-05-group-member-order-after-removal.md).
   expect(
     "damageAssessment reads",
     [...damage].sort((a, b) => a - b),
@@ -580,4 +587,127 @@ describe("conditionCargoDemandsMet (:2028-2086)", () => {
       expect(run.calls.filter((c) => c.member === "writeShared")).toEqual([]);
     },
   );
+});
+
+describe("the order of the group reads where no ship left", () => {
+  it("should read the group's scoops and supplies from the last ship to the first (pirate/fighter-follow-leader, :2105-2113)", () => {
+    // Arrange: group [1, 2, 3], nobody lost; the oracle's reads in order.
+    const fixture = loadAiFixture("pirate/fighter-follow-leader");
+    const at = evalAt(fixture, "conditionGroupHasEnoughLoot", 1, 61);
+    const reads: string[] = [];
+
+    // Act
+    replayRecorded(fixture, at, registered("conditionGroupHasEnoughLoot"), {
+      tree: "replay",
+      wrapView: (view): WorldView => ({
+        ...view,
+        equipment: (id, key) => {
+          reads.push(`${JSON.stringify(key)} ${String(id)}`);
+          return view.equipment(id, key);
+        },
+        damageAssessment: (id) => {
+          reads.push(`damageAssessment ${String(id)}`);
+          return view.damageAssessment(id);
+        },
+      }),
+    });
+
+    // Assert
+    expect(reads).toEqual(
+      at.entry.calls.map((c) =>
+        c.member === "hasEquipmentProviding"
+          ? `${JSON.stringify(c.args[0])} ${String(c.ship)}`
+          : `${c.member} ${String(c.ship)}`,
+      ),
+    );
+    expect(reads).toHaveLength(6);
+  });
+});
+
+describe("conditionScannerContainsShipAttackingPirate (:2379-2384)", () => {
+  // Every recorded eval answers false (the interceptors' scans hold no
+  // attacker), so the true branch is a backstop over a recorded entry: ship
+  // 2 of pirate/interceptor-patrol-over scans ship 3, made to target `target`
+  // with or without a hostile target.
+  const fixture = loadAiFixture("pirate/interceptor-patrol-over");
+  const at = evalAt(
+    fixture,
+    "conditionScannerContainsShipAttackingPirate",
+    2,
+    61,
+  );
+
+  const scanFor = (target: EntityId, hostile: boolean) =>
+    replayRecorded(
+      fixture,
+      at,
+      registered("conditionScannerContainsShipAttackingPirate"),
+      {
+        tree: "replay",
+        arrange: (ai) => {
+          writeSlot(ai.params, "scan", [3]);
+        },
+        wrapView: (view): WorldView => ({
+          ...view,
+          ship: (id) => {
+            const ship = view.ship(id);
+            return ship === undefined || id !== 3
+              ? ship
+              : { ...ship, targetId: target };
+          },
+          hasHostileTarget: (id) => (id === 3 ? hostile : false),
+        }),
+      },
+    );
+
+  it.each([
+    ["a pirate with a hostile target", 1, true, true],
+    ["a pirate without a hostile target", 1, false, false],
+    ["the station, not a pirate", 100, true, false],
+  ] as const)(
+    "should find a ship attacking %s: %s",
+    (_what, target, hostile, found) => {
+      // Act
+      const run = scanFor(target, hostile);
+
+      // Assert: one offset draw either way; the match is kept.
+      expect(run.result).toBe(found);
+      expect(run.draws).toHaveLength(1);
+      expect(readEntry(run.ai, "scanResultSpecific")).toBe(
+        found ? 3 : NO_ENTITY,
+      );
+    },
+  );
+});
+
+describe("conditionInCombatWithHostiles, the false branch (:1566-1569)", () => {
+  it("should delete its own cargodemandpaid when nobody fights an aggressive ship", () => {
+    // Arrange: the tick-772 entry of pirate/repel-hostiles-after-demand with
+    // no hostile target anywhere, so no ship is aggressive or fighting; the
+    // ship's own demand marked paid.
+    const fixture = loadAiFixture("pirate/repel-hostiles-after-demand");
+    const at = evalAt(fixture, "conditionInCombatWithHostiles", 1, 772);
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionInCombatWithHostiles"),
+      {
+        tree: "replay",
+        arrange: (ai) => {
+          setCargoDemand(ai, "cargodemandpaid", 1);
+        },
+        wrapView: (view): WorldView => ({
+          ...view,
+          hasHostileTarget: () => false,
+        }),
+      },
+    );
+
+    // Assert: false, every defense target dropped, the demand unpaid.
+    expect(run.result).toBe(false);
+    expect(defenseTargets(run.ai, () => true)).toEqual([]);
+    expect(cargoDemand(run.ai, "cargodemandpaid")).toBe(-1);
+  });
 });
