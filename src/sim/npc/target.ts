@@ -25,6 +25,7 @@ import type { Entity } from "../world/entity.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { BodyView, WorldView } from "../world/view.js";
 import {
+  AIM_AFT_AWFUL_FACTOR,
   AIM_BEST_COS_AWFUL,
   AIM_BEST_COS_BETTER,
   AIM_BEST_COS_DEADLY,
@@ -134,9 +135,13 @@ export function canStillTrackPrimaryTarget(
  * divided by `1 + missedShots / 4` (9769) before the deadly divisor, and it is
  * the exact identity at `missedShots` 0. One Oolite term stays cut: the
  * sun-glare term is not modelled (a recorded scope cut: every ship is treated
- * as not sunlit, 9784-9797). The weapon-facing terms (9777-9784) never apply:
- * the compiled records author no aft, port or starboard weapon, so every
- * ship's `currentWeaponFacing` is forward.
+ * as not sunlit, 9784-9797). The aft term is live (plan 23.1-04): while the
+ * aft weapon is loaded (`weapon.loadedFacing`, Oolite's `currentWeaponFacing`)
+ * an awful pilot's basic aim is 1.3 times wider (9777-9778), from an aft
+ * attempt until the next forward one. The port and starboard term (9779-9784,
+ * which draws `randf()` for an awful pilot) is not ported: no compiled hull
+ * mounts a side weapon and no steering path requests a side facing
+ * (`tests/sim/npc/fire-aft.test.ts`, the side-facing tripwire).
  */
 export function currentAimTolerance(entity: Entity): number {
   const accuracy = entity.steer.accuracy;
@@ -151,6 +156,10 @@ export function currentAimTolerance(entity: Entity): number {
   if (accuracy >= COMBAT_AI_TRACKS_CLOSER) {
     bestCos = AIM_BEST_COS_DEADLY; // deadly shots
     basicAim /= AIM_DEADLY_DIVISOR; // and an extremely good aim circle
+  }
+  // bad shots with aft lasers (9777-9778)
+  if (entity.weapon.loadedFacing === "aft" && accuracy < COMBAT_AI_ISNT_AWFUL) {
+    basicAim *= AIM_AFT_AWFUL_FACTOR;
   }
   const maxCos = Math.sqrt(1 - (basicAim * basicAim) / AIM_TOLERANCE_SCALE);
   return maxCos < bestCos ? maxCos : bestCos;

@@ -1066,6 +1066,7 @@ ROWS.push(
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       }),
     delta: 1,
   },
@@ -1085,6 +1086,7 @@ ROWS.push(
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       }),
     expected: (e) =>
       expect(e.weapon).toEqual({
@@ -1094,6 +1096,7 @@ ROWS.push(
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       }),
     delta: 0,
   },
@@ -1521,6 +1524,7 @@ describe("the steering record at spawn and in the hash (AI-01)", () => {
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     };
     entity.cargo = 2;
     const segments = serializeEntity(entity).split(";");

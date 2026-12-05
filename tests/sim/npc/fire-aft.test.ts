@@ -6,8 +6,10 @@
  *
  * The fire queue holds `FireRequest { id, facing }`; the drain picks the
  * facing's weapon, temperature, ray and on-target sign, and writes the heat to
- * that facing's temperature (`ShipEntity.m:9851-9993`). Aft firing by an AI is
- * Phase 23 (CBT-19): every request here is queued by a test through
+ * that facing's temperature (`ShipEntity.m:9851-9993`). The steering's
+ * `ctx.fireAft` (plan 23.1-04) queues the aft request, and the attempt loads
+ * its facing (`weapon.loadedFacing`, Oolite's `currentWeaponFacing`); no
+ * behaviour calls it before plan 23.1-16, so the gate cases here queue through
  * `ShipControl.fire(id, facing)`.
  *
  * The expected numbers are derived by hand from the rules the plan cites (the
@@ -19,7 +21,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as fc from "fast-check";
 
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
@@ -29,6 +31,7 @@ import {
   toWegoliteLocal,
 } from "../../../src/sim/combat/constants.js";
 import type { NpcWeapons } from "../../../src/sim/combat/aim.js";
+import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
 import {
   FACINGS,
   DEFAULT_LASER_MOUNTS,
@@ -48,6 +51,7 @@ import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { add, identity, rotate, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { coolWeapon, onTargetCone } from "../../../src/sim/npc/fire.js";
+import { currentAimTolerance } from "../../../src/sim/npc/target.js";
 import {
   PLAYER_COLLISION_RADIUS_M,
   flightTableFrom,
@@ -65,6 +69,7 @@ import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { MAX_WEAPON_TEMPERATURE } from "../../../src/sim/world/limits.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
 import {
   MAX_FIRE_REQUESTS,
   createWorld,
@@ -75,6 +80,26 @@ import type { FireRequest, World } from "../../../src/sim/world/world.js";
 import { realHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
+import { realNpcFlightTable } from "../../helpers/npc-flight.js";
+import { listSrcFiles, withoutComments } from "../../guards/source-scan.js";
+
+/**
+ * The steering context each ship was last given by the world step: a
+ * passthrough around `steerShip`, so the `fireAft` wiring of `stepWorld` is
+ * observed without a behaviour that calls it (none does before plan 23.1-16).
+ */
+const steered = vi.hoisted(() => new Map<number, SteerContext>());
+vi.mock("../../../src/sim/npc/dispatch.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../../src/sim/npc/dispatch.js")>();
+  return {
+    ...original,
+    steerShip: (entity: Entity, ctx: SteerContext): void => {
+      steered.set(entity.id, ctx);
+      original.steerShip(entity, ctx);
+    },
+  };
+});
 
 const { layout, config } = laveFixture();
 const HULLS = realHullTable();
@@ -528,6 +553,8 @@ describe("a facing the ship cannot fire changes nothing", () => {
     expect(adder.weapon.aftTemperature).toBe(0);
     expect(adder.weapon.temperature).toBe(0);
     expect(adder.weapon.lastShotTick).toBe(0);
+    // Refused before the gate: nothing is loaded either.
+    expect(adder.weapon.loadedFacing).toBe("fore");
   });
 
   it("an aft request at the heat cutout fires nothing and draws nothing", () => {
@@ -543,10 +570,12 @@ describe("a facing the ship cannot fire changes nothing", () => {
     expect(ofKind(events, "laserFired")).toEqual([]);
     expect(ship.rng.combat).toBe(stream);
     expect(ship.weapon.lastShotTick).toBe(0);
-    // Cooled by one step, the only change.
+    // Cooled by one step; and the attempt loaded the aft weapon before the
+    // cutout refused it (fireAftWeapon:, ShipEntity.m:10051-10052).
     expect(ship.weapon.aftTemperature).toBe(
       coolWeapon(MAX_WEAPON_TEMPERATURE, DT),
     );
+    expect(ship.weapon.loadedFacing).toBe("aft");
   });
 });
 
@@ -675,5 +704,201 @@ describe("cooling covers all four facings", () => {
     const before = hashWorld(player, world);
     resolve(world, player);
     expect(hashWorld(player, world)).toBe(before);
+  });
+});
+
+describe("the loaded facing at the drain (CBT-19, plan 23.1-04)", () => {
+  it("should load the aft weapon on an aft shot, keep it loaded, and reload the forward one on the next forward attempt", () => {
+    // Arrange
+    const player = flyingPlayer();
+    const world = createWorld(5);
+    const ship = armed(world, "anaconda", 3000, false);
+    expect(ship.weapon.loadedFacing).toBe("fore");
+
+    // Act: an aft shot, then one tick with no request
+    fireUntilShot(world, player, ship, ["aft"]);
+    const afterShot = ship.weapon.loadedFacing;
+    player.tick += 1;
+    resolve(world, player);
+    const afterIdle = ship.weapon.loadedFacing;
+    // a forward attempt: the target is astern, so it refuses
+    const control = createShipControl(world, ship.id, 0);
+    player.tick += 1;
+    control.fire(ship.id, "fore");
+    const events = resolve(world, player);
+
+    // Assert
+    expect(afterShot).toBe("aft");
+    expect(afterIdle).toBe("aft");
+    expect(ofKind(events, "laserFired")).toEqual([]);
+    expect(ship.weapon.loadedFacing).toBe("fore");
+  });
+
+  it("should widen an awful pilot's aim while the aft weapon is loaded, and only then (ShipEntity.m:9777-9778)", () => {
+    // Arrange
+    const world = createWorld(5);
+    const awful = armed(world, "anaconda", 3000, false);
+    awful.steer.accuracy = -3;
+    const good = armed(world, "anaconda", 3000, false);
+    const awfulFore = currentAimTolerance(awful);
+    const goodFore = currentAimTolerance(good);
+
+    // Act
+    awful.weapon.loadedFacing = "aft";
+    good.weapon.loadedFacing = "aft";
+
+    // Assert: max_cos = sqrt(1 - basic_aim^2 / 1e8); basic_aim 294, aft 382.2
+    expect(awfulFore).toBeCloseTo(Math.sqrt(1 - (294 * 294) / 1e8), 6);
+    expect(currentAimTolerance(awful)).toBeCloseTo(
+      Math.sqrt(1 - (382.2 * 382.2) / 1e8),
+      6,
+    );
+    expect(currentAimTolerance(good)).toBe(goodFore);
+  });
+});
+
+describe("fore and aft in one tick (CBT-19 adjacency edge)", () => {
+  it("should give each ship two gate draws, fore first, and resolve the ships in id order", () => {
+    // Arrange: a seed whose first draw fails the roll at this range and whose
+    // second passes it, so the aft shot fires only when it takes the second
+    // draw (the forward attempt, target astern, draws and refuses first).
+    const wr = PULSE.range;
+    const distance = wr / 2 + PLAYER_COLLISION_RADIUS_M + SHIP_RADIUS;
+    const gateRange = rangeAt(distance);
+    const limit = (u: number): number => Math.fround(u * wr) * (ACCURACY + 7.5);
+    let seed = 0;
+    for (let s = 1; s < 20000 && seed === 0; s += 1) {
+      const stream = createRngState(s);
+      const u1 = rngNext(stream);
+      const u2 = rngNext(stream);
+      if (gateRange > limit(u1) && gateRange <= limit(u2)) seed = s;
+    }
+    expect(seed).not.toBe(0);
+    const twoDraws = createRngState(seed);
+    rngNext(twoDraws);
+    rngNext(twoDraws);
+    const player = flyingPlayer();
+    player.tick = 10;
+    const world = createWorld(5);
+    const first = armed(world, "anaconda", distance, false);
+    // The second ship mirrored on the player's other side, its tail toward
+    // the player, so neither ray crosses the other ship.
+    const second = armed(world, "anaconda", distance, false, {
+      position: vec(FAR.x, FAR.y, FAR.z + distance),
+      orientation: FACING_PLUS_Z,
+    });
+    expect(first.id).toBeLessThan(second.id);
+    for (const ship of [first, second]) {
+      ship.rng.combat = createRngState(seed).s;
+    }
+
+    // Act: queued in reverse, aft before fore and the higher id first
+    for (const ship of [second, first]) {
+      requestFire(world, ship.id, "aft");
+      requestFire(world, ship.id, "fore");
+    }
+    const events = resolve(world, player);
+
+    // Assert
+    const fired = ofKind(events, "laserFired");
+    expect(fired.map((shot) => shot.shooter)).toEqual([first.id, second.id]);
+    for (const ship of [first, second]) {
+      expect(ship.rng.combat, String(ship.id)).toBe(twoDraws.s);
+      expect(ship.weapon.loadedFacing, String(ship.id)).toBe("aft");
+      expect(ship.weapon.aftTemperature, String(ship.id)).toBeGreaterThan(0);
+      expect(ship.weapon.temperature, String(ship.id)).toBe(0);
+    }
+  });
+});
+
+describe("ctx.fireAft from the world step (D-05, plan 23.1-04)", () => {
+  const FACTS = { flight: realNpcFlightTable() };
+
+  function stepOnce(world: World, player: FlightState): void {
+    player.tick += 1;
+    stepWorld(world, player, layout, DT, AI_REGISTRY, FACTS);
+  }
+
+  it("should offer fireAft exactly when fire is offered, under the fire: true opt-in", () => {
+    // Arrange
+    steered.clear();
+    const player = flyingPlayer();
+    const world = createWorld(5);
+    const opted = armed(world, "anaconda", 3000, false, {
+      ai: createTestPilotAi(0, { fire: true }),
+    });
+    const plain = armed(world, "anaconda", 3000, false);
+
+    // Act
+    stepOnce(world, player);
+
+    // Assert
+    expect(typeof steered.get(opted.id)?.fire).toBe("function");
+    expect(typeof steered.get(opted.id)?.fireAft).toBe("function");
+    expect(steered.has(plain.id)).toBe(true);
+    expect(steered.get(plain.id)?.fire).toBeUndefined();
+    expect(steered.get(plain.id)?.fireAft).toBeUndefined();
+  });
+
+  it("should queue one aft request with no draw, which the drain loads and gates", () => {
+    // Arrange
+    steered.clear();
+    const player = flyingPlayer();
+    const world = createWorld(5);
+    const ship = armed(world, "anaconda", 3000, false, {
+      ai: createTestPilotAi(0, { fire: true }),
+    });
+    stepOnce(world, player);
+    const ctx = steered.get(ship.id);
+    if (ctx?.fireAft === undefined) throw new Error("no ctx.fireAft");
+    world.fireQueue.length = 0;
+    const stream = ship.rng.combat;
+
+    // Act
+    ctx.fireAft();
+    ctx.fireAft();
+    const queued = [...world.fireQueue];
+    const drawsAtRequest = ship.rng.combat;
+    resolve(world, player);
+
+    // Assert
+    expect(queued).toEqual([{ id: ship.id, facing: "aft" }]);
+    expect(drawsAtRequest).toBe(stream);
+    expect(ship.rng.combat).not.toBe(stream);
+    expect(ship.weapon.loadedFacing).toBe("aft");
+  });
+});
+
+describe("the side-facing tripwire (ShipEntity.m:9779-9784 not ported)", () => {
+  // The deferred work: .planning/todos/pending/2026-12-05-side-laser-aim-term.md
+  /** A call that asks a port or starboard shot, in comment-free source. */
+  const SIDE_REQUEST =
+    /(?:requestFire|\.fire)\s*\([^)]*["'](?:port|starboard)["']/;
+
+  it("should find no compiled NPC record that mounts a port or starboard weapon", () => {
+    const armedSides = [...WEAPONS.entries()]
+      .filter(
+        ([, record]) =>
+          record.port !== undefined || record.starboard !== undefined,
+      )
+      .map(([key]) => key);
+    expect(armedSides).toEqual([]);
+  });
+
+  it("should find no source path that requests a side facing, nor a side callback in the steering context", () => {
+    const offenders = listSrcFiles().filter((path) =>
+      SIDE_REQUEST.test(withoutComments(readFileSync(path, "utf8"))),
+    );
+    expect(offenders).toEqual([]);
+    const dispatch = withoutComments(
+      readFileSync("src/sim/npc/dispatch.ts", "utf8"),
+    );
+    expect(dispatch).not.toMatch(/fire(?:Port|Starboard)\b/);
+  });
+
+  it("should match a side request when one is written (non-vacuity)", () => {
+    expect(SIDE_REQUEST.test('requestFire(world, id, "port")')).toBe(true);
+    expect(SIDE_REQUEST.test("ctl.fire(self, 'starboard')")).toBe(true);
+    expect(SIDE_REQUEST.test('requestFire(world, id, "aft")')).toBe(false);
   });
 });

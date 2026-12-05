@@ -124,6 +124,10 @@ export const FIRE_ORACLE_GROUPS: readonly FireOracleGroup[] = Object.freeze([
     testFile: FIRE_TEST,
   }),
   Object.freeze({
+    fixtureFile: "tests/oracles/npc/fire/fixtures/aft.json",
+    testFile: FIRE_TEST,
+  }),
+  Object.freeze({
     fixtureFile: "tests/oracles/npc/fire-sites/fixtures/aim-feedback.json",
     testFile: FIRE_TEST,
   }),

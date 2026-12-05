@@ -249,6 +249,7 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       };
     });
     expect(wpn.changed).toBe(`${wpn.pristine};wpn:2.500000,9,3`);
@@ -268,6 +269,7 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       };
       e.cargo = 5;
     });
@@ -287,6 +289,7 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore" as const,
       },
     ],
     [
@@ -298,6 +301,7 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore" as const,
       },
     ],
     [
@@ -309,6 +313,7 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore" as const,
       },
     ],
   ])("a weapon record with %s still prints ;wpn:", (_name, weapon) => {

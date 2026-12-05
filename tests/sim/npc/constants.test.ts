@@ -142,6 +142,7 @@ describe("the target sensing and trackPrimaryTarget constants (plan 14-12)", () 
     ["AIM_BEST_COS_DEADLY", ledger.AIM_BEST_COS_DEADLY, 0.9999999], // :9773
     ["AIM_DEADLY_DIVISOR", ledger.AIM_DEADLY_DIVISOR, 5], // :9775
     ["AIM_TOLERANCE_SCALE", ledger.AIM_TOLERANCE_SCALE, 100000000], // :9804
+    ["AIM_AFT_AWFUL_FACTOR", ledger.AIM_AFT_AWFUL_FACTOR, 1.3], // :9777-9778
     ["PRIMARY_MIN_D", ledger.PRIMARY_MIN_D, 0.004], // :9121
     ["PRIMARY_MIN_D_PRECISE", ledger.PRIMARY_MIN_D_PRECISE, 0.0004], // :9131
     ["PRIMARY_MISSED_SHOT_STEP", ledger.PRIMARY_MISSED_SHOT_STEP, 0.0001], // :9136

@@ -447,8 +447,8 @@ export function createWorld(worldSeed: number): World {
  * one actor makes at most one request per facing per tick (T-13-21). A
  * non-integer id, or a value that is not one of the four facings, is ignored
  * (T-21-24). It never throws and takes no draw; whether the shot happens is the
- * gate's decision at the drain. Aft, port and starboard shots by an AI are
- * Phase 23 (CBT-19): no production path passes anything but the default.
+ * gate's decision at the drain. The steering's `ctx.fireAft` passes `"aft"`
+ * (CBT-19, plan 23.1-04); no production path passes port or starboard.
  */
 export function requestFire(
   world: World,
@@ -967,6 +967,7 @@ export function spawnEntity(
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       },
       cargo: init.cargo ?? 0,
       bounty: init.bounty ?? 0,

@@ -35,6 +35,7 @@
 
 import type { AiComponent, AiKey, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
+import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { CARGO_KINDS } from "./entity.js";
@@ -207,6 +208,11 @@ export interface WeaponSnapshot {
   aftTemperature: number;
   portTemperature: number;
   starboardTemperature: number;
+  /**
+   * The loaded weapon facing (plan 23.1-04, a D-08 widen-only amendment inside
+   * version 5): written only when it is not `"fore"`, absent meaning `"fore"`.
+   */
+  loadedFacing?: Facing;
 }
 
 /** The fuel-injector state (`InjectorState` in `./entity.ts`, FOUND-20). */
@@ -1883,7 +1889,15 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     energyRechargeRate: e.energyRechargeRate,
     steer: e.steer,
     velocity: e.velocity,
-    weapon: e.weapon,
+    weapon: {
+      temperature: e.weapon.temperature,
+      lastShotTick: e.weapon.lastShotTick,
+      missedShots: e.weapon.missedShots,
+      aftTemperature: e.weapon.aftTemperature,
+      portTemperature: e.weapon.portTemperature,
+      starboardTemperature: e.weapon.starboardTemperature,
+      loadedFacing: e.weapon.loadedFacing ?? "fore",
+    },
     cargo: e.cargo,
     bounty: e.bounty,
     role: e.role,

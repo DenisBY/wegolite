@@ -5,9 +5,9 @@
  * The NPC fire gate (CBT-15, Phase 17 plan 17-04): Oolite's
  * `fireWeapon:direction:range:` refusal chain and `onTarget:` as pure, total
  * functions, plus the three weapon-state updates the caller applies around it
- * (cooling, heating, the missed-shot counter). Nothing here writes entity
- * state; the one caller is the fire-queue drain in `src/sim/combat/step.ts`
- * (plan 17-05).
+ * (cooling, heating, the missed-shot counter). The one write here is the
+ * loaded facing of an attempt (`npcFireAttempt`, plan 23.1-04); the one caller
+ * is the fire-queue drain in `src/sim/combat/step.ts` (plan 17-05).
  *
  * Sources (pin `7437f22`): the gate `ShipEntity.m:9933-9993`, `onTarget:`
  * 9851-9909, the cooling at the top of every update 2214-2218, and
@@ -50,7 +50,7 @@ import { NO_LASER } from "../combat/mounts.js";
 import type { Facing, LaserKey, MountKey } from "../combat/mounts.js";
 import { dot, length, rotate, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import type { Entity } from "../world/entity.js";
+import type { Entity, WeaponComponent } from "../world/entity.js";
 import { MAX_UINT32, MAX_WEAPON_TEMPERATURE } from "../world/limits.js";
 import type { WorldView } from "../world/view.js";
 import { NPC_MAX_WEAPON_TEMP, NPC_WEAPON_CUTOUT_F32 } from "./constants.js";
@@ -210,7 +210,11 @@ export function npcRechargeTicks(laser: MountKey): number {
     : NPC_RECHARGE_TICKS[laser];
 }
 
-function laserRange(laser: MountKey): number {
+/**
+ * `weaponRange` as `setWeaponDataFromType:` loads it for `laser`
+ * (`ShipEntity.m:6463`): the laser's range, 32000 m for the unarmed weapon.
+ */
+export function npcWeaponRange(laser: MountKey): number {
   return laser === NO_LASER ? UNARMED_RANGE : LASER_STATS[laser].range;
 }
 
@@ -262,7 +266,7 @@ export function npcFireGate(
     return refuse("timer", false);
   }
   const u = draw(); // randf() (9949), the gate's only draw
-  const weaponRange = laserRange(input.laser);
+  const weaponRange = npcWeaponRange(input.laser);
   // randf() * weaponRange is float * float, a float32 product, and only then
   // times the double accuracy + 7.5 (9949); the oracle models the same width.
   const rollLimit =
@@ -274,6 +278,61 @@ export function npcFireGate(
   if (!input.onTarget()) return refuse("onTarget", true);
   if (input.laser === NO_LASER) return refuse("noWeapon", true);
   return { kind: "fired" };
+}
+
+/** The temperature of one facing (`forward/aft/port/starboard_weapon_temp`). */
+export function npcWeaponTemperature(
+  weapon: Readonly<WeaponComponent>,
+  facing: Facing,
+): number {
+  switch (facing) {
+    case "aft":
+      return weapon.aftTemperature;
+    case "port":
+      return weapon.portTemperature;
+    case "starboard":
+      return weapon.starboardTemperature;
+    default:
+      return weapon.temperature;
+  }
+}
+
+/** What an attempt reads besides the weapon record and the facing. */
+export type NpcFireAttemptInput = Omit<
+  NpcFireGateInput,
+  "temperature" | "lastShotTick"
+>;
+
+/**
+ * One NPC fire attempt on `facing`, Oolite's `fireMainWeapon:` and
+ * `fireAftWeapon:` (`ShipEntity.m:10009-10055`; plan 23.1-04, CBT-19). The
+ * attempt first loads its facing, `currentWeaponFacing` with
+ * `setWeaponDataFromType:` (10013-10014, 10051-10052), by writing
+ * `weapon.loadedFacing`, and nothing restores it: the aft weapon stays loaded
+ * until the next forward attempt. The load comes before the gate, so a refused
+ * attempt loads its facing too, and `input.onTarget` (through
+ * `currentAimTolerance`, 9777-9778) already reads the new facing. The gate then
+ * runs on the loaded weapon: `input.laser` is the caller's weapon for `facing`
+ * (its range, energy use and recharge period are the loaded data),
+ * `weapon_temp` is that facing's temperature (9914-9935), and the shot timer is
+ * the one `lastShotTick` every facing shares (10463). The caller applies the
+ * cost, the heat of `facing` and the timer on `fired`, as for `npcFireGate`.
+ */
+export function npcFireAttempt(
+  weapon: WeaponComponent,
+  facing: Facing,
+  input: NpcFireAttemptInput,
+  draw: () => number,
+): NpcFireResult {
+  weapon.loadedFacing = facing;
+  return npcFireGate(
+    {
+      ...input,
+      temperature: npcWeaponTemperature(weapon, facing),
+      lastShotTick: weapon.lastShotTick,
+    },
+    draw,
+  );
 }
 
 /**

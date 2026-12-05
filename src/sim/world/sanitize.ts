@@ -47,7 +47,8 @@
  * `podAmount`, `fuel` and the three per-facing temperatures, "" for `role` and
  * `podCommodity`, -1 for `homeSystem` and `destinationSystem`, null for a bad
  * weapon type (that facing only) and for an `injector` that is not an object,
- * and false for `markedForFines`. A bad `injector.accumulator` becomes 1, the
+ * false for `markedForFines` and `"fore"` for a `weapon.loadedFacing` that is
+ * not one of the four facings (plan 23.1-04). A bad `injector.accumulator` becomes 1, the
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
@@ -77,6 +78,7 @@
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
+import { isFacing } from "../combat/mounts.js";
 import { identity, normalize, quat, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED, createSteerComponent } from "../npc/state.js";
@@ -699,6 +701,7 @@ function cleanV4Fields(entity: Entity): boolean {
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     };
     repaired = true;
   } else {
@@ -790,6 +793,12 @@ function cleanV5Fields(entity: Entity): boolean {
   );
   w.starboardTemperature = starboard.value;
   mark(starboard.repaired);
+  // The loaded facing (plan 23.1-04): a value that is not one of the four
+  // facings becomes "fore", its pristine value, as a repair.
+  if (!isFacing(w.loadedFacing)) {
+    w.loadedFacing = "fore";
+    repaired = true;
+  }
 
   // The injector: a non-object (not null) becomes null, a bad accumulator the
   // value Oolite starts at (`ShipEntity.m:557`).

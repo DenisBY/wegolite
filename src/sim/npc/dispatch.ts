@@ -137,6 +137,16 @@ export interface SteerContext {
    */
   readonly fire?: () => void;
   /**
+   * Ask the NPC fire gate for an aft shot (Oolite's `fireAftWeapon:`,
+   * `ShipEntity.m:10048-10055`; Phase 23.1, CBT-19, plan 23.1-04). Present
+   * exactly when `fire` is, under the same `fire: true` opt-in. It queues the
+   * ship's id with the aft facing (bounded, once per tick) and takes no draw;
+   * the drain loads the aft weapon (`weapon.loadedFacing`) and gates it, fore
+   * before aft for one ship. No behaviour calls it yet: RUNNING_DEFENSE is
+   * plan 23.1-16.
+   */
+  readonly fireAft?: () => void;
+  /**
    * Present only while the ship holds docking instructions (Oolite's
    * `dockingInstructions != nil`, plan 23-17): the docking branches of the
    * tracker and of fly-to read it. Absent, every ship steers as before.

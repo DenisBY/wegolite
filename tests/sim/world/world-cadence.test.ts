@@ -779,6 +779,7 @@ class KillScenario {
         aftTemperature: 0,
         portTemperature: 0,
         starboardTemperature: 0,
+        loadedFacing: "fore",
       };
     }
     const commands: Command[] =

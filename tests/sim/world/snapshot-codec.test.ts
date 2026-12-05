@@ -192,6 +192,7 @@ function richWorld(): World {
     aftTemperature: 0,
     portTemperature: 0,
     starboardTemperature: 0,
+    loadedFacing: "fore",
   };
   a.cargo = 7;
   // The v5 fields (Phase 21, FOUND-20) away from their pristine values.

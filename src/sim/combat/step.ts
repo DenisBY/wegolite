@@ -59,9 +59,10 @@ import {
   adjustMissedShots,
   coolWeapon,
   heatWeapon,
+  npcFireAttempt,
   npcFireBlocked,
-  npcFireGate,
   npcOnTarget,
+  npcWeaponTemperature,
 } from "../npc/fire.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
@@ -286,10 +287,16 @@ function byShooter(a: ShotRequest, b: ShotRequest): number {
  * steered or nulled by a think throw, or a nav target equal to its own id), when
  * its spec key has no weapon row, or when the row's laser is not a mount key (a
  * malformed table; the gate indexes `LASER_STATS` with it). An unarmed row
- * (`EQ_WEAPON_NONE`) reaches the gate, takes its one draw and refuses.
+ * (`EQ_WEAPON_NONE`) reaches the gate, takes its one draw and refuses. A
+ * request refused before the gate also loads nothing, including one for a
+ * facing with no weapon (`resolveNpcWeapon` below), where Oolite would load
+ * the unarmed type and draw; no behaviour asks a facing its ship cannot fire.
  *
- * Otherwise the gate runs with the shooter's own "combat" stream (a local copy,
- * written back after the call as `steerEntity` does), its weapon temperature as
+ * Otherwise the attempt loads the request's facing (`npcFireAttempt`, plan
+ * 23.1-04: `weapon.loadedFacing`, fired or refused, Oolite's
+ * `fireMainWeapon:`/`fireAftWeapon:`) and the gate runs with the shooter's own
+ * "combat" stream (a local copy, written back after the call as `steerEntity`
+ * does), the facing's weapon temperature as
  * the previous tick's cooling left it, its energy, the tick, `lastShotTick`, its
  * resolved accuracy, the range to its nav target and `onTarget` over a view built
  * with the compiled player radius. Range and `onTarget` therefore read the pose
@@ -336,12 +343,13 @@ function drainFireQueue(
       npc,
     ));
     const stream = createRngState(shooter.rng.combat);
-    const result = npcFireGate(
+    // The attempt loads `facing` (plan 23.1-04) before the gate draws.
+    const result = npcFireAttempt(
+      shooter.weapon,
+      facing,
       {
-        temperature: facingTemperature(shooter.weapon, facing),
         energy: shooter.energy,
         tick: player.tick,
-        lastShotTick: shooter.weapon.lastShotTick,
         laser: weapon.laser,
         accuracy: shooter.steer.accuracy,
         range: rangeToTargetIn(shooter, gateView),
@@ -359,7 +367,7 @@ function drainFireQueue(
       shooter.weapon,
       facing,
       heatWeapon(
-        facingTemperature(shooter.weapon, facing),
+        npcWeaponTemperature(shooter.weapon, facing),
         stats.shotTemperature,
       ),
     );
@@ -422,20 +430,6 @@ function resolveNpcWeapon(
   }
   if (!isMountKey(override)) return undefined;
   return { laser: override, offset: authored?.offset ?? ORIGIN };
-}
-
-/** The temperature of one facing (`forward/aft/port/starboard_weapon_temp`). */
-function facingTemperature(weapon: WeaponComponent, facing: Facing): number {
-  switch (facing) {
-    case "aft":
-      return weapon.aftTemperature;
-    case "port":
-      return weapon.portTemperature;
-    case "starboard":
-      return weapon.starboardTemperature;
-    default:
-      return weapon.temperature;
-  }
 }
 
 function setFacingTemperature(
