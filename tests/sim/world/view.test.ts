@@ -51,7 +51,11 @@ import {
 } from "../../../src/sim/world/ids.js";
 import type { BehaviourId, EntityId } from "../../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
-import type { ShipView, WorldView } from "../../../src/sim/world/view.js";
+import type {
+  CargoSpaceView,
+  ShipView,
+  WorldView,
+} from "../../../src/sim/world/view.js";
 import { retireShip } from "../../../src/sim/world/retire.js";
 import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
@@ -90,6 +94,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   stationAllegiance: true,
   equipment: true,
   fuel: true,
+  damageAssessment: true,
   hyperspaceMotor: true,
   wormhole: true,
   cargoSpace: true,
@@ -1168,6 +1173,63 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     });
   });
 
+  it("should report the player's hold from the step's hold facts, as a pirate's victim scan reads it (plan 23.1-07)", () => {
+    // Arrange: `cargoSpaceCapacity` is `maxAvailableCargoSpace` and the use
+    // is the capacity less `availableCargoSpace`, which stops at 0
+    // (`OOJSShip.m:836-846`, `ShipEntity.m:7198-7214`).
+    const world = createWorld(1);
+    const pod = { commodity: "food", amount: 1 } as const;
+    const factsWith = (capacityPods: number, pods: number): NpcStepFacts =>
+      npcStepFactsFor(
+        {
+          combat: {
+            mounts: DEFAULT_LASER_MOUNTS,
+            internalDamage: {
+              items: [],
+              capacityPods,
+              pods: Array.from({ length: pods }, () => pod),
+            },
+          },
+        },
+        undefined,
+      );
+    const holdOf = (facts: NpcStepFacts | undefined): CargoSpaceView =>
+      createWorldView(
+        world,
+        inFlight(),
+        layout,
+        0,
+        undefined,
+        facts,
+      ).cargoSpace(PLAYER_ID);
+
+    // Act / Assert
+    expect(holdOf(factsWith(35, 3))).toEqual({
+      capacity: 35,
+      used: 3,
+      available: 32,
+    });
+    expect(holdOf(factsWith(20, 20))).toEqual({
+      capacity: 20,
+      used: 20,
+      available: 0,
+    });
+    expect(holdOf(factsWith(20, 23))).toEqual({
+      capacity: 20,
+      used: 20,
+      available: 0,
+    });
+    expect(
+      holdOf(
+        npcStepFactsFor(
+          { combat: { mounts: DEFAULT_LASER_MOUNTS } },
+          undefined,
+        ),
+      ),
+    ).toEqual({ capacity: 0, used: 0, available: 0 });
+    expect(holdOf(undefined)).toEqual({ capacity: 0, used: 0, available: 0 });
+  });
+
   it("should place a ship's role in the compiled categories", () => {
     // Arrange
     const world = createWorld(1);
@@ -1982,6 +2044,12 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
           expect([0, 1, 2, 3]).toContain(view.alertCondition(id));
           expect(typeof view.hasHostileTarget(id)).toBe("boolean");
           expect(typeof view.isFleeing(id)).toBe("boolean");
+          // D-29 (plan 23.1-07): the missile term adds 0, so only the fuel
+          // term can count, and only for a live ship.
+          expect([0, 1]).toContain(view.damageAssessment(id));
+          if (view.ship(id) === undefined) {
+            expect(view.damageAssessment(id)).toBe(0);
+          }
           const capacity = view.maxEscorts(id);
           expect(Number.isInteger(capacity) && capacity >= 0).toBe(true);
           for (const target of view.defenseTargets(id)) {

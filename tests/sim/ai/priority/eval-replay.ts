@@ -514,6 +514,10 @@ export function oolitePark(ai: AiComponent): OoliteState {
     "__ltcache.oolite_conditionCargoIsProfitableHere": flagOrNull(
       ltcacheEntry(ai, "conditionCargoIsProfitableHere"),
     ),
+    // Plan 23.1-07: the supplies conditions' long-term cache.
+    "__ltcache.oolite_conditionSuppliesLow": flagOrNull(
+      ltcacheEntry(ai, "conditionSuppliesLow"),
+    ),
   };
 }
 

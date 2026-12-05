@@ -429,6 +429,26 @@ export function fakeView(
     return full ? answer.full : answer.quick;
   };
 
+  /**
+   * Plan 23.1-07: `damageAssessment` is the ship's recorded engine answer
+   * (`engine.damageAssessment`), so a replay compares against Oolite's own
+   * count; a ship the view sees without a recorded answer throws, naming the
+   * fixture and the id, rather than guess. The player, the stations, the
+   * planet, the sun and an unknown id answer 0, the real view's rule.
+   */
+  const damageAssessment = (id: EntityId): number => {
+    if (id === playerId) return 0;
+    const f = ship(id);
+    if (f === undefined) return 0;
+    const answer = f.engine.damageAssessment;
+    if (answer === undefined) {
+      throw new Error(
+        `fakeView(${fixture.scenario.id}): no recorded damageAssessment for id ${String(id)}`,
+      );
+    }
+    return answer;
+  };
+
   const isUnpowered = (id: EntityId): boolean => {
     const scanClass = body(id)?.scanClass;
     return scanClass === "CLASS_CARGO" || scanClass === "CLASS_ROCK";
@@ -517,6 +537,7 @@ export function fakeView(
     equipment: (id, key: AiEquipmentKey) =>
       ship(id)?.equipment.includes(key) ?? false,
     fuel: (id) => (ship(id)?.fuel ?? 0) * 10,
+    damageAssessment,
     hyperspaceMotor: (id) => ship(id)?.hasHyperspaceMotor ?? false,
     wormhole: () => undefined,
     cargoSpace: (id): CargoSpaceView => {

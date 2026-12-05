@@ -229,10 +229,39 @@ export interface WorldView {
    */
   fuel(id: EntityId): number;
   /**
+   * Oolite's `ship.damageAssessment()` (`OOJSShip.m:3770-3792`), the count of
+   * a ship's low consumables that `conditionSuppliesLow` and
+   * `conditionGroupSuppliesLow` read (`oolite-priorityai.js:1769-1777`,
+   * `:1483-1497`; plan 23.1-07). For a live dynamic entity it is the sum of
+   * two terms:
+   *
+   * - the missile term, which Oolite counts 1 when the hull has a missile
+   *   capacity and no missile left (`:3779-3782`), answers 0 while NPC
+   *   missiles are cut: every NPC spawns with none (FIDELITY E-194, todo
+   *   `2026-11-25-missiles-and-ecm.md`), so a literal port would read every
+   *   hull with a capacity as "out of missiles" and send the interceptors
+   *   home at once. Owner decision D-29 (2026-12-04) counts the term as
+   *   satisfied until missiles land (FIDELITY E-341; the missiles tripwire's
+   *   case (f) fails when an NPC first holds a missile count);
+   * - the fuel term, ported as is (`:3785-3787`): 1 when the ship has fuel
+   *   injectors (`EQ_FUEL_INJECTION`) and its fuel is below 35 tenths of a
+   *   light year (`fuel`), else 0.
+   *
+   * 0 for the player, the main station, the buoys, the planet, the sun and
+   * any other id (no AI reads the player's or a station's assessment).
+   */
+  damageAssessment(id: EntityId): number;
+  /**
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system
    * facts (0 without them), the use its `Entity.cargo`, the space available
-   * the capacity less the use, never below 0. All zero for any other id.
+   * the capacity less the use, never below 0. The player's hold comes from
+   * the step fact `NpcStepFacts.playerHold` (plan 23.1-07), as Oolite reads it
+   * (`OOJSShip.m:836-846`): the capacity is `maxAvailableCargoSpace`, the
+   * space available the capacity less the held pods, never below 0, and the
+   * use the capacity less the space available (so never above the capacity);
+   * all zero without the fact. A pirate's victim scan reads the player's
+   * capacity (`oolite-priorityai.js:2302`). All zero for any other id.
    */
   cargoSpace(id: EntityId): CargoSpaceView;
   /**
@@ -446,8 +475,11 @@ export interface WorldView {
    * The live members of the group `groupId` (Oolite's `ship.group.ships`), in
    * the group record's order: ascending id, which is the order they joined
    * (the founding leader first, then its escorts as they were spawned), as
-   * Oolite's `OOShipGroup` enumerates them. Empty for an id no group record
-   * has.
+   * Oolite's `OOShipGroup` enumerates them until a member leaves: Oolite then
+   * moves its last member into the gap (`OOShipGroup.m:268-290`), which this
+   * order does not follow yet (todo
+   * `2026-12-05-group-member-order-after-removal.md`, plan 23.1-07's audit).
+   * Empty for an id no group record has.
    */
   groupMembers(groupId: EntityId): readonly EntityId[];
   /**

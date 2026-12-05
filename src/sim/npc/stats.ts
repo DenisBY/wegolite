@@ -301,6 +301,17 @@ export function aiShipKindsFrom(
 }
 
 /**
+ * The player's hold in pods (plan 23.1-07): `capacity` is Oolite's
+ * `maxAvailableCargoSpace` (`ShipEntity.m:7198-7201`) and `held` the pods on
+ * board (`cargoQuantityOnBoard`), which may pass the capacity in a corrupt
+ * hold. `npcStepFactsFor` in `../sim.ts` builds them each stepped tick.
+ */
+export interface PlayerHoldFacts {
+  readonly capacity: number;
+  readonly held: number;
+}
+
+/**
  * The player's hull facts of Oolite's `ShipThreatAssessment`
  * (`OOJSShip.m:3797-3916`, `../world/threat.ts`; plan 23-38), which live in the
  * player's flight config, fit and equipment, outside the world.
@@ -393,6 +404,16 @@ export interface NpcStepFacts {
    * (read as 0) without a combat state or when that facing holds no laser.
    */
   readonly playerWeaponRange?: number;
+  /**
+   * The player's hold as `cargoSpaceCapacity` and `cargoSpaceUsed` read it
+   * (`OOJSShip.m:836-846`), from the step's internal-damage facts
+   * (`CombatOptions.internalDamage`: `capacityPods` is
+   * `maxAvailableCargoSpace`, one pod per held pod), which
+   * `WorldView.cargoSpace(PLAYER_ID)` reports and a pirate's victim scan reads
+   * (`oolite-priorityai.js:2302`, plan 23.1-07). Absent (read as an empty
+   * hold of capacity 0) when the step carries no such facts.
+   */
+  readonly playerHold?: PlayerHoldFacts;
   /**
    * Oolite's `isFleeing` for the player, `fleeingStatus >= PLAYER_FLEEING_CARGO`
    * (`OOJSShip.m:982-986`, 3904-3906), from `PlayerCombatState.fleeing` after
