@@ -10,8 +10,8 @@
  * `isUsingAfterburner` and `closeQuickly` are Oolite's (fly-to 4613-4617 and
  * 4646-4652, six 4463-4467 and 4484-4491, fly-from's burst 4752), through
  * `canBurn` and `maxAvailableSpeed` (`../flight.ts`). Fly-to's `closeQuickly`
- * also needs `[target weaponRange] > weaponRange` (4647), the target-weapon-range
- * scope cut of `targetOutrangesSelf` (`attack.ts`): it reads false.
+ * also needs `[target weaponRange] > weaponRange` (4647), read through
+ * `targetOutrangesSelf` (`attack.ts`, plan 23.1-05).
  *
  * Scope cuts, each ported as the branch Oolite takes when the feature is absent
  * (recorded for plan 14-19):
@@ -113,12 +113,12 @@ import {
   trackDestination,
   trackPrimaryTarget,
 } from "../track.js";
-import { aimToleranceOf, targetTargetsSelf, weaponRangeOf } from "./attack.js";
-
-/** The fly-to site's scope cut (4647), wired to `targetOutrangesSelf` in plan 23.1-05 task 2. */
-function flyToTargetOutrangesSelf(): boolean {
-  return false;
-}
+import {
+  aimToleranceOf,
+  targetOutrangesSelf,
+  targetTargetsSelf,
+  weaponRangeOf,
+} from "./attack.js";
 
 const LOCAL_UP: Vec3 = vec(0, 1, 0);
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
@@ -167,7 +167,9 @@ export function behaviourAttackFlyToTarget(
   const available = maxAvailableSpeed(entity, stats); // 4614-4617
   const isUsingAfterburner = burnable && entity.speed > maxSpeed;
   const closeQuickly =
-    burnable && flyToTargetOutrangesSelf() && range > weaponRange;
+    burnable &&
+    targetOutrangesSelf(ctx.view, stats, nav.targetId) &&
+    range > weaponRange; // 4647
   const widen = isUsingAfterburner
     ? INJECTOR_RANGE_WIDENING * INJECTOR_SPEED_FACTOR
     : 1;
