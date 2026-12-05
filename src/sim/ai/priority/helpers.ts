@@ -266,7 +266,7 @@ export function stationAllegiance(
 }
 
 /** `ship.isPirate` (`ShipEntity.m:6348-6351`): the primary role is in `oolite-pirate`. */
-function isPirate(ctx: AiContext, id: EntityId): boolean {
+export function isPirate(ctx: AiContext, id: EntityId): boolean {
   return ctx.view.shipInRoleCategory(id, "oolite-pirate");
 }
 
@@ -337,6 +337,28 @@ export function shipInRoleCategory(
     return ctx.view.roleInCategory(controllerPlayerRole(ctx) ?? "", category);
   }
   return ctx.view.shipInRoleCategory(ship, category);
+}
+
+/**
+ * `s.primaryRole && this.shipInRoleCategory(s, category)`, the scan predicate
+ * of `conditionScannerContainsTraderEnemy` (`:2423`), its smuggler twin
+ * (`:2431`) and `conditionScannerContainsHunters` (`:2226`): a ship with a
+ * primary role (the player's is "player"; a station's and a buoy's are their
+ * shipdata roles) in `category`.
+ */
+export function primaryRoleIn(
+  ctx: AiContext,
+  ship: EntityId,
+  category: string,
+): boolean {
+  const kind = ctx.view.body(ship)?.kind;
+  const hasRole =
+    kind !== undefined &&
+    (kind === "player" ||
+      kind === "station" ||
+      kind === "buoy" ||
+      (ctx.view.ship(ship)?.role ?? "") !== "");
+  return hasRole && shipInRoleCategory(ctx, ship, category);
 }
 
 /**
