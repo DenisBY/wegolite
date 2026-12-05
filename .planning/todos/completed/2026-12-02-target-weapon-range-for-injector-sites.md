@@ -40,3 +40,11 @@ play (CBT-19): from then on a sniper or fly-to ship with injectors meets outrang
 Add the member to the view (NPC: the forward weapon's range from the compiled record or `weaponTypes.forward`;
 player: the current weapon's range), make `targetOutrangesSelf(view, targetId, weaponRange)` compare it, move the
 cut cases of `injector.test.ts` into the ordinary replay, retire the tripwire and amend the FIDELITY row.
+
+## Closed
+
+Closed by plan 23.1-05 (Phase 23.1, 2026-12-05). `WorldView.targetWeaponRange` reports an NPC's forward weapon range
+(the populator's override, else the compiled weapon) and the player's laser on the current view
+(`NpcStepFacts.playerWeaponRange`, `PlayerEntity.m:5426-5433`); `targetOutrangesSelf(view, stats, target)` compares it
+at the sniper (`ShipEntity.m:4419`) and fly-to (4647) sites. Every case of `sites.json` replays against the C's speed,
+the tripwire is retired, and FIDELITY E-255 and E-257 read faithful.

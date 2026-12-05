@@ -37,6 +37,7 @@ import {
 } from "../ai/priority/state.js";
 import type { AiComponent } from "../ai/types.js";
 import { isBehaviourHostile } from "../combat/alert.js";
+import { LASER_STATS } from "../combat/constants.js";
 import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
 import type { PlayerStanding } from "../combat/state.js";
@@ -522,6 +523,23 @@ export function createWorldView(
       port: of("port"),
       starboard: of("starboard"),
     };
+  }
+
+  /**
+   * The range of an entity's forward weapon (see
+   * `WorldView.targetWeaponRange`): the populator override when set, else the
+   * kind's compiled forward weapon from the flight facts. An override outside
+   * the mount vocabulary holds nothing, as `resolveNpcWeapon` reads it.
+   */
+  function forwardWeaponRange(entity: Entity): number {
+    const override = entity.weaponTypes.fore;
+    const mount: MountKey =
+      override === null
+        ? statsFor(facts?.flight, entity.specKey).forwardWeapon
+        : isMountKey(override)
+          ? override
+          : NO_LASER;
+    return mount === NO_LASER ? 0 : LASER_STATS[mount].range;
   }
 
   /**
@@ -1046,6 +1064,15 @@ export function createWorldView(
       // The main station, the buoys and every other id: 0 (see
       // `WorldView.threatAssessment`).
       return 0;
+    },
+    targetWeaponRange(id: EntityId): number {
+      if (id === PLAYER_ID) return facts?.playerWeaponRange ?? 0;
+      const entity = world.store.get(id);
+      // The main station, the buoys, the planet, the sun, a dead ship and
+      // every other id hold no weapon here (see `WorldView.targetWeaponRange`).
+      return entity === undefined || entity.dead
+        ? 0
+        : forwardWeaponRange(entity);
     },
     isFleeing(id: EntityId): boolean {
       // The player's branch (`fleeingStatus >= PLAYER_FLEEING_CARGO`) answers

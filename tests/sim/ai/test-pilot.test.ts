@@ -290,6 +290,7 @@ function fakeView(spec: FakeSpec): WorldView {
     alertCondition: () => 0,
     playerScore: () => 0,
     threatAssessment: () => 0,
+    targetWeaponRange: () => 0,
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,

@@ -11,8 +11,8 @@
  * (3893-3898) and holds it to `maxFlightSpeed` against a target slower than a
  * third of it (3902-3907); its dogfighter slowdown applies only to a ship that
  * cannot burn (3917). The sniper closes at the injector speed on a target that
- * outranges it (4418-4422); that term is the target-weapon-range scope cut of
- * `targetOutrangesSelf` (`attack.ts`), so the sniper never burns yet.
+ * outranges it (4418-4422), the target's weapon range read through
+ * `targetOutrangesSelf` (`attack.ts`, plan 23.1-05).
  *
  * Scope cuts, as in `attack-close.ts`: no missile or cloak call. The sniper's `fireMainWeapon:` (4454) is the optional
  * `ctx.fire` request of a pilot that opted in (Phase 17, D-05). The weapon
@@ -113,7 +113,9 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
       // 4418-4423: outside our maximum weapon range but inside the target's,
       // close to fight ASAP
       nav.desiredSpeed =
-        canBurn(entity) && targetOutrangesSelf() && range > weaponRange
+        canBurn(entity) &&
+        targetOutrangesSelf(ctx.view, ctx.stats, nav.targetId) &&
+        range > weaponRange
           ? maxAvailableSpeed(entity, ctx.stats)
           : maxSpeed;
     } else {

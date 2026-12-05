@@ -516,6 +516,7 @@ function viewOf(c: Case): WorldView {
       const t = byId(id)?.threat ?? 0;
       return full ? t : t / 2;
     },
+    targetWeaponRange: () => 0,
     isFleeing: (id) => byId(id)?.fleeing ?? false,
     defenseTargets: (id) => live(byId(id)?.defense ?? []),
     maxEscorts: (id) => (byId(id)?.bounty ?? 0) % 4,

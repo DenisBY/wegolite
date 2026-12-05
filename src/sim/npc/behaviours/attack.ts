@@ -16,7 +16,8 @@
  * takes the branch it always took. Every sub-behaviour skips the missile and
  * cloak calls; the sub-behaviours that ask for injector speed read
  * `maxAvailableSpeed` and `canBurn` (CBT-20, plan 23-09, `../flight.ts`), and
- * the target's weapon range is the scope cut of `targetOutrangesSelf` below.
+ * compare the target's weapon range through `targetOutrangesSelf` below (plan
+ * 23.1-05).
  * `fireMainWeapon:` is the optional `ctx.fire` request of a pilot that opted in
  * (Phase 17, D-05).
  *
@@ -106,19 +107,20 @@ export function weaponRangeOf(stats: NpcFlightStats): number {
 }
 
 /**
- * Oolite's `[target weaponRange] > weaponRange`: the target outranges the
- * ship, so a sniper (`ShipEntity.m:4419`) or a fly-to ship (4647) that can burn
- * closes at its injector speed. Scope cut (plan 23-09): the world view carries
- * no weapon range for another body (an NPC's forward weapon, or the player's
- * current weapon, `PlayerEntity.m:5425-5432`), so the term is always false and
- * both behaviours fly as against a target with their own weapon range. Recorded
- * in FIDELITY.md and in the pending todo
- * `2026-12-02-target-weapon-range-for-injector-sites.md`;
- * `tests/guards/target-weapon-range-tripwire.test.ts` fails once the view gains
- * a weapon range while this still answers false.
+ * Oolite's `[target weaponRange] > weaponRange` (plan 23.1-05): the target
+ * outranges the ship, so a sniper (`ShipEntity.m:4419`) or a fly-to ship
+ * (4647) that can burn closes at its injector speed. The target's range is
+ * `WorldView.targetWeaponRange` (an NPC's forward weapon, the player's laser on
+ * the current view, `PlayerEntity.m:5426-5433`); the ship's own is
+ * `weaponRangeOf(stats)`, the `weaponRange` both sites compare the range with.
+ * Both are whole metres, so the float `weaponRange` of the C compares alike.
  */
-export function targetOutrangesSelf(): boolean {
-  return false;
+export function targetOutrangesSelf(
+  view: WorldView,
+  stats: NpcFlightStats,
+  target: EntityId,
+): boolean {
+  return view.targetWeaponRange(target) > weaponRangeOf(stats);
 }
 
 /** `aim_tolerance = 240 - 18 * accuracy` (`setAccuracy:`, `ShipEntity.m:1138`). */

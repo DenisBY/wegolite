@@ -395,6 +395,27 @@ export interface WorldView {
    */
   threatAssessment(id: EntityId, full: boolean): number;
   /**
+   * Oolite's `[target weaponRange]` in metres, as the sniper
+   * (`ShipEntity.m:4419`) and the fly-to ship (4647) read it to decide whether
+   * the target outranges them (plan 23.1-05).
+   *
+   * For a live dynamic entity, the range of its loaded weapon
+   * (`setWeaponDataFromType:`, `ShipEntity.m:6460-6464`). Until plan 23.1-12
+   * adds the aft load that is always its forward weapon: the populator's
+   * override (`Entity.weaponTypes.fore`) when set, else its kind's compiled
+   * forward weapon from the flight facts (`statsFor`). An override outside the
+   * mount vocabulary holds nothing, as the fire path reads it.
+   *
+   * For the player, the range of the laser on the current view's facing
+   * (`currentWeaponStats`, `PlayerEntity.m:5426-5433`), carried as
+   * `NpcStepFacts.playerWeaponRange`; 0 without the fact.
+   *
+   * 0 for a body without a weapon (`EQ_WEAPON_NONE`, `getWeaponRangeFromType`
+   * of nil): the main station, a buoy, the planet, the sun, and any unknown or
+   * dead id.
+   */
+  targetWeaponRange(id: EntityId): number;
+  /**
    * Oolite's `ship.isFleeing` (`OOJSShip.m:982-986`): for a live dynamic
    * entity, true when its behaviour is `FLEE_TARGET` or `FLEE_EVASIVE_ACTION`.
    * False for the player in Phase 23, a recorded divergence: Oolite reads the

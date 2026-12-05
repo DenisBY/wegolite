@@ -28,9 +28,9 @@ import {
 } from "./combat/alert.js";
 import type { FlightAlertCondition } from "./combat/alert.js";
 import { stationContactByOctree } from "./combat/collide.js";
-import { COBRA_MAX_ENERGY } from "./combat/constants.js";
+import { COBRA_MAX_ENERGY, LASER_STATS } from "./combat/constants.js";
 import { NO_LASER } from "./combat/mounts.js";
-import type { LaserMounts } from "./combat/mounts.js";
+import type { LaserMounts, MountKey } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import {
@@ -273,6 +273,12 @@ function playerAlertCondition(
  *   absent) and the owned `EQ_ECM` and `EQ_FUEL_INJECTION`
  *   (`options.equipment`). Built only with both a combat state and `config`
  *   (`stepSim` passes both); the view's player then answers 0 without it.
+ * - `playerWeaponRange` (plan 23.1-05): the range of the laser on the
+ *   player's current view facing (`combat.view`, from `options.combat.mounts`),
+ *   Oolite's `currentWeaponStats` (`PlayerEntity.m:5426-5433`), which
+ *   `WorldView.targetWeaponRange(PLAYER_ID)` reads at the injector sites
+ *   (`ShipEntity.m:4419`, 4647). Omitted without a combat state or when that
+ *   facing holds no laser (the view reads 0).
  * - `dock`, `hulls`, `debris` (plans 23-17 and 23-18): the main station's port
  *   (`StepOptions.dock`), the NPC hull boxes and the whole debris content
  *   (`options.combat.debris`), whose pod, plate and wreck masses the launch
@@ -289,6 +295,10 @@ export function npcStepFactsFor(
   const system = options?.aiSystem;
   const identTarget = combat?.identTarget ?? NO_ENTITY;
   const score = combat?.standing.kills ?? 0;
+  const weaponRange =
+    combat === undefined
+      ? 0
+      : mountRange((options?.combat?.mounts ?? NO_MOUNTS)[combat.view]);
   const dock = options?.dock;
   const debris = options?.combat?.debris;
   const hulls = debris?.hulls;
@@ -304,6 +314,7 @@ export function npcStepFactsFor(
     ...(combat === undefined || config === undefined
       ? {}
       : { playerThreat: playerThreatFacts(options, config) }),
+    ...(weaponRange === 0 ? {} : { playerWeaponRange: weaponRange }),
     ...(dock === undefined ? {} : { dock }),
     ...(hulls === undefined ? {} : { hulls }),
     ...(debris === undefined ? {} : { debris }),
@@ -317,6 +328,11 @@ const NO_MOUNTS: LaserMounts = Object.freeze({
   port: NO_LASER,
   starboard: NO_LASER,
 });
+
+/** A mount's laser range in metres, 0 for an empty mount (`getWeaponRangeFromType(nil)`). */
+function mountRange(mount: MountKey): number {
+  return mount === NO_LASER ? 0 : LASER_STATS[mount].range;
+}
 
 /** The player's hull facts of the threat assessment (see `npcStepFactsFor`). */
 function playerThreatFacts(
