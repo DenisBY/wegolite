@@ -1098,6 +1098,106 @@ const EDGE_SPECS: readonly EdgeSpec[] = [
   },
 ];
 
+/**
+ * The facing-gate cases (plan 23.1-10): the opportunist trader's
+ * `_setWeapons(t[0], 2.5)` (`oolite-populator.js:1429`) with the offender and
+ * opportunist tests forced true and the `_setWeapons` draw moving, on ship 0
+ * of `oolite-freighters` at Lave. The script sets `ship.aftWeapon`, whose
+ * setter writes the facing only when the hull's `weapon_facings` has the aft
+ * bit (`OOJSShip.m:1755-1778`, `ShipEntity.m:3137-3166`): one case runs on the
+ * first seed whose ship 0 lacks the bit (the aft write is refused at every
+ * draw), the other on the first whose ship 0 has it (the aft beam laser at a
+ * draw below 0.5).
+ */
+interface FacingGateSpec {
+  readonly id: string;
+  readonly aftBit: boolean;
+  readonly boundary: string;
+}
+
+const FACING_GATE_SPECS: readonly FacingGateSpec[] = [
+  {
+    id: "set-weapons-aft-refused",
+    aftBit: false,
+    boundary:
+      "_setWeapons(t[0], 2.5) on a hull whose weapon_facings lacks the aft bit: setWeaponMount:toWeapon: refuses the aft write, so the aft mount stays the hull's own at every draw (choice 3 below 0.5, choice 2 from 0.5)",
+  },
+  {
+    id: "set-weapons-aft-written",
+    aftBit: true,
+    boundary:
+      "_setWeapons(t[0], 2.5) on a hull whose weapon_facings has the aft bit: the aft beam laser of choice 3 below 0.5, EQ_WEAPON_NONE of choice 2 from 0.5",
+  },
+];
+
+const FACING_GATE_SLOTS: readonly EdgeSlotSpec[] = [
+  { label: "offender test (forced true)", line: 1418, occurrence: 0 },
+  { label: "opportunist test (forced true)", line: 1423, occurrence: 0 },
+  { label: "_setWeapons draw of ship 0", line: 2242, occurrence: 0 },
+];
+
+/** The seeds the facing-gate cases search, in order. */
+const FACING_GATE_SEEDS: readonly number[] = Array.from(
+  { length: 64 },
+  (_unused, at) => at + 1,
+);
+
+const WEAPON_FACING_AFT = 2;
+
+function recordFacingGate(oolitesrc: string, gate: FacingGateSpec): EdgeCase {
+  const spec: EdgeSpec = {
+    id: gate.id,
+    site: `${POPULATOR_FILE}:1429`,
+    boundary: gate.boundary,
+    observes:
+      "catalogue key, forward and aft weapon of the first ship of oolite-freighters group 0, g0-s7",
+    system: "g0-s7",
+    entry: "oolite-freighters",
+    seeds: FACING_GATE_SEEDS,
+    slots: FACING_GATE_SLOTS,
+    pinned: [0, 0],
+    moving: 2,
+    observe: (run) => {
+      const ship = shipOne(run);
+      return `${ship.key}/${ship.forwardWeapon}/${ship.aftWeapon}`;
+    },
+  };
+  const values = (draw: number): number[] => [0, 0, draw];
+  for (const seed of spec.seeds) {
+    const ship = shipOne(runCrafted(oolitesrc, spec, seed, values(0)));
+    const record = npcCatalogue().find(
+      (candidate) => candidate.key === ship.key,
+    );
+    if (
+      record === undefined ||
+      ship.cargoKind !== "pirate" ||
+      !(record.autoWeapons > 0) ||
+      ((record.weaponFacings & WEAPON_FACING_AFT) !== 0) !== gate.aftBit
+    ) {
+      // Not the opportunist path, or not the facing this case needs.
+      continue;
+    }
+    const draws = [0, nextDown(0.5), 0.5, BELOW_ONE];
+    return {
+      id: spec.id,
+      site: spec.site,
+      boundary: spec.boundary,
+      observes: spec.observes,
+      system: spec.system,
+      seed,
+      entry: spec.entry,
+      inputs: { key: record.key, weaponFacings: record.weaponFacings },
+      fixedDraw: FIXED_DRAW,
+      slots: spec.slots.map((slot) => ({ ...slot })),
+      probes: draws.map((draw) => ({
+        draws: values(draw),
+        result: spec.observe(runCrafted(oolitesrc, spec, seed, values(draw))),
+      })),
+    };
+  }
+  throw new Error(`edge case ${gate.id}: no seed has a ship 0 of that facing`);
+}
+
 /** `[r1, r2]` pairs probed for the pack class boundary `floor(k + 0.5 + r1 - r2)`. */
 const PACK_PROBES: readonly (readonly [number, number])[] = [
   [0.75, 0.25],
@@ -1135,7 +1235,8 @@ function techLevelTwelveSystem(): string {
  * `count - floor(count)`, the offender test at 0.05, the opportunist test at
  * 0.5, `9 + r * 6 < TL` at its threshold, the pack class
  * `floor(k + 0.5 + r1 - r2)` at +-0.5, `_setWeapons`' `level - floor(level) > r`
- * at equality, and the draws 0 and the largest double below 1 in every case.
+ * at equality, and the draws 0 and the largest double below 1 in every case;
+ * then the two facing-gate cases of `_setWeapons`' aft write (plan 23.1-10).
  */
 export function recordEdgeDraws(oolitesrc: string): EdgeDraws {
   const cases: EdgeCase[] = [];
@@ -1227,6 +1328,9 @@ export function recordEdgeDraws(oolitesrc: string): EdgeDraws {
       result: packSpec.observe(runCrafted(oolitesrc, packSpec, 1, [r1, r2])),
     })),
   });
+  for (const gate of FACING_GATE_SPECS) {
+    cases.push(recordFacingGate(oolitesrc, gate));
+  }
 
   return EdgeDrawsSchema.parse({
     header: widenedHeader(),

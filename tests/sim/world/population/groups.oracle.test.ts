@@ -1155,6 +1155,7 @@ describe("planSystemGroups totality (fast-check)", () => {
     ),
     forwardWeapon: word,
     aftWeapon: word,
+    weaponFacings: number,
     fuel: number,
     bounty: number,
   });

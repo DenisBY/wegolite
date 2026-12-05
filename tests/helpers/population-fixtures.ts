@@ -265,6 +265,7 @@ interface CommittedNpcRecord {
   readonly escortRoles: PopulationRecord["escortRoles"];
   readonly forwardWeapon: string;
   readonly aftWeapon: string;
+  readonly weaponFacings: number;
   readonly fuel: number;
   readonly bounty: number;
 }
@@ -296,6 +297,7 @@ export function committedPopulationRecords(): readonly PopulationRecord[] {
     escortRoles: record.escortRoles,
     forwardWeapon: record.forwardWeapon,
     aftWeapon: record.aftWeapon,
+    weaponFacings: record.weaponFacings,
     fuel: record.fuel,
     bounty: record.bounty,
   }));

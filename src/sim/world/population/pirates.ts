@@ -176,6 +176,7 @@ export function buildIndependentPirate(
     const autoWeapons = autoWeaponsOf(ship.record);
     setWeapons(
       ship.weaponTypes,
+      ship.record.weaponFacings,
       ship.record.hyperspaceMotor === true
         ? INDEPENDENT_WEAPONS_MOTOR
         : INDEPENDENT_WEAPONS_NO_MOTOR,
@@ -253,8 +254,12 @@ function addPirateAssistant(
     asst.bounty = boundedBounty(
       50 + government + Math.floor(draws.next("body") * 36),
     );
-    setWeapons(asst.weaponTypes, INTERCEPTOR_WEAPONS, autoWeapons, () =>
-      draws.next("weapons"),
+    setWeapons(
+      asst.weaponTypes,
+      asst.record.weaponFacings,
+      INTERCEPTOR_WEAPONS,
+      autoWeapons,
+      () => draws.next("weapons"),
     );
     if (autoWeapons) {
       asst.injector = true; // interceptors always have injectors
@@ -267,8 +272,12 @@ function addPirateAssistant(
     );
     const level = assistantWeaponLevel(role);
     if (level !== undefined) {
-      setWeapons(asst.weaponTypes, level, autoWeapons, () =>
-        draws.next("weapons"),
+      setWeapons(
+        asst.weaponTypes,
+        asst.record.weaponFacings,
+        level,
+        autoWeapons,
+        () => draws.next("weapons"),
       );
     }
   }
@@ -377,8 +386,12 @@ export function buildPiratePack(
 
   // `awardEquipment` of the shield booster and the ECM is cut.
   const autoWeapons = autoWeaponsOf(lead.record);
-  setWeapons(lead.weaponTypes, LEADER_WEAPONS, autoWeapons, () =>
-    draws.next("weapons"),
+  setWeapons(
+    lead.weaponTypes,
+    lead.record.weaponFacings,
+    LEADER_WEAPONS,
+    autoWeapons,
+    () => draws.next("weapons"),
   ); // usually give aft laser
   lead.accuracy = setSkill(
     lead.accuracy,

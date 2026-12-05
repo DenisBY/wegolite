@@ -79,10 +79,15 @@ function mounts(): WeaponMounts {
   return { fore: null, aft: null };
 }
 
+/** Oolite's `weapon_facings` masks: every facing, forward and aft, forward only. */
+const ALL_FACINGS = 15;
+const FORE_AND_AFT = 3;
+const FORE_ONLY = 1;
+
 describe("setWeapons (_setWeapons, oolite-populator.js:2217-2273)", () => {
   it("keeps choice 2 at level 2.5 when the draw equals the fraction (strict >)", () => {
     const ship = mounts();
-    expect(setWeapons(ship, 2.5, true, () => 0.5)).toBe(true);
+    expect(setWeapons(ship, ALL_FACINGS, 2.5, true, () => 0.5)).toBe(true);
     expect(ship).toEqual({
       fore: "EQ_WEAPON_BEAM_LASER",
       aft: "EQ_WEAPON_NONE",
@@ -91,7 +96,7 @@ describe("setWeapons (_setWeapons, oolite-populator.js:2217-2273)", () => {
 
   it("rounds level 2.5 up to choice 3 for a draw below the fraction", () => {
     const ship = mounts();
-    setWeapons(ship, 2.5, true, () => 0.49);
+    setWeapons(ship, ALL_FACINGS, 2.5, true, () => 0.49);
     expect(ship).toEqual({
       fore: "EQ_WEAPON_BEAM_LASER",
       aft: "EQ_WEAPON_BEAM_LASER",
@@ -101,7 +106,7 @@ describe("setWeapons (_setWeapons, oolite-populator.js:2217-2273)", () => {
   it("takes one draw even for an integer level", () => {
     const source = draws(0.99);
     const ship = mounts();
-    setWeapons(ship, 3, true, source.next);
+    setWeapons(ship, ALL_FACINGS, 3, true, source.next);
     expect(source.taken()).toBe(1);
     expect(ship.fore).toBe("EQ_WEAPON_BEAM_LASER");
   });
@@ -109,7 +114,7 @@ describe("setWeapons (_setWeapons, oolite-populator.js:2217-2273)", () => {
   it("writes the table of levels 1 to 5", () => {
     const at = (level: number): WeaponMounts => {
       const ship = mounts();
-      setWeapons(ship, level, true, () => 0);
+      setWeapons(ship, ALL_FACINGS, level, true, () => 0);
       return ship;
     };
     expect(at(1)).toEqual({
@@ -137,8 +142,196 @@ describe("setWeapons (_setWeapons, oolite-populator.js:2217-2273)", () => {
 
   it("takes no draw and changes nothing without auto_weapons", () => {
     const ship: WeaponMounts = { fore: "EQ_WEAPON_BEAM_LASER", aft: null };
-    expect(setWeapons(ship, 2.5, false, NO_DRAW)).toBe(false);
+    expect(setWeapons(ship, ALL_FACINGS, 2.5, false, NO_DRAW)).toBe(false);
     expect(ship).toEqual({ fore: "EQ_WEAPON_BEAM_LASER", aft: null });
+  });
+});
+
+describe("setWeapons through the facing gate (setWeaponMount:toWeapon:, ShipEntity.m:3137-3166)", () => {
+  /** The forward and aft mounts the script asks for at levels 3 to 5. */
+  const HIGH_LEVELS: readonly (readonly [number, string, string])[] = [
+    [3, "EQ_WEAPON_BEAM_LASER", "EQ_WEAPON_BEAM_LASER"],
+    [4, "EQ_WEAPON_MILITARY_LASER", "EQ_WEAPON_BEAM_LASER"],
+    [5, "EQ_WEAPON_MILITARY_LASER", "EQ_WEAPON_MILITARY_LASER"],
+  ];
+
+  it("keeps a forward-only hull's aft mount at levels 3, 4 and 5, with the one draw", () => {
+    for (const [level, fore] of HIGH_LEVELS) {
+      const ship = mounts();
+      const source = draws(0.99);
+      expect(setWeapons(ship, FORE_ONLY, level, true, source.next)).toBe(true);
+      expect(ship, `level ${String(level)}`).toEqual({ fore, aft: null });
+      expect(source.taken()).toBe(1);
+    }
+  });
+
+  it("gives the aft laser to a hull with the aft bit (masks 3 and 15) at levels 3, 4 and 5", () => {
+    for (const mask of [FORE_AND_AFT, ALL_FACINGS]) {
+      for (const [level, fore, aft] of HIGH_LEVELS) {
+        const ship = mounts();
+        const source = draws(0.99);
+        setWeapons(ship, mask, level, true, source.next);
+        expect(ship, `mask ${String(mask)}, level ${String(level)}`).toEqual({
+          fore,
+          aft,
+        });
+        expect(source.taken()).toBe(1);
+      }
+    }
+  });
+
+  it("keeps the forward mount of a hull without the forward bit, and still takes the draw", () => {
+    const ship: WeaponMounts = { fore: null, aft: null };
+    const source = draws(0.99);
+    expect(setWeapons(ship, 2, 4, true, source.next)).toBe(true);
+    expect(ship).toEqual({ fore: null, aft: "EQ_WEAPON_BEAM_LASER" });
+    expect(source.taken()).toBe(1);
+  });
+
+  it("writes a facing exactly when its bit is set, with one draw for every mask", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 15 }),
+        fc.double({ min: 0, max: 6, noNaN: true }),
+        fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }),
+        (mask, level, value) => {
+          const open = mounts();
+          const gated = mounts();
+          const openDraws = draws(value);
+          const gatedDraws = draws(value);
+          setWeapons(open, ALL_FACINGS, level, true, openDraws.next);
+          setWeapons(gated, mask, level, true, gatedDraws.next);
+          expect(gatedDraws.taken()).toBe(1);
+          expect(gatedDraws.taken()).toBe(openDraws.taken());
+          expect(gated.fore).toBe((mask & 1) !== 0 ? open.fore : null);
+          expect(gated.aft).toBe((mask & 2) !== 0 ? open.aft : null);
+        },
+      ),
+    );
+  });
+});
+
+describe("the facing gate at the recorded opportunist trader (edge-draws.json)", () => {
+  const gateCase = (
+    id: string,
+  ): ReturnType<typeof loadEdgeDraws>["cases"][number] => {
+    const found = loadEdgeDraws().cases.find(
+      (candidate) => candidate.id === id,
+    );
+    if (found === undefined) {
+      throw new Error(`no edge case ${id}`);
+    }
+    return found;
+  };
+  const hullOf = (key: unknown): PopulationRecord => {
+    const found = RECORDS.find((candidate) => candidate.key === key);
+    if (found === undefined) {
+      throw new Error(`no catalogue record ${String(key)}`);
+    }
+    return found;
+  };
+
+  it("records a hull without the aft bit, refused at a draw of 0, and one with it, armed", () => {
+    const refused = gateCase("set-weapons-aft-refused");
+    const written = gateCase("set-weapons-aft-written");
+    const refusedHull = hullOf(refused.inputs.key);
+    const writtenHull = hullOf(written.inputs.key);
+    expect(refusedHull.weaponFacings & 2).toBe(0);
+    expect(refused.inputs.weaponFacings).toBe(refusedHull.weaponFacings);
+    expect(writtenHull.weaponFacings & 2).toBe(2);
+    expect(written.inputs.weaponFacings).toBe(writtenHull.weaponFacings);
+    // `_setWeapons(t[0], 2.5)` at a draw of 0 is choice 3: beam laser fore
+    // and aft, the aft write refused on the hull without the aft bit.
+    const atZero = (c: typeof refused): unknown =>
+      c.probes.find((probe) => probe.draws[2] === 0)?.result;
+    expect(atZero(refused)).toBe(
+      `${refusedHull.key}/EQ_WEAPON_BEAM_LASER/${refusedHull.aftWeapon}`,
+    );
+    expect(refusedHull.aftWeapon).toBe("EQ_WEAPON_NONE");
+    expect(atZero(written)).toBe(
+      `${writtenHull.key}/EQ_WEAPON_BEAM_LASER/EQ_WEAPON_BEAM_LASER`,
+    );
+  });
+
+  it("gives Oolite's mounts at every recorded draw of both cases", () => {
+    for (const id of ["set-weapons-aft-refused", "set-weapons-aft-written"]) {
+      const c = gateCase(id);
+      const hull = hullOf(c.inputs.key);
+      expect(c.probes.length).toBeGreaterThanOrEqual(4);
+      for (const probe of c.probes) {
+        const ship = mounts();
+        setWeapons(
+          ship,
+          hull.weaponFacings,
+          2.5,
+          true,
+          () => probe.draws[2] ?? Number.NaN,
+        );
+        expect(
+          `${hull.key}/${ship.fore ?? hull.forwardWeapon}/${ship.aft ?? hull.aftWeapon}`,
+          `${id} at ${String(probe.draws[2])}`,
+        ).toBe(probe.result);
+      }
+    }
+  });
+});
+
+describe("the reach of the aft gate over the compiled hulls", () => {
+  it("arms the 17 auto_weapons hulls with the aft bit at level 3 and refuses the 8 without", () => {
+    const auto = RECORDS.filter((candidate) => candidate.autoWeapons > 0);
+    const armed = (record: PopulationRecord): boolean => {
+      const ship = mounts();
+      setWeapons(ship, record.weaponFacings, 3, true, () => 0.99);
+      return ship.aft === "EQ_WEAPON_BEAM_LASER";
+    };
+    const keys = (records: readonly PopulationRecord[]): string[] =>
+      records.map((candidate) => candidate.key).sort();
+    expect(keys(auto.filter(armed))).toEqual(
+      [
+        "anaconda",
+        "anaconda-pirate",
+        "asp",
+        "boa",
+        "boa-mk2",
+        "boa-mk2-pirate",
+        "boa-pirate",
+        "cobra3-alternate",
+        "cobra3-pirate",
+        "cobra3-trader",
+        "cobramk1",
+        "cobramk1-alt",
+        "ferdelance",
+        "moray",
+        "python",
+        "python-blackdog",
+        "python-trader",
+      ].sort(),
+    );
+    expect(keys(auto.filter((record) => !armed(record)))).toEqual(
+      [
+        "adder",
+        "gecko",
+        "krait",
+        "mamba",
+        "mamba-escort",
+        "morayMED",
+        "sidewinder",
+        "sidewinder-escort",
+      ].sort(),
+    );
+    // The hulls shipdata itself arms aft are all inside the armed set.
+    expect(
+      keys(RECORDS.filter((record) => record.aftWeapon !== "EQ_WEAPON_NONE")),
+    ).toEqual(
+      [
+        "anaconda",
+        "anaconda-pirate",
+        "boa",
+        "boa-mk2",
+        "boa-mk2-pirate",
+        "boa-pirate",
+      ].sort(),
+    );
   });
 });
 
@@ -253,7 +446,15 @@ describe("_setWeapons at the recorded boundary (edge-draws.json)", () => {
     expect(edge?.probes.length ?? 0).toBeGreaterThanOrEqual(4);
     for (const probe of edge?.probes ?? []) {
       const ship = mounts();
-      setWeapons(ship, 1.5, true, () => probe.draws[0] ?? Number.NaN);
+      // The case names no hull: with every facing open the gate writes both
+      // mounts, as the script asks (the gate has its own cases below).
+      setWeapons(
+        ship,
+        ALL_FACINGS,
+        1.5,
+        true,
+        () => probe.draws[0] ?? Number.NaN,
+      );
       expect(`${String(ship.fore)}/${String(ship.aft)}`).toBe(probe.result);
     }
   });
@@ -563,6 +764,7 @@ describe("buildGroup totality (fast-check)", () => {
     ),
     forwardWeapon: word,
     aftWeapon: word,
+    weaponFacings: number,
     fuel: number,
     bounty: number,
   });

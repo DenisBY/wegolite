@@ -248,7 +248,9 @@ export function setEscortWeapons(
     if (level === undefined) {
       continue;
     }
-    setWeapons(ship.weaponTypes, level, true, () => draws.next("weapons"));
+    setWeapons(ship.weaponTypes, ship.record.weaponFacings, level, true, () =>
+      draws.next("weapons"),
+    );
   }
 }
 
