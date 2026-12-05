@@ -113,12 +113,12 @@ import {
   trackDestination,
   trackPrimaryTarget,
 } from "../track.js";
-import {
-  aimToleranceOf,
-  targetOutrangesSelf,
-  targetTargetsSelf,
-  weaponRangeOf,
-} from "./attack.js";
+import { aimToleranceOf, targetTargetsSelf, weaponRangeOf } from "./attack.js";
+
+/** The fly-to site's scope cut (4647), wired to `targetOutrangesSelf` in plan 23.1-05 task 2. */
+function flyToTargetOutrangesSelf(): boolean {
+  return false;
+}
 
 const LOCAL_UP: Vec3 = vec(0, 1, 0);
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
@@ -166,7 +166,8 @@ export function behaviourAttackFlyToTarget(
   const burnable = canBurn(entity); // 4613
   const available = maxAvailableSpeed(entity, stats); // 4614-4617
   const isUsingAfterburner = burnable && entity.speed > maxSpeed;
-  const closeQuickly = burnable && targetOutrangesSelf() && range > weaponRange;
+  const closeQuickly =
+    burnable && flyToTargetOutrangesSelf() && range > weaponRange;
   const widen = isUsingAfterburner
     ? INJECTOR_RANGE_WIDENING * INJECTOR_SPEED_FACTOR
     : 1;

@@ -27,9 +27,15 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
-import { LASER_KEYS, NO_LASER } from "../../../src/sim/combat/mounts.js";
+import {
+  DEFAULT_LASER_MOUNTS,
+  LASER_KEYS,
+  NO_LASER,
+} from "../../../src/sim/combat/mounts.js";
+import type { Facing } from "../../../src/sim/combat/mounts.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
+import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/step.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
@@ -98,6 +104,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   alertCondition: true,
   playerScore: true,
   threatAssessment: true,
+  targetWeaponRange: true,
   isFleeing: true,
   defenseTargets: true,
   maxEscorts: true,
@@ -1749,6 +1756,152 @@ describe("WorldView.threatAssessment of the main station and the buoys (pinned d
       [0, 0],
       [0, 0],
     ]);
+  });
+});
+
+describe("WorldView.targetWeaponRange (Oolite's [target weaponRange], plan 23.1-05)", () => {
+  // Ranges from `weapon_info` in equipment.plist: pulse 12500, beam 15000,
+  // military 30000 metres; no weapon is `getWeaponRangeFromType(nil)`, 0.
+  const BEAM_ROW: NpcStepFacts = {
+    flight: [
+      {
+        specKey: "test-ship",
+        maxFlightSpeed: 300,
+        maxFlightRoll: 2,
+        maxFlightPitch: 1,
+        thrust: 15,
+        mass: 0,
+        forwardWeapon: "EQ_WEAPON_BEAM_LASER",
+      },
+    ],
+  };
+
+  it("should report an NPC's compiled forward weapon from the flight facts", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    const view = createWorldView(world, inFlight(), layout, 0, undefined, {
+      ...BEAM_ROW,
+    });
+
+    // Act
+    const range = view.targetWeaponRange(ship.id);
+
+    // Assert
+    expect(range).toBe(15000);
+  });
+
+  it("should report the populator's forward weapon over the compiled one", () => {
+    // Arrange
+    const world = createWorld(1);
+    const armed = spawnOk(world, {
+      weaponTypes: {
+        fore: "EQ_WEAPON_MILITARY_LASER",
+        aft: null,
+        port: null,
+        starboard: null,
+      },
+    });
+    const disarmed = spawnOk(world, {
+      weaponTypes: { fore: NO_LASER, aft: null, port: null, starboard: null },
+    });
+    const view = createWorldView(world, inFlight(), layout, 0, undefined, {
+      ...BEAM_ROW,
+    });
+
+    // Act + Assert
+    expect(view.targetWeaponRange(armed.id)).toBe(30000);
+    expect(view.targetWeaponRange(disarmed.id)).toBe(0);
+  });
+
+  it("should report 0 for an NPC whose kind has no flight row", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act + Assert
+    expect(view.targetWeaponRange(ship.id)).toBe(0);
+  });
+
+  it("should report the player's laser on the current view's facing (currentWeaponStats)", () => {
+    // Arrange
+    const world = createWorld(1);
+    const player = inFlight();
+    const combat = createPlayerCombatState();
+    const options = {
+      combat: {
+        mounts: {
+          fore: "EQ_WEAPON_PULSE_LASER",
+          aft: "EQ_WEAPON_MILITARY_LASER",
+          port: NO_LASER,
+          starboard: NO_LASER,
+        },
+      },
+    } as const;
+    const rangeIn = (view: Facing): number => {
+      combat.view = view;
+      const facts = npcStepFactsFor(options, combat);
+      return createWorldView(
+        world,
+        player,
+        layout,
+        0,
+        undefined,
+        facts,
+      ).targetWeaponRange(PLAYER_ID);
+    };
+
+    // Act + Assert
+    expect(rangeIn("fore")).toBe(12500);
+    expect(rangeIn("aft")).toBe(30000);
+    expect(rangeIn("port")).toBe(0);
+  });
+
+  it("should report 0 for the player without a combat state", () => {
+    // Arrange
+    const world = createWorld(1);
+    const facts = npcStepFactsFor(
+      { combat: { mounts: DEFAULT_LASER_MOUNTS } },
+      undefined,
+    );
+
+    // Act
+    const view = createWorldView(
+      world,
+      inFlight(),
+      layout,
+      0,
+      undefined,
+      facts,
+    );
+
+    // Assert
+    expect(view.targetWeaponRange(PLAYER_ID)).toBe(0);
+  });
+
+  it("should report 0 for the station, the buoys, the planet, the sun, a dead ship and an unknown id", () => {
+    // Arrange
+    const world = createWorld(1);
+    const dead = spawnOk(world);
+    killEntity(world, dead.id);
+    const view = createWorldView(world, inFlight(), layout, 0, undefined, {
+      ...BEAM_ROW,
+    });
+
+    // Act
+    const ranges = [
+      MAIN_STATION_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+      PLANET_ID,
+      SUN_ID,
+      dead.id,
+      9999,
+    ].map((id) => view.targetWeaponRange(id));
+
+    // Assert
+    expect(ranges).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

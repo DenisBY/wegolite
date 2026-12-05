@@ -229,6 +229,11 @@ export interface RunnerBody {
   readonly speed: number;
   readonly behaviour: BehaviourId;
   readonly targetId: EntityId;
+  /**
+   * The body's weapon range in metres as `targetWeaponRange` reports it
+   * (Oolite's `[target weaponRange]`); absent reads 0, no weapon recorded.
+   */
+  readonly weaponRange?: number;
 }
 
 function bodyView(body: RunnerBody): BodyView {
@@ -385,6 +390,9 @@ export function createSyntheticView(
     alertCondition: () => 0,
     playerScore: () => 0,
     threatAssessment: () => 0,
+    // The steered ship records no weapon range of its own here: it reads 0.
+    targetWeaponRange: (id) =>
+      bodies.find((candidate) => candidate.id === id)?.weaponRange ?? 0,
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,

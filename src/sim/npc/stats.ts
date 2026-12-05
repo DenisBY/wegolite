@@ -386,6 +386,13 @@ export interface NpcStepFacts {
    * config; the player then answers 0.
    */
   readonly playerThreat?: PlayerThreatFacts;
+  /**
+   * The range in metres of the player's laser on the current view's facing
+   * (`currentWeaponStats`, `PlayerEntity.m:5426-5433`), which
+   * `WorldView.targetWeaponRange(PLAYER_ID)` reports (plan 23.1-05). Absent
+   * (read as 0) without a combat state or when that facing holds no laser.
+   */
+  readonly playerWeaponRange?: number;
   /** The main station's port (plan 23-17); absent with no dock geometry. */
   readonly dock?: DockGeometry;
   /**

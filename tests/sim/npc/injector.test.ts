@@ -238,15 +238,27 @@ describe("the behaviour sites (plan 23-09) against the site fixtures", () => {
   );
 });
 
-describe("the target-weapon-range scope cut (ShipEntity.m:4419, 4647)", () => {
-  // The view carries no weapon range of the target, so `[target weaponRange]
-  // > weaponRange` is false in the port: a sniper or fly-to ship that could
-  // burn does not close quickly on a target that outranges it. The port flies
-  // as the C would against a target with its own weapon range.
+describe("the outranged sniper (ShipEntity.m:4419, plan 23.1-05)", () => {
+  it("should replay at least one case whose C speed depends on the target outranging the sniper", () => {
+    // The replay above runs these cases through `targetWeaponRange` and
+    // `targetOutrangesSelf`; this pins that the fixture still carries one.
+    expect(
+      sites.cases.some(
+        (entry) =>
+          entry.input.site === "sniper" && dependsOnOutranging(entry.input),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("the target-weapon-range scope cut of fly-to (ShipEntity.m:4647)", () => {
+  // The fly-to site does not read the target's weapon range yet, so
+  // `[target weaponRange] > weaponRange` is false there: a fly-to ship that
+  // could burn does not close quickly on a target that outranges it. The port
+  // flies as the C would against a target with its own weapon range.
   const cut = sites.cases.filter((entry) => outrangedCutApplies(entry.input));
 
-  it("should cover the cut with at least one sniper and one fly-to case", () => {
-    expect(cut.some((entry) => entry.input.site === "sniper")).toBe(true);
+  it("should cover the cut with at least one fly-to case", () => {
     expect(cut.some((entry) => entry.input.site === "flyToTarget")).toBe(true);
   });
 
@@ -255,8 +267,8 @@ describe("the target-weapon-range scope cut (ShipEntity.m:4419, 4647)", () => {
     (_id, entry) => {
       // Arrange
       const input = entry.input;
-      if (input.site !== "sniper" && input.site !== "flyToTarget") {
-        throw new Error("the cut applies to sniper and fly-to only");
+      if (input.site !== "flyToTarget") {
+        throw new Error("the cut applies to fly-to only");
       }
       const expected = deriveSiteExpected({
         ...input,
@@ -396,11 +408,19 @@ function shipFrom(input: InjectorCaseInput): Entity {
 }
 
 /**
- * True when the C's speed for the case depends on the target outranging the
- * ship (`[target weaponRange] > weaponRange`, 4419 and 4647), which the port
- * does not see (the target-weapon-range scope cut).
+ * True when the case is a fly-to case whose C speed depends on the target
+ * outranging the ship (4647), which the fly-to site does not see yet (the
+ * target-weapon-range scope cut).
  */
 function outrangedCutApplies(input: SiteCaseInput): boolean {
+  return input.site === "flyToTarget" && dependsOnOutranging(input);
+}
+
+/**
+ * True when the C's speed for a sniper or fly-to case depends on the target
+ * outranging the ship (`[target weaponRange] > weaponRange`, 4419 and 4647).
+ */
+function dependsOnOutranging(input: SiteCaseInput): boolean {
   if (input.site !== "sniper" && input.site !== "flyToTarget") return false;
   if (input.targetWeaponRange <= input.weaponRange) return false;
   const even = deriveSiteExpected({
@@ -451,6 +471,7 @@ function siteRun(input: SiteCaseInput): SiteRun {
     speed: input.targetSpeed,
     orientation: facingAspect(setup.aspect),
     targetId: setup.targetTargetsSelf ? entity.id : 0,
+    weaponRange: setup.targetWeaponRange,
   });
   const { ctx } = harness(entity, [body], stats, setup.draws);
   return { entity, ctx, behaviour: setup.behaviour };
@@ -465,6 +486,8 @@ interface SiteSetup {
   readonly weaponRange: WeaponRange;
   readonly aspect: number;
   readonly targetTargetsSelf: boolean;
+  /** The target's weapon range as the view reports it (Oolite's `[target weaponRange]`). */
+  readonly targetWeaponRange: number;
   readonly draws: readonly number[];
   readonly prepare?: (entity: Entity) => void;
 }
@@ -476,6 +499,7 @@ function siteSetup(input: SiteCaseInput): SiteSetup {
     weaponRange: 12500,
     aspect: -1,
     targetTargetsSelf: false,
+    targetWeaponRange: 0,
     draws: [],
   } as const;
   switch (input.site) {
@@ -521,6 +545,7 @@ function siteSetup(input: SiteCaseInput): SiteSetup {
         behaviour: behaviourAttackSniper,
         id: "ATTACK_SNIPER",
         weaponRange: input.weaponRange,
+        targetWeaponRange: input.targetWeaponRange,
       };
     case "flyToTargetSix":
       return {

@@ -566,6 +566,9 @@ export function fakeView(
     alertCondition: (id) => ship(id)?.alertCondition ?? 0,
     playerScore: () => facts.player.score,
     threatAssessment,
+    // The AI fixtures record no weapon range (only the injector sites read
+    // it, through the steering view): 0, no weapon recorded (plan 23.1-05).
+    targetWeaponRange: () => 0,
     isFleeing: (id) => ship(id)?.isFleeing ?? false,
     defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
