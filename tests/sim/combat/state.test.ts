@@ -41,6 +41,7 @@ function dirtyState(): PlayerCombatState {
     identEngaged: true,
     identTarget: 77,
     standing: { legalStatus: 0, kills: 0 },
+    fleeing: 0,
   };
 }
 
@@ -85,6 +86,7 @@ describe("createPlayerCombatState and isPristineCombat", () => {
       identEngaged: false,
       identTarget: 0,
       standing: { legalStatus: 0, kills: 0 },
+      fleeing: 0,
     });
   });
 
@@ -122,6 +124,13 @@ describe("dockReset (DOCK-10)", () => {
     expect(state.view).toBe("fore");
     expect(state.identEngaged).toBe(false);
     expect(state.identTarget).toBe(0);
+  });
+
+  it("sets the fleeing status to NONE, as the docked alert does (PlayerEntity.m:3082)", () => {
+    const state = createPlayerCombatState();
+    state.fleeing = 3;
+    dockReset(state);
+    expect(state.fleeing).toBe(0);
   });
 
   it("leaves the shot timers unchanged (F7)", () => {

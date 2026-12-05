@@ -11,6 +11,8 @@
  * within the world that issued them (`src/sim/world/ids.ts`).
  */
 
+import { PLAYER_FLEEING_NONE } from "./fleeing.js";
+import type { PlayerFleeingStatus } from "./fleeing.js";
 import { FACINGS, isFacing } from "./mounts.js";
 import type { Facing } from "./mounts.js";
 import {
@@ -65,6 +67,12 @@ export interface PlayerCombatState {
   identTarget: EntityId;
   /** The legal status and kill tally (FOUND-20); never reset by dock or launch. */
   standing: PlayerStanding;
+  /**
+   * Oolite's `fleeing_status` (`PlayerEntity.h:240-246`), stepped once per
+   * stepped tick by `stepFleeing` (`./fleeing.ts`, plan 23.1-06); NONE (0) is
+   * pristine. Neither saved nor snapshotted, like the rest of this state.
+   */
+  fleeing: PlayerFleeingStatus;
 }
 
 function perFacing(value: number): PerFacing {
@@ -88,6 +96,7 @@ export function createPlayerCombatState(): PlayerCombatState {
     identEngaged: false,
     identTarget: NO_ENTITY,
     standing: { legalStatus: 0, kills: 0 },
+    fleeing: PLAYER_FLEEING_NONE,
   };
 }
 
@@ -108,7 +117,8 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.identEngaged ||
     state.identTarget !== NO_ENTITY ||
     state.standing.legalStatus !== 0 ||
-    state.standing.kills !== 0
+    state.standing.kills !== 0 ||
+    state.fleeing !== PLAYER_FLEEING_NONE
   ) {
     return false;
   }
@@ -131,7 +141,9 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
  * agree). The ident lock is cleared: its target id is meaningless outside the
  * world that issued it. Shot timers are not reset; Oolite advances them only in
  * bookkeeping (`:2487-2491`). The standing (legal status and kill tally) is not
- * touched: a dock does not clear a bounty or a tally.
+ * touched: a dock does not clear a bounty or a tally. The fleeing status is
+ * NONE, which the docked alert condition gives in Oolite
+ * (`PlayerEntity.m:3082`; plan 23.1-06).
  */
 export function dockReset(state: PlayerCombatState): void {
   state.fwdShield = BASELINE_SHIELD_LEVEL;
@@ -142,6 +154,7 @@ export function dockReset(state: PlayerCombatState): void {
   state.view = "fore";
   state.identEngaged = false;
   state.identTarget = NO_ENTITY;
+  state.fleeing = PLAYER_FLEEING_NONE;
 }
 
 /**

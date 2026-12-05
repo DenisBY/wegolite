@@ -573,9 +573,9 @@ export function createWorldView(
   /**
    * The player's `ThreatHull` from `NpcStepFacts.playerThreat` and the score
    * (see `WorldView.threatAssessment`); undefined without the facts. The
-   * player is never fleeing here: Oolite reads its `fleeing_status`
-   * (`OOJSShip.m:3904-3906`), which Wegolite does not keep yet (todo
-   * `2026-12-01-player-fleeing-status-for-the-ai.md`, Phase 23.1).
+   * player is fleeing when its status is at or above CARGO
+   * (`OOJSShip.m:3904-3906`), carried as `NpcStepFacts.playerFleeing`
+   * (plan 23.1-06).
    */
   function playerThreatHull(): ThreatHull | undefined {
     const threat = facts?.playerThreat;
@@ -591,7 +591,7 @@ export function createWorldView(
       hasFuelInjection: threat.hasFuelInjection,
       isThargoid: false,
       isMothership: false,
-      isFleeing: false,
+      isFleeing: facts?.playerFleeing === true,
       pilot: { kind: "player", score: facts?.playerScore ?? 0 },
     };
   }
@@ -1075,8 +1075,8 @@ export function createWorldView(
         : forwardWeaponRange(entity);
     },
     isFleeing(id: EntityId): boolean {
-      // The player's branch (`fleeingStatus >= PLAYER_FLEEING_CARGO`) answers
-      // false in Phase 23: a recorded divergence (see `WorldView.isFleeing`).
+      // The player: `fleeingStatus >= PLAYER_FLEEING_CARGO` (OOJSShip.m:982-984).
+      if (id === PLAYER_ID) return facts?.playerFleeing === true;
       const entity = world.store.get(id);
       return entity !== undefined && isFleeingEntity(entity);
     },
