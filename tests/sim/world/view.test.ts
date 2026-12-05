@@ -90,6 +90,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   stationAllegiance: true,
   equipment: true,
   fuel: true,
+  damageAssessment: true,
   hyperspaceMotor: true,
   wormhole: true,
   cargoSpace: true,
@@ -1982,6 +1983,12 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
           expect([0, 1, 2, 3]).toContain(view.alertCondition(id));
           expect(typeof view.hasHostileTarget(id)).toBe("boolean");
           expect(typeof view.isFleeing(id)).toBe("boolean");
+          // D-29 (plan 23.1-07): the missile term adds 0, so only the fuel
+          // term can count, and only for a live ship.
+          expect([0, 1]).toContain(view.damageAssessment(id));
+          if (view.ship(id) === undefined) {
+            expect(view.damageAssessment(id)).toBe(0);
+          }
           const capacity = view.maxEscorts(id);
           expect(Number.isInteger(capacity) && capacity >= 0).toBe(true);
           for (const target of view.defenseTargets(id)) {

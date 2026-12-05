@@ -170,6 +170,24 @@ const ALERT_GREEN = 1;
 const ALERT_YELLOW = 2;
 const ALERT_RED = 3;
 
+/**
+ * The missile term of `damageAssessment` while NPC missiles are cut (owner
+ * decision D-29, 2026-12-04; FIDELITY E-341). Oolite adds 1 when the hull has
+ * a missile capacity and no missile left (`OOJSShip.m:3779-3782`); every NPC
+ * spawns with none here (FIDELITY E-194, todo `2026-11-25-missiles-and-ecm.md`),
+ * so the term counts as satisfied and adds 0. The missiles tripwire's case (f)
+ * (`tests/guards/npc-missiles-tripwire.test.ts`) fails while this constant
+ * stands and an entity or spawn member holds a missile count: port the term
+ * from the load then.
+ */
+const D29_MISSILE_TERM = 0;
+
+/**
+ * Oolite's low-fuel line for a ship with injectors, in tenths of a light year:
+ * `[thisEnt fuel] < 35` (`OOJSShip.m:3785`), half the 7 LY tank.
+ */
+const INJECTOR_LOW_FUEL = 35;
+
 /** `player.roleWeights` (D8): eight entries, every one `player-unknown`. */
 const PLAYER_ROLE_WEIGHT_COUNT = 8;
 const PLAYER_UNKNOWN_ROLE = "player-unknown";
@@ -921,6 +939,15 @@ export function createWorldView(
     },
     fuel(id: EntityId): number {
       return world.store.get(id)?.fuel ?? 0;
+    },
+    damageAssessment(id: EntityId): number {
+      const entity = world.store.get(id);
+      // The player, the main station, the buoys, the planet, the sun, a dead
+      // ship and every other id: 0 (see `WorldView.damageAssessment`).
+      if (entity === undefined || entity.dead) return 0;
+      const fuelTerm =
+        entity.injector !== null && entity.fuel < INJECTOR_LOW_FUEL ? 1 : 0;
+      return D29_MISSILE_TERM + fuelTerm;
     },
     cargoSpace(id: EntityId): CargoSpaceView {
       const entity = world.store.get(id);

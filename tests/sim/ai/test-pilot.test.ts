@@ -276,6 +276,7 @@ function fakeView(spec: FakeSpec): WorldView {
     stationAllegiance: () => undefined,
     equipment: () => false,
     fuel: () => 0,
+    damageAssessment: () => 0,
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,
