@@ -33,13 +33,17 @@ import { describe, expect, it } from "vitest";
 import * as pirate from "../../../../src/sim/ai/priority/conditions-pirate.js";
 import {
   cacheEntry,
+  cargoDemand,
   defenseTargets,
   ltcacheEntry,
   readEntry,
   readSlot,
+  setCargoDemand,
+  writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
+import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import type { ShipView, WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture } from "../../../oracles/ai/schema.js";
@@ -64,7 +68,7 @@ import type {
   OoliteState,
   OoliteValue,
 } from "./eval-replay.js";
-import { refId } from "./replay.js";
+import { loadAiFixture, refId } from "./replay.js";
 
 /** A condition under test, as the replay runs it. */
 export type Condition = (ctx: AiContext) => boolean;
@@ -313,6 +317,29 @@ export function differences(
   return out;
 }
 
+/** `oolite_flag_watchForCargo` as the eval's entry recorded it (a tree constant). */
+function recordedWatchForCargo(at: IndexedEval): boolean {
+  return at.entry.entry.parameters["oolite_flag_watchForCargo"] === true;
+}
+
+/** The first recorded eval of `fn` by `ship` at `tick` in `fixture`. */
+function evalAt(
+  fixture: AiFixture,
+  fn: string,
+  ship: number,
+  tick: number,
+): IndexedEval {
+  const at = evalsOf(fixture, fn).find(
+    (e) => e.entry.ship === ship && e.entry.tick === tick,
+  );
+  if (at === undefined) {
+    throw new Error(
+      `${fixture.scenario.id}: no ${fn} eval of ship ${String(ship)} at tick ${String(tick)}`,
+    );
+  }
+  return at;
+}
+
 /** The registered pirate condition `name`; throws when it is not registered. */
 function registered(name: string): Condition {
   const found = Object.entries(pirate.PIRATE_CONDITIONS).find(
@@ -336,7 +363,33 @@ function row(name: string, atLeast: number): Row {
 }
 
 /** Every ported pirate condition with the eval count the fixtures hold. */
-const ROWS: readonly Row[] = [row("conditionScannerContainsPirateVictims", 11)];
+const ROWS: readonly Row[] = [
+  row("conditionCombatOddsGood", 6),
+  row("conditionCombatOddsExcellent", 5),
+  row("conditionGroupAttritionReached", 22),
+  row("conditionInCombatWithHostiles", 2),
+  {
+    name: "conditionCargoDemandsMet",
+    atLeast: 38,
+    condition: (at) => (ctx) =>
+      pirate.cargoDemandsMet(ctx, recordedWatchForCargo(at)),
+  },
+  row("conditionGroupHasEnoughLoot", 20),
+  row("conditionScannerContainsCleanShip", 2),
+  row("conditionScannerContainsHunters", 42),
+  row("conditionScannerContainsPirateLeader", 3),
+  row("conditionScannerContainsPirateVictims", 11),
+  row("conditionScannerContainsShipAttackingPirate", 8),
+];
+
+/** The scanner conditions (each walks the scan through `checkScannerWithPredicate`). */
+const SCANNER_CONDITIONS = [
+  "conditionScannerContainsCleanShip",
+  "conditionScannerContainsHunters",
+  "conditionScannerContainsPirateLeader",
+  "conditionScannerContainsPirateVictims",
+  "conditionScannerContainsShipAttackingPirate",
+] as const;
 
 describe("every pirate condition over the pirate fixtures", () => {
   const fixtures = loadFixtures(FAMILIES);
@@ -365,6 +418,166 @@ describe("every pirate condition over the pirate fixtures", () => {
       // Assert
       expect(found).toEqual([]);
       expect(compared).toBeGreaterThanOrEqual(atLeast);
+    },
+  );
+});
+
+describe("the empty edge of the scanner conditions (AI-04)", () => {
+  const fixtures = loadFixtures(FAMILIES);
+
+  it.each(SCANNER_CONDITIONS.map((name) => [name]))(
+    "should answer false on an empty scan, after the offset draw (%s, :705)",
+    (name) => {
+      // Arrange: a recorded eval of the condition, its scan emptied and its
+      // ship without a target, so only the scan walk is left.
+      const found = fixtures
+        .map((fixture) => ({ fixture, at: evalsOf(fixture, name)[0] }))
+        .find((f) => f.at !== undefined);
+      if (found?.at === undefined) throw new Error(`no ${name} eval`);
+      const { fixture, at } = found;
+
+      // Act
+      const run = replayRecorded(fixture, at, registered(name), {
+        tree: "replay",
+        arrange: (ai) => {
+          writeSlot(ai.params, "scan", []);
+        },
+        wrapView: (view): WorldView => ({
+          ...view,
+          ship: (id) => {
+            const ship = view.ship(id);
+            return ship === undefined || id !== at.entry.ship
+              ? ship
+              : { ...ship, targetId: NO_ENTITY };
+          },
+        }),
+      });
+
+      // Assert: Oolite draws the offset even for an empty scan.
+      expect(run.result).toBe(false);
+      expect(run.draws).toHaveLength(1);
+    },
+  );
+});
+
+describe("conditionInCombatWithHostiles (pirate/repel-hostiles-after-demand, :1525-1570)", () => {
+  it("should drop the unaggressive defense target mid-loop and find the aggressive one in range (tick 772)", () => {
+    // Arrange: the leader's defense targets are #5 (aggressive, out of
+    // range), #6 (aggressive, in range) and #7 (not aggressive); the walk runs
+    // from the last.
+    const fixture = loadAiFixture("pirate/repel-hostiles-after-demand");
+    const at = evalAt(fixture, "conditionInCombatWithHostiles", 1, 772);
+    let held: readonly EntityId[] = [];
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionInCombatWithHostiles"),
+      {
+        tree: "replay",
+        arrange: (ai) => {
+          held = defenseTargets(ai, () => true);
+        },
+      },
+    );
+
+    // Assert: the oracle's answer and its one removal.
+    expect(at.entry.result).toBe(true);
+    expect(recordedRemovals(at.entry)).toEqual([7]);
+    expect(run.result).toBe(true);
+    expect(held).toContain(7);
+    expect(defenseTargets(run.ai, () => true)).not.toContain(7);
+  });
+});
+
+describe("conditionCargoDemandsMet (:2028-2086)", () => {
+  const fixture = loadAiFixture("pirate/repel-hostiles-after-demand");
+
+  it("should answer true without oolite_flag_watchForCargo, as Oolite does after its log line (:2030-2034)", () => {
+    // Arrange: an eval the oracle answered false with the flag set.
+    const at = evalAt(fixture, "conditionCargoDemandsMet", 2, 61);
+
+    // Act: the registered condition on the flagless replay tree.
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionCargoDemandsMet"),
+      { tree: "replay" },
+    );
+
+    // Assert
+    expect(at.entry.result).toBe(false);
+    expect(run.result).toBe(true);
+  });
+
+  it.each([
+    [4, true],
+    [3, false],
+  ] as const)(
+    "should mark the leader's demand of 4 met from another ship when %i was dropped (%s; :2045-2052, :2079-2082)",
+    (dropped, met) => {
+      // Arrange: ship 2's leader, ship 1, recorded a demand of 4 at tick 61
+      // (the intership trace); ship 2 has seen `dropped` pods.
+      const at = evalAt(fixture, "conditionCargoDemandsMet", 2, 61);
+
+      // Act
+      const run = replayRecorded(
+        fixture,
+        at,
+        (ctx) => pirate.cargoDemandsMet(ctx, true),
+        {
+          tree: "replay",
+          arrange: (ai) => {
+            setCargoDemand(ai, "cargoDropped", dropped);
+          },
+        },
+      );
+
+      // Assert: the write goes to the recorder through the closed write.
+      expect(run.result).toBe(met);
+      expect(run.calls.filter((c) => c.member === "writeShared")).toEqual(
+        met
+          ? [
+              {
+                member: "writeShared",
+                args: [2, 1, "cd", "cargodemandmet", true],
+              },
+            ]
+          : [],
+      );
+    },
+  );
+
+  it.each([
+    [4, true],
+    [3, false],
+  ] as const)(
+    "should mark its own demand of 4 met when it leads and %i was dropped (%s)",
+    (dropped, met) => {
+      // Arrange: ship 1 leads the group; its demand is set to 4 and its own
+      // dropped record to `dropped`.
+      const at = evalAt(fixture, "conditionCargoDemandsMet", 1, 772);
+
+      // Act
+      const run = replayRecorded(
+        fixture,
+        at,
+        (ctx) => pirate.cargoDemandsMet(ctx, true),
+        {
+          tree: "replay",
+          arrange: (ai) => {
+            setCargoDemand(ai, "cargodemanded", 4);
+            setCargoDemand(ai, "cargodemandmet", -1);
+            setCargoDemand(ai, "cargoDropped", dropped);
+          },
+        },
+      );
+
+      // Assert: the own field, no cross-ship write.
+      expect(run.result).toBe(met);
+      expect(cargoDemand(run.ai, "cargodemandmet")).toBe(met ? 1 : -1);
+      expect(run.calls.filter((c) => c.member === "writeShared")).toEqual([]);
     },
   );
 });
