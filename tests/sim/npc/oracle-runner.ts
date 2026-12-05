@@ -377,6 +377,12 @@ export function createSyntheticView(
     equipment: () => false,
     fuel: () => 0,
     damageAssessment: () => 0,
+    distanceTravelled: () => 0,
+    locationFromCode: () => {
+      throw new Error(
+        "the NPC oracle runner's view answers no locationFromCode",
+      );
+    },
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,

@@ -172,6 +172,7 @@ function differences(
  */
 const AT_LEAST: ReadonlyMap<string, number> = new Map([
   ["conditionGroupSuppliesLow", 20],
+  ["conditionPatrolIsOver", 10],
   ["conditionSuppliesLow", 12],
 ]);
 
@@ -359,5 +360,62 @@ describe("conditionGroupSuppliesLow (:1483-1497)", () => {
     // Act / Assert: half is not over half; three of four is.
     expect(run([1, 2])).toBe(false);
     expect(run([1, 2, 3])).toBe(true);
+  });
+});
+
+describe("conditionPatrolIsOver (pirate/interceptor-patrol-over, :2698-2707)", () => {
+  const fixture = loadAiFixture("pirate/interceptor-patrol-over");
+  const condition = registered("conditionPatrolIsOver");
+
+  /** Ship `ship`'s recorded eval, replayed with its odometer read as `distance`. */
+  const answerAt = (ship: EntityId, distance?: number): boolean =>
+    replayRecorded(
+      fixture,
+      firstEval(fixture, "conditionPatrolIsOver", ship),
+      condition,
+      {
+        tree: "replay",
+        wrapView: (view): WorldView =>
+          distance === undefined
+            ? view
+            : {
+                ...view,
+                distanceTravelled: (id) =>
+                  id === ship ? distance : view.distanceTravelled(id),
+              },
+      },
+    ).result;
+
+  it("should answer the three recorded cases: 25 km with supplies low, 210 km, and 15 km with supplies low", () => {
+    // Arrange: the 23.1-02 recording (#1 25 km damageAssessment 1, #2 210 km
+    // damageAssessment 0, #3 15 km damageAssessment 1).
+    const recorded = evalsOf(fixture, "conditionPatrolIsOver").map(
+      (at) => [at.entry.ship, at.entry.result] as const,
+    );
+
+    // Act
+    const replayed = [1, 2, 3].map((ship) => [ship, answerAt(ship)] as const);
+
+    // Assert
+    expect(recorded).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+    ]);
+    expect(replayed).toEqual(recorded);
+  });
+
+  it("should end a sound ship's patrol only past the 200 km default (oolite_patrolLength is never set)", () => {
+    // Arrange: ship 2's supplies are sound (its cached SuppliesLow is false).
+    // Act / Assert: `>`, not `>=`.
+    expect(answerAt(2, 200_000)).toBe(false);
+    expect(answerAt(2, 200_000.5)).toBe(true);
+  });
+
+  it("should let low supplies end the patrol only past 20 km", () => {
+    // Arrange: ship 1's supplies are low (its cached SuppliesLow is true).
+    // Act / Assert
+    expect(answerAt(1, 20_000)).toBe(false);
+    expect(answerAt(1, 20_000.5)).toBe(true);
   });
 });

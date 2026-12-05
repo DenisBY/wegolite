@@ -59,7 +59,16 @@ import type {
 import { retireShip } from "../../../src/sim/world/retire.js";
 import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
-import { createWorldView } from "../../../src/sim/world/view-impl.js";
+import {
+  createWorldView,
+  locationFromLayout,
+} from "../../../src/sim/world/view-impl.js";
+import {
+  LANE_WIDTH,
+  locationByCode,
+} from "../../../src/sim/world/placement.js";
+import type { LocationCode } from "../../../src/sim/world/placement.js";
+import { createRngState } from "../../../src/sim/rng.js";
 import {
   commitWorld,
   createWorld,
@@ -95,6 +104,8 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   equipment: true,
   fuel: true,
   damageAssessment: true,
+  distanceTravelled: true,
+  locationFromCode: true,
   hyperspaceMotor: true,
   wormhole: true,
   cargoSpace: true,
@@ -2017,6 +2028,189 @@ describe("WorldView.targetWeaponRange (Oolite's [target weaponRange], plan 23.1-
 
     // Assert
     expect(ranges).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe("WorldView.distanceTravelled (Oolite's ship.distanceTravelled, plan 23.1-08)", () => {
+  it("should report a live ship's odometer in metres", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    ship.odometer = Math.fround(25_000.25);
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.distanceTravelled(ship.id)).toBe(25_000.25);
+  });
+
+  it("should report 0 for a spawned ship that has not flown", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+
+    // Act / Assert
+    expect(viewOf(world).distanceTravelled(ship.id)).toBe(0);
+  });
+
+  it("should report 0 for the player, the statics, a dead ship and an unknown id", () => {
+    // Arrange
+    const world = createWorld(1);
+    const dead = spawnOk(world);
+    dead.odometer = 30_000;
+    killEntity(world, dead.id);
+    const view = viewOf(world);
+
+    // Act
+    const answers = [
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      PLANET_ID,
+      SUN_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+      dead.id,
+      NO_ENTITY,
+      9_999,
+    ].map((id) => view.distanceTravelled(id));
+
+    // Assert
+    expect(answers).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe("WorldView.locationFromCode (Oolite's system.locationFromCode, plan 23.1-08)", () => {
+  const CODES: readonly LocationCode[] = [
+    "LANE_WP",
+    "LANE_WS",
+    "LANE_PS",
+    "LANE_WPS",
+    "STATION_AEGIS",
+    "WITCHPOINT",
+  ];
+
+  /** A draw source answering `u` and counting its calls. */
+  function counting(u: number): { random: () => number; calls: () => number } {
+    let calls = 0;
+    return {
+      random: () => {
+        calls += 1;
+        return u;
+      },
+      calls: () => calls,
+    };
+  }
+
+  /** `locationByCode` on the stream that one caller draw `u` seeds. */
+  function sampled(code: LocationCode, u: number): Vec3 {
+    const rng = createRngState(Math.floor(u * 4_294_967_296));
+    return locationByCode(rng, code, layout).position;
+  }
+
+  /** Distance of `p` from the line through `a` and `b`. */
+  function offLine(p: Vec3, a: Vec3, b: Vec3): number {
+    const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const w = { x: p.x - a.x, y: p.y - a.y, z: p.z - a.z };
+    const t =
+      (w.x * d.x + w.y * d.y + w.z * d.z) / (d.x * d.x + d.y * d.y + d.z * d.z);
+    return Math.hypot(w.x - t * d.x, w.y - t * d.y, w.z - t * d.z);
+  }
+
+  it.each(CODES)(
+    "should answer the %s point locationByCode draws, from exactly one caller draw",
+    (code) => {
+      // Arrange
+      const view = viewOf(createWorld(1));
+      const source = counting(0.375);
+
+      // Act
+      const point = view.locationFromCode(code, source.random);
+
+      // Assert
+      expect(point).toEqual(sampled(code, 0.375));
+      expect(source.calls()).toBe(1);
+    },
+  );
+
+  it("should answer another point for another draw, and the same for the same draw", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    // Act
+    const first = view.locationFromCode("LANE_WP", () => 0.25);
+    const again = view.locationFromCode("LANE_WP", () => 0.25);
+    const other = view.locationFromCode("LANE_WP", () => 0.75);
+
+    // Assert
+    expect(again).toEqual(first);
+    expect(other).not.toEqual(first);
+  });
+
+  it("should answer a point inside each code's region for any caller draw", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+    const origin = vec(0, 0, 0);
+    const near = (r: number): number => r * (1 + 1e-9) + 1e-6;
+
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 4_294_967_295 }), (k) => {
+        const u = k / 4_294_967_296;
+
+        // Act
+        const at = (code: LocationCode): Vec3 =>
+          view.locationFromCode(code, () => u);
+        const witch = at("WITCHPOINT");
+        const aegis = at("STATION_AEGIS");
+        const fromStation = Math.hypot(
+          aegis.x - layout.station.position.x,
+          aegis.y - layout.station.position.y,
+          aegis.z - layout.station.position.z,
+        );
+
+        // Assert
+        expect(Math.hypot(witch.x, witch.y, witch.z)).toBeLessThanOrEqual(
+          near(layout.scannerRange),
+        );
+        expect(fromStation).toBeLessThanOrEqual(near(layout.scannerRange * 2));
+        expect(fromStation).toBeGreaterThanOrEqual(
+          layout.station.radius * 1.2 * (1 - 1e-9),
+        );
+        expect(
+          offLine(at("LANE_WP"), origin, layout.planet.position),
+        ).toBeLessThanOrEqual(near(LANE_WIDTH));
+        expect(
+          offLine(at("LANE_WS"), origin, layout.sun.position),
+        ).toBeLessThanOrEqual(near(LANE_WIDTH));
+        expect(
+          offLine(at("LANE_PS"), layout.planet.position, layout.sun.position),
+        ).toBeLessThanOrEqual(near(LANE_WIDTH));
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it.each(CODES)(
+    "should answer the WITCHPOINT region for %s in a system without a sun or a planet (OOJSSystem.m:893-895)",
+    (code) => {
+      // Arrange
+      const source = counting(0.625);
+
+      // Act
+      const point = locationFromLayout(layout, false, code, source.random);
+
+      // Assert
+      expect(point).toEqual(sampled("WITCHPOINT", 0.625));
+      expect(source.calls()).toBe(1);
+    },
+  );
+
+  it("should answer the code's own region in a system with both bodies", () => {
+    // Act / Assert
+    for (const code of CODES) {
+      expect(
+        locationFromLayout(layout, true, code, () => 0.625),
+        code,
+      ).toEqual(sampled(code, 0.625));
+    }
   });
 });
 

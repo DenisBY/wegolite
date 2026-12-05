@@ -169,6 +169,12 @@ function view(options: {
     equipment: () => false,
     fuel: () => 0,
     damageAssessment: () => 0,
+    distanceTravelled: () => 0,
+    locationFromCode: () => {
+      throw new Error(
+        "the flight-script test view answers no locationFromCode",
+      );
+    },
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,

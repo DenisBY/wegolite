@@ -26,6 +26,7 @@ import type {
   BehaviourId,
   BodyKind,
   EntityId,
+  LocationCode,
   ScanClass,
   SharedParamKey,
 } from "./ids.js";
@@ -251,6 +252,33 @@ export interface WorldView {
    * any other id (no AI reads the player's or a station's assessment).
    */
   damageAssessment(id: EntityId): number;
+  /**
+   * Oolite's `ship.distanceTravelled` (`Entity.m:718-721`, the `GLfloat`
+   * odometer `moveForward:` grows, `Entity.m:796-800`), in metres, read by
+   * `conditionPatrolIsOver` (`oolite-priorityai.js:2698-2707`; plan 23.1-08).
+   * The entity's `odometer`, which only a ship whose tree reads it
+   * accumulates (`readsOdometer`, OQ6); 0 for every other ship, a dead ship,
+   * the player, the main station, the buoys, the planet, the sun and any
+   * unknown id.
+   */
+  distanceTravelled(id: EntityId): number;
+  /**
+   * Oolite's `system.locationFromCode(code)` (`OOJSSystem.m:880-903` over
+   * `Universe.m:1783-1830`, `locationByCode:withSun:andPlanet:`): a random
+   * point in the populator region `code` names, in Wegolite's axes; the
+   * WITCHPOINT region whatever the code when the system has no sun or no
+   * planet (`OOJSSystem.m:893-895`; every Wegolite system has both, so the
+   * world view always samples the code's own region). Read by the pirate
+   * lurk configuration (plan 23.1-15).
+   *
+   * Oolite draws the point from the engine's generator synchronously inside
+   * the AI's call; Wegolite draws once from the caller's own stream
+   * (`random`, the ship's AI stream) and samples `locationByCode` on the
+   * stream that draw seeds, so the point is deterministic and no other
+   * stream moves. The replay view answers the recorded point and draws
+   * nothing, so a recorded draw sequence still matches.
+   */
+  locationFromCode(code: LocationCode, random: () => number): Vec3;
   /**
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system

@@ -48,7 +48,8 @@
  * `podCommodity`, -1 for `homeSystem` and `destinationSystem`, null for a bad
  * weapon type (that facing only) and for an `injector` that is not an object,
  * false for `markedForFines` and `"fore"` for a `weapon.loadedFacing` that is
- * not one of the four facings (plan 23.1-04). A bad `injector.accumulator` becomes 1, the
+ * not one of the four facings (plan 23.1-04); a non-finite or negative
+ * `odometer` becomes 0 (plan 23.1-08). A bad `injector.accumulator` becomes 1, the
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
@@ -836,6 +837,11 @@ function cleanV5Fields(entity: Entity): boolean {
   const fined = cleanFlag(entity.markedForFines);
   entity.markedForFines = fined.value;
   mark(fined.repaired);
+
+  // The odometer (plan 23.1-08): finite and not negative, else 0.
+  const odometer = cleanRange(entity.odometer, Number.MAX_VALUE, 0);
+  entity.odometer = odometer.value;
+  mark(odometer.repaired);
   return repaired;
 }
 

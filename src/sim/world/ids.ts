@@ -200,3 +200,17 @@ export type AiEquipmentKey = (typeof AI_EQUIPMENT_KEYS)[number];
  */
 export const SHARED_PARAM_KEYS = Object.freeze(["cd", "prole", "crp"] as const);
 export type SharedParamKey = (typeof SHARED_PARAM_KEYS)[number];
+
+/**
+ * The populator location codes (`Universe.m:1783-1830`,
+ * `locationByCode:withSun:andPlanet:`) that `placement.ts` samples and
+ * `WorldView.locationFromCode` answers (plan 23.1-08). Defined here, the AI
+ * seam's import-free leaf, so `view.ts` can name them.
+ */
+export type LocationCode =
+  | "LANE_WP"
+  | "LANE_WS"
+  | "LANE_PS"
+  | "LANE_WPS"
+  | "STATION_AEGIS"
+  | "WITCHPOINT";
