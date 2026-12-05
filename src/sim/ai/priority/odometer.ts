@@ -30,18 +30,19 @@
  */
 
 import type { AiComponent } from "../types.js";
-import { readSlot } from "./state.js";
+import { isPriorityBuilt, readSlot } from "./state.js";
 import type { TreeId } from "./trees.js";
 
 /** The tree ids whose ships accumulate the odometer, frozen. */
 export const ODOMETER_TREES: readonly TreeId[] = Object.freeze([]);
 
 /**
- * True when `ai` is a priority AI whose `tree` slot names a tree in
- * `ODOMETER_TREES`; false for no AI, another AI module or any other tree.
+ * True when `ai` is a priority AI (`isPriorityBuilt`: its own `tree` slot is
+ * a string) whose tree is in `ODOMETER_TREES`; false for no AI, another AI
+ * module or any other tree.
  */
 export function readsOdometer(ai: AiComponent | null): boolean {
-  if (ai === null || ai.aiKey !== "priority") return false;
+  if (ai === null || !isPriorityBuilt(ai)) return false;
   const tree = readSlot(ai.params, "tree");
   return tree !== null && ODOMETER_TREES.some((id) => id === tree);
 }

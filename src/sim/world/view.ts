@@ -26,10 +26,10 @@ import type {
   BehaviourId,
   BodyKind,
   EntityId,
+  LocationCode,
   ScanClass,
   SharedParamKey,
 } from "./ids.js";
-import type { LocationCode } from "./placement.js";
 
 /** What any entity looks like from outside: a pose and its classification. */
 export interface BodyView {

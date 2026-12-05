@@ -27,6 +27,7 @@ import { normalize, quat, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
+import type { LocationCode } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 
 /** `LANE_WIDTH`, "currently twice scanner radius" (Universe.m line 112). */
@@ -38,14 +39,11 @@ export const LANE_WIDTH = 51_200;
  */
 export const MAX_PLACEMENT_TRIES = 256;
 
-/** The populator location codes this module samples. */
-export type LocationCode =
-  | "LANE_WP"
-  | "LANE_WS"
-  | "LANE_PS"
-  | "LANE_WPS"
-  | "STATION_AEGIS"
-  | "WITCHPOINT";
+/**
+ * The populator location codes this module samples, defined in `./ids.ts` so
+ * the AI seam (`WorldView.locationFromCode`, plan 23.1-08) can name them.
+ */
+export type { LocationCode };
 
 /**
  * A sampled point. `fallback` is true when any rejection loop behind it
