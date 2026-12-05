@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { COMBAT_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-combat.js";
 import { ROUTE_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-route.js";
+import { SUPPLIES_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-supplies.js";
 import { HELPERS } from "../../../../src/sim/ai/priority/helpers.js";
 import {
   PRIORITY_PARAM_KEYS,
@@ -69,6 +70,22 @@ describe("the helpers' and conditions' totality", () => {
 
   it.each(Object.entries(ROUTE_CONDITIONS))(
     "should answer a boolean and never throw: %s (plan 23-14)",
+    (_name, condition) => {
+      fc.assert(
+        fc.property(caseArb, (c) => {
+          // Act
+          const result = condition(contextOf(c));
+
+          // Assert
+          expect(typeof result).toBe("boolean");
+        }),
+        RUNS,
+      );
+    },
+  );
+
+  it.each(Object.entries(SUPPLIES_CONDITIONS))(
+    "should answer a boolean and never throw: %s (plan 23.1-07)",
     (_name, condition) => {
       fc.assert(
         fc.property(caseArb, (c) => {

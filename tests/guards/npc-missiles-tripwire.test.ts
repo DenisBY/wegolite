@@ -43,6 +43,19 @@
  *   `launch` of a missile or an ECM, or a control call whose name holds
  *   `missile` or `ECM`.
  *
+ * The supplies side (plan 23.1-07; owner decision D-29, FIDELITY E-341): the
+ * view's `damageAssessment` counts its missile term (`OOJSShip.m:3779-3782`)
+ * as satisfied while every NPC carries none, through the constant
+ * `D29_MISSILE_TERM = 0` in `src/sim/world/view-impl.ts`. The guard fails,
+ * naming the todo and D-29, on
+ *
+ * - (f) a missile count declared for an NPC, in `src/sim/world/entity.ts`
+ *   (the entity and its `SpawnInit`) or a spawn draft under
+ *   `src/sim/world/population/` (a member whose name holds `missile`), while
+ *   the view still answers the missile term with that constant: the first
+ *   load must port the term from it (Oolite's capacity-and-empty test) and
+ *   retire the constant, this case and E-341 together.
+ *
  * It keys on tokens, so it is green on the current tree and each trigger has a
  * synthetic input that fails. It is a tripwire, not a proof: a consumer spelled
  * without the tokens is not seen.
@@ -593,6 +606,133 @@ describe("no NPC with missiles reaches an AI that could fire them (plan 23-24, A
       `${sourceOf(tree, "src/sim/player/outfitting.ts")}\nfireMissile(profile);\n`,
     );
     expect(aiActionViolations(player)).toEqual([]);
+  });
+});
+
+// --- The supplies side (plan 23.1-07; D-29, FIDELITY E-341) ---
+
+const POPULATION_PREFIX = "src/sim/world/population/";
+
+const D29_RULE =
+  `an NPC holds a missile count while damageAssessment still counts the missile term as satisfied ` +
+  `(D-29, FIDELITY E-341; plan 23.1-07): port the term from the load (OOJSShip.m:3779-3782) and retire ` +
+  `D29_MISSILE_TERM in ${VIEW_MODULE} with this case; ${RULE}`;
+
+/** The view's D-29 missile term, the constant 0. */
+const D29_TERM = /\bconst\s+D29_MISSILE_TERM\s*=\s*0\s*;/;
+
+/** A declared member whose name holds `missile`: `missiles: number;`, `readonly missileCount?: number`. */
+const MISSILE_COUNT_DECLARATION = /^\s*(?:readonly\s+)?\w*[Mm]issile\w*\??\s*:/;
+
+/** Whether (f) reads `path` for a declared count: the entity module and the spawn drafts. */
+function inSpawnScope(path: string): boolean {
+  return path === ENTITY_MODULE || path.startsWith(POPULATION_PREFIX);
+}
+
+/** Whether the view still answers the missile term with the D-29 constant. */
+function d29TermStands(files: readonly SourceFile[]): boolean {
+  const view = files.find((file) => file.path === VIEW_MODULE);
+  return view !== undefined && D29_TERM.test(withoutComments(view.source));
+}
+
+/** (f) A missile count declared for an NPC while the D-29 term stands. */
+function missileTermViolations(
+  files: readonly SourceFile[],
+): readonly string[] {
+  if (!d29TermStands(files)) return [];
+  const found: string[] = [];
+  for (const { path, source } of files) {
+    if (!inSpawnScope(path)) continue;
+    withoutComments(source)
+      .split("\n")
+      .forEach((line, index) => {
+        if (MISSILE_COUNT_DECLARATION.test(line)) {
+          found.push(`${path}:${String(index + 1)}: ${D29_RULE}`);
+        }
+      });
+  }
+  return found;
+}
+
+describe("the D-29 missile term holds only while no NPC carries a missile count (plan 23.1-07)", () => {
+  const tree = srcTree();
+
+  it("passes on the current tree, where the view answers the term with the D-29 constant", () => {
+    // Vacuity floor: the term is found (a rename would silence the case), and
+    // the scope holds the entity and the spawn drafts.
+    expect(
+      d29TermStands(tree),
+      `${VIEW_MODULE} no longer declares D29_MISSILE_TERM = 0: if missiles are ported, retire case (f) and E-341 with the todo; otherwise update this guard`,
+    ).toBe(true);
+    const scoped = tree.filter((file) => inSpawnScope(file.path));
+    expect(scoped.map((file) => file.path)).toEqual(
+      expect.arrayContaining([
+        ENTITY_MODULE,
+        "src/sim/world/population/spawn.ts",
+        "src/sim/world/population/pirates.ts",
+      ]),
+    );
+    const found = missileTermViolations(tree);
+    expect(found, found.join("\n")).toEqual([]);
+  });
+
+  it("(f) fails on a missile count in the entity's SpawnInit, naming the todo, D-29 and E-341", () => {
+    // Arrange
+    const source = sourceOf(tree, ENTITY_MODULE).replace(
+      /export interface SpawnInit \{/,
+      "export interface SpawnInit {\n  missileCount?: number;",
+    );
+    expect(source).not.toBe(sourceOf(tree, ENTITY_MODULE));
+
+    // Act
+    const found = missileTermViolations(withFile(tree, ENTITY_MODULE, source));
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/entity\.ts:\d+: /);
+    expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+    expect(found[0]).toContain("D-29");
+    expect(found[0]).toContain("E-341");
+  });
+
+  it("(f) fails on a missile load in a spawn draft", () => {
+    // Arrange
+    const pirates = "src/sim/world/population/pirates.ts";
+    const source = `${sourceOf(tree, pirates)}\ninterface Probe {\n  readonly missiles: number;\n}\n`;
+
+    // Act
+    const found = missileTermViolations(withFile(tree, pirates, source));
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(pirates);
+  });
+
+  it("(f) passes once the term is ported from the load, and on a count named only in a comment", () => {
+    // Arrange: the count is declared and the constant is gone.
+    const entity = sourceOf(tree, ENTITY_MODULE).replace(
+      /export interface SpawnInit \{/,
+      "export interface SpawnInit {\n  missiles?: number;",
+    );
+    const view = sourceOf(tree, VIEW_MODULE).replace(
+      D29_TERM,
+      "const MISSILE_TERM_PORTED = 1;",
+    );
+    expect(view).not.toBe(sourceOf(tree, VIEW_MODULE));
+    const ported = withFile(
+      withFile(tree, ENTITY_MODULE, entity),
+      VIEW_MODULE,
+      view,
+    );
+    const commented = withFile(
+      tree,
+      ENTITY_MODULE,
+      `${sourceOf(tree, ENTITY_MODULE)}\n// missiles: number; stays out until CBT-19\n`,
+    );
+
+    // Act / Assert
+    expect(missileTermViolations(ported)).toEqual([]);
+    expect(missileTermViolations(commented)).toEqual([]);
   });
 });
 

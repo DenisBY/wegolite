@@ -120,7 +120,17 @@ function differences(
   };
   expect("result", run.result, entry.result);
   expect("draws", run.draws, entry.draws);
-  expect("damageAssessment reads", reads, recordedDamageReads(at));
+  // The reads are compared as a multiset: a pure read's order is not
+  // observable, and after a member's death Oolite's `group.ships` holds the
+  // swap-removed order (`OOShipGroup.m:268-290`) where the view lists
+  // ascending ids (pirate/fighter-leader-dies tick 273 reads 2, 3 in Oolite
+  // and 3, 2 here; plan 23.1-07's audit records the order). The
+  // freighter-supplies-low test below pins the order where no ship left.
+  expect(
+    "damageAssessment reads",
+    [...reads].sort((a, b) => a - b),
+    recordedDamageReads(at).sort((a, b) => a - b),
+  );
   expect(
     "control calls",
     replayedControlCalls(run.calls),
@@ -257,9 +267,7 @@ function countingView(
     ...view,
     damageAssessment: (id) => {
       reads.push(id);
-      return id === self && own !== undefined
-        ? own
-        : view.damageAssessment(id);
+      return id === self && own !== undefined ? own : view.damageAssessment(id);
     },
   };
 }

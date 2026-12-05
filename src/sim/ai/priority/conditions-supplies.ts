@@ -14,7 +14,9 @@
  * across a `ctx.ctl` call (R2-M7).
  */
 
+import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
+import { groupOf, groupShips } from "./helpers.js";
 import { ltcacheEntry, setLtcacheEntry } from "./state.js";
 
 /** A cached `__ltcache` flag: false and true (-1 is unset). */
@@ -37,9 +39,32 @@ export function conditionSuppliesLow(ctx: AiContext): boolean {
 }
 
 /**
+ * `conditionGroupSuppliesLow` (`:1483-1497`): over half the group is low on
+ * supplies. A ship with no group answers its own `damageAssessment() > 0`;
+ * otherwise every member's count is summed, from the last ship of
+ * `group.ships` to the first, and compared with half the group's size, so a
+ * group of one weighs its own count against 0.5. Not cached.
+ */
+export function conditionGroupSuppliesLow(ctx: AiContext): boolean {
+  const group = groupOf(ctx, ctx.self);
+  if (group === NO_ENTITY) {
+    return ctx.view.damageAssessment(ctx.self) > 0;
+  }
+  const ships = groupShips(ctx, group);
+  let assessment = 0;
+  for (let i = ships.length - 1; i >= 0; i -= 1) {
+    const ship = ships[i];
+    if (ship !== undefined) assessment += ctx.view.damageAssessment(ship);
+  }
+  // over half ships have low supplies
+  return assessment > ships.length / 2;
+}
+
+/**
  * The supplies conditions by Oolite name (the reachability guard reads the
  * keys), frozen.
  */
 export const SUPPLIES_CONDITIONS = Object.freeze({
+  conditionGroupSuppliesLow,
   conditionSuppliesLow,
 });
