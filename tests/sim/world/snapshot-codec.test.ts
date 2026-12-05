@@ -50,6 +50,7 @@ import { stepWorld } from "../../../src/sim/world/step.js";
 import {
   entityHashes,
   hashWorld,
+  serializeEntity,
   serializeWorldSection,
 } from "../../../src/sim/world/serialize.js";
 import {
@@ -724,6 +725,21 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
       set(`${WPN}.loadedFacing`, ["aft"]),
       "vocabulary",
     ],
+    // The odometer (plan 23.1-08, T-23.1-15): optional, finite, not negative.
+    ["odometer -1", set(`${E0}.odometer`, -1), "range"],
+    ["odometer -0.5", set(`${E0}.odometer`, -0.5), "range"],
+    [
+      "odometer null (a NaN after JSON)",
+      set(`${E0}.odometer`, null),
+      "non-finite",
+    ],
+    ["odometer NaN", set(`${E0}.odometer`, Number.NaN), "non-finite"],
+    [
+      "odometer infinite",
+      set(`${E0}.odometer`, Number.POSITIVE_INFINITY),
+      "non-finite",
+    ],
+    ["odometer as a string", set(`${E0}.odometer`, "25000"), "type"],
     [
       "weapon.temperature over MAX_WEAPON_TEMPERATURE",
       set(`${WPN}.temperature`, MAX_WEAPON_TEMPERATURE + 1),
@@ -1366,6 +1382,85 @@ describe("the loaded weapon facing in the snapshot (plan 23.1-04, D-08 amendment
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("the odometer in the hash and the snapshot (plan 23.1-08, D-08 amendment)", () => {
+  it("should leave a ship that has not counted a metre without an odo segment or key", () => {
+    // Arrange: every entity of the rich world has odometer 0, the pristine value.
+    const world = richWorld();
+
+    // Act
+    const lines = world.store.live.map((entity) => serializeEntity(entity));
+    const entities = snapshotWorld(world).entities;
+
+    // Assert: the entity line and the snapshot are those of an entity
+    // without the field, so every hash pinned before it holds.
+    expect(lines.some((line) => line.includes("odo:"))).toBe(false);
+    for (const entity of entities) {
+      expect(Object.hasOwn(entity, "odometer")).toBe(false);
+    }
+  });
+
+  it("should append the odometer as the last segment of the entity line once it moves", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    const before = serializeEntity(target);
+    target.odometer = Math.fround(25_000.25);
+
+    // Act
+    const after = serializeEntity(target);
+
+    // Assert
+    expect(after).toBe(`${before};odo:25000.250000`);
+  });
+
+  it("should write a non-zero odometer and restore it through JSON", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.odometer = Math.fround(210_000.5);
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect(
+      (JSON.parse(text) as { entities: Record<string, unknown>[] }).entities[0]
+        ?.odometer,
+    ).toBe(210_000.5);
+    expect((restored.store.live[0] as Entity).odometer).toBe(210_000.5);
+    expect((restored.store.live[1] as Entity).odometer).toBe(0);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+  });
+
+  it("should read a snapshot without the key, or with an explicit 0, as 0", () => {
+    // Arrange: a version-5 snapshot written before the amendment has no key.
+    const absent = jsonOf(richWorld());
+    const explicit = jsonOf(richWorld());
+    setAt(explicit, `${E0}.odometer`, 0);
+
+    // Act
+    const fromAbsent = restoreWorld(parseWorldSnapshot(absent));
+    const fromExplicit = restoreWorld(parseWorldSnapshot(explicit));
+
+    // Assert
+    expect((fromAbsent.store.live[0] as Entity).odometer).toBe(0);
+    expect((fromExplicit.store.live[0] as Entity).odometer).toBe(0);
+    expect(entityHashes(fromExplicit)).toEqual(entityHashes(fromAbsent));
+  });
+
+  it("should refuse a non-finite odometer when snapshotting a world", () => {
+    // Arrange
+    const bad = richWorld();
+    (bad.store.live[0] as Entity).odometer = Number.NaN;
+
+    // Act / Assert
+    expect(() => snapshotWorld(bad)).toThrow(SnapshotError);
   });
 });
 
@@ -2584,8 +2679,21 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
-  // Plan 23.1-08 task 2 adds the odometer's hash and codec rows.
-  odometer: [],
+  // The odometer (plan 23.1-08): a float32 distance in metres.
+  odometer: [
+    {
+      name: "a patrol's distance",
+      apply: (e) => {
+        e.odometer = Math.fround(e.odometer + 25_000.25);
+      },
+    },
+    {
+      name: "grown by one metre",
+      apply: (e) => {
+        e.odometer = Math.fround(e.odometer + 1);
+      },
+    },
+  ],
   destinationSystem: [
     {
       name: "changed",
