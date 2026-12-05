@@ -209,3 +209,33 @@ function startedComponent(): AiComponent {
   writeConstructorState(ai, 7_200);
   return ai;
 }
+
+describe("fakeView.locationFromCode over pirate/interceptor-patrol-over (plan 23.1-08)", () => {
+  const fixture = loadAiFixture("pirate/interceptor-patrol-over");
+  const view = fakeView(fixture, 0);
+
+  /** A draw source that fails the test if the replay draws from it. */
+  const noDraw = (): number => {
+    throw new Error("the replay view drew from the caller's stream");
+  };
+
+  it.each([
+    ["LANE_WP", { x: 1200, y: -800, z: 150_000 }],
+    ["LANE_PS", { x: -1500, y: 900, z: -300_000 }],
+    ["LANE_WS", { x: 700, y: 1100, z: -400_000 }],
+    ["WITCHPOINT", { x: 3000, y: -2000, z: 5000 }],
+  ] as const)(
+    "should answer the recorded %s point without drawing",
+    (code, point) => {
+      // Act / Assert
+      expect(view.locationFromCode(code, noDraw)).toEqual(point);
+    },
+  );
+
+  it("should throw naming the fixture for a code the recorder did not answer", () => {
+    // Act / Assert
+    expect(() => view.locationFromCode("STATION_AEGIS", noDraw)).toThrow(
+      /pirate\/interceptor-patrol-over.*STATION_AEGIS/,
+    );
+  });
+});
