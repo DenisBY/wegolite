@@ -48,7 +48,11 @@ import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState, forkSeed } from "../rng.js";
 import { statsFor } from "../npc/stats.js";
-import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
+import type {
+  AiShipKind,
+  NpcStepFacts,
+  PlayerHoldFacts,
+} from "../npc/stats.js";
 import { drawPodContents, resolvePodCargoKind } from "./debris.js";
 import type { Entity } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
@@ -187,6 +191,20 @@ const D29_MISSILE_TERM = 0;
  * `[thisEnt fuel] < 35` (`OOJSShip.m:3785`), half the 7 LY tank.
  */
 const INJECTOR_LOW_FUEL = 35;
+
+/**
+ * The player's `cargoSpaceCapacity`, `cargoSpaceUsed` and
+ * `cargoSpaceAvailable` (`OOJSShip.m:836-846`) from the step's hold facts
+ * (plan 23.1-07): the space available stops at 0 (`ShipEntity.m:7208-7214`)
+ * and the use is the capacity less it. An empty hold of capacity 0 without
+ * the facts.
+ */
+function playerHoldOf(hold: PlayerHoldFacts | undefined): CargoSpaceView {
+  if (hold === undefined) return { capacity: 0, used: 0, available: 0 };
+  const capacity = Math.max(0, hold.capacity);
+  const available = Math.max(0, capacity - hold.held);
+  return { capacity, used: capacity - available, available };
+}
 
 /** `player.roleWeights` (D8): eight entries, every one `player-unknown`. */
 const PLAYER_ROLE_WEIGHT_COUNT = 8;
@@ -950,6 +968,7 @@ export function createWorldView(
       return D29_MISSILE_TERM + fuelTerm;
     },
     cargoSpace(id: EntityId): CargoSpaceView {
+      if (id === PLAYER_ID) return playerHoldOf(facts?.playerHold);
       const entity = world.store.get(id);
       if (entity === undefined) return { capacity: 0, used: 0, available: 0 };
       const capacity = shipKindOf(entity)?.maxCargo ?? 0;

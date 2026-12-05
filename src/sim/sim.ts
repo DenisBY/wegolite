@@ -347,6 +347,11 @@ function playerAlertCondition(
  *   `WorldView.targetWeaponRange(PLAYER_ID)` reads at the injector sites
  *   (`ShipEntity.m:4419`, 4647). Omitted without a combat state or when that
  *   facing holds no laser (the view reads 0).
+ * - `playerHold` (plan 23.1-07): the player's hold capacity and held pods
+ *   from `options.combat.internalDamage` (`capacityPods`, the pod count),
+ *   which `WorldView.cargoSpace(PLAYER_ID)` reads for a pirate's victim scan
+ *   (`oolite-priorityai.js:2302`). Omitted without those facts (the view
+ *   reads an empty hold of capacity 0).
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
  *   the fleeing machine has stepped with this tick's `playerAlert`
  *   (`stepPlayerFleeing`), so a builder that reads the combat state before the
@@ -373,6 +378,7 @@ export function npcStepFactsFor(
       : mountRange((options?.combat?.mounts ?? NO_MOUNTS)[combat.view]);
   const dock = options?.dock;
   const debris = options?.combat?.debris;
+  const hold = options?.combat?.internalDamage;
   const hulls = debris?.hulls;
   return {
     ...(flight === undefined ? {} : { flight }),
@@ -387,6 +393,14 @@ export function npcStepFactsFor(
       ? {}
       : { playerThreat: playerThreatFacts(options, config) }),
     ...(weaponRange === 0 ? {} : { playerWeaponRange: weaponRange }),
+    ...(hold === undefined
+      ? {}
+      : {
+          playerHold: {
+            capacity: hold.capacityPods,
+            held: hold.pods.length,
+          },
+        }),
     ...(dock === undefined ? {} : { dock }),
     ...(hulls === undefined ? {} : { hulls }),
     ...(debris === undefined ? {} : { debris }),

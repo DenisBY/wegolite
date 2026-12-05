@@ -124,7 +124,8 @@ function differences(
   // observable, and after a member's death Oolite's `group.ships` holds the
   // swap-removed order (`OOShipGroup.m:268-290`) where the view lists
   // ascending ids (pirate/fighter-leader-dies tick 273 reads 2, 3 in Oolite
-  // and 3, 2 here; plan 23.1-07's audit records the order). The
+  // and 3, 2 here; todo 2026-12-05-group-member-order-after-removal.md: return
+  // to the exact order when the view keeps Oolite's). The
   // freighter-supplies-low test below pins the order where no ship left.
   expect(
     "damageAssessment reads",

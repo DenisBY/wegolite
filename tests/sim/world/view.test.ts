@@ -1220,7 +1220,12 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
       available: 0,
     });
     expect(
-      holdOf(npcStepFactsFor({ combat: { mounts: DEFAULT_LASER_MOUNTS } })),
+      holdOf(
+        npcStepFactsFor(
+          { combat: { mounts: DEFAULT_LASER_MOUNTS } },
+          undefined,
+        ),
+      ),
     ).toEqual({ capacity: 0, used: 0, available: 0 });
     expect(holdOf(undefined)).toEqual({ capacity: 0, used: 0, available: 0 });
   });
