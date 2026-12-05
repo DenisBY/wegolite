@@ -818,6 +818,8 @@ describe("population oracle: the boundary draws (edge-draws.json)", () => {
         "pirate-pack-class-count",
         "police-patrol-interceptor-role",
         "randomise-third-draw",
+        "set-weapons-aft-refused",
+        "set-weapons-aft-written",
         "set-weapons-level-one-and-a-half",
         "station-patrol-interceptor-role",
       ].sort(),

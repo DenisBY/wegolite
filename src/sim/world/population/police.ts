@@ -67,8 +67,12 @@ export function buildLightHunter(
     ship.bounty = 0;
     ship.homeSystem = systemIndex;
     ship.destinationSystem = systemIndex;
-    setWeapons(ship.weaponTypes, LIGHT_HUNTER_WEAPONS, autoWeapons, () =>
-      draws.next("weapons"),
+    setWeapons(
+      ship.weaponTypes,
+      ship.record.weaponFacings,
+      LIGHT_HUNTER_WEAPONS,
+      autoWeapons,
+      () => draws.next("weapons"),
     );
     ship.accuracy = setSkill(
       ship.accuracy,

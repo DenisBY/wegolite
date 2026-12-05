@@ -79,10 +79,16 @@ export interface PopulatorCatalogueRecord {
   readonly maxMissiles: number;
   readonly forwardWeapon: string;
   readonly aftWeapon: string;
+  /** The hull's `weapon_facings` mask: forward 1, aft 2, port 4, starboard 8. */
+  readonly weaponFacings: number;
   readonly scanClass: string;
   readonly fuel: number;
   readonly bounty: number;
 }
+
+/** `WEAPON_FACING_FORWARD` and `WEAPON_FACING_AFT` (`OOTypes.h`). */
+const WEAPON_FACING_FORWARD = 1;
+const WEAPON_FACING_AFT = 2;
 
 /** Ship facts the committed catalogue does not carry, read from `shipdata.plist`. */
 export interface PopulatorShipFact {
@@ -532,7 +538,17 @@ class PopulatorShip {
     return this._forward === "EQ_WEAPON_NONE" ? null : this._forward;
   }
 
+  /**
+   * The script property's setter calls `setWeaponMount:toWeapon:`
+   * (`OOJSShip.m:1755-1778`), which writes the facing only when the hull's
+   * `weapon_facings` has its bit and otherwise returns NO without writing
+   * (`ShipEntity.m:3137-3166`). A refused write changes nothing and is not
+   * logged.
+   */
   public set forwardWeapon(value: unknown) {
+    if ((this._record.weaponFacings & WEAPON_FACING_FORWARD) === 0) {
+      return;
+    }
     this._forward = typeof value === "string" ? value : "EQ_WEAPON_NONE";
     this._log("forwardWeapon", this._forward);
   }
@@ -541,7 +557,11 @@ class PopulatorShip {
     return this._aft === "EQ_WEAPON_NONE" ? null : this._aft;
   }
 
+  /** As `forwardWeapon`, for the aft facing (`ShipEntity.m:3137-3166`). */
   public set aftWeapon(value: unknown) {
+    if ((this._record.weaponFacings & WEAPON_FACING_AFT) === 0) {
+      return;
+    }
     this._aft = typeof value === "string" ? value : "EQ_WEAPON_NONE";
     this._log("aftWeapon", this._aft);
   }

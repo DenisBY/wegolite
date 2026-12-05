@@ -139,7 +139,13 @@ export function buildFreighter(
           mother.record.scanClass,
           () => draws.next("skill"),
         );
-        setWeapons(mother.weaponTypes, 2.5, true, () => draws.next("weapons"));
+        setWeapons(
+          mother.weaponTypes,
+          mother.record.weaponFacings,
+          2.5,
+          true,
+          () => draws.next("weapons"),
+        );
       }
       goods = FREIGHTER_GOODS.pirate;
     }
@@ -357,7 +363,13 @@ export function buildSmuggler(
     // Smugglers always have injectors (`:1558-1561`).
     mother.injector = true;
   }
-  setWeapons(mother.weaponTypes, 1.2, autoWeapons, () => draws.next("weapons"));
+  setWeapons(
+    mother.weaponTypes,
+    mother.record.weaponFacings,
+    1.2,
+    autoWeapons,
+    () => draws.next("weapons"),
+  );
   setEscortWeapons(escorts, draws);
   addOffenderEscortBounty(escorts, draws);
   return finishShips([mother, ...escorts]);

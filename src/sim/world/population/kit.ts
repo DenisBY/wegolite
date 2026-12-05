@@ -10,7 +10,9 @@
  *
  * - `setWeapons` is `_setWeapons` (`:2217-2273`): one draw per call that
  *   passes the `auto_weapons` test, even for an integer level, and the aft
- *   mount is written as `EQ_WEAPON_NONE` at levels 1 and 2;
+ *   mount is written as `EQ_WEAPON_NONE` at levels 1 and 2; each write goes
+ *   through the facing gate of `setWeaponMount:toWeapon:`
+ *   (`ShipEntity.m:3137-3166`);
  * - `setSkill` is `_setSkill` (`:2276-2294`): accuracy moves toward 4.99 (or
  *   -5) `|bias|` times, then goes through the `setAccuracy:` clamp;
  * - `setFuel` and `setReturnFuel` are `_setFuel` and `_setReturnFuel`
@@ -311,6 +313,10 @@ export interface WeaponMounts {
   aft: string | null;
 }
 
+/** `WEAPON_FACING_FORWARD` and `WEAPON_FACING_AFT` (`OOTypes.h:196-197`). */
+const WEAPON_FACING_FORWARD = 1;
+const WEAPON_FACING_AFT = 2;
+
 /**
  * `_setWeapons` (`oolite-populator.js:2217-2273`), the script's levels:
  * `<= 1` pulse laser, 2 beam laser, 3 beam and aft beam, 4 military and aft
@@ -321,11 +327,20 @@ export interface WeaponMounts {
  * `auto_weapons` takes no draw and keeps its weapons. Side weapons are
  * unchanged. Returns whether the weapons were set.
  *
+ * The script writes through `ship.forwardWeapon` and `ship.aftWeapon`, whose
+ * setter calls `setWeaponMount:toWeapon:` (`OOJSShip.m:1755-1778`): a facing
+ * is written only when the hull's `weaponFacings` (Oolite's `weapon_facings`)
+ * has its bit, forward 1 and aft 2, and is otherwise left as it was
+ * (`ShipEntity.m:3137-3166`). So a hull without the aft bit keeps its own aft
+ * mount at levels 3 to 5. A refused write takes no draw of its own: the draw
+ * count is the same for every mask.
+ *
  * Ships whose forward weapon sits on a sub-entity are not modelled: no
  * catalogue hull has one.
  */
 export function setWeapons(
   mounts: WeaponMounts,
+  weaponFacings: number,
   level: number,
   autoWeapons: boolean,
   draw: () => number,
@@ -338,21 +353,30 @@ export function setWeapons(
   if (biased - Math.floor(biased) > draw()) {
     choice += 1;
   }
+  // A NaN level matches no branch and writes nothing, as in the script.
+  let fore: string | undefined;
+  let aft: string | undefined;
   if (choice <= 1) {
-    mounts.fore = "EQ_WEAPON_PULSE_LASER";
-    mounts.aft = "EQ_WEAPON_NONE";
+    fore = "EQ_WEAPON_PULSE_LASER";
+    aft = "EQ_WEAPON_NONE";
   } else if (choice === 2) {
-    mounts.fore = "EQ_WEAPON_BEAM_LASER";
-    mounts.aft = "EQ_WEAPON_NONE";
+    fore = "EQ_WEAPON_BEAM_LASER";
+    aft = "EQ_WEAPON_NONE";
   } else if (choice === 3) {
-    mounts.fore = "EQ_WEAPON_BEAM_LASER";
-    mounts.aft = "EQ_WEAPON_BEAM_LASER";
+    fore = "EQ_WEAPON_BEAM_LASER";
+    aft = "EQ_WEAPON_BEAM_LASER";
   } else if (choice === 4) {
-    mounts.fore = "EQ_WEAPON_MILITARY_LASER";
-    mounts.aft = "EQ_WEAPON_BEAM_LASER";
+    fore = "EQ_WEAPON_MILITARY_LASER";
+    aft = "EQ_WEAPON_BEAM_LASER";
   } else if (choice >= 5) {
-    mounts.fore = "EQ_WEAPON_MILITARY_LASER";
-    mounts.aft = "EQ_WEAPON_MILITARY_LASER";
+    fore = "EQ_WEAPON_MILITARY_LASER";
+    aft = "EQ_WEAPON_MILITARY_LASER";
+  }
+  if (fore !== undefined && (weaponFacings & WEAPON_FACING_FORWARD) !== 0) {
+    mounts.fore = fore;
+  }
+  if (aft !== undefined && (weaponFacings & WEAPON_FACING_AFT) !== 0) {
+    mounts.aft = aft;
   }
   return true;
 }

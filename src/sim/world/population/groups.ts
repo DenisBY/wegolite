@@ -91,6 +91,11 @@ export interface PopulationRecord {
   readonly escortRoles: readonly EscortRoleDefinition[] | null;
   readonly forwardWeapon: string;
   readonly aftWeapon: string;
+  /**
+   * The hull's `weapon_facings` mask (forward 1, aft 2, port 4, starboard 8):
+   * `setWeapons` writes a facing only when its bit is set.
+   */
+  readonly weaponFacings: number;
   readonly fuel: number;
   readonly bounty: number;
 }

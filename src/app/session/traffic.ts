@@ -327,6 +327,7 @@ export function populationRecordsFrom(
       escortRoles: ship.escortRoles,
       forwardWeapon: ship.forwardWeapon,
       aftWeapon: ship.aftWeapon,
+      weaponFacings: ship.weaponFacings,
       fuel: ship.fuel,
       bounty: ship.bounty,
     })),
