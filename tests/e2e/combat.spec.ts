@@ -114,7 +114,12 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // Phase 21 D-04), from "14a8a453": the populated Lave replaces the 12-ship inert
 // table (16 more ships in the world text), the shooter takes id 129 instead of
 // 113, and its debris moved with its stream; the browser equals Node.
-const TWIN_HASH_60_AFTER_KILL = "e0a3e3dc";
+// Follows the Node twin's re-pin in plan 23.1-10 (Phase 21 D-04), from
+// "e0a3e3dc": the populator no longer writes the aft mount of a hull without
+// the aft bit (setWeaponMount:toWeapon:), so the 14 such populated ships carry
+// `z` instead of an explicit "EQ_WEAPON_NONE" in `wty:`, the only field that
+// differs; the browser equals Node.
+const TWIN_HASH_60_AFTER_KILL = "9f2d8666";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**
@@ -135,7 +140,11 @@ const TWIN_DAMAGE_KILL_OFFSET = 672;
 const TWIN_DAMAGED_AT_KILL = ["EQ_GAL_DRIVE"];
 const TWIN_DAMAGE_DEBRIS_AT_KILL = { pods: 0, plates: 0, wrecks: 1 };
 const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
-const TWIN_DAMAGE_HASH_60_AFTER_KILL = "7bb254ef";
+// Follows the Node twin's re-pin in plan 23.1-10 (Phase 21 D-04), from
+// "7bb254ef": the same refused aft writes as `TWIN_HASH_60_AFTER_KILL`, the
+// `wty:` field of the 14 populated ships without the aft bit the only
+// difference; the browser equals Node.
+const TWIN_DAMAGE_HASH_60_AFTER_KILL = "8cae0853";
 /** The four F3 items the CBT-08 fight grants through the hook while docked. */
 const DAMAGE_ITEMS = [
   "EQ_DOCK_COMP",

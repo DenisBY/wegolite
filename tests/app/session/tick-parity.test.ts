@@ -883,7 +883,16 @@ const ENTITIES_AT_KILL = 33;
 // the debris drawn at the kill. 33 = 28 populated ships + 4 pods + 1 plate; the
 // shooter is gone. The browser twin (`TWIN_HASH_60_AFTER_KILL`) keeps its value
 // here and is matched by plan 22-14.
-const HASH_60_AFTER_KILL = "e0a3e3dc";
+// Re-pinned in plan 23.1-10 (Phase 21 D-04 standing approval) from "e0a3e3dc".
+// Cause, measured by diffing the 60-tick world text against the plan's start
+// commit: only the `wty:` field of the 14 populated ships whose hull lacks the
+// aft bit (weapon_facings 1: the gecko, sidewinder, adder, mamba and krait)
+// differs. `setWeapons` no longer writes their aft mount, as
+// setWeaponMount:toWeapon: refuses it, so its levels-1-and-2 `EQ_WEAPON_NONE`
+// override becomes `z` (the record's own aft mount, also EQ_WEAPON_NONE); no
+// weapon, position, rng or debris line moves. The browser twin
+// (`TWIN_HASH_60_AFTER_KILL`) follows it.
+const HASH_60_AFTER_KILL = "9f2d8666";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1226,8 +1235,17 @@ const DAMAGED_AT_KILL = ["EQ_GAL_DRIVE"] as const;
 /** The debris live on the kill tick: the one wreck, no pod, no plate. */
 const DAMAGE_DEBRIS_AT_KILL = { pods: 0, plates: 0, wrecks: 1 } as const;
 const DAMAGE_ENTITIES_AT_KILL = 29;
-/** The world hash 60 ticks after the kill, fire released. */
-const DAMAGE_HASH_60_AFTER_KILL = "7bb254ef";
+/**
+ * The world hash 60 ticks after the kill, fire released.
+ *
+ * Re-pinned in plan 23.1-10 (Phase 21 D-04 standing approval) from "7bb254ef",
+ * with the same measured cause as `HASH_60_AFTER_KILL`: only the `wty:` field
+ * of the 14 populated ships without the aft bit differs (the refused
+ * `EQ_WEAPON_NONE` aft override becomes `z`, the record's own, also none); the
+ * kill, the damaged item, the debris and the entity count do not move. The
+ * browser twin (`TWIN_DAMAGE_HASH_60_AFTER_KILL`) follows it.
+ */
+const DAMAGE_HASH_60_AFTER_KILL = "8cae0853";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {
