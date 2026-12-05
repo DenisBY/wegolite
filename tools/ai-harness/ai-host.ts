@@ -1738,6 +1738,21 @@ export function createAiHost(input: AiHostInput): AiHost {
             case "desiredSpeed":
               state.desiredSpeed = Number(value);
               break;
+            case "group": {
+              // `kShip_group` (`OOJSShip.m:1419-1425`): a group or null goes
+              // through `setGroup:` (`ShipEntity.m:5975-5989`).
+              const group = isRecord(value)
+                ? groupsByProxy.get(value)
+                : undefined;
+              if (group !== undefined) {
+                setGroup(state, group);
+              } else if (value === null) {
+                setGroup(state, null);
+              } else {
+                miss("ship.group (not a group)");
+              }
+              break;
+            }
             default:
               state.extra.set(key, value);
           }

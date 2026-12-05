@@ -531,6 +531,24 @@ describe("ai-host: escorts (plan 23-07)", () => {
     expect(group.leader).toBeNull();
     expect(group.ships).toEqual([host.entity(3), host.entity(2)]);
   });
+
+  it("a ship.group write goes through setGroup: the ship reads the new group back, and null leaves it (plan 23.1-02)", () => {
+    const host = escortHost(1);
+    host.withShip(2, () =>
+      (host.entity(2).offerToEscort as (m: unknown) => unknown)(host.entity(1)),
+    );
+    const group = host.entity(1).group as Record<string, unknown>;
+    host.withShip(3, () => {
+      host.entity(3).group = group;
+    });
+    expect(host.entity(3).group).toBe(group);
+    expect(group.ships).toContain(host.entity(3));
+    host.withShip(3, () => {
+      host.entity(3).group = null;
+    });
+    expect(host.entity(3).group).toBeNull();
+    expect(group.ships).not.toContain(host.entity(3));
+  });
 });
 
 describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {

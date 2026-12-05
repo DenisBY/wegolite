@@ -1239,6 +1239,49 @@ function pirateScenarios(): AiScenario[] {
       ],
       draws: [1, 2, 3].map((ship) => ({ ship, values: many(24) })),
     }),
+    scenario({
+      id: "pirate/repel-hostiles-after-demand",
+      role: "pirate",
+      description: `A pirate leader #1 and pirate #2 (group 9) rob a lone trader #4: the demand is recorded with the leader (:3670-3677). At the leader's next think, not in combat, templateLeadPirateMission's victim entry runs configurationForgetCargoDemand (:4794-4816), which deletes the demand and sets oolite_cargoDropped to 0 on every group member, and the leader lurks (the robbed trader is its last victim). At tick 700 the leader is set three defense targets: #5 aggressive but out of scanner range, #6 aggressive and in range, #7 in range but not aggressive; and the leader reconsiders. conditionCargoDemandsMet (:2028-2085) finds no demand with oolite_cargoDropped 0 and is true; conditionInCombatWithHostiles (:1525-1566) walks the defense targets from the end, removing #7 mid-loop (removeDefenseTarget) before it finds #6; configurationAcquireHostileCombatTarget (:4085-4146) removes the leader's current target, the trader, with removeDefenseTarget, then loops over #5 and #6: #6 passes the test and Oolite assigns dts[0], #5. ${NO_PODS}`,
+      ticks: { first: 0, last: 900 },
+      facts: pirateWorld(
+        [
+          pirate(1, { position: OFF_LANE, group: 9 }),
+          pirate(2, { position: near(1000, 500, 1500), group: 9 }),
+          victim(4),
+          hull(5, {
+            position: near(0, 0, 60000),
+            cargoSpaceCapacity: 0,
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 1,
+            engine: TRADER_THREAT,
+          }),
+          hull(6, {
+            position: near(0, 0, 80000),
+            cargoSpaceCapacity: 0,
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 1,
+            engine: TRADER_THREAT,
+          }),
+          hull(7, {
+            position: near(0, 0, 100000),
+            cargoSpaceCapacity: 0,
+            engine: TRADER_THREAT,
+          }),
+        ],
+        { groups: [{ id: 9, name: "pirate pack", leader: 1, ships: [1, 2] }] },
+      ),
+      changes: [
+        { tick: 61, ship: 1, hasHostileTarget: true },
+        { tick: 700, ship: 6, position: near(0, -3000, 3000) },
+        { tick: 700, ship: 7, position: near(3000, 0, 3000) },
+        { tick: 700, ship: 1, defenseTargets: [5, 6, 7] },
+      ],
+      injections: [{ tick: 700, ship: 1, op: { kind: "reconsiderNow" } }],
+      draws: [1, 2, 4].map((ship) => ({ ship, values: many(32) })),
+    }),
   ];
 }
 
@@ -1571,6 +1614,52 @@ function freighterAndInterceptorScenarios(): AiScenario[] {
       draws: fleet([1]),
       engineDraws: [{ ship: 1, values: many(8) }],
     }),
+    scenario({
+      id: "pirate/fighter-join-target-group",
+      role: "pirateFighter",
+      description: `A pirate fighter #1 with no group, so no mothership (:2581-2584), and a pirate freighter #2 (no AI, primary role pirate-medium-freighter, oolite-pirate-leader) leading its own group on the fighter's scanner: conditionScannerContainsPirateLeader (:2287-2292) takes the freighter, configurationAcquireScannedTarget targets it and behaviourJoinTargetGroup (:3377-3385) adds the fighter to the freighter's group and idles. The entry's reconsider of 10 s brings the next think, in which the fighter has a mothership and flies to it. ${NO_PODS}`,
+      ticks: { first: 0, last: 1400 },
+      facts: pirateWorld(
+        [
+          fighter(1, OFF_LANE),
+          hull(2, {
+            primaryRole: "pirate-medium-freighter",
+            name: "Python",
+            position: near(1000, 500, 3000),
+            bounty: 40,
+            isPirate: true,
+            group: 9,
+            engine: PIRATE_THREAT,
+          }),
+        ],
+        { groups: [{ id: 9, name: "pirate pack", leader: 2, ships: [2] }] },
+      ),
+      draws: fleet([1]),
+    }),
+    scenario({
+      id: "pirate/interceptor-patrol-over",
+      role: "pirateInterceptor",
+      description: `Three pirate interceptors on a local patrol (home equal to destination), out of each other's scanner range, none with a waypoint: #1 has travelled 25 km with its supplies low (damageAssessment 1), #2 210 km with its supplies full, #3 15 km with its supplies low. conditionPatrolIsOver (:2698-2707) is true for #1 (over 20 km and conditionSuppliesLow, :1769-1776) and #2 (over the 200 km default patrol length), so both take templateReturnToBaseOrPlanet; it is false for #3, which sets a waypoint (configurationSetWaypoint). ${NO_PODS}`,
+      ticks: { first: 0, last: 72 },
+      facts: pirateWorld([
+        interceptor(1, OFF_LANE, {
+          distanceTravelled: 25000,
+          engine: {
+            threatAssessment: { full: 3.3, quick: 2.7 },
+            damageAssessment: 1,
+          },
+        }),
+        interceptor(2, near(60000, 0, 6000), { distanceTravelled: 210000 }),
+        interceptor(3, near(120000, 0, 12000), {
+          distanceTravelled: 15000,
+          engine: {
+            threatAssessment: { full: 3.3, quick: 2.7 },
+            damageAssessment: 1,
+          },
+        }),
+      ]),
+      draws: fleet([1, 2, 3]),
+    }),
     // The trader's other two station-choice draws (configurationSelectRandomTradeStation, :4225-4265).
     scenario({
       id: "trader/select-station-offender",
@@ -1681,6 +1770,22 @@ function escortScenarios(): AiScenario[] {
           hasHostileTarget: true,
           target: 4,
           defenseTargets: [4],
+        }),
+        raider(4, 1),
+      ]),
+      draws: draws([1, 2, 3]),
+    }),
+    scenario({
+      id: "escort/defensive-entry",
+      role: "escort",
+      description:
+        "The mother is attacked by a ship that targets it while her own target is none: the attacker is only in her defense targets. The escorts think first (0.25 s), so conditionMothershipInCombat and conditionMothershipUnderAttack (:1680-1764) find it through the mother's defenseTargets, and configurationAcquireDefensiveEscortTarget (:4036-4078), the mother not fighting, takes the aggressive attacker from her defense targets (where the offensive configuration would take her empty target); behaviourRepelCurrentTarget follows.",
+      ticks: { first: 0, last: 50 },
+      facts: world([
+        ...flight({
+          alertCondition: 3,
+          defenseTargets: [4],
+          aggressor: 4,
         }),
         raider(4, 1),
       ]),

@@ -714,7 +714,9 @@ describe("the attack responses against the oracle (Task 1)", () => {
   it.each([
     ["standard_shipBeingAttacked", 5],
     ["standard_shipAttackerDistracted", 1],
-    ["standard_helpRequestReceived", 26],
+    // 29: plan 23.1-02's escort/defensive-entry adds three (its escorts'
+    // requestHelpFromGroup, as in escort/mother-attacked).
+    ["standard_helpRequestReceived", 29],
     ["standard_shipTargetLost", 13],
   ])("should reproduce every recorded eval of %s", (id, count) => {
     // Arrange
