@@ -15,6 +15,16 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
+import {
+  configurationAcquireDefensiveEscortTarget,
+  configurationAcquireOffensiveEscortTarget,
+} from "../../../../src/sim/ai/priority/configurations.js";
+import type {
+  PriorityList,
+  PriorityStep,
+  PriorityTables,
+} from "../../../../src/sim/ai/priority/engine.js";
 import { readSharedParam } from "../../../../src/sim/world/view-impl.js";
 import {
   playerRole,
@@ -159,7 +169,7 @@ describe("every escort and group fixture replays whole (Task 2)", () => {
 
     // Assert
     expect(IDS).toHaveLength(files.length);
-    expect(IDS.length).toBeGreaterThanOrEqual(19);
+    expect(IDS.length).toBeGreaterThanOrEqual(20);
   });
 
   it.each(IDS)(
@@ -229,6 +239,81 @@ describe("every escort and group fixture replays whole (Task 2)", () => {
 
     // Assert
     expect(misplaced).toEqual([]);
+  });
+
+  it("should take the attacker from the mother's defense targets when her own target is none (escort/defensive-entry)", () => {
+    // Arrange: the recorded world: the mother (#1) has no target, the
+    // attacker (#4) targets her and is only in her defense targets.
+    const fixture = loadAiFixture("escort/defensive-entry");
+    const mother = fixture.facts.ships.find((s) => s.id === 1);
+    const attacker = fixture.facts.ships.find((s) => s.id === 4);
+    expect(mother?.target).toBeNull();
+    expect(mother?.defenseTargets).toEqual([4]);
+    expect(attacker?.target).toBe(1);
+
+    // Act
+    const result = replay("escort/defensive-entry");
+
+    // Assert: in Oolite each escort's first think targets the attacker and
+    // repels it; the replay reproduces those thinks with no divergence.
+    const targetSets = fixture.trace.flatMap((e) =>
+      e.type === "set" && e.member === "target" ? [[e.ship, e.value]] : [],
+    );
+    expect(targetSets).toEqual([
+      [2, { ref: "#4" }],
+      [3, { ref: "#4" }],
+    ]);
+    const walks = fixture.trace.flatMap((e) =>
+      e.type === "walk" ? [[e.ship, e.behaviour]] : [],
+    );
+    expect(walks).toEqual([
+      [2, "behaviourRepelCurrentTarget"],
+      [3, "behaviourRepelCurrentTarget"],
+    ]);
+    expect(divergenceLine(result)).toBe("none");
+    expect(
+      result.compared.filter((t) => t.kind === "wake").map((t) => t.ship),
+    ).toEqual([2, 3]);
+  });
+
+  it("should fail escort/defensive-entry when the defensive entry runs the offensive configuration (mutation)", () => {
+    // Arrange: the escort tree with the defensive configuration replaced by
+    // the offensive one, which takes the mother's (empty) target instead.
+    const swap = (list: PriorityList): PriorityList =>
+      list.map((entry) => {
+        const configuration: PriorityStep | undefined =
+          entry.configuration === configurationAcquireDefensiveEscortTarget
+            ? configurationAcquireOffensiveEscortTarget
+            : entry.configuration;
+        return {
+          ...entry,
+          ...(configuration === undefined ? {} : { configuration }),
+          ...(entry.truebranch === undefined
+            ? {}
+            : { truebranch: swap(entry.truebranch) }),
+          ...(entry.falsebranch === undefined
+            ? {}
+            : { falsebranch: swap(entry.falsebranch) }),
+        };
+      });
+    const escortTree = PRIORITY_TABLES.trees["escort"];
+    expect(escortTree).toBeDefined();
+    const tables: PriorityTables = {
+      ...PRIORITY_TABLES,
+      trees: {
+        ...PRIORITY_TABLES.trees,
+        escort: swap(escortTree ?? []),
+      },
+    };
+
+    // Act
+    const result = replayTimeline(loadAiFixture("escort/defensive-entry"), {
+      treeOf: escortTreeOf,
+      tables,
+    });
+
+    // Assert: the first escort's first think already differs.
+    expect(result.divergence).toMatchObject({ tick: 31, ship: 2 });
   });
 
   it.each([

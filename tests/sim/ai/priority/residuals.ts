@@ -39,6 +39,16 @@ export interface KindedResidual extends PinnedResidual {
 /** The pinned residuals by fixture id. */
 export const RESIDUALS: Readonly<Record<string, readonly KindedResidual[]>> =
   Object.freeze({
+    "escort/defensive-entry": [
+      {
+        tick: 31,
+        from: 3,
+        to: 2,
+        name: "helpRequestReceived",
+        kind: "self-order",
+        why: "as escort/mother-attacked: escort 3's behaviourRepelCurrentTarget asks its escort group for help (requestHelpFromGroup, ShipEntityAI.m:315-345); Oolite runs escort 2's handler, then escort 3's own, in group order; Wegolite runs 3's own inline at the call and 2's in the drain",
+      },
+    ],
     "escort/mother-attacked": [
       {
         tick: 31,

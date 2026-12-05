@@ -24,3 +24,7 @@ consensus, fable, Q4).
 Record one more escort fixture in which the mother is under attack while her own
 target is none or another ship, so the attacker is only in her defense targets;
 replay it whole. Fits 23.1, when fights are switched on.
+
+## Resolution
+
+Closed by plan 23.1-02 (2026-12-05): fixture `tests/oracles/ai/fixtures/escort/defensive-entry.json` (scenario `escort/defensive-entry`) records the mother under attack with no target of her own, the attacker only in her defense targets; `tests/sim/ai/priority/escort.replay.test.ts` replays it whole, and swapping `configurationAcquireDefensiveEscortTarget` for the offensive configuration now fails it.

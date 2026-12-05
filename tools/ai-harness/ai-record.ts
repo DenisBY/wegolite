@@ -1687,6 +1687,22 @@ function escortScenarios(): AiScenario[] {
       draws: draws([1, 2, 3]),
     }),
     scenario({
+      id: "escort/defensive-entry",
+      role: "escort",
+      description:
+        "The mother is attacked by a ship that targets it while her own target is none: the attacker is only in her defense targets. The escorts think first (0.25 s), so conditionMothershipInCombat and conditionMothershipUnderAttack (:1680-1764) find it through the mother's defenseTargets, and configurationAcquireDefensiveEscortTarget (:4036-4078), the mother not fighting, takes the aggressive attacker from her defense targets (where the offensive configuration would take her empty target); behaviourRepelCurrentTarget follows.",
+      ticks: { first: 0, last: 50 },
+      facts: world([
+        ...flight({
+          alertCondition: 3,
+          defenseTargets: [4],
+          aggressor: 4,
+        }),
+        raider(4, 1),
+      ]),
+      draws: draws([1, 2, 3]),
+    }),
+    scenario({
       id: "escort/mother-attacking",
       role: "escort",
       description:
