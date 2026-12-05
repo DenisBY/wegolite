@@ -641,19 +641,19 @@ Plans:
 - [x] 23.1-10-PLAN.md — setWeapons gated by the hull's weapon facings (E-333 closed)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write (runs after 23.1-23)
 - [ ] 23.1-12-PLAN.md — The ship's own weapon types (one lookup) and the loaded weapon's range and temperature read as Oolite does after a fire attempt
 - [ ] 23.1-13-PLAN.md — D-25 slow-bump FIDELITY row, AI-04 unticked, E-204 wording, D-27 checked
 - [ ] 23.1-23-PLAN.md — Oolite's group member order after a member leaves (swap-remove), hashed only when not ascending (owner decision 2026-12-05)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 23.1-14-PLAN.md — The pirate behaviours and templates, the group-join closed write, the Phase 24 salvage cuts
-
-**Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 23.1-15-PLAN.md — The four pirate trees replayed whole; no deferred-23.1 reachability entry left
+- [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write
 - [ ] 23.1-16-PLAN.md — Running defense, close-with-target and the dispatcher's aft and broadside terms
 
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 23.1-14-PLAN.md — The pirate behaviours and templates, the group-join closed write, the Phase 24 salvage cuts
+
 **Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 23.1-15-PLAN.md — The four pirate trees replayed whole; no deferred-23.1 reachability entry left
 - [ ] 23.1-22-PLAN.md — Fly-to's hand-over on the ship's own weapons, then the records of 23.1-16's port and this one (Phase 14 rows, E-67, E-345) and the remote runs at its tip
 
 **Wave 9** *(blocked on Wave 8 completion)*
