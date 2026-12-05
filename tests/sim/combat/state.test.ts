@@ -41,7 +41,7 @@ function dirtyState(): PlayerCombatState {
     identEngaged: true,
     identTarget: 77,
     standing: { legalStatus: 0, kills: 0 },
-    fleeing: 0,
+    fleeing: 3,
   };
 }
 
@@ -60,6 +60,7 @@ function singleFieldEdits(): readonly (readonly [
     ["identTarget", (s) => void (s.identTarget = 9)],
     ["standing.legalStatus", (s) => void (s.standing.legalStatus = 64)],
     ["standing.kills", (s) => void (s.standing.kills = 3)],
+    ["fleeing", (s) => void (s.fleeing = 1)],
   ];
   for (const facing of FACING_LIST) {
     edits.push([`laserTemp.${facing}`, (s) => void (s.laserTemp[facing] = 1)]);
@@ -317,6 +318,40 @@ describe("sanitizeCombat", () => {
   });
 });
 
+describe("sanitizeCombat on the fleeing status (plan 23.1-06, T-23.1-11)", () => {
+  it("keeps each of the five statuses with 0 repairs", () => {
+    for (const status of [-1, 0, 1, 2, 3] as const) {
+      const state = createPlayerCombatState();
+      state.fleeing = status;
+      expect(sanitizeCombat(state)).toBe(0);
+      expect(state.fleeing).toBe(status);
+    }
+  });
+
+  it("repairs a non-integer, an out-of-range, a non-finite and a non-number status to NONE, one repair each", () => {
+    for (const bad of [1.5, 4, -2, Number.NaN, Number.POSITIVE_INFINITY, "3"]) {
+      const state = createPlayerCombatState();
+      (state as { fleeing: unknown }).fleeing = bad;
+      expect(sanitizeCombat(state), String(bad)).toBe(1);
+      expect(state.fleeing).toBe(0);
+      expect(sanitizeCombat(state)).toBe(0);
+    }
+  });
+
+  it("property: any value in the fleeing slot is repaired to a status and stays serialisable", async () => {
+    await fc.assert(
+      fc.property(fc.anything(), (value) => {
+        const state = createPlayerCombatState();
+        (state as { fleeing: unknown }).fleeing = value;
+        sanitizeCombat(state);
+        expect([-1, 0, 1, 2, 3]).toContain(state.fleeing);
+        expect(() => serializeCombat(state)).not.toThrow();
+        expect(sanitizeCombat(state)).toBe(0);
+      }),
+    );
+  });
+});
+
 describe("sanitizeCombat on the standing (FOUND-20)", () => {
   it("keeps the bounds and reports 0 repairs", () => {
     const state = createPlayerCombatState();
@@ -428,8 +463,33 @@ describe("serializeCombat", () => {
   it("serialises a dirty state field by field", () => {
     expect(serializeCombat(dirtyState())).toBe(
       "combat=view:starboard|shield:40.000000,50.000000|energy:100.000000|cabin:150.000000|" +
+        "temp:11.000000,22.000000,33.000000,44.000000|shot:1,2,3,4|ident:true:77|flee:3",
+    );
+  });
+
+  it("prints a NONE fleeing status as nothing, so the line is the one pinned at aa9922bc", () => {
+    // The dirty state's text at aa9922bc, before the fleeing status existed.
+    const state = dirtyState();
+    state.fleeing = 0;
+    expect(serializeCombat(state)).toBe(
+      "combat=view:starboard|shield:40.000000,50.000000|energy:100.000000|cabin:150.000000|" +
         "temp:11.000000,22.000000,33.000000,44.000000|shot:1,2,3,4|ident:true:77",
     );
+  });
+
+  it("prints the fleeing status as a |flee: last part only while it is not NONE", () => {
+    const pristineText = serializeCombat(createPlayerCombatState());
+    expect(pristineText).not.toContain("flee:");
+    const state = createPlayerCombatState();
+    state.fleeing = -1;
+    expect(serializeCombat(state)).toBe(`${pristineText}|flee:-1`);
+    state.fleeing = 1;
+    expect(serializeCombat(state)).toBe(`${pristineText}|flee:1`);
+    state.standing.kills = 2;
+    expect(serializeCombat(state)).toBe(`${pristineText}|std:0,2|flee:1`);
+    state.standing.kills = 0;
+    state.fleeing = 0;
+    expect(serializeCombat(state)).toBe(pristineText);
   });
 
   it("prints the standing as a |std: suffix only while it is not pristine", () => {
