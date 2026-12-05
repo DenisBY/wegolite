@@ -42,3 +42,12 @@ With CBT-19's aft attack branches in Phase 23.1, the first consumer of the aft o
 
 Gate each of the kit's writes by the record's `weaponFacings` (forward bit 1, aft bit 2), model the refusal in the
 host's stub setters, re-record the population fixtures, and re-pin any moved twin with its measured cause.
+
+## Resolution
+
+Closed by plan 23.1-10, 2026-12-05. `setWeapons` (`src/sim/world/population/kit.ts`) gates each write by the
+record's `weaponFacings` with the same one draw, and the population host's `forwardWeapon` and `aftWeapon` setters
+refuse a closed facing. Re-recording every population fixture changed none of the 66 system fixtures: no committed
+sample holds a hull without the aft bit at a weapon level of 3 or more, so two new recorder edge cases
+(`set-weapons-aft-refused`, `set-weapons-aft-written` in `edge-draws.json`) pin the refusal and the write from the
+pinned script. FIDELITY E-333 reads faithful. The aft-weapon tripwire stays for plan 23.1-16 to retire.
