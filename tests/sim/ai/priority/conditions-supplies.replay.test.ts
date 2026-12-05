@@ -38,6 +38,7 @@ import {
   replayedControlCalls,
 } from "./eval-replay.js";
 import type { EvalEntry, IndexedEval, OoliteValue } from "./eval-replay.js";
+import { loadAiFixture } from "./replay.js";
 
 /** A condition under test, as the replay runs it. */
 type Condition = (ctx: AiContext) => boolean;
@@ -159,6 +160,7 @@ function differences(
  * nothing, so the count may grow but never fall below it).
  */
 const AT_LEAST: ReadonlyMap<string, number> = new Map([
+  ["conditionGroupSuppliesLow", 20],
   ["conditionSuppliesLow", 12],
 ]);
 
@@ -199,10 +201,7 @@ describe("every supplies condition over the pirate fixtures", () => {
 });
 
 describe("conditionSuppliesLow (pirate/interceptor-patrol-over, :1769-1777)", () => {
-  const [fixture] = loadFixtures(["pirate"]).filter(
-    (f) => f.scenario.id === "pirate/interceptor-patrol-over",
-  );
-  if (fixture === undefined) throw new Error("no interceptor-patrol-over");
+  const fixture = loadAiFixture("pirate/interceptor-patrol-over");
   const evals = evalsOf(fixture, "conditionSuppliesLow");
 
   it("should read supplies low for the ships Oolite counted damaged and not for the sound one", () => {
@@ -224,5 +223,132 @@ describe("conditionSuppliesLow (pirate/interceptor-patrol-over, :1769-1777)", ()
     expect(replayed.map(([, low]) => low)).toEqual(
       expect.arrayContaining([true, false]),
     );
+  });
+});
+
+/** The registered supplies condition `name`; throws when it is not registered. */
+function registered(name: string): Condition {
+  const found = Object.entries(supplies.SUPPLIES_CONDITIONS).find(
+    ([key]) => key === name,
+  );
+  if (found === undefined) throw new Error(`${name} is not registered`);
+  return found[1];
+}
+
+/** The first recorded eval of `fn` by `ship` in `fixture`. */
+function firstEval(fixture: AiFixture, fn: string, ship: number): IndexedEval {
+  const at = evalsOf(fixture, fn).find((e) => e.entry.ship === ship);
+  if (at === undefined) {
+    throw new Error(
+      `${fixture.scenario.id}: no ${fn} eval of ship ${String(ship)}`,
+    );
+  }
+  return at;
+}
+
+/** A view whose `damageAssessment` records its reads and answers `own` for `self`. */
+function countingView(
+  view: WorldView,
+  reads: EntityId[],
+  self: EntityId,
+  own?: number,
+): WorldView {
+  return {
+    ...view,
+    damageAssessment: (id) => {
+      reads.push(id);
+      return id === self && own !== undefined
+        ? own
+        : view.damageAssessment(id);
+    },
+  };
+}
+
+describe("conditionGroupSuppliesLow (:1483-1497)", () => {
+  it("should sum the group from its last ship to its first and find over half low (pirate/freighter-supplies-low)", () => {
+    // Arrange: ships 1 and 2 of group 9 count 1, ship 3 counts 0; 2 > 3 / 2.
+    const fixture = loadAiFixture("pirate/freighter-supplies-low");
+    const at = firstEval(fixture, "conditionGroupSuppliesLow", 1);
+    const reads: EntityId[] = [];
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionGroupSuppliesLow"),
+      {
+        tree: "replay",
+        wrapView: (view) => countingView(view, reads, at.entry.ship),
+      },
+    );
+
+    // Assert: Oolite's answer and its read order, `gs[i]` from the last.
+    expect(at.entry.result).toBe(true);
+    expect(run.result).toBe(true);
+    expect(reads).toEqual([3, 2, 1]);
+  });
+
+  it("should answer a ship with no group by its own damageAssessment > 0 (pirate/lurk, :1486-1489)", () => {
+    // Arrange: pirate/lurk's ship 1 has no group; its own count is varied.
+    const fixture = loadAiFixture("pirate/lurk");
+    const at = firstEval(fixture, "conditionGroupSuppliesLow", 1);
+    const answer = (own: number) => {
+      const reads: EntityId[] = [];
+      const run = replayRecorded(
+        fixture,
+        at,
+        registered("conditionGroupSuppliesLow"),
+        {
+          tree: "replay",
+          wrapView: (view) => countingView(view, reads, at.entry.ship, own),
+        },
+      );
+      return { result: run.result, reads };
+    };
+
+    // Act
+    const sound = answer(0);
+    const low = answer(1);
+
+    // Assert
+    expect(sound).toEqual({ result: false, reads: [1] });
+    expect(low).toEqual({ result: true, reads: [1] });
+  });
+
+  it("should weigh a group of one against half a ship (backstop: 0 > 0.5 is false, 1 > 0.5 true)", () => {
+    // Arrange: pirate/freighter-attrition's ship 1 with its group cut to itself.
+    const fixture = loadAiFixture("pirate/freighter-attrition");
+    const at = firstEval(fixture, "conditionGroupSuppliesLow", 1);
+    const answer = (own: number): boolean =>
+      replayRecorded(fixture, at, registered("conditionGroupSuppliesLow"), {
+        tree: "replay",
+        wrapView: (view) => ({
+          ...countingView(view, [], at.entry.ship, own),
+          groupMembers: () => [at.entry.ship],
+        }),
+      }).result;
+
+    // Act / Assert
+    expect(answer(0)).toBe(false);
+    expect(answer(1)).toBe(true);
+  });
+
+  it("should not count a group of four with exactly two low ships as over half (2 > 2 is false)", () => {
+    // Arrange: pirate/freighter-attrition's group 9 holds ships 1 to 4; ships
+    // 1 and 2 are made low.
+    const fixture = loadAiFixture("pirate/freighter-attrition");
+    const at = firstEval(fixture, "conditionGroupSuppliesLow", 1);
+    const run = (low: readonly EntityId[]): boolean =>
+      replayRecorded(fixture, at, registered("conditionGroupSuppliesLow"), {
+        tree: "replay",
+        wrapView: (view) => ({
+          ...view,
+          damageAssessment: (id) => (low.includes(id) ? 1 : 0),
+        }),
+      }).result;
+
+    // Act / Assert: half is not over half; three of four is.
+    expect(run([1, 2])).toBe(false);
+    expect(run([1, 2, 3])).toBe(true);
   });
 });
