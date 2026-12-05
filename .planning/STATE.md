@@ -6,14 +6,14 @@ current_phase: "23.1"
 current_phase_name: Pirates, Fire and the Switch-On
 status: executing
 stopped_at: Phase 23.1 context gathered
-last_updated: "2026-12-04T14:09:40.596Z"
-last_activity: 2026-12-02
-last_activity_desc: Phase 23 complete, transitioned to Phase 23.1
-state_head: e55fcc1223b802da04045941732be4164213cb3c
+last_updated: "2026-12-05T09:49:19.686Z"
+last_activity: 2026-12-05
+last_activity_desc: Phase 23.1 execution started
+state_head: 6ae70949a8eba65e5ae6bb7f27d9b65277bb59a4
 progress:
   total_phases: 10
   completed_phases: 5
-  total_plans: 131
+  total_plans: 132
   completed_plans: 110
   percent: 50
 ---
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-28)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 23 — Priority AI, Traders and Pirates
+**Current focus:** Phase 23.1 — Pirates, Fire and the Switch-On
 
 ## Current Position
 
-Phase: 23.1 (Pirates, Fire and the Switch-On) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-02 — Phase 23 complete, transitioned to Phase 23.1
+Phase: 23.1 (Pirates, Fire and the Switch-On) — EXECUTING
+Plan: 1 of 22
+Status: Executing Phase 23.1
+Last activity: 2026-12-05 — Phase 23.1 execution started
 
 
 ## Performance Metrics
