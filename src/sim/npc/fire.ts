@@ -297,6 +297,32 @@ export function npcWeaponTemperature(
   }
 }
 
+/**
+ * Oolite's `weapon_temp` ivar as a behaviour reads it right after its own fire
+ * attempt on `facing` (plan 23.1-12): the attempted facing's temperature as it
+ * stands at steering time.
+ *
+ * `fireWeapon:direction:range:` sets `weapon_temp` to the attempted facing's
+ * temperature first, before any refusal (`ShipEntity.m:9914-9935`), and a shot
+ * heats the facing's own temperature, never `weapon_temp` (9968-9990). Every
+ * read that follows its attempt in the same frame (4333 attack-target
+ * fallbacks, 4456 sniper, 4577 six and twelve, 4713 fly-to, 4830 the
+ * close-to-broadside path) therefore sees the pre-shot temperature of the
+ * facing just attempted. Wegolite's steering requests the shot and the drain
+ * fires it later (`ctx.fire`), so the steering-time temperature is that
+ * pre-shot value. The one read before an attempt in its frame, 4288 (the
+ * broadside sides), reads the previous attempt's facing and is ported with
+ * ATTACK_BROADSIDE (plan 23.1-16). Reads of `forward_weapon_temp` itself (the
+ * dispatcher's readiness, the break-off at 3932) read the forward temperature,
+ * not this.
+ */
+export function weaponTempAfterAttempt(
+  entity: Readonly<Entity>,
+  facing: Facing,
+): number {
+  return npcWeaponTemperature(entity.weapon, facing);
+}
+
 /** What an attempt reads besides the weapon record and the facing. */
 export type NpcFireAttemptInput = Omit<
   NpcFireGateInput,

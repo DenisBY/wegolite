@@ -59,6 +59,7 @@ import {
   SNIPER_SLOW_DIVISOR,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { weaponTempAfterAttempt } from "../fire.js";
 import { canBurn, maxAvailableSpeed } from "../flight.js";
 import {
   approachAspectToPrimaryTarget,
@@ -152,10 +153,11 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
 
   // 4456-4458: a weapon that runs hot hands the attack back to the dispatcher.
   // The read is the steering-time temperature (this tick's shot, if the gate
-  // lets the request through, lands at the drain); a pilot with accuracy below
-  // 0 keeps sniping.
+  // lets the request through, lands at the drain), `weapon_temp` after the
+  // forward attempt at 4454 (`weaponTempAfterAttempt`, plan 23.1-12); a pilot
+  // with accuracy below 0 keeps sniping.
   if (
-    entity.weapon.temperature > NPC_WEAPON_TEMP_USABLE &&
+    weaponTempAfterAttempt(entity, "fore") > NPC_WEAPON_TEMP_USABLE &&
     steer.accuracy >= COMBAT_AI_ISNT_AWFUL
   ) {
     nav.behaviour = "ATTACK_TARGET";

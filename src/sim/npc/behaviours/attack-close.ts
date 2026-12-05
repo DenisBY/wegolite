@@ -18,8 +18,9 @@
  *  - no missile, no cloak (`considerFiringMissile:`, `activateCloakingDevice`);
  *    `fireMainWeapon:` is the optional `ctx.fire` call at fly-to (4711) and
  *    six/twelve (4575), present only for a pilot that opted in (Phase 17,
- *    D-05); the hot-weapon returns that follow it read the live
- *    `entity.weapon.temperature` as it stands at steering time (4577: any
+ *    D-05); the hot-weapon returns that follow it read `weapon_temp` after that
+ *    forward attempt, the steering-time forward temperature
+ *    (`weaponTempAfterAttempt`, plan 23.1-12) (4577: any
  *    accuracy; 4713: accuracy >= 0 and the raw `aim_tolerance` x range under
  *    `COMBAT_AI_CONFIDENCE_FACTOR`, then aspect < 0 sets frustration 0 and
  *    ATTACK_TARGET). Without the opt-in the temperature stays 0 and no return
@@ -98,6 +99,7 @@ import {
   TWELVE_ABOVE,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { weaponTempAfterAttempt } from "../fire.js";
 import { canBurn, maxAvailableSpeed } from "../flight.js";
 import {
   approachAspectToPrimaryTarget,
@@ -277,9 +279,10 @@ export function behaviourAttackFlyToTarget(
   // the three other weapons are none on every compiled record, so only the
   // aspect term is reachable. There is no else after the inner `if`: with
   // `aspect >= 0` nothing changes, and the 4721 `else if` below is skipped
-  // because this condition held.
+  // because this condition held. `weapon_temp` follows the forward attempt at
+  // 4711 (`weaponTempAfterAttempt`, plan 23.1-12).
   if (
-    entity.weapon.temperature > NPC_WEAPON_TEMP_USABLE &&
+    weaponTempAfterAttempt(entity, "fore") > NPC_WEAPON_TEMP_USABLE &&
     accuracy >= COMBAT_AI_ISNT_AWFUL &&
     aimToleranceOf(accuracy) * range < COMBAT_AI_CONFIDENCE_FACTOR
   ) {
@@ -548,8 +551,9 @@ export function behaviourFlyToTargetSix(
   ctx.fire?.();
 
   // 4577-4579: a weapon that runs hot hands the attack back to the dispatcher
-  // at any accuracy. The read is the steering-time temperature.
-  if (entity.weapon.temperature > NPC_WEAPON_TEMP_USABLE) {
+  // at any accuracy. `weapon_temp` follows the forward attempt at 4575
+  // (`weaponTempAfterAttempt`, plan 23.1-12).
+  if (weaponTempAfterAttempt(entity, "fore") > NPC_WEAPON_TEMP_USABLE) {
     nav.behaviour = "ATTACK_TARGET";
   }
 }

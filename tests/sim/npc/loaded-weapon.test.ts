@@ -19,6 +19,9 @@
  * is taken.
  */
 
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -38,10 +41,21 @@ import {
   behaviourAttackFlyToTarget,
   behaviourFlyToTargetSix,
 } from "../../../src/sim/npc/behaviours/attack-close.js";
-import { npcFireAttempt } from "../../../src/sim/npc/fire.js";
+import { LASER_STATS } from "../../../src/sim/combat/constants.js";
+import {
+  coolWeapon,
+  heatWeapon,
+  npcFireAttempt,
+  weaponTempAfterAttempt,
+} from "../../../src/sim/npc/fire.js";
 import type { NpcFlightStats } from "../../../src/sim/npc/stats.js";
 import { npcWeaponType } from "../../../src/sim/npc/weapons.js";
+import { DT } from "../../../src/sim/time.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
+import {
+  AftSequenceFileSchema,
+  WeaponHeatFileSchema,
+} from "../../oracles/npc/fire/schema.js";
 import { harness, ship, statsWith, target } from "./attack-support.js";
 
 /**
@@ -292,4 +306,142 @@ describe("npcWeaponType: the ship's own weapon on a facing (R3-H1)", () => {
     );
     expect(npcWeaponType(entity, stats, "port")).toBe(NO_LASER);
   });
+});
+
+/* ---------------------------------------------------------------------------
+ * weapon_temp after an attempt, against the fire oracle (Task 3)
+ * ------------------------------------------------------------------------- */
+
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+
+function readFixtures(path: string): unknown {
+  return JSON.parse(readFileSync(`${REPO_ROOT}${path}`, "utf8")) as unknown;
+}
+
+const heatFixtures = WeaponHeatFileSchema.parse(
+  readFixtures("tests/oracles/npc/fire/fixtures/heat.json"),
+);
+const aftFixtures = AftSequenceFileSchema.parse(
+  readFixtures("tests/oracles/npc/fire/fixtures/aft.json"),
+);
+
+/** The world tick the fixtures' tick 0 sits at, so 0 is never a shot tick. */
+const NOW = 1000;
+
+describe("weaponTempAfterAttempt is Oolite's weapon_temp right after the attempt (9914-9935)", () => {
+  // heat.json: every attempt is forward; Oolite's weapon_temp after the attempt
+  // is the forward temperature the gate read at the listed ticks.
+  for (const fixture of heatFixtures) {
+    it(`heat: ${fixture.id}`, () => {
+      const entity = ship(0);
+      const laser = fixture.weapon;
+      entity.weapon.temperature = fixture.startTemperature;
+      entity.weapon.lastShotTick =
+        fixture.startTicksSinceShot === null
+          ? 0
+          : NOW + 1 - fixture.startTicksSinceShot;
+      const helperAt = new Map<number, number>();
+      const shotTicks: number[] = [];
+      for (let t = 1; t <= fixture.horizon; t += 1) {
+        if (t > 1) {
+          entity.weapon.temperature = coolWeapon(entity.weapon.temperature, DT);
+        }
+        // the helper on the pre-attempt state
+        helperAt.set(t, weaponTempAfterAttempt(entity, "fore"));
+        const outcome = npcFireAttempt(
+          entity.weapon,
+          "fore",
+          {
+            energy: 1e9,
+            tick: NOW + t,
+            laser,
+            accuracy: 0,
+            range: 0,
+            onTarget: () => true,
+          },
+          () => 0.5,
+        );
+        if (outcome.kind === "fired") {
+          shotTicks.push(t);
+          entity.weapon.temperature = heatWeapon(
+            entity.weapon.temperature,
+            LASER_STATS[laser].shotTemperature,
+          );
+          entity.weapon.lastShotTick = NOW + t;
+        }
+      }
+      // the replay is the fixture's trajectory
+      expect(shotTicks).toEqual(fixture.expected.shotTicks);
+      for (const check of fixture.expected.temperatureChecks) {
+        const actual = helperAt.get(check.tick) ?? Number.NaN;
+        expect(
+          Math.abs(actual - check.temperature),
+          `tick ${String(check.tick)}: ${String(actual)} vs ${String(check.temperature)}`,
+        ).toBeLessThanOrEqual(fixture.tolerance);
+      }
+    });
+  }
+
+  // aft.json: forward and aft attempts; each step states Oolite's weapon_temp.
+  for (const fixture of aftFixtures) {
+    it(`aft: ${fixture.id}`, () => {
+      const entity = ship(fixture.accuracy);
+      const { start } = fixture;
+      entity.weapon.temperature = start.foreTemperature;
+      entity.weapon.aftTemperature = start.aftTemperature;
+      entity.weapon.lastShotTick =
+        start.ticksSinceShot === null ? 0 : NOW - start.ticksSinceShot;
+      let energy = start.energy;
+      let now = 0;
+      fixture.attempts.forEach((attempt, index) => {
+        const label = `${fixture.id} attempt ${String(index)}`;
+        const expected = fixture.expected[index];
+        if (expected === undefined) throw new Error(`${label}: no step`);
+        for (; now < attempt.tick; now += 1) {
+          entity.weapon.temperature = coolWeapon(entity.weapon.temperature, DT);
+          entity.weapon.aftTemperature = coolWeapon(
+            entity.weapon.aftTemperature,
+            DT,
+          );
+        }
+        // the helper on the pre-attempt state is the stated weapon_temp
+        const helper = weaponTempAfterAttempt(entity, attempt.facing);
+        expect(
+          Math.abs(helper - expected.weaponTemp),
+          `${label}: ${String(helper)} vs ${String(expected.weaponTemp)}`,
+        ).toBeLessThanOrEqual(fixture.tolerance);
+
+        const laser = fixture.weapons[attempt.facing];
+        let used = 0;
+        const outcome = npcFireAttempt(
+          entity.weapon,
+          attempt.facing,
+          {
+            energy,
+            tick: NOW + attempt.tick,
+            laser,
+            accuracy: fixture.accuracy,
+            range: attempt.range,
+            onTarget: () => attempt.onTarget,
+          },
+          () => {
+            const value = attempt.draws[used];
+            if (value === undefined) throw new Error(`${label}: drew twice`);
+            used += 1;
+            return value;
+          },
+        );
+        expect(outcome.kind === "fired", label).toBe(expected.fired);
+        if (outcome.kind === "fired") {
+          if (laser === NO_LASER) throw new Error(`${label}: unarmed fired`);
+          const stats = LASER_STATS[laser];
+          energy -= stats.energy;
+          const heated = heatWeapon(helper, stats.shotTemperature);
+          if (attempt.facing === "aft") entity.weapon.aftTemperature = heated;
+          else entity.weapon.temperature = heated;
+          entity.weapon.lastShotTick = NOW + attempt.tick;
+        }
+      });
+    });
+  }
 });
