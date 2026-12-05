@@ -1454,6 +1454,26 @@ describe("the odometer in the hash and the snapshot (plan 23.1-08, D-08 amendmen
     expect(entityHashes(fromExplicit)).toEqual(entityHashes(fromAbsent));
   });
 
+  it("should repair a non-finite or negative odometer to 0 and keep a distance", () => {
+    // Arrange
+    const answers = [Number.NaN, Number.POSITIVE_INFINITY, -1, 25_000.25].map(
+      (odometer) => {
+        const entity = richWorld().store.live[0] as Entity;
+        entity.odometer = odometer;
+        const repaired = sanitizeEntity(entity);
+        return [repaired, entity.odometer] as const;
+      },
+    );
+
+    // Assert
+    expect(answers).toEqual([
+      [true, 0],
+      [true, 0],
+      [true, 0],
+      [false, 25_000.25],
+    ]);
+  });
+
   it("should refuse a non-finite odometer when snapshotting a world", () => {
     // Arrange
     const bad = richWorld();

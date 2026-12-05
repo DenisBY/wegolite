@@ -265,6 +265,12 @@ export interface EntitySnapshot {
   injector: InjectorSnapshot | null;
   weaponTypes: WeaponTypesSnapshot;
   markedForFines: boolean;
+  /**
+   * The odometer in metres (plan 23.1-08, a D-08 widen-only amendment inside
+   * version 5): written only when not 0; absent reads as 0. Finite and not
+   * negative (T-23.1-15).
+   */
+  odometer?: number;
 }
 
 /** The energy of the damageable statics (`StaticHealth` in `./entity.ts`). */
@@ -492,6 +498,7 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.groupId, `${at}.groupId`);
   requireFinite(entity.cargoKind, `${at}.cargoKind`);
   requireFinite(entity.podAmount, `${at}.podAmount`);
+  requireFinite(entity.odometer, `${at}.odometer`);
   requireFinite(entity.fuel, `${at}.fuel`);
   requireFinite(entity.homeSystem, `${at}.homeSystem`);
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
@@ -651,6 +658,10 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
       starboard: entity.weaponTypes.starboard,
     },
     markedForFines: entity.markedForFines,
+    // Pristine-omit (plan 23.1-08): written only when not 0.
+    ...(entity.odometer === 0
+      ? {}
+      : { odometer: noNegativeZero(entity.odometer) }),
   };
 }
 
@@ -867,6 +878,17 @@ function nonNegativeNumber(value: unknown, path: string): number {
   const n = boundedNumber(value, path);
   if (n < 0) return fail("range", path, "must not be negative");
   return n;
+}
+
+/**
+ * The odometer (plan 23.1-08): a finite number, `range` below zero. No upper
+ * bound: a float32 total grows monotonically and saturates far beyond any
+ * patrol length (T-23.1-16, accepted).
+ */
+function parseOdometer(value: unknown, path: string): number {
+  const n = finiteNumber(value, path);
+  if (n < 0) return fail("range", path, "must not be negative");
+  return noNegativeZero(n);
 }
 
 /** A finite number in `0..limit`: `magnitude` above it, `range` below zero. */
@@ -1619,6 +1641,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "injector",
     "weaponTypes",
     "markedForFines",
+    "odometer",
   ]);
   const id = read(o, "id");
   if (
@@ -1726,6 +1749,13 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     read(o, "markedForFines"),
     `${path}.markedForFines`,
   );
+  // The odometer (plan 23.1-08, a D-08 widen-only amendment inside version
+  // 5): optional, absent meaning 0, else finite and not negative (T-23.1-15).
+  const odometerValue = read(o, "odometer");
+  const odometer =
+    odometerValue === undefined
+      ? 0
+      : parseOdometer(odometerValue, `${path}.odometer`);
   return {
     id,
     kind,
@@ -1760,6 +1790,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     injector,
     weaponTypes,
     markedForFines,
+    ...(odometer === 0 ? {} : { odometer }),
   };
 }
 
@@ -1930,7 +1961,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     injector: e.injector,
     weaponTypes: e.weaponTypes,
     markedForFines: e.markedForFines,
-    odometer: 0,
+    odometer: e.odometer ?? 0,
   }));
   return {
     worldSeed: parsed.worldSeed,

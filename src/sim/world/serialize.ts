@@ -201,7 +201,7 @@ export function serializeEntity(entity: Entity): string {
   }
   if (entity.cargo !== 0) segments.push(`cargo:${int(entity.cargo)}`);
   // The optional v5 segments (FOUND-20, pitfall C2): the fixed order bty, role,
-  // grp, ck, pod, fuel, inj, sys, wpf, wty, fine, after `cargo:`, each present
+  // grp, ck, pod, fuel, inj, sys, wpf, wty, fine, odo, after `cargo:`, each present
   // only when its field is not pristine, so a v5 entity that sets none of the
   // fields hashes byte-identically to its v4 text.
   if (entity.bounty !== 0) segments.push(`bty:${int(entity.bounty)}`);
@@ -249,6 +249,10 @@ export function serializeEntity(entity: Entity): string {
     );
   }
   if (entity.markedForFines) segments.push("fine:1");
+  // The odometer (plan 23.1-08, a D-08 amendment inside version 5): the last
+  // segment, only when not 0. Only a ship whose tree reads it ever counts a
+  // metre (OQ6), so every hash pinned before the field existed holds.
+  if (entity.odometer !== 0) segments.push(`odo:${canon(entity.odometer)}`);
   return segments.join(";");
 }
 
