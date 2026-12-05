@@ -85,6 +85,22 @@ const PIRATE_CACHE_KEYS = [
 ] as const;
 
 /**
+ * The pirate cache entries a condition writes, its callees' included: the
+ * oracle's next eval of the ship holds the entries as the outermost caller
+ * left them, so a nested eval is compared on its own entries only.
+ */
+const PIRATE_CACHE_WRITERS: Readonly<Record<string, readonly string[]>> = {
+  conditionCanScoopCargo: ["__cache.oolite_conditionCanScoopCargo"],
+  conditionScannerContainsSalvageForGroup: [
+    "__cache.oolite_conditionCanScoopCargo",
+    "__ltcache.oolite_conditionScannerContainsSalvageForGroup",
+  ],
+  conditionScannerContainsSalvageForMe: [
+    "__cache.oolite_conditionCanScoopCargo",
+  ],
+};
+
+/**
  * The conditions a condition calls (each records its own nested eval, at the
  * start of the call, before the caller's writes): the next eval of the ship
  * that is one of these is not the state after the caller.
@@ -180,6 +196,57 @@ function recordedNavigation(
 }
 
 /**
+ * The groups the trace's `group` sets moved ships into before the eval (a
+ * ship joining a target's group, `behaviourJoinTargetGroup`), by ship; the
+ * fake view keeps the facts' groups (NO_ENTITY for a ship that left).
+ */
+function recordedGroups(
+  fixture: AiFixture,
+  at: IndexedEval,
+): ReadonlyMap<EntityId, EntityId> {
+  const out = new Map<EntityId, EntityId>();
+  for (const e of fixture.trace.slice(0, at.index)) {
+    if (e.type !== "set" || e.member !== "group" || e.on !== undefined) {
+      continue;
+    }
+    const value = e.value;
+    const ref =
+      typeof value === "object" && value !== null && "ref" in value
+        ? value.ref
+        : undefined;
+    const match = typeof ref === "string" ? /^group:(\d+)$/.exec(ref) : null;
+    out.set(e.ship, match === null ? NO_ENTITY : Number(match[1]));
+  }
+  return out;
+}
+
+/**
+ * `view` with the recorded group moves applied: a moved ship reads its new
+ * group, and is appended to that group's ships (`OOShipGroup addShip:`) and
+ * dropped from any other.
+ */
+function withRecordedGroups(
+  view: WorldView,
+  groups: ReadonlyMap<EntityId, EntityId>,
+): WorldView {
+  if (groups.size === 0) return view;
+  return {
+    ...view,
+    ship: (id) => {
+      const ship = view.ship(id);
+      const group = groups.get(id);
+      return ship === undefined || group === undefined
+        ? ship
+        : { ...ship, groupId: group };
+    },
+    groupMembers: (group) => [
+      ...view.groupMembers(group).filter((id) => !groups.has(id)),
+      ...[...groups].filter(([, g]) => g === group).map(([id]) => id),
+    ],
+  };
+}
+
+/**
  * The ship's next recorded eval at the same tick, before its next wake, that
  * is not a call nested in `at` (`NESTED`): its entry holds the caches as `at`
  * left them.
@@ -199,13 +266,18 @@ function nextEvalOfShip(
   return undefined;
 }
 
-/** The pirate cache entries the oracle wrote during `at`, as `next` found them. */
+/**
+ * The pirate cache entries the oracle wrote during `at`, as `next` found
+ * them, restricted to the entries `at`'s condition writes.
+ */
 function recordedPirateCacheWrites(
   at: IndexedEval,
   next: EvalEntry,
 ): Record<string, OoliteValue> {
   const out: Record<string, OoliteValue> = {};
+  const writes = PIRATE_CACHE_WRITERS[at.entry.fn] ?? [];
   for (const name of PIRATE_CACHE_KEYS) {
+    if (!writes.includes(name)) continue;
     const [store, key = ""] = name.split(".");
     const source = (e: EvalEntry) =>
       store === "__cache" ? e.entry.cache : e.entry.ltcache;
@@ -229,6 +301,7 @@ export function differences(
   const scoops: EntityId[] = [];
   const damage: EntityId[] = [];
   const navigation = recordedNavigation(fixture, at);
+  const groups = recordedGroups(fixture, at);
   let before: OoliteState = {};
   let defenseBefore: readonly EntityId[] = [];
   const run = replayRecorded(fixture, at, condition, {
@@ -237,22 +310,25 @@ export function differences(
       before = pirateState(ai);
       defenseBefore = defenseTargets(ai, () => true);
     },
-    wrapView: (view): WorldView => ({
-      ...view,
-      ship: (id): ShipView | undefined => {
-        const ship = view.ship(id);
-        if (ship === undefined || id !== entry.ship) return ship;
-        return { ...ship, ...navigation };
-      },
-      equipment: (id, key) => {
-        if (key === "EQ_CARGO_SCOOPS") scoops.push(id);
-        return view.equipment(id, key);
-      },
-      damageAssessment: (id) => {
-        damage.push(id);
-        return view.damageAssessment(id);
-      },
-    }),
+    wrapView: (fake): WorldView => {
+      const view = withRecordedGroups(fake, groups);
+      return {
+        ...view,
+        ship: (id): ShipView | undefined => {
+          const ship = view.ship(id);
+          if (ship === undefined || id !== entry.ship) return ship;
+          return { ...ship, ...navigation };
+        },
+        equipment: (id, key) => {
+          if (key === "EQ_CARGO_SCOOPS") scoops.push(id);
+          return view.equipment(id, key);
+        },
+        damageAssessment: (id) => {
+          damage.push(id);
+          return view.damageAssessment(id);
+        },
+      };
+    },
   });
   const after = pirateState(run.ai);
   const defenseAfter = defenseTargets(run.ai, () => true);

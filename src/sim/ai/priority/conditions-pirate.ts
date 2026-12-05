@@ -20,11 +20,13 @@
  */
 
 import type { EntityId } from "../../world/ids.js";
+import { length, sub } from "../../math.js";
+import type { Vec3 } from "../../math.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { SharedCargoDemandView } from "../../world/view.js";
 import type { AiContext } from "../types.js";
 import { conditionGroupSuppliesLow } from "./conditions-supplies.js";
-import { distance } from "./engine.js";
+import { distance, getParameter, setParameter } from "./engine.js";
 import { treeFlag } from "./flags.js";
 import {
   SCANNER_RANGE,
@@ -35,6 +37,7 @@ import {
   groupShips,
   isAggressive,
   isFighting,
+  isLiveBody,
   isPackedTruthy,
   isPirate,
   isStation,
@@ -46,13 +49,31 @@ import {
   targetOf,
 } from "./helpers.js";
 import {
+  cacheEntry,
+  cachedPosition,
   cargoDemand,
   defenseTargets,
+  ltcacheEntry,
   readEntry,
   removeDefenseTarget,
+  setCacheEntry,
+  setCachedPosition,
   setCargoDemand,
+  setLtcacheEntry,
   writeEntry,
 } from "./state.js";
+
+/**
+ * The salvage predicates' `s.commodity != null` term (`:2361`, `:2374`):
+ * null while no ship can collect a pod, so no pod is salvage and both
+ * predicates answer false after their scan's draw. A pod does exist and is
+ * scannable (a death releases pods with contents, and the pirates' scanner
+ * configuration does not skip unpowered bodies), so this term is the whole
+ * cut. Phase 24 brings cargo collection and reads the pod's commodity here
+ * (FIDELITY E-342, todo `2026-12-04-pirate-salvage-collection.md`; the
+ * tripwire `tests/guards/salvage-predicates-tripwire.test.ts` watches it).
+ */
+const SALVAGE_POD_COMMODITY = null as string | null;
 
 /** `conditionCombatOddsGood` (`:1448-1451`): odds of 1.2 or better. */
 export function conditionCombatOddsGood(ctx: AiContext): boolean {
@@ -356,19 +377,222 @@ export function conditionScannerContainsShipAttackingPirate(
 }
 
 /**
+ * `conditionGroupIsSeparated` (`:1838-1864`): false without a group (Oolite's
+ * bare `return;`); else the distance from the cached position to the group's
+ * leader, or to its first ship without one, beyond scanner range, or twice
+ * that from a station leader.
+ */
+export function conditionGroupIsSeparated(ctx: AiContext): boolean {
+  const group = groupOf(ctx, ctx.self);
+  if (group === NO_ENTITY) return false;
+  let leader = leaderOf(ctx, group);
+  if (leader === NO_ENTITY) leader = groupShips(ctx, group)[0] ?? NO_ENTITY;
+  if (isStation(ctx, leader)) {
+    // can get 2x as far from station
+    return distance(ctx, leader) > SCANNER_RANGE * 2;
+  }
+  return distance(ctx, leader) > SCANNER_RANGE;
+}
+
+/**
+ * `conditionHasSelectedPlanet` (`:1867-1876`): a selected planet
+ * (`oolite_selectedPlanet`, the `pln` parameter) that is no longer valid or
+ * not a planet is forgotten and the answer is false.
+ */
+export function conditionHasSelectedPlanet(ctx: AiContext): boolean {
+  const planet = getParameter(ctx, "pln");
+  if (
+    planet !== null &&
+    planet !== NO_ENTITY &&
+    (!ctx.view.isValid(planet) || ctx.view.body(planet)?.kind !== "planet")
+  ) {
+    setParameter(ctx, "pln", null);
+    return false;
+  }
+  return planet !== null;
+}
+
+/**
+ * `conditionInNovaSpace` (`:1925-1928`): always false, as no system goes
+ * nova (FIDELITY E-323): `system.sun.hasGoneNova` and `isGoingNova` are
+ * never true.
+ */
+export function conditionInNovaSpace(): boolean {
+  return false;
+}
+
+/**
+ * `this.distance(point)` (`:780-791`) for a vector: from the position cached
+ * in `__cache` (cached now when unset), as `engine.distance` for an entity.
+ */
+function distanceToPoint(ctx: AiContext, point: Vec3): number {
+  let from = cachedPosition(ctx.ai);
+  if (from === null) {
+    const self = ctx.view.body(ctx.self);
+    if (self === undefined) return 0;
+    setCachedPosition(ctx.ai, self.position);
+    from = self.position;
+  }
+  return length(sub(point, from));
+}
+
+/**
+ * `conditionNearDestination` (`:1945-1948`): the ship's `destination` lies
+ * within its `desiredRange` of the cached position.
+ */
+export function conditionNearDestination(ctx: AiContext): boolean {
+  const ship = ctx.view.ship(ctx.self);
+  if (ship === undefined) return false;
+  return distanceToPoint(ctx, ship.destination) < ship.desiredRange;
+}
+
+/**
+ * `conditionCanScoopCargo` (`:2484-2497`), cached in
+ * `__cache.oolite_conditionCanScoopCargo` (-1 unset, 0, 1): no free hold space
+ * or no cargo scoops is false.
+ */
+export function conditionCanScoopCargo(ctx: AiContext): boolean {
+  const cached = cacheEntry(ctx.ai, "conditionCanScoopCargo");
+  if (cached !== -1) return cached === 1;
+  if (
+    ctx.view.cargoSpace(ctx.self).available === 0 ||
+    !ctx.view.equipment(ctx.self, "EQ_CARGO_SCOOPS")
+  ) {
+    setCacheEntry(ctx.ai, "conditionCanScoopCargo", 0);
+    return false;
+  }
+  setCacheEntry(ctx.ai, "conditionCanScoopCargo", 1);
+  return true;
+}
+
+/**
+ * `conditionHasMothership` (`:2581-2584`): the group has a leader that is not
+ * the ship.
+ */
+export function conditionHasMothership(ctx: AiContext): boolean {
+  const group = groupOf(ctx, ctx.self);
+  if (group === NO_ENTITY) return false;
+  const leader = leaderOf(ctx, group);
+  return leader !== NO_ENTITY && leader !== ctx.self;
+}
+
+/**
+ * `conditionHasWaypoint` (`:2633-2636`): `oolite_waypoint` (the `wpcur`
+ * parameter) is set.
+ */
+export function conditionHasWaypoint(ctx: AiContext): boolean {
+  return getParameter(ctx, "wpcur") !== null;
+}
+
+/**
+ * `conditionIsGroupLeader` (`:2671-2678`): true without a group, else whether
+ * the ship leads it.
+ */
+export function conditionIsGroupLeader(ctx: AiContext): boolean {
+  const group = groupOf(ctx, ctx.self);
+  if (group === NO_ENTITY) return true;
+  return leaderOf(ctx, group) === ctx.self;
+}
+
+/**
+ * `conditionScannerContainsSalvageForGroup` (`:2339-2364`). The group's best
+ * scooping speed is kept in
+ * `__ltcache.oolite_conditionScannerContainsSalvageForGroup` (-1 unset); an
+ * unset or 0 entry is recomputed on every call (Oolite's `!0`): the ship's
+ * own `maxSpeed` when it can scoop (`conditionCanScoopCargo`), then the
+ * fastest ship of its group, last first, with free hold space and scoops.
+ * The scan then looks for salvage, a body in space of `CLASS_CARGO` with a
+ * commodity slower than that (always drawing its offset, `:705`); the
+ * commodity is `SALVAGE_POD_COMMODITY`, null while collection is cut.
+ */
+export function conditionScannerContainsSalvageForGroup(
+  ctx: AiContext,
+): boolean {
+  if (
+    !isPackedTruthy(
+      ltcacheEntry(ctx.ai, "conditionScannerContainsSalvageForGroup"),
+    )
+  ) {
+    let maxspeed = 0;
+    if (conditionCanScoopCargo(ctx)) {
+      maxspeed = ctx.view.ship(ctx.self)?.maxSpeed ?? 0;
+    }
+    const group = groupOf(ctx, ctx.self);
+    if (group !== NO_ENTITY) {
+      const gs = groupShips(ctx, group);
+      for (let i = gs.length - 1; i >= 0; i -= 1) {
+        const ship = gs[i] ?? NO_ENTITY;
+        const speed = ctx.view.ship(ship)?.maxSpeed ?? 0;
+        if (
+          ctx.view.cargoSpace(ship).available > 0 &&
+          ctx.view.equipment(ship, "EQ_CARGO_SCOOPS") &&
+          speed > maxspeed
+        ) {
+          maxspeed = speed;
+        }
+      }
+    }
+    setLtcacheEntry(
+      ctx.ai,
+      "conditionScannerContainsSalvageForGroup",
+      maxspeed,
+    );
+  }
+  return checkScannerWithPredicate(
+    ctx,
+    (c, s) =>
+      isLiveBody(c, s) &&
+      scanClassOf(c, s) === "CLASS_CARGO" &&
+      SALVAGE_POD_COMMODITY !== null &&
+      (c.view.body(s)?.speed ?? 0) <
+        ltcacheEntry(c.ai, "conditionScannerContainsSalvageForGroup"),
+  );
+}
+
+/**
+ * `conditionScannerContainsSalvageForMe` (`:2367-2376`): false with no draw
+ * when the ship cannot scoop (`:2369-2372`); else a scan for salvage slower
+ * than its own `maxSpeed` (drawing its offset, `:705`), the commodity term
+ * cut as in `conditionScannerContainsSalvageForGroup`.
+ */
+export function conditionScannerContainsSalvageForMe(ctx: AiContext): boolean {
+  if (!conditionCanScoopCargo(ctx)) {
+    return false;
+  }
+  return checkScannerWithPredicate(
+    ctx,
+    (c, s) =>
+      isLiveBody(c, s) &&
+      scanClassOf(c, s) === "CLASS_CARGO" &&
+      SALVAGE_POD_COMMODITY !== null &&
+      (c.view.body(s)?.speed ?? 0) < (c.view.ship(c.self)?.maxSpeed ?? 0),
+  );
+}
+
+/**
  * The pirate conditions by Oolite name (the reachability guard reads the
  * keys; plan 23.1-15 registers them), frozen.
  */
 export const PIRATE_CONDITIONS = Object.freeze({
+  conditionCanScoopCargo,
   conditionCargoDemandsMet,
   conditionCombatOddsExcellent,
   conditionCombatOddsGood,
   conditionGroupAttritionReached,
   conditionGroupHasEnoughLoot,
+  conditionGroupIsSeparated,
+  conditionHasMothership,
+  conditionHasSelectedPlanet,
+  conditionHasWaypoint,
   conditionInCombatWithHostiles,
+  conditionInNovaSpace,
+  conditionIsGroupLeader,
+  conditionNearDestination,
   conditionScannerContainsCleanShip,
   conditionScannerContainsHunters,
   conditionScannerContainsPirateLeader,
   conditionScannerContainsPirateVictims,
+  conditionScannerContainsSalvageForGroup,
+  conditionScannerContainsSalvageForMe,
   conditionScannerContainsShipAttackingPirate,
 });
