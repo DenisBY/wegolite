@@ -1,0 +1,616 @@
+[
+  {
+    "id": "aft-shot-fires-and-the-aft-weapon-stays-loaded",
+    "title": "an aft beam shot fires with the aft data and the aft weapon stays loaded for the next aft shot",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:2213-2221",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "Resources/Config/equipment.plist:125-136",
+      "Resources/Config/equipment.plist:143-154"
+    ],
+    "derivation": "fireAftWeapon: sets currentWeaponFacing to aft and loads the aft beam laser (10051-10052, 6461-6468: weaponRange 15000, recharge 0.1 s, shot temperature 3.2); weapon_temp is the aft temperature 0 (9914-9935), the never-fired timer is ready, the draw 0.5 gives the roll limit 0.5 x 15000 x 9.5 = 71250 above the range 1000, and onTarget is true, so the shot fires and heats the aft facing only to fround(3.2) (9968-9990). Nothing restores the forward data, so the second aft attempt 13 ticks later finds the beam still loaded: its 13-tick period has passed (the shared shot_time, 10463, 2221), the aft temperature has cooled 13 times by fround(6/120) (2214-2218) and the shot fires again. The aim tolerance of accuracy 2 has no aft term (9777 needs accuracy below 0).",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_BEAM_LASER"
+    },
+    "accuracy": 2,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 0,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 13,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.25, 0.75]
+      }
+    ],
+    "expected": [
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 15000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 3.200000047683716,
+        "shotTimerReset": true
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 2.5500006675720215,
+        "loadedFacing": "aft",
+        "loadedRange": 15000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 5.750000953674316,
+        "shotTimerReset": true
+      }
+    ]
+  },
+  {
+    "id": "aft-heat-refuses-loads-aft-and-a-forward-shot-reloads-forward",
+    "title": "an aft attempt at the cutout refuses with no draw yet loads the aft weapon; the next forward attempt reloads the forward one and fires",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:2213-2221",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "Resources/Config/equipment.plist:125-136",
+      "Resources/Config/equipment.plist:184-195"
+    ],
+    "derivation": "The aft pulse laser starts at the cutout temperature fround(0.85) x 256 while the forward military laser is cold. fireAftWeapon: loads the aft facing before calling fireWeapon (10051-10052), and weapon_temp takes the aft temperature (9914-9935), so the cutout refuses at 9935-9936 with no draw: the loaded facing is aft (range 12500, 60-tick period) though nothing fired. One tick later fireMainWeapon: reloads the forward military laser (10013-10014: range 30000, 13-tick period); weapon_temp is the cold forward temperature, the timer has never run, the draw 0.5 gives 0.5 x 30000 x 9.5 = 142500 above the range 1000, and the shot fires, heating the forward facing by fround(4.25) while the aft facing only cools (2214-2218).",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_MILITARY_LASER",
+      "aft": "EQ_WEAPON_PULSE_LASER"
+    },
+    "accuracy": 2,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 217.60000610351562,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 1,
+        "facing": "fore",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      }
+    ],
+    "expected": [
+      {
+        "fired": false,
+        "refusedAt": "heat",
+        "drawsUsed": 0,
+        "weaponTemp": 217.60000610351562,
+        "loadedFacing": "aft",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 217.60000610351562,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 30000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 4.25,
+        "aftTemperatureAfter": 217.5500030517578,
+        "shotTimerReset": true
+      }
+    ]
+  },
+  {
+    "id": "aft-shot-timer-is-shared-with-the-forward-shot-and-reloads-each-period",
+    "title": "a forward shot holds the aft beam back by the beam's own 13 ticks, and the aft shot holds the forward pulse back by the pulse's 60",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:2213-2221",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "Resources/Config/equipment.plist:125-136",
+      "Resources/Config/equipment.plist:143-154"
+    ],
+    "derivation": "Oolite keeps one shot_time for every facing, reset by any shot (resetShotTime, 10463) and advanced once per update (2221); the gate compares it with the LOADED weapon's recharge rate (9946-9947), set by the facing's own load (10013-10014, 10051-10052). The forward pulse fires at tick 0. The aft beam attempt at tick 12 loads the beam and refuses at the timer with no draw (12 ticks is below the beam's 13); at tick 13 it fires. The forward attempt at tick 40 reloads the pulse, whose period is 60 ticks: 27 ticks after the aft shot it refuses at the timer, where the stale beam data would have fired. At tick 73, 60 ticks after the aft shot, the forward pulse fires.",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_BEAM_LASER"
+    },
+    "accuracy": 2,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 0,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "fore",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 12,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 13,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 40,
+        "facing": "fore",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 73,
+        "facing": "fore",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      }
+    ],
+    "expected": [
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 7,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": true
+      },
+      {
+        "fired": false,
+        "refusedAt": "timer",
+        "drawsUsed": 0,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 15000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 6.399997711181641,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 15000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 6.349997520446777,
+        "aftTemperatureAfter": 3.200000047683716,
+        "shotTimerReset": true
+      },
+      {
+        "fired": false,
+        "refusedAt": "timer",
+        "drawsUsed": 0,
+        "weaponTemp": 4.999992370605469,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 4.999992370605469,
+        "aftTemperatureAfter": 1.850001335144043,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 3.349989414215088,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 10.34998893737793,
+        "aftTemperatureAfter": 0.20000196993350983,
+        "shotTimerReset": true
+      }
+    ]
+  },
+  {
+    "id": "aft-awful-pilot-aims-wider-until-a-forward-attempt-reloads",
+    "title": "an aft attempt by a pilot of accuracy -3 widens the aim circle by 1.3, refused or fired, until a forward attempt reloads the forward facing",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:2213-2221",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "src/Core/Entities/ShipEntity.m:1136-1138",
+      "Resources/Config/equipment.plist:125-136",
+      "Resources/Config/equipment.plist:143-154"
+    ],
+    "derivation": "Accuracy -3 gives aim_tolerance 240 - 18 x -3 = 294 (1138); below COMBAT_AI_ISNT_AWFUL 0 neither divisor applies (9765-9776), and with currentWeaponFacing aft basic_aim *= 1.3 (9777-9778), so max_cos = sqrt(1 - 382.2^2 / 1e8) instead of sqrt(1 - 294^2 / 1e8) (9804-9810). The first aft attempt takes its draw and refuses at onTarget (9954-9955) but has loaded the aft facing (10051), so the wide circle holds; the second fires (roll limit 0.5 x 15000 x 4.5 = 33750 above 1000). The forward attempt at tick 14 reloads the forward facing (10013), so the circle narrows again, and refuses at the pulse's 60-tick timer (13 ticks after the aft shot); at tick 61 the forward pulse fires (roll limit 0.5 x 12500 x 4.5 = 28125).",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_BEAM_LASER"
+    },
+    "accuracy": -3,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 0,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": false,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 1,
+        "facing": "aft",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 14,
+        "facing": "fore",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 61,
+        "facing": "fore",
+        "range": 1000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      }
+    ],
+    "expected": [
+      {
+        "fired": false,
+        "refusedAt": "onTarget",
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 15000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9992693662643433,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 15000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9992693662643433,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 3.200000047683716,
+        "shotTimerReset": true
+      },
+      {
+        "fired": false,
+        "refusedAt": "timer",
+        "drawsUsed": 0,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9995677471160889,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 2.5500006675720215,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9995677471160889,
+        "foreTemperatureAfter": 7,
+        "aftTemperatureAfter": 0.20000196993350983,
+        "shotTimerReset": true
+      }
+    ]
+  },
+  {
+    "id": "aft-same-tick-forward-refused-after-its-draw-then-aft-draws-and-fires",
+    "title": "with the target astern, a forward attempt draws and refuses at onTarget, and the aft attempt of the same tick takes the second draw and fires",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "Resources/Config/equipment.plist:125-136"
+    ],
+    "derivation": "Both facings mount the pulse laser (the anaconda's set). The forward attempt passes heat, energy and the never-fired timer, takes its one draw (9949) and refuses at onTarget (9954-9955), so shot_time is not reset; the aft attempt of the same update then passes the same checks, takes the next draw, 0.25 x 12500 x 9.5 = 29687.5 above the range 3000, finds the target on its axis and fires, heating the aft facing by fround(7). Two attempts, two draws, forward first, and the aft weapon is the loaded one at the end.",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_PULSE_LASER"
+    },
+    "accuracy": 2,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 0,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "fore",
+        "range": 3000,
+        "onTarget": false,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 0,
+        "facing": "aft",
+        "range": 3000,
+        "onTarget": true,
+        "draws": [0.25, 0.5]
+      }
+    ],
+    "expected": [
+      {
+        "fired": false,
+        "refusedAt": "onTarget",
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 7,
+        "shotTimerReset": true
+      }
+    ]
+  },
+  {
+    "id": "aft-same-tick-forward-fires-and-holds-the-aft-at-the-timer",
+    "title": "a forward shot resets the shared timer, so an aft attempt of the same tick refuses with no draw yet loads the aft weapon",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "Resources/Config/equipment.plist:125-136"
+    ],
+    "derivation": "The forward pulse fires (9935-9990) and resetShotTime (10463) sets shot_time to 0; the aft attempt of the same update loads the aft pulse (10051-10052) and refuses at shotTime < weapon_recharge_rate (9946-9947) with no draw. The loaded facing is aft although only the forward weapon fired.",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_PULSE_LASER",
+      "aft": "EQ_WEAPON_PULSE_LASER"
+    },
+    "accuracy": 2,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 0,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "fore",
+        "range": 3000,
+        "onTarget": true,
+        "draws": [0.5, 0.25]
+      },
+      {
+        "tick": 0,
+        "facing": "aft",
+        "range": 3000,
+        "onTarget": true,
+        "draws": [0.25, 0.5]
+      }
+    ],
+    "expected": [
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 7,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": true
+      },
+      {
+        "fired": false,
+        "refusedAt": "timer",
+        "drawsUsed": 0,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 7,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": false
+      }
+    ]
+  },
+  {
+    "id": "aft-range-test-reads-the-aft-weapons-range",
+    "title": "at 13000 m the aft pulse refuses at its own 12500 m range while the forward military laser, reloaded, fires",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:10009-10014",
+      "src/Core/Entities/ShipEntity.m:10048-10055",
+      "src/Core/Entities/ShipEntity.m:6461-6468",
+      "src/Core/Entities/ShipEntity.m:9912-9936",
+      "src/Core/Entities/ShipEntity.m:9944-9955",
+      "src/Core/Entities/ShipEntity.m:9968-9990",
+      "src/Core/Entities/ShipEntity.m:10463-10463",
+      "src/Core/Entities/ShipEntity.m:9761-9810",
+      "Resources/Config/equipment.plist:125-136",
+      "Resources/Config/equipment.plist:184-195"
+    ],
+    "derivation": "fireAftWeapon: loads the aft pulse, weaponRange 12500 (10051-10052, 6463); the draw 0.9 gives 0.9 x 12500 x 9.5 = 106875, so the roll passes the range 13000 (9949-9950), and the range test refuses because 13000 exceeds the loaded 12500 (9951-9952), after the one draw. fireMainWeapon: then reloads the forward military laser, weaponRange 30000 (10013-10014): the same draw value gives 0.9 x 30000 x 9.5 = 256500, 13000 is inside 30000, and the shot fires.",
+    "tolerance": 0.000001,
+    "weapons": {
+      "fore": "EQ_WEAPON_MILITARY_LASER",
+      "aft": "EQ_WEAPON_PULSE_LASER"
+    },
+    "accuracy": 2,
+    "start": {
+      "energy": 500,
+      "foreTemperature": 0,
+      "aftTemperature": 0,
+      "ticksSinceShot": null
+    },
+    "attempts": [
+      {
+        "tick": 0,
+        "facing": "aft",
+        "range": 13000,
+        "onTarget": true,
+        "draws": [0.9, 0.1]
+      },
+      {
+        "tick": 0,
+        "facing": "fore",
+        "range": 13000,
+        "onTarget": true,
+        "draws": [0.9, 0.1]
+      }
+    ],
+    "expected": [
+      {
+        "fired": false,
+        "refusedAt": "range",
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "aft",
+        "loadedRange": 12500,
+        "loadedRechargeTicks": 60,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 0,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": false
+      },
+      {
+        "fired": true,
+        "refusedAt": null,
+        "drawsUsed": 1,
+        "weaponTemp": 0,
+        "loadedFacing": "fore",
+        "loadedRange": 30000,
+        "loadedRechargeTicks": 13,
+        "aimTolerance": 0.9997919201850891,
+        "foreTemperatureAfter": 4.25,
+        "aftTemperatureAfter": 0,
+        "shotTimerReset": true
+      }
+    ]
+  }
+]

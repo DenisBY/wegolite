@@ -24,7 +24,7 @@
  *   a fixture. Booleans, ticks, draw counts and refusal names are exact
  *   whatever the tolerance says.
  * - Ids are kebab-case, unique across every oracle tree, prefixed `gate-`,
- *   `on-target-` or `heat-`.
+ *   `on-target-`, `heat-` or `aft-` (the aft sequences of plan 23.1-04).
  * - The scripted unit draws of a gate fixture are `draws`: the gate takes the
  *   first one when it rolls, and `expected.drawsUsed` (0 or 1) says whether it
  *   did. A second, distinct value is always present so a port that draws twice
@@ -408,5 +408,121 @@ export type WeaponHeatFixture = z.infer<typeof WeaponHeatFixtureSchema>;
 /** A heat fixture file: fixtures with unique ids. */
 export const WeaponHeatFileSchema = z
   .array(WeaponHeatFixtureSchema)
+  .min(1)
+  .superRefine(uniqueIds);
+
+/**
+ * The facings an aft sequence fires (Phase 23.1, plan 23.1-04):
+ * `fireMainWeapon:` and `fireAftWeapon:` (`ShipEntity.m:10009-10055`). No
+ * compiled hull mounts a port or starboard weapon, so neither entry is here.
+ */
+export const FIRE_AFT_FACINGS = ["fore", "aft"] as const;
+export type AftFacing = (typeof FIRE_AFT_FACINGS)[number];
+
+const AFT_ID = /^aft-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A temperature: a float32 value that is not negative. */
+const temperature = float32.refine((value) => value >= 0, {
+  message: "a temperature is not negative",
+});
+
+/** One attempt of an aft sequence: a `fireMainWeapon:` or `fireAftWeapon:` call. */
+const AftAttemptSchema = z.strictObject({
+  /** Whole 1/120 s ticks after the start; attempts are in call order. */
+  tick: z.number().int().min(0),
+  facing: z.enum(FIRE_AFT_FACINGS),
+  range: nonNegative,
+  onTarget: z.boolean(),
+  draws,
+});
+
+/** What one attempt leaves behind (see `deriveAftSequence`). */
+const AftStepSchema = z.strictObject({
+  fired: z.boolean(),
+  refusedAt: z.enum(FIRE_REFUSALS).nullable(),
+  drawsUsed: z.union([z.literal(0), z.literal(1)]),
+  /** `weapon_temp`: the attempted facing's temperature the gate read. */
+  weaponTemp: temperature,
+  /** `currentWeaponFacing` after the attempt. */
+  loadedFacing: z.enum(FIRE_AFT_FACINGS),
+  /** `weaponRange` after the attempt (the loaded weapon's). */
+  loadedRange: z.number().positive(),
+  /** The loaded weapon's shot period in whole ticks. */
+  loadedRechargeTicks: z.number().int().min(1),
+  /** `currentAimTolerance` after the attempt, with no missed shot. */
+  aimTolerance: z.number().gt(0).lt(1),
+  foreTemperatureAfter: temperature,
+  aftTemperatureAfter: temperature,
+  shotTimerReset: z.boolean(),
+});
+
+/**
+ * One aft sequence fixture (plan 23.1-04): a ship with a forward and an aft
+ * weapon, its state at the start, and its fire attempts in call order, each
+ * with what it leaves behind.
+ */
+export const AftSequenceFixtureSchema = z
+  .strictObject({
+    id: z.string().regex(AFT_ID, "an aft id is kebab-case and starts aft-"),
+    ...common,
+    weapons: z.strictObject({
+      fore: z.enum(FIRE_WEAPONS),
+      aft: z.enum(FIRE_WEAPONS),
+    }),
+    accuracy: z.number().min(-5).max(10),
+    start: z.strictObject({
+      energy: finite,
+      foreTemperature: temperature,
+      aftTemperature: temperature,
+      /** Whole ticks since the last fired shot; null = never fired. */
+      ticksSinceShot: z.number().int().min(0).nullable(),
+    }),
+    attempts: z.array(AftAttemptSchema).min(1),
+    expected: z.array(AftStepSchema).min(1),
+  })
+  .superRefine((fixture, ctx) => {
+    const issue = (path: (string | number)[], message: string): void => {
+      ctx.addIssue({ code: "custom", path, message });
+    };
+    if (fixture.expected.length !== fixture.attempts.length) {
+      issue(["expected"], "one expected step per attempt");
+    }
+    let previous = 0;
+    fixture.attempts.forEach((attempt, index) => {
+      if (attempt.tick < previous) {
+        issue(["attempts", index, "tick"], "attempts are in tick order");
+      }
+      previous = attempt.tick;
+    });
+    fixture.expected.forEach((step, index) => {
+      const at = (key: string): (string | number)[] => ["expected", index, key];
+      if (step.fired && step.refusedAt !== null) {
+        issue(at("refusedAt"), "a fired shot has no refusal");
+      }
+      if (!step.fired && step.refusedAt === null) {
+        issue(at("refusedAt"), "a shot that did not fire names where");
+      }
+      if (step.fired && step.drawsUsed !== 1) {
+        issue(at("drawsUsed"), "a fired shot took exactly one draw");
+      }
+      if (step.refusedAt !== null) {
+        const before = FIRE_REFUSALS_BEFORE_DRAW.includes(step.refusedAt);
+        if (before !== (step.drawsUsed === 0)) {
+          issue(
+            at("drawsUsed"),
+            "heat, energy and timer refuse with no draw; the rest after one",
+          );
+        }
+      }
+      if (step.shotTimerReset !== step.fired) {
+        issue(at("shotTimerReset"), "the timer resets only on a shot");
+      }
+    });
+  });
+export type AftSequenceFixture = z.infer<typeof AftSequenceFixtureSchema>;
+
+/** An aft fixture file: fixtures with unique ids. */
+export const AftSequenceFileSchema = z
+  .array(AftSequenceFixtureSchema)
   .min(1)
   .superRefine(uniqueIds);
