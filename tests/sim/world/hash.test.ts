@@ -316,6 +316,18 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
         loadedFacing: "fore" as const,
       },
     ],
+    [
+      "loadedFacing alone",
+      {
+        temperature: 0,
+        lastShotTick: 0,
+        missedShots: 0,
+        aftTemperature: 0,
+        portTemperature: 0,
+        starboardTemperature: 0,
+        loadedFacing: "aft" as const,
+      },
+    ],
   ])("a weapon record with %s still prints ;wpn:", (_name, weapon) => {
     const { pristine, changed } = lines((e) => {
       e.weapon = { ...weapon };
@@ -323,6 +335,25 @@ describe("pristine-omit of the v4 entity fields (FOUND-18, D-09)", () => {
     expect(changed).toContain(";wpn:");
     expect(changed).not.toBe(pristine);
     expect(changed.replace(/;wpn:[^;\n]*/g, "")).toBe(pristine);
+  });
+
+  it("the loaded facing follows the three counters only when it is not fore (plan 23.1-04)", () => {
+    const aft = lines((e) => {
+      e.weapon.loadedFacing = "aft";
+    });
+    expect(aft.changed).toBe(`${aft.pristine};wpn:0.000000,0,0,aft`);
+    const shot = lines((e) => {
+      e.weapon.lastShotTick = 9;
+      e.weapon.loadedFacing = "port";
+    });
+    expect(shot.changed).toBe(`${shot.pristine};wpn:0.000000,9,0,port`);
+    // The forward facing is the pristine value: a forward-only record hashes
+    // exactly as before the field existed.
+    const fore = lines((e) => {
+      e.weapon.lastShotTick = 9;
+      e.weapon.loadedFacing = "fore";
+    });
+    expect(fore.changed).toBe(`${fore.pristine};wpn:0.000000,9,0`);
   });
 
   it("a single non-zero velocity component or a single cargo capsule prints its segment", () => {
