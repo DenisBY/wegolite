@@ -393,6 +393,15 @@ export interface NpcStepFacts {
    * (read as 0) without a combat state or when that facing holds no laser.
    */
   readonly playerWeaponRange?: number;
+  /**
+   * Oolite's `isFleeing` for the player, `fleeingStatus >= PLAYER_FLEEING_CARGO`
+   * (`OOJSShip.m:982-986`, 3904-3906), from `PlayerCombatState.fleeing` after
+   * this tick's `stepFleeing` (`../combat/fleeing.ts`, plan 23.1-06), which
+   * `WorldView.isFleeing(PLAYER_ID)` and the player's threat hull read. Absent
+   * (read as false) when the player is not fleeing or the step has no combat
+   * state.
+   */
+  readonly playerFleeing?: boolean;
   /** The main station's port (plan 23-17); absent with no dock geometry. */
   readonly dock?: DockGeometry;
   /**

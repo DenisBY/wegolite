@@ -384,9 +384,9 @@ export interface WorldView {
    *
    * For the player the hull is `NpcStepFacts.playerThreat` (the Cobra's top
    * speed, energy, four pylons, fitted lasers and owned ECM and injectors,
-   * `weapon_facings` 15) and the score is `playerScore`; the player is never
-   * fleeing here (the Phase 23.1 todo
-   * `2026-12-01-player-fleeing-status-for-the-ai.md`). 0 without the facts.
+   * `weapon_facings` 15) and the score is `playerScore`; the player is
+   * fleeing when `NpcStepFacts.playerFleeing` says so (`OOJSShip.m:3904-3906`,
+   * plan 23.1-06). 0 without the facts.
    *
    * 0 for any other id, the library's answer for a target that is not a ship.
    * The main station and the buoys also answer 0, although Oolite assesses
@@ -418,11 +418,12 @@ export interface WorldView {
   /**
    * Oolite's `ship.isFleeing` (`OOJSShip.m:982-986`): for a live dynamic
    * entity, true when its behaviour is `FLEE_TARGET` or `FLEE_EVASIVE_ACTION`.
-   * False for the player in Phase 23, a recorded divergence: Oolite reads the
-   * player's `fleeing_status` machine (`PlayerEntity.m:3075-3100`), which
-   * needs player state Wegolite does not keep yet (todo
-   * `2026-12-01-player-fleeing-status-for-the-ai.md`, Phase 23.1). False for
-   * any other id.
+   * For the player, `fleeingStatus >= PLAYER_FLEEING_CARGO`: the status is
+   * the machine of `PlayerEntity.m:3081-3097` (`PlayerCombatState.fleeing`,
+   * `src/sim/combat/fleeing.ts`, plan 23.1-06), carried as
+   * `NpcStepFacts.playerFleeing`; false without the fact. The CARGO status is
+   * unreachable until the player can jettison cargo (Phase 24), so the player
+   * reads fleeing only at LIKELY. False for any other id.
    */
   isFleeing(id: EntityId): boolean;
   /**

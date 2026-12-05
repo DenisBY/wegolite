@@ -32,6 +32,7 @@ import { COBRA_MAX_ENERGY, LASER_STATS } from "./combat/constants.js";
 import { NO_LASER } from "./combat/mounts.js";
 import type { LaserMounts, MountKey } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
+import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import {
   applyPlayerPush,
@@ -137,6 +138,13 @@ export function stepSim(
   // from the speed the band tick had, before any later stage can touch it.
   const stationScrapes = dockScrapeRecords(flightEvents, player, layout, dt);
 
+  // The fleeing machine reads the last shot as Oolite's update start sees it:
+  // `updateAlertCondition` runs before the frame's fire (`PlayerEntity.m:2386-2387`),
+  // so the elapsed ticks are taken before this tick's combat step, and a shot
+  // fired on tick N is first read on tick N + 1 (plan 23.1-06).
+  const ticksSinceShot =
+    combat === undefined ? 0 : ticksSinceLastShot(combat.shotTicks);
+
   let shots: ShotRequest[] = [];
   if (combat !== undefined) {
     const stepped = stepPlayerCombat(
@@ -160,6 +168,13 @@ export function stepSim(
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
     facts = npcStepFactsFor(options, combat, { player, layout, world }, config);
+    if (combat !== undefined) {
+      facts = stepPlayerFleeing(combat, facts, {
+        ticksSinceShot,
+        speed: player.speed,
+        maxSpeed: config.maxSpeed,
+      });
+    }
     // The burnt-out wrecks' blasts on the in-flight player (plan 23-29): the
     // world step accumulates, this step adds it to the drift once.
     const heatDeathPush: BlastPush = { x: 0, y: 0, z: 0 };
@@ -195,6 +210,59 @@ export function stepSim(
     ),
   );
   return events;
+}
+
+/** Whole ticks since the player's last shot on any facing (Oolite's one `last_shot_time`). */
+function ticksSinceLastShot(shotTicks: PlayerCombatState["shotTicks"]): number {
+  return Math.min(
+    shotTicks.fore,
+    shotTicks.aft,
+    shotTicks.port,
+    shotTicks.starboard,
+  );
+}
+
+/** What the fleeing machine reads from the flight state and the tick's start. */
+interface FleeingFlightInputs {
+  /** Ticks since the last shot, taken before this tick's combat step. */
+  readonly ticksSinceShot: number;
+  /** `FlightState.speed`, Oolite's `flightSpeed`. */
+  readonly speed: number;
+  /** `FlightConfig.maxSpeed`, Oolite's `maxFlightSpeed`. */
+  readonly maxSpeed: number;
+}
+
+/**
+ * One step of the player's fleeing status (`PlayerEntity.m:3081-3097`, plan
+ * 23.1-06) with the alert condition the tick's facts carry, the energy and
+ * shields as the combat step left them, and the shot time from the tick's
+ * start. Writes `combat.fleeing` and returns the facts with `playerFleeing`
+ * set while the status is at or above CARGO. Without an alert in the facts
+ * (no alert inputs) the status does not move.
+ */
+function stepPlayerFleeing(
+  combat: PlayerCombatState,
+  facts: NpcStepFacts,
+  flight: FleeingFlightInputs,
+): NpcStepFacts {
+  const alert = facts.playerAlert;
+  if (alert === undefined) return facts;
+  combat.fleeing = stepFleeing(combat.fleeing, {
+    alert,
+    ticksSinceShot: flight.ticksSinceShot,
+    speed: flight.speed,
+    maxSpeed: flight.maxSpeed,
+    energy: combat.energy,
+    fwdShield: combat.fwdShield,
+    aftShield: combat.aftShield,
+    // No jettison before Phase 24, so CARGO is unreachable (todo
+    // `.planning/todos/pending/2026-12-04-player-fleeing-cargo-branch.md`,
+    // guarded by `tests/guards/player-flee-cargo-tripwire.test.ts`).
+    cargoDumpedSinceShot: false,
+  });
+  return isPlayerFleeing(combat.fleeing)
+    ? { ...facts, playerFleeing: true }
+    : facts;
 }
 
 /** What the player's alert condition is read from besides the combat state. */
@@ -279,6 +347,10 @@ function playerAlertCondition(
  *   `WorldView.targetWeaponRange(PLAYER_ID)` reads at the injector sites
  *   (`ShipEntity.m:4419`, 4647). Omitted without a combat state or when that
  *   facing holds no laser (the view reads 0).
+ * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
+ *   the fleeing machine has stepped with this tick's `playerAlert`
+ *   (`stepPlayerFleeing`), so a builder that reads the combat state before the
+ *   machine never hands the AI the previous tick's answer.
  * - `dock`, `hulls`, `debris` (plans 23-17 and 23-18): the main station's port
  *   (`StepOptions.dock`), the NPC hull boxes and the whole debris content
  *   (`options.combat.debris`), whose pod, plate and wreck masses the launch

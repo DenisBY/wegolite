@@ -1460,16 +1460,69 @@ describe("defenseTargets, isFleeing, maxEscorts and the player's role weights (P
     expect(view.isFleeing(evasive.id)).toBe(false);
   });
 
-  it("should never call the player fleeing (recorded divergence, Phase 23.1)", () => {
-    // Arrange
+  it("should call the player fleeing when the step's facts carry a status at or above CARGO", () => {
+    // Arrange: `fleeingStatus >= PLAYER_FLEEING_CARGO` (OOJSShip.m:982-984),
+    // carried as `playerFleeing` (plan 23.1-06).
+    const facts: NpcStepFacts = { playerFleeing: true };
     const view = createWorldView(
       createWorld(1),
       inFlight({ speed: 350 }),
       layout,
+      0,
+      undefined,
+      facts,
     );
 
     // Act / Assert
-    expect(view.isFleeing(PLAYER_ID)).toBe(false);
+    expect(view.isFleeing(PLAYER_ID)).toBe(true);
+  });
+
+  it("should not call the player fleeing without the fleeing fact", () => {
+    // Arrange
+    const world = createWorld(1);
+    const player = inFlight({ speed: 350 });
+    const withEmptyFacts = createWorldView(
+      world,
+      player,
+      layout,
+      0,
+      undefined,
+      {},
+    );
+    const withoutFacts = createWorldView(world, player, layout);
+
+    // Act / Assert
+    expect(withEmptyFacts.isFleeing(PLAYER_ID)).toBe(false);
+    expect(withoutFacts.isFleeing(PLAYER_ID)).toBe(false);
+  });
+
+  it("should cut the player's threat to a fifth while it is fleeing (OOJSShip.m:3904-3906)", () => {
+    // Arrange: the player's hull facts as `stepSim` builds them.
+    const world = createWorld(1);
+    const player = inFlight({ speed: 350 });
+    const base = npcStepFactsFor(
+      { combat: { mounts: DEFAULT_LASER_MOUNTS } },
+      createPlayerCombatState(),
+      { player, layout, world },
+      laveFixture().config,
+    );
+    const threatOf = (facts: NpcStepFacts): number =>
+      createWorldView(
+        world,
+        player,
+        layout,
+        0,
+        undefined,
+        facts,
+      ).threatAssessment(PLAYER_ID, true);
+
+    // Act
+    const steady = threatOf(base);
+    const fleeing = threatOf({ ...base, playerFleeing: true });
+
+    // Assert: `assessment *= 0.2`, above the 0.1 floor for the Cobra.
+    expect(steady).toBeGreaterThan(0.5);
+    expect(fleeing).toBeCloseTo(steady * 0.2, 12);
   });
 
   it("should read the escort capacity a priority ship's spawn packed", () => {

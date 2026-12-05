@@ -53,6 +53,8 @@ interface Seen {
   readonly self: EntityId;
   readonly alerts: readonly number[];
   readonly score: number;
+  /** `isFleeing` of each probed id (plan 23.1-06). */
+  readonly fleeing: readonly boolean[];
 }
 
 const probe = vi.hoisted(() => ({
@@ -66,6 +68,7 @@ vi.mock("../../../src/sim/ai/registry.js", () => {
       self: ctx.self,
       alerts: probe.ids.map((id) => ctx.view.alertCondition(id)),
       score: ctx.view.playerScore(),
+      fleeing: probe.ids.map((id) => ctx.view.isFleeing(id)),
     });
   };
   const module: AiModule = { think: record };
@@ -85,6 +88,10 @@ const DOCKED = 0;
 const GREEN = 1;
 const YELLOW = 2;
 const RED = 3;
+
+/** Oolite's `PLAYER_FLEEING_NONE` and `_MAYBE` (`PlayerEntity.h:242-243`). */
+const NONE = 0;
+const MAYBE = 1;
 
 /** Far from every static body: nothing mass-locks or lowers the altitude dial. */
 const FAR: Vec3 = vec(1e7, 0, 0);
@@ -442,6 +449,88 @@ describe("WorldView.alertCondition of the player (its flight alert)", () => {
   });
 });
 
+describe("WorldView.isFleeing of the player in a real step (plan 23.1-06)", () => {
+  it("should read the player fleeing from the tick its status reaches LIKELY", () => {
+    // Arrange: red on low energy, both shields down, never fired, above 75 %
+    // of the 350 m/s top speed. PlayerEntity.m:3092 turns NONE into MAYBE on
+    // the first tick and :3094 MAYBE into LIKELY on the second; LIKELY is at or
+    // above CARGO, so `isFleeing` (OOJSShip.m:982-984) reads true from then on.
+    const world = createWorld(1);
+    observer(world);
+    const player = flyingAt(FAR);
+    player.speed = 300;
+    const combat = weakCombat();
+
+    // Act
+    const first = stepSimSeeing(world, player, combat);
+    const second = stepSimSeeing(world, player, combat);
+
+    // Assert
+    expect(first.alerts).toEqual([RED]);
+    expect(first.fleeing).toEqual([false]);
+    expect(second.fleeing).toEqual([true]);
+  });
+
+  it("should not read the player fleeing at MAYBE", () => {
+    // Arrange: the same run with full shields stops at MAYBE (no weak shield
+    // for :3094), which is below CARGO.
+    const world = createWorld(1);
+    observer(world);
+    const player = flyingAt(FAR);
+    player.speed = 300;
+    const combat = createPlayerCombatState();
+    combat.energy = 10;
+
+    // Act
+    const seen = [1, 2, 3].map(() => stepSimSeeing(world, player, combat));
+
+    // Assert
+    expect(seen.map((s) => s.fleeing[0])).toEqual([false, false, false]);
+    expect(combat.fleeing).toBe(MAYBE);
+  });
+
+  it("should read the elapsed time since the last shot as it stood at the tick's start", () => {
+    // Arrange: exactly 10 s (1200 ticks) since the last shot when the tick
+    // starts: `last_shot_time + 10 < t` is false, so NONE holds this tick
+    // (PlayerEntity.m:3092) and turns MAYBE on the next, at 1201.
+    const world = createWorld(1);
+    observer(world);
+    const player = flyingAt(FAR);
+    player.speed = 300;
+    const combat = createPlayerCombatState();
+    combat.energy = 10;
+    combat.shotTicks.fore = 1200;
+
+    // Act
+    stepSimSeeing(world, player, combat);
+    const afterFirst = combat.fleeing;
+    stepSimSeeing(world, player, combat);
+
+    // Assert
+    expect(afterFirst).toBe(NONE);
+    expect(combat.fleeing).toBe(MAYBE);
+  });
+
+  it("should still count a shot 1199 ticks before the tick's start as recent", () => {
+    // Arrange: MAYBE with 1199 ticks elapsed at the tick's start:
+    // `last_shot_time + 10 > t` holds, so MAYBE falls to NONE (:3088).
+    const world = createWorld(1);
+    observer(world);
+    const player = flyingAt(FAR);
+    player.speed = 300;
+    const combat = createPlayerCombatState();
+    combat.energy = 10;
+    combat.shotTicks.aft = 1199;
+    combat.fleeing = MAYBE;
+
+    // Act
+    stepSimSeeing(world, player, combat);
+
+    // Assert
+    expect(combat.fleeing).toBe(NONE);
+  });
+});
+
 describe("WorldView.playerScore", () => {
   it("should be the kill tally of the combat state the step was given", () => {
     // Arrange
@@ -535,6 +624,15 @@ function group(world: World, leader: Entity, member: Entity): void {
   world.groups.push({ id: leader.id, leader: leader.id });
   leader.groupId = leader.id;
   member.groupId = leader.id;
+}
+
+/** A combat state at red on low energy with both shields down, never fired. */
+function weakCombat(): PlayerCombatState {
+  const combat = createPlayerCombatState();
+  combat.energy = 10;
+  combat.fwdShield = 0;
+  combat.aftShield = 0;
+  return combat;
 }
 
 function flyingAt(position: Vec3): FlightState {
