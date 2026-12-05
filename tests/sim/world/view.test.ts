@@ -95,6 +95,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   equipment: true,
   fuel: true,
   damageAssessment: true,
+  distanceTravelled: true,
   hyperspaceMotor: true,
   wormhole: true,
   cargoSpace: true,
@@ -2017,6 +2018,53 @@ describe("WorldView.targetWeaponRange (Oolite's [target weaponRange], plan 23.1-
 
     // Assert
     expect(ranges).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe("WorldView.distanceTravelled (Oolite's ship.distanceTravelled, plan 23.1-08)", () => {
+  it("should report a live ship's odometer in metres", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    ship.odometer = Math.fround(25_000.25);
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.distanceTravelled(ship.id)).toBe(25_000.25);
+  });
+
+  it("should report 0 for a spawned ship that has not flown", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+
+    // Act / Assert
+    expect(viewOf(world).distanceTravelled(ship.id)).toBe(0);
+  });
+
+  it("should report 0 for the player, the statics, a dead ship and an unknown id", () => {
+    // Arrange
+    const world = createWorld(1);
+    const dead = spawnOk(world);
+    dead.odometer = 30_000;
+    killEntity(world, dead.id);
+    const view = viewOf(world);
+
+    // Act
+    const answers = [
+      PLAYER_ID,
+      MAIN_STATION_ID,
+      PLANET_ID,
+      SUN_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+      dead.id,
+      NO_ENTITY,
+      9_999,
+    ].map((id) => view.distanceTravelled(id));
+
+    // Assert
+    expect(answers).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

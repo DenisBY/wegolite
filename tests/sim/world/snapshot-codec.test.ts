@@ -2584,6 +2584,8 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
+  // Plan 23.1-08 task 2 adds the odometer's hash and codec rows.
+  odometer: [],
   destinationSystem: [
     {
       name: "changed",

@@ -261,6 +261,17 @@ export interface Entity {
    * omitted).
    */
   markedForFines: boolean;
+  /**
+   * Oolite's odometer in metres (AI-04, plan 23.1-08): `GLfloat
+   * distanceTravelled` (`Entity.h:128`, read and written through
+   * `Entity.m:718-726`), zero at creation, to which `moveForward:`
+   * (`Entity.m:796-800`) adds each step's distance. A float32: every add is
+   * rounded with `Math.fround`. Accumulated only for a ship whose priority
+   * tree reads it (`readsOdometer`, `../ai/priority/odometer.ts`; OQ6), so
+   * every other entity keeps 0. Hashed as the optional `;odo:` segment and
+   * snapshotted only when not 0 (pristine-omit, D-08).
+   */
+  odometer: number;
 }
 
 /** What a caller supplies to spawn an entity. */

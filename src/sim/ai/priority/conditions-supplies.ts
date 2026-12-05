@@ -10,8 +10,10 @@
  * They read the engine's `ship.damageAssessment()` through
  * `ctx.view.damageAssessment` (D-16, D-22), whose missile term counts as
  * satisfied while NPC missiles are cut (owner decision D-29, FIDELITY E-341);
- * the fuel term is Oolite's. No condition here draws or holds decoded state
- * across a `ctx.ctl` call (R2-M7).
+ * the fuel term is Oolite's. `conditionPatrolIsOver` (plan 23.1-08) also
+ * reads the ship's odometer through `ctx.view.distanceTravelled` (OQ6, the
+ * float32 `distanceTravelled` of `../../npc/flight.ts`). No condition here
+ * draws or holds decoded state across a `ctx.ctl` call (R2-M7).
  */
 
 import { NO_ENTITY } from "../../world/ids.js";
@@ -60,11 +62,40 @@ export function conditionGroupSuppliesLow(ctx: AiContext): boolean {
   return assessment > ships.length / 2;
 }
 
+/** `conditionPatrolIsOver`'s default patrol length in metres (`:2704`, 200 km). */
+const DEFAULT_PATROL_LENGTH = 200_000;
+
+/**
+ * The distance below which low supplies never end a patrol (`:2706`), so a
+ * ship set up with low supplies at creation does not turn home at launch.
+ */
+const SUPPLIES_PATROL_FLOOR = 20_000;
+
+/**
+ * `conditionPatrolIsOver` (`:2698-2707`, plan 23.1-08): the patrol is over
+ * past the patrol length, or past 20 km when supplies are low
+ * (`conditionSuppliesLow`, read only past 20 km, as Oolite's `&&` does). The
+ * distance is the ship's odometer (`ctx.view.distanceTravelled`, OQ6).
+ *
+ * Oolite reads the patrol length from `oolite_patrolLength` and falls back to
+ * 200 km when it is unset. No script in the reach sets that parameter, so the
+ * 200 km default is the only length, and the key has no slot (D-24: no new
+ * parameter key).
+ */
+export function conditionPatrolIsOver(ctx: AiContext): boolean {
+  const travelled = ctx.view.distanceTravelled(ctx.self);
+  return (
+    travelled > DEFAULT_PATROL_LENGTH ||
+    (travelled > SUPPLIES_PATROL_FLOOR && conditionSuppliesLow(ctx))
+  );
+}
+
 /**
  * The supplies conditions by Oolite name (the reachability guard reads the
  * keys), frozen.
  */
 export const SUPPLIES_CONDITIONS = Object.freeze({
   conditionGroupSuppliesLow,
+  conditionPatrolIsOver,
   conditionSuppliesLow,
 });

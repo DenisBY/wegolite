@@ -377,6 +377,7 @@ export function createSyntheticView(
     equipment: () => false,
     fuel: () => 0,
     damageAssessment: () => 0,
+    distanceTravelled: () => 0,
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,

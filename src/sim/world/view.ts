@@ -252,6 +252,16 @@ export interface WorldView {
    */
   damageAssessment(id: EntityId): number;
   /**
+   * Oolite's `ship.distanceTravelled` (`Entity.m:718-721`, the `GLfloat`
+   * odometer `moveForward:` grows, `Entity.m:796-800`), in metres, read by
+   * `conditionPatrolIsOver` (`oolite-priorityai.js:2698-2707`; plan 23.1-08).
+   * The entity's `odometer`, which only a ship whose tree reads it
+   * accumulates (`readsOdometer`, OQ6); 0 for every other ship, a dead ship,
+   * the player, the main station, the buoys, the planet, the sun and any
+   * unknown id.
+   */
+  distanceTravelled(id: EntityId): number;
+  /**
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system
    * facts (0 without them), the use its `Entity.cargo`, the space available

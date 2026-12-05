@@ -449,6 +449,25 @@ export function fakeView(
     return answer;
   };
 
+  /**
+   * Plan 23.1-08: `distanceTravelled` is the ship's recorded
+   * `distanceTravelled` fact (the odometer Oolite's `conditionPatrolIsOver`
+   * read); a ship the view sees without one throws, naming the fixture and
+   * the id, rather than guess. The player, the stations, the planet, the sun
+   * and an unknown id answer 0, the real view's rule.
+   */
+  const distanceTravelled = (id: EntityId): number => {
+    if (id === playerId) return 0;
+    const f = ship(id);
+    if (f === undefined) return 0;
+    if (f.distanceTravelled === undefined) {
+      throw new Error(
+        `fakeView(${fixture.scenario.id}): no recorded distanceTravelled for id ${String(id)}`,
+      );
+    }
+    return f.distanceTravelled;
+  };
+
   const isUnpowered = (id: EntityId): boolean => {
     const scanClass = body(id)?.scanClass;
     return scanClass === "CLASS_CARGO" || scanClass === "CLASS_ROCK";
@@ -538,6 +557,7 @@ export function fakeView(
       ship(id)?.equipment.includes(key) ?? false,
     fuel: (id) => (ship(id)?.fuel ?? 0) * 10,
     damageAssessment,
+    distanceTravelled,
     hyperspaceMotor: (id) => ship(id)?.hasHyperspaceMotor ?? false,
     wormhole: () => undefined,
     cargoSpace: (id): CargoSpaceView => {

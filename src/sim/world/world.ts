@@ -993,6 +993,8 @@ export function spawnEntity(
               starboard: init.weaponTypes.starboard,
             },
       markedForFines: init.markedForFines ?? false,
+      // Oolite's `distanceTravelled` starts at zero (`Entity.h:128`).
+      odometer: 0,
     };
   });
   return entity === undefined

@@ -1930,6 +1930,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     injector: e.injector,
     weaponTypes: e.weaponTypes,
     markedForFines: e.markedForFines,
+    odometer: 0,
   }));
   return {
     worldSeed: parsed.worldSeed,

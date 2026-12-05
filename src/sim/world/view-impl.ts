@@ -967,6 +967,13 @@ export function createWorldView(
         entity.injector !== null && entity.fuel < INJECTOR_LOW_FUEL ? 1 : 0;
       return D29_MISSILE_TERM + fuelTerm;
     },
+    distanceTravelled(id: EntityId): number {
+      // The player and the statics are not in the store and a dead ship has
+      // left the universe: 0, as is every ship whose tree does not read the
+      // odometer (it stays 0).
+      const entity = world.store.get(id);
+      return entity === undefined || entity.dead ? 0 : entity.odometer;
+    },
     cargoSpace(id: EntityId): CargoSpaceView {
       if (id === PLAYER_ID) return playerHoldOf(facts?.playerHold);
       const entity = world.store.get(id);

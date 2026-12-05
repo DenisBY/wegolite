@@ -30,6 +30,7 @@
  * a domain-valid entity (`../world/limits.ts`).
  */
 
+import { readsOdometer } from "../ai/priority/odometer.js";
 import { add, axisAngle, mul, normalize, rotate, scale, vec } from "../math.js";
 import type { Entity, InjectorState } from "../world/entity.js";
 import {
@@ -241,6 +242,11 @@ export function applyThrust(
   // moveForward: (5843, `Entity.m:796-800`)
   const forward = rotate(entity.orientation, LOCAL_FORWARD);
   entity.position = add(entity.position, scale(forward, dt * entity.speed));
+  // `distanceTravelled += amount` into a GLfloat, only for a ship whose tree
+  // reads the odometer (OQ6, plan 23.1-08; every other ship keeps 0).
+  if (readsOdometer(entity.ai)) {
+    entity.odometer = Math.fround(entity.odometer + dt * entity.speed);
+  }
 
   // burn fuel at the appropriate rate (5845-5853); no burn on slowdown
   const injector = entity.injector;

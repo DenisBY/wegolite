@@ -499,6 +499,7 @@ function viewOf(c: Case): WorldView {
     equipment: (id) => (byId(id)?.bounty ?? 0) % 2 === 1,
     fuel: (id) => byId(id)?.energy ?? 0,
     damageAssessment: (id) => (byId(id)?.bounty ?? 0) % 3,
+    distanceTravelled: () => 0,
     cargoSpace: (id) => {
       const used = byId(id)?.bounty ?? 0;
       return { capacity: 20, used, available: Math.max(0, 20 - used) };
