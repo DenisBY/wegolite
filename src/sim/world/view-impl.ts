@@ -68,6 +68,8 @@ import {
 import type { AiEquipmentKey, EntityId, SharedParamKey } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { routeFromSystem } from "./neighbourhood.js";
+import { locationByCode } from "./placement.js";
+import type { LocationCode } from "./placement.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
 import { buoyPosition, isBuoyDestroyed } from "./statics.js";
 import type {
@@ -374,6 +376,25 @@ function safeVectorFrom(
     };
   }
   return result;
+}
+
+/**
+ * `system.locationFromCode` over a layout (`OOJSSystem.m:880-903`, plan
+ * 23.1-08): one draw from `random` seeds a mulberry32 stream (the draw is
+ * `k / 2^32`, so the seed is `k` exactly), and `locationByCode` samples the
+ * code's region on it. With `bodies` false (no sun or no planet, Oolite's
+ * `sun == nil || planet == nil`) every code samples the WITCHPOINT region,
+ * as `OOJSSystem.m:893-895` does. A capped rejection loop's fallback point
+ * is answered as is (`placement.ts`, `MAX_PLACEMENT_TRIES`).
+ */
+export function locationFromLayout(
+  layout: SystemLayout,
+  bodies: boolean,
+  code: LocationCode,
+  random: () => number,
+): Vec3 {
+  const rng = createRngState(Math.floor(random() * 4_294_967_296));
+  return locationByCode(rng, bodies ? code : "WITCHPOINT", layout).position;
 }
 
 /**
@@ -973,6 +994,11 @@ export function createWorldView(
       // odometer (it stays 0).
       const entity = world.store.get(id);
       return entity === undefined || entity.dead ? 0 : entity.odometer;
+    },
+    locationFromCode(code: LocationCode, random: () => number): Vec3 {
+      // Every Wegolite system has a planet and a sun (PLANET_ID and SUN_ID
+      // are fixed statics; no sun goes nova), so the code's own region.
+      return locationFromLayout(layout, true, code, random);
     },
     cargoSpace(id: EntityId): CargoSpaceView {
       if (id === PLAYER_ID) return playerHoldOf(facts?.playerHold);

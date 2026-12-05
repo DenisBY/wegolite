@@ -102,6 +102,7 @@ import type {
 } from "../../../../src/sim/world/view.js";
 import { identity, length, sub } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
+import type { LocationCode } from "../../../../src/sim/world/placement.js";
 import {
   AiFixtureSchema,
   type AiFixture,
@@ -468,6 +469,23 @@ export function fakeView(
     return f.distanceTravelled;
   };
 
+  /**
+   * Plan 23.1-08: `locationFromCode` answers the engine's recorded point for
+   * the code (`facts.system.locations`, the recorder's `LURK_LOCATIONS`) and
+   * never calls `random`: Oolite drew it from the engine's generator, not
+   * the AI's `Math.random`, so the recorded draw sequence stays exact. A code
+   * the recorder did not answer throws, naming the fixture and the code.
+   */
+  const locationFromCode = (code: LocationCode): Vec3 => {
+    const point = facts.system.locations?.[code];
+    if (point === undefined) {
+      throw new Error(
+        `fakeView(${fixture.scenario.id}): no recorded location for ${code}`,
+      );
+    }
+    return vec3(point);
+  };
+
   const isUnpowered = (id: EntityId): boolean => {
     const scanClass = body(id)?.scanClass;
     return scanClass === "CLASS_CARGO" || scanClass === "CLASS_ROCK";
@@ -558,6 +576,7 @@ export function fakeView(
     fuel: (id) => (ship(id)?.fuel ?? 0) * 10,
     damageAssessment,
     distanceTravelled,
+    locationFromCode,
     hyperspaceMotor: (id) => ship(id)?.hasHyperspaceMotor ?? false,
     wormhole: () => undefined,
     cargoSpace: (id): CargoSpaceView => {
