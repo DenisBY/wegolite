@@ -6,11 +6,15 @@
  * dispatcher that picks the attack sub-behaviour for the next update, plus the
  * helpers the sub-behaviours share (`attack-close.ts`, `attack-evade.ts`).
  *
- * The weapon facts. The forward weapon's range comes from the Phase 13 laser
- * stats (`LASER_STATS`) keyed by `stats.forwardWeapon`, and is `NO_WEAPON_RANGE`
- * (0) for `EQ_WEAPON_NONE`: `isWeaponNone` leaves the type nil and
+ * The weapon facts (plan 23.1-12). Every weapon type is the ship's own, its
+ * populator override over its kind's compiled row (`npcWeaponType`,
+ * `../weapons.ts`, R3-H1), as Oolite reads the ship's own type ivars. A
+ * type's range comes from the Phase 13 laser stats and is `NO_WEAPON_RANGE` (0)
+ * for `EQ_WEAPON_NONE`: `isWeaponNone` leaves the type nil and
  * `getWeaponRangeFromType(nil)` is `[nil weaponRange]`, 0 (`ShipEntity.m:443-466,
- * 13041-13044`). The weapon temperature is the entity's live forward weapon
+ * 13041-13044`). Oolite's `weaponRange` ivar is the loaded weapon's range
+ * (`loadedWeaponRange`); the dispatcher's terms that read a type read
+ * `weaponTypeRange`. The weapon temperature is the entity's live forward weapon
  * temperature (`entity.weapon.temperature`, Phase 17): a ship that never fires
  * stays at 0 and reads below `NPC_WEAPON_TEMP_READY`, so every non-opted-in world
  * takes the branch it always took. Every sub-behaviour skips the missile and
@@ -49,7 +53,6 @@
  * (`ShipEntity.m:11159-11166`); the Newtonian part is not modelled.
  */
 
-import { LASER_STATS } from "../../combat/constants.js";
 import { NO_LASER } from "../../combat/mounts.js";
 import type { Facing } from "../../combat/mounts.js";
 import { clamp, rotate, vec } from "../../math.js";
@@ -70,7 +73,6 @@ import {
   COMBAT_IN_RANGE_FACTOR,
   COMBAT_JINK_OFFSET,
   COMBAT_OUT_RANGE_FACTOR,
-  NO_WEAPON_RANGE,
   NPC_WEAPON_TEMP_READY,
   NPC_WEAPON_TEMP_USABLE,
   SNIPER_ENTRY_RANGE,
@@ -98,15 +100,6 @@ const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
  * branches, then removes this constant and that guard together.
  */
 export const AFT_ATTACK_BRANCHES_PORTED = false;
-
-/**
- * `weaponRange` of the ship: the forward weapon's range from the Phase 13 laser
- * stats, or `NO_WEAPON_RANGE` for no weapon (`ShipEntity.m:443-466`).
- */
-export function weaponRangeOf(stats: NpcFlightStats): number {
-  if (stats.forwardWeapon === NO_LASER) return NO_WEAPON_RANGE;
-  return LASER_STATS[stats.forwardWeapon].range;
-}
 
 /**
  * The `weaponRange` ivar of the ship (plan 23.1-12, CBT-19): the range of its
@@ -154,18 +147,20 @@ export function weaponTypeRange(
 /**
  * Oolite's `[target weaponRange] > weaponRange` (plan 23.1-05): the target
  * outranges the ship, so a sniper (`ShipEntity.m:4419`) or a fly-to ship
- * (4647) that can burn closes at its injector speed. The target's range is
- * `WorldView.targetWeaponRange` (an NPC's forward weapon, the player's laser on
- * the current view, `PlayerEntity.m:5426-5433`); the ship's own is
- * `weaponRangeOf(stats)`, the `weaponRange` both sites compare the range with.
+ * (4647) that can burn closes at its injector speed. Both sides are the ivar,
+ * the loaded weapon's range (plan 23.1-12): the target's is
+ * `WorldView.targetWeaponRange` (an NPC's own weapon on its loaded facing, the
+ * player's laser on the current view, `PlayerEntity.m:5426-5433`), the ship's
+ * own is `loadedWeaponRange`, so a populator override counts on both sides.
  * Both are whole metres, so the float `weaponRange` of the C compares alike.
  */
 export function targetOutrangesSelf(
   view: WorldView,
+  entity: Entity,
   stats: NpcFlightStats,
   target: EntityId,
 ): boolean {
-  return view.targetWeaponRange(target) > weaponRangeOf(stats);
+  return view.targetWeaponRange(target) > loadedWeaponRange(entity, stats);
 }
 
 /** `aim_tolerance = 240 - 18 * accuracy` (`setAccuracy:`, `ShipEntity.m:1138`). */

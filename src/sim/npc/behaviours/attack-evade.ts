@@ -74,9 +74,9 @@ import {
   trackPrimaryTarget,
 } from "../track.js";
 import {
+  loadedWeaponRange,
   targetOutrangesSelf,
   targetTargetsSelf,
-  weaponRangeOf,
 } from "./attack.js";
 
 /**
@@ -105,7 +105,9 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
   if (range < SNIPER_BOUNCE_RANGE) {
     nav.behaviour = "ATTACK_TARGET";
   } else {
-    const weaponRange = weaponRangeOf(ctx.stats);
+    // the `weaponRange` ivar, the loaded weapon's range (4417, 4419; plan
+    // 23.1-12)
+    const weaponRange = loadedWeaponRange(entity, ctx.stats);
     if (
       range > weaponRange ||
       range > SCANNER_MAX_RANGE * SNIPER_SCANNER_SHARE
@@ -114,7 +116,7 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
       // close to fight ASAP
       nav.desiredSpeed =
         canBurn(entity) &&
-        targetOutrangesSelf(ctx.view, ctx.stats, nav.targetId) &&
+        targetOutrangesSelf(ctx.view, entity, ctx.stats, nav.targetId) &&
         range > weaponRange
           ? maxAvailableSpeed(entity, ctx.stats)
           : maxSpeed;
@@ -219,7 +221,8 @@ export function behaviourAttackBreakOffTarget(
     evasiveAction(entity, ctx);
   }
 
-  if (range > COMBAT_OUT_RANGE_FACTOR * weaponRangeOf(stats)) {
+  // 3928: the `weaponRange` ivar, the loaded weapon's range (plan 23.1-12)
+  if (range > COMBAT_OUT_RANGE_FACTOR * loadedWeaponRange(entity, stats)) {
     nav.behaviour = "ATTACK_TARGET";
   } else if (
     aspect < BREAK_OFF_DOGFIGHT_ASPECT &&
@@ -278,7 +281,8 @@ export function behaviourAttackSlowDogfight(
   }
   if (
     aspect < DOGFIGHT_BEHIND_ASPECT &&
-    range > COMBAT_IN_RANGE_FACTOR * weaponRangeOf(stats) * 2
+    // 3962: the `weaponRange` ivar, the loaded weapon's range (plan 23.1-12)
+    range > COMBAT_IN_RANGE_FACTOR * loadedWeaponRange(entity, stats) * 2
   ) {
     nav.behaviour = "ATTACK_TARGET";
   } else if (aspect < DOGFIGHT_BEHIND_ASPECT) {

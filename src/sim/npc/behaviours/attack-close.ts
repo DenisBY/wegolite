@@ -115,9 +115,9 @@ import {
 } from "../track.js";
 import {
   aimToleranceOf,
+  loadedWeaponRange,
   targetOutrangesSelf,
   targetTargetsSelf,
-  weaponRangeOf,
 } from "./attack.js";
 
 const LOCAL_UP: Vec3 = vec(0, 1, 0);
@@ -137,7 +137,9 @@ export function behaviourAttackFlyToTarget(
   const stats = ctx.stats;
   const accuracy = steer.accuracy;
   const maxSpeed = stats.maxFlightSpeed;
-  const weaponRange = weaponRangeOf(stats);
+  // the `weaponRange` ivar, the loaded weapon's range (4630, 4647-4650, 4669;
+  // plan 23.1-12)
+  const weaponRange = loadedWeaponRange(entity, stats);
   const range = rangeToPrimaryTarget(entity, ctx);
 
   const target = targetBody(entity, ctx.view);
@@ -168,7 +170,7 @@ export function behaviourAttackFlyToTarget(
   const isUsingAfterburner = burnable && entity.speed > maxSpeed;
   const closeQuickly =
     burnable &&
-    targetOutrangesSelf(ctx.view, stats, nav.targetId) &&
+    targetOutrangesSelf(ctx.view, entity, stats, nav.targetId) &&
     range > weaponRange; // 4647
   const widen = isUsingAfterburner
     ? INJECTOR_RANGE_WIDENING * INJECTOR_SPEED_FACTOR
@@ -307,7 +309,8 @@ export function behaviourAttackFlyFromTarget(
   const nav = entity.nav;
   const stats = ctx.stats;
   const maxSpeed = stats.maxFlightSpeed;
-  const weaponRange = weaponRangeOf(stats);
+  // the `weaponRange` ivar, the loaded weapon's range (4753, 4775; plan 23.1-12)
+  const weaponRange = loadedWeaponRange(entity, stats);
   const range = rangeToPrimaryTarget(entity, ctx);
 
   const lastSuccessFactor = steer.successFactor;
@@ -417,7 +420,9 @@ export function behaviourFlyToTargetSix(
   const nav = entity.nav;
   const stats = ctx.stats;
   const maxSpeed = stats.maxFlightSpeed;
-  const weaponRange = weaponRangeOf(stats);
+  // the `weaponRange` ivar, the loaded weapon's range (4486-4491, 4533; plan
+  // 23.1-12)
+  const weaponRange = loadedWeaponRange(entity, stats);
   const range = rangeToPrimaryTarget(entity, ctx);
 
   // deal with collisions and lost targets (4469-4482)
