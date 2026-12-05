@@ -690,7 +690,17 @@ export interface FixtureResult {
   readonly checks: number;
 }
 
+/**
+ * The fixture's flight row. Its weapons are the fixture's own (`forwardWeapon`,
+ * and `aftWeapon` when stated), unless the fixture carries the runner-only
+ * `compiledWeapons` row (plan 23.1-12, R3-H1): then the flight row holds the
+ * hull's compiled weapons and the ship's own go into the overrides
+ * (`applyFixtureWeapons`).
+ */
 function flightStatsOf(fixture: OracleFixture): NpcFlightStats {
+  const compiled = fixture.compiledWeapons;
+  const aftWeapon =
+    compiled === undefined ? fixture.stats.aftWeapon : compiled.aft;
   return {
     specKey: fixture.id,
     maxFlightSpeed: fixture.stats.maxFlightSpeed,
@@ -698,8 +708,54 @@ function flightStatsOf(fixture: OracleFixture): NpcFlightStats {
     maxFlightPitch: fixture.stats.maxFlightPitch,
     thrust: fixture.stats.thrust,
     mass: fixture.stats.mass,
-    forwardWeapon: fixture.stats.forwardWeapon,
+    forwardWeapon: compiled?.fore ?? fixture.stats.forwardWeapon,
+    ...(aftWeapon === undefined ? {} : { aftWeapon }),
   };
+}
+
+/**
+ * The fixture's weapon state on the steered ship (plan 23.1-12): the stated
+ * forward and aft temperatures and the loaded facing, and, with a
+ * `compiledWeapons` row, the ship's own weapons as populator overrides (fore
+ * the fixture's forward weapon, aft its aft weapon or `EQ_WEAPON_NONE`), as
+ * `setWeapons` writes them over a compiled row. A fixture without these fields
+ * leaves the spawned state untouched (temperatures 0, forward loaded, every
+ * override null).
+ */
+function applyFixtureWeapons(fixture: OracleFixture, self: Entity): void {
+  const pose = fixture.self;
+  if (pose.forwardWeaponTemp !== undefined) {
+    self.weapon.temperature = pose.forwardWeaponTemp;
+  }
+  if (pose.aftWeaponTemp !== undefined) {
+    self.weapon.aftTemperature = pose.aftWeaponTemp;
+  }
+  if (pose.loadedFacing !== undefined) {
+    self.weapon.loadedFacing = pose.loadedFacing;
+  }
+  if (fixture.compiledWeapons !== undefined) {
+    self.weaponTypes.fore = fixture.stats.forwardWeapon;
+    self.weaponTypes.aft = fixture.stats.aftWeapon ?? "EQ_WEAPON_NONE";
+  }
+}
+
+/**
+ * The cooling of the stated temperatures after every update (Oolite cools
+ * every facing at the top of the next one, `ShipEntity.m:2213-2221`), so
+ * update k reads the stated value cooled k - 1 times, as `weaponHooks` does
+ * for a fire-site weapon block. Only the temperatures a fixture states are
+ * cooled.
+ */
+function coolFixtureWeapons(fixture: OracleFixture, self: Entity): void {
+  if (fixture.self.forwardWeaponTemp !== undefined) {
+    self.weapon.temperature = coolWeapon(self.weapon.temperature, fixture.dt);
+  }
+  if (fixture.self.aftWeaponTemp !== undefined) {
+    self.weapon.aftTemperature = coolWeapon(
+      self.weapon.aftTemperature,
+      fixture.dt,
+    );
+  }
 }
 
 function buildBodies(fixture: OracleFixture): RunnerBody[] {
@@ -767,6 +823,7 @@ export function runFixture(
   self.nav.destination = fromOolite(pose.destination);
   self.nav.desiredRange = pose.desiredRange;
   self.nav.desiredSpeed = pose.desiredSpeed;
+  applyFixtureWeapons(fixture, self);
 
   const bodies = buildBodies(fixture);
   const stats = flightStatsOf(fixture);
@@ -890,6 +947,7 @@ export function runFixture(
             },
           }),
     });
+    coolFixtureWeapons(fixture, self);
     // (d)
     runHooks(hooks.afterUpdate, view);
     evaluate(viewAt());

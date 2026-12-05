@@ -92,6 +92,12 @@ const JUMP_BOUND_TICKS = 2 * 60 * TICKS_PER_SECOND;
 /** One simulated minute: the flee scenario's span. */
 const FLEE_TICKS = 60 * TICKS_PER_SECOND;
 
+/**
+ * The long-term cache period (`__ltcache`, `oolite-priorityai.js:205-209`):
+ * `broadcastDistressMessage` sends at most once per period (`:674-685`).
+ */
+const LTCACHE_TICKS = 60 * TICKS_PER_SECOND;
+
 /** Where the attacker appears from its victim. */
 const ATTACKER_METRES = 3_000;
 
@@ -217,18 +223,28 @@ describe("a trader on a populated world with the AI on (AI-03, D-01, D-02, CBT-2
       expect(leastFuel).toBeLessThan(startFuel);
       expect(smuggler.fuel).toBe(0);
       expect(smuggler.speed).toBeLessThanOrEqual(topSpeed);
-      // One distress call, naming the attacker.
+      // A distress call naming the attacker, at most one per long-term cache
+      // period the run spans (`oolite-priorityai.js:674-685`, `:205-209`). A
+      // later period's call is a priority-2 message, dropped within 10 s of
+      // the ship's last message (`communicate`), so whether it shows depends
+      // on where the fight puts the ship's other messages (plan 23.1-12
+      // measured both: dropped 7.6 s after one, sent 12.5 s after one).
+      // Settled by the test-decision consensus, 3 of 3 for this form.
       const calls = log.events.filter(
         (event) =>
           event.kind === "commsMessage" &&
           event.from === smuggler.id &&
           event.key === "oolite-comms-makeDistressCall",
       );
-      expect(calls).toHaveLength(1);
-      const [call] = calls;
-      expect(call?.kind === "commsMessage" ? call.params : {}).toMatchObject({
-        oolite_entityName: `#${String(attacker.id)}`,
-      });
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+      expect(calls.length).toBeLessThanOrEqual(
+        1 + Math.floor(FLEE_TICKS / LTCACHE_TICKS),
+      );
+      for (const call of calls) {
+        expect(call.kind === "commsMessage" ? call.params : {}).toMatchObject({
+          oolite_entityName: `#${String(attacker.id)}`,
+        });
+      }
     },
     SCENARIO_TIMEOUT_MS,
   );

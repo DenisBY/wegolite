@@ -37,8 +37,7 @@ import {
 } from "../ai/priority/state.js";
 import type { AiComponent } from "../ai/types.js";
 import { isBehaviourHostile } from "../combat/alert.js";
-import { LASER_STATS } from "../combat/constants.js";
-import { isMountKey, NO_LASER } from "../combat/mounts.js";
+import { NO_LASER } from "../combat/mounts.js";
 import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
 import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
@@ -48,6 +47,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState, forkSeed } from "../rng.js";
 import { statsFor } from "../npc/stats.js";
+import { mountRange, npcWeaponType, weaponTypeOn } from "../npc/weapons.js";
 import type {
   AiShipKind,
   NpcStepFacts,
@@ -560,20 +560,18 @@ export function createWorldView(
 
   /**
    * The weapon type an entity holds on each facing: its populator override
-   * (`Entity.weaponTypes`) when set, else its kind's compiled type. An override
-   * outside the mount vocabulary is corrupt and holds nothing, as the fire path
-   * reads it (`resolveNpcWeapon`, `../combat/step.ts`).
+   * (`Entity.weaponTypes`) over its kind's compiled type, through the one
+   * lookup rule the steering uses (`weaponTypeOn`, `../npc/weapons.ts`,
+   * plan 23.1-12): an override outside the mount vocabulary is corrupt and
+   * holds nothing.
    */
   function weaponsOf(
     entity: Entity,
     kind: AiShipKind | undefined,
   ): LaserMounts {
     const compiled = kind?.weapons ?? NO_WEAPONS;
-    const of = (facing: Facing): MountKey => {
-      const override = entity.weaponTypes[facing];
-      if (override === null) return compiled[facing];
-      return isMountKey(override) ? override : NO_LASER;
-    };
+    const of = (facing: Facing): MountKey =>
+      weaponTypeOn(entity.weaponTypes[facing], compiled[facing]);
     return {
       fore: of("fore"),
       aft: of("aft"),
@@ -583,20 +581,15 @@ export function createWorldView(
   }
 
   /**
-   * The range of an entity's forward weapon (see
-   * `WorldView.targetWeaponRange`): the populator override when set, else the
-   * kind's compiled forward weapon from the flight facts. An override outside
-   * the mount vocabulary holds nothing, as `resolveNpcWeapon` reads it.
+   * An NPC's `weaponRange` ivar (see `WorldView.targetWeaponRange`): the range
+   * of the weapon its last fire attempt loaded (`ShipEntity.m:10013-10014`,
+   * 10051-10052; `weapon.loadedFacing`, plan 23.1-04), its own type on that
+   * facing (`npcWeaponType`, the populator override over the flight row,
+   * plan 23.1-12).
    */
-  function forwardWeaponRange(entity: Entity): number {
-    const override = entity.weaponTypes.fore;
-    const mount: MountKey =
-      override === null
-        ? statsFor(facts?.flight, entity.specKey).forwardWeapon
-        : isMountKey(override)
-          ? override
-          : NO_LASER;
-    return mount === NO_LASER ? 0 : LASER_STATS[mount].range;
+  function loadedWeaponRangeOf(entity: Entity): number {
+    const stats = statsFor(facts?.flight, entity.specKey);
+    return mountRange(npcWeaponType(entity, stats, entity.weapon.loadedFacing));
   }
 
   /**
@@ -1151,7 +1144,7 @@ export function createWorldView(
       // every other id hold no weapon here (see `WorldView.targetWeaponRange`).
       return entity === undefined || entity.dead
         ? 0
-        : forwardWeaponRange(entity);
+        : loadedWeaponRangeOf(entity);
     },
     isFleeing(id: EntityId): boolean {
       // The player: `fleeingStatus >= PLAYER_FLEEING_CARGO` (OOJSShip.m:982-984).

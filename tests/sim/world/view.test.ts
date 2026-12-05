@@ -1940,6 +1940,55 @@ describe("WorldView.targetWeaponRange (Oolite's [target weaponRange], plan 23.1-
     expect(view.targetWeaponRange(disarmed.id)).toBe(0);
   });
 
+  it("should report the target's loaded weapon: the aft weapon after an aft attempt, the forward one after a forward attempt (plan 23.1-12)", () => {
+    // Oolite's `[target weaponRange]` is the target's ivar, which its last
+    // fire attempt loaded (ShipEntity.m:10013-10014, 10051-10052); the drain
+    // records that attempt as `weapon.loadedFacing` (plan 23.1-04).
+    const world = createWorld(1);
+    const compiled = spawnOk(world);
+    const overridden = spawnOk(world, {
+      weaponTypes: {
+        fore: "EQ_WEAPON_MILITARY_LASER",
+        aft: "EQ_WEAPON_PULSE_LASER",
+        port: null,
+        starboard: null,
+      },
+    });
+    const view = createWorldView(world, inFlight(), layout, 0, undefined, {
+      flight: [
+        {
+          specKey: "test-ship",
+          maxFlightSpeed: 300,
+          maxFlightRoll: 2,
+          maxFlightPitch: 1,
+          thrust: 15,
+          mass: 0,
+          forwardWeapon: "EQ_WEAPON_BEAM_LASER",
+          aftWeapon: "EQ_WEAPON_MINING_LASER",
+        },
+      ],
+    });
+
+    // forward loaded at spawn: the compiled beam 15000, the overriding military 30000
+    expect(view.targetWeaponRange(compiled.id)).toBe(15000);
+    expect(view.targetWeaponRange(overridden.id)).toBe(30000);
+
+    // after an aft attempt: the compiled aft mining laser 12500, the
+    // overriding aft pulse 12500 (both differ from their forward weapon)
+    compiled.weapon.loadedFacing = "aft";
+    overridden.weapon.loadedFacing = "aft";
+    expect(view.targetWeaponRange(compiled.id)).toBe(12500);
+    expect(view.targetWeaponRange(overridden.id)).toBe(12500);
+
+    // a corrupt aft override holds no weapon (T-23.1-43)
+    overridden.weaponTypes.aft = "EQ_WEAPON_THARGOID_LASER";
+    expect(view.targetWeaponRange(overridden.id)).toBe(0);
+
+    // the next forward attempt loads the forward weapon again
+    compiled.weapon.loadedFacing = "fore";
+    expect(view.targetWeaponRange(compiled.id)).toBe(15000);
+  });
+
   it("should report 0 for an NPC whose kind has no flight row", () => {
     // Arrange
     const world = createWorld(1);

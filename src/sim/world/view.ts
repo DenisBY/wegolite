@@ -457,11 +457,13 @@ export interface WorldView {
    * the target outranges them (plan 23.1-05).
    *
    * For a live dynamic entity, the range of its loaded weapon
-   * (`setWeaponDataFromType:`, `ShipEntity.m:6460-6464`). Until plan 23.1-12
-   * adds the aft load that is always its forward weapon: the populator's
-   * override (`Entity.weaponTypes.fore`) when set, else its kind's compiled
-   * forward weapon from the flight facts (`statsFor`). An override outside the
-   * mount vocabulary holds nothing, as the fire path reads it.
+   * (`setWeaponDataFromType:`, `ShipEntity.m:6460-6464`): the weapon its last
+   * fire attempt loaded, forward (10013-10014) or aft (10051-10052), recorded
+   * as `weapon.loadedFacing` (plan 23.1-12). The type on that facing is the
+   * ship's own: the populator's override (`Entity.weaponTypes`) when set, else
+   * its kind's compiled type from the flight facts (`statsFor`, `npcWeaponType`).
+   * An override outside the mount vocabulary holds nothing, as the fire path
+   * reads it.
    *
    * For the player, the range of the laser on the current view's facing
    * (`currentWeaponStats`, `PlayerEntity.m:5426-5433`), carried as

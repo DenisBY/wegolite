@@ -22,7 +22,7 @@ import { rotate, vec } from "../../../src/sim/math.js";
 import {
   behaviourAttackTarget,
   targetTargetsSelf,
-  weaponRangeOf,
+  weaponTypeRange,
 } from "../../../src/sim/npc/behaviours/attack.js";
 import { NO_WEAPON_RANGE } from "../../../src/sim/npc/constants.js";
 import { steerShip } from "../../../src/sim/npc/dispatch.js";
@@ -580,14 +580,18 @@ describe("behaviour_attack_target: the dispatcher table (ShipEntity.m:4038-4185)
   });
 });
 
-describe("the weapon range (ShipEntity.m:443-466, 13041-13044)", () => {
+describe("the forward weapon type's range (ShipEntity.m:443-466, 13041-13044)", () => {
   it("no forward weapon has range 0, not 32,000 (NO_WEAPON_RANGE)", () => {
     expect(NO_WEAPON_RANGE).toBe(0);
-    expect(weaponRangeOf(statsWith("EQ_WEAPON_NONE"))).toBe(0);
+    expect(weaponTypeRange(ship(2), statsWith("EQ_WEAPON_NONE"), "fore")).toBe(
+      0,
+    );
   });
 
   it.each(LASER_KEYS)("%s is the Phase 13 laser range", (key) => {
-    expect(weaponRangeOf(statsWith(key))).toBe(LASER_STATS[key].range);
+    expect(weaponTypeRange(ship(2), statsWith(key), "fore")).toBe(
+      LASER_STATS[key].range,
+    );
   });
 });
 

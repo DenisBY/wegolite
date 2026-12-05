@@ -59,6 +59,7 @@ import {
   SNIPER_SLOW_DIVISOR,
 } from "../constants.js";
 import type { SteerContext } from "../dispatch.js";
+import { weaponTempAfterAttempt } from "../fire.js";
 import { canBurn, maxAvailableSpeed } from "../flight.js";
 import {
   approachAspectToPrimaryTarget,
@@ -74,9 +75,9 @@ import {
   trackPrimaryTarget,
 } from "../track.js";
 import {
+  loadedWeaponRange,
   targetOutrangesSelf,
   targetTargetsSelf,
-  weaponRangeOf,
 } from "./attack.js";
 
 /**
@@ -105,7 +106,9 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
   if (range < SNIPER_BOUNCE_RANGE) {
     nav.behaviour = "ATTACK_TARGET";
   } else {
-    const weaponRange = weaponRangeOf(ctx.stats);
+    // the `weaponRange` ivar, the loaded weapon's range (4417, 4419; plan
+    // 23.1-12)
+    const weaponRange = loadedWeaponRange(entity, ctx.stats);
     if (
       range > weaponRange ||
       range > SCANNER_MAX_RANGE * SNIPER_SCANNER_SHARE
@@ -114,7 +117,7 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
       // close to fight ASAP
       nav.desiredSpeed =
         canBurn(entity) &&
-        targetOutrangesSelf(ctx.view, ctx.stats, nav.targetId) &&
+        targetOutrangesSelf(ctx.view, entity, ctx.stats, nav.targetId) &&
         range > weaponRange
           ? maxAvailableSpeed(entity, ctx.stats)
           : maxSpeed;
@@ -150,10 +153,11 @@ export function behaviourAttackSniper(entity: Entity, ctx: SteerContext): void {
 
   // 4456-4458: a weapon that runs hot hands the attack back to the dispatcher.
   // The read is the steering-time temperature (this tick's shot, if the gate
-  // lets the request through, lands at the drain); a pilot with accuracy below
-  // 0 keeps sniping.
+  // lets the request through, lands at the drain), `weapon_temp` after the
+  // forward attempt at 4454 (`weaponTempAfterAttempt`, plan 23.1-12); a pilot
+  // with accuracy below 0 keeps sniping.
   if (
-    entity.weapon.temperature > NPC_WEAPON_TEMP_USABLE &&
+    weaponTempAfterAttempt(entity, "fore") > NPC_WEAPON_TEMP_USABLE &&
     steer.accuracy >= COMBAT_AI_ISNT_AWFUL
   ) {
     nav.behaviour = "ATTACK_TARGET";
@@ -219,7 +223,8 @@ export function behaviourAttackBreakOffTarget(
     evasiveAction(entity, ctx);
   }
 
-  if (range > COMBAT_OUT_RANGE_FACTOR * weaponRangeOf(stats)) {
+  // 3928: the `weaponRange` ivar, the loaded weapon's range (plan 23.1-12)
+  if (range > COMBAT_OUT_RANGE_FACTOR * loadedWeaponRange(entity, stats)) {
     nav.behaviour = "ATTACK_TARGET";
   } else if (
     aspect < BREAK_OFF_DOGFIGHT_ASPECT &&
@@ -278,7 +283,8 @@ export function behaviourAttackSlowDogfight(
   }
   if (
     aspect < DOGFIGHT_BEHIND_ASPECT &&
-    range > COMBAT_IN_RANGE_FACTOR * weaponRangeOf(stats) * 2
+    // 3962: the `weaponRange` ivar, the loaded weapon's range (plan 23.1-12)
+    range > COMBAT_IN_RANGE_FACTOR * loadedWeaponRange(entity, stats) * 2
   ) {
     nav.behaviour = "ATTACK_TARGET";
   } else if (aspect < DOGFIGHT_BEHIND_ASPECT) {
