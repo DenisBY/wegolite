@@ -31,6 +31,7 @@
 import { describe, expect, it } from "vitest";
 
 import * as pirate from "../../../../src/sim/ai/priority/conditions-pirate.js";
+import { SCANNER_RANGE } from "../../../../src/sim/ai/priority/helpers.js";
 import {
   cacheEntry,
   cargoDemand,
@@ -38,6 +39,7 @@ import {
   ltcacheEntry,
   readEntry,
   readSlot,
+  setCachedPosition,
   setCargoDemand,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
@@ -387,6 +389,16 @@ const ROWS: readonly Row[] = [
   row("conditionScannerContainsPirateLeader", 3),
   row("conditionScannerContainsPirateVictims", 11),
   row("conditionScannerContainsShipAttackingPirate", 8),
+  row("conditionGroupIsSeparated", 16),
+  row("conditionHasSelectedPlanet", 7),
+  row("conditionInNovaSpace", 11),
+  row("conditionNearDestination", 2),
+  row("conditionCanScoopCargo", 30),
+  row("conditionHasMothership", 14),
+  row("conditionHasWaypoint", 10),
+  row("conditionIsGroupLeader", 16),
+  row("conditionScannerContainsSalvageForGroup", 31),
+  row("conditionScannerContainsSalvageForMe", 4),
 ];
 
 /** The scanner conditions (each walks the scan through `checkScannerWithPredicate`). */
@@ -396,6 +408,8 @@ const SCANNER_CONDITIONS = [
   "conditionScannerContainsPirateLeader",
   "conditionScannerContainsPirateVictims",
   "conditionScannerContainsShipAttackingPirate",
+  "conditionScannerContainsSalvageForGroup",
+  "conditionScannerContainsSalvageForMe",
 ] as const;
 
 describe("every pirate condition over the pirate fixtures", () => {
@@ -710,4 +724,159 @@ describe("conditionInCombatWithHostiles, the false branch (:1566-1569)", () => {
     expect(defenseTargets(run.ai, () => true)).toEqual([]);
     expect(cargoDemand(run.ai, "cargodemandpaid")).toBe(-1);
   });
+});
+
+/** `view` with `ship`'s view replaced by `change(ship view)`. */
+function withShip(
+  view: WorldView,
+  ship: EntityId,
+  change: (s: ShipView) => ShipView,
+): WorldView {
+  return {
+    ...view,
+    ship: (id) => {
+      const found = view.ship(id);
+      return found === undefined || id !== ship ? found : change(found);
+    },
+  };
+}
+
+describe("the no-group branches (:1840-1844, :2583, :2673-2676)", () => {
+  // pirate/fighter-follow-leader: every ship flies in group [1, 2, 3]; here
+  // the evaluating ship is taken out of it.
+  const fixture = loadAiFixture("pirate/fighter-follow-leader");
+
+  it.each([
+    ["conditionGroupIsSeparated", false],
+    ["conditionHasMothership", false],
+    ["conditionIsGroupLeader", true],
+  ] as const)("should answer %s without a group: %s", (name, answer) => {
+    // Arrange
+    const at = evalsOf(fixture, name)[0];
+    if (at === undefined) throw new Error(`no ${name} eval`);
+    const ship = at.entry.ship;
+
+    // Act
+    const run = replayRecorded(fixture, at, registered(name), {
+      tree: "replay",
+      wrapView: (view) =>
+        withShip(view, ship, (s) => ({ ...s, groupId: NO_ENTITY })),
+    });
+
+    // Assert
+    expect(run.result).toBe(answer);
+    expect(run.draws).toEqual([]);
+  });
+});
+
+describe("conditionInNovaSpace (:1925-1928, E-323)", () => {
+  it("should answer false: no system goes nova", () => {
+    // Arrange
+    const fixture = loadAiFixture("pirate/fighter-follow-leader");
+    const at = evalsOf(fixture, "conditionInNovaSpace")[0];
+    if (at === undefined) throw new Error("no conditionInNovaSpace eval");
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionInNovaSpace"),
+      {
+        tree: "replay",
+      },
+    );
+
+    // Assert
+    expect(run.result).toBe(false);
+  });
+});
+
+describe("conditionHasSelectedPlanet and conditionHasWaypoint (:1867-1876, :2633-2636)", () => {
+  const fixture = loadAiFixture("pirate/enough-loot-planet");
+
+  it("should forget a selected planet that is not a planet and answer false", () => {
+    // Arrange: the selected planet is the main station, #100.
+    const at = evalsOf(fixture, "conditionHasSelectedPlanet")[0];
+    if (at === undefined) throw new Error("no conditionHasSelectedPlanet eval");
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionHasSelectedPlanet"),
+      {
+        tree: "replay",
+        arrange: (ai) => {
+          writeSlot(ai.params, "pln", 100);
+        },
+      },
+    );
+
+    // Assert
+    expect(fixture.facts.stations.map((st) => st.id)).toContain(100);
+    expect(run.result).toBe(false);
+    expect(readSlot(run.ai.params, "pln")).toBeNull();
+  });
+
+  it("should answer true with a waypoint set", () => {
+    // Arrange: every recorded eval answers false (no waypoint).
+    const source = loadAiFixture("pirate/interceptor-patrol-over");
+    const at = evalsOf(source, "conditionHasWaypoint")[0];
+    if (at === undefined) throw new Error("no conditionHasWaypoint eval");
+
+    // Act
+    const run = replayRecorded(source, at, registered("conditionHasWaypoint"), {
+      tree: "replay",
+      arrange: (ai) => {
+        writeSlot(ai.params, "wpcur", [1000, 0, 0, 500]);
+      },
+    });
+
+    // Assert
+    expect(run.result).toBe(true);
+  });
+});
+
+describe("conditionGroupIsSeparated against the leader's distance (:1855-1863)", () => {
+  // pirate/fighter-follow-leader, ship 2 behind leader 1.
+  const fixture = loadAiFixture("pirate/fighter-follow-leader");
+
+  it.each([
+    [SCANNER_RANGE - 1, false],
+    [SCANNER_RANGE + 1, true],
+  ] as const)(
+    "should be separated from a ship leader %i m away: %s",
+    (gap, separated) => {
+      // Arrange: ship 2 placed `gap` metres from its leader.
+      const at = evalsOf(fixture, "conditionGroupIsSeparated").find(
+        (e) => e.entry.ship === 2,
+      );
+      if (at === undefined) throw new Error("no eval of ship 2");
+
+      // Act
+      const run = replayRecorded(
+        fixture,
+        at,
+        registered("conditionGroupIsSeparated"),
+        {
+          tree: "replay",
+          arrange: (ai) => {
+            setCachedPosition(ai, { x: 0, y: 0, z: 0 });
+          },
+          wrapView: (view) => ({
+            ...view,
+            body: (id) => {
+              const body = view.body(id);
+              return body === undefined || id !== 1
+                ? body
+                : { ...body, position: { x: gap, y: 0, z: 0 } };
+            },
+          }),
+        },
+      );
+
+      // Assert
+      expect(run.result).toBe(separated);
+    },
+  );
 });
