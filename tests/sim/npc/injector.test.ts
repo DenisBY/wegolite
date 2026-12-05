@@ -191,27 +191,26 @@ describe("applyThrust for a ship with fuel injectors (CBT-20)", () => {
 });
 
 describe("the behaviour sites (plan 23-09) against the site fixtures", () => {
-  it.each(
-    sites.cases
-      .filter((entry) => !outrangedCutApplies(entry.input))
-      .map((entry) => [entry.id, entry] as const),
-  )("should replay %s", (_id, entry) => {
-    // Arrange
-    const run = siteRun(entry.input);
+  it.each(sites.cases.map((entry) => [entry.id, entry] as const))(
+    "should replay %s",
+    (_id, entry) => {
+      // Arrange
+      const run = siteRun(entry.input);
 
-    // Act
-    run.behaviour(run.entity, run.ctx);
+      // Act
+      run.behaviour(run.entity, run.ctx);
 
-    // Assert
-    const desired = run.entity.nav.desiredSpeed;
-    if (entry.expected.kind === "exact") {
-      expect(
-        Math.abs(desired - entry.expected.desiredSpeed),
-      ).toBeLessThanOrEqual(sites.tolerance);
-    } else {
-      expect(desired).toBeLessThanOrEqual(entry.expected.desiredSpeed);
-    }
-  });
+      // Assert
+      const desired = run.entity.nav.desiredSpeed;
+      if (entry.expected.kind === "exact") {
+        expect(
+          Math.abs(desired - entry.expected.desiredSpeed),
+        ).toBeLessThanOrEqual(sites.tolerance);
+      } else {
+        expect(desired).toBeLessThanOrEqual(entry.expected.desiredSpeed);
+      }
+    },
+  );
 
   it.each(
     sites.cases
@@ -238,51 +237,18 @@ describe("the behaviour sites (plan 23-09) against the site fixtures", () => {
   );
 });
 
-describe("the outranged sniper (ShipEntity.m:4419, plan 23.1-05)", () => {
-  it("should replay at least one case whose C speed depends on the target outranging the sniper", () => {
-    // The replay above runs these cases through `targetWeaponRange` and
-    // `targetOutrangesSelf`; this pins that the fixture still carries one.
-    expect(
-      sites.cases.some(
-        (entry) =>
-          entry.input.site === "sniper" && dependsOnOutranging(entry.input),
-      ),
-    ).toBe(true);
-  });
-});
-
-describe("the target-weapon-range scope cut of fly-to (ShipEntity.m:4647)", () => {
-  // The fly-to site does not read the target's weapon range yet, so
-  // `[target weaponRange] > weaponRange` is false there: a fly-to ship that
-  // could burn does not close quickly on a target that outranges it. The port
-  // flies as the C would against a target with its own weapon range.
-  const cut = sites.cases.filter((entry) => outrangedCutApplies(entry.input));
-
-  it("should cover the cut with at least one fly-to case", () => {
-    expect(cut.some((entry) => entry.input.site === "flyToTarget")).toBe(true);
-  });
-
-  it.each(cut.map((entry) => [entry.id, entry] as const))(
-    "should fly %s as against a target with its own weapon range",
-    (_id, entry) => {
-      // Arrange
-      const input = entry.input;
-      if (input.site !== "flyToTarget") {
-        throw new Error("the cut applies to fly-to only");
-      }
-      const expected = deriveSiteExpected({
-        ...input,
-        targetWeaponRange: input.weaponRange,
-      });
-      const run = siteRun(input);
-
-      // Act
-      run.behaviour(run.entity, run.ctx);
-
-      // Assert
+describe("the outranged sites (ShipEntity.m:4419, 4647, plan 23.1-05)", () => {
+  it.each(["sniper", "flyToTarget"] as const)(
+    "should replay at least one %s case whose C speed depends on the target outranging the ship",
+    (site) => {
+      // The replay above runs these cases through `targetWeaponRange` and
+      // `targetOutrangesSelf`; this pins that the fixture still carries one.
       expect(
-        Math.abs(run.entity.nav.desiredSpeed - expected.desiredSpeed),
-      ).toBeLessThanOrEqual(sites.tolerance);
+        sites.cases.some(
+          (entry) =>
+            entry.input.site === site && dependsOnOutranging(entry.input),
+        ),
+      ).toBe(true);
     },
   );
 });
@@ -405,15 +371,6 @@ function shipFrom(input: InjectorCaseInput): Entity {
   entity.nav.behaviour =
     input.behaviour === "TUMBLE" ? "TUMBLE" : "FLY_TO_DESTINATION";
   return entity;
-}
-
-/**
- * True when the case is a fly-to case whose C speed depends on the target
- * outranging the ship (4647), which the fly-to site does not see yet (the
- * target-weapon-range scope cut).
- */
-function outrangedCutApplies(input: SiteCaseInput): boolean {
-  return input.site === "flyToTarget" && dependsOnOutranging(input);
 }
 
 /**
@@ -572,6 +529,7 @@ function siteSetup(input: SiteCaseInput): SiteSetup {
         weaponRange: input.weaponRange,
         aspect: input.aspect,
         targetTargetsSelf: input.targetTargetsSelf,
+        targetWeaponRange: input.targetWeaponRange,
       };
     case "intercept":
       return {
