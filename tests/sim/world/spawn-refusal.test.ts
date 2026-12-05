@@ -449,6 +449,7 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     });
   });
 });

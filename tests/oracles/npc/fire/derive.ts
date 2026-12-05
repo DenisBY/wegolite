@@ -20,8 +20,12 @@
  *   (`ShipEntity.m:9868-9870`) is false at its second operand and never reaches
  *   `randf()`, and the glare term of `currentAimTolerance` (9786-9803) never
  *   applies;
- * - every weapon is forward: the aft, port and starboard terms at 9777-9784
- *   never apply, and `fireMainWeapon:` (10009-10043) is the only entry;
+ * - every weapon of `gate.json`, `on-target.json` and `heat.json` is forward:
+ *   `fireMainWeapon:` (10009-10043) is their only entry. `aft.json` (Phase
+ *   23.1, plan 23.1-04) adds `fireAftWeapon:` (10048-10055) and the aft term
+ *   of `currentAimTolerance` (9777-9778); the port and starboard entries and
+ *   their aim term (9779-9784, which draws `randf()` for an awful pilot) stay
+ *   out, as no compiled hull mounts a side weapon;
  * - no `_multiplyWeapons`: no record authors a multi-barrel mode, so the
  *   `multiplier` of 9938-9942 is 1;
  * - no turret lasers and no subentity lasers.
@@ -38,7 +42,7 @@
  * float64 mode so a fixture can state both widths.
  */
 
-import type { FireWeapon } from "./schema.js";
+import type { AftFacing, FireWeapon } from "./schema.js";
 
 /** One native update step (1/120 s exactly). */
 export const DT = 1 / 120;
@@ -306,8 +310,9 @@ function rounder(width: Width): (x: number) => number {
 }
 
 /**
- * `currentAimTolerance` (ShipEntity.m:9761-9810) for a forward weapon with no
- * sun and no side facing:
+ * `currentAimTolerance` (ShipEntity.m:9761-9810) with no sun and no side
+ * facing, for the forward or the aft loaded facing (`loadedFacing`, default
+ * forward):
  *
  * - `aim_tolerance = 240.0 - 18.0f * accuracy` (`setAccuracy:`, 1138), a
  *   `GLfloat`;
@@ -330,6 +335,7 @@ export function deriveAimTolerance(
   accuracy: number,
   missedShots: number,
   width: Width = "f32",
+  loadedFacing: AftFacing = "fore",
 ): number {
   const r = rounder(width);
   const acc = r(accuracy);
@@ -342,6 +348,14 @@ export function deriveAimTolerance(
   if (acc >= 7.5) {
     bestCos = r(0.9999999);
     basicAim = r(basicAim / 5);
+  }
+  // 9777-9778: `currentWeaponFacing == WEAPON_FACING_AFT && accuracy <
+  // COMBAT_AI_ISNT_AWFUL` makes `basic_aim *= 1.3` (a GLfloat times a double,
+  // stored as a float): bad shots with aft lasers. The facing is the one the
+  // last attempt loaded (10013, 10051), so an awful pilot's aim circle stays
+  // wide after an aft attempt until a forward attempt reloads the forward one.
+  if (loadedFacing === "aft" && acc < 0) {
+    basicAim = r(basicAim * 1.3);
   }
   const maxCos = r(Math.sqrt(1 - r(basicAim * basicAim) / 100000000));
   return maxCos < bestCos ? maxCos : bestCos;
@@ -543,4 +557,155 @@ export function deriveHeat(input: HeatInput): HeatOutcome {
     firstResumeTick,
     drawsUsed: shotTicks.length,
   };
+}
+
+// ---------------------------------------------------------------------------
+// aft shots and the loaded weapon (Phase 23.1, plan 23.1-04)
+
+/** The weapon a ship mounts on each facing an `aft.json` sequence uses. */
+export interface AftWeapons {
+  readonly fore: FireWeapon;
+  readonly aft: FireWeapon;
+}
+
+/** The ship's state before the first attempt of a sequence. */
+export interface AftStart {
+  readonly energy: number;
+  /** `forward_weapon_temp` (a float32 value). */
+  readonly foreTemperature: number;
+  /** `aft_weapon_temp` (a float32 value). */
+  readonly aftTemperature: number;
+  /** Whole ticks since the last fired shot; null = never fired. */
+  readonly ticksSinceShot: number | null;
+}
+
+/** One `fireMainWeapon:` or `fireAftWeapon:` call of a sequence. */
+export interface AftAttempt {
+  /** Whole ticks after the start; the attempts are in call order. */
+  readonly tick: number;
+  readonly facing: AftFacing;
+  /** `rangeToPrimaryTarget` as passed to the fire call. */
+  readonly range: number;
+  /** What `onTarget:withWeapon:` returns. */
+  readonly onTarget: boolean;
+  /** The scripted unit draws: the gate takes `draws[0]` when it rolls. */
+  readonly draws: readonly number[];
+}
+
+export interface AftSequence {
+  readonly weapons: AftWeapons;
+  readonly accuracy: number;
+  readonly start: AftStart;
+  readonly attempts: readonly AftAttempt[];
+}
+
+/** What one attempt of a sequence leaves behind. */
+export interface AftStep {
+  readonly fired: boolean;
+  readonly refusedAt: GateOutcome["refusedAt"];
+  readonly drawsUsed: 0 | 1;
+  /** `weapon_temp`: the attempted facing's temperature the gate read (9914-9935). */
+  readonly weaponTemp: number;
+  /** `currentWeaponFacing` after the attempt (10013, 10051). */
+  readonly loadedFacing: AftFacing;
+  /** `weaponRange` after the attempt: the loaded weapon's (6463). */
+  readonly loadedRange: number;
+  /** The loaded weapon's shot period in whole ticks (6465, the D-07 rule). */
+  readonly loadedRechargeTicks: number;
+  /** `currentAimTolerance` after the attempt, missed shots 0 (9761-9810). */
+  readonly aimTolerance: number;
+  readonly foreTemperatureAfter: number;
+  readonly aftTemperatureAfter: number;
+  readonly shotTimerReset: boolean;
+}
+
+/**
+ * A sequence of fire attempts by one ship with a forward and an aft weapon,
+ * line by line (ShipEntity.m, pin line numbers):
+ *
+ * - between two attempts every elapsed tick cools both facings,
+ *   `fmaxf(t - (float)(6.0f * delta_t), 0.0f)` (2214-2218), and adds one tick
+ *   to the one shared `shot_time` (2221), before the behaviour fires (the heat
+ *   run's convention): an attempt at tick k reads the temperatures after k
+ *   coolings, and two attempts at the same tick see no cooling between them;
+ * - `fireMainWeapon:` sets `currentWeaponFacing = WEAPON_FACING_FORWARD` and
+ *   `setWeaponDataFromType:forward_weapon_type` (10013-10014);
+ *   `fireAftWeapon:` sets `WEAPON_FACING_AFT` and loads `aft_weapon_type`
+ *   (10051-10052). `setWeaponDataFromType:` (6461-6468) overwrites
+ *   `weaponRange`, `weapon_energy_use`, `weapon_recharge_rate`,
+ *   `weapon_shot_temperature` and `weapon_damage`, and nothing restores them:
+ *   after an aft attempt the aft data stays loaded until the next forward
+ *   attempt reloads the forward data. The load happens before the gate, so a
+ *   refused attempt loads its facing all the same;
+ * - `fireWeapon:direction:range:` then runs the gate of `deriveGate` on the
+ *   loaded weapon: `weapon_temp` is the attempted facing's temperature
+ *   (9914-9935), the cutout reads it, the energy cost and the recharge rate
+ *   are the loaded weapon's, and the shot timer is the ONE `shot_time` reset by
+ *   any facing's shot (`resetShotTime`, 10463), so a forward shot holds the aft
+ *   weapon back by the aft weapon's own period and the reverse;
+ * - a fired shot costs the loaded weapon's energy and heats the attempted
+ *   facing only (`aft_weapon_temp += weapon_shot_temperature`, 9968-9990);
+ * - `currentAimTolerance` (9761-9810) reads the loaded facing: an aft load with
+ *   accuracy below 0 widens the basic aim by 1.3 (9777-9778).
+ *
+ * The energy recharge of every update (2414-2422) is outside the sequence:
+ * the fixtures start with ample energy and no expected value reads it.
+ */
+export function deriveAftSequence(sequence: AftSequence): AftStep[] {
+  let energy = sequence.start.energy;
+  let fore = Math.fround(sequence.start.foreTemperature);
+  let aft = Math.fround(sequence.start.aftTemperature);
+  let since = sequence.start.ticksSinceShot;
+  let now = 0;
+  const steps: AftStep[] = [];
+  for (const attempt of sequence.attempts) {
+    if (attempt.tick < now) throw new Error("attempts are in tick order");
+    for (; now < attempt.tick; now += 1) {
+      fore = Math.max(Math.fround(fore - COOLING_PER_TICK), 0);
+      aft = Math.max(Math.fround(aft - COOLING_PER_TICK), 0);
+      if (since !== null) since += 1;
+    }
+    // 10013-10014 / 10051-10052: load the facing, then fire (no restore)
+    const loadedFacing = attempt.facing;
+    const weapon = sequence.weapons[loadedFacing];
+    // 9914-9935: weapon_temp is the attempted facing's temperature
+    const weaponTemp = loadedFacing === "aft" ? aft : fore;
+    const gate = deriveGate({
+      weapon,
+      input: {
+        temperature: weaponTemp,
+        energy,
+        ticksSinceShot: since,
+        accuracy: sequence.accuracy,
+        range: attempt.range,
+        onTarget: attempt.onTarget,
+      },
+      draws: attempt.draws,
+    });
+    if (gate.fired) {
+      energy = gate.energyAfter;
+      if (loadedFacing === "aft") aft = gate.temperatureAfter;
+      else fore = gate.temperatureAfter;
+      since = 0;
+    }
+    steps.push({
+      fired: gate.fired,
+      refusedAt: gate.refusedAt,
+      drawsUsed: gate.drawsUsed,
+      weaponTemp,
+      loadedFacing,
+      loadedRange: Math.fround(WEAPON_INFO[weapon].range),
+      loadedRechargeTicks: rechargeTicks(weapon),
+      aimTolerance: deriveAimTolerance(
+        sequence.accuracy,
+        0,
+        "f32",
+        loadedFacing,
+      ),
+      foreTemperatureAfter: fore,
+      aftTemperatureAfter: aft,
+      shotTimerReset: gate.shotTimerReset,
+    });
+  }
+  return steps;
 }

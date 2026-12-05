@@ -192,6 +192,7 @@ function richWorld(): World {
     aftTemperature: 0,
     portTemperature: 0,
     starboardTemperature: 0,
+    loadedFacing: "fore",
   };
   a.cargo = 7;
   // The v5 fields (Phase 21, FOUND-20) away from their pristine values.
@@ -692,6 +693,37 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
       "not-object",
     ],
     ["an unknown weapon key", set(`${WPN}.extra`, 1), "unknown-key"],
+    // The loaded facing (plan 23.1-04, T-23.1-08): one of the four facings.
+    [
+      "weapon.loadedFacing an unknown facing",
+      set(`${WPN}.loadedFacing`, "up"),
+      "vocabulary",
+    ],
+    [
+      "weapon.loadedFacing upper case",
+      set(`${WPN}.loadedFacing`, "AFT"),
+      "vocabulary",
+    ],
+    [
+      "weapon.loadedFacing a prototype name",
+      set(`${WPN}.loadedFacing`, "__proto__"),
+      "vocabulary",
+    ],
+    [
+      "weapon.loadedFacing a number",
+      set(`${WPN}.loadedFacing`, 1),
+      "vocabulary",
+    ],
+    [
+      "weapon.loadedFacing null",
+      set(`${WPN}.loadedFacing`, null),
+      "vocabulary",
+    ],
+    [
+      "weapon.loadedFacing an array",
+      set(`${WPN}.loadedFacing`, ["aft"]),
+      "vocabulary",
+    ],
     [
       "weapon.temperature over MAX_WEAPON_TEMPERATURE",
       set(`${WPN}.temperature`, MAX_WEAPON_TEMPERATURE + 1),
@@ -1255,6 +1287,85 @@ describe("the v4 entity fields in the snapshot (FOUND-18)", () => {
       poison(bad.store.live[0] as Entity);
       expect(() => snapshotWorld(bad)).toThrow(SnapshotError);
     }
+  });
+});
+
+describe("the loaded weapon facing in the snapshot (plan 23.1-04, D-08 amendment)", () => {
+  it("should omit loadedFacing for a ship with the forward facing loaded, the pristine value", () => {
+    // Arrange
+    const world = richWorld();
+
+    // Act
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    for (const entity of entities) {
+      expect(Object.hasOwn(entity.weapon, "loadedFacing")).toBe(false);
+    }
+  });
+
+  it("should write a non-forward loaded facing and restore it through JSON", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.weapon.loadedFacing = "aft";
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect(
+      (JSON.parse(text) as { entities: { weapon: unknown }[] }).entities[0]
+        ?.weapon,
+    ).toMatchObject({ loadedFacing: "aft" });
+    expect((restored.store.live[0] as Entity).weapon.loadedFacing).toBe("aft");
+    expect((restored.store.live[1] as Entity).weapon.loadedFacing).toBe("fore");
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+  });
+
+  it("should read a snapshot without the key, or with an explicit forward facing, as the forward facing", () => {
+    // Arrange: a version-5 snapshot written before the amendment has no key
+    const absent = jsonOf(richWorld());
+    const explicit = jsonOf(richWorld());
+    setAt(explicit, `${WPN}.loadedFacing`, "fore");
+
+    // Act
+    const fromAbsent = restoreWorld(parseWorldSnapshot(absent));
+    const fromExplicit = restoreWorld(parseWorldSnapshot(explicit));
+
+    // Assert
+    expect((fromAbsent.store.live[0] as Entity).weapon.loadedFacing).toBe(
+      "fore",
+    );
+    expect(entityHashes(fromExplicit)).toEqual(entityHashes(fromAbsent));
+  });
+
+  it("should accept each of the four facings and refuse anything else (T-23.1-08)", () => {
+    for (const facing of ["fore", "aft", "port", "starboard"]) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${WPN}.loadedFacing`, facing);
+      expect(reasonOf(snapshot), facing).toBe("accepted");
+    }
+    fc.assert(
+      fc.property(
+        fc
+          .anything()
+          .filter(
+            (value) =>
+              value !== undefined &&
+              !["fore", "aft", "port", "starboard"].includes(value as string),
+          ),
+        (value) => {
+          const snapshot = jsonOf(richWorld());
+          setAt(snapshot, `${WPN}.loadedFacing`, value);
+          expect(reasonOf(snapshot)).not.toBe("accepted");
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 });
 
@@ -2291,6 +2402,18 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
         e.weapon.missedShots += 1;
       },
     },
+    {
+      name: "loadedFacing fore to aft",
+      apply: (e) => {
+        e.weapon.loadedFacing = "aft";
+      },
+    },
+    {
+      name: "loadedFacing fore to starboard",
+      apply: (e) => {
+        e.weapon.loadedFacing = "starboard";
+      },
+    },
   ],
   cargo: [
     {
@@ -2876,6 +2999,10 @@ const fieldsArb = fc.record(
     ),
     weaponLastShotTick: fc.oneof(num, fc.integer({ min: 0, max: 5000 })),
     weaponMissedShots: fc.oneof(num, fc.integer({ min: 0, max: 50 })),
+    weaponLoadedFacing: fc.oneof(
+      fc.constantFrom("fore", "aft", "port", "starboard"),
+      fc.string(),
+    ),
     cargo: fc.oneof(num, fc.integer({ min: -2, max: 202 })),
   },
   { requiredKeys: [] },
@@ -2939,6 +3066,11 @@ function applyFields(entity: Entity, f: Fields): void {
   }
   if (f.weaponMissedShots !== undefined) {
     entity.weapon.missedShots = f.weaponMissedShots;
+  }
+  if (f.weaponLoadedFacing !== undefined) {
+    // A junk string is the sanitizer's to repair (to "fore").
+    (entity.weapon as { loadedFacing: string }).loadedFacing =
+      f.weaponLoadedFacing;
   }
   if (f.cargo !== undefined) entity.cargo = f.cargo;
   if (entity.ai !== null) {

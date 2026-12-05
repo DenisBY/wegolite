@@ -11,6 +11,7 @@
  */
 
 import type { AiComponent } from "../ai/types.js";
+import type { Facing } from "../combat/mounts.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
@@ -51,6 +52,17 @@ export interface EntityStreams {
  * elapsed. It stays one value for all facings because Oolite's `shot_time` is
  * one timer (`ShipEntity.m:10463`). `missedShots` is Oolite's `_missed_shots`,
  * also one value.
+ *
+ * `loadedFacing` is Oolite's `currentWeaponFacing` (`ShipEntity.h`, set to
+ * forward at init, `ShipEntity.m:211`): the facing whose weapon data the ship
+ * holds loaded. Every fire attempt loads its own facing before the gate, with
+ * `setWeaponDataFromType:` (`fireMainWeapon:` 10013-10014, `fireAftWeapon:`
+ * 10051-10052), and nothing restores it: after an aft attempt the aft weapon
+ * stays loaded, range and recharge included, until the next forward attempt
+ * (Phase 23.1, CBT-19, plan 23.1-04). Wegolite writes it at the fire-queue
+ * drain (`npcFireAttempt` in `../npc/fire.ts`), for every request that reaches
+ * the gate. `currentAimTolerance` reads it (9777-9778). Pristine `"fore"`: a
+ * forward-only ship never moves it, so it hashes and saves as before.
  */
 export interface WeaponComponent {
   temperature: number;
@@ -59,6 +71,7 @@ export interface WeaponComponent {
   aftTemperature: number;
   portTemperature: number;
   starboardTemperature: number;
+  loadedFacing: Facing;
 }
 
 /**

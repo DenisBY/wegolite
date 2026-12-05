@@ -226,6 +226,9 @@ export const AIM_MISSED_SHOT_DIVISOR = 4;
 /** The divisor under the square root of `max_cos` (`ShipEntity.m:9804`). */
 export const AIM_TOLERANCE_SCALE = 100000000;
 
+/** An awful pilot's aim circle is this many times wider while the aft weapon is loaded (`ShipEntity.m:9777-9778`). */
+export const AIM_AFT_AWFUL_FACTOR = 1.3;
+
 /** The dead zone `min_d` of `trackPrimaryTarget:` at accuracy below `COMBAT_AI_TRACKS_CLOSER` (`ShipEntity.m:9121`). */
 export const PRIMARY_MIN_D = 0.004;
 

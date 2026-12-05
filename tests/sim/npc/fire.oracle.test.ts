@@ -6,8 +6,9 @@
  * against the independent fire oracles (Phase 17, plan 17-04; ROADMAP criterion
  * 4): the gate fixtures (`gate.json`), the onTarget and aim-tolerance fixtures
  * (`on-target.json`), the float32 heat trajectories (`heat.json`) of plan
- * 17-01 and the `missedShots` aim-feedback fixtures (`aim-feedback.json`) of
- * plan 17-02.
+ * 17-01, the `missedShots` aim-feedback fixtures (`aim-feedback.json`) of
+ * plan 17-02 and the aft sequences with the loaded weapon (`aft.json`) of plan
+ * 23.1-04, driven through `npcFireAttempt`.
  *
  * Expected values live in the fixture files and nothing here copies Wegolite
  * output into them. A failing fixture is an oracle dispute to record, never a
@@ -34,9 +35,12 @@ import { SCANNER_MAX_RANGE } from "../../../src/sim/npc/constants.js";
 import {
   coolWeapon,
   heatWeapon,
+  npcFireAttempt,
   npcFireGate,
   npcOnTarget,
   npcRechargeTicks,
+  npcWeaponRange,
+  npcWeaponTemperature,
   onTargetCone,
 } from "../../../src/sim/npc/fire.js";
 import { currentAimTolerance } from "../../../src/sim/npc/target.js";
@@ -48,11 +52,13 @@ import {
   rechargeRateF32,
 } from "../../oracles/npc/fire/derive.js";
 import {
+  AftSequenceFileSchema,
   FireGateFileSchema,
   OnTargetFileSchema,
   WeaponHeatFileSchema,
 } from "../../oracles/npc/fire/schema.js";
 import type {
+  AftSequenceFixture,
   FireGateFixture,
   FireWeapon,
   OnTargetFixture,
@@ -79,6 +85,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const GATE_FILE = "tests/oracles/npc/fire/fixtures/gate.json";
 const ON_TARGET_FILE = "tests/oracles/npc/fire/fixtures/on-target.json";
 const HEAT_FILE = "tests/oracles/npc/fire/fixtures/heat.json";
+const AFT_FILE = "tests/oracles/npc/fire/fixtures/aft.json";
 const AIM_FEEDBACK_FILE =
   "tests/oracles/npc/fire-sites/fixtures/aim-feedback.json";
 
@@ -95,6 +102,9 @@ const onTargetFixtures: readonly OnTargetFixture[] = OnTargetFileSchema.parse(
 const heatFixtures: readonly WeaponHeatFixture[] = WeaponHeatFileSchema.parse(
   readJson(HEAT_FILE),
 );
+const aftFixtures: readonly AftSequenceFixture[] = AftSequenceFileSchema.parse(
+  readJson(AFT_FILE),
+);
 const aimFeedbackFixtures: readonly AimFeedbackFixture[] =
   AimFeedbackFileSchema.parse(readJson(AIM_FEEDBACK_FILE));
 
@@ -109,6 +119,8 @@ function idsOf(file: string): string[] {
       return onTargetFixtures.map((fixture) => fixture.id);
     case HEAT_FILE:
       return heatFixtures.map((fixture) => fixture.id);
+    case AFT_FILE:
+      return aftFixtures.map((fixture) => fixture.id);
     case AIM_FEEDBACK_FILE:
       return aimFeedbackFixtures.map((entry) => entry.fixture.id);
     default:
@@ -374,6 +386,144 @@ describe(HEAT_FILE, () => {
 });
 
 /* ---------------------------------------------------------------------------
+ * Aft shots and the loaded weapon (aft.json, plan 23.1-04)
+ * ------------------------------------------------------------------------- */
+
+describe(AFT_FILE, () => {
+  for (const fixture of aftFixtures) {
+    it(fixture.id, () => {
+      ran.push(fixture.id);
+      const result = spawnEntity(
+        createWorld(1),
+        {
+          kind: "ship",
+          specKey: fixture.id,
+          scanClass: "CLASS_NEUTRAL",
+          position: fromOolite([0, 0, 0]),
+          orientation: identity(),
+          radius: 10,
+        },
+        0,
+      );
+      if (!result.ok) throw new Error("spawn refused");
+      const ship = result.entity;
+      ship.steer.accuracy = fixture.accuracy;
+      const { start } = fixture;
+      ship.weapon.temperature = start.foreTemperature;
+      ship.weapon.aftTemperature = start.aftTemperature;
+      // The last shot is placed so that ticksSinceShot ticks have passed at
+      // the start (null: never fired); start tick 0 is world tick NOW.
+      ship.weapon.lastShotTick =
+        start.ticksSinceShot === null ? 0 : NOW - start.ticksSinceShot;
+      let energy = start.energy;
+      let now = 0;
+
+      fixture.attempts.forEach((attempt, index) => {
+        const label = `${fixture.id} attempt ${String(index)}`;
+        const expected = fixture.expected[index];
+        if (expected === undefined) throw new Error(`${label}: no step`);
+        // The cooling of every elapsed tick, both facings (2214-2218).
+        for (; now < attempt.tick; now += 1) {
+          ship.weapon.temperature = coolWeapon(ship.weapon.temperature, DT);
+          ship.weapon.aftTemperature = coolWeapon(
+            ship.weapon.aftTemperature,
+            DT,
+          );
+        }
+        const tick = NOW + attempt.tick;
+        const laser: MountKey = fixture.weapons[attempt.facing];
+        const weaponTemp = npcWeaponTemperature(ship.weapon, attempt.facing);
+        let used = 0;
+        const outcome = npcFireAttempt(
+          ship.weapon,
+          attempt.facing,
+          {
+            energy,
+            tick,
+            laser,
+            accuracy: fixture.accuracy,
+            range: attempt.range,
+            onTarget: () => attempt.onTarget,
+          },
+          () => {
+            const value = attempt.draws[used];
+            if (value === undefined) throw new Error(`${label}: drew twice`);
+            used += 1;
+            return value;
+          },
+        );
+
+        // The caller's side of a fired shot (9968-9990): cost, the attempted
+        // facing's heat, the one shared timer.
+        if (outcome.kind === "fired") {
+          if (laser === NO_LASER) throw new Error(`${label}: unarmed fired`);
+          const stats = LASER_STATS[laser];
+          energy -= stats.energy;
+          const heated = heatWeapon(weaponTemp, stats.shotTemperature);
+          if (attempt.facing === "aft") ship.weapon.aftTemperature = heated;
+          else ship.weapon.temperature = heated;
+          ship.weapon.lastShotTick = tick;
+        }
+
+        expect(outcome.kind === "fired", label).toBe(expected.fired);
+        expect(outcome.kind === "refused" ? outcome.reason : null, label).toBe(
+          expected.refusedAt,
+        );
+        expect(used, label).toBe(expected.drawsUsed);
+        expect(
+          within(weaponTemp, expected.weaponTemp, fixture.tolerance),
+          label,
+        ).toBe(true);
+        // The loaded weapon: the facing, its range, its period and the aim.
+        const loaded = ship.weapon.loadedFacing;
+        expect(loaded, label).toBe(expected.loadedFacing);
+        const loadedLaser: MountKey =
+          loaded === "aft" ? fixture.weapons.aft : fixture.weapons.fore;
+        expect(
+          within(
+            npcWeaponRange(loadedLaser),
+            expected.loadedRange,
+            fixture.tolerance,
+          ),
+          label,
+        ).toBe(true);
+        expect(npcRechargeTicks(loadedLaser), label).toBe(
+          expected.loadedRechargeTicks,
+        );
+        expect(
+          within(
+            currentAimTolerance(ship),
+            expected.aimTolerance,
+            fixture.tolerance,
+          ),
+          `${label}: aim ${String(currentAimTolerance(ship))}`,
+        ).toBe(true);
+        expect(
+          within(
+            ship.weapon.temperature,
+            expected.foreTemperatureAfter,
+            fixture.tolerance,
+          ),
+          label,
+        ).toBe(true);
+        expect(
+          within(
+            ship.weapon.aftTemperature,
+            expected.aftTemperatureAfter,
+            fixture.tolerance,
+          ),
+          label,
+        ).toBe(true);
+        expect(
+          outcome.kind === "fired" && ship.weapon.lastShotTick === tick,
+          label,
+        ).toBe(expected.shotTimerReset);
+      });
+    });
+  }
+});
+
+/* ---------------------------------------------------------------------------
  * The missed-shot feedback (aim-feedback.json), through the runner
  * ------------------------------------------------------------------------- */
 
@@ -458,10 +608,17 @@ describe("the manifest entry", () => {
     expect([...ran].sort()).toEqual(expected.sort());
   });
 
-  it("the entry holds the four fire files this plan consumes", () => {
+  it("the entry holds the five fire files this file consumes", () => {
     expect([...FILES].sort()).toEqual(
-      [GATE_FILE, ON_TARGET_FILE, HEAT_FILE, AIM_FEEDBACK_FILE].sort(),
+      [
+        GATE_FILE,
+        ON_TARGET_FILE,
+        HEAT_FILE,
+        AFT_FILE,
+        AIM_FEEDBACK_FILE,
+      ].sort(),
     );
+    expect(aftFixtures.length).toBeGreaterThanOrEqual(7);
     expect(gateFixtures.length).toBeGreaterThanOrEqual(33);
     expect(onTargetFixtures.length).toBeGreaterThanOrEqual(23);
     expect(heatFixtures.length).toBeGreaterThanOrEqual(7);

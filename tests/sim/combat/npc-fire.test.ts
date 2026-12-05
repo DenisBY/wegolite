@@ -509,6 +509,7 @@ describe("the gate takes one draw per request that passes the cheap checks", () 
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     });
   });
 });
@@ -591,6 +592,7 @@ describe("weapon cooling (ShipEntity.m:2214-2218, D-07)", () => {
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     });
   });
 
@@ -611,6 +613,7 @@ describe("weapon cooling (ShipEntity.m:2214-2218, D-07)", () => {
           aftTemperature: 0,
           portTemperature: 0,
           starboardTemperature: 0,
+          loadedFacing: "fore",
         });
       }
     }
@@ -673,6 +676,7 @@ describe("weapon cooling (ShipEntity.m:2214-2218, D-07)", () => {
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     });
     // The second commit removed it; its record is as it was.
     expect(deadShip.weapon.temperature).toBe(50);
@@ -1047,6 +1051,7 @@ describe("who may fire (the drain's refusals, T-17-11, T-17-26)", () => {
       aftTemperature: 0,
       portTemperature: 0,
       starboardTemperature: 0,
+      loadedFacing: "fore",
     });
   });
 

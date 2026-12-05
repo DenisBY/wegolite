@@ -430,10 +430,11 @@ function steerEntity(
   // (plan 23-17), so every other ship steers exactly as before.
   const docking =
     port === undefined ? undefined : dockingSteerFor(port, entity);
-  // D-05: `ctx.fire` exists only for a pilot that opted in through its AI params
-  // (`fire: true`). A ship with no AI is never steered, so an inert or populated
-  // ship has no way to ask. The call queues the ship's id through the one push
-  // `ShipControl.fire` shares and takes no draw: the gate at the drain draws.
+  // D-05: `ctx.fire` and `ctx.fireAft` exist only for a pilot that opted in
+  // through its AI params (`fire: true`). A ship with no AI is never steered, so
+  // an inert or populated ship has no way to ask. Each call queues the ship's id
+  // and facing through the one push `ShipControl.fire` shares and takes no draw:
+  // the gate at the drain draws (CBT-19, plan 23.1-04 for the aft request).
   const fires = entity.ai?.params["fire"] === true;
   steerShip(entity, {
     view,
@@ -448,7 +449,12 @@ function steerEntity(
         ...(event.b === undefined ? {} : { b: event.b }),
       });
     },
-    ...(fires ? { fire: () => requestFire(world, entity.id) } : {}),
+    ...(fires
+      ? {
+          fire: () => requestFire(world, entity.id),
+          fireAft: () => requestFire(world, entity.id, "aft"),
+        }
+      : {}),
     ...(docking === undefined ? {} : { docking }),
   });
   entity.rng.combat = stream.s;

@@ -25,6 +25,7 @@ import {
   COOLING_PER_TICK,
   CUTOUT_TEMPERATURE,
   WEAPON_INFO,
+  deriveAftSequence,
   deriveAimTolerance,
   deriveGate,
   deriveHeat,
@@ -36,6 +37,8 @@ import {
 } from "./derive.js";
 import { FrameRateRuleSchema } from "../schema.js";
 import {
+  AftSequenceFileSchema,
+  AftSequenceFixtureSchema,
   FIRE_REFUSALS,
   FIRE_WEAPONS,
   FireGateFileSchema,
@@ -44,6 +47,7 @@ import {
   OnTargetFixtureSchema,
   WeaponHeatFileSchema,
   WeaponHeatFixtureSchema,
+  type AftSequenceFixture,
   type FireGateFixture,
   type OnTargetFixture,
   type WeaponHeatFixture,
@@ -1436,6 +1440,311 @@ describe("the fire rows of the frame-rate rule (frame-rate-rule.json)", () => {
       const row = rowAt(":9949-9949");
       expect(row.kind).toBe("draw");
       expect(row.treatment).toContain("one draw");
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the aft family (Phase 23.1, plan 23.1-04)
+
+/** Re-derives one aft sequence and lists every step field that disagrees. */
+function aftProblems(fixture: AftSequenceFixture): string[] {
+  const derived = deriveAftSequence(fixture);
+  const problems: string[] = [];
+  if (derived.length !== fixture.expected.length) return ["length"];
+  derived.forEach((step, index) => {
+    const e = fixture.expected[index];
+    if (e === undefined) return;
+    const exact = [
+      "fired",
+      "refusedAt",
+      "drawsUsed",
+      "loadedFacing",
+      "loadedRechargeTicks",
+      "shotTimerReset",
+    ] as const;
+    for (const key of exact) {
+      if (step[key] !== e[key]) problems.push(`${String(index)}.${key}`);
+    }
+    const numeric = [
+      "weaponTemp",
+      "loadedRange",
+      "aimTolerance",
+      "foreTemperatureAfter",
+      "aftTemperatureAfter",
+    ] as const;
+    for (const key of numeric) {
+      if (!(Math.abs(step[key] - e[key]) <= fixture.tolerance)) {
+        problems.push(`${String(index)}.${key}`);
+      }
+    }
+  });
+  return problems;
+}
+
+type AftIntentStep = readonly [
+  "fore" | "aft",
+  (typeof FIRE_REFUSALS)[number] | null,
+  0 | 1,
+];
+
+/**
+ * The intent of every aft fixture, written by hand beside the JSON: per
+ * attempt, the facing it loads (always the attempted one: 10013, 10051), where
+ * it refuses (null = fires) and how many draws it takes.
+ */
+const AFT_INTENT: readonly (readonly [string, readonly AftIntentStep[]])[] = [
+  [
+    "aft-shot-fires-and-the-aft-weapon-stays-loaded",
+    [
+      ["aft", null, 1],
+      ["aft", null, 1],
+    ],
+  ],
+  [
+    "aft-heat-refuses-loads-aft-and-a-forward-shot-reloads-forward",
+    [
+      ["aft", "heat", 0],
+      ["fore", null, 1],
+    ],
+  ],
+  [
+    "aft-shot-timer-is-shared-with-the-forward-shot-and-reloads-each-period",
+    [
+      ["fore", null, 1],
+      ["aft", "timer", 0],
+      ["aft", null, 1],
+      ["fore", "timer", 0],
+      ["fore", null, 1],
+    ],
+  ],
+  [
+    "aft-awful-pilot-aims-wider-until-a-forward-attempt-reloads",
+    [
+      ["aft", "onTarget", 1],
+      ["aft", null, 1],
+      ["fore", "timer", 0],
+      ["fore", null, 1],
+    ],
+  ],
+  [
+    "aft-same-tick-forward-refused-after-its-draw-then-aft-draws-and-fires",
+    [
+      ["fore", "onTarget", 1],
+      ["aft", null, 1],
+    ],
+  ],
+  [
+    "aft-same-tick-forward-fires-and-holds-the-aft-at-the-timer",
+    [
+      ["fore", null, 1],
+      ["aft", "timer", 0],
+    ],
+  ],
+  [
+    "aft-range-test-reads-the-aft-weapons-range",
+    [
+      ["aft", "range", 1],
+      ["fore", null, 1],
+    ],
+  ],
+];
+
+describe("aft sequence fixtures (aft.json)", () => {
+  const fixtures = AftSequenceFileSchema.parse(readJson("aft.json"));
+  const byId = (id: string): AftSequenceFixture => {
+    const found = fixtures.find((fixture) => fixture.id === id);
+    if (found === undefined) throw new Error(`no aft fixture ${id}`);
+    return found;
+  };
+
+  it("should re-derive every step of every fixture from the transliteration of fireAftWeapon: and fireWeapon:", () => {
+    expect(fixtures.length).toBeGreaterThanOrEqual(7);
+    for (const fixture of fixtures) {
+      expect(aftProblems(fixture), fixture.id).toEqual([]);
+    }
+  });
+
+  it("should match the hand-written intent table for every fixture, and list no other", () => {
+    expect(fixtures.map((fixture) => fixture.id)).toEqual(
+      AFT_INTENT.map(([id]) => id),
+    );
+    for (const [id, steps] of AFT_INTENT) {
+      const fixture = byId(id);
+      expect(fixture.expected, id).toHaveLength(steps.length);
+      steps.forEach(([loaded, refusedAt, drawsUsed], index) => {
+        const step = fixture.expected[index];
+        expect(fixture.attempts[index]?.facing, `${id} ${String(index)}`).toBe(
+          loaded,
+        );
+        expect(step?.loadedFacing, `${id} ${String(index)}`).toBe(loaded);
+        expect(step?.refusedAt, `${id} ${String(index)}`).toBe(refusedAt);
+        expect(step?.drawsUsed, `${id} ${String(index)}`).toBe(drawsUsed);
+      });
+    }
+  });
+
+  it("should cite the loading lines of both fire entries in every fixture", () => {
+    for (const fixture of fixtures) {
+      expect(fixture.oolite, fixture.id).toContain(
+        "src/Core/Entities/ShipEntity.m:10048-10055",
+      );
+      expect(fixture.oolite, fixture.id).toContain(
+        "src/Core/Entities/ShipEntity.m:10009-10014",
+      );
+      expect(fixture.derivation.length, fixture.id).toBeGreaterThan(40);
+    }
+  });
+
+  it("should load the aft weapon's own range and period, and reload the forward ones (hand values from equipment.plist)", () => {
+    // pulse 12500 m / 60 ticks, beam 15000 / 13, military 30000 / 13 (the
+    // literal frame counts of the D-07 rule, anchored in the gate section).
+    const timer = byId(
+      "aft-shot-timer-is-shared-with-the-forward-shot-and-reloads-each-period",
+    );
+    expect(
+      timer.expected.map((step) => [
+        step.loadedFacing,
+        step.loadedRange,
+        step.loadedRechargeTicks,
+      ]),
+    ).toEqual([
+      ["fore", 12500, 60],
+      ["aft", 15000, 13],
+      ["aft", 15000, 13],
+      ["fore", 12500, 60],
+      ["fore", 12500, 60],
+    ]);
+    const range = byId("aft-range-test-reads-the-aft-weapons-range");
+    expect(range.expected.map((step) => step.loadedRange)).toEqual([
+      12500, 30000,
+    ]);
+  });
+
+  it("should hold the aft beam back by its own 13 ticks after a forward shot, and the forward pulse by its 60 after the aft shot", () => {
+    const fixture = byId(
+      "aft-shot-timer-is-shared-with-the-forward-shot-and-reloads-each-period",
+    );
+    expect(fixture.attempts.map((attempt) => attempt.tick)).toEqual([
+      0, 12, 13, 40, 73,
+    ]);
+    // 12 < 13 refuses, 13 fires; 40 - 13 = 27 < 60 refuses (the stale beam
+    // period of 13 would have fired), 73 - 13 = 60 fires.
+    expect(fixture.expected.map((step) => step.fired)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
+    // A port that kept the aft data loaded after the aft shot would fire at 40.
+    const stale = deriveAftSequence({
+      ...fixture,
+      weapons: { fore: "EQ_WEAPON_BEAM_LASER", aft: "EQ_WEAPON_BEAM_LASER" },
+    });
+    expect(stale[3]?.fired).toBe(true);
+  });
+
+  it("should read the attempted facing's temperature as weapon_temp and heat only that facing", () => {
+    const heat = byId(
+      "aft-heat-refuses-loads-aft-and-a-forward-shot-reloads-forward",
+    );
+    expect(heat.start.aftTemperature).toBe(CUTOUT_TEMPERATURE);
+    expect(heat.expected[0]?.weaponTemp).toBe(CUTOUT_TEMPERATURE);
+    expect(heat.expected[1]?.weaponTemp).toBe(0);
+    expect(heat.expected[1]?.foreTemperatureAfter).toBe(Math.fround(4.25));
+    expect(heat.expected[1]?.aftTemperatureAfter).toBe(
+      Math.fround(CUTOUT_TEMPERATURE - COOLING_PER_TICK),
+    );
+    const shot = byId("aft-shot-fires-and-the-aft-weapon-stays-loaded");
+    expect(shot.expected[0]?.aftTemperatureAfter).toBe(Math.fround(3.2));
+    expect(shot.expected[0]?.foreTemperatureAfter).toBe(0);
+  });
+
+  it("should widen an awful pilot's aim by 1.3 while the aft facing is loaded (closed form, float64)", () => {
+    const fixture = byId(
+      "aft-awful-pilot-aims-wider-until-a-forward-attempt-reloads",
+    );
+    expect(fixture.accuracy).toBe(-3);
+    // aim_tolerance 240 + 54 = 294 (1138); aft: 294 x 1.3 = 382.2 (9777-9778)
+    const aftAim = Math.sqrt(1 - (382.2 * 382.2) / 1e8);
+    const foreAim = Math.sqrt(1 - (294 * 294) / 1e8);
+    const aims = fixture.expected.map((step) => step.aimTolerance);
+    for (const [index, expected] of [
+      aftAim,
+      aftAim,
+      foreAim,
+      foreAim,
+    ].entries()) {
+      expect(Math.abs((aims[index] ?? Number.NaN) - expected)).toBeLessThan(
+        1e-6,
+      );
+    }
+    // accuracy 0 and above take no aft term (9777 tests COMBAT_AI_ISNT_AWFUL)
+    expect(deriveAimTolerance(2, 0, "f32", "aft")).toBe(
+      deriveAimTolerance(2, 0, "f32", "fore"),
+    );
+  });
+
+  describe("non-vacuity: the schema and the comparison refuse what they must", () => {
+    const base = (): AftSequenceFixture =>
+      structuredClone(byId("aft-shot-fires-and-the-aft-weapon-stays-loaded"));
+
+    it("should refuse a fixture whose expected steps do not match its attempts one to one", () => {
+      const fixture = base();
+      fixture.expected.pop();
+      expect(AftSequenceFixtureSchema.safeParse(fixture).success).toBe(false);
+    });
+
+    it("should refuse attempts out of tick order", () => {
+      const fixture = base();
+      const [first, second] = fixture.attempts;
+      if (first === undefined || second === undefined) throw new Error("two");
+      fixture.attempts = [second, first];
+      expect(AftSequenceFixtureSchema.safeParse(fixture).success).toBe(false);
+    });
+
+    it("should refuse a fired step that names a refusal, or a timer reset without a shot", () => {
+      const named = base();
+      const step = named.expected[0];
+      if (step === undefined) throw new Error("a step");
+      named.expected[0] = { ...step, refusedAt: "roll" };
+      expect(AftSequenceFixtureSchema.safeParse(named).success).toBe(false);
+      const reset = base();
+      const first = reset.expected[0];
+      if (first === undefined) throw new Error("a step");
+      reset.expected[0] = { ...first, shotTimerReset: false };
+      expect(AftSequenceFixtureSchema.safeParse(reset).success).toBe(false);
+    });
+
+    it("should refuse a port or starboard attempt (no compiled side weapon)", () => {
+      const fixture = base();
+      const attempt = fixture.attempts[0];
+      if (attempt === undefined) throw new Error("an attempt");
+      const side: unknown = { ...attempt, facing: "port" };
+      expect(
+        AftSequenceFixtureSchema.safeParse({
+          ...fixture,
+          attempts: [side, ...fixture.attempts.slice(1)],
+        }).success,
+      ).toBe(false);
+    });
+
+    it("should report a restored forward facing, a moved temperature and a wrong period", () => {
+      const fixture = base();
+      const step = fixture.expected[0];
+      if (step === undefined) throw new Error("a step");
+      fixture.expected[0] = {
+        ...step,
+        loadedFacing: "fore",
+        aftTemperatureAfter: 0,
+        loadedRechargeTicks: 60,
+      };
+      expect(aftProblems(fixture)).toEqual([
+        "0.loadedFacing",
+        "0.loadedRechargeTicks",
+        "0.aftTemperatureAfter",
+      ]);
     });
   });
 });
