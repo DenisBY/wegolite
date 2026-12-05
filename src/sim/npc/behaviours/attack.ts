@@ -51,6 +51,7 @@
 
 import { LASER_STATS } from "../../combat/constants.js";
 import { NO_LASER } from "../../combat/mounts.js";
+import type { Facing } from "../../combat/mounts.js";
 import { clamp, rotate, vec } from "../../math.js";
 import type { Vec3 } from "../../math.js";
 import type { Entity } from "../../world/entity.js";
@@ -83,6 +84,7 @@ import {
 } from "../target.js";
 import { setEvasiveJink } from "../track.js";
 import type { NpcFlightStats } from "../stats.js";
+import { mountRange, npcWeaponType } from "../weapons.js";
 
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
 
@@ -104,6 +106,49 @@ export const AFT_ATTACK_BRANCHES_PORTED = false;
 export function weaponRangeOf(stats: NpcFlightStats): number {
   if (stats.forwardWeapon === NO_LASER) return NO_WEAPON_RANGE;
   return LASER_STATS[stats.forwardWeapon].range;
+}
+
+/**
+ * The `weaponRange` ivar of the ship (plan 23.1-12, CBT-19): the range of its
+ * loaded weapon. Every fire attempt loads its facing's data before any refusal,
+ * `fireMainWeapon:` the forward weapon (`ShipEntity.m:10013-10014`) and
+ * `fireAftWeapon:` the aft one (10051-10052), and nothing restores it, so the
+ * ivar answers the aft weapon from an aft attempt until the next forward one.
+ * The loaded facing is `entity.weapon.loadedFacing` (written at the fire-queue
+ * drain, plan 23.1-04) and its type is the ship's own (`npcWeaponType`, R3-H1).
+ * Every Oolite read of the ivar uses it (the dispatcher's 4114 and 4122, and the
+ * behaviours), except close-with-target's 4390, which follows six's nested
+ * forward attempt in the same call (23.1-16 ports it on the forward type range).
+ *
+ * One residual divergence, agreed in round 4 (23.1-REVIEWS.md, the Q5 vote) and
+ * recorded as FIDELITY E-345 by plan 23.1-22: Oolite's init loads the shipdata
+ * forward type into the ivar (466), and the populator's weapon writes
+ * (`setWeaponMount:toWeapon:`, 3137-3166) change only the type ivar, so until
+ * the ship's first fire attempt reloads it (10014, or 10052 aft) Oolite keeps
+ * the shipdata range. Wegolite reads the populated weapon's range from spawn:
+ * the stale value is an upstream oversight (the init comment at 443 says the
+ * ivar follows the mounted weapon), and keeping it would need new hashed state.
+ */
+export function loadedWeaponRange(
+  entity: Entity,
+  stats: NpcFlightStats,
+): number {
+  return mountRange(npcWeaponType(entity, stats, entity.weapon.loadedFacing));
+}
+
+/**
+ * `getWeaponRangeFromType(<facing>_weapon_type)` (`ShipEntity.m:13041-13044`)
+ * of the ship's own weapon on `facing` (plan 23.1-12, R1-H2, R3-H1): the
+ * dispatcher's terms that Oolite computes from a type, not from the ivar,
+ * read it: `nearby` (4128, forward), `midrange` (4129, aft) and the sniper
+ * test (4160, the forward real type).
+ */
+export function weaponTypeRange(
+  entity: Entity,
+  stats: NpcFlightStats,
+  facing: Facing,
+): number {
+  return mountRange(npcWeaponType(entity, stats, facing));
 }
 
 /**
@@ -211,8 +256,11 @@ export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
   const nav = entity.nav;
   const accuracy = steer.accuracy;
   const range = rangeToPrimaryTarget(entity, ctx);
-  const weaponRange = weaponRangeOf(ctx.stats);
-  const forwardNone = ctx.stats.forwardWeapon === NO_LASER;
+  // the `weaponRange` ivar (4114, 4122): the loaded weapon's range
+  const weaponRange = loadedWeaponRange(entity, ctx.stats);
+  // the forward type's range (4128, 4160; R1-H2)
+  const forwardTypeRange = weaponTypeRange(entity, ctx.stats, "fore");
+  const forwardNone = npcWeaponType(entity, ctx.stats, "fore") === NO_LASER;
 
   const inGoodRange =
     aimToleranceOf(accuracy) * range < COMBAT_AI_CONFIDENCE_FACTOR;
@@ -267,7 +315,7 @@ export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
     setEvasiveJink(entity, ctx, attackJinkZ(entity, ctx, range, target));
     nav.behaviour = "ATTACK_FLY_FROM_TARGET";
   } else {
-    const nearby = range < COMBAT_IN_RANGE_FACTOR * weaponRange; // 4128
+    const nearby = range < COMBAT_IN_RANGE_FACTOR * forwardTypeRange; // 4128
     if (nearby) {
       // (4131-4136, the aft and broadside branches, are the scope cut above)
       if (!steer.pitchingOver) {
@@ -282,7 +330,10 @@ export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
     } else {
       // forward_weapon_ready (4156): always true here, see the scope cut
       steer.jink = vec(0, 0, 0); // almost all behaviours
-      if (weaponRange > SNIPER_WEAPON_RANGE && range > SNIPER_ENTRY_RANGE) {
+      if (
+        forwardTypeRange > SNIPER_WEAPON_RANGE &&
+        range > SNIPER_ENTRY_RANGE
+      ) {
         nav.behaviour = "ATTACK_SNIPER";
       } else if (accuracy < COMBAT_AI_ISNT_AWFUL && aspect < 0) {
         // generally not good tactics the next two
