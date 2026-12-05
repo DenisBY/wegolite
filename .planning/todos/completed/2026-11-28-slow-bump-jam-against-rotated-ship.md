@@ -108,3 +108,9 @@ behaviour (the player stays at the hull and shoves the other ship along at about
 which is probably an artefact of its 4 frames per second? Recommendation: keep, and record a
 FIDELITY row, because the reference run is far from Oolite at a normal frame rate. No collision code
 changed in plan 23-02.
+
+## Closed
+
+Closed by plan 23.1-13 (Phase 23.1, 2026-12-05): the owner kept Wegolite's behaviour (D-25, 2026-12-04), recorded as
+FIDELITY E-340 with both tables above and the reason the 4 frames per second reference run is not ported. No collision
+code changed.
