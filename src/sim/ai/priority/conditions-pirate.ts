@@ -398,18 +398,25 @@ export function conditionGroupIsSeparated(ctx: AiContext): boolean {
  * `conditionHasSelectedPlanet` (`:1867-1876`): a selected planet
  * (`oolite_selectedPlanet`, the `pln` parameter) that is no longer valid or
  * not a planet is forgotten and the answer is false.
+ *
+ * `NO_ENTITY` names no entity, as Oolite's null does, and no writer stores it
+ * (`configurationSelectPlanet` writes a planet id or null), so a 0 can only
+ * come from a restored save; it is forgotten as an invalid selection, which
+ * `configurationSetDestinationToSelectedPlanet` already treats as none
+ * (review fix F2).
  */
 export function conditionHasSelectedPlanet(ctx: AiContext): boolean {
   const planet = getParameter(ctx, "pln");
+  if (planet === null) return false;
   if (
-    planet !== null &&
-    planet !== NO_ENTITY &&
-    (!ctx.view.isValid(planet) || ctx.view.body(planet)?.kind !== "planet")
+    planet === NO_ENTITY ||
+    !ctx.view.isValid(planet) ||
+    ctx.view.body(planet)?.kind !== "planet"
   ) {
     setParameter(ctx, "pln", null);
     return false;
   }
-  return planet !== null;
+  return true;
 }
 
 /**

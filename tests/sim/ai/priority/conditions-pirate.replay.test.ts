@@ -954,6 +954,33 @@ describe("conditionHasSelectedPlanet and conditionHasWaypoint (:1867-1876, :2633
     expect(readSlot(run.ai.params, "pln")).toBeNull();
   });
 
+  it("should forget a restored NO_ENTITY selection and answer false (review fix F2)", () => {
+    // Arrange: a saved world's params cross the IndexedDB boundary, and the
+    // `pln` slot decodes any finite number, so a restored 0 (NO_ENTITY) is
+    // possible. No writer stores 0: it names no entity, as Oolite's null does,
+    // so the selection is forgotten and the answer is false, which lets
+    // `templateReturnToBaseOrPlanet` reach `configurationSelectPlanet`.
+    const at = evalsOf(fixture, "conditionHasSelectedPlanet")[0];
+    if (at === undefined) throw new Error("no conditionHasSelectedPlanet eval");
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      registered("conditionHasSelectedPlanet"),
+      {
+        tree: "replay",
+        arrange: (ai) => {
+          writeSlot(ai.params, "pln", NO_ENTITY);
+        },
+      },
+    );
+
+    // Assert
+    expect(run.result).toBe(false);
+    expect(readSlot(run.ai.params, "pln")).toBeNull();
+  });
+
   it("should answer true with a waypoint set", () => {
     // Arrange: every recorded eval answers false (no waypoint).
     const source = loadAiFixture("pirate/interceptor-patrol-over");
