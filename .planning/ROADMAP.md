@@ -697,12 +697,12 @@ Plans:
 **Pitfalls to address**: M6 (scooping is a two-stage tractor process in the collision chain), m6 (one equipment key for cargo and fuel scooping), C12 (pods that never expire)
 **Decisions to settle**: the pod lifetime rule, for alloy plates as well as pods (unless Phase 23 settled it); that pods and plates block a witchspace jump as in Oolite (D-08); scooping with a damaged scoop; what the manifest shows for held pods in flight; the jettison key; a draw-call re-measure with pods on the scanner and in view
 **Todos**: `2026-11-20-divergence-d08-pods-plates-block-jump.md` (the D-08 decision above); `2026-11-21-retire-legacy-equipment-alias-read-tolerance.md` (folded in by the owner 2026-11-28: the v6 plan rewrites the save validators in `src/persistence/save.ts` and `autosave.ts`, so the dead alias tolerance goes in the same change). Scooped contraband stays legal until it lands; LAW-07 lands in Phase 25
-**Plans:** 17 plans in 12 waves
+**Plans:** 18 plans in 13 waves (replanned after the cross-AI plan review round 1: the collection plan split into 24-14 and 24-15, the later plans renumbered)
 
 Plans:
 
 **Wave 1**
-- [ ] 24-01-PLAN.md — Save schema v6 in one bump (legal status, kill tally, held-pod list) after the D-02 field-list checkpoint; legacy alias tolerance retired
+- [ ] 24-01-PLAN.md — Save schema v6 in one bump (legal status, kill tally, held-pod list) with the field list settled by D-02a; the pod bound widened; legacy alias tolerance retired
 - [ ] 24-02-PLAN.md — One shared F5 status component for the docked screen, no visible change; the seven F5 FIDELITY rows
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -731,16 +731,19 @@ Plans:
 - [ ] 24-13-PLAN.md — Pirate pay-off dumps for real; a met demand makes the pirate break off, for traders and the player
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 24-14-PLAN.md — NPC scoop and tractor, the collect behaviour, salvage on the pod commodity; salvage tripwire retired
+- [ ] 24-14-PLAN.md — NPC scoop and tractor into hold index 0; the COLLECT_TARGET steering ported as its own behaviour (`collect.ts`)
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 24-15-PLAN.md — NPC has_scoop roll per entity, the dibs rule, the kill-and-collect cadence scenario
+- [ ] 24-15-PLAN.md — Pirates collect salvage (pods and plates) with the collect steering; salvage tripwire retired; dibs from both scan origins
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 24-16-PLAN.md — Pods and plates on the scanner; draw-call re-measure with pods in view
+- [ ] 24-16-PLAN.md — NPC has_scoop roll per entity; the kill-and-collect cadence scenario
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 24-17-PLAN.md — Phase gate: spawnTestPods hook and two loot journeys, soak rule and pod lifetime, verify-full, 20-seed run
+- [ ] 24-17-PLAN.md — Pods and plates on the scanner; draw-call re-measure with pods in view
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 24-18-PLAN.md — Phase gate: spawnTestPods hook and two loot journeys (pod order through the probe), soak rule and pod lifetime, verify-full, 20-seed run
 **UI hint**: yes
 
 ### Phase 25: Police, Legal Status, Bounty and Rating

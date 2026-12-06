@@ -53,7 +53,7 @@ Filled in by the planner and the executors per task. Requirement-level map from 
 | LAW-06 | D-04 confirmation state machine (3 s, 10 s, torus first, empty hold) | unit | `docker compose run --rm test npx vitest run tests/app/jettison-guard.test.ts` | ❌ W0 | ⬜ pending |
 | LAW-06 | pirate demand, dumps, demand met, break-off | integration | `docker compose run --rm test npx vitest run tests/sim/ai/priority/pay-off.test.ts` | ❌ W0 | ⬜ pending |
 | LAW-06 | fleeing CARGO branch reachable | unit | `docker compose run --rm test npx vitest run tests/sim/combat/fleeing.test.ts` | ✅ extend | ⬜ pending |
-| AI-12 | COLLECT_TARGET steering, NPC scoop into the hold, dibs | unit | `docker compose run --rm test npx vitest run tests/sim/npc/collect.test.ts` | ❌ W0 | ⬜ pending |
+| AI-12 | COLLECT_TARGET steering (24-14), NPC scoop into the hold (24-14), pirate salvage and dibs (24-15), kill-and-collect cadence (24-16) | unit | `docker compose run --rm test npx vitest run tests/sim/npc/collect.test.ts tests/sim/npc/npc-scoop.test.ts tests/sim/npc/salvage.test.ts tests/sim/npc/dibs.test.ts tests/sim/npc/collect-cadence.test.ts` | ❌ W0 | ⬜ pending |
 | AI-12 | NPC hold deltas: dump, scoop and release use one list | unit | `docker compose run --rm test npx vitest run tests/sim/world/npc-hold.test.ts` | ❌ W0 | ⬜ pending |
 | D-06 | pods, plates and wrecks within the mass radius block and are named; mass lock unchanged | unit | `docker compose run --rm test npx vitest run tests/sim/world/ship-field.test.ts` | ✅ extend | ⬜ pending |
 | D-07 | F5 model with live condition and merged manifest | unit | `docker compose run --rm test npx vitest run tests/ui/station-status.test.ts` | ✅ extend | ⬜ pending |
@@ -72,7 +72,7 @@ Filled in by the planner and the executors per task. Requirement-level map from 
 - [ ] `tests/sim/economy/cargo-pods.test.ts` (fast-check property)
 - [ ] `tests/sim/combat/scoop.test.ts`, `tests/sim/combat/tractor.test.ts`, `tests/sim/combat/jettison.test.ts`
 - [ ] `tests/sim/world/scoop-cadence.test.ts`, `tests/sim/world/npc-hold.test.ts`
-- [ ] `tests/sim/npc/collect.test.ts`, `tests/sim/ai/priority/pay-off.test.ts`
+- [ ] `tests/sim/npc/collect.test.ts`, `tests/sim/npc/npc-scoop.test.ts`, `tests/sim/npc/salvage.test.ts`, `tests/sim/npc/dibs.test.ts`, `tests/sim/npc/collect-cadence.test.ts`, `tests/sim/ai/priority/pay-off.test.ts`
 - [ ] `tests/app/jettison-guard.test.ts`
 - [ ] `tests/e2e/flight-status.spec.ts`, `tests/guards/status-panel-single-source.test.ts`
 

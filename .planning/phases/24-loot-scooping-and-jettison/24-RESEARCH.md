@@ -622,7 +622,7 @@ export function dumpFront(e: Entity, initial: readonly HoldPod[]): HoldPod | und
 6. **D-05 texts under the newcomer rule (planner).** "Cargo ejection system offline (speed too high)." and "Cargo hold full." read fine; `describeCommodity` output "1 ton Food" style may deserve review.
    RESOLVED: the planner checked every D-05 text against the newcomer rule and kept Oolite's texts unchanged, so no FIDELITY row: the scoop texts in plan 24-07, the jettison texts in plan 24-11.
 7. **HUD scoop status indicator.** Not drawn today; leave with the HUD-differences todo or add a row.
-   RESOLVED: excluded from this phase, stated as a prohibition in plans 24-07 and 24-16; it stays with the HUD-differences todo `2026-11-17-ui-flight-hud-differences-from-oolite.md`.
+   RESOLVED: excluded from this phase, stated as a prohibition in plans 24-07 and 24-17; it stays with the HUD-differences todo `2026-11-17-ui-flight-hud-differences-from-oolite.md`.
 
 ## Environment Availability
 
