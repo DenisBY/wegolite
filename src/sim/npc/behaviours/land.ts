@@ -9,7 +9,8 @@
  * The landing is Oolite's geometry, with no planet collision system: the ship
  * wants speed 0, turns its tail to the planet (`trackDestination:retreat:YES`
  * on the planet's centre, the destination `performLandOnPlanet` set), and once
- * it faces away (the squared confidence at least `MAX_COS2`) and has stopped,
+ * the squared retreat confidence reaches `MAX_COS2` (a ship nosed at the
+ * planet passes it too) and the ship has stopped,
  * cuts its thrust and backs into the planet with `max_thrust x dt` of drift
  * velocity per update while that velocity is under `MAX_LANDING_SPEED`.
  * Wegolite also requires the nose to point away from the planet's centre
@@ -120,7 +121,8 @@ export function hasLanded(entity: Entity, planet: StellarBody): boolean {
  * Whether `entity` has cut its thrust to back into the planet (`thrust =
  * 0.0`, `ShipEntity.m:4991`): Wegolite keeps no thrust state, so a ship in
  * LAND_ON_PLANET that has stopped reads as one that cut it. Oolite cuts it
- * only once the ship also faces away, and never restores it; the two
+ * only once the squared retreat confidence also reaches `MAX_COS2` (a ship
+ * nosed at the planet included), and never restores it; the two
  * differ only for a landing ship with drift while it turns, or one that has
  * left the behaviour (the FIDELITY row "NPC landing (D-03)").
  */

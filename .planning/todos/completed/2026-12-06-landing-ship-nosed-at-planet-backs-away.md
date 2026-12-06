@@ -20,7 +20,7 @@ Oolite's `behaviour_land_on_planet:` waits until `trackDestination:retreat:YES` 
 turned away from the planet (`confidence >= MAX_COS2`) and stopped, then backs it in by adding
 `forwardVector x -max_thrust x dt` to its drift while the drift is under 50 m/s
 (`ShipEntity.m:4987-4994` at pin 7437f22). In retreat mode `trackDestination` returns the squared
-cosine (`:9579-9580`), so a ship whose nose points at the planet passes the check just as one facing
+cosine (`:9581-9582`), so a ship whose nose points at the planet passes the check just as one facing
 away does. If such a ship is already at speed 0 when the landing starts, it backs away from the
 planet, reaches 50 m/s before its slow retreat turn finishes, and then drifts away forever with its
 thrust cut (drift unbraked) and its AI wake cancelled (`behaviourLandOnPlanet`,
