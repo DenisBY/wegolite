@@ -28,10 +28,15 @@ import { describe, expect, it } from "vitest";
 
 import * as pirate from "../../../../src/sim/ai/priority/configurations-pirate.js";
 import {
+  addDefenseTarget,
   cargoDemand,
   defenseTargets,
+  readSlot,
+  removeDefenseTarget,
   setCargoDemand,
+  writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
+import type { WaypointGeneratorName } from "../../../../src/sim/ai/priority/waypoints.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
@@ -78,6 +83,15 @@ interface Row {
 
 /** Every ported pirate configuration with the eval count the fixtures hold. */
 const ROWS: readonly Row[] = [
+  { name: "configurationAcquireHostileCombatTarget", atLeast: 2 },
+  { name: "configurationSelectPlanet", atLeast: 5 },
+  { name: "configurationSelectWitchspaceDestinationInbound", atLeast: 1 },
+  { name: "configurationSetDestinationToGroupLeader", atLeast: 11 },
+  { name: "configurationSetDestinationToPirateLurk", atLeast: 6 },
+  { name: "configurationSetDestinationToSelectedPlanet", atLeast: 2 },
+  { name: "configurationSetDestinationToWaypoint", atLeast: 8 },
+  { name: "configurationSetWaypoint", atLeast: 8 },
+  { name: "configurationAppointGroupLeader", atLeast: 16 },
   { name: "configurationForgetCargoDemand", atLeast: 11 },
 ];
 
@@ -237,6 +251,134 @@ describe("configurationForgetCargoDemand (:4794-4816)", () => {
       cargoDropped: 3,
     });
     expect(crossShipWrites(run.calls)).toEqual([]);
+  });
+});
+
+describe("configurationAcquireHostileCombatTarget (:4084-4148)", () => {
+  // repel-hostiles-after-demand tick 845: pirate 1 has no target and takes
+  // its first defense target within scanner range.
+  const fixture = loadAiFixture("pirate/repel-hostiles-after-demand");
+  const at = evalsOf(fixture, "configurationAcquireHostileCombatTarget").at(-1);
+
+  it("should take dts[0] when a later defense target qualifies (Oolite's quirk)", () => {
+    // Arrange: a far, idle ship 2 first in the list, the hostile after it.
+    if (at === undefined) throw new Error("no eval");
+    const hostile = refId(
+      at.entry.sets.find((s) => s.member === "target")?.value,
+    );
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        body: (id) => {
+          const body = view.body(id);
+          return id === 2 && body !== undefined
+            ? { ...body, position: { x: 0, y: 0, z: 9e6 } }
+            : body;
+        },
+      }),
+      arrange: (ai) => {
+        const live = (): boolean => true;
+        for (const id of defenseTargets(ai, live)) {
+          removeDefenseTarget(ai, id, live);
+        }
+        addDefenseTarget(ai, 2, live);
+        addDefenseTarget(ai, hostile, live);
+      },
+    };
+
+    // Act
+    const run = replay(
+      fixture,
+      at,
+      pirate.configurationAcquireHostileCombatTarget,
+      options,
+    );
+
+    // Assert
+    expect(hostile).not.toBe(NO_ENTITY);
+    expect(replayedSets(run.calls)).toEqual(["setTarget 2"]);
+  });
+});
+
+describe("configurationSetDestinationToPirateLurk (:4556-4612)", () => {
+  const fixture = loadAiFixture("pirate/lurk");
+  const at = evalsOf(fixture, "configurationSetDestinationToPirateLurk")[0];
+
+  it("should head for a lurk already chosen, without a draw or a new lurk", () => {
+    // Arrange
+    if (at === undefined) throw new Error("no eval");
+    const lurk = [1000, 2000, -3000];
+
+    // Act
+    const run = replay(
+      fixture,
+      at,
+      pirate.configurationSetDestinationToPirateLurk,
+      {
+        arrange: (ai) => {
+          writeSlot(ai.params, "lurk", lurk);
+        },
+      },
+    );
+
+    // Assert
+    expect(run.draws).toEqual([]);
+    expect(readSlot(run.ai.params, "lurk")).toEqual(lurk);
+    expect(replayedSets(run.calls).slice(0, 2)).toEqual([
+      `setDestination ${JSON.stringify([1000, 2000, 3000])}`,
+      "setDesiredRange 1000",
+    ]);
+  });
+});
+
+describe("configurationAppointGroupLeader (:4747-4767)", () => {
+  // fighter-leader-dies tick 273: group 9 lost its leader.
+  const fixture = loadAiFixture("pirate/fighter-leader-dies");
+  const at = evalsOf(fixture, "configurationAppointGroupLeader").find(
+    (e) => e.entry.tick === 273,
+  );
+
+  it("should prefer the first member with a hyperspace motor", () => {
+    // Arrange
+    if (at === undefined) throw new Error("no eval");
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        hyperspaceMotor: (id) => id === 2,
+      }),
+    };
+
+    // Act
+    const run = replay(
+      fixture,
+      at,
+      pirate.configurationAppointGroupLeader,
+      options,
+    );
+
+    // Assert: ships[0] first, then the jump-capable member.
+    expect(replayedLeaders(run.calls)).toEqual(["9=3", "9=2"]);
+  });
+});
+
+describe("configurationSetWaypoint (:4693-4701)", () => {
+  const fixture = loadAiFixture("pirate/interceptor-spacelane-patrol");
+  const at = evalsOf(fixture, "configurationSetWaypoint")[0];
+
+  it("should do nothing without a waypoint generator", () => {
+    // Arrange
+    if (at === undefined) throw new Error("no eval");
+
+    // Act
+    const run = replay(fixture, at, pirate.configurationSetWaypoint, {
+      arrange: (ai) => {
+        writeSlot(ai.params, "wpgen", null);
+      },
+    });
+
+    // Assert
+    expect(run.draws).toEqual([]);
+    expect(replayedSets(run.calls)).toEqual([]);
   });
 });
 
@@ -431,6 +573,18 @@ function replay(
   return { ...run, intershipBefore, defenseBefore };
 }
 
+/**
+ * The waypoint generator each patrol fixture's interceptor script set
+ * (`oolite-pirateInterceptorAI.js`: the station patrol for a
+ * `pirate-aegis-raider`, else the spacelane patrol); Oolite keeps it in the
+ * controller's closure, which the entry state does not record.
+ */
+const GENERATOR_OF: Readonly<Record<string, WaypointGeneratorName>> = {
+  "pirate/interceptor-spacelane-patrol": "spacelanePatrol",
+  "pirate/interceptor-patrol-over": "spacelanePatrol",
+  "pirate/interceptor-station-patrol": "stationPatrol",
+};
+
 /** What differs between one replayed eval and the oracle's record, one line per difference. */
 function differences(
   fixture: AiFixture,
@@ -439,7 +593,12 @@ function differences(
 ): string[] {
   const { entry } = at;
   const where = `${fixture.scenario.id} ${entry.fn} ship ${String(entry.ship)} tick ${String(entry.tick)}`;
-  const run = replay(fixture, at, fn);
+  const generator = GENERATOR_OF[fixture.scenario.id];
+  const run = replay(fixture, at, fn, {
+    arrange: (ai) => {
+      if (generator !== undefined) writeSlot(ai.params, "wpgen", generator);
+    },
+  });
   const after = pirateState(run.ai);
   const out: string[] = [];
   const compare = (what: string, got: unknown, want: unknown): void => {
