@@ -99,8 +99,11 @@
  *   exclusive of `MAX_AI_TICK` (a priority AI sets `nextThinkTick` to
  *   `MAX_AI_TICK` after each think and lives on its `wakeTick`; one with no
  *   wake is asleep forever). The one exemption (the sanctioned landing-wake
- *   edit above): a ship in the native `LAND_ON_PLANET` behaviour whose wake
- *   is cancelled (`wakeTick` 0 and `nextThinkTick` `MAX_AI_TICK`) is not
+ *   edit above): a landing ship, in the native `LAND_ON_PLANET` behaviour or
+ *   in `AVOID_COLLISION` with `LAND_ON_PLANET` as its saved behaviour (a
+ *   lander's collision avoidance, which `resumePostProximityAlert` returns to
+ *   the landing; src/sim/npc/behaviours/land.ts, src/sim/npc/avoid.ts), whose
+ *   wake is cancelled (`wakeTick` 0 and `nextThinkTick` `MAX_AI_TICK`) is not
  *   asleep while it stays so, because Oolite's `behaviourLandOnPlanet`
  *   cancels the wake for good (oolite-priorityai.js:3388-3395; ported in
  *   src/sim/ai/priority/behaviours-pirate.ts and responses.ts) and the
@@ -111,7 +114,14 @@
  *   a recorded `shipDestroyed`; one still live is a violation of this
  *   check, except a landing still in progress when the listener run ended
  *   early at a `playerDestroyed`. A ship that leaves `LAND_ON_PLANET` with
- *   no wake is an ordinary violation. No time bound applies to a landing;
+ *   no wake is an ordinary violation. No time bound applies to a landing.
+ *   Known blind spots, so a later failure is not misread: a landing that
+ *   starts in the last ~1300 ticks of a full run is still live at its end
+ *   and is reported (the vote's recorded dissent); a ship that starts its
+ *   landing near the sun backs towards the main planet, as in Oolite, and
+ *   can still be live at the end; and the listener run's death excuse can
+ *   hide a stuck lander there, which the reading runs still catch. Read the
+ *   landing record before calling such a report a defect;
  * - every AI ship that leaves the world is accounted for: its `entityRemoved`
  *   comes with its `shipDestroyed` in that step or with a `retireShip` call
  *   that removed it in that step (its reason recorded through a wrapper of
