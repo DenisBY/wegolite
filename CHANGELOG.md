@@ -49,6 +49,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pirates judge whether you are running away from your speed, energy and shields
   as they stood at the start of the moment, as in Oolite, and time spent docked
   now counts towards "not firing for 10 seconds".
+- NPC ships that stop with their nose at the planet when they start to land no
+  longer back away and drift off into space for good; they turn their tail to
+  the planet first and then land. Oolite itself has this quirk, and Wegolite
+  departs from it here (recorded in FIDELITY.md).
 
 ## [0.9.0] - 2026-12-01
 

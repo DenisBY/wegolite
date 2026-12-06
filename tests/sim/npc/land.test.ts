@@ -22,13 +22,16 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import {
   add,
+  axisAngle,
   dot,
   identity,
+  mul,
   rotate,
   scale,
   vec,
 } from "../../../src/sim/math.js";
-import type { Vec3 } from "../../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../../src/sim/math.js";
+import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { PLANET_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
@@ -37,6 +40,7 @@ import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 
 const { layout } = laveFixture();
 const planet = layout.planet;
@@ -95,7 +99,8 @@ describe("behaviour_land_on_planet", () => {
     // Arrange: nose down at the planet, 400 m above the surface, at speed
     const scene = landScene();
     const lander = ship(scene.world, above(400), { speed: 40 });
-    lander.orientation = facing(scale(UP, -1));
+    lander.orientation = noseDown();
+    expect(dot(rotate(lander.orientation, vec(0, 0, -1)), UP)).toBeCloseTo(-1);
 
     // Act
     const backing: { at: { tail: number; inward: number } | null } = {
@@ -117,6 +122,40 @@ describe("behaviour_land_on_planet", () => {
     expect(backing.at).not.toBeNull();
     const at = backing.at ?? { tail: 0, inward: 0 };
     expect(at.tail).toBeGreaterThan(0.99);
+  });
+
+  it("should turn a ship stopped with its nose at the planet and land it, not back it away (FIDELITY E-273)", () => {
+    // Arrange: a Mamba at rest 96 m above the surface, its nose 0.06 rad off
+    // the planet's centre across its right axis. An exactly nose-on ship
+    // pitches straight out of the MAX_COS2 cone and lands even on Oolite's
+    // rule; the soak's Mamba 203 was 3.6 degrees off with the offset across
+    // its right axis, so it rolled first and its backward push reached 50 m/s.
+    // The stock default stats (thrust 15) would hide it, hence the real
+    // flight table.
+    const scene = landScene({ flight: realNpcFlightTable() });
+    const lander = ship(scene.world, above(96), {
+      specKey: "mamba",
+      orientation: noseDown(0.06),
+    });
+    const forward = rotate(lander.orientation, vec(0, 0, -1));
+    expect(dot(forward, scale(UP, -1))).toBeGreaterThan(0.99);
+    expect(lander.speed).toBe(0);
+    expect(lander.velocity).toEqual(vec(0, 0, 0));
+
+    // Act
+    let outward = 0;
+    const { events, tick } = runTicks(scene, LANDING_BOUND_TICKS, {
+      [lander.id]: (ctx, t) => {
+        if (t === 1) ctx.ctl.perform(ctx.self, "LAND_ON_PLANET");
+        outward = Math.max(outward, dot(lander.velocity, UP));
+      },
+    });
+
+    // Assert: it landed and never backed away from the planet
+    expect(lander.dead).toBe(true);
+    expect(tick).toBeLessThan(LANDING_BOUND_TICKS);
+    expect(events).toContainEqual({ kind: "entityRemoved", id: lander.id });
+    expect(outward).toBeLessThan(1);
   });
 });
 
@@ -268,14 +307,16 @@ type ThinkScript = (ctx: AiContext, tick: number) => void;
 interface LandScene {
   readonly world: World;
   readonly player: FlightState;
+  /** The NPC step facts `stepWorld` receives; none for the stock defaults. */
+  readonly facts: NpcStepFacts | undefined;
 }
 
-function landScene(): LandScene {
+function landScene(facts?: NpcStepFacts): LandScene {
   const world = createWorld(1);
   const player = initFlightState(layout);
   player.mode = "inFlight";
   player.position = vec(0, 0, 0);
-  return { world, player };
+  return { world, player, facts };
 }
 
 /** A live ship with a started priority AI at `position`, at rest, its nose along -Z. */
@@ -302,14 +343,13 @@ function ship(
   return result.entity;
 }
 
-/** The orientation whose nose (local -Z) points along the unit `direction` (here, down). */
-function facing(direction: Vec3) {
-  // A quarter turn about +X takes -Z to -Y.
-  if (direction.y < 0) {
-    const s = Math.SQRT1_2;
-    return { w: s, x: s, y: 0, z: 0 };
-  }
-  return identity();
+/**
+ * The orientation whose nose (local -Z) points straight down at the planet's
+ * centre, then turned `lateralTilt` radians about world +Z, so the offset lies
+ * along the ship's right axis and the steering must roll before it pitches.
+ */
+function noseDown(lateralTilt = 0): Quat {
+  return mul(axisAngle(0, 0, 1, lateralTilt), axisAngle(1, 0, 0, -Math.PI / 2));
 }
 
 interface RunResult {
@@ -348,7 +388,14 @@ function runTicks(
     tick = from + i;
     scene.player.tick = tick;
     events.push(
-      ...stepWorld(scene.world, scene.player, layout, 1 / 120, registry),
+      ...stepWorld(
+        scene.world,
+        scene.player,
+        layout,
+        1 / 120,
+        registry,
+        scene.facts,
+      ),
     );
     if (
       scripted.length > 0 &&

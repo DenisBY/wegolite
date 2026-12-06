@@ -51,3 +51,26 @@ ship nosed at the planet keeps turning and then lands. Do it as a separate quick
 23.1 completes, not inside the phase. The task adds the nose-down lander unit case to
 `tests/sim/npc/land.test.ts`, amends FIDELITY E-273, and confirms the soak's wake check is clean
 on a remote soak run.
+
+## Resolution
+
+Closed on 2026-12-06 by quick task 261206-ft3.
+
+- Fix: `behaviourLandOnPlanet` (`src/sim/npc/behaviours/land.ts`) backs a landing ship in only while
+  its nose also points away from the planet's centre (red `37bda4e3`, fix `1a2e17ee`). The new
+  `land.test.ts` case, "should turn a ship stopped with its nose at the planet and land it, not back
+  it away (FIDELITY E-273)", uses a Mamba with the real flight table, at rest 96 m up with its nose
+  0.06 rad off the centre. It failed on the unfixed port (`lander.dead` false) and passes with the fix.
+- Records: FIDELITY E-273 names the owner divergence (`ShipEntity.m:9581-9582`; this todo's 9579-9580
+  were the `applySticks` call and a blank line), and the PROJECT.md row "NPC landing stand-in
+  (Phase 23, D-03)" is amended (`f566e0f0`).
+- Soak: the fix made ship 203 land, but the wake check still flagged every pirate-tree lander during
+  its landing, because Oolite's landing cancels the AI wake (`oolite-priorityai.js:3388-3395`). The
+  test-decision consensus voted 3:0 for a sanctioned exemption that is judged at the end of the run
+  (header `2b8f5956`, code `e66e87e7`, PROJECT.md row "Soak wake check and landing ships (quick task
+  261206-ft3)" `b8143e51`).
+- Remote results:
+  - full Vitest suite at `f566e0f0`: exit 0.
+  - 20-seed acceptance at `f566e0f0`: exit 0, 21/21.
+  - populated soak at `b8143e51`: exit 0 with a clean wake check. Each run exempted six landers
+    (659 to 1,267 ticks), all retired as landed, and both reading hashes are `3163e322`.
