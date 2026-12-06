@@ -92,11 +92,14 @@ export interface ShipControl {
    * whole key. The fields are the ones Oolite writes cross-ship
    * (`oolite-priorityai.js`, pin 7437f22): `cd` `cargodemand` (`:3681`) and
    * `cargodemanded` (`:3672`), non-negative finite counts, and
-   * `cargodemandmet` (`:2081`), a boolean; `prole` `role` (`:1184`), a role
-   * string; `crp` `personality` (`:547`), a string. Every other field is
-   * refused: `cd`'s `cargodemandpaid` and `cargoDropped`, which Oolite writes
-   * only on the ship itself (`:3460`, `:1519`, `:1568`; `:4813` waits for
-   * Phase 23.1, D-22), and the comms role. Applied only when `id` is the live
+   * `cargodemandmet` (`:2081`), a boolean; `cd` `cargoDropped`
+   * (`oolite_cargoDropped`), the value 0 only: the group reset of
+   * `configurationForgetCargoDemand` (`:4808-4815`; the D-22 amendment of
+   * Phase 23.1, plan 23.1-11); `prole` `role` (`:1184`), a role string; `crp`
+   * `personality` (`:547`), a string. Every other field or value is refused:
+   * `cd`'s `cargodemandpaid`, which Oolite writes only on the ship itself
+   * (`:3460`, `:1519`, `:1568`), a `cargoDropped` other than 0, and the
+   * comms role. Applied only when `id` is the live
    * actor and `target` is a live ship running the actor's AI key whose AI has
    * started (Oolite's `oolite_intership` exists only after the constructor,
    * `:52`).

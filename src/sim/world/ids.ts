@@ -189,7 +189,8 @@ export type AiEquipmentKey = (typeof AI_EQUIPMENT_KEYS)[number];
  *
  * - `cd`: the cargo demand, the `oolite_intership` fields (`:52`)
  *   `cargodemand`, `cargodemanded`, `cargodemandmet` and the private
- *   `cargodemandpaid`, with the `oolite_cargoDropped` parameter (`:4813`);
+ *   `cargodemandpaid`, with the `oolite_cargoDropped` parameter (`:4813`,
+ *   written cross-ship as the group's reset to 0 only, plan 23.1-11);
  * - `prole`: `oolite_intership.oolite_player_role`, the leader's assessed
  *   player role;
  * - `crp`: the communications role and personality (`commsRole`,

@@ -236,7 +236,7 @@ export function configurationSetDestinationToWitchpoint(ctx: AiContext): void {
 // Target acquisition (`:3952-4214`)
 
 /** The view's liveness rule for the defense targets (`OOWeakSet`). */
-function isLive(ctx: AiContext): (id: EntityId) => boolean {
+export function isLive(ctx: AiContext): (id: EntityId) => boolean {
   return (id) => ctx.view.isValid(id);
 }
 
@@ -270,14 +270,16 @@ function clearTarget(ctx: AiContext): void {
 }
 
 /**
- * The opening of the escort target configurations (`:4038-4057`, `:4154-4170`):
+ * The opening of the escort target configurations (`:4038-4057`, `:4154-4170`)
+ * and of `configurationAcquireHostileCombatTarget` (`:4086-4105`,
+ * `./configurations-pirate.ts`):
  * an allied ship target is dropped (no Oolite ally is a wormhole: `allied`
  * reads ship groups and scan classes); then a target still held that is not
  * aggressive (a wormhole never is) is dropped, a ship one also from the
  * defense targets. True when a ship target is kept (`return`). The target is
  * read again after the first clear (write-through).
  */
-function keepAggressiveTarget(ctx: AiContext): boolean {
+export function keepAggressiveTarget(ctx: AiContext): boolean {
   const first = heldTarget(ctx);
   if (first.kind === "ship" && allied(ctx, ctx.self, first.id)) {
     // don't shoot at allies even if they have ended up as a target...
