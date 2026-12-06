@@ -1,0 +1,1085 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The AI-on populated soak with fights (Phase 23.1, plan 23.1-18; the folded
+ * todo `2026-12-02-ai-on-populated-soak.md`, Phase 23 D-05, D-09 and D-28,
+ * assumption A5): `npx vitest run --config vitest.measure.config.ts
+ * tests/measure/soak.measure.ts`, run by hand on the remote test machine. A
+ * measurement outside every gate.
+ *
+ * FROZEN HEADER. Everything in this comment and in the named constants below
+ * it (the world, the run modes, the far point, the floors, the raise rule, the
+ * budget, the destruction classes, their pass rules and the expected D-28
+ * outcome) was committed before the first run and does not change after a
+ * result (plan 23.1-18, R2-L4). `git log -p` of this file shows every later
+ * edit. The one sanctioned header edit is the bias rule's: a biased reading
+ * run raises `FAR_POINT_SCANNER_RANGES` by one in a header-only commit that
+ * records the biased run's numbers in its message.
+ *
+ * The world. The largest anarchy: galaxy-0 system 166 at lifecycle epoch 2
+ * (`g0-s166`, government 0, the census peak of 134 ships), the Node twin of a
+ * `?test=1&ai=1` session (`tests/helpers/ai-world.ts`) with traffic and the
+ * fire stand-in (`aiWorldTwin({ fire: true })`: the priority `fire` param on
+ * every priority ship, armed or not, the A3 rule, at the build and after every
+ * step). Every run flies `SOAK_STEPS` steps (60 simulated minutes) with its
+ * own loop, not `runTwin` (which throws on a dead player). The 30/60/144 Hz
+ * cadence check of the todo is not here: it lives in the short gated fight
+ * twin, `tests/sim/ai/scenarios/fight-twin.scenario.test.ts` (R1-L6); the
+ * soak steps at one cadence.
+ *
+ * Run modes (R2-M4, R3-M6).
+ *
+ * (a) Two reading runs. Right after the twin is built, before the first step,
+ *     the player is put at rest at `FAR_POINT` with `placePlayerNear(twin,
+ *     FAR_POINT, 0)` (a test-harness write), with no parking and no
+ *     `twin.combat` restore. `FAR_POINT` is computed from the system's
+ *     geometry: with positions relative to the witchpoint (the origin), it is
+ *     `FAR_POINT_SCANNER_RANGES` (4) x `SCANNER_RANGE` (25,600 m,
+ *     src/sim/ai/priority/helpers.ts:76; 102,400 m) along the unit normal of
+ *     the plane through the witchpoint, the planet and the sun (the
+ *     normalised cross product of the planet and sun positions; +y when they
+ *     are collinear with the origin), so it lies off every lane in that plane.
+ *     Before the first step the soak computes seven distances and throws
+ *     unless each exceeds `FAR_POINT_MIN_SCANNER_RANGES` (3) x `SCANNER_RANGE`
+ *     (76,800 m): to the witchpoint, the main station, the planet and the sun
+ *     (centre distance less the radius for the planet and the sun), and to the
+ *     witchpoint-planet, witchpoint-sun and planet-sun segments. Oolite's
+ *     patrols fly to the planet, the witchpoint and the sun
+ *     (oolite-priorityai.js:6489-6522) and its pirates lurk on the three lanes
+ *     (LANE_WP, LANE_PS, LANE_WS, :4589-4597). The seven distances are
+ *     printed. A player at rest 100 km off the plane never reaches the nav
+ *     buoy (Pitfall 8 needs a moving idle player), so the readings start at
+ *     tick 0. These two runs give the live-entity peak (D-05), the mean and
+ *     p99 `stepSim` cost (A5, against the 23-30 baseline of 0.938 mean and
+ *     1.610 p99 ms) and the correctness checks, and their final world hashes
+ *     must be equal. A reading run fails as BIASED if any ship ever has the
+ *     player as its target or one of its defense targets, or any `shipHit`
+ *     targets `PLAYER_ID`; a biased run is not a reading (see the sanctioned
+ *     header edit above).
+ *
+ * (b) One listener run. The player carries `LISTENER_CARGO` (a pirate victim,
+ *     oolite-priorityai.js:2295-2304), parks (`parkPlayer`), and right after
+ *     the parking manoeuvre (a fixed tick) is placed `LISTENER_METRES` from
+ *     the lowest-id live ship that leads a group and has a pirate role
+ *     (inside scanner range). Before every step its energy and both shields
+ *     are restored to full through `twin.combat` (R1-M2), so it stays
+ *     targetable and alive except for a blow lethal within one step. A
+ *     `playerDestroyed` ends the run at its tick; the run then counts over the
+ *     ticks flown and records the death's attacker chain. It gives the comms
+ *     to the player (`commsMessage` events) per simulated minute and the most
+ *     within any 4.5 s window (`FLOOD_WINDOW_TICKS`, D-09), who sent them, and
+ *     the comms floor: at least `COMMS_FLOOR` (1) message to the listener,
+ *     zero fails the run as vacuous. Its peak and cost are recorded but never
+ *     judged (the undying listener holds a pirate pack). More than
+ *     `FLOOD_MESSAGES` (10) messages within one 4.5 s window is a flood: the
+ *     10-row message area cannot show them, and the plan stops at its Task 4
+ *     owner checkpoint (D-09 allows no cap of Wegolite's own without the
+ *     owner).
+ *
+ * Every run, reading or listener, runs the correctness checks and the
+ * destruction classes, and needs at least `DESTRUCTION_FLOOR` (1)
+ * `shipDestroyed` (zero fails the run as vacuous, R2-L6).
+ *
+ * The correctness checks (the todo's Solution; RESEARCH Q5), each a pass rule:
+ * - no `aiFaulted` of any site;
+ * - `World.aiDropped` at most `AI_DROPPED_BOUND` (0) at the end, recorded;
+ * - repairs 0: the sum of `entity.repairs` over the live entities stays 0;
+ * - the player alive at the end, or (listener run only) the run ended at a
+ *   recorded `playerDestroyed`; a reading run with a dead player is biased;
+ * - no non-finite position, drift velocity or speed on any live entity after
+ *   any step;
+ * - every live AI has a pending wake after every step: its next think tick,
+ *   or its reconsider wake when set and earlier, lies in `tick..MAX_AI_TICK`
+ *   exclusive of `MAX_AI_TICK` (a priority AI sets `nextThinkTick` to
+ *   `MAX_AI_TICK` after each think and lives on its `wakeTick`; one with no
+ *   wake is asleep forever);
+ * - every AI ship that leaves the world is accounted for: its `entityRemoved`
+ *   comes with its `shipDestroyed` in that step or with a `retireShip` call
+ *   that removed it in that step (its reason recorded through a wrapper of
+ *   `src/sim/world/retire.ts`), and every ship retired as `jumped` has its
+ *   `shipJumpedOut` event in that step;
+ * - at least one `shipDestroyed` in the run, each in exactly one class below,
+ *   with its class's pass rule holding.
+ *
+ * Destruction classes (D-28; R1-M3, R1-M4; RESEARCH Q5: with pirates firing in
+ * an anarchy, unstaged kills are correct, so the todo's "no `shipDestroyed`
+ * without a staged fight" becomes this attacker-chain check). The attacker is
+ * read from the `killer` field of each `shipDestroyed`, which `killShip`
+ * normalises (`normaliseKiller`, src/sim/world/kill.ts:115-127) to the player
+ * or a ship live at the kill, else `NO_ENTITY`. When `killer` is `NO_ENTITY`
+ * the chain continues through the victim's lethal `shipHit`: the last
+ * `shipHit` whose `target` is the victim before its `shipDestroyed` in that
+ * step's events (`applyLedger` skips every record on an already doomed target,
+ * src/sim/combat/ledger.ts:333, so that hit is the lethal record, and its
+ * `source` is the record's own, never normalised). The station is no store
+ * ship, so `creditedKiller` credits nobody for its band scrape or contact
+ * (src/sim/combat/collide.ts:720-724): a station kill carries `killer`
+ * `NO_ENTITY` and a lethal source `MAIN_STATION_ID`. Ids are never reused
+ * within a world, so the soak records each id's store kind once, when it
+ * first appears live, and a source that died or left in the kill's tick still
+ * resolves. Per ship it also keeps the tick and source of its latest
+ * `shipHit` from a ship or the player; the latest tick at which each other
+ * ship was its target or one of its defense targets (sampled every tick from
+ * `nav.targetId` and the priority `def` param; a map per ship whose entries
+ * older than `EVIDENCE_TICKS` are pruned once per simulated second and whose
+ * map is dropped when the ship leaves, so memory is O(ships x recent
+ * targets)); the tick of its latest `laserFired` as shooter; and its energy
+ * once per simulated second over the last 30 s (a ring of `ENERGY_SAMPLES`).
+ * Each `shipDestroyed` lands in exactly one class, tested in this order:
+ * - 1  credited attacker: `killer` is the player or a ship, split by
+ *      hostility evidence (the victim was the killer's target or one of its
+ *      defense targets at some tick within the last `EVIDENCE_TICKS`, 3600
+ *      ticks = 30 s, or the killer fired a shot within them):
+ *      1a with that evidence; 1b without it (for example a ram between
+ *      non-hostile ships), its own class;
+ * - 2  attacker whose credit was lost: `killer` is `NO_ENTITY` and the lethal
+ *      source is a ship no longer live at the kill (killed earlier in the
+ *      same pass, kill.ts:23-30, or departed in that tick);
+ * - 3  contact in a fight: the lethal source is a body that credits nobody
+ *      (the main station, a buoy, a pod or a plate) and the victim took a
+ *      `shipHit` from a ship or the player within its last 3600 ticks, the
+ *      attacker being the latest such source;
+ * - 4  the D-28 class: the lethal source is `MAIN_STATION_ID` and the victim
+ *      took no such hit in those 3600 ticks (a station-caused kill with no
+ *      fight);
+ * - 5  unattributed: every other kill (a no-fight contact with a buoy, a pod
+ *      or a plate, a kill with no lethal record, a self-sourced record).
+ * Pass rules:
+ * - 1a passes.
+ * - 1b is listed per kill (killer and victim spec keys, the lethal source
+ *   kind, the relative speed, both behaviours, the 30 s target and fire
+ *   history) and passes only when each listed kill is a faithful Oolite
+ *   mechanism named in its SUMMARY line (for example a ship-to-ship collision,
+ *   which Oolite's collideWithShip credits); any other 1b kill goes to the
+ *   standing test-decision consensus with that evidence, as class 5 does.
+ * - 2 and 3 pass (the attacker chain holds); their attackers' spec keys are
+ *   reported.
+ * - 4 is judged by 23.1-03's recorded outcome, `D28_OUTCOME`: "D-28 outcome:
+ *   owner keep-divergence (2026-12-05); WORLD-13 placed in v2.5"
+ *   (23.1-03-SUMMARY.md). Each class-4 kill is counted as explained by that
+ *   outcome when it matches 23.1-03's baseline shape (the victim held docking
+ *   stage 8 or 9, `D28_STAGES`, at the kill) and is recorded with its distance
+ *   from the station centre, its speed and its behaviour beside 23.1-03's
+ *   numbers (515.8-583.7 m, 96-299 m/s, AVOID_COLLISION or
+ *   FLY_TO_DESTINATION, 3 in 31 final approaches over 45.2 minutes). A
+ *   class-4 kill outside that shape is not explained by the outcome and goes,
+ *   with its record, to its own diagnosis (the consensus, as class 5).
+ * - 5 is 0 in every run. A non-zero class 5 does not pass by itself and is
+ *   never reclassified: each class-5 kill is recorded with its lethal source
+ *   kind, the victim's pose (position, speed, behaviour, distance to the
+ *   station centre) and its energy history over the last 30 s, and goes to
+ *   the standing test-decision consensus for "faithful" or "bug"; "faithful"
+ *   kills are listed with the vote in the SUMMARY and the run passes; any
+ *   "bug" stops the plan for a fix.
+ * The soak reports the count of every class (1a, 1b, 2, 3, 4, 5) and, for
+ * classes 1 to 3, each attacker's spec key. Its own assertions cover what it
+ * can judge alone (the checks, the floors, the bias, the equal hashes, class
+ * 5 at 0 and class 4 inside the D-28 shape); the 1b judgement and any
+ * consensus vote are recorded in the SUMMARY.
+ *
+ * Readings for 23.1-19 (R1-M5), stated here before the run:
+ * - the D-05 raise rule, `RAISE_PEAK_ENTITIES = 200`: a peak of 200 or more
+ *   live entities (`world.store.live.length`) in either reading run sends
+ *   23.1-19 to measure at 512;
+ * - the per-tick budget, `STEP_P99_BUDGET_MS = 8.3`: the p99 `stepSim` of the
+ *   reading runs on the remote, two steps within one 16.7 ms frame at 60 Hz.
+ *   8.3 is half the frame (1000 / 60 / 2 = 8.33 ms, or 16.7 / 2 = 8.35 ms)
+ *   rounded down to one decimal: a floor, never looser than half a frame.
+ * `stepSim` is timed through a wrapper of `src/sim/sim.js` (no behaviour
+ * change), so the soak's own bookkeeping is outside the reading.
+ */
+
+import { describe, expect, it, vi } from "vitest";
+
+import { SCANNER_RANGE } from "../../src/sim/ai/priority/helpers.js";
+import {
+  defenseTargets,
+  dockInstruction,
+} from "../../src/sim/ai/priority/state.js";
+import { MAX_AI_TICK, TICKS_PER_SECOND } from "../../src/sim/ai/time.js";
+import {
+  BASELINE_SHIELD_LEVEL,
+  COBRA_MAX_ENERGY,
+} from "../../src/sim/combat/constants.js";
+import type { Cargo } from "../../src/sim/economy/cargo.js";
+import type { SimEvent } from "../../src/sim/events.js";
+import {
+  add,
+  cross,
+  dot,
+  length,
+  scale,
+  sub,
+  vec,
+} from "../../src/sim/math.js";
+import type { Vec3 } from "../../src/sim/math.js";
+import { shipVelocity } from "../../src/sim/world/drift.js";
+import type { Entity } from "../../src/sim/world/entity.js";
+import {
+  FIRST_DYNAMIC_ID,
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../src/sim/world/ids.js";
+import type { EntityId } from "../../src/sim/world/ids.js";
+import type { SystemLayout } from "../../src/sim/world/layout.js";
+import { hashWorld } from "../../src/sim/world/serialize.js";
+import type { World } from "../../src/sim/world/world.js";
+import {
+  aiWorldTwin,
+  parkPlayer,
+  placePlayerNear,
+} from "../helpers/ai-world.js";
+import type { AiWorldTwin } from "../helpers/ai-world.js";
+
+// The frozen constants (see the header).
+
+/** The largest anarchy: galaxy-0 system 166 at lifecycle epoch 2. */
+const SYSTEM_ID = "g0-s166";
+const EPOCH = 2;
+
+/** Steps per run: 60 simulated minutes. */
+const SOAK_STEPS = 60 * 60 * TICKS_PER_SECOND;
+
+/** `FAR_POINT` lies this many scanner ranges off the witchpoint-planet-sun plane. */
+const FAR_POINT_SCANNER_RANGES = 4;
+
+/** Each of the seven `FAR_POINT` distances must exceed this many scanner ranges. */
+const FAR_POINT_MIN_SCANNER_RANGES = 3;
+
+/** The listener's hold: a pirate victim. */
+const LISTENER_CARGO: Cargo = { food: 20 };
+
+/** The listener rests this far from the lowest-id pirate leader, inside scanner range. */
+const LISTENER_METRES = 8_000;
+
+/** The hostility-evidence and fight-contact window: 30 simulated seconds. */
+const EVIDENCE_TICKS = 30 * TICKS_PER_SECOND;
+
+/** Energy samples per ship: one per simulated second over the last 30 s. */
+const ENERGY_SAMPLES = 30;
+
+/** The D-09 display window: 4.5 simulated seconds. */
+const FLOOD_WINDOW_TICKS = 4.5 * TICKS_PER_SECOND;
+
+/** More messages than this within one display window is a flood (the 10-row area). */
+const FLOOD_MESSAGES = 10;
+
+/** The listener run's comms floor. */
+const COMMS_FLOOR = 1;
+
+/** Every run's destruction floor. */
+const DESTRUCTION_FLOOR = 1;
+
+/** The most AI events a run may drop. */
+const AI_DROPPED_BOUND = 0;
+
+/** D-05: a peak at or above this in either reading run sends 23.1-19 to measure at 512. */
+const RAISE_PEAK_ENTITIES = 200;
+
+/** A5: the p99 `stepSim` budget of the reading runs on the remote, in ms. */
+const STEP_P99_BUDGET_MS = 8.3;
+
+/** 23.1-03's recorded D-28 outcome. */
+const D28_OUTCOME = "keep-divergence";
+
+/** The docking stages 23.1-03's class-4 baseline victims held. */
+const D28_STAGES: ReadonlySet<number> = new Set([8, 9]);
+
+// The wrappers: `stepSim` timed, `retireShip` recorded. No behaviour change.
+
+const timing = vi.hoisted(() => ({ lastMs: 0 }));
+
+const retirements = vi.hoisted(
+  () => [] as { readonly id: number; readonly reason: string }[],
+);
+
+vi.mock("../../src/sim/sim.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/sim/sim.js")>();
+  return {
+    ...actual,
+    stepSim: (...args: Parameters<typeof actual.stepSim>) => {
+      const start = performance.now();
+      try {
+        return actual.stepSim(...args);
+      } finally {
+        timing.lastMs = performance.now() - start;
+      }
+    },
+  };
+});
+
+vi.mock("../../src/sim/world/retire.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../src/sim/world/retire.js")>();
+  return {
+    ...actual,
+    retireShip: (...args: Parameters<typeof actual.retireShip>) => {
+      const removed = actual.retireShip(...args);
+      if (removed) retirements.push({ id: args[1], reason: args[2] });
+      return removed;
+    },
+  };
+});
+
+// The runs.
+
+/** The reading runs' final hashes, compared by the second. */
+const readingHashes: string[] = [];
+
+describe("the AI-on populated soak with fights (D-05, D-09, D-28, A5)", () => {
+  it("reading run 1: out of the player's reach", () => {
+    const report = readingRun(1);
+    readingHashes.push(report.finalHash);
+    assertRun(report);
+    assertReading(report);
+  });
+
+  it("reading run 2: the same world again, equal final hash", () => {
+    const report = readingRun(2);
+    readingHashes.push(report.finalHash);
+    assertRun(report);
+    assertReading(report);
+    expect(readingHashes).toHaveLength(2);
+    expect(readingHashes[1]).toBe(readingHashes[0]);
+  });
+
+  it("listener run: the undying listener near the lowest-id pirate leader", () => {
+    const report = listenerRun();
+    assertRun(report);
+    const comms = report.comms;
+    if (comms === undefined) throw new Error("the listener run has no comms");
+    expect(comms.total).toBeGreaterThanOrEqual(COMMS_FLOOR);
+    // A flood is a recorded owner question (Task 4), never a soak failure.
+    console.log(
+      `SOAK-FLOOD ${comms.maxInWindow > FLOOD_MESSAGES ? "FLOOD" : "no flood"}: at most ${String(comms.maxInWindow)} messages within ${String(FLOOD_WINDOW_TICKS)} ticks (threshold more than ${String(FLOOD_MESSAGES)})`,
+    );
+  });
+});
+
+/** A reading run: the player at rest at `FAR_POINT` before the first step. */
+function readingRun(index: number): RunReport {
+  const twin = aiWorldTwin({ systemId: SYSTEM_ID, epoch: EPOCH, fire: true });
+  const far = farPoint(twin.layout);
+  console.log(
+    `SOAK-FAR-POINT run ${String(index)}: ${JSON.stringify(far.point)} distances ${JSON.stringify(far.distances)}`,
+  );
+  placePlayerNear(twin, far.point, 0);
+  const monitor = new SoakMonitor(twin, `reading ${String(index)}`, false);
+  for (let i = 0; i < SOAK_STEPS; i += 1) {
+    monitor.step();
+    if (twin.state.mode === "dead") break;
+  }
+  return monitor.finish();
+}
+
+/** The listener run: parked, then placed near the lowest-id pirate leader, undying. */
+function listenerRun(): RunReport {
+  const twin = aiWorldTwin({
+    systemId: SYSTEM_ID,
+    epoch: EPOCH,
+    fire: true,
+    playerCargo: LISTENER_CARGO,
+  });
+  const monitor = new SoakMonitor(twin, "listener", true);
+  // The parking manoeuvre runs through the monitor too (restore included), so
+  // its kills and comms count.
+  const parked = parkPlayer(twin);
+  monitor.absorbUnmonitored(parked);
+  const leader = lowestPirateLeader(twin.world);
+  placePlayerNear(twin, leader.position, LISTENER_METRES);
+  console.log(
+    `SOAK-LISTENER placed at tick ${String(twin.state.tick)} near ${String(leader.id)} (${leader.specKey}, ${leader.role ?? ""}), ${String(LISTENER_METRES)} m`,
+  );
+  for (let i = 0; i < SOAK_STEPS; i += 1) {
+    monitor.step();
+    if (twin.state.mode === "dead") break;
+  }
+  return monitor.finish();
+}
+
+// The far point.
+
+interface FarPoint {
+  readonly point: Vec3;
+  readonly distances: Readonly<Record<string, number>>;
+}
+
+/**
+ * `FAR_POINT`: `FAR_POINT_SCANNER_RANGES` x `SCANNER_RANGE` from the
+ * witchpoint along the unit normal of the witchpoint-planet-sun plane; throws
+ * unless each of the seven distances exceeds `FAR_POINT_MIN_SCANNER_RANGES` x
+ * `SCANNER_RANGE`.
+ */
+function farPoint(layout: SystemLayout): FarPoint {
+  const origin = layout.witchpoint.position;
+  const planet = sub(layout.planet.position, origin);
+  const sun = sub(layout.sun.position, origin);
+  const normal = cross(planet, sun);
+  const n = length(normal);
+  const unit = n > 0 ? scale(normal, 1 / n) : vec(0, 1, 0);
+  const point = add(
+    origin,
+    scale(unit, FAR_POINT_SCANNER_RANGES * SCANNER_RANGE),
+  );
+  const distances = {
+    witchpoint: length(sub(point, origin)),
+    station: length(sub(point, layout.station.position)),
+    planet: length(sub(point, layout.planet.position)) - layout.planet.radius,
+    sun: length(sub(point, layout.sun.position)) - layout.sun.radius,
+    laneWitchpointPlanet: segmentDistance(
+      point,
+      origin,
+      layout.planet.position,
+    ),
+    laneWitchpointSun: segmentDistance(point, origin, layout.sun.position),
+    lanePlanetSun: segmentDistance(
+      point,
+      layout.planet.position,
+      layout.sun.position,
+    ),
+  };
+  const floor = FAR_POINT_MIN_SCANNER_RANGES * SCANNER_RANGE;
+  for (const [name, distance] of Object.entries(distances)) {
+    if (!(distance > floor)) {
+      throw new Error(
+        `FAR_POINT is ${String(distance)} m from ${name}, not more than ${String(floor)} m`,
+      );
+    }
+  }
+  return { point, distances };
+}
+
+/** The distance from `p` to the segment `a`-`b`. */
+function segmentDistance(p: Vec3, a: Vec3, b: Vec3): number {
+  const ab = sub(b, a);
+  const span = dot(ab, ab);
+  const t = span > 0 ? Math.min(1, Math.max(0, dot(sub(p, a), ab) / span)) : 0;
+  return length(sub(p, add(a, scale(ab, t))));
+}
+
+/** The lowest-id live ship that leads a group and has a pirate role. */
+function lowestPirateLeader(world: World): Entity {
+  const leaders = world.groups
+    .map((group) => world.store.get(group.leader))
+    .filter(
+      (ship): ship is Entity =>
+        ship !== undefined &&
+        !ship.dead &&
+        ship.kind === "ship" &&
+        (ship.role ?? "").startsWith("pirate"),
+    )
+    .sort((a, b) => a.id - b.id);
+  const leader = leaders[0];
+  if (leader === undefined) throw new Error("the world holds no pirate leader");
+  return leader;
+}
+
+// The monitor.
+
+/** What the soak records of an id when it first appears live. */
+interface Seen {
+  readonly kind: Entity["kind"];
+  readonly specKey: string;
+  readonly role: string;
+  readonly hadAi: boolean;
+}
+
+type DestructionClass = "1a" | "1b" | "2" | "3" | "4" | "5";
+
+/** One kill's record, printed for the classes that need a judgement. */
+interface KillRecord {
+  readonly tick: number;
+  readonly victim: EntityId;
+  readonly victimSpec: string;
+  readonly victimRole: string;
+  readonly cls: DestructionClass;
+  readonly killer: EntityId;
+  readonly killerSpec: string;
+  readonly lethalSource: EntityId | null;
+  readonly lethalSourceKind: string;
+  /** For classes 1 to 3: the attacker's spec key. */
+  readonly attackerSpec: string | null;
+  readonly detail: Readonly<Record<string, unknown>>;
+}
+
+interface CommsReport {
+  readonly total: number;
+  readonly perMinute: number;
+  readonly maxInWindow: number;
+  readonly maxWindowStartTick: number;
+  readonly bySender: Readonly<Record<string, number>>;
+  readonly byKey: Readonly<Record<string, number>>;
+}
+
+interface RunReport {
+  readonly label: string;
+  readonly listener: boolean;
+  readonly ticksFlown: number;
+  readonly finalHash: string;
+  readonly peakLive: number;
+  readonly stepMeanMs: number;
+  readonly stepP99Ms: number;
+  readonly aiFaulted: number;
+  readonly aiDropped: number;
+  readonly repairsMax: number;
+  readonly playerAlive: boolean;
+  readonly playerDestroyed: {
+    readonly tick: number;
+    readonly cause: unknown;
+    readonly chain: unknown;
+  } | null;
+  readonly nonFinite: readonly string[];
+  readonly asleep: readonly string[];
+  readonly unaccounted: readonly string[];
+  readonly retireReasons: Readonly<Record<string, number>>;
+  readonly jumpedOut: number;
+  readonly biasTargetTicks: number;
+  readonly biasFirst: string | null;
+  readonly playerHits: number;
+  readonly destroyed: number;
+  readonly classes: Readonly<Record<DestructionClass, number>>;
+  readonly attackers: Readonly<Record<string, number>>;
+  readonly kills: readonly KillRecord[];
+  readonly d28OutsideShape: number;
+  readonly comms: CommsReport | undefined;
+}
+
+/** A ring of the last `ENERGY_SAMPLES` energy samples. */
+interface EnergyRing {
+  readonly values: number[];
+  next: number;
+}
+
+/** Keep the first few entries of a violation list. */
+const KEEP = 20;
+
+class SoakMonitor {
+  private readonly seen = new Map<EntityId, Seen>();
+  private readonly refs = new Map<EntityId, Entity>();
+  private readonly hostileTicks = new Map<EntityId, Map<EntityId, number>>();
+  private readonly lastShot = new Map<EntityId, number>();
+  private readonly lastAttack = new Map<
+    EntityId,
+    { readonly tick: number; readonly source: EntityId }
+  >();
+  private readonly energy = new Map<EntityId, EnergyRing>();
+  private readonly costs = new Float64Array(SOAK_STEPS);
+  private steps = 0;
+  private peakLive = 0;
+  private aiFaulted = 0;
+  private repairsMax = 0;
+  private readonly nonFinite: string[] = [];
+  private readonly asleep: string[] = [];
+  private readonly unaccounted: string[] = [];
+  private readonly retireReasons: Record<string, number> = {};
+  private jumpedOut = 0;
+  private biasTargetTicks = 0;
+  private biasFirst: string | null = null;
+  private playerHits = 0;
+  private readonly kills: KillRecord[] = [];
+  private readonly classes: Record<DestructionClass, number> = {
+    "1a": 0,
+    "1b": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+  };
+  private readonly attackers: Record<string, number> = {};
+  private d28OutsideShape = 0;
+  private playerDestroyed: RunReport["playerDestroyed"] = null;
+  private readonly commsTicks: number[] = [];
+  private readonly commsBySender: Record<string, number> = {};
+  private readonly commsByKey: Record<string, number> = {};
+  private readonly startTick: number;
+
+  constructor(
+    private readonly twin: AiWorldTwin,
+    private readonly label: string,
+    private readonly listener: boolean,
+  ) {
+    this.startTick = twin.state.tick;
+    retirements.length = 0;
+    this.note();
+  }
+
+  /**
+   * Account for steps the monitor did not drive (the listener's parking): the
+   * events are classified and counted, the costs are not recorded.
+   */
+  absorbUnmonitored(events: readonly SimEvent[]): void {
+    this.note();
+    this.observe(events, this.twin.state.tick);
+  }
+
+  /** One monitored step. */
+  step(): void {
+    const twin = this.twin;
+    if (this.listener) {
+      twin.combat.energy = COBRA_MAX_ENERGY;
+      twin.combat.fwdShield = BASELINE_SHIELD_LEVEL;
+      twin.combat.aftShield = BASELINE_SHIELD_LEVEL;
+    }
+    this.note();
+    const events = twin.step();
+    if (this.steps < this.costs.length) this.costs[this.steps] = timing.lastMs;
+    this.steps += 1;
+    this.observe(events, twin.state.tick);
+  }
+
+  /** Record every live id once and keep its object (its fields outlive the kill). */
+  private note(): void {
+    for (const entity of this.twin.world.store.live) {
+      if (entity.dead || this.seen.has(entity.id)) continue;
+      this.seen.set(entity.id, {
+        kind: entity.kind,
+        specKey: entity.specKey,
+        role: entity.role ?? "",
+        hadAi: entity.ai !== null,
+      });
+      this.refs.set(entity.id, entity);
+    }
+  }
+
+  /** The events of one step and the state after it. */
+  private observe(events: readonly SimEvent[], tick: number): void {
+    const world = this.twin.world;
+    const lastHitInStep = new Map<EntityId, EntityId>();
+    const destroyedNow = new Set<EntityId>();
+    const jumpedNow = new Set<EntityId>();
+    const removedNow: EntityId[] = [];
+    for (const event of events) {
+      switch (event.kind) {
+        case "laserFired":
+          this.lastShot.set(event.shooter, tick);
+          break;
+        case "shipHit": {
+          lastHitInStep.set(event.target, event.source);
+          if (event.target === PLAYER_ID) this.playerHits += 1;
+          if (
+            event.source === PLAYER_ID ||
+            this.seen.get(event.source)?.kind === "ship"
+          ) {
+            this.lastAttack.set(event.target, { tick, source: event.source });
+          }
+          break;
+        }
+        case "shipDestroyed":
+          destroyedNow.add(event.id);
+          this.classify(event, lastHitInStep.get(event.id), tick);
+          break;
+        case "shipJumpedOut":
+          jumpedNow.add(event.id);
+          this.jumpedOut += 1;
+          break;
+        case "entityRemoved":
+          removedNow.push(event.id);
+          break;
+        case "aiFaulted":
+          this.aiFaulted += 1;
+          break;
+        case "commsMessage":
+          this.commsTicks.push(tick);
+          this.commsBySender[this.describe(event.from)] =
+            (this.commsBySender[this.describe(event.from)] ?? 0) + 1;
+          this.commsByKey[event.key] = (this.commsByKey[event.key] ?? 0) + 1;
+          break;
+        case "playerDestroyed": {
+          const attack = this.lastAttack.get(PLAYER_ID);
+          this.playerDestroyed = {
+            tick,
+            cause: event.cause,
+            chain: {
+              lethalSource: lastHitInStep.get(PLAYER_ID) ?? null,
+              lethalSourceKind: this.sourceKind(
+                lastHitInStep.get(PLAYER_ID) ?? NO_ENTITY,
+              ),
+              latestAttack: attack ?? null,
+              latestAttacker:
+                attack === undefined ? null : this.describe(attack.source),
+            },
+          };
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
+    // Departures: every AI ship that left is accounted for.
+    const retired = retirements.splice(0);
+    const retiredNow = new Map<EntityId, string>();
+    for (const r of retired) {
+      retiredNow.set(r.id, r.reason);
+      this.retireReasons[r.reason] = (this.retireReasons[r.reason] ?? 0) + 1;
+      if (r.reason === "jumped" && !jumpedNow.has(r.id)) {
+        this.violation(
+          this.unaccounted,
+          `tick ${String(tick)}: ${String(r.id)} retired as jumped without shipJumpedOut`,
+        );
+      }
+    }
+    for (const id of removedNow) {
+      const seen = this.seen.get(id);
+      if (
+        seen?.kind === "ship" &&
+        seen.hadAi &&
+        !destroyedNow.has(id) &&
+        !retiredNow.has(id)
+      ) {
+        this.violation(
+          this.unaccounted,
+          `tick ${String(tick)}: AI ship ${String(id)} (${seen.specKey}) left with no kill and no retire reason`,
+        );
+      }
+      this.forget(id);
+    }
+
+    // The state after the step.
+    const live = world.store.live;
+    this.peakLive = Math.max(this.peakLive, live.length);
+    const isLive = (id: EntityId): boolean =>
+      id === PLAYER_ID || world.store.get(id)?.dead === false;
+    let repairs = 0;
+    const second = (tick - this.startTick) % TICKS_PER_SECOND === 0;
+    for (const entity of live) {
+      if (entity.dead) continue;
+      repairs += entity.repairs;
+      if (
+        !finite(entity.position) ||
+        !finite(entity.velocity) ||
+        !Number.isFinite(entity.speed)
+      ) {
+        this.violation(
+          this.nonFinite,
+          `tick ${String(tick)}: ${String(entity.id)} (${entity.specKey})`,
+        );
+      }
+      if (entity.kind !== "ship") continue;
+      const ai = entity.ai;
+      if (ai !== null) {
+        const pending =
+          ai.wakeTick > 0
+            ? Math.min(ai.wakeTick, ai.nextThinkTick)
+            : ai.nextThinkTick;
+        if (!(pending >= tick && pending < MAX_AI_TICK)) {
+          this.violation(
+            this.asleep,
+            `tick ${String(tick)}: ${String(entity.id)} (${entity.specKey}) next ${String(ai.nextThinkTick)} wake ${String(ai.wakeTick)}`,
+          );
+        }
+      }
+      const target = entity.nav.targetId;
+      const defense = ai === null ? [] : defenseTargets(ai, isLive);
+      if (target === PLAYER_ID || defense.includes(PLAYER_ID)) {
+        this.biasTargetTicks += 1;
+        this.biasFirst ??= `tick ${String(tick)}: ${String(entity.id)} (${entity.specKey}, ${entity.role ?? ""}) ${target === PLAYER_ID ? "targets" : "defends against"} the player`;
+      }
+      if (target !== NO_ENTITY || defense.length > 0) {
+        let map = this.hostileTicks.get(entity.id);
+        if (map === undefined) {
+          map = new Map();
+          this.hostileTicks.set(entity.id, map);
+        }
+        if (target !== NO_ENTITY) map.set(target, tick);
+        for (const other of defense) map.set(other, tick);
+      }
+      if (second) {
+        let ring = this.energy.get(entity.id);
+        if (ring === undefined) {
+          ring = { values: [], next: 0 };
+          this.energy.set(entity.id, ring);
+        }
+        if (ring.values.length < ENERGY_SAMPLES)
+          ring.values.push(entity.energy);
+        else ring.values[ring.next] = entity.energy;
+        ring.next = (ring.next + 1) % ENERGY_SAMPLES;
+      }
+    }
+    this.repairsMax = Math.max(this.repairsMax, repairs);
+    if (second) this.prune(tick);
+  }
+
+  /** Drop the hostility entries older than the evidence window. */
+  private prune(tick: number): void {
+    for (const map of this.hostileTicks.values()) {
+      for (const [other, at] of map) {
+        if (tick - at > EVIDENCE_TICKS) map.delete(other);
+      }
+    }
+  }
+
+  /** Forget a ship that left (its seen kind stays: ids are never reused). */
+  private forget(id: EntityId): void {
+    this.hostileTicks.delete(id);
+    this.energy.delete(id);
+    this.refs.delete(id);
+  }
+
+  /** Put one `shipDestroyed` in its class. */
+  private classify(
+    event: Extract<SimEvent, { kind: "shipDestroyed" }>,
+    lethalSource: EntityId | undefined,
+    tick: number,
+  ): void {
+    const victimSeen = this.seen.get(event.id);
+    const victim = this.refs.get(event.id);
+    const killer = event.killer;
+    const source = lethalSource ?? null;
+    const sourceKind = source === null ? "none" : this.sourceKind(source);
+    const attack = this.lastAttack.get(event.id);
+    const fightHit =
+      attack !== undefined && tick - attack.tick <= EVIDENCE_TICKS
+        ? attack
+        : undefined;
+    let cls: DestructionClass;
+    let attacker: EntityId | null = null;
+    if (killer !== NO_ENTITY) {
+      attacker = killer;
+      cls = this.hostile(killer, event.id, tick) ? "1a" : "1b";
+    } else if (
+      source !== null &&
+      source !== event.id &&
+      this.seen.get(source)?.kind === "ship" &&
+      this.world().store.get(source)?.dead !== false
+    ) {
+      cls = "2";
+      attacker = source;
+    } else if (
+      source !== null &&
+      source !== event.id &&
+      sourceKind !== "ship" &&
+      sourceKind !== "player" &&
+      sourceKind !== "none" &&
+      fightHit !== undefined
+    ) {
+      cls = "3";
+      attacker = fightHit.source;
+    } else if (source === MAIN_STATION_ID && fightHit === undefined) {
+      cls = "4";
+    } else {
+      cls = "5";
+    }
+    this.classes[cls] += 1;
+    const attackerSpec = attacker === null ? null : this.describeSpec(attacker);
+    if (attackerSpec !== null) {
+      this.attackers[attackerSpec] = (this.attackers[attackerSpec] ?? 0) + 1;
+    }
+    const detail: Record<string, unknown> = {};
+    if (cls === "1b" || cls === "4" || cls === "5") {
+      const station = this.twin.layout.station.position;
+      detail["victimPose"] =
+        victim === undefined
+          ? null
+          : {
+              position: victim.position,
+              speed: victim.speed,
+              behaviour: victim.nav.behaviour,
+              stationDistance: length(sub(victim.position, station)),
+              dockStage:
+                victim.ai === null
+                  ? null
+                  : (dockInstruction(victim.ai)?.stage ?? null),
+            };
+      const ring = this.energy.get(event.id);
+      detail["energy30s"] =
+        ring === undefined
+          ? []
+          : [
+              ...ring.values.slice(ring.next),
+              ...ring.values.slice(0, ring.next),
+            ];
+    }
+    if (cls === "1b") {
+      const killerShip = this.world().store.get(killer);
+      const victimVelocity = event.velocity;
+      detail["relativeSpeed"] =
+        killerShip === undefined
+          ? null
+          : length(sub(shipVelocity(killerShip), victimVelocity));
+      detail["killerBehaviour"] = killerShip?.nav.behaviour ?? null;
+      detail["killerTargets30s"] = [
+        ...(this.hostileTicks.get(killer)?.entries() ?? []),
+      ];
+      detail["victimTargets30s"] = [
+        ...(this.hostileTicks.get(event.id)?.entries() ?? []),
+      ];
+      detail["killerLastShot"] = this.lastShot.get(killer) ?? null;
+      detail["victimLastShot"] = this.lastShot.get(event.id) ?? null;
+    }
+    if (cls === "4") {
+      const stage =
+        victim?.ai == null ? null : dockInstruction(victim.ai)?.stage;
+      const inShape =
+        stage !== undefined && stage !== null && D28_STAGES.has(stage);
+      detail["d28"] = { outcome: D28_OUTCOME, inShape };
+      if (!inShape) this.d28OutsideShape += 1;
+    }
+    this.kills.push({
+      tick,
+      victim: event.id,
+      victimSpec: event.specKey,
+      victimRole: victimSeen?.role ?? "",
+      cls,
+      killer,
+      killerSpec: killer === NO_ENTITY ? "" : this.describeSpec(killer),
+      lethalSource: source,
+      lethalSourceKind: sourceKind,
+      attackerSpec,
+      detail,
+    });
+  }
+
+  /** Hostility evidence: the victim was a target or defense target, or the killer fired, within the window. */
+  private hostile(killer: EntityId, victim: EntityId, tick: number): boolean {
+    const at = this.hostileTicks.get(killer)?.get(victim);
+    if (at !== undefined && tick - at <= EVIDENCE_TICKS) return true;
+    const shot = this.lastShot.get(killer);
+    return shot !== undefined && tick - shot <= EVIDENCE_TICKS;
+  }
+
+  /** The kind of a lethal source: player, station, buoy, ship, cargo, wreckage or unknown. */
+  private sourceKind(id: EntityId): string {
+    if (id === NO_ENTITY) return "none";
+    if (id === PLAYER_ID) return "player";
+    if (id === MAIN_STATION_ID) return "station";
+    if (id < FIRST_DYNAMIC_ID) return "buoy";
+    return this.seen.get(id)?.kind ?? "unknown";
+  }
+
+  private describeSpec(id: EntityId): string {
+    if (id === PLAYER_ID) return "player";
+    return this.seen.get(id)?.specKey ?? this.sourceKind(id);
+  }
+
+  private describe(id: EntityId): string {
+    const seen = this.seen.get(id);
+    return seen === undefined
+      ? this.sourceKind(id)
+      : `${seen.specKey}/${seen.role}`;
+  }
+
+  private world(): World {
+    return this.twin.world;
+  }
+
+  private violation(list: string[], line: string): void {
+    if (list.length < KEEP) list.push(line);
+    else if (list.length === KEEP) list.push("...");
+  }
+
+  /** The run's report, printed as one line. */
+  finish(): RunReport {
+    const twin = this.twin;
+    const costs = this.costs.subarray(0, Math.min(this.steps, SOAK_STEPS));
+    const ticksFlown = twin.state.tick - this.startTick;
+    const report: RunReport = {
+      label: this.label,
+      listener: this.listener,
+      ticksFlown,
+      finalHash: hashWorld(twin.state, twin.world, twin.combat),
+      peakLive: this.peakLive,
+      stepMeanMs: mean(costs),
+      stepP99Ms: p99(costs),
+      aiFaulted: this.aiFaulted,
+      aiDropped: twin.world.aiDropped,
+      repairsMax: this.repairsMax,
+      playerAlive: twin.state.mode !== "dead",
+      playerDestroyed: this.playerDestroyed,
+      nonFinite: this.nonFinite,
+      asleep: this.asleep,
+      unaccounted: this.unaccounted,
+      retireReasons: this.retireReasons,
+      jumpedOut: this.jumpedOut,
+      biasTargetTicks: this.biasTargetTicks,
+      biasFirst: this.biasFirst,
+      playerHits: this.playerHits,
+      destroyed: this.kills.length,
+      classes: this.classes,
+      attackers: this.attackers,
+      kills: this.kills,
+      d28OutsideShape: this.d28OutsideShape,
+      comms: this.listener ? this.commsReport(ticksFlown) : undefined,
+    };
+    console.log(`SOAK-REPORT ${JSON.stringify(report)}`);
+    console.log(
+      `SOAK-SUMMARY ${this.label}: ticks ${String(ticksFlown)}, peak ${String(report.peakLive)} live (raise rule >= ${String(RAISE_PEAK_ENTITIES)}), stepSim mean ${report.stepMeanMs.toFixed(3)} ms p99 ${report.stepP99Ms.toFixed(3)} ms (budget ${String(STEP_P99_BUDGET_MS)}), destroyed ${String(report.destroyed)} ${JSON.stringify(report.classes)}, hash ${report.finalHash}`,
+    );
+    return report;
+  }
+
+  private commsReport(ticksFlown: number): CommsReport {
+    const ticks = this.commsTicks;
+    let maxInWindow = 0;
+    let maxWindowStartTick = -1;
+    let from = 0;
+    for (let i = 0; i < ticks.length; i += 1) {
+      const at = ticks[i] ?? 0;
+      while ((ticks[from] ?? at) <= at - FLOOD_WINDOW_TICKS) from += 1;
+      const count = i - from + 1;
+      if (count > maxInWindow) {
+        maxInWindow = count;
+        maxWindowStartTick = ticks[from] ?? at;
+      }
+    }
+    const minutes = ticksFlown / (60 * TICKS_PER_SECOND);
+    return {
+      total: ticks.length,
+      perMinute: minutes > 0 ? ticks.length / minutes : 0,
+      maxInWindow,
+      maxWindowStartTick,
+      bySender: this.commsBySender,
+      byKey: this.commsByKey,
+    };
+  }
+}
+
+// The pass rules every run shares.
+
+function assertRun(report: RunReport): void {
+  expect(report.ticksFlown).toBeGreaterThan(0);
+  expect(report.aiFaulted).toBe(0);
+  expect(report.aiDropped).toBeLessThanOrEqual(AI_DROPPED_BOUND);
+  expect(report.repairsMax).toBe(0);
+  expect(report.nonFinite).toEqual([]);
+  expect(report.asleep).toEqual([]);
+  expect(report.unaccounted).toEqual([]);
+  expect(report.destroyed).toBeGreaterThanOrEqual(DESTRUCTION_FLOOR);
+  expect(report.classes["5"]).toBe(0);
+  expect(report.d28OutsideShape).toBe(0);
+  if (report.listener) {
+    expect(report.playerAlive || report.playerDestroyed !== null).toBe(true);
+  } else {
+    expect(report.playerAlive).toBe(true);
+  }
+}
+
+/** A reading run is out of the player's reach (not biased) and flew the whole soak. */
+function assertReading(report: RunReport): void {
+  expect(report.biasFirst).toBeNull();
+  expect(report.biasTargetTicks).toBe(0);
+  expect(report.playerHits).toBe(0);
+  expect(report.ticksFlown).toBe(SOAK_STEPS);
+}
+
+// Helpers
+
+function finite(v: Vec3): boolean {
+  return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+}
+
+function mean(values: Float64Array): number {
+  if (values.length === 0) return 0;
+  let sum = 0;
+  for (const value of values) sum += value;
+  return sum / values.length;
+}
+
+function p99(values: Float64Array): number {
+  const sorted = Float64Array.from(values).sort();
+  return (
+    sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] ?? 0
+  );
+}

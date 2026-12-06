@@ -127,6 +127,7 @@ import { createRngState, rngNext } from "../rng.js";
 import type { DockingInstructions } from "./control.js";
 import { debrisMassOf } from "./debris.js";
 import type { DebrisContent } from "./debris.js";
+import type { SimEvent } from "../events.js";
 import type { Entity, SpawnInit } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
@@ -1294,9 +1295,9 @@ const MAX_SYSTEM_ID = 255;
  * truncated into the integer tenths (`fuel -= 10 * dist`, `:2454`; the
  * over-range warning of `:2451-2453` refuses nothing), and the ship leaves
  * through `retireShip(id, "jumped")`: no `shipDestroyed`, no debris, no
- * credit. The witchspace-exit sim event of D-12 is Phase 23.1's (D-19); this
- * function is where it will be emitted. `view` is the ship's own view (its
- * motor, fuel and the system list); `tick` the current tick.
+ * credit, and with a `shipJumpedOut` sim event (D-12, `leaveByWitchspace`).
+ * Its followers leave later, each with its own event, through `suckIn`. `view`
+ * is the ship's own view (its motor, fuel and the system list); `tick` now.
  */
 export function exitSystemFor(
   world: World,
@@ -1385,7 +1386,7 @@ export function exitSystemFor(
   // group is dropped after the first pass, `:628-631`).
   const escorts = escortIdsOf(world, id);
   if (escorts.length > 1) suggestWormhole(world, escorts, hole);
-  retireShip(world, id, "jumped");
+  leaveByWitchspace(world, entity, hole);
   suggestWormhole(world, groupMemberIdsOf(world, entity.groupId), hole);
   if (escorts.length === 1) suggestWormhole(world, escorts, hole);
   return true;
@@ -1489,7 +1490,7 @@ function suckIn(
     WORMHOLE_SHRINK_RATE * (hole.expiry - now) +
     massFor(exit.npc, entity.specKey);
   const expiry = arrival + witchMass / WORMHOLE_SHRINK_RATE;
-  retireShip(world, entity.id, "jumped");
+  leaveByWitchspace(world, entity, hole);
   for (const ship of world.store.live) {
     if (ship.dead || ship.ai === null) continue;
     const held = heldWormhole(ship.ai);
@@ -1582,4 +1583,39 @@ function stepWormholes(world: World, exit: ExitFacts, tick: number): void {
       suckIn(world, exit, entity, hole, now, now);
     }
   }
+}
+
+/**
+ * The ship `entity` leaves through `hole` (`suckInShip:`,
+ * `WormholeEntity.m:293-299`): it retires as jumped, and a ship that did
+ * retire queues its `shipJumpedOut` sim event (Phase 23 D-12) on
+ * `World.jumpOuts` with a copy of its position and the wormhole's opener,
+ * where Oolite adds the witchspace jump effect (`addWitchspaceJumpEffectForShip:`,
+ * `:295`). The opener and each follower call it as they leave, so the events
+ * keep the order of leaving. The rings and flash themselves are deferred
+ * (FIDELITY "NPC jump effects (D-12)").
+ */
+function leaveByWitchspace(
+  world: World,
+  entity: Entity,
+  hole: HeldWormhole,
+): void {
+  if (!retireShip(world, entity.id, "jumped")) return;
+  world.jumpOuts.push({
+    kind: "shipJumpedOut",
+    id: entity.id,
+    position: { ...entity.position },
+    wormhole: hole.ref,
+  });
+}
+
+/**
+ * Move the queued `shipJumpedOut` events into `events`, in the order the
+ * ships left, and empty the queue (`stepWorld`, `drainAiEventsNow`), so it is
+ * empty at every tick boundary.
+ */
+export function flushJumpOuts(world: World, events: SimEvent[]): void {
+  if (world.jumpOuts.length === 0) return;
+  for (const event of world.jumpOuts) events.push(event);
+  world.jumpOuts = [];
 }
