@@ -94,8 +94,11 @@ describe("exitSystem: the jump (D-02)", () => {
       [trader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 1),
     });
 
-    // Assert
-    expect(events.map((event) => event.kind)).toEqual(["entityRemoved"]);
+    // Assert: the jump-out event (D-12, plan 23.1-18) and the removal only
+    expect(events.map((event) => event.kind)).toEqual([
+      "shipJumpedOut",
+      "entityRemoved",
+    ]);
     expect(scene.world.store.nextId).toBe(nextId);
     expect(scene.world.store.live).toHaveLength(0);
   });

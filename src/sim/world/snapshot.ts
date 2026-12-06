@@ -2025,6 +2025,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],
+    jumpOuts: [],
     aiDropped: parsed.aiDropped,
     staticHealth: parsed.staticHealth,
     buoys:

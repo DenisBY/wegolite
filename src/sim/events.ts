@@ -208,6 +208,23 @@ export type SimEvent =
       amount: number;
     }
   | { kind: "shipSpawned"; id: EntityId; specKey: string }
+  /**
+   * An NPC left the system by witchspace (Phase 23 D-12, plan 23.1-18): the
+   * ship `id` that opened the wormhole (`exitSystemFor`, `./world/departure.ts`)
+   * or a follower sucked into it, one event per ship, in the order they leave.
+   * `position` is a copy of the ship's position as it leaves and `wormhole` the
+   * id of the ship that opened the wormhole (its own id for the opener), the
+   * world's reference for that wormhole. It is the event the deferred jump
+   * rings and flash will read (Oolite's `addWitchspaceJumpEffectForShip:`,
+   * `WormholeEntity.m:295`; FIDELITY "NPC jump effects (D-12)"). Not a reserved
+   * kind and not routed yet; its ids follow the id-lifetime rule below.
+   */
+  | {
+      kind: "shipJumpedOut";
+      id: EntityId;
+      position: Vec3;
+      wormhole: EntityId;
+    }
   | { kind: "legalStatusChanged"; from: LegalStatus; to: LegalStatus }
   /**
    * Posted by `killPlayer` (`./combat/death.ts`, DEATH-01), once, on the tick

@@ -18,6 +18,7 @@
 
 import type { AiComponent, AiEvent, ParamValue } from "../ai/types.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../ai/types.js";
+import type { SimEvent } from "../events.js";
 import type { Quat, Vec3 } from "../math.js";
 import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
@@ -152,6 +153,9 @@ export const MAX_FIRE_REQUESTS = MAX_ENTITIES * 4;
  * `broadcastComms` (`./comms.ts`) queues it; the world step turns it into a
  * `commsMessage` sim event.
  */
+/** The `shipJumpedOut` sim event (D-12), queued on `World.jumpOuts`. */
+export type ShipJumpedOut = Extract<SimEvent, { kind: "shipJumpedOut" }>;
+
 export interface PlayerComms {
   readonly from: EntityId;
   readonly key: string;
@@ -223,6 +227,15 @@ export interface World {
    * snapshotted (`restoreWorld` starts it empty).
    */
   playerComms: PlayerComms[];
+  /**
+   * The NPCs that left by witchspace since the last flush (Phase 23 D-12, plan
+   * 23.1-18), in the order they left, as the `shipJumpedOut` sim events
+   * `stepWorld` and `drainAiEventsNow` move into the step's events
+   * (`flushJumpOuts`, `./departure.ts`). Queued here because a jump runs inside
+   * an AI call, which has no event list. Transient like the player comms:
+   * empty at every tick boundary, never hashed and never snapshotted.
+   */
+  jumpOuts: ShipJumpedOut[];
   /**
    * Well-formed AI events dropped by the pass cap, the per-drain delivery
    * budget, the per-tick budget or the queue-length cap. Hashed state;
@@ -443,6 +456,7 @@ export function createWorld(worldSeed: number): World {
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],
+    jumpOuts: [],
     aiDropped: 0,
     staticHealth: createStaticHealth(),
     buoys: createBuoyStates(),

@@ -44,6 +44,7 @@ import {
   dockingPortOf,
   exitFactsOf,
   dockingSteerFor,
+  flushJumpOuts,
   flyLaunching,
   isLaunching,
   nearSurfaceShips,
@@ -241,9 +242,11 @@ export function stepWorld(
   // next update, so an alert set at the end of tick N steers tick N+1.
   runProximityPass(world, player, getView, npc);
   // The NPC comms the player received this tick (plan 23-15, D-09), in
-  // posting order, before the commit's removals: the queue is empty when the
-  // step returns.
+  // posting order, and the NPCs that left by witchspace (D-12), in leaving
+  // order, before the commit's removals: both queues are empty when the step
+  // returns.
   flushPlayerComms(world, events);
+  flushJumpOuts(world, events);
 
   // Sanitize every live entity before the commit, so no non-finite or
   // out-of-domain value reaches a hash or a snapshot (T-08-21, T-08-44).
@@ -667,6 +670,7 @@ export function drainAiEventsNow(
 ): void {
   if (world.aiQueue.length === 0) {
     flushPlayerComms(world, events);
+    flushJumpOuts(world, events);
     return;
   }
   let view: WorldView | undefined;
@@ -684,8 +688,10 @@ export function drainAiEventsNow(
   const exit = exitFactsOf(layout, player, npc);
   drainAiEvents(world, registry, tick, getView, events, port, exit);
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
-  // A handler here may have sent comms the player received (plan 23-15).
+  // A handler here may have sent comms the player received (plan 23-15) or
+  // jumped out (D-12).
   flushPlayerComms(world, events);
+  flushJumpOuts(world, events);
   for (let i = 0; i < world.store.live.length; i += 1) {
     const entity = world.store.live[i];
     if (entity !== undefined && !entity.dead) sanitizeEntity(entity);
