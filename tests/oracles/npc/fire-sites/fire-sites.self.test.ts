@@ -506,14 +506,14 @@ describe("the fire calls (contract item 4)", () => {
 });
 
 describe("the sites and branches outside the contract (contract item 6)", () => {
-  /** Listed, not authored: aft, port and starboard weapons are none on every compiled record and no laser is a turret. */
+  /** Listed, not authored: no compiled record, populator write or equipment write gives a ship a port or starboard weapon (tests/guards/broadside-unreachable.test.ts), and no laser is a turret; running defense's aft attempt (row 7) is reachable but outside the fire-site start behaviours. */
   const UNREACHABLE = [
     {
       site: "behaviour_flee_target: the turret-only fireMainWeapon: call",
       lines: "ShipEntity.m:4890-4892",
     },
     {
-      site: "behaviour_attack_fly_to_target: the aft, port and starboard terms of the hand-over condition",
+      site: "behaviour_attack_fly_to_target: the port and starboard terms of the hand-over condition",
       lines: "ShipEntity.m:4717",
     },
     {
@@ -521,19 +521,19 @@ describe("the sites and branches outside the contract (contract item 6)", () => 
       lines: "ShipEntity.m:4056-4074",
     },
     {
-      site: "behaviour_attack_target: the aft, port and starboard ready tests",
-      lines: "ShipEntity.m:4078-4081, 4086, 4088-4089",
+      site: "behaviour_attack_target: the port and starboard ready tests",
+      lines: "ShipEntity.m:4080-4081, 4088-4089",
     },
     {
-      site: "behaviour_attack_target: RUNNING_DEFENSE and ATTACK_BROADSIDE",
-      lines: "ShipEntity.m:4131-4136, 4171-4176",
+      site: "behaviour_attack_target: ATTACK_BROADSIDE",
+      lines: "ShipEntity.m:4134-4136, 4171-4173",
     },
     {
       site: "behaviour_fly_to_target_six: the turret-laser destinations",
       lines: "ShipEntity.m:4537-4549, 4565",
     },
     {
-      site: "behaviour_running_defense: its fire calls (RUNNING_DEFENSE is out of the attack IN list)",
+      site: "behaviour_running_defense: its fire calls, outside the fire-site start behaviours: the aft attempt (4823), reached since 23.1-16, is pinned by the pursuit fixture running-defense.json and no draw follows it to 4837; the turret-laser forward attempt (4821) is unreachable (no laser is a turret)",
       lines: "ShipEntity.m:4819-4824",
     },
     {
@@ -543,7 +543,7 @@ describe("the sites and branches outside the contract (contract item 6)", () => 
   ] as const;
 
   it("lists every unreachable site with its lines", () => {
-    expect(UNREACHABLE.length).toBeGreaterThanOrEqual(8);
+    expect(UNREACHABLE).toHaveLength(8);
     for (const row of UNREACHABLE) {
       expect(row.lines, row.site).toMatch(/^ShipEntity\.m:\d/);
     }

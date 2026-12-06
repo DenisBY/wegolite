@@ -22,10 +22,13 @@
  *    forward attempt, the steering-time forward temperature
  *    (`weaponTempAfterAttempt`, plan 23.1-12) (4577: any
  *    accuracy; 4713: accuracy >= 0 and the raw `aim_tolerance` x range under
- *    `COMBAT_AI_CONFIDENCE_FACTOR`, then aspect < 0 sets frustration 0 and
- *    ATTACK_TARGET). Without the opt-in the temperature stays 0 and no return
- *    is taken. Fly-to's `aft/port/starboard_weapon_type` terms (4717) are none
- *    on every compiled record, so they are false;
+ *    `COMBAT_AI_CONFIDENCE_FACTOR`, then aspect < 0 or a non-none aft, port or
+ *    starboard weapon sets frustration 0 and ATTACK_TARGET). Without the
+ *    opt-in the temperature stays 0 and no return is taken. Fly-to's 4717
+ *    weapon terms read the ship's own weapons (`npcWeaponType`, plan
+ *    23.1-22): the aft term is reached by an aft-armed ship, compiled or
+ *    populated, and the port and starboard terms only by a restored save
+ *    that carries a side weapon (no write path gives one);
  *  - fly-to's dodge, the `else if` at 4721-4730, is not ported (Phase 14
  *    divergence 21; D-06 covers fire sites and hot-weapon branches only): when
  *    the 4713 condition is false, accuracy >= `COMBAT_AI_FLEES_BETTER_2` (9),
@@ -45,6 +48,7 @@
  * `Math.fround`.
  */
 
+import { NO_LASER } from "../../combat/mounts.js";
 import { rotate, vec } from "../../math.js";
 import type { Vec3 } from "../../math.js";
 import type { Entity } from "../../world/entity.js";
@@ -115,6 +119,7 @@ import {
   trackDestination,
   trackPrimaryTarget,
 } from "../track.js";
+import { npcWeaponType } from "../weapons.js";
 import {
   aimToleranceOf,
   loadedWeaponRange,
@@ -275,18 +280,27 @@ export function behaviourAttackFlyToTarget(
   // when the aim is good enough to wait. `aim_tolerance` is the raw ivar of
   // `setAccuracy:` (`aimToleranceOf`), not `currentAimTolerance`, so a non-zero
   // `missedShots` does not enter this test. The read is the steering-time
-  // temperature. Oolite's `aspect < 0 || aft/port/starboard weapon` (4717):
-  // the three other weapons are none on every compiled record, so only the
-  // aspect term is reachable. There is no else after the inner `if`: with
-  // `aspect >= 0` nothing changes, and the 4721 `else if` below is skipped
-  // because this condition held. `weapon_temp` follows the forward attempt at
-  // 4711 (`weaponTempAfterAttempt`, plan 23.1-12).
+  // temperature. The inner test is Oolite's whole 4717 (plan 23.1-22):
+  // `aspect < 0` or a non-none aft, port or starboard weapon of the ship's
+  // own, each read through `npcWeaponType` (the populator override over the
+  // compiled row). The aft term is reached by an aft-armed ship, compiled or
+  // populated; the port and starboard terms only by a restored save that
+  // carries a side weapon, since no write path gives one
+  // (tests/guards/broadside-unreachable.test.ts). There is no else after the
+  // inner `if`: when it is false nothing changes, and the 4721 `else if` below
+  // is skipped because this condition held. `weapon_temp` follows the forward
+  // attempt at 4711 (`weaponTempAfterAttempt`, plan 23.1-12).
   if (
     weaponTempAfterAttempt(entity, "fore") > NPC_WEAPON_TEMP_USABLE &&
     accuracy >= COMBAT_AI_ISNT_AWFUL &&
     aimToleranceOf(accuracy) * range < COMBAT_AI_CONFIDENCE_FACTOR
   ) {
-    if (aspect < 0) {
+    if (
+      aspect < 0 ||
+      npcWeaponType(entity, ctx.stats, "aft") !== NO_LASER ||
+      npcWeaponType(entity, ctx.stats, "port") !== NO_LASER ||
+      npcWeaponType(entity, ctx.stats, "starboard") !== NO_LASER
+    ) {
       steer.frustration = Math.fround(0);
       nav.behaviour = "ATTACK_TARGET";
     }
