@@ -556,6 +556,15 @@ export function autoWeaponsOf(record: PopulationRecord): boolean {
   return numberOf(record.autoWeapons) > 0;
 }
 
+/**
+ * The script's `ship.autoAI` (`[ship hasAutoAI]`, `ShipEntity.m:6913-6916`):
+ * `auto_ai` of the record, tested as the builders test it (`> 0`; every
+ * shipped record holds 1).
+ */
+export function autoAiOf(record: PopulationRecord): boolean {
+  return numberOf(record.autoAi) > 0;
+}
+
 /** `addGroup` accepts a count of 1 to 64 only (`OOJSSystem.m`, Pitfall 8). */
 export const MIN_GROUP_SIZE = 1;
 export const MAX_GROUP_SIZE = 64;
@@ -632,6 +641,9 @@ export function finishShips(
       ...(draft.maxEscortCount === undefined
         ? {}
         : { maxEscortCount: draft.maxEscortCount }),
+      ...(draft.switchedAi === undefined
+        ? {}
+        : { switchedAi: draft.switchedAi }),
     }),
   );
 }

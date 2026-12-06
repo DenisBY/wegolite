@@ -45,8 +45,8 @@
  * slot. The records stay strictly ascending.
  *
  * A ship is inert (`ai: null`) unless the caller passes the role-to-AI table
- * (`PopulateOptions.ai`, plan 23-24, D-19): then a trader and the escorts of a
- * trader get the priority AI (`priorityTreeOf`). Every ship carries its kit:
+ * (`PopulateOptions.ai`, plan 23-24, D-19): then the traders, the pirates (plan
+ * 23.1-17) and the escorts of either get the priority AI (`priorityTreeOf`). Every ship carries its kit:
  * bounty, primary role,
  * cargo count and kind together (the folded pod-kind todo, spawn half), fuel,
  * home and destination system, injector, weapon types and, written after
@@ -58,8 +58,13 @@
  */
 
 import { createPriorityAi } from "../../ai/priority.js";
-import { traderTreeFor } from "../../ai/priority/trees.js";
-import type { TreeId } from "../../ai/priority/trees.js";
+import {
+  pirateFreighterTreeFor,
+  pirateInterceptorTreeFor,
+  pirateStartBranch,
+  traderTreeFor,
+} from "../../ai/priority/trees.js";
+import type { PirateStartBranch, TreeId } from "../../ai/priority/trees.js";
 import { add, identity, vec } from "../../math.js";
 import type { Quat, Vec3 } from "../../math.js";
 import { rngNext } from "../../rng.js";
@@ -87,7 +92,13 @@ import type { World } from "../world.js";
 import { planSystemGroups } from "./groups.js";
 import type { GroupPlan, PlannedPopShip, PopulationRecord } from "./groups.js";
 import { ESCORT_PRIMARY_ROLE } from "./escorts.js";
-import { remotePackZ } from "./pirates.js";
+import { autoAiOf } from "./kit.js";
+import {
+  PIRATE_FIGHTER_AI_FILE,
+  PIRATE_FREIGHTER_AI_FILE,
+  PIRATE_INTERCEPTOR_AI_FILE,
+  remotePackZ,
+} from "./pirates.js";
 import type { SystemFacts } from "./plan.js";
 import { POPULATOR_ENTRIES } from "./table.js";
 import {
@@ -155,40 +166,85 @@ function escortDefaultRole(mother: PopulationRecord): string {
 }
 
 /**
- * `oo_fuzzyBooleanForKey:@"auto_ai"` of the compiled probability, tested as
- * the builders test it (`> 0`; every shipped record holds 1).
+ * The AI file `autoAImap.plist` gives `pirate` and the pirate fighter roles;
+ * a pack's fighters are switched to `PIRATE_FIGHTER_AI_FILE`.
  */
-function allowsAutoAi(record: PopulationRecord): boolean {
-  return typeof record.autoAi === "number" && record.autoAi > 0;
+export const PIRATE_AI_FILE = "oolite-pirateAI.js";
+
+/**
+ * The tree the AI file `file` gives ship `ship` of a group planned in
+ * `system`, or null for a file with no tree (police, hunters):
+ *
+ * - `oolite-traderAI.js`: the trader tree its primary role selects
+ *   (`traderTreeFor`, `oolite-traderAI.js:43-59`);
+ * - `oolite-pirateAI.js` and `oolite-pirateFighterAI.js`: `pirate` and
+ *   `pirate-fighter`, which have one start each;
+ * - `oolite-pirateFreighterAI.js` and `oolite-pirateInterceptorAI.js`: the
+ *   tree of the start branch `aiStarted` takes from the ship's home,
+ *   destination and fuel and the current system (`pirateStartBranch`,
+ *   `oolite-pirateFreighterAI.js:113-157`,
+ *   `oolite-pirateInterceptorAI.js:42-58`, `:112-168`). `aiStarted` runs on the
+ *   ship's first update (`ShipEntity.m:2347-2351`), after every populator
+ *   write, so the planned ship's final facts are the ones it reads.
+ */
+function treeOfAiFile(
+  file: string | undefined,
+  ship: PlannedPopShip,
+  system: number,
+): TreeId | null {
+  const branch = (): PirateStartBranch =>
+    pirateStartBranch({
+      homeSystem: ship.homeSystem,
+      destinationSystem: ship.destinationSystem,
+      currentSystem: system,
+      fuel: ship.fuel,
+    });
+  switch (file) {
+    case TRADER_AI_FILE:
+      return traderTreeFor(ship.primaryRole);
+    case PIRATE_AI_FILE:
+      return "pirate";
+    case PIRATE_FIGHTER_AI_FILE:
+      return "pirate-fighter";
+    case PIRATE_FREIGHTER_AI_FILE:
+      return pirateFreighterTreeFor(branch());
+    case PIRATE_INTERCEPTOR_AI_FILE:
+      return pirateInterceptorTreeFor(ship.primaryRole, branch());
+    default:
+      return null;
+  }
 }
 
 /**
  * The priority tree of ship `index` of a planned group (`records[index]` is its
- * record), or null for a ship that stays inert (plan 23-24, AI-03):
+ * record) planned in `system`, or null for a ship that stays inert (plan 23-24,
+ * AI-03; the pirates since plan 23.1-17, AI-04):
  *
  * - A ship added by role takes the AI `newShipWithRole:` gives it
  *   (`Universe.m:3638-3643`): with `auto_ai`, `table[role]` for the role it was
- *   added with. When that is `oolite-traderAI.js` it flies the trader tree its
- *   primary role selects (`traderTreeFor`, `oolite-traderAI.js:43-59`). The
- *   opportunist's `switchAI` is a recorded cut (FIDELITY E-204), so an
- *   opportunist flies the trader tree as well.
+ *   added with, unless the populator's `switchAI` replaced it (the pirate
+ *   pack's three switches, `oolite-populator.js:1758`, `:1777`, `:1870`,
+ *   recorded on the planned ship as `switchedAi`). The file selects the tree
+ *   (`treeOfAiFile`). The opportunist's `switchAI` is a recorded cut (FIDELITY
+ *   E-204), so an opportunist flies the trader tree.
  * - An escort takes the AI `setUpOneEscort:` gives it (`ShipEntity.m:1731-1746`):
  *   `table[defaultRole]`, else `table["escort"]`, with `auto_ai`. When that is
  *   `oolite-escortAI.js` it flies the `escort` tree, but only when its mother
- *   flies a tree: the escorts of a pirate mother stay inert with their mother
- *   until Phase 23.1 brings the pirate AI.
- * - Every other AI file (pirates, police, hunters) has no tree in Phase 23, so
- *   the ship stays inert.
+ *   flies a tree: a trader's and a pirate freighter's escorts fly it, the
+ *   escorts of a mother with no tree stay inert with her.
+ * - Every other AI file (police, hunters) has no tree yet, so the ship stays
+ *   inert.
  */
 export function priorityTreeOf(
   ships: readonly PlannedPopShip[],
   records: readonly PopulationRecord[],
   index: number,
   table: AutoAiTable,
+  system: number,
 ): TreeId | null {
   const ship = ships[index];
   const record = records[index];
-  if (ship === undefined || record === undefined || !allowsAutoAi(record)) {
+  if (ship === undefined || record === undefined || !autoAiOf(record)) {
     return null;
   }
   const owner = ship.ownerIndex;
@@ -196,14 +252,14 @@ export function priorityTreeOf(
     if (!Number.isInteger(owner) || owner < 0 || owner >= index) return null;
     const mother = records[owner];
     if (mother === undefined) return null;
-    if (priorityTreeOf(ships, records, owner, table) === null) return null;
+    if (priorityTreeOf(ships, records, owner, table, system) === null) {
+      return null;
+    }
     const file =
       table.get(escortDefaultRole(mother)) ?? table.get(ESCORT_PRIMARY_ROLE);
     return file === ESCORT_AI_FILE ? "escort" : null;
   }
-  return table.get(ship.role) === TRADER_AI_FILE
-    ? traderTreeFor(ship.primaryRole)
-    : null;
+  return treeOfAiFile(ship.switchedAi ?? table.get(ship.role), ship, system);
 }
 
 /** The largest group index a stream can key (`streams.ts`). */
@@ -444,7 +500,9 @@ function buildGroupSpawn(
     // its initialisation think due at the spawn tick (`aiStarted`,
     // `ShipEntity.m:2347-2351`), with the mother's `_maxEscortCount`.
     const tree =
-      ai === undefined ? null : priorityTreeOf(ships, records, i, ai);
+      ai === undefined
+        ? null
+        : priorityTreeOf(ships, records, i, ai, plan.system);
     // Cargo and its kind are named together in every init (the pod-kind guard).
     const init: SpawnInit = {
       kind: "ship",

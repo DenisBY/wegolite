@@ -23,15 +23,25 @@
  * - `remotePackZ` is the `pos.z = pos.z % 100000` of the remote wrappers and
  *   `nearbyDangerousSystem` the reservoir pick of `:2496-2518`.
  *
+ * The three `switchAI` writes of the pack are ported (plan 23.1-17): the
+ * switched AI file is recorded on the planned ship (`switchedAi`) for a record
+ * that allows the auto AI, and the spawn picks the tree from it.
+ *
  * Cut writes live only in `POPULATOR_CUTS`: the missile awards and removals
- * (`_setMissiles`), the shield booster and ECM awards and the AI switches are
- * not planned, and `PlannedPopShip` has no member for them (T-22-14). No
- * function reads a record's missile counts.
+ * (`_setMissiles`), the shield booster and ECM awards are not planned, and
+ * `PlannedPopShip` has no member for them (T-22-14). No function reads a
+ * record's missile counts.
  */
 
-import type { PlannedPopShip, PopulationRecord, ShipDraft } from "./groups.js";
+import type {
+  PlannedPopShip,
+  PopulationRecord,
+  ShipDraft,
+  SwitchedAiFile,
+} from "./groups.js";
 import {
   addGroupShips,
+  autoAiOf,
   autoWeaponsOf,
   boundedBounty,
   homeDistanceOf,
@@ -224,6 +234,22 @@ const LEADER_SKILL = 3;
 const INTERCEPTOR_WEAPONS = 2.3;
 
 /**
+ * The AI file `switchAI` gives an assistant interceptor (`:1758`), the one
+ * `autoAImap.plist` gives `pirate-interceptor`.
+ */
+export const PIRATE_INTERCEPTOR_AI_FILE =
+  "oolite-pirateInterceptorAI.js" satisfies SwitchedAiFile;
+/** The AI file `switchAI` gives every other assistant (`:1777`). */
+export const PIRATE_FIGHTER_AI_FILE =
+  "oolite-pirateFighterAI.js" satisfies SwitchedAiFile;
+/**
+ * The AI file `switchAI` gives the pack's leader (`:1870`), the one
+ * `autoAImap.plist` gives the pirate freighter roles.
+ */
+export const PIRATE_FREIGHTER_AI_FILE =
+  "oolite-pirateFreighterAI.js" satisfies SwitchedAiFile;
+
+/**
  * `_addPirateAssistant` (`oolite-populator.js:1737-1793`): one more ship of
  * `role` (the generic `pirate` when the catalogue has none) with the leader's
  * home and destination. A pirate interceptor is no member of the pack's group
@@ -249,8 +275,13 @@ function addPirateAssistant(
   asst.destinationSystem = lead.destinationSystem;
   const autoWeapons = autoWeaponsOf(asst.record);
   if (role === "pirate-interceptor") {
-    // `switchAI` is cut. Interceptors are not actually part of the group: they
-    // just get the same destinations.
+    // autoAI gets this (except if we've fallen back to generic pirates):
+    // `asst[0].switchAI("oolite-pirateInterceptorAI.js")` (`:1752-1759`).
+    if (autoAiOf(asst.record)) {
+      asst.switchedAi = PIRATE_INTERCEPTOR_AI_FILE;
+    }
+    // Interceptors are not actually part of the group: they just get the same
+    // destinations.
     asst.bounty = boundedBounty(
       50 + government + Math.floor(draws.next("body") * 36),
     );
@@ -267,6 +298,11 @@ function addPirateAssistant(
   } else {
     asst.groupRecord = true;
     asst.groupLeader = lead;
+    // autoAI gets this (except if we've fallen back to generic pirates):
+    // `asst[0].switchAI("oolite-pirateFighterAI.js")` (`:1772-1778`).
+    if (autoAiOf(asst.record)) {
+      asst.switchedAi = PIRATE_FIGHTER_AI_FILE;
+    }
     asst.bounty = boundedBounty(
       20 + government + Math.floor(draws.next("body") * 12),
     );
@@ -406,5 +442,10 @@ export function buildPiratePack(
   addOffenderEscortBounty(escorts, draws);
   lead.cargoKind = "pirate";
   setEscortWeapons(escorts, draws);
+  // may have fallen back to generic 'pirate' role, so make sure:
+  // `lead[0].switchAI("oolite-pirateFreighterAI.js")` (`:1866-1871`).
+  if (autoAiOf(lead.record)) {
+    lead.switchedAi = PIRATE_FREIGHTER_AI_FILE;
+  }
   return finishShips([lead, ...escorts, ...assistants]);
 }
