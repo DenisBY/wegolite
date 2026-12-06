@@ -1253,6 +1253,114 @@
   },
   {
     "fixture": {
+      "id": "hot-fly-to-above-usable-aspect-positive-aft-weapon-goes-to-attack-target",
+      "title": "ATTACK_FLY_TO_TARGET with a read above USABLE, a target flying at the ship (aspect +1) and an aft beam laser of the ship's own on a hull compiled without one hands back to ATTACK_TARGET",
+      "oolite": [
+        "src/Core/Entities/ShipEntity.m:4611-4731",
+        "src/Core/Entities/ShipEntity.m:4711-4720",
+        "src/Core/Entities/ShipEntity.m:9912-9921",
+        "src/Core/Entities/ShipEntity.m:3137-3166"
+      ],
+      "derivation": "Plan 23.1-22 (PF-1). The pose of hot-fly-to-above-usable-facing-target-changes-nothing: a Mamba-like ship (forward pulse laser, weaponRange 12500) at accuracy 2 in ATTACK_FLY_TO_TARGET with frustration 1 and success_factor 0.5 against a stationary ship dead ahead at range 4000 whose nose points at the ship (aspect +1), forward weapon temperature 218 read at update 1 (USABLE = fround(0.85) * 256 as a float32 product = 217.60000610351562 (ShipEntity.h:115-120); the comparison is float against float, strict). The ship's own aft_weapon_type is a beam laser, written by the populator (setWeaponMount:toWeapon:, 3137-3166, writes the type ivar) over a hull whose shipdata mounts no aft weapon; its port and starboard weapons are none. The speed control gives desired_speed 80; the target is on the nose, so success_factor 1 and frustration = fround(1 - dt) (4690-4693). The call at 4711 runs fireWeapon:, which refreshes weapon_temp from forward_weapon_temp (9914-9917). The tail at 4713 holds: weapon_temp 218 above USABLE, accuracy 2 at least COMBAT_AI_ISNT_AWFUL 0, and aim_tolerance * range = 204 * 4000 = 816000 below COMBAT_AI_CONFIDENCE_FACTOR 1,250,000 (an aim_tolerance of 240 - 18 * accuracy, 1138). The inner condition at 4717 is `aspect < 0 || !isWeaponNone(aft_weapon_type) || !isWeaponNone(port_weapon_type) || !isWeaponNone(starboard_weapon_type)`: aspect +1 is not < 0, but the aft weapon is not none, so frustration = 0 and behaviour = ATTACK_TARGET (4718-4719). The runner-only compiledWeapons row holds the hull's aft none: a mutant reading it for the aft term, or one whose 4717 test keeps only `aspect < 0`, stays in ATTACK_FLY_TO_TARGET with frustration fround(1 - dt). No draw.",
+      "dt": 0.008333333333333333,
+      "horizon": 1,
+      "stats": {
+        "maxFlightSpeed": 320,
+        "maxFlightRoll": 2.1,
+        "maxFlightPitch": 1.4,
+        "thrust": 32,
+        "mass": 20000,
+        "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+        "scannerRange": 25600,
+        "aftWeapon": "EQ_WEAPON_BEAM_LASER"
+      },
+      "self": {
+        "id": 101,
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "position": [0, 0, 0],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "flightRoll": 0,
+        "flightPitch": 0,
+        "stickRoll": 0,
+        "stickPitch": 0,
+        "accuracy": 2,
+        "frustration": 1,
+        "successFactor": 0.5,
+        "pitchingOver": 0,
+        "jink": [0, 0, 0],
+        "behaviour": "ATTACK_FLY_TO_TARGET",
+        "targetId": 0,
+        "destination": [0, 0, 0],
+        "desiredRange": 0,
+        "desiredSpeed": 0,
+        "ownerId": 0,
+        "escortSlot": 0
+      },
+      "bodies": [
+        {
+          "id": 102,
+          "kind": "ship",
+          "scanClass": "CLASS_NEUTRAL",
+          "radius": 40,
+          "mass": 20000,
+          "position": [0, 0, 4080],
+          "forward": [0, 0, -1],
+          "up": [0, 1, 0],
+          "right": [-1, 0, 0],
+          "speed": 0,
+          "behaviour": "IDLE",
+          "targetId": 0
+        }
+      ],
+      "motion": "static",
+      "assign": [
+        {
+          "op": "setTarget",
+          "value": 102
+        }
+      ],
+      "draws": [],
+      "checks": [
+        {
+          "tick": 1,
+          "field": "behaviour",
+          "expected": "ATTACK_TARGET",
+          "tolerance": 0,
+          "note": "4713 holds and 4717's aft term is true on the ship's own aft beam: ATTACK_TARGET (4719)"
+        },
+        {
+          "tick": 1,
+          "field": "desiredSpeed",
+          "expected": 80,
+          "tolerance": 0.001,
+          "note": "4656-4685"
+        },
+        {
+          "tick": 1,
+          "field": "frustration",
+          "expected": 0,
+          "tolerance": 0,
+          "note": "frustration = 0 (4718), after fround(1 - dt) at 4691"
+        }
+      ],
+      "events": [],
+      "compiledWeapons": {
+        "fore": "EQ_WEAPON_PULSE_LASER",
+        "aft": "EQ_WEAPON_NONE"
+      }
+    },
+    "weapon": {
+      "forwardWeaponTemp": 218,
+      "missedShots": 0
+    },
+    "fireRequestTicks": [1]
+  },
+  {
+    "fixture": {
       "id": "hot-fly-to-above-usable-beyond-confidence-changes-nothing",
       "title": "ATTACK_FLY_TO_TARGET with a read above USABLE but aim_tolerance * range at or above the confidence factor changes nothing",
       "oolite": [
