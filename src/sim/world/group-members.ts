@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Oolite's group member order (owner decision of 2026-12-05, "as in Oolite";
- * plan 23.1-23; pin 7437f22).
+ * Oolite's group member order, and the one writer of group membership (owner
+ * decision of 2026-12-05, "as in Oolite"; plan 23.1-23; pin 7437f22).
  *
  * Oolite keeps a group's members in `OOShipGroup`'s `_members` array:
  *
@@ -24,6 +24,26 @@
  *   and the ship's `dealloc` calls `removeShip:` on its group and escort group
  *   (`ShipEntity.m:1044-1047`). Wegolite applies those removals at the commit
  *   (`leaveGroupsAtCommit`, called by `commitWorld`).
+ * - A group change (`setGroup:`, `ShipEntity.m:5975-5989`; JS `ship.group =
+ *   x`) removes the ship from its old group at once, then appends it to the
+ *   new one; a live leave (JS `group.removeShip`, `OOJSShipGroup.m:318`;
+ *   `ship.group = null`; `configurationLeaveEscortGroup`,
+ *   `oolite-priorityai.js:4821-4832`; `behaviourEnterWitchspace`'s left-behind
+ *   branch, :3028-3029; `behaviourBecomeInactiveThargon`, :2860) removes it at
+ *   once. Wegolite's `addGroupMember` does both, the leave with `NO_ENTITY`,
+ *   and a spawn into a group that stores an order appends through
+ *   `appendToGroupOrder`. The leave half's one caller today is `offerEscort`
+ *   at the `MAX_WORLD_GROUPS` edge. A live ship's own leave from the AI
+ *   (`configurationLeaveEscortGroup` is unreachable, JS `group.removeShip` has
+ *   no port) and the engine leaves (`dockEscorts`,
+ *   `ShipEntity.m:12105-12135`, each escort `setGroup:nil` and its owner
+ *   reset; `abandonShip`, :11606; the scan-class check of an escort group,
+ *   :2438-2443) have no caller today: a future one goes through
+ *   `addGroupMember` (`tests/guards/group-membership.test.ts`).
+ * - Oolite's escort group is an `OOShipGroup` too, the same one as the
+ *   mother's group when the mother has no other group (`acceptAsEscort:`,
+ *   `ShipEntity.m:11960-11961`); `escortsOf` (`./escort-order.ts`) reads the
+ *   escorts in the mother's group order.
  *
  * Wegolite stores the array as `GroupRecord.memberOrder` only while it is not
  * ascending id order (pristine-omit): every spawn and every join of a higher
@@ -37,6 +57,15 @@
  * - A jumped ship leaves at its commit (Phase 23 D-02 retires it at once);
  *   Oolite's wormhole retains it (`WormholeEntity.m:281`), so its group keeps
  *   it until the wormhole releases it.
+ * - A mother whose group is its own escort group is not told apart in the
+ *   merged model (FIDELITY E-206), so `setGroup:`'s skip of that removal
+ *   (`ShipEntity.m:5978`) has no counterpart and the general rule applies;
+ *   the old group's leader stays as written on a group change (FIDELITY
+ *   E-301).
+ * - E-206's merge: a mother whose group also holds pack followers or another
+ *   mother's escorts reads its escorts as their subsequence of the one merged
+ *   array, where Oolite keeps a separate escort array; the two can differ
+ *   after a removal whose swap moves a ship of the other kind.
  *
  * Every function is total and never throws.
  */
@@ -144,4 +173,73 @@ export function leaveGroupsAtCommit(world: World): void {
     for (const id of ids) swapRemove(order, id);
     storeOrder(record, order);
   }
+}
+
+/**
+ * Oolite's `setGroup:` (`ShipEntity.m:5975-5989`) for the live ship `id`: the
+ * one writer of an existing entity's group. Nothing when the ship already
+ * carries `groupId`, for an unknown or dead id, or for a group id no record
+ * has (it never creates a record; its callers do).
+ *
+ * Both working arrays are taken before any write, while the ship still
+ * carries its old `groupId`: the order is derived from `groupId`, so a
+ * `groupId` written first would drop the ship from the old array before its
+ * swap and place it by id, not last, in a new group with no stored order. The
+ * ship is swapped out of its old group's array at once and its `ownerId`
+ * cleared, Wegolite's form of `removeShip:`'s `[ship setOwner:ship]`
+ * (`OOShipGroup.m:268-296`, :289-290); the old record's `leader` stays as
+ * written (FIDELITY E-301). It is then appended to the new array (`addShip:`,
+ * :247-266), its `groupId` written, and both arrays stored, each only when not
+ * ascending, so a join of an id above every member of an ascending group
+ * stores nothing. A ship with no group before a join keeps its `ownerId`; the
+ * callers set a new owner after the call.
+ *
+ * With `groupId` `NO_ENTITY` it is the leave half, Oolite's `setGroup:nil`: a
+ * grouped ship is swapped out, its `ownerId` cleared and its `groupId` set to
+ * `NO_ENTITY`; a ship with no group is left as it is.
+ */
+export function addGroupMember(
+  world: World,
+  groupId: EntityId,
+  id: EntityId,
+): void {
+  const entity = world.store.get(id);
+  if (entity === undefined || entity.groupId === groupId) return;
+  const newRecord = recordOf(world, groupId);
+  if (groupId !== NO_ENTITY && newRecord === undefined) return;
+  const oldRecord = recordOf(world, entity.groupId);
+  const oldOrder =
+    oldRecord === undefined ? undefined : groupOrderOf(world, oldRecord);
+  const newOrder =
+    newRecord === undefined ? undefined : groupOrderOf(world, newRecord);
+  if (oldOrder !== undefined) {
+    swapRemove(oldOrder, id);
+    entity.ownerId = NO_ENTITY;
+  }
+  newOrder?.push(id);
+  entity.groupId = groupId;
+  if (oldRecord !== undefined && oldOrder !== undefined) {
+    storeOrder(oldRecord, oldOrder);
+  }
+  if (newRecord !== undefined && newOrder !== undefined) {
+    storeOrder(newRecord, newOrder);
+  }
+}
+
+/**
+ * A spawn's join (`addShip:` at the spawn): the new entity `id` is appended to
+ * the stored order of the group `groupId`, so the full-list invariant of
+ * `memberOrder` holds. Nothing when the record stores no order (the new id is
+ * the highest, so ascending order already places it last), for `NO_ENTITY`,
+ * for an id no record has, or when the list already holds `id`.
+ */
+export function appendToGroupOrder(
+  world: World,
+  groupId: EntityId,
+  id: EntityId,
+): void {
+  const record = recordOf(world, groupId);
+  if (record?.memberOrder === undefined) return;
+  if (record.memberOrder.includes(id)) return;
+  record.memberOrder = [...record.memberOrder, id];
 }

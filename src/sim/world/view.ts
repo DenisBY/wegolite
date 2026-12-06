@@ -514,8 +514,13 @@ export interface WorldView {
   groupMembers(groupId: EntityId): readonly EntityId[];
   /**
    * The live escorts of `mother` (Oolite's `ship.escorts`): the ships whose
-   * `ownerId` is `mother` (a pod's or a wreck's owner is no escort leader),
-   * by escort slot, ties by ascending id. Empty for any other id.
+   * `ownerId` is `mother` (a pod's or a wreck's owner is no escort leader), in
+   * Oolite's escort group order (plan 23.1-23): the escorts the mother's group
+   * lists, in that group's order (`groupMembers`; Oolite's escort group is the
+   * same `OOShipGroup` array when the mother has no other group,
+   * `ShipEntity.m:6035-6047`, `:11960-11961`, merged in FIDELITY E-206), then
+   * every other escort by escort slot, ties by ascending id. Empty for any
+   * other id.
    */
   escortsOf(mother: EntityId): readonly EntityId[];
   /**

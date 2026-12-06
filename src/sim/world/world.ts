@@ -79,7 +79,7 @@ import {
   MAX_AI_EVENTS_PER_TICK,
   MAX_AI_INLINE_DEPTH,
 } from "./limits.js";
-import { leaveGroupsAtCommit } from "./group-members.js";
+import { appendToGroupOrder, leaveGroupsAtCommit } from "./group-members.js";
 import { createEntityStore } from "./store.js";
 import type { EntityStore } from "./store.js";
 
@@ -1010,9 +1010,10 @@ export function spawnEntity(
       odometer: 0,
     };
   });
-  return entity === undefined
-    ? { ok: false, reason: "storeFull" }
-    : { ok: true, entity };
+  if (entity === undefined) return { ok: false, reason: "storeFull" };
+  // A spawn joins its group last (`addShip:`, `OOShipGroup.m:247-266`).
+  appendToGroupOrder(world, entity.groupId, entity.id);
+  return { ok: true, entity };
 }
 
 /** Add `count` dropped events to `aiDropped`, saturating at `MAX_UINT32`. */

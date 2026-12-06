@@ -510,9 +510,12 @@ describe("offerToEscort (suggestEscortTo:, acceptAsEscort:, canAcceptEscort:; Sh
       high.id,
     ]);
     expect(low.id < mother.id && mother.id < high.id).toBe(true);
+    // A fresh record lists the mother first, then the offerer it took in
+    // (Oolite's order, plan 23.1-23), stored as the offerer's id is lower.
     expect(world.groups.find((g) => g.id === mother.id)).toEqual({
       id: mother.id,
       leader: mother.id,
+      memberOrder: [mother.id, offerer.id],
     });
   });
 
@@ -526,8 +529,15 @@ describe("offerToEscort (suggestEscortTo:, acceptAsEscort:, canAcceptEscort:; Sh
     // Act
     offerEscort(world, offerView(world), offerer.id, mother.id, TICK);
 
-    // Assert
-    expect(world.groups).toEqual([{ id: mother.id, leader: mother.id }]);
+    // Assert: the mother is appended after the keeper, then the offerer
+    // (Oolite's order, plan 23.1-23; R13-L1).
+    expect(world.groups).toEqual([
+      {
+        id: mother.id,
+        leader: mother.id,
+        memberOrder: [keeper.id, mother.id, offerer.id],
+      },
+    ]);
     world.aiQueue.length = 0; // the events are another case's
     const restored = restoreWorld(
       JSON.parse(JSON.stringify(snapshotWorld(world))) as WorldSnapshot,
@@ -562,6 +572,37 @@ describe("offerToEscort (suggestEscortTo:, acceptAsEscort:, canAcceptEscort:; Sh
       mother.id,
     ]);
     expect(world.groups).toEqual(before);
+  });
+
+  it("should take a grouped offerer out of its group when the world holds MAX_WORLD_GROUPS records and none has the mother's id (R14-L9)", () => {
+    // Arrange: the offerer is first of a three-member group of the full set.
+    const { world, mother, offerer } = offerScene();
+    const second = ship(world);
+    const third = ship(world);
+    world.groups = Array.from({ length: MAX_WORLD_GROUPS }, (_, i) => ({
+      id: 10_000 + i,
+      leader: 10_000 + i,
+    }));
+    for (const member of [offerer, second, third]) member.groupId = 10_000;
+    const ids = world.groups.map((g) => g.id);
+
+    // Act
+    const accepted = offerEscort(
+      world,
+      offerView(world),
+      offerer.id,
+      mother.id,
+      TICK,
+    );
+
+    // Assert: Oolite's `setGroup:nil` swaps it out of [offerer, second, third].
+    expect(accepted).toBe(true);
+    expect([offerer.groupId, offerer.ownerId]).toEqual([0, mother.id]);
+    expect(world.groups.map((g) => g.id)).toEqual(ids);
+    expect(offerView(world).groupMembers(10_000)).toEqual([
+      third.id,
+      second.id,
+    ]);
   });
 
   it("should answer true with no event and no write for a ship already in the mother's escort group, even a full one", () => {

@@ -9,7 +9,15 @@
  * order from here:
  *
  * - escorts: the live ships the mother owns (`ownerId`; the owner of a pod, a
- *   missile or a wreck leads no escort), by escort slot, ties by ascending id;
+ *   missile or a wreck leads no escort), in Oolite's escort group order (plan
+ *   23.1-23, review R13-M1): Oolite's escort group is an `OOShipGroup` whose
+ *   array `escortEnumerator` walks (`ShipEntity.m:6035-6047`), the same array
+ *   as the mother's group when the mother has no other group
+ *   (`:11960-11961`), and Wegolite merges the two (FIDELITY E-206). So the
+ *   escorts the mother's group lists come first, by their index there; every
+ *   other escort (a mother or escort with no group, an escort outside the
+ *   mother's group) follows by escort slot, ties by ascending id. Formation
+ *   slots themselves are not changed (plan 14-19's fixed slots);
  * - group members: the live entities whose `groupId` is the group's, in
  *   Oolite's `OOShipGroup` member order (owner decision of 2026-12-05, plan
  *   23.1-23): a join appends, a member that leaves is replaced by the group's
@@ -26,23 +34,36 @@ import { NO_ENTITY } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { World } from "./world.js";
 
-/** The live escorts of `mother`, by escort slot, ties by ascending id; none for no mother. */
+/**
+ * The live escorts of `mother`: those whose id `groupMemberIdsOf(world,
+ * mother.groupId)` lists, in that group order, then the rest by escort slot,
+ * ties by ascending id; none for no mother. A mother dead but not yet
+ * committed is still read for its group.
+ */
 export function escortsOf(world: World, mother: EntityId): Entity[] {
   if (mother === NO_ENTITY) return [];
   const escorts: Entity[] = [];
+  let motherGroup: EntityId = NO_ENTITY;
   for (const entity of world.store.live) {
-    if (
+    if (entity.id === mother) motherGroup = entity.groupId;
+    else if (
       !entity.dead &&
       entity.kind === "ship" &&
-      entity.id !== mother &&
       entity.ownerId === mother
     ) {
       escorts.push(entity);
     }
   }
-  escorts.sort(
-    (a, b) => a.steer.escortSlot - b.steer.escortSlot || a.id - b.id,
-  );
+  const index = new Map<EntityId, number>();
+  groupMemberIdsOf(world, motherGroup).forEach((id, i) => index.set(id, i));
+  escorts.sort((a, b) => {
+    const ia = index.get(a.id);
+    const ib = index.get(b.id);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return a.steer.escortSlot - b.steer.escortSlot || a.id - b.id;
+  });
   return escorts;
 }
 
