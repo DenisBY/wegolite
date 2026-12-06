@@ -80,6 +80,7 @@ import {
 import { behaviourIdle, behaviourStopStill } from "./behaviours/idle.js";
 import { behaviourInterceptTarget } from "./behaviours/intercept.js";
 import { behaviourLandOnPlanet } from "./behaviours/land.js";
+import { behaviourRunningDefense } from "./behaviours/running-defense.js";
 import { behaviourTumble } from "./behaviours/tumble.js";
 import { completeEntry, resolveAccuracy } from "./enter.js";
 import { applyAttitude, applyThrust } from "./flight.js";
@@ -142,8 +143,7 @@ export interface SteerContext {
    * exactly when `fire` is, under the same `fire: true` opt-in. It queues the
    * ship's id with the aft facing (bounded, once per tick) and takes no draw;
    * the drain loads the aft weapon (`weapon.loadedFacing`) and gates it, fore
-   * before aft for one ship. No behaviour calls it yet: RUNNING_DEFENSE is
-   * plan 23.1-16.
+   * before aft for one ship. RUNNING_DEFENSE calls it (4823, plan 23.1-16).
    */
   readonly fireAft?: () => void;
   /**
@@ -189,6 +189,7 @@ export const BEHAVIOUR_ROUTES: ReadonlyMap<BehaviourId, BehaviourStep> =
     ["ATTACK_SNIPER", behaviourAttackSniper],
     ["ATTACK_BREAK_OFF_TARGET", behaviourAttackBreakOffTarget],
     ["ATTACK_SLOW_DOGFIGHT", behaviourAttackSlowDogfight],
+    ["RUNNING_DEFENSE", behaviourRunningDefense],
     ["FORMATION_FORM_UP", behaviourFormationFormUp],
     ["AVOID_COLLISION", behaviourAvoidCollision],
     ["LAND_ON_PLANET", behaviourLandOnPlanet],
