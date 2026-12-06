@@ -68,10 +68,10 @@ const LOCAL_FORWARD = vec(0, 0, -1);
 /**
  * The record key of the hook's shooter and attacker: the stock Viper (a police
  * fighter). The `?test=1` hooks `spawnTestShooter` and `spawnTestAttacker` are
- * called with this record; the aft-weapon tripwire
- * (`tests/guards/aft-weapon-tripwire.test.ts`) reads it, so a hook that spawned
- * an aft-armed hull would fail the guard until Phase 23 ports the aft attack
- * branches.
+ * called with this record. The aft-weapon tripwire that read it retired in
+ * plan 23.1-16, which ported the aft attack branches: an aft-armed hook hull
+ * would now select RUNNING_DEFENSE like any other aft-armed ship, and the
+ * hook keeps the stock Viper, whose aft facing is empty.
  */
 export const TEST_SHOOTER_KEY = "viper";
 
@@ -398,10 +398,11 @@ const LOCAL_UP = vec(0, 1, 0);
  * a record the world would refuse never moves the others. Each ship carries its
  * record's radius and energy.
  *
- * The ships are inert by design: no AI, so they make no fire decision and no
- * attacking AI reaches the six aft-armed hulls (the 21-12 tripwire and the
- * `fire-decision-source` guard stay green). The cargo shooter of the same spike
- * is `spawnTestShooter`, which stays on the nose axis inside the ring.
+ * The ships are inert by design: no AI, so they make no fire decision (the
+ * `fire-decision-source` guard stays green; the aft tripwire was retired by
+ * plan 23.1-16, which ported the aft attack branches). The cargo shooter of
+ * the same spike is `spawnTestShooter`, which stays on the nose axis inside
+ * the ring.
  *
  * It is total and all or nothing: a record whose domain the world refuses (a
  * scan class outside the closed vocabulary, a non-finite or non-positive radius,

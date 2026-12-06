@@ -90,17 +90,6 @@ import { mountRange, npcWeaponType } from "../weapons.js";
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
 
 /**
- * Tripwire marker (plan 21-12; the deferred-work rule): false while the attack
- * dispatcher treats the aft, port and starboard weapon-ready terms as false, so
- * RUNNING_DEFENSE (4131-4133, 4174-4176) and ATTACK_BROADSIDE (4134-4136,
- * 4171-4173) are never selected. `tests/guards/aft-weapon-tripwire.test.ts`
- * fails while this is false and an attacking AI can reach an aft-armed record
- * (or the compiled aft-armed set changes). Phase 23 (CBT-19) ports the two
- * branches, then removes this constant and that guard together.
- */
-export const AFT_ATTACK_BRANCHES_PORTED = false;
-
-/**
  * The `weaponRange` ivar of the ship (plan 23.1-12, CBT-19): the range of its
  * loaded weapon. Every fire attempt loads its facing's data before any refusal,
  * `fireMainWeapon:` the forward weapon (`ShipEntity.m:10013-10014`) and
