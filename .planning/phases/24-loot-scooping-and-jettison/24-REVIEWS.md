@@ -199,3 +199,59 @@ checked the load-bearing claims ("verified").
   "cargo is ejected at higher speed from any ship" (ShipEntity.m:10918-10920, verified). 100 stands.
 - nemotron: split seven plans (already dispositioned), the 24-14 no-caller gap and the large 24-15 commit (required by
   the tripwire rule), 24-01 verify order (no defect).
+
+---
+
+# Round 3 — the round-2 replan diff (plans at c38dc0a8), opencode reviewers
+
+Reviewers so far: deepseek (BLOCKING, 3 HIGH), step-5 (NON-BLOCKING), nemotron (NON-BLOCKING). fable and opus are
+paused for the Claude pace and review the next replan instead. Raw reports: `.review-diagnostics/20261206-round3/`.
+
+## Actionable findings
+
+### HIGH
+- **R3-1 F5 in flight never reaches the overlay controller** — deepseek; verified. In flight `stationStatus` is
+  queued as a station action (`keyboard.ts:285-288`) and `frame-loop.ts:209-212` discards station actions unless
+  docked; only the chart has its own flight queue (`keyboard.ts:273`). In the overlay's own context the key takes the
+  synchronous `onStationScreen` sink (`keyboard.ts:259`, installed in `start-session.ts`). 24-09 lists neither
+  `keyboard.ts` nor `start-session.ts`, and its unit gates pass on the queue push alone. Fix 24-09: a dedicated route
+  (queue or sink) for `stationStatus` in "flight" and "flightStatus" that the overlay controller consumes (open, page
+  toggle), with a test that the controller receives the action and the browser spec opens the overlay with F5.
+- **R3-2 `ejectPod` has no pod model, masses or content** — deepseek, step; verified (`spawnCargoPiece`,
+  `debris.ts:880`, and `debrisAdmitted`, `:476`, are module-private; `spawnCargoPiece` returns void and needs a
+  `DebrisModel`). Fix 24-08 (and 24-12 `dumpOneNpcPod`, 24-17 `spawnTestPods`): add `src/sim/world/debris.ts` to the
+  plans, export a typed spawn helper that returns the spawned entity (or use `spawnEntity`), name the admission
+  pre-check, thread the pod model/mass and the content from `stepSim`/`stepWorld` to the eject and NPC dump paths.
+- **R3-3 Internal damage runs through `src/sim/combat/ledger.ts`** — deepseek, step (`applyLedger` →
+  `internalDamageWork`, `ledger.ts:241,318-329`). 24-04 lists neither the file nor `ledger.test.ts` in Task 1, so the
+  Task 1 commit leaves the `FACTS_WITH_PODS` case red (or cargo damage silently stops after Task 2). Fix: add
+  `ledger.ts` and `ledger.test.ts` to Task 1 with its verify; `applyLedger` takes the pods from `combat.hold` and splices
+  the destroyed pod there.
+
+### MEDIUM
+- **R3-4 Content threading for the NPC hold** — deepseek, step. `currentHold(world, entity, content)` takes
+  `DebrisContent`, but `holdComposition` has only `AiSystemFacts`, and `dumpOneNpcPod`/`scheduleNpcDump`/`dumpCargo`
+  have no content. `currentHold`'s `null` entries cannot reach `spawnCargoPiece` (`contents?: PodContents`, guarded by
+  `=== undefined`), and `drawPodContents` can return fewer entries than requested. Fix: type the parameter
+  `Pick<DebrisContent, "goods" | "market">`, thread it into the NPC dump path (or defer the first dump to
+  `stepNpcDumps`, which has it), map `null` → `undefined`, pad per index.
+- **R3-5 The 24-02 CSS scope misses the subnav buttons** — step, deepseek, nemotron. `#docked button`
+  (index.html:503-513) and the grouped `#docked .station-subnav button` rules (973-1027, grouped with `#chart` and
+  `#save-load` selectors) style the F5 page buttons. Fix: name them, split the groups, put `:not(.status-panel *)` on
+  the subject selector (e.g. `#docked h2:not(.status-panel *)`), gate each rule, add a subnav button to both
+  computed-style sets (24-02, 24-09).
+- **R3-6 `ACTION_CONTEXTS.chart` exact pin** — deepseek (`tests/input/bindings.test.ts:516-522`). 24-09 Task 2 must
+  update that assertion in the same commit.
+- **R3-7 Capture dibs order** — step. Oolite sets STATUS_IN_HOLD (`ShipEntity.m:11344`) before the capture dibs loop
+  (`:11366-11374`), so `shipTargetLost` goes out with a nil argument. Fix: 24-14 Task 1 states the order (remove the pod,
+  then the capture dibs loop) so 24-15's "`a` only while it names a live entity" gives nil.
+- **R3-8 `AiEvent.commodity` validation** — step, nemotron. Validate with the existing commodity-key rule
+  (`isLegalCommodityKey`, `MAX_COMMODITY_KEY_LENGTH`, `COMMODITY_KEY_PATTERN`), copy it in `postAiEvent`, and gate both.
+
+### LOW
+- R3-9 24-04: `playerHold.held = combat?.hold.length ?? 0` (combat is a separate parameter) — deepseek.
+- R3-10 24-17: gate the second stale "50" phrase in `anarchy.spec.ts:19-20` — deepseek; 24-RESEARCH.md:410 still
+  carries the refuted speed assumption — step.
+- R3-11 24-14 ledger row says "Task 2" for the collect port, now Task 3 — deepseek.
+- R3-12 24-18 Task 3: assert each exit code separately and echo them, not a concatenated string — step, nemotron.
+- R3-13 24-15 Task 1 must stay one commit (the new `BodyView.commodity` read and the tripwire deletion) — nemotron.
