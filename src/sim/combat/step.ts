@@ -123,7 +123,12 @@ import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
 import { coolCabin, rechargeEnergyAndShields } from "./shields.js";
 import { dockReset, launchReset, sanitizeCombat } from "./state.js";
 import type { PlayerCombatState } from "./state.js";
-import { applyShot, coolWeapons, fireGate } from "./weapons.js";
+import {
+  advanceLastShotClock,
+  applyShot,
+  coolWeapons,
+  fireGate,
+} from "./weapons.js";
 
 /**
  * The read-only combat facts the app supplies each step, derived from the
@@ -209,6 +214,9 @@ function hasEvent(
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
  * 6. While launching or in flight, bookkeeping runs after the fire path, as in
  *    Oolite.
+ * 7. On every path, the docked one included, the clock of the last shot on any
+ *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
+ *    `last_shot_time` is an absolute universe time, which runs while docked.
  */
 export function stepPlayerCombat(
   combat: PlayerCombatState,
@@ -225,6 +233,7 @@ export function stepPlayerCombat(
 
   if (hasEvent(flightEvents, "docked")) {
     dockReset(combat);
+    advanceLastShotClock(combat);
     return { events, shots };
   }
   if (hasEvent(flightEvents, "launched")) launchReset(combat);
@@ -267,6 +276,7 @@ export function stepPlayerCombat(
     rechargeEnergyAndShields(combat, dt);
     coolCabin(combat, dt);
   }
+  advanceLastShotClock(combat);
   return { events, shots };
 }
 

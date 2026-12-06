@@ -59,8 +59,22 @@ export interface PlayerCombatState {
   cabinTemp: number;
   /** Laser temperature per facing, `0..PLAYER_MAX_WEAPON_TEMP`. */
   laserTemp: PerFacing;
-  /** Ticks since the last shot per facing, saturating at the start value. */
+  /**
+   * Ticks since the last shot per facing, saturating at the start value: the
+   * recharge gate's timers, Oolite's per-facing `shot_time`, which only the
+   * bookkeeping advances (`PlayerEntity.m:2487-2491`), so they stop while
+   * docked.
+   */
   shotTicks: PerFacing;
+  /**
+   * Ticks since the player's last shot on any facing, saturating at
+   * `SHOT_TIMER_SATURATION_TICKS`: Oolite's `t - last_shot_time`, an absolute
+   * universe time (`ShipEntity.m:10381`, read by the fleeing machine at
+   * `PlayerEntity.m:3086-3094`). It advances on every stepped tick, docked
+   * included, so it equals the minimum of `shotTicks` until the player docks
+   * and runs ahead of it after (review fix F1).
+   */
+  lastShotTicks: number;
   /** Whether the ident system is engaged. */
   identEngaged: boolean;
   /** The locked ident target, `NO_ENTITY` when none. */
@@ -93,6 +107,7 @@ export function createPlayerCombatState(): PlayerCombatState {
     cabinTemp: SHIP_MIN_CABIN_TEMP,
     laserTemp: perFacing(0),
     shotTicks: perFacing(SHOT_TIMER_SATURATION_TICKS),
+    lastShotTicks: SHOT_TIMER_SATURATION_TICKS,
     identEngaged: false,
     identTarget: NO_ENTITY,
     standing: { legalStatus: 0, kills: 0 },
@@ -114,6 +129,7 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.aftShield !== BASELINE_SHIELD_LEVEL ||
     state.energy !== COBRA_MAX_ENERGY ||
     state.cabinTemp !== SHIP_MIN_CABIN_TEMP ||
+    state.lastShotTicks !== SHOT_TIMER_SATURATION_TICKS ||
     state.identEngaged ||
     state.identTarget !== NO_ENTITY ||
     state.standing.legalStatus !== 0 ||
@@ -187,7 +203,7 @@ function repaired(
  * (T-13-09). Non-finite shields, energy and cabin return to their pristine
  * values and finite out-of-range ones clamp; a non-finite laser temperature is
  * 0; an unknown view is fore; a timer that is not an integer within
- * `0..SHOT_TIMER_SATURATION_TICKS` is saturated; a target that is not a uint32
+ * `0..SHOT_TIMER_SATURATION_TICKS` (a facing's or `lastShotTicks`) is saturated; a target that is not a uint32
  * is cleared; a non-boolean ident flag is off; a standing that is not an object
  * is pristine, and a legal status or kill tally that is not an integer within
  * its bound (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own; a
@@ -251,15 +267,14 @@ export function sanitizeCombat(state: PlayerCombatState): number {
       state.laserTemp[facing] = temp;
       count += 1;
     }
-    const ticks = state.shotTicks[facing];
-    if (
-      !Number.isInteger(ticks) ||
-      ticks < 0 ||
-      ticks > SHOT_TIMER_SATURATION_TICKS
-    ) {
+    if (!isShotTimer(state.shotTicks[facing])) {
       state.shotTicks[facing] = SHOT_TIMER_SATURATION_TICKS;
       count += 1;
     }
+  }
+  if (!isShotTimer(state.lastShotTicks)) {
+    state.lastShotTicks = SHOT_TIMER_SATURATION_TICKS;
+    count += 1;
   }
 
   if (typeof state.identEngaged !== "boolean") {
@@ -289,6 +304,25 @@ export function sanitizeCombat(state: PlayerCombatState): number {
   return count;
 }
 
+/** The smallest per-facing shot timer: the ticks since the last shot in flight. */
+function minShotTicks(shotTicks: PerFacing): number {
+  return Math.min(
+    shotTicks.fore,
+    shotTicks.aft,
+    shotTicks.port,
+    shotTicks.starboard,
+  );
+}
+
+/** Whether a shot timer is an integer within `0..SHOT_TIMER_SATURATION_TICKS`. */
+function isShotTimer(ticks: number): boolean {
+  return (
+    Number.isInteger(ticks) &&
+    ticks >= 0 &&
+    ticks <= SHOT_TIMER_SATURATION_TICKS
+  );
+}
+
 /** One standing leaf held to an integer `0..max`, else 0; `-0` becomes 0 (no repair). */
 function repairStandingLeaf(
   standing: PlayerStanding,
@@ -314,9 +348,12 @@ function repairStandingLeaf(
  * `canon`, never `JSON.stringify`. Throws on a non-finite number, so call
  * `sanitizeCombat` first. The standing (FOUND-20, plan 21-06) is the optional
  * part, `|std:<legalStatus>,<kills>`, printed only while it is not pristine,
- * and the fleeing status (plan 23.1-06) the optional last part,
- * `|flee:<status>`, printed only while it is not NONE, so a state that never
- * set either prints the text it printed before (pristine-omit, D-08).
+ * the fleeing status (plan 23.1-06) the optional part `|flee:<status>`,
+ * printed only while it is not NONE, and `lastShotTicks` the optional last
+ * part, `|last:<ticks>`, printed only while it differs from the smallest
+ * per-facing timer (only after a dock, review fix F1), which the `shot:` part
+ * already carries otherwise. A state that never set any of them prints the
+ * text it printed before (pristine-omit, D-08).
  */
 export function serializeCombat(state: PlayerCombatState): string {
   const temps = FACINGS.map((facing) => canon(state.laserTemp[facing]));
@@ -336,6 +373,9 @@ export function serializeCombat(state: PlayerCombatState): string {
   }
   if (state.fleeing !== PLAYER_FLEEING_NONE) {
     parts.push(`flee:${canon(state.fleeing, 0)}`);
+  }
+  if (state.lastShotTicks !== minShotTicks(state.shotTicks)) {
+    parts.push(`last:${canon(state.lastShotTicks, 0)}`);
   }
   return parts.join("|");
 }

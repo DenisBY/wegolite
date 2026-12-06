@@ -8,15 +8,18 @@
  * `OOJSShip.m:982-986`) and the threat assessment (`OOJSShip.m:3904-3906`).
  *
  * The machine is `PlayerEntity.m:3081-3097`, the tail of
- * `updateAlertCondition`, which `update:` runs before the frame's controls and
- * fire (`PlayerEntity.m:2386-2387`). `stepSim` runs `stepFleeing` once per
- * stepped tick in the world branch with the alert condition the tick's
- * `NpcStepFacts` carry, and with the elapsed ticks since the last shot read
- * before the player's combat step, so a shot fired on tick N is first seen on
- * tick N + 1, as Oolite's next update sees it.
+ * `updateAlertCondition`, which `update:` runs at its start, before the
+ * frame's controls, fire, flight and bookkeeping (`PlayerEntity.m:2384-2432`).
+ * `stepSim` runs `stepFleeing` once per stepped tick in the world branch, on
+ * inputs it took before the tick's flight and combat steps (review fix F1):
+ * the alert condition, the speed, the energy, the shields and the elapsed
+ * ticks since the last shot as the previous tick left them, so a change made
+ * on tick N (a shot, a throttle, a recharge) is first seen on tick N + 1, as
+ * Oolite's next update sees it.
  *
  * Oolite measures `last_shot_time` in seconds against the universe clock. Here
- * the elapsed time is whole ticks (`PlayerCombatState.shotTicks`, saturating at
+ * the elapsed time is whole ticks (`PlayerCombatState.lastShotTicks`, which
+ * runs while docked like the universe clock, saturating at
  * `SHOT_TIMER_SATURATION_TICKS`, 100 s, above the 10 s window, so a player who
  * never fired reads as not recent). The two strict comparisons stay strict:
  * `last_shot_time + 10 > t` is `ticks < FLEE_WINDOW_TICKS` and
@@ -77,8 +80,8 @@ export interface FleeingInputs {
   readonly alert: number;
   /**
    * Whole ticks since the player's last shot on any facing, as Oolite's update
-   * start sees `t - last_shot_time` (the minimum of `shotTicks` before the
-   * tick's combat step).
+   * start sees `t - last_shot_time` (`PlayerCombatState.lastShotTicks` before
+   * the tick's combat step).
    */
   readonly ticksSinceShot: number;
   /** The player's speed (`flightSpeed`), m/s. */

@@ -38,6 +38,7 @@ function dirtyState(): PlayerCombatState {
     cabinTemp: 150,
     laserTemp: { fore: 11, aft: 22, port: 33, starboard: 44 },
     shotTicks: { fore: 1, aft: 2, port: 3, starboard: 4 },
+    lastShotTicks: 1,
     identEngaged: true,
     identTarget: 77,
     standing: { legalStatus: 0, kills: 0 },
@@ -61,6 +62,7 @@ function singleFieldEdits(): readonly (readonly [
     ["standing.legalStatus", (s) => void (s.standing.legalStatus = 64)],
     ["standing.kills", (s) => void (s.standing.kills = 3)],
     ["fleeing", (s) => void (s.fleeing = 1)],
+    ["lastShotTicks", (s) => void (s.lastShotTicks = 5)],
   ];
   for (const facing of FACING_LIST) {
     edits.push([`laserTemp.${facing}`, (s) => void (s.laserTemp[facing] = 1)]);
@@ -84,6 +86,7 @@ describe("createPlayerCombatState and isPristineCombat", () => {
         port: SHOT_TIMER_SATURATION_TICKS,
         starboard: SHOT_TIMER_SATURATION_TICKS,
       },
+      lastShotTicks: SHOT_TIMER_SATURATION_TICKS,
       identEngaged: false,
       identTarget: 0,
       standing: { legalStatus: 0, kills: 0 },
@@ -143,6 +146,7 @@ describe("dockReset (DOCK-10)", () => {
   it("brings a dirty state with saturated timers back to pristine", () => {
     const state = dirtyState();
     state.shotTicks = createPlayerCombatState().shotTicks;
+    state.lastShotTicks = SHOT_TIMER_SATURATION_TICKS;
     dockReset(state);
     expect(isPristineCombat(state)).toBe(true);
   });
@@ -250,6 +254,15 @@ describe("sanitizeCombat", () => {
     expect(sanitizeCombat(state)).toBe(4);
     for (const facing of FACING_LIST) {
       expect(state.shotTicks[facing]).toBe(SHOT_TIMER_SATURATION_TICKS);
+    }
+  });
+
+  it("repairs a malformed time since the last shot to saturation, one repair each", () => {
+    for (const bad of [1.5, -1, Number.NaN, SHOT_TIMER_SATURATION_TICKS + 1]) {
+      const state = createPlayerCombatState();
+      state.lastShotTicks = bad;
+      expect(sanitizeCombat(state)).toBe(1);
+      expect(state.lastShotTicks).toBe(SHOT_TIMER_SATURATION_TICKS);
     }
   });
 
@@ -490,6 +503,16 @@ describe("serializeCombat", () => {
     state.standing.kills = 0;
     state.fleeing = 0;
     expect(serializeCombat(state)).toBe(pristineText);
+  });
+
+  it("prints the time since the last shot as a |last: last part only while it differs from the smallest facing timer", () => {
+    // In flight both clocks advance together, so the shot: part already
+    // carries it and the line is unchanged; after a dock it runs ahead.
+    const state = dirtyState();
+    const flying = serializeCombat(state);
+    expect(flying).not.toContain("last:");
+    state.lastShotTicks = 1201;
+    expect(serializeCombat(state)).toBe(`${flying}|last:1201`);
   });
 
   it("prints the standing as a |std: suffix only while it is not pristine", () => {

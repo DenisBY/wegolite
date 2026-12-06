@@ -33,6 +33,7 @@ import { NO_LASER } from "./combat/mounts.js";
 import type { LaserMounts, MountKey } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
+import type { FleeingInputs } from "./combat/fleeing.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import {
   applyPlayerPush,
@@ -114,6 +115,16 @@ export function stepSim(
     world === undefined
       ? undefined
       : createShipField(world, options?.hyperspace?.shipMasses);
+  // The fleeing machine's inputs as Oolite's update start sees them (review
+  // fix F1): `updateAlertCondition` runs before the frame's controls, fire,
+  // flight and bookkeeping (`PlayerEntity.m:2384-2432`), so the alert, the
+  // speed, the energy, the shields and the last shot are all taken before this
+  // tick's flight and combat steps, and a change made on tick N is first read
+  // on tick N + 1.
+  const fleeingStart =
+    world === undefined || combat === undefined
+      ? undefined
+      : fleeingInputsAtStart(combat, { player, layout, world }, config);
   // The player's station contact (Phase 22.2, D-04, D-05, D-05a): the collision
   // stage's whenever both hulls are loaded and this tick has a world and a
   // combat state (the conditions under which the stage holds the player);
@@ -138,13 +149,6 @@ export function stepSim(
   // from the speed the band tick had, before any later stage can touch it.
   const stationScrapes = dockScrapeRecords(flightEvents, player, layout, dt);
 
-  // The fleeing machine reads the last shot as Oolite's update start sees it:
-  // `updateAlertCondition` runs before the frame's fire (`PlayerEntity.m:2386-2387`),
-  // so the elapsed ticks are taken before this tick's combat step, and a shot
-  // fired on tick N is first read on tick N + 1 (plan 23.1-06).
-  const ticksSinceShot =
-    combat === undefined ? 0 : ticksSinceLastShot(combat.shotTicks);
-
   let shots: ShotRequest[] = [];
   if (combat !== undefined) {
     const stepped = stepPlayerCombat(
@@ -168,12 +172,8 @@ export function stepSim(
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
     facts = npcStepFactsFor(options, combat, { player, layout, world }, config);
-    if (combat !== undefined) {
-      facts = stepPlayerFleeing(combat, facts, {
-        ticksSinceShot,
-        speed: player.speed,
-        maxSpeed: config.maxSpeed,
-      });
+    if (combat !== undefined && fleeingStart !== undefined) {
+      facts = stepPlayerFleeing(combat, facts, fleeingStart);
     }
     // The burnt-out wrecks' blasts on the in-flight player (plan 23-29): the
     // world step accumulates, this step adds it to the drift once.
@@ -212,46 +212,24 @@ export function stepSim(
   return events;
 }
 
-/** Whole ticks since the player's last shot on any facing (Oolite's one `last_shot_time`). */
-function ticksSinceLastShot(shotTicks: PlayerCombatState["shotTicks"]): number {
-  return Math.min(
-    shotTicks.fore,
-    shotTicks.aft,
-    shotTicks.port,
-    shotTicks.starboard,
-  );
-}
-
-/** What the fleeing machine reads from the flight state and the tick's start. */
-interface FleeingFlightInputs {
-  /** Ticks since the last shot, taken before this tick's combat step. */
-  readonly ticksSinceShot: number;
-  /** `FlightState.speed`, Oolite's `flightSpeed`. */
-  readonly speed: number;
-  /** `FlightConfig.maxSpeed`, Oolite's `maxFlightSpeed`. */
-  readonly maxSpeed: number;
-}
-
 /**
- * One step of the player's fleeing status (`PlayerEntity.m:3081-3097`, plan
- * 23.1-06) with the alert condition the tick's facts carry, the energy and
- * shields as the combat step left them, and the shot time from the tick's
- * start. Writes `combat.fleeing` and returns the facts with `playerFleeing`
- * set while the status is at or above CARGO. Without an alert in the facts
- * (no alert inputs) the status does not move.
+ * What the fleeing machine reads (`PlayerEntity.m:3081-3097`), taken at the
+ * tick's start, before the flight and combat steps, as Oolite's
+ * `updateAlertCondition` reads it at the start of the player's update (review
+ * fix F1): the alert condition (`playerAlertCondition`), `flightSpeed`, the
+ * energy, both shields and `t - last_shot_time` (`lastShotTicks`, which runs
+ * while docked) as the previous tick left them.
  */
-function stepPlayerFleeing(
+function fleeingInputsAtStart(
   combat: PlayerCombatState,
-  facts: NpcStepFacts,
-  flight: FleeingFlightInputs,
-): NpcStepFacts {
-  const alert = facts.playerAlert;
-  if (alert === undefined) return facts;
-  combat.fleeing = stepFleeing(combat.fleeing, {
-    alert,
-    ticksSinceShot: flight.ticksSinceShot,
-    speed: flight.speed,
-    maxSpeed: flight.maxSpeed,
+  alert: PlayerAlertInputs,
+  config: FlightConfig,
+): FleeingInputs {
+  return {
+    alert: playerAlertCondition(combat, alert),
+    ticksSinceShot: combat.lastShotTicks,
+    speed: alert.player.speed,
+    maxSpeed: config.maxSpeed,
     energy: combat.energy,
     fwdShield: combat.fwdShield,
     aftShield: combat.aftShield,
@@ -259,7 +237,25 @@ function stepPlayerFleeing(
     // `.planning/todos/pending/2026-12-04-player-fleeing-cargo-branch.md`,
     // guarded by `tests/guards/player-flee-cargo-tripwire.test.ts`).
     cargoDumpedSinceShot: false,
-  });
+  };
+}
+
+/**
+ * One step of the player's fleeing status (`PlayerEntity.m:3081-3097`, plan
+ * 23.1-06) on the inputs taken at the tick's start (`fleeingInputsAtStart`).
+ * Writes `combat.fleeing` and returns the facts with `playerFleeing` set while
+ * the status is at or above CARGO.
+ *
+ * It runs only on the ticks `stepSim` steps the world: not on the jump tick
+ * and not while docked, where Oolite's machine would answer NONE from the
+ * docked alert, which `dockReset` already wrote (FIDELITY E-329).
+ */
+function stepPlayerFleeing(
+  combat: PlayerCombatState,
+  facts: NpcStepFacts,
+  inputs: FleeingInputs,
+): NpcStepFacts {
+  combat.fleeing = stepFleeing(combat.fleeing, inputs);
   return isPlayerFleeing(combat.fleeing)
     ? { ...facts, playerFleeing: true }
     : facts;
@@ -353,7 +349,7 @@ function playerAlertCondition(
  *   (`oolite-priorityai.js:2302`). Omitted without those facts (the view
  *   reads an empty hold of capacity 0).
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
- *   the fleeing machine has stepped with this tick's `playerAlert`
+ *   the fleeing machine has stepped on the inputs it took at the tick's start
  *   (`stepPlayerFleeing`), so a builder that reads the combat state before the
  *   machine never hands the AI the previous tick's answer.
  * - `dock`, `hulls`, `debris` (plans 23-17 and 23-18): the main station's port

@@ -63,7 +63,9 @@ export function fireGate(
 
 /**
  * Pay for a shot (W3, `PlayerEntity.m:5485-5494`): the energy cost, the heat of
- * the firing facing, and the facing's shot timer back to zero.
+ * the firing facing, and the facing's shot timer back to zero, and the time
+ * since the last shot on any facing too (`last_shot_time = [UNIVERSE getTime]`,
+ * `ShipEntity.m:10381`).
  */
 export function applyShot(
   state: PlayerCombatState,
@@ -74,6 +76,7 @@ export function applyShot(
   state.energy -= stats.energy;
   state.laserTemp[facing] += stats.shotTemperature;
   state.shotTicks[facing] = 0;
+  state.lastShotTicks = 0;
 }
 
 /**
@@ -90,6 +93,20 @@ export function coolWeapons(state: PlayerCombatState, dt: number): void {
       state.shotTicks[facing] + 1,
     );
   }
+}
+
+/**
+ * One tick of the universe clock for the player's last shot (review fix F1):
+ * `lastShotTicks` advances on every stepped tick, docked included, saturating
+ * at its start value. Oolite compares the absolute `last_shot_time` with the
+ * universe time (`PlayerEntity.m:3086-3094`), which runs while docked, unlike
+ * the per-facing timers `coolWeapons` advances.
+ */
+export function advanceLastShotClock(state: PlayerCombatState): void {
+  state.lastShotTicks = Math.min(
+    SHOT_TIMER_SATURATION_TICKS,
+    state.lastShotTicks + 1,
+  );
 }
 
 /**

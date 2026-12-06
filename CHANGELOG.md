@@ -46,6 +46,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A wreck that burns out now explodes with a blast, as in Oolite: ships, buoys,
   debris and your own ship close by are pushed by it. Nobody is credited with
   the kill.
+- Pirates judge whether you are running away from your speed, energy and shields
+  as they stood at the start of the moment, as in Oolite, and time spent docked
+  now counts towards "not firing for 10 seconds".
 
 ## [0.9.0] - 2026-12-01
 

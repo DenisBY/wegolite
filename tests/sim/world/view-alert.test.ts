@@ -32,6 +32,7 @@ import type { AiContext, AiModule } from "../../../src/sim/ai/types.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import type { ControlIntent } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
@@ -499,7 +500,9 @@ describe("WorldView.isFleeing of the player in a real step (plan 23.1-06)", () =
     player.speed = 300;
     const combat = createPlayerCombatState();
     combat.energy = 10;
+    // In flight the time since the last shot equals the smallest facing timer.
     combat.shotTicks.fore = 1200;
+    combat.lastShotTicks = 1200;
 
     // Act
     stepSimSeeing(world, player, combat);
@@ -521,6 +524,7 @@ describe("WorldView.isFleeing of the player in a real step (plan 23.1-06)", () =
     const combat = createPlayerCombatState();
     combat.energy = 10;
     combat.shotTicks.aft = 1199;
+    combat.lastShotTicks = 1199;
     combat.fleeing = MAYBE;
 
     // Act
@@ -528,6 +532,92 @@ describe("WorldView.isFleeing of the player in a real step (plan 23.1-06)", () =
 
     // Assert
     expect(combat.fleeing).toBe(NONE);
+  });
+});
+
+describe("the player fleeing machine reads the tick's start (review fix F1)", () => {
+  // Oolite's `updateAlertCondition` (and the machine at its tail,
+  // PlayerEntity.m:3081-3097) runs at the start of `update:`, before
+  // `pollControls:`, `performInFlightUpdates:` and `doBookkeeping:`
+  // (PlayerEntity.m:2384-2432): every input is the previous frame's.
+
+  it("should read the speed the tick started with, not the one its throttle left", () => {
+    // Arrange: red (energy below 64), never fired, at 263 m/s, above 75 % of
+    // the 350 m/s top speed (262.5). Full reverse throttle takes 160 * 1/120
+    // m/s off this tick, below the threshold. Oolite reads 263, so NONE turns
+    // MAYBE (:3092).
+    const world = createWorld(1);
+    observer(world);
+    const player = flyingAt(FAR);
+    player.speed = 263;
+    const combat = createPlayerCombatState();
+    combat.energy = 10;
+
+    // Act
+    stepSimSeeing(world, player, combat, { ...ZERO_INTENT, speed: -1 });
+
+    // Assert
+    expect(player.speed).toBeLessThan(262.5);
+    expect(combat.fleeing).toBe(MAYBE);
+  });
+
+  it("should read the alert the tick started with, not the one its recharge left", () => {
+    // Arrange: MAYBE, fast, never fired, full shields, energy 63.99: red at
+    // the tick's start (energy below 64, PlayerEntity.m:2985-2988). This
+    // tick's recharge (4/s) lifts it to 64.02, green far from everything.
+    // Oolite reads red, so no branch matches (no weak shield for :3094) and
+    // MAYBE holds; a green reading would reset it to NONE (:3082).
+    const world = createWorld(1);
+    observer(world);
+    const player = flyingAt(FAR);
+    player.speed = 300;
+    const combat = createPlayerCombatState();
+    combat.energy = 63.99;
+    combat.fleeing = MAYBE;
+
+    // Act
+    const seen = stepSimSeeing(world, player, combat);
+
+    // Assert
+    expect(seen.alerts).toEqual([GREEN]);
+    expect(combat.fleeing).toBe(MAYBE);
+  });
+
+  it("should count the time docked since the last shot, as Oolite's universe clock does", () => {
+    // Arrange: one shot in flight, then 1200 ticks (10 s) docked. Oolite's
+    // `last_shot_time` is absolute (ShipEntity.m:10381), so at the next
+    // in-flight update the shot is 1201 ticks old: `last_shot_time + 10 < t`
+    // and a red, fast player turns NONE into MAYBE (:3092).
+    const world = createWorld(1);
+    observer(world);
+    const combat = createPlayerCombatState();
+    stepSimSeeing(world, flyingAt(FAR), combat, { ...ZERO_INTENT, fire: true });
+    const docked = initFlightState(layout);
+    for (let tick = 0; tick < 1200; tick += 1) {
+      stepSim(
+        docked,
+        world,
+        layout,
+        config,
+        ZERO_INTENT,
+        [],
+        DT,
+        undefined,
+        combat,
+      );
+    }
+    const player = flyingAt(FAR);
+    player.speed = 300;
+    combat.energy = 10;
+    combat.fleeing = NONE;
+
+    // Act
+    stepSimSeeing(world, player, combat);
+
+    // Assert
+    expect(docked.mode).toBe("docked");
+    expect(combat.shotTicks.fore).toBeLessThan(1200);
+    expect(combat.fleeing).toBe(MAYBE);
   });
 });
 
@@ -670,20 +760,11 @@ function stepSimSeeing(
   world: World,
   player: FlightState,
   combat: PlayerCombatState | undefined,
+  intent: ControlIntent = ZERO_INTENT,
 ): Seen {
   probe.ids = [PLAYER_ID];
   probe.seen = [];
-  stepSim(
-    player,
-    world,
-    layout,
-    config,
-    ZERO_INTENT,
-    [],
-    DT,
-    undefined,
-    combat,
-  );
+  stepSim(player, world, layout, config, intent, [], DT, undefined, combat);
   const [seen] = probe.seen;
   if (seen === undefined || probe.seen.length !== 1) {
     throw new Error(`expected one think, saw ${String(probe.seen.length)}`);
