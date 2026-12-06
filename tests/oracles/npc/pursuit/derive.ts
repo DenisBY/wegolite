@@ -1580,6 +1580,42 @@ function behaviourRunningDefense(world: World): void {
   }
 }
 
+/**
+ * `behaviour_close_with_target:` (4369-4395, plan 23.1-16). No fixture body
+ * raises a proximity alert (the 4372-4380 branch; the self-test asserts it, and
+ * a plain case beside the fixtures pins it).
+ *
+ * The two weapon ranges of one call (R6-M1, R7-L5). Six and twelve run inside
+ * (4387) and read the `weaponRange` ivar, the loaded weapon's range, at
+ * 4486-4491 and 4533, before their own forward attempt at 4575. That attempt
+ * (`fireMainWeapon:`) reloads the ivar from `forward_weapon_type` before any
+ * refusal (10013-10014), so the 4390 test that follows compares the range read
+ * at 4371 with the forward type's range (0 for no forward weapon).
+ */
+function behaviourCloseWithTarget(world: World): void {
+  const s = world.self;
+  const range = rangeToPrimaryTarget(world); // 4371
+  // 4381-4384
+  if (!canStillTrackPrimaryTarget(world)) {
+    noteLostTargetAndGoIdle(world);
+    return;
+  }
+  s.behaviour = "ATTACK_FLY_TO_TARGET_TWELVE"; // 4385
+  const savedFrustration = s.frustration; // 4386
+  behaviourFlyToTargetSixTwelve(world); // 4387
+  writeFrustration(world, savedFrustration); // 4388: ignore fly-to-12 frustration
+  writeFrustration(world, s.frustration + DT); // 4389
+  // 4390: the forward type's range, reloaded by six's attempt at 4575
+  if (
+    range <= COMBAT_IN_RANGE_FACTOR * weaponRange(world.stats.forwardWeapon) ||
+    s.frustration > 5
+  ) {
+    s.behaviour = "ATTACK_TARGET"; // 4391
+  } else {
+    s.behaviour = "CLOSE_WITH_TARGET"; // 4393
+  }
+}
+
 /** `behaviour_attack_sniper:` (4397-4459), no afterburner, no missiles. */
 function behaviourSniper(world: World): void {
   const s = world.self;
@@ -1796,6 +1832,9 @@ export function stepTick(world: World, options: StepOptions = {}): void {
       break;
     case "RUNNING_DEFENSE":
       behaviourRunningDefense(world);
+      break;
+    case "CLOSE_WITH_TARGET":
+      behaviourCloseWithTarget(world);
       break;
     case "EVASIVE_ACTION":
     case "FLEE_EVASIVE_ACTION":

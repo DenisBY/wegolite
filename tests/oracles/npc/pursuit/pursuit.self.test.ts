@@ -370,11 +370,12 @@ function checkAt(
 // ---------------------------------------------------------------------------
 
 describe("fixture files", () => {
-  it("has exactly the five groups of plan 14-02 and the running-defense group of plan 23.1-16", () => {
+  it("has exactly the five groups of plan 14-02 and the two groups of plan 23.1-16", () => {
     expect(fileNames()).toEqual([
       "attack-close.json",
       "attack-dispatch.json",
       "attack-evade.json",
+      "close-with-target.json",
       "flee.json",
       "intercept.json",
       "running-defense.json",

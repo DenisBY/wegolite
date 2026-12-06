@@ -67,6 +67,10 @@ export const ORACLE_GROUPS: readonly OracleGroup[] = Object.freeze([
     testFile: PURSUIT_TEST,
   }),
   Object.freeze({
+    fixtureFile: "tests/oracles/npc/pursuit/fixtures/close-with-target.json",
+    testFile: PURSUIT_TEST,
+  }),
+  Object.freeze({
     fixtureFile: "tests/oracles/npc/pursuit/fixtures/attack-dispatch.json",
     testFile: ATTACK_TEST,
   }),

@@ -3434,5 +3434,201 @@
       "fore": "EQ_WEAPON_PULSE_LASER",
       "aft": "EQ_WEAPON_BEAM_LASER"
     }
+  },
+  {
+    "id": "attack-dispatch-midrange-aft-ready-runs-defense",
+    "title": "ATTACK_TARGET 3000 m from the target with a hot forward pulse laser and a cool aft pulse laser selects RUNNING_DEFENSE in mid range",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4128-4129",
+      "src/Core/Entities/ShipEntity.m:4156-4180"
+    ],
+    "derivation": "Plan 23.1-16. Accuracy 2, range 3000: 204 x 3000 = 612000 < 1250000, in good range. The aft pulse at 0 is ready on the first pass (4078), so not heating; the forward at 230 is not ready (4079). Not nearby: 3000 is not below 437.5 (4128). midrange: 3000 < 0.5 x 12500 = 6250, the aft type range (4129). 4156 false (the forward weapon is not ready), no side weapon (4171), aft ready and mid range: jink 0, RUNNING_DEFENSE (4174-4176). A mutant without the mid-range branch selects ATTACK_FLY_TO_TARGET (4177-4180). Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "forwardWeaponTemp": 230
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 3080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "RUNNING_DEFENSE",
+        "tolerance": 0,
+        "note": "4174-4176"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4175"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4184"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "attack-dispatch-midrange-reads-the-aft-type-range-not-the-loaded-range",
+    "title": "ATTACK_TARGET 7000 m from the target with the forward military laser loaded and hot and a cool aft pulse laser is not in mid range (the aft type range) and flies to the target",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4038-4185",
+      "src/Core/Entities/ShipEntity.m:4128-4129",
+      "src/Core/Entities/ShipEntity.m:4156-4180",
+      "src/Core/Entities/ShipEntity.m:13041-13044"
+    ],
+    "derivation": "Plan 23.1-16 (R1-H2). Accuracy 4: aim_tolerance = 240 - 72 = 168, 168 x 7000 = 1176000 < 1250000, in good range; the aft pulse at 0 is ready (4078), the forward military at 230 is not (4079); not heating. Not nearby: 7000 is not below 0.035 x 30000 = 1050 (4128). midrange reads getWeaponRangeFromType(aft_weapon_type) (4129): 7000 is not below 0.5 x 12500 = 6250. 4156 false, no side weapon, not mid range, so the final else: jink 0, ATTACK_FLY_TO_TARGET (4177-4180). The forward facing is loaded (weaponRange 30000); a mutant reading the loaded range at 4129 (7000 < 15000) selects RUNNING_DEFENSE. Frustration resets (4184); no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 4,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "ATTACK_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "forwardWeaponTemp": 230,
+      "loadedFacing": "fore"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 7080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_FLY_TO_TARGET",
+        "tolerance": 0,
+        "note": "4129 false: 7000 >= 6250"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4178"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4184"
+      }
+    ],
+    "events": []
   }
 ]
