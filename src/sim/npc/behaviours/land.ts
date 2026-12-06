@@ -11,7 +11,10 @@
  * on the planet's centre, the destination `performLandOnPlanet` set), and once
  * it faces away (the squared confidence at least `MAX_COS2`) and has stopped,
  * cuts its thrust and backs into the planet with `max_thrust x dt` of drift
- * velocity per update while that velocity is under `MAX_LANDING_SPEED`. It has
+ * velocity per update while that velocity is under `MAX_LANDING_SPEED`.
+ * Wegolite also requires the nose to point away from the planet's centre
+ * before it backs in (a recorded divergence, FIDELITY E-273), so a ship that
+ * stops nosed at the planet keeps turning and then lands. It has
  * landed once `distance + collision radius < planet radius` (`:4981-4985`,
  * `landOnPlanet:`, `:12219-12233`): the departure stand-in
  * (`stepDepartures` in `../../world/departure.ts`) removes it there through
@@ -140,11 +143,18 @@ export function behaviourLandOnPlanet(entity: Entity, ctx: SteerContext): void {
 
   // turn away from destination
   const confidence = trackDestination(entity, ctx, true);
-  if (confidence >= MAX_COS2 && entity.speed === 0) {
+  const forward = rotate(entity.orientation, LOCAL_FORWARD);
+  // Wegolite divergence (owner decision 2026-12-06, FIDELITY E-273), not an
+  // Oolite line: the squared retreat confidence (`ShipEntity.m:9581-9582`)
+  // cannot tell a ship facing away from one facing the planet, and Oolite
+  // backs the latter away until it drifts off for good. Back in only while
+  // the nose points away from the planet's centre.
+  const nosePointsAway =
+    dot(forward, sub(planet.position, entity.position)) < 0;
+  if (confidence >= MAX_COS2 && entity.speed === 0 && nosePointsAway) {
     // We are now turned away from planet. Start landing by flying backward.
     const velocity = entity.velocity;
     if (dot(velocity, velocity) < MAX_LANDING_SPEED2) {
-      const forward = rotate(entity.orientation, LOCAL_FORWARD);
       const push = scale(forward, -ctx.stats.thrust * ctx.dt);
       entity.velocity = {
         x: velocity.x + push.x,
