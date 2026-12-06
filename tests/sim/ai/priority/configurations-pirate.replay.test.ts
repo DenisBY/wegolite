@@ -33,6 +33,7 @@ import {
   defenseTargets,
   readSlot,
   removeDefenseTarget,
+  setCachedPosition,
   setCargoDemand,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
@@ -255,24 +256,23 @@ describe("configurationForgetCargoDemand (:4794-4816)", () => {
 });
 
 describe("configurationAcquireHostileCombatTarget (:4084-4148)", () => {
-  // repel-hostiles-after-demand tick 845: pirate 1 has no target and takes
-  // its first defense target within scanner range.
+  // repel-hostiles-after-demand tick 772: pirate 1 drops its target #4,
+  // which no longer attacks.
   const fixture = loadAiFixture("pirate/repel-hostiles-after-demand");
-  const at = evalsOf(fixture, "configurationAcquireHostileCombatTarget").at(-1);
+  const at = evalsOf(fixture, "configurationAcquireHostileCombatTarget")[0];
 
   it("should take dts[0] when a later defense target qualifies (Oolite's quirk)", () => {
-    // Arrange: a far, idle ship 2 first in the list, the hostile after it.
+    // Arrange: the idle ship 7 (no hostile target) first in the list, then
+    // the hostile 5 brought within scanner range (4 km from pirate 1).
     if (at === undefined) throw new Error("no eval");
-    const hostile = refId(
-      at.entry.sets.find((s) => s.member === "target")?.value,
-    );
+    const hostile = 5;
     const options: ReplayOptions = {
       wrapView: (view) => ({
         ...view,
         body: (id) => {
           const body = view.body(id);
-          return id === 2 && body !== undefined
-            ? { ...body, position: { x: 0, y: 0, z: 9e6 } }
+          return id === hostile && body !== undefined
+            ? { ...body, position: { x: 200000, y: 0, z: -5000 } }
             : body;
         },
       }),
@@ -281,7 +281,7 @@ describe("configurationAcquireHostileCombatTarget (:4084-4148)", () => {
         for (const id of defenseTargets(ai, live)) {
           removeDefenseTarget(ai, id, live);
         }
-        addDefenseTarget(ai, 2, live);
+        addDefenseTarget(ai, 7, live);
         addDefenseTarget(ai, hostile, live);
       },
     };
@@ -295,8 +295,7 @@ describe("configurationAcquireHostileCombatTarget (:4084-4148)", () => {
     );
 
     // Assert
-    expect(hostile).not.toBe(NO_ENTITY);
-    expect(replayedSets(run.calls)).toEqual(["setTarget 2"]);
+    expect(replayedSets(run.calls).at(-1)).toBe("setTarget 7");
   });
 });
 
@@ -328,6 +327,45 @@ describe("configurationSetDestinationToPirateLurk (:4556-4612)", () => {
       `setDestination ${JSON.stringify([1000, 2000, 3000])}`,
       "setDesiredRange 1000",
     ]);
+  });
+});
+
+describe("configurationSetDestinationToPirateLurk on a lane (:4566-4581)", () => {
+  // The lurk fixture's system: the planet at Oolite's (0, 0, 400000), radius
+  // 20 km, the sun at (0, 0, -900000).
+  const fixture = loadAiFixture("pirate/lurk");
+  const at = evalsOf(fixture, "configurationSetDestinationToPirateLurk")[0];
+
+  it("should lurk where it is on lane 1, short of the planet by Oolite's z, without a draw", () => {
+    // Arrange: Oolite's (50000, 0, 350000), off lanes 2 and 3.
+    if (at === undefined) throw new Error("no eval");
+    const here = { x: 50000, y: 0, z: -350000 };
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        body: (id) => {
+          const body = view.body(id);
+          return id === at.entry.ship && body !== undefined
+            ? { ...body, position: here }
+            : body;
+        },
+      }),
+      arrange: (ai) => {
+        setCachedPosition(ai, here);
+      },
+    };
+
+    // Act
+    const run = replay(
+      fixture,
+      at,
+      pirate.configurationSetDestinationToPirateLurk,
+      options,
+    );
+
+    // Assert
+    expect(run.draws).toEqual([]);
+    expect(readSlot(run.ai.params, "lurk")).toEqual([50000, 0, -350000]);
   });
 });
 
