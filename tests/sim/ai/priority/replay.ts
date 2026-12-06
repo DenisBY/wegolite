@@ -163,6 +163,34 @@ const SCANNER_MAX_RANGE = 25600;
  */
 const GONE_STATUSES: readonly string[] = ["STATUS_DEAD", "STATUS_DOCKED"];
 
+/**
+ * The two kinds of member list the recording harness keeps as an
+ * `OOShipGroup` array (`tools/ai-harness/ai-host.ts:96-130`): a facts
+ * group's, from its record's `ships`, and a founder's escort list, from the
+ * founder and its `escorts` fact.
+ */
+type MemberList =
+  | { readonly kind: "facts-group"; readonly ships: readonly EntityId[] }
+  | { readonly kind: "escort-list"; readonly founder: EntityId };
+
+/**
+ * `ids` without `id` as Oolite's `OOShipGroup removeShip:` leaves its array
+ * (`OOShipGroup.m:268-296`, the harness's `GroupState.remove`): the last
+ * member moves into the removed one's index. `ids` itself when it does not
+ * hold `id`.
+ */
+export function swapRemoved(
+  ids: readonly EntityId[],
+  id: EntityId,
+): readonly EntityId[] {
+  const at = ids.indexOf(id);
+  if (at < 0) return ids;
+  const rest = ids.slice(0, -1);
+  const last = ids[ids.length - 1];
+  if (last !== undefined && at < rest.length) rest[at] = last;
+  return rest;
+}
+
 /** Parse a fixture under `tests/oracles/ai/fixtures/`, e.g. `core/first-wake`. */
 export function loadAiFixture(id: string): AiFixture {
   const path = join(process.cwd(), "tests/oracles/ai/fixtures", `${id}.json`);
@@ -249,7 +277,32 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * founds its escort group: its `groupId` is its own id, each escort's
  * `groupId` and `ownerId` are the mother's, and `groupLeader` and
  * `groupMembers` answer for that id (`ShipEntity.m:1588-1592`, Wegolite's
- * rule in `src/sim/world/requests.ts`).
+ * rule in `src/sim/world/requests.ts`). The view models neither the owner
+ * nor the group of a facts-group mother's escorts (`motherOf` requires the
+ * mother's `group` to be null); it lists them only in `escortsOf`.
+ *
+ * Plan 23.1-24 (owner decision 2026-12-05, "as in Oolite"; R13-M1):
+ * `groupMembers` and `escortsOf` list their members in the recording
+ * harness's order, which is Oolite's `OOShipGroup` array
+ * (`tools/ai-harness/ai-host.ts:96-130`). The view replays two kinds of
+ * member list at its tick (`harnessOrderOf`):
+ * - a facts group's list starts from its record's `ships` and only loses
+ *   ships: each change up to the tick that takes a ship to `STATUS_DEAD` or
+ *   `STATUS_DOCKED` swap-removes it, the list's last member taking its index
+ *   (`OOShipGroup.m:285`; `ai-host.ts:2462-2470`). Its members are the
+ *   record's `ships` the view sees.
+ * - an escort list belongs to every ship with an `escorts` fact, facts group
+ *   or not (the harness builds an escort group for any founder and makes it
+ *   the founder's group only when the founder has none,
+ *   `ai-host.ts:1941-1968`). It starts as the founder followed by its
+ *   `escorts`, is reset to the founder followed by the new escorts at each
+ *   `escorts` change of the founder, and loses its gone ships by the same
+ *   swap; within one change the reset comes before the status, as
+ *   `applyChange` applies them (`ai-host.ts:2456-2470`). `escortsOf(id)` is
+ *   that list without the founder, while the view sees `id`; a founder with
+ *   no facts group reads it as its group, whose members are the ships
+ *   `groupIdOf` places there.
+ * A jumped ship stays listed (it is not gone; the harness keeps it).
  *
  * Plan 23-14 (D-15): `holdComposition` is the ship's `cargoList` fact (the
  * oracle takes the hold as a scenario fact) and `marketCommodity` the main
@@ -293,6 +346,44 @@ export function fakeView(
   };
   const groupIdOf = (id: EntityId, f: ShipFacts): EntityId =>
     f.group ?? (foundsEscortGroup(id) ? id : motherOf(id));
+
+  /**
+   * A member list in the recording harness's order at the view's tick
+   * (Oolite's `OOShipGroup` array; see the doc above): the changes
+   * `shipFactsAt` applies (`change.tick <= tick`), in fixture order, each
+   * with its `escorts` reset of an escort list first and its gone status
+   * second (`ai-host.ts:2456-2470`). An escort list that never had escorts
+   * reads empty, as the harness builds no escort group for it.
+   */
+  const harnessOrderOf = (list: MemberList): readonly EntityId[] => {
+    let members: readonly EntityId[] | undefined;
+    if (list.kind === "facts-group") {
+      members = [...list.ships];
+    } else {
+      const escorts =
+        facts.ships.find((s) => s.id === list.founder)?.escorts ?? [];
+      members = escorts.length > 0 ? [list.founder, ...escorts] : undefined;
+    }
+    for (const change of fixture.changes) {
+      if (change.tick > tick) continue;
+      if (
+        list.kind === "escort-list" &&
+        change.ship === list.founder &&
+        change.escorts !== undefined &&
+        (members !== undefined || change.escorts.length > 0)
+      ) {
+        members = [list.founder, ...change.escorts];
+      }
+      if (
+        members !== undefined &&
+        change.status !== undefined &&
+        GONE_STATUSES.includes(change.status)
+      ) {
+        members = swapRemoved(members, change.ship);
+      }
+    }
+    return members ?? [];
+  };
 
   const shipView = (id: EntityId): ShipView | undefined => {
     const f = ship(id);
@@ -510,21 +601,40 @@ export function fakeView(
     return ship(leader) === undefined ? NO_ENTITY : leader;
   };
 
-  /** A facts group's ships, or an escort group's founder and escorts, ascending. */
+  /**
+   * A group's members the view sees, in the harness's order (Oolite's
+   * `OOShipGroup` array): a facts group's list of its record's `ships`, or
+   * for a founder with no facts group its escort list, keeping the ships
+   * `groupIdOf` places in its group.
+   */
   const groupMemberIdsOf = (groupId: EntityId): EntityId[] => {
     const record = facts.groups.find((g) => g.id === groupId);
-    if (record !== undefined) return known(record.ships);
-    if (groupId === NO_ENTITY) return [];
+    if (record !== undefined) {
+      return known(
+        harnessOrderOf({ kind: "facts-group", ships: record.ships }),
+      );
+    }
+    if (groupId === NO_ENTITY || !foundsEscortGroup(groupId)) return [];
     return known(
-      facts.ships
-        .map((s) => s.id)
-        .filter((id) => {
-          const f = shipFactsAt(fixture, id, tick);
-          return f !== undefined && groupIdOf(id, f) === groupId;
-        })
-        .sort((a, b) => a - b),
+      harnessOrderOf({ kind: "escort-list", founder: groupId }).filter((id) => {
+        const f = shipFactsAt(fixture, id, tick);
+        return f !== undefined && groupIdOf(id, f) === groupId;
+      }),
     );
   };
+
+  /**
+   * A ship's escorts the view sees, in the harness's order: its escort list
+   * without the founder; empty when the view does not see the ship.
+   */
+  const escortIdsOf = (id: EntityId): EntityId[] =>
+    ship(id) === undefined
+      ? []
+      : known(
+          harnessOrderOf({ kind: "escort-list", founder: id }).filter(
+            (member) => member !== id,
+          ),
+        );
 
   const view: WorldView = {
     tick,
@@ -633,7 +743,7 @@ export function fakeView(
     defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
     groupMembers: groupMemberIdsOf,
-    escortsOf: (id) => known(ship(id)?.escorts ?? []),
+    escortsOf: escortIdsOf,
     sharedParam: (target, key) => readSharedParam(components.get(target), key),
     playerRoleWeights: () => [...facts.player.roleWeights],
   };
