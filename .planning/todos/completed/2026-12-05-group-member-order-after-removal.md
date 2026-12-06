@@ -51,3 +51,11 @@ The first consumer fails by itself: 23.1-11's replay of `configurationAppointGro
 `pirate/fighter-leader-dies` (tick 273, ship 2) records leader #3 and Wegolite's ascending order
 gives #2. Until then, `conditions-supplies.replay.test.ts` compares the GroupSuppliesLow reads
 as a multiset and says why; when the order is fixed, return that comparison to exact order.
+
+## Resolution
+
+Resolved on 2026-12-06 by plans 23.1-23 and 23.1-24, following the owner's decision of 2026-12-05 to keep Oolite's order ("Как в Oolite").
+
+- **23.1-23 (world side), commits 47828734, ef945b93 and 7abb077f.** Groups keep Oolite's `OOShipGroup` order. A leaver is swap-removed at commit, in ascending id; a joiner is appended. The order is stored in `GroupRecord.memberOrder` only when it is not ascending, and it is hashed and snapshotted (FOUND-20 v5 field-set amendment, no version bump). Every write goes through `addGroupMember`, and the guard `tests/guards/group-membership.test.ts` enforces that.
+- **23.1-24 (replay side), commits b78fdabd and 19549d02.** The replay view lists groups and escorts in the harness's order. `conditions-supplies.replay.test.ts` and `conditions-pirate.replay.test.ts` compare group reads in exact order again.
+- **Residuals.** (a) to (h) are recorded in the PROJECT.md Key Decisions row. The three un-modelled effects of a recorded group move are in 23.1-24's SUMMARY and in the doc comment of `withRecordedGroups`.

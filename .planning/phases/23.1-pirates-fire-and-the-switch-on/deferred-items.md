@@ -4,7 +4,7 @@ Out-of-scope findings logged by the executors. Each names its owner or todo.
 
 ## From plan 23.1-07
 
-- **Group member order after a removal (major, needs a decision).** Oolite swap-removes a
+- **RESOLVED by plans 23.1-23 and 23.1-24 (2026-12-06; owner decision 2026-12-05, Oolite order).** ~~Group member order after a removal (major, needs a decision).~~ Oolite swap-removes a
   group member (`OOShipGroup.m:268-290`); `WorldView.groupMembers` keeps ascending ids, so after
   a death `group.ships[0]` and the first-match walks differ.
   `pirate/fighter-leader-dies` tick 273 appoints #3 in Oolite, where Wegolite's order gives #2.
