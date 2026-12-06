@@ -118,6 +118,12 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   (`status-hyperspace-system-multi`); no in-flight or red-alert background (`status_in_flight`, `status_red_alert`).
   Already recorded and unchanged: "(damaged)" (E-165), the damaged-group order (E-169), the F5 footer hints and the
   station tab strip.
+- **D-07b: One F5 component for both places** (owner, 2026-12-06). The F5 markup and its renderer (today the
+  `[data-station-panel="status"]` block in `index.html` and `renderStatus` in `src/ui/station.ts`) become one shared
+  component, built from `buildStatusModel` and mounted both in the docked station UI and in the in-flight overlay. No
+  copy of the markup or the renderer: a later change to F5 is made once and shows docked and in flight. Only the data
+  differ (the live Condition, the pods merged into the manifest); station-only chrome (the tab strip, the station
+  footer) stays outside the component. A test pins that both mounts render the same model the same way.
 
 ### Folded Todos
 - `2026-11-20-divergence-d08-pods-plates-block-jump.md` (must): named by the roadmap; decided in D-06.
