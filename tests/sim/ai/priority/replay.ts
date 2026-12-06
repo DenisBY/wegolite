@@ -191,6 +191,15 @@ export function swapRemoved(
   return rest;
 }
 
+/** A recorded `{ ref: "group:N" }` as N; NO_ENTITY for anything else (`null`, a group left). */
+export function groupRefId(value: AiValue | undefined): EntityId {
+  if (typeof value !== "object" || value === null || !("ref" in value)) {
+    return NO_ENTITY;
+  }
+  const match = /^group:(\d+)$/.exec(value.ref);
+  return match === null ? NO_ENTITY : Number(match[1]);
+}
+
 /** Parse a fixture under `tests/oracles/ai/fixtures/`, e.g. `core/first-wake`. */
 export function loadAiFixture(id: string): AiFixture {
   const path = join(process.cwd(), "tests/oracles/ai/fixtures", `${id}.json`);
@@ -2145,6 +2154,11 @@ function recordedSetsOf(
 ): string[] {
   return entries.flatMap((e) => {
     if (e.type !== "set" || e.ship !== ship || e.on !== undefined) return [];
+    // Plan 23.1-14: `this.ship.group = target.group` (`:3382`), the
+    // control's `joinGroup`.
+    if (e.member === "group") {
+      return [`joinGroup ${String(groupRefId(e.value))}`];
+    }
     const member = SET_MEMBER_NAMES[e.member];
     if (member === undefined) return [];
     const value =
@@ -2270,6 +2284,9 @@ export function replayTimeline(
 
   // The world's side of the run.
   const targets = new Map<number, number>();
+  // Plan 23.1-14: the groups the replayed ships joined (`joinGroup`), as
+  // `setGroup:` leaves them (`ShipEntity.m:5975-5989`).
+  const joins = new Map<number, number>();
   // The D-02 stand-in's wormholes (plan 23-19): a ship whose `exitSystem`
   // answers true leaves a wormhole named by its own id where it stood, which
   // its followers hold (plan 23-33). Oolite's `{ ref: "wormhole:N" }` is the
@@ -2361,7 +2378,23 @@ export function replayTimeline(
         const ship = base.ship(id);
         return ship === undefined
           ? undefined
-          : { ...ship, targetId: targetOf(id, tick) };
+          : {
+              ...ship,
+              targetId: targetOf(id, tick),
+              groupId: joins.get(id) ?? ship.groupId,
+            };
+      },
+      groupMembers: (group) => {
+        let members = base.groupMembers(group);
+        for (const [id, to] of joins) {
+          const from = base.ship(id)?.groupId ?? NO_ENTITY;
+          if (to === group && !members.includes(id)) {
+            members = [...members, id];
+          } else if (from === group && to !== group) {
+            members = swapRemoved(members, id);
+          }
+        }
+        return [...members];
       },
       hasHostileTarget: (id) =>
         targetOf(id, tick) === NO_ENTITY ? false : base.hasHostileTarget(id),
@@ -2554,6 +2587,13 @@ export function replayTimeline(
       },
       appointGroupLeader: (id) => {
         if (id === s.id) log.calls.push("appointGroupLeader");
+      },
+      joinGroup: (id, groupId) => {
+        // Plan 23.1-14: the oracle records the join as the ship's `group`
+        // set (`:3382`); the ship's later thinks see it in the group.
+        if (id !== s.id) return;
+        log.sets.push(`joinGroup ${String(groupId)}`);
+        joins.set(s.id, groupId);
       },
       requestHelpFromGroup: (id) => {
         if (id !== s.id) return;

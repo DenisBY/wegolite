@@ -44,6 +44,7 @@ import {
   isValidInWorld,
 } from "../../../src/sim/world/control-impl.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { groupOrderOf } from "../../../src/sim/world/group-members.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -93,6 +94,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   standDownEscorts: true,
   noteDistraction: true,
   appointGroupLeader: true,
+  joinGroup: true,
   requestHelpFromGroup: true,
   broadcastDistressMessage: true,
   offerToEscort: true,
@@ -1438,6 +1440,128 @@ describe("appointGroupLeader (D-16; oolite-priorityai.js:4747-4760)", () => {
     asSecond.appointGroupLeader(PLAYER_ID, groupId, third.id);
 
     expect(world.groups).toEqual(before);
+  });
+});
+
+describe("joinGroup (D-22 amendment, plan 23.1-14; oolite-priorityai.js:3377-3386)", () => {
+  /**
+   * A pirate pack: the leader and a member in group `pack`; a fighter in its
+   * old group `old` [mate, fighter, other], owned by `mate`, targeting the
+   * leader; a second fighter with no group, targeting the leader too.
+   */
+  function scene() {
+    const world = createWorld(1);
+    const pack = world.store.nextId;
+    const leader = priorityShip(world, { groupId: pack });
+    const member = priorityShip(world, { groupId: pack });
+    const old = world.store.nextId;
+    const mate = priorityShip(world, { groupId: old });
+    const fighter = priorityShip(world, { groupId: old, ownerId: mate.id });
+    const other = priorityShip(world, { groupId: old });
+    const loner = priorityShip(world);
+    world.groups = [
+      { id: pack, leader: leader.id },
+      { id: old, leader: mate.id },
+    ];
+    fighter.nav.targetId = leader.id;
+    loner.nav.targetId = leader.id;
+    return { world, pack, old, leader, member, mate, fighter, other, loner };
+  }
+
+  /** The record of `id`. */
+  function recordOf(world: World, id: number) {
+    const record = world.groups.find((group) => group.id === id);
+    if (record === undefined) throw new Error(`no group ${String(id)}`);
+    return record;
+  }
+
+  it("moves the actor into its target's group, last in Oolite's order, out of its old group with no owner", () => {
+    const { world, pack, old, leader, member, mate, fighter, other } = scene();
+
+    createShipControl(world, fighter.id, 0).joinGroup(fighter.id, pack);
+
+    expect(fighter.groupId).toBe(pack);
+    expect(groupOrderOf(world, recordOf(world, pack))).toEqual([
+      leader.id,
+      member.id,
+      fighter.id,
+    ]);
+    // `removeShip:` moves the last member into the gap (`OOShipGroup.m:285`).
+    expect(groupOrderOf(world, recordOf(world, old))).toEqual([
+      mate.id,
+      other.id,
+    ]);
+    expect(fighter.ownerId).toBe(NO_ENTITY);
+  });
+
+  it("keeps the owner of a ship that had no group (no removeShip: runs)", () => {
+    const { world, pack, loner } = scene();
+    loner.ownerId = loner.id;
+
+    createShipControl(world, loner.id, 0).joinGroup(loner.id, pack);
+
+    expect(loner.groupId).toBe(pack);
+    expect(loner.ownerId).toBe(loner.id);
+  });
+
+  it("refuses a group that is not its live target's, a dead or absent target, a group with no record, and an id that is not the actor", () => {
+    const { world, pack, old, leader, member, fighter, loner } = scene();
+    const unrecorded = priorityShip(world, { groupId: 9999 });
+    const before = structuredClone({
+      groups: world.groups,
+      ships: world.store.live.map((e) => [e.id, e.groupId, e.ownerId]),
+    });
+    const asFighter = createShipControl(world, fighter.id, 0);
+    const asLoner = createShipControl(world, loner.id, 0);
+
+    // Not the target's group, or malformed.
+    for (const id of [old, member.id, NO_ENTITY, 9999, -1, 1.5, Number.NaN]) {
+      asFighter.joinGroup(fighter.id, id);
+    }
+    // A recorded group that is not the target's.
+    asLoner.joinGroup(loner.id, old);
+    // An id that is not the live actor.
+    asFighter.joinGroup(loner.id, pack);
+    asFighter.joinGroup(PLAYER_ID, pack);
+    // A target with a group id that no record has.
+    loner.nav.targetId = unrecorded.id;
+    asLoner.joinGroup(loner.id, 9999);
+    // No target, the player, a static, an absent id.
+    for (const target of [NO_ENTITY, PLAYER_ID, MAIN_STATION_ID, 9999]) {
+      loner.nav.targetId = target;
+      asLoner.joinGroup(loner.id, pack);
+    }
+    // A dead target (its group still lists it until the commit).
+    loner.nav.targetId = leader.id;
+    killEntity(world, leader.id);
+    asLoner.joinGroup(loner.id, pack);
+
+    expect({
+      groups: world.groups,
+      ships: world.store.live.map((e) => [e.id, e.groupId, e.ownerId]),
+    }).toEqual(before);
+  });
+
+  it("makes two fighters that join one group in one tick both members, in drain order", () => {
+    // Concurrency edge of AI-04: both thinks of the tick join the pack; the
+    // later call comes last, whatever the ids.
+    for (const order of ["fighter first", "loner first"] as const) {
+      const { world, pack, leader, member, fighter, loner } = scene();
+      const first = order === "fighter first" ? fighter : loner;
+      const second = order === "fighter first" ? loner : fighter;
+
+      createShipControl(world, first.id, 5).joinGroup(first.id, pack);
+      createShipControl(world, second.id, 5).joinGroup(second.id, pack);
+
+      expect(fighter.groupId).toBe(pack);
+      expect(loner.groupId).toBe(pack);
+      expect(groupOrderOf(world, recordOf(world, pack))).toEqual([
+        leader.id,
+        member.id,
+        first.id,
+        second.id,
+      ]);
+    }
   });
 });
 
