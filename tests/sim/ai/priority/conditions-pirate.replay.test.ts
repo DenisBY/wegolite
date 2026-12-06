@@ -70,7 +70,7 @@ import type {
   OoliteState,
   OoliteValue,
 } from "./eval-replay.js";
-import { loadAiFixture, refId } from "./replay.js";
+import { fakeView, loadAiFixture, refId, swapRemoved } from "./replay.js";
 
 /** A condition under test, as the replay runs it. */
 export type Condition = (ctx: AiContext) => boolean;
@@ -221,28 +221,54 @@ function recordedGroups(
 }
 
 /**
- * `view` with the recorded group moves applied: a moved ship reads its new
- * group, and is appended to that group's ships (`OOShipGroup addShip:`) and
- * dropped from any other.
+ * `view` with the recorded group moves applied as `setGroup:` applies them
+ * (`ShipEntity.m:5975-5989`), in the trace's order: a moved ship reads its
+ * new group; it is swap-removed from the group it left, the one `view`
+ * gives it, the list's last member taking its index (`removeShip:`,
+ * `OOShipGroup.m:285`), and appended to its new group (`addShip:`). A ship
+ * that left a group reads no owner, as `removeShip:` resets it
+ * (`OOShipGroup.m:289-290`); a ship with no group keeps its owner, as
+ * `[_group removeShip:self]` on a nil group does nothing (`ShipEntity.m:5981`).
+ *
+ * Residuals, met by no fixture (no recorded move takes a ship out of an
+ * escort group, a group it leads, or its own escort group): the old mother's
+ * `escortsOf` is not adjusted, which `removeShip:` would change; the old
+ * group's leader is not cleared, which `setGroup:` does
+ * (`ShipEntity.m:5979-5980`); and a founder whose group is its own escort
+ * group is still removed from it, where `setGroup:` keeps it there
+ * (`ShipEntity.m:5978`).
  */
 function withRecordedGroups(
   view: WorldView,
   groups: ReadonlyMap<EntityId, EntityId>,
 ): WorldView {
   if (groups.size === 0) return view;
+  /** The group `id` leaves for `to`, or NO_ENTITY when it leaves none. */
+  const leftBy = (id: EntityId, to: EntityId): EntityId => {
+    const from = view.ship(id)?.groupId ?? NO_ENTITY;
+    return from === to ? NO_ENTITY : from;
+  };
   return {
     ...view,
     ship: (id) => {
       const ship = view.ship(id);
       const group = groups.get(id);
-      return ship === undefined || group === undefined
-        ? ship
-        : { ...ship, groupId: group };
+      if (ship === undefined || group === undefined) return ship;
+      const ownerId =
+        leftBy(id, group) === NO_ENTITY ? ship.ownerId : NO_ENTITY;
+      return { ...ship, groupId: group, ownerId };
     },
-    groupMembers: (group) => [
-      ...view.groupMembers(group).filter((id) => !groups.has(id)),
-      ...[...groups].filter(([, g]) => g === group).map(([id]) => id),
-    ],
+    groupMembers: (group) => {
+      let members = view.groupMembers(group);
+      for (const [id, to] of groups) {
+        if (to === group) {
+          if (!members.includes(id)) members = [...members, id];
+        } else if (leftBy(id, to) === group) {
+          members = swapRemoved(members, id);
+        }
+      }
+      return [...members];
+    },
   };
 }
 
@@ -343,26 +369,18 @@ export function differences(
   expect("result", run.result, recordedResult(entry));
   expect("draws", run.draws, entry.draws);
   expect("threat reads", run.threatReads, recordedThreatReads(entry));
-  // The group reads are compared as multisets, as in the supplies replay
-  // (plan 23.1-07): a pure read's order is not observable (every group loop
-  // here sums or takes a maximum), and after a member's death Oolite's
-  // `group.ships` holds the swap-removed order (`OOShipGroup.m:268-290`)
-  // where the view lists ascending ids (pirate/fighter-leader-dies tick 273
-  // reads 3, 2 in Oolite and 2, 3 here; todo
-  // 2026-12-05-group-member-order-after-removal.md: return to the exact order
-  // when the view keeps Oolite's). The exact order where no ship left is
-  // pinned below ("the order of the group reads").
+  // The group reads in exact order: the view lists a group as Oolite's
+  // `group.ships` array, swap-removed after a member's death
+  // (`OOShipGroup.m:268-290`; plan 23.1-24).
   expect(
     "cargo scoop reads",
-    [...scoops].sort((a, b) => a - b),
-    recordedCallShips(entry, "hasEquipmentProviding", "EQ_CARGO_SCOOPS").sort(
-      (a, b) => a - b,
-    ),
+    scoops,
+    recordedCallShips(entry, "hasEquipmentProviding", "EQ_CARGO_SCOOPS"),
   );
   expect(
     "damageAssessment reads",
-    [...damage].sort((a, b) => a - b),
-    recordedCallShips(entry, "damageAssessment").sort((a, b) => a - b),
+    damage,
+    recordedCallShips(entry, "damageAssessment"),
   );
   expect(
     "defense targets removed",
@@ -711,6 +729,48 @@ describe("the order of the group reads where no ship left", () => {
       ),
     );
     expect(reads).toHaveLength(6);
+  });
+});
+
+describe("withRecordedGroups, a recorded group move (setGroup:, ShipEntity.m:5975-5989)", () => {
+  // Today the override never runs in a replay: the one fixture with a
+  // recorded move, pirate/fighter-join-target-group, moves a groupless ship
+  // and no replay opens it (R14-M2). These cases apply a move, in the map
+  // shape `recordedGroups` returns for a trace `set` of `group`, to real
+  // fixtures. Group 42 is a group id no group of either fixture has.
+  const MOVED_TO = 42;
+
+  // pirate/fighter-leader-dies at tick 100, before the leader's death:
+  // ship #1 moves out of the three-ship facts group 9 ([1, 2, 3]) into
+  // group 42, so its slot takes the last member (OOShipGroup.m:285).
+  it("should swap the moved ship out of its facts group and append it to the new one", () => {
+    // Arrange
+    const fake = fakeView(loadAiFixture("pirate/fighter-leader-dies"), 100);
+
+    // Act
+    const view = withRecordedGroups(fake, new Map([[1, MOVED_TO]]));
+
+    // Assert
+    expect(view.groupMembers(9)).toEqual([3, 2]);
+    expect(view.groupMembers(MOVED_TO)).toEqual([1]);
+    expect(view.ship(1)?.groupId).toBe(MOVED_TO);
+  });
+
+  // escort/mother-attacked at tick 0: escort #2 of mother #1 (escort group
+  // [1, 2, 3]) moves into group 42, so removeShip: resets its owner
+  // (OOShipGroup.m:289-290).
+  it("should clear the owner of an escort that leaves its mother's group", () => {
+    // Arrange
+    const fake = fakeView(loadAiFixture("escort/mother-attacked"), 0);
+
+    // Act
+    const view = withRecordedGroups(fake, new Map([[2, MOVED_TO]]));
+
+    // Assert
+    expect(fake.ship(2)?.ownerId).toBe(1);
+    expect(view.ship(2)?.ownerId).toBe(NO_ENTITY);
+    expect(view.ship(2)?.groupId).toBe(MOVED_TO);
+    expect(view.groupMembers(1)).toEqual([1, 3]);
   });
 });
 

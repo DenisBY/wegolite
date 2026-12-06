@@ -120,18 +120,10 @@ function differences(
   };
   expect("result", run.result, entry.result);
   expect("draws", run.draws, entry.draws);
-  // The reads are compared as a multiset: a pure read's order is not
-  // observable, and after a member's death Oolite's `group.ships` holds the
-  // swap-removed order (`OOShipGroup.m:268-290`) where the view lists
-  // ascending ids (pirate/fighter-leader-dies tick 273 reads 2, 3 in Oolite
-  // and 3, 2 here; todo 2026-12-05-group-member-order-after-removal.md: return
-  // to the exact order when the view keeps Oolite's). The
-  // freighter-supplies-low test below pins the order where no ship left.
-  expect(
-    "damageAssessment reads",
-    [...reads].sort((a, b) => a - b),
-    recordedDamageReads(at).sort((a, b) => a - b),
-  );
+  // The reads in exact order: the view lists a group as Oolite's
+  // `group.ships` array, swap-removed after a member's death
+  // (`OOShipGroup.m:268-290`; plan 23.1-24).
+  expect("damageAssessment reads", reads, recordedDamageReads(at));
   expect(
     "control calls",
     replayedControlCalls(run.calls),
