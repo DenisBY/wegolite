@@ -697,7 +697,7 @@ Plans:
 **Pitfalls to address**: M6 (scooping is a two-stage tractor process in the collision chain), m6 (one equipment key for cargo and fuel scooping), C12 (pods that never expire)
 **Decisions to settle**: the pod lifetime rule, for alloy plates as well as pods (unless Phase 23 settled it); that pods and plates block a witchspace jump as in Oolite (D-08); scooping with a damaged scoop; what the manifest shows for held pods in flight; the jettison key; a draw-call re-measure with pods on the scanner and in view
 **Todos**: `2026-11-20-divergence-d08-pods-plates-block-jump.md` (the D-08 decision above); `2026-11-21-retire-legacy-equipment-alias-read-tolerance.md` (folded in by the owner 2026-11-28: the v6 plan rewrites the save validators in `src/persistence/save.ts` and `autosave.ts`, so the dead alias tolerance goes in the same change). Scooped contraband stays legal until it lands; LAW-07 lands in Phase 25
-**Plans:** 15 plans in 10 waves
+**Plans:** 17 plans in 12 waves
 
 Plans:
 
@@ -707,7 +707,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 24-03-PLAN.md — Pods, plates and wrecks block a witchspace jump as in Oolite (D-06, D-06a); D-08 todo closed
-- [ ] 24-04-PLAN.md — The hold becomes an ordered pod list at launch and merges back at docking (D-01)
+- [ ] 24-04-PLAN.md — The hold becomes an ordered pod list at launch, survives a jump and merges back at docking (D-01)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 24-05-PLAN.md — Fuel Scoops sold at F3, single, damageable and repairable; the cargo-scoop predicate
@@ -717,24 +717,30 @@ Plans:
 - [ ] 24-07-PLAN.md — Player scooping: canScoop, the tractor stage and scoopUp at hold index 0, with Oolite's messages
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 24-08-PLAN.md — Sim jettison and rotate, the cargo-dumped broadcast and the player fleeing branch
+- [ ] 24-08-PLAN.md — Sim jettison of the index-0 pod with 0.5 s spacing, the dump time and the player's CARGO fleeing branch; fleeing tripwire retired
 - [ ] 24-09-PLAN.md — F5 in flight through the shared component, held pods merged into the manifest
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 24-10-PLAN.md — Shift+D and Shift+R controls, the D-04 confirmation guard and the cargo messages
-- [ ] 24-11-PLAN.md — NPC dump schedule and compiled aft eject positions
+- [ ] 24-10-PLAN.md — Dump broadcast to scanned ships, torus and cap refusals, eject reaction, rotate
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 24-12-PLAN.md — Pirate pay-off dumps for real; a met demand makes the pirate break off, for traders and the player
+- [ ] 24-11-PLAN.md — Shift+D and Shift+R controls, the D-04 confirmation guard and the cargo messages
+- [ ] 24-12-PLAN.md — NPC dump schedule and compiled aft eject positions
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 24-13-PLAN.md — NPC collect and tractored behaviours, the has_scoop roll, salvage on the pod commodity; salvage tripwire retired
+- [ ] 24-13-PLAN.md — Pirate pay-off dumps for real; a met demand makes the pirate break off, for traders and the player
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 24-14-PLAN.md — Pods and plates on the scanner; draw-call re-measure with pods in view
+- [ ] 24-14-PLAN.md — NPC scoop and tractor, the collect behaviour, salvage on the pod commodity; salvage tripwire retired
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 24-15-PLAN.md — Phase gate: loot-loop journey, soak rule and pod lifetime, verify-full, 20-seed run, cadence
+- [ ] 24-15-PLAN.md — NPC has_scoop roll per entity, the dibs rule, the kill-and-collect cadence scenario
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 24-16-PLAN.md — Pods and plates on the scanner; draw-call re-measure with pods in view
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 24-17-PLAN.md — Phase gate: spawnTestPods hook and two loot journeys, soak rule and pod lifetime, verify-full, 20-seed run
 **UI hint**: yes
 
 ### Phase 25: Police, Legal Status, Bounty and Rating

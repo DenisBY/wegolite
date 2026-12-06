@@ -607,15 +607,22 @@ export function dumpFront(e: Entity, initial: readonly HoldPod[]): HoldPod | und
 | A9 | The player's drift velocity field exists in `FlightState` for the eject reaction | Pattern 4 | Needs a field; medium |
 | A10 | Shipdata positions are converted to Wegolite's -Z frame by negating z (as for weapon positions) | Patterns 3, 4 | Eject/scoop points mirrored; caught by geometry fixtures |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Wrecks and jump blockage (owner, fidelity).** Oolite's loop is class-free, so wreckage also blocks. D-06 names pods and plates. Recommendation: port wrecks too (fidelity default) with the same mass list; ask the owner in plain terms.
+   RESOLVED: the owner decided D-06a (wrecks block a jump too, as Oolite); implemented in plan 24-03.
 2. **D-03 wording (owner, confirm).** "Shift-variant mechanism" cannot bind D; recommend shift-required actions with their own rebindable bindings. Behaviour is what the owner asked for.
+   RESOLVED: the owner decided D-03a (their own Shift-required actions, not SHIFT_VARIANT_ACTIONS); implemented in plan 24-11.
 3. **Player hold home (model consensus if disputed).** `PlayerCombatState` vs a new `PlayerHoldState` with its own serialized line. Recommendation: inside `PlayerCombatState` (already pristine-omit, already reset at dock/launch, already hashed).
+   RESOLVED: inside `PlayerCombatState` as the recommendation says, recorded as assumption A-01 in plan 24-01.
 4. **NPC dump eject position (consensus).** Compile `aft_eject_position` for NPC kinds (content schema + assets regen) vs Oolite's default. Recommendation: compile it (faithful).
+   RESOLVED: compiled, as recommended; plan 24-12.
 5. **Dump at entity cap (consensus).** Refuse and keep the pod (recommended) vs dump into the void.
+   RESOLVED: refused and the pod kept, with a FIDELITY row; plan 24-10 (the refusals half of the split jettison work; the dump itself is plan 24-08).
 6. **D-05 texts under the newcomer rule (planner).** "Cargo ejection system offline (speed too high)." and "Cargo hold full." read fine; `describeCommodity` output "1 ton Food" style may deserve review.
+   RESOLVED: the planner checked every D-05 text against the newcomer rule and kept Oolite's texts unchanged, so no FIDELITY row: the scoop texts in plan 24-07, the jettison texts in plan 24-11.
 7. **HUD scoop status indicator.** Not drawn today; leave with the HUD-differences todo or add a row.
+   RESOLVED: excluded from this phase, stated as a prohibition in plans 24-07 and 24-16; it stays with the HUD-differences todo `2026-11-17-ui-flight-hud-differences-from-oolite.md`.
 
 ## Environment Availability
 
