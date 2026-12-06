@@ -75,6 +75,10 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   broadcasts `CARGO_DUMPED` and `cargoDumpedNearby` to the scanned ships, which is what the pirate's demand count reads
   (`responseComponent_standard_cargoDumpedNearby`, `oolite-priorityai.js:4998-5009`; `conditionCargoDemandsMet`,
   `:2028`), and sets `cargo_dump_time`, which the player's CARGO fleeing branch reads (D-09).
+- **D-03a: Shift+D and Shift+R are their own actions** (research finding; the keys the player sees are unchanged).
+  The `SHIFT_VARIANT_ACTIONS` route named in D-03 cannot bind D and cannot be rebound, and a held Shift chord is not
+  tracked as held (`src/input/keyboard.ts:247`). Jettison and rotate become Shift-required actions with their own
+  rebindable bindings, and holding Shift+D repeats per the 0.5 s spacing.
 - **D-04: A jettison confirmation, a recorded divergence from Oolite.** The owner chose to guard against an
   accidental dump (Oolite has none). The first Shift+D shows a HUD message, "Press Shift+D again to jettison
   [commodity]." (naming the key as currently bound), and dumps nothing. A second press within 3 s jettisons. Once
@@ -97,6 +101,9 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   `checkEntityForMassLock:` never mass-locks on `CLASS_CARGO` (`PlayerEntity.m:3046-3051`), so the "never mass-lock"
   half of FIDELITY E-22 stays faithful. The E-22 divergence row (the blockage half) closes, and the todo
   `2026-11-20-divergence-d08-pods-plates-block-jump.md` moves to completed.
+- **D-06a: Wrecks block a jump too** (owner, 2026-12-06, after research). Oolite's blockage loop ignores the class, so
+  a wreck within its mass radius (about 16-25 m) also aborts the jump. Pods, plates and wrecks all follow the one rule;
+  the whole blockage half of E-22 closes.
 
 ### What the player sees of the hold
 - **D-07: The F5 status and manifest screen opens in flight, as in Oolite.** The same two-page F5 the docked screens
@@ -118,7 +125,9 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   (`status-hyperspace-system-multi`); no in-flight or red-alert background (`status_in_flight`, `status_red_alert`).
   Already recorded and unchanged: "(damaged)" (E-165), the damaged-group order (E-169), the F5 footer hints and the
   station tab strip.
-- **D-07b: One F5 component for both places** (owner, 2026-12-06). The F5 markup and its renderer (today the
+- **D-07b: One F5 component for both places** (owner, 2026-12-06; confirmed after research). First a plan moves the docked F5
+  into the shared component with no visible change (the existing station specs are the safety net), then the flight
+  overlay mounts it. The F5 markup and its renderer (today the
   `[data-station-panel="status"]` block in `index.html` and `renderStatus` in `src/ui/station.ts`) become one shared
   component, built from `buildStatusModel` and mounted both in the docked station UI and in the in-flight overlay. No
   copy of the markup or the renderer: a later change to F5 is made once and shows docked and in flight. Only the data
@@ -141,6 +150,11 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   `tests/guards/player-flee-cargo-tripwire.test.ts` fires on the jettison command.
 - The NPC hold tripwire `tests/guards/npc-cargo-after-spawn-tripwire.test.ts` (Phase 23 D-15, no todo file) fires on
   the first NPC dump or scoop: "Phase 24 unifies the hold and the release". See D-08 below.
+
+### Research findings to fix in this phase (Oolite fidelity, no owner choice needed)
+- NPC `has_scoop` probabilities (for example 0.95) are read as `=== 1` (`src/sim/npc/stats.ts:278`), so many traders
+  never get a scoop. Roll the chance as Oolite does at spawn (research: the unused "scoop" fork).
+- `MAX_POD_AMOUNT` (255) would clip a jettisoned 1,000 kg or 1,000,000 g pod; widen it before the first jettison.
 
 ### Claude's Discretion
 Technical questions go to research, then to the standing model consensus where they are disputed (feedback
