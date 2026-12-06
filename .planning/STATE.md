@@ -6,10 +6,10 @@ current_phase: 24
 current_phase_name: Loot, Scooping and Jettison
 status: planning
 stopped_at: Phase 23.1 complete, ready to plan Phase 24
-last_updated: "2026-12-06T10:22:19.521Z"
+last_updated: "2026-12-06T12:52:32.039Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 23.1 complete, transitioned to Phase 24
-state_head: 35d4259e280f4ed26c785c60dc92537fbd8712b8
+state_head: b158bf87db5ddc47e7e91816cc8fb5832553daeb
 progress:
   total_phases: 10
   completed_phases: 6
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 Phase: 24 — Loot, Scooping and Jettison
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-06 — Phase 23.1 complete, transitioned to Phase 24
+Last activity: 2026-12-06 - Completed quick task 261206-ft3: landing NPCs stopped nose at the planet now land (FIDELITY E-273)
 
 
 ## Performance Metrics
@@ -760,6 +760,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 77 | Extend Phase 22.3 scope: ambient per Oolite, planet/atmosphere sun colour, Oolite ACES candidate, dust colour, planning constraints | 2026-11-29 | 1ac9600d | — |
 | 78 | HUD speed bar green/yellow/red by speed as Oolite (drawSpeedBar) | 2026-12-01 | 8a43967c | — |
 | 261201-jk3 | Close Phase 22.3 UAT gaps: one-pixel dust (G-22.3-1) and capture-patch notes (G-22.3-2) | 2026-12-01 | 9f88159f | [261201-jk3-close-phase-22-3-uat-gaps-one-pixel-dust](./quick/261201-jk3-close-phase-22-3-uat-gaps-one-pixel-dust/) |
+| 261206-ft3 | Landing NPCs stopped nose at the planet turn and land (FIDELITY E-273 divergence); soak wake check exempts cancelled-wake landers (consensus 3:0) | 2026-12-06 | b158bf87 | [261206-ft3-fix-landing-nose-down-quirk](./quick/261206-ft3-fix-landing-nose-down-quirk/) |
 
 ### Roadmap Evolution
 
