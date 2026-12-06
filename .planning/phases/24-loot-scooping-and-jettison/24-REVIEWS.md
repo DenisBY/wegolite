@@ -113,3 +113,89 @@ The orchestrator checked the load-bearing claims against the source before triag
 - nemotron: "CLASS_CARGO never blocks the witch jump" (the jump loop is class-free; mass lock is what skips cargo),
   "kg/g safe missing" (`holdPods` and 24-04 implement it), "rotateCargo only moves the first pod" (24-10 ports the
   sorting pass; hand-checked on [food, food, gold, food, gems] → [gold, gems, food, food, food]).
+
+---
+
+# Round 2 — the replan diff (plans at f50456d7)
+
+Reviewers: fable, opus, deepseek, step-5-preview, nemotron (all answered). Raw reports:
+`.review-diagnostics/20261206-round2/out-*.md`. Verdicts: fable BLOCKING (1 HIGH), opus NON-BLOCKING (0 HIGH),
+deepseek BLOCKING (1 HIGH, rejected below), step BLOCKING (1 HIGH), nemotron BLOCKING (1 HIGH). The orchestrator
+checked the load-bearing claims ("verified").
+
+## Actionable findings
+
+### HIGH
+- **R2-1 Pod speed and commodity are not readable by the collect steering or the salvage predicate** — fable (HIGH),
+  opus, deepseek; verified (`SteerContext` holds only the view, `dispatch.ts:123`; `BodyView.speed` is `entity.speed`,
+  and `spawnCargoPiece` sets `speed: 0` with the motion in `velocity`). Oolite's `[target speed]` is the velocity
+  magnitude (`Entity.m:713-716`; `ShipEntity.m:3836-3856`; `oolite-priorityai.js:2374`). Fix: in 24-14 Task 2 add a
+  `BodyView` member for the velocity magnitude (with `view.ts`, `view-impl.ts`, `view.test.ts`), build fixtures with a
+  drifting pod, read it in the 24-15 salvage predicates; move the `CARGO_NOT_CARGO` (commodity) exit and its fixture to
+  24-15 Task 1, where the commodity reaches `BodyView`; 24-14 keeps the "gone" and "not CLASS_CARGO" exits; rewrite
+  A-11/A-12 as facts; add a fixture for flight speed at or below the target speed (`ShipEntity.m:3837`).
+- **R2-2 Do not post CARGO_DUMPED, CARGO_SCOOPED, HOLD_FULL** — step (HIGH), opus, fable; verified (legacy
+  `[shipAI message:]`, `ShipEntity.m:11346-11348`; not in the closed `AI_EVENT_NAMES`, pinned by
+  `priority-params.test.ts`; no priority-AI handler; precedent `target.ts:181-183` TARGET_LOST, `intercept.ts:14-15`,
+  `track.ts:99-106`). Fix: do not post them; say so in the `eject.ts` and `scoop.ts` headers; 24-10 truth names
+  `cargoDumpedNearby` only; 24-14 drops the HOLD_FULL post (keep "the hold is full after the capture"); reword A-09.
+
+### MEDIUM
+- **R2-3 F5 CSS re-scope cannot keep the docked computed styles** — opus (`#docked dl` index.html:269 and
+  `#docked .station-equipment` :404 beat class-only selectors). Fix 24-02: keep the generic docked rules from matching
+  inside `.status-panel` (`:not(...)` or `:where(#docked)`), name the rules, drop "raise it with a compound class".
+- **R2-4 probe-shape fixture has six economy blocks** — opus (`tests/fixtures/probe-shape.json` docked, paused,
+  chart, inFlight, testHookDocked, testHookManualDocked). Fix 24-04: `pods` in all six (gate EXPECT==6), add
+  `tests/e2e/probe-shape.spec.ts` to its remote browser gate; 24-18 `spawnTestPods` appears in two hook blocks.
+- **R2-5 Dibs helper** — opus, fable, deepseek; verified (only `noteLostTargetAndGoIdle`, `target.ts:185`, which
+  idles; Oolite's `noteLostTarget`, `ShipEntity.m:8774-8797`, does not). Fix 24-15: a world-level
+  `noteLostTarget(world, entity)` (clear the target, post `shipTargetLost` as `kill.ts:131-146` does, behaviour and
+  frustration unchanged); gate `noteLostTarget\(` and `noteLostTargetAndGoIdle` EXPECT==0 in `scoop.ts`; update the
+  `shipTargetLost` producer list in `tests/oracles/ai/fixtures/manifest.json` in the same commit (D-18 guard); a case
+  that the rival's behaviour is unchanged.
+- **R2-6 Release count vs contents** — fable; verified (`podContentsOf` returns `[]` with no goods/market,
+  `debris.ts:1264-1272`). Fix 24-06: count = `holdScooped.length + max(0, cargo - holdDumped)` (bounded) drives the
+  survival loop and `cargoSpace`; contents per index, anonymous when the content cannot draw them; case "content
+  without goods: same survival draws and pod count as before"; one signature for `currentHold`/`npcHoldDump` and a
+  commit/rollback contract for the cap refusal (deepseek, step).
+- **R2-7 Dropping `InternalDamageFacts.pods`** — fable; verified (`sim.ts:392-399` builds `playerHold.held` from
+  `hold.pods.length`). Fix 24-04: `playerHold.held = combat.hold.length`; add `src/sim/sim.ts` and the test files that
+  build the facts (`tests/helpers/ai-world.ts`, `view.test.ts`, `ledger.test.ts`, `internal-damage.property.test.ts`,
+  `internal-damage-cadence.test.ts`, `sim-driver.test.ts`, `tick-parity.test.ts`); case "after launching with 3 t of
+  Food a pirate sees used 3"; keep Task 1's commit consistent (pass `combat.hold` as the facts' pods, or merge).
+- **R2-8 The `stationStatus … flightStatus` gate breaks under Prettier** — deepseek, fable, step. Fix 24-09:
+  `rg -U -c 'stationStatus: contexts\([^)]*"flightStatus"'` or a binding test; gate the pause/chart/view-key contexts too.
+- **R2-9 Blockage early returns** — step; verified (`ship-field.ts:147,166` return before any loop when `masses` is
+  undefined/empty). Fix 24-03: both early returns consider debris; case `createShipField(world, undefined, debris)`.
+- **R2-10 Pinned lists and unlisted test files** — deepseek, step, opus: `tests/helpers/v5-fields.ts:78-82` (podAmount
+  255/256, verified; drives sanitize, snapshot-codec, spawn-refusal) in 24-01; `tests/content/ships-static-hulls.test.ts`
+  (24-03); `tests/sim/world/control.test.ts` (`keyof ShipControl`, 24-13); `response.test.ts` (24-07);
+  `chord-keys`, `station-actions`, `hud-model` tests (24-09); `view.test.ts` (24-16); `autosave.ts` and
+  `autosave.test.ts` in the SaveV5 rename (24-01).
+- **R2-11 The draw-call re-measure repeats HEAD's measurement** — step. Fix 24-17: measure with pods placed in view
+  (the `spawnTestPods` hook moves to 24-17 or earlier), correct the `anarchy.spec.ts` header and `24-RESEARCH.md:417`
+  to 80 (D14).
+- **R2-12 Stop-and-report branches** — nemotron. 24-17 Task 3 / 24-18 Task 3 express the tripwire stop as a verify
+  failure and `&&`-chain the gate runs. Fix: run and record each gate separately; the tripwire firing ends the plan
+  with a report, not a retry.
+
+### LOW
+- R2-13 Collect port reads `rangeToDestination` before the destination moves (3839-3842 before 3862-3864); moving pod
+  in the frustration fixture — opus.
+- R2-14 How to place the "rival in the pod's scan only" fixture (far side of the pod along the hauler–pod axis,
+  between R − |pod − hauler| and R; z-window) — opus.
+- R2-15 24-18 presses Shift+D with F5 open, where jettison is not bound (faithful): close F5 first — opus.
+- R2-16 `shipScoopedOther` must deliver the commodity after the pod is removed (deliver before removal as `kill.ts`
+  does, or carry it in the event) — fable.
+- R2-17 A refused scheduled NPC dump still consumes its slot (`OOJSShip.m:2185-2187`) — fable.
+- R2-18 Typecheck and lint in the last verify of 24-06 and 24-12 (and Task 2 of each) — fable.
+- R2-19 24-04 must_have still states the kg formula for g; 24-08 bounding-box push-out has no box (drop with reason or
+  pass `wegoliteShipBox`); 24-11 names the app-layer source of `holdEmpty`; FIDELITY ids from the highest at commit
+  time in 24-08/24-10/24-11; 24-10 gates on `eject.ts` marked "after 24-08" — deepseek, step, nemotron.
+- R2-20 24-07 at 150k: split Task 1 at the sim/app seam, or tell the executor to hand back at the task boundary — fable.
+
+## Rejected
+- deepseek "cargo eject speed is 20": the ternary gives 20 only for a crewed player jetto; the source comment says
+  "cargo is ejected at higher speed from any ship" (ShipEntity.m:10918-10920, verified). 100 stands.
+- nemotron: split seven plans (already dispositioned), the 24-14 no-caller gap and the large 24-15 commit (required by
+  the tripwire rule), 24-01 verify order (no defect).
