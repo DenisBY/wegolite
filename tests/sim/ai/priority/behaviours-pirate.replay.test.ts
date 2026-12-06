@@ -32,6 +32,7 @@ import { describe, expect, it } from "vitest";
 import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
 import * as pirate from "../../../../src/sim/ai/priority/behaviours-pirate.js";
 import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
+import type { PriorityList } from "../../../../src/sim/ai/priority/engine.js";
 import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
 import {
   cargoDemand,
@@ -40,10 +41,12 @@ import {
   setCommsPersonality,
   setCommsRole,
   setLastCommHeard,
+  setCargoDemand,
   setLastCommSent,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { CargoDemandField } from "../../../../src/sim/ai/priority/state.js";
+import { TEMPLATES } from "../../../../src/sim/ai/priority/templates.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import type { ShipControl } from "../../../../src/sim/world/control.js";
@@ -78,9 +81,22 @@ interface Row {
 }
 
 /** Every ported pirate behaviour with the eval count the fixtures hold. */
-const ROWS: readonly Row[] = [{ name: "behaviourJoinTargetGroup", atLeast: 1 }];
+const ROWS: readonly Row[] = [
+  { name: "behaviourFollowGroupLeader", atLeast: 5 },
+  { name: "behaviourJoinTargetGroup", atLeast: 1 },
+  { name: "behaviourLandOnPlanet", atLeast: 1 },
+  { name: "behaviourRobTarget", atLeast: 5 },
+];
 
 describe("every pirate behaviour over the pirate fixtures", () => {
+  it("should register the four ports and the CollectSalvage cut stub under their Oolite names", () => {
+    // Act / Assert
+    expect(Object.keys(pirate.PIRATE_BEHAVIOURS).sort()).toEqual(
+      [...ROWS.map((r) => r.name), "behaviourCollectSalvage"].sort(),
+    );
+    expect(Object.isFrozen(pirate.PIRATE_BEHAVIOURS)).toBe(true);
+  });
+
   it.each(ROWS.map((r) => [r.name, r.atLeast] as const))(
     "should reproduce every recorded eval of %s (at least %i)",
     (name, atLeast) => {
@@ -157,6 +173,308 @@ describe("behaviourJoinTargetGroup (:3377-3386)", () => {
   });
 });
 
+describe("behaviourRobTarget (:3594-3702)", () => {
+  it("should record the demand with a group leader that is another ship through writeShared, before the victim's", () => {
+    // Arrange: rob-odds-excellent tick 61, pirate #1 of group 9 robbing the
+    // trader #4, with #2 read as the group's leader. The demand is Oolite's
+    // ceil(20/20 x (1 + 0.5 + (8 - 3)/8) x (1 + 0.5)) = 4 (draws 3619:29 and
+    // 3624:21, odds excellent), under the 40 t two scooping ships hold and
+    // the 5 t each of the two that can scoop.
+    const fixture = fixtureNamed("pirate/rob-odds-excellent");
+    const at = evalAt(fixture, "behaviourRobTarget", 1, 61);
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        groupLeader: (group) => (group === 9 ? 2 : view.groupLeader(group)),
+      }),
+    };
+
+    // Act
+    const run = replay(fixture, at, pirate.behaviourRobTarget, options);
+
+    // Assert
+    expect(replayedIntership(run.entered, 1)).toEqual([
+      "2.cargodemanded=4",
+      "4.cargodemand=4",
+    ]);
+    expect(ownState(run.ai)["intership.cargodemanded"]).toBeNull();
+  });
+
+  it("should stop the scooping walk at the shrinking ship count, as Oolite's loop does (freighter-lead-mission)", () => {
+    // Arrange: the freighter #1 scoops, the fighter #2 does not, so the
+    // count falls to 2 and the fighter #3 is never asked.
+    const fixture = fixtureNamed("pirate/freighter-lead-mission");
+    const at = evalAt(fixture, "behaviourRobTarget", 1, 61);
+
+    // Act
+    const run = replay(fixture, at, pirate.behaviourRobTarget);
+
+    // Assert
+    expect(run.equipmentReads).toEqual([1, 2]);
+  });
+
+  it("should only attack and ask for help when a demand is already recorded", () => {
+    // Arrange: rob-odds-good, the lone pirate #1 holding a demand of 3.
+    const fixture = fixtureNamed("pirate/rob-odds-good");
+    const at = evalAt(fixture, "behaviourRobTarget", 1, 61);
+
+    // Act
+    const run = replay(fixture, at, pirate.behaviourRobTarget, {
+      arrange: (ai) => setCargoDemand(ai, "cargodemanded", 3),
+    });
+
+    // Assert
+    expect(run.draws).toEqual([]);
+    expect(controlLog(run.entered, 1)).toEqual([
+      "perform ATTACK_TARGET",
+      "requestHelpFromGroup",
+    ]);
+    expect(replayedIntership(run.entered, 1)).toEqual([]);
+    expect(ownState(run.ai)["oolite_lastPirateVictim"]).toBeNull();
+    expect(readSlot(run.ai.params, "hs")).toBe("standard");
+  });
+
+  it("should fail the replay when the demand draws are not the recorded ones (mutation)", () => {
+    // Arrange
+    const fixture = fixtureNamed("pirate/rob-odds-excellent");
+    const at = evalAt(fixture, "behaviourRobTarget", 1, 61);
+    const mutated: Behaviour = (ctx) =>
+      pirate.behaviourRobTarget({ ...ctx, random: () => 0 * ctx.random() });
+
+    // Act
+    const found = differences(fixture, at, mutated);
+
+    // Assert
+    expect(found.some((d) => d.includes("writes on other ships"))).toBe(true);
+  });
+});
+
+describe("behaviourFollowGroupLeader (:3341-3360)", () => {
+  // fighter-follow-leader tick 61: pirate #2 of group 9, led by #1.
+  const fixture = fixtureNamed("pirate/fighter-follow-leader");
+  const at = evalAt(fixture, "behaviourFollowGroupLeader", 2, 61);
+
+  it("should aim ten seconds ahead of a moving leader along its forward axis, in Oolite's frame", () => {
+    // Arrange: the leader at (200000, 0, 1000) in Oolite's frame, with no
+    // rotation and 100 m/s, so Oolite's vectorForward is +z there.
+    const options: ReplayOptions = {
+      wrapView: (view) => ({
+        ...view,
+        body: (id) => {
+          const body = view.body(id);
+          return body === undefined || id !== 1
+            ? body
+            : { ...body, speed: 100 };
+        },
+        ship: (id) => {
+          const ship = view.ship(id);
+          return ship === undefined || id !== 1
+            ? ship
+            : { ...ship, speed: 100 };
+        },
+      }),
+    };
+
+    // Act
+    const run = replay(
+      fixture,
+      at,
+      pirate.behaviourFollowGroupLeader,
+      options,
+    );
+
+    // Assert: 200000 + 0, 0 + 0, 1000 + 100 x 10; speed min(300, 150).
+    expect(replayedSets(run.entered, 2)).toEqual([
+      "setDestination [200000,0,2000]",
+      "setDesiredRange 1000",
+      "setDesiredSpeed 150",
+    ]);
+  });
+
+  it("should idle with the standard set when it has no group leader", () => {
+    // Arrange
+    const options: ReplayOptions = {
+      wrapView: (view) => ({ ...view, groupLeader: () => NO_ENTITY }),
+    };
+
+    // Act
+    const run = replay(
+      fixture,
+      at,
+      pirate.behaviourFollowGroupLeader,
+      options,
+    );
+
+    // Assert
+    expect(run.draws).toEqual([]);
+    expect(controlLog(run.entered, 2)).toEqual(["perform IDLE"]);
+    expect(readSlot(run.ai.params, "hs")).toBe("standard");
+  });
+});
+
+describe("behaviourLandOnPlanet (:3388-3395)", () => {
+  it("should slow to a quarter of its top speed, land, and drop its wake and its handlers (enough-loot-planet)", () => {
+    // Arrange
+    const fixture = fixtureNamed("pirate/enough-loot-planet");
+    const at = evalAt(fixture, "behaviourLandOnPlanet", 1, 134);
+
+    // Act
+    const run = replay(fixture, at, pirate.behaviourLandOnPlanet, {
+      arrange: (ai) => {
+        ai.wakeTick = 9999;
+      },
+    });
+
+    // Assert
+    expect(controlLog(run.entered, 1)).toEqual([
+      "setDesiredSpeed",
+      "perform LAND_ON_PLANET",
+    ]);
+    expect(replayedSets(run.entered, 1)).toEqual(["setDesiredSpeed 75"]);
+    expect(run.ai.wakeTick).toBe(0);
+    expect(readSlot(run.ai.params, "hs")).toBeNull();
+  });
+});
+
+describe("behaviourCollectSalvage (:2882-2889), a recorded cut (E-342)", () => {
+  it("should apply the standard set and collect nothing", () => {
+    // Arrange: any pirate's think will do; the stub reads nothing.
+    const fixture = fixtureNamed("pirate/fighter-join-target-group");
+    const at = evalAt(fixture, "behaviourJoinTargetGroup", 1, 61);
+
+    // Act
+    const run = replay(fixture, at, pirate.behaviourCollectSalvage, {
+      arrange: (ai) => writeSlot(ai.params, "hs", null),
+    });
+
+    // Assert
+    expect(readSlot(run.ai.params, "hs")).toBe("standard");
+    expect(run.entered).toEqual([]);
+  });
+});
+
+describe("the pirate templates (:6263-6437)", () => {
+  it("should expand templateLeadPirateMission to Oolite's priority list (:6263-6296)", () => {
+    // Assert
+    expect(shapeOf(TEMPLATES.templateLeadPirateMission)).toEqual([
+      {
+        label: "Pirate mission",
+        condition: "conditionInNovaSpace",
+        truebranch: shapeOf(TEMPLATES.templateWitchspaceJumpAnywhere),
+      },
+      {
+        preconfiguration: "configurationForgetCargoDemand",
+        condition: "conditionScannerContainsPirateVictims",
+        configuration: "configurationAcquireScannedTarget",
+        truebranch: [
+          {
+            label: "Check odds",
+            condition: "conditionCombatOddsGood",
+            behaviour: "behaviourRobTarget",
+            reconsider: 5,
+          },
+        ],
+      },
+      {
+        condition: "conditionInInterstellarSpace",
+        truebranch: shapeOf(TEMPLATES.templateWitchspaceJumpAnywhere),
+      },
+      {
+        label: "Lurk",
+        configuration: "configurationSetDestinationToPirateLurk",
+        behaviour: "behaviourApproachDestination",
+        reconsider: 30,
+      },
+    ]);
+  });
+
+  it("should expand templateReturnToBaseOrPlanet to Oolite's priority list (:6344-6386), the unconditional planet entry included", () => {
+    // Assert: `this.conditionPlanetExists` (:6375) is defined nowhere at
+    // the pin, so Oolite's entry has no condition and always holds.
+    expect(shapeOf(TEMPLATES.templateReturnToBaseOrPlanet)).toEqual([
+      {
+        label: "Return to base or planet",
+        condition: "conditionFriendlyStationNearby",
+        configuration: "configurationSetNearbyFriendlyStationForDocking",
+        behaviour: "behaviourDockWithStation",
+        reconsider: 30,
+      },
+      {
+        condition: "conditionFriendlyStationExists",
+        configuration: "configurationSetDestinationToNearestFriendlyStation",
+        behaviour: "behaviourApproachDestination",
+        reconsider: 30,
+      },
+      {
+        condition: "conditionHasSelectedPlanet",
+        truebranch: [
+          {
+            preconfiguration: "configurationSetDestinationToSelectedPlanet",
+            condition: "conditionNearDestination",
+            behaviour: "behaviourLandOnPlanet",
+          },
+          { behaviour: "behaviourApproachDestination", reconsider: 30 },
+        ],
+      },
+      {
+        configuration: "configurationSelectPlanet",
+        behaviour: "behaviourReconsider",
+      },
+      {
+        condition: "conditionCanWitchspaceOut",
+        configuration: "configurationSelectWitchspaceDestination",
+        behaviour: "behaviourEnterWitchspace",
+        reconsider: 20,
+      },
+    ]);
+  });
+
+  it("should expand templateWitchspaceJumpInbound to Oolite's priority list (:6417-6437)", () => {
+    // Assert
+    expect(shapeOf(TEMPLATES.templateWitchspaceJumpInbound)).toEqual([
+      {
+        label: "Jump inbound",
+        preconfiguration: "configurationSelectWitchspaceDestinationInbound",
+        condition: "conditionCanWitchspaceOnRoute",
+        behaviour: "behaviourEnterWitchspace",
+        reconsider: 20,
+      },
+      {
+        condition: "conditionReadyToSunskim",
+        configuration: "configurationSetDestinationToSunskimEnd",
+        behaviour: "behaviourSunskim",
+        reconsider: 20,
+      },
+      {
+        condition: "conditionSunskimPossible",
+        configuration: "configurationSetDestinationToSunskimStart",
+        behaviour: "behaviourApproachDestination",
+        reconsider: 30,
+      },
+    ]);
+  });
+});
+
+/** A priority list as plain data: every function by its name, the fields in Oolite's names. */
+function shapeOf(list: PriorityList): unknown[] {
+  return list.map((entry) => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entry)) {
+      if (typeof value === "function") out[key] = value.name;
+      else if (Array.isArray(value)) out[key] = shapeOf(value as PriorityList);
+      else out[key] = value;
+    }
+    return out;
+  });
+}
+
+/** The loaded pirate fixture `id`. */
+function fixtureNamed(id: string): AiFixture {
+  const found = FIXTURES.find((f) => f.scenario.id === id);
+  if (found === undefined) throw new Error(`no fixture ${id}`);
+  return found;
+}
+
 // ---------------------------------------------------------------------------
 // The replay
 
@@ -169,6 +487,8 @@ interface BehaviourReplay extends PirateReplay<void> {
   readonly ownBefore: OwnState;
   readonly defenseBefore: readonly EntityId[];
   readonly courseReads: number;
+  /** The ships whose cargo scoops the behaviour asked about, in order (`hasEquipmentProviding`). */
+  readonly equipmentReads: readonly EntityId[];
 }
 
 /** The actor's own state a pirate behaviour writes, under Oolite's names. */
@@ -214,6 +534,7 @@ function replay(
   const returned: ReplayCall[] = [];
   const courses = recordedCourses(at.entry);
   let courseReads = 0;
+  const equipmentReads: EntityId[] = [];
   let ownBefore: OwnState = {};
   let defenseBefore: readonly EntityId[] = [];
   const module = makePriorityAi(PRIORITY_TABLES);
@@ -241,6 +562,10 @@ function replay(
       const wrapped = options.wrapView?.(view) ?? view;
       return {
         ...wrapped,
+        equipment: (id, key) => {
+          if (key === "EQ_CARGO_SCOOPS") equipmentReads.push(id);
+          return wrapped.equipment(id, key);
+        },
         courseHazard: () => {
           const answer = courses[courseReads] ?? NO_ENTITY;
           courseReads += 1;
@@ -270,6 +595,7 @@ function replay(
     ownBefore,
     defenseBefore,
     courseReads,
+    equipmentReads,
   };
 }
 
@@ -676,6 +1002,13 @@ function differences(
     expectedDefense(run.defenseBefore, entry),
   );
   compare("course reads", run.courseReads, recordedCourses(entry).length);
+  compare(
+    "cargo scoop reads",
+    run.equipmentReads,
+    entry.calls
+      .filter((c) => c.member === "hasEquipmentProviding")
+      .map((c) => c.ship),
+  );
   compare("wake", run.ai.wakeTick, expectedWake(fixture, at));
   compare(
     "handlers after",
