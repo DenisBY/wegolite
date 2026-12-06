@@ -619,7 +619,7 @@ Plans:
 **Todos**: `2026-11-19-guard-scanner-hardening.md` (WR-03 landed in plan 23-01; WR-05 closes with the commit that retires `tests/guards/fire-decision-source.test.ts`)
 **Note**: after the switch-on, systems thin out through Phases 24 and 25 (ships that dock, jump out, land or die are not replaced) until Phase 26's repopulation (D-19).
 **Standing gate**: QUAL-12
-**Plans:** 22/24 plans executed
+**Plans:** 23/24 plans executed
 
 Plans:
 **Wave 1**
@@ -667,7 +667,7 @@ Plans:
 - [x] 23.1-19-PLAN.md — D-05 entity cap decision (512 raise with re-derived bounds, or 256 kept)
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 23.1-20-PLAN.md — The switch-on: AI and fire on in ordinary play in one commit, CBT-15 guard retired, one re-pin wave
+- [x] 23.1-20-PLAN.md — The switch-on: AI and fire on in ordinary play in one commit, CBT-15 guard retired, one re-pin wave
 
 **Wave 13** *(blocked on Wave 12 completion)*
 - [ ] 23.1-21-PLAN.md — Phase gate: verify-full, the frozen run and the D-26 variant at one HEAD; CBT-19 complete
@@ -802,7 +802,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22.1 Per-system main stations | v2.4 | 13/13 | Complete    | 2026-11-27 |
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
-| 23.1 Pirates, Fire and the Switch-On | v2.4 | 22/24 | In Progress | - |
+| 23.1 Pirates, Fire and the Switch-On | v2.4 | 23/24 | In Progress | - |
 | 24. Loot, Scooping and Jettison | v2.4 | 0/TBD | Not started | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
