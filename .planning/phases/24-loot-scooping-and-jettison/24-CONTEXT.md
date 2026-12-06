@@ -63,6 +63,9 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   safe quantities in the manifest; a docked save holds an empty pod list, because docking has merged it. The order is
   part of the state (it decides which pod Shift+D jettisons). — **Reversibility:** one-way — save schema v6 is a
   published format; changing the field later needs a v7 bump.
+- **D-02a: No owner stop on the v6 field list** (owner, 2026-12-06: "change the save format as needed"). The concrete
+  fields, bounds and layout of v6 are technical; they are settled by the plans and the model review, not by a blocking
+  owner checkpoint, although the change is one-way.
 
 ### Jettison and cargo rotation
 - **D-03: Shift+D jettisons and Shift+R rotates cargo, as in Oolite** (`keyconfig2.plist:219-226`). Both are
