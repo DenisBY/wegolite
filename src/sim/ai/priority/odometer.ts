@@ -24,9 +24,11 @@
  * a later change would move a ship onto a reader tree mid-life (it would start
  * from 0 where Oolite's odometer already counts its whole flight).
  *
- * Empty until plan 23.1-15 ports the interceptor trees, which reach
- * `conditionPatrolIsOver`; the guard asserts this list equals the set of trees
- * that reach a reader.
+ * The readers are the interceptor trees whose start branch patrols (plan
+ * 23.1-15): the `local` and `away` branches of both role branches reach
+ * `conditionPatrolIsOver` (`oolite-pirateInterceptorAI.js:123`, `:158`); the
+ * `outbound` and `home` branches and every other tree reach no reader. The
+ * guard asserts this list equals the set of trees that reach a reader.
  */
 
 import type { AiComponent } from "../types.js";
@@ -34,7 +36,12 @@ import { isPriorityBuilt, readSlot } from "./state.js";
 import type { TreeId } from "./trees.js";
 
 /** The tree ids whose ships accumulate the odometer, frozen. */
-export const ODOMETER_TREES: readonly TreeId[] = Object.freeze([]);
+export const ODOMETER_TREES: readonly TreeId[] = Object.freeze([
+  "pirate-interceptor-local",
+  "pirate-interceptor-away",
+  "pirate-aegis-raider-local",
+  "pirate-aegis-raider-away",
+]);
 
 /**
  * True when `ai` is a priority AI (`isPriorityBuilt`: its own `tree` slot is

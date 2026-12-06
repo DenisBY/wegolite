@@ -30,6 +30,7 @@ import {
   type AiFixture,
   type AiManifest,
   type AiRole,
+  type ManifestDisposition,
   type TraceEntry,
 } from "./schema.js";
 
@@ -144,13 +145,14 @@ const MANIFEST: AiManifest = AiManifestSchema.parse(
   JSON.parse(readFileSync(join(FIXTURE_DIR, "manifest.json"), "utf8")),
 );
 
-/** The roles Phase 23 ports (D-19); the four pirate roles are Phase 23.1's. */
+/** The roles Phase 23 ported (D-19); plan 23.1-15 ported the four pirate roles. */
 const PHASE_23_ROLES: readonly AiRole[] = ["trader", "escort"];
 
 /**
- * The status-rule violations of `manifest`: an entry the trader or escort
- * role reaches must not be `deferred-23.1` (D-19), and an entry only the
- * pirate roles reach must not be `port` (Phase 23 ports no pirate-only code).
+ * The status-rule violations of `manifest` once every role is ported (plan
+ * 23.1-15 closes D-19): an entry only the pirate roles reach is `port`, or a
+ * recorded `cut` that names its FIDELITY row; it is never `unreached` or a
+ * cut with no row.
  */
 export function statusProblems(manifest: AiManifest): string[] {
   const problems: string[] = [];
@@ -159,26 +161,30 @@ export function statusProblems(manifest: AiManifest): string[] {
     table: Readonly<
       Record<
         string,
-        { readonly roles: readonly AiRole[]; readonly status: string }
+        { readonly roles: readonly AiRole[] } & ManifestDisposition
       >
     >,
-  ): [string, readonly AiRole[], string][] =>
+  ): [string, readonly AiRole[], ManifestDisposition][] =>
     Object.entries(table).map(([key, entry]) => [
       `${section}.${key}`,
       entry.roles,
-      entry.status,
+      entry,
     ]);
-  for (const [key, roles, status] of [
+  for (const [key, roles, entry] of [
     ...rows("functions", manifest.functions),
     ...rows("drawSites", manifest.drawSites),
     ...rows("engineCalls", manifest.engineCalls),
   ]) {
-    const phase23 = roles.some((r) => PHASE_23_ROLES.includes(r));
-    if (phase23 && status === "deferred-23.1") {
-      problems.push(`${key}: deferred-23.1 but reached by ${roles.join(", ")}`);
+    if (roles.some((r) => PHASE_23_ROLES.includes(r))) continue;
+    if (entry.status === "unreached") {
+      problems.push(
+        `${key}: unreached but reached only by ${roles.join(", ")}, whose trees are ported`,
+      );
     }
-    if (!phase23 && status === "port") {
-      problems.push(`${key}: port but reached only by ${roles.join(", ")}`);
+    if (entry.status === "cut" && entry.fidelity === undefined) {
+      problems.push(
+        `${key}: cut with no FIDELITY row but reached only by ${roles.join(", ")}`,
+      );
     }
   }
   return problems;
@@ -373,34 +379,47 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(Object.keys(MANIFEST.drawSites)).toHaveLength(25);
   });
 
-  it("every status follows the rule: trader and escort reach is never deferred, pirate-only reach is never ported (D-19)", () => {
+  it("every status follows the rule: the pirate-only reach is ported, its three recorded cuts aside (D-19 closed by plan 23.1-15)", () => {
     expect(statusProblems(MANIFEST)).toEqual([]);
-    const deferred = Object.values(MANIFEST.functions).filter(
-      (f) => f.status === "deferred-23.1",
+    const pirateOnly = Object.entries(MANIFEST.functions).filter(
+      ([, f]) => !f.roles.some((r) => PHASE_23_ROLES.includes(r)),
     );
     // 23-RESEARCH group D: the 45 pirate-only functions.
-    expect(deferred).toHaveLength(45);
+    expect(pirateOnly).toHaveLength(45);
+    expect(
+      pirateOnly.filter(([, f]) => f.status !== "port").map(([name]) => name),
+    ).toEqual([
+      "behaviourCollectSalvage",
+      "conditionInNovaSpace",
+      "responseComponent_standard_shipScoopedOther",
+    ]);
   });
 
-  it("the status check catches a trader entry marked deferred and a pirate-only entry marked port", () => {
-    const flee = MANIFEST.functions.behaviourFleeCombat;
+  it("the status check catches a pirate-only entry marked unreached and a pirate-only cut with no FIDELITY row", () => {
     const rob = MANIFEST.functions.behaviourRobTarget;
-    if (flee === undefined || rob === undefined) {
+    const salvage = MANIFEST.functions.behaviourCollectSalvage;
+    if (rob === undefined || salvage?.status !== "cut") {
       throw new Error(
-        "the manifest lacks behaviourFleeCombat or behaviourRobTarget",
+        "the manifest lacks behaviourRobTarget or the behaviourCollectSalvage cut",
       );
     }
+    const bare: typeof salvage = { ...salvage };
+    delete bare.fidelity;
     const broken: AiManifest = {
       ...MANIFEST,
       functions: {
         ...MANIFEST.functions,
-        behaviourFleeCombat: { ...flee, status: "deferred-23.1" },
-        behaviourRobTarget: { ...rob, status: "port" },
+        behaviourRobTarget: {
+          ...rob,
+          status: "unreached",
+          reason: "a synthetic mutation",
+        },
+        behaviourCollectSalvage: bare,
       },
     };
     expect(statusProblems(broken)).toEqual([
-      "functions.behaviourFleeCombat: deferred-23.1 but reached by trader, escort, pirate, pirateFighter, pirateFreighter, pirateInterceptor",
-      "functions.behaviourRobTarget: port but reached only by pirate, pirateFreighter",
+      "functions.behaviourCollectSalvage: cut with no FIDELITY row but reached only by pirate, pirateFighter, pirateFreighter",
+      "functions.behaviourRobTarget: unreached but reached only by pirate, pirateFreighter, whose trees are ported",
     ]);
   });
 

@@ -29,7 +29,7 @@
       "roles": [
         "pirate"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:3619:29": {
       "function": "behaviourRobTarget",
@@ -37,7 +37,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:3624:21": {
       "function": "behaviourRobTarget",
@@ -45,7 +45,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:4223:70": {
       "function": "configurationSelectPlanet",
@@ -55,7 +55,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:4233:12": {
       "function": "configurationSelectRandomTradeStation",
@@ -96,7 +96,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:492:23": {
       "function": "setCommunicationsRole",
@@ -175,42 +175,42 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6505:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6518:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6531:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6543:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6555:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:705:31": {
       "function": "checkScannerWithPredicate",
@@ -359,7 +359,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "dockEscorts": {
       "count": 1,
@@ -600,16 +600,19 @@
     },
     "performCollect": {
       "count": 1,
+      "fidelity": "E-342",
       "functions": [
         "behaviourCollectSalvage"
       ],
+      "owner": "Phase 24 (salvage and scooping)",
+      "reason": "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
       "resultUsed": false,
       "roles": [
         "pirate",
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "cut"
     },
     "performEscort": {
       "count": 2,
@@ -1390,18 +1393,21 @@
       "engineCalls": [
         "performCollect"
       ],
+      "fidelity": "E-342",
       "kind": "behaviour",
       "lines": [
         2882,
         2889
       ],
+      "owner": "Phase 24 (salvage and scooping)",
       "place": "prototype",
+      "reason": "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
       "roles": [
         "pirate",
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "cut"
     },
     "behaviourDestroyCurrentTarget": {
       "engineCalls": [
@@ -1523,7 +1529,7 @@
       "roles": [
         "pirate"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "behaviourJoinTargetGroup": {
       "engineCalls": [
@@ -1538,7 +1544,7 @@
       "roles": [
         "pirateFighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "behaviourLandOnPlanet": {
       "engineCalls": [
@@ -1556,7 +1562,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "behaviourLeaveVicinityOfDestination": {
       "engineCalls": [],
@@ -1689,7 +1695,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "behaviourSunskim": {
       "engineCalls": [
@@ -1892,7 +1898,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionCanWitchspaceOnRoute": {
       "engineCalls": [],
@@ -1940,7 +1946,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionCargoIsProfitableHere": {
       "engineCalls": [],
@@ -1986,7 +1992,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionCombatOddsGood": {
       "engineCalls": [],
@@ -2000,7 +2006,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionCombatOddsTerrible": {
       "engineCalls": [],
@@ -2069,7 +2075,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionGroupHasEnoughLoot": {
       "engineCalls": [
@@ -2086,7 +2092,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionGroupIsSeparated": {
       "engineCalls": [],
@@ -2099,7 +2105,7 @@
       "roles": [
         "pirate"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionGroupSuppliesLow": {
       "engineCalls": [
@@ -2116,7 +2122,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionHasMothership": {
       "engineCalls": [],
@@ -2129,7 +2135,7 @@
       "roles": [
         "pirateFighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionHasSelectedPlanet": {
       "engineCalls": [],
@@ -2145,7 +2151,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionHasSelectedStation": {
       "engineCalls": [],
@@ -2171,7 +2177,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionHostileStationNearby": {
       "engineCalls": [],
@@ -2221,7 +2227,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionInInterstellarSpace": {
       "engineCalls": [],
@@ -2243,17 +2249,20 @@
     },
     "conditionInNovaSpace": {
       "engineCalls": [],
+      "fidelity": "E-323",
       "kind": "condition",
       "lines": [
         1925,
         1928
       ],
+      "owner": "after v2.4",
       "place": "prototype",
+      "reason": "no nova space in v2.4: the condition is always false",
       "roles": [
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "cut"
     },
     "conditionIsEscorting": {
       "engineCalls": [],
@@ -2279,7 +2288,7 @@
       "roles": [
         "pirate"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionLosingCombat": {
       "engineCalls": [
@@ -2367,7 +2376,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionPatrolIsOver": {
       "engineCalls": [],
@@ -2380,7 +2389,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionPiratesCanBePaidOff": {
       "engineCalls": [],
@@ -2424,7 +2433,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsHunters": {
       "engineCalls": [],
@@ -2440,7 +2449,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsPirateLeader": {
       "engineCalls": [],
@@ -2453,7 +2462,7 @@
       "roles": [
         "pirateFighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsPirateVictims": {
       "engineCalls": [],
@@ -2467,7 +2476,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsSalvageForGroup": {
       "engineCalls": [],
@@ -2481,7 +2490,7 @@
         "pirate",
         "pirateFighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsSalvageForMe": {
       "engineCalls": [],
@@ -2496,7 +2505,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsShipAttackingPirate": {
       "engineCalls": [],
@@ -2509,7 +2518,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionScannerContainsShipNeedingEscort": {
       "engineCalls": [],
@@ -2609,7 +2618,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "conditionWitchspaceEntryRequested": {
       "engineCalls": [],
@@ -2695,7 +2704,7 @@
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationAcquireOffensiveEscortTarget": {
       "engineCalls": [
@@ -2741,7 +2750,7 @@
       "roles": [
         "pirate"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationCheckScanner": {
       "engineCalls": [
@@ -2775,7 +2784,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationLeaveEscortGroup": {
       "engineCalls": [],
@@ -2804,7 +2813,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationSelectRandomTradeStation": {
       "engineCalls": [],
@@ -2848,7 +2857,7 @@
       "roles": [
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationSelectWitchspaceDestinationOutbound": {
       "engineCalls": [],
@@ -2877,7 +2886,7 @@
         "pirate",
         "pirateFighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationSetDestinationToMainPlanet": {
       "engineCalls": [],
@@ -2957,7 +2966,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationSetDestinationToSelectedPlanet": {
       "engineCalls": [],
@@ -2973,7 +2982,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationSetDestinationToSelectedStation": {
       "engineCalls": [],
@@ -3035,7 +3044,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "configurationSetDestinationToWitchpoint": {
       "engineCalls": [],
@@ -3097,7 +3106,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "cruiseSpeed": {
       "engineCalls": [],
@@ -3237,9 +3246,7 @@
         446,
         449
       ],
-      "owner": "Phase 23.1 (pirate interceptor)",
       "place": "member",
-      "reason": "read only by configurationSetWaypoint (:4695), which only the pirate interceptor's tree reaches (deferred-23.1); the trader and escort scripts never read a waypoint generator",
       "roles": [
         "trader",
         "escort",
@@ -3248,7 +3255,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "unreached"
+      "status": "port"
     },
     "hostileStation": {
       "engineCalls": [],
@@ -4021,18 +4028,21 @@
     },
     "responseComponent_standard_shipScoopedOther": {
       "engineCalls": [],
+      "fidelity": "E-342",
       "kind": "response",
       "lines": [
         5602,
         5610
       ],
+      "owner": "Phase 24 (salvage and scooping)",
       "place": "prototype",
+      "reason": "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
       "roles": [
         "pirate",
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "cut"
     },
     "responseComponent_standard_shipTargetLost": {
       "engineCalls": [],
@@ -4280,9 +4290,7 @@
         584,
         587
       ],
-      "owner": "none (OXP interface)",
       "place": "member",
-      "reason": "no Oolite script calls it (only an expansion pack's AI could set a generator; no OXP support)",
       "roles": [
         "trader",
         "escort",
@@ -4291,7 +4299,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "unreached"
+      "status": "port"
     },
     "setWitchspaceRouteTo": {
       "engineCalls": [],
@@ -4356,7 +4364,7 @@
         "pirate",
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "templateReturnToBase": {
       "engineCalls": [],
@@ -4385,7 +4393,7 @@
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "templateWitchspaceJumpAnywhere": {
       "engineCalls": [],
@@ -4415,7 +4423,7 @@
       "roles": [
         "pirateFreighter"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "templateWitchspaceJumpOutbound": {
       "engineCalls": [],
@@ -4461,7 +4469,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     },
     "waypointsStationPatrol": {
       "engineCalls": [],
@@ -4474,7 +4482,7 @@
       "roles": [
         "pirateInterceptor"
       ],
-      "status": "deferred-23.1"
+      "status": "port"
     }
   },
   "header": {

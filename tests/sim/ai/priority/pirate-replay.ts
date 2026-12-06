@@ -24,14 +24,9 @@ import {
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
-import type { Vec3 } from "../../../../src/sim/math.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
-import type {
-  BodyView,
-  ShipView,
-  WorldView,
-} from "../../../../src/sim/world/view.js";
+import type { ShipView, WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
 import { decodeRecorded, oolitePark, replayRecorded } from "./eval-replay.js";
 import type {
@@ -41,28 +36,9 @@ import type {
   RecordedReplay,
   ReplayOptions,
 } from "./eval-replay.js";
-import { swapRemoved } from "./replay.js";
+import { mirror, mirrorBody, mirrorList, swapRemoved } from "./replay.js";
 
-/** Oolite's world and Wegolite's are mirror images in z (`layout.ts` rule 4). */
-export function mirror(v: Vec3): Vec3 {
-  return { x: v.x, y: v.y, z: -v.z };
-}
-
-/** A recorded position as a list in the other frame. */
-export function mirrorList(v: readonly number[]): number[] {
-  const [x = 0, y = 0, z = 0] = v;
-  return [x, y, -z];
-}
-
-/** `body` in the other frame: its position mirrored, its rotation seen in the mirror. */
-export function mirrorBody<T extends BodyView>(body: T): T {
-  const q = body.orientation;
-  return {
-    ...body,
-    position: mirror(body.position),
-    orientation: { w: q.w, x: -q.x, y: -q.y, z: q.z },
-  };
-}
+export { mirror, mirrorBody, mirrorList };
 
 /** The replay's view of the recorded world, in Wegolite's frame. */
 export function inWegoliteFrame(view: WorldView): WorldView {

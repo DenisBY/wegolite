@@ -169,14 +169,12 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.totals.drawSites).toEqual({ reachable: 4, all: 5 });
   });
 
-  it("statuses follow the rule: trader or escort reach is port, a recorded cut is cut, pirate-only reach is deferred-23.1", () => {
+  it("statuses follow the rule: any role's reach is port, a recorded cut is cut, pirate-only reach included (plan 23.1-15)", () => {
     const m = syntheticManifest();
     expect(m.functions.conditionTraderOnly?.status).toBe("port");
     expect(m.functions.conditionSunskimPossible?.status).toBe("cut");
-    expect(m.functions.behaviourRob?.status).toBe("deferred-23.1");
-    expect(m.drawSites[`${AI_LIBRARY_FILE}:31:24`]?.status).toBe(
-      "deferred-23.1",
-    );
+    expect(m.functions.behaviourRob?.status).toBe("port");
+    expect(m.drawSites[`${AI_LIBRARY_FILE}:31:24`]?.status).toBe("port");
     expect(m.drawSites[`${AI_LIBRARY_FILE}:25:15`]?.status).toBe("port");
   });
 

@@ -2,9 +2,23 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader and escort trees and their starts (AI-02, AI-03; Phase 23 plans
- * 23-23 and 23-33): Oolite's `oolite-traderAI.js` and `oolite-escortAI.js`
- * (pin 7437f22) as frozen data.
+ * The trader, escort and pirate trees and their starts (AI-02, AI-03, AI-04;
+ * Phase 23 plans 23-23 and 23-33, Phase 23.1 plan 23.1-15): Oolite's
+ * `oolite-traderAI.js`, `oolite-escortAI.js`, `oolite-pirateAI.js`,
+ * `oolite-pirateFighterAI.js`, `oolite-pirateFreighterAI.js` and
+ * `oolite-pirateInterceptorAI.js` (pin 7437f22) as frozen data.
+ *
+ * ## The pirate start branches
+ *
+ * The freighter and interceptor scripts build their list in `aiStarted`
+ * from the ship's home system, destination, current system and fuel
+ * (`oolite-pirateFreighterAI.js:113-157`,
+ * `oolite-pirateInterceptorAI.js:112-168`), and the interceptor script also
+ * from the primary role (`:42-58`). Each branch is a tree id
+ * (`pirate-freighter-<branch>`, `pirate-interceptor-<branch>`,
+ * `pirate-aegis-raider-<branch>`), chosen once at spawn through
+ * `pirateStartBranch`, as the trader roles are by `traderTreeFor`; Oolite
+ * never rebuilds the list either.
  *
  * ## One script, three trees
  *
@@ -80,6 +94,11 @@ import {
   behaviourRejoinMothership,
   behaviourRepelCurrentTarget,
 } from "./behaviours.js";
+import {
+  behaviourCollectSalvage,
+  behaviourFollowGroupLeader,
+  behaviourJoinTargetGroup,
+} from "./behaviours-pirate.js";
 import { communicationPersonalities, setCommunicationsRole } from "./comms.js";
 import {
   conditionInCombat,
@@ -94,6 +113,23 @@ import {
   conditionScannerContainsTraderSmugglerEnemy,
 } from "./conditions-combat.js";
 import {
+  conditionCargoDemandsMet,
+  conditionCombatOddsExcellent,
+  conditionGroupAttritionReached,
+  conditionGroupHasEnoughLoot,
+  conditionGroupIsSeparated,
+  conditionHasMothership,
+  conditionHasWaypoint,
+  conditionInCombatWithHostiles,
+  conditionIsGroupLeader,
+  conditionScannerContainsCleanShip,
+  conditionScannerContainsHunters,
+  conditionScannerContainsPirateLeader,
+  conditionScannerContainsSalvageForGroup,
+  conditionScannerContainsSalvageForMe,
+  conditionScannerContainsShipAttackingPirate,
+} from "./conditions-pirate.js";
+import {
   conditionCanWitchspaceOut,
   conditionCargoIsProfitableHere,
   conditionFriendlyStationExists,
@@ -102,6 +138,10 @@ import {
   conditionInInterstellarSpace,
   conditionWitchspaceEntryRequested,
 } from "./conditions-route.js";
+import {
+  conditionPatrolIsOver,
+  conditionSuppliesLow,
+} from "./conditions-supplies.js";
 import {
   configurationAcquireCombatTarget,
   configurationAcquireDefensiveEscortTarget,
@@ -114,6 +154,13 @@ import {
   configurationSetDestinationToWitchpoint,
   configurationSetNearbyFriendlyStationForDocking,
 } from "./configurations.js";
+import {
+  configurationAcquireHostileCombatTarget,
+  configurationAppointGroupLeader,
+  configurationSetDestinationToGroupLeader,
+  configurationSetDestinationToWaypoint,
+  configurationSetWaypoint,
+} from "./configurations-pirate.js";
 import { setPriorities } from "./engine.js";
 import type {
   PriorityCondition,
@@ -122,7 +169,10 @@ import type {
 } from "./engine.js";
 import { playerRoleAssessment } from "./helpers.js";
 import { setPlayerRoleKnown } from "./state.js";
+import { TREE_CONSTANTS } from "./flags.js";
 import { TEMPLATES } from "./templates.js";
+import { setWaypointGenerator } from "./waypoints.js";
+import type { WaypointGeneratorName } from "./waypoints.js";
 
 /** The trader script's tree ids (`TREE_CONSTANTS` keys). */
 export const TRADER_TREE_IDS = Object.freeze([
@@ -133,8 +183,63 @@ export const TRADER_TREE_IDS = Object.freeze([
 
 export type TraderTreeId = (typeof TRADER_TREE_IDS)[number];
 
-/** Every tree id this module holds: the trader script's three and the escort script's (plan 23-33). */
-export const TREE_IDS = Object.freeze([...TRADER_TREE_IDS, "escort"] as const);
+/** The freighter's and interceptor's start branches (see the header). */
+export const PIRATE_START_BRANCHES = Object.freeze([
+  "local",
+  "outbound",
+  "home",
+  "away",
+] as const);
+
+export type PirateStartBranch = (typeof PIRATE_START_BRANCHES)[number];
+
+/** The pirate freighter script's tree ids, one per start branch. */
+export const PIRATE_FREIGHTER_TREE_IDS = Object.freeze([
+  "pirate-freighter-local",
+  "pirate-freighter-outbound",
+  "pirate-freighter-home",
+  "pirate-freighter-away",
+] as const);
+
+export type PirateFreighterTreeId = (typeof PIRATE_FREIGHTER_TREE_IDS)[number];
+
+/**
+ * The pirate interceptor script's tree ids, one per role branch (the
+ * `pirate-aegis-raider` role or any other, `:42-58`) and start branch.
+ */
+export const PIRATE_INTERCEPTOR_TREE_IDS = Object.freeze([
+  "pirate-interceptor-local",
+  "pirate-interceptor-outbound",
+  "pirate-interceptor-home",
+  "pirate-interceptor-away",
+  "pirate-aegis-raider-local",
+  "pirate-aegis-raider-outbound",
+  "pirate-aegis-raider-home",
+  "pirate-aegis-raider-away",
+] as const);
+
+export type PirateInterceptorTreeId =
+  (typeof PIRATE_INTERCEPTOR_TREE_IDS)[number];
+
+/** The pirate scripts' tree ids (plan 23.1-15): one per script and start branch. */
+export const PIRATE_TREE_IDS = Object.freeze([
+  "pirate",
+  "pirate-fighter",
+  ...PIRATE_FREIGHTER_TREE_IDS,
+  ...PIRATE_INTERCEPTOR_TREE_IDS,
+] as const);
+
+export type PirateTreeId = (typeof PIRATE_TREE_IDS)[number];
+
+/**
+ * Every tree id this module holds: the trader script's three, the escort
+ * script's (plan 23-33) and the pirate scripts' (plan 23.1-15).
+ */
+export const TREE_IDS = Object.freeze([
+  ...TRADER_TREE_IDS,
+  "escort",
+  ...PIRATE_TREE_IDS,
+] as const);
 
 export type TreeId = (typeof TREE_IDS)[number];
 
@@ -148,6 +253,53 @@ export function traderTreeFor(primaryRole: string): TraderTreeId {
   if (primaryRole === "trader-smuggler") return "trader-smuggler";
   if (primaryRole === "trader-courier") return "trader-courier";
   return "trader";
+}
+
+/** What the freighter's and interceptor's start branch reads of the ship (fuel in tenths of a light year, `WorldView.fuel`). */
+export interface PirateStartFacts {
+  readonly homeSystem: number;
+  readonly destinationSystem: number;
+  readonly currentSystem: number;
+  readonly fuel: number;
+}
+
+/** Full fuel, `this.ship.fuel == 7` (`:125`, `:133`), in tenths of a light year. */
+const FULL_FUEL_TENTHS = 70;
+
+/**
+ * The start branch of the freighter and interceptor scripts
+ * (`oolite-pirateFreighterAI.js:113-157`,
+ * `oolite-pirateInterceptorAI.js:112-168`), tested in Oolite's order:
+ * `local` when home is the destination, `outbound` at home with full fuel,
+ * `home` at home otherwise, else `away`.
+ */
+export function pirateStartBranch(ship: PirateStartFacts): PirateStartBranch {
+  if (ship.homeSystem === ship.destinationSystem) return "local";
+  if (ship.homeSystem === ship.currentSystem) {
+    return ship.fuel === FULL_FUEL_TENTHS ? "outbound" : "home";
+  }
+  return "away";
+}
+
+/** The freighter script's tree for the start branch `branch`. */
+export function pirateFreighterTreeFor(
+  branch: PirateStartBranch,
+): PirateFreighterTreeId {
+  return `pirate-freighter-${branch}`;
+}
+
+/**
+ * The interceptor script's tree for a ship of primary role `primaryRole` on
+ * the start branch `branch` (`:42`: `pirate-aegis-raider` its own, every
+ * other role the spacelane interceptor's).
+ */
+export function pirateInterceptorTreeFor(
+  primaryRole: string,
+  branch: PirateStartBranch,
+): PirateInterceptorTreeId {
+  return primaryRole === "pirate-aegis-raider"
+    ? `pirate-aegis-raider-${branch}`
+    : `pirate-interceptor-${branch}`;
 }
 
 /**
@@ -321,12 +473,468 @@ const ESCORT_LIST: PriorityList = Object.freeze([
   }),
 ]);
 
-/** The trees by tree id, frozen: the trader script's three and the escort's. */
+/**
+ * The pirate's priority list (`oolite-pirateAI.js:42-140`): the losing and
+ * cargo-demand combat entries, the salvage node (`:70-89`; its behaviour is
+ * plan 23.1-14's cut stub, FIDELITY E-342), hostile stations and hunters,
+ * regrouping, then going home with enough loot or leading the hunt for
+ * more, the group leader through the templates and the others following it,
+ * then `templateWitchspaceJumpAnywhere()` concatenated (`:140`).
+ */
+const PIRATE_LIST: PriorityList = Object.freeze([
+  /* Combat */
+  Object.freeze({
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    label: "Cargo demands met?",
+    condition: conditionCargoDemandsMet,
+    /* Let them go if they've dropped enough cargo and stop firing back */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombatWithHostiles,
+        configuration: configurationAcquireHostileCombatTarget,
+        behaviour: behaviourRepelCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+    falsebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombat,
+        configuration: configurationAcquireCombatTarget,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsSalvageForGroup,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionScannerContainsSalvageForMe,
+        configuration: configurationAcquireScannedTarget,
+        behaviour: behaviourCollectSalvage,
+        reconsider: 20,
+      }),
+      // if can't scoop, hang around waiting for the others,
+      // unless the entire group has enough cargo
+      Object.freeze({
+        notcondition: conditionGroupHasEnoughLoot,
+        configuration: configurationSetDestinationToGroupLeader,
+        behaviour: behaviourApproachDestination,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  /* Stay out of the way of hunters */
+  Object.freeze({
+    condition: conditionHostileStationNearby,
+    configuration: configurationSetDestinationToNearestStation,
+    behaviour: behaviourLeaveVicinityOfDestination,
+    reconsider: 20,
+  }),
+  Object.freeze({
+    condition: conditionScannerContainsHunters,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourLeaveVicinityOfTarget,
+    reconsider: 20,
+  }),
+  /* Regroup if necessary */
+  Object.freeze({
+    preconfiguration: configurationAppointGroupLeader,
+    condition: conditionGroupIsSeparated,
+    configuration: configurationSetDestinationToGroupLeader,
+    behaviour: behaviourApproachDestination,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    label: "Enough loot?",
+    condition: conditionGroupHasEnoughLoot,
+    /* Find a station to dock at */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionIsGroupLeader,
+        truebranch: TEMPLATES.templateReturnToBaseOrPlanet,
+      }),
+      /* Once the group leader has docked or landed, another one gets
+       * appointed, and they can decide what to do next */
+      Object.freeze({
+        behaviour: behaviourFollowGroupLeader,
+        reconsider: 15,
+      }),
+    ]),
+    /* Look for more loot */
+    falsebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionIsGroupLeader,
+        truebranch: TEMPLATES.templateLeadPirateMission,
+      }),
+      Object.freeze({
+        behaviour: behaviourFollowGroupLeader,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  ...TEMPLATES.templateWitchspaceJumpAnywhere,
+]);
+
+/**
+ * The pirate fighter's priority list (`oolite-pirateFighterAI.js:43-127`):
+ * the losing and cargo-demand combat entries, a requested jump, the salvage
+ * node (`:76-95`; its behaviour is plan 23.1-14's cut stub, FIDELITY E-342),
+ * the hunters, following its leader, finding a new leader or going home,
+ * then `templateWitchspaceJumpAnywhere()` concatenated (`:127`).
+ */
+const PIRATE_FIGHTER_LIST: PriorityList = Object.freeze([
+  /* Combat */
+  Object.freeze({
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    label: "Cargo demands met?",
+    condition: conditionCargoDemandsMet,
+    /* Let them go if they've dropped enough cargo and stop firing back */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombatWithHostiles,
+        configuration: configurationAcquireHostileCombatTarget,
+        behaviour: behaviourRepelCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+    falsebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombat,
+        configuration: configurationAcquireCombatTarget,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    condition: conditionWitchspaceEntryRequested,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsSalvageForGroup,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionScannerContainsSalvageForMe,
+        configuration: configurationAcquireScannedTarget,
+        behaviour: behaviourCollectSalvage,
+        reconsider: 20,
+      }),
+      // if can't scoop, hang around waiting for the others,
+      // unless the entire group has enough cargo
+      Object.freeze({
+        notcondition: conditionGroupHasEnoughLoot,
+        configuration: configurationSetDestinationToGroupLeader,
+        behaviour: behaviourApproachDestination,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  /* Stay out of the way of hunters */
+  Object.freeze({
+    condition: conditionScannerContainsHunters,
+    configuration: configurationAcquireScannedTarget,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionCombatOddsExcellent,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 10,
+      }),
+      Object.freeze({
+        behaviour: behaviourLeaveVicinityOfTarget,
+        reconsider: 20,
+      }),
+    ]),
+  }),
+  /* Follow leader */
+  Object.freeze({
+    condition: conditionHasMothership,
+    configuration: configurationSetDestinationToGroupLeader,
+    behaviour: behaviourApproachDestination,
+    reconsider: 15,
+  }),
+  /* Find a new leader, or return to base */
+  Object.freeze({
+    condition: conditionScannerContainsPirateLeader,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourJoinTargetGroup,
+    reconsider: 10,
+    falsebranch: TEMPLATES.templateReturnToBaseOrPlanet,
+  }),
+  ...TEMPLATES.templateWitchspaceJumpAnywhere,
+]);
+
+/**
+ * `templateWitchspaceJumpOutbound().concat(templateReturnToBaseOrPlanet())`,
+ * the freighter's and interceptor's outbound branch
+ * (`oolite-pirateFreighterAI.js:128`, `oolite-pirateInterceptorAI.js:138`).
+ */
+const JUMP_OUTBOUND_THEN_RETURN: PriorityList = Object.freeze([
+  ...TEMPLATES.templateWitchspaceJumpOutbound,
+  ...TEMPLATES.templateReturnToBaseOrPlanet,
+]);
+
+/** The freighter's specific entries by start branch (`oolite-pirateFreighterAI.js:112-157`). */
+const PIRATE_FREIGHTER_SPECIFIC: Readonly<
+  Record<PirateStartBranch, PriorityList>
+> = Object.freeze({
+  // local piracy
+  local: Object.freeze([
+    Object.freeze({
+      label: "Enough loot?",
+      condition: conditionGroupHasEnoughLoot,
+      truebranch: TEMPLATES.templateReturnToBaseOrPlanet,
+      falsebranch: TEMPLATES.templateLeadPirateMission,
+    }),
+  ]),
+  // jump to destination system, taking group
+  outbound: JUMP_OUTBOUND_THEN_RETURN,
+  // if not at full fuel, we're probably returning home. Or
+  // something went wrong when trying to enter witchspace that
+  // needed injectors to fix.
+  home: TEMPLATES.templateReturnToBaseOrPlanet,
+  // pirate work, until enough cargo gathered or lose too many
+  // fighters, then jump home. if we're in witchspace, just jump
+  // home immediately!
+  away: Object.freeze([
+    Object.freeze({
+      condition: conditionGroupHasEnoughLoot,
+      truebranch: TEMPLATES.templateWitchspaceJumpInbound,
+    }),
+    Object.freeze({
+      condition: conditionGroupAttritionReached,
+      truebranch: TEMPLATES.templateWitchspaceJumpInbound,
+    }),
+    Object.freeze({
+      condition: conditionInInterstellarSpace,
+      truebranch: TEMPLATES.templateWitchspaceJumpOutbound,
+      falsebranch: TEMPLATES.templateLeadPirateMission,
+    }),
+  ]),
+});
+
+/**
+ * The pirate freighter's priority list (`oolite-pirateFreighterAI.js:49-162`)
+ * for the start branch `branch`: the common combat and looting entries
+ * (`:49-110`), the branch's specific entries (`:112-157`), then
+ * `templateWitchspaceJumpAnywhere()` (`:159-161`). One builder for the four
+ * branch trees, as `traderList` is for the trader's.
+ */
+function pirateFreighterList(branch: PirateStartBranch): PriorityList {
+  return Object.freeze([
+    /* Combat */
+    Object.freeze({
+      condition: conditionLosingCombat,
+      behaviour: behaviourFleeCombat,
+      reconsider: 5,
+    }),
+    Object.freeze({
+      label: "Cargo demands met?",
+      condition: conditionCargoDemandsMet,
+      /* Let them go if they've dropped enough cargo and stop firing back */
+      truebranch: Object.freeze([
+        Object.freeze({
+          condition: conditionInCombatWithHostiles,
+          configuration: configurationAcquireHostileCombatTarget,
+          behaviour: behaviourRepelCurrentTarget,
+          reconsider: 5,
+        }),
+      ]),
+      falsebranch: Object.freeze([
+        Object.freeze({
+          condition: conditionInCombat,
+          configuration: configurationAcquireCombatTarget,
+          behaviour: behaviourDestroyCurrentTarget,
+          reconsider: 5,
+        }),
+      ]),
+    }),
+    /* Collect loot. Don't worry too much about other group
+     * members. If they pick up stuff too that's good, but this is
+     * the ship with the hold... */
+    Object.freeze({
+      preconfiguration: configurationCheckScanner,
+      condition: conditionScannerContainsSalvageForMe,
+      configuration: configurationAcquireScannedTarget,
+      behaviour: behaviourCollectSalvage,
+      reconsider: 20,
+    }),
+    /* Stay away from dangerous stations */
+    Object.freeze({
+      condition: conditionHostileStationNearby,
+      configuration: configurationSetDestinationToNearestStation,
+      behaviour: behaviourLeaveVicinityOfDestination,
+      reconsider: 20,
+    }),
+    /* Are there hunters about? Avoid, or destroy if safe to do so. */
+    Object.freeze({
+      condition: conditionScannerContainsHunters,
+      configuration: configurationAcquireScannedTarget,
+      truebranch: Object.freeze([
+        Object.freeze({
+          condition: conditionCombatOddsExcellent,
+          behaviour: behaviourDestroyCurrentTarget,
+          reconsider: 10,
+        }),
+        Object.freeze({
+          behaviour: behaviourLeaveVicinityOfTarget,
+          reconsider: 20,
+        }),
+      ]),
+    }),
+    ...PIRATE_FREIGHTER_SPECIFIC[branch],
+    ...TEMPLATES.templateWitchspaceJumpAnywhere,
+  ]);
+}
+
+/**
+ * The interceptor's patrol entries (`oolite-pirateInterceptorAI.js:115-131`,
+ * `:150-166`): fly to the waypoint, end the patrol through `patrolOver`,
+ * else set a waypoint.
+ */
+function interceptorPatrol(patrolOver: PriorityList): PriorityList {
+  return Object.freeze([
+    Object.freeze({
+      condition: conditionHasWaypoint,
+      configuration: configurationSetDestinationToWaypoint,
+      behaviour: behaviourApproachDestination,
+      reconsider: 30,
+    }),
+    Object.freeze({
+      condition: conditionPatrolIsOver,
+      truebranch: patrolOver,
+    }),
+    Object.freeze({
+      configuration: configurationSetWaypoint,
+      behaviour: behaviourApproachDestination,
+      reconsider: 30,
+    }),
+  ]);
+}
+
+/** The interceptor's specific entries by start branch (`oolite-pirateInterceptorAI.js:111-168`). */
+const PIRATE_INTERCEPTOR_SPECIFIC: Readonly<
+  Record<PirateStartBranch, PriorityList>
+> = Object.freeze({
+  /* Patrol waypoints for a bit, then return */
+  local: interceptorPatrol(TEMPLATES.templateReturnToBaseOrPlanet),
+  // jump to destination system independently of freighters
+  outbound: JUMP_OUTBOUND_THEN_RETURN,
+  // if not at full fuel, we're probably returning home
+  home: TEMPLATES.templateReturnToBaseOrPlanet,
+  /* Patrol waypoints for a bit, then return */
+  away: interceptorPatrol(TEMPLATES.templateWitchspaceJumpOutbound),
+});
+
+/**
+ * The pirate interceptor's priority list
+ * (`oolite-pirateInterceptorAI.js:65-174`) with the search the role chose
+ * (`searchalgorithm`, `:40`, `:48`) for the start branch `branch`: the
+ * common combat and hunting entries (`:65-109`), the branch's specific
+ * entries (`:111-168`), then `templateWitchspaceJumpAnywhere()`
+ * (`:170-172`).
+ */
+function pirateInterceptorList(
+  search: PriorityCondition,
+  branch: PirateStartBranch,
+): PriorityList {
+  return Object.freeze([
+    /* Combat */
+    Object.freeze({
+      condition: conditionLosingCombat,
+      behaviour: behaviourFleeCombat,
+      reconsider: 5,
+    }),
+    Object.freeze({
+      condition: conditionInCombat,
+      truebranch: Object.freeze([
+        Object.freeze({
+          /* If supplies are low, flee */
+          condition: conditionSuppliesLow,
+          behaviour: behaviourFleeCombat,
+          reconsider: 5,
+        }),
+        Object.freeze({
+          configuration: configurationAcquireCombatTarget,
+          behaviour: behaviourDestroyCurrentTarget,
+          reconsider: 10,
+        }),
+      ]),
+    }),
+    Object.freeze({
+      /* If supplies are low, return to base */
+      condition: conditionSuppliesLow,
+      falsebranch: Object.freeze([
+        Object.freeze({
+          /* don't check odds first, make sure we get at
+           * least a little weapons fire */
+          preconfiguration: configurationCheckScanner,
+          condition: search, // varied by role above
+          configuration: configurationAcquireScannedTarget,
+          behaviour: behaviourDestroyCurrentTarget,
+          reconsider: 20,
+        }),
+        Object.freeze({
+          condition: conditionScannerContainsShipAttackingPirate,
+          configuration: configurationAcquireScannedTarget,
+          behaviour: behaviourDestroyCurrentTarget,
+          reconsider: 20,
+        }),
+      ]),
+    }),
+    ...PIRATE_INTERCEPTOR_SPECIFIC[branch],
+    ...TEMPLATES.templateWitchspaceJumpAnywhere,
+  ]);
+}
+
+/** The interceptor's lists for one role branch, by start branch. */
+function interceptorTrees(
+  search: PriorityCondition,
+): Readonly<Record<PirateStartBranch, PriorityList>> {
+  return Object.freeze({
+    local: pirateInterceptorList(search, "local"),
+    outbound: pirateInterceptorList(search, "outbound"),
+    home: pirateInterceptorList(search, "home"),
+    away: pirateInterceptorList(search, "away"),
+  });
+}
+
+/** To hunt the hunters, go where they go (`:40`): every role but the aegis raider. */
+const INTERCEPTOR_TREES = interceptorTrees(conditionScannerContainsHunters);
+/** The aegis raider's search (`:48`). */
+const AEGIS_RAIDER_TREES = interceptorTrees(conditionScannerContainsCleanShip);
+
+/** The trees by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
 export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   trader: PLAIN_TRADER_LIST,
   "trader-courier": PLAIN_TRADER_LIST,
   "trader-smuggler": traderList(conditionScannerContainsTraderSmugglerEnemy),
   escort: ESCORT_LIST,
+  pirate: PIRATE_LIST,
+  "pirate-fighter": PIRATE_FIGHTER_LIST,
+  "pirate-freighter-local": pirateFreighterList("local"),
+  "pirate-freighter-outbound": pirateFreighterList("outbound"),
+  "pirate-freighter-home": pirateFreighterList("home"),
+  "pirate-freighter-away": pirateFreighterList("away"),
+  "pirate-interceptor-local": INTERCEPTOR_TREES.local,
+  "pirate-interceptor-outbound": INTERCEPTOR_TREES.outbound,
+  "pirate-interceptor-home": INTERCEPTOR_TREES.home,
+  "pirate-interceptor-away": INTERCEPTOR_TREES.away,
+  "pirate-aegis-raider-local": AEGIS_RAIDER_TREES.local,
+  "pirate-aegis-raider-outbound": AEGIS_RAIDER_TREES.outbound,
+  "pirate-aegis-raider-home": AEGIS_RAIDER_TREES.home,
+  "pirate-aegis-raider-away": AEGIS_RAIDER_TREES.away,
 });
 
 /**
@@ -367,11 +975,149 @@ const escortStart: PriorityTreeStart = (ctx) => {
   setPriorities(ctx, "escort");
 };
 
-/** The starts by tree id, frozen: the trader script's three and the escort's. */
+/** `oolite_personalityMatchesLeader` of the tree `tree` (a `TREE_CONSTANTS` entry). */
+function personalityMatchesLeaderOf(tree: PirateTreeId): number | null {
+  return TREE_CONSTANTS[tree]?.personalityMatchesLeader ?? null;
+}
+
+/**
+ * The `aiStarted` after the constructor of the pirate script
+ * (`oolite-pirateAI.js:31-42`) and the pirate fighter script
+ * (`oolite-pirateFighterAI.js:32-43`) for the tree `tree`: the
+ * constructor's assessment with its undefined return
+ * (`oolite-priorityai.js:63`), the flag (`:35`, `:36`, a tree constant),
+ * `oolite_personalityMatchesLeader` (0.9 at `oolite-pirateAI.js:37`, 0.95 at
+ * `oolite-pirateFighterAI.js:38`, a tree constant) read by
+ * `setCommunicationsRole("pirate")` (`:38`, `:39`), the friendly roles
+ * (`:40`, `:41`, a tree constant) and the list (`:42`, `:43`).
+ */
+function pirateStart(tree: "pirate" | "pirate-fighter"): PriorityTreeStart {
+  return (ctx) => {
+    playerRoleAssessment(ctx);
+    setPlayerRoleKnown(ctx.ai, false);
+    setCommunicationsRole(ctx, "pirate", personalityMatchesLeaderOf(tree));
+    setPriorities(ctx, tree);
+  };
+}
+
+/**
+ * The freighter's comms role (`oolite-pirateFreighterAI.js:37-44`): its own
+ * when the comms settings give it personalities, else `pirate`.
+ */
+export function pirateFreighterCommsRole(): string {
+  return communicationPersonalities("pirate-freighter").length > 0
+    ? "pirate-freighter"
+    : "pirate";
+}
+
+/**
+ * The interceptor's comms role (`oolite-pirateInterceptorAI.js:41-56`): the
+ * aegis raider's own, any other role `pirate-interceptor`, each only when
+ * the comms settings give `pirate-aegis-raider` personalities (Oolite tests
+ * that role for both branches, `:44`, `:53`), else `pirate`.
+ */
+export function pirateInterceptorCommsRole(aegisRaider: boolean): string {
+  if (communicationPersonalities("pirate-aegis-raider").length === 0) {
+    return "pirate";
+  }
+  return aegisRaider ? "pirate-aegis-raider" : "pirate-interceptor";
+}
+
+/**
+ * The freighter script's `aiStarted` after the constructor
+ * (`oolite-pirateFreighterAI.js:31-162`) for the tree `tree`: the
+ * constructor's assessment (`oolite-priorityai.js:63`), the flag (`:34`, a
+ * tree constant), `oolite_personalityMatchesLeader` (`:36`, a tree constant)
+ * read by the comms role (`:37-44`), the friendly roles (`:46`, a tree
+ * constant) and the branch's list (`:162`).
+ */
+function pirateFreighterStart(tree: PirateFreighterTreeId): PriorityTreeStart {
+  return (ctx) => {
+    playerRoleAssessment(ctx);
+    setPlayerRoleKnown(ctx.ai, false);
+    setCommunicationsRole(
+      ctx,
+      pirateFreighterCommsRole(),
+      personalityMatchesLeaderOf(tree),
+    );
+    setPriorities(ctx, tree);
+  };
+}
+
+/** Whether an interceptor tree is the aegis raider's (`:42`). */
+function isAegisRaiderTree(tree: PirateInterceptorTreeId): boolean {
+  return tree.startsWith("pirate-aegis-raider-");
+}
+
+/** The waypoint generator an interceptor tree's start sets (`:49`, `:57`). */
+export function interceptorWaypointGenerator(
+  tree: PirateInterceptorTreeId,
+): WaypointGeneratorName {
+  return isAegisRaiderTree(tree) ? "stationPatrol" : "spacelanePatrol";
+}
+
+/**
+ * The interceptor script's `aiStarted` after the constructor
+ * (`oolite-pirateInterceptorAI.js:32-174`) for the tree `tree`: the
+ * constructor's assessment (`oolite-priorityai.js:63`), the flags
+ * (`:36-37`, tree constants), the role branch's waypoint generator
+ * (`:49`, `:57`), `oolite_personalityMatchesLeader` (`:60`, a tree
+ * constant) read by the comms role (`:61`), the friendly roles (`:63`, a
+ * tree constant) and the branch's list (`:174`).
+ */
+function pirateInterceptorStart(
+  tree: PirateInterceptorTreeId,
+): PriorityTreeStart {
+  return (ctx) => {
+    playerRoleAssessment(ctx);
+    setPlayerRoleKnown(ctx.ai, false);
+    setWaypointGenerator(ctx, interceptorWaypointGenerator(tree));
+    setCommunicationsRole(
+      ctx,
+      pirateInterceptorCommsRole(isAegisRaiderTree(tree)),
+      personalityMatchesLeaderOf(tree),
+    );
+    setPriorities(ctx, tree);
+  };
+}
+
+/** The starts by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
     trader: traderStart("trader"),
     "trader-courier": traderStart("trader-courier"),
     "trader-smuggler": traderStart("trader-smuggler"),
     escort: escortStart,
+    pirate: pirateStart("pirate"),
+    "pirate-fighter": pirateStart("pirate-fighter"),
+    "pirate-freighter-local": pirateFreighterStart("pirate-freighter-local"),
+    "pirate-freighter-outbound": pirateFreighterStart(
+      "pirate-freighter-outbound",
+    ),
+    "pirate-freighter-home": pirateFreighterStart("pirate-freighter-home"),
+    "pirate-freighter-away": pirateFreighterStart("pirate-freighter-away"),
+    "pirate-interceptor-local": pirateInterceptorStart(
+      "pirate-interceptor-local",
+    ),
+    "pirate-interceptor-outbound": pirateInterceptorStart(
+      "pirate-interceptor-outbound",
+    ),
+    "pirate-interceptor-home": pirateInterceptorStart(
+      "pirate-interceptor-home",
+    ),
+    "pirate-interceptor-away": pirateInterceptorStart(
+      "pirate-interceptor-away",
+    ),
+    "pirate-aegis-raider-local": pirateInterceptorStart(
+      "pirate-aegis-raider-local",
+    ),
+    "pirate-aegis-raider-outbound": pirateInterceptorStart(
+      "pirate-aegis-raider-outbound",
+    ),
+    "pirate-aegis-raider-home": pirateInterceptorStart(
+      "pirate-aegis-raider-home",
+    ),
+    "pirate-aegis-raider-away": pirateInterceptorStart(
+      "pirate-aegis-raider-away",
+    ),
   });
