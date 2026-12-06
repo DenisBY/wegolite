@@ -63,6 +63,7 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     noteDistraction: (...args) => calls.push(["noteDistraction", ...args]),
     appointGroupLeader: (...args) =>
       calls.push(["appointGroupLeader", ...args]),
+    joinGroup: (...args) => calls.push(["joinGroup", ...args]),
     requestHelpFromGroup: (...args) =>
       calls.push(["requestHelpFromGroup", ...args]),
     broadcastDistressMessage: (...args) =>

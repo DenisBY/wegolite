@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The priority-list templates the trader tree uses (AI-02; Phase 23 plan
- * 23-23): Oolite's `templateReturnToBase`, `templateWitchspaceJumpAnywhere`
- * and `templateWitchspaceJumpOutbound` (`oolite-priorityai.js:6299-6466`, pin
- * 7437f22) as frozen priority lists.
+ * The priority-list templates the trader and pirate trees use (AI-02, AI-04;
+ * Phase 23 plan 23-23, Phase 23.1 plan 23.1-14): Oolite's
+ * `templateLeadPirateMission`, `templateReturnToBase`,
+ * `templateReturnToBaseOrPlanet`, `templateWitchspaceJumpAnywhere`,
+ * `templateWitchspaceJumpInbound` and `templateWitchspaceJumpOutbound`
+ * (`oolite-priorityai.js:6263-6466`, pin 7437f22) as frozen priority lists.
  *
  * Oolite's templates are functions that build a fresh array on each call;
  * every entry references the controller's own functions and nothing else, so
@@ -26,10 +28,23 @@ import {
   behaviourSunskim,
 } from "./behaviours.js";
 import {
+  behaviourLandOnPlanet,
+  behaviourRobTarget,
+} from "./behaviours-pirate.js";
+import {
+  conditionCombatOddsGood,
+  conditionHasSelectedPlanet,
+  conditionInNovaSpace,
+  conditionNearDestination,
+  conditionScannerContainsPirateVictims,
+} from "./conditions-pirate.js";
+import {
   conditionCanWitchspaceOnRoute,
   conditionCanWitchspaceOut,
   conditionFriendlyStationExists,
+  conditionFriendlyStationNearby,
   conditionHasSelectedStation,
+  conditionInInterstellarSpace,
   conditionMainPlanetNearby,
   conditionReadyToSunskim,
   conditionSelectedStationNearMainPlanet,
@@ -38,17 +53,27 @@ import {
   conditionWormholeNearby,
 } from "./conditions-route.js";
 import {
+  configurationAcquireScannedTarget,
   configurationSelectRandomTradeStation,
   configurationSelectWitchspaceDestination,
   configurationSelectWitchspaceDestinationOutbound,
   configurationSetDestinationToMainPlanet,
+  configurationSetDestinationToNearestFriendlyStation,
   configurationSetDestinationToNearestWormhole,
   configurationSetDestinationToSelectedStation,
   configurationSetDestinationToSunskimEnd,
   configurationSetDestinationToSunskimStart,
   configurationSetDestinationToWitchpoint,
+  configurationSetNearbyFriendlyStationForDocking,
   configurationSetSelectedStationForDocking,
 } from "./configurations.js";
+import {
+  configurationForgetCargoDemand,
+  configurationSelectPlanet,
+  configurationSelectWitchspaceDestinationInbound,
+  configurationSetDestinationToPirateLurk,
+  configurationSetDestinationToSelectedPlanet,
+} from "./configurations-pirate.js";
 import type { PriorityList } from "./engine.js";
 
 /** `templateReturnToBase()` (`:6299-6341`): dock at, or fly to, the selected station; else pick one. */
@@ -116,6 +141,118 @@ const WITCHSPACE_JUMP_ANYWHERE: PriorityList = Object.freeze([
   }),
 ]);
 
+/**
+ * `templateReturnToBaseOrPlanet()` (`:6344-6386`): dock at a friendly
+ * station nearby, else fly to the nearest one; else land on, or fly to, the
+ * selected planet; else select a planet; else jump out.
+ *
+ * Oolite's planet-selection entry names `this.conditionPlanetExists`
+ * (`:6375`), which no script defines at the pin: the entry's condition is
+ * `undefined`, and an absent condition always holds (`_reconsiderList`,
+ * `:115-123`). The entry is ported as Oolite runs it, with no condition, so
+ * the jump entry after it is never reached.
+ */
+const RETURN_TO_BASE_OR_PLANET: PriorityList = Object.freeze([
+  Object.freeze({
+    label: "Return to base or planet",
+    condition: conditionFriendlyStationNearby,
+    configuration: configurationSetNearbyFriendlyStationForDocking,
+    behaviour: behaviourDockWithStation,
+    reconsider: 30,
+  }),
+  Object.freeze({
+    condition: conditionFriendlyStationExists,
+    configuration: configurationSetDestinationToNearestFriendlyStation,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+  Object.freeze({
+    condition: conditionHasSelectedPlanet,
+    truebranch: Object.freeze([
+      Object.freeze({
+        preconfiguration: configurationSetDestinationToSelectedPlanet,
+        condition: conditionNearDestination,
+        behaviour: behaviourLandOnPlanet,
+      }),
+      Object.freeze({
+        behaviour: behaviourApproachDestination,
+        reconsider: 30,
+      }),
+    ]),
+  }),
+  // condition: this.conditionPlanetExists, undefined at the pin (see above)
+  Object.freeze({
+    configuration: configurationSelectPlanet,
+    behaviour: behaviourReconsider,
+  }),
+  Object.freeze({
+    condition: conditionCanWitchspaceOut,
+    configuration: configurationSelectWitchspaceDestination,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 20,
+  }),
+]);
+
+/**
+ * `templateLeadPirateMission()` (`:6263-6296`): in nova or interstellar
+ * space, jump anywhere; rob a scanned victim when the odds are good; else
+ * lurk on a space lane.
+ */
+const LEAD_PIRATE_MISSION: PriorityList = Object.freeze([
+  Object.freeze({
+    label: "Pirate mission",
+    condition: conditionInNovaSpace,
+    truebranch: WITCHSPACE_JUMP_ANYWHERE,
+  }),
+  Object.freeze({
+    preconfiguration: configurationForgetCargoDemand,
+    condition: conditionScannerContainsPirateVictims,
+    configuration: configurationAcquireScannedTarget,
+    truebranch: Object.freeze([
+      Object.freeze({
+        label: "Check odds",
+        condition: conditionCombatOddsGood,
+        behaviour: behaviourRobTarget,
+        reconsider: 5,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    condition: conditionInInterstellarSpace,
+    truebranch: WITCHSPACE_JUMP_ANYWHERE,
+  }),
+  Object.freeze({
+    /* move to a position on one of the space lanes, preferring lane 1 */
+    label: "Lurk",
+    configuration: configurationSetDestinationToPirateLurk,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+]);
+
+/** `templateWitchspaceJumpInbound()` (`:6417-6437`): jump on the inbound route, else sun-skim. */
+const WITCHSPACE_JUMP_INBOUND: PriorityList = Object.freeze([
+  Object.freeze({
+    label: "Jump inbound",
+    preconfiguration: configurationSelectWitchspaceDestinationInbound,
+    condition: conditionCanWitchspaceOnRoute,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 20,
+  }),
+  Object.freeze({
+    condition: conditionReadyToSunskim,
+    configuration: configurationSetDestinationToSunskimEnd,
+    behaviour: behaviourSunskim,
+    reconsider: 20,
+  }),
+  Object.freeze({
+    condition: conditionSunskimPossible,
+    configuration: configurationSetDestinationToSunskimStart,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+]);
+
 /** `templateWitchspaceJumpOutbound()` (`:6443-6466`): jump on route, else sun-skim. */
 const WITCHSPACE_JUMP_OUTBOUND: PriorityList = Object.freeze([
   Object.freeze({
@@ -141,11 +278,14 @@ const WITCHSPACE_JUMP_OUTBOUND: PriorityList = Object.freeze([
 
 /**
  * The templates by Oolite name (the reachability guard of plan 23-25 reads
- * the keys), frozen. Only the ones a ported tree uses are here; the pirate
- * templates wait for Phase 23.1 (D-19).
+ * the keys), frozen: the trader tree's and the pirate trees' (plan 23.1-15
+ * builds the pirate trees from them).
  */
 export const TEMPLATES = Object.freeze({
+  templateLeadPirateMission: LEAD_PIRATE_MISSION,
   templateReturnToBase: RETURN_TO_BASE,
+  templateReturnToBaseOrPlanet: RETURN_TO_BASE_OR_PLANET,
   templateWitchspaceJumpAnywhere: WITCHSPACE_JUMP_ANYWHERE,
+  templateWitchspaceJumpInbound: WITCHSPACE_JUMP_INBOUND,
   templateWitchspaceJumpOutbound: WITCHSPACE_JUMP_OUTBOUND,
 } satisfies Record<string, PriorityList>);

@@ -41,6 +41,7 @@ import { targetBody } from "../npc/target.js";
 import { broadcastComms } from "./comms.js";
 import type { Entity } from "./entity.js";
 import { escortsOf } from "./escort-order.js";
+import { addGroupMember } from "./group-members.js";
 import {
   BEHAVIOUR_IDS,
   NO_ENTITY,
@@ -490,6 +491,21 @@ export function createShipControl(
       const record = world.groups.find((group) => group.id === groupId);
       if (record === undefined) return;
       record.leader = leader;
+    },
+    joinGroup(id: EntityId, groupId: EntityId): void {
+      const self = actor(id);
+      if (self === undefined || !isUint32(groupId) || groupId === NO_ENTITY) {
+        return;
+      }
+      // `this.ship.target.group` (`oolite-priorityai.js:3379-3382`): the
+      // group of the actor's live target, read at the call.
+      const target = world.store.get(self.nav.targetId);
+      if (target === undefined || target.kind !== "ship") return;
+      if (target.groupId !== groupId) return;
+      if (!world.groups.some((group) => group.id === groupId)) return;
+      // `addShip:` then `setGroup:` (`OOShipGroup.m:247-266`,
+      // `ShipEntity.m:5975-5989`): the one membership writer.
+      addGroupMember(world, groupId, id);
     },
     requestHelpFromGroup(id: EntityId): void {
       if (actor(id) === undefined || actorView === undefined) return;

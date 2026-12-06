@@ -142,6 +142,21 @@ export interface ShipControl {
    */
   appointGroupLeader(id: EntityId, groupId: EntityId, leader: EntityId): void;
   /**
+   * Join the group of the actor's target (`behaviourJoinTargetGroup`,
+   * `oolite-priorityai.js:3377-3386`: `this.ship.target.group.addShip(
+   * this.ship)`, then `this.ship.group = this.ship.target.group`; the D-22
+   * amendment of Phase 23.1, plan 23.1-14). Applied only when `id` is the
+   * live actor, its target (read at the call) is a live ship, and `groupId`
+   * is that target's group and has a record. The write goes through
+   * `addGroupMember` (`./group-members.ts`, Oolite's `setGroup:`): the actor
+   * is swap-removed from its old group, its owner cleared as `removeShip:`
+   * clears it (`OOShipGroup.m:289-290`), and it is appended to the group's
+   * member order; no new owner is set, as the behaviour sets none. Every
+   * other call (another group, a dead or absent target, a group with no
+   * record, a malformed id) is refused and writes nothing.
+   */
+  joinGroup(id: EntityId, groupId: EntityId): void;
+  /**
    * Ask the actor's group for help against its target (Oolite's
    * `requestHelpFromGroup`, `groupAttackTarget`, `ShipEntityAI.m:315-348`;
    * plan 23-35): `helpRequestReceived(a = actor, b = target)` to every live
