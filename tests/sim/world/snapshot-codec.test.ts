@@ -3621,6 +3621,34 @@ describe("the v5 world records in the snapshot (FOUND-20, plan 21-06)", () => {
     expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
   });
 
+  it("repairs a member order that is not a list instead of throwing a TypeError (review fix F3)", () => {
+    // Arrange: a corrupt in-memory record, whose order is not an array.
+    // `sanitizeGroups` deletes such a value; the snapshot's finite-number
+    // check must not dereference it first.
+    const world = richWorld();
+    const [member] = world.store.live;
+    if (member === undefined) throw new Error("one entity");
+    member.groupId = 101;
+    const group = { id: 101, leader: 101 };
+    Reflect.set(group, "memberOrder", 7);
+    world.groups = [group];
+
+    // Act
+    const snapshot = snapshotWorld(world);
+
+    // Assert
+    expect(snapshot.groups).toEqual([{ id: 101, leader: 101 }]);
+  });
+
+  it("still refuses a non-finite id in a member order (review fix F3)", () => {
+    // Arrange
+    const world = richWorld();
+    world.groups = [{ id: 101, leader: 101, memberOrder: [Number.NaN] }];
+
+    // Act and assert
+    expect(() => snapshotWorld(world)).toThrow(SnapshotError);
+  });
+
   it("round-trips every record to an equal hash, an equal text and no shared reference", () => {
     const player = initFlightState(layout);
     const world = recordWorld();

@@ -744,7 +744,11 @@ export function snapshotWorld(world: World): WorldSnapshot {
   world.groups.forEach((group, i) => {
     requireFinite(group.id, `groups[${String(i)}].id`);
     requireFinite(group.leader, `groups[${String(i)}].leader`);
-    group.memberOrder?.forEach((id, j) =>
+    // Only a list is checked: `sanitizeGroups` below deletes an order that is
+    // not an array, which a corrupt in-memory record may hold (review fix F3).
+    const order: unknown = group.memberOrder;
+    if (!Array.isArray(order)) return;
+    order.forEach((id: unknown, j) =>
       requireFinite(id, `groups[${String(i)}].memberOrder[${String(j)}]`),
     );
   });
