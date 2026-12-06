@@ -553,6 +553,8 @@ interface RunReport {
   } | null;
   readonly nonFinite: readonly string[];
   readonly asleep: readonly string[];
+  /** Every ship the landing-wake exemption covered (uncapped), a reading. */
+  readonly landing: readonly LandingRecord[];
   readonly unaccounted: readonly string[];
   readonly retireReasons: Readonly<Record<string, number>>;
   readonly jumpedOut: number;
@@ -565,6 +567,19 @@ interface RunReport {
   readonly kills: readonly KillRecord[];
   readonly d28OutsideShape: number;
   readonly comms: CommsReport | undefined;
+}
+
+/**
+ * A ship the landing-wake exemption covered: in `LAND_ON_PLANET` with its wake
+ * cancelled. `outcome` is how it left the world, or `null` while live.
+ */
+interface LandingRecord {
+  readonly id: EntityId;
+  readonly specKey: string;
+  readonly first: number;
+  last: number;
+  ticks: number;
+  outcome: "landed" | "destroyed" | null;
 }
 
 /** A ring of the last `ENERGY_SAMPLES` energy samples. */
@@ -593,6 +608,7 @@ class SoakMonitor {
   private repairsMax = 0;
   private readonly nonFinite: string[] = [];
   private readonly asleep: string[] = [];
+  private readonly landing = new Map<EntityId, LandingRecord>();
   private readonly unaccounted: string[] = [];
   private readonly retireReasons: Record<string, number> = {};
   private jumpedOut = 0;
@@ -687,10 +703,15 @@ class SoakMonitor {
           }
           break;
         }
-        case "shipDestroyed":
+        case "shipDestroyed": {
           destroyedNow.add(event.id);
+          const landing = this.landing.get(event.id);
+          if (landing !== undefined && landing.outcome === null) {
+            landing.outcome = "destroyed";
+          }
           this.classify(event, lastHitInStep.get(event.id), tick);
           break;
+        }
         case "shipJumpedOut":
           jumpedNow.add(event.id);
           this.jumpedOut += 1;
@@ -735,6 +756,14 @@ class SoakMonitor {
     for (const r of retired) {
       retiredNow.set(r.id, r.reason);
       this.retireReasons[r.reason] = (this.retireReasons[r.reason] ?? 0) + 1;
+      const landing = this.landing.get(r.id);
+      if (
+        landing !== undefined &&
+        landing.outcome === null &&
+        r.reason === "landed"
+      ) {
+        landing.outcome = "landed";
+      }
       if (r.reason === "jumped" && !jumpedNow.has(r.id)) {
         this.violation(
           this.unaccounted,
@@ -785,7 +814,28 @@ class SoakMonitor {
           ai.wakeTick > 0
             ? Math.min(ai.wakeTick, ai.nextThinkTick)
             : ai.nextThinkTick;
-        if (!(pending >= tick && pending < MAX_AI_TICK)) {
+        if (
+          entity.nav.behaviour === "LAND_ON_PLANET" &&
+          ai.wakeTick === 0 &&
+          ai.nextThinkTick === MAX_AI_TICK
+        ) {
+          // The landing-wake exemption (header): Oolite's landing cancels
+          // the wake; the end of the run judges the ship.
+          const landing = this.landing.get(entity.id);
+          if (landing === undefined) {
+            this.landing.set(entity.id, {
+              id: entity.id,
+              specKey: entity.specKey,
+              first: tick,
+              last: tick,
+              ticks: 1,
+              outcome: null,
+            });
+          } else {
+            landing.last = tick;
+            landing.ticks += 1;
+          }
+        } else if (!(pending >= tick && pending < MAX_AI_TICK)) {
           this.violation(
             this.asleep,
             `tick ${String(tick)}: ${String(entity.id)} (${entity.specKey}) next ${String(ai.nextThinkTick)} wake ${String(ai.wakeTick)}`,
@@ -991,11 +1041,34 @@ class SoakMonitor {
     else if (list.length === KEEP) list.push("...");
   }
 
+  /**
+   * The landing-wake rule's end check (header): every exempted ship left
+   * through a `landed` retire or a recorded kill. One still live is asleep,
+   * except a landing in progress when the listener run ended early at a
+   * `playerDestroyed`.
+   */
+  private judgeLandings(): void {
+    const fullLength = this.steps >= SOAK_STEPS;
+    const endedEarlyByDeath = !fullLength && this.playerDestroyed !== null;
+    for (const landing of this.landing.values()) {
+      if (landing.outcome !== null) continue;
+      const entity = this.twin.world.store.get(landing.id);
+      const live = entity?.dead === false;
+      if (live && endedEarlyByDeath) continue;
+      this.violation(
+        this.asleep,
+        `end: ${String(landing.id)} (${landing.specKey}) ${live ? `still live in ${entity.nav.behaviour}` : "left without a landed retire or a kill"} after its exempted ticks ${String(landing.first)}-${String(landing.last)}`,
+      );
+    }
+  }
+
   /** The run's report, printed as one line. */
   finish(): RunReport {
     const twin = this.twin;
     const costs = this.costs.subarray(0, Math.min(this.steps, SOAK_STEPS));
     const ticksFlown = twin.state.tick - this.startTick;
+    this.judgeLandings();
+    const landing = [...this.landing.values()];
     const report: RunReport = {
       label: this.label,
       listener: this.listener,
@@ -1011,6 +1084,7 @@ class SoakMonitor {
       playerDestroyed: this.playerDestroyed,
       nonFinite: this.nonFinite,
       asleep: this.asleep,
+      landing,
       unaccounted: this.unaccounted,
       retireReasons: this.retireReasons,
       jumpedOut: this.jumpedOut,
@@ -1025,6 +1099,9 @@ class SoakMonitor {
       comms: this.listener ? this.commsReport(ticksFlown) : undefined,
     };
     console.log(`SOAK-REPORT ${JSON.stringify(report)}`);
+    console.log(
+      `SOAK-LANDING ${this.label}: ${String(landing.length)} exempted, ${landing.map((l) => `${String(l.id)} (${l.specKey}) ${String(l.first)}-${String(l.last)} ${String(l.ticks)} ticks ${l.outcome ?? "still landing"}`).join("; ")}`,
+    );
     console.log(
       `SOAK-SUMMARY ${this.label}: ticks ${String(ticksFlown)}, peak ${String(report.peakLive)} live (raise rule >= ${String(RAISE_PEAK_ENTITIES)}), stepSim mean ${report.stepMeanMs.toFixed(3)} ms p99 ${report.stepP99Ms.toFixed(3)} ms (budget ${String(STEP_P99_BUDGET_MS)}), destroyed ${String(report.destroyed)} ${JSON.stringify(report.classes)}, hash ${report.finalHash}`,
     );
