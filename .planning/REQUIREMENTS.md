@@ -42,7 +42,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [x] **AI-03**: Traders and escorts behave per Oolite's role AIs: fly their route, flee when losing, call for help, dock or jump out.
 - [ ] **AI-04**: Pirates (all four in-scope variants) pick victims by Oolite's odds rule, attack, demand cargo, collect loot and break off per Oolite's role AIs; light bounty hunters hunt offenders.
 - [ ] **AI-05**: Police attack offenders and fugitives by legal status and government; the main station acts as an authority (alert level, marks offenders seen nearby and ships that hit it, launches police). *(Narrowed: station defence ships and the full `oolite-stationAI.js` deferred.)*
-- [ ] **CBT-19**: NPC ships fire their lasers (fore and aft) at the player and at each other under their own AI in ordinary play. *(Lasers only: missiles are forced to zero at spawn behind a tripwire guard, todo `2026-11-25-missiles-and-ecm`.)*
+- [x] **CBT-19**: NPC ships fire their lasers (fore and aft) at the player and at each other under their own AI in ordinary play. *(Lasers only: missiles are forced to zero at spawn behind a tripwire guard, todo `2026-11-25-missiles-and-ecm`.)*
 - [x] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
 - [ ] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
 - [ ] **AI-12**: NPC ships collect cargo pods (collect and tractored behaviours). *(Narrowed: mining and land-on-planet steering deferred.)*
@@ -119,7 +119,7 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | WORLD-28 | Phase 22.3 | Complete |
 | AI-02 | Phase 23 | Complete |
 | AI-03 | Phase 23 | Complete |
-| CBT-19 | Phase 23.1 | Pending |
+| CBT-19 | Phase 23.1 | Complete |
 | CBT-20 | Phase 23 | Complete |
 | WORLD-09 | Phase 23 | Complete |
 | CBT-11 | Phase 24 | Pending |
@@ -148,4 +148,4 @@ Staged requirements are mapped to the phase that completes them and are not chec
 
 ---
 *Requirements defined: 2026-11-25*
-*Last updated: 2026-12-02 (Phase 23 split by D-19: CBT-19 mapped to the inserted Phase 23.1, AI-04's pirate trees moved there, AI-13 built in 23 and 23.1; WORLD-09 drops "at the witchpoint" by D-02); 2026-11-30 (WORLD-28 added for Phase 22.3, the owner's direct-vision sun glare extension; WORLD-22 to WORLD-27 added 2026-11-29)*
+*Last updated: 2026-12-06 (CBT-19 complete (Phase 23.1, plan 23.1-21)); 2026-12-02 (Phase 23 split by D-19: CBT-19 mapped to the inserted Phase 23.1, AI-04's pirate trees moved there, AI-13 built in 23 and 23.1; WORLD-09 drops "at the witchpoint" by D-02); 2026-11-30 (WORLD-28 added for Phase 22.3, the owner's direct-vision sun glare extension; WORLD-22 to WORLD-27 added 2026-11-29)*
