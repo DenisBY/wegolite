@@ -1,0 +1,2342 @@
+[0m
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m⚙ [0mexecute {"code":"const diff = await tools.shell.command({\n  command: 'git -C /home/opencode/git/wegolite diff 2c07fda3 9c7cb097 -- .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-PLAN.md .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-14-PLAN.md',\n  timeout: 30000\n});\nreturn diff;"} 
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite diff 2c07fda3 9c7cb097 -- .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-PLAN.md .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-14-PLAN.md
++    - `( p=$(git log -1 --format=%H -- .planning/PROJECT.md) && c=$(git log -1 --format=%H -- src tests) && [ "$p" != "$c" ] && git merge-base --is-ancestor "$c" "$p" ); echo $?` prints 0 (R14-L11: the row lands after the last source or test commit, so after every measured re-pin), evaluated on this plan's own branch at its last commit before the wave merges [HEAD=1 EXPECT==0 @4bb25070 GUARD MUTATION: the row committed before a later re-pin commit prints 1]
++    - `P=.planning/phases/23.1-pirates-fire-and-the-switch-on; T=2026-12-05-group-member-order-after-removal.md; if test -f $P/23.1-24-SUMMARY.md && awk 'NR==1{if($0!="---")exit;next} /^---$/{exit} 1' $P/23.1-24-SUMMARY.md | rg -qi '^status:\s*\W?complete\b'; then test -f .planning/todos/completed/$T && test ! -e .planning/todos/pending/$T && rg -q '23\.1-23' $P/deferred-items.md; else test -f .planning/todos/pending/$T && rg -q '^Todo hand-over: ' $P/23.1-23-SUMMARY.md; fi; echo $?` prints 0 (R14-L7: the todo is closed only beside a complete 23.1-24, else handed over; the same check passes after the orchestrator closes it; it prints 2 at HEAD, where no SUMMARY exists) [HEAD=2 EXPECT==0 @4bb25070 GUARD MUTATION: a complete 23.1-24 SUMMARY with the todo still pending prints 1, and no 23.1-24 SUMMARY with no hand-over line prints 1; checked on synthetic files at planning]
++    - `( T=tests/app/session/tick-parity.test.ts; C=tests/e2e/combat.spec.ts; D=tests/app/session/death-twin.test.ts; v() { rg --no-line-number -r '$1' "^const $2(?::[^=]+)? = (.*?)(?: as const)?;\$" "$1"; }; e() { a=$(v "$1" "$2"); b=$(v "$3" "$4"); [ -n "$a" ] && [ "$a" = "$b" ]; }; for n in KILL_OFFSET ENTITIES_AT_KILL SHIELD_AFTER_SHOOTING ENERGY_AFTER_SHOOTING HASH_60_AFTER_KILL DAMAGE_SPAWN_DELAY DAMAGE_FIRST_OFFSET DAMAGE_KILL_OFFSET DAMAGED_AT_KILL DAMAGE_DEBRIS_AT_KILL DAMAGE_ENTITIES_AT_KILL DAMAGE_HASH_60_AFTER_KILL; do e $T $n $C TWIN_$n || exit 1; done; for f in tests/e2e/death-and-reload.spec.ts tests/e2e/game-over-guard.spec.ts; do for n in DEATH_TICK_OFFSET DEATH_CAUSE; do e $D $n $f TWIN_$n || exit 1; done; done; k=$(v $T DEBRIS_AT_KILL); [ "$(printf '%s' "$k" | rg -o 'plates: \d+')" = "plates: $(v $C TWIN_PLATES_AT_KILL)" ] && [ "$(printf '%s' "$k" | rg -o 'wrecks: \d+')" = "wrecks: $(v $C TWIN_WRECKS_AT_KILL)" ] ); echo $?` prints 0 (R14-L8, R13-M2: every mirrored pair of the name map holds the same value, a literal that is gone or renamed fails) [HEAD=0 EXPECT==0 @4bb25070 GUARD MUTATION: a Node re-pin of `DEATH_TICK_OFFSET`, `KILL_OFFSET`, `HASH_60_AFTER_KILL` or the plates of `DEBRIS_AT_KILL` without its mirror prints 1, as does a browser-only change; a pods-only move prints 0; checked on scratch copies at planning]
++    - The SUMMARY records `PLAN_BASE=<hash>` and `PLAN_TIP=<hash>` (the durable source, since `/tmp` can be lost), the commit and result of each remote full-suite and frozen 20-seed run (written by the executor or, after an R6-L1 hand-over, by the orchestrator), every re-pin with its measured cause or "no pinned literal moved", the remote e2e result for each moved mirror, every moved assertion with its consensus outcome or "none moved", and the todo outcome (closed, or the `Todo hand-over: ` line)
+     - `S=.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-SUMMARY.md; test -f "$S" && { awk 'NR==1{if($0!="---")exit;next} /^---$/{exit} 1' "$S" | rg -qi '^status:\s*\W?blocked\b' && echo 0 || echo 1; }` prints 1 once the plan is complete, 0 while its SUMMARY is `status: blocked` (quoted or capitalised too), and nothing while there is no SUMMARY (R8-M1; see the context section) [HEAD=error:1 EXPECT==1 @5c9f902f GUARD MUTATION: a SUMMARY whose frontmatter says `status: blocked` or `status: "Blocked"` prints 0; checked on synthetic files at planning]
+   </acceptance_criteria>
+-  <done>The decision and its residuals are recorded, the todo is closed, the remote gates are green at the tip, and every moved pin or assertion is explained, with Node equal to the browser.</done>
++  <done>The remote gates are green at the plan's last source or test commit, every moved pin or assertion is explained with Node equal to the browser, and then the decision and its residuals are recorded and the todo is closed or handed to the orchestrator.</done>
+ </task>
+ 
+ </tasks>
+@@ -295,11 +302,11 @@ Wegolite at PLAN_BASE: `src/sim/world/world.ts:308-311` `export interface GroupR
+ </threat_model>
+ 
+ <verification>
+-Targeted: `tests/sim/world`, `tests/guards`, tick-parity and death-twin; lint and typecheck locally; the full suite and the frozen 20-seed run on the remote at the tip (output under `/tmp`, R6-L1); the browser specs of a moved mirror on the remote only when a pinned literal moved.
++Targeted: `tests/sim/world`, `tests/guards`, tick-parity and death-twin; lint and typecheck locally; the full suite and the frozen 20-seed run on the remote after Task 2, the full suite again after any re-pin or consensus commit, the records commit last (output under `/tmp`, R6-L1; R14-L11); the browser specs of a moved mirror on the remote only when a pinned literal moved.
+ </verification>
+ 
+ <success_criteria>
+-After any set of members leaves, the world, the view, the escort and AI walks and the hash hold Oolite's member order; joins append through one guarded writer that applies Oolite's owner reset; the order is hashed and snapshotted only when it is not ascending, inside version 5; the Key Decisions row records the owner's decision and every residual; the todo is closed; every moved pin is re-pinned with its measured cause and its browser mirrors, Node equal to the browser; every moved assertion carries its consensus outcome.
++After any set of members leaves, the world, the view, the escort and AI walks and the hash hold Oolite's member order; joins append and leaves swap through one guarded writer that applies Oolite's owner reset; the order is hashed and snapshotted only when it is not ascending, inside version 5; every moved pin is re-pinned with its measured cause and its browser mirrors, Node equal to the browser; every moved assertion carries its consensus outcome; after that the Key Decisions row records the owner's decision, every residual and the measured pins; the todo is closed beside a complete 23.1-24, or handed to the orchestrator for after the wave merge.
+ </success_criteria>
+ 
+ <output>
+@@ -356,3 +363,36 @@ Create `.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-SUMMARY.md`
+ | Concern | Reason |
+ |---------|--------|
+ | none | |
++
++### Round 14 — 2c07fda3
++
++### Review Feedback Addressed
++
++| Concern | Severity | How Addressed |
++|---------|----------|---------------|
++| R14-M1 (deepseek MEDIUM; opus, fable, step5 LOW): stale "23.1-12 owns … in this wave" clauses and the scenario hand-over, 23.1-12 being merged; stale view-impl.ts and view.ts anchors | MEDIUM | The prohibition now names only 23.1-24's four files; the context drops the scenario hand-over and the "waiting for the wave merge" blocked case; Task 1 drops the view-impl/view.test no-edit criterion and states that view-impl.ts needs no edit; `tests/sim/ai/scenarios/**` is in `files_modified` and Task 3's files; anchors refreshed at 4bb25070 (view-impl.ts 741, 747, 1163-1168; view.ts 504-520) |
++| R14-L1 (step5, R13-L2 PARTIAL): owner reset cited as `OOShipGroup.m:287-289` | LOW | Cited as `:289-290` (checked at 7437f22: 289 `setGroup:nil`, 290 `setOwner:ship`) in truth 3, the table row, Task 2's action and the Key Decisions row text; the same one-line fix in 23.1-14-PLAN.md's `joinGroup` sentence (Task 1 action), which copied the old range |
++| R14-L2 (fable): "escorts that carry the mother's groupId" misreads groupless mothers and escorts | LOW | Truth 4, Task 2's behaviour and action (3): the grouped set is the escorts whose id `groupMemberIdsOf(world, mother.groupId)` lists; everything else by slot then id; `view.test.ts:1457-1480` and `control.test.ts:1034-1079` named as the fallback's pins (checked at 4bb25070) |
++| R14-L3 (fable): `addGroupMember` wrote `groupId` before taking the arrays | LOW | Task 2 action (1): both working arrays are taken before any write, with the reason; behaviour case [a, b, c] to [x, y] reads [c, b] and [x, y, a]; its mutation ([b, c] and [a, x, y]) recorded by hand |
++| R14-L4 (fable): stale todo citation in `conditions-pirate.ts:201-204` | LOW | Task 1 makes a doc-only edit there (file added to `files_modified` and Task 1's files; no other open wave-5 plan lists it, 23.1-09 in wave 4 last changed it); the edit also corrects the comment's `:2045` to `oolite-priorityai.js:2051-2059`, where `group.ships[0]` is read (checked at 7437f22); criterion `rg -l '2026-12-05-group-member-order' src \| wc -l` prints 0 (HEAD 2) |
++| R14-L5 (fable): the moved-assertion rule listed files, not directories | LOW | Context rule worded by directory (`tests/sim/world`, `tests/sim/combat`, `tests/sim/npc`, `tests/sim/ai/scenarios`, `tests/app`), the named files as examples, `control-shared.property.test.ts:121-129` among them; the tooling accepts globs (23.1-12 and 23.1-16 list one), so the five directories are candidate globs in `files_modified` and Task 3's files, replacing the six listed files |
++| R14-L6 (fable): slot-reuse escort order not an allowed cause; truth 5 spoke of runs | LOW | Task 3 step (2) and the context rule add the escort walk after a slot reused through `offerEscort` with no stored order; truth 5 now states the hash text of a state, and says runs can differ. step5's note on truth 5's `a/b/c` wording is folded into the same sentence (the third field is the ids joined by `/`, `groups:101,101,103/102`) |
++| R14-L7 (opus): the todo closed while 23.1-24 runs in parallel | LOW | Task 3 step (4): the todo moves and the deferred item is marked only when 23.1-24's SUMMARY reads `status: complete`; otherwise a `Todo hand-over: ` line in the SUMMARY hands both to the orchestrator for after the wave merge; one conditional criterion replaces the two unconditional ones (tested at HEAD and on synthetic files); 23.1-24's context says the same |
++| R14-L8 (opus): the mirror criterion covered only the two hash pins | LOW | Task 3 step (2) gives the full name map (12 direct `TWIN_` pairs, `DEBRIS_AT_KILL` plates and wrecks, the two death pairs in both specs); the criterion now compares values at the tip for every pair instead of counting diff lines (0 at HEAD; mutations on scratch copies print 1, a pods-only move 0) |
++| R14-L9 (opus): a no-op `addGroupMember` on NO_ENTITY would change offerEscort's `MAX_WORLD_GROUPS` edge | LOW | Task 2: `addGroupMember(world, NO_ENTITY, id)` is the leave half (swap, owner cleared, no group); offerEscort passes `motherShip.groupId` whatever it is; new `requests.test.ts` case with a grouped offerer at the edge; truth 3, the table and the mutation note updated |
++| R14-L10 (deepseek): "a join of the highest id stores nothing" | LOW | Qualified as "into an ascending group (no stored order)" in Task 2's behaviour and action |
++| R14-L11 (deepseek): the Key Decisions row was written before the pins were measured | LOW | Task 3 reordered: remote gates, re-pins, consensus, then the records in a `.planning/`-only commit naming the measured pins; the context's D-27 bullet says the last run stands for the tip; a criterion checks the row's commit descends from the last source or test commit (HEAD 1) |
++| R14-L12 (nemotron MEDIUM, downgraded): the `leaveGroupsAtCommit` criterion did not check its position | LOW | Task 1 criterion on `commitWorld`'s body prints `leaveGroupsAtCommit(world) world.store.commit()` (HEAD `world.store.commit()`; the reversed order on a synthetic body prints the reverse) |
++| R14-M2, R14-L13 to R14-L17 (the replay side) | MEDIUM/LOW | Fixed in 23.1-24 (see its Round 14 ledger); nothing in this plan changes for them |
++
++### Review Feedback Rejected
++
++| Concern | Reason |
++|---------|--------|
++| The triage's "Not accepted" list (deepseek `Universe.m:6667`, the ROADMAP count; nemotron's extra requests.ts criterion, "traffic.test" naming, estimate confidence, the comment criterion, the traffic and npc-flight specs in the targeted verify) | Recorded in `.review-diagnostics/20261205-round14/triage.md`; not acted on |
++
++### Review Feedback Deferred
++
++| Concern | Reason |
++|---------|--------|
++| step5 LOW: a residual (h) for the dead-mother escort read (the world lists a dead mother's live escorts, the replay view answers nothing) | Accepted by the orchestrator as residual (h) in Task 3's residual list (no recorded read judges it) |
+diff --git a/.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-PLAN.md b/.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-PLAN.md
+index b8ab2889..f1abca71 100644
+--- a/.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-PLAN.md
++++ b/.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-PLAN.md
+@@ -13,17 +13,17 @@ autonomous: true
+ # No requirements key by decision (R10-M1, R11-M1): only 23.1-21 declares CBT-19; staged IDs are never declared in 23.1; do not re-add.
+ 
+ estimate:
+-  tokens: 90000
+-  raw_tokens: 90000
++  tokens: 100000
++  raw_tokens: 100000
+   tasks: 2
+   confidence: low
+ 
+ must_haves:
+   truths:
+-    - "The replay view lists a facts group in the recording harness's order, which is Oolite's `OOShipGroup` array: the facts' ships, then a swap-remove (`OOShipGroup.m:285`) for each ship the fixture's changes take to `STATUS_DEAD` or `STATUS_DOCKED` up to the view's tick (`tools/ai-harness/ai-host.ts:110-130`, `:2462-2470`); `pirate/fighter-leader-dies` reads group 9 as [1, 2, 3] at tick 199 and [3, 2] at tick 200 (owner decision 2026-12-05: keep Oolite's order)"
+-    - "The replay view lists an escort group as the harness builds it: the founder, then its `escorts` fact as the facts first hold it, reset to the founder and the new list at each `escorts` change of the founder (`ai-host.ts:1941-1968`), and swap-removed by the same gone changes; `escort/mother-killed` reads group 1 as [3, 2] at tick 200; `escortsOf` reads the same array without the founder (R13-M1)"
+-    - "The supplies and pirate replays compare their group reads in exact order again, and the recorded group moves of the pirate replay swap-remove a moved ship from the group it left before appending it to the new one (`setGroup:`, `ShipEntity.m:5975-5989`)"
+-    - "Membership in the replay view is unchanged: only the order of `groupMembers` and `escortsOf` changes"
++    - "The replay view lists a facts group in the recording harness's order, which is Oolite's `OOShipGroup` array: the record's `ships`, then a swap-remove (`OOShipGroup.m:285`) for each ship the fixture's changes take to `STATUS_DEAD` or `STATUS_DOCKED` up to the view's tick (`tools/ai-harness/ai-host.ts:110-130`, `:2462-2470`); its members stay the record's `ships` the view sees (R14-L15); `pirate/fighter-leader-dies` reads group 9 as [1, 2, 3] at tick 199 and [3, 2] at tick 200 (owner decision 2026-12-05: keep Oolite's order)"
++    - "The replay view keeps an escort list for every ship with an `escorts` fact, with or without a facts group (R14-L13: the shape of a populated pirate leader, which leads its pack group, `oolite-populator.js:1811-1812`, and keeps its own escort group, `ShipEntity.m:5991-5998`), built as the harness builds it: the founder, then its `escorts` fact as the facts first hold it, reset to the founder and the new list at each `escorts` change of the founder (`ai-host.ts:1941-1968`), and swap-removed by the gone changes, a change's `escorts` applied before its status (`ai-host.ts:2456-2470`). `escortsOf(id)` reads that list without the founder while the view sees `id`; a founder with no facts group reads it as its group, whose members are the ships `groupIdOf` places there (R14-L15). `escort/mother-killed` reads `groupMembers(1)` as [1, 2, 3] at tick 199 and [3, 2] at tick 200, and `escortsOf(1)` as [2, 3] at tick 199 and nothing at tick 200, when the view no longer sees the mother (R14-L14; R13-M1)"
++    - "The supplies and pirate replays compare their group reads in exact order again, and a recorded group move of the pirate replay swap-removes the moved ship from the group it left, appends it to the new one, and clears its owner when it left a group (`setGroup:`, `ShipEntity.m:5975-5989`; `removeShip:`'s reset, `OOShipGroup.m:289-290`; R14-L16), each pinned by an in-file case on a real fixture (R14-M2)"
++    - "Membership in the replay view's `groupMembers` and `escortsOf` is unchanged: only their order changes"
+   prohibitions:
+     - "No edit under `src/`: the world side is 23.1-23 (same wave)"
+     - "No comparison is loosened: a replay that differs after the change is investigated against the recorded order, and a real port mismatch stops the plan and is reported"
+@@ -31,7 +31,9 @@ must_haves:
+     - path: "tests/sim/ai/priority/replay.ts"
+       provides: "the fake view's `groupMembers` and `escortsOf` in the harness's group order"
+     - path: "tests/sim/ai/priority/fake-view.test.ts"
+-      provides: "the leader-death, mother-death and escort-death order cases"
++      provides: "the leader-death, mother-death and escort-death order cases, the escorts-change reset and same-change cases, and a facts-group mother's escorts (R14-M2, R14-L13)"
++    - path: "tests/sim/ai/priority/conditions-pirate.replay.test.ts"
++      provides: "the exact-order pirate replay and the recorded-move cases: the old group swapped, the owner cleared (R14-M2, R14-L16)"
+   key_links:
+     - from: "tests/sim/ai/priority/replay.ts"
+       to: "tools/ai-harness/ai-host.ts"
+@@ -55,13 +57,13 @@ Output: the fake view's `groupMemberIdsOf` and `escortsOf` in the harness's orde
+ @AGENTS.md
+ @.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-CONTEXT.md
+ 
+-Targeted reads: the todo `.planning/todos/pending/2026-12-05-group-member-order-after-removal.md` (23.1-23 moves it to `completed/` in this wave; read whichever path exists); `23.1-07-SUMMARY.md` (Task 3's audit of the order readers) and `23.1-09-SUMMARY.md` (the pirate replay's group reads); `tests/oracles/ai/fixtures/pirate/fighter-leader-dies.json` (group 9 = [1, 2, 3], leader 1; ship 1 `STATUS_DEAD` at tick 200) and `tests/oracles/ai/fixtures/escort/mother-killed.json` (ship 1 escorts [2, 3], no facts group; ship 1 `STATUS_DEAD` at tick 200); Oolite `src/Core/OOShipGroup.m:247-296`, `src/Core/Entities/ShipEntity.m:5975-5997`, `:6035-6047`.
++Targeted reads: the todo `.planning/todos/pending/2026-12-05-group-member-order-after-removal.md` (23.1-23 moves it to `completed/` only beside a complete SUMMARY of this plan, otherwise the orchestrator moves it after the wave merge, R14-L7; read whichever path exists; this plan never moves it); `23.1-07-SUMMARY.md` (Task 3's audit of the order readers) and `23.1-09-SUMMARY.md` (the pirate replay's group reads); `tests/oracles/ai/fixtures/pirate/fighter-leader-dies.json` (group 9 = [1, 2, 3], leader 1; ship 1 `STATUS_DEAD` at tick 200) and `tests/oracles/ai/fixtures/escort/mother-killed.json` (ship 1 escorts [2, 3], no facts group; ship 1 `STATUS_DEAD` at tick 200); Oolite `src/Core/OOShipGroup.m:247-296` (the owner reset at `:289-290`), `src/Core/Entities/ShipEntity.m:5975-5998`, `:6035-6047`, `Resources/Scripts/oolite-populator.js:1811-1812` (a pirate leader founds its pack group).
+ 
+ Executor brief (AGENTS.md; include verbatim in any subagent prompt):
+ - Tests and builds run in Docker only; host Node/npm/Playwright are not authoritative, and a green host run is not evidence. Locally: targeted `docker compose run --rm test npx vitest run <file>`, `docker compose run --rm lint`, `docker compose run --rm typecheck`. Remote after a commit (the wrapper syncs only the committed HEAD): the full suite `~/.claude/scripts/wegolite-remote-run.sh run --rm test`.
+ - Scratch under `/tmp`, mounted with `-v /tmp/<dir>:/scratch`; never in the repository. Read-only reviewers must not modify tracked files.
+ - Oolite at `/home/opencode/git/oolite`, pin `7437f22`, never fetched or cloned; codebase-memory MCP first when available (projects `wegolite`, `oolite`); prefer `rg`.
+-- English only. Do not push or tag. Record this plan's start commit first: `git rev-parse HEAD > /tmp/23.1-24.base` (PLAN_BASE; also in the SUMMARY with PLAN_TIP). 23.1-12 and 23.1-23 run in the same wave; this plan touches only the four files of its frontmatter.
++- English only. Do not push or tag. Record this plan's start commit first: `git rev-parse HEAD > /tmp/23.1-24.base` (PLAN_BASE; also in the SUMMARY with PLAN_TIP). 23.1-23 runs in the same wave (23.1-12 and 23.1-13 are merged); this plan touches only the four files of its frontmatter.
+ - This plan touches no `src/` file, so no remote gate is required by D-27; the targeted runs below are the gate. If an executor nears its context limit after Task 1's commit (R7-L4, the rule of 23.1-16), it writes a partial `23.1-24-SUMMARY.md` with `PLAN_BASE=<hash>`, its last commit, Task 1's verify result and Task 2 left, frontmatter line exactly `status: blocked` (R8-M1, the rule of 23.1-22), and stops; the orchestrator continues with a fresh executor that restores `/tmp/23.1-24.base` from `PLAN_BASE=` and completes the same SUMMARY with `status: complete`.
+ - Load the `vitest` and `javascript-testing-expert` skills before writing any test.
+ </context>
+@@ -71,61 +73,67 @@ Executor brief (AGENTS.md; include verbatim in any subagent prompt):
+ - **Owner decision of 2026-12-05** ("as in Oolite"): Oolite's `OOShipGroup` member order after a removal; the replays judge the port against it.
+ - **R13-M1 (escort order)**: Oolite's escort group is an `OOShipGroup` array, walked by the escort readers (`escortEnumerator`, `ShipEntity.m:6035-6040`; `configurationAcquireCombatTarget` from the last, `oolite-priorityai.js:4018-4030`). The fake view's `escortsOf` follows the harness's escort group, so the replays of 23.1-11 and later judge the world's new escort order (23.1-23) against Oolite's.
+ - **Round-13 split**: the replay side of plan 23.1-23 moved here so both executors fit their context; 23.1-11 depends on both.
++- **Round 14 (R14-M2, R14-L13 to R14-L17)**: every branch the view and the recorded moves gain is pinned by a case on a real fixture or one derived from it in the test; the escort list belongs to every ship with an `escorts` fact, as the harness builds an escort group for any founder (`ai-host.ts:1941-1968`); a recorded move clears the moved ship's owner as `removeShip:` does.
+ 
+ <interfaces>
+-`tests/sim/ai/priority/replay.ts` at PLAN_BASE: `:164` `GONE_STATUSES` (`STATUS_DEAD`, `STATUS_DOCKED`); `:176-195` `shipFactsAt(fixture, id, tick)` (the changes with `change.tick <= tick` applied in fixture order); `:258` `fakeView(fixture, tick, components)`; `:269-272` `ship(id)` (a gone ship reads undefined); `:280-289` `motherOf`; `:290-293` `foundsEscortGroup`; `:294-295` `groupIdOf`; `:498-499` `known(ids)` (keeps the view's known ids in the given order); `:501-511` `groupLeaderOf`; `:513-527` `groupMemberIdsOf` (a facts group's `ships`, else an escort group's ids by `groupIdOf`, sorted ascending); `:635-636` the view's `groupMembers` and `escortsOf` (`known(ship(id)?.escorts ?? [])`). The harness: `tools/ai-harness/ai-host.ts:96-130` `GroupState` (a group built with a leader starts as [leader]; `add` appends when absent; `remove` swap-removes), `:1940-1968` `applyEscorts`, `:2455-2470` `applyChange` (a gone status removes the ship from every group). `tests/sim/ai/priority/conditions-supplies.replay.test.ts:123-133` (the damageAssessment reads sorted before comparing); `tests/sim/ai/priority/conditions-pirate.replay.test.ts:223-247` `withRecordedGroups` (a moved ship dropped from every other group's list in place), `:346-368` (the cargo-scoop and damageAssessment reads sorted before comparing). `tests/sim/ai/priority/fake-view.test.ts:30` the `escort/mother-attacked` block (escorts [2, 3] at `:49`).
++`tests/sim/ai/priority/replay.ts` at PLAN_BASE: `:164` `GONE_STATUSES` (`STATUS_DEAD`, `STATUS_DOCKED`); `:176-195` `shipFactsAt(fixture, id, tick)` (the changes with `change.tick <= tick` applied in fixture order); `:258` `fakeView(fixture, tick, components)`; `:269-272` `ship(id)` (a gone ship reads undefined); `:280-289` `motherOf`; `:290-293` `foundsEscortGroup`; `:294-295` `groupIdOf`; `:297-323` `shipView` (`groupId: groupIdOf(id, f)`, `ownerId: motherOf(id)`); `:498-499` `known(ids)` (keeps the view's known ids in the given order); `:501-511` `groupLeaderOf`; `:513-527` `groupMemberIdsOf` (a facts group's `ships`, else an escort group's ids by `groupIdOf`, sorted ascending); `:635-636` the view's `groupMembers` and `escortsOf` (`known(ship(id)?.escorts ?? [])`, any ship's `escorts` fact, facts group or not). The harness: `tools/ai-harness/ai-host.ts:96-130` `GroupState` (a group built with a leader starts as [leader]; `add` appends when absent; `remove` swap-removes), `:582-591` `escortGroupOf`, `:1941-1968` `applyEscorts` (any founder with escorts gets an escort group; it becomes the founder's group only when the founder has none), `:2456-2458` a change's `escorts` applied, then `:2462-2470` its gone status removing the ship from every group. Fixtures: `pirate/fighter-leader-dies` ships 1-3 all in facts group 9 (ids 4 and up free; ticks 0-400); `escort/mother-attacked` ship 1 escorts [2, 3], ship 4 groupless, no changes (ids 5 and up free; ticks 0-50). `tests/sim/ai/priority/conditions-supplies.replay.test.ts:123-133` (the damageAssessment reads sorted before comparing); `tests/sim/ai/priority/conditions-pirate.replay.test.ts:198-220` `recordedGroups` (the trace's `group` sets before the eval, by ship), `:223-247` `withRecordedGroups` (a moved ship dropped from every other group's list in place; its only fixture with a recorded move, `pirate/fighter-join-target-group`, moves a groupless ship and is opened by no replay, so the override never runs today, R14-M2), `:346-368` (the cargo-scoop and damageAssessment reads sorted before comparing). `tests/sim/ai/priority/fake-view.test.ts:30` the `escort/mother-attacked` block (escorts [2, 3] at `:49`).
+ </interfaces>
+ 
+ <tasks>
+ 
+ <task type="tracer">
+-  <name>Task 1: the replay view in the harness's order end to end: facts groups, escort groups and escortsOf, pinned on the leader-death and mother-death fixtures (tracer)</name>
++  <name>Task 1: the replay view in the harness's order end to end: facts groups, escort lists and escortsOf, pinned on the leader-death and mother-death fixtures and on fixtures derived from real ones (tracer)</name>
+   <files>tests/sim/ai/priority/replay.ts, tests/sim/ai/priority/fake-view.test.ts</files>
+   <read_first>
+-    - tools/ai-harness/ai-host.ts lines 96-130, 1936-1970 and 2455-2475
+-    - tests/sim/ai/priority/replay.ts lines 150-200, 240-300 and 495-530, 630-640
++    - tools/ai-harness/ai-host.ts lines 96-130, 582-591, 1936-1970 and 2440-2475
++    - tests/sim/ai/priority/replay.ts lines 150-200, 238-330 and 495-530, 630-640
+     - tests/sim/ai/priority/fake-view.test.ts lines 1-80
+     - .claude/skills/principle-test-behavior-not-implementation/SKILL.md
+   </read_first>
+   <behavior>
+     - `pirate/fighter-leader-dies`: `groupMembers(9)` reads [1, 2, 3] at tick 199 and [3, 2] at tick 200.
+-    - `escort/mother-killed`: `groupMembers(1)` reads [1, 2, 3] at tick 199 and [3, 2] at tick 200; `escortsOf(1)` reads [2, 3] at tick 199 and nothing at tick 200 (the view no longer sees the mother, as before).
+-    - An escort's death with the mother alive: a fixture derived in the test from `escort/mother-attacked` (a ship copied from ship 3 with id 5, which no ship of the fixture has, the mother's escorts [2, 3, 5], a `STATUS_DEAD` change for ship 2), parsed with `AiFixtureSchema`, reads `escortsOf(1)` as [5, 3] after the change and [2, 3, 5] before it.
++    - `escort/mother-killed`: `groupMembers(1)` reads [1, 2, 3] at tick 199 and [3, 2] at tick 200; `escortsOf(1)` reads [2, 3] at tick 199 and nothing at tick 200, when the view no longer sees the mother, as before (R14-L14).
++    - An escort's death with the mother alive, on fixture A derived in the test from `escort/mother-attacked` (a ship copied from ship 3 with id 5, the mother's escorts [2, 3, 5], a `STATUS_DEAD` change for ship 2 at tick 10): `escortsOf(1)` reads [2, 3, 5] at tick 9 and [5, 3] at tick 10.
++    - An `escorts` change resets the list (R14-M2), on fixture B, A plus a change of ship 1 at tick 20 carrying `escorts` [3, 5]: `escortsOf(1)` reads [5, 3] at tick 19 and [3, 5] at tick 20.
++    - Within one change the `escorts` reset comes before the status (R14-L13), on fixture C, A plus one change of ship 1 at tick 20 carrying both `escorts` [3, 5] and `STATUS_DEAD`: `groupMembers(1)` reads [5, 3] at tick 20 (the reset [1, 3, 5], then the founder's swap), where the reverse order reads [3, 5].
++    - A facts-group mother's escorts (R14-L13), on fixture D derived from `pirate/fighter-leader-dies` (ships 4, 5 and 6 copied from ship 3 with `group` null, ship 1's escorts [4, 5, 6], a `STATUS_DEAD` change for ship 4 at tick 100): `escortsOf(1)` reads [4, 5, 6] at tick 99 and [6, 5] at tick 100, and `groupMembers(9)` reads [1, 2, 3] at both ticks.
+     - The existing fake-view cases keep passing unchanged (no ship left: the facts' order).
+   </behavior>
+   <action>
+-    With the `vitest` and `javascript-testing-expert` skills, per the owner decision of 2026-12-05 and R13-M1. Record PLAN_BASE first (context section). In `tests/sim/ai/priority/replay.ts`, inside `fakeView`, add one helper that returns a group's member list in the harness's order at the view's tick: start from the group's initial list, then walk `fixture.changes` in fixture order, taking only the changes `shipFactsAt` applies at the view's tick (`change.tick <= tick`); a change whose `status` is in `GONE_STATUSES` swap-removes its ship (the last member moves into its index, `GroupState.remove`, `ai-host.ts:118-130`); for an escort group, a change of the founder that carries `escorts` resets the list to the founder followed by the new escorts (`applyEscorts`, `ai-host.ts:1941-1968`). The initial list of a facts group is its record's `ships`; that of an escort group (a founder with no facts group and a non-empty `escorts` fact) is the founder followed by its escorts as the base facts hold them, or, when the base facts list none, the first `escorts` change starts it. Then (1) `groupMemberIdsOf` returns that list through `known` for a facts group and for an escort group, replacing the ascending sort; membership stays the current derivation (`groupIdOf`), so a ship the derivation does not place in the group is dropped and none is added; (2) the view's `escortsOf(id)` returns the escort group list of `id` without the founder, through `known`, and stays empty when the view does not see `id`; a ship whose escorts fact is empty and that founds no escort group keeps an empty answer. A jumped ship stays listed (it is not in `GONE_STATUSES`; the harness keeps it). Rewrite the doc comments of `groupMemberIdsOf`, `escortsOf` and the `fakeView` block (lines 240-253 at PLAN_BASE) to name the harness's order and Oolite's array. Add the behaviour list's cases to `tests/sim/ai/priority/fake-view.test.ts` as new `describe` blocks over `pirate/fighter-leader-dies` and `escort/mother-killed` plus the derived fixture (built from `loadAiFixture("escort/mother-attacked")` by spreading its facts and changes, never by editing a fixture file). Run the mutation once by hand and record it in the SUMMARY: with the ascending sort restored, the tick-200 cases read [2, 3] and fail.
++    With the `vitest` and `javascript-testing-expert` skills, per the owner decision of 2026-12-05, R13-M1 and R14-M2, R14-L13 to R14-L15 and R14-L17. Record PLAN_BASE first (context section). In `tests/sim/ai/priority/replay.ts`, inside `fakeView`, add one helper that replays a member list in the harness's order at the view's tick: it starts from an initial list and walks `fixture.changes` in fixture order, taking only the changes `shipFactsAt` applies at the view's tick (`change.tick <= tick`). Within one change it applies the `escorts` reset first and the status second, as `applyChange` does (`ai-host.ts:2456-2470`; R14-L13): a change of the founder that carries `escorts` resets an escort list to the founder followed by the new escorts (`applyEscorts`, `ai-host.ts:1941-1968`), and a change whose `status` is in `GONE_STATUSES` swap-removes its ship from the list (the last member moves into its index, `GroupState.remove`, `ai-host.ts:118-130`). Word the two kinds of list apart (R14-L15). A facts group's list starts from its record's `ships` and takes only the swap-removes; its members are the record's `ships` the view sees (`known`), as today. An escort list exists for every ship whose base `escorts` fact is non-empty, starting from the founder followed by those escorts, or from its first `escorts` change when the base lists none, whether or not the ship has a facts group (R14-L13: the harness builds an escort group for any founder with escorts and makes it the founder's group only when the founder has none, `ai-host.ts:1941-1968`). Then (1) `groupMemberIdsOf` returns, for a facts group, its list through `known`; for an escort group (a founder with no facts group, `foundsEscortGroup`), the founder's escort list through `known`, keeping only the ships `groupIdOf` places in that group, so membership stays what it is today and none is added; this replaces the ascending sort. (2) The view's `escortsOf(id)` returns `id`'s escort list without the founder, through `known`; it is empty when the view does not see `id` or `id` has no escort list. A jumped ship stays listed (it is not in `GONE_STATUSES`; the harness keeps it). Rewrite the doc comments of `groupMemberIdsOf`, `escortsOf` and the `fakeView` block (lines 240-253 at PLAN_BASE) to name the harness's order, Oolite's array and the two kinds of list. Add the behaviour list's cases to `tests/sim/ai/priority/fake-view.test.ts` as new `describe` blocks over `pirate/fighter-leader-dies`, `escort/mother-killed` and the derived fixtures A to D. Build each derived fixture in the test from `loadAiFixture(...)` by spreading its facts, ships and changes, never by editing a fixture file, parse it with `AiFixtureSchema`, and put one comment above its builder that says what it copies and changes and why (R14-L17): the base fixture, each copied ship and its new id (one no body of the fixture has), the edited `escorts` fact, and each added change with its tick. Run three mutations once by hand and record them in the SUMMARY: with the ascending sort restored, the tick-200 cases read [2, 3] and fail; with the `escorts` reset skipped, fixture B reads [5, 3] at tick 20 and fails; with the status applied before the `escorts` reset, fixture C reads [3, 5] and fails.
+   </action>
+   <verify>
+     <automated>docker compose run --rm test npx vitest run tests/sim/ai/priority/fake-view.test.ts tests/sim/ai/priority/escort.replay.test.ts tests/sim/ai/priority/behaviours.replay.test.ts tests/sim/ai/priority/conditions-combat.replay.test.ts && docker compose run --rm typecheck</automated>
+-    <fails_when>non-zero exit, a failed test or a type error, a tick-200 case reading [2, 3], or the derived fixture's escorts reading other than [5, 3]</fails_when>
++    <fails_when>non-zero exit, a failed test or a type error, a tick-200 case reading [2, 3], fixture A's escorts reading other than [5, 3] at tick 10, fixture B's other than [3, 5] at tick 20, fixture C's group other than [5, 3], or fixture D's escorts other than [6, 5] at tick 100</fails_when>
+     [VALIDATED: bash -n exit 0]
+   </verify>
+   <acceptance_criteria>
+     - `rg -c 'fighter-leader-dies' tests/sim/ai/priority/fake-view.test.ts` prints at least 1 [HEAD=error:1 EXPECT>=1 @5c9f902f]
+     - `rg -c 'mother-killed' tests/sim/ai/priority/fake-view.test.ts` prints at least 1 [HEAD=error:1 EXPECT>=1 @5c9f902f]
++    - `rg -c 'AiFixtureSchema' tests/sim/ai/priority/fake-view.test.ts` prints at least 1 (the derived fixtures are parsed, R14-M2) [HEAD=error:1 EXPECT>=1 @4bb25070]
+     - `rg -c "escort group's founder and escorts, ascending" tests/sim/ai/priority/replay.ts` prints nothing (the ascending doc gone) [HEAD=1 EXPECT==error:1 @5c9f902f]
+-    - The tick-200 cases fail with the ascending sort restored [GUARD MUTATION: checked once by hand and recorded in the SUMMARY]
++    - The tick-200 cases fail with the ascending sort restored, fixture B's case with the `escorts` reset skipped, and fixture C's case with the status applied first [GUARD MUTATION: each checked once by hand and recorded in the SUMMARY]
+     - `git diff --quiet "$(cat /tmp/23.1-24.base)" HEAD -- src; echo $?` prints 0 (no `src` edit) [HEAD=0 EXPECT==0 @5c9f902f GUARD MUTATION: any edit under src prints 1]
+   </acceptance_criteria>
+-  <done>The replay view lists every group and every mother's escorts in Oolite's array order at each tick, pinned on the leader-death, mother-death and escort-death cases.</done>
++  <done>The replay view lists every group and every escort list in Oolite's array order at each tick, pinned on the leader-death and mother-death fixtures and on the escort-death, escorts-change, same-change and facts-group-mother cases.</done>
+ </task>
+ 
+ <task type="auto" tdd="true">
+-  <name>Task 2: exact-order supplies and pirate replays, and the swap in the recorded group moves</name>
++  <name>Task 2: exact-order supplies and pirate replays, and the recorded group moves swapped and owner-cleared, pinned in the file</name>
+   <files>tests/sim/ai/priority/conditions-supplies.replay.test.ts, tests/sim/ai/priority/conditions-pirate.replay.test.ts</files>
+   <read_first>
+     - tests/sim/ai/priority/conditions-supplies.replay.test.ts lines 105-140
+-    - tests/sim/ai/priority/conditions-pirate.replay.test.ts lines 220-250 and 335-370
+-    - Oolite src/Core/Entities/ShipEntity.m lines 5975-5989
++    - tests/sim/ai/priority/conditions-pirate.replay.test.ts lines 195-250, 300-320 and 335-370
++    - Oolite src/Core/Entities/ShipEntity.m lines 5975-5989; src/Core/OOShipGroup.m lines 268-296
+   </read_first>
+   <behavior>
+     - The supplies replay compares the damageAssessment reads in exact order, `pirate/fighter-leader-dies` included, and passes.
+     - The pirate replay compares the cargo-scoop and damageAssessment reads in exact order and passes.
+-    - A ship that `withRecordedGroups` moves leaves its old group by a swap (the old group's last member takes its index) and is appended to its new group.
++    - A recorded move out of a three-ship facts group (R14-M2): over the view of `pirate/fighter-leader-dies` at tick 100 with ship 1 moved into a group id N that no group of the fixture has, `groupMembers(9)` reads [3, 2] (the old filter read [2, 3]), `groupMembers(N)` reads [1], and `ship(1)` reads `groupId` N.
++    - A recorded move of an escort clears its owner (R14-L16): over the view of `escort/mother-attacked` at tick 0 with ship 2 moved into N, `ship(2)` reads `ownerId` NO_ENTITY (1 without the move) and `groupId` N, and `groupMembers(1)` reads [1, 3].
+   </behavior>
+   <action>
+-    With the `vitest` and `javascript-testing-expert` skills. (1) In `conditions-supplies.replay.test.ts` and `conditions-pirate.replay.test.ts`, replace the sorted comparisons of the group reads (the damageAssessment reads in the first; the cargo-scoop and damageAssessment reads in the second) with exact-order comparisons of the replayed reads against the recorded ones, and delete the comments that justified the sorting with the todo (the files then cite no todo). Keep the existing exact-order pins where no ship left. (2) In `withRecordedGroups` (conditions-pirate.replay.test.ts:223-247 at PLAN_BASE), a moved ship is swap-removed from the group it left: the old group's list from the underlying view, with the ship's index taken by that list's last member, as `setGroup:` calls `removeShip:` (`ShipEntity.m:5975-5989`, `OOShipGroup.m:285`); it is appended to its new group as now; update the doc. A list that does not hold the moved ship is returned unchanged. (3) Run `tests/sim/ai/priority` in full. A replay that then differs is investigated against the recorded order and never loosened; when the cause is a real port mismatch, stop and report it with the fixture, tick and both orders. Record PLAN_BASE, PLAN_TIP and each run's result in the SUMMARY, with `status: complete`.
++    With the `vitest` and `javascript-testing-expert` skills. (1) In `conditions-supplies.replay.test.ts` and `conditions-pirate.replay.test.ts`, replace the sorted comparisons of the group reads (the damageAssessment reads in the first; the cargo-scoop and damageAssessment reads in the second) with exact-order comparisons of the replayed reads against the recorded ones, and delete the comments that justified the sorting with the todo (the files then cite no todo). Keep the existing exact-order pins where no ship left. (2) In `withRecordedGroups` (conditions-pirate.replay.test.ts:223-247 at PLAN_BASE), apply each recorded move as `setGroup:` does (`ShipEntity.m:5975-5989`): the moved ship is swap-removed from the group it left, the one the underlying view gives it, with its index in that group's list taken by the list's last member (`OOShipGroup.m:285`), and it is appended to its new group as now; a list that does not hold the moved ship is returned unchanged. When the ship left a group (its underlying `groupId` is not NO_ENTITY), `ship(id)` also reads `ownerId` NO_ENTITY, as `removeShip:` resets the owner (`OOShipGroup.m:289-290`; R14-L16); a ship with no group keeps its owner, as `[_group removeShip:self]` on a nil group does nothing (`ShipEntity.m:5981`). The old mother's `escortsOf` is not adjusted: no fixture moves an escort out of an escort group; record that in the SUMMARY as a residual. Update the doc. (3) Per R14-M2, add a `describe` block for the recorded moves with the two behaviour cases, each over `fakeView` of the real fixture at the stated tick, the move passed as the map `recordedGroups` returns for a trace `set` of `group` (`new Map([[ship, N]])`); a comment above each case names the fixture, the tick and the move and says why that fixture (R14-L17): today the override never runs, because the one fixture with a recorded move, `pirate/fighter-join-target-group`, moves a groupless ship and no replay opens it. (4) Run `tests/sim/ai/priority` in full. A replay that then differs is investigated against the recorded order and never loosened; when the cause is a real port mismatch, stop and report it with the fixture, tick and both orders. Run two mutations once by hand and record them in the SUMMARY: with the old filter-in-place restored, the facts-group case reads [2, 3] and fails; with the owner left as it was, the escort case reads `ownerId` 1 and fails. Record PLAN_BASE, PLAN_TIP, each run's result and the residual in the SUMMARY, with `status: complete`.
+   </action>
+   <verify>
+     <automated>docker compose run --rm test npx vitest run tests/sim/ai/priority && docker compose run --rm typecheck && docker compose run --rm lint</automated>
+@@ -136,10 +144,12 @@ Executor brief (AGENTS.md; include verbatim in any subagent prompt):
+     - `rg -c 'compared as a multiset' tests/sim/ai/priority/conditions-supplies.replay.test.ts` prints nothing [HEAD=1 EXPECT==error:1 @5c9f902f]
+     - `rg -c 'compared as multisets' tests/sim/ai/priority/conditions-pirate.replay.test.ts` prints nothing [HEAD=1 EXPECT==error:1 @5c9f902f]
+     - `rg -l '2026-12-05-group-member-order-after-removal' tests/sim/ai/priority | wc -l` prints 0 (no replay cites the todo) [HEAD=2 EXPECT==0 @5c9f902f]
++    - `rg -c 'withRecordedGroups\(' tests/sim/ai/priority/conditions-pirate.replay.test.ts` prints at least 4 (the definition, the replay's call and the two cases, R14-M2) [HEAD=2 EXPECT>=4 @4bb25070]
++    - The two recorded-move cases fail under their mutations (R14-M2, R14-L16) [GUARD MUTATION: the filter-in-place restored reads [2, 3]; the owner left as it was reads 1; each checked once by hand and recorded in the SUMMARY]
+     - `( f=$(git diff --name-only "$(cat /tmp/23.1-24.base)" HEAD -- src tests tools) && printf '%s\n' "$f" | rg -v '^$|^tests/sim/ai/priority/(replay\.ts|fake-view\.test\.ts|conditions-(supplies|pirate)\.replay\.test\.ts)$' | wc -l )` prints 0 (only the plan's four files changed; git's status is captured before the filter, so a failed diff prints nothing), evaluated on this plan's own branch before the wave merges [HEAD=0 EXPECT==0 @5c9f902f GUARD MUTATION: an edit of any other file prints at least 1]
+     - `S=.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-SUMMARY.md; test -f "$S" && { awk 'NR==1{if($0!="---")exit;next} /^---$/{exit} 1' "$S" | rg -qi '^status:\s*\W?blocked\b' && echo 0 || echo 1; }` prints 1 once the plan is complete, 0 while its SUMMARY is `status: blocked` (quoted or capitalised too), and nothing while there is no SUMMARY (R8-M1) [HEAD=error:1 EXPECT==1 @5c9f902f GUARD MUTATION: a SUMMARY whose frontmatter says `status: blocked` or `status: "Blocked"` prints 0; checked on synthetic files at planning]
+   </acceptance_criteria>
+-  <done>The supplies and pirate replays compare their group reads in Oolite's order, and a recorded group move swaps as `setGroup:` does.</done>
++  <done>The supplies and pirate replays compare their group reads in Oolite's order, and a recorded group move swaps out of its old group and clears the owner as `setGroup:` and `removeShip:` do, pinned on two real fixtures.</done>
+ </task>
+ 
+ </tasks>
+@@ -155,7 +165,7 @@ Executor brief (AGENTS.md; include verbatim in any subagent prompt):
+ 
+ | Threat ID | Category | Component | Severity | Disposition | Mitigation Plan |
+ |-----------|----------|-----------|----------|-------------|-----------------|
+-| T-23.1-51 | Repudiation | a replay that passes because its comparison ignores order | medium | mitigate | the sorted comparisons are removed (criteria on their comments), the fake view's order is pinned against the harness's array on three cases with a recorded mutation, and a differing replay is investigated, never loosened |
++| T-23.1-51 | Repudiation | a replay that passes because its comparison ignores order | medium | mitigate | the sorted comparisons are removed (criteria on their comments), the fake view's order is pinned against the harness's array on two recorded fixtures and four fixtures derived from real ones (the escort death, the `escorts` reset, the order within one change, a facts-group mother's escorts), the recorded moves on two real fixtures (R14-M2), each branch with a recorded mutation, and a differing replay is investigated, never loosened |
+ | T-23.1-SC | Tampering | npm/pip/cargo installs | high | mitigate | No package is installed |
+ </threat_model>
+ 
+@@ -164,7 +174,7 @@ Targeted: `tests/sim/ai/priority` in full, typecheck and lint, locally in Docker
+ </verification>
+ 
+ <success_criteria>
+-The replay view's `groupMembers` and `escortsOf` follow the recording harness's array, the supplies and pirate replays compare their group reads in exact order, a recorded group move swaps out of its old group, and only the plan's four test files changed.
++The replay view's `groupMembers` and `escortsOf` follow the recording harness's array for facts groups and for the escort list of every ship with escorts, the supplies and pirate replays compare their group reads in exact order, a recorded group move swaps out of its old group and clears the owner, every new branch is pinned by a case with a recorded mutation, and only the plan's four test files changed.
+ </success_criteria>
+ 
+ <output>
+@@ -187,3 +197,25 @@ Create `.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-SUMMARY.md`
+ | Concern | Reason |
+ |---------|--------|
+ | none | |
++
++### Round 14 — 2c07fda3
++
++### Review Feedback Addressed
++
++| Concern | Severity | How Addressed |
++|---------|----------|---------------|
++| R14-M2 (step5 MEDIUM, deepseek MEDIUM, opus LOW): the `withRecordedGroups` swap and the `escorts` reset ran on no fixture | MEDIUM | Both branches kept and pinned: Task 1 adds fixture B (an `escorts` change resets the list) and fixture C (the reset before the status in one change); Task 2 adds two in-file cases over real fixtures (ship 1 moved out of `pirate/fighter-leader-dies`'s three-ship group 9, which reads [3, 2]; escort 2 of `escort/mother-attacked` moved, owner cleared), each with a recorded mutation; criteria on `AiFixtureSchema` in fake-view.test.ts (HEAD none) and `withRecordedGroups(` in the pirate replay (HEAD 2, now at least 4); `files_modified` unchanged |
++| R14-L13 (fable, opus, deepseek, step5): the escort list was defined only for a founder with no facts group; the order inside one change was unstated | LOW | Truth 2 and Task 1: every ship with an `escorts` fact has an escort list, facts group or not (the populated pirate leader's shape, `oolite-populator.js:1811-1812` and `ShipEntity.m:5991-5998`, checked at 7437f22); `groupMembers` keeps the facts-group path; within one change `escorts` first, then the status (`ai-host.ts:2456-2470`); fixture D pins a facts-group mother's escorts, fixture C the order |
++| R14-L14 (deepseek, step5): truth 2 misstated `escortsOf` at tick 200 | LOW | Truth 2: tick 199 reads [2, 3], tick 200 reads nothing, when the view no longer sees the mother |
++| R14-L15 (deepseek): facts-group and escort-group membership worded as one | LOW | Truths 1, 2 and Task 1 word them apart: a facts group's members are its record's `ships` the view sees, an escort group's are the ships `groupIdOf` places there. The triage's parenthetical that `fighter-leader-dies` ships carry `group` null does not hold at 4bb25070 (ships 1-3 carry `group` 9), so the plan does not repeat it |
++| R14-L16 (deepseek): a recorded move left the moved ship's owner stale | LOW | Task 2 and truth 3: a ship that left a group reads `ownerId` NO_ENTITY (`OOShipGroup.m:289-290`); a groupless ship keeps its owner (`ShipEntity.m:5981` on a nil group); pinned on `escort/mother-attacked`; the old mother's `escortsOf`, not adjusted, is recorded as a residual in the SUMMARY |
++| R14-L17 (nemotron MEDIUM, downgraded): the derived fixture's construction was opaque | LOW | Task 1 and Task 2: one comment above each derived-fixture builder and each recorded-move case names the base fixture, the copied ships and new ids, the edited facts and each added change |
++| R14-L7 (opus, consistency with 23.1-23) | LOW | The context says 23.1-23 moves the todo only beside this plan's complete SUMMARY, else the orchestrator after the wave merge, and that this plan never moves it |
++| R14-M1 (consistency with 23.1-23) | LOW | The context says 23.1-12 and 23.1-13 are merged |
++| R14-M1, R14-L1 to R14-L12 (the world side) | MEDIUM/LOW | Fixed in 23.1-23 (see its Round 14 ledger); R14-L1's citation also reaches truth 3 and Task 2 here (`OOShipGroup.m:289-290`) |
++
++### Review Feedback Deferred
++
++| Concern | Reason |
++|---------|--------|
++| none | |
+
+[showing lines 249-506 of 506; full output saved to /home/opencode/.local/share/opencode/shell/6429606f4d618cfe4f44433902fe3c6d6b7e642d/sh_2488223d90016HsvEQOSSbdCV6.out]
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m→ [0mRead .planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/triage.md 
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:src/Core/OOShipGroup.m | head -350
+/*
+OOShipGroup.m
+
+IMPLEMENTATION NOTE:
+This is implemented as a dynamic array rather than a hash table for the
+following reasons:
+ *	Ship groups are generally quite small, not motivating a more complex
+        implementation.
+ *	The code ship groups replace was all array-based and not a significant
+        bottleneck.
+ *	Ship groups are compacted (i.e., dead weak references removed) as a side
+        effect of iteration.
+ *	Many uses of ship groups involve iterating over the whole group anyway.
+
+
+Oolite
+Copyright (C) 2004-2013 Giles C Williams and contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+MA 02110-1301, USA.
+
+*/
+
+#import "OOShipGroup.h"
+#import "OOMaths.h"
+#import "ShipEntity.h"
+
+enum {
+    kMinSize = 4,
+    kMaxFreeSpace = 128
+};
+
+@interface OOShipGroupEnumerator : NSEnumerator {
+    // ivars are public so ShipGroupIterate() can peek at both these and OOShipGroup's. Naughty!
+@public
+    OOShipGroup* _group;
+    NSUInteger _index, _updateCount;
+    BOOL _considerCleanup, _cleanupNeeded;
+}
+
+- (id)initWithShipGroup:(OOShipGroup*)group;
+
+- (NSUInteger)index;
+- (void)setPerformCleanup:(BOOL)flag;
+
+@end
+
+@interface OOShipGroup (Private)
+
+- (BOOL)resizeTo:(NSUInteger)newCapacity;
+- (void)cleanUp;
+
+- (NSUInteger)updateCount;
+
+@end
+
+static id ShipGroupIterate(OOShipGroupEnumerator* enumerator);
+
+@implementation OOShipGroup
+
+- (id)init
+{
+    return [self initWithName:nil];
+}
+
+- (id)initWithName:(NSString*)name
+{
+    if ((self = [super init])) {
+        _capacity = kMinSize;
+        _members = malloc(sizeof *_members * _capacity);
+        if (_members == NULL) {
+            [self release];
+            return nil;
+        }
+
+        [self setName:name];
+    }
+
+    return self;
+}
+
++ (instancetype)groupWithName:(NSString*)name
+{
+    return [[[self alloc] initWithName:name] autorelease];
+}
+
++ (instancetype)groupWithName:(NSString*)name leader:(ShipEntity*)leader
+{
+    OOShipGroup* result = [self groupWithName:name];
+    [result setLeader:leader];
+    return result;
+}
+
+- (void)dealloc
+{
+    NSUInteger i;
+
+    for (i = 0; i < _count; i++) {
+        [_members[i] release];
+    }
+    free(_members);
+    [_name release];
+
+    [super dealloc];
+}
+
+- (NSString*)descriptionComponents
+{
+    NSString* desc = [NSString stringWithFormat:@"%zu ships", _count];
+    if ([self name] != nil) {
+        desc = [NSString stringWithFormat:@"\"%@\", %@", [self name], desc];
+    }
+    if ([self leader] != nil) {
+        desc = [NSString stringWithFormat:@"%@, leader: %@", desc, [[self leader] shortDescription]];
+    }
+    return desc;
+}
+
+- (NSString*)name
+{
+    return _name;
+}
+
+- (void)setName:(NSString*)name
+{
+    _updateCount++;
+
+    if (_name != name) {
+        [_name release];
+        _name = [name retain];
+    }
+}
+
+- (ShipEntity*)leader
+{
+    ShipEntity* result = [_leader weakRefUnderlyingObject];
+
+    // If reference is stale, delete weakref object.
+    if (result == nil && _leader != nil) {
+        [_leader release];
+        _leader = nil;
+    }
+
+    return result;
+}
+
+- (void)setLeader:(ShipEntity*)leader
+{
+    _updateCount++;
+
+    if (leader != [self leader]) {
+        [_leader release];
+        [self addShip:leader];
+        _leader = [leader weakRetain];
+    }
+}
+
+- (NSEnumerator*)objectEnumerator
+{
+    return [[[OOShipGroupEnumerator alloc] initWithShipGroup:self] autorelease];
+}
+
+- (NSEnumerator*)mutationSafeEnumerator
+{
+    return [[self memberArray] objectEnumerator];
+}
+
+- (NSSet*)members
+{
+    return [NSSet setWithArray:[self memberArray]];
+}
+
+- (NSSet*)membersExcludingLeader
+{
+    return [NSSet setWithArray:[self memberArrayExcludingLeader]];
+}
+
+- (NSArray*)memberArray
+{
+    id* objects = NULL;
+    NSUInteger count = 0;
+    NSArray* result = nil;
+
+    if (_count == 0)
+        return [NSArray array];
+
+    objects = malloc(sizeof *objects * _count);
+    for (id ship in self) {
+        objects[count++] = ship;
+    }
+
+    result = [NSArray arrayWithObjects:objects count:count];
+    free(objects);
+
+    return result;
+}
+
+- (NSArray*)memberArrayExcludingLeader
+{
+    id* objects = NULL;
+    NSUInteger count = 0;
+    NSArray* result = nil;
+    ShipEntity* leader = nil;
+
+    if (_count == 0)
+        return [NSArray array];
+    leader = self.leader;
+
+    objects = malloc(sizeof *objects * _count);
+    for (id ship in self) {
+        if (ship != leader) {
+            objects[count++] = ship;
+        }
+    }
+
+    result = [NSArray arrayWithObjects:objects count:count];
+    free(objects);
+
+    return result;
+}
+
+- (BOOL)containsShip:(ShipEntity*)ship
+{
+    ShipEntity* containedShip = nil;
+
+    for (containedShip in self) {
+        if ([ship isEqual:containedShip]) {
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
+- (BOOL)addShip:(ShipEntity*)ship
+{
+    _updateCount++;
+
+    if ([self containsShip:ship])
+        return YES; // it's in the group already, result!
+
+    // Ensure there's space.
+    if (_count == _capacity) {
+        if (![self resizeTo:(_capacity > kMaxFreeSpace) ? (_capacity + kMaxFreeSpace) : (_capacity * 2)]) {
+            if (![self resizeTo:_capacity + 1]) {
+                // Out of memory?
+                return NO;
+            }
+        }
+    }
+
+    _members[_count++] = [ship weakRetain];
+    return YES;
+}
+
+- (BOOL)removeShip:(ShipEntity*)ship
+{
+    OOShipGroupEnumerator* shipEnum = nil;
+    ShipEntity* containedShip = nil;
+    NSUInteger index;
+    BOOL foundIt = NO;
+
+    _updateCount++;
+
+    if (ship == [self leader])
+        [self setLeader:nil];
+
+    shipEnum = (OOShipGroupEnumerator*)[self objectEnumerator];
+    [shipEnum setPerformCleanup:NO];
+    while ((containedShip = [shipEnum nextObject])) {
+        if ([ship isEqual:containedShip]) {
+            index = [shipEnum index] - 1;
+            _members[index] = _members[--_count];
+            foundIt = YES;
+
+            // Clean up
+            [ship setGroup:nil];
+            [ship setOwner:ship];
+            [self cleanUp];
+            break;
+        }
+    }
+    return foundIt;
+}
+
+/* TODO post-1.78: profiling indicates this is a noticeable
+ * contributor to ShipEntity::update time. Consider optimisation: may
+ * be possible to return _count if invalidation of weakref and group
+ * removal in ShipEntity::dealloc keeps the data consistent anyway -
+ * CIM */
+
+- (NSUInteger)count
+{
+    NSEnumerator* memberEnum = nil;
+    NSUInteger result = 0;
+
+    if (_count != 0) {
+        memberEnum = [self objectEnumerator];
+        while ([memberEnum nextObject] != nil)
+            result++;
+    }
+
+    assert(result == _count);
+
+    return result;
+}
+
+- (BOOL)isEmpty
+{
+    if (_count == 0)
+        return YES;
+
+    return [[self objectEnumerator] nextObject] == nil;
+}
+
+- (BOOL)resizeTo:(NSUInteger)newCapacity
+{
+    OOWeakReference** temp = NULL;
+
+    if (newCapacity < _count)
+        return NO;
+
+    temp = realloc(_members, newCapacity * sizeof *_members);
+    if (temp == NULL)
+        return NO;
+
+    _members = temp;
+    _capacity = newCapacity;
+    return YES;
+}
+
+- (void)cleanUp
+{
+    NSUInteger newCapacity = _capacity;
+
+    if (_count >= kMaxFreeSpace) {
+        if (_capacity > _count + kMaxFreeSpace) {
+            newCapacity = _count + 1; // +1 keeps us at powers of two + multiples of kMaxFreespace.
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:src/Core/OOShipGroup.m | head -500 | tail -200
+while ((containedShip = [shipEnum nextObject])) {
+        if ([ship isEqual:containedShip]) {
+            index = [shipEnum index] - 1;
+            _members[index] = _members[--_count];
+            foundIt = YES;
+
+            // Clean up
+            [ship setGroup:nil];
+            [ship setOwner:ship];
+            [self cleanUp];
+            break;
+        }
+    }
+    return foundIt;
+}
+
+/* TODO post-1.78: profiling indicates this is a noticeable
+ * contributor to ShipEntity::update time. Consider optimisation: may
+ * be possible to return _count if invalidation of weakref and group
+ * removal in ShipEntity::dealloc keeps the data consistent anyway -
+ * CIM */
+
+- (NSUInteger)count
+{
+    NSEnumerator* memberEnum = nil;
+    NSUInteger result = 0;
+
+    if (_count != 0) {
+        memberEnum = [self objectEnumerator];
+        while ([memberEnum nextObject] != nil)
+            result++;
+    }
+
+    assert(result == _count);
+
+    return result;
+}
+
+- (BOOL)isEmpty
+{
+    if (_count == 0)
+        return YES;
+
+    return [[self objectEnumerator] nextObject] == nil;
+}
+
+- (BOOL)resizeTo:(NSUInteger)newCapacity
+{
+    OOWeakReference** temp = NULL;
+
+    if (newCapacity < _count)
+        return NO;
+
+    temp = realloc(_members, newCapacity * sizeof *_members);
+    if (temp == NULL)
+        return NO;
+
+    _members = temp;
+    _capacity = newCapacity;
+    return YES;
+}
+
+- (void)cleanUp
+{
+    NSUInteger newCapacity = _capacity;
+
+    if (_count >= kMaxFreeSpace) {
+        if (_capacity > _count + kMaxFreeSpace) {
+            newCapacity = _count + 1; // +1 keeps us at powers of two + multiples of kMaxFreespace.
+        }
+    } else {
+        if (_capacity > _count * 2) {
+            newCapacity = OORoundUpToPowerOf2_NS(_count);
+            if (newCapacity < kMinSize)
+                newCapacity = kMinSize;
+        }
+    }
+
+    if (newCapacity != _capacity)
+        [self resizeTo:newCapacity];
+}
+
+- (NSUInteger)updateCount
+{
+    return _updateCount;
+}
+
+static id ShipGroupIterate(OOShipGroupEnumerator* enumerator)
+{
+    // The work is done here so that we can have access to both OOShipGroup's and OOShipGroupEnumerator's ivars.
+
+    OOShipGroup* group = enumerator->_group;
+    ShipEntity* result = nil;
+    BOOL cleanupNeeded = NO;
+
+    if (enumerator->_updateCount != group->_updateCount) {
+        [NSException raise:NSGenericException format:@"Collection <OOShipGroup: %p> was mutated while being enumerated.", group];
+    }
+
+    while (enumerator->_index < group->_count) {
+        result = [group->_members[enumerator->_index] weakRefUnderlyingObject];
+        if (result != nil) {
+            enumerator->_index++;
+            break;
+        }
+
+        // If we got here, the group contains a stale reference to a dead ship.
+        group->_members[enumerator->_index] = group->_members[--group->_count];
+        cleanupNeeded = YES;
+    }
+
+    // Clean-up handling. Only perform actual clean-up at end of iteration.
+    if (enumerator->_considerCleanup) {
+        enumerator->_cleanupNeeded = enumerator->_cleanupNeeded && cleanupNeeded;
+        if (enumerator->_cleanupNeeded && result == nil) {
+            [group cleanUp];
+        }
+    }
+
+    return result;
+}
+
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState*)state objects:(id*)stackbuf count:(NSUInteger)len
+{
+    NSUInteger srcIndex, dstIndex = 0;
+    ShipEntity* item = nil;
+    BOOL cleanupNeeded = NO;
+
+    srcIndex = state->state;
+    while (srcIndex < _count && dstIndex < len) {
+        item = [_members[srcIndex] weakRefUnderlyingObject];
+        if (item != nil) {
+            stackbuf[dstIndex++] = item;
+            srcIndex++;
+        } else {
+            _members[srcIndex] = _members[--_count];
+            cleanupNeeded = YES;
+        }
+    }
+
+    if (cleanupNeeded)
+        [self cleanUp];
+
+    state->state = srcIndex;
+    state->itemsPtr = stackbuf;
+    state->mutationsPtr = &_updateCount;
+
+    return dstIndex;
+}
+
+/*	This method exists purely to suppress Clang static analyzer warnings that
+        this ivar is unused (but may be used by categories, which they are).
+        FIXME: there must be a feature macro we can use to avoid actually building
+        this into the app, but I can't find it in docs.
+*/
+- (BOOL)suppressClangStuff
+{
+    return !_jsSelf;
+}
+
+@end
+
+@implementation OOShipGroupEnumerator
+
+- (id)initWithShipGroup:(OOShipGroup*)group
+{
+    assert(group != nil);
+
+    if ((self = [super init])) {
+        _group = [group retain];
+        _considerCleanup = YES;
+        _updateCount = [_group updateCount];
+    }
+
+    return self;
+}
+
+- (void)dealloc
+{
+    DESTROY(_group);
+
+    [super dealloc];
+}
+
+- (id)nextObject
+{
+    return ShipGroupIterate(self);
+}
+
+- (NSUInteger)index
+{
+    return _index;
+}
+
+- (void)setPerformCleanup:(BOOL)flag
+{
+    _considerCleanup = flag;
+}
+
+@end
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:src/Core/Entities/ShipEntity.m | sed -n '5970,6050p'
+- (OOShipGroup*)group
+{
+    return _group;
+}
+
+- (void)setGroup:(OOShipGroup*)group
+{
+    if (group != _group) {
+        if (_escortGroup != _group) {
+            if (self == [_group leader])
+                [_group setLeader:nil];
+            [_group removeShip:self];
+        }
+        [_group release];
+        [group addShip:self];
+        _group = [group retain];
+
+        [[group leader] updateEscortFormation];
+    }
+}
+
+- (OOShipGroup*)escortGroup
+{
+    if (_escortGroup == nil) {
+        _escortGroup = [[OOShipGroup alloc] initWithName:@"escort group"];
+        [_escortGroup setLeader:self];
+    }
+
+    return _escortGroup;
+}
+
+- (void)setEscortGroup:(OOShipGroup*)group
+{
+    if (group != _escortGroup) {
+        [_escortGroup release];
+        _escortGroup = [group retain];
+        [group setLeader:self]; // A ship is always leader of its own escort group.
+        [self updateEscortFormation];
+    }
+}
+
+#ifdef OO_DEBUG_MONITOR_ENABLED
+- (OOShipGroup*)rawEscortGroup
+{
+    return _escortGroup;
+}
+#endif
+
+- (OOShipGroup*)stationGroup
+{
+    if (_group == nil) {
+        _group = [[OOShipGroup alloc] initWithName:@"station group"];
+        [_group setLeader:self];
+    }
+
+    return _group;
+}
+
+- (BOOL)hasEscorts
+{
+    if (_escortGroup == nil)
+        return NO;
+    return [_escortGroup count] > 1; // If only one member, it's self.
+}
+
+- (NSEnumerator*)escortEnumerator
+{
+    if (_escortGroup == nil)
+        return [[NSArray array] objectEnumerator];
+    return [[_escortGroup mutationSafeEnumerator] ooExcludingObject:self];
+}
+
+- (NSArray*)escortArray
+{
+    if (_escortGroup == nil)
+        return [NSArray array];
+    return [[self escortEnumerator] allObjects];
+}
+
+- (uint8_t)escortCount
+{
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:src/Core/Entities/ShipEntity.m | sed -n '5990,6020p'
+- (OOShipGroup*)escortGroup
+{
+    if (_escortGroup == nil) {
+        _escortGroup = [[OOShipGroup alloc] initWithName:@"escort group"];
+        [_escortGroup setLeader:self];
+    }
+
+    return _escortGroup;
+}
+
+- (void)setEscortGroup:(OOShipGroup*)group
+{
+    if (group != _escortGroup) {
+        [_escortGroup release];
+        _escortGroup = [group retain];
+        [group setLeader:self]; // A ship is always leader of its own escort group.
+        [self updateEscortFormation];
+    }
+}
+
+#ifdef OO_DEBUG_MONITOR_ENABLED
+- (OOShipGroup*)rawEscortGroup
+{
+    return _escortGroup;
+}
+#endif
+
+- (OOShipGroup*)stationGroup
+{
+    if (_group == nil) {
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:Resources/Scripts/oolite-populator.js | sed -n '1805,1825p'
+var lead = this._addShips("pirate",1,pos,0);		
+	}
+	lead[0].setBounty(60+system.government+Math.floor(Math.random()*8),"setup actions");
+	lead[0].homeSystem = home;
+	lead[0].destinationSystem = destination;
+
+	var group = new ShipGroup("pirate pack",lead[0]);
+	lead[0].group = group;
+	for (var i = Math.floor(lf+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-light-fighter",lead[0],pos);
+	}
+	for (var i = Math.floor(mf+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-medium-fighter",lead[0],pos);
+	}
+	for (var i = Math.floor(hf+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-heavy-fighter",lead[0],pos);
+	}
+	for (var i = Math.floor(thug+(0.5+Math.random()-Math.random())); i > 0; i--)
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:tools/ai-harness/ai-host.ts | sed -n '2450,2480p'
+state.defenseTargets = fields.defenseTargets.map(entityById);
+    }
+    if (fields.aggressor !== undefined) {
+      state.aggressor =
+        fields.aggressor === null ? null : entityById(fields.aggressor);
+    }
+    if (fields.escorts !== undefined) {
+      applyEscorts(state);
+    }
+    if (fields.group !== undefined) {
+      miss("fact change of a facts group id");
+    }
+    if (fields.status === "STATUS_DEAD" || fields.status === "STATUS_DOCKED") {
+      // Killed or docked: the entity leaves the universe and is released,
+      // so every group's weak reference to it reads nil (`OOShipGroup.m:146-157`,
+      // the member enumerators skip it).
+      state.removed = true;
+      for (const group of allGroups) {
+        group.remove(state);
+      }
+    }
+  }
+
+  function binding(state: EntityState): ScriptBinding {
+    if (state.binding === null) {
+      throw new Error(`ship #${String(state.id)} has no AI script`);
+    }
+    return state.binding;
+  }
+
+  return {
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/world/requests.ts | head -400
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The group requests of Oolite's priority AI (Phase 23, plan 23-35): the help
+ * call (`requestHelpFromGroup`), the distress call
+ * (`broadcastDistressMessage`) and the escort offer (`offerToEscort`), as the
+ * engine runs them for a JS AI (pin 7437f22).
+ *
+ * Each recipient gets its event through `postAiEvent` alone, in Oolite's
+ * enumeration order (D-16): one event per enumeration position, so a ship two
+ * enumerations reach gets one from each, and never one to a dead ship. The
+ * inline rule of D-21 lives in `postAiEvent`: an event addressed to the ship
+ * whose `drainAfterThink` module is running is delivered to it at the post,
+ * each time the enumeration reaches it, and is never also queued; every other
+ * event is queued for the next drain (plan 23-11).
+ *
+ * The functions read the world through the actor's own `WorldView` (the
+ * control passes the view `invoke` built), so the target validity, the group
+ * and escort lists, the unpowered scan, the role categories and the escort
+ * capacity are the answers the actor's think sees.
+ *
+ * Total: a missing, dead or retired id, a ship without the state a request
+ * needs, or any other malformed input posts nothing and changes nothing; no
+ * function throws. A fan-out posts at most one event per group member plus one
+ * per escort of a member, each a live ship, so it is bounded by twice
+ * `MAX_ENTITIES` (the help call) or by the scan's 32 results (the distress
+ * call); the per-tick budget and the inline depth of plan 23-11 bound the
+ * delivery.
+ */
+
+import {
+  dockInstruction,
+  foundTarget,
+  launchEndTick,
+  messageExpiryTick,
+  primaryAggressor,
+  setFoundTarget,
+} from "../ai/priority/state.js";
+import { TICKS_PER_SECOND } from "../ai/time.js";
+import { targetBody } from "../npc/target.js";
+import { createRngState, rngNext } from "../rng.js";
+import type { Entity } from "./entity.js";
+import type { EntityId } from "./ids.js";
+import { NO_ENTITY } from "./ids.js";
+import { MAX_ESCORT_SLOT, MAX_WORLD_GROUPS } from "./limits.js";
+import type { WorldView } from "./view.js";
+import { postAiEvent } from "./world.js";
+import type { World } from "./world.js";
+
+/**
+ * Whether `ship`'s escort group is a group of its own, apart from its group
+ * (`[ship escortGroup] != [ship group]` with more than one ship,
+ * `ShipEntityAI.m:337`). Wegolite has no separate escort-group object: a
+ * ship's escort group is the ship and the live ships it owns (`escortsOf`),
+ * and every writer that gives a ship escorts makes it the founder of the
+ * group they join (`setUpEscorts`, `src/sim/world/population/escorts.ts`, and
+ * the escort offer's adoption, `offerEscort`), whose id is the ship's own. So
+ * the escort group is the group exactly when the ship founded its group; a
+ * ship with escorts in a group it did not found has a separate one.
+ */
+function hasSeparateEscortGroup(ship: Entity, view: WorldView): boolean {
+  return ship.groupId !== ship.id && view.escortsOf(ship.id).length > 0;
+}
+
+/**
+ * `groupAttackTarget` (`ShipEntityAI.m:315-348`), which the JS
+ * `requestHelpFromGroup` runs: nothing without a valid primary target
+ * (`primaryTarget`, `ShipEntity.m:8718-8735`; the rule of `targetBody`); a
+ * requester without a group gets `helpRequestReceived(a = requester, b =
+ * target)` itself (`:324-330`); a grouped one posts it to every live member of
+ * its group in the group's order (ascending id, `groupMembers`), itself at its
+ * own position, and after each member whose separate escort group holds more
+ * than one ship, to that member's escorts, leader excluded, in escort order
+ * (`:332-346`). The found target `:326`, `:333` and `:342` set is plan 23-11's
+ * engine effect at the delivery of each event; the plist-only
+ * `GROUP_ATTACK_TARGET` message has no consumer.
+ *
+ * The member list is read once, before the first post, as Oolite's
+ * `mutationSafeEnumerator` copies the group; a ship that is dead by the time
+ * its position comes gets nothing.
+ */
+export function postHelpRequest(
+  world: World,
+  view: WorldView,
+  requester: EntityId,
+): void {
+  const self = world.store.get(requester);
+  if (self === undefined) return;
+  const target = targetBody(self, view);
+  if (target === undefined) return;
+  const post = (to: EntityId): void => {
+    if (world.store.get(to) === undefined) return;
+    postAiEvent(world, {
+      to,
+      name: "helpRequestReceived",
+      a: requester,
+      b: target.id,
+    });
+  };
+  const members =
+    self.groupId === NO_ENTITY ? [] : view.groupMembers(self.groupId);
+  // `[self group] == nil`: the lone requester (`:324-330`). A ship whose group
+  // record is gone is alone too.
+  if (!members.includes(requester)) {
+    post(requester);
+    return;
+  }
+  for (const member of members) {
+    post(member);
+    const ship = world.store.get(member);
+    if (ship === undefined || !hasSeparateEscortGroup(ship, view)) continue;
+    for (const escort of view.escortsOf(member)) post(escort);
+  }
+}
+
+/**
+ * `broadcastDistressMessageWithDumping:NO`, the call the JS
+ * `broadcastDistressMessage` makes (`OOJSShip.m:3657-3668`,
+ * `ShipEntityAI.m:683-760`), for the live ship `sender` at `tick`:
+ *
+ * - the scan is the unpowered one (`checkScannerIgnoringUnpowered`, `:685`)
+ *   and the found target is cleared (`DESTROY(_foundTarget)`, `:686`);
+ * - without a primary aggressor (`:688-690`; a weak reference, so a gone one
+ *   counts as none: the view's `isValid`) nothing more happens;
+ * - `messageTime > 2.0 * randf()` returns (`:693`): `messageTime` is the
+ *   sender's remaining message time in seconds, from its message expiry
+ *   (plan 23-08's accessor; 0 once expired, as Oolite decays it to 0,
+ *   `ShipEntity.m:2224-2227`), and the `randf()` is one draw of the sender's
+ *   own combat stream, taken only after the aggressor check;
+ * - each scanned ship in scan order: the player gets nothing from a JS AI
+ *   (the `![self hasNewAI]` branch, `:715`, and the player has no crew for
+ *   the other one), and a ship with crew gets `distressMessageReceived(a =
+ *   aggressor, b = sender)` when the sender's bounty is 0 (`:728-730`). Crew
+ *   is Oolite's piloted hull: every NPC ship has one, a pod is skipped by the
+ *   unpowered scan, and a wreck, a missile and the statics have none.
+ *
+ * JS passes `NO`, so no cargo is ever dumped (`:703-707`), and the
+ * plist-only `acceptDistressMessageFrom:` (`:737-744`) never runs.
+ */
+export function postDistress(
+  world: World,
+  view: WorldView,
+  sender: EntityId,
+  tick: number,
+): void {
+  const self = world.store.get(sender);
+  if (self === undefined || self.ai === null) return;
+  const scanned = view.scanner(sender, true);
+  if (foundTarget(self.ai) !== NO_ENTITY) setFoundTarget(self.ai, NO_ENTITY);
+  const aggressor = primaryAggressor(self.ai);
+  if (aggressor === NO_ENTITY || !view.isValid(aggressor)) return;
+  const stream = createRngState(self.rng.combat);
+  // `randf()` at `:693`, the sender's own combat stream (never the "ai" one).
+  const randf = rngNext(stream);
+  self.rng.combat = stream.s;
+  const expiry = messageExpiryTick(self.ai);
+  const messageTime = expiry > tick ? (expiry - tick) / TICKS_PER_SECOND : 0;
+  if (messageTime > 2 * randf) return;
+  for (const id of scanned) {
+    if (self.bounty !== 0) continue;
+    if (world.store.get(id)?.kind !== "ship") continue;
+    postAiEvent(world, {
+      to: id,
+      name: "distressMessageReceived",
+      a: aggressor,
+      b: sender,
+    });
+  }
+}
+
+/** The role category of an escort (`isEscort`, `ShipEntity.m:6368-6371`). */
+const ESCORT_CATEGORY = "oolite-escort";
+
+/**
+ * `canAcceptEscort:` (`ShipEntity.m:11905-11924`), clause by clause in the
+ * C's order: the mother holds docking instructions (its `dock` slot carries a
+ * stage: plan 23-08's `dockInstruction` returns one; a docking station id
+ * alone does not count, `:11907`); the scan classes differ (`:11911`); a
+ * clean mother meets an offerer with a bounty (`:11915`); the mother is an
+ * escort by primary role, or the offerer is not (`:11919-11922`).
+ */
+function canAcceptEscort(
+  view: WorldView,
+  mother: Entity,
+  offerer: Entity,
+): boolean {
+  if (mother.ai !== null && dockInstruction(mother.ai) !== null) return false;
+  if (mother.scanClass !== offerer.scanClass) return false;
+  if (mother.bounty === 0 && offerer.bounty !== 0) return false;
+  if (view.shipInRoleCategory(mother.id, ESCORT_CATEGORY)) return false;
+  return view.shipInRoleCategory(offerer.id, ESCORT_CATEGORY);
+}
+
+/**
+ * The answer of `acceptAsEscort:` (`ShipEntity.m:11926-11983`) before any
+ * write: "refused", "member" (already in the mother's escort group,
+ * `:11946-11947`) or "accept".
+ */
+function acceptance(
+  world: World,
+  view: WorldView,
+  offerer: Entity,
+  motherId: EntityId,
+  tick: number,
+): "refused" | "member" | "accept" {
+  // Can't pair with self (`:11929-11930`).
+  if (motherId === offerer.id) return "refused";
+  // In flight (`:11933`): live, not retired, and not launching (plan 23-18's
+  // launch end, read through plan 23-08's engine-side accessor). The AI stack
+  // depth test (`:11938`) concerns plist AIs and never refuses a JS-AI mother.
+  const mother = world.store.get(motherId);
+  if (mother === undefined) return "refused";
+  if (mother.ai !== null && launchEndTick(mother.ai) > tick) return "refused";
+  if (!canAcceptEscort(view, mother, offerer)) return "refused";
+  const escorts = view.escortsOf(motherId);
+  if (escorts.includes(offerer.id)) return "member";
+  // `_maxEscortCount`, never above `MAX_ESCORTS` (`:11954`): Wegolite's 16
+  // formation slots. The police and hunter rule (`:11951-11953`) waits for
+  // Phase 25.
+  const capacity = Math.min(view.maxEscorts(motherId), MAX_ESCORT_SLOT + 1);
+  return escorts.length < capacity ? "accept" : "refused";
+}
+
+/**
+ * The lowest formation slot from 0 to `MAX_ESCORT_SLOT` that no live escort
+ * of `mother` holds (Wegolite's fixed slots, plan 14-19); -1 when all are
+ * held, which the capacity test makes unreachable.
+ */
+function freeEscortSlot(
+  world: World,
+  view: WorldView,
+  mother: EntityId,
+): number {
+  const held = new Set(
+    view.escortsOf(mother).map((id) => world.store.get(id)?.steer.escortSlot),
+  );
+  for (let slot = 0; slot <= MAX_ESCORT_SLOT; slot += 1) {
+    if (!held.has(slot)) return slot;
+  }
+  return -1;
+}
+
+/**
+ * A mother with no group adopts its escort group (`[self setGroup:
+ * escortGroup]`, `ShipEntity.m:11960-11961`): its `groupId` becomes its own
+ * id, with a `{ id, leader }` record in `World.groups` in ascending order.
+ * When a record of that id already exists it is reused with the mother as its
+ * leader, never inserted twice (the sanitiser keeps only the first record of
+ * an id, `./sanitize.ts`); only a group the mother founded and left while it
+ * lives on can hold that id, which no Phase 23 writer makes. With
+ * `MAX_WORLD_GROUPS` records and none of that id, no group is made and the
+ * mother stays without one, a bound Oolite lacks and Phase 23 cannot reach.
+ */
+function adoptEscortGroup(world: World, mother: Entity): void {
+  if (mother.groupId !== NO_ENTITY) return;
+  const existing = world.groups.find((record) => record.id === mother.id);
+  if (existing !== undefined) {
+    existing.leader = mother.id;
+  } else if (world.groups.length < MAX_WORLD_GROUPS) {
+    world.groups = [...world.groups, { id: mother.id, leader: mother.id }].sort(
+      (a, b) => a.id - b.id,
+    );
+  } else {
+    return;
+  }
+  mother.groupId = mother.id;
+}
+
+/**
+ * `offerToEscort(mother)`: `suggestEscortTo:` (`ShipEntityAI.m:641-675`)
+ * through `acceptAsEscort:` (`ShipEntity.m:11926-11983`) and
+ * `canAcceptEscort:` (`:11905-11924`), returning Oolite's boolean
+ * (`OOJSShip.m:3294-3311`). The live ship `offerer` asks `mother` at `tick`.
+ *
+ * - Refused (false, no event): itself; a mother not in flight; any clause of
+ *   `canAcceptEscort:`; a full escort group. On a refusal Oolite sets the
+ *   offerer's owner to itself (`setOwner:self`, `:671`) and leaves its groups
+ *   alone; Wegolite's `ownerId` is also the escort-group membership, so it is
+ *   cleared only when the owner is no longer a live ship and a live owner is
+ *   kept (a recorded difference, out of reach in Phase 23). No
+ *   `escortRejected` is posted (`:673`): no priority-AI response listens
+ *   (`oolite-priorityai.js:4895-4898`).
+ * - Already in the escort group: true, with no write and no event
+ *   (`:11946-11947`), before the capacity test.
+ * - Accepted: first, before any event, the three fields that make the
+ *   offerer the mother's escort in Wegolite's model (round-3 R3-M3; Oolite
+ *   adds it to the escort group before the events, `:11959`, and sets the
+ *   owner after them, `ShipEntityAI.m:659-660`, which no handler in the reach
+ *   reads): `ownerId` the mother, `steer.escortSlot` the lowest free slot,
+ *   `groupId` the mother's after a mother with no group adopted its escort
+ *   group. Then `shipAcceptedEscort(a = offerer)` to the mother (queued) and
+ *   `escortAccepted(a = mother)` to the offerer, delivered at the call when
+ *   its module drains after its think (D-21, `:11971-11972`); true.
+ *
+ * Recorded, not ported: the mother's `cruiseSpeed` write (`:11965-11967`) has
+ * no reader in the priority reach (the JS `cruiseSpeed()` computes its own,
+ * `oolite-priorityai.js:729-760`); the legal-status copy with its
+ * `ranrot_rand` draw (`ShipEntityAI.m:651-657`) is a recorded cut until
+ * Phase 25; the two-group case (`:11962-11963`, a mother whose group is not
+ * its escort group) is out of reach in Phase 23, where every mother leads its
+ * own group, so the offerer always takes the mother's `groupId`.
+ */
+export function offerEscort(
+  world: World,
+  view: WorldView,
+  offerer: EntityId,
+  mother: EntityId,
+  tick: number,
+): boolean {
+  const self = world.store.get(offerer);
+  if (self === undefined) return false;
+  const answer = acceptance(world, view, self, mother, tick);
+  if (answer === "member") return true;
+  const motherShip = world.store.get(mother);
+  const slot = freeEscortSlot(world, view, mother);
+  if (answer === "refused" || motherShip === undefined || slot < 0) {
+    if (world.store.get(self.ownerId)?.kind !== "ship") {
+      self.ownerId = NO_ENTITY;
+    }
+    return false;
+  }
+  adoptEscortGroup(world, motherShip);
+  self.ownerId = mother;
+  self.steer.escortSlot = slot;
+  self.groupId = motherShip.groupId;
+  postAiEvent(world, { to: mother, name: "shipAcceptedEscort", a: offerer });
+  postAiEvent(world, { to: offerer, name: "escortAccepted", a: mother });
+  return true;
+}
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/world/requests.ts | sed -n '255,350p'
+function adoptEscortGroup(world: World, mother: Entity): void {
+  if (mother.groupId !== NO_ENTITY) return;
+  const existing = world.groups.find((record) => record.id === mother.id);
+  if (existing !== undefined) {
+    existing.leader = mother.id;
+  } else if (world.groups.length < MAX_WORLD_GROUPS) {
+    world.groups = [...world.groups, { id: mother.id, leader: mother.id }].sort(
+      (a, b) => a.id - b.id,
+    );
+  } else {
+    return;
+  }
+  mother.groupId = mother.id;
+}
+
+/**
+ * `offerToEscort(mother)`: `suggestEscortTo:` (`ShipEntityAI.m:641-675`)
+ * through `acceptAsEscort:` (`ShipEntity.m:11926-11983`) and
+ * `canAcceptEscort:` (`:11905-11924`), returning Oolite's boolean
+ * (`OOJSShip.m:3294-3311`). The live ship `offerer` asks `mother` at `tick`.
+ *
+ * - Refused (false, no event): itself; a mother not in flight; any clause of
+ *   `canAcceptEscort:`; a full escort group. On a refusal Oolite sets the
+ *   offerer's owner to itself (`setOwner:self`, `:671`) and leaves its groups
+ *   alone; Wegolite's `ownerId` is also the escort-group membership, so it is
+ *   cleared only when the owner is no longer a live ship and a live owner is
+ *   kept (a recorded difference, out of reach in Phase 23). No
+ *   `escortRejected` is posted (`:673`): no priority-AI response listens
+ *   (`oolite-priorityai.js:4895-4898`).
+ * - Already in the escort group: true, with no write and no event
+ *   (`:11946-11947`), before the capacity test.
+ * - Accepted: first, before any event, the three fields that make the
+ *   offerer the mother's escort in Wegolite's model (round-3 R3-M3; Oolite
+ *   adds it to the escort group before the events, `:11959`, and sets the
+ *   owner after them, `ShipEntityAI.m:659-660`, which no handler in the reach
+ *   reads): `ownerId` the mother, `steer.escortSlot` the lowest free slot,
+ *   `groupId` the mother's after a mother with no group adopted its escort
+ *   group. Then `shipAcceptedEscort(a = offerer)` to the mother (queued) and
+ *   `escortAccepted(a = mother)` to the offerer, delivered at the call when
+ *   its module drains after its think (D-21, `:11971-11972`); true.
+ *
+ * Recorded, not ported: the mother's `cruiseSpeed` write (`:11965-11967`) has
+ * no reader in the priority reach (the JS `cruiseSpeed()` computes its own,
+ * `oolite-priorityai.js:729-760`); the legal-status copy with its
+ * `ranrot_rand` draw (`ShipEntityAI.m:651-657`) is a recorded cut until
+ * Phase 25; the two-group case (`:11962-11963`, a mother whose group is not
+ * its escort group) is out of reach in Phase 23, where every mother leads its
+ * own group, so the offerer always takes the mother's `groupId`.
+ */
+export function offerEscort(
+  world: World,
+  view: WorldView,
+  offerer: EntityId,
+  mother: EntityId,
+  tick: number,
+): boolean {
+  const self = world.store.get(offerer);
+  if (self === undefined) return false;
+  const answer = acceptance(world, view, self, mother, tick);
+  if (answer === "member") return true;
+  const motherShip = world.store.get(mother);
+  const slot = freeEscortSlot(world, view, mother);
+  if (answer === "refused" || motherShip === undefined || slot < 0) {
+    if (world.store.get(self.ownerId)?.kind !== "ship") {
+      self.ownerId = NO_ENTITY;
+    }
+    return false;
+  }
+  adoptEscortGroup(world, motherShip);
+  self.ownerId = mother;
+  self.steer.escortSlot = slot;
+  self.groupId = motherShip.groupId;
+  postAiEvent(world, { to: mother, name: "shipAcceptedEscort", a: offerer });
+  postAiEvent(world, { to: offerer, name: "escortAccepted", a: mother });
+  return true;
+}
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/world/requests.ts | head -200
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The group requests of Oolite's priority AI (Phase 23, plan 23-35): the help
+ * call (`requestHelpFromGroup`), the distress call
+ * (`broadcastDistressMessage`) and the escort offer (`offerToEscort`), as the
+ * engine runs them for a JS AI (pin 7437f22).
+ *
+ * Each recipient gets its event through `postAiEvent` alone, in Oolite's
+ * enumeration order (D-16): one event per enumeration position, so a ship two
+ * enumerations reach gets one from each, and never one to a dead ship. The
+ * inline rule of D-21 lives in `postAiEvent`: an event addressed to the ship
+ * whose `drainAfterThink` module is running is delivered to it at the post,
+ * each time the enumeration reaches it, and is never also queued; every other
+ * event is queued for the next drain (plan 23-11).
+ *
+ * The functions read the world through the actor's own `WorldView` (the
+ * control passes the view `invoke` built), so the target validity, the group
+ * and escort lists, the unpowered scan, the role categories and the escort
+ * capacity are the answers the actor's think sees.
+ *
+ * Total: a missing, dead or retired id, a ship without the state a request
+ * needs, or any other malformed input posts nothing and changes nothing; no
+ * function throws. A fan-out posts at most one event per group member plus one
+ * per escort of a member, each a live ship, so it is bounded by twice
+ * `MAX_ENTITIES` (the help call) or by the scan's 32 results (the distress
+ * call); the per-tick budget and the inline depth of plan 23-11 bound the
+ * delivery.
+ */
+
+import {
+  dockInstruction,
+  foundTarget,
+  launchEndTick,
+  messageExpiryTick,
+  primaryAggressor,
+  setFoundTarget,
+} from "../ai/priority/state.js";
+import { TICKS_PER_SECOND } from "../ai/time.js";
+import { targetBody } from "../npc/target.js";
+import { createRngState, rngNext } from "../rng.js";
+import type { Entity } from "./entity.js";
+import type { EntityId } from "./ids.js";
+import { NO_ENTITY } from "./ids.js";
+import { MAX_ESCORT_SLOT, MAX_WORLD_GROUPS } from "./limits.js";
+import type { WorldView } from "./view.js";
+import { postAiEvent } from "./world.js";
+import type { World } from "./world.js";
+
+/**
+ * Whether `ship`'s escort group is a group of its own, apart from its group
+ * (`[ship escortGroup] != [ship group]` with more than one ship,
+ * `ShipEntityAI.m:337`). Wegolite has no separate escort-group object: a
+ * ship's escort group is the ship and the live ships it owns (`escortsOf`),
+ * and every writer that gives a ship escorts makes it the founder of the
+ * group they join (`setUpEscorts`, `src/sim/world/population/escorts.ts`, and
+ * the escort offer's adoption, `offerEscort`), whose id is the ship's own. So
+ * the escort group is the group exactly when the ship founded its group; a
+ * ship with escorts in a group it did not found has a separate one.
+ */
+function hasSeparateEscortGroup(ship: Entity, view: WorldView): boolean {
+  return ship.groupId !== ship.id && view.escortsOf(ship.id).length > 0;
+}
+
+/**
+ * `groupAttackTarget` (`ShipEntityAI.m:315-348`), which the JS
+ * `requestHelpFromGroup` runs: nothing without a valid primary target
+ * (`primaryTarget`, `ShipEntity.m:8718-8735`; the rule of `targetBody`); a
+ * requester without a group gets `helpRequestReceived(a = requester, b =
+ * target)` itself (`:324-330`); a grouped one posts it to every live member of
+ * its group in the group's order (ascending id, `groupMembers`), itself at its
+ * own position, and after each member whose separate escort group holds more
+ * than one ship, to that member's escorts, leader excluded, in escort order
+ * (`:332-346`). The found target `:326`, `:333` and `:342` set is plan 23-11's
+ * engine effect at the delivery of each event; the plist-only
+ * `GROUP_ATTACK_TARGET` message has no consumer.
+ *
+ * The member list is read once, before the first post, as Oolite's
+ * `mutationSafeEnumerator` copies the group; a ship that is dead by the time
+ * its position comes gets nothing.
+ */
+export function postHelpRequest(
+  world: World,
+  view: WorldView,
+  requester: EntityId,
+): void {
+  const self = world.store.get(requester);
+  if (self === undefined) return;
+  const target = targetBody(self, view);
+  if (target === undefined) return;
+  const post = (to: EntityId): void => {
+    if (world.store.get(to) === undefined) return;
+    postAiEvent(world, {
+      to,
+      name: "helpRequestReceived",
+      a: requester,
+      b: target.id,
+    });
+  };
+  const members =
+    self.groupId === NO_ENTITY ? [] : view.groupMembers(self.groupId);
+  // `[self group] == nil`: the lone requester (`:324-330`). A ship whose group
+  // record is gone is alone too.
+  if (!members.includes(requester)) {
+    post(requester);
+    return;
+  }
+  for (const member of members) {
+    post(member);
+    const ship = world.store.get(member);
+    if (ship === undefined || !hasSeparateEscortGroup(ship, view)) continue;
+    for (const escort of view.escortsOf(member)) post(escort);
+  }
+}
+
+/**
+ * `broadcastDistressMessageWithDumping:NO`, the call the JS
+ * `broadcastDistressMessage` makes (`OOJSShip.m:3657-3668`,
+ * `ShipEntityAI.m:683-760`), for the live ship `sender` at `tick`:
+ *
+ * - the scan is the unpowered one (`checkScannerIgnoringUnpowered`, `:685`)
+ *   and the found target is cleared (`DESTROY(_foundTarget)`, `:686`);
+ * - without a primary aggressor (`:688-690`; a weak reference, so a gone one
+ *   counts as none: the view's `isValid`) nothing more happens;
+ * - `messageTime > 2.0 * randf()` returns (`:693`): `messageTime` is the
+ *   sender's remaining message time in seconds, from its message expiry
+ *   (plan 23-08's accessor; 0 once expired, as Oolite decays it to 0,
+ *   `ShipEntity.m:2224-2227`), and the `randf()` is one draw of the sender's
+ *   own combat stream, taken only after the aggressor check;
+ * - each scanned ship in scan order: the player gets nothing from a JS AI
+ *   (the `![self hasNewAI]` branch, `:715`, and the player has no crew for
+ *   the other one), and a ship with crew gets `distressMessageReceived(a =
+ *   aggressor, b = sender)` when the sender's bounty is 0 (`:728-730`). Crew
+ *   is Oolite's piloted hull: every NPC ship has one, a pod is skipped by the
+ *   unpowered scan, and a wreck, a missile and the statics have none.
+ *
+ * JS passes `NO`, so no cargo is ever dumped (`:703-707`), and the
+ * plist-only `acceptDistressMessageFrom:` (`:737-744`) never runs.
+ */
+export function postDistress(
+  world: World,
+  view: WorldView,
+  sender: EntityId,
+  tick: number,
+): void {
+  const self = world.store.get(sender);
+  if (self === undefined || self.ai === null) return;
+  const scanned = view.scanner(sender, true);
+  if (foundTarget(self.ai) !== NO_ENTITY) setFoundTarget(self.ai, NO_ENTITY);
+  const aggressor = primaryAggressor(self.ai);
+  if (aggressor === NO_ENTITY || !view.isValid(aggressor)) return;
+  const stream = createRngState(self.rng.combat);
+  // `randf()` at `:693`, the sender's own combat stream (never the "ai" one).
+  const randf = rngNext(stream);
+  self.rng.combat = stream.s;
+  const expiry = messageExpiryTick(self.ai);
+  const messageTime = expiry > tick ? (expiry - tick) / TICKS_PER_SECOND : 0;
+  if (messageTime > 2 * randf) return;
+  for (const id of scanned) {
+    if (self.bounty !== 0) continue;
+    if (world.store.get(id)?.kind !== "ship") continue;
+    postAiEvent(world, {
+      to: id,
+      name: "distressMessageReceived",
+      a: aggressor,
+      b: sender,
+    });
+  }
+}
+
+/** The role category of an escort (`isEscort`, `ShipEntity.m:6368-6371`). */
+const ESCORT_CATEGORY = "oolite-escort";
+
+/**
+ * `canAcceptEscort:` (`ShipEntity.m:11905-11924`), clause by clause in the
+ * C's order: the mother holds docking instructions (its `dock` slot carries a
+ * stage: plan 23-08's `dockInstruction` returns one; a docking station id
+ * alone does not count, `:11907`); the scan classes differ (`:11911`); a
+ * clean mother meets an offerer with a bounty (`:11915`); the mother is an
+ * escort by primary role, or the offerer is not (`:11919-11922`).
+ */
+function canAcceptEscort(
+  view: WorldView,
+  mother: Entity,
+  offerer: Entity,
+): boolean {
+  if (mother.ai !== null && dockInstruction(mother.ai) !== null) return false;
+  if (mother.scanClass !== offerer.scanClass) return false;
+  if (mother.bounty === 0 && offerer.bounty !== 0) return false;
+  if (view.shipInRoleCategory(mother.id, ESCORT_CATEGORY)) return false;
+  return view.shipInRoleCategory(offerer.id, ESCORT_CATEGORY);
+}
+
+/**
+ * The answer of `acceptAsEscort:` (`ShipEntity.m:11926-11983`) before any
+ * write: "refused", "member" (already in the mother's escort group,
+ * `:11946-11947`) or "accept".
+ */
+function acceptance(
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite grep -n "addGroupMember" src/sim/world/
+(no output)
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite grep -n "addGroupMember" .planning/phases/23.1-pirates-fire-and-the-switch-on/
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-nemotron.log:518:| R13-L2: `:6668` wording, the engine leaves, the owner reset | LOW | The table says the set is autoreleased at `Universe.m:6668` and released when the pool drains; new rows for `dockEscorts` (12105-12135), `abandonShip` (11606) and the scan-class check (2441), none ported, also in the module doc; new row for `removeShip:`'s owner reset (`OOShipGroup.m:287-289`); `addGroupMember` clears `ownerId` on a group change and `offerEscort` writes the mother after it; 23.1-14's `joinGroup` sentence gains the owner clause |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-nemotron.log:523:| R13-L7 (deepseek): the `addGroupMember` no-op clause, read literally, made every join of a grouped ship a no-op | LOW | Task 2 action: "nothing when the entity already carries this group's id (the `groupId` argument); a ship in another group is first swap-removed from that group's order at once ..., then appended" |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-nemotron.log:524:| R13-L8 (deepseek): truth 3, the guard artifact and the threat row overstated the guard | LOW | Truth 3 states the invariant: no membership change of an existing entity bypasses `addGroupMember`, `spawnEntity` appends through `appendToGroupOrder`, the corrupt-value repair in sanitize.ts and the snapshot restore are the allowlist, and `sanitizeGroups` repairs after them; the artifact, the Task 2 guard rules (type members and creation literals not matched) and T-23.1-50 say the same |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:108:-    With the `vitest` skill. Per D-22, add `joinGroup(self, group)` to `ShipControl`: it adds the ship to the live group of a live target and sets the ship's group, refusing anything else, in the same drain as the other closed writes; the membership write goes through `addGroupMember` (src/sim/world/group-members.ts, 23.1-23), which appends the ship to the group's Oolite order; a direct `groupId` write fails `tests/guards/group-membership.test.ts`; doc citing 3377-3386. Implement it in control-impl.ts and add it to every full stub (replay.ts logs it as the replay logs other group writes; the three test stubs record or refuse it). Extend `control.test.ts`: a join, a refusal for a dead target or a missing group, and two joins to one group in one tick (concurrency edge). Create `behaviours-pirate.ts` with `behaviourJoinTargetGroup` and `behaviours-pirate.replay.test.ts` replaying the recorded evals (23.1-02's join fixture included).
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:109:+    With the `vitest` skill. Per D-22, add `joinGroup(self, group)` to `ShipControl`: it adds the ship to the live group of a live target and sets the ship's group, refusing anything else, in the same drain as the other closed writes; the membership write goes through `addGroupMember` (src/sim/world/group-members.ts, 23.1-23), which swap-removes the ship from its old group, clears its `ownerId` as `removeShip:` resets the owner (`OOShipGroup.m:287-289`; `joinGroup` sets no new owner, as `behaviourJoinTargetGroup` sets none), and appends it to the group's Oolite order; a direct `groupId` write fails `tests/guards/group-membership.test.ts`; doc citing 3377-3386. Implement it in control-impl.ts and add it to every full stub (replay.ts logs it as the replay logs other group writes; the three test stubs record or refuse it). Extend `control.test.ts`: a join, a refusal for a dead target or a missing group, and two joins to one group in one tick (concurrency edge). Create `behaviours-pirate.ts` with `behaviourJoinTargetGroup` and `behaviours-pirate.replay.test.ts` replaying the recorded evals (23.1-02's join fixture included).
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:211:| R13-L2: `:6668` wording, the engine leaves, the owner reset | LOW | The table says the set is autoreleased at `Universe.m:6668` and released when the pool drains; new rows for `dockEscorts` (12105-12135), `abandonShip` (11606) and the scan-class check (2441), none ported, also in the module doc; new row for `removeShip:`'s owner reset (`OOShipGroup.m:287-289`); `addGroupMember` clears `ownerId` 
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:216:| R13-L7 (deepseek): the `addGroupMember` no-op clause, read literally, made every join of a grouped ship a no-op | LOW | Task 2 action: "nothing when the entity already carries this group's id (the `groupId` argument); a ship in another group is first swap-removed from that group's order at once ..., then appended" |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:217:| R13-L8 (deepseek): truth 3, the guard artifact and the threat row overstated the guard | LOW | Truth 3 states the invariant: no membership change of an existing entity bypasses `addGroupMember`, `spawnEntity` appends through `appendToGroupOrder`, the corrupt-value repair in sanitize.ts and the snapshot restore are the allowlist, and `sanitizeGroups` repairs after them; the artifact, the Task 2 g
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:267:5 field set; `WORLD_SNAPSHOT_VERSION` stays 5). (1) In `src/sim/world/group-members.ts` add `addGroupMember(world, groupId, id): void`, Oolite's `setGroup:` (`ShipEntity.m:5975-5989`) for a ship whose
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:275:o caller today and that a future one belongs in this module. (2) In `src/sim/world/requests.ts` replace the two direct `groupId` writes with `addGroupMember`: `adoptEscortGroup` adds the mother to the
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:277:ed after the members of a reused record, R13-L1), and `offerEscort` calls `addGroupMember` for the offerer before it writes the offerer's `ownerId` and slot, so the owner reset of a group change never
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:293:member to another group (`addGroupMember`); the reference model keeps per group a plain list with Oolite's rules (append when absent, swap-remove on a move's old group, the dead removed at the commit 
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:303:ure message names `addGroupMember`, so 23.1-14's `ShipControl.joinGroup` routes through it.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:310: swaps of one commit applied on one working array in ascending id and at once by `addGroupMember` on a group change (with the owner cleared); the escorts read in their mother's group order (R13-M1); o
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:425:  the same-tick residual, the guard scanning `src/**` in all forms, the VALIDATION rows, the `addGroupMember` no-op
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:2194:[0m⚙ [0mcompress {"topic":"Phase 23.1 round-14 review exploration","content":[{"startId":"@1@","endId":"@34@","summary":"TASK: Independent plan reviewer for Wegolite Phase 23.1, round 14 (narrow). Review ONLY the revision `git diff 5c9f902f 2c07fda3 -- .planning/phases/23.1-... .planning/ROADMAP.md`. Read-only (no repo edits, no commits). Output format required: \"## Method\" (3-6 lines), \"## Round-13 fixes\" (one line per item R13-H1, R13-M1..M4, R13-L1..L10, each FIXED/PARTIAL/NOT FIXED with reason), \"## New findings\" grouped by plan, each `HIGH|MEDIUM|LOW — title` with evidence (file:line), why it matters, concrete fix (max 10 findings), \"## Verdict\": BLOCKING/NON-BLOCKING + one-line count, last line exactly `FINDINGS: <n>` (n = new findings + PARTIAL/NOT FIXED items). Delete /tmp/gsd-review-23.1-r14/rev14/ before finishing. Scratch dir: /tmp/gsd-review-23.1-r14/rev14.\n\nWORKSPACE STATE: Extracted `.planning` at 2c07fda3 to /tmp/gsd-review-23.1-r14/rev14/.planning. Oolite pin 7437f22 in /home/opencode/git/oolite. Wegolite source read at cf512823 (HEAD is 4bb25070; order: 2c07fda3 replan → cf512823 round-13 REVIEWS.md → 4bb25070 merge of 23.1-12 + 23.1-13). Plans 23.1-12 (ship's own weapons/loaded range) and 23.1-13 (docs) are now MERGED and have SUMMARYs.\n\nDIFF (5c9f902f→2c07fda3), 9 files:\n- ROADMAP.md: 10/23 → 10/24 plans; wave 5 gains 23.1-24 (\"The replay view in the recording harness's group and escort order; exact-order supplies and pirate replays (split from 23.1-23 in round 13)\"); 23.1-23's line reworded (swap-remove, one working array per commit, escorts in their group's order).\n- 23.1-11-PLAN.md: depends_on gains \"23.1-24\".\n- 23.1-13-PLAN.md: truth 3 \"wave 7\"→\"wave 8\" for 23.1-15.\n- 23.1-14-PLAN.md action: addGroupMember now \"swap-removes the ship from its old group, clears its ownerId as removeShip: resets the owner (OOShipGroup.m:287-289; joinGroup sets no new owner...)\".\n- 23.1-16-PLAN.md ledger row: notes 23.1-15 is wave 8 now; files_modified takes tests/sim/ai/scenarios/** to avoid overlap.\n- 23.1-22-PLAN.md ledger row: wave 8 also holds 23.1-15, files disjoint.\n- 23.1-VALIDATION.md: rows 23.1-23-T1/T2/T3 rewritten (T1 adds `&& docker compose run --rm typecheck`; T2 adds group-order.test.ts, sanitize, v5-hash, view, control, lint; T3 = records/remote gates/consensus with tests/sim/world tests/guards tick-parity death-twin), new rows 23.1-24-T1, 23.1-24-T2.\n- 23.1-23-PLAN.md: full replan (231 lines changed).\n- 23.1-24-PLAN.md: NEW, 189 lines, wave 5, 2 tasks, estimate 90000 tokens.\n\nROUND 13 ITEMS (from 23.1-REVIEWS.md at cf512823, section \"# Round 13 — 5c9f902f\"): R13-H1 (HIGH, opus/deepseek/fable MEDIUM: leaveGroupsAtCommit re-derived order per leaver → [a..e] minus a,b gave [e,c,d] not [e,d,c]); R13-M1 (escort group order must follow Oolite's OOShipGroup array; formation slots stay); R13-M2 (death-twin browser mirrors); R13-M3 (task-boundary exit / status: blocked / remote-run rules); R13-M4 (moved non-hash assertions → test-decision consensus); R13-L1 (round-4 reuse case [keeper, mother, offerer]), L2 (Oolite table: autorelease :6668, engine leaves, owner reset), L3 (same-tick read semantics), L4 (guard scope/forms), L5 (VALIDATION rows + 23.1-13 wave), L6 (array identity after 0-repair), L7 (addGroupMember no-op wording), L8 (guard invariant), L9 (Task 3 files), L10 (stale wave text in 13/16/22). Not accepted (do not re-raise): nemotron 23.1-14 must list 23.1-23; nemotron writeShared group order; deepseek milestone-table count at ROADMAP:804.\n\n23.1-23-PLAN.md (2c07fda3) KEY CONTENT:\n- Frontmatter: wave 5, depends_on [23.1-07,23.1-08,23.1-09], 32 files_modified (src/sim/world/{group-members.ts,world.ts,escort-order.ts,view.ts,serialize.ts,sanitize.ts,requests.ts,snapshot.ts,control-impl.ts}; tests/sim/world/{group-order,sanitize,v5-hash,group-order.property,requests,snapshot-codec}.test.ts; tests/guards/group-membership.test.ts; .planning/PROJECT.md; deferred-items.md; todo pending+completed paths; re-pin candidates tests/app/session/{tick-parity,death-twin,traffic}.test.ts + tests/e2e/{combat,traffic,npc-flight,death-and-reload,game-over-guard}.spec.ts; moved-assertion candidates tests/sim/world/{departure,jump-out,control,kill,retire}.test.ts + tests/sim/combat/npc-vs-npc.scenario.test.ts). autonomous: true. Comment: \"No requirements key by decision (R10-M1, R11-M1): only 23.1-21 declares CBT-19\". estimate 160000 tokens / 3 tasks.\n- Truths: swap-remove at commitWorld per group one working array, leavers swapped out in ascending id, stored once (R13-H1); [a,b,c,d,e] minus a,b → [e,d,c]; [a,b,c,d] minus a,d → [c,b]; [a,b,c,d] minus b,d → [a,c] with memberOrder ABSENT after passing [a,d,c]; hashed+snapshotted only when not ascending (pristine-omit), WORLD_SNAPSHOT_VERSION stays 5; escortsOf + readers in mother's group order where they share its group, escorts outside by slot then id, formation slots unchanged (R13-M1); sanitizeGroups repairs list, keeps array identity on maintained state (R13-L6).\n- Prohibitions: no version bump; no edit of src/sim/world/view-impl.ts, tests/sim/world/view.test.ts or tests/sim/ai/scenarios/** (\"23.1-12 owns them in this wave\" — now stale, 23.1-12 is merged); no FIDELITY row; pinned hash moves only with measured cause (Phase 21 D-04).\n- Oolite membership table (verified at 7437f22 — ALL LINE REFS CHECKED CORRECT except the owner-reset range): addShip: OOShipGroup.m:247-266 store at :264 ✓; removeShip: :268-296, swap at :285 ✓, `[ship setGroup:nil]` at :289 and `[ship setOwner:ship]` at :290 (plan repeatedly cites \"OOShipGroup.m:287-289\" for the owner reset — OFF BY ONE, misses :290) ✗minor; dealloc ShipEntity.m:1044-1047 ✓; setGroup: ShipEntity.m:5975-5989 with :5978 `if (_escortGroup != _group)` ✓; escortGroup getter :5991-5998, setLeader:self → OOShipGroup.m:159-167 ✓; escortEnumerator :6035-6039 ✓; acceptAsEscort: :11926-11983 with `[other_ship setGroup:escortGroup]` at :11959 ✓; Universe removeEntity: :5128-5135 addObject at :5135 ✓, autorelease at :6668 ✓; cleanUp :344-362.\n- oolite-priorityai.js (Resources/Scripts/): configurationAcquireCombatTarget 3954-4034 (group walk from last 4003-4010, escort walk 4018-4025) ✓; configurationAcquireHostileCombatTarget 4085-4149 (group 4117-4124, escort 4134-4138) ✓; behaviourJoinTargetGroup 3377-3386 ✓ (addShip then `ship.group=`); configurationLeaveEscortGroup 4821-4832 ✓ (Wegolite configurations.ts has it unreachable, no world write) ✓; cruiseSpeed 729-760 walks from last, order-free for the min.\n- Task 1 (tracer): GroupRecord.memberOrder; commitWorld calls leaveGroupsAtCommit(world) before world.store.commit(); group-members.ts exports groupOrderOf (pure: listed ids that are members first-occurrence, then missing members in ascending id; members = store.live with that groupId, dead or not), leaveGroupsAtCommit (per group one working array, swaps in ascending id = the order store.commit() returns, one store helper that deletes memberOrder when strictly ascending), addGroupMember, appendToGroupOrder; escort-order.ts groupMemberIdsOf returns groupOrderOf with dead skipped in place; serializeGroups prints `id,leader,a/b/c`; sanitizeGroups repairs + keeps memberOrder; golden `groups:101,101,103/102` hand-written in tests/sim/world/v5-hash.test.ts.\n- Task 2: addGroupMember (Oolite setGroup: semantics, ownerId cleared when taken out of an old group, ship with no group keeps it; never creates a record); appendToGroupOrder called from spawnEntity; requests.ts adoptEscortGroup (+:267 mother.groupId write) and offerEscort (:324 ownerId, :326 groupId writes) replaced with addGroupMember (offerer's ownerId written AFTER the join, matching acceptAsEscort :11959 before suggestEscortTo setOwner: ShipEntityAI.m:659-660); escortsOf orders escorts sharing mother's groupId by index in groupMemberIdsOf then the rest by slot-then-id; snapshot memberOrder key with parser validations; property test with fast-check; guard tests/guards/group-membership.test.ts.\n- Task 3: PROJECT.md Key Decisions row \"Oolite group member order (Phase 23.1, plan 23.1-23)\" with residuals (a)-(g) incl. (d) E-206 merge, (c) same-tick reads; git mv todo to completed; deferred-items.md; remote full suite + frozen 20-seed run; re-pins with browser mirrors (combat.spec.ts TWIN_*, death-and-reload.spec.ts + game-over-guard.spec.ts TWIN_DEATH_TICK_OFFSET/TWIN_DEATH_CAUSE); test-decision consensus rule.\n- Context section: PLAN_BASE /tmp/23.1-23.base; task-boundary exit (R7-L4), status: blocked rule (R8-M1), remote-run redirect to /tmp (R6-L1); test-decision consensus (R4-M2/R13-M4) with tests/sim/ai/scenarios/** handed to orchestrator.\n\n23.1-24-PLAN.md KEY CONTENT: wave 5, depends_on [23.1-07,23.1-08,23.1-09], files_modified ONLY tests/sim/ai/priority/{replay.ts,fake-view.test.ts,conditions-supplies.replay.test.ts,conditions-pirate.replay.test.ts}; no requirements key (same comment); estimate 90000/2 tasks. Truth 1: replay view lists a facts group in the harness's order (ai-host GroupState add appends / remove swap-removes at :110-130; applyChange gone status removes from every group :2462-2470); pirate/fighter-leader-dies group 9 reads [1,2,3] at tick 199 and [3,2] at tick 200. Truth 2: escort group as the harness builds it (founder, then escorts facts, reset at each escorts change, ai-host.ts:1941-1968); escort/mother-killed group 1 reads [3,2] at 200; escortsOf reads the same array minus the founder. Task 1 adds a helper inside fakeView that walks fixture.changes in fixture order (change.tick <= tick), swap-removing gone ships and resetting an escort group on an `escorts` change; groupMemberIdsOf returns that list through `known` (replacing the ascending sort); escortsOf returns the escort group list minus the founder through `known`. New fake-view cases: leader-death [3,2], mother-death [3,2], derived escort-death fixture (ship 3 copied as id 5, mother's escorts [2,3,5], STATUS_DEAD change for ship 2) → escortsOf(1) = [5,3]. Task 2: exact-order comparisons replacing sorted ones in conditions-supplies (damageAssessment) and conditions-pirate (cargo-scoop + damageAssessment), deleting the todo-citing comments; withRecordedGroups (conditions-pirate.replay.test.ts:223-247) swap-removes a moved ship from its old group then appends to the new.\n\nPHASE-PLAN-INDEX (run with node ~/.claude/gsd-core/bin/gsd-tools.cjs on the 2c07fda3 .planning extract → idx.json): waves: 1:01-05; 2:06; 3:07; 4:08,09,10; 5:12,13,23,24; 6:11,16; 7:14; 8:15,22; 9:17; 10:18; 11:19; 12:20; 13:21. NO same-wave files_modified overlap in waves 5, 6 or 8. 23.1-11 deps now include 23.1-24 ✓; 23.1-14 resolves to wave 7.\n\nOOLITE HARNESS (tools/ai-harness/ai-host.ts at cf512823, refs verified): class GroupState at :92 (members = [leader] when leader != null, :110), add :111 appends when absent, remove :118 swap-removes (pop last, place at index), sets leader null when the removed ship was leader. applyEscorts :1941 (group.members = [leader, ...listed]; escorts.length>0 && !leader.groupFixed → leader.group = group, i.e. the mother's group becomes its escort group when it had none). applyFacts :1969 builds facts groups from `g.ships` (:1975) and runs applyEscorts over base facts (:2003). applyChange :2436; a change with `escorts` calls applyEscorts (:2457); STATUS_DEAD/STATUS_DOCKED at :2462 sets state.removed and calls group.remove(state) for every group (:2468).\n\nWEGOLITE SOURCE (cf512823) VERIFIED REFS: escort-order.ts:27-44 escortsOf (live, kind ship, ownerId===mother, sorted by steer.escortSlot then id), :46-49 escortIdsOf, :52-60 groupMemberIdsOf (store.live scan, !dead && groupId, ascending). helpers.ts (src/sim/ai/priority/):160-169 escortGroupShips = [id, ...ctx.view.escortsOf(id)]; :172 hasSeparateEscortGroup; configurations.ts:304-315 joinFight (walks from the last, skips self), :625-639 configurationLeaveEscortGroup unreachable; conditions-pirate.ts:145-155 walks escortGroupShips from the last; control-impl.ts:194-208 escortGroupShips (self + escortsOf filtered by aiKey) for standDownEscorts; view-impl.ts:741 groupMemberIdsOf threat scan, :747 [id,...escortIdsOf] threat scan, :1164 groupMembers delegates to groupMemberIdsOf, :1166-1167 escortsOf → escortIdsOf; departure.ts:1386/1486 suggestWormhole over escorts then group members; requests.ts:113 help fan-out `for (const escort of view.escortsOf(member)) post(escort)`, :216 acceptance escorts.includes/length (order-free), :236 freeEscortSlot Set (order-free), :255-273 adoptEscortGroup (mother.groupId = mother.id at :267), :304-331 offerEscort (self.ownerId = mother :324, self.steer.escortSlot = slot :325, self.groupId = motherShip.groupId :326); world.ts:308 GroupRecord, :902 spawnEntity, :1101 killEntity, :1117 pruneEmptyGroups, :1134-1135 commitWorld (`const removed = world.store.commit()`); retire.ts:46 retireShip; step.ts:256 and combat/step.ts:1189 call commitWorld; step.ts:472 repairWorldFields runs every tick; serialize.ts:296 serializeGroups (`groups:` id,leader joined by `;`, printed only when !isPristineGroups); snapshot.ts:143 WORLD_SNAPSHOT_VERSION = 5, :312 GroupSnapshot, :739-740 requireFinite loop, :751 sanitizeGroups, :793-800 groups write, :1526 parseGroups, :2005 restoreGroups; sanitize.ts:1222 sanitizeGroups (rebuilds `{id, leader}` records, early `return 0` when unchanged so the array object identity is preserved ✓ R13-L6 satisfiable). replay.ts (tests/sim/ai/priority):164 GONE_STATUSES, :176 shipFactsAt, :258 fakeView, :271 ship() returns undefined for a gone ship, :635 groupMembers: groupMemberIdsOf, :636 escortsOf: (id) => known(ship(id)?.escorts ?? []).\n\nSTILL TO CHECK: fixtures pirate/fighter-leader-dies.json (group 9 ships [1,2,3], leader 1, ship 1 STATUS_DEAD at tick 200), escort/mother-killed.json (ship 1 escorts [2,3], no facts group, ship 1 DEAD at 200), escort/mother-attacked.json (escorts [2,3], fake-view.test.ts:30, :49); replay.ts :490-530 and :630-640 implementation details; conditions-pirate.replay.test.ts:223-247 withRecordedGroups + :335-370 sorted comparisons; conditions-supplies.replay.test.ts:105-140; whether only 23.1-21 declares CBT-19; EntityStore.live ordering guarantee (ascending id?) for the pristine-omit invariant; serialize isPristineGroups with the new field; control-impl standDownEscorts details; whether waves 5/6/8 e2e re-pin globs could conflict with other plans."}]} 
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:3778: several leavers always occur, R13-H1), commit (`commitWorld`), and move a live member to another group (`addGroupMember`); the reference model keeps per group a plain list with Oolite's rul
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/err-step5.log:3789:e names `addGroupMember`, so 23.1-14's `ShipControl.joinGroup` routes through it.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/out-fable.md:7:- 20,000 random runs simulated the new leaveGroupsAtCommit/addGroupMember rule against an Oolite array model, with 0 mismatches. The hand cases reproduce.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/out-fable.md:14:2. addGroupMember sets groupId before appending, so with no stored order the append is a no-op. Fix: take both working arrays before the groupId write.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/out-nemotron.md:15:| R13-L2 | FIXED | Table updated with autorelease at Universe.m:6668, `dockEscorts`, `abandonShip`, scan-class check, `removeShip:` owner reset; `addGroupMember` clears `ownerId` on group change. |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/out-nemotron.md:20:| R13-L7 | FIXED | `addGroupMember` action clarifies no-op when entity already carries this group's id; ship in another group is swap-removed first, then appended. |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/out-opus.md:15:4. The MAX_WORLD_GROUPS edge in offerEscort (requests.ts:260-266, 326) today clears the offerer's group. A no-op `addGroupMember` would make it keep its group, a silent change. Fix: `addGroupMember(world, NO_ENTITY, id)` is the leave half, tested with a grouped offerer.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/out-step5.md:71:- **R13-L7 — FIXED.** Task 2's point (1) opens `addGroupMember` with "nothing when the entity already carries this group's id (the `groupId` argument; R13-L7)".
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/triage.md:23:- **R14-L3 (fable).** addGroupMember takes both working arrays before the `groupId` write.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/.review-diagnostics/20261205-round14/triage.md:29:- **R14-L9 (opus).** `addGroupMember(world, NO_ENTITY, id)` is the leave half: swap-remove from the old group, clear `ownerId`, set `groupId` to NO_ENTITY. This keeps today's MAX_WORLD_GROUPS edge in offerEscort (`requests.ts:260-266`, `:326`). Add a `requests.test.ts` case with a grouped offerer.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-14-PLAN.md:113:    With the `vitest` skill. Per D-22, add `joinGroup(self, group)` to `ShipControl`: it adds the ship to the live group of a live target and sets the ship's group, refusing anything else, in the same drain as the other closed writes; the membership write goes through `addGroupMember` (src/sim/world/group-members.ts, 23.1-23), which swap-removes the ship from its old group, clears its `ownerId` as `removeShip:` resets the owner (`OOShipGroup.m:289-290`; `joinGroup` sets no new owner, as `behaviourJoinTargetGroup` sets none), and appends it to the group's Oolite order; a direct `groupId` write fails `tests/guards/group-membership.test.ts`; doc citing 3377-3386. Implement it in control-impl.ts and add it to every full stub (replay.ts logs it as the replay logs other group writes; the three test stubs record or refuse it). Extend `control.test.ts`: a join, a refusal for a dead target or a missing group, and two joins to one group in one tick (concurrency edge). Create `behaviours-pirate.ts` with `behaviourJoinTargetGroup` and `behaviours-pirate.replay.test.ts` replaying the recorded evals (23.1-02's join fixture included).
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:60:    - "A join appends (`addShip:`, `OOShipGroup.m:247-266`) and a group change swap-removes from the old group at once and clears the ship's `ownerId`, as `setGroup:` and `removeShip:` do (`ShipEntity.m:5975-5989`, `OOShipGroup.m:289-290`, R14-L1); a leave (`addGroupMember` with NO_ENTITY, Oolite's `setGroup:nil`) does the same swap and clear and leaves the ship with no group, which keeps `offerEscort`'s `MAX_WORLD_GROUPS` edge (R14-L9): the escort offer gives [mother, offerer] for a fresh record whatever their ids; no membership change of an existing entity in `src` bypasses `addGroupMember`, `spawnEntity` appends a new entity through `appendToGroupOrder`, and the only other writers, the corrupt-value repair in sanitize.ts and the snapshot restore, are the guard's allowlist, after which `sanitizeGroups` repairs the order (R13-L8)"
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:74:      provides: "groupOrderOf (pure), leaveGroupsAtCommit, addGroupMember, appendToGroupOrder; the one writer of group membership and order"
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:92:      via: "adoptEscortGroup and offerEscort join through addGroupMember"
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:93:      pattern: "addGroupMember\\("
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:139:| Join: spawn, `addShip:`, `setGroup:`, `acceptAsEscort:` (`ShipEntity.m:11926-11983`), `behaviourJoinTargetGroup` (`oolite-priorityai.js:3377-3386`) | `addShip:` stores at `_count` (`OOShipGroup.m:264`); no-op for a member | appended last | spawn order is ascending id, so nothing is stored; `addGroupMember` appends |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:142:| Any `removeShip:` that finds the ship | `[ship setGroup:nil]` and `[ship setOwner:ship]` (`OOShipGroup.m:289-290`): the ship is left with no group and no owner | — | `addGroupMember` clears `ownerId` when it takes a ship out of an old group, a leave (`NO_ENTITY`) included; the callers set a new owner after it (`offerEscort`), 23.1-14's `joinGroup` sets none |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:143:| Group change: `setGroup:` (`ShipEntity.m:5975-5989`), JS `ship.group = x` | `removeShip:` on the old group at once (unless it is the ship's own escort group, :5978), then `addShip:` | swap in the old group, append in the new | `addGroupMember` |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:144:| Live leave: JS `group.removeShip` (`OOJSShipGroup.m:318`), `ship.group = null`, `configurationLeaveEscortGroup` (`oolite-priorityai.js:4821-4832`), `behaviourEnterWitchspace`'s left-behind branch (:3028-3029), `behaviourBecomeInactiveThargon` (:2860) | `removeShip:` at once | swap | `addGroupMember(world, NO_ENTITY, id)`, the leave half (R14-L9); its one caller today is `offerEscort` at the `MAX_WORLD_GROUPS` edge; no AI leave calls it (`configurationLeaveEscortGroup` is unreachable, configurations.ts:625-639); a future one goes through it (the guard) |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:153:This plan: `src/sim/world/group-members.ts`, `GroupRecord.memberOrder`, the escort order from the group order, the `groups:` order field and the `memberOrder` snapshot key, `tests/guards/group-membership.test.ts`, the Key Decisions row "Oolite group member order". Consumed by 23.1-11 (`configurationAppointGroupLeader` and the pirate configurations read `group.ships` in Oolite's order) and 23.1-14 (`ShipControl.joinGroup` joins through `addGroupMember`; the guard fails on a direct write). 23.1-24 (same wave) makes the replay view and the replays exact. The full phase table is in `23.1-01-PLAN.md`.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:219:    - `addGroupMember` moving a ship between groups swap-removes it from the old group at once, clears its `ownerId`, and appends it to the new: the first member a of [a, b, c] moved into [x, y] (a below x, neither group with a stored order) reads [c, b] and [x, y, a] (R14-L3); a ship with no group keeps its `ownerId`; a join of an id above every member into an ascending group (no stored order) stores nothing (R14-L10).
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:220:    - `addGroupMember(world, NO_ENTITY, id)` takes a grouped ship out by the same swap, clears its `ownerId` and leaves it with `groupId` NO_ENTITY (R14-L9).
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:228:    With the `vitest` and `javascript-testing-expert` skills (fast-check 4.11.0 is already a dependency). Per the owner decision of 2026-12-05 and D-08 (a widen-only amendment of the FOUND-20 version-5 field set; `WORLD_SNAPSHOT_VERSION` stays 5). (1) In `src/sim/world/group-members.ts` add `addGroupMember(world, groupId, id): void`, Oolite's `setGroup:` (`ShipEntity.m:5975-5989`) for a ship whose group is not its own escort group. Nothing when the entity already carries this group's id (the `groupId` argument; R13-L7), for an unknown entity, or for a non-zero `groupId` no record has; it never creates a record (its callers do). Otherwise, per R14-L3, take both working arrays before any write, while the entity still carries its old `groupId`: the old group's `groupOrderOf` when the ship is in a group with a record, and the new group's when `groupId` is not NO_ENTITY. `groupOrderOf` derives membership from `groupId`, so a `groupId` written first would drop the ship from the old array before its swap and place it by id, not last, in a new group with no stored order. Then swap the ship out of the old array at once (`removeShip:`, `OOShipGroup.m:268-296`, the Task 1 move) and clear its `ownerId` to none, Wegolite's form of `[ship setOwner:ship]` (`OOShipGroup.m:289-290`, R14-L1; the old record's `leader` stays as written, the residual FIDELITY E-301 records); append it to the new array (`addShip:`, `:247-266`); write its `groupId`; store both arrays through the Task 1 helper, so a join of an id above every member into an ascending group stores nothing (R14-L10). With `groupId` NO_ENTITY it is the leave half, Oolite's `setGroup:nil` (R14-L9): a grouped ship is swap-removed, its `ownerId` cleared and its `groupId` set to NO_ENTITY, and a ship with no group is left as it is. This keeps today's `MAX_WORLD_GROUPS` edge of `offerEscort`: a mother that cannot adopt a group keeps `groupId` NO_ENTITY (`requests.ts:260-266`), and the offerer's write at `:326` takes it out of its own group, which a no-op on NO_ENTITY would silently change. A ship with no group before a join keeps its `ownerId`. The mother whose group is its own escort group (Oolite skips the removal there, :5978) cannot be told apart in the merged model and takes the general rule; the module doc records it with E-206. Export `appendToGroupOrder(world, groupId, id)` and call it from `spawnEntity` in world.ts after the entity is allocated, so a spawn into a group whose record carries `memberOrder` is appended and the full-list invariant holds (the populator founds new groups and never reaches it; tests do). The module doc says that the leave half's one caller today is `offerEscort`'s `MAX_WORLD_GROUPS` edge, that a live ship's own leave from the AI (`configurationLeaveEscortGroup`, JS `group.removeShip`) and the engine leaves (`dockEscorts`, `abandonShip`, the scan-class check) have no caller today, and that a future one goes through `addGroupMember`. (2) In `src/sim/world/requests.ts` replace the two direct `groupId` writes with `addGroupMember`: `adoptEscortGroup` adds the mother to the record it found or created (first in a fresh record, as Oolite's `escortGroup` getter adds its leader through `setLeader:` before any escort, `ShipEntity.m:5992-5997`, `OOShipGroup.m:159-167`; appended after the members of a reused record, R13-L1), and `offerEscort` calls `addGroupMember(world, motherShip.groupId, offerer)` (NO_ENTITY at the `MAX_WORLD_GROUPS` edge, the leave half, R14-L9) before it writes the offerer's `ownerId` and slot, so the owner reset of a group change never clobbers the mother (in Oolite `acceptAsEscort:`'s `setGroup:` at `ShipEntity.m:11959` runs before `offerEscort`'s `setOwner:mother` at `ShipEntityAI.m:659`); update both docs (Oolite's order, plan 23.1-23). (3) Escort order (R13-M1, R14-L2): in `src/sim/world/escort-order.ts`, `escortsOf(world, mother)` keeps its membership rule; the grouped set is the escorts whose id appears in `groupMemberIdsOf(world, mother.groupId)`, ordered by their index there, and every other escort follows by slot then id (a mother or escort with no group, an escort outside the mother's group, the `MAX_WORLD_GROUPS` edge). Do not test the escort's `groupId` against the mother's: a groupless mother and groupless escorts share `groupId` NO_ENTITY, for which `groupMemberIdsOf` lists nothing, and they keep slot order, as `tests/sim/world/view.test.ts:1457-1480` and `tests/sim/world/control.test.ts:1034-1079` pin; rewrite its doc and the header's escorts bullet (Oolite's escort group array, `ShipEntity.m:6035-6047`, the same array as the group when the mother has no other group, `:11960-11961`; E-206's merge; formation slots not changed). Rewrite the `WorldView.escortsOf` doc in view.ts and the doc of the `escortGroupShips` helper in `src/sim/world/control-impl.ts` (doc only there; 23.1-11 and 23.1-14 change that file in later waves) to the same order. Every reader of `escortsOf` then walks Oolite's order with no code edit (the walks from the last, the wormhole and help fan-outs, `standDownEscorts`). Record in the module doc, for the Key Decisions row, the residual of E-206's merge: a mother whose group also holds pack followers or another mother's escorts reads its escorts as their subsequence of the one merged array, where Oolite keeps a separate escort array, and the two can differ after a removal whose swap moves a ship of the other kind. (4) In `src/sim/world/snapshot.ts`, `GroupSnapshot` gains `memberOrder?: number[]`; `snapshotWorld` writes it only when the record carries it (a fresh array, `noNegativeZero` per id); `parseGroups` allows the key in its `asObject` list and, when present, requires an array of at most `MAX_ENTITIES` ids, each an integer from `FIRST_DYNAMIC_ID` to `MAX_UINT32`, with no repeat, failing at `groups[i].memberOrder` or `groups[i].memberOrder[j]` as the station marks fail at theirs; a snapshot without the key parses as before (widen-only); `restoreGroups` copies it; the `requireFinite` loop covers each id. The bound is `MAX_ENTITIES` with no new `limits.ts` constant: a group holds at most every entity, and the bound follows the entity cap if 23.1-19 raises it. Cross-reference disagreements are the sanitizer's repair from Task 1, not a parse failure. (5) Extend `tests/sim/world/group-order.test.ts` with the behaviour list's death, departure (`retireShip` with `docked` and `jumped`), join, owner and escort cases; build the `standDownEscorts` scene as `tests/sim/world/control.test.ts` builds its own. Write `tests/sim/world/group-order.property.test.ts` with fast-check: commands spawn into a new or an existing group (`spawnEntity` with `groupId`, a record inserted for a new group), kill (`killEntity`) or retire (`retireShip`) a live member, kill two to four live members of one group then commit (a dedicated command, so commits with several leavers always occur, R13-H1), commit (`commitWorld`), and move a live member to another group or out of its group (`addGroupMember`, NO_ENTITY included, R14-L9); the reference model keeps per group a plain list with Oolite's rules (append when absent, swap-remove on a move's old group, the dead removed at the commit in ascending id from one list, an empty group dropped); after every command `groupMemberIdsOf` equals the model's list with the uncommitted dead skipped in place, `memberOrder` is absent exactly when the model's list is ascending, and `sanitizeGroups` returns 0; at the end of each run a snapshot round trip (`snapshotWorld`, JSON, `restoreWorld`) hashes equal and reads the same orders. In `tests/sim/world/requests.test.ts` update the two cases that pin a record after a mother adopts its group (lines 487-537 at PLAN_BASE): the ascending-insert case expects `memberOrder` [mother, offerer], the round-4 reuse case expects [keeper, mother, offerer] (R13-L1); keep their round-trip and `sanitizeGroups(restored)` assertions. Beside the `MAX_WORLD_GROUPS` case (lines 539-564 at 4bb25070, groupless offerer, unchanged) add one with a grouped offerer (R14-L9): the offerer and two ships spawned after it carry the `groupId` of one of the full set's records; after the accepted offer the offerer has `groupId` 0 and `ownerId` the mother, `world.groups` holds the same record ids, and that group reads the other two members swapped (the third, then the second). In `tests/sim/world/snapshot-codec.test.ts` add a round trip with the key and the five rejection rows to the v5 world-record mutation table. (6) Write `tests/guards/group-membership.test.ts` (R13-L4): a comment-stripped source scan of every `.ts` file under `src` that fails on a write of an entity's `groupId` (a dotted assignment, a bracket assignment with the `"groupId"` key, or an `Object.assign` whose source object literal has a `groupId` key) outside `src/sim/world/group-members.ts` and the corrupt-value repair in `src/sim/world/sanitize.ts`, and on a write of `memberOrder` (assignment, `delete`, a mutating array call, or an object-literal key) outside group-members.ts, sanitize.ts and snapshot.ts (the `GroupRecord` and `GroupSnapshot` type members are declarations, not writes; the entity object literals of `spawnEntity` and of the restore create an entity and are not matched; R13-L8); each pattern has a mutation case on a synthetic source string under a fake `src/sim/world/control-impl.ts` path that fails, and the same text in a comment passes. Its failure message names `addGroupMember`, so 23.1-14's `ShipControl.joinGroup` routes through it.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:237:    - `rg -v '^\s*(//|/?\*)' src/sim/world/requests.ts | rg -c 'addGroupMember\('` prints 2 [HEAD=error:1 EXPECT==2 @5c9f902f]
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:245:    - The group-change and leave cases fail under the two `addGroupMember` mutations (R14-L3, R14-L9) [GUARD MUTATION: with the `groupId` written before the arrays are taken, the [a, b, c] to [x, y] case reads [b, c] and [a, x, y]; with NO_ENTITY a no-op, the grouped-offerer `MAX_WORLD_GROUPS` case keeps the offerer's old group; each checked once by hand and recorded in the SUMMARY]
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:264:    Work in this order (R14-L11). (1) Remote gates after Task 2's commit (the wrapper syncs the committed HEAD), each run's output redirected to a file under `/tmp` and only its exit status and tail read (R6-L1): the full suite `~/.claude/scripts/wegolite-remote-run.sh run --rm test` and the frozen 20-seed run `~/.claude/scripts/wegolite-remote-run.sh run --rm test npm run test:acceptance`. Near the context limit, hand both runs to the orchestrator and write the SUMMARY with `status: blocked`. (2) For each pinned literal that moves (candidates: tick-parity's `HASH_60_AFTER_KILL` and `DAMAGE_HASH_60_AFTER_KILL`; any other twin literal of the map below when a member leaves before the kill; death-twin's `DEATH_TICK_OFFSET` and `DEATH_CAUSE`; the pins of traffic.test), measure the cause by diffing the hashed world text against PLAN_BASE: the `groups:` line gains an order field, or a reader of the new order changes later state (a help-request, wormhole, comms or stand-down fan-out, an AI walk, or an escort walk in group order after a slot reused through `offerEscort` with no stored order, whose `groups:` line is unchanged, R14-L6); any other difference stops the plan. Re-pin under Phase 21 D-04 in each file's history-comment style ("Re-pinned in plan 23.1-23 (Phase 21 D-04 standing approval) from <old>: <cause>") and mirror in the same commit (R13-M2) by this name map (R14-L8; tick-parity lines 732-1248, combat.spec lines 83-147 at 4bb25070): `KILL_OFFSET`, `ENTITIES_AT_KILL`, `SHIELD_AFTER_SHOOTING`, `ENERGY_AFTER_SHOOTING`, `HASH_60_AFTER_KILL`, `DAMAGE_SPAWN_DELAY`, `DAMAGE_FIRST_OFFSET`, `DAMAGE_KILL_OFFSET`, `DAMAGED_AT_KILL`, `DAMAGE_DEBRIS_AT_KILL`, `DAMAGE_ENTITIES_AT_KILL` and `DAMAGE_HASH_60_AFTER_KILL` each to the same name with the `TWIN_` prefix in `tests/e2e/combat.spec.ts`; `DEBRIS_AT_KILL`'s plates and wrecks to `TWIN_PLATES_AT_KILL` and `TWIN_WRECKS_AT_KILL` (its pods, `ENERGY_AT_KILL` and `ENERGY_AT_KILL_FLOOR` have no browser literal); death-twin's `DEATH_TICK_OFFSET` and `DEATH_CAUSE` to `TWIN_DEATH_TICK_OFFSET` and `TWIN_DEATH_CAUSE` in both `tests/e2e/death-and-reload.spec.ts` and `tests/e2e/game-over-guard.spec.ts`. Commit, then on that commit run on the remote `~/.claude/scripts/wegolite-remote-run.sh run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/combat.spec.ts tests/e2e/traffic.spec.ts tests/e2e/npc-flight.spec.ts"` when a tick-parity or traffic literal moved, and `~/.claude/scripts/wegolite-remote-run.sh run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/death-and-reload.spec.ts tests/e2e/game-over-guard.spec.ts"` when a death-twin literal moved (its scenario runs with `traffic=1`); Node must equal the browser. traffic.spec.ts and npc-flight.spec.ts compare against an in-spec Node replay and change only if the run shows a cause to fix. When nothing moves, no twin file changes and no browser run is needed. (3) A moved assertion that is not a hash pin, in any of the five test directories of the context section, follows the test-decision consensus rule there (R13-M4, R14-L5); apply each outcome and commit. When step (2) or (3) committed anything, run the remote full suite again on the last such commit (output under `/tmp`, R6-L1). (4) The records, last, in one commit that changes only `.planning/` files, so the last remote run stands for the plan's tip. Add a Key Decisions row to `.planning/PROJECT.md` after the 23.1-08 odometer row, titled `Oolite group member order (Phase 23.1, plan 23.1-23)`, stating: the owner's decision of 2026-12-05 (asked to keep Oolite's order or to record ascending order as a divergence, the owner chose "as in Oolite", approving the new hashed state); Oolite's array (`addShip:` appends, `removeShip:` moves the last member into the gap and clears the ship's group and owner, `OOShipGroup.m:247-296`, the reset at `:289-290`; the leader's death equal to a swap); Wegolite's `GroupRecord.memberOrder`, stored only when not ascending id, the swaps of one commit applied on one working array in ascending id, and at once by `addGroupMember` on a group change or a leave (with the owner cleared); the escorts read in their mother's group order (R13-M1, R14-L2); one writer, enforced by `tests/guards/group-membership.test.ts`; hashed (`groups:` third field) and snapshotted (`memberOrder`) with pristine-omit inside version 5 as a Phase 23 D-08 widen-only amendment of the FOUND-20 field set, with no save change since saves carry no world state; the replay view and the replays made exact by 23.1-24; the residuals, each named: (a) one commit's removals in ascending id where Oolite's release order is not reproducible; (b) a jumped ship leaving at its commit where Oolite keeps it until the wormhole releases it (`WormholeEntity.m:281`; the D-02 row's retirement); (c) same-tick reads (R13-L3): the world skips a member dead but not yet committed in place, Oolite lists it until its release, and the recording harness swap-removes it at the change; (d) E-206's merge: escorts read as their subsequence of the one merged group, which can differ from Oolite's separate escort array after a removal that swaps a pack follower and an escort; (e) the old group's leader kept on a group change (E-301); (f) the unported engine leaves (`dockEscorts`, `abandonShip`, the scan-class check); (g) formation slots stay fixed where Oolite re-derives them from the escort array index (plan 14-19's recorded divergence, unchanged); (h) a dead or retired mother's escorts: the world's `escortsOf` still lists the live escorts until they leave, while the replay view answers nothing once the mother is gone (no recorded read judges it; R14 step5, accepted as a residual by the orchestrator); the pinned literals that moved in step (2) with their causes, or "no pinned literal moved", as measured (R14-L11); "Reversibility: reversible"; status "✓ Phase 23.1 plan 23.1-23". No FIDELITY row: the behaviour is Oolite's. Then the todo (R14-L7): when `.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-SUMMARY.md` exists in this plan's tree with frontmatter `status: complete`, `git mv` the todo from `.planning/todos/pending/` to `.planning/todos/completed/`, append a `## Resolution` section (this plan and its commits, 23.1-24 for the replays, the owner decision date, the residuals), and in `deferred-items.md` mark the 23.1-07 item resolved by plans 23.1-23 and 23.1-24 on its date. Otherwise, the usual case while 23.1-24 runs beside this plan, leave the todo and `deferred-items.md` untouched and write in this plan's SUMMARY one line that starts `Todo hand-over: ` and says that the orchestrator moves the todo, appends its resolution and marks the deferred item after the wave merge, once 23.1-24's SUMMARY is complete; the hand-over does not block this plan. Record `PLAN_BASE`, `PLAN_TIP`, the commit of each remote run, every re-pin with its cause, every moved assertion with its cause and consensus outcome (or "none moved"), each remote result and the todo outcome in the SUMMARY.
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:344:| R13-L2: `:6668` wording, the engine leaves, the owner reset | LOW | The table says the set is autoreleased at `Universe.m:6668` and released when the pool drains; new rows for `dockEscorts` (12105-12135), `abandonShip` (11606) and the scan-class check (2441), none ported, also in the module doc; new row for `removeShip:`'s owner reset (`OOShipGroup.m:287-289`); `addGroupMember` clears `ownerId` on a group change and `offerEscort` writes the mother after it; 23.1-14's `joinGroup` sentence gains the owner clause |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:349:| R13-L7 (deepseek): the `addGroupMember` no-op clause, read literally, made every join of a grouped ship a no-op | LOW | Task 2 action: "nothing when the entity already carries this group's id (the `groupId` argument); a ship in another group is first swap-removed from that group's order at once ..., then appended" |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:350:| R13-L8 (deepseek): truth 3, the guard artifact and the threat row overstated the guard | LOW | Truth 3 states the invariant: no membership change of an existing entity bypasses `addGroupMember`, `spawnEntity` appends through `appendToGroupOrder`, the corrupt-value repair in sanitize.ts and the snapshot restore are the allowlist, and `sanitizeGroups` repairs after them; the artifact, the Task 2 guard rules (type members and creation literals not matched) and T-23.1-50 say the same |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:376:| R14-L3 (fable): `addGroupMember` wrote `groupId` before taking the arrays | LOW | Task 2 action (1): both working arrays are taken before any write, with the reason; behaviour case [a, b, c] to [x, y] reads [c, b] and [x, y, a]; its mutation ([b, c] and [a, x, y]) recorded by hand |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md:382:| R14-L9 (opus): a no-op `addGroupMember` on NO_ENTITY would change offerEscort's `MAX_WORLD_GROUPS` edge | LOW | Task 2: `addGroupMember(world, NO_ENTITY, id)` is the leave half (swap, owner cleared, no group); offerEscort passes `motherShip.groupId` whatever it is; new `requests.test.ts` case with a grouped offerer at the edge; truth 3, the table and the mutation note updated |
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-REVIEWS.md:864:  the same-tick residual, the guard scanning `src/**` in all forms, the VALIDATION rows, the `addGroupMember` no-op
+.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-REVIEWS.md:906:- **R14-L9.** `addGroupMember(NO_ENTITY)` is the leave half.
+
+[showing lines 120-168 of 168; full output saved to /home/opencode/.local/share/opencode/shell/6429606f4d618cfe4f44433902fe3c6d6b7e642d/sh_24882a875001RNXzH5xwAF62FY.out]
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:tests/app/session/tick-parity.test.ts | head -200
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Tick parity and the sim hook (Phase 8, plan 08-16; D-09, D-13; FOUND-14;
+ * success criterion 5).
+ *
+ * Node only. The real sim driver, router, hyperspace controller, world
+ * lifecycle and probe publisher run over a fake session context, and the result
+ * is compared with the pure Node replay of tests/helpers/tick-script.ts, which
+ * the Playwright spec compares with the browser. The expected values are the
+ * replay's and `hashFlight`'s, never the driver's own output run twice: with no
+ * populator the world is empty, so `hashWorld` must equal `hashFlight` there (D-08)
+ * and a pair of runs cannot agree on the same wrong value.
+ *
+ * Scope honesty (RESEARCH Pattern 10): this proves tick control, the shared
+ * `StepOptions` and the lifecycle's epoch bumps and world creation, not the
+ * determinism of a populated world; that is proven in plans 08-11 and 08-13.
+ */
+
+import { createLaunchSequence } from "../../../src/app/launch-sequence.js";
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import type {
+  WegoliteProbe,
+  WegoliteSaveProbe,
+} from "../../../src/app/probe.js";
+import { createRedrawGate } from "../../../src/app/redraw-gate.js";
+import type { RedrawGate } from "../../../src/app/redraw-gate.js";
+import { createSessionState } from "../../../src/app/session/context.js";
+import type { SessionState } from "../../../src/app/session/context.js";
+import {
+  EQUIPMENT_DAMAGED_TEMPLATE,
+  createDamageFlow,
+  createEventRouter,
+  createHudMessages,
+  createHyperspaceFlow,
+  formatDamageMessage,
+} from "../../../src/app/session/event-router.js";
+import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
+import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
+import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
+import type { ProbePublisher } from "../../../src/app/session/probe-publisher.js";
+import { createSimDriver } from "../../../src/app/session/sim-driver.js";
+import type { SimDriver } from "../../../src/app/session/sim-driver.js";
+import { parseTestFlags } from "../../../src/app/session/test-flags.js";
+import {
+  createSystemPopulate,
+  trafficContent,
+} from "../../../src/app/session/traffic.js";
+import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import { parseEquipment } from "../../../src/content/equipment.js";
+import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
+import { DebrisCatalogueSchema } from "../../../src/content/schemas/ship-debris.js";
+import type { Equipment, NpcShip, System } from "../../../src/content/types.js";
+import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
+import { createMessageQueue } from "../../../src/render/hud/messages.js";
+import type { MessageQueue } from "../../../src/render/hud/messages.js";
+import type { Command } from "../../../src/sim/commands.js";
+import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import {
+  arrivalMarketSeed,
+  generateMarket,
+  marketSeedForSystem,
+} from "../../../src/sim/economy/market.js";
+import {
+  PlayerController,
+  ScriptedLaunchController,
+} from "../../../src/sim/flight/controller.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { LaserMounts } from "../../../src/sim/combat/mounts.js";
+import {
+  DEFAULT_LASER_MOUNTS,
+  NO_LASER,
+} from "../../../src/sim/combat/mounts.js";
+import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
+import { identity, vec } from "../../../src/sim/math.js";
+import { worldSeedFor } from "../../../src/sim/rng.js";
+import { npcContacts } from "../../../src/sim/world/contacts.js";
+import { STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
+import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
+import { liveEntityCount, spawnEntity } from "../../../src/sim/world/world.js";
+import { commoditiesFixture } from "../../helpers/commodities.js";
+import { laveDockGeometry } from "../../helpers/dock-pose.js";
+import { laveFixture } from "../../helpers/lave.js";
+import { stationRecordsOf } from "../../helpers/stations.js";
+import { fullHullTable } from "../../helpers/hull-table.js";
+import { sessionSourceFiles } from "../../helpers/session-source.js";
+import { runTickScript } from "../../helpers/tick-script.js";
+
+const lave = laveFixture();
+const catalogue = commoditiesFixture();
+/** The real compiled equipment catalogue, loaded as the boot loads it. */
+const equipmentCatalogue: readonly Equipment[] = parseEquipment(
+  JSON.parse(
+    readFileSync(
+      new URL("../../../src/content/generated/equipment.json", import.meta.url),
+      "utf8",
+    ),
+  ) as unknown,
+);
+const LEESTI_ID = "g0-s55";
+
+const galaxy = JSON.parse(
+  readFileSync(
+    new URL("../../../src/content/generated/systems/g0.json", import.meta.url),
+    "utf8",
+  ),
+) as System[];
+const galaxyById = new Map(galaxy.map((entry) => [entry.id, entry]));
+const leesti = galaxyById.get(LEESTI_ID);
+if (leesti === undefined) throw new Error(`the galaxy has no ${LEESTI_ID}`);
+
+const launch: Command = { kind: "launch" };
+const LAVE_SEED = marketSeedForSystem(lave.system.id);
+
+interface Session {
+  readonly ctx: SessionState;
+  readonly driver: SimDriver;
+  readonly pending: Command[];
+  readonly lifecycle: WorldLifecycle;
+  readonly probe: WegoliteProbe;
+  readonly gate: RedrawGate;
+  readonly publisher: ProbePublisher;
+  /** What the fake keyboard reports as held; `fire` is the laser key. */
+  readonly held: { fire: boolean };
+  /** The HUD message queue the router's message subscriber writes to. */
+  readonly messages: MessageQueue;
+  /**
+   * Every event kind the router handed to the HUD message subscriber, in order.
+   * Filled only when the session was built with `hudRouting`; empty otherwise.
+   */
+  readonly routed: string[];
+}
+
+/**
+ * A docked Lave New game over the real driver, router, lifecycle and probe
+ * publisher; `search` is parsed exactly as the session parses the URL.
+ * `populated` adds the system populator and the NPC masses (with traffic on).
+ * `hudRouting` wires the real HUD message subscriber (`createHudMessages`)
+ * behind a recorder, so the routed event kinds and the message queue can be
+ * read; every other session keeps the quiet stub.
+ * `damage` (plan 19-13, CBT-08) loads the real equipment catalogue, lets the
+ * probe publisher's `commitProfile` replace `ctx.core.profile` (the identity
+ * check of the station controller's `commitProfile`), and wires the real
+ * `createDamageFlow` behind the same recorder as `hudRouting` (each kind it is
+ * handed is pushed to `routed`), with the session's own message queue. With it
+ * false every session is byte-identical to before.
+ */
+function session(
+  search: string,
+  populated = false,
+  hudRouting = false,
+  damage = false,
+): Session {
+  const ctx = createSessionState({
+    system: lave.system,
+    saveStatus: "absent",
+    saveSkipReason: "",
+  });
+  ctx.core.state = initFlightState(lave.layout);
+  // As start-up does beside the flight state: a pristine combat state.
+  ctx.core.combat = createPlayerCombatState();
+  ctx.core.layout = lave.layout;
+  ctx.core.config = lave.config;
+  ctx.core.dockGeometry = laveDockGeometry();
+  ctx.core.stationDef = lave.stationDef;
+  ctx.core.stationRecords = stationRecordsOf();
+  ctx.core.commodities = catalogue;
+  ctx.core.marketSeed = LAVE_SEED;
+  ctx.core.market = generateMarket(lave.system, catalogue, LAVE_SEED);
+  ctx.runtime.testFlags = parseTestFlags(search);
+  // `populated` (traffic on only) wires the real system populate over the
+  // committed NPC records, as start-up does (start-session.ts, from plan
+  // 22-14; plan 22-13 moved this mirror and the replay to the system
+  // populator first, so the Node twin is ready for the browser). Every other
+  // session keeps the default populator, so the pre-existing rows, some of which
+  // open with `traffic=1` and spawn their own entity, are unchanged.
+  const traffic = ctx.runtime.testFlags.traffic;
+  const populate = traffic && populated;
+  if (populate) {
+    // The NPC records, the debris records and the explosion settings, as the
+    // boot load hands them to `trafficContent` (start-session.ts, plan 16-06);
+    // the two new files through their strict schemas, as their loaders parse.
+    ctx.core.npcTraffic = trafficContent(
+      JSON.parse(
+        readFileSync(
+          new URL(
+            "../../../src/content/generated/ships-npc.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ) as NpcShip[],
+      {
+        // The pod draw's goods, as start-session.ts supplies them (plan 21-15).
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:tests/app/session/tick-parity.test.ts | grep -n "const.*_OFFSET\|const.*_AT_\|const.*HASH_60"
+732:const KILL_OFFSET = 672;
+742:const ENERGY_AT_KILL = 83.78333333332803;
+743:const ENERGY_AT_KILL_FLOOR = 62.4;
+855:const DEBRIS_AT_KILL = { pods: 4, plates: 1, wrecks: 0 } as const;
+856:const ENTITIES_AT_KILL = 33;
+895:const HASH_60_AFTER_KILL = "9f2d8666";
+1227:const DAMAGE_KILL_OFFSET = 672;
+1232:const DAMAGE_FIRST_OFFSET = 612;
+1234:const DAMAGED_AT_KILL = ["EQ_GAL_DRIVE"] as const;
+1236:const DAMAGE_DEBRIS_AT_KILL = { pods: 0, plates: 0, wrecks: 1 } as const;
+1237:const DAMAGE_ENTITIES_AT_KILL = 29;
+1248:const DAMAGE_HASH_60_AFTER_KILL = "8cae0853";
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:tests/e2e/combat.spec.ts | grep -n "TWIN_" | head -30
+83:const TWIN_KILL_OFFSET = 672;
+88:const TWIN_ENTITIES_AT_KILL = 33;
+93:const TWIN_PLATES_AT_KILL = 1;
+94:const TWIN_WRECKS_AT_KILL = 0;
+100:const TWIN_SHIELD_AFTER_SHOOTING = 0.13333333333333333;
+101:const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
+122:const TWIN_HASH_60_AFTER_KILL = "9f2d8666";
+137:const TWIN_DAMAGE_SPAWN_DELAY = 2;
+138:const TWIN_DAMAGE_FIRST_OFFSET = 612;
+139:const TWIN_DAMAGE_KILL_OFFSET = 672;
+140:const TWIN_DAMAGED_AT_KILL = ["EQ_GAL_DRIVE"];
+141:const TWIN_DAMAGE_DEBRIS_AT_KILL = { pods: 0, plates: 0, wrecks: 1 };
+142:const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
+144:// "7bb254ef": the same refused aft writes as `TWIN_HASH_60_AFTER_KILL`, the
+147:const TWIN_DAMAGE_HASH_60_AFTER_KILL = "8cae0853";
+412:    TWIN_SHIELD_AFTER_SHOOTING,
+416:    TWIN_ENERGY_AFTER_SHOOTING,
+423:  const twinBanks = bankDial(TWIN_ENERGY_AFTER_SHOOTING);
+428:  ).toBeCloseTo(shieldDial(TWIN_SHIELD_AFTER_SHOOTING), 9);
+489:    const lastBeforeKill = TWIN_KILL_OFFSET - 1;
+526:    TWIN_KILL_OFFSET,
+529:    TWIN_KILL_OFFSET,
+535:  ).toBe(TWIN_ENTITIES_AT_KILL);
+558:    ...(TWIN_PLATES_AT_KILL > 0 ? [PLATE_GLB] : []),
+566:  if (TWIN_WRECKS_AT_KILL > 0) {
+580:  ).toBe(TWIN_HASH_60_AFTER_KILL);
+658:  await advance(page, TWIN_DAMAGE_SPAWN_DELAY);
+703:    TWIN_DAMAGE_KILL_OFFSET - 1 - (SHOOTING_TICKS + 2),
+708:  ).toBe(TWIN_DAMAGE_FIRST_OFFSET);
+714:    TWIN_DAMAGED_AT_KILL[0],
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:tests/app/session/death-twin.test.ts | grep -n "DEATH_"
+11: * browser Continue does: the blob of `inFlightSaveAt("Lave", DEATH_RAM_POSE,
+24: * with (a combat state is not saved). The pins are `DEATH_TICK_OFFSET`, the death
+25: * tick relative to the restored tick, and `DEATH_CAUSE`, the cause with the
+27: * repeat both as `TWIN_DEATH_TICK_OFFSET` and `TWIN_DEATH_CAUSE`; never edit them
+95:  DEATH_RAM_POSE,
+96:  DEATH_RAM_RUN_UP_M,
+97:  DEATH_SEED_ITEMS,
+98:  DEATH_TARGET,
+109: * over `DEATH_RAM_POSE`'s 5,000 m to the buoy, less the Cobra's nose and the
+112: * repeat it as `TWIN_DEATH_TICK_OFFSET`.
+114:const DEATH_TICK_OFFSET = 1682;
+116:const DEATH_CAUSE: PlayerDeathCause = { damage: "scrape", culprit: "buoy" };
+159:    DEATH_RAM_POSE,
+160:    DEATH_TARGET,
+161:    DEATH_SEED_ITEMS,
+374:    const [x, y, z] = DEATH_RAM_POSE.position;
+377:    expect(z - buoy.z).toBeCloseTo(DEATH_RAM_RUN_UP_M, 6);
+383:    expect(DEATH_RAM_POSE.orientation).toEqual([1, 0, 0, 0]);
+384:    expect(DEATH_RAM_POSE.speed).toBe(350);
+397:      x: DEATH_RAM_POSE.position[0],
+398:      y: DEATH_RAM_POSE.position[1],
+399:      z: DEATH_RAM_POSE.position[2],
+421:  it("the ram kills the restored player at DEATH_TICK_OFFSET with DEATH_CAUSE, from full shields and bank", () => {
+433:    expect(deathTick - restoredTick).toBe(DEATH_TICK_OFFSET);
+436:    expect(DEATH_TICK_OFFSET / TICKS_PER_SECOND).toBeGreaterThanOrEqual(13);
+442:    expect(deaths.map((event) => event.cause)).toEqual([DEATH_CAUSE]);
+444:    expect(ctx.runtime.gameOverCause).toEqual(DEATH_CAUSE);
+471:    expect(tick - restoredTick).toBe(DEATH_TICK_OFFSET);
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:tests/e2e/death-and-reload.spec.ts | grep -n "TWIN_DEATH"
+61:const TWIN_DEATH_TICK_OFFSET = 1682;
+62:const TWIN_DEATH_CAUSE = { damage: "scrape", culprit: "buoy" };
+167: * returns (20-06's refusal). The ram is `TWIN_DEATH_TICK_OFFSET` ticks out.
+181:  await advance(page, TWIN_DEATH_TICK_OFFSET - 1);
+309:      tick: restoredTick + TWIN_DEATH_TICK_OFFSET - 1,
+313:      tick: restoredTick + TWIN_DEATH_TICK_OFFSET,
+314:      cause: TWIN_DEATH_CAUSE,
+316:    refusedTick: restoredTick + TWIN_DEATH_TICK_OFFSET,
+382:    tick: TWIN_DEATH_TICK_OFFSET,
+383:    cause: TWIN_DEATH_CAUSE,
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/world/world.ts | grep -n "leaveGroupsAtCommit\|world.store.commit"
+1135:  const removed = world.store.commit();
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/world/world.ts | sed -n '1120,1160p'
+for (const entity of world.store.live) {
+    if (!entity.dead && entity.groupId !== 0) carried.add(entity.groupId);
+  }
+  const kept = world.groups.filter((record) => carried.has(record.id));
+  const removed = world.groups.length - kept.length;
+  if (removed > 0) world.groups = kept;
+  return removed;
+}
+
+/**
+ * Remove dead entities; returns their ids ascending. Then prunes the group
+ * records whose group has no live member (D-11), which `World.groups` needs to
+ * keep `MAX_WORLD_GROUPS` unreachable.
+ */
+export function commitWorld(world: World): EntityId[] {
+  const removed = world.store.commit();
+  pruneEmptyGroups(world);
+  return removed;
+}
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite grep -rn "leaveGroupsAtCommit" src/
+(no output)
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:src/Core/Entities/ShipEntity.m | sed -n '5991,6010p'
+- (OOShipGroup*)escortGroup
+{
+    if (_escortGroup == nil) {
+        _escortGroup = [[OOShipGroup alloc] initWithName:@"escort group"];
+        [_escortGroup setLeader:self];
+    }
+
+    return _escortGroup;
+}
+
+- (void)setEscortGroup:(OOShipGroup*)group
+{
+    if (group != _escortGroup) {
+        [_escortGroup release];
+        _escortGroup = [group retain];
+        [group setLeader:self]; // A ship is always leader of its own escort group.
+        [self updateEscortFormation];
+    }
+}
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/oolite show 7437f22:Resources/Scripts/oolite-populator.js | sed -n '1805,1830p'
+var lead = this._addShips("pirate",1,pos,0);		
+	}
+	lead[0].setBounty(60+system.government+Math.floor(Math.random()*8),"setup actions");
+	lead[0].homeSystem = home;
+	lead[0].destinationSystem = destination;
+
+	var group = new ShipGroup("pirate pack",lead[0]);
+	lead[0].group = group;
+	for (var i = Math.floor(lf+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-light-fighter",lead[0],pos);
+	}
+	for (var i = Math.floor(mf+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-medium-fighter",lead[0],pos);
+	}
+	for (var i = Math.floor(hf+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-heavy-fighter",lead[0],pos);
+	}
+	for (var i = Math.floor(thug+(0.5+Math.random()-Math.random())); i > 0; i--)
+	{
+		this._addPirateAssistant("pirate-interceptor",lead[0],pos);
+	}
+	if (lead[0].autoWeapons)
+	{
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/ai/priority/conditions-pirate.ts | head -250
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The pirate conditions of the priority AI (AI-04; Phase 23.1 plan 23.1-09):
+ * the 21 conditions of the deferred pirate inventory that the supplies
+ * conditions (`./conditions-supplies.ts`) and the patrol condition do not
+ * cover, `oolite-priorityai.js` (pin 7437f22) ported condition by condition,
+ * each under its Oolite name in `PIRATE_CONDITIONS` and with its source lines
+ * in its doc.
+ *
+ * - **Reads.** Every fact is read through `ctx.view` at the call (D-16, D-22);
+ *   the facts and the group model are the helpers' (`./helpers.ts`).
+ * - **Draws.** The only draw is `checkScannerWithPredicate`'s scan offset
+ *   (`:705`, `ctx.random()` at the JS site).
+ * - **Writes.** Parameters and caches go to the existing slots (D-24, no new
+ *   key); the one cross-ship write, `cargodemandmet` on the demand's recorder
+ *   (`:2081`), goes through the closed `ctx.ctl.writeShared`. No decoded state
+ *   is held across a `ctx.ctl` call (R2-M7).
+ */
+
+import type { EntityId } from "../../world/ids.js";
+import { length, sub } from "../../math.js";
+import type { Vec3 } from "../../math.js";
+import { NO_ENTITY } from "../../world/ids.js";
+import type { SharedCargoDemandView } from "../../world/view.js";
+import type { AiContext } from "../types.js";
+import { conditionGroupSuppliesLow } from "./conditions-supplies.js";
+import { distance, getParameter, setParameter } from "./engine.js";
+import { treeFlag } from "./flags.js";
+import {
+  SCANNER_RANGE,
+  bountyOf,
+  checkScannerWithPredicate,
+  escortGroupShips,
+  groupOf,
+  groupShips,
+  isAggressive,
+  isFighting,
+  isLiveBody,
+  isPackedTruthy,
+  isPirate,
+  isStation,
+  leaderOf,
+  oddsAssessment,
+  primaryRoleIn,
+  scanClassOf,
+  shipInRoleCategory,
+  targetOf,
+} from "./helpers.js";
+import {
+  cacheEntry,
+  cachedPosition,
+  cargoDemand,
+  defenseTargets,
+  ltcacheEntry,
+  readEntry,
+  removeDefenseTarget,
+  setCacheEntry,
+  setCachedPosition,
+  setCargoDemand,
+  setLtcacheEntry,
+  writeEntry,
+} from "./state.js";
+
+/**
+ * The salvage predicates' `s.commodity != null` term (`:2361`, `:2374`):
+ * null while no ship can collect a pod, so no pod is salvage and both
+ * predicates answer false after their scan's draw. A pod does exist and is
+ * scannable (a death releases pods with contents, and the pirates' scanner
+ * configuration does not skip unpowered bodies), so this term is the whole
+ * cut. Phase 24 brings cargo collection and reads the pod's commodity here
+ * (FIDELITY E-342, todo `2026-12-04-pirate-salvage-collection.md`; the
+ * tripwire `tests/guards/salvage-predicates-tripwire.test.ts` watches it).
+ */
+const SALVAGE_POD_COMMODITY = null as string | null;
+
+/** `conditionCombatOddsGood` (`:1448-1451`): odds of 1.2 or better. */
+export function conditionCombatOddsGood(ctx: AiContext): boolean {
+  return oddsAssessment(ctx) >= 1.2;
+}
+
+/** `conditionCombatOddsExcellent` (`:1454-1457`): odds of 2.5 or better. */
+export function conditionCombatOddsExcellent(ctx: AiContext): boolean {
+  return oddsAssessment(ctx) >= 2.5;
+}
+
+/**
+ * `conditionGroupAttritionReached` (`:1460-1480`): the group has taken too
+ * many losses. False without a group. The group's size is remembered in
+ * `oolite_groupPower` (the `gp` entry, -1 unset) the first time (a stored 0
+ * counts as unset too, `!cgp`) and whenever the group has grown; else the
+ * group is reached when it is under three quarters of the remembered size.
+ */
+export function conditionGroupAttritionReached(ctx: AiContext): boolean {
+  const group = groupOf(ctx, ctx.self);
+  if (group === NO_ENTITY) return false;
+  const count = groupShips(ctx, group).length;
+  const cgp = readEntry(ctx.ai, "groupPower");
+  if (!isPackedTruthy(cgp)) {
+    writeEntry(ctx.ai, "groupPower", count);
+    return false;
+  }
+  if (count > cgp) {
+    writeEntry(ctx.ai, "groupPower", count);
+    return false;
+  }
+  return count < cgp * 0.75;
+}
+
+/** `isFighting(ship) && isAggressive(ship.target)`, the group tests of `:1544-1563`. */
+function fightsAggressively(ctx: AiContext, ship: EntityId): boolean {
+  return isFighting(ctx, ship) && isAggressive(ctx, targetOf(ctx, ship));
+}
+
+/**
+ * `conditionInCombatWithHostiles` (`:1525-1570`): ships being attacked are
+ * firing back.
+ *
+ * - The ship itself fights an aggressive target.
+ * - Else its defense targets, last first, over a copy of the list: an
+ *   aggressive one within scanner range (the cached position) answers true;
+ *   every other one met before it is removed mid-loop (`:1537-1541`).
+ * - Else a ship of its group, then of its escort group (which always exists
+ *   in Oolite, `ShipEntity.m:5991-5999`: the ship, then its escorts), last
+ *   first, fights an aggressive target.
+ * - Else the ship's own `cargodemandpaid` is deleted and the answer is false.
+ */
+export function conditionInCombatWithHostiles(ctx: AiContext): boolean {
+  const self = ctx.self;
+  if (fightsAggressively(ctx, self)) return true;
+  const isLive = (id: EntityId): boolean => ctx.view.isValid(id);
+  const dts = defenseTargets(ctx.ai, isLive);
+  for (let i = dts.length - 1; i >= 0; i -= 1) {
+    const dt = dts[i] ?? NO_ENTITY;
+    if (isAggressive(ctx, dt) && distance(ctx, dt) < SCANNER_RANGE) {
+      return true;
+    }
+    // this is safe to do mid-loop as dts is a copy of the
+    // actual defense target list
+    removeDefenseTarget(ctx.ai, dt, isLive);
+  }
+  const group = groupOf(ctx, self);
+  if (group !== NO_ENTITY) {
+    const gs = groupShips(ctx, group);
+    for (let i = gs.length - 1; i >= 0; i -= 1) {
+      if (fightsAggressively(ctx, gs[i] ?? NO_ENTITY)) return true;
+    }
+  }
+  const es = escortGroupShips(ctx, self);
+  for (let i = es.length - 1; i >= 0; i -= 1) {
+    if (fightsAggressively(ctx, es[i] ?? NO_ENTITY)) return true;
+  }
+  writeEntry(ctx.ai, "cargodemandpaid", -1);
+  return false;
+}
+
+/**
+ * Another ship's `AIScript.oolite_intership` cargo demand as the pirate
+ * conditions read it (`sharedParam`, undefined without a started priority
+ * AI); the ship's own fields for itself.
+ */
+function demandOf(
+  ctx: AiContext,
+  ship: EntityId,
+): SharedCargoDemandView | undefined {
+  if (ship === ctx.self) {
+    return {
+      cargodemand: cargoDemand(ctx.ai, "cargodemand"),
+      cargodemanded: cargoDemand(ctx.ai, "cargodemanded"),
+      cargodemandmet: cargoDemand(ctx.ai, "cargodemandmet"),
+      cargodemandpaid: cargoDemand(ctx.ai, "cargodemandpaid"),
+    };
+  }
+  return ship === NO_ENTITY ? undefined : ctx.view.sharedParam(ship, "cd");
+}
+
+/**
+ * `recorder.AIScript.oolite_intership.cargodemandmet = true` (`:2081`): the
+ * ship's own field, else the closed cross-ship write (D-16, D-22,
+ * `control-impl.ts`), as `playerRoleAssessment` writes `prole`.
+ */
+function markDemandMet(ctx: AiContext, recorder: EntityId): void {
+  if (recorder === ctx.self) {
+    setCargoDemand(ctx.ai, "cargodemandmet", 1);
+  } else {
+    ctx.ctl.writeShared(ctx.self, recorder, "cd", "cargodemandmet", true);
+  }
+}
+
+/**
+ * `conditionCargoDemandsMet` (`:2028-2086`) with the tree's
+ * `oolite_flag_watchForCargo` given: the condition itself
+ * (`conditionCargoDemandsMet`) reads it from the tree constants, and the
+ * replay passes the flag the oracle's entry recorded until plan 23.1-15 adds
+ * the pirate trees' constants.
+ *
+ * - Without the flag Oolite logs that the AI asks without it and answers
+ *   true (`:2030-2034`).
+ * - Nothing seen (`oolite_cargoDropped`, the `cd` entry 4, -1 unset) is false.
+ * - The demand is the group leader's when it has one above 0 (met: true), else
+ *   that of the group's first ship (`group.ships[0]`, `:2045`; the view lists
+ *   ascending ids where Oolite keeps the swap-removed order after a member
+ *   left: todo `2026-12-05-group-member-order-after-removal.md`), else, with
+ *   no group, the ship's own.
+ * - No demand is true ("no demand made"); a demand no larger than what was
+ *   seen is marked met on its recorder (`markDemandMet`) and is true; else
+ *   false.
+ */
+export function cargoDemandsMet(
+  ctx: AiContext,
+  watchForCargo: boolean,
+): boolean {
+  if (!watchForCargo) {
+    // Oolite logs the missing 'oolite_flag_watchForCargo' here (:2032).
+    return true;
+  }
+  const seen = readEntry(ctx.ai, "cargoDropped");
+  if (seen !== -1) {
+    let recorder = NO_ENTITY;
+    let demand = 0;
+    const group = groupOf(ctx, ctx.self);
+    if (group !== NO_ENTITY) {
+      const leader = leaderOf(ctx, group);
+      const leaderDemand = demandOf(ctx, leader);
+      if (leaderDemand !== undefined && leaderDemand.cargodemanded > 0) {
+        if (isPackedTruthy(leaderDemand.cargodemandmet)) return true;
+        recorder = leader;
+        demand = leaderDemand.cargodemanded;
+      } else {
+        const first = groupShips(ctx, group)[0] ?? NO_ENTITY;
+        const firstDemand = demandOf(ctx, first);
+        if (firstDemand !== undefined && firstDemand.cargodemanded > 0) {
+          demand = firstDemand.cargodemanded;
+          if (isPackedTruthy(firstDemand.cargodemandmet)) return true;
+          recorder = first;
+        }
+      }
+    } else {
+      const own = cargoDemand(ctx.ai, "cargodemanded");
+      if (own > 0) {
+        if (isPackedTruthy(cargoDemand(ctx.ai, "cargodemandmet"))) return true;
+        demand = own;
+        recorder = ctx.self;
+      }
+    }
+    if (demand === 0) {
+      return true; // no demand made
+    }
+    if (demand <= seen) {
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:src/sim/ai/priority/conditions-pirate.ts | sed -n '195,220p'
+* replay passes the flag the oracle's entry recorded until plan 23.1-15 adds
+ * the pirate trees' constants.
+ *
+ * - Without the flag Oolite logs that the AI asks without it and answers
+ *   true (`:2030-2034`).
+ * - Nothing seen (`oolite_cargoDropped`, the `cd` entry 4, -1 unset) is false.
+ * - The demand is the group leader's when it has one above 0 (met: true), else
+ *   that of the group's first ship (`group.ships[0]`, `:2045`; the view lists
+ *   ascending ids where Oolite keeps the swap-removed order after a member
+ *   left: todo `2026-12-05-group-member-order-after-removal.md`), else, with
+ *   no group, the ship's own.
+ * - No demand is true ("no demand made"); a demand no larger than what was
+ *   seen is marked met on its recorder (`markDemandMet`) and is true; else
+ *   false.
+ */
+export function cargoDemandsMet(
+  ctx: AiContext,
+  watchForCargo: boolean,
+): boolean {
+  if (!watchForCargo) {
+    // Oolite logs the missing 'oolite_flag_watchForCargo' here (:2032).
+    return true;
+  }
+  const seen = readEntry(ctx.ai, "cargoDropped");
+  if (seen !== -1) {
+    let recorder = NO_ENTITY;
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m$ [0mgit -C /home/opencode/git/wegolite show 9c7cb097:.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-PLAN.md | sed -n '250,280p'
+<task type="auto" tdd="true">
+  <name>Task 3: the remote gates, any measured re-pin with its browser mirrors, the moved-assertion consensus, then the records</name>
+  <files>tests/app/session/tick-parity.test.ts, tests/app/session/death-twin.test.ts, tests/app/session/traffic.test.ts, tests/e2e/combat.spec.ts, tests/e2e/traffic.spec.ts, tests/e2e/npc-flight.spec.ts, tests/e2e/death-and-reload.spec.ts, tests/e2e/game-over-guard.spec.ts, tests/sim/world/**, tests/sim/combat/**, tests/sim/npc/**, tests/sim/ai/scenarios/**, tests/app/** (moved-assertion candidates, edited only on a consensus outcome, R14-L5), .planning/PROJECT.md, .planning/phases/23.1-pirates-fire-and-the-switch-on/deferred-items.md, .planning/todos/pending/2026-12-05-group-member-order-after-removal.md, .planning/todos/completed/2026-12-05-group-member-order-after-removal.md</files>
+  <read_first>
+    - tests/app/session/tick-parity.test.ts lines 728-900 and 1220-1250 (the twin pins); tests/e2e/combat.spec.ts lines 76-148 (their `TWIN_` mirrors and re-pin history comments)
+    - tests/app/session/death-twin.test.ts lines 100-120; tests/e2e/death-and-reload.spec.ts lines 50-65; tests/e2e/game-over-guard.spec.ts lines 45-56 (the death-twin pins and their browser mirrors)
+    - .planning/PROJECT.md line 412 (the 23.1-08 odometer row, the format model)
+  </read_first>
+  <behavior>
+    - The full suite and the frozen 20-seed run pass on the remote after Task 2's commit, and the full suite again on the last commit of any re-pin or consensus edit, or each failure is explained with its measured cause and settled (a pinned hash by D-04, any other assertion by the test-decision consensus).
+    - Every mirrored Node twin literal holds the same value as its browser literal at the plan's tip (R14-L8), and the browser specs of a moved mirror pass on the remote on the commit that moved it.
+    - The Key Decisions row is written after the pins are measured and names the pins that moved, or none (R14-L11). The todo moves to `completed/` and the deferred item is marked resolved by 23.1-23 and 23.1-24 only when 23.1-24's SUMMARY reads `status: complete`; otherwise this plan's SUMMARY hands both to the orchestrator for after the wave merge (R14-L7).
+  </behavior>
+  <action>
+    Work in this order (R14-L11). (1) Remote gates after Task 2's commit (the wrapper syncs the committed HEAD), each run's output redirected to a file under `/tmp` and only its exit status and tail read (R6-L1): the full suite `~/.claude/scripts/wegolite-remote-run.sh run --rm test` and the frozen 20-seed run `~/.claude/scripts/wegolite-remote-run.sh run --rm test npm run test:acceptance`. Near the context limit, hand both runs to the orchestrator and write the SUMMARY with `status: blocked`. (2) For each pinned literal that moves (candidates: tick-parity's `HASH_60_AFTER_KILL` and `DAMAGE_HASH_60_AFTER_KILL`; any other twin literal of the map below when a member leaves before the kill; death-twin's `DEATH_TICK_OFFSET` and `DEATH_CAUSE`; the pins of traffic.test), measure the cause by diffing the hashed world text against PLAN_BASE: the `groups:` line gains an order field, or a reader of the new order changes later state (a help-request, wormhole, comms or stand-down fan-out, an AI walk, or an escort walk in group order after a slot reused through `offerEscort` with no stored order, whose `groups:` line is unchanged, R14-L6); any other difference stops the plan. Re-pin under Phase 21 D-04 in each file's history-comment style ("Re-pinned in plan 23.1-23 (Phase 21 D-04 standing approval) from <old>: <cause>") and mirror in the same commit (R13-M2) by this name map (R14-L8; tick-parity lines 732-1248, combat.spec lines 83-147 at 4bb25070): `KILL_OFFSET`, `ENTITIES_AT_KILL`, `SHIELD_AFTER_SHOOTING`, `ENERGY_AFTER_SHOOTING`, `HASH_60_AFTER_KILL`, `DAMAGE_SPAWN_DELAY`, `DAMAGE_FIRST_OFFSET`, `DAMAGE_KILL_OFFSET`, `DAMAGED_AT_KILL`, `DAMAGE_DEBRIS_AT_KILL`, `DAMAGE_ENTITIES_AT_KILL` and `DAMAGE_HASH_60_AFTER_KILL` each to the same name with the `TWIN_` prefix in `tests/e2e/combat.spec.ts`; `DEBRIS_AT_KILL`'s plates and wrecks to `TWIN_PLATES_AT_KILL` and `TWIN_WRECKS_AT_KILL` (its pods, `ENERGY_AT_KILL` and `ENERGY_AT_KILL_FLOOR` have no browser literal); death-twin's `DEATH_TICK_OFFSET` and `DEATH_CAUSE` to `TWIN_DEATH_TICK_OFFSET` and `TWIN_DEATH_CAUSE` in both `tests/e2e/death-and-reload.spec.ts` and `tests/e2e/game-over-guard.spec.ts`. Commit, then on that commit run on the remote `~/.claude/scripts/wegolite-remote-run.sh run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/combat.spec.ts tests/e2e/traffic.spec.ts tests/e2e/npc-flight.spec.ts"` when a tick-parity or traffic literal moved, and `~/.claude/scripts/wegolite-remote-run.sh run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/death-and-reload.spec.ts tests/e2e/game-over-guard.spec.ts"` when a death-twin literal moved (its scenario runs with `traffic=1`); Node must equal the browser. traffic.spec.ts and npc-flight.spec.ts compare against an in-spec Node replay and change only if the run shows a cause to fix. When nothing moves, no twin file changes and no browser run is needed. (3) A moved assertion that is not a hash pin, in any of the five test directories of the context section, follows the test-decision consensus rule there (R13-M4, R14-L5); apply each outcome and commit. When step (2) or (3) committed anything, run the remote full suite again on the last such commit (output under `/tmp`, R6-L1). (4) The records, last, in one commit that changes only `.planning/` files, so the last remote run stands for the plan's tip. Add a Key Decisions row to `.planning/PROJECT.md` after the 23.1-08 odometer row, titled `Oolite group member order (Phase 23.1, plan 23.1-23)`, stating: the owner's decision of 2026-12-05 (asked to keep Oolite's order or to record ascending order as a divergence, the owner chose "as in Oolite", approving the new hashed state); Oolite's array (`addShip:` appends, `removeShip:` moves the last member into the gap and clears the ship's group and owner, `OOShipGroup.m:247-296`, the reset at `:289-290`; the leader's death equal to a swap); Wegolite's `GroupRecord.memberOrder`, stored only when not ascending id, the swaps of one commit applied on one working array in ascending id, and at once by `addGroupMember` on a group change or a leave (with the owner cleared); the escorts read in their mother's group order (R13-M1, R14-L2); one writer, enforced by `tests/guards/group-membership.test.ts`; hashed (`groups:` third field) and snapshotted (`memberOrder`) with pristine-omit inside version 5 as a Phase 23 D-08 widen-only amendment of the FOUND-20 field set, with no save change since saves carry no world state; the replay view and the replays made exact by 23.1-24; the residuals, each named: (a) one commit's removals in ascending id where Oolite's release order is not reproducible; (b) a jumped ship leaving at its commit where Oolite keeps it until the wormhole releases it (`WormholeEntity.m:281`; the D-02 row's retirement); (c) same-tick reads (R13-L3): the world skips a member dead but not yet committed in place, Oolite lists it until its release, and the recording harness swap-removes it at the change; (d) E-206's merge: escorts read as their subsequence of the one merged group, which can differ from Oolite's separate escort array after a removal that swaps a pack follower and an escort; (e) the old group's leader kept on a group change (E-301); (f) the unported engine leaves (`dockEscorts`, `abandonShip`, the scan-class check); (g) formation slots stay fixed where Oolite re-derives them from the escort array index (plan 14-19's recorded divergence, unchanged); (h) a dead or retired mother's escorts: the world's `escortsOf` still lists the live escorts until they leave, while the replay view answers nothing once the mother is gone (no recorded read judges it; R14 step5, accepted as a residual by the orchestrator); the pinned literals that moved in step (2) with their causes, or "no pinned literal moved", as measured (R14-L11); "Reversibility: reversible"; status "✓ Phase 23.1 plan 23.1-23". No FIDELITY row: the behaviour is Oolite's. Then the todo (R14-L7): when `.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-24-SUMMARY.md` exists in this plan's tree with frontmatter `status: complete`, `git mv` the todo from `.planning/todos/pending/` to `.planning/todos/completed/`, append a `## Resolution` section (this plan and its commits, 23.1-24 for the replays, the owner decision date, the residuals), and in `deferred-items.md` mark the 23.1-07 item resolved by plans 23.1-23 and 23.1-24 on its date. Otherwise, the usual case while 23.1-24 runs beside this plan, leave the todo and `deferred-items.md` untouched and write in this plan's SUMMARY one line that starts `Todo hand-over: ` and says that the orchestrator moves the todo, appends its resolution and marks the deferred item after the wave merge, once 23.1-24's SUMMARY is complete; the hand-over does not block this plan. Record `PLAN_BASE`, `PLAN_TIP`, the commit of each remote run, every re-pin with its cause, every moved assertion with its cause and consensus outcome (or "none moved"), each remote result and the todo outcome in the SUMMARY.
+  </action>
+  <verify>
+    <automated>docker compose run --rm test npx vitest run tests/sim/world tests/guards tests/app/session/tick-parity.test.ts tests/app/session/death-twin.test.ts && docker compose run --rm typecheck && docker compose run --rm lint</automated>
+    <fails_when>non-zero exit, a failed test, a type error or a lint error (a moved pin is a failure until its measured re-pin; a moved assertion is a failure until its consensus outcome is applied)</fails_when>
+    [VALIDATED: bash -n exit 0]
+  </verify>
+  <acceptance_criteria>
+    - `rg -c 'Oolite group member order \(Phase 23\.1, plan 23\.1-23\)' .planning/PROJECT.md` prints 1 [HEAD=error:1 EXPECT==1 @5c9f902f]
+    - `rg 'Oolite group member order \(Phase 23\.1, plan 23\.1-23\)' .planning/PROJECT.md | rg -c 'harness'` prints 1 (R13-L3: the same-tick read residual named) [HEAD=error:1 EXPECT==1 @5c9f902f]
+    - `( p=$(git log -1 --format=%H -- .planning/PROJECT.md) && c=$(git log -1 --format=%H -- src tests) && [ "$p" != "$c" ] && git merge-base --is-ancestor "$c" "$p" ); echo $?` prints 0 (R14-L11: the row lands after the last source or test commit, so after every measured re-pin), evaluated on this plan's own branch at its last commit before the wave merges [HEAD=1 EXPECT==0 @4bb25070 GUARD MUTATION: the row committed before a later re-pin commit prints 1]
+    - `P=.planning/phases/23.1-pirates-fire-and-the-switch-on; T=2026-12-05-group-member-order-after-removal.md; if test -f $P/23.1-24-SUMMARY.md && awk 'NR==1{if($0!="---")exit;next} /^---$/{exit} 1' $P/23.1-24-SUMMARY.md | rg -qi '^status:\s*\W?complete\b'; then test -f .planning/todos/completed/$T && test ! -e .planning/todos/pending/$T && rg -q '23\.1-23' $P/deferred-items.md; else test -f .planning/todos/pending/$T && rg -q '^Todo hand-over: ' $P/23.1-23-SUMMARY.md; fi; echo $?` prints 0 (R14-L7: the todo is closed only beside a complete 23.1-24, else handed over; the same check passes after the orchestrator closes it; it prints 2 at HEAD, where no SUMMARY exists) [HEAD=2 EXPECT==0 @4bb25070 GUARD MUTATION: a complete 23.1-24 SUMMARY with the todo still pending prints 1, and no 23.1-24 SUMMARY with no hand-over line prints 1; checked on synthetic files at planning]
+    - `( T=tests/app/session/tick-parity.test.ts; C=tests/e2e/combat.spec.ts; D=tests/app/session/death-twin.test.ts; v() { rg --no-line-number -r '$1' "^const $2(?::[^=]+)? = (.*?)(?: as const)?;\$" "$1"; }; e() { a=$(v "$1" "$2"); b=$(v "$3" "$4"); [ -n "$a" ] && [ "$a" = "$b" ]; }; for n in KILL_OFFSET ENTITIES_AT_KILL SHIELD_AFTER_SHOOTING ENERGY_AFTER_SHOOTING HASH_60_AFTER_KILL DAMAGE_SPAWN_DELAY DAMAGE_FIRST_OFFSET DAMAGE_KILL_OFFSET DAMAGED_AT_KILL DAMAGE_DEBRIS_AT_KILL DAMAGE_ENTITIES_AT_KILL DAMAGE_HASH_60_AFTER_KILL; do e $T $n $C TWIN_$n || exit 1; done; for f in tests/e2e/death-and-reload.spec.ts tests/e2e/game-over-guard.spec.ts; do for n in DEATH_TICK_OFFSET DEATH_CAUSE; do e $D $n $f TWIN_$n || exit 1; done; done; k=$(v $T DEBRIS_AT_KILL); [ "$(printf '%s' "$k" | rg -o 'plates: \d+')" = "plates: $(v $C TWIN_PLATES_AT_KILL)" ] && [ "$(printf '%s' "$k" | rg -o 'wrecks: \d+')" = "wrecks: $(v $C TWIN_WRECKS_AT_KILL)" ] ); echo $?` prints 0 (R14-L8, R13-M2: every mirrored pair of the name map holds the same value, a literal that is gone or renamed fails) [HEAD=0 EXPECT==0 @4bb25070 GUARD MUTATION: a Node re-pin of `DEATH_TICK_OFFSET`, `KILL_OFFSET`, `HASH_60_AFTER_KILL` or the plates of `DEBRIS_AT_KILL` without its mirror prints 1, as does a browser-only change; a pods-only move prints 0; checked on scratch copies at planning]
+    - The SUMMARY records `PLAN_BASE=<hash>` and `PLAN_TIP=<hash>` (the durable source, since `/tmp` can be lost), the commit and result of each remote full-suite and frozen 20-seed run (written by the executor or, after an R6-L1 hand-over, by the orchestrator), every re-pin with its measured cause or "no pinned literal moved", the remote e2e result for each moved mirror, every moved assertion with its consensus outcome or "none moved", and the todo outcome (closed, or the `Todo hand-over: ` line)
+    - `S=.planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-23-SUMMARY.md; test -f "$S" && { awk 'NR==1{if($0!="---")exit;next} /^---$/{exit} 1' "$S" | rg -qi '^status:\s*\W?blocked\b' && echo 0 || echo 1; }` prints 1 once the plan is complete, 0 while its SUMMARY is `status: blocked` (quoted or capitalised too), and nothing while there is no SUMMARY (R8-M1; see the context section) [HEAD=error:1 EXPECT==1 @5c9f902f GUARD MUTATION: a SUMMARY whose frontmatter says `status: blocked` or `status: "Blocked"` prints 0; checked on synthetic files at planning]
+  </acceptance_criteria>
+  <done>The remote gates are green at the plan's last source or test commit, every moved pin or assertion is explained with Node equal to the browser, and then the decision and its residuals are recorded and the todo is closed or handed to the orchestrator.</done>
+> plan · nvidia/nemotron-3-ultra-550b-a55b
+[0m⚙ [0mcompress {"topic":"Phase 23.1 Round 15 Plan Review Research","content":[{"startId":"@3@","endId":"@28@","summary":"Reviewed the git diff between 2c07fda3 and 9c7cb097 for plans 23.1-23, 23.1-24, and 23.1-14. Read the round-14 triage document listing accepted items R14-M1, R14-M2, R14-L1 through R14-L17. Verified Oolite source at pin 7437f22 for key claims: OOShipGroup.m removeShip: swap-remove at line 285, owner reset at lines 289-290 (setGroup:nil, setOwner:ship); ShipEntity.m setGroup: at 5975-5989, escortGroup getter at 5991-5998; oolite-populator.js pirate leader creates pack group at 1811-1812; ai-host.ts applyChange applies escorts change before status at 2456-2470. Verified wegolite source at 9c7cb097: tick-parity constants at lines 732-1248, combat.spec TWIN_ mirrors at 83-147, death-twin constants, requests.ts offerEscort MAX_WORLD_GROUPS edge at 260-266 and 326, commitWorld at world.ts 1135. All round-14 items traced to plan fixes."}]} 
+> plan · nvidia/nemotron-3-ultra-550b-a55b
