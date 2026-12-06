@@ -21,6 +21,11 @@ import {
 import { createPriorityAi } from "../../../../src/sim/ai/priority.js";
 import type { AiComponent } from "../../../../src/sim/ai/types.js";
 import {
+  AiFixtureSchema,
+  type AiFixture,
+  type ShipFacts,
+} from "../../../oracles/ai/schema.js";
+import {
   FAKE_PLANET_ID,
   FAKE_PLAYER_ID,
   fakeView,
@@ -239,3 +244,202 @@ describe("fakeView.locationFromCode over pirate/interceptor-patrol-over (plan 23
     );
   });
 });
+
+// Plan 23.1-24 (owner decision 2026-12-05, "as in Oolite"; R13-M1, R14-M2):
+// `groupMembers` and `escortsOf` list their members in the recording
+// harness's order, Oolite's `OOShipGroup` array. A ship that leaves is
+// swap-removed: the list's last member takes its index (`OOShipGroup.m:285`).
+
+describe("fakeView.groupMembers over pirate/fighter-leader-dies", () => {
+  const fixture = loadAiFixture("pirate/fighter-leader-dies");
+
+  it("should list the pack in its recorded order while the leader lives", () => {
+    // Act / Assert
+    expect(fakeView(fixture, 199).groupMembers(9)).toEqual([1, 2, 3]);
+  });
+
+  it("should move the last member into the dead leader's slot", () => {
+    // Act / Assert
+    expect(fakeView(fixture, 200).groupMembers(9)).toEqual([3, 2]);
+  });
+});
+
+describe("fakeView group order over escort/mother-killed", () => {
+  const fixture = loadAiFixture("escort/mother-killed");
+
+  it("should list the escort group as the mother, then her escorts, while she lives", () => {
+    // Act
+    const view = fakeView(fixture, 199);
+
+    // Assert
+    expect(view.groupMembers(1)).toEqual([1, 2, 3]);
+    expect(view.escortsOf(1)).toEqual([2, 3]);
+  });
+
+  it("should move the last escort into the dead mother's slot", () => {
+    // Act
+    const view = fakeView(fixture, 200);
+
+    // Assert
+    expect(view.groupMembers(1)).toEqual([3, 2]);
+    expect(view.escortsOf(1)).toEqual([]);
+  });
+});
+
+describe("fakeView.escortsOf after an escort's death (fixture A)", () => {
+  const fixture = escortDiesFixture();
+
+  it("should list the mother's escorts in the facts' order before the death", () => {
+    // Act / Assert
+    expect(fakeView(fixture, 9).escortsOf(1)).toEqual([2, 3, 5]);
+  });
+
+  it("should move the last escort into the dead escort's slot", () => {
+    // Act
+    const view = fakeView(fixture, 10);
+
+    // Assert
+    expect(view.escortsOf(1)).toEqual([5, 3]);
+    expect(view.groupMembers(1)).toEqual([1, 5, 3]);
+  });
+});
+
+describe("fakeView.escortsOf after an escorts change (fixture B)", () => {
+  const fixture = escortsChangeFixture();
+
+  it("should keep the swapped order before the change", () => {
+    // Act / Assert
+    expect(fakeView(fixture, 19).escortsOf(1)).toEqual([5, 3]);
+  });
+
+  it("should reset the list to the changed escorts, in their order", () => {
+    // Act / Assert
+    expect(fakeView(fixture, 20).escortsOf(1)).toEqual([3, 5]);
+  });
+});
+
+describe("fakeView.groupMembers after one change resets the escorts and kills the mother (fixture C)", () => {
+  it("should apply the escorts reset before the mother's removal", () => {
+    // Arrange
+    const fixture = escortsChangeAndDeathFixture();
+
+    // Act / Assert: the reset [1, 3, 5], then the mother's swap.
+    expect(fakeView(fixture, 20).groupMembers(1)).toEqual([5, 3]);
+  });
+});
+
+describe("fakeView.escortsOf for a mother in a facts group (fixture D)", () => {
+  const fixture = factsGroupMotherFixture();
+
+  it("should list her escorts in the facts' order before an escort dies", () => {
+    // Act
+    const view = fakeView(fixture, 99);
+
+    // Assert
+    expect(view.escortsOf(1)).toEqual([4, 5, 6]);
+    expect(view.groupMembers(9)).toEqual([1, 2, 3]);
+  });
+
+  it("should swap her last escort into the dead escort's slot and leave the facts group alone", () => {
+    // Act
+    const view = fakeView(fixture, 100);
+
+    // Assert
+    expect(view.escortsOf(1)).toEqual([6, 5]);
+    expect(view.groupMembers(9)).toEqual([1, 2, 3]);
+  });
+});
+
+// Helpers for the order cases
+
+function shipOf(fixture: AiFixture, id: number): ShipFacts {
+  const found = fixture.facts.ships.find((s) => s.id === id);
+  if (found === undefined) {
+    throw new Error(`${fixture.scenario.id}: no ship #${String(id)}`);
+  }
+  return found;
+}
+
+/**
+ * Fixture A, derived from `escort/mother-attacked` (mother #1 with escorts
+ * [2, 3], ship #4 groupless, no changes): ship #5 is a copy of escort #3
+ * (no body of the fixture has id 5), the mother's `escorts` become
+ * [2, 3, 5], and a change kills escort #2 at tick 10, so the mother's list
+ * loses a member that is not its last.
+ */
+function escortDiesFixture(): AiFixture {
+  const base = loadAiFixture("escort/mother-attacked");
+  return AiFixtureSchema.parse({
+    ...base,
+    facts: {
+      ...base.facts,
+      ships: [
+        ...base.facts.ships.map((s) =>
+          s.id === 1 ? { ...s, escorts: [2, 3, 5] } : s,
+        ),
+        { ...shipOf(base, 3), id: 5 },
+      ],
+    },
+    changes: [...base.changes, { tick: 10, ship: 2, status: "STATUS_DEAD" }],
+  });
+}
+
+/**
+ * Fixture B, fixture A plus a change of the mother #1 at tick 20 that sets
+ * her `escorts` to [3, 5], so her list, [1, 5, 3] after #2's death, is reset
+ * to the founder and the new escorts (`ai-host.ts:1941-1968`).
+ */
+function escortsChangeFixture(): AiFixture {
+  const a = escortDiesFixture();
+  return AiFixtureSchema.parse({
+    ...a,
+    changes: [...a.changes, { tick: 20, ship: 1, escorts: [3, 5] }],
+  });
+}
+
+/**
+ * Fixture C, fixture A plus one change of the mother #1 at tick 20 carrying
+ * both `escorts` [3, 5] and `STATUS_DEAD`, to pin the order within one
+ * change: the harness applies the `escorts` reset before the status
+ * (`ai-host.ts:2456-2470`), so [1, 3, 5] loses its founder to read [5, 3];
+ * the reverse order reads [3, 5].
+ */
+function escortsChangeAndDeathFixture(): AiFixture {
+  const a = escortDiesFixture();
+  return AiFixtureSchema.parse({
+    ...a,
+    changes: [
+      ...a.changes,
+      { tick: 20, ship: 1, escorts: [3, 5], status: "STATUS_DEAD" },
+    ],
+  });
+}
+
+/**
+ * Fixture D, derived from `pirate/fighter-leader-dies` (ships #1 to #3 in
+ * facts group 9, led by #1, who dies at tick 200): ships #4, #5 and #6 are
+ * copies of #3 with `group` null (no body of the fixture has those ids), the
+ * leader #1's `escorts` become [4, 5, 6], the shape of a populated pirate
+ * leader that leads its pack group and keeps its own escort group
+ * (`oolite-populator.js:1811-1812`, `ShipEntity.m:5991-5998`), and a change
+ * kills escort #4 at tick 100.
+ */
+function factsGroupMotherFixture(): AiFixture {
+  const base = loadAiFixture("pirate/fighter-leader-dies");
+  const copy = shipOf(base, 3);
+  return AiFixtureSchema.parse({
+    ...base,
+    facts: {
+      ...base.facts,
+      ships: [
+        ...base.facts.ships.map((s) =>
+          s.id === 1 ? { ...s, escorts: [4, 5, 6] } : s,
+        ),
+        { ...copy, id: 4, group: null },
+        { ...copy, id: 5, group: null },
+        { ...copy, id: 6, group: null },
+      ],
+    },
+    changes: [...base.changes, { tick: 100, ship: 4, status: "STATUS_DEAD" }],
+  });
+}
