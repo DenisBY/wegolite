@@ -37,7 +37,10 @@ import type {
 } from "../../../src/content/types.js";
 import { AutoAiMapSchema } from "../../../src/content/schemas/auto-ai-map.js";
 import { RoleCategoriesSchema } from "../../../src/content/schemas/role-categories.js";
-import { traderTreeFor } from "../../../src/sim/ai/priority/trees.js";
+import {
+  PIRATE_TREE_IDS,
+  traderTreeFor,
+} from "../../../src/sim/ai/priority/trees.js";
 import type { Command } from "../../../src/sim/commands.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
@@ -906,22 +909,27 @@ describe("the AI flag at populate (plan 23-24, D-19)", () => {
     expect(hashWorld(player, on)).toBe(hashWorld(player, populated(plain)));
   });
 
-  it("should fly every trader and every escort of a trader, and leave every other ship inert, with the flag on", () => {
+  it("should fly every trader, every pirate and every escort of a flown mother, and leave every other ship inert, with the flag on", () => {
     // Act
     const on = populated(withAi, () => true);
 
-    // Assert
+    // Assert: since plan 23.1-17 a pirate flies a pirate tree (its exact tree
+    // by role, switched AI and start branch is pinned in spawn-ai.test.ts),
+    // and an escort flies `escort` whenever its mother flies a tree.
     const byId = new Map(on.store.live.map((ship) => [ship.id, ship]));
     const flown = on.store.live.filter((ship) => ship.ai !== null);
     expect(flown.length).toBeGreaterThan(0);
+    expect(flown.some((ship) => PIRATE_TREES.has(treeOf(ship)))).toBe(true);
     for (const ship of on.store.live) {
-      const tree = ship.ai?.params.tree ?? null;
+      const tree = treeOf(ship);
       const mother = byId.get(ship.ownerId);
       const expected = TRADER_ROLES.has(ship.role)
         ? traderTreeFor(ship.role)
         : ship.role === "escort" && mother !== undefined && mother.ai !== null
           ? "escort"
-          : null;
+          : ship.role.startsWith("pirate") && PIRATE_TREES.has(tree)
+            ? tree
+            : null;
       expect({ id: ship.id, role: ship.role, tree }).toEqual({
         id: ship.id,
         role: ship.role,
@@ -948,6 +956,16 @@ describe("the AI flag at populate (plan 23-24, D-19)", () => {
     expect(on.rng.s).toBe(off.rng.s);
   });
 });
+
+/** The pirate scripts' tree ids (plan 23.1-15). */
+const PIRATE_TREES: ReadonlySet<string | null> = new Set(PIRATE_TREE_IDS);
+
+/** The tree a ship flies, or null for an inert ship. */
+function treeOf(ship: {
+  readonly ai: { readonly params: { readonly tree?: string } } | null;
+}): string | null {
+  return ship.ai?.params.tree ?? null;
+}
 
 /** The roles `autoAImap.plist` maps to `oolite-traderAI.js`. */
 const TRADER_ROLES: ReadonlySet<string> = new Set([

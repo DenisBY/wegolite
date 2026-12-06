@@ -32,7 +32,13 @@
  * - the player is a victim like any ship that carries cargo (`:2295-2304`);
  * - a pack that has lost members is at attrition (`conditionGroupAttritionReached`,
  *   `:1460-1480`) and weaker, so where the whole pack robs, the depleted one
- *   finds the odds not good and does not attack.
+ *   finds the odds not good and does not attack. A pack already in combat
+ *   does not read attrition: the freighter's combat entries
+ *   (`oolite-pirateFreighterAI.js:49-110`, `conditionInCombat` then
+ *   `behaviourDestroyCurrentTarget`) come before every branch entry, and its
+ *   only in-combat exit is `conditionLosingCombat` (damage or terrible odds);
+ *   attrition is read in the `away` branch only (`:147-150`). So the case
+ *   shows the attrition decision where the tree takes it, before the attack.
  *
  * Outside the window W after the payment Oolite clears the robbery's state:
  * the trader's `conditionInCombat` deletes `cargodemandpaid` when it is not at
@@ -116,6 +122,12 @@ const BRING_IN_TICK = 400;
 
 /** Two simulated minutes: the bound of every wait here. */
 const BOUND_TICKS = 2 * 60 * TICKS_PER_SECOND;
+
+/**
+ * How long an encounter is watched once the leader has taken the trader as
+ * its target: a minute, several of the tree's reconsider periods.
+ */
+const WATCH_TICKS = 60 * TICKS_PER_SECOND;
 
 /** One simulated minute: the span of the window W the robbery case watches. */
 const WINDOW_BOUND_TICKS = 60 * TICKS_PER_SECOND;
@@ -273,7 +285,7 @@ describe("pirate packs in a world (success criterion 2)", () => {
   );
 
   it(
-    "should break off with a pack that has lost members (GroupAttritionReached, CombatOddsGood false) where the whole pack attacks",
+    "should break off the robbery with a pack that has lost members (GroupAttritionReached, CombatOddsGood false) where the whole pack attacks",
     () => {
       // Arrange, Act: the same encounter twice, an escorted trader brought
       // within scanner range of the largest pack once it has thought; the
@@ -544,7 +556,9 @@ function escortedEncounter(deplete: boolean): Encounter {
   let seen: Encounter["seen"];
   let demanded = false;
   let attacked = false;
-  for (let i = BRING_IN_TICK; i < BOUND_TICKS && !leader.dead; i += 1) {
+  let until = BOUND_TICKS;
+  for (let i = BRING_IN_TICK; i < until && !leader.dead; i += 1) {
+    if (seen !== undefined && demanded && attacked) break;
     twin.step(parkingIntent(i));
     if (cargoDemand(aiOf(leader), "cargodemanded") > 0) demanded = true;
     if (
@@ -562,6 +576,7 @@ function escortedEncounter(deplete: boolean): Encounter {
         attrition: conditionGroupAttritionReached(contextOf(copy, view, self)),
         oddsGood: conditionCombatOddsGood(contextOf(copy, view, self)),
       };
+      until = Math.min(BOUND_TICKS, i + WATCH_TICKS);
     }
   }
   return { removed, seen, demanded, attacked };
