@@ -41,7 +41,7 @@ export interface TestFlags {
   /** The effective traffic setting (see the module comment). */
   readonly traffic: boolean;
   /**
-   * Whether populated traders and their escorts fly their priority AI:
+   * Whether populated traders, pirates and their escorts fly their priority AI:
    * exactly `test=1&ai=1`, else `AI_DEFAULT` (see the module comment).
    */
   readonly ai: boolean;

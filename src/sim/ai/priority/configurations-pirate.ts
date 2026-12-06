@@ -15,7 +15,14 @@
  * - **Writes.** Parameters go to the existing slots (D-24, no new key); the
  *   one cross-ship write, a group member's `oolite_cargoDropped` reset to 0
  *   (`:4813`), goes through the closed `ctx.ctl.writeShared` (the D-22
- *   amendment). No decoded state is held across a `ctx.ctl` call (R2-M7).
+ *   amendment). No decoded state is held across a `ctx.ctl` call (R2-M7),
+ *   with one exception: a group's member list (`groupShips`), which
+ *   `configurationAppointGroupLeader` and `configurationForgetCargoDemand`
+ *   read once and walk across `appointGroupLeader` and `writeShared`, where
+ *   Oolite re-reads `group.ships` on every step (`:4752-4760`, `:4808-4815`).
+ *   Neither call changes membership, so the walks match; a walk across a
+ *   control call that does must re-read the list, as `demandOn`
+ *   (`./behaviours-pirate.ts`) does.
  * - **The frame.** Wegolite's world is Oolite's with z negated
  *   (`src/sim/world/layout.ts`): distances and dot products read the same,
  *   and the pirate lurk's lane-1 test reads Oolite's z.

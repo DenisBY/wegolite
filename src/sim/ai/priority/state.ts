@@ -206,7 +206,8 @@ export const PRIORITY_PARAM_SOURCES = Object.freeze({
   fire: {
     shape: "flag",
     side: "engine",
-    oolite: "whether the hull has a forward weapon (ARCHITECTURE 4.2)",
+    oolite:
+      "the switch that gives the steering ctx.fire and ctx.fireAft; written true at creation for every priority ship, armed or not (rule A3, plan 23.1-18; CBT-19, plan 23.1-20)",
   },
   tgt: {
     shape: "number",

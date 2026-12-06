@@ -118,8 +118,10 @@ export function orderOverMembers(
 
 /** True when `ids` is strictly ascending (an empty or one-id list is). */
 export function isStrictlyAscending(ids: readonly EntityId[]): boolean {
-  for (let i = 1; i < ids.length; i += 1) {
-    if ((ids[i] as EntityId) <= (ids[i - 1] as EntityId)) return false;
+  let previous: EntityId | undefined;
+  for (const id of ids) {
+    if (previous !== undefined && id <= previous) return false;
+    previous = id;
   }
   return true;
 }
@@ -143,8 +145,8 @@ function storeOrder(record: GroupRecord, order: readonly EntityId[]): void {
 function swapRemove(order: EntityId[], id: EntityId): void {
   const index = order.indexOf(id);
   if (index < 0) return;
-  const last = order.pop() as EntityId;
-  if (index < order.length) order[index] = last;
+  const last = order.pop();
+  if (last !== undefined && index < order.length) order[index] = last;
 }
 
 /**

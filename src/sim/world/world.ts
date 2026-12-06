@@ -147,15 +147,15 @@ export interface FireRequest {
  */
 export const MAX_FIRE_REQUESTS = MAX_ENTITIES * 4;
 
+/** The `shipJumpedOut` sim event (D-12), queued on `World.jumpOuts`. */
+export type ShipJumpedOut = Extract<SimEvent, { kind: "shipJumpedOut" }>;
+
 /**
  * One NPC comms message the player received this tick (Phase 23 D-09, plan
  * 23-15): the sender, the compiled comms key and its params, never text.
  * `broadcastComms` (`./comms.ts`) queues it; the world step turns it into a
  * `commsMessage` sim event.
  */
-/** The `shipJumpedOut` sim event (D-12), queued on `World.jumpOuts`. */
-export type ShipJumpedOut = Extract<SimEvent, { kind: "shipJumpedOut" }>;
-
 export interface PlayerComms {
   readonly from: EntityId;
   readonly key: string;

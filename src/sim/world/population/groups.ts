@@ -54,7 +54,6 @@ import {
   buildFreighter,
   buildSmuggler,
 } from "./traders.js";
-
 import { systemIndexOf } from "./kit.js";
 
 export { pickPopulationRecord } from "./kit.js";

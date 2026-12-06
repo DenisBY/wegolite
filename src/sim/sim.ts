@@ -28,9 +28,9 @@ import {
 } from "./combat/alert.js";
 import type { FlightAlertCondition } from "./combat/alert.js";
 import { stationContactByOctree } from "./combat/collide.js";
-import { COBRA_MAX_ENERGY, LASER_STATS } from "./combat/constants.js";
+import { COBRA_MAX_ENERGY } from "./combat/constants.js";
 import { NO_LASER } from "./combat/mounts.js";
-import type { LaserMounts, MountKey } from "./combat/mounts.js";
+import type { LaserMounts } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
@@ -51,6 +51,7 @@ import { stepFlight } from "./flight/step.js";
 import type { StepOptions } from "./flight/step.js";
 import { massLocked as bodyMassLocked } from "./flight/torus.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
+import { mountRange } from "./npc/weapons.js";
 import { MAX_MISSILES } from "./player/outfitting.js";
 import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
@@ -410,11 +411,6 @@ const NO_MOUNTS: LaserMounts = Object.freeze({
   port: NO_LASER,
   starboard: NO_LASER,
 });
-
-/** A mount's laser range in metres, 0 for an empty mount (`getWeaponRangeFromType(nil)`). */
-function mountRange(mount: MountKey): number {
-  return mount === NO_LASER ? 0 : LASER_STATS[mount].range;
-}
 
 /** The player's hull facts of the threat assessment (see `npcStepFactsFor`). */
 function playerThreatFacts(

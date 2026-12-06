@@ -74,7 +74,7 @@ import {
  * (FIDELITY E-342, todo `2026-12-04-pirate-salvage-collection.md`; the
  * tripwire `tests/guards/salvage-predicates-tripwire.test.ts` watches it).
  */
-const SALVAGE_POD_COMMODITY = null as string | null;
+const SALVAGE_POD_COMMODITY: string | null = null;
 
 /** `conditionCombatOddsGood` (`:1448-1451`): odds of 1.2 or better. */
 export function conditionCombatOddsGood(ctx: AiContext): boolean {

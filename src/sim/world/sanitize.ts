@@ -1256,14 +1256,11 @@ export function sanitizeGroups(world: World): number {
     ? groupMembersById(world)
     : undefined;
   for (const entry of kept) {
-    if (!entry.hasOrder || !Array.isArray(entry.order)) continue;
-    const list = entry.order as readonly unknown[];
+    const list = entry.order;
+    if (!entry.hasOrder || !isUnknownArray(list)) continue;
     const order = orderOverMembers(list, members?.get(entry.record.id) ?? []);
     if (isStrictlyAscending(order)) continue;
-    const unchanged =
-      order.length === list.length &&
-      order.every((id, i) => Object.is(id, list[i]));
-    entry.record.memberOrder = unchanged ? (entry.order as EntityId[]) : order;
+    entry.record.memberOrder = isSameIdList(list, order) ? list : order;
   }
   const same =
     kept.length === source.length &&
@@ -1280,6 +1277,25 @@ export function sanitizeGroups(world: World): number {
   if (same) return 0;
   world.groups = kept.map((entry) => entry.record);
   return 1;
+}
+
+/** Whether `value` is an array, typed as a list of unknown items. */
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+/**
+ * Whether `list` holds exactly the ids of `order`, element for element
+ * (`Object.is`): then every item is an id and the list can be kept as it is.
+ */
+function isSameIdList(
+  list: readonly unknown[],
+  order: readonly EntityId[],
+): list is EntityId[] {
+  return (
+    list.length === order.length &&
+    order.every((id, i) => Object.is(id, list[i]))
+  );
 }
 
 /** The members of every group in `store.live`, dead or not, ascending by id, keyed by group id. */

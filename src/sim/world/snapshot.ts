@@ -35,7 +35,7 @@
 
 import type { AiComponent, AiKey, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
-import { FACINGS } from "../combat/mounts.js";
+import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
@@ -1324,11 +1324,9 @@ function parseWeapon(value: unknown, path: string): WeaponSnapshot {
     ...(loaded === undefined
       ? {}
       : {
-          loadedFacing: vocabulary(
-            loaded,
-            `${path}.loadedFacing`,
-            FACINGS,
-          ) as Facing,
+          loadedFacing: isFacing(loaded)
+            ? loaded
+            : fail("vocabulary", `${path}.loadedFacing`, "not a known name"),
         }),
     temperature: limitedNumber(
       read(o, "temperature"),
