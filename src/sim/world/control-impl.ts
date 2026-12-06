@@ -120,12 +120,24 @@ function isPersonality(value: SharedValue): value is string {
 }
 
 /**
+ * The reset of a group member's dropped-cargo count
+ * (`configurationForgetCargoDemand`, `oolite-priorityai.js:4808-4815`): the
+ * number 0 and nothing else. Oolite's only cross-ship write of
+ * `oolite_cargoDropped` is that reset; a member's own count grows only on
+ * the member itself (`:5008`, `:5608`).
+ */
+function isCargoDroppedReset(value: SharedValue): value is 0 {
+  return value === 0;
+}
+
+/**
  * The closed per-key field table of `writeShared` (D-23; plan 23-06 round-2
  * R2-M1): only the fields Oolite writes on another ship
  * (`oolite-priorityai.js`, pin 7437f22). `cd`'s `cargodemandpaid` (set and
- * deleted only on the ship itself, `:3460`, `:1519`, `:1568`) and
- * `cargoDropped` (`:4813`, Phase 23.1 by D-22) are absent, so they are
- * refused; so is the comms role, which only its own ship sets.
+ * deleted only on the ship itself, `:3460`, `:1519`, `:1568`) is absent, so
+ * it is refused; so is the comms role, which only its own ship sets.
+ * `cargoDropped` takes the value 0 only (the D-22 amendment of Phase 23.1,
+ * plan 23.1-11: the group reset of `:4813`); any other value is refused.
  */
 const SHARED_FIELDS: Readonly<
   Record<SharedParamKey, Readonly<Record<string, SharedFieldWriter>>>
@@ -144,6 +156,10 @@ const SHARED_FIELDS: Readonly<
       if (typeof value === "boolean") {
         setCargoDemand(ai, "cargodemandmet", value ? 1 : 0);
       }
+    },
+    // The group forgets the last demand's dropped cargo (`:4813`), 0 only.
+    cargoDropped: (ai: AiComponent, value: SharedValue): void => {
+      if (isCargoDroppedReset(value)) setCargoDemand(ai, "cargoDropped", 0);
     },
   }),
   prole: Object.freeze({

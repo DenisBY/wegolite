@@ -9,24 +9,36 @@
  * values, never throws and leaves every entity and group record exactly as the
  * sanitiser and the snapshot accept it, so nothing is repaired afterwards and
  * the world still snapshots and hashes.
+ *
+ * Plan 23.1-11 (the D-22 amendment, T-23.1-21): `cd.cargoDropped` is written
+ * cross-ship with the value 0 only and `cargodemandpaid` never, and
+ * `configurationForgetCargoDemand` resets a group in any member order to the
+ * state the group-order application gives, writing the members in that
+ * order (`oolite-priorityai.js:4808-4815`).
  */
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { configurationForgetCargoDemand } from "../../../src/sim/ai/priority/configurations-pirate.js";
 import {
   addDefenseTarget,
+  cargoDemand,
+  setCargoDemand,
   setPrimaryAggressor,
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
+import type { AiComponent } from "../../../src/sim/ai/types.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
+import type { ShipControl } from "../../../src/sim/world/control.js";
 import {
   createShipControl,
   isValidInWorld,
 } from "../../../src/sim/world/control-impl.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { addGroupMember } from "../../../src/sim/world/group-members.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -39,6 +51,7 @@ import {
 } from "../../../src/sim/world/sanitize.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { snapshotWorld } from "../../../src/sim/world/snapshot.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -103,7 +116,158 @@ describe("the cross-ship members of ShipControl", () => {
   });
 });
 
+describe("writeShared of the dropped-cargo record (the D-22 amendment)", () => {
+  it("should reset it to 0 when asked for 0, and never write any other value", () => {
+    fc.assert(
+      fc.property(fc.array(valueArb()), (values) => {
+        // Arrange
+        const world = scene();
+        const target = aiAt(world, 102);
+        setCargoDemand(target, "cargoDropped", 7);
+        const control = createShipControl(world, 101, 0);
+
+        for (const value of values) {
+          // Act
+          const before = cargoDemand(target, "cargoDropped");
+          control.writeShared(101, 102, "cd", "cargoDropped", value);
+
+          // Assert
+          expect(cargoDemand(target, "cargoDropped")).toBe(
+            value === 0 ? 0 : before,
+          );
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("should never change the paid flag of another ship, whatever the field and value", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(cdFieldArb(), valueArb())),
+        fc.constantFrom(-1, 0, 1),
+        (writes, paid) => {
+          // Arrange
+          const world = scene();
+          const target = aiAt(world, 102);
+          setCargoDemand(target, "cargodemandpaid", paid);
+          const control = createShipControl(world, 101, 0);
+
+          // Act
+          for (const [field, value] of writes) {
+            control.writeShared(101, 102, "cd", field, value);
+          }
+
+          // Assert
+          expect(cargoDemand(target, "cargodemandpaid")).toBe(paid);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("configurationForgetCargoDemand over a world group", () => {
+  it("should leave every member as the group-order application does, in any member order", () => {
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray([101, 102, 103, 104, 105, 106, 107], {
+          minLength: 7,
+        }),
+        fc.array(fc.integer({ min: -1, max: 9 }), {
+          minLength: 7,
+          maxLength: 7,
+        }),
+        fc.integer({ min: 1, max: 9 }),
+        (order, dropped, demanded) => {
+          // Arrange: one group 101 in `order` (106 flies the test pilot, 107
+          // an unstarted priority AI), the actor 101 with a demand.
+          const world = scene();
+          world.groups = [{ id: 101, leader: 101 }];
+          for (const id of order) addGroupMember(world, NO_ENTITY, id);
+          for (const id of order) addGroupMember(world, 101, id);
+          order.forEach((id, i) => {
+            const ai = world.store.get(id)?.ai;
+            if (ai?.aiKey === "priority") {
+              setCargoDemand(ai, "cargoDropped", dropped[i] ?? -1);
+            }
+          });
+          const actor = aiAt(world, 101);
+          setCargoDemand(actor, "cargodemanded", demanded);
+          setCargoDemand(actor, "cargodemandmet", 1);
+          const before = order.map((id) => droppedOf(world, id));
+          const expected = order.map((id, i) =>
+            STARTED.has(id) ? 0 : before[i],
+          );
+          const written: number[] = [];
+
+          // Act
+          configurationForgetCargoDemand({
+            self: 101,
+            view: createWorldView(world, initFlightState(layout), layout),
+            ctl: recordingTargets(createShipControl(world, 101, 0), written),
+            ai: actor,
+            random: () => {
+              throw new Error("unexpected draw");
+            },
+          });
+
+          // Assert
+          expect(order.map((id) => droppedOf(world, id))).toEqual(expected);
+          expect(written).toEqual(
+            order.filter((id) => id !== 101 && STARTED.has(id)),
+          );
+          expect(cargoDemand(actor, "cargodemanded")).toBe(-1);
+          expect(cargoDemand(actor, "cargodemandmet")).toBe(-1);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
 // Helpers
+
+/** The scene's ships that run a started priority AI. */
+const STARTED: ReadonlySet<number> = new Set([101, 102, 103, 104, 105]);
+
+/** The priority component of the scene's ship `id`. */
+function aiAt(world: World, id: number): AiComponent {
+  const ai = world.store.get(id)?.ai;
+  if (ai === undefined || ai === null) throw new Error(`no AI on ${id}`);
+  return ai;
+}
+
+/** The dropped-cargo count of `id`; null for a ship without a priority AI. */
+function droppedOf(world: World, id: number): number | null {
+  const ai = world.store.get(id)?.ai;
+  return ai?.aiKey === "priority" ? cargoDemand(ai, "cargoDropped") : null;
+}
+
+/** `control` with the targets of its `writeShared` calls appended to `into`. */
+function recordingTargets(control: ShipControl, into: number[]): ShipControl {
+  return {
+    ...control,
+    writeShared: (id, target, key, field, value) => {
+      into.push(target);
+      control.writeShared(id, target, key, field, value);
+    },
+  };
+}
+
+/** The `cd` fields, the ones not cross-writable included, and any other name. */
+function cdFieldArb(): fc.Arbitrary<string> {
+  return fc.oneof(
+    fc.constantFrom(
+      "cargodemand",
+      "cargodemanded",
+      "cargodemandmet",
+      "cargodemandpaid",
+      "cargoDropped",
+    ),
+    fc.string(),
+  );
+}
 
 /**
  * A fixed world: two groups of started priority ships (101 leads 102 and 103,

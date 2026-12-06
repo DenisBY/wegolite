@@ -2201,6 +2201,14 @@ function recordedCrossShipOf(
         `intership ${String(e.ship)}.${e.key}=${JSON.stringify(e.value ?? null)}`,
       ];
     }
+    // Plan 23.1-11: the group's `oolite_cargoDropped` reset on another ship.
+    if (
+      e.type === "param" &&
+      e.ship !== ship &&
+      e.key === "oolite_cargoDropped"
+    ) {
+      return [`param ${String(e.ship)}.${e.key}=${JSON.stringify(e.value)}`];
+    }
     return [];
   });
 }
@@ -2489,6 +2497,16 @@ export function replayTimeline(
             `intership ${String(target)}.oolite_player_role=${JSON.stringify(value)}`,
           );
           if (other !== undefined) setPlayerRole(other.ai, value);
+          return;
+        }
+        // Plan 23.1-11: a group member's `oolite_cargoDropped` reset
+        // (`:4813`), a parameter on the member, logged as the oracle's
+        // `param` entry of that ship.
+        if (key === "cd" && field === "cargoDropped" && value === 0) {
+          log.crossShip.push(
+            `param ${String(target)}.oolite_cargoDropped=${JSON.stringify(value)}`,
+          );
+          if (other !== undefined) setCargoDemand(other.ai, "cargoDropped", 0);
           return;
         }
         const cd = INTERSHIP_FIELDS.find((f) => f === field);

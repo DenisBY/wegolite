@@ -858,12 +858,23 @@ describe("writeShared: field by field under a closed table (D-23, R2-M1, T-23-12
     expect(cargoDemand(ai, "cargodemandpaid")).toBe(1);
   });
 
-  it("refuses a cross-ship write of the dropped-cargo record (:4813 waits for Phase 23.1, D-22)", () => {
+  it("refuses a cross-ship dropped-cargo record other than the group reset to 0 (:4813, the D-22 amendment of plan 23.1-11)", () => {
+    const { actor, target, ai, control } = pair();
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", 8);
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", -1);
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", false);
+    control.writeShared(actor.id, target.id, "cd", "cargoDropped", "0");
+    control.writeShared(actor.id, target.id, "cd", "oolite_cargoDropped", 0);
+    expect(cargoDemand(ai, "cargoDropped")).toBe(5);
+  });
+
+  it("resets the dropped-cargo record to 0 and leaves every other cd field as it was (:4813)", () => {
     const { actor, target, ai, control } = pair();
     control.writeShared(actor.id, target.id, "cd", "cargoDropped", 0);
-    control.writeShared(actor.id, target.id, "cd", "cargoDropped", 8);
-    control.writeShared(actor.id, target.id, "cd", "oolite_cargoDropped", 8);
-    expect(cargoDemand(ai, "cargoDropped")).toBe(5);
+    expect(cargoDemand(ai, "cargoDropped")).toBe(0);
+    expect(cargoDemand(ai, "cargodemand")).toBe(3);
+    expect(cargoDemand(ai, "cargodemanded")).toBe(4);
+    expect(cargoDemand(ai, "cargodemandpaid")).toBe(1);
   });
 
   it("refuses the comms role, a key outside SHARED_PARAM_KEYS and a field outside the table, prototype names included", () => {

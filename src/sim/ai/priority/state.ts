@@ -29,9 +29,11 @@
  *
  * D-24's "nothing private goes into `cd`, `prole` or `crp`" reads as "no new
  * private slot": no slot added here goes into the shared keys. `cd`'s
- * `cargodemandpaid` and `oolite_cargoDropped`, which Oolite writes only on the
- * ship itself while other ships read the first (`:1638`), are not
- * cross-writable (plan 23-06 refuses them cross-ship).
+ * `cargodemandpaid`, which Oolite writes only on the ship itself while other
+ * ships read it (`:1638`), is not cross-writable (plan 23-06 refuses it
+ * cross-ship); `oolite_cargoDropped` is cross-writable with the value 0 only,
+ * the group reset of `configurationForgetCargoDemand` (`:4808-4815`; the D-22
+ * amendment of plan 23.1-11).
  *
  * An absent key or a malformed value reads as the documented default; a
  * packed array uses -1 (0 for an entity reference) for an unset entry.
@@ -983,7 +985,10 @@ export function setPlayerRoleKnown(ai: AiComponent, known: boolean): void {
   writeEntry(ai, "playerRoleKnown", known ? 1 : 0);
 }
 
-/** The fields of `cd` (D-23; plan 23-06 refuses `cargodemandpaid` and `cargoDropped` cross-ship). */
+/**
+ * The fields of `cd` (D-23): plan 23-06 refuses `cargodemandpaid` cross-ship,
+ * and plan 23.1-11 allows `cargoDropped` cross-ship with the value 0 only.
+ */
 export type CargoDemandField =
   | "cargodemand"
   | "cargodemanded"
