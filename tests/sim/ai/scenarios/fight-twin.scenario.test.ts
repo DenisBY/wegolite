@@ -4,23 +4,24 @@
 /**
  * A short populated fight with pirates firing, deterministic across runs and
  * frame cadences (Phase 23.1, plan 23.1-18, R1-M2, R1-L6, R3-X2, R4-M4), and
- * the fire stand-in it flies with.
+ * the native fire param it flies with (plan 23.1-20).
  *
  * This file is the home of the 30/60/144 Hz cadence check of the populated
  * soak todo (`2026-12-02-ai-on-populated-soak.md`): the hour-long soak
  * (`tests/measure/soak.measure.ts`) runs at one cadence, and this twin carries
- * the cadence check instead (R1-L6).
+ * the cadence check instead (R1-L6), with the populated cadence fight of
+ * `tests/sim/world/ai-cadence.test.ts` (plan 23.1-20).
  *
  * The world is the Node twin of a `?test=1&ai=1` session in Riedquat
- * (`g0-s46`, an anarchy) at lifecycle epoch 1 (`tests/helpers/ai-world.ts`),
- * built with the fire stand-in (`aiWorldTwin({ fire: true })`): every priority
- * ship carries the priority `fire` param, written at the world build and after
- * every step for a ship that does not carry it yet, so the pirates' attack
- * behaviours request shots through the real fire gate. The rule is A3: the
- * param goes on every priority ship, armed or not, because the fire oracle's
- * unarmed gate case (`gate-unarmed-positive-energy-takes-the-draw-and-never-
- * fires`, `tests/oracles/npc/fire/fixtures/gate.json`) shows Oolite takes the
- * gate's draw for an unarmed ship with energy and a target in aim.
+ * (`g0-s46`, an anarchy) at lifecycle epoch 1 (`tests/helpers/ai-world.ts`).
+ * Every priority ship carries the priority `fire` param from its creation
+ * (`createPriorityAi`, plan 23.1-20, which replaced plan 23.1-18's test
+ * stand-in), so the pirates' attack behaviours request shots through the real
+ * fire gate. The rule is A3: the param goes on every priority ship, armed or
+ * not, because the fire oracle's unarmed gate case (`gate-unarmed-positive-
+ * energy-takes-the-draw-and-never-fires`,
+ * `tests/oracles/npc/fire/fixtures/gate.json`) shows Oolite takes the gate's
+ * draw for an unarmed ship with energy and a target in aim.
  *
  * The player is the undying listener: it carries 20 t of food (a pirate
  * victim, `oolite-priorityai.js:2295-2304`), parks beside the station, and at
@@ -60,13 +61,14 @@ import { DT, MAX_STEPS_PER_FRAME } from "../../../../src/sim/time.js";
 import { FIRST_DYNAMIC_ID } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import { hashWorld } from "../../../../src/sim/world/serialize.js";
-import { killEntity, spawnEntity } from "../../../../src/sim/world/world.js";
+import { spawnEntity } from "../../../../src/sim/world/world.js";
 import type { World } from "../../../../src/sim/world/world.js";
 import {
   PARK_TICKS,
   aiWorldTwin,
   parkingIntent,
   placePlayerNear,
+  removePirateShips,
 } from "../../../helpers/ai-world.js";
 import type { AiWorldTwin } from "../../../helpers/ai-world.js";
 
@@ -107,25 +109,20 @@ const SAMPLE_EVERY = 60;
 /** A run steps the populated world about three thousand times. */
 const TIMEOUT_MS = 240_000;
 
-describe("the fire stand-in of the test worlds (A3, R1-M2)", () => {
-  it("should give every priority ship the fire param from the world build, and none without the option", () => {
+describe("the native fire param of the AI-on world (A3, plan 23.1-20)", () => {
+  it("should give every priority ship of the populated world the fire param from its creation", () => {
     // Arrange, Act
-    const armed = aiWorldTwin({ fire: true });
-    const plain = aiWorldTwin();
+    const twin = aiWorldTwin();
 
     // Assert
-    const priority = priorityShips(armed.world);
+    const priority = priorityShips(twin.world);
     expect(priority.length).toBeGreaterThan(0);
     for (const ship of priority) expect(ship.ai?.params["fire"]).toBe(true);
-    expect(priorityShips(plain.world).length).toBeGreaterThan(0);
-    for (const ship of priorityShips(plain.world)) {
-      expect(ship.ai?.params["fire"]).toBeUndefined();
-    }
   });
 
-  it("should give a priority ship that appears later the fire param from its next step", () => {
-    // Arrange
-    const twin = aiWorldTwin({ fire: true });
+  it("should give a priority ship that appears later the fire param before its first step", () => {
+    // Arrange, Act
+    const twin = aiWorldTwin();
     const result = spawnEntity(
       twin.world,
       {
@@ -142,13 +139,8 @@ describe("the fire stand-in of the test worlds (A3, R1-M2)", () => {
     );
     if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
     const late = result.entity;
-    const before = late.ai?.params["fire"];
 
-    // Act
-    twin.step();
-
-    // Assert
-    expect(before).toBeUndefined();
+    // Assert: no step has run since the spawn.
     expect(late.ai?.params["fire"]).toBe(true);
   });
 });
@@ -188,7 +180,7 @@ describe("a short populated fight with pirates firing (R3-X2, R4-M4)", () => {
       // Arrange: every pirate-role ship removed as the world begins; the
       // listener goes to the main case's recorded point (no leader lookup).
       const scenario = new Scenario({
-        arrange: removePirates,
+        arrange: removePirateShips,
         listenerAt: () => LISTENER_POINT,
       });
 
@@ -259,7 +251,6 @@ class Scenario {
       systemId: RIEDQUAT,
       epoch: EPOCH,
       playerCargo: { food: 20 },
-      fire: true,
       ...(arrange === undefined
         ? {}
         : {
@@ -345,15 +336,6 @@ function lowestPirateLeaderPosition(world: World): Vec3 {
     leader.position.y,
     leader.position.z,
   );
-}
-
-/** Remove every pirate-role ship; returns how many. */
-function removePirates(world: World): number {
-  const pirates = world.store.live.filter((ship) =>
-    (ship.role ?? "").startsWith("pirate"),
-  );
-  for (const ship of pirates) killEntity(world, ship.id);
-  return pirates.length;
 }
 
 /** The live ships flying the priority AI. */

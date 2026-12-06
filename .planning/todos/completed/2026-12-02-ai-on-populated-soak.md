@@ -42,3 +42,7 @@ explained count); the same final state hash across two runs and across 30/60/
 
 Decided by the Phase 23 gate test consensus Q3 (5 of 5: defer to 23.1 with a
 todo and a tripwire).
+
+## Resolution
+
+Closed on 2026-12-06 by plan 23.1-20, in its switch-on commit. The soak itself ran in plan 23.1-18 (`tests/measure/soak.measure.ts`, g0-s166 at epoch 2, 60 simulated minutes per run, every correctness check of this todo; the station deaths are D-28, explained in 23.1-03 and kept by the owner until WORLD-13 in v2.5). The `AI_DEFAULT` tripwire test in `tests/app/session/test-flags.test.ts` became the default-on test in the same commit. The 30/60/144 Hz cadence check moved from the soak to the short fight twin (`tests/sim/ai/scenarios/fight-twin.scenario.test.ts`, plan 23.1-18) and to plan 23.1-20's populated cadence fight (`tests/sim/world/ai-cadence.test.ts`, pirates firing on a trader in Lave at epoch 25).

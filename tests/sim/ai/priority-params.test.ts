@@ -20,6 +20,7 @@ import {
   PRIORITY_PARAM_KEYS,
   PRIORITY_PARAM_SOURCES,
   PRIORITY_TABLES,
+  createPriorityAi,
   priorityAi,
   priorityOnEvent,
 } from "../../../src/sim/ai/priority.js";
@@ -28,6 +29,7 @@ import {
   PARAM_ARRAY_LENGTH,
   PARAM_NUMBER_MAGNITUDE,
   PARAM_STRING_LENGTH,
+  readSlot,
 } from "../../../src/sim/ai/priority/state.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../../../src/sim/ai/types.js";
@@ -355,6 +357,51 @@ describe("a v5 snapshot holding a priority AI at its largest shape", () => {
       0,
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The fire param at creation (Phase 23.1, CBT-19, plan 23.1-20, A3)
+
+/** The tree ids the priority module flies. */
+const TREE_IDS = Object.keys(PRIORITY_TABLES.trees);
+
+describe("createPriorityAi writes the fire param at creation (A3, plan 23.1-20)", () => {
+  it("gives every record the fire param, whatever its tree, due tick and escort capacity, inside D-24's key list", () => {
+    expect(TREE_IDS.length).toBeGreaterThan(0);
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TREE_IDS),
+        fc.integer({ min: 0, max: MAX_AI_TICK }),
+        fc.integer({ min: 0, max: 16 }),
+        (tree, dueTick, maxEscorts) => {
+          const ai = createPriorityAi(tree, dueTick, maxEscorts);
+          expect(ai.aiKey).toBe("priority");
+          expect(ai.params["tree"]).toBe(tree);
+          expect(ai.params["fire"]).toBe(true);
+          expect(readSlot(ai.params, "fire")).toBe(true);
+          const keys = Object.keys(ai.params);
+          expect(keys.length).toBeLessThanOrEqual(MAX_PRIORITY_PARAM_KEYS);
+          for (const key of keys) {
+            expect(PRIORITY_PARAM_KEYS as readonly string[]).toContain(key);
+          }
+        },
+      ),
+    );
+  });
+
+  it("keeps the fire param through a v5 snapshot round trip", () => {
+    const world = worldWithPriorityShip(
+      createPriorityAi("trader", 9, 2).params,
+    );
+    const restored = restoreWorld(
+      parseWorldSnapshot(
+        JSON.parse(JSON.stringify(snapshotWorld(world))) as unknown,
+      ),
+    );
+    const player = initFlightState(layout);
+    expect(restored.store.live[0]?.ai?.params["fire"]).toBe(true);
+    expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
   });
 });
 

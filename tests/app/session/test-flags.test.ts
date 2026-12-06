@@ -9,7 +9,8 @@
  * it, and `traffic` is the effective setting (the bundle's build-time default
  * without the hook, `traffic=1` under the hook). The default is true in every
  * deployed bundle and false in the browser-test bundles (WORLD-16, owner
- * decision 1).
+ * decision 1). The AI setting is on without the hook since the Phase 23.1
+ * switch-on (CBT-19, plan 23.1-20) and exactly `ai=1` with it (OQ2).
  */
 
 import { describe, expect, it } from "vitest";
@@ -21,7 +22,7 @@ import {
 import type { TestFlags } from "../../../src/app/session/test-flags.js";
 
 const table: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: true, ai: false }],
+  ["", { hook: false, manualClock: false, traffic: true, ai: true }],
   ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
   [
     "?test=1&traffic=1",
@@ -38,11 +39,11 @@ const table: readonly (readonly [string, TestFlags])[] = [
   // The flags are inert without the hook.
   [
     "?clock=manual&traffic=0",
-    { hook: false, manualClock: false, traffic: true, ai: false },
+    { hook: false, manualClock: false, traffic: true, ai: true },
   ],
   [
     "?test=2&traffic=1",
-    { hook: false, manualClock: false, traffic: true, ai: false },
+    { hook: false, manualClock: false, traffic: true, ai: true },
   ],
   // Exact comparisons only.
   [
@@ -66,18 +67,15 @@ const table: readonly (readonly [string, TestFlags])[] = [
  * traffic on without the hook (T-12-07).
  */
 const testBundleTable: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: false, ai: false }],
-  [
-    "?traffic=1",
-    { hook: false, manualClock: false, traffic: false, ai: false },
-  ],
+  ["", { hook: false, manualClock: false, traffic: false, ai: true }],
+  ["?traffic=1", { hook: false, manualClock: false, traffic: false, ai: true }],
   [
     "?test=2&traffic=1",
-    { hook: false, manualClock: false, traffic: false, ai: false },
+    { hook: false, manualClock: false, traffic: false, ai: true },
   ],
   [
     "?clock=manual&traffic=1",
-    { hook: false, manualClock: false, traffic: false, ai: false },
+    { hook: false, manualClock: false, traffic: false, ai: true },
   ],
   ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
   [
@@ -92,8 +90,8 @@ const testBundleTable: readonly (readonly [string, TestFlags])[] = [
 
 /** The production default stated explicitly: identical to the one-argument call. */
 const explicitProductionTable: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: true, ai: false }],
-  ["?traffic=1", { hook: false, manualClock: false, traffic: true, ai: false }],
+  ["", { hook: false, manualClock: false, traffic: true, ai: true }],
+  ["?traffic=1", { hook: false, manualClock: false, traffic: true, ai: true }],
   ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
   [
     "?test=1&traffic=1",
@@ -102,16 +100,19 @@ const explicitProductionTable: readonly (readonly [string, TestFlags])[] = [
 ];
 
 /**
- * The AI flag (D-19, plan 23-24): "traffic on, AI off". Without the hook the
- * setting is false whatever the URL says; with it, exactly `ai=1`.
+ * The AI flag (plan 23-24; switched on in plan 23.1-20, CBT-19). Without the
+ * hook the setting is true whatever the URL says, so no link can turn the AI
+ * off in ordinary play; with the hook it is exactly `ai=1` (OQ2).
  */
 const aiTable: readonly (readonly [string, boolean, boolean])[] = [
   // [search, trafficDefault, expected ai]
-  ["", true, false],
-  ["", false, false],
-  ["?ai=1", true, false],
-  ["?test=2&ai=1", true, false],
-  ["?traffic=1&ai=1", false, false],
+  ["", true, true],
+  ["", false, true],
+  ["?ai=1", true, true],
+  ["?ai=0", true, true],
+  ["?test=2&ai=0", true, true],
+  ["?test=2&ai=1", true, true],
+  ["?traffic=1&ai=1", false, true],
   ["?test=1", true, false],
   ["?test=1&ai=1", true, true],
   ["?test=1&ai=1", false, true],
@@ -126,13 +127,10 @@ const aiTable: readonly (readonly [string, boolean, boolean])[] = [
 ];
 
 describe("parseTestFlags", () => {
-  it("should keep AI off by default until Phase 23.1's switch-on (D-19)", () => {
-    // Tripwire: the commit that flips this default must land the AI-on soak of
-    // todo 2026-12-02-ai-on-populated-soak.md (Phase 23 gate consensus Q3).
-    expect(
-      AI_DEFAULT,
-      "AI switch-on needs the AI-on soak first: .planning/todos/pending/2026-12-02-ai-on-populated-soak.md",
-    ).toBe(false);
+  it("should turn AI on by default in ordinary play since Phase 23.1's switch-on (CBT-19)", () => {
+    expect(AI_DEFAULT).toBe(true);
+    expect(parseTestFlags("").ai).toBe(true);
+    expect(parseTestFlags("", false).ai).toBe(true);
   });
 
   it.each(aiTable)(

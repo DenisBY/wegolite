@@ -21,13 +21,30 @@
  * and `restoreWorld`; the restored world hashes as the live one, and both,
  * stepped on with the same inputs, still hash the same after ten seconds.
  *
+ * The populated fight (Phase 23.1, CBT-19, plan 23.1-20, R1-M2): the Lave
+ * world of lifecycle epoch 25, where a pirate pack attacks a python trader
+ * within the first minute, flies with NPC fire on as ordinary play does
+ * (every priority ship carries the priority `fire` param from its creation,
+ * `createPriorityAi`, the A3 rule) and no attacker is added. The player is the
+ * undying listener of plan 23.1-18: it parks, and before every step its
+ * energy and both shields are restored to full through `twin.combat`. The
+ * fight must log a pirate-role shot and a pirate hit on a trader-role ship,
+ * then hash and log the same at 30, 60 and 144 Hz.
+ *
  * The cadences are compared with each other and the restored world with the
- * live one; no hash literal is pinned (D-19).
+ * live one; no hash literal is pinned (D-19). The populated fight pins none
+ * either (R2-H1): the restore is a Node-only state write the browser hook
+ * cannot repeat, so the phase's pinned populated-fight literal lives in
+ * `tests/app/session/tick-parity.test.ts`, built from session commands only.
  */
 
 import { describe, expect, it } from "vitest";
 
 import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
+import {
+  BASELINE_SHIELD_LEVEL,
+  COBRA_MAX_ENERGY,
+} from "../../../src/sim/combat/constants.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { clampFrameDelta } from "../../../src/sim/loop.js";
 import { stepSim } from "../../../src/sim/sim.js";
@@ -75,6 +92,20 @@ const AFTER_SNAPSHOT_STEPS = 10 * TICKS_PER_SECOND;
 /** A cadence run steps the populated world about nine thousand times. */
 const TIMEOUT_MS = 120_000;
 
+/**
+ * The Lave world of lifecycle epoch 25: a pirate pack of five (ids 118 to
+ * 122) closes on python trader 102 at the world's start.
+ */
+const FIGHT_EPOCH = 25;
+
+/**
+ * Steps of the populated fight: the parking manoeuvre, then idle. Measured
+ * once (scratch run, plan 23.1-20): the first pirate shot came at tick 1930
+ * and the first pirate hit on the python at tick 2291; 3000 steps hold both
+ * with margin.
+ */
+const FIGHT_STEPS = 3_000;
+
 /** What one cadence run records, compared across cadences. */
 interface CadenceLog {
   /** `hashWorld` by tick, every `SAMPLE_EVERY` steps and at the end. */
@@ -92,14 +123,38 @@ describe("a populated world with the AI on across frame cadences (AI-02, D-19)",
     "should hash the same and log the same events at 30, 60 and 144 Hz",
     () => {
       // Act
-      const at30 = runAtCadence(30);
-      const at60 = runAtCadence(60);
-      const at144 = runAtCadence(144);
+      const at30 = runAtCadence(30, () => new Scenario());
+      const at60 = runAtCadence(60, () => new Scenario());
+      const at144 = runAtCadence(144, () => new Scenario());
 
       // Assert: the scenario was not vacuous, then every cadence agrees.
       expect(at60.flown).toBeGreaterThan(3);
       expect(at60.hits).toBeGreaterThan(0);
       expect(at60.samples.size).toBeGreaterThan(TOTAL_STEPS / SAMPLE_EVERY);
+      expect([...at30.samples]).toEqual([...at60.samples]);
+      expect([...at144.samples]).toEqual([...at60.samples]);
+      expect([...at30.events]).toEqual([...at60.events]);
+      expect([...at144.events]).toEqual([...at60.events]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a populated fight with pirates firing on traders across frame cadences (CBT-19, plan 23.1-20)", () => {
+  it(
+    "should log pirate shots and pirate hits on a trader, and hash and log the same at 30, 60 and 144 Hz",
+    () => {
+      // Act
+      const at30 = runAtCadence(30, () => new FightScenario());
+      const at60 = runAtCadence(60, () => new FightScenario());
+      const at144 = runAtCadence(144, () => new FightScenario());
+
+      // Assert: a fight on every cadence, then every cadence agrees.
+      for (const log of [at30, at60, at144]) {
+        expect(log.pirateShots).toBeGreaterThan(0);
+        expect(log.pirateHitsOnTraders).toBeGreaterThan(0);
+      }
+      expect(at60.samples.size).toBe(FIGHT_STEPS / SAMPLE_EVERY);
       expect([...at30.samples]).toEqual([...at60.samples]);
       expect([...at144.samples]).toEqual([...at60.samples]);
       expect([...at30.events]).toEqual([...at60.events]);
@@ -204,9 +259,90 @@ class Scenario {
   }
 }
 
-/** Drive the scenario with frames at `hz` through the fixed-step accumulator. */
-function runAtCadence(hz: number): CadenceLog {
-  const scenario = new Scenario();
+/** What one populated-fight run records, compared across cadences. */
+interface FightLog {
+  /** `hashWorld` by tick, every `SAMPLE_EVERY` steps and at the end. */
+  readonly samples: Map<number, string>;
+  /** The kinds of each tick's events, by tick, for every tick with events. */
+  readonly events: Map<number, string>;
+  /** `laserFired` with `playerShot: false` from a pirate-role ship. */
+  pirateShots: number;
+  /** `shipHit` from a pirate-role ship on a trader-role ship. */
+  pirateHitsOnTraders: number;
+}
+
+/** The populated fight: park, then idle; the listener restored before every step. */
+class FightScenario {
+  readonly twin: AiWorldTwin = aiWorldTwin({ epoch: FIGHT_EPOCH });
+  readonly log: FightLog = {
+    samples: new Map(),
+    events: new Map(),
+    pirateShots: 0,
+    pirateHitsOnTraders: 0,
+  };
+  stepIndex = 0;
+  /** The role of every ship seen live, by id (ids are never reused). */
+  private readonly roles = new Map<number, string>();
+
+  get done(): boolean {
+    return this.stepIndex >= FIGHT_STEPS;
+  }
+
+  step(): void {
+    // The undying listener (plan 23.1-18, R1-M2): a Node-only state write.
+    this.twin.combat.energy = COBRA_MAX_ENERGY;
+    this.twin.combat.fwdShield = BASELINE_SHIELD_LEVEL;
+    this.twin.combat.aftShield = BASELINE_SHIELD_LEVEL;
+    for (const entity of this.twin.world.store.live) {
+      if (!this.roles.has(entity.id)) {
+        this.roles.set(entity.id, entity.role ?? "");
+      }
+    }
+    const events = this.twin.step(parkingIntent(this.stepIndex));
+    this.stepIndex += 1;
+    if (this.twin.state.mode === "dead") throw new Error("the listener died");
+    const tick = this.twin.state.tick;
+    if (events.length > 0) {
+      this.log.events.set(tick, events.map((event) => event.kind).join(","));
+    }
+    for (const event of events) {
+      if (
+        event.kind === "laserFired" &&
+        !event.playerShot &&
+        this.isPirate(event.shooter)
+      ) {
+        this.log.pirateShots += 1;
+      } else if (
+        event.kind === "shipHit" &&
+        this.isPirate(event.source) &&
+        this.roles.get(event.target) === "trader"
+      ) {
+        this.log.pirateHitsOnTraders += 1;
+      }
+    }
+    if (this.stepIndex % SAMPLE_EVERY === 0 || this.done) {
+      this.log.samples.set(
+        tick,
+        hashWorld(this.twin.state, this.twin.world, this.twin.combat),
+      );
+    }
+  }
+
+  private isPirate(id: number): boolean {
+    return (this.roles.get(id) ?? "").startsWith("pirate");
+  }
+}
+
+/** A tick-indexed scenario the cadence runner drives. */
+interface Steppable<Log> {
+  readonly done: boolean;
+  readonly log: Log;
+  step(): void;
+}
+
+/** Drive a fresh scenario with frames at `hz` through the fixed-step accumulator. */
+function runAtCadence<Log>(hz: number, build: () => Steppable<Log>): Log {
+  const scenario = build();
   let accumulator = 0;
   for (let frame = 0; !scenario.done; frame += 1) {
     if (frame > 200_000)

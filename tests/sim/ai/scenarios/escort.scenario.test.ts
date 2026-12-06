@@ -36,6 +36,7 @@ import {
   distanceBetween,
   escortsOf,
   parkPlayer,
+  removePirateShips,
   runTwin,
   spawnAttacker,
   treeOf,
@@ -149,8 +150,14 @@ describe("a trader's escorts on a populated world with the AI on (AI-03)", () =>
   it(
     "should dock itself after its mother has docked, leaving without a kill, debris or credit",
     () => {
-      // Arrange
-      const twin = aiWorldTwin({ epoch: DOCKING_EPOCH });
+      // Arrange: the pirates go before the first step (plan 23.1-20): with
+      // NPC fire on, the epoch's pirate packs rob and kill two traders far
+      // from the station (python 102 at tick 5270, moray 101 at tick 19863),
+      // whose explosions and debris are not the docking group's.
+      const twin = aiWorldTwin({
+        epoch: DOCKING_EPOCH,
+        arrange: removePirateShips,
+      });
       parkPlayer(twin);
       const station = twin.layout.station;
       const mother = escortedTraderNearest(twin.world, station.position);

@@ -8,12 +8,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- NPCs now fight in ordinary play: pirates hunt and rob traders, traders and
+  their escorts fight back, and these ships fire their fore and aft lasers by
+  Oolite's rules, at each other and at you.
 - NPC comms messages appear on the HUD as in Oolite (shown once NPC AI is on):
   the sender's name on one row and the message below it, in green, for 4.5
   seconds. Oolite's comm log window is not there yet (recorded in FIDELITY.md).
 
 ### Changed
 
+- NPC AI is on by default: the traders, pirates and escorts you meet fly
+  their own Oolite AI instead of drifting inert. Ships destroyed or docked
+  are not replaced yet, so a system thins out the longer you stay; repopulation
+  comes in a later release.
 - A HUD message too long for one row now continues on the next row, broken
   between words as Oolite's message area does, instead of being cut off with
   an ellipsis. A line of exactly 60 characters, such as "Too wide for the slot -

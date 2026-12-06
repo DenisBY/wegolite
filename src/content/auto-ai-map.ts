@@ -9,7 +9,8 @@
  * priority AI (`PopulateOptions.ai`). The glob is non-eager, so Vite splits
  * the file into its own chunk; `src/app/session/start-session.ts` is the one
  * importer and loads it only when the session's AI flag is on (D-19: off in
- * ordinary play until Phase 23.1), so an ordinary session never fetches it.
+ * ordinary play until Phase 23.1's switch-on, plan 23.1-20; on since), so a
+ * session with AI off never fetches it.
  *
  * The file is loaded as a `?raw` string, parsed and validated against the
  * strict schema, so a malformed or extended table fails here with the path

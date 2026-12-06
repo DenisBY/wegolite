@@ -138,7 +138,7 @@ export interface PopulateOptions {
   /**
    * Oolite's `autoAImap.plist` (the compiled `auto-ai-map` table): the
    * AI file of each role, built by the app from the compiled table (D-19: only
-   * with the `ai` test flag until Phase 23.1's switch-on). Absent, every ship
+   * with the `ai` flag, on in ordinary play since 23.1-20). Absent, every ship
    * spawns inert (`ai: null`), exactly as before plan 23-24. Present, a ship
    * gets the priority tree `priorityTreeOf` picks for it.
    */

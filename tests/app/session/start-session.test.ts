@@ -825,10 +825,10 @@ describe("loadSessionContent (plan 18-13)", () => {
     expect(ctx.core.commodities).toBeDefined();
   });
 
-  it("with traffic and the AI flag on loads the AI tables and installs them with the NPC content (plan 23-24)", async () => {
-    // Arrange
+  it("with traffic and the AI flag on, the ordinary-play default since plan 23.1-20, loads the AI tables and installs them with the NPC content (plan 23-24)", async () => {
+    // Arrange: the session state's default flags, no override (CBT-19).
     const ctx = contentCtx(true);
-    ctx.runtime.testFlags = { ...ctx.runtime.testFlags, ai: true };
+    expect(ctx.runtime.testFlags.ai).toBe(true);
     const calls: string[] = [];
     const loaders: SessionContentLoaders = {
       ...SESSION_CONTENT_LOADERS,
@@ -852,9 +852,10 @@ describe("loadSessionContent (plan 18-13)", () => {
     );
   });
 
-  it("with the AI flag off (D-19) fetches neither AI table and installs no AI content", async () => {
+  it("with the AI flag off (a `?test=1` session without `ai=1`) fetches neither AI table and installs no AI content", async () => {
     // Arrange
     const ctx = contentCtx(true);
+    ctx.runtime.testFlags = { ...ctx.runtime.testFlags, ai: false };
     const calls: string[] = [];
     const loaders: SessionContentLoaders = {
       ...SESSION_CONTENT_LOADERS,
@@ -872,7 +873,6 @@ describe("loadSessionContent (plan 18-13)", () => {
     await loadSessionContent(ctx, loaders, () => undefined);
 
     // Assert
-    expect(ctx.runtime.testFlags.ai).toBe(false);
     expect(calls).toEqual([]);
     expect(ctx.core.npcTraffic).toBeDefined();
     expect(ctx.core.npcTraffic?.ai).toBeUndefined();

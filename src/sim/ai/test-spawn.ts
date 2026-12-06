@@ -399,8 +399,9 @@ const LOCAL_UP = vec(0, 1, 0);
  * record's radius and energy.
  *
  * The ships are inert by design: no AI, so they make no fire decision (the
- * `fire-decision-source` guard stays green; the aft tripwire was retired by
- * plan 23.1-16, which ported the aft attack branches). The cargo shooter of
+ * `test-spawn-import` guard of plan 23.1-20 keeps this seam behind the hook;
+ * the aft tripwire was retired by plan 23.1-16, which ported the aft attack
+ * branches). The cargo shooter of
  * the same spike is `spawnTestShooter`, which stays on the nose axis inside
  * the ring.
  *
