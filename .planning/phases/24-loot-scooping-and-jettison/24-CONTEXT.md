@@ -75,13 +75,17 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   key dumps one pod per 0.5 s. At more than 4x the maximum flight speed (the torus) it refuses with
   "Cargo ejection system offline (speed too high)." (`PlayerEntity.m:5928-5942`, `hold-locked`). Rotation moves the
   pod queue to the next commodity and shows "Ready to eject [commodity]." (`PlayerEntity.m:5944-5975`). Each dump
-  broadcasts `CARGO_DUMPED` and `cargoDumpedNearby` to the scanned ships, which is what the pirate's demand count reads
+  broadcasts `cargoDumpedNearby` to the scanned ships, which is what the pirate's demand count reads
   (`responseComponent_standard_cargoDumpedNearby`, `oolite-priorityai.js:4998-5009`; `conditionCargoDemandsMet`,
   `:2028`), and sets `cargo_dump_time`, which the player's CARGO fleeing branch reads (D-09).
 - **D-03a: Shift+D and Shift+R are their own actions** (research finding; the keys the player sees are unchanged).
   The `SHIFT_VARIANT_ACTIONS` route named in D-03 cannot bind D and cannot be rebound, and a held Shift chord is not
   tracked as held (`src/input/keyboard.ts:247`). Jettison and rotate become Shift-required actions with their own
   rebindable bindings, and holding Shift+D repeats per the 0.5 s spacing.
+- **D-03b: The plist-only AI messages are not posted** (plan review round 2, 2026-12-06). Oolite's `CARGO_DUMPED`,
+  `CARGO_SCOOPED` and `HOLD_FULL` are legacy `[shipAI message:]` calls (`ShipEntity.m:10893`, `11346-11348`) that no
+  priority-AI handler reads; as with `TARGET_LOST` (`src/sim/npc/target.ts:181-183`, FIDELITY E-61) they are not
+  posted. The pirate still counts every dump through `cargoDumpedNearby`, so nothing the player sees changes.
 - **D-04: A jettison confirmation, a recorded divergence from Oolite.** The owner chose to guard against an
   accidental dump (Oolite has none). The first Shift+D shows a HUD message, "Press Shift+D again to jettison
   [commodity]." (naming the key as currently bound), and dumps nothing. A second press within 3 s jettisons. Once
