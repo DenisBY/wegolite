@@ -86,10 +86,12 @@ import { ACCURACY_UNRESOLVED, createSteerComponent } from "../npc/state.js";
 import type { SavedCondition, SteerComponent } from "../npc/state.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { BuoyStates, Entity } from "./entity.js";
+import { isStrictlyAscending, orderOverMembers } from "./group-members.js";
 import {
   BEHAVIOUR_IDS,
   ENTITY_KINDS,
   FIRST_DYNAMIC_ID,
+  NO_ENTITY,
   PLAYER_ID,
   SCAN_CLASSES,
 } from "./ids.js";
@@ -1217,7 +1219,14 @@ export function sanitizeStation(world: World): number {
  * a leader equal to its id is the founding leader and valid), is dropped; a
  * second record with an id already seen is dropped (the first is kept); the
  * rest is sorted ascending by id and cut to `MAX_WORLD_GROUPS` (the lowest ids
- * stay). Extra keys on a record are removed. Never throws.
+ * stay). Extra keys on a record are removed, except `memberOrder` (plan
+ * 23.1-23): a value that is not an array is deleted; a list is read over the
+ * group's members in `store.live` as `groupOrderOf` reads it (ids no member
+ * has, entities of another group and repeats dropped, missing members
+ * appended in ascending id) and deleted when that comes out strictly
+ * ascending. A maintained list changes nothing and keeps its array identity.
+ * The member map is built in one pass over `store.live`, only when some record
+ * carries a list, so the per-tick repair stays cheap. Never throws.
  */
 export function sanitizeGroups(world: World): number {
   const current: unknown = world.groups;
@@ -1227,7 +1236,7 @@ export function sanitizeGroups(world: World): number {
   }
   const source = current as readonly unknown[];
   const seen = new Set<number>();
-  const kept: GroupRecord[] = [];
+  const kept: { record: GroupRecord; order: unknown; hasOrder: boolean }[] = [];
   for (const item of source) {
     if (!isObject(item)) continue;
     const { id, leader } = item;
@@ -1235,23 +1244,54 @@ export function sanitizeGroups(world: World): number {
     if (!isIdAtLeast(leader, FIRST_DYNAMIC_ID)) continue;
     if (seen.has(id)) continue;
     seen.add(id);
-    kept.push({ id, leader });
+    kept.push({
+      record: { id, leader },
+      order: item.memberOrder,
+      hasOrder: Object.hasOwn(item, "memberOrder"),
+    });
   }
-  kept.sort((a, b) => a.id - b.id);
+  kept.sort((a, b) => a.record.id - b.record.id);
   kept.length = Math.min(kept.length, MAX_WORLD_GROUPS);
+  const members = kept.some((entry) => entry.hasOrder)
+    ? groupMembersById(world)
+    : undefined;
+  for (const entry of kept) {
+    if (!entry.hasOrder || !Array.isArray(entry.order)) continue;
+    const list = entry.order as readonly unknown[];
+    const order = orderOverMembers(list, members?.get(entry.record.id) ?? []);
+    if (isStrictlyAscending(order)) continue;
+    const unchanged =
+      order.length === list.length &&
+      order.every((id, i) => Object.is(id, list[i]));
+    entry.record.memberOrder = unchanged ? (entry.order as EntityId[]) : order;
+  }
   const same =
     kept.length === source.length &&
-    kept.every((group, i) => {
+    kept.every(({ record: group }, i) => {
       const record = source[i] as Record<string, unknown>;
+      const keys = group.memberOrder === undefined ? 2 : 3;
       return (
-        Object.keys(record).length === 2 &&
+        Object.keys(record).length === keys &&
         Object.is(record.id, group.id) &&
-        Object.is(record.leader, group.leader)
+        Object.is(record.leader, group.leader) &&
+        Object.is(record.memberOrder, group.memberOrder)
       );
     });
   if (same) return 0;
-  world.groups = kept;
+  world.groups = kept.map((entry) => entry.record);
   return 1;
+}
+
+/** The members of every group in `store.live`, dead or not, ascending by id, keyed by group id. */
+function groupMembersById(world: World): Map<EntityId, EntityId[]> {
+  const members = new Map<EntityId, EntityId[]>();
+  for (const entity of world.store.live) {
+    if (entity.groupId === NO_ENTITY) continue;
+    const list = members.get(entity.groupId);
+    if (list === undefined) members.set(entity.groupId, [entity.id]);
+    else list.push(entity.id);
+  }
+  return members;
 }
 
 /**

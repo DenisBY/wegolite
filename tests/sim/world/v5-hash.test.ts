@@ -810,3 +810,49 @@ describe("commodity keys never name the prototype (phase 21 security audit note 
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// The group member order (plan 23.1-23, a widen-only amendment of the FOUND-20
+// field set): a record that stores `memberOrder` prints a third field. The
+// expected line is a literal, never computed with `serializeGroups`.
+
+describe("the groups line's member order field (plan 23.1-23)", () => {
+  const player = initFlightState(layout);
+
+  /** Ships 101, 102, 103; 102 and 103 in group 101, whose founder 101 left it. */
+  function orderedGroupWorld(memberOrder?: number[]): World {
+    const world = createWorld(5);
+    spawnOk(world, shipInit(0));
+    spawnOk(world, shipInit(1, { groupId: 101 }));
+    spawnOk(world, shipInit(2, { groupId: 101 }));
+    world.groups =
+      memberOrder === undefined
+        ? [{ id: 101, leader: 101 }]
+        : [{ id: 101, leader: 101, memberOrder }];
+    return world;
+  }
+
+  it("prints the stored order as a third field, ids joined by /", () => {
+    // Arrange
+    const world = orderedGroupWorld([103, 102]);
+    const base = `${serializeFlight(player)}\n${serializeWorldSection(world)}`;
+
+    // Act
+    const hash = hashWorld(player, world);
+
+    // Assert
+    expect(hash).toBe(fnv1a32(`${base}\ngroups:101,101,103/102`));
+  });
+
+  it("prints a record with no stored order exactly as before", () => {
+    const world = orderedGroupWorld();
+    const base = `${serializeFlight(player)}\n${serializeWorldSection(world)}`;
+    expect(hashWorld(player, world)).toBe(fnv1a32(`${base}\ngroups:101,101`));
+  });
+
+  it("hashes two worlds that differ only in the order differently", () => {
+    expect(hashWorld(player, orderedGroupWorld([103, 102]))).not.toBe(
+      hashWorld(player, orderedGroupWorld()),
+    );
+  });
+});

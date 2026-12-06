@@ -195,8 +195,9 @@ export function isValidInWorld(world: World, id: EntityId): boolean {
  * The actor's escort group in Oolite's `escortGroup.ships` order: the actor
  * first, always (`ShipEntity.m:5991-5999` makes a lone ship its own group's
  * leader and member, `OOShipGroup.m:159-167`), then the live ships whose
- * owner is the actor, by formation slot and then id, each only when it runs
- * the actor's AI key.
+ * owner is the actor in `escortsOf`'s order (the actor's group order for the
+ * escorts its group lists, then formation slot and id; plan 23.1-23), each
+ * only when it runs the actor's AI key.
  */
 function escortGroupShips(world: World, self: Entity): Entity[] {
   const aiKey = self.ai?.aiKey;

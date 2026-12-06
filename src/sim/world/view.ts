@@ -503,19 +503,24 @@ export interface WorldView {
   maxEscorts(id: EntityId): number;
   /**
    * The live members of the group `groupId` (Oolite's `ship.group.ships`), in
-   * the group record's order: ascending id, which is the order they joined
-   * (the founding leader first, then its escorts as they were spawned), as
-   * Oolite's `OOShipGroup` enumerates them until a member leaves: Oolite then
-   * moves its last member into the gap (`OOShipGroup.m:268-290`), which this
-   * order does not follow yet (todo
-   * `2026-12-05-group-member-order-after-removal.md`, plan 23.1-07's audit).
-   * Empty for an id no group record has.
+   * Oolite's `OOShipGroup` member order (owner decision of 2026-12-05, plan
+   * 23.1-23): a join appends, so a group reads in the order its members
+   * joined (the founding leader first) until one leaves; a member that leaves
+   * is replaced by the group's last member (`OOShipGroup.m:268-296`), applied
+   * at the commit for the dead and at once for a group change
+   * (`../world/group-members.ts`). A member dead but not yet committed is
+   * skipped, the rest kept in place. Empty for an id no group record has.
    */
   groupMembers(groupId: EntityId): readonly EntityId[];
   /**
    * The live escorts of `mother` (Oolite's `ship.escorts`): the ships whose
-   * `ownerId` is `mother` (a pod's or a wreck's owner is no escort leader),
-   * by escort slot, ties by ascending id. Empty for any other id.
+   * `ownerId` is `mother` (a pod's or a wreck's owner is no escort leader), in
+   * Oolite's escort group order (plan 23.1-23): the escorts the mother's group
+   * lists, in that group's order (`groupMembers`; Oolite's escort group is the
+   * same `OOShipGroup` array when the mother has no other group,
+   * `ShipEntity.m:6035-6047`, `:11960-11961`, merged in FIDELITY E-206), then
+   * every other escort by escort slot, ties by ascending id. Empty for any
+   * other id.
    */
   escortsOf(mother: EntityId): readonly EntityId[];
   /**

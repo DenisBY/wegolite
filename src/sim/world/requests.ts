@@ -41,6 +41,7 @@ import { TICKS_PER_SECOND } from "../ai/time.js";
 import { targetBody } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
+import { addGroupMember } from "./group-members.js";
 import type { EntityId } from "./ids.js";
 import { NO_ENTITY } from "./ids.js";
 import { MAX_ESCORT_SLOT, MAX_WORLD_GROUPS } from "./limits.js";
@@ -243,8 +244,13 @@ function freeEscortSlot(
 
 /**
  * A mother with no group adopts its escort group (`[self setGroup:
- * escortGroup]`, `ShipEntity.m:11960-11961`): its `groupId` becomes its own
- * id, with a `{ id, leader }` record in `World.groups` in ascending order.
+ * escortGroup]`, `ShipEntity.m:11960-11961`): it joins the group of its own
+ * id through `addGroupMember` (`./group-members.ts`), with a `{ id, leader }`
+ * record in `World.groups` in ascending order. In a fresh record the mother
+ * is the first member, as Oolite's `escortGroup` getter adds its leader
+ * through `setLeader:` before any escort (`ShipEntity.m:5992-5997`,
+ * `OOShipGroup.m:159-167`); in a reused record it is appended after the
+ * members already there (Oolite's member order, plan 23.1-23).
  * When a record of that id already exists it is reused with the mother as its
  * leader, never inserted twice (the sanitiser keeps only the first record of
  * an id, `./sanitize.ts`); only a group the mother founded and left while it
@@ -264,7 +270,7 @@ function adoptEscortGroup(world: World, mother: Entity): void {
   } else {
     return;
   }
-  mother.groupId = mother.id;
+  addGroupMember(world, mother.id, mother.id);
 }
 
 /**
@@ -287,9 +293,14 @@ function adoptEscortGroup(world: World, mother: Entity): void {
  *   offerer the mother's escort in Wegolite's model (round-3 R3-M3; Oolite
  *   adds it to the escort group before the events, `:11959`, and sets the
  *   owner after them, `ShipEntityAI.m:659-660`, which no handler in the reach
- *   reads): `ownerId` the mother, `steer.escortSlot` the lowest free slot,
- *   `groupId` the mother's after a mother with no group adopted its escort
- *   group. Then `shipAcceptedEscort(a = offerer)` to the mother (queued) and
+ *   reads): after a mother with no group adopted its escort group, the
+ *   offerer joins the mother's group through `addGroupMember`, appended last
+ *   in Oolite's member order (plan 23.1-23); at the `MAX_WORLD_GROUPS` edge,
+ *   where the mother stays without a group, that is the leave half, which
+ *   takes the offerer out of its own group. A group change clears the
+ *   offerer's owner (`removeShip:`, `OOShipGroup.m:289-290`), so the owner is
+ *   written after it, as Oolite's `setOwner:mother` follows `setGroup:`:
+ *   `ownerId` the mother, `steer.escortSlot` the lowest free slot. Then `shipAcceptedEscort(a = offerer)` to the mother (queued) and
  *   `escortAccepted(a = mother)` to the offerer, delivered at the call when
  *   its module drains after its think (D-21, `:11971-11972`); true.
  *
@@ -321,9 +332,9 @@ export function offerEscort(
     return false;
   }
   adoptEscortGroup(world, motherShip);
+  addGroupMember(world, motherShip.groupId, offerer);
   self.ownerId = mother;
   self.steer.escortSlot = slot;
-  self.groupId = motherShip.groupId;
   postAiEvent(world, { to: mother, name: "shipAcceptedEscort", a: offerer });
   postAiEvent(world, { to: offerer, name: "escortAccepted", a: mother });
   return true;

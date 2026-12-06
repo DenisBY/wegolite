@@ -3435,6 +3435,43 @@ const RECORD_REJECTIONS: readonly (readonly [
     "unknown-key",
   ],
   ["a null group record", "groups[0]", set("groups", [null]), "not-object"],
+  // The member order (plan 23.1-23, widen-only inside version 5).
+  [
+    "a member order that is not an array",
+    "groups[0].memberOrder",
+    set("groups", [{ id: 101, leader: 101, memberOrder: "102/101" }]),
+    "type",
+  ],
+  [
+    "a member order with a non-integer id",
+    "groups[0].memberOrder[1]",
+    set("groups", [{ id: 101, leader: 101, memberOrder: [102, 101.5] }]),
+    "entity-id",
+  ],
+  [
+    "a member order with an id below the first dynamic id",
+    "groups[0].memberOrder[1]",
+    set("groups", [{ id: 101, leader: 101, memberOrder: [102, 100] }]),
+    "entity-id",
+  ],
+  [
+    "a member order with a repeated id",
+    "groups[0].memberOrder[2]",
+    set("groups", [{ id: 101, leader: 101, memberOrder: [102, 101, 102] }]),
+    "entity-id",
+  ],
+  [
+    "a member order of MAX_ENTITIES + 1 ids",
+    "groups[0].memberOrder",
+    set("groups", [
+      {
+        id: 101,
+        leader: 101,
+        memberOrder: idRun(101, MAX_ENTITIES + 1).reverse(),
+      },
+    ]),
+    "range",
+  ],
   [
     "populator.nextTick -1",
     "populator.nextTick",
@@ -3553,6 +3590,35 @@ describe("the v5 world records in the snapshot (FOUND-20, plan 21-06)", () => {
     const timed = richWorld();
     timed.populator.rolls = 1;
     expect(Object.hasOwn(snapshotWorld(timed), "populator")).toBe(true);
+  });
+
+  it("round-trips a group's member order to an equal hash and an equal order (plan 23.1-23)", () => {
+    // Arrange: two live entities in group 101, stored in descending order.
+    const player = initFlightState(layout);
+    const world = richWorld();
+    const [first, second] = world.store.live;
+    if (first === undefined || second === undefined)
+      throw new Error("two entities");
+    first.groupId = 101;
+    second.groupId = 101;
+    world.groups = [
+      { id: 101, leader: 101, memberOrder: [second.id, first.id] },
+    ];
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect(restored.groups).toEqual([
+      { id: 101, leader: 101, memberOrder: [second.id, first.id] },
+    ]);
+    expect(restored.groups[0]?.memberOrder).not.toBe(
+      world.groups[0]?.memberOrder,
+    );
+    expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
   });
 
   it("round-trips every record to an equal hash, an equal text and no shared reference", () => {

@@ -290,11 +290,22 @@ export function serializeBuoyStates(buoys: BuoyStates): string {
 
 /**
  * The groups line (FOUND-20, plan 21-06): the label `groups:` then every group
- * as `id,leader`, ascending by id, joined by `;`. `hashWorld` prints it only
+ * as `id,leader`, ascending by id, joined by `;`. A record that carries
+ * `memberOrder` (Oolite's member order while it is not ascending id, plan
+ * 23.1-23, a widen-only amendment of the FOUND-20 field set inside version 5)
+ * prints a third field, its ids in that order joined by `/`
+ * (`groups:101,101,103/102`); every other record prints as before, so a world
+ * with no stored order hashes as it did. `hashWorld` prints the line only
  * while the list is not empty, after the `buoys:` line.
  */
 export function serializeGroups(groups: readonly GroupRecord[]): string {
-  return `groups:${groups.map((g) => `${int(g.id)},${int(g.leader)}`).join(";")}`;
+  return `groups:${groups.map(serializeGroup).join(";")}`;
+}
+
+function serializeGroup(group: GroupRecord): string {
+  const head = `${int(group.id)},${int(group.leader)}`;
+  if (group.memberOrder === undefined) return head;
+  return `${head},${group.memberOrder.map(int).join("/")}`;
 }
 
 /**

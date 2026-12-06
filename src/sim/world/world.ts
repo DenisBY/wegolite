@@ -79,6 +79,7 @@ import {
   MAX_AI_EVENTS_PER_TICK,
   MAX_AI_INLINE_DEPTH,
 } from "./limits.js";
+import { appendToGroupOrder, leaveGroupsAtCommit } from "./group-members.js";
 import { createEntityStore } from "./store.js";
 import type { EntityStore } from "./store.js";
 
@@ -253,9 +254,11 @@ export interface World {
   station: StationRecord;
   /**
    * Oolite's `ShipGroup` as data (FOUND-20): one `{ id, leader }` record per
-   * group, ascending by id. The group id is the founding leader's entity id, so
-   * no counter state exists; membership is derived by scanning `Entity.groupId`.
-   * Written from Phase 22 on; a record is pruned when its group empties
+   * group, ascending by id, with the member order in `memberOrder` while it is
+   * not ascending id (plan 23.1-23). The group id is the founding leader's
+   * entity id, so no counter state exists; membership is still derived by
+   * scanning `Entity.groupId`, and the order lives in `memberOrder`
+   * (`./group-members.ts`). Written from Phase 22 on; a record is pruned when its group empties
    * (`pruneEmptyGroups`, D-11). Hashed (`groups:`) and snapshotted (`groups`)
    * only when not empty.
    */
@@ -308,6 +311,16 @@ export interface StationRecord {
 export interface GroupRecord {
   id: EntityId;
   leader: EntityId;
+  /**
+   * Oolite's `OOShipGroup` member array (`OOShipGroup.m:247-296`), kept only
+   * while it is not ascending id order (owner decision of 2026-12-05, plan
+   * 23.1-23; `./group-members.ts`). When present it lists every entity of
+   * `world.store.live` whose `groupId` is the record's id exactly once (a
+   * member killed or retired this tick included until the commit); when
+   * absent the order is ascending id, which every spawn and every join of a
+   * higher id produces. It is never stored ascending (pristine-omit).
+   */
+  memberOrder?: EntityId[];
 }
 
 /** The populator's clock: the next repopulation tick and the rolls made so far, each a uint32. */
@@ -997,9 +1010,10 @@ export function spawnEntity(
       odometer: 0,
     };
   });
-  return entity === undefined
-    ? { ok: false, reason: "storeFull" }
-    : { ok: true, entity };
+  if (entity === undefined) return { ok: false, reason: "storeFull" };
+  // A spawn joins its group last (`addShip:`, `OOShipGroup.m:247-266`).
+  appendToGroupOrder(world, entity.groupId, entity.id);
+  return { ok: true, entity };
 }
 
 /** Add `count` dropped events to `aiDropped`, saturating at `MAX_UINT32`. */
@@ -1127,11 +1141,17 @@ export function pruneEmptyGroups(world: World): number {
 }
 
 /**
- * Remove dead entities; returns their ids ascending. Then prunes the group
+ * Remove dead entities; returns their ids ascending. First the dead leave
+ * their groups in Oolite's order (`leaveGroupsAtCommit`): Oolite releases a
+ * removed ship after the update (`Universe.m:5128-5135`; the set is
+ * autoreleased at :6668 and released when the pool drains), and its `dealloc`
+ * calls `removeShip:`, which moves the group's last member into the gap
+ * (`ShipEntity.m:1044-1047`, `OOShipGroup.m:268-296`). Then prunes the group
  * records whose group has no live member (D-11), which `World.groups` needs to
  * keep `MAX_WORLD_GROUPS` unreachable.
  */
 export function commitWorld(world: World): EntityId[] {
+  leaveGroupsAtCommit(world);
   const removed = world.store.commit();
   pruneEmptyGroups(world);
   return removed;

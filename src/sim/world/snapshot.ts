@@ -312,6 +312,12 @@ export interface StationSnapshot {
 export interface GroupSnapshot {
   id: number;
   leader: number;
+  /**
+   * Oolite's member order while it is not ascending id (plan 23.1-23, a
+   * widen-only amendment of the FOUND-20 version-5 field set under Phase 23
+   * D-08): absent means ascending id, as in the record.
+   */
+  memberOrder?: number[];
 }
 
 /** The repopulation clock (`PopulatorClock` in `./world.ts`). */
@@ -738,6 +744,9 @@ export function snapshotWorld(world: World): WorldSnapshot {
   world.groups.forEach((group, i) => {
     requireFinite(group.id, `groups[${String(i)}].id`);
     requireFinite(group.leader, `groups[${String(i)}].leader`);
+    group.memberOrder?.forEach((id, j) =>
+      requireFinite(id, `groups[${String(i)}].memberOrder[${String(j)}]`),
+    );
   });
   requireFinite(world.populator.nextTick, "populator.nextTick");
   requireFinite(world.populator.rolls, "populator.rolls");
@@ -796,6 +805,9 @@ export function snapshotWorld(world: World): WorldSnapshot {
           groups: world.groups.map((group) => ({
             id: noNegativeZero(group.id),
             leader: noNegativeZero(group.leader),
+            ...(group.memberOrder === undefined
+              ? {}
+              : { memberOrder: group.memberOrder.map(noNegativeZero) }),
           })),
         }),
     ...(isPristinePopulator(world.populator)
@@ -1522,7 +1534,12 @@ function parseStation(value: unknown, path: string): StationSnapshot {
   };
 }
 
-/** `World.groups`: ascending unique group ids, each with a dynamic leader id. */
+/**
+ * `World.groups`: ascending unique group ids, each with a dynamic leader id
+ * and an optional member order (plan 23.1-23, widen-only: a snapshot without
+ * the key parses as before). A cross-reference disagreement between the order
+ * and the entities is the sanitiser's repair, not a parse failure.
+ */
 function parseGroups(value: unknown, path: string): GroupSnapshot[] {
   if (!Array.isArray(value)) return fail("type", path, "expected an array");
   const source = value as readonly unknown[];
@@ -1533,7 +1550,7 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
   let previous = FIRST_DYNAMIC_ID - 1;
   for (let i = 0; i < source.length; i += 1) {
     const at = `${path}[${String(i)}]`;
-    const o = asObject(source[i], at, ["id", "leader"]);
+    const o = asObject(source[i], at, ["id", "leader", "memberOrder"]);
     const id = integerIn(
       read(o, "id"),
       `${at}.id`,
@@ -1550,7 +1567,42 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
       FIRST_DYNAMIC_ID,
       MAX_UINT32,
     );
-    out.push({ id, leader });
+    const order = read(o, "memberOrder");
+    out.push(
+      order === undefined
+        ? { id, leader }
+        : {
+            id,
+            leader,
+            memberOrder: parseMemberOrder(order, `${at}.memberOrder`),
+          },
+    );
+  }
+  return out;
+}
+
+/**
+ * A group's member order: an array of at most `MAX_ENTITIES` dynamic entity
+ * ids (a group holds at most every entity), each from `FIRST_DYNAMIC_ID` to
+ * `MAX_UINT32`, with no repeat; any order.
+ */
+function parseMemberOrder(value: unknown, path: string): number[] {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_ENTITIES) {
+    fail("range", path, `more than ${String(MAX_ENTITIES)} ids`);
+  }
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (let i = 0; i < source.length; i += 1) {
+    const at = `${path}[${String(i)}]`;
+    const n = finiteNumber(source[i], at);
+    if (!Number.isSafeInteger(n) || n < FIRST_DYNAMIC_ID || n > MAX_UINT32) {
+      fail("entity-id", at, "not an entity id in range");
+    }
+    if (seen.has(n)) fail("entity-id", at, "repeated id");
+    seen.add(n);
+    out.push(noNegativeZero(n));
   }
   return out;
 }
@@ -2003,7 +2055,13 @@ function restoreStation(station: StationSnapshot): StationRecord {
 }
 
 function restoreGroups(groups: readonly GroupSnapshot[]): GroupRecord[] {
-  return groups.map((group) => ({ id: group.id, leader: group.leader }));
+  return groups.map((group) => ({
+    id: group.id,
+    leader: group.leader,
+    ...(group.memberOrder === undefined
+      ? {}
+      : { memberOrder: [...group.memberOrder] }),
+  }));
 }
 
 function restorePopulator(populator: PopulatorSnapshot): PopulatorClock {
