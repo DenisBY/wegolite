@@ -404,6 +404,8 @@ export interface World {
   weapon: WeaponState & { aftWeaponTemp: number; loadedFacing: LoadedFacing };
   /** The updates (1-based) at which the behaviour reached a `fireMainWeapon:` call. */
   fireRequests: number[];
+  /** The updates (1-based) at which the behaviour reached a `fireAftWeapon:` call (plan 23.1-16). */
+  aftFireRequests: number[];
 }
 
 function cloneSelf(s: SelfState): SelfState {
@@ -434,12 +436,25 @@ export function buildWorld(fixture: FixtureLike): World {
       loadedFacing: fixture.self.loadedFacing ?? "fore",
     },
     fireRequests: [],
+    aftFireRequests: [],
   };
 }
 
 /** A `fireMainWeapon:` call is reached at the current update (whatever the gate then decides). */
 function requestFire(world: World): void {
   world.fireRequests.push(world.tick);
+}
+
+/**
+ * A `fireAftWeapon:` call is reached at the current update (plan 23.1-16):
+ * it loads the aft weapon before any refusal (`currentWeaponFacing` and
+ * `setWeaponDataFromType:`, `ShipEntity.m:10050-10052`), so the `weaponRange`
+ * ivar answers the aft weapon from here on, and `fireWeapon:` sets
+ * `weapon_temp` to `aft_weapon_temp` first (9914-9921).
+ */
+function requestAftFire(world: World): void {
+  world.aftFireRequests.push(world.tick);
+  world.weapon.loadedFacing = "aft";
 }
 
 /** The position of a body at tick `k` under the fixture's `motion` (contract item 4 (a)). */
@@ -1157,14 +1172,15 @@ export const ATTACK_IN: readonly string[] = [
   "ATTACK_SLOW_DOGFIGHT",
   "EVASIVE_ACTION",
   "FLEE_EVASIVE_ACTION",
+  // plan 23.1-16 (CBT-19)
+  "RUNNING_DEFENSE",
+  "CLOSE_WITH_TARGET",
 ];
 export const ATTACK_OUT: readonly string[] = [
-  "RUNNING_DEFENSE",
   "ATTACK_BROADSIDE",
   "ATTACK_BROADSIDE_LEFT",
   "ATTACK_BROADSIDE_RIGHT",
   "CLOSE_TO_BROADSIDE_RANGE",
-  "CLOSE_WITH_TARGET",
   "ATTACK_MINING_TARGET",
   "TRACK_AS_TURRET",
 ];
@@ -1523,6 +1539,47 @@ function behaviourFlyToTargetSixTwelve(world: World): void {
   }
 }
 
+/**
+ * `behaviour_running_defense:` (4801-4838, plan 23.1-16). No fixture ship has
+ * a turret laser (the `isTurretLaser` branches at 4813-4815 and 4819-4821) or a
+ * cloak (4825-4826), and no fixture body raises a proximity alert (the
+ * `avoidCollision` calls at 4827-4828 and 4834-4836; the self-test asserts
+ * it). The range test at 4811 reads the `weaponRange` ivar, the loaded
+ * weapon's range, before this update's aft attempt reloads it; the hand-back
+ * at 4830 reads `weapon_temp`, which that attempt set to `aft_weapon_temp`
+ * (9914-9921).
+ */
+function behaviourRunningDefense(world: World): void {
+  const s = world.self;
+  const { maxFlightSpeed, scannerRange } = world.stats;
+  // 4803-4806
+  if (!canStillTrackPrimaryTarget(world)) {
+    noteLostTargetAndGoIdle(world);
+    return;
+  }
+  const range = rangeToPrimaryTarget(world); // 4808
+  s.desiredSpeed = maxFlightSpeed; // 4809: not injectors
+  s.jink = ZERO; // 4810
+  if (
+    range > weaponRangeOf(world) ||
+    range > 0.8 * scannerRange ||
+    range === 0
+  ) {
+    // 4811-4817
+    s.behaviour = "CLOSE_WITH_TARGET";
+    writeFrustration(world, 0);
+  }
+  trackPrimaryTarget(world, true); // 4818
+  requestAftFire(world); // 4823
+  // 4830-4832
+  if (
+    s.behaviour !== "CLOSE_WITH_TARGET" &&
+    world.weapon.aftWeaponTemp > WEAPON_TEMP_USABLE
+  ) {
+    s.behaviour = "ATTACK_TARGET";
+  }
+}
+
 /** `behaviour_attack_sniper:` (4397-4459), no afterburner, no missiles. */
 function behaviourSniper(world: World): void {
   const s = world.self;
@@ -1737,6 +1794,9 @@ export function stepTick(world: World, options: StepOptions = {}): void {
     case "ATTACK_SLOW_DOGFIGHT":
       behaviourSlowDogfight(world);
       break;
+    case "RUNNING_DEFENSE":
+      behaviourRunningDefense(world);
+      break;
     case "EVASIVE_ACTION":
     case "FLEE_EVASIVE_ACTION":
       behaviourEvasiveAction(world);
@@ -1941,6 +2001,16 @@ export function deriveFireRequests(
   const world = worldAtTick(fixture, 0);
   for (let k = 0; k < fixture.horizon; k += 1) stepTick(world, options);
   return world.fireRequests;
+}
+
+/** The updates at which the behaviour reached a `fireAftWeapon:` call over the horizon (plan 23.1-16). */
+export function deriveAftFireRequests(
+  fixture: FixtureLike,
+  options: StepOptions = {},
+): number[] {
+  const world = worldAtTick(fixture, 0);
+  for (let k = 0; k < fixture.horizon; k += 1) stepTick(world, options);
+  return world.aftFireRequests;
 }
 
 /** The scripted draws a fixture consumes over its horizon (the consumer fails on any other count). */

@@ -1,0 +1,675 @@
+[
+  {
+    "id": "running-defense-in-range-keeps-running-and-requests-the-aft-shot-every-update",
+    "title": "RUNNING_DEFENSE with the aft pulse laser loaded, a cool aft weapon and the target 3000 m away keeps running at full speed with no jink and reaches fireAftWeapon: on every update",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4801-4838",
+      "src/Core/Entities/ShipEntity.m:9034-9244",
+      "src/Core/Entities/ShipEntity.m:10046-10052",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "behaviour_running_defense: (4801-4838). The target is trackable (4803), range 3000 (4808). desired_speed = maxFlightSpeed 320 (4809) and jink = 0 (4810). The range test at 4811 reads the weaponRange ivar, the loaded aft pulse laser, 12500: 3000 is not above 12500, not above 0.8 x 25600 = 20480 and not 0, so the behaviour stays. trackPrimaryTarget:retreat:YES (4818) at accuracy 2 takes no draw (the jink correction at 9096 needs accuracy >= 6). No turret laser, so fireAftWeapon: (4823) is reached on every update. The aft weapon is cool (temperature 0), so weapon_temp, which fireWeapon: sets to aft_weapon_temp (9914-9921), stays below COMBAT_AI_WEAPON_TEMP_USABLE and the hand-back at 4830 does not fire. Three updates: the ship moves at most 3/120 x 320 = 8 m, far from the 0, 12500 and 20480 thresholds.",
+    "dt": 0.008333333333333333,
+    "horizon": 3,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 3080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "RUNNING_DEFENSE",
+        "tolerance": 0,
+        "note": "4811: 3000 <= 12500, <= 20480, != 0"
+      },
+      {
+        "tick": 1,
+        "field": "desiredSpeed",
+        "expected": 320,
+        "tolerance": 1e-9,
+        "note": "4809: maxFlightSpeed, not injectors"
+      },
+      {
+        "tick": 1,
+        "field": "jinkX",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4810"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 2,
+        "tolerance": 1e-9,
+        "note": "4811-4817 not taken: frustration kept"
+      },
+      {
+        "tick": 3,
+        "field": "behaviour",
+        "expected": "RUNNING_DEFENSE",
+        "tolerance": 0,
+        "note": "still in range on the third update"
+      }
+    ],
+    "events": [],
+    "aftFireRequests": [1, 2, 3]
+  },
+  {
+    "id": "running-defense-beyond-the-loaded-range-closes-with-target",
+    "title": "RUNNING_DEFENSE with the aft pulse laser loaded and the target 13000 m away hands over to CLOSE_WITH_TARGET, resets frustration and still makes its aft attempt",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4801-4838",
+      "src/Core/Entities/ShipEntity.m:10046-10052"
+    ],
+    "derivation": "4811: range 13000 is above the weaponRange ivar, the loaded aft pulse laser's 12500 (10051-10052), so behaviour = CLOSE_WITH_TARGET (4812) and frustration = 0 (4816). desired_speed 320 (4809), jink 0 (4810). The aft attempt at 4823 is still reached; the hand-back at 4830 skips CLOSE_WITH_TARGET. Accuracy 2: no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 13080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "CLOSE_WITH_TARGET",
+        "tolerance": 0,
+        "note": "4811-4812: 13000 > 12500"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4816"
+      },
+      {
+        "tick": 1,
+        "field": "desiredSpeed",
+        "expected": 320,
+        "tolerance": 1e-9,
+        "note": "4809"
+      }
+    ],
+    "events": [],
+    "aftFireRequests": [1]
+  },
+  {
+    "id": "running-defense-beyond-0-8-scanner-range-closes-with-target",
+    "title": "RUNNING_DEFENSE with an aft military laser loaded and the target 21000 m away hands over to CLOSE_WITH_TARGET (beyond 0.8 x scanner range)",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4801-4838",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "4811: the loaded aft military laser reaches 30000, so range 21000 is in weapon range, but 21000 > 0.8 x scannerRange 25600 = 20480, so behaviour = CLOSE_WITH_TARGET (4812) and frustration 0 (4816). The target is still trackable: 21080 m centre distance is inside 1.25 x 25600 = 32000 (canStillTrackPrimaryTarget, 8696-8716). Aft attempt at 4823; accuracy 2, no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_MILITARY_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 21080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "CLOSE_WITH_TARGET",
+        "tolerance": 0,
+        "note": "4811: 21000 > 20480"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4816"
+      }
+    ],
+    "events": [],
+    "aftFireRequests": [1]
+  },
+  {
+    "id": "running-defense-at-range-0-closes-with-target",
+    "title": "RUNNING_DEFENSE touching the target (range 0) hands over to CLOSE_WITH_TARGET",
+    "oolite": ["src/Core/Entities/ShipEntity.m:4801-4838"],
+    "derivation": "4811: range == 0 (the centre distance 80 equals both collision radii) selects CLOSE_WITH_TARGET (4812) and frustration 0 (4816), whatever the weapon range. The retreat tracking (4818) at accuracy 2 takes no draw. Aft attempt at 4823. Horizon 1: the proximity alert the contact raises after this update is never read.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 80],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "CLOSE_WITH_TARGET",
+        "tolerance": 0,
+        "note": "4811: range == 0"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "4816"
+      }
+    ],
+    "events": [],
+    "aftFireRequests": [1]
+  },
+  {
+    "id": "running-defense-hot-aft-weapon-hands-back-to-attack-target",
+    "title": "RUNNING_DEFENSE with the aft weapon at temperature 230 (above COMBAT_AI_WEAPON_TEMP_USABLE) makes its aft attempt and hands the attack back to ATTACK_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4801-4838",
+      "src/Core/Entities/ShipEntity.m:9912-9921"
+    ],
+    "derivation": "Range 3000 is in the loaded aft pulse range (4811 not taken). The aft attempt at 4823 runs fireWeapon:, which sets weapon_temp = aft_weapon_temp first (9914-9921), here 230. 230 > COMBAT_AI_WEAPON_TEMP_USABLE = 0.85 x 256 = 217.6 and the behaviour is not CLOSE_WITH_TARGET, so behaviour = ATTACK_TARGET (4830-4832). Frustration is not touched (2). Accuracy 2: no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft",
+      "aftWeaponTemp": 230
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 3080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_TARGET",
+        "tolerance": 0,
+        "note": "4830-4832: weapon_temp 230 > 217.6"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 2,
+        "tolerance": 1e-9,
+        "note": "not reset"
+      }
+    ],
+    "events": [],
+    "aftFireRequests": [1]
+  },
+  {
+    "id": "running-defense-lost-target-goes-idle",
+    "title": "RUNNING_DEFENSE with the target beyond 1.25 x scanner range goes idle, posts shipTargetLost and makes no aft attempt",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4801-4838",
+      "src/Core/Entities/ShipEntity.m:8696-8716",
+      "src/Core/Entities/ShipEntity.m:8774-8804"
+    ],
+    "derivation": "canStillTrackPrimaryTarget (8696-8716): the centre distance 33080 is beyond 1.25 x 25600 = 32000, so noteLostTargetAndGoIdle (4804, 8799-8804): IDLE, frustration 0, then shipTargetLost and the target dropped. The behaviour returns at 4805 before any attempt. No draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 33080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "IDLE",
+        "tolerance": 0,
+        "note": "4804"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "8801"
+      },
+      {
+        "tick": 1,
+        "field": "targetId",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "noteLostTarget drops the target"
+      }
+    ],
+    "events": [
+      {
+        "tick": 1,
+        "name": "shipTargetLost"
+      }
+    ],
+    "aftFireRequests": []
+  },
+  {
+    "id": "running-defense-entered-with-the-forward-loaded-reads-the-forward-range",
+    "title": "RUNNING_DEFENSE on the update the dispatcher selected it, with the forward military laser still loaded, reads the forward range at 4811 and keeps running at range 13000",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4801-4838",
+      "src/Core/Entities/ShipEntity.m:10007-10016",
+      "src/Core/Entities/ShipEntity.m:10046-10052",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "The ordering edge of 23.1-16 (R6-M1): the weaponRange ivar read at 4811 is the loaded weapon's range, and on the update RUNNING_DEFENSE is entered from the dispatcher the last attempt may have been a forward one (fireMainWeapon: loads the forward data, 10013-10014). Forward military (30000) loaded, aft pulse (12500): 13000 <= 30000, <= 20480, != 0, so the behaviour stays RUNNING_DEFENSE. A mutant reading the aft type range (12500) at 4811 hands over to CLOSE_WITH_TARGET. The aft attempt at 4823 then loads the aft data (10051-10052). Accuracy 2, aft cool: no draw, no hand-back.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "RUNNING_DEFENSE",
+      "targetId": 0,
+      "destination": [0, 0, 0],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "fore"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 13080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "RUNNING_DEFENSE",
+        "tolerance": 0,
+        "note": "4811: 13000 <= 30000 (the loaded forward range)"
+      },
+      {
+        "tick": 1,
+        "field": "desiredSpeed",
+        "expected": 320,
+        "tolerance": 1e-9,
+        "note": "4809"
+      }
+    ],
+    "events": [],
+    "aftFireRequests": [1]
+  }
+]

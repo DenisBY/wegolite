@@ -15,6 +15,9 @@
  *
  * Plan 14-13: two plain cases beside the fixtures pin performFlee's guard and
  * the retreat branch's own jink (ShipEntity.m:9096-9098).
+ *
+ * Plan 23.1-16: running-defense.json runs here; a fixture that states its
+ * `aftFireRequests` also checks the updates that reach `fireAftWeapon:`.
  */
 
 import { describe, expect, it } from "vitest";
@@ -42,9 +45,21 @@ for (const file of FILES) {
     for (const fixture of fixturesIn(file)) {
       it(fixture.id, () => {
         ran.push(fixture.id);
-        const result = runFixture(fixture, emptyHooks());
+        // plan 23.1-16: a fixture that states its aft attempts runs with the
+        // opted-in pilot's fire requests and compares the aft ones
+        const expectedAft = fixture.aftFireRequests;
+        const fireCalls: number[] = [];
+        const aftFireCalls: number[] = [];
+        const result = runFixture(
+          fixture,
+          emptyHooks(),
+          expectedAft === undefined ? {} : { fireCalls, aftFireCalls },
+        );
         expect(result.failures).toEqual([]);
         expect(result.checks).toBe(fixture.checks.length);
+        if (expectedAft !== undefined) {
+          expect(aftFireCalls).toEqual(expectedAft);
+        }
       });
     }
   });

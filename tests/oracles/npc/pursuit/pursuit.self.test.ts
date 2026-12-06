@@ -256,6 +256,8 @@ const ShapeSchema = z
     compiledWeapons: z
       .strictObject({ fore: z.enum(WEAPONS), aft: z.enum(WEAPONS) })
       .optional(),
+    // plan 23.1-16: the updates that reach `fireAftWeapon:` (4823)
+    aftFireRequests: z.array(z.number().int().min(1)).optional(),
   })
   .superRefine((fixture, ctx) => {
     const bad = (message: string): void => {
@@ -368,13 +370,14 @@ function checkAt(
 // ---------------------------------------------------------------------------
 
 describe("fixture files", () => {
-  it("has exactly the five groups of plan 14-02", () => {
+  it("has exactly the five groups of plan 14-02 and the running-defense group of plan 23.1-16", () => {
     expect(fileNames()).toEqual([
       "attack-close.json",
       "attack-dispatch.json",
       "attack-evade.json",
       "flee.json",
       "intercept.json",
+      "running-defense.json",
     ]);
   });
 
@@ -498,6 +501,11 @@ describe("every check re-derives through derive.ts", () => {
         expect(derive.deriveDrawCount(like(fixture))).toBe(
           fixture.draws.length,
         );
+        if (fixture.aftFireRequests !== undefined) {
+          expect(derive.deriveAftFireRequests(like(fixture))).toEqual(
+            fixture.aftFireRequests,
+          );
+        }
       });
     }
   }
@@ -527,6 +535,10 @@ const FROZEN_THRESHOLDS: Record<string, number[]> = {
   // the evasive follow-on never reads the range: only the 0.5 s counter decides
   "attack-evasive-action-follow-on-goes-to-attack-target-at-tick-61": [],
   "attack-flee-evasive-action-follow-on-returns-to-flee-target-at-tick-61": [],
+  // plan 23.1-16: range 3000 against the 4811 thresholds (the loaded aft pulse
+  // 12500, 0.8 x 25600 and 0) for three updates; the ship moves at most 8 m
+  "running-defense-in-range-keeps-running-and-requests-the-aft-shot-every-update":
+    [0, 12500, 20480],
 };
 
 function needsFrozenReplay(fixture: Fixture): boolean {
@@ -1264,16 +1276,17 @@ describe("attack sub-behaviour fixtures", () => {
         "ATTACK_SLOW_DOGFIGHT",
         "EVASIVE_ACTION",
         "FLEE_EVASIVE_ACTION",
+        // plan 23.1-16 (CBT-19)
+        "RUNNING_DEFENSE",
+        "CLOSE_WITH_TARGET",
       ].sort(),
     );
     expect([...derive.ATTACK_OUT].sort()).toEqual(
       [
-        "RUNNING_DEFENSE",
         "ATTACK_BROADSIDE",
         "ATTACK_BROADSIDE_LEFT",
         "ATTACK_BROADSIDE_RIGHT",
         "CLOSE_TO_BROADSIDE_RANGE",
-        "CLOSE_WITH_TARGET",
         "ATTACK_MINING_TARGET",
         "TRACK_AS_TURRET",
       ].sort(),

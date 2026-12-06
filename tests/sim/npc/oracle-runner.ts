@@ -547,6 +547,12 @@ export function weaponHooks(weapon: FixtureWeapon): RunnerHooks {
  */
 export interface RunOptions {
   readonly fireCalls?: number[];
+  /**
+   * Plan 23.1-16: when given, the context also carries `fireAft` (as a real
+   * opted-in pilot's does, together with `fire`), and this list receives the
+   * update number of every `ctx.fireAft` call.
+   */
+  readonly aftFireCalls?: number[];
 }
 
 /* ---------------------------------------------------------------------------
@@ -930,7 +936,7 @@ export function runFixture(
     runHooks(hooks.beforeUpdate, view);
     // (c) the native update
     const tickNow = tick;
-    const { fireCalls } = options;
+    const { fireCalls, aftFireCalls } = options;
     steerShip(self, {
       view,
       stats,
@@ -944,6 +950,13 @@ export function runFixture(
         : {
             fire: () => {
               fireCalls.push(tickNow);
+            },
+          }),
+      ...(aftFireCalls === undefined
+        ? {}
+        : {
+            fireAft: () => {
+              aftFireCalls.push(tickNow);
             },
           }),
     });
