@@ -824,15 +824,16 @@ class SoakMonitor {
           ai.wakeTick > 0
             ? Math.min(ai.wakeTick, ai.nextThinkTick)
             : ai.nextThinkTick;
-        if (
-          entity.nav.behaviour === "LAND_ON_PLANET" &&
-          ai.wakeTick === 0 &&
-          ai.nextThinkTick === MAX_AI_TICK
-        ) {
+        const landing =
+          entity.nav.behaviour === "LAND_ON_PLANET" ||
+          (entity.nav.behaviour === "AVOID_COLLISION" &&
+            entity.steer.saved?.behaviour === "LAND_ON_PLANET");
+        if (landing && ai.wakeTick === 0 && ai.nextThinkTick === MAX_AI_TICK) {
           // The landing-wake exemption (header): Oolite's landing cancels
-          // the wake; the end of the run judges the ship.
-          const landing = this.landing.get(entity.id);
-          if (landing === undefined) {
+          // the wake; the end of the run judges the ship. A lander's
+          // collision avoidance returns it to the landing.
+          const record = this.landing.get(entity.id);
+          if (record === undefined) {
             this.landing.set(entity.id, {
               id: entity.id,
               specKey: entity.specKey,
@@ -842,8 +843,8 @@ class SoakMonitor {
               outcome: null,
             });
           } else {
-            landing.last = tick;
-            landing.ticks += 1;
+            record.last = tick;
+            record.ticks += 1;
           }
         } else if (!(pending >= tick && pending < MAX_AI_TICK)) {
           this.violation(
