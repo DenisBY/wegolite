@@ -30,11 +30,17 @@
  *  - 4056-4071, 4073-4074: no weapon on a sub-entity and no turret laser (the
  *    compiled records author neither), so `forward_weapon_real_type` is the
  *    ship's own forward weapon and the TWELVE-for-turrets branch never runs;
- *  - (none for the aft weapon since plan 23.1-16, CBT-19) `aft_weapon_ready`
- *    reads the ship's own aft weapon and its temperature
- *    (`entity.weapon.aftTemperature`), in the first pass (4078), the
- *    less-picky recompute (4086) and the unarmed test (4098), and RUNNING_DEFENSE
- *    (`./running-defense.ts`) is selected nearby (4131-4133);
+ *  - none for the aft and side weapons since plan 23.1-16 (CBT-19): the
+ *    `aft/port/starboard_weapon_ready` terms read the ship's own weapon on each
+ *    facing (`npcWeaponType`) and that facing's temperature, in the first pass
+ *    (4078-4081), the less-picky recompute (4086-4089) and the unarmed test
+ *    (4098). RUNNING_DEFENSE (`./running-defense.ts`) is selected nearby
+ *    (4131-4133) and in mid range (4174-4176). The ATTACK_BROADSIDE selection
+ *    terms (4134-4136, 4171-4173) are ported literally, but its behaviour is
+ *    not (OQ5): no compiled record, populator or equipment write mounts a side
+ *    weapon, which `tests/guards/broadside-unreachable.test.ts` pins, and a
+ *    restored save that carries one runs the recorded idle fallback
+ *    (`../dispatch.ts`);
  *  - the temperature is the live `entity.weapon.temperature` as it stands at
  *    steering time (after the previous tick's cooling, before this tick's shot),
  *    so the heating branch (4122) is reachable for a ship that fires.
@@ -240,8 +246,10 @@ export function attackJinkZ(
  */
 export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
   const forwardWeaponTemp = entity.weapon.temperature;
-  // `aft_weapon_temp` (4078, 4086; plan 23.1-16)
+  // `aft/port/starboard_weapon_temp` (4078-4081, 4086-4089; plan 23.1-16)
   const aftWeaponTemp = entity.weapon.aftTemperature;
+  const portWeaponTemp = entity.weapon.portTemperature;
+  const starboardWeaponTemp = entity.weapon.starboardTemperature;
   const steer = entity.steer;
   const nav = entity.nav;
   const accuracy = steer.accuracy;
@@ -251,32 +259,49 @@ export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
   // the forward type's range (4128, 4160; R1-H2)
   const forwardTypeRange = weaponTypeRange(entity, ctx.stats, "fore");
   const forwardNone = npcWeaponType(entity, ctx.stats, "fore") === NO_LASER;
-  // the ship's own aft weapon (R3-H1), never the compiled row
+  // the ship's own aft and side weapons (R3-H1), never the compiled row
   const aftNone = npcWeaponType(entity, ctx.stats, "aft") === NO_LASER;
+  const portNone = npcWeaponType(entity, ctx.stats, "port") === NO_LASER;
+  const starboardNone =
+    npcWeaponType(entity, ctx.stats, "starboard") === NO_LASER;
+  // the aft type's range (4129, R1-H2)
+  const aftTypeRange = weaponTypeRange(entity, ctx.stats, "aft");
 
   const inGoodRange =
     aimToleranceOf(accuracy) * range < COMBAT_AI_CONFIDENCE_FACTOR;
 
-  // 4078-4079: the aft weapon needs in_good_range, the forward one "does not
-  // require in_good_range"
+  // 4078-4081: the aft and side weapons need in_good_range, the forward one
+  // "does not require in_good_range"
   let aftReady =
     !aftNone && aftWeaponTemp < NPC_WEAPON_TEMP_READY && inGoodRange;
   let forwardReady = !forwardNone && forwardWeaponTemp < NPC_WEAPON_TEMP_READY;
+  let portReady =
+    !portNone && portWeaponTemp < NPC_WEAPON_TEMP_READY && inGoodRange;
+  let starboardReady =
+    !starboardNone &&
+    starboardWeaponTemp < NPC_WEAPON_TEMP_READY &&
+    inGoodRange;
   // if no weapons cool enough to be good choices, be less picky (4083-4090)
   let weaponsHeating = false;
-  if (!forwardReady && !aftReady) {
+  if (!forwardReady && !aftReady && !portReady && !starboardReady) {
     weaponsHeating = true;
     aftReady =
       !aftNone && aftWeaponTemp < NPC_WEAPON_TEMP_USABLE && inGoodRange;
     forwardReady = !forwardNone && forwardWeaponTemp < NPC_WEAPON_TEMP_USABLE;
+    portReady =
+      !portNone && portWeaponTemp < NPC_WEAPON_TEMP_USABLE && inGoodRange;
+    starboardReady =
+      !starboardNone &&
+      starboardWeaponTemp < NPC_WEAPON_TEMP_USABLE &&
+      inGoodRange;
   }
 
   const target = targetBody(entity, ctx.view);
   const aspect = approachAspectToPrimaryTarget(entity, ctx);
 
-  if (!forwardReady && !aftReady) {
+  if (!forwardReady && !aftReady && !portReady && !starboardReady) {
     // no usable weapons! Either not fitted or overheated (4095)
-    if (forwardNone && aftNone) {
+    if (forwardNone && aftNone && portNone && starboardNone) {
       // if unarmed (4098-4099): the jink is left as it is
       nav.behaviour = "ATTACK_FLY_FROM_TARGET";
     } else if (aspect > 0) {
@@ -312,10 +337,15 @@ export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
     nav.behaviour = "ATTACK_FLY_FROM_TARGET";
   } else {
     const nearby = range < COMBAT_IN_RANGE_FACTOR * forwardTypeRange; // 4128
+    const midrange = range < COMBAT_OUT_RANGE_FACTOR * aftTypeRange; // 4129
     if (nearby && aftReady) {
       // 4131-4133
       steer.jink = vec(0, 0, 0); // almost all behaviours
       nav.behaviour = "RUNNING_DEFENSE";
+    } else if (nearby && (portReady || starboardReady)) {
+      // 4134-4136 (unreachable while no ship mounts a side weapon, OQ5)
+      steer.jink = vec(0, 0, 0); // almost all behaviours
+      nav.behaviour = "ATTACK_BROADSIDE";
     } else if (nearby) {
       if (!steer.pitchingOver) {
         // don't change jink in the middle of a sharp turn (4138-4149)
@@ -344,6 +374,14 @@ export function behaviourAttackTarget(entity: Entity, ctx: SteerContext): void {
       } else {
         nav.behaviour = "ATTACK_FLY_TO_TARGET";
       }
+    } else if (portReady || starboardReady) {
+      // 4171-4173 (unreachable while no ship mounts a side weapon, OQ5)
+      steer.jink = vec(0, 0, 0); // almost all behaviours
+      nav.behaviour = "ATTACK_BROADSIDE";
+    } else if (aftReady && midrange) {
+      // 4174-4176
+      steer.jink = vec(0, 0, 0); // almost all behaviours
+      nav.behaviour = "RUNNING_DEFENSE";
     } else {
       // 4177-4180
       steer.jink = vec(0, 0, 0); // almost all behaviours

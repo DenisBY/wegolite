@@ -68,7 +68,6 @@ const OUT_OF_SCOPE: readonly BehaviourId[] = [
   "ATTACK_BROADSIDE_LEFT",
   "ATTACK_BROADSIDE_RIGHT",
   "CLOSE_TO_BROADSIDE_RANGE",
-  "CLOSE_WITH_TARGET",
   "ATTACK_MINING_TARGET",
   "TRACK_AS_TURRET",
   "FLY_THRU_NAVPOINTS",
@@ -120,6 +119,7 @@ const ATTACK: readonly BehaviourId[] = [
   "ATTACK_BREAK_OFF_TARGET",
   "ATTACK_SLOW_DOGFIGHT",
   "RUNNING_DEFENSE",
+  "CLOSE_WITH_TARGET",
 ];
 
 /** Escort formation and collision avoidance (plan 14-15). */

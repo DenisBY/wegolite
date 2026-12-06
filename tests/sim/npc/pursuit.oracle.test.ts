@@ -238,10 +238,10 @@ describe("plan 23.1-16 close-with-target proximity cases", () => {
     expect(closer.nav.desiredSpeed).toBe(flier.nav.desiredSpeed);
     expect(closer.orientation).toEqual(flier.orientation);
     expect(closer.speed).toBe(flier.speed);
-    // the fly-from update moved the sticks, so the comparison can see a missing update
-    expect(closer.steer.stickPitch !== 0 || closer.steer.stickRoll !== 0).toBe(
-      true,
-    );
+    // the fly-from update ran (4735-4751): success_factor took the range and
+    // frustration grew from 2, so the comparison can see a missing update
+    expect(closer.steer.successFactor).toBe(Math.fround(40)); // 100 m less both radii
+    expect(closer.steer.frustration).toBeGreaterThan(Math.fround(2));
     expect(fires).toEqual([]);
   });
 
