@@ -408,9 +408,9 @@ const ORIGIN = vec(0, 0, 0);
  *   `:9949` and fires nothing at `:9958`. On the aft, port and starboard the
  *   result is undefined, as the catalogue omits an unarmed facing there, so
  *   both kinds of unarmed facing advance `rng.combat` identically. (Oolite
- *   would draw there too; no AI requests those facings before CBT-19 in
- *   Phase 23, guarded by `tests/guards/aft-weapon-tripwire.test.ts`, which
- *   settles that draw for both kinds together.)
+ *   would draw there too; running defense requests the aft facing since
+ *   plan 23.1-16, and `tests/guards/broadside-unreachable.test.ts` keeps the
+ *   port and starboard facings empty on every ship Wegolite builds.)
  * - Any other key is corrupt, has no Oolite equivalent, and fires nothing.
  *
  * Undefined means no weapon on that facing, with no gate draw.

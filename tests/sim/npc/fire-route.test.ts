@@ -871,12 +871,13 @@ describe("the routes stay exclusive (advisor warning, T-17-17)", () => {
     return found.sort();
   }
 
-  it("the sites are exactly Oolite's: evasive, flee-evasive, sniper, six, twelve and fly-to", () => {
+  it("the sites are exactly Oolite's: evasive, flee-evasive, sniper, six, twelve, fly-to and close-with through six (4387, plan 23.1-16)", () => {
     expect(firingBehaviours()).toEqual([
       "ATTACK_FLY_TO_TARGET",
       "ATTACK_FLY_TO_TARGET_SIX",
       "ATTACK_FLY_TO_TARGET_TWELVE",
       "ATTACK_SNIPER",
+      "CLOSE_WITH_TARGET",
       "EVASIVE_ACTION",
       "FLEE_EVASIVE_ACTION",
     ]);

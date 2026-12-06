@@ -394,6 +394,13 @@ export const OracleFixtureSchema = z
     checks: z.array(check).min(1),
     events: z.array(event),
     compiledWeapons: compiledWeapons.optional(),
+    /**
+     * Plan 23.1-16: the updates (1-based, ascending) at which the behaviour
+     * reaches a `fireAftWeapon:` call over the horizon (running defense's aft
+     * attempt, `ShipEntity.m:4823`). Absent means the fixture states no aft
+     * attempts; the runner then gives the ship no aft request.
+     */
+    aftFireRequests: z.array(z.number().int().min(1)).optional(),
   })
   .superRefine((fixture, ctx) => {
     const issue = (path: (string | number)[], message: string): void => {

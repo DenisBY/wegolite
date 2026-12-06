@@ -31,6 +31,7 @@ import {
   behaviourAttackSniper,
 } from "../../../src/sim/npc/behaviours/attack-evade.js";
 import { behaviourAvoidCollision } from "../../../src/sim/npc/behaviours/avoid-collision.js";
+import { behaviourCloseWithTarget } from "../../../src/sim/npc/behaviours/close-with-target.js";
 import { behaviourEvasiveAction } from "../../../src/sim/npc/behaviours/evasive.js";
 import { behaviourFaceDestination } from "../../../src/sim/npc/behaviours/face-destination.js";
 import { behaviourFleeTarget } from "../../../src/sim/npc/behaviours/flee.js";
@@ -46,6 +47,7 @@ import {
 } from "../../../src/sim/npc/behaviours/idle.js";
 import { behaviourInterceptTarget } from "../../../src/sim/npc/behaviours/intercept.js";
 import { behaviourLandOnPlanet } from "../../../src/sim/npc/behaviours/land.js";
+import { behaviourRunningDefense } from "../../../src/sim/npc/behaviours/running-defense.js";
 import { behaviourTumble } from "../../../src/sim/npc/behaviours/tumble.js";
 import { BEHAVIOUR_ROUTES } from "../../../src/sim/npc/dispatch.js";
 import type { BehaviourStep } from "../../../src/sim/npc/dispatch.js";
@@ -206,6 +208,9 @@ const IN_SCOPE: readonly BehaviourId[] = [
   "ATTACK_SNIPER",
   "ATTACK_BREAK_OFF_TARGET",
   "ATTACK_SLOW_DOGFIGHT",
+  // the aft attack branches (plan 23.1-16, CBT-19)
+  "RUNNING_DEFENSE",
+  "CLOSE_WITH_TARGET",
   "FORMATION_FORM_UP",
   "AVOID_COLLISION",
   // the native landing (plan 23-19, D-03)
@@ -235,6 +240,8 @@ const EXPECTED: readonly (readonly [BehaviourId, BehaviourStep])[] = [
   ["ATTACK_SNIPER", behaviourAttackSniper],
   ["ATTACK_BREAK_OFF_TARGET", behaviourAttackBreakOffTarget],
   ["ATTACK_SLOW_DOGFIGHT", behaviourAttackSlowDogfight],
+  ["RUNNING_DEFENSE", behaviourRunningDefense],
+  ["CLOSE_WITH_TARGET", behaviourCloseWithTarget],
   ["FORMATION_FORM_UP", behaviourFormationFormUp],
   ["AVOID_COLLISION", behaviourAvoidCollision],
   ["LAND_ON_PLANET", behaviourLandOnPlanet], // 2592-2594

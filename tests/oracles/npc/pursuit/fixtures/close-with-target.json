@@ -1,0 +1,447 @@
+[
+  {
+    "id": "close-with-target-out-of-range-keeps-closing-and-discards-six-frustration",
+    "title": "CLOSE_WITH_TARGET 3000 m from the target with frustration 2 runs one twelve update, discards its frustration, adds dt and stays CLOSE_WITH_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4369-4395",
+      "src/Core/Entities/ShipEntity.m:4461-4580"
+    ],
+    "derivation": "behaviour_close_with_target: (4369-4395). range 3000 (4371); no proximity alert (4372); the target is trackable (4381). behaviour = TWELVE (4385), frustration saved (2), behaviour_fly_to_target_six: runs (4387): its distance to the destination (5000) grows from success_factor 0, so it adds dt to frustration, and it reaches fireMainWeapon: (4575). 4388 restores 2 and 4389 adds dt: fround(2 + 1/120). 4390: 3000 is not <= 0.035 x 12500 = 437.5 (the forward pulse) and frustration is not above 5, so CLOSE_WITH_TARGET (4393). A mutant that keeps six's frustration ends at 2 + 2/120. Accuracy 2; no draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "CLOSE_WITH_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, -5000],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 3080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "CLOSE_WITH_TARGET",
+        "tolerance": 0,
+        "note": "4390 false, 4393"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 2.008333444595337,
+        "tolerance": 1e-9,
+        "note": "4388-4389: saved 2 plus dt, float32"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "close-with-target-in-range-returns-to-attack-target",
+    "title": "CLOSE_WITH_TARGET 400 m from the target (inside 0.035 x the forward pulse range) hands back to ATTACK_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4369-4395",
+      "src/Core/Entities/ShipEntity.m:4461-4580"
+    ],
+    "derivation": "range 400 (4371), trackable, six runs (4387). 4390: 400 <= 0.035 x 12500 = 437.5 (the forward pulse; six's attempt at 4575 loaded the forward data, 10013-10014), so ATTACK_TARGET (4391). Frustration fround(0 + 1/120) (4388-4389). No draw. Horizon 1: the proximity alert this pose raises after the update is never read.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 0,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "CLOSE_WITH_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, -5000],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 480],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_TARGET",
+        "tolerance": 0,
+        "note": "4390-4391: 400 <= 437.5"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0.008333333767950535,
+        "tolerance": 1e-9,
+        "note": "4388-4389"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "close-with-target-frustration-over-5-returns-to-attack-target",
+    "title": "CLOSE_WITH_TARGET out of range with frustration 5 crosses 5 on this update and hands back to ATTACK_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4369-4395",
+      "src/Core/Entities/ShipEntity.m:4461-4580"
+    ],
+    "derivation": "range 3000, six runs (4387), frustration restored to 5 (4388) and dt added (4389): fround(5 + 1/120) > 5.0, so ATTACK_TARGET (4390-4391) although 3000 > 437.5. No draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 5,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "CLOSE_WITH_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, -5000],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 3080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_TARGET",
+        "tolerance": 0,
+        "note": "4390: frustration > 5"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 5.008333206176758,
+        "tolerance": 1e-9,
+        "note": "4388-4389"
+      }
+    ],
+    "events": []
+  },
+  {
+    "id": "close-with-target-lost-target-goes-idle",
+    "title": "CLOSE_WITH_TARGET with the target beyond 1.25 x scanner range goes idle and posts shipTargetLost",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4369-4395",
+      "src/Core/Entities/ShipEntity.m:8696-8716",
+      "src/Core/Entities/ShipEntity.m:8774-8804"
+    ],
+    "derivation": "canStillTrackPrimaryTarget (8696-8716): 33080 m is beyond 1.25 x 25600 = 32000, so noteLostTargetAndGoIdle (4382, 8799-8804): IDLE, frustration 0, shipTargetLost, the target dropped. Six never runs. No draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_PULSE_LASER",
+      "scannerRange": 25600
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 2,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "CLOSE_WITH_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, -5000],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 33080],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "IDLE",
+        "tolerance": 0,
+        "note": "4382"
+      },
+      {
+        "tick": 1,
+        "field": "frustration",
+        "expected": 0,
+        "tolerance": 1e-9,
+        "note": "8801"
+      },
+      {
+        "tick": 1,
+        "field": "targetId",
+        "expected": 0,
+        "tolerance": 0,
+        "note": "noteLostTarget"
+      }
+    ],
+    "events": [
+      {
+        "tick": 1,
+        "name": "shipTargetLost"
+      }
+    ]
+  },
+  {
+    "id": "close-with-target-aft-loaded-reads-the-forward-range",
+    "title": "CLOSE_WITH_TARGET with the aft pulse laser loaded and a forward military laser, 800 m from a ship target, compares 4390 with the forward range and hands back to ATTACK_TARGET",
+    "oolite": [
+      "src/Core/Entities/ShipEntity.m:4369-4395",
+      "src/Core/Entities/ShipEntity.m:4461-4580",
+      "src/Core/Entities/ShipEntity.m:10007-10016",
+      "Resources/Config/equipment.plist:126-191"
+    ],
+    "derivation": "R6-M1. The aft facing is loaded (aft pulse 12500), the forward weapon is a military laser (30000). range 800 is read at 4371; no proximity alert, trackable. Six runs at 4387 and reads the loaded (aft) weaponRange at 4486-4491 before its own attempt; that attempt at 4575, fireMainWeapon:, sets the forward facing and reloads the ivar from forward_weapon_type before any refusal (10013-10014). So 4390 compares 800 with 0.035 x 30000 = 1050: 800 <= 1050, ATTACK_TARGET (4391). A mutant whose 4390 reads the loaded range compares with 0.035 x 12500 = 437.5: 800 > 437.5 and frustration fround(1/120) is not above 5, so it stays CLOSE_WITH_TARGET (4393). No draw.",
+    "dt": 0.008333333333333333,
+    "horizon": 1,
+    "stats": {
+      "maxFlightSpeed": 320,
+      "maxFlightRoll": 2.1,
+      "maxFlightPitch": 1.4,
+      "thrust": 32,
+      "mass": 20000,
+      "forwardWeapon": "EQ_WEAPON_MILITARY_LASER",
+      "scannerRange": 25600,
+      "aftWeapon": "EQ_WEAPON_PULSE_LASER"
+    },
+    "self": {
+      "id": 101,
+      "scanClass": "CLASS_NEUTRAL",
+      "radius": 40,
+      "position": [0, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "right": [1, 0, 0],
+      "speed": 0,
+      "flightRoll": 0,
+      "flightPitch": 0,
+      "stickRoll": 0,
+      "stickPitch": 0,
+      "accuracy": 2,
+      "frustration": 0,
+      "successFactor": 0,
+      "pitchingOver": 0,
+      "jink": [30, 40, 50],
+      "behaviour": "CLOSE_WITH_TARGET",
+      "targetId": 0,
+      "destination": [0, 0, -5000],
+      "desiredRange": 0,
+      "desiredSpeed": 100,
+      "ownerId": 0,
+      "escortSlot": 0,
+      "loadedFacing": "aft"
+    },
+    "bodies": [
+      {
+        "id": 102,
+        "kind": "ship",
+        "scanClass": "CLASS_NEUTRAL",
+        "radius": 40,
+        "mass": 20000,
+        "position": [0, 0, 880],
+        "forward": [0, 0, 1],
+        "up": [0, 1, 0],
+        "right": [1, 0, 0],
+        "speed": 0,
+        "behaviour": "IDLE",
+        "targetId": 0
+      }
+    ],
+    "motion": "static",
+    "assign": [
+      {
+        "op": "setTarget",
+        "value": 102
+      }
+    ],
+    "draws": [],
+    "checks": [
+      {
+        "tick": 1,
+        "field": "behaviour",
+        "expected": "ATTACK_TARGET",
+        "tolerance": 0,
+        "note": "4390: 800 <= 1050, the forward range six's attempt reloaded"
+      }
+    ],
+    "events": []
+  }
+]

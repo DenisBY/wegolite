@@ -64,12 +64,10 @@ const IDLE_FAMILY: readonly BehaviourId[] = [
  */
 const OUT_OF_SCOPE: readonly BehaviourId[] = [
   "TRACK_TARGET",
-  "RUNNING_DEFENSE",
   "ATTACK_BROADSIDE",
   "ATTACK_BROADSIDE_LEFT",
   "ATTACK_BROADSIDE_RIGHT",
   "CLOSE_TO_BROADSIDE_RANGE",
-  "CLOSE_WITH_TARGET",
   "ATTACK_MINING_TARGET",
   "TRACK_AS_TURRET",
   "FLY_THRU_NAVPOINTS",
@@ -106,10 +104,10 @@ const FLIGHT: readonly BehaviourId[] = [
 ];
 
 /**
- * The attack dispatcher and its in-scope sub-behaviours (plan 14-14). The OUT
- * ids (RUNNING_DEFENSE, ATTACK_BROADSIDE and its sides, CLOSE_TO_BROADSIDE_RANGE,
- * CLOSE_WITH_TARGET, ATTACK_MINING_TARGET) stay in `OUT_OF_SCOPE` and run the
- * idle fallback.
+ * The attack dispatcher and its in-scope sub-behaviours (plan 14-14), with the
+ * aft attack branches of plan 23.1-16. The OUT ids (ATTACK_BROADSIDE and its
+ * sides, CLOSE_TO_BROADSIDE_RANGE, ATTACK_MINING_TARGET) stay in `OUT_OF_SCOPE`
+ * and run the idle fallback.
  */
 const ATTACK: readonly BehaviourId[] = [
   "ATTACK_TARGET",
@@ -120,6 +118,8 @@ const ATTACK: readonly BehaviourId[] = [
   "ATTACK_SNIPER",
   "ATTACK_BREAK_OFF_TARGET",
   "ATTACK_SLOW_DOGFIGHT",
+  "RUNNING_DEFENSE",
+  "CLOSE_WITH_TARGET",
 ];
 
 /** Escort formation and collision avoidance (plan 14-15). */
@@ -1054,7 +1054,7 @@ describe("a forced proximity alert keeps steering total (plan 14-13)", () => {
 });
 
 describe("the attack ids are total with degenerate target poses (plan 14-14)", () => {
-  it("covers the eight ids, each a known behaviour id", () => {
+  it("covers the attack ids, each a known behaviour id", () => {
     for (const id of ATTACK) {
       expect(BEHAVIOUR_IDS).toContain(id);
       expect(SWEPT_BEHAVIOURS).toContain(id);
