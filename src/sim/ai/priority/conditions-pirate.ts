@@ -20,13 +20,16 @@
  */
 
 import type { EntityId } from "../../world/ids.js";
-import { length, sub } from "../../math.js";
-import type { Vec3 } from "../../math.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { SharedCargoDemandView } from "../../world/view.js";
 import type { AiContext } from "../types.js";
 import { conditionGroupSuppliesLow } from "./conditions-supplies.js";
-import { distance, getParameter, setParameter } from "./engine.js";
+import {
+  distance,
+  distanceToPoint,
+  getParameter,
+  setParameter,
+} from "./engine.js";
 import { treeFlag } from "./flags.js";
 import {
   SCANNER_RANGE,
@@ -50,14 +53,12 @@ import {
 } from "./helpers.js";
 import {
   cacheEntry,
-  cachedPosition,
   cargoDemand,
   defenseTargets,
   ltcacheEntry,
   readEntry,
   removeDefenseTarget,
   setCacheEntry,
-  setCachedPosition,
   setCargoDemand,
   setLtcacheEntry,
   writeEntry,
@@ -418,21 +419,6 @@ export function conditionHasSelectedPlanet(ctx: AiContext): boolean {
  */
 export function conditionInNovaSpace(): boolean {
   return false;
-}
-
-/**
- * `this.distance(point)` (`:780-791`) for a vector: from the position cached
- * in `__cache` (cached now when unset), as `engine.distance` for an entity.
- */
-function distanceToPoint(ctx: AiContext, point: Vec3): number {
-  let from = cachedPosition(ctx.ai);
-  if (from === null) {
-    const self = ctx.view.body(ctx.self);
-    if (self === undefined) return 0;
-    setCachedPosition(ctx.ai, self.position);
-    from = self.position;
-  }
-  return length(sub(point, from));
 }
 
 /**

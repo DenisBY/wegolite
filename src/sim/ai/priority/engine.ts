@@ -48,6 +48,7 @@
  */
 
 import { length, sub } from "../../math.js";
+import type { Vec3 } from "../../math.js";
 import type { EntityId } from "../../world/ids.js";
 import { MAX_AI_TICK, wakeTickAfter } from "../time.js";
 import type { AiContext, AiEvent, AiModule, ParamValue } from "../types.js";
@@ -252,6 +253,21 @@ export function distance(ctx: PriorityCtx, other: EntityId): number {
     from = self.position;
   }
   return length(sub(target.position, from));
+}
+
+/**
+ * `distance(point)` (`:780-791`) for a vector, as `distance` for an entity:
+ * from the position cached in `__cache` (cached now when unset).
+ */
+export function distanceToPoint(ctx: PriorityCtx, point: Vec3): number {
+  let from = cachedPosition(ctx.ai);
+  if (from === null) {
+    const self = ctx.view.body(ctx.self);
+    if (self === undefined) return 0;
+    setCachedPosition(ctx.ai, self.position);
+    from = self.position;
+  }
+  return length(sub(point, from));
 }
 
 // ---------------------------------------------------------------------------
