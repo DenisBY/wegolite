@@ -221,6 +221,27 @@ The run started with 81 priority AIs and ended with 79 (two left by the stand-in
 
 At 120 steps per second the mean step takes about 11 % of the simulation's real-time budget. At the 60 Hz frame rate, a 16.7 ms frame runs two steps, which leaves about 15 ms for the rest of the frame at the mean and about 13 ms at the p99. A5 is not at risk at this load. The all-pairs proximity pass is the largest of the four timed parts. Its cost grows with the square of the ship count, so it is the part to watch when Phase 23.1 raises the counts. The thinks are rare (each tree reconsiders every 5 to 60 seconds), so their mean is small and their p99 is a single think's spike. The fight cost and the D-05 entity-cap soak are Phase 23.1's: they need the pirate trees, which fire, and are measured there.
 
+### Phase 23.1 populated soak with fights (D-05, D-09, A5)
+
+The AI-on populated soak of plan 23.1-18, recorded on 2026-12-06 on the remote test machine (13th Gen Intel Core i5-13400F, the `test` container, commit `6d429e2c`). It is a measurement, not a gate: `docker compose run --rm test npx vitest run --config vitest.measure.config.ts tests/measure/soak.measure.ts` (`tests/measure/soak.measure.ts`, whose header fixes the world, the run modes, the raise rule and the budget before the first run). The world is the Node twin of a `?test=1&ai=1` session in galaxy-0 system 166 at lifecycle epoch 2 (the census peak, an anarchy) with the fire stand-in: every priority ship carries the `fire` param, so the pirate trees attack and fire. Each run flies 60 simulated minutes (432 000 steps). `stepSim` is timed through a module wrapper, so the soak's own bookkeeping is outside the reading.
+
+Two reading runs put the player at rest at a far point before the first step, 102.4 km (four scanner ranges) off the plane of the witchpoint, the planet and the sun. No ship ever targeted the player and no shot reached it, so the readings are unbiased. A listener run parks the player, places it 8 km from the lowest-id pirate leader and restores its energy and shields before every step; its peak and cost are recorded but not judged, because the undying listener holds a pirate pack.
+
+| Run       | Steps   | Peak live entities | Mean `stepSim` ms  | p99 `stepSim` ms   | Ships destroyed | Final hash |
+| --------- | ------- | ------------------ | ------------------ | ------------------ | --------------- | ---------- |
+| Reading 1 | 432 000 | 149                | 1.268              | 1.834              | 13              | `1eb91292` |
+| Reading 2 | 432 000 | 149                | 1.296              | 1.861              | 13              | `1eb91292` |
+| Listener  | 433 890 | 150 (not judged)   | 1.366 (not judged) | 2.030 (not judged) | 13              | `5bd5407c` |
+
+- **D-05 entity cap.** The peak, 149 live entities of 256, is below the raise rule's 200 (`RAISE_PEAK_ENTITIES`), so the soak gives 23.1-19 no reason to measure at 512.
+- **A5 per-tick cost.** The p99 `stepSim` of the reading runs, 1.834 and 1.861 ms, is well inside the 8.3 ms budget (`STEP_P99_BUDGET_MS`, two steps within one 16.7 ms frame at 60 Hz). Against the Phase 23 reading above (0.938 ms mean and 1.610 ms p99, 134 entities, no fight), the fights and the larger peak add about a third to the mean.
+- **D-09 comms.** The listener received 1 message in the hour (0.017 per simulated minute): the pirate leader's demand (`oolite-comms-makePirateDemand`) when it first targeted the player, then none while the pack attacked it (8 150 hits). The most in any 4.5 s window was 1, far below the flood threshold of more than 10 (the 10-row message area). No flood.
+- **Departures and kills.** Each reading run had 36 dockings, 3 witchspace jumps (each with its `shipJumpedOut` event) and 4 planet landings. Its 13 kills were 6 credited laser kills with hostility evidence, 2 ship-to-ship rams credited to the other ship (Oolite's `collideWithShip` credit), 1 kill whose rammer died in the same collision, 4 station-mouth deaths of docking traders on stages 8 and 9 (the kept D-28 divergence, FIDELITY E-343) and no unattributed kill.
+
+- **Correctness.** No AI fault, no dropped AI event, no repair, no non-finite value and no departure without a kill or a retire reason in any run. The wake check flagged one ship in every run: a pirate Mamba that began a planet landing at rest with its nose at the planet, backed away and drifts off with its wake cancelled. A three-model consensus found that chain a line-for-line port of Oolite's own (the squared retreat confidence, `ShipEntity.m:9579-9580`), so the runs stand as passed; the quirk waits for an owner fidelity question (todo `2026-12-06-landing-ship-nosed-at-planet-backs-away.md`).
+
+The run took 557, 569 and 604 s of wall time. The 30/60/144 Hz cadence check is not part of the soak; it lives in the short gated fight twin (`tests/sim/ai/scenarios/fight-twin.scenario.test.ts`).
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
