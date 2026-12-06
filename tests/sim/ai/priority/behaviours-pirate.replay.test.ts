@@ -52,6 +52,7 @@ import type { Vec3 } from "../../../../src/sim/math.js";
 import type { ShipControl } from "../../../../src/sim/world/control.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
+import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
 import {
   evalsOf,
@@ -276,12 +277,7 @@ describe("behaviourFollowGroupLeader (:3341-3360)", () => {
     };
 
     // Act
-    const run = replay(
-      fixture,
-      at,
-      pirate.behaviourFollowGroupLeader,
-      options,
-    );
+    const run = replay(fixture, at, pirate.behaviourFollowGroupLeader, options);
 
     // Assert: 200000 + 0, 0 + 0, 1000 + 100 x 10; speed min(300, 150).
     expect(replayedSets(run.entered, 2)).toEqual([
@@ -298,12 +294,7 @@ describe("behaviourFollowGroupLeader (:3341-3360)", () => {
     };
 
     // Act
-    const run = replay(
-      fixture,
-      at,
-      pirate.behaviourFollowGroupLeader,
-      options,
-    );
+    const run = replay(fixture, at, pirate.behaviourFollowGroupLeader, options);
 
     // Assert
     expect(run.draws).toEqual([]);
@@ -459,7 +450,7 @@ describe("the pirate templates (:6263-6437)", () => {
 function shapeOf(list: PriorityList): unknown[] {
   return list.map((entry) => {
     const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(entry)) {
+    for (const [key, value] of Object.entries(entry) as [string, unknown][]) {
       if (typeof value === "function") out[key] = value.name;
       else if (Array.isArray(value)) out[key] = shapeOf(value as PriorityList);
       else out[key] = value;
@@ -559,7 +550,8 @@ function replay(
     nestedFromEval: true,
     wrapControl: (ctl) => wrapControl(options.wrapControl?.(ctl) ?? ctl),
     wrapView: (view) => {
-      const wrapped = options.wrapView?.(view) ?? view;
+      const led = withRecordedLeaders(view, leadersBefore(fixture, at.index));
+      const wrapped = options.wrapView?.(led) ?? led;
       return {
         ...wrapped,
         equipment: (id, key) => {
@@ -596,6 +588,40 @@ function replay(
     defenseBefore,
     courseReads,
     equipmentReads,
+  };
+}
+
+/**
+ * The group leaders the trace appointed before `index` (`group.leader = ...`,
+ * the oracle's `set` entries on `group:N`), last one wins: the facts hold
+ * only the leader at the start.
+ */
+function leadersBefore(
+  fixture: AiFixture,
+  index: number,
+): ReadonlyMap<EntityId, EntityId> {
+  const leaders = new Map<EntityId, EntityId>();
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (entry.type !== "set" || entry.member !== "leader") continue;
+    const match = /^group:(\d+)$/.exec(entry.on ?? "");
+    if (match?.[1] === undefined) continue;
+    leaders.set(Number(match[1]), refId(entry.value));
+  }
+  return leaders;
+}
+
+/** `view` with the recorded leaders (weak, as the facts view: a dead one reads none). */
+function withRecordedLeaders(
+  view: WorldView,
+  leaders: ReadonlyMap<EntityId, EntityId>,
+): WorldView {
+  return {
+    ...view,
+    groupLeader: (group) => {
+      const leader = leaders.get(group);
+      if (leader === undefined) return view.groupLeader(group);
+      return view.ship(leader) === undefined ? NO_ENTITY : leader;
+    },
   };
 }
 
