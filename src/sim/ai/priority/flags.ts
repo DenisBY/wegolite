@@ -55,6 +55,12 @@ export interface TreeConstants {
   readonly flags: readonly TreeFlag[];
   /** `oolite_friendlyRoles` (role categories), null when the script sets none. */
   readonly friendlyRoles: readonly string[] | null;
+  /**
+   * `oolite_personalityMatchesLeader`, the chance a group member takes its
+   * leader's comms personality (`oolite-priorityai.js:491`, read only by
+   * `setCommunicationsRole` in the start); null when the script sets none.
+   */
+  readonly personalityMatchesLeader: number | null;
 }
 
 /** The trader script's flags (`oolite-traderAI.js:33-35`). */
@@ -69,22 +75,35 @@ const TRADER_FRIENDLY_ROLES: readonly string[] = Object.freeze([
   "oolite-trader",
 ]);
 
+/** The pirate, fighter and freighter scripts' flag (`oolite-pirateAI.js:35`, `oolite-pirateFighterAI.js:36`, `oolite-pirateFreighterAI.js:34`). */
+const PIRATE_FLAGS: readonly TreeFlag[] = Object.freeze(["watchForCargo"]);
+
+/** The four pirate scripts' friendly roles (`oolite-pirateAI.js:40`, `oolite-pirateFighterAI.js:41`, `oolite-pirateFreighterAI.js:46`, `oolite-pirateInterceptorAI.js:63`). */
+const PIRATE_FRIENDLY_ROLES: readonly string[] = Object.freeze([
+  "oolite-pirate",
+]);
+
 /**
  * The constants by tree id. The trader script runs one AI for three ids
  * (`oolite-traderAI.js:39-59`): `trader-smuggler` adds `fleesPreemptively`
  * (`:50`), `trader-courier` adds `noDockingUntilDestination` (`:54`); the
  * escort script sets `scanIgnoresUnpowered` only (`oolite-escortAI.js:35`).
- * The tree ids are the ones plans 23-23 and 23-33 give the trees.
+ * The pirate and pirate fighter scripts set `watchForCargo`, the pirate
+ * friendly roles and the personality match a leader needs
+ * (`oolite-pirateAI.js:35-40`, `oolite-pirateFighterAI.js:36-41`). The tree
+ * ids are the ones plans 23-23, 23-33 and 23.1-15 give the trees.
  */
 export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
   Object.freeze({
     trader: Object.freeze({
       flags: TRADER_FLAGS,
       friendlyRoles: TRADER_FRIENDLY_ROLES,
+      personalityMatchesLeader: null,
     }),
     "trader-smuggler": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([...TRADER_FLAGS, "fleesPreemptively"]),
       friendlyRoles: TRADER_FRIENDLY_ROLES,
+      personalityMatchesLeader: null,
     }),
     "trader-courier": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([
@@ -92,10 +111,22 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
         "noDockingUntilDestination",
       ]),
       friendlyRoles: TRADER_FRIENDLY_ROLES,
+      personalityMatchesLeader: null,
     }),
     escort: Object.freeze({
       flags: Object.freeze<TreeFlag[]>(["scanIgnoresUnpowered"]),
       friendlyRoles: null,
+      personalityMatchesLeader: null,
+    }),
+    pirate: Object.freeze({
+      flags: PIRATE_FLAGS,
+      friendlyRoles: PIRATE_FRIENDLY_ROLES,
+      personalityMatchesLeader: 0.9,
+    }),
+    "pirate-fighter": Object.freeze({
+      flags: PIRATE_FLAGS,
+      friendlyRoles: PIRATE_FRIENDLY_ROLES,
+      personalityMatchesLeader: 0.95,
     }),
   });
 

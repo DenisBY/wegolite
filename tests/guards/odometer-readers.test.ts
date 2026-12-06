@@ -441,16 +441,20 @@ describe("(b) the priority tree slot is written only at AI creation and by setPr
 
 describe("(c) each tree start passes its own tree id to setPriorities", () => {
   it("should hold on the real tree starts", () => {
-    // Arrange: vacuity floor, the scan sees every start and both calls.
+    // Arrange: vacuity floor, the scan sees every start and one call per
+    // start (a factory or a constant).
     const trees = FILES.find((file) => file.path === TREES_PATH);
     if (trees === undefined) throw new Error(`no ${TREES_PATH}`);
     const cleaned = withoutComments(trees.source);
-    expect(
-      treeStartEntries(cleaned)
-        .map((e) => e.key)
-        .sort(),
-    ).toEqual(Object.keys(PRIORITY_TABLES.treeStarts).sort());
-    expect([...cleaned.matchAll(/\bsetPriorities\s*\(/g)]).toHaveLength(2);
+    const entries = treeStartEntries(cleaned);
+    expect(entries.map((e) => e.key).sort()).toEqual(
+      Object.keys(PRIORITY_TABLES.treeStarts).sort(),
+    );
+    const starts = new Set(entries.map((e) => e.start));
+    expect(starts.size).toBeGreaterThanOrEqual(3);
+    expect([...cleaned.matchAll(/\bsetPriorities\s*\(/g)]).toHaveLength(
+      starts.size,
+    );
 
     // Act / Assert
     expect(setPrioritiesViolations(FILES)).toEqual([]);

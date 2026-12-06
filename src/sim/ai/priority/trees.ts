@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader and escort trees and their starts (AI-02, AI-03; Phase 23 plans
- * 23-23 and 23-33): Oolite's `oolite-traderAI.js` and `oolite-escortAI.js`
- * (pin 7437f22) as frozen data.
+ * The trader, escort and pirate trees and their starts (AI-02, AI-03, AI-04;
+ * Phase 23 plans 23-23 and 23-33, Phase 23.1 plan 23.1-15): Oolite's
+ * `oolite-traderAI.js`, `oolite-escortAI.js`, `oolite-pirateAI.js` and
+ * `oolite-pirateFighterAI.js` (pin 7437f22) as frozen data.
  *
  * ## One script, three trees
  *
@@ -80,6 +81,11 @@ import {
   behaviourRejoinMothership,
   behaviourRepelCurrentTarget,
 } from "./behaviours.js";
+import {
+  behaviourCollectSalvage,
+  behaviourFollowGroupLeader,
+  behaviourJoinTargetGroup,
+} from "./behaviours-pirate.js";
 import { communicationPersonalities, setCommunicationsRole } from "./comms.js";
 import {
   conditionInCombat,
@@ -93,6 +99,19 @@ import {
   conditionScannerContainsTraderEnemy,
   conditionScannerContainsTraderSmugglerEnemy,
 } from "./conditions-combat.js";
+import {
+  conditionCargoDemandsMet,
+  conditionCombatOddsExcellent,
+  conditionGroupHasEnoughLoot,
+  conditionGroupIsSeparated,
+  conditionHasMothership,
+  conditionInCombatWithHostiles,
+  conditionIsGroupLeader,
+  conditionScannerContainsHunters,
+  conditionScannerContainsPirateLeader,
+  conditionScannerContainsSalvageForGroup,
+  conditionScannerContainsSalvageForMe,
+} from "./conditions-pirate.js";
 import {
   conditionCanWitchspaceOut,
   conditionCargoIsProfitableHere,
@@ -114,6 +133,11 @@ import {
   configurationSetDestinationToWitchpoint,
   configurationSetNearbyFriendlyStationForDocking,
 } from "./configurations.js";
+import {
+  configurationAcquireHostileCombatTarget,
+  configurationAppointGroupLeader,
+  configurationSetDestinationToGroupLeader,
+} from "./configurations-pirate.js";
 import { setPriorities } from "./engine.js";
 import type {
   PriorityCondition,
@@ -122,6 +146,7 @@ import type {
 } from "./engine.js";
 import { playerRoleAssessment } from "./helpers.js";
 import { setPlayerRoleKnown } from "./state.js";
+import { TREE_CONSTANTS } from "./flags.js";
 import { TEMPLATES } from "./templates.js";
 
 /** The trader script's tree ids (`TREE_CONSTANTS` keys). */
@@ -133,8 +158,23 @@ export const TRADER_TREE_IDS = Object.freeze([
 
 export type TraderTreeId = (typeof TRADER_TREE_IDS)[number];
 
-/** Every tree id this module holds: the trader script's three and the escort script's (plan 23-33). */
-export const TREE_IDS = Object.freeze([...TRADER_TREE_IDS, "escort"] as const);
+/** The pirate scripts' tree ids (plan 23.1-15): one per script and start branch. */
+export const PIRATE_TREE_IDS = Object.freeze([
+  "pirate",
+  "pirate-fighter",
+] as const);
+
+export type PirateTreeId = (typeof PIRATE_TREE_IDS)[number];
+
+/**
+ * Every tree id this module holds: the trader script's three, the escort
+ * script's (plan 23-33) and the pirate scripts' (plan 23.1-15).
+ */
+export const TREE_IDS = Object.freeze([
+  ...TRADER_TREE_IDS,
+  "escort",
+  ...PIRATE_TREE_IDS,
+] as const);
 
 export type TreeId = (typeof TREE_IDS)[number];
 
@@ -321,12 +361,216 @@ const ESCORT_LIST: PriorityList = Object.freeze([
   }),
 ]);
 
-/** The trees by tree id, frozen: the trader script's three and the escort's. */
+/**
+ * The pirate's priority list (`oolite-pirateAI.js:42-140`): the losing and
+ * cargo-demand combat entries, the salvage node (`:70-89`; its behaviour is
+ * plan 23.1-14's cut stub, FIDELITY E-342), hostile stations and hunters,
+ * regrouping, then going home with enough loot or leading the hunt for
+ * more, the group leader through the templates and the others following it,
+ * then `templateWitchspaceJumpAnywhere()` concatenated (`:140`).
+ */
+const PIRATE_LIST: PriorityList = Object.freeze([
+  /* Combat */
+  Object.freeze({
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    label: "Cargo demands met?",
+    condition: conditionCargoDemandsMet,
+    /* Let them go if they've dropped enough cargo and stop firing back */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombatWithHostiles,
+        configuration: configurationAcquireHostileCombatTarget,
+        behaviour: behaviourRepelCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+    falsebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombat,
+        configuration: configurationAcquireCombatTarget,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsSalvageForGroup,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionScannerContainsSalvageForMe,
+        configuration: configurationAcquireScannedTarget,
+        behaviour: behaviourCollectSalvage,
+        reconsider: 20,
+      }),
+      // if can't scoop, hang around waiting for the others,
+      // unless the entire group has enough cargo
+      Object.freeze({
+        notcondition: conditionGroupHasEnoughLoot,
+        configuration: configurationSetDestinationToGroupLeader,
+        behaviour: behaviourApproachDestination,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  /* Stay out of the way of hunters */
+  Object.freeze({
+    condition: conditionHostileStationNearby,
+    configuration: configurationSetDestinationToNearestStation,
+    behaviour: behaviourLeaveVicinityOfDestination,
+    reconsider: 20,
+  }),
+  Object.freeze({
+    condition: conditionScannerContainsHunters,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourLeaveVicinityOfTarget,
+    reconsider: 20,
+  }),
+  /* Regroup if necessary */
+  Object.freeze({
+    preconfiguration: configurationAppointGroupLeader,
+    condition: conditionGroupIsSeparated,
+    configuration: configurationSetDestinationToGroupLeader,
+    behaviour: behaviourApproachDestination,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    label: "Enough loot?",
+    condition: conditionGroupHasEnoughLoot,
+    /* Find a station to dock at */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionIsGroupLeader,
+        truebranch: TEMPLATES.templateReturnToBaseOrPlanet,
+      }),
+      /* Once the group leader has docked or landed, another one gets
+       * appointed, and they can decide what to do next */
+      Object.freeze({
+        behaviour: behaviourFollowGroupLeader,
+        reconsider: 15,
+      }),
+    ]),
+    /* Look for more loot */
+    falsebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionIsGroupLeader,
+        truebranch: TEMPLATES.templateLeadPirateMission,
+      }),
+      Object.freeze({
+        behaviour: behaviourFollowGroupLeader,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  ...TEMPLATES.templateWitchspaceJumpAnywhere,
+]);
+
+/**
+ * The pirate fighter's priority list (`oolite-pirateFighterAI.js:43-127`):
+ * the losing and cargo-demand combat entries, a requested jump, the salvage
+ * node (`:76-95`; its behaviour is plan 23.1-14's cut stub, FIDELITY E-342),
+ * the hunters, following its leader, finding a new leader or going home,
+ * then `templateWitchspaceJumpAnywhere()` concatenated (`:127`).
+ */
+const PIRATE_FIGHTER_LIST: PriorityList = Object.freeze([
+  /* Combat */
+  Object.freeze({
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    label: "Cargo demands met?",
+    condition: conditionCargoDemandsMet,
+    /* Let them go if they've dropped enough cargo and stop firing back */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombatWithHostiles,
+        configuration: configurationAcquireHostileCombatTarget,
+        behaviour: behaviourRepelCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+    falsebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionInCombat,
+        configuration: configurationAcquireCombatTarget,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 5,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    condition: conditionWitchspaceEntryRequested,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsSalvageForGroup,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionScannerContainsSalvageForMe,
+        configuration: configurationAcquireScannedTarget,
+        behaviour: behaviourCollectSalvage,
+        reconsider: 20,
+      }),
+      // if can't scoop, hang around waiting for the others,
+      // unless the entire group has enough cargo
+      Object.freeze({
+        notcondition: conditionGroupHasEnoughLoot,
+        configuration: configurationSetDestinationToGroupLeader,
+        behaviour: behaviourApproachDestination,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  /* Stay out of the way of hunters */
+  Object.freeze({
+    condition: conditionScannerContainsHunters,
+    configuration: configurationAcquireScannedTarget,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionCombatOddsExcellent,
+        behaviour: behaviourDestroyCurrentTarget,
+        reconsider: 10,
+      }),
+      Object.freeze({
+        behaviour: behaviourLeaveVicinityOfTarget,
+        reconsider: 20,
+      }),
+    ]),
+  }),
+  /* Follow leader */
+  Object.freeze({
+    condition: conditionHasMothership,
+    configuration: configurationSetDestinationToGroupLeader,
+    behaviour: behaviourApproachDestination,
+    reconsider: 15,
+  }),
+  /* Find a new leader, or return to base */
+  Object.freeze({
+    condition: conditionScannerContainsPirateLeader,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourJoinTargetGroup,
+    reconsider: 10,
+    falsebranch: TEMPLATES.templateReturnToBaseOrPlanet,
+  }),
+  ...TEMPLATES.templateWitchspaceJumpAnywhere,
+]);
+
+/** The trees by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
 export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   trader: PLAIN_TRADER_LIST,
   "trader-courier": PLAIN_TRADER_LIST,
   "trader-smuggler": traderList(conditionScannerContainsTraderSmugglerEnemy),
   escort: ESCORT_LIST,
+  pirate: PIRATE_LIST,
+  "pirate-fighter": PIRATE_FIGHTER_LIST,
 });
 
 /**
@@ -367,11 +611,38 @@ const escortStart: PriorityTreeStart = (ctx) => {
   setPriorities(ctx, "escort");
 };
 
-/** The starts by tree id, frozen: the trader script's three and the escort's. */
+/** `oolite_personalityMatchesLeader` of the tree `tree` (a `TREE_CONSTANTS` entry). */
+function personalityMatchesLeaderOf(tree: PirateTreeId): number | null {
+  return TREE_CONSTANTS[tree]?.personalityMatchesLeader ?? null;
+}
+
+/**
+ * The `aiStarted` after the constructor of the pirate script
+ * (`oolite-pirateAI.js:31-42`) and the pirate fighter script
+ * (`oolite-pirateFighterAI.js:32-43`) for the tree `tree`: the
+ * constructor's assessment with its undefined return
+ * (`oolite-priorityai.js:63`), the flag (`:35`, `:36`, a tree constant),
+ * `oolite_personalityMatchesLeader` (0.9 at `oolite-pirateAI.js:37`, 0.95 at
+ * `oolite-pirateFighterAI.js:38`, a tree constant) read by
+ * `setCommunicationsRole("pirate")` (`:38`, `:39`), the friendly roles
+ * (`:40`, `:41`, a tree constant) and the list (`:42`, `:43`).
+ */
+function pirateStart(tree: "pirate" | "pirate-fighter"): PriorityTreeStart {
+  return (ctx) => {
+    playerRoleAssessment(ctx);
+    setPlayerRoleKnown(ctx.ai, false);
+    setCommunicationsRole(ctx, "pirate", personalityMatchesLeaderOf(tree));
+    setPriorities(ctx, tree);
+  };
+}
+
+/** The starts by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
     trader: traderStart("trader"),
     "trader-courier": traderStart("trader-courier"),
     "trader-smuggler": traderStart("trader-smuggler"),
     escort: escortStart,
+    pirate: pirateStart("pirate"),
+    "pirate-fighter": pirateStart("pirate-fighter"),
   });

@@ -73,7 +73,7 @@ import {
   MAX_UINT32,
 } from "../../../../src/sim/world/limits.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
-import type { AiFixture } from "../../../oracles/ai/schema.js";
+import type { AiFixture, ShipFacts } from "../../../oracles/ai/schema.js";
 import {
   fakeView,
   loadAiFixture,
@@ -485,6 +485,59 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
   });
 });
 
+/**
+ * The fighter fixtures plan 23.1-15's tracer replays whole (temporary: Task 2
+ * replays the whole pirate family and removes this list).
+ */
+const FIGHTER_FIXTURES = [
+  "pirate/fighter-follow-leader",
+  "pirate/fighter-leader-dies",
+  "pirate/fighter-join-target-group",
+] as const;
+
+/** The tracer's trees: a pirate fighter's, its pirate leaders' and a trader's; every other ship unreplayed. */
+function fighterTreeOf(ship: ShipFacts): string | undefined {
+  if (ship.role === "pirateFighter") return "pirate-fighter";
+  if (ship.role === "pirate") return "pirate";
+  if (ship.role === "trader") return traderTreeFor(ship.primaryRole);
+  return undefined;
+}
+
+describe("the pirate fighter flies its fixtures whole (plan 23.1-15 Task 1, tracer)", () => {
+  it.each(FIGHTER_FIXTURES)(
+    "should replay %s think by think with the fighter on its tree",
+    (id) => {
+      // Arrange
+      const fixture = loadAiFixture(id);
+      const fighters = fixture.facts.ships
+        .filter((s) => s.role === "pirateFighter")
+        .map((s) => s.id);
+
+      // Act
+      const result = replayTimeline(fixture, {
+        treeOf: fighterTreeOf,
+        frame: "wegolite",
+      });
+
+      // Assert
+      expect(divergenceLine(result)).toBe("none");
+      expect(result.residuals).toEqual([]);
+      expect(fighters.length).toBeGreaterThan(0);
+      expect(
+        result.compared.filter((t) => fighters.includes(t.ship)).length,
+      ).toBe(
+        oracleThinks(fixture).filter((t) => fighters.includes(t.ship)).length,
+      );
+      for (const id of fighters) {
+        const ai = result.components.get(id);
+        expect(ai === undefined ? null : readSlot(ai.params, "tree")).toBe(
+          "pirate-fighter",
+        );
+      }
+    },
+  );
+});
+
 describe("traderTreeFor (Task 3)", () => {
   it("should give each role the trader script serves the tree its branch picks (oolite-traderAI.js:43-59)", () => {
     // Arrange: the roles the generated auto-AI map gives oolite-traderAI.js.
@@ -713,6 +766,10 @@ interface Case {
   readonly draws: readonly number[];
   readonly tick: number;
   readonly threat: number;
+  /** The pirate reach's reads (plan 23.1-15): the damage, the odometer and a location. */
+  readonly damage: number;
+  readonly travelled: number;
+  readonly location: readonly [number, number, number];
 }
 
 const idArb = fc.constantFrom<EntityId>(0, 1, 2, 100, 999);
@@ -755,6 +812,13 @@ const caseArb: fc.Arbitrary<Case> = fc.record({
   ),
   tick: fc.integer({ min: 0, max: 1_000_000 }),
   threat: fc.double({ noNaN: true }),
+  damage: fc.nat({ max: 4 }),
+  travelled: fc.double({ min: 0, max: 1e6, noNaN: true }),
+  location: fc.tuple(
+    fc.double({ min: -1e6, max: 1e6, noNaN: true }),
+    fc.double({ min: -1e6, max: 1e6, noNaN: true }),
+    fc.double({ min: -1e6, max: 1e6, noNaN: true }),
+  ),
 });
 
 const LOSING = loadAiFixture("trader/losing-flees");
@@ -779,6 +843,12 @@ function viewOf(c: Case): WorldView {
     systems: () => ({ home: c.home, destination: -1 }),
     courseHazard: () => c.hazard,
     threatAssessment: () => c.threat,
+    damageAssessment: () => c.damage,
+    distanceTravelled: () => c.travelled,
+    locationFromCode: () => {
+      const [x, y, z] = c.location;
+      return { x, y, z };
+    },
   };
 }
 
