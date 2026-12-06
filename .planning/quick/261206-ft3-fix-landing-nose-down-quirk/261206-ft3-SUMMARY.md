@@ -2,18 +2,18 @@
 phase: quick-261206-ft3
 plan: 01
 subsystem: sim/npc
-status: incomplete
-incomplete_reason: "Task 3 stop condition: the remote populated soak exited 1 because its wake check lists ships. The fix works (pirate Mamba 203 now lands, retired as landed at about tick 220 091), but every pirate-tree lander is flagged for the finite span of its landing, because the pirate behaviourLandOnPlanet cancels the AI wake as Oolite does. Task 3's records and the todo close were not done."
-tags: [npc, landing, fidelity, divergence]
+status: complete
+tags: [npc, landing, fidelity, divergence, soak]
 requires: []
 provides:
   - "behaviourLandOnPlanet backs in only while the nose points away from the planet's centre (FIDELITY E-273)"
   - "land.test.ts: nose-at-the-planet lander case with the real NPC flight table; noseDown() helper"
+  - "soak landing-wake rule: cancelled-wake landers exempt per step, judged at run end (uncapped reading)"
 affects:
-  - tests/measure/soak.measure.ts (its wake check; not changed here)
+  - tests/measure/soak.measure.ts
 tech-stack:
   added: []
-  patterns: []
+  patterns: ["sanctioned header-only commit before a measurement rule change"]
 key-files:
   created: []
   modified:
@@ -22,122 +22,141 @@ key-files:
     - CHANGELOG.md
     - FIDELITY.md
     - .planning/PROJECT.md
+    - tests/measure/soak.measure.ts
+    - docs/PERFORMANCE.md
+    - .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-18-SUMMARY.md
+    - .planning/todos/completed/2026-12-06-landing-ship-nosed-at-planet-backs-away.md
 decisions:
   - "Sign check before the backward push: dot(forward, planet - position) < 0 (owner decision 2026-12-06, FIDELITY E-273)"
+  - "Soak wake check: a ship in LAND_ON_PLANET with a cancelled wake is exempt per step and must retire as landed or be killed by the run's end (test-decision consensus 3:0, option A; no time bound, deepseek dissenting)"
 metrics:
-  duration: "about 95 min (including about 45 min of remote runs and a 10 min local scratch replay)"
+  duration: "about 3 h 15 min (most of it remote runs: suite 9 min, acceptance 2 min, two soaks of about 32 min each; local scratch replays about 25 min)"
   completed: 2026-12-06
 estimate:
   tokens: 80000
   tasks: 3
 actuals:
-  tokens: 17000
-  tasks: 2
-  commits: 3
+  tokens: 25000
+  tasks: 3
+  commits: 8
 plan_head_before: 666f0f56db0aca5ef237633c56bcb937a78dd6f6
-plan_head_after: f566e0f0
+plan_head_after: e09e82af
 ---
 
-# Quick 261206-ft3 Plan 01: Fix the landing nose-down quirk (incomplete)
+# Quick 261206-ft3 Plan 01: Fix the landing nose-down quirk Summary
 
-A landing NPC now backs into the planet only when Oolite's squared retreat confidence passes, the ship
-has stopped, and its nose points away from the planet's centre. A ship that stops with its nose at the
-planet keeps turning and then lands. The fix is red-then-green in a unit test and recorded as FIDELITY
-E-273. The remote suite and the 20-seed acceptance run pass. The populated soak still fails its wake
-check, so Task 3 stopped before its records and before closing the todo (see "Stop condition").
+A landing NPC now backs into the planet only when three things hold: Oolite's squared retreat
+confidence passes, the ship has stopped, and its nose points away from the planet's centre. A ship
+that stops with its nose at the planet keeps turning and then lands. The change is red-then-green in a
+unit test and is recorded as FIDELITY E-273. The populated soak's wake check has a consensus-approved
+exemption for ships whose landing cancelled their wake. The remote suite, the 20-seed acceptance run
+and the soak all pass.
 
-## Tasks
+## Commits
 
-| Task | Status | Commit |
-| ---- | ------ | ------ |
-| 1 RED: nose-at-the-planet lander case | done | `37bda4e3` |
-| 1 GREEN: sign check + CHANGELOG | done | `1a2e17ee` |
-| 2 FIDELITY E-273 + PROJECT.md amendment | done | `f566e0f0` |
-| 3 remote runs, records, todo close | stopped at the soak (stop condition) | none |
+| Commit | What |
+| ------ | ---- |
+| `37bda4e3` | test: nose-at-the-planet lander case (red) |
+| `1a2e17ee` | fix: nose-away sign check in `behaviourLandOnPlanet`, CHANGELOG Fixed |
+| `f566e0f0` | docs: FIDELITY E-273 divergence, PROJECT.md landing row amended |
+| `7103fc2b` | docs: first (incomplete) SUMMARY, superseded by this file |
+| `2b8f5956` | test: soak header only, the landing-wake rule as the second sanctioned edit |
+| `e66e87e7` | test: soak landing-wake exemption, uncapped reading and end-of-run rule |
+| `b8143e51` | docs: PROJECT.md Key Decisions row "Soak wake check and landing ships (quick task 261206-ft3)" |
+| `e09e82af` | docs: PERFORMANCE.md and 23.1-18-SUMMARY notes, todo closed |
 
 ## Red and green evidence
 
 - RED (`/tmp/261206-ft3/red.log`, unfixed `land.ts`, exit=1): the new case
   "should turn a ship stopped with its nose at the planet and land it, not back it away (FIDELITY E-273)"
-  failed at `tests/sim/npc/land.test.ts:155:25`, `expect(lander.dead).toBe(true)`, with
-  `AssertionError: expected false to be true`. Tests: 1 failed, 10 passed (11). The existing tail-first case,
-  now really starting nose down via `noseDown()`, passed on the unfixed code, as the planner measured.
+  failed at `tests/sim/npc/land.test.ts:155:25` (`expect(lander.dead).toBe(true)`) with
+  `AssertionError: expected false to be true`. Tests: 1 failed, 10 passed.
 - GREEN (`/tmp/261206-ft3/green.log`, exit=0): `land.test.ts`, `steering.property.test.ts`,
   `oracle-coverage.test.ts` and `departures.scenario.test.ts` gave 4 files and 88 tests passed. Lint and
-  typecheck were clean.
-- `tests/contract/fidelity.test.ts`: 23 passed, 1 skipped. `git diff --numstat -- FIDELITY.md` read `1 1`
-  before the Task 2 commit.
+  typecheck were clean, and `tests/contract/fidelity.test.ts` passed (23 passed, 1 skipped).
 
-## Remote results (snapshot `f566e0f0`)
+## Remote results
 
-- Full suite (`/tmp/261206-ft3/remote-suite.log`): `exit=0`. Test Files 441 passed, 1 skipped (442).
-  Tests 14268 passed, 87 skipped (522.6 s). No twin hash or golden moved, so nothing was re-pinned.
-- 20-seed acceptance (`/tmp/261206-ft3/remote-acceptance.log`): `exit=0`. 1 file, 21 tests passed (97.7 s).
-- Populated soak (`/tmp/261206-ft3/remote-soak.log`): `exit=1`. 3 of 3 tests failed, each only at
-  `expect(report.asleep).toEqual([])` (`soak.measure.ts:1050`). The list holds 21 entries, the first 20
-  `tick 218824..218843: 203 (mamba) next 4294967295 wake 0` and then `...`.
+- Full suite at `f566e0f0` (`/tmp/261206-ft3/remote-suite.log`): `exit=0`. 441 files passed and 1 skipped;
+  14268 tests passed and 87 skipped. Nothing was re-pinned: no twin hash or golden moved.
+- 20-seed acceptance at `f566e0f0` (`/tmp/261206-ft3/remote-acceptance.log`): `exit=0`, 21/21.
+- Populated soak, first run at `f566e0f0` (`/tmp/261206-ft3/remote-soak.log`): `exit=1`. Only the
+  pending-wake assertion failed, which led to the consensus vote below.
+- Populated soak, rerun at `b8143e51` (`/tmp/261206-ft3/remote-soak2.log`): `exit=0`, 3/3 passed, and every
+  run's `asleep` list is `[]`.
+  - Verdict lines: `SOAK-SUMMARY reading 1: ticks 432000, peak 149 live, stepSim mean 1.403 ms p99
+    2.122 ms (budget 8.3), destroyed 13 {"2":1,"3":0,"4":4,"5":0,"1a":6,"1b":2}, hash 3163e322`.
+    Reading 2 is the same with hash `3163e322`, and the listener's hash is `1116c8c4`.
+    `SOAK-FLOOD no flood: at most 1 messages within 540 ticks`.
+  - Exemption reading (identical in all three runs): 6 exempted ships, all `landed`.
 
-Every other soak pass rule holds and matches the 23.1-18 baselines:
+    | Ship | Exempted ticks | Count |
+    | ---- | -------------- | ----- |
+    | 203 mamba | 218824-220090 | 1267 |
+    | 206 mamba | 223138-223796 | 659 |
+    | 193 cobramk1 | 231057-231861 | 805 |
+    | 195 cobramk1 | 233819-234811 | 993 |
+    | 212 mamba | 285031-285980 | 950 |
+    | 213 cobramk1 | 288015-289191 | 1177 |
 
-| Run | Final hash | Classes | Retire reasons | Other checks |
-| --- | --- | --- | --- | --- |
-| reading 1 | 3163e322 | 1a 6, 1b 2, 2 1, 3 0, 4 4, 5 0 | jumped 3, docked 39, landed 12 | faulted 0, dropped 0, repairs 0, nonFinite 0, unaccounted 0, d28OutsideShape 0, bias 0, hits 0, ticks 432 000 |
-| reading 2 | 3163e322 (equal) | same | same | same |
-| listener | 1116c8c4 | same | jumped 2, docked 39, landed 12 | player alive, comms 1 (floor 1), all faults 0 |
+  - Against 23.1-18: classes 1-3 are clean, class 4 is the 4 D-28 station kills with `d28OutsideShape` 0,
+    and class 5 is 0. Faults, drops, repairs, non-finite values and unaccounted ships are all 0. Retire
+    reasons per reading run are jumped 3, docked 39 and landed 12 (23.1-18 had 36 docked and 4 landed,
+    because the fix changes the run's course after tick 218824).
+- The 20-seed acceptance run was not repeated after the soak commits. Those commits touch only
+  `tests/measure/soak.measure.ts`, which no suite or acceptance run loads.
 
-23.1-18 had 36 docked and 4 landed per reading run. The fix changes the trajectory after tick 218 824, so
-more ships land.
+## Scratch check: the new rule against the pre-fix tree
 
-## Stop condition: what the wake check sees
-
-The soak's asleep list is capped at 20 entries (`KEEP`), so it cannot show whether 203 recovers. A scratch
-replay of reading run 1 (`/tmp/261206-ft3/scratch/soak203.measure.ts`, mounted into the container, stopped
-at tick 236 000, log `/tmp/261206-ft3/scratch-soak203.log`) recorded each asleep span:
-
-| Ship | Asleep from to | Ticks | Behaviour | Outcome |
-| --- | --- | --- | --- | --- |
-| 203 mamba | 218 824 to 220 090 | 1 267 | LAND_ON_PLANET | retired `landed` |
-| 206 mamba | 223 138 to 223 796 | 659 | LAND_ON_PLANET | gone by the end tick |
-| 193 cobramk1 | 231 057 to 231 861 | 805 | LAND_ON_PLANET | gone by the end tick |
-| 195 cobramk1 | 233 819 to 234 811 | 993 | LAND_ON_PLANET | gone by the end tick |
-
-The fix works: 203 no longer drifts off. It lands about 10.6 s after it starts. Pirate-tree landers
-(`behaviourLandOnPlanet` in `src/sim/ai/priority/behaviours-pirate.ts:124-128`, and the same pair in
-`responses.ts:637-638`) set `wakeTick = 0`, as `oolite-priorityai.js:3388-3395` does. The soak's
-"every live AI has a pending wake" check therefore flags every such ship for its whole landing, even when
-the landing ends in a retire. Before the fix, 203 never left, so it filled all 20 slots and hid any later
-lander. The plan assumed the wake check would be clean once 203 landed. That assumption does not hold.
-
-The next step needs a decision on the soak's wake check, which is a header change of a measurement and a
-test decision (model consensus):
-- (a) Teach the wake check that a ship in LAND_ON_PLANET whose landing cancelled its wake is Oolite's state,
-  provided that it later retires as `landed` (or within a bound). The todo named this option for the "keep"
-  branch.
-- (b) Keep the check strict and accept a recorded known list. This is not recommended: the list now changes
-  with the trajectory.
-
-Not done, pending that decision: the `docs/PERFORMANCE.md` line 241 sentence, the 23.1-18-SUMMARY update
-note, and moving the todo `2026-12-06-landing-ship-nosed-at-planet-backs-away.md` to completed. Each would
-claim a clean wake check.
+Both runs used reading run 1 cut at tick 236000 with the end rule applied. The scratch file
+`/tmp/261206-ft3/scratch2/soakrule.measure.ts` was mounted, and for the pre-fix run the parent `land.ts`
+(`/tmp/261206-ft3/prefix/land.ts`, from `666f0f56`) was mounted over the source file.
+- Pre-fix (`/tmp/261206-ft3/scratch-rule-prefix.log`, exit=1): `"end: 203 (mamba) still live in
+  LAND_ON_PLANET after its exempted ticks 218824-236001"` (17178 ticks). 193 and 195 landed.
+- Fixed (`/tmp/261206-ft3/scratch-rule-fixed.log`): 4 exempted ships (203, 206, 193, 195), all landed, and
+  the wake check passed. The only failure was the shortened run's expected
+  `ticksFlown === SOAK_STEPS` assertion.
 
 ## Deviations from Plan
 
-- [Rule 3 - Blocking] The skill-gate hook required Read-tool reads of the main checkout's skill paths. I
-  had first read the worktree copies with `cat`. I re-read them with Read. No code impact.
-- The Task 3 stop condition fired, so Task 3 steps 4-7 were not run (see above). No soak, threshold,
-  detector or fixture was changed.
+**1. [Test decision, consensus] The soak's wake check gained a landing-wake exemption.**
+- **Found during:** Task 3. The first remote soak exited 1: every pirate-tree lander was "asleep" while
+  it landed, because `behaviourLandOnPlanet` (`src/sim/ai/priority/behaviours-pirate.ts:124-128`,
+  `responses.ts:637-638`) cancels the wake, as Oolite's `oolite-priorityai.js:3388-3395` does. A capped
+  scratch replay showed that 203 now lands (retired `landed` after 1267 ticks).
+- **Vote:** test-decision consensus 3:0 for option A (deepseek-v4.1-flash, nemotron-3-ultra#high,
+  step-5-preview#max; answers in `/tmp/261206-ft3/consensus/`).
+- **Rule:** exempt the ship per step only while it is in `LAND_ON_PLANET` with `wakeTick` 0 and
+  `nextThinkTick` `MAX_AI_TICK`. Record every exempted ship uncapped and report it as a reading. At the end
+  of the run, each must have a `landed` retire or a kill; one still live is a violation. The exception is a
+  landing still in progress when the listener run ended early at a `playerDestroyed` (step-5's refinement).
+- **Dissent:** no time bound, by 2:1. Deepseek dissented for a bound of about 1900 ticks, to avoid a false
+  positive for a lander that starts in a run's final seconds. That case did not fire: the last exempted
+  landing ended at tick 289191 of 432000.
+- **Commits:** `2b8f5956` (header only, the second sanctioned edit, evidence in its message), `e66e87e7`
+  (code), `b8143e51` (PROJECT.md row).
+
+**2. [Rule 3 - Blocking] Skill gate.** The hook required Read-tool reads of the main checkout's skill
+paths. I had first read the worktree copies with `cat`, so I re-read them. No code impact.
 
 ## Deleted files
 
-None. The todo `git mv` was not done, because Task 3 stopped before it.
+- `.planning/todos/pending/2026-12-06-landing-ship-nosed-at-planet-backs-away.md` was moved with `git mv`
+  to `.planning/todos/completed/` and given a Resolution section.
 
 ## Known Stubs
 
 None.
 
+## Threat Flags
+
+None. The change is deterministic sim logic plus a measurement outside every gate.
+
 ## Self-Check: PASSED
 
-- Commits `37bda4e3`, `1a2e17ee` and `f566e0f0` are ancestors of HEAD.
-- `src/sim/npc/behaviours/land.ts` contains `nosePointsAway`. `tests/sim/npc/land.test.ts` contains
-  `noseDown` and `realNpcFlightTable`. The FIDELITY E-273 row contains `9581-9582`, `2026-12-06` and
-  `land.ts:132`.
+- Commits `37bda4e3`, `1a2e17ee`, `f566e0f0`, `2b8f5956`, `e66e87e7`, `b8143e51` and `e09e82af` are
+  ancestors of HEAD.
+- `land.ts` has `nosePointsAway`; `land.test.ts` has `noseDown` and `realNpcFlightTable`.
+- FIDELITY E-273 has `9581-9582`, `2026-12-06` and `land.ts:132`.
+- The todo is in `completed/` (not in `pending/`) with one `## Resolution`.
+- `docs/PERFORMANCE.md` and the 23.1-18 SUMMARY each mention `261206-ft3`.
