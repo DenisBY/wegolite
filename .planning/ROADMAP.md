@@ -106,7 +106,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 - [x] **Phase 22.2: Station as a collider for NPC ships (E-135)** (INSERTED) - The main station collides with NPC ships and pods as Oolite's does, or the divergence E-135 is kept with a recorded owner reason (moved out of 22.1 by owner decision D-B, 2026-11-27) (completed 2026-11-28)
 - [x] **Phase 22.3: Scene visual fidelity: tone mapping, sun-colour lighting and station flashers** (INSERTED) - The frame's tone mapping is measured against Oolite's ACES final pass and the closer contract kept; ships, stations, the planet and the ambient term are lit from the sun's colour as Oolite computes them; the main stations draw their flashers; each closes or records its FIDELITY.md row (owner request 2026-11-28) (completed 2026-12-01)
 - [x] **Phase 23: Priority AI, Traders and Pirates** - Oolite's priority AI, hand-ported as plain hashable data and matched against traces of the original JavaScript recorded for all six roles, flies traders and escorts in Vitest scenarios: they use fuel injectors, launch from the station and leave by docking, jumping out or landing without dying; AI stays off in ordinary play until Phase 23.1 (split by D-19, 2026-12-01) (completed 2026-12-02)
-- [ ] **Phase 23.1: Pirates, Fire and the Switch-On** (INSERTED) - The four pirate trees ported and replayed against the Phase 23 traces; NPCs fire fore and aft lasers through Oolite's fire gate, with running defense and close-with-target; the fight measured (entity cap, comms rate, per-tick cost); AI and fire switched on once in ordinary play (CBT-19; inserted by D-19, 2026-12-01)
+- [x] **Phase 23.1: Pirates, Fire and the Switch-On** (INSERTED) - The four pirate trees ported and replayed against the Phase 23 traces; NPCs fire fore and aft lasers through Oolite's fire gate, with running defense and close-with-target; the fight measured (entity cap, comms rate, per-tick cost); AI and fire switched on once in ordinary play (CBT-19; inserted by D-19, 2026-12-01) (completed 2026-12-06)
 - [ ] **Phase 24: Loot, Scooping and Jettison** - The player buys Fuel Scoops and scoops pods that carry a commodity, jettisons cargo to satisfy a pirate, pirates collect loot, and scooped pods are held until docking and saved in schema v6
 - [ ] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load
 - [ ] **Phase 26: Repopulation and Milestone Acceptance** - The system is repopulated every 20 s by Oolite's rates within a measured ceiling, and the milestone acceptance holds: pirates attack unprompted, a destroyed pirate pays and leaves cargo to scoop, firing on a trader brings the police, determinism and the release gate hold, and traffic is compared with headless Oolite
@@ -619,7 +619,7 @@ Plans:
 **Todos**: `2026-11-19-guard-scanner-hardening.md` (WR-03 landed in plan 23-01; WR-05 closes with the commit that retires `tests/guards/fire-decision-source.test.ts`)
 **Note**: after the switch-on, systems thin out through Phases 24 and 25 (ships that dock, jump out, land or die are not replaced) until Phase 26's repopulation (D-19).
 **Standing gate**: QUAL-12
-**Plans:** 24/24 plans executed
+**Plans:** 24/24 plans complete
 
 Plans:
 **Wave 1**
@@ -802,7 +802,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22.1 Per-system main stations | v2.4 | 13/13 | Complete    | 2026-11-27 |
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
-| 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | In Progress | - |
+| 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 0/TBD | Not started | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |

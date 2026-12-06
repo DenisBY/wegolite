@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: "23.1"
-current_phase_name: Pirates, Fire and the Switch-On
-status: executing
-stopped_at: Phase 23.1 context gathered
-last_updated: "2026-12-05T09:49:19.686Z"
-last_activity: 2026-12-05
-last_activity_desc: Phase 23.1 execution started
-state_head: 6ae70949a8eba65e5ae6bb7f27d9b65277bb59a4
+current_phase: 24
+current_phase_name: Loot, Scooping and Jettison
+status: planning
+stopped_at: Phase 23.1 complete, ready to plan Phase 24
+last_updated: "2026-12-06T10:22:19.521Z"
+last_activity: 2026-12-06
+last_activity_desc: Phase 23.1 complete, transitioned to Phase 24
+state_head: 35d4259e280f4ed26c785c60dc92537fbd8712b8
 progress:
   total_phases: 10
-  completed_phases: 5
-  total_plans: 132
-  completed_plans: 110
-  percent: 50
+  completed_phases: 6
+  total_plans: 134
+  completed_plans: 134
+  percent: 60
 ---
 
 # Project State
@@ -29,16 +29,16 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 
 ## Current Position
 
-Phase: 23.1 (Pirates, Fire and the Switch-On) — EXECUTING
-Plan: 1 of 22
-Status: Executing Phase 23.1
-Last activity: 2026-12-05 — Phase 23.1 execution started
+Phase: 24 — Loot, Scooping and Jettison
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-06 — Phase 23.1 complete, transitioned to Phase 24
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 327
+- Total plans completed: 351
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -71,6 +71,7 @@ Last activity: 2026-12-05 — Phase 23.1 execution started
 | 22.2 | 8 | - | - |
 | 22.3 | 16 | - | - |
 | 23 | 38 | - | - |
+| 23.1 | 24 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -839,7 +840,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-04T12:28:32.393Z
-Stopped at: Phase 23.1 context gathered
+Stopped at: Phase 23.1 complete, ready to plan Phase 24
 Resume file: .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-CONTEXT.md
 
 ## Operator Next Steps
