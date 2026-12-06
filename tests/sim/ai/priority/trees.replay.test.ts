@@ -52,12 +52,15 @@ import {
   writeState,
 } from "../../../../src/sim/ai/priority/state.js";
 import {
+  PIRATE_INTERCEPTOR_TREE_IDS,
+  pirateStartBranch,
   TRADER_TREE_IDS,
   TREE_IDS,
   TREE_STARTS,
   TREES,
   traderTreeFor,
 } from "../../../../src/sim/ai/priority/trees.js";
+import { getWaypointGenerator } from "../../../../src/sim/ai/priority/waypoints.js";
 import type {
   AiComponent,
   AiContext,
@@ -73,11 +76,12 @@ import {
   MAX_UINT32,
 } from "../../../../src/sim/world/limits.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
-import type { AiFixture, ShipFacts } from "../../../oracles/ai/schema.js";
+import type { AiFixture } from "../../../oracles/ai/schema.js";
 import {
   fakeView,
   loadAiFixture,
   oracleThinks,
+  pirateTreeOf,
   replayEval,
   replayTimeline,
 } from "./replay.js";
@@ -87,13 +91,14 @@ import type {
   SyntheticFunctions,
   SyntheticScratch,
   TimelineExclusion,
+  TimelineOptions,
   TimelineResult,
 } from "./replay.js";
 
 const FIXTURE_ROOT = join(process.cwd(), "tests/oracles/ai/fixtures");
 
-/** The fixture families this plan replays whole. */
-const REPLAYED_FAMILIES = ["core", "trader"] as const;
+/** The fixture families this file replays whole (the pirate family since plan 23.1-15). */
+const REPLAYED_FAMILIES = ["core", "trader", "pirate"] as const;
 
 /** The families replayed elsewhere, with their owner. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
@@ -101,7 +106,6 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 23-33: escort.replay.test.ts (the escort tree and the escort replays) and d16.replay.test.ts (the D-16, D-21 and D-22 replays)",
   group:
     "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
-  pirate: "Phase 23.1: the pirate trees (D-19)",
 };
 
 /** The fixture ids of a family, from the directory. */
@@ -139,6 +143,15 @@ const RESIDUALS: Readonly<Record<string, readonly PinnedResidual[]>> = {
       to: 3,
       name: "shipTargetLost",
       why: "the same walk for escort 3, after escort 2, in the walk's order (the drain keeps it)",
+    },
+  ],
+  "pirate/comms-target-attacks": [
+    {
+      tick: 61,
+      from: 2,
+      to: 1,
+      name: "commsMessageReceived",
+      why: "behaviourRobTarget's pirate demand (oolite-priorityai.js:3680-3690) reaches the trader through commsMessage, whose commsMessageReceived Oolite runs inside the pirate's think; Wegolite's communicate queues it for the per-think drain (plan 23.1-15)",
     },
   ],
 };
@@ -220,12 +233,24 @@ function countOf(scratch: SyntheticScratch, key: string): number {
   return typeof value === "number" ? value : 0;
 }
 
-/** Replay a fixture whole with the scenario's functions and the pinned exclusions. */
-function replay(fixture: AiFixture): TimelineResult {
-  return replayTimeline(fixture, {
+/**
+ * The replay options of a fixture: the scenario's functions and the pinned
+ * exclusions; a pirate fixture also its ships' trees and Wegolite's frame
+ * (the pirate reach does not turn over with the mirror, `TimelineOptions.frame`).
+ */
+function optionsOf(fixture: AiFixture): TimelineOptions {
+  const base = {
     synthetic: SYNTHETIC,
     exclusions: EXCLUSIONS[fixture.scenario.id] ?? [],
-  });
+  };
+  return fixture.scenario.id.startsWith("pirate/")
+    ? { ...base, treeOf: pirateTreeOf(fixture), frame: "wegolite" }
+    : base;
+}
+
+/** Replay a fixture whole with its options (`optionsOf`). */
+function replay(fixture: AiFixture): TimelineResult {
+  return replayTimeline(fixture, optionsOf(fixture));
 }
 
 /** What differs between a replay's residuals and the pinned list of its fixture. */
@@ -317,8 +342,8 @@ describe("the trader starts and flies the calm-dock trace tick by tick (Task 1, 
   });
 });
 
-describe("every core and trader fixture replays whole (Task 2)", () => {
-  it("should have one case per fixture file under core/ and trader/", () => {
+describe("every core, trader and pirate fixture replays whole (Task 2; the pirate family, plan 23.1-15)", () => {
+  it("should have one case per fixture file under core/, trader/ and pirate/", () => {
     // Arrange
     const files = REPLAYED_FAMILIES.flatMap((family) =>
       readdirSync(join(FIXTURE_ROOT, family)).filter((n) =>
@@ -328,7 +353,7 @@ describe("every core and trader fixture replays whole (Task 2)", () => {
 
     // Assert
     expect(IDS).toHaveLength(files.length);
-    expect(IDS.length).toBeGreaterThanOrEqual(26);
+    expect(IDS.length).toBeGreaterThanOrEqual(46);
   });
 
   it.each(IDS)(
@@ -434,8 +459,7 @@ describe("every core and trader fixture replays whole (Task 2)", () => {
       // Act
       const walked = replay(fixture);
       const own = replayTimeline(fixture, {
-        synthetic: SYNTHETIC,
-        exclusions: EXCLUSIONS[id] ?? [],
+        ...optionsOf(fixture),
         think: "module",
       });
 
@@ -468,7 +492,7 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     },
   );
 
-  it("should name the escort and group fixtures as plan 23-33's and the pirate fixtures as Phase 23.1's", () => {
+  it("should replay the pirate fixtures here and name the escort and group fixtures as plan 23-33's", () => {
     // Arrange
     const families = readdirSync(FIXTURE_ROOT, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -479,63 +503,118 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     expect(families).toEqual(
       [...REPLAYED_FAMILIES, ...Object.keys(ELSEWHERE)].sort(),
     );
+    expect(REPLAYED_FAMILIES).toContain("pirate");
+    expect(Object.keys(ELSEWHERE).sort()).toEqual(["escort", "group"]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
-    expect(ELSEWHERE["pirate"]).toMatch(/23\.1/);
   });
 });
 
-/**
- * The fighter fixtures plan 23.1-15's tracer replays whole (temporary: Task 2
- * replays the whole pirate family and removes this list).
- */
-const FIGHTER_FIXTURES = [
-  "pirate/fighter-follow-leader",
-  "pirate/fighter-leader-dies",
-  "pirate/fighter-join-target-group",
-] as const;
-
-/** The tracer's trees: a pirate fighter's, its pirate leaders' and a trader's; every other ship unreplayed. */
-function fighterTreeOf(ship: ShipFacts): string | undefined {
-  if (ship.role === "pirateFighter") return "pirate-fighter";
-  if (ship.role === "pirate") return "pirate";
-  if (ship.role === "trader") return traderTreeFor(ship.primaryRole);
-  return undefined;
-}
-
-describe("the pirate fighter flies its fixtures whole (plan 23.1-15 Task 1, tracer)", () => {
-  it.each(FIGHTER_FIXTURES)(
-    "should replay %s think by think with the fighter on its tree",
-    (id) => {
-      // Arrange
-      const fixture = loadAiFixture(id);
-      const fighters = fixture.facts.ships
-        .filter((s) => s.role === "pirateFighter")
-        .map((s) => s.id);
-
-      // Act
-      const result = replayTimeline(fixture, {
-        treeOf: fighterTreeOf,
-        frame: "wegolite",
-      });
-
-      // Assert
-      expect(divergenceLine(result)).toBe("none");
-      expect(result.residuals).toEqual([]);
-      expect(fighters.length).toBeGreaterThan(0);
-      expect(
-        result.compared.filter((t) => fighters.includes(t.ship)).length,
-      ).toBe(
-        oracleThinks(fixture).filter((t) => fighters.includes(t.ship)).length,
-      );
-      for (const id of fighters) {
-        const ai = result.components.get(id);
-        expect(ai === undefined ? null : readSlot(ai.params, "tree")).toBe(
-          "pirate-fighter",
-        );
-      }
+describe("the pirate start branches (plan 23.1-15)", () => {
+  it.each([
+    // home == destination: local piracy, whatever the system and fuel
+    [
+      { homeSystem: 7, destinationSystem: 7, currentSystem: 7, fuel: 70 },
+      "local",
+    ],
+    [
+      { homeSystem: 7, destinationSystem: 7, currentSystem: 3, fuel: 12 },
+      "local",
+    ],
+    // at home with fuel 7 (70 tenths): outbound
+    [
+      { homeSystem: 7, destinationSystem: 3, currentSystem: 7, fuel: 70 },
+      "outbound",
+    ],
+    // at home with less: home
+    [
+      { homeSystem: 7, destinationSystem: 3, currentSystem: 7, fuel: 69 },
+      "home",
+    ],
+    // anywhere else: away, full fuel or not
+    [
+      { homeSystem: 3, destinationSystem: 7, currentSystem: 7, fuel: 70 },
+      "away",
+    ],
+    [
+      { homeSystem: 3, destinationSystem: 7, currentSystem: 12, fuel: 0 },
+      "away",
+    ],
+  ] as const)(
+    "should give %o the %s branch, in Oolite's test order",
+    (facts, branch) => {
+      // Act / Assert
+      expect(pirateStartBranch(facts)).toBe(branch);
     },
   );
+
+  it.each([
+    ["pirate/freighter-attrition", 1, "pirate-freighter-away"],
+    ["pirate/freighter-lead-mission", 1, "pirate-freighter-local"],
+    ["pirate/interceptor-station-patrol", 1, "pirate-aegis-raider-local"],
+    ["pirate/interceptor-spacelane-patrol", 1, "pirate-interceptor-local"],
+    ["pirate/fighter-follow-leader", 3, "pirate-fighter"],
+    ["pirate/lurk", 1, "pirate"],
+  ])("should run %s ship %i under the %s tree", (id, ship, tree) => {
+    // Arrange
+    const fixture = loadAiFixture(id);
+
+    // Act
+    const result = replay(fixture);
+    const ai = result.components.get(ship);
+
+    // Assert
+    expect(result.divergence).toBeNull();
+    expect(ai === undefined ? null : readSlot(ai.params, "tree")).toBe(tree);
+  });
+
+  it.each(PIRATE_INTERCEPTOR_TREE_IDS)(
+    "should start %s with its role branch's waypoint generator",
+    (tree) => {
+      // Arrange: the aegis raider patrols the station, every other
+      // interceptor the space lanes (oolite-pirateInterceptorAI.js:49, :57).
+      const want = tree.startsWith("pirate-aegis-raider-")
+        ? "stationPatrol"
+        : "spacelanePatrol";
+      fc.assert(
+        fc.property(caseArb, (c) => {
+          const { ctx } = contextOf(c, tree);
+
+          // Act
+          if (!isStarted(ctx.ai)) startPriority(ctx, TREE_STARTS);
+
+          // Assert
+          expect(getWaypointGenerator(ctx)).toBe(want);
+        }),
+        { numRuns: 20 },
+      );
+    },
+  );
+
+  it("should give the non-interceptor pirate trees no waypoint generator", () => {
+    fc.assert(
+      fc.property(
+        caseArb,
+        fc.constantFrom(
+          "pirate",
+          "pirate-fighter",
+          "pirate-freighter-local",
+          "pirate-freighter-away",
+        ),
+        (c, tree) => {
+          // Arrange
+          const { ctx } = contextOf(c, tree);
+
+          // Act
+          if (!isStarted(ctx.ai)) startPriority(ctx, TREE_STARTS);
+
+          // Assert
+          expect(getWaypointGenerator(ctx)).toBeNull();
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
 });
 
 describe("traderTreeFor (Task 3)", () => {

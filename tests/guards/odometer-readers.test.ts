@@ -58,7 +58,22 @@ const READER_NAMES: readonly string[] = [
   "conditionMissileOutOfFuel", // :2687-2695, cut with the NPC missiles
 ];
 
-const PLAN = "plan 23.1-15 adds the interceptor trees to ODOMETER_TREES";
+const PLAN =
+  "plan 23.1-15 lists the interceptor reader trees in ODOMETER_TREES";
+
+/**
+ * The trees that read the odometer, from the scripts (plan 23.1-15): the
+ * interceptor's patrolling branches, `local` and `away`, of both role
+ * branches, reach `conditionPatrolIsOver`
+ * (`oolite-pirateInterceptorAI.js:123`, `:158`); no other script calls a
+ * reader.
+ */
+const INTERCEPTOR_READERS = [
+  "pirate-aegis-raider-away",
+  "pirate-aegis-raider-local",
+  "pirate-interceptor-away",
+  "pirate-interceptor-local",
+];
 
 // ---------------------------------------------------------------------------
 // (a) the reader trees
@@ -188,7 +203,7 @@ function treeStartEntries(
     open === -1 ? "" : body.slice(open + "Object.freeze({".length);
   return [
     ...entries.matchAll(
-      /(?:"([\w-]+)"|([A-Za-z_]\w*))\s*:\s*(\w+)\s*(?:\(\s*"([\w-]+)"\s*\))?/g,
+      /(?:"([\w-]+)"|([A-Za-z_]\w*))\s*:\s*(\w+)\s*(?:\(\s*"([\w-]+)"\s*,?\s*\))?/g,
     ),
   ].map((m) => ({
     key: m[1] ?? m[2] ?? "",
@@ -313,7 +328,7 @@ function replaced(source: string, from: string, to: string): string {
 // ---------------------------------------------------------------------------
 
 describe("(a) ODOMETER_TREES equals the trees that reach an odometer reader", () => {
-  it("should hold on the real trees, both sets empty until plan 23.1-15", () => {
+  it("should hold on the real trees, both sets the interceptor's patrolling trees", () => {
     // Arrange: vacuity floor, the walk sees the real trees' functions.
     const trees = PRIORITY_TABLES.trees;
     expect(Object.keys(trees).length).toBeGreaterThanOrEqual(4);
@@ -321,9 +336,25 @@ describe("(a) ODOMETER_TREES equals the trees that reach an odometer reader", ()
 
     // Act / Assert
     expect(readerViolations(trees, ODOMETER_TREES)).toEqual([]);
-    expect(readerTrees(trees)).toEqual([]);
-    expect([...ODOMETER_TREES]).toEqual([]);
+    expect(readerTrees(trees)).toEqual(INTERCEPTOR_READERS);
+    expect([...ODOMETER_TREES].sort()).toEqual(INTERCEPTOR_READERS);
   });
+
+  it.each(INTERCEPTOR_READERS)(
+    "should fail when the reader tree %s is left out of ODOMETER_TREES (mutation)",
+    (id) => {
+      // Act
+      const found = readerViolations(
+        PRIORITY_TABLES.trees,
+        ODOMETER_TREES.filter((listed) => listed !== id),
+      );
+
+      // Assert
+      expect(found).toEqual([
+        `tree ${id} reaches an odometer reader but is not in ODOMETER_TREES (${PLAN})`,
+      ]);
+    },
+  );
 
   it("should fail when a tree reaching conditionPatrolIsOver, even in a branch, is not listed (mutation)", () => {
     // Arrange: a synthetic interceptor tree with the reader in a true branch.
@@ -373,7 +404,10 @@ describe("(a) ODOMETER_TREES equals the trees that reach an odometer reader", ()
 
   it("should fail when ODOMETER_TREES lists a tree that reads nothing (mutation)", () => {
     // Act
-    const found = readerViolations(PRIORITY_TABLES.trees, ["trader"]);
+    const found = readerViolations(PRIORITY_TABLES.trees, [
+      ...ODOMETER_TREES,
+      "trader",
+    ]);
 
     // Assert
     expect(found).toHaveLength(1);

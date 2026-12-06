@@ -78,20 +78,43 @@ const TRADER_FRIENDLY_ROLES: readonly string[] = Object.freeze([
 /** The pirate, fighter and freighter scripts' flag (`oolite-pirateAI.js:35`, `oolite-pirateFighterAI.js:36`, `oolite-pirateFreighterAI.js:34`). */
 const PIRATE_FLAGS: readonly TreeFlag[] = Object.freeze(["watchForCargo"]);
 
+/** The interceptor script's flags (`oolite-pirateInterceptorAI.js:36-37`). */
+const INTERCEPTOR_FLAGS: readonly TreeFlag[] = Object.freeze([
+  "surrendersLate",
+  "fightsNearHostileStations",
+]);
+
 /** The four pirate scripts' friendly roles (`oolite-pirateAI.js:40`, `oolite-pirateFighterAI.js:41`, `oolite-pirateFreighterAI.js:46`, `oolite-pirateInterceptorAI.js:63`). */
 const PIRATE_FRIENDLY_ROLES: readonly string[] = Object.freeze([
   "oolite-pirate",
 ]);
+
+/** The freighter script's constants (`oolite-pirateFreighterAI.js:34-46`), one for its four branch trees. */
+const FREIGHTER: TreeConstants = Object.freeze({
+  flags: PIRATE_FLAGS,
+  friendlyRoles: PIRATE_FRIENDLY_ROLES,
+  personalityMatchesLeader: 0.95,
+});
+
+/** The interceptor script's constants (`oolite-pirateInterceptorAI.js:36-63`), one for its eight branch trees. */
+const INTERCEPTOR: TreeConstants = Object.freeze({
+  flags: INTERCEPTOR_FLAGS,
+  friendlyRoles: PIRATE_FRIENDLY_ROLES,
+  personalityMatchesLeader: 0.95,
+});
 
 /**
  * The constants by tree id. The trader script runs one AI for three ids
  * (`oolite-traderAI.js:39-59`): `trader-smuggler` adds `fleesPreemptively`
  * (`:50`), `trader-courier` adds `noDockingUntilDestination` (`:54`); the
  * escort script sets `scanIgnoresUnpowered` only (`oolite-escortAI.js:35`).
- * The pirate and pirate fighter scripts set `watchForCargo`, the pirate
- * friendly roles and the personality match a leader needs
- * (`oolite-pirateAI.js:35-40`, `oolite-pirateFighterAI.js:36-41`). The tree
- * ids are the ones plans 23-23, 23-33 and 23.1-15 give the trees.
+ * The pirate, fighter and freighter scripts set `watchForCargo`, the
+ * interceptor script `surrendersLate` and `fightsNearHostileStations`; all
+ * four set the pirate friendly roles and the personality match a leader
+ * needs (`oolite-pirateAI.js:35-40`, `oolite-pirateFighterAI.js:36-41`,
+ * `oolite-pirateFreighterAI.js:34-46`, `oolite-pirateInterceptorAI.js:36-63`),
+ * the same for every start branch of a script. The tree ids are the ones
+ * plans 23-23, 23-33 and 23.1-15 give the trees.
  */
 export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
   Object.freeze({
@@ -128,6 +151,18 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: PIRATE_FRIENDLY_ROLES,
       personalityMatchesLeader: 0.95,
     }),
+    "pirate-freighter-local": FREIGHTER,
+    "pirate-freighter-outbound": FREIGHTER,
+    "pirate-freighter-home": FREIGHTER,
+    "pirate-freighter-away": FREIGHTER,
+    "pirate-interceptor-local": INTERCEPTOR,
+    "pirate-interceptor-outbound": INTERCEPTOR,
+    "pirate-interceptor-home": INTERCEPTOR,
+    "pirate-interceptor-away": INTERCEPTOR,
+    "pirate-aegis-raider-local": INTERCEPTOR,
+    "pirate-aegis-raider-outbound": INTERCEPTOR,
+    "pirate-aegis-raider-home": INTERCEPTOR,
+    "pirate-aegis-raider-away": INTERCEPTOR,
   });
 
 /** The constants of the tree `ctx`'s component names; undefined for an unlisted tree. */

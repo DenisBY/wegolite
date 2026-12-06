@@ -79,7 +79,13 @@ import {
   type PriorityTables,
 } from "../../../../src/sim/ai/priority/engine.js";
 import { TREE_CONSTANTS } from "../../../../src/sim/ai/priority/flags.js";
-import { traderTreeFor } from "../../../../src/sim/ai/priority/trees.js";
+import {
+  pirateFreighterTreeFor,
+  pirateInterceptorTreeFor,
+  pirateStartBranch,
+  traderTreeFor,
+} from "../../../../src/sim/ai/priority/trees.js";
+import type { PirateStartBranch } from "../../../../src/sim/ai/priority/trees.js";
 import {
   createPriorityAi,
   PRIORITY_TABLES,
@@ -1797,20 +1803,32 @@ export function mirrorBody<T extends BodyView>(body: T): T {
  * The timeline's view of the recorded world in Wegolite's frame (plan
  * 23.1-15): every pose, destination and location the port reads mirrored,
  * and every position it passes in mirrored back before the recorded world
- * answers.
+ * answers. A ship's pose is its recorded orientation (`orientationOf`,
+ * Oolite's `[w, x, y, z]`, identity when the facts give none) mirrored:
+ * `fakeView` gives a ship the identity, which in Oolite's frame stands for
+ * the recorded `[0, 0, 1, 0]` (Wegolite's forward, -z, is that ship's
+ * Oolite forward), and has no meaning once mirrored.
  */
-function timelineView(view: WorldView): WorldView {
+function timelineView(
+  view: WorldView,
+  orientationOf: (id: EntityId) => readonly number[] | undefined,
+): WorldView {
+  const pose = <T extends BodyView>(id: EntityId, body: T): T => {
+    if (body.kind !== "ship") return mirrorBody(body);
+    const [w = 1, x = 0, y = 0, z = 0] = orientationOf(id) ?? [];
+    return mirrorBody({ ...body, orientation: { w, x, y, z } });
+  };
   return {
     ...view,
     body: (id) => {
       const body = view.body(id);
-      return body === undefined ? undefined : mirrorBody(body);
+      return body === undefined ? undefined : pose(id, body);
     },
     ship: (id): ShipView | undefined => {
       const ship = view.ship(id);
       return ship === undefined
         ? undefined
-        : { ...mirrorBody(ship), destination: mirror(ship.destination) };
+        : { ...pose(id, ship), destination: mirror(ship.destination) };
     },
     locationFromCode: (code, random) =>
       mirror(view.locationFromCode(code, random)),
@@ -2407,6 +2425,13 @@ export function replayTimeline(
   // Plan 23.1-15: the leaders the replayed ships appointed
   // (`appointGroupLeader`), by group.
   const leaders = new Map<number, number>();
+  // Plan 23.1-15: the destination and desired range each replayed ship last
+  // set, in the port's frame; Oolite's ship keeps them, so a later read in
+  // the same or a later think sees them (`conditionNearDestination`, `:1945-1948`).
+  const steering = new Map<
+    number,
+    { readonly destination?: Vec3; readonly desiredRange?: number }
+  >();
   // The D-02 stand-in's wormholes (plan 23-19): a ship whose `exitSystem`
   // answers true leaves a wormhole named by its own id where it stood, which
   // its followers hold (plan 23-33). Oolite's `{ ref: "wormhole:N" }` is the
@@ -2496,7 +2521,13 @@ export function replayTimeline(
     scans: number[][] = [],
   ): WorldView => {
     const recorded = fakeView(fixture, tick, components);
-    const base = frame === "wegolite" ? timelineView(recorded) : recorded;
+    const base =
+      frame === "wegolite"
+        ? timelineView(
+            recorded,
+            (id) => shipFactsAt(fixture, id, tick)?.orientation,
+          )
+        : recorded;
     return {
       ...base,
       sharedParam: (target, key) => readShared(components.get(target), key),
@@ -2509,6 +2540,8 @@ export function replayTimeline(
               ...ship,
               targetId: targetOf(id, tick),
               groupId: joins.get(id) ?? ship.groupId,
+              destination: steering.get(id)?.destination ?? ship.destination,
+              desiredRange: steering.get(id)?.desiredRange ?? ship.desiredRange,
             };
       },
       groupLeader: (group) => leaders.get(group) ?? base.groupLeader(group),
@@ -2639,11 +2672,14 @@ export function replayTimeline(
       },
       setDestination: (id, destination) => {
         if (id !== s.id) return;
+        steering.set(id, { ...steering.get(id), destination });
         const at = toOolite(destination);
         log.sets.push(`setDestination ${JSON.stringify([at.x, at.y, at.z])}`);
       },
       setDesiredRange: (id, range) => {
-        if (id === s.id) log.sets.push(`setDesiredRange ${String(range)}`);
+        if (id !== s.id) return;
+        steering.set(id, { ...steering.get(id), desiredRange: range });
+        log.sets.push(`setDesiredRange ${String(range)}`);
       },
       setDesiredSpeed: (id, speed) => {
         if (id === s.id) log.sets.push(`setDesiredSpeed ${String(speed)}`);
@@ -2992,13 +3028,22 @@ export function replayTimeline(
   ): Divergence | null => {
     const owners = spanOwners(fixture, think);
     const span = fixture.trace.slice(think.from, think.to);
-    // The thinker, then every other replayed ship the think's drain reached
-    // or the oracle's nesting ran a handler of.
+    // The thinker, then every other replayed ship the think's drain reached,
+    // the oracle's nesting ran a handler of, or the thinker wrote an
+    // intership entry on (plan 23.1-15: a pirate's demand on its victim).
+    const written = new Set(
+      span.flatMap((e) =>
+        e.type === "intership" && e.ship !== s.id ? [e.ship] : [],
+      ),
+    );
     const touched = [
       s.id,
       ...[...ships.keys()].filter(
         (id) =>
-          id !== s.id && (logs.has(id) || owners.some((o) => o.owner === id)),
+          id !== s.id &&
+          (logs.has(id) ||
+            owners.some((o) => o.owner === id) ||
+            written.has(id)),
       ),
     ];
     for (const id of touched) {
@@ -3217,6 +3262,40 @@ export function escortTreeOf(ship: ShipFacts): string | undefined {
   if (ship.role === "trader") return traderTreeFor(ship.primaryRole);
   if (ship.role === "escort") return "escort";
   return undefined;
+}
+
+/**
+ * The trees of a pirate fixture's ships (plan 23.1-15): each pirate script's
+ * tree, the freighter's and interceptor's by their start branch (the
+ * fixture's system is the current one; the facts give the fuel in light
+ * years), a trader's by its role; every other ship unreplayed.
+ */
+export function pirateTreeOf(
+  fixture: AiFixture,
+): (ship: ShipFacts) => string | undefined {
+  return (ship) => {
+    const branch = (): PirateStartBranch =>
+      pirateStartBranch({
+        homeSystem: ship.homeSystem,
+        destinationSystem: ship.destinationSystem,
+        currentSystem: fixture.facts.system.id,
+        fuel: Math.round(ship.fuel * 10),
+      });
+    switch (ship.role) {
+      case "pirate":
+        return "pirate";
+      case "pirateFighter":
+        return "pirate-fighter";
+      case "pirateFreighter":
+        return pirateFreighterTreeFor(branch());
+      case "pirateInterceptor":
+        return pirateInterceptorTreeFor(ship.primaryRole, branch());
+      case "trader":
+        return traderTreeFor(ship.primaryRole);
+      default:
+        return undefined;
+    }
+  };
 }
 
 /** The first divergence on one line ("none" without one), so a failure names its tick, ship and site. */

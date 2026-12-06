@@ -205,17 +205,26 @@ describe("two readers in one tick (concurrency edge of AI-04)", () => {
   });
 });
 
-describe("readsOdometer over the real ODOMETER_TREES (empty until 23.1-15)", () => {
-  it("should read no tree, no other AI module and no missing AI", async () => {
-    // Arrange: the unmocked module.
+describe("readsOdometer over the real ODOMETER_TREES (the interceptor patrols, plan 23.1-15)", () => {
+  it("should read exactly the interceptor's patrolling trees, no other AI module and no missing AI", async () => {
+    // Arrange: the unmocked module; the patrolling branches of both role
+    // branches reach conditionPatrolIsOver (oolite-pirateInterceptorAI.js:123, :158).
     const real =
       await vi.importActual<
         typeof import("../../../src/sim/ai/priority/odometer.js")
       >(ODOMETER_MODULE);
+    const patrols = [
+      "pirate-aegis-raider-away",
+      "pirate-aegis-raider-local",
+      "pirate-interceptor-away",
+      "pirate-interceptor-local",
+    ];
 
     // Act
-    const answers = [
-      ...TREE_IDS.map((tree) => real.readsOdometer(createPriorityAi(tree, 0))),
+    const readers = TREE_IDS.filter((tree) =>
+      real.readsOdometer(createPriorityAi(tree, 0)),
+    );
+    const others = [
       real.readsOdometer({
         aiKey: "test-pilot",
         params: {},
@@ -226,9 +235,8 @@ describe("readsOdometer over the real ODOMETER_TREES (empty until 23.1-15)", () 
     ];
 
     // Assert
-    expect(real.ODOMETER_TREES).toEqual([]);
+    expect([...readers].sort()).toEqual(patrols);
     expect(Object.isFrozen(real.ODOMETER_TREES)).toBe(true);
-    expect(answers.every((reads) => !reads)).toBe(true);
-    expect(answers).toHaveLength(TREE_IDS.length + 2);
+    expect(others).toEqual([false, false]);
   });
 });
