@@ -20,7 +20,8 @@
  * roles and engine calls; `Math.random()` sites as `file:line:column`, the
  * column V8's stack reports for `random`; the engine calls; the events the
  * reached handler sets listen to) and, per entry, a status (`port`, `cut`,
- * `deferred-23.1`, `unreached`). Statuses, producers and owners are curated:
+ * `unreached`; every role is ported since plan 23.1-15, so no entry waits
+ * for a later phase). Statuses, producers and owners are curated:
  * a rerun keeps them from the committed file and derives them by rule only for
  * a new entry, so the rerun test checks Oolite's facts byte for byte.
  *
@@ -56,9 +57,6 @@ import { stableJson } from "./ai-record.js";
 
 /** The name the manifest gives the constructor's own body. */
 export const CONSTRUCTOR_NAME = "PriorityAIController";
-
-/** The roles ported in Phase 23 (D-19); the other four are Phase 23.1's. */
-const PHASE_23_ROLES: readonly AiRole[] = ["trader", "escort"];
 
 type Place = "prototype" | "member" | "constructor";
 
@@ -463,6 +461,8 @@ export function analyseReach(
 interface Cut {
   readonly reason: string;
   readonly owner: string;
+  /** The FIDELITY row that records the cut (seeded since plan 23.1-15). */
+  readonly fidelity?: string;
 }
 
 const MISSILES: Cut = {
@@ -504,6 +504,17 @@ const SALVAGE: Cut = {
     "NPC cargo dumping releases no pods before Phase 24 (the rest of behaviourPayOffPirates runs; 23-RESEARCH Pitfall 6)",
   owner: "Phase 24 (salvage and scooping)",
 };
+const SALVAGE_COLLECTION: Cut = {
+  reason:
+    "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
+  owner: "Phase 24 (salvage and scooping)",
+  fidelity: "E-342",
+};
+const NOVA: Cut = {
+  reason: "no nova space in v2.4: the condition is always false",
+  owner: "after v2.4",
+  fidelity: "E-323",
+};
 
 /** Recorded cuts (23-RESEARCH "Engine Port Inventory"), by function. */
 const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
@@ -522,17 +533,34 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   conditionWormholeNearby: WORMHOLE_SEARCH,
   configurationSetDestinationToNearestWormhole: WORMHOLE_SEARCH,
   conditionInInterstellarSpace: INTERSTELLAR,
+  conditionInNovaSpace: NOVA,
+  behaviourCollectSalvage: SALVAGE_COLLECTION,
+  responseComponent_standard_shipScoopedOther: SALVAGE_COLLECTION,
   conditionCascadeDetected: CASCADE,
   responseComponent_standard_cascadeWeaponDetected: CASCADE,
   responseComponent_standard_playerWillEnterWitchspace: PURSUIT,
   responseComponent_trackPlayer_playerWillEnterWitchspace: PURSUIT,
 };
 
+/**
+ * Functions ported although the committed manifest records them `unreached`
+ * (plan 23.1-15): a committed disposition is kept on a rerun, so a function
+ * that becomes reachable is listed here. The interceptor script sets its
+ * generator at its start (`oolite-pirateInterceptorAI.js:49`, `:57`) and
+ * `configurationSetWaypoint` reads it (`oolite-priorityai.js:4695`); both
+ * are ported in `src/sim/ai/priority/waypoints.ts` (plan 23.1-11).
+ */
+const NOW_PORTED: ReadonlySet<string> = new Set([
+  "getWaypointGenerator",
+  "setWaypointGenerator",
+]);
+
 /** Recorded cuts and unreached calls, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
   fireECM: { status: "cut", ...MISSILES },
   explode: { status: "cut", ...ESCAPE_PODS },
   dumpCargo: { status: "cut", ...SALVAGE },
+  performCollect: { status: "cut", ...SALVAGE_COLLECTION },
   patrolReportIn: {
     status: "unreached",
     reason:
@@ -653,14 +681,14 @@ const OUTBOUND_SEEDS: Readonly<Record<string, EventSeed>> = {
   },
 };
 
-/** The status rule for an entry without a committed status. */
+/**
+ * The status rule for an entry without a committed status: its recorded cut,
+ * else `port`. Every role is ported since plan 23.1-15, so no entry waits
+ * for a later phase.
+ */
 function seedDisposition(
-  roles: readonly AiRole[],
   seed: ManifestDisposition | undefined,
 ): ManifestDisposition {
-  if (!roles.some((role) => PHASE_23_ROLES.includes(role))) {
-    return { status: "deferred-23.1" };
-  }
   return seed ?? { status: "port" };
 }
 
@@ -681,7 +709,6 @@ function dispositionOf(
   }
   switch (entry.status) {
     case "port":
-    case "deferred-23.1":
       return { status: entry.status };
     case "cut":
       return {
@@ -727,8 +754,10 @@ export function buildManifest(
       lines: [f.first, f.last],
       roles: f.roles,
       engineCalls: f.engineCalls,
-      ...(keep("functions", name) ??
-        seedDisposition(f.roles, cutOf(FUNCTION_CUTS[name]))),
+      ...(NOW_PORTED.has(name)
+        ? { status: "port" as const }
+        : (keep("functions", name) ??
+          seedDisposition(cutOf(FUNCTION_CUTS[name])))),
     };
   }
   const drawSites: AiManifest["drawSites"] = {};
@@ -738,7 +767,6 @@ export function buildManifest(
       roles: d.roles,
       ...(keep("drawSites", site) ??
         seedDisposition(
-          d.roles,
           functions[d.function]?.status === "cut"
             ? cutOf(FUNCTION_CUTS[d.function])
             : undefined,
@@ -765,7 +793,7 @@ export function buildManifest(
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
       ...(keep("engineCalls", member) ??
-        seedDisposition(c.roles, ENGINE_CALL_SEEDS[member] ?? inherited)),
+        seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited)),
     };
   }
   const events: AiManifest["events"] = {};

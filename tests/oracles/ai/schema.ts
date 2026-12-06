@@ -612,21 +612,18 @@ export type ManifestFunctionKind = (typeof MANIFEST_FUNCTION_KINDS)[number];
 
 /**
  * The statuses of a manifest entry:
- * - `port`: reached by the trader or escort role, ported in Phase 23;
+ * - `port`: reached by a role and ported (the trader and escort reach in
+ *   Phase 23, the pirate reach in Phase 23.1);
  * - `cut`: a recorded cut, with its reason and the phase or requirement that
  *   owns it (plan 23-25 adds the FIDELITY row it points at);
- * - `deferred-23.1`: reached only by the pirate roles, ported in Phase 23.1
- *   (D-19);
  * - `unreached`: the text walk reaches it but Oolite never runs it for these
  *   roles (a flag no role sets, a site no scenario can reach), with the
  *   reason.
+ *
+ * Phase 23's fourth status, for the pirate reach that waited for Phase 23.1
+ * (D-19), is gone since plan 23.1-15 ported every role.
  */
-export const MANIFEST_STATUSES = [
-  "port",
-  "cut",
-  "deferred-23.1",
-  "unreached",
-] as const;
+export const MANIFEST_STATUSES = ["port", "cut", "unreached"] as const;
 export type ManifestStatus = (typeof MANIFEST_STATUSES)[number];
 
 const ManifestRoles = z.array(z.enum(AI_ROLES)).min(1);
@@ -642,7 +639,6 @@ const DISPOSITION_SHAPES = {
     /** The FIDELITY.md row id, once plan 23-25 writes it. */
     fidelity: Prose.optional(),
   },
-  deferred: { status: z.literal("deferred-23.1") },
   unreached: {
     status: z.literal("unreached"),
     reason: Prose,
@@ -653,7 +649,6 @@ const DISPOSITION_SHAPES = {
 export const ManifestDispositionSchema = z.discriminatedUnion("status", [
   z.object(DISPOSITION_SHAPES.port).strict(),
   z.object(DISPOSITION_SHAPES.cut).strict(),
-  z.object(DISPOSITION_SHAPES.deferred).strict(),
   z.object(DISPOSITION_SHAPES.unreached).strict(),
 ]);
 export type ManifestDisposition = z.infer<typeof ManifestDispositionSchema>;
@@ -663,7 +658,6 @@ function withDisposition<T extends z.ZodRawShape>(shape: T) {
   return z.discriminatedUnion("status", [
     z.object({ ...shape, ...DISPOSITION_SHAPES.port }).strict(),
     z.object({ ...shape, ...DISPOSITION_SHAPES.cut }).strict(),
-    z.object({ ...shape, ...DISPOSITION_SHAPES.deferred }).strict(),
     z.object({ ...shape, ...DISPOSITION_SHAPES.unreached }).strict(),
   ]);
 }
