@@ -1364,14 +1364,19 @@ function behaviourFlyToTarget(world: World): void {
   requestFire(world);
   // 4713-4720: weapon_temp (= forward_weapon_temp, refreshed by fireWeapon: at
   // 9914-9921) above USABLE, accuracy at least 0 and in good aim range. Inside
-  // it `aspect < 0` has no else; aft, port and starboard weapons are none, so
-  // the other three terms of 4717 are false.
+  // it 4717 has no else: `aspect < 0 || !isWeaponNone(aft_weapon_type) ||
+  // !isWeaponNone(port_weapon_type) || !isWeaponNone(starboard_weapon_type)`.
+  // The aft term reads the fixture ship's own aft weapon (`stats.aftWeapon`,
+  // its `aft_weapon_type` ivar). The fixture schema carries no side weapon, so
+  // `port_weapon_type` and `starboard_weapon_type` are none and their terms
+  // are false.
+  const aftWeapon: ForwardWeapon = world.stats.aftWeapon ?? "EQ_WEAPON_NONE";
   if (
     world.weapon.forwardWeaponTemp > WEAPON_TEMP_USABLE &&
     s.accuracy >= COMBAT_AI_ISNT_AWFUL &&
     aimTolerance(s.accuracy) * range < COMBAT_AI_CONFIDENCE_FACTOR
   ) {
-    if (aspect < 0) {
+    if (aspect < 0 || aftWeapon !== "EQ_WEAPON_NONE") {
       s.frustration = 0;
       s.behaviour = "ATTACK_TARGET";
     }

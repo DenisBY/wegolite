@@ -706,6 +706,9 @@ const HOT_READS: Record<string, readonly (readonly [number, ReadClass])[]> = {
   "hot-fly-to-above-usable-facing-target-changes-nothing": [
     [1, "above-usable"],
   ],
+  "hot-fly-to-above-usable-aspect-positive-aft-weapon-goes-to-attack-target": [
+    [1, "above-usable"],
+  ],
   "hot-fly-to-above-usable-beyond-confidence-changes-nothing": [
     [1, "above-usable"],
   ],
