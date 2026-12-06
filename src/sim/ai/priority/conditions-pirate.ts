@@ -199,10 +199,9 @@ function markDemandMet(ctx: AiContext, recorder: EntityId): void {
  *   true (`:2030-2034`).
  * - Nothing seen (`oolite_cargoDropped`, the `cd` entry 4, -1 unset) is false.
  * - The demand is the group leader's when it has one above 0 (met: true), else
- *   that of the group's first ship (`group.ships[0]`, `:2045`; the view lists
- *   ascending ids where Oolite keeps the swap-removed order after a member
- *   left: todo `2026-12-05-group-member-order-after-removal.md`), else, with
- *   no group, the ship's own.
+ *   that of the group's first ship (`group.ships[0]`, `:2051-2059`: the first
+ *   member in Oolite's `OOShipGroup` order, which the view keeps after a
+ *   member left, plan 23.1-23), else, with no group, the ship's own.
  * - No demand is true ("no demand made"); a demand no larger than what was
  *   seen is marked met on its recorder (`markDemandMet`) and is true; else
  *   false.

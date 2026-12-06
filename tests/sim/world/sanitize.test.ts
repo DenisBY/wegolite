@@ -2242,6 +2242,82 @@ describe("sanitizeGroups (FOUND-20, plan 21-06)", () => {
   });
 });
 
+describe("sanitizeGroups on the member order (plan 23.1-23)", () => {
+  /**
+   * Ships 101, 102 and 103 in group 101, ship 104 in group 104; the record of
+   * group 101 carries `memberOrder` as given.
+   */
+  const orderedWorld = (
+    memberOrder: unknown,
+  ): ReturnType<typeof createWorld> => {
+    const world = createWorld(5);
+    for (const groupId of [101, 101, 101, 104]) {
+      const result = spawnEntity(
+        world,
+        {
+          kind: "ship",
+          specKey: "viper",
+          scanClass: "CLASS_NEUTRAL",
+          position: vec(1, 2, 3),
+          orientation: identity(),
+          radius: 40,
+          groupId,
+        },
+        3,
+      );
+      if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    }
+    loose(world).groups = [
+      { id: 101, leader: 101, memberOrder },
+      { id: 104, leader: 104 },
+    ];
+    return world;
+  };
+  const orderOf = (world: ReturnType<typeof createWorld>): unknown =>
+    world.groups[0]?.memberOrder;
+
+  it("leaves a maintained list alone, keeping the same array", () => {
+    // Arrange
+    const world = orderedWorld([103, 101, 102]);
+    const list = orderOf(world);
+
+    // Act
+    const count = sanitizeGroups(world);
+
+    // Assert
+    expect(count).toBe(0);
+    expect(world.groups[0]?.memberOrder).toBe(list);
+  });
+
+  it.each([
+    ["an id no entity has", [103, 999, 101, 102]],
+    ["an entity of another group", [103, 104, 101, 102]],
+    ["a repeated id", [103, 103, 101, 102]],
+    ["a non-integer entry", [103, "101", 1.5, 101, 102]],
+  ])("drops %s and keeps the rest in order", (_name, memberOrder) => {
+    const world = orderedWorld(memberOrder);
+    expect(sanitizeGroups(world)).toBe(1);
+    expect(orderOf(world)).toEqual([103, 101, 102]);
+  });
+
+  it("appends the members a list lacks in ascending id", () => {
+    const world = orderedWorld([103]);
+    expect(sanitizeGroups(world)).toBe(1);
+    expect(orderOf(world)).toEqual([103, 101, 102]);
+  });
+
+  it.each([
+    ["an ascending list", [101, 102, 103]],
+    ["a list that is ascending once repaired", [999, 101]],
+    ["a value that is not an array", "103,101,102"],
+    ["an object", { 0: 103 }],
+  ])("deletes %s", (_name, memberOrder) => {
+    const world = orderedWorld(memberOrder);
+    expect(sanitizeGroups(world)).toBe(1);
+    expect(Object.keys(world.groups[0] as object)).toEqual(["id", "leader"]);
+  });
+});
+
 describe("sanitizePopulator (FOUND-20, plan 21-06)", () => {
   const worldWith = (populator: unknown): ReturnType<typeof createWorld> => {
     const world = createWorld(5);

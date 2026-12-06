@@ -10,15 +10,18 @@
  *
  * - escorts: the live ships the mother owns (`ownerId`; the owner of a pod, a
  *   missile or a wreck leads no escort), by escort slot, ties by ascending id;
- * - group members: the live entities whose `groupId` is the group's,
- *   ascending by id: the order they were spawned in, which is the insertion
- *   order of Oolite's `OOShipGroup` (the founding leader first); none without
- *   a group record.
+ * - group members: the live entities whose `groupId` is the group's, in
+ *   Oolite's `OOShipGroup` member order (owner decision of 2026-12-05, plan
+ *   23.1-23): a join appends, a member that leaves is replaced by the group's
+ *   last member (`OOShipGroup.m:268-296`); the order is kept by
+ *   `./group-members.ts`. A member dead but not yet committed is skipped in
+ *   place. None without a group record.
  *
  * Pure: reads the store and the group records, writes nothing.
  */
 
 import type { Entity } from "./entity.js";
+import { groupOrderOf } from "./group-members.js";
 import { NO_ENTITY } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { World } from "./world.js";
@@ -48,13 +51,17 @@ export function escortIdsOf(world: World, mother: EntityId): EntityId[] {
   return escortsOf(world, mother).map((entity) => entity.id);
 }
 
-/** The ids of the live members of the group `groupId` in the order they joined; none without a group record. */
+/**
+ * The ids of the live members of the group `groupId` in Oolite's member order
+ * (`groupOrderOf`), a member dead but not yet committed skipped with the rest
+ * kept in place (Oolite lists a removed ship until its release, so a same-tick
+ * walk sees the others where they stood); none without a group record.
+ */
 export function groupMemberIdsOf(world: World, groupId: EntityId): EntityId[] {
   if (groupId === NO_ENTITY) return [];
-  if (!world.groups.some((group) => group.id === groupId)) return [];
-  const members: EntityId[] = [];
-  for (const entity of world.store.live) {
-    if (!entity.dead && entity.groupId === groupId) members.push(entity.id);
-  }
-  return members;
+  const record = world.groups.find((group) => group.id === groupId);
+  if (record === undefined) return [];
+  return groupOrderOf(world, record).filter(
+    (id) => world.store.get(id) !== undefined,
+  );
 }
