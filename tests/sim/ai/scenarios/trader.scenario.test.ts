@@ -51,6 +51,7 @@ import {
   maxFlightSpeedOf,
   parkPlayer,
   placePlayerNear,
+  removePirateShips,
   runTwin,
   spawnAttacker,
   treeOf,
@@ -111,8 +112,14 @@ describe("a trader on a populated world with the AI on (AI-03, D-01, D-02, CBT-2
   it(
     "should fly its route to the main station and dock, leaving without a kill, debris or credit",
     () => {
-      // Arrange
-      const twin = aiWorldTwin({ epoch: DOCKING_EPOCH });
+      // Arrange: the pirates go before the first step (plan 23.1-20): with
+      // NPC fire on, the epoch's pirate packs rob and kill two traders far
+      // from the station (python 102 at tick 5270, moray 101 at tick 19863),
+      // whose explosions and debris are not the docking trader's.
+      const twin = aiWorldTwin({
+        epoch: DOCKING_EPOCH,
+        arrange: removePirateShips,
+      });
       parkPlayer(twin);
       const trader = nearestTraderToStation(twin);
       const station = twin.layout.station;

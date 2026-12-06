@@ -11,11 +11,15 @@
  *   the key, its registry entry and its module. A record literal anywhere
  *   else (a populator, a probe, a spawn hook) fails: every record comes from
  *   the one builder, `createPriorityAi`, so its first think is due (plan 23-08)
- *   and `tests/guards/fire-decision-source.test.ts` keeps its three files.
+ *   and carries the priority `fire` param (plan 23.1-20). Since the CBT-15
+ *   guard retired (plan 23.1-20, OQ4), this rule alone keeps record literals
+ *   in the three files; `tests/guards/test-spawn-import.test.ts` keeps the
+ *   test pilots behind the hook.
  * - `createPriorityAi(` may be called only from
  *   `src/sim/world/population/spawn.ts`, the spawn plan 23-24 added, which
  *   gives a trader and its escorts their AI only when the session's AI flag is
- *   on (D-19: off in ordinary play until Phase 23.1), and from its defining
+ *   on (D-19: off in ordinary play until Phase 23.1; on since plan 23.1-20,
+ *   CBT-19), and from its defining
  *   module. A second spawn path (a launch, a test hook) fails until it is
  *   added here on purpose, with its own flag story. Tests are outside `src/`.
  *

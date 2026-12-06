@@ -441,6 +441,65 @@ test("a launch populates the world, draws the ships within budget and matches th
   }
 });
 
+/**
+ * The populated AI fight's twin (Phase 23.1, CBT-19, plan 23.1-20, R1-M7,
+ * R2-H1). The constants repeat tests/app/session/tick-parity.test.ts's
+ * `POPULATED_AI_ATTACK_TICK`, `POPULATED_AI_PIN_TICK` and `POPULATED_AI_HASH`
+ * (a spec module is never imported, as combat.spec.ts repeats its literals).
+ * The hook flags do not enter the hash: the hash reads world state only, and
+ * with `ai=1` and `traffic=1` the hook session builds the production-default
+ * world (AI and fire on since the switch-on); the taint and the manual clock
+ * change no world state. Node pins the first NPC shot at tick 604 and the
+ * player alive at N = 604 + 1200.
+ */
+const TRAFFIC_AI_URL = "/?test=1&clock=manual&traffic=1&ai=1";
+const POPULATED_AI_ATTACK_TICK = 601;
+const POPULATED_AI_PIN_TICK = 1804;
+const POPULATED_AI_HASH = "d98c9c96";
+
+test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
+  page,
+}) => {
+  // R3-M5: twice the measured run time (4.6 s on the remote, plan 23.1-20),
+  // rounded up to the next minute.
+  test.setTimeout(60_000);
+  const errors = collectErrors(page);
+  await bootDocked(page, TRAFFIC_AI_URL);
+  await page.click('button[data-action="launch"]');
+  // One frame after the click, so the launch command is queued before stepping.
+  await waitForFrames(page, 1);
+  expect(
+    await page.evaluate(() => window.__wegolite?.test?.advanceTicks(1)),
+  ).toBe(1);
+  // The Lave census of the populated world (the Node pin's `LAVE_POPULATED`).
+  expect(await page.evaluate(() => window.__wegolite?.sim?.entities)).toBe(28);
+  expect(
+    await page.evaluate(
+      (ticks) => window.__wegolite?.test?.advanceTicks(ticks),
+      POPULATED_AI_ATTACK_TICK - 1,
+    ),
+  ).toBe(POPULATED_AI_ATTACK_TICK);
+  await page.waitForFunction(() => window.__wegolite?.mode === "inFlight", {
+    timeout: SLOW,
+  });
+  expect(
+    await page.evaluate(() => window.__wegolite?.test?.spawnTestAttacker()),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      (ticks) => window.__wegolite?.test?.advanceTicks(ticks),
+      POPULATED_AI_PIN_TICK - POPULATED_AI_ATTACK_TICK,
+    ),
+  ).toBe(POPULATED_AI_PIN_TICK);
+
+  expect(
+    await page.evaluate(() => window.__wegolite?.test?.worldHash()),
+    "worldHash() at N equals the Node pin's POPULATED_AI_HASH",
+  ).toBe(POPULATED_AI_HASH);
+  expect(await page.evaluate(() => window.__wegolite?.mode)).toBe("inFlight");
+  expect(errors).toEqual([]);
+});
+
 /** One same-origin fetch as the page saw it: the path and the session mode at the call. */
 interface FetchStamp {
   readonly path: string;

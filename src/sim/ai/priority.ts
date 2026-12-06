@@ -30,7 +30,7 @@ import type { PriorityHandlerSets, PriorityTables } from "./priority/engine.js";
 import { HANDLER_SETS, STANDARD_SET_IDS } from "./priority/handlers.js";
 import type { HandlerSet } from "./priority/handlers.js";
 import { RESPONSES, STANDARD_KILL_ENTRY } from "./priority/responses.js";
-import { writeEntry } from "./priority/state.js";
+import { writeEntry, writeSlot } from "./priority/state.js";
 import { TREE_STARTS, TREES } from "./priority/trees.js";
 
 export {
@@ -84,6 +84,16 @@ export const priorityAi = makePriorityAi(PRIORITY_TABLES);
  * `dueTick` (the spawn tick, or a launch end; Oolite's `aiStarted`,
  * `ShipEntity.m:2347-2351`, `:2355-2363`), with the escort capacity
  * `maxEscorts` (Oolite's `_maxEscortCount`, packed in `gp` when it is not 0).
+ *
+ * The record carries the priority `fire` param from creation (Phase 23.1,
+ * CBT-19, plan 23.1-20): it is the switch that gives the ship's steering
+ * `ctx.fire` and `ctx.fireAft` (`src/sim/world/step.ts`), so its attack
+ * behaviours request shots through the NPC fire gate. The rule is A3 (plan
+ * 23.1-18): every priority ship, armed or not, because Oolite takes the
+ * gate's draw for an unarmed ship with energy and a target in aim
+ * (`ShipEntity.m:9944-9966`; the fire oracle case
+ * `gate-unarmed-positive-energy-takes-the-draw-and-never-fires`). Written at
+ * creation, a ship spawned or launched later carries it too.
  */
 export function createPriorityAi(
   tree: string,
@@ -96,6 +106,7 @@ export function createPriorityAi(
     wakeTick: 0,
     nextThinkTick: dueTick,
   };
+  writeSlot(ai.params, "fire", true);
   if (maxEscorts !== 0) writeEntry(ai, "maxEscorts", maxEscorts);
   return ai;
 }

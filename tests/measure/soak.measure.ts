@@ -358,9 +358,13 @@ describe("the AI-on populated soak with fights (D-05, D-09, D-28, A5)", () => {
   });
 });
 
+// Since plan 23.1-20 the header's fire stand-in is native: `createPriorityAi`
+// writes the priority `fire` param on every priority ship at its creation (the
+// same A3 rule), so the twin needs no `fire` option.
+
 /** A reading run: the player at rest at `FAR_POINT` before the first step. */
 function readingRun(index: number): RunReport {
-  const twin = aiWorldTwin({ systemId: SYSTEM_ID, epoch: EPOCH, fire: true });
+  const twin = aiWorldTwin({ systemId: SYSTEM_ID, epoch: EPOCH });
   const far = farPoint(twin.layout);
   console.log(
     `SOAK-FAR-POINT run ${String(index)}: ${JSON.stringify(far.point)} distances ${JSON.stringify(far.distances)}`,
@@ -379,7 +383,6 @@ function listenerRun(): RunReport {
   const twin = aiWorldTwin({
     systemId: SYSTEM_ID,
     epoch: EPOCH,
-    fire: true,
     playerCargo: LISTENER_CARGO,
   });
   const monitor = new SoakMonitor(twin, "listener", true);

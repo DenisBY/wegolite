@@ -320,8 +320,9 @@ export async function loadSessionContent(
       ctx.runtime.testFlags.traffic
         ? loaders.loadStaticHulls()
         : Promise.resolve(undefined),
-      // D-19: the AI's tables load only with the AI flag on, so an ordinary
-      // session (AI off until Phase 23.1) fetches neither chunk.
+      // D-19: the AI's tables load only with traffic and the AI flag on: in
+      // ordinary play since the switch-on (CBT-19, plan 23.1-20), and in a
+      // `?test=1` session only with `ai=1`.
       ctx.runtime.testFlags.traffic && ctx.runtime.testFlags.ai
         ? loaders.loadAutoAiMap()
         : Promise.resolve(undefined),
@@ -555,7 +556,7 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
         () => ctx.core.layout,
         () => ctx.core.system,
         () => galaxy,
-        // D-19: the AI flag, off in ordinary play until Phase 23.1.
+        // The AI flag: on in ordinary play since plan 23.1-20 (CBT-19).
         () => ctx.runtime.testFlags.ai,
       ),
     });

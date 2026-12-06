@@ -39,6 +39,7 @@ import {
   createHyperspaceFlow,
   formatDamageMessage,
 } from "../../../src/app/session/event-router.js";
+import type { EventRouter } from "../../../src/app/session/event-router.js";
 import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
@@ -53,13 +54,16 @@ import {
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import { parseEquipment } from "../../../src/content/equipment.js";
+import { AutoAiMapSchema } from "../../../src/content/schemas/auto-ai-map.js";
 import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
+import { RoleCategoriesSchema } from "../../../src/content/schemas/role-categories.js";
 import { DebrisCatalogueSchema } from "../../../src/content/schemas/ship-debris.js";
 import type { Equipment, NpcShip, System } from "../../../src/content/types.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { Command } from "../../../src/sim/commands.js";
+import type { SimEvent } from "../../../src/sim/events.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import {
   arrivalMarketSeed,
@@ -118,6 +122,25 @@ if (leesti === undefined) throw new Error(`the galaxy has no ${LEESTI_ID}`);
 const launch: Command = { kind: "launch" };
 const LAVE_SEED = marketSeedForSystem(lave.system.id);
 
+/** A committed generated content file, parsed as JSON (its schema parses it). */
+function generatedJson(name: string): unknown {
+  return JSON.parse(
+    readFileSync(
+      new URL(`../../../src/content/generated/${name}`, import.meta.url),
+      "utf8",
+    ),
+  ) as unknown;
+}
+
+// Re-pinned once in plan 22-13 (WORLD-08, owner-sanctioned under the Phase 21
+// D-04 standing approval) from 12 inert ships (ids 101 to 112, next id 113)
+// to 28 ships (ids 101 to 128, next id 129): the replay and the session
+// mirror populate through the system populator, whose Lave world at epoch 1
+// holds the 28 ships the census golden records (`population-census.json`,
+// digest `g0-s7`, first token). Hoisted to module scope unchanged in plan
+// 23.1-20 (R3-X6), so the populated AI pin checks the same census.
+const LAVE_POPULATED = 28;
+
 interface Session {
   readonly ctx: SessionState;
   readonly driver: SimDriver;
@@ -135,6 +158,14 @@ interface Session {
    * Filled only when the session was built with `hudRouting`; empty otherwise.
    */
   readonly routed: string[];
+  /** Every event the driver routed, with the tick it was routed on (plan 23.1-20). */
+  readonly tapped: TappedEvent[];
+}
+
+/** One routed event and the tick it was routed on. */
+interface TappedEvent {
+  readonly tick: number;
+  readonly event: SimEvent;
 }
 
 /**
@@ -221,6 +252,17 @@ function session(
             ),
           ),
         ),
+        // The priority AI's tables, only with the AI flag on, as start-session.ts
+        // loads them (plan 23-24) and hands them to `trafficContent` (plan
+        // 23.1-20: the `ai=1` pin builds the AI world the browser builds).
+        ...(ctx.runtime.testFlags.ai
+          ? {
+              autoAi: AutoAiMapSchema.parse(generatedJson("auto-ai-map.json")),
+              roleCategories: RoleCategoriesSchema.parse(
+                generatedJson("role-categories.json"),
+              ),
+            }
+          : {}),
       },
     );
     // The merged hull table the traffic-on boot load builds beside the NPC
@@ -236,6 +278,8 @@ function session(
             () => ctx.core.layout,
             () => ctx.core.system,
             () => galaxy,
+            // The AI flag, as start-session.ts passes it (plan 23-24).
+            () => ctx.runtime.testFlags.ai,
           ),
         }
       : {}),
@@ -311,25 +355,40 @@ function session(
   };
   const controller = createHyperspaceController(ctx, controllerDeps);
 
+  // The event tap (plan 23.1-20, as death-twin.test.ts wraps its router):
+  // every routed event with the tick it was routed on, then the real router.
+  const tapped: TappedEvent[] = [];
+  const inner = createEventRouter(ctx, {
+    stationFlow: quiet,
+    damageFlow,
+    hudMessages,
+    dockFeedback: quiet,
+    hyperspaceFlow: createHyperspaceFlow(ctx, {
+      messages,
+      refusalCopy: controller.refusalCopy,
+      handleHyperspaceJumped: controller.handleHyperspaceJumped,
+      prefetchStation: () => undefined,
+    }),
+  });
+  const router: EventRouter = {
+    dispatch(event) {
+      tapped.push({ tick: ctx.core.state?.tick ?? -1, event });
+      inner.dispatch(event);
+    },
+  };
+
   const driver = createSimDriver(ctx, {
     pending,
+    // The session's galaxy, as game-session.ts passes it (R3-M1): the AI
+    // content charts the whole galaxy. The driver reads it only with the AI
+    // flag on, so every session without `ai=1` is unchanged.
+    galaxy,
     player: new PlayerController(),
     scripted: new ScriptedLaunchController(),
     // The zero-length pre-roll: the manual-clock path (quick 261118-os8).
     launchSequence: createLaunchSequence(() => 0),
     onPreRollStart: () => undefined,
-    router: createEventRouter(ctx, {
-      stationFlow: quiet,
-      damageFlow,
-      hudMessages,
-      dockFeedback: quiet,
-      hyperspaceFlow: createHyperspaceFlow(ctx, {
-        messages,
-        refusalCopy: controller.refusalCopy,
-        handleHyperspaceJumped: controller.handleHyperspaceJumped,
-        prefetchStation: () => undefined,
-      }),
-    }),
+    router,
     equipmentSet: () => new Set(ctx.core.profile.equipment),
     targetSystem: () => controller.targetSystem(),
     autosave: quiet,
@@ -384,6 +443,7 @@ function session(
     held,
     messages,
     routed,
+    tapped,
   };
 }
 
@@ -506,14 +566,6 @@ describe("tick parity with the Node replay (success criterion 5)", () => {
 describe("tick parity with the populated world (plan 12-09, WORLD-14)", () => {
   const TRAFFIC_ON = "?test=1&clock=manual&traffic=1";
 
-  // Re-pinned once in plan 22-13 (WORLD-08, owner-sanctioned under the Phase 21
-  // D-04 standing approval) from 12 inert ships (ids 101 to 112, next id 113)
-  // to 28 ships (ids 101 to 128, next id 129): the replay and the session
-  // mirror populate through the system populator, whose Lave world at epoch 1
-  // holds the 28 ships the census golden records (`population-census.json`,
-  // digest `g0-s7`, first token).
-  const LAVE_POPULATED = 28;
-
   it("the replay populates the Lave census count of ships with traffic on and none with traffic off, with the same epoch and flight hash", () => {
     const on = runTickScript(LAUNCH_AND_FLY, { traffic: true });
     const off = runTickScript(LAUNCH_AND_FLY, { traffic: false });
@@ -572,6 +624,206 @@ describe("tick parity with the populated world (plan 12-09, WORLD-14)", () => {
       `the first diverging tick is ${String(firstDivergence + 1)}`,
     ).toBe(-1);
   });
+});
+
+/**
+ * The populated fight's pin (Phase 23.1, CBT-19, plan 23.1-20; R2-H1, R3-M5,
+ * R3-X6): the phase's one new populated-fight literal, built from session
+ * commands the browser hook also has, so `tests/e2e/traffic.spec.ts` repeats
+ * it in its `ai=1` row.
+ *
+ * The world. `?test=1&clock=manual&traffic=1&ai=1`, built populated
+ * (`session(url, true)`: without the second argument the helper builds an
+ * empty world, R3-X6). Since the switch-on this is the production-default
+ * world: with `ai=1` and `traffic=1` the hook session builds what ordinary play
+ * builds (the AI tables, the AI getter of the populator and the galaxy chart of
+ * the sim driver, as start-session.ts and game-session.ts wire them), and the
+ * manual clock is needed only because `advanceTicks` needs it. Its live count
+ * after the launch tick is the Lave census, `LAVE_POPULATED` (the AI flag adds
+ * the AI to the same population records and must not change the census).
+ *
+ * The script. `launch`, one tick, 600 more ticks (the `LAUNCH_AND_FLY` shape,
+ * the player in flight), then the stimulus, then idle `advanceTicks` only. No
+ * `twin.combat` restore, no `placePlayerNear`, no field write, and no hook
+ * member the browser row does not call.
+ *
+ * The stimulus (test-decision consensus 3:0 for A, plan 23.1-18's "23.1-20 pin
+ * forecast"): with no stimulus the idle Lave forecast had no NPC shot before
+ * the player rammed the nav buoy at tick 6453 (D before F), so on tick
+ * `POPULATED_AI_ATTACK_TICK` (601), right after the launch-and-fly script, the
+ * row calls the browser-callable hook member `spawnTestAttacker()`, the same
+ * way in Node and in the browser. Its Viper attacks the player through the
+ * same NPC fire gate, early enough that the buoy death at 6453 cannot fall in
+ * the window below.
+ *
+ * The pin-tick rule, fixed before the first measuring run (R2-H1). F is the
+ * tick of the first NPC `laserFired` (`playerShot: false`) after the launch
+ * and D the tick of the first `playerDestroyed`, both read from the event tap
+ * on the router, over at most `POPULATED_AI_BOUND` (36,000) ticks:
+ *
+ * - F exists and no D falls before F + 1200: the pin is at N = F + 1200, with
+ *   the player alive;
+ * - D falls in [F, F + 1200]: the pin goes through the death at N = D, as
+ *   death-twin.test.ts does (the death tick, its cause and the hash, all three
+ *   repeated in the browser);
+ * - D before F, or no F within the bound: the plan stops and the stimulus goes
+ *   back to the test-decision consensus, never to a Node-only write;
+ * - F above `POPULATED_AI_CAP` (7,200 ticks, one simulated minute: a tick is
+ *   DT = 1/120 s) goes to the same consensus before any pin.
+ *
+ * The expectation the measurement checks: the Viper appears 3,000 m off the
+ * nose and fires within seconds, so F falls a few hundred ticks after 601,
+ * well inside the cap, and the buoy death (6453 in the idle forecast) cannot
+ * land in [F, F + 1200]. Measured on this twin, printed once and then pinned
+ * (the death-twin precedent): `POPULATED_AI_FIRST_SHOT_TICK` (F),
+ * `POPULATED_AI_PIN_TICK` (N) and `POPULATED_AI_HASH`.
+ */
+const POPULATED_AI_URL = "?test=1&clock=manual&traffic=1&ai=1";
+/** The stimulus tick: right after `launch`, one tick and 600 more. */
+const POPULATED_AI_ATTACK_TICK = 601;
+/** The measuring bound of the pin-tick rule, in ticks (5 simulated minutes). */
+const POPULATED_AI_BOUND = 36_000;
+/** The window after F, in ticks (10 simulated seconds). */
+const POPULATED_AI_WINDOW = 1_200;
+/** The cap on F, in ticks (one simulated minute). */
+const POPULATED_AI_CAP = 7_200;
+/**
+ * F, measured on this twin (printed once, then pinned): three ticks after the
+ * stimulus. No `playerDestroyed` fell before N, so the rule's alive branch
+ * holds and N = F + 1200.
+ */
+const POPULATED_AI_FIRST_SHOT_TICK = 604;
+/** N = F + 1200, by the rule above (printed once, then pinned). */
+const POPULATED_AI_PIN_TICK = 1804;
+/**
+ * The world hash at N (printed once, then pinned). The browser row
+ * (`tests/e2e/traffic.spec.ts`, `POPULATED_AI_HASH`) repeats it.
+ */
+const POPULATED_AI_HASH = "d98c9c96";
+/**
+ * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
+ * locally for either test below, plan 23.1-20), rounded up to the next minute.
+ */
+const POPULATED_AI_TIMEOUT_MS = 60_000;
+
+/** The pin's session after its launch tick, with the hook bound. */
+function populatedAiSession(): {
+  readonly s: Session;
+  readonly hook: NonNullable<WegoliteProbe["test"]>;
+} {
+  const s = session(POPULATED_AI_URL, true);
+  const state = s.ctx.core.state;
+  if (state === undefined) throw new Error("no state");
+  s.publisher.bindTestHook(state);
+  const hook = s.probe.test;
+  if (hook === undefined) throw new Error("no hook");
+  return { s, hook };
+}
+
+/** The first tapped event of `kind` (NPC shots only for `laserFired`). */
+function firstTapped(
+  s: Session,
+  kind: "laserFired" | "playerDestroyed",
+): TappedEvent | undefined {
+  return s.tapped.find(
+    ({ event }) =>
+      event.kind === kind && (event.kind !== "laserFired" || !event.playerShot),
+  );
+}
+
+describe("the populated AI fight's pin (plan 23.1-20, CBT-19, R2-H1)", () => {
+  it(
+    "launches into the Lave census, logs the first NPC shot at F after the stimulus and hashes the pinned literal at N",
+    () => {
+      // Arrange
+      const { s, hook } = populatedAiSession();
+      expect(s.ctx.runtime.testFlags.ai).toBe(true);
+
+      // Act: the launch tick, then the census before any fight.
+      s.pending.push(launch);
+      expect(s.driver.advanceTicks(1)).toBe(1);
+      const world = s.lifecycle.world;
+      if (world === undefined) throw new Error("no world after the launch");
+      expect(liveEntityCount(world)).toBe(LAVE_POPULATED);
+      expect(
+        world.store.live.some((ship) => ship.ai?.aiKey === "priority"),
+      ).toBe(true);
+      s.driver.advanceTicks(POPULATED_AI_ATTACK_TICK - 1);
+      expect(s.ctx.core.state?.mode).toBe("inFlight");
+      expect(hook.spawnTestAttacker()).toBe(true);
+
+      // Measure F and D by the rule (stepping one tick at a time).
+      let first: TappedEvent | undefined;
+      let death: TappedEvent | undefined;
+      while ((s.ctx.core.state?.tick ?? 0) < POPULATED_AI_BOUND) {
+        s.driver.advanceTicks(1);
+        first ??= firstTapped(s, "laserFired");
+        death ??= firstTapped(s, "playerDestroyed");
+        if (death !== undefined) break;
+        if (
+          first !== undefined &&
+          (s.ctx.core.state?.tick ?? 0) >= first.tick + POPULATED_AI_WINDOW
+        ) {
+          break;
+        }
+      }
+      const hash = sessionHash(s);
+
+      // Assert: the alive branch of the rule.
+      expect(first, "an NPC shot within the bound").toBeDefined();
+      expect(first?.tick ?? Infinity).toBeLessThanOrEqual(POPULATED_AI_CAP);
+      expect(first?.tick).toBe(POPULATED_AI_FIRST_SHOT_TICK);
+      expect(death, "no player death before N").toBeUndefined();
+      expect(s.ctx.core.state?.tick).toBe(POPULATED_AI_PIN_TICK);
+      expect(POPULATED_AI_PIN_TICK).toBe(
+        POPULATED_AI_FIRST_SHOT_TICK + POPULATED_AI_WINDOW,
+      );
+      expect(hash).toBe(POPULATED_AI_HASH);
+      expect(hook.worldHash()).toBe(POPULATED_AI_HASH);
+    },
+    POPULATED_AI_TIMEOUT_MS,
+  );
+
+  it(
+    "reaches the same hash at N in two calls after the stimulus as in chunks of 600",
+    () => {
+      // Arrange
+      const whole = populatedAiSession();
+      const chunked = populatedAiSession();
+
+      // Act: the browser row's shape, then chunks of at most 600.
+      whole.s.pending.push(launch);
+      whole.s.driver.advanceTicks(1);
+      whole.s.driver.advanceTicks(POPULATED_AI_ATTACK_TICK - 1);
+      expect(whole.hook.spawnTestAttacker()).toBe(true);
+      whole.s.driver.advanceTicks(
+        POPULATED_AI_PIN_TICK - POPULATED_AI_ATTACK_TICK,
+      );
+      chunked.s.pending.push(launch);
+      chunked.s.driver.advanceTicks(1);
+      chunked.s.driver.advanceTicks(300);
+      chunked.s.driver.advanceTicks(300);
+      expect(chunked.hook.spawnTestAttacker()).toBe(true);
+      for (
+        let left = POPULATED_AI_PIN_TICK - POPULATED_AI_ATTACK_TICK;
+        left > 0;
+        left -= 600
+      ) {
+        chunked.s.driver.advanceTicks(Math.min(600, left));
+      }
+
+      // Assert
+      expect(whole.s.ctx.core.state?.tick).toBe(POPULATED_AI_PIN_TICK);
+      expect(chunked.s.ctx.core.state?.tick).toBe(POPULATED_AI_PIN_TICK);
+      expect(firstTapped(whole.s, "laserFired")?.tick).toBe(
+        POPULATED_AI_FIRST_SHOT_TICK,
+      );
+      expect(firstTapped(whole.s, "playerDestroyed")).toBeUndefined();
+      expect(sessionHash(whole.s)).toBe(POPULATED_AI_HASH);
+      expect(sessionHash(chunked.s)).toBe(POPULATED_AI_HASH);
+    },
+    POPULATED_AI_TIMEOUT_MS,
+  );
 });
 
 describe("tick parity with combat (plan 13-11, CBT-04 to CBT-07)", () => {

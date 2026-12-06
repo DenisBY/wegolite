@@ -37,3 +37,7 @@ Both are test-infrastructure quality only; no production effect.
 - WR-05: still pending, for Phase 23.1. It closes with the commit that retires
   `tests/guards/fire-decision-source.test.ts` (CBT-19 switch-on, its Key Decisions row superseded); slimming
   the guard before then is wasted work. Move this todo to `completed/` in that commit.
+
+## Resolution
+
+WR-05 closed on 2026-12-06 by plan 23.1-20, in the switch-on commit that retired `tests/guards/fire-decision-source.test.ts` (its CBT-15 Key Decisions row superseded). The narrowest form is `tests/guards/test-spawn-import.test.ts`: the builder-name scan and "`src/sim/ai/test-spawn` is value-imported only by `src/app/session/probe-publisher.ts`", with mutation cases for each rule. The `aiKey` literal rule retired (OQ4); `tests/guards/priority-ai-unspawned.test.ts` keeps the `"priority"` record literal fenced. WR-03 was done in plan 23-01.

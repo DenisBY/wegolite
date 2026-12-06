@@ -71,7 +71,7 @@ import type { EntityId } from "../../src/sim/world/ids.js";
 import { deriveSystemLayout } from "../../src/sim/world/layout.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
 import { isScanClass } from "../../src/sim/world/populate.js";
-import { spawnEntity } from "../../src/sim/world/world.js";
+import { killEntity, spawnEntity } from "../../src/sim/world/world.js";
 import type { World } from "../../src/sim/world/world.js";
 import { laveDockGeometry } from "./dock-pose.js";
 import { fullHullTable } from "./hull-table.js";
@@ -188,35 +188,22 @@ export interface AiWorldTwinOptions {
    * carries none and the player's hold reads empty with capacity 0.
    */
   readonly playerCargo?: Cargo;
-  /**
-   * The fire stand-in of the test worlds (plan 23.1-18, R1-M2). True, every
-   * priority ship carries the priority `fire` param (`params.fire = true`,
-   * the one switch that lets its steering request a shot): every one of the
-   * world when it is built, and, after every step, every one that does not
-   * carry it yet, so a ship spawned or launched later fires from its next
-   * step, before its first steering with a target.
-   *
-   * The rule is A3, settled from the fire oracle's unarmed gate case
-   * (`gate-unarmed-positive-energy-takes-the-draw-and-never-fires`,
-   * `tests/oracles/npc/fire/fixtures/gate.json`): Oolite takes the gate's
-   * draw for an unarmed ship with energy and a target in aim, so the param goes
-   * on every priority ship, armed or not. Test worlds only: no production path
-   * writes it until the switch-on (23.1-20) does, under the same rule; until
-   * then CBT-15 holds in ordinary flags. Absent or false, no ship is written.
-   */
-  readonly fire?: boolean;
 }
 
 /**
- * Write the priority `fire` param on every live priority ship of `world` that
- * does not carry it yet (the `fire` option's stand-in, A3).
+ * Remove every pirate-role ship (role `pirate` or `pirate-*`) of `world`, for
+ * an `arrange` hook before the first step; returns how many. Since the
+ * switch-on (plan 23.1-20) every priority ship carries the `fire` param from
+ * its creation (`createPriorityAi`, the A3 rule), so a scenario about another
+ * ship's conduct removes the pirates whose robberies would otherwise share its
+ * world.
  */
-export function armPriorityShips(world: World): void {
-  for (const entity of world.store.live) {
-    const ai = entity.ai;
-    if (entity.dead || ai === null || ai.aiKey !== "priority") continue;
-    if (ai.params["fire"] !== true) ai.params["fire"] = true;
-  }
+export function removePirateShips(world: World): number {
+  const pirates = world.store.live.filter((ship) =>
+    (ship.role ?? "").startsWith("pirate"),
+  );
+  for (const ship of pirates) killEntity(world, ship.id);
+  return pirates.length;
 }
 
 /** The system record, layout and dock geometry the twin flies in. */
@@ -315,15 +302,8 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
       if (event.kind === "launched") {
         lifecycle.begin(marketSeed);
         const world = lifecycle.world;
-        if (world !== undefined) {
-          if (twinOptions.fire === true) armPriorityShips(world);
-          twinOptions.arrange?.(world);
-        }
+        if (world !== undefined) twinOptions.arrange?.(world);
       } else if (event.kind === "docked") lifecycle.end();
-    }
-    const world = lifecycle.world;
-    if (twinOptions.fire === true && world !== undefined) {
-      armPriorityShips(world);
     }
     return events;
   };

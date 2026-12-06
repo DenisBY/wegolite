@@ -16,18 +16,22 @@
  * (WORLD-16, owner decision 1). With the hook it is exactly `traffic=1`. The URL
  * never overrides the build default without the hook.
  *
- * `ai` (Phase 23, D-19, plan 23-24) is "traffic on, AI off": without the hook
- * it is `AI_DEFAULT`, false, so ordinary play spawns every populated ship
- * inert (`ai: null`) and every world, twin hash and browser spec stays
- * byte-identical; with the hook it is exactly `ai=1`. Phase 23.1's single
- * switch-on flips `AI_DEFAULT`.
+ * `ai` (Phase 23, D-19, plan 23-24) says whether populated traders, pirates
+ * and their escorts fly their priority AI. Without the hook it is
+ * `AI_DEFAULT`, true since Phase 23.1's single switch-on (CBT-19, plan
+ * 23.1-20): ordinary play spawns every populated ship with its priority AI,
+ * and every priority ship fires through the NPC fire gate. With the hook it
+ * stays exactly `ai=1` (OQ2, decided 2026-12-04), so a `?test=1` session
+ * keeps AI off unless it asks, and every hook spec and twin hash built
+ * without `ai=1` is unchanged.
  */
 
 /**
- * The AI setting of a session without the hook: off until Phase 23.1 turns AI
- * and fire on in ordinary play (D-19, CBT-19).
+ * The AI setting of a session without the hook: on since Phase 23.1 turned AI
+ * and fire on in ordinary play (CBT-19, plan 23.1-20; D-19 kept it off until
+ * then).
  */
-export const AI_DEFAULT = false;
+export const AI_DEFAULT = true;
 
 export interface TestFlags {
   /** Exactly `test=1`. */
