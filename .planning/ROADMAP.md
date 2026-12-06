@@ -619,7 +619,7 @@ Plans:
 **Todos**: `2026-11-19-guard-scanner-hardening.md` (WR-03 landed in plan 23-01; WR-05 closes with the commit that retires `tests/guards/fire-decision-source.test.ts`)
 **Note**: after the switch-on, systems thin out through Phases 24 and 25 (ships that dock, jump out, land or die are not replaced) until Phase 26's repopulation (D-19).
 **Standing gate**: QUAL-12
-**Plans:** 14/24 plans executed
+**Plans:** 16/24 plans executed
 
 Plans:
 **Wave 1**
@@ -647,8 +647,8 @@ Plans:
 - [x] 23.1-24-PLAN.md — The replay view in the recording harness's group and escort order; exact-order supplies and pirate replays (split from 23.1-23 in round 13)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write
-- [ ] 23.1-16-PLAN.md — Running defense, close-with-target and the dispatcher's aft and broadside terms
+- [x] 23.1-11-PLAN.md — The pirate configurations, the waypoint generators and the cargoDropped closed write
+- [x] 23.1-16-PLAN.md — Running defense, close-with-target and the dispatcher's aft and broadside terms
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 23.1-14-PLAN.md — The pirate behaviours and templates, the group-join closed write, the Phase 24 salvage cuts
@@ -802,7 +802,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22.1 Per-system main stations | v2.4 | 13/13 | Complete    | 2026-11-27 |
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
-| 23.1 Pirates, Fire and the Switch-On | v2.4 | 14/24 | In Progress | - |
+| 23.1 Pirates, Fire and the Switch-On | v2.4 | 16/24 | In Progress | - |
 | 24. Loot, Scooping and Jettison | v2.4 | 0/TBD | Not started | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
