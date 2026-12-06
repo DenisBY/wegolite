@@ -105,6 +105,19 @@ equipment key serves it later, m6), contraband penalties for scooped cargo (LAW-
   is the manifest, listing every pod and the safe merged per commodity. It is read-only: no buy, sell or fit actions in
   flight. The world keeps running behind it (not paused), as in Oolite and as the F6 chart already does in flight
   (`src/app/session/frame-loop.ts:21-22`). F5 and its Oolite alias Digit5 are free in the flight context today.
+- **D-07a: F5 keeps Wegolite's current look; the unrecorded differences get FIDELITY rows** (owner, 2026-12-06, after
+  comparing the screens). Today's F5 lives inside the docked station UI (`#docked`, `index.html:2057-2080`), so the
+  in-flight F5 is a flight overlay like the F6 chart (`#chart`), showing the same model and layout as the docked one.
+  The layout is not moved toward Oolite's; instead each difference that has no FIDELITY row yet gets one, with the
+  reason that the current layout is kept: the heading "Status" with Commander and Ship as labelled rows (Oolite: the
+  title "Commander Jameson" and the ship name centred, `PlayerEntity.m:7066-7068`); labels without colons (Oolite
+  "Fuel:", "Equipment:", `descriptions.plist:1565-1575`); the equipment list beside the fields with no paging (Oolite:
+  under the fields, two columns, paged); status and manifest as pages 1/2 of one screen with a Status/Manifest subnav
+  (Oolite: two GUI screens, the manifest titled "Ship's Manifest", `descriptions.plist:1915`); cargo in one column
+  (Oolite: two, `PlayerEntityContracts.m:1060-1075`); the Hyperspace System without the ANA "(next: ...)" form
+  (`status-hyperspace-system-multi`); no in-flight or red-alert background (`status_in_flight`, `status_red_alert`).
+  Already recorded and unchanged: "(damaged)" (E-165), the damaged-group order (E-169), the F5 footer hints and the
+  station tab strip.
 
 ### Folded Todos
 - `2026-11-20-divergence-d08-pods-plates-block-jump.md` (must): named by the roadmap; decided in D-06.
