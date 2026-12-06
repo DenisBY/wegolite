@@ -13,9 +13,14 @@
  * budget, the destruction classes, their pass rules and the expected D-28
  * outcome) was committed before the first run and does not change after a
  * result (plan 23.1-18, R2-L4). `git log -p` of this file shows every later
- * edit. The one sanctioned header edit is the bias rule's: a biased reading
- * run raises `FAR_POINT_SCANNER_RANGES` by one in a header-only commit that
- * records the biased run's numbers in its message.
+ * edit. Two header edits are sanctioned, each in a header-only commit that
+ * records its evidence in its message. The bias rule's: a biased reading run
+ * raises `FAR_POINT_SCANNER_RANGES` by one, the commit recording the biased
+ * run's numbers. The landing-wake rule's (quick task 261206-ft3, test-decision
+ * consensus 3:0, 2026-12-06; PROJECT.md Key Decisions "Soak wake check and
+ * landing ships (quick task 261206-ft3)"): the pending-wake check below exempts
+ * a ship landing with its wake cancelled, as Oolite cancels it, and judges that
+ * ship at the end of the run instead.
  *
  * The world. The largest anarchy: galaxy-0 system 166 at lifecycle epoch 2
  * (`g0-s166`, government 0, the census peak of 134 ships), the Node twin of a
@@ -93,7 +98,20 @@
  *   or its reconsider wake when set and earlier, lies in `tick..MAX_AI_TICK`
  *   exclusive of `MAX_AI_TICK` (a priority AI sets `nextThinkTick` to
  *   `MAX_AI_TICK` after each think and lives on its `wakeTick`; one with no
- *   wake is asleep forever);
+ *   wake is asleep forever). The one exemption (the sanctioned landing-wake
+ *   edit above): a ship in the native `LAND_ON_PLANET` behaviour whose wake
+ *   is cancelled (`wakeTick` 0 and `nextThinkTick` `MAX_AI_TICK`) is not
+ *   asleep while it stays so, because Oolite's `behaviourLandOnPlanet`
+ *   cancels the wake for good (oolite-priorityai.js:3388-3395; ported in
+ *   src/sim/ai/priority/behaviours-pirate.ts and responses.ts) and the
+ *   landing ends in a retire. Every exempted ship is recorded, uncapped,
+ *   with its spec key, its first and last exempted tick and its tick count,
+ *   and reported as a reading (the durations and the count). At the end of
+ *   the run each one must have left through `retireShip(..., "landed")` or
+ *   a recorded `shipDestroyed`; one still live is a violation of this
+ *   check, except a landing still in progress when the listener run ended
+ *   early at a `playerDestroyed`. A ship that leaves `LAND_ON_PLANET` with
+ *   no wake is an ordinary violation. No time bound applies to a landing;
  * - every AI ship that leaves the world is accounted for: its `entityRemoved`
  *   comes with its `shipDestroyed` in that step or with a `retireShip` call
  *   that removed it in that step (its reason recorded through a wrapper of
