@@ -55,6 +55,8 @@ import {
   buildSmuggler,
 } from "./traders.js";
 
+import { systemIndexOf } from "./kit.js";
+
 export { pickPopulationRecord } from "./kit.js";
 
 /** One `escort_roles` entry of a catalogue record (`ShipEntity.m:1619-1682`). */
@@ -110,7 +112,7 @@ export interface PopulationRecord {
  * escort in it).
  */
 export interface PlannedPopShip extends Readonly<
-  Pick<ShipDraft, "maxEscortCount">
+  Pick<ShipDraft, "maxEscortCount" | "switchedAi">
 > {
   readonly recordKey: string;
   /** The role the ship was added with (`addShips`'s role, or the escort role). */
@@ -144,6 +146,12 @@ export interface GroupPlan {
    * (`pirates.ts`) to the centre's z.
    */
   readonly remotePack: boolean;
+  /**
+   * The system the group is planned in (`system.ID`, the facts' system
+   * index): the pirate freighter's and interceptor's start branch reads it in
+   * `aiStarted` (`pirateStartBranch`), after every populator write.
+   */
+  readonly system: number;
   readonly ships: readonly PlannedPopShip[];
 }
 
@@ -181,7 +189,22 @@ export interface ShipDraft {
    * ship's escort capacity (plan 23-24, round-2 R2-M5).
    */
   maxEscortCount?: number;
+  /**
+   * The AI file the populator's `switchAI` gave the ship (plan 23.1-17): the
+   * pirate pack's interceptors (`oolite-populator.js:1758`), its fighters
+   * (`:1777`) and its leader (`:1870`), each only when the record allows the
+   * auto AI. Set by `buildPiratePack` and its assistants only; absent means
+   * the ship keeps the AI its role gives it, so no other draft changes. The
+   * opportunist's switch stays a recorded cut (FIDELITY E-204).
+   */
+  switchedAi?: SwitchedAiFile;
 }
+
+/** The AI files the ported `switchAI` writes give (`oolite-populator.js:1758`, `:1777`, `:1870`). */
+export type SwitchedAiFile =
+  | "oolite-pirateInterceptorAI.js"
+  | "oolite-pirateFighterAI.js"
+  | "oolite-pirateFreighterAI.js";
 
 export interface BuildOptions {
   /** The group number within the entry (the second part of the stream key). */
@@ -271,6 +294,7 @@ export function buildGroup(
       entry.builder === "lightPirateRemote" ||
       entry.builder === "mediumPirateRemote" ||
       entry.builder === "heavyPirateRemote",
+    system: systemIndexOf(facts.systemIndex, 0),
     ships,
   });
 }

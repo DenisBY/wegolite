@@ -1066,6 +1066,9 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
       // `maxEscorts` write (police, `oolite-populator.js:2094`, `:2111`) stays
       // a cut (`POPULATOR_CUTS`).
       "maxEscortCount",
+      // Plan 23.1-17: the pirate pack's three `switchAI` writes are ported;
+      // the opportunist's stays a cut (E-204), see the next case.
+      "switchedAi",
     ]);
     for (const loaded of FIXTURES) {
       for (const plan of replaySystem(loaded).plans) {
@@ -1076,6 +1079,36 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
         }
       }
     }
+  });
+
+  it("plans every recorded pirate switchAI write and no opportunist one (plan 23.1-17, E-204)", () => {
+    const counted = new Map<string, number>();
+    for (const loaded of FIXTURES) {
+      const { plans } = replaySystem(loaded);
+      for (const [g, group] of loaded.fixture.groups.entries()) {
+        for (const [at, recorded] of group.ships.entries()) {
+          const file = recorded.writes
+            .filter((write) => write.member === "switchAI")
+            .at(-1)?.value;
+          const planned = plans[g]?.ships[at];
+          const where = `${loaded.id} ${String(g)}/${String(at)}`;
+          expect(planned, where).toBeDefined();
+          const pirate =
+            typeof file === "string" && file.startsWith("oolite-pirate");
+          expect(planned?.switchedAi, where).toBe(pirate ? file : undefined);
+          if (typeof file === "string") {
+            counted.set(file, (counted.get(file) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    // The sample holds the three pirate switches and the opportunist's.
+    expect([...counted.keys()].sort()).toEqual([
+      "oolite-pirateFighterAI.js",
+      "oolite-pirateFreighterAI.js",
+      "oolite-pirateInterceptorAI.js",
+      "oolite-traderOpportunistAI.js",
+    ]);
   });
 
   it("plans an empty group, throwing nothing, when the catalogue has no record", () => {

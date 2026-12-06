@@ -28,7 +28,10 @@
 
 import { readFileSync } from "node:fs";
 
-import { buildStepOptions } from "../../src/app/session/step-options.js";
+import {
+  buildStepOptions,
+  internalDamageFactsFor,
+} from "../../src/app/session/step-options.js";
 import type { AiStepContent } from "../../src/app/session/step-options.js";
 import {
   createSystemPopulate,
@@ -38,6 +41,8 @@ import type { TrafficContent } from "../../src/app/session/traffic.js";
 import { createWorldLifecycle } from "../../src/app/session/world-lifecycle.js";
 import { AutoAiMapSchema } from "../../src/content/schemas/auto-ai-map.js";
 import { CommoditySchema } from "../../src/content/schemas/commodity.js";
+import { EquipmentSchema } from "../../src/content/schemas/equipment.js";
+import type { Equipment } from "../../src/content/schemas/equipment.js";
 import { ExplosionCatalogueSchema } from "../../src/content/schemas/explosion.js";
 import { RoleCategoriesSchema } from "../../src/content/schemas/role-categories.js";
 import { DebrisCatalogueSchema } from "../../src/content/schemas/ship-debris.js";
@@ -48,6 +53,7 @@ import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
 import type { Command } from "../../src/sim/commands.js";
 import type { DockGeometry } from "../../src/sim/dock/geometry.js";
+import type { Cargo } from "../../src/sim/economy/cargo.js";
 import { marketSeedForSystem } from "../../src/sim/economy/market.js";
 import type { SimEvent } from "../../src/sim/events.js";
 import { ZERO_INTENT } from "../../src/sim/flight/controller.js";
@@ -91,6 +97,16 @@ function commodities(): readonly Commodity[] {
     (record) => CommoditySchema.parse(record),
   );
   return cachedCommodities;
+}
+
+let cachedEquipment: readonly Equipment[] | undefined;
+
+/** The committed equipment catalogue, validated with the strict schema. */
+function equipmentCatalogue(): readonly Equipment[] {
+  cachedEquipment ??= (committedJson("equipment.json") as unknown[]).map(
+    (record) => EquipmentSchema.parse(record),
+  );
+  return cachedEquipment;
 }
 
 /** The galaxy-0 system list as the session's galaxy getter holds it. */
@@ -164,6 +180,14 @@ export interface AiWorldTwinOptions {
    * default. Its layout, main station and dock geometry are the session's.
    */
   readonly systemId?: string;
+  /**
+   * The player's hold (plan 23.1-17). Given, the step carries the player's
+   * internal-damage facts as the session builds them (`internalDamageFactsFor`
+   * over the committed equipment and commodities), so the AI sees the hold's
+   * capacity and use (`NpcStepFacts.playerHold`). Absent, as before, the step
+   * carries none and the player's hold reads empty with capacity 0.
+   */
+  readonly playerCargo?: Cargo;
 }
 
 /** The system record, layout and dock geometry the twin flies in. */
@@ -217,6 +241,7 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
     lifecycle.begin(marketSeed);
     lifecycle.end();
   }
+  const cargo = twinOptions.playerCargo;
   const options = buildStepOptions({
     fuel: profile.fuel,
     system,
@@ -230,6 +255,15 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
     npcWeapons: content.weapons,
     npcFlight: content.flight,
     ...(content.debris === undefined ? {} : { debris: content.debris }),
+    ...(cargo === undefined
+      ? {}
+      : {
+          internalDamage: internalDamageFactsFor(
+            { ...profile, cargo },
+            equipmentCatalogue(),
+            commodities(),
+          ),
+        }),
     ai: aiStepContent(content),
   });
 
