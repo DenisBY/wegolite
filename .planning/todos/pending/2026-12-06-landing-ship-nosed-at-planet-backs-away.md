@@ -4,6 +4,7 @@ title: A landing ship that stops nosed at the planet backs away and drifts off f
 source: Phase 23.1 plan 23.1-18 (the populated soak's wake check; consensus 3:0 "faithful", 2026-12-06)
 area: sim/npc
 severity: minor
+decision: fix (owner, 2026-12-06)
 resolves_phase: null
 resolves_milestone: null
 files:
@@ -42,3 +43,11 @@ with a lander at rest nose-down (the existing case starts at 40 m/s, so its turn
 amend FIDELITY E-273, and drop the soak's known asleep ship from the plan SUMMARY notes. If it is
 kept, record it in E-273's divergence-free notes and teach the soak's wake check that a ship whose
 landing cancelled its wake is Oolite's state (a header change of the soak, with its own commit).
+
+## Owner decision (2026-12-06)
+
+Fix it, as a recorded divergence: check the sign of the unsquared cosine before backing in, so a
+ship nosed at the planet keeps turning and then lands. Do it as a separate quick task after Phase
+23.1 completes, not inside the phase. The task adds the nose-down lander unit case to
+`tests/sim/npc/land.test.ts`, amends FIDELITY E-273, and confirms the soak's wake check is clean
+on a remote soak run.
