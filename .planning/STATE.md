@@ -5,11 +5,11 @@ milestone_name: Pirates and Police
 current_phase: 24
 current_phase_name: Loot, Scooping and Jettison
 status: planning
-stopped_at: Phase 23.1 complete, ready to plan Phase 24
-last_updated: "2026-12-06T12:52:32.039Z"
+stopped_at: Phase 24 context gathered
+last_updated: "2026-12-06T14:59:05.657Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 23.1 complete, transitioned to Phase 24
-state_head: b158bf87db5ddc47e7e91816cc8fb5832553daeb
+state_head: 56949b0e55a90923a17842c3d0e3585b8d317d87
 progress:
   total_phases: 10
   completed_phases: 6
@@ -840,9 +840,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-04T12:28:32.393Z
-Stopped at: Phase 23.1 complete, ready to plan Phase 24
-Resume file: .planning/phases/23.1-pirates-fire-and-the-switch-on/23.1-CONTEXT.md
+Last session: 2026-12-06T14:59:03.026Z
+Stopped at: Phase 24 context gathered
+Resume file: .planning/phases/24-loot-scooping-and-jettison/24-CONTEXT.md
 
 ## Operator Next Steps
 
