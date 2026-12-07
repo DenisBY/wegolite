@@ -2,19 +2,23 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The jettison (Phase 24, D-03, plan 24-08) against Oolite's `dumpCargoItem:`
+ * The jettison (Phase 24, D-03) against Oolite's `dumpCargoItem:`
  * and `dumpItem:` (`ShipEntity.m:10866-10990`, pin 7437f22): the pod at index 0
  * leaves behind the ship at 100 m/s plus the ship's forward motion, and the
- * dump latch is `cargo_dump_time > last_shot_time` (`PlayerEntity.m:3086`).
+ * dump latch is `cargo_dump_time > last_shot_time` (`PlayerEntity.m:3086`). A
+ * dump is refused at torus speed and in a full world, and pushes its ship back.
  * Expected points and velocities are derived by hand from the C.
  */
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
+import { PLAYER_MASS_KG } from "../../../src/sim/combat/constants.js";
+import { stepPlayerJettison } from "../../../src/sim/combat/jettison.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
+import type { SimEvent } from "../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
@@ -23,8 +27,10 @@ import { clampFrameDelta } from "../../../src/sim/loop.js";
 import {
   dot,
   identity,
+  length,
   normalize,
   quat,
+  scale,
   sub,
   vec,
 } from "../../../src/sim/math.js";
@@ -111,6 +117,12 @@ describe("the player's jettison through stepSim", () => {
     expectNoEffect(() => flying([]));
   });
 
+  it("should do nothing with an empty hold at torus speed either", () => {
+    // The key is tested with `[cargo count] > 0` (PlayerEntityControls.m:1467),
+    // before `dumpCargo` can refuse.
+    expectNoEffect(() => flying([], jettisonOptions(), TORUS_SPEED));
+  });
+
   it("should do nothing without the debris content", () => {
     expectNoEffect(() => flying([FOOD], withoutDebris()));
   });
@@ -127,16 +139,130 @@ describe("the player's jettison through stepSim", () => {
       return scene;
     });
   });
+});
 
-  it("should keep the pod in the hold when the world is too full for it", () => {
-    // The debris gate admits a piece while at most 243 entities are live.
-    expectNoEffect(() => {
-      const scene = flying([FOOD]);
-      for (let i = 0; i < 244; i += 1) {
-        spawnPiece(scene.world, vec(100_000 + 1_000 * i, 0, 0));
-      }
-      return scene;
-    });
+describe("a refused jettison", () => {
+  it("should name the torus and change nothing at torus speed", () => {
+    expectNoEffect(
+      () => flying([FOOD], jettisonOptions(), TORUS_SPEED),
+      [{ kind: "jettisonRefused", reason: "torus" }],
+    );
+  });
+
+  it("should dump at four times the maximum speed and refuse just above it", () => {
+    // `flightSpeed > 4.0 * maxFlightSpeed` is strict (PlayerEntity.m:5930).
+    const limit = 4 * config.maxSpeed;
+    const at = flying([FOOD], jettisonOptions(), limit);
+    const above = flying([FOOD], jettisonOptions(), limit + 1e-6);
+
+    const atEvents = request(at);
+    const aboveEvents = request(above);
+
+    expect(atEvents).toEqual([]);
+    expect(at.combat.hold).toEqual([]);
+    expect(aboveEvents).toEqual([{ kind: "jettisonRefused", reason: "torus" }]);
+    expect(above.combat.hold).toEqual([FOOD]);
+  });
+
+  it("should name the torus within 0.5 s of a dump too", () => {
+    // `dumpCargo` tests the speed before `dumpCargoItem:` tests the time.
+    const scene = flying([FOOD, GOLD]);
+    stepJettison(scene, JETTISON);
+    scene.player.speed = TORUS_SPEED;
+
+    expect(request(scene)).toEqual([
+      { kind: "jettisonRefused", reason: "torus" },
+    ]);
+  });
+
+  it("should say nothing while it only waits for the spacing", () => {
+    const scene = flying([FOOD, GOLD]);
+    stepJettison(scene, JETTISON);
+
+    expect(request(scene)).toEqual([]);
+    expect(scene.combat.hold).toEqual([GOLD]);
+  });
+
+  it("should dump into a world of 243 entities", () => {
+    const scene = crowded([FOOD], 243);
+
+    const events = stepJettison(scene, JETTISON);
+
+    expect(ejected(events)).toHaveLength(1);
+    expect(scene.world.store.live).toHaveLength(244);
+    expect(scene.combat.hold).toEqual([]);
+  });
+
+  it("should name the cap and keep the pod first in the hold with 244 entities", () => {
+    // The debris gate admits a piece below 0.95 x 256 = 243.2 live entities.
+    expectNoEffect(
+      () => crowded([GOLD, FOOD], 244),
+      [{ kind: "jettisonRefused", reason: "cap" }],
+    );
+  });
+});
+
+describe("the eject reaction (ShipEntity.m:10955)", () => {
+  it("should push the player the other way by about 0.46 m/s for a barrel", () => {
+    // 100 m/s x 993.37 kg / 214,737.6875 kg = 0.4626 m/s.
+    const scene = flying([FOOD]);
+
+    stepJettison(scene, JETTISON);
+
+    const { drift, position } = scene.player;
+    const away = sub(onlyPod(scene.world).position, position);
+    expect(length(drift)).toBeGreaterThan(0.45);
+    expect(length(drift)).toBeLessThan(0.475);
+    expect(dot(drift, away)).toBeLessThan(0);
+  });
+
+  it("should add to the player's drift, along the jittered direction", () => {
+    const world = createWorld(5);
+    const flight = playerInFlight(200);
+    flight.drift = vec(30, -40, 50);
+
+    eject(world, { kind: "player", flight });
+
+    expectClose(
+      flight.drift,
+      add3(
+        vec(30, -40, 50),
+        scale(thrownBy(5, PLAYER_ID, 9), -FIXTURE_POD.mass / SOURCE.mass),
+      ),
+    );
+  });
+
+  it("should add to an NPC's velocity by the NPC's own mass", () => {
+    const world = createWorld(5);
+    const entity = spawnShip(world, vec(500, 0, 0), 80);
+    entity.velocity = vec(1, 2, 3);
+    const source = { ...SOURCE, mass: 20_000 };
+
+    eject(world, { kind: "npc", entity }, { source });
+
+    expectClose(
+      entity.velocity,
+      add3(
+        vec(1, 2, 3),
+        scale(thrownBy(5, entity.id, 9), -FIXTURE_POD.mass / 20_000),
+      ),
+    );
+  });
+
+  it("should leave a dumper whose mass is not usable where it was", () => {
+    const flight = playerInFlight();
+    const source = { ...SOURCE, mass: 0 };
+
+    eject(createWorld(5), { kind: "player", flight }, { source });
+
+    expect(flight.drift).toEqual(vec(0, 0, 0));
+  });
+
+  it("should not push a dumper whose pod was refused", () => {
+    const { world, player } = crowded([], 244);
+
+    expect(eject(world, { kind: "player", flight: player })).toBeUndefined();
+    expect(player.drift).toEqual(vec(0, 0, 0));
   });
 });
 
@@ -328,6 +454,11 @@ describe("ejectPod", () => {
 const FOOD: HoldPod = { commodity: "food", amount: 1 };
 const GOLD: HoldPod = { commodity: "gold", amount: 7 };
 
+const { layout: LAYOUT, config } = laveFixture();
+
+/** The speed of a torus drive at its smallest factor. */
+const TORUS_SPEED = 32 * config.maxSpeed;
+
 /** The pod radius of the hand-derived push-out. */
 const POD_RADIUS = 2;
 
@@ -336,21 +467,50 @@ const SOURCE: EjectSource = {
   position: vec(0, 0, -5),
   box: { min: vec(-10, -10, -10), max: vec(10, 10, 10) },
   model: { ...FIXTURE_POD, radius: POD_RADIUS },
+  mass: PLAYER_MASS_KG,
 };
 
-/** The player at 100 m/s with `hold`, alone in its world. */
+/** The player at `speed` m/s with `hold`, alone in its world. */
 function flying(
   hold: readonly HoldPod[],
   options: StepOptions = jettisonOptions(),
+  speed = 100,
 ): JettisonScene {
   const combat = createPlayerCombatState();
   combat.hold = [...hold];
   return {
-    player: playerInFlight(100),
+    player: playerInFlight(speed),
     world: createWorld(24),
     combat,
     options,
   };
+}
+
+/** The player with `hold` and `count` pods adrift far away. */
+function crowded(hold: readonly HoldPod[], count: number): JettisonScene {
+  const scene = flying(hold);
+  for (let i = 0; i < count; i += 1) {
+    spawnPiece(scene.world, vec(100_000 + 1_000 * i, 0, 0));
+  }
+  return scene;
+}
+
+/** The jettison stage alone, at the player's speed as it is. */
+function request({
+  player,
+  world,
+  combat,
+  options,
+}: JettisonScene): SimEvent[] {
+  return stepPlayerJettison(combat, {
+    player,
+    world,
+    layout: LAYOUT,
+    config,
+    intent: JETTISON,
+    options,
+    firedThisTick: false,
+  });
 }
 
 interface Replay {
@@ -399,15 +559,18 @@ function launching(): FlightState {
   return player;
 }
 
-/** A jettison request in `scene` must leave what no request leaves. */
-function expectNoEffect(scene: () => JettisonScene): void {
+/** A jettison request in `scene` must leave what no request leaves, and add only `refusal`. */
+function expectNoEffect(
+  scene: () => JettisonScene,
+  refusal: readonly SimEvent[] = [],
+): void {
   const requested = scene();
   const idle = scene();
 
   const events = stepJettison(requested, JETTISON);
-  stepJettison(idle);
+  const idleEvents = stepJettison(idle);
 
-  expect(ejected(events)).toEqual([]);
+  expect(events).toEqual([...idleEvents, ...refusal]);
   expect(requested.combat).toEqual(idle.combat);
   expect(hashOf(requested)).toBe(hashOf(idle));
 }
@@ -481,14 +644,24 @@ function jitterOf(worldSeed: number, id: EntityId, tick: number): Vec3 {
   return vec(at(0) - at(1), at(2) - at(3), at(4) - at(5));
 }
 
+/** The throw out of `SOURCE` alone: 100 m/s along -Z with the dump's jitter. */
+function thrownBy(worldSeed: number, id: EntityId, tick: number): Vec3 {
+  return add3(vec(0, 0, -100), jitterOf(worldSeed, id, tick));
+}
+
 function add3(a: Vec3, b: Vec3): Vec3 {
   return vec(a.x + b.x, a.y + b.y, a.z + b.z);
 }
 
 function expectVelocity(pod: Entity | undefined, expected: Vec3): void {
-  expect(pod?.velocity.x).toBeCloseTo(expected.x, 9);
-  expect(pod?.velocity.y).toBeCloseTo(expected.y, 9);
-  expect(pod?.velocity.z).toBeCloseTo(expected.z, 9);
+  if (pod === undefined) throw new Error("the pod was refused");
+  expectClose(pod.velocity, expected);
+}
+
+function expectClose(actual: Vec3, expected: Vec3): void {
+  expect(actual.x).toBeCloseTo(expected.x, 9);
+  expect(actual.y).toBeCloseTo(expected.y, 9);
+  expect(actual.z).toBeCloseTo(expected.z, 9);
 }
 
 function spawnShip(world: World, position: Vec3, speed: number): Entity {

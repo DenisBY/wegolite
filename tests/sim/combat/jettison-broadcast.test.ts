@@ -18,6 +18,7 @@ import {
   setCargoDemand,
 } from "../../../src/sim/ai/priority/state.js";
 import type { AiComponent } from "../../../src/sim/ai/types.js";
+import { PLAYER_MASS_KG } from "../../../src/sim/combat/constants.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import { add, identity, vec } from "../../../src/sim/math.js";
@@ -38,6 +39,7 @@ import {
   stepJettison,
 } from "../../helpers/jettison-scenario.js";
 import type { JettisonScene } from "../../helpers/jettison-scenario.js";
+import { laveFixture } from "../../helpers/lave.js";
 import {
   FAR,
   playerInFlight,
@@ -62,6 +64,18 @@ describe("a player's dump near a pirate with a cargo demand", () => {
     expect(ejected(events)).toHaveLength(1);
     expect(cargoDemand(aiOf(near), "cargoDropped")).toBe(1);
     expect(cargoDemand(aiOf(far), "cargoDropped")).toBe(-1);
+  });
+
+  it("should leave the count alone when the torus refuses the dump", () => {
+    const scene = flying([FOOD]);
+    const near = spawnPirate(scene.world, vec(0, 0, -5_000));
+    for (let tick = 0; tick < 60; tick += 1) stepJettison(scene);
+    scene.player.speed = 32 * config.maxSpeed;
+
+    const events = stepJettison(scene, JETTISON);
+
+    expect(events).toContainEqual({ kind: "jettisonRefused", reason: "torus" });
+    expect(cargoDemand(aiOf(near), "cargoDropped")).toBe(-1);
   });
 });
 
@@ -130,6 +144,8 @@ describe("the cargoDumpedNearby broadcast of ejectPod", () => {
 
 // Helpers
 
+const { config } = laveFixture();
+
 const FOOD: HoldPod = { commodity: "food", amount: 1 };
 
 const PLAYER: EjectDumper = { kind: "player", flight: playerInFlight() };
@@ -139,6 +155,7 @@ const SOURCE: EjectSource = {
   position: vec(0, 0, 5),
   box: { min: vec(-10, -10, -10), max: vec(10, 10, 10) },
   model: FIXTURE_POD,
+  mass: PLAYER_MASS_KG,
 };
 
 /** The player at 100 m/s with `hold`, alone in its world. */
