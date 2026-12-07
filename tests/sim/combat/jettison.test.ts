@@ -18,6 +18,7 @@ import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
+import { clampFrameDelta } from "../../../src/sim/loop.js";
 import { dot, identity, sub, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import {
@@ -26,6 +27,7 @@ import {
   mix32,
   rngNext,
 } from "../../../src/sim/rng.js";
+import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
 import { ejectPod } from "../../../src/sim/world/eject.js";
 import type { EjectSource } from "../../../src/sim/world/eject.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
@@ -163,6 +165,56 @@ describe("the dump latch (cargo_dump_time > last_shot_time)", () => {
   });
 });
 
+describe("the spacing of a held request (ShipEntity.m:10871)", () => {
+  it("should dump every 61 ticks, the first tick after more than 0.5 s", () => {
+    // `getTime - cargo_dump_time > 0.5` is strict: 60 ticks are exactly 0.5 s.
+    const scene = flying([FOOD, GOLD, FOOD, GOLD]);
+
+    const dumps: number[] = [];
+    for (let tick = 0; tick <= 182; tick += 1) {
+      if (ejected(stepJettison(scene, JETTISON)).length > 0) dumps.push(tick);
+    }
+
+    expect(dumps).toEqual([0, 61, 122]);
+    expect(scene.combat.hold).toEqual([GOLD]);
+  });
+
+  it("should dump at once after a launch, however recent the last dump", () => {
+    // `loadCargoPods` sets `cargo_dump_time = 0` (PlayerEntity.m:418).
+    const scene = flying([FOOD, GOLD]);
+    stepJettison(scene, JETTISON);
+    const { layout } = laveFixture();
+    const relaunched = { ...scene, player: initFlightState(layout) };
+    stepJettison(relaunched, ZERO_INTENT, [{ kind: "launch" }]);
+    stepJettison(relaunched, ZERO_INTENT, [{ kind: "skipLaunch" }]);
+
+    const events = stepJettison(relaunched, JETTISON);
+
+    expect(ejected(events)).toHaveLength(1);
+  });
+
+  it("should not space the next dump by a request the world refused", () => {
+    // `cargo_dump_time` is written only by a dump (ShipEntity.m:10987).
+    const scene = flying([FOOD]);
+    stepJettison({ ...scene, options: withoutDebris() }, JETTISON);
+
+    expect(ejected(stepJettison(scene, JETTISON))).toHaveLength(1);
+  });
+});
+
+describe("a held jettison across frame rates", () => {
+  const reference = replay(60);
+
+  it("should throw out three pods and let them drift", () => {
+    expect(reference.hold).toEqual([GOLD]);
+    expect(reference.dumps).toEqual([0, 61, 122]);
+  });
+
+  it.each([30, 144])("should hash every tick at %i Hz as at 60 Hz", (hz) => {
+    expect(replay(hz)).toEqual(reference);
+  });
+});
+
 describe("ejectPod", () => {
   it("should spawn and return a pod of the source's model, at the identity orientation", () => {
     const world = createWorld(5);
@@ -276,6 +328,40 @@ function flying(
     combat,
     options,
   };
+}
+
+interface Replay {
+  /** The world hash after each tick, in tick order. */
+  readonly hashes: readonly string[];
+  /** The ticks on which a pod left. */
+  readonly dumps: readonly number[];
+  readonly hold: readonly HoldPod[];
+}
+
+/**
+ * Four pods held, the request held for 150 ticks and 210 ticks of drift,
+ * stepped by frames of 1/`hz` seconds.
+ */
+function replay(hz: number): Replay {
+  const scene = flying([FOOD, FOOD, FOOD, GOLD]);
+  const hashes: string[] = [];
+  const dumps: number[] = [];
+  let accumulator = 0;
+  while (hashes.length < 360) {
+    accumulator += clampFrameDelta(1 / hz);
+    for (
+      let steps = 0;
+      accumulator >= DT && steps < MAX_STEPS_PER_FRAME && hashes.length < 360;
+      steps += 1
+    ) {
+      const tick = hashes.length;
+      const events = stepJettison(scene, tick < 150 ? JETTISON : ZERO_INTENT);
+      accumulator -= DT;
+      if (ejected(events).length > 0) dumps.push(tick);
+      hashes.push(hashOf(scene));
+    }
+  }
+  return { hashes, dumps, hold: scene.combat.hold };
 }
 
 function withoutDebris(): StepOptions {
