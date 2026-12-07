@@ -493,3 +493,46 @@ report). All twelve R6 fixes verified correct. Raw reports: `.review-diagnostics
   converted `[0, -5.1, -22.724]` or a hand-built point on the forward axis — fable, deepseek.
 - R7-13 24-09: the dead-mode guard note (dead-mode-gates.test.ts:87-89) and the station.spec.ts:844 title — deepseek.
 - R7-14 24-09: the Node controller test names its content seeds (labels, catalogue) — step.
+
+---
+
+# Round 8 — the round-7 replan, narrow (plans at 01abc64f) — NON-BLOCKING
+
+Reviewers: fable (NON-BLOCKING, 4 LOW), opus (NON-BLOCKING, 1 MEDIUM, 6 LOW), step-5 (NON-BLOCKING, 1 MEDIUM, 3 LOW),
+deepseek (NON-BLOCKING, 3 MEDIUM, 2 LOW), nemotron (429, no report). All fourteen R7 fixes verified correct by every
+reviewer. No HIGH: the review loop ends here and the phase goes to execution (owner's standing authorisation,
+2026-12-06). Raw reports: `.review-diagnostics/20261207-round8/`.
+
+## Execution notes (binding on the executors of the named plans; no replan)
+
+The plans are not edited again for these; each executor applies the note in the task named and records it in its
+SUMMARY as a review-note deviation.
+
+- **24-07 Task 2 (R8-1, opus MEDIUM, fidelity):** a pod refused at capture because the hold is full returns to flight
+  as plan text says (behaviour idle, target cleared, a collider again; A-07 cannot express Oolite's "IN_FLIGHT but
+  still TRACTORED"). Oolite keeps it tractored (ShipEntity.m:3736-3740, 11258-11261, 3765), so it follows the hauler
+  and is scooped once room frees. Add one sentence saying so to the PD-05 FIDELITY row text in the same commit. The
+  R7-1 case runs `stepSim` without the collision stage (no `collisions`/hulls) and asserts the second pod's end state
+  (live, `nav.behaviour` not "TRACTORED") — fable.
+- **24-07 Task 1/2 (R8-2):** carry the held count inside the player scoop fact (`combat.hold.length`), not only via
+  `playerHold` (built only with `internalDamage`, sim.ts:392-399); name the plumbing (`stepDebris` takes the facts and
+  the capture accumulator; the capture and mid-pull tests compare `held + captures.length` with the capacity) — opus,
+  step. The mid-pull release ignores Oolite's `scoopsActive` precedence (PlayerEntity.m:4442-4445); record the
+  one-tick difference in the same PD-05 sentence — opus.
+- **24-08 Task 1 (R8-3):** write the derivation literally as `firedThisTick: shots.length > 0` (the gate pins it);
+  the R6-1 ledger row's CARGO half is superseded by R7-6 (latch-only case) — opus, step.
+- **24-09 (R8-4):** `openFlightStatusFromChart`'s "not in flight" refusal is written positively (the file's dead-mode
+  pin is 0) — deepseek, opus. The `@ts-expect-error` sits directly above the `cargo` property of a literal that is
+  used, e.g. `void ({ cargo: ... } satisfies InFlightSaveOptions)` (`noUnusedLocals` would otherwise satisfy it) —
+  fable, opus. Comments in station.spec.ts name F5 without quotes and do not repeat the new title (exact-count gates) —
+  fable. Retitle the rewritten station-controller case ("F5 opens the flight status over the chart; every other key
+  does nothing"); in it, `stationStatus` records exactly `["openFlightStatusFromChart"]` and the other section keys,
+  F2 and F6 record nothing — deepseek, fable. The station.spec.ts:844 case is titled for what it proves: F3 is the
+  port view in flight (`actions.ts:223`), so name it "F8 opens no station screen in flight; F3 selects a view" or
+  assert only F8 — deepseek. CDP: `Runtime.evaluate` with `returnByValue` left at its default so the result carries
+  the `objectId` — step.
+- **24-15 Task 3 (R8-5):** the hand-built scoop point is an `NpcFlightStats` entry (after conversion) with
+  `scoopPosition: { x: 0, y: 0, z: -30 }`, keyed by the scooper's spec key and reachable through `npc.flight`, or a
+  `FlightRecord` with `[0, 0, 30]` passed through `flightTableFrom` — step, deepseek, opus.
+- **24-07 collision stage (R8-6):** `resolveCollisions` takes `combat: PlayerCombatState | undefined`; read
+  `combat?.hold.length` or skip the scoop branch when combat is absent — deepseek.
