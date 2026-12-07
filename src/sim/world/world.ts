@@ -1038,6 +1038,7 @@ export function spawnEntity(
       // The hold as it spawned: nothing scooped, nothing dumped.
       holdScooped: [],
       holdDumped: 0,
+      dumpDue: [],
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

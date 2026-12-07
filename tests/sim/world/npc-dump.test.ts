@@ -555,7 +555,7 @@ function restore({ world, trader, player }: Scene): Scene {
   return { world: back, trader: ship, player: structuredClone(player) };
 }
 
-function holdOf({ world, trader }: Scene): (HoldPod | null)[] {
+function holdOf({ world, trader }: Scene): readonly (HoldPod | null)[] {
   return currentHold(world, trader, CONTENT);
 }
 

@@ -67,6 +67,7 @@ import {
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
   MAX_INJECTOR_ACCUMULATOR,
+  MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
@@ -279,6 +280,14 @@ export interface EntitySnapshot {
    */
   holdScooped?: HoldPodSnapshot[];
   holdDumped?: number;
+  /**
+   * The dump schedule (plan 24-12, a D-08 widen-only amendment inside version
+   * 5): the ticks of the queued dumps, ascending, at most `MAX_NPC_DUMP_QUEUE`,
+   * written only when there are any, and the tick of the last dump, absent for a
+   * ship that dumped nothing.
+   */
+  dumpDue?: number[];
+  lastDumpTick?: number;
 }
 
 /** One scooped pod: a commodity key and 1 to `MAX_POD_AMOUNT` units. */
@@ -523,6 +532,12 @@ function requireFiniteEntity(entity: Entity): void {
   entity.holdScooped.forEach((pod, i) => {
     requireFinite(pod.amount, `${at}.holdScooped[${String(i)}].amount`);
   });
+  entity.dumpDue.forEach((due, i) => {
+    requireFinite(due, `${at}.dumpDue[${String(i)}]`);
+  });
+  if (entity.lastDumpTick !== undefined) {
+    requireFinite(entity.lastDumpTick, `${at}.lastDumpTick`);
+  }
   requireFinite(entity.fuel, `${at}.fuel`);
   requireFinite(entity.homeSystem, `${at}.homeSystem`);
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
@@ -698,6 +713,13 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     ...(entity.holdDumped === 0
       ? {}
       : { holdDumped: noNegativeZero(entity.holdDumped) }),
+    // Pristine-omit (plan 24-12): written only for a ship with a schedule.
+    ...(entity.dumpDue.length === 0
+      ? {}
+      : { dumpDue: entity.dumpDue.map(noNegativeZero) }),
+    ...(entity.lastDumpTick === undefined
+      ? {}
+      : { lastDumpTick: noNegativeZero(entity.lastDumpTick) }),
   };
 }
 
@@ -1719,6 +1741,23 @@ function parseScooped(
   });
 }
 
+/** The ticks of the queued dumps: at most `MAX_NPC_DUMP_QUEUE`, ascending. */
+function parseDumpDue(value: unknown, path: string): number[] {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_NPC_DUMP_QUEUE) {
+    fail("range", path, `more than ${String(MAX_NPC_DUMP_QUEUE)} ticks`);
+  }
+  let previous = 0;
+  return Array.from(source, (element, i) => {
+    const at = `${path}[${String(i)}]`;
+    const due = uint32(element, at, "counter");
+    if (due < previous) fail("range", at, "is before the tick in front of it");
+    previous = due;
+    return due;
+  });
+}
+
 function parseEntity(value: unknown, path: string): EntitySnapshot {
   const o = asObject(value, path, [
     "id",
@@ -1757,6 +1796,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "odometer",
     "holdScooped",
     "holdDumped",
+    "dumpDue",
+    "lastDumpTick",
   ]);
   const id = read(o, "id");
   if (
@@ -1887,6 +1928,16 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
           `${path}.holdScooped`,
           MAX_ENTITY_CARGO - (cargo - holdDumped),
         );
+  // The dump schedule (plan 24-12, a D-08 widen-only amendment inside version
+  // 5): optional, absent meaning a ship that never dumped.
+  const dueValue = read(o, "dumpDue");
+  const dumpDue =
+    dueValue === undefined ? [] : parseDumpDue(dueValue, `${path}.dumpDue`);
+  const lastDumpValue = read(o, "lastDumpTick");
+  const lastDumpTick =
+    lastDumpValue === undefined
+      ? undefined
+      : uint32(lastDumpValue, `${path}.lastDumpTick`, "counter");
   return {
     id,
     kind,
@@ -1924,6 +1975,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     ...(odometer === 0 ? {} : { odometer }),
     ...(holdScooped.length === 0 ? {} : { holdScooped }),
     ...(holdDumped === 0 ? {} : { holdDumped }),
+    ...(dumpDue.length === 0 ? {} : { dumpDue }),
+    ...(lastDumpTick === undefined ? {} : { lastDumpTick }),
   };
 }
 
@@ -2097,6 +2150,8 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     odometer: e.odometer ?? 0,
     holdScooped: e.holdScooped ?? [],
     holdDumped: e.holdDumped ?? 0,
+    dumpDue: e.dumpDue ?? [],
+    ...(e.lastDumpTick === undefined ? {} : { lastDumpTick: e.lastDumpTick }),
   }));
   return {
     worldSeed: parsed.worldSeed,

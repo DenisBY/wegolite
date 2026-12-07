@@ -68,6 +68,7 @@ import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
+import { stepNpcDumps } from "./npc-dump.js";
 import {
   sanitizeBuoyStates,
   sanitizeEntity,
@@ -209,6 +210,12 @@ export function stepWorld(
     heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
     playerTowContext(player, npc, playerCaptures),
   );
+  // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
+  // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
+  // so never in the middle of one. Here, after everything moved and before the
+  // first drain, a pod first drifts on the next tick, like one a think below
+  // throws out, and a pirate in scan hears of it before it thinks.
+  stepNpcDumps(world, tick, npc, getView);
 
   // Think. The view is shared with the update phase and built lazily, only when
   // a steered ship or a module is about to run, so a world with no AI allocates
