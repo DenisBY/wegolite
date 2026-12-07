@@ -243,6 +243,10 @@ export const NpcShipSchema = z.strictObject({
   fuel: z.number().int().min(0).max(65535),
   // `scoop_position` (default 0 0 0, ShipEntity.m:1801), float32 per component.
   scoopPosition: POSITION,
+  // `aft_eject_position`, float32 per component; absent when the ship authors
+  // none, and then a pod leaves from behind the bounding box
+  // (ShipEntity.m:10929-10936).
+  aftEjectPosition: POSITION.exactOptional(),
   // `counts_as_kill` (default true, ShipEntity.m:1529).
   countsAsKill: z.boolean(),
   // `escorts` (default 0, at most `MAX_ESCORTS`, 16: ShipEntity.m:680).

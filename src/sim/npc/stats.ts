@@ -22,6 +22,7 @@ import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
 import type { ScoopFacts } from "../combat/scoop.js";
 import type { DockGeometry } from "../dock/geometry.js";
+import { vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
@@ -57,6 +58,11 @@ export interface NpcFlightStats {
    * compiled records mount no port or starboard weapon.
    */
   readonly aftWeapon?: MountKey;
+  /**
+   * Where a dumped pod leaves the ship (`aft_eject_position`), in Wegolite's
+   * local axes; absent for a kind that authors none (`../world/npc-dump.ts`).
+   */
+  readonly aftEjectPosition?: Vec3;
 }
 
 /**
@@ -476,6 +482,21 @@ export interface FlightRecord {
   readonly forwardWeapon: string;
   /** Absent in a hand-built record of the legacy shape: no aft weapon. */
   readonly aftWeapon?: string;
+  /** `aft_eject_position` in Oolite's model axes; absent when not authored. */
+  readonly aftEjectPosition?: readonly [number, number, number];
+}
+
+/**
+ * The eject point of a record in Wegolite's axes (z negated), as a property to
+ * spread; nothing when the record has none or it is not finite, so the kind's
+ * other stats stay usable.
+ */
+function ejectPointOf({
+  aftEjectPosition: point,
+}: FlightRecord): Pick<NpcFlightStats, "aftEjectPosition"> {
+  if (point === undefined || !point.every(Number.isFinite)) return {};
+  const [x, y, z] = point;
+  return { aftEjectPosition: Object.freeze(vec(x, y, -z)) };
 }
 
 /**
@@ -499,6 +520,7 @@ export function flightTableFrom(
           ? record.forwardWeapon
           : NO_LASER,
         aftWeapon: isMountKey(record.aftWeapon) ? record.aftWeapon : NO_LASER,
+        ...ejectPointOf(record),
       }),
     ),
   );

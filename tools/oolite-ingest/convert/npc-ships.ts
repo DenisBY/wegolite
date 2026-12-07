@@ -49,6 +49,10 @@
  * declared with `type = ball_turret` (see `countTurrets`): the two hull facts
  * Oolite's `ShipThreatAssessment` (OOJSShip.m:3797-3916) reads that no other
  * field holds.
+ *
+ * Plan 24-12 adds `aftEjectPosition`, the point a dumped pod leaves from. It is
+ * the one position without a default: a ship that authors none ejects from
+ * behind its bounding box (ShipEntity.m:10929-10936), so the field is absent.
  */
 
 import { canonicalJson } from "../canonical/json.js";
@@ -941,6 +945,15 @@ export function compileNpcShips(
       ),
       fuel: boundedUintExtra(key, entry.extras, "fuel", DEFAULT_FUEL, MAX_FUEL),
       scoopPosition: positionExtra(key, entry.extras, "scoop_position"),
+      ...(entry.extras["aft_eject_position"] === undefined
+        ? {}
+        : {
+            aftEjectPosition: positionExtra(
+              key,
+              entry.extras,
+              "aft_eject_position",
+            ),
+          }),
       countsAsKill: boolExtra(
         key,
         entry.extras,

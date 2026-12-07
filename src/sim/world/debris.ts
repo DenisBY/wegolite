@@ -451,7 +451,7 @@ function debrisBaseVelocity(victim: Entity): Vec3 {
 }
 
 /** The hull entry for `specKey`, or undefined when absent or not an object. */
-function hullOf(
+export function hullOf(
   content: DebrisContent,
   specKey: string,
 ): DebrisHull | undefined {
@@ -490,7 +490,7 @@ function alloyCountOf(hullMass: number | undefined): number {
 }
 
 /** The finite positive hull mass of `hull`, or undefined. */
-function hullMassOf(hull: DebrisHull | undefined): number | undefined {
+export function hullMassOf(hull: DebrisHull | undefined): number | undefined {
   if (hull === undefined) return undefined;
   const mass = hull.mass;
   return Number.isFinite(mass) && mass > 0 ? mass : undefined;
