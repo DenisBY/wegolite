@@ -203,3 +203,8 @@ None.
 ## Self-Check: PASSED
 
 The created file exists, the three commits are on the branch, no file was deleted, and the plan's acceptance greps hold.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 73a3275e (`npm run test:acceptance`): 21/21 passed, exit 0, 88 s. The
+totals did not move from those of the earlier plans of this phase.
