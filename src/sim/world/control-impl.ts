@@ -63,6 +63,7 @@ import {
   exitSystemFor,
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
+import { scheduleNpcDump } from "./npc-dump.js";
 import { offerEscort, postDistress, postHelpRequest } from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
 import type { WorldView } from "./view.js";
@@ -235,8 +236,9 @@ function escortGroupShips(world: World, self: Entity): Entity[] {
  * docking facts (`dockingPortOf`, plan 23-17), which the docking request
  * reads; a control built without it answers no docking request. `exit` is
  * the step's exit facts (the layout, the player and the NPC masses, plan
- * 23-19), which the witchspace exit reads; a control built without it
- * refuses every exit.
+ * 23-19), which the witchspace exit reads, and whose debris content and
+ * flight table a cargo dump reads (plan 24-13); a control built without it
+ * refuses every exit and every dump.
  */
 export function createShipControl(
   world: World,
@@ -554,6 +556,15 @@ export function createShipControl(
       if (actor(id) === undefined || exit === undefined) return;
       // The stand-in checks the held wormhole, its collapse and the reach.
       enterWormholeFor(world, exit, id, tick);
+    },
+    dumpCargo(id: EntityId, count: number): void {
+      const entity = actor(id);
+      const npc = exit?.npc;
+      if (entity === undefined || actorView === undefined) return;
+      // Without the content no pod could ever leave, so nothing is queued.
+      if (npc?.debris === undefined) return;
+      // `scheduleNpcDump` checks the count.
+      scheduleNpcDump(world, entity, count, tick, npc, () => actorView);
     },
   };
 }

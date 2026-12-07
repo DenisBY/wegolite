@@ -21,13 +21,16 @@
  *   (`cargodemand`, `:3678-3682`), the robber attacks and remembers the victim
  *   (`oolite_lastPirateVictim`, `:3690`);
  * - a losing trader that can pay pays (`conditionPiratesCanBePaidOff`,
- *   `:2131-2148`; `behaviourPayOffPirates`, `:3455-3462`): it marks itself paid
- *   (`cargodemandpaid`) and flees (`behaviourFleeCombat`);
+ *   `:2131-2148`; `behaviourPayOffPirates`, `:3455-3462`): it dumps the demanded
+ *   pods, one at once and one every 0.75 s (`OOJSShip.m:2157-2190`, plan 24-13),
+ *   marks itself paid (`cargodemandpaid`) and flees (`behaviourFleeCombat`);
  * - the robber reads the demand as met only from cargo it saw dropped
  *   (`conditionCargoDemandsMet`, `:2028-2086`, the `oolite_cargoDropped` count
- *   that only the `cargoDumpedNearby` response raises, `:4998-5008`). The NPC
- *   dump releases no pod before Phase 24 (FIDELITY E-325), so nothing posts
- *   `cargoDumpedNearby`, the demand stays unmet and the attack continues;
+ *   that only the `cargoDumpedNearby` response raises, `:4998-5008`). While the
+ *   count is below the demand the attack continues; with the last pod the
+ *   demand is met, and at its next reconsideration (5 s at most) the robber
+ *   leaves the attack branch, because a fleeing trader is not a hostile
+ *   (`isAggressive`, `:1030-1037`);
  * - a paid ship is no pirate victim (`:2302`, the `cargodemandpaid` term);
  * - the player is a victim like any ship that carries cargo (`:2295-2304`);
  * - a pack that has lost members is at attrition (`conditionGroupAttritionReached`,
@@ -46,8 +49,8 @@
  * whenever no hostile is near (`:1525-1570`, `:1568`), and the pirate's
  * `configurationForgetCargoDemand` (`:4794-4818`), a preconfiguration at
  * `:6272`, forgets the demand, after which `conditionCargoDemandsMet` answers
- * true (`:2036`, `:2075-2078`). The robbery case therefore asserts the unmet
- * demand and the dropped victim only inside W: the ticks after the payment on
+ * true (`:2036`, `:2075-2078`). The robbery cases therefore read the demand at
+ * each pod, and the dropped victim only inside W: the ticks after the payment on
  * which the robber still targets the trader, the trader is at red alert, the
  * trader is still marked paid and the leader still holds its demand.
  *
@@ -132,6 +135,12 @@ const WATCH_TICKS = 60 * TICKS_PER_SECOND;
 /** One simulated minute: the span of the window W the robbery case watches. */
 const WINDOW_BOUND_TICKS = 60 * TICKS_PER_SECOND;
 
+/** 0.75 s, the spacing of `dumpCargo(count)` (`OOJSShip.m:2187`). */
+const DUMP_INTERVAL_TICKS = 0.75 * TICKS_PER_SECOND;
+
+/** `reconsider: 5` of the trees' attack entries, in ticks. */
+const RECONSIDER_TICKS = 5 * TICKS_PER_SECOND;
+
 /** Oolite's red alert (`ALERT_CONDITION_RED`, `ShipEntity.h:169-172`). */
 const RED_ALERT = 3;
 
@@ -166,7 +175,7 @@ const FLEE_BEHAVIOURS: ReadonlySet<BehaviourId> = new Set<BehaviourId>([
   "FLEE_EVASIVE_ACTION",
 ]);
 
-describe("a pirate robbery in an anarchy, as far as it goes before NPC cargo release (Phase 24, R1-H3)", () => {
+describe("a pirate robbery in an anarchy, from the demand to the break-off (R1-H3, LAW-06)", () => {
   it(
     "should write the demand on the pack leader (cargodemanded) and on the victim (cargodemand)",
     () => {
@@ -198,22 +207,60 @@ describe("a pirate robbery in an anarchy, as far as it goes before NPC cargo rel
   );
 
   it(
-    "should keep attacking the paid trader with the demand unmet, because cargo release is Phase 24",
+    "should have the trader drop the demanded pods, 0.75 s apart from the payment on",
     () => {
       // Arrange, Act
       const run = robbery();
 
-      // Assert: W holds at least one tick, so the check is not vacuous.
-      expect(run.window.length).toBeGreaterThan(0);
-      for (const tick of run.window) {
-        // Nothing posts `cargoDumpedNearby` (E-325), so `oolite_cargoDropped`
-        // never rises and the demand is never met.
-        expect(tick.demandsMet, `tick ${String(tick.tick)}`).toBe(false);
+      // Assert
+      expect(run.pods.map(({ tick }) => tick - run.payTick)).toEqual(
+        Array.from(
+          { length: run.atDemand.leaderDemanded },
+          (_, pod) => pod * DUMP_INTERVAL_TICKS,
+        ),
+      );
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
+    "should keep attacking the paid trader until the last demanded pod is out",
+    () => {
+      // Arrange, Act
+      const run = robbery();
+      const demanded = run.atDemand.leaderDemanded;
+
+      // Assert: more than one pod, so an unmet reading exists.
+      expect(run.pods.length).toBeGreaterThan(1);
+      expect(run.pods.map(({ dropped }) => dropped)).toEqual(
+        run.pods.map((_, pod) => pod + 1),
+      );
+      expect(run.pods.map(({ demandsMet }) => demandsMet)).toEqual(
+        run.pods.map((_, pod) => pod + 1 >= demanded),
+      );
+      for (const { tick, leaderBehaviour } of run.pods) {
         expect(
-          ATTACK_BEHAVIOURS.has(tick.leaderBehaviour),
-          `tick ${String(tick.tick)}: ${tick.leaderBehaviour}`,
+          ATTACK_BEHAVIOURS.has(leaderBehaviour),
+          `tick ${String(tick)}: ${leaderBehaviour}`,
         ).toBe(true);
       }
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
+    "should have the whole pack break off within a reconsideration of the last pod, and the trader get away",
+    () => {
+      // Arrange, Act
+      const run = robbery();
+      const lastPod = run.pods.at(-1)?.tick ?? Number.NaN;
+
+      // Assert
+      expect(run.lastAttackTick).toBeGreaterThanOrEqual(lastPod);
+      expect(run.lastAttackTick - lastPod).toBeLessThanOrEqual(
+        RECONSIDER_TICKS,
+      );
+      expect(run.traderDestroyed).toBe(false);
     },
     SCENARIO_TIMEOUT_MS,
   );
@@ -314,9 +361,11 @@ describe("pirate packs in a world (success criterion 2)", () => {
 
 // Helpers
 
-/** What one tick of the window W showed. */
-interface WindowTick {
+/** What the leader made of one pod of the trader, on the tick it left. */
+interface PodTick {
   readonly tick: number;
+  /** The leader's `oolite_cargoDropped`. */
+  readonly dropped: number;
   readonly demandsMet: boolean;
   readonly leaderBehaviour: BehaviourId;
 }
@@ -353,16 +402,20 @@ interface RobberyRun {
   };
   readonly beforePayment: VictimProbe;
   readonly insideWindow: VictimProbe;
-  readonly window: readonly WindowTick[];
+  readonly pods: readonly PodTick[];
+  /** The last tick a ship of the pack attacked the trader. */
+  readonly lastAttackTick: number;
+  readonly traderDestroyed: boolean;
 }
 
 let cachedRobbery: RobberyRun | undefined;
 
 /**
- * The robbery, run once for the four cases: the first trader with cargo is
+ * The robbery, run once for its cases: the first trader with cargo is
  * placed `VICTIM_METRES` from the largest pack's leader as the world begins;
  * the player parks (the twin's idle player would fly into the buoy). The run
- * records the demand, the payment, two victim-scan probes and every tick of W.
+ * records the demand, the payment, two victim-scan probes, the leader's reading
+ * of every pod and the pack's last attack.
  */
 function robbery(): RobberyRun {
   cachedRobbery ??= runRobbery();
@@ -389,9 +442,19 @@ function runRobbery(): RobberyRun {
     throw new Error("nothing was arranged");
   }
   let index = 0;
+  const pods: PodTick[] = [];
+  let traderDestroyed = false;
   const step = (): void => {
-    twin.step(parkingIntent(index));
+    const events = twin.step(parkingIntent(index));
     index += 1;
+    for (const event of events) {
+      if (event.kind === "shipDestroyed" && event.id === trader.id) {
+        traderDestroyed = true;
+      }
+      if (event.kind === "podEjected" && event.owner === trader.id) {
+        pods.push(podTick(twin, leader));
+      }
+    }
   };
 
   // The demand.
@@ -423,25 +486,25 @@ function runRobbery(): RobberyRun {
     behaviour: trader.nav.behaviour,
   };
 
-  // The window W.
-  const window: WindowTick[] = [];
+  // The window W, and the pack's attack on the trader.
   let insideWindow: VictimProbe | undefined;
+  let lastAttackTick = payTick;
   for (let i = 0; i < WINDOW_BOUND_TICKS && !trader.dead; i += 1) {
     step();
     if (trader.dead || !twin.world.store.get(trader.id)) break;
-    const view = live(twin);
+    const attacked = twin.world.store.live.some(
+      (ship) =>
+        ship.groupId === leader.id &&
+        ship.nav.targetId === trader.id &&
+        ATTACK_BEHAVIOURS.has(ship.nav.behaviour),
+    );
+    if (attacked) lastAttackTick = twin.state.tick;
     const inWindow =
       leader.nav.targetId === trader.id &&
-      view.alertCondition(trader.id) === RED_ALERT &&
+      live(twin).alertCondition(trader.id) === RED_ALERT &&
       cargoDemand(aiOf(trader), "cargodemandpaid") === 1 &&
       cargoDemand(aiOf(leader), "cargodemanded") > 0;
-    if (!inWindow) continue;
-    window.push({
-      tick: twin.state.tick,
-      demandsMet: conditionCargoDemandsMet(contextOf(twin.world, view, leader)),
-      leaderBehaviour: leader.nav.behaviour,
-    });
-    insideWindow ??= probeVictimScan(twin, leader, trader);
+    if (inWindow) insideWindow ??= probeVictimScan(twin, leader, trader);
   }
   if (insideWindow === undefined) throw new Error("W held no tick");
 
@@ -454,7 +517,27 @@ function runRobbery(): RobberyRun {
     atPay,
     beforePayment,
     insideWindow,
-    window,
+    pods,
+    lastAttackTick,
+    traderDestroyed,
+  };
+}
+
+/**
+ * The leader's reading of the pod that just left. `conditionCargoDemandsMet`
+ * runs on a copy of the world, because it marks a met demand.
+ */
+function podTick(twin: AiWorldTwin, leader: Entity): PodTick {
+  const copy = copyOf(twin.world);
+  const reader = copy.store.get(leader.id);
+  if (reader === undefined) throw new Error("the leader is gone");
+  return {
+    tick: twin.state.tick,
+    dropped: cargoDemand(aiOf(leader), "cargoDropped"),
+    demandsMet: conditionCargoDemandsMet(
+      contextOf(copy, viewOf(twin, copy), reader),
+    ),
+    leaderBehaviour: leader.nav.behaviour,
   };
 }
 

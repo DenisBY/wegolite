@@ -262,4 +262,15 @@ export interface ShipControl {
    * control built without the step's exit facts does nothing.
    */
   enterWormhole(id: EntityId): void;
+  /**
+   * Throw `count` pods out of the actor's hold, the first inside the call and
+   * one every 0.75 s after it (the JS `ship.dumpCargo(count)`,
+   * `OOJSShip.m:2157-2190`; plan 24-13, LAW-06; `scheduleNpcDump` in
+   * `./npc-dump.ts`). The ships the actor scans hear of each pod
+   * (`cargoDumpedNearby`). A count that is not an integer from 1 to 64 is
+   * ignored, where Oolite reports a script error (`:2180-2182`). A call by
+   * anyone but the live actor, or on a control built without the actor's view
+   * or without debris content in the step's exit facts, does nothing.
+   */
+  dumpCargo(id: EntityId, count: number): void;
 }

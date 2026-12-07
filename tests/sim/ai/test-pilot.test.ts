@@ -341,6 +341,7 @@ function recordingControl(calls: Call[]): ShipControl {
       return false;
     },
     enterWormhole: (...args) => void calls.push(["enterWormhole", ...args]),
+    dumpCargo: (...args) => void calls.push(["dumpCargo", ...args]),
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
   };

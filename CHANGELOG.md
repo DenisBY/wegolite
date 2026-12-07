@@ -27,6 +27,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Shift+D jettisons the next cargo pod. Press it twice to confirm; after that it
   works at once while your jettisons are at most 10 seconds apart. Shift+R
   chooses which commodity goes next.
+- Pirates that demanded cargo break off once enough pods are dropped within
+  their scanner range, whether by a trader or by you. Traders that give in now
+  really drop the pods. Run while you drop yours: a pirate fights on against a
+  ship that stands its ground.
 
 ### Changed
 

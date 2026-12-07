@@ -499,11 +499,6 @@ const PURSUIT: Cut = {
     "no witchspace pursuit: the world is replaced at the player's jump, so no NPC sees playerWillEnterWitchspace",
   owner: "after v2.4",
 };
-const SALVAGE: Cut = {
-  reason:
-    "NPC cargo dumping releases no pods before Phase 24 (the rest of behaviourPayOffPirates runs; 23-RESEARCH Pitfall 6)",
-  owner: "Phase 24 (salvage and scooping)",
-};
 const SALVAGE_COLLECTION: Cut = {
   reason:
     "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
@@ -559,7 +554,6 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
   fireECM: { status: "cut", ...MISSILES },
   explode: { status: "cut", ...ESCAPE_PODS },
-  dumpCargo: { status: "cut", ...SALVAGE },
   performCollect: { status: "cut", ...SALVAGE_COLLECTION },
   patrolReportIn: {
     status: "unreached",

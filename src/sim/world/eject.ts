@@ -4,7 +4,7 @@
 /**
  * One cargo pod thrown out of a ship (Phase 24, D-03): Oolite's
  * `dumpItem:` (`ShipEntity.m:10903-10990`, pin 7437f22), shared by the player's
- * jettison (`../combat/jettison.ts`) and, from plan 24-12, the NPC dumps.
+ * jettison (`../combat/jettison.ts`) and the NPC dumps (`./npc-dump.ts`).
  *
  * - The pod starts at the dumper's eject point, pushed along its own direction
  *   until it is clear of the dumper's bounding box grown by the pod's collision
