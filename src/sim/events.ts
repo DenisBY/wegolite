@@ -255,12 +255,13 @@ export type SimEvent =
   /**
    * A jettison with a pod held was refused (Phase 24, D-03), once per tick of
    * the request: at `torus` speed, or because the world is too full for another
-   * piece (`cap`). The pod stays in the hold; not routed yet.
+   * piece (`cap`). The pod stays in the hold. The app reports a key held at
+   * torus speed with the same event (`src/app/jettison-guard.ts`).
    */
   | { kind: "jettisonRefused"; reason: "torus" | "cap" }
   /**
    * The player rotated the hold (Phase 24, D-03): `commodity` is what the next
-   * jettison throws out. Not routed yet.
+   * jettison throws out.
    */
   | { kind: "cargoRotated"; commodity: string }
   | { kind: "proximityWarning"; id: EntityId; other: EntityId }

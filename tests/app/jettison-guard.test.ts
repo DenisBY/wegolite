@@ -136,8 +136,8 @@ describe("stepJettisonGuard", () => {
     },
   );
 
-  it("should always confirm a second press within 3 s, whenever the first was", async () => {
-    await fc.assert(
+  it("should always confirm a second press within 3 s, whenever the first was", () => {
+    fc.assert(
       fc.property(
         fc.nat(),
         fc.integer({ min: 0, max: CONFIRM_WITHIN }),
@@ -151,8 +151,8 @@ describe("stepJettisonGuard", () => {
     );
   });
 
-  it("should never jettison when no two presses are within 3 s of each other", async () => {
-    await fc.assert(
+  it("should never jettison when no two presses are within 3 s of each other", () => {
+    fc.assert(
       fc.property(
         fc.array(fc.integer({ min: CONFIRM_WITHIN + 1, max: 10_000 })),
         (gaps) => {
@@ -171,8 +171,8 @@ describe("stepJettisonGuard", () => {
     );
   });
 
-  it("should never ask again while the jettisons are at most 10 s apart", async () => {
-    await fc.assert(
+  it("should never ask again while the jettisons are at most 10 s apart", () => {
+    fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: STAYS_CONFIRMED })),
         (gaps) => {

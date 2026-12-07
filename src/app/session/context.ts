@@ -197,7 +197,8 @@ export interface SessionCore {
   lastCombatMessageTimes: CombatMessageTimes;
   /**
    * The jettison confirmation (D-04). Session state on the flight tick: never
-   * saved or hashed, and reset on Load, where the tick is replaced.
+   * saved or hashed; reset at launch, at docking and on Load, where the tick is
+   * replaced.
    */
   jettisonGuard: JettisonGuardState;
   /** Replaced, not cleared, on Load: a fresh instance drops both envelopes. */

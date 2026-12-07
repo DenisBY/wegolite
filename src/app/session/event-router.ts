@@ -32,7 +32,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 28 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 30 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -65,6 +65,7 @@ import {
   shouldEmitScrapeMessage,
   shouldEmitThrottledMessage,
 } from "../dock-feedback.js";
+import { createJettisonGuardState } from "../jettison-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import { buildGameOverLines, resolveCulpritName } from "../../ui/game-over.js";
 import type { StationShell } from "../../ui/station.js";
@@ -132,6 +133,9 @@ export const ROUTED_EVENT_KINDS = [
   "cargoScooped",
   // Plan 24-11 (D-03, D-05): a pod a ship threw out; the HUD names the player's.
   "podEjected",
+  // Plan 24-11 (D-05): a jettison at torus speed, and the hold's next commodity.
+  "jettisonRefused",
+  "cargoRotated",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -172,6 +176,8 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   commsMessage: ["hudMessages"],
   cargoScooped: ["hudMessages"],
   podEjected: ["hudMessages"],
+  jettisonRefused: ["hudMessages"],
+  cargoRotated: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -274,6 +280,7 @@ export function createStationFlow(
   return (event) => {
     switch (event.kind) {
       case "launched":
+        ctx.core.jettisonGuard = createJettisonGuardState();
         launchSequence.reset();
         ctx.station.stationScreen = "home";
         ctx.station.stationPending = null;
@@ -316,6 +323,7 @@ export function createStationFlow(
         // D-01: the pods merge into the manifest first, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
+        ctx.core.jettisonGuard = createJettisonGuardState();
         // A dock behind the chart (WORLD-11): the simulation keeps running
         // behind an open chart, so the dock can complete under it. Close the
         // chart first: it restores its saved input context, then the station
@@ -739,6 +747,24 @@ export function createHudMessages(
         messages.enqueue(`${commodityName(ctx, pod.podCommodity)} ejected.`, 3);
         break;
       }
+      case "jettisonRefused":
+        // hold-locked, 3 s (PlayerEntity.m:5930-5933), posted on every frame of
+        // a held key and held back by the queue's repeat rule, as in Oolite. A
+        // full world has no line (FIDELITY E-354).
+        if (event.reason === "torus") {
+          messages.enqueue(
+            "Cargo ejection system offline (speed too high).",
+            3,
+          );
+        }
+        break;
+      case "cargoRotated":
+        // ready-to-eject-commodity, 3 s (PlayerEntity.m:5966).
+        messages.enqueue(
+          `Ready to eject ${commodityName(ctx, event.commodity)}.`,
+          3,
+        );
+        break;
     }
   };
 }

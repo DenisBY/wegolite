@@ -53,6 +53,14 @@ export const CARGO_DUMP_SPACING_TICKS = 0.5 * TICKS_PER_SECOND;
 /** `flightSpeed > 4.0 * maxFlightSpeed` locks the hold (`PlayerEntity.m:5930`). */
 const HOLD_LOCK_SPEED_FACTOR = 4;
 
+/** Whether the player is too fast for the hold to open. */
+export function isHoldLocked(
+  player: Pick<FlightState, "speed">,
+  config: Pick<FlightConfig, "maxSpeed">,
+): boolean {
+  return player.speed > HOLD_LOCK_SPEED_FACTOR * config.maxSpeed;
+}
+
 /** What one tick of the player's jettison reads besides the combat state. */
 export interface PlayerJettisonInputs {
   readonly player: FlightState;
@@ -95,7 +103,7 @@ export function stepPlayerJettison(
   const { player, world, layout, config, intent, options } = inputs;
   const pod = combat.hold[0];
   if (intent.jettison !== true || pod === undefined) return [];
-  if (player.speed > HOLD_LOCK_SPEED_FACTOR * config.maxSpeed) {
+  if (isHoldLocked(player, config)) {
     return [{ kind: "jettisonRefused", reason: "torus" }];
   }
   if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return [];
