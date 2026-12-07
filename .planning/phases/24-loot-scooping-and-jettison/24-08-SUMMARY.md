@@ -250,3 +250,9 @@ None. `InputFrame.jettison` has no producer until plan 24-11, as planned.
 ## Self-Check: PASSED
 
 The five created files exist, the plan's commits are on the branch, the only deleted file is the tripwire guard, and the plan's acceptance greps hold.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit f3b40816, which holds plans 24-08 and 24-09 (`npm run test:acceptance`):
+21/21 passed, exit 0, 90 s. The totals are the same as after plans 24-03, 24-06 and 24-07. `verify` at the same commit:
+exit 0, 14,567 unit tests and 28 Chromium smoke tests passed.
