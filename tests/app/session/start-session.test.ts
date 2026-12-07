@@ -799,6 +799,11 @@ describe("loadSessionContent (plan 18-13)", () => {
       "buoy-witchpoint",
       "barrel",
       "alloy",
+      "wreckage-component",
+      "more-wreckage2",
+      "more-wreckage3",
+      "more-wreckage4",
+      "more-wreckage5",
     ]);
     // 30 ship keys (19 hulls, the rest as aliases, plan 21-08) and the 4 static hulls.
     expect(ctx.core.hulls?.size).toBe(34);
