@@ -222,3 +222,8 @@ None. `behaviourCollectTarget` is complete, and no behaviour id routes to it unt
 ## Self-Check: PASSED
 
 The three created files exist, the five commits are on the branch, no file was deleted, and the plan's acceptance greps hold.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit cd818444 (`npm run test:acceptance`): 21/21 passed, exit 0, 91 s. This
+closes the plan's "21 of 21" criterion. The totals did not move from those of the earlier plans of this phase.
