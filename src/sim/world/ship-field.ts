@@ -21,17 +21,24 @@
  *
  * Jump blockage follows `checkShipsInVicinityForWitchJumpExit` (ShipEntity.m
  * lines 12498-12531) through the station's own predicate, `isWitchspaceBlocked`
- * (`0.1 x mass > d^2` and `d^2 < scannerRange^2`, both strict). The loop tests
- * every ship, whatever its scan class. Masses come from the compiled NPC records
- * through the step options. Oolite's loop names the first blocker in its own
- * sorted order, `sortedEntities` (ascending squared distance from the player,
+ * (`0.1 x mass > d^2` and `d^2 < scannerRange^2`, both strict). Oolite's loop
+ * tests every entity that `isShip` but the player, whatever its scan class
+ * (`:12517-12519`); pods, plates and wrecks are ships there, so they block too
+ * (D-06, D-06a). The field weighs an NPC ship by its compiled NPC record (the
+ * step's `shipMasses`) and a pod, a plate or a wreck by its debris model
+ * (`debrisMassOf`: the model mass scaled by the cube of its radius ratio), so
+ * a pod blocks within 9.967 m, a plate within 5.229 m and a wreck within about
+ * 16-25 m. Pods in the player's own hold are not world entities and never
+ * block. Oolite's loop names the first blocker in its own sorted order,
+ * `sortedEntities` (ascending squared distance from the player,
  * Universe.m:5084-5099; the loop takes the first match, ShipEntity.m
- * 12513-12531), and so does `blockingShip`: the nearest blocking ship, ties by
- * ascending id (`precedesInSortedEntities`, plan 23-32). The refusal carries
- * that ship's id and the app names it. Oolite's list is only approximately
- * sorted (an entity bubbles toward the front after its own update and never
- * back, Universe.m:6557-6567), where Wegolite sorts exactly (FIDELITY.md, the
- * witch-blocked row).
+ * 12513-12531), and so does `blockingShip`: the nearest blocker of any kind,
+ * ties by ascending id (`precedesInSortedEntities`, plan 23-32). The refusal
+ * carries that entity's id and the app names it. Oolite's list is only
+ * approximately sorted (an entity bubbles toward the front after its own update
+ * and never back, Universe.m:6557-6567), where Wegolite sorts exactly
+ * (FIDELITY.md, the witch-blocked row). The two jump queries run once, when a
+ * countdown completes; `debrisMassOf` is the only allocation they make.
  *
  * The two buoys are statics, not ships in the store, so the field answers for
  * them through `buoy(key)` (Phase 18, D-05, D-09, PD-01, PD-02): whether the
@@ -39,15 +46,19 @@
  * frangible subentity is still attached, as the previous tick left them. The
  * flight step blocks a completing jump with a live buoy at layout plus offset,
  * with the whole mass or, once the subentity is detached, the hull mass. A
- * destroyed buoy never blocks. Nothing about a buoy mass-locks (`CLASS_BUOY`,
- * PlayerEntity.m lines 3044-3061), and neither do pods and plates
- * (`CLASS_CARGO`); pods and plates have no entry in the NPC mass list, so
- * they never block a jump either (D-08, a recorded divergence: Oolite's loop
- * is class-free and would let them block at a few metres).
+ * destroyed buoy never blocks. Mass lock is unchanged by D-06: nothing about a
+ * buoy mass-locks (`CLASS_BUOY`), and neither do pods and plates
+ * (`CLASS_CARGO`) or wrecks (`CLASS_NO_DRAW`, the `scan_class` of
+ * `oolite_template_wreckage-component` that `wreckage-component` and
+ * `more-wreckage2`..`5` inherit, shipdata.plist:4227-4246 and 4557-4584; with
+ * no cloaking, `CLASS_NO_DRAW` never locks), PlayerEntity.m lines 3038-3051.
  */
 
 import { isWitchspaceBlocked } from "../hyperspace/countdown.js";
 import type { Vec3 } from "../math.js";
+import { debrisMassOf } from "./debris.js";
+import type { DebrisContent } from "./debris.js";
+import type { Entity } from "./entity.js";
 import { NO_ENTITY } from "./ids.js";
 import type { EntityId, ScanClass } from "./ids.js";
 import {
@@ -95,20 +106,21 @@ export interface BuoyField {
   readonly subentityAttached: boolean;
 }
 
-/** The queries the flight step asks of the NPC ships and the buoys. */
+/** The queries the flight step asks of the store's entities and the buoys. */
 export interface ShipField {
   /** True when a locking ship lies strictly inside `scannerRange` of `position`. */
   massLocked(position: Vec3, scannerRange: number): boolean;
   /**
-   * True when a ship with a known mass blocks a jump completing at `position`
-   * (`0.1 x mass > d^2` and `d^2 < scannerRange^2`).
+   * True when an entity with a known mass (an NPC ship, a pod, a plate or a
+   * wreck) blocks a jump completing at `position` (`0.1 x mass > d^2` and
+   * `d^2 < scannerRange^2`).
    */
   blocks(position: Vec3, scannerRange: number): boolean;
   /**
-   * The first ship that blocks a jump completing at `position`, by the same
+   * The first entity that blocks a jump completing at `position`, by the same
    * predicate as `blocks`, in Oolite's `sortedEntities` order from `position`
    * (the player's own position for the player's jump): the nearest, ties by
-   * ascending id. `NO_ENTITY` when no ship blocks.
+   * ascending id. `NO_ENTITY` when nothing blocks.
    */
   blockingShip(position: Vec3, scannerRange: number): EntityId;
   /** The liveness, offset and subentity attachment of the buoy `key`. */
@@ -117,12 +129,17 @@ export interface ShipField {
 
 /**
  * Build the field for one tick. `masses` is the app-supplied list of compiled
- * masses; `undefined` means no ship blocks a jump.
+ * NPC masses and `debris` the compiled debris models
+ * (`StepOptions.combat.debris`); an entity whose mass neither gives never
+ * blocks a jump, so with both absent nothing blocks.
  */
 export function createShipField(
   world: World,
   masses: readonly ShipMass[] | undefined,
+  debris: DebrisContent | undefined,
 ): ShipField {
+  const noMass =
+    (masses === undefined || masses.length === 0) && debris === undefined;
   return {
     massLocked(position, scannerRange) {
       const live = world.store.live;
@@ -144,12 +161,12 @@ export function createShipField(
       return false;
     },
     blocks(position, scannerRange) {
-      if (masses === undefined || masses.length === 0) return false;
+      if (noMass) return false;
       const live = world.store.live;
       for (let i = 0; i < live.length; i += 1) {
         const ship = live[i];
         if (ship === undefined || ship.dead) continue;
-        const mass = massOf(masses, ship.specKey);
+        const mass = blockageMassOf(ship, masses, debris);
         if (mass === undefined) continue;
         const dx = ship.position.x - position.x;
         const dy = ship.position.y - position.y;
@@ -163,14 +180,14 @@ export function createShipField(
       return false;
     },
     blockingShip(position, scannerRange) {
-      if (masses === undefined || masses.length === 0) return NO_ENTITY;
+      if (noMass) return NO_ENTITY;
       const live = world.store.live;
       let found: EntityId = NO_ENTITY;
       let foundDistanceSquared = Number.POSITIVE_INFINITY;
       for (let i = 0; i < live.length; i += 1) {
         const ship = live[i];
         if (ship === undefined || ship.dead) continue;
-        const mass = massOf(masses, ship.specKey);
+        const mass = blockageMassOf(ship, masses, debris);
         if (mass === undefined) continue;
         const dx = ship.position.x - position.x;
         const dy = ship.position.y - position.y;
@@ -232,6 +249,27 @@ export function precedesInSortedEntities(
     return aDistanceSquared < bDistanceSquared;
   }
   return aId < bId;
+}
+
+/**
+ * The mass `checkShipsInVicinityForWitchJumpExit` weighs a store entity by
+ * (`[ship mass]`, ShipEntity.m:12527), or `undefined` when the step knows none
+ * and the entity never blocks:
+ * - a pod, a plate or a wreck: its debris model mass scaled by the cube of its
+ *   radius over the model's (`debrisMassOf`, D-06, D-06a), none without the
+ *   debris content;
+ * - any other kind: its compiled NPC mass by spec key (`massOf`), none without
+ *   the mass list.
+ */
+function blockageMassOf(
+  entity: Entity,
+  masses: readonly ShipMass[] | undefined,
+  debris: DebrisContent | undefined,
+): number | undefined {
+  if (entity.kind === "cargo" || entity.kind === "wreckage") {
+    return debris === undefined ? undefined : debrisMassOf(entity, debris);
+  }
+  return masses === undefined ? undefined : massOf(masses, entity.specKey);
 }
 
 /**

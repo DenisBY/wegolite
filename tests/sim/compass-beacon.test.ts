@@ -104,14 +104,14 @@ describe("the compass leaves a destroyed witchpoint beacon (PlayerEntity.m:4655-
 
   it("falls back on the first stepped tick after the buoy is destroyed while selected", () => {
     const world = createWorld(1);
-    const state = launched(createShipField(world, undefined));
+    const state = launched(createShipField(world, undefined, undefined));
     state.compassMode = "witchpoint";
-    step(state, createShipField(world, undefined));
+    step(state, createShipField(world, undefined, undefined));
     expect(state.compassMode).toBe("witchpoint");
     expect(state.compassTarget).toBe("witchpoint");
 
     world.staticHealth.witchpoint = 0;
-    step(state, createShipField(world, undefined));
+    step(state, createShipField(world, undefined, undefined));
     expect(state.compassMode).toBe("planet");
     expect(state.compassTarget).toBe("planet");
   });

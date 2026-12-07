@@ -1426,7 +1426,7 @@ describe("debris is no target (D16-03, OC-3)", () => {
     expect(pod.entity.dead).toBe(false);
     expect(npcContacts(world)).toHaveLength(0);
     expect(
-      createShipField(world, undefined).massLocked(
+      createShipField(world, undefined, undefined).massLocked(
         player.position,
         layout.scannerRange,
       ),
@@ -1463,7 +1463,7 @@ describe("debris is no target (D16-03, OC-3)", () => {
     expect(wreck.entity.dead).toBe(false);
     expect(npcContacts(world)).toHaveLength(0);
     expect(
-      createShipField(world, undefined).massLocked(
+      createShipField(world, undefined, undefined).massLocked(
         player.position,
         layout.scannerRange,
       ),

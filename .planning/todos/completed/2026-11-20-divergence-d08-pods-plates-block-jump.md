@@ -23,3 +23,10 @@ and an alloy plate (mass 273.44) within 5.23 m of the player's centre would bloc
 have no entry in the NPC mass list and never block."
 
 Goal: decide with the owner, when this is scheduled, whether to port Oolite's behaviour or keep the recorded divergence (owner undecided, 2026-11-20).
+
+## Resolution
+
+Closed by plan 24-03 (Phase 24, D-06, D-06a): the owner chose to port Oolite's behaviour. Pods, plates and wrecks
+now block a completing jump by the class-free mass rule, for the player's jump (`src/sim/world/ship-field.ts`)
+and an NPC's exit (`src/sim/world/departure.ts`); mass lock is unchanged. FIDELITY.md: the D-08 row is now
+faithful (E-22).

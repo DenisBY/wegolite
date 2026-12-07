@@ -1056,9 +1056,9 @@
       "sha256": "255dd6eb15afb97a227e8eb94d47f7cee11b37c364e515ef1da8f97294072cb7"
     },
     {
-      "bytes": 205542,
+      "bytes": 205891,
       "path": "src/content/generated/ships-static-hulls.json",
-      "sha256": "0360456d36a260ba8befe35a263888f493bb28329b7a0b7716f71f0ce8a81c3a"
+      "sha256": "f1aee9810bfdf699f41e93515a230654242837c67a33b7ec60544776c6a1094a"
     },
     {
       "bytes": 706505,

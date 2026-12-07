@@ -1211,9 +1211,9 @@ function destinationsInRange(view: WorldView, fuel: number): readonly number[] {
  * player with ties by ascending id (`precedesInSortedEntities`, plan 23-32),
  * over every ship but `self`: the main station (its compiled mass), each live
  * buoy (whole, or its hull once the subentity is gone), the player unless
- * docked (`:12525`) and every live NPC ship (`massFor`). Pods and plates are
- * not ships here and have no mass entry, so they never block (the D-08
- * divergence of the ship field).
+ * docked (`:12525`), every live NPC ship (`massFor`) and every live pod, plate
+ * and wreck (`debrisMassOf`, plan 24-03, D-06, D-06a: the loop is class-free,
+ * so debris blocks as in the ship field; none without the debris content).
  */
 function witchspaceBlocker(
   world: World,
@@ -1252,9 +1252,18 @@ function witchspaceBlocker(
   if (!(exit.player.mode === "docked")) {
     consider(PLAYER_ID, exit.player.position, PLAYER_MASS_KG);
   }
+  const debris = exit.npc?.debris;
   for (const ship of world.store.live) {
-    if (ship.dead || ship.kind !== "ship" || ship.id === self.id) continue;
-    consider(ship.id, ship.position, massFor(exit.npc, ship.specKey));
+    if (ship.dead || ship.id === self.id) continue;
+    if (ship.kind === "ship") {
+      consider(ship.id, ship.position, massFor(exit.npc, ship.specKey));
+    } else if (
+      debris !== undefined &&
+      (ship.kind === "cargo" || ship.kind === "wreckage")
+    ) {
+      const mass = debrisMassOf(ship, debris);
+      if (mass !== undefined) consider(ship.id, ship.position, mass);
+    }
   }
   return found;
 }

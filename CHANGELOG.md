@@ -22,6 +22,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   earlier versions are reported as corrupt and cannot be loaded; start a new
   game. Ships in the system are still not saved, so a Continue brings back
   pirates you destroyed.
+- A cargo pod, metal plate or wreck within a few metres of your ship now
+  aborts a witchspace jump, as in Oolite: "Witchspace jump aborted (too close
+  to Cargo container)." It still never stops the torus drive. The same rule
+  holds an NPC's jump out of the system.
 - NPC AI is on by default: the traders, pirates and escorts you meet fly
   their own Oolite AI instead of drifting inert. Ships destroyed or docked
   are not replaced yet, so a system thins out the longer you stay; repopulation

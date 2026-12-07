@@ -14,6 +14,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
@@ -32,6 +33,7 @@ import type { Command } from "../../../src/sim/commands.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { add, identity, scale, sub, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { SCAN_CLASSES } from "../../../src/sim/world/ids.js";
@@ -49,6 +51,13 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import type { EntityKind } from "../../../src/sim/world/ids.js";
+import {
+  FIXTURE_PLATE,
+  FIXTURE_POD,
+  FIXTURE_WRECKS,
+  debrisFixture,
+} from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { layout, config } = laveFixture();
@@ -85,6 +94,34 @@ function addShip(
   return result.entity;
 }
 
+/**
+ * Spawn one debris piece the way the kill path does (`kind` "cargo" for a pod
+ * or a plate with `CLASS_CARGO`, "wreckage" for a wreck with
+ * `CLASS_NO_DRAW`) and return it.
+ */
+function addDebris(
+  world: World,
+  position: Vec3,
+  specKey: string,
+  radius: number,
+  kind: Extract<EntityKind, "cargo" | "wreckage"> = "cargo",
+) {
+  const result = spawnEntity(
+    world,
+    {
+      kind,
+      specKey,
+      scanClass: kind === "cargo" ? "CLASS_CARGO" : "CLASS_NO_DRAW",
+      position,
+      orientation: identity(),
+      radius,
+    },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity;
+}
+
 /** A world holding one ship `distance` metres along +X from the origin. */
 function worldWithShipAt(
   distance: number,
@@ -102,19 +139,19 @@ describe("ship field: mass lock (WORLD-10)", () => {
   it("locks for a neutral ship strictly inside 25,600 m and not at the boundary", () => {
     // Strict, Oolite PlayerEntity.m line 2936: `zero_distance < SCANNER_MAX_RANGE2`.
     expect(
-      createShipField(worldWithShipAt(25_599), undefined).massLocked(
+      createShipField(worldWithShipAt(25_599), undefined, undefined).massLocked(
         ORIGIN,
         RANGE,
       ),
     ).toBe(true);
     expect(
-      createShipField(worldWithShipAt(25_600), undefined).massLocked(
+      createShipField(worldWithShipAt(25_600), undefined, undefined).massLocked(
         ORIGIN,
         RANGE,
       ),
     ).toBe(false);
     expect(
-      createShipField(worldWithShipAt(25_601), undefined).massLocked(
+      createShipField(worldWithShipAt(25_601), undefined, undefined).massLocked(
         ORIGIN,
         RANGE,
       ),
@@ -125,21 +162,22 @@ describe("ship field: mass lock (WORLD-10)", () => {
     const world = createWorld(1);
     // 15,000 / 15,000 / 15,000 has d^2 = 6.75e8 > 25,600^2 = 6.5536e8: outside.
     addShip(world, vec(15_000, 15_000, 15_000));
-    expect(createShipField(world, undefined).massLocked(ORIGIN, RANGE)).toBe(
-      false,
-    );
+    expect(
+      createShipField(world, undefined, undefined).massLocked(ORIGIN, RANGE),
+    ).toBe(false);
     // 14,000 on each axis has d^2 = 5.88e8 < 6.5536e8: inside.
     const inside = createWorld(1);
     addShip(inside, vec(14_000, 14_000, 14_000));
-    expect(createShipField(inside, undefined).massLocked(ORIGIN, RANGE)).toBe(
-      true,
-    );
+    expect(
+      createShipField(inside, undefined, undefined).massLocked(ORIGIN, RANGE),
+    ).toBe(true);
   });
 
   it("locks for the police class and for the other locking classes", () => {
     expect(
       createShipField(
         worldWithShipAt(100, "CLASS_POLICE"),
+        undefined,
         undefined,
       ).massLocked(ORIGIN, RANGE),
     ).toBe(true);
@@ -152,10 +190,11 @@ describe("ship field: mass lock (WORLD-10)", () => {
     expect(locking).toContain("CLASS_MILITARY");
     for (const scanClass of locking) {
       expect(
-        createShipField(worldWithShipAt(100, scanClass), undefined).massLocked(
-          ORIGIN,
-          RANGE,
-        ),
+        createShipField(
+          worldWithShipAt(100, scanClass),
+          undefined,
+          undefined,
+        ).massLocked(ORIGIN, RANGE),
         scanClass,
       ).toBe(true);
     }
@@ -175,10 +214,11 @@ describe("ship field: mass lock (WORLD-10)", () => {
     );
     for (const scanClass of NON_LOCKING_SCAN_CLASSES) {
       expect(
-        createShipField(worldWithShipAt(100, scanClass), undefined).massLocked(
-          ORIGIN,
-          RANGE,
-        ),
+        createShipField(
+          worldWithShipAt(100, scanClass),
+          undefined,
+          undefined,
+        ).massLocked(ORIGIN, RANGE),
         scanClass,
       ).toBe(false);
     }
@@ -187,15 +227,18 @@ describe("ship field: mass lock (WORLD-10)", () => {
   it("ignores a dead ship and an empty world", () => {
     const world = createWorld(1);
     const ship = addShip(world, vec(100, 0, 0));
-    expect(createShipField(world, undefined).massLocked(ORIGIN, RANGE)).toBe(
-      true,
-    );
-    killEntity(world, ship.id);
-    expect(createShipField(world, undefined).massLocked(ORIGIN, RANGE)).toBe(
-      false,
-    );
     expect(
-      createShipField(createWorld(1), undefined).massLocked(ORIGIN, RANGE),
+      createShipField(world, undefined, undefined).massLocked(ORIGIN, RANGE),
+    ).toBe(true);
+    killEntity(world, ship.id);
+    expect(
+      createShipField(world, undefined, undefined).massLocked(ORIGIN, RANGE),
+    ).toBe(false);
+    expect(
+      createShipField(createWorld(1), undefined, undefined).massLocked(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(false);
   });
 
@@ -204,9 +247,9 @@ describe("ship field: mass lock (WORLD-10)", () => {
     const dead = addShip(world, vec(100, 0, 0));
     addShip(world, vec(200, 0, 0));
     killEntity(world, dead.id);
-    expect(createShipField(world, undefined).massLocked(ORIGIN, RANGE)).toBe(
-      true,
-    );
+    expect(
+      createShipField(world, undefined, undefined).massLocked(ORIGIN, RANGE),
+    ).toBe(true);
   });
 });
 
@@ -334,10 +377,16 @@ describe("ship field: jump blockage radius (WORLD-10)", () => {
     // 0.1 x 34,040.6796875 = 3,404.07 m^2. 58.0^2 = 3,364 is inside it;
     // 58.5^2 = 3,422.25 is outside it.
     expect(
-      createShipField(worldWithShipAt(58), MASSES).blocks(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(58), MASSES, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(true);
     expect(
-      createShipField(worldWithShipAt(58.5), MASSES).blocks(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(58.5), MASSES, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(false);
   });
 
@@ -348,11 +397,15 @@ describe("ship field: jump blockage radius (WORLD-10)", () => {
       createShipField(
         worldWithShipAt(distance, "CLASS_NEUTRAL", "krait"),
         MASSES,
+        undefined,
       );
     expect(krait(96).blocks(ORIGIN, RANGE)).toBe(true);
     expect(krait(97).blocks(ORIGIN, RANGE)).toBe(false);
     expect(
-      createShipField(worldWithShipAt(96), MASSES).blocks(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(96), MASSES, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(false);
   });
 
@@ -360,16 +413,20 @@ describe("ship field: jump blockage radius (WORLD-10)", () => {
     // checkShipsInVicinityForWitchJumpExit tests every ship, not only the
     // locking classes: a cargo pod with a mass blocks too.
     expect(
-      createShipField(worldWithShipAt(50, "CLASS_CARGO"), MASSES).blocks(
-        ORIGIN,
-        RANGE,
-      ),
+      createShipField(
+        worldWithShipAt(50, "CLASS_CARGO"),
+        MASSES,
+        undefined,
+      ).blocks(ORIGIN, RANGE),
     ).toBe(true);
   });
 
   it("never blocks for a missing, non-finite or non-positive mass", () => {
     const at = (masses: readonly ShipMass[] | undefined): boolean =>
-      createShipField(worldWithShipAt(1), masses).blocks(ORIGIN, RANGE);
+      createShipField(worldWithShipAt(1), masses, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      );
     expect(at(undefined)).toBe(false);
     expect(at([])).toBe(false);
     expect(at([{ specKey: "krait", mass: KRAIT_MASS }])).toBe(false);
@@ -386,22 +443,35 @@ describe("ship field: jump blockage radius (WORLD-10)", () => {
   it("never blocks for a dead ship", () => {
     const world = createWorld(1);
     const ship = addShip(world, vec(10, 0, 0));
-    expect(createShipField(world, MASSES).blocks(ORIGIN, RANGE)).toBe(true);
+    expect(
+      createShipField(world, MASSES, undefined).blocks(ORIGIN, RANGE),
+    ).toBe(true);
     killEntity(world, ship.id);
-    expect(createShipField(world, MASSES).blocks(ORIGIN, RANGE)).toBe(false);
+    expect(
+      createShipField(world, MASSES, undefined).blocks(ORIGIN, RANGE),
+    ).toBe(false);
   });
 
   it("never blocks beyond the scanner range, even with a huge mass", () => {
     const huge: readonly ShipMass[] = [{ specKey: "viper", mass: 1e15 }];
     // 0.1 x 1e15 = 1e14 > d^2 at both distances; only the range clause differs.
     expect(
-      createShipField(worldWithShipAt(25_599), huge).blocks(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(25_599), huge, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(true);
     expect(
-      createShipField(worldWithShipAt(25_600), huge).blocks(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(25_600), huge, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(false);
     expect(
-      createShipField(worldWithShipAt(30_000), huge).blocks(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(30_000), huge, undefined).blocks(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(false);
   });
 });
@@ -422,9 +492,9 @@ describe("ship field: the blocking ship in Oolite's sorted order (plan 23-32)", 
     const farther = addShip(world, vec(90, 0, 0), "CLASS_NEUTRAL", "krait");
     const nearer = addShip(world, vec(0, 40, 0));
     expect(farther.id).toBeLessThan(nearer.id);
-    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
-      nearer.id,
-    );
+    expect(
+      createShipField(world, MASSES, undefined).blockingShip(ORIGIN, RANGE),
+    ).toBe(nearer.id);
   });
 
   it("names the lower id of two blockers at the same distance", () => {
@@ -432,9 +502,9 @@ describe("ship field: the blocking ship in Oolite's sorted order (plan 23-32)", 
     const first = addShip(world, vec(0, 0, 30));
     const second = addShip(world, vec(-30, 0, 0));
     expect(first.id).toBeLessThan(second.id);
-    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
-      first.id,
-    );
+    expect(
+      createShipField(world, MASSES, undefined).blockingShip(ORIGIN, RANGE),
+    ).toBe(first.id);
   });
 
   it("skips a nearer ship that does not block for the farther one that does", () => {
@@ -442,20 +512,26 @@ describe("ship field: the blocking ship in Oolite's sorted order (plan 23-32)", 
     const world = createWorld(1);
     addShip(world, vec(10, 0, 0), "CLASS_NEUTRAL", "no-such-kind");
     const blocker = addShip(world, vec(40, 0, 0));
-    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
-      blocker.id,
-    );
+    expect(
+      createShipField(world, MASSES, undefined).blockingShip(ORIGIN, RANGE),
+    ).toBe(blocker.id);
   });
 
   it("returns NO_ENTITY when no ship blocks", () => {
     expect(
-      createShipField(createWorld(1), MASSES).blockingShip(ORIGIN, RANGE),
+      createShipField(createWorld(1), MASSES, undefined).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(NO_ENTITY);
     expect(
-      createShipField(worldWithShipAt(70), MASSES).blockingShip(ORIGIN, RANGE),
+      createShipField(worldWithShipAt(70), MASSES, undefined).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
     ).toBe(NO_ENTITY);
     expect(
-      createShipField(worldWithShipAt(10), undefined).blockingShip(
+      createShipField(worldWithShipAt(10), undefined, undefined).blockingShip(
         ORIGIN,
         RANGE,
       ),
@@ -463,9 +539,9 @@ describe("ship field: the blocking ship in Oolite's sorted order (plan 23-32)", 
     const world = createWorld(1);
     const ship = addShip(world, vec(10, 0, 0));
     killEntity(world, ship.id);
-    expect(createShipField(world, MASSES).blockingShip(ORIGIN, RANGE)).toBe(
-      NO_ENTITY,
-    );
+    expect(
+      createShipField(world, MASSES, undefined).blockingShip(ORIGIN, RANGE),
+    ).toBe(NO_ENTITY);
   });
 
   it("agrees with blocks on whether any ship blocks", () => {
@@ -474,6 +550,7 @@ describe("ship field: the blocking ship in Oolite's sorted order (plan 23-32)", 
         const field = createShipField(
           worldWithShipAt(distance, "CLASS_NEUTRAL", specKey),
           MASSES,
+          undefined,
         );
         expect(field.blockingShip(ORIGIN, RANGE) !== NO_ENTITY).toBe(
           field.blocks(ORIGIN, RANGE),
@@ -711,7 +788,7 @@ describe("ship field: the buoys (D-05, D-08, D-09)", () => {
   const navBuoy = layout.navBuoy.position;
 
   it("pins the field's members: massLocked, blocks, blockingShip and buoy", () => {
-    const field = createShipField(createWorld(1), undefined);
+    const field = createShipField(createWorld(1), undefined, undefined);
     expect(Object.keys(field).sort()).toEqual([
       "blockingShip",
       "blocks",
@@ -721,7 +798,7 @@ describe("ship field: the buoys (D-05, D-08, D-09)", () => {
   });
 
   it("reports a fresh world's buoys alive, unmoved and whole", () => {
-    const field = createShipField(createWorld(1), undefined);
+    const field = createShipField(createWorld(1), undefined, undefined);
     for (const key of ["witchpoint", "navBuoy"] as const) {
       expect(field.buoy(key)).toEqual({
         alive: true,
@@ -736,7 +813,7 @@ describe("ship field: the buoys (D-05, D-08, D-09)", () => {
     world.staticHealth.navBuoy = 0;
     world.buoys.navBuoy.offset = vec(300, 0, 0);
     world.buoys.witchpoint.subentityEnergy = 0;
-    const field = createShipField(world, undefined);
+    const field = createShipField(world, undefined, undefined);
     expect(field.buoy("navBuoy")).toEqual({
       alive: false,
       offset: vec(300, 0, 0),
@@ -828,61 +905,372 @@ describe("ship field: the buoys (D-05, D-08, D-09)", () => {
     expect(dead.map((event) => event.kind)).toContain("hyperspaceJumped");
   });
 
-  it("lets a pod 5 m and a plate 3 m away neither block nor mass-lock (D-08)", () => {
+  it("blocks with a pod 5 m and a plate 3 m away, naming the nearer plate, and neither mass-locks (D-06)", () => {
+    // Pod radius sqrt(0.1 x 993.37) = 9.967 m, plate sqrt(0.1 x 273.44) =
+    // 5.229 m: both block; Oolite's sorted loop names the nearer plate even
+    // though the pod was added first.
     const world = createWorld(5);
-    const pod = spawnEntity(
+    addDebris(
       world,
-      {
-        kind: "cargo",
-        specKey: "barrel",
-        scanClass: "CLASS_CARGO",
-        position: add(OPEN_SPACE, vec(5, 0, 0)),
-        orientation: identity(),
-        radius: 5.798625946044922,
-      },
-      0,
+      add(OPEN_SPACE, vec(5, 0, 0)),
+      "barrel",
+      FIXTURE_POD.radius,
     );
-    const plate = spawnEntity(
+    const plate = addDebris(
       world,
-      {
-        kind: "cargo",
-        specKey: "alloy",
-        scanClass: "CLASS_CARGO",
-        position: add(OPEN_SPACE, vec(0, 3, 0)),
-        orientation: identity(),
-        radius: 5.149232387542725,
-      },
-      0,
+      add(OPEN_SPACE, vec(0, 3, 0)),
+      "alloy",
+      FIXTURE_PLATE.radius,
     );
-    if (!pod.ok || !plate.ok) throw new Error("debris spawn refused");
+    const debris = debrisFixture();
 
-    const field = createShipField(world, npcMasses);
-    expect(field.blocks(OPEN_SPACE, RANGE)).toBe(false);
+    const field = createShipField(world, npcMasses, debris);
+    expect(field.blocks(OPEN_SPACE, RANGE)).toBe(true);
+    expect(field.blockingShip(OPEN_SPACE, RANGE)).toBe(plate.id);
     expect(field.massLocked(OPEN_SPACE, RANGE)).toBe(false);
 
-    const events = runCountdown(hoveringAt(OPEN_SPACE), world, buoyOptions());
-    expect(events.map((event) => event.kind)).toContain("hyperspaceJumped");
+    const options: StepOptions = {
+      ...buoyOptions(),
+      combat: { mounts: DEFAULT_LASER_MOUNTS, debris },
+    };
+    const events = runCountdown(hoveringAt(OPEN_SPACE), world, options);
+    expect(events).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: plate.id,
+      },
+    ]);
   });
 
   it("never mass-locks for a buoy, live, moved, detached or destroyed (D-08)", () => {
     // 10 m from the witchpoint buoy: no station, planet or sun lock reaches it.
     const position = add(layout.witchpoint.position, vec(10, 0, 0));
     const world = createWorld(5);
-    expect(createShipField(world, npcMasses).massLocked(position, RANGE)).toBe(
-      false,
-    );
+    expect(
+      createShipField(world, npcMasses, undefined).massLocked(position, RANGE),
+    ).toBe(false);
     world.buoys.witchpoint.offset = vec(10, 0, 0);
     world.buoys.witchpoint.subentityEnergy = 0;
-    expect(createShipField(world, npcMasses).massLocked(position, RANGE)).toBe(
-      false,
-    );
+    expect(
+      createShipField(world, npcMasses, undefined).massLocked(position, RANGE),
+    ).toBe(false);
     world.staticHealth.witchpoint = 0;
-    expect(createShipField(world, npcMasses).massLocked(position, RANGE)).toBe(
-      false,
-    );
+    expect(
+      createShipField(world, npcMasses, undefined).massLocked(position, RANGE),
+    ).toBe(false);
     const state = hoveringAt(position);
     simStep(state, world, toggle, buoyOptions());
     expect(state.torus.massLocked).toBe(false);
     expect(state.torus.engaged).toBe(true);
+  });
+});
+
+/**
+ * Debris blocks a completing jump (D-06, D-06a). Oolite's
+ * `checkShipsInVicinityForWitchJumpExit` (ShipEntity.m:12498-12531) walks
+ * every entity that `isShip` but the player, whatever its class, with the
+ * same `0.1 x mass > d^2` rule; a pod is a ship there, with mass 993.37
+ * (ships-debris.json), so it blocks within sqrt(99.337) = 9.967 m.
+ */
+describe("ship field: a pod blocks a completing jump (D-06)", () => {
+  it("blocks with a pod 5 m away and names it, also with no NPC mass list", () => {
+    // 5^2 = 25 < 0.1 x 993.37 = 99.337: inside the pod's radius.
+    const world = createWorld(5);
+    const pod = addDebris(world, vec(5, 0, 0), "barrel", FIXTURE_POD.radius);
+    const debris = debrisFixture();
+
+    for (const masses of [undefined, [], MASSES]) {
+      const field = createShipField(world, masses, debris);
+      expect(field.blocks(ORIGIN, RANGE)).toBe(true);
+      expect(field.blockingShip(ORIGIN, RANGE)).toBe(pod.id);
+    }
+  });
+
+  it("never blocks for a pod without the debris content", () => {
+    const world = createWorld(5);
+    addDebris(world, vec(5, 0, 0), "barrel", FIXTURE_POD.radius);
+    const field = createShipField(world, MASSES, undefined);
+    expect(field.blocks(ORIGIN, RANGE)).toBe(false);
+    expect(field.blockingShip(ORIGIN, RANGE)).toBe(NO_ENTITY);
+  });
+
+  it("refuses a countdown that completes with a pod 5 m away, naming the pod", () => {
+    const state = hoveringAt(OPEN_SPACE);
+    const world = createWorld(5);
+    const pod = addDebris(
+      world,
+      add(OPEN_SPACE, vec(0, 0, 5)),
+      "barrel",
+      FIXTURE_POD.radius,
+    );
+    const options: StepOptions = {
+      ...jumpOptions(true),
+      combat: { mounts: DEFAULT_LASER_MOUNTS, debris: debrisFixture() },
+    };
+
+    const events = runCountdown(state, world, options);
+
+    expect(events).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: pod.id,
+      },
+    ]);
+    expect(state.hyperspaceTarget).toBeNull();
+  });
+
+  it("commits the jump with the same pod 5 m away when no debris content reaches the step", () => {
+    const state = hoveringAt(OPEN_SPACE);
+    const world = createWorld(5);
+    addDebris(
+      world,
+      add(OPEN_SPACE, vec(0, 0, 5)),
+      "barrel",
+      FIXTURE_POD.radius,
+    );
+
+    const events = runCountdown(state, world, jumpOptions(true));
+
+    expect(events.map((event) => event.kind)).toContain("hyperspaceJumped");
+  });
+});
+
+/**
+ * Pods, plates and wrecks at Oolite's radius (D-06, D-06a). The rule is the
+ * one `checkShipsInVicinityForWitchJumpExit` applies to every ship,
+ * `0.1 x mass > d^2` (ShipEntity.m:12527), so each piece blocks strictly
+ * inside sqrt(0.1 x its mass): a pod (993.37) inside 9.967 m, a plate
+ * (273.44) inside 5.229 m. A wreck's mass is its model mass scaled by the
+ * cube of its radius over the model's (`rescaleBy:`, Universe.m:5505), so a
+ * wreck drawn at scale k blocks inside sqrt(0.1 x mass x k^3). Mass lock never
+ * moves: `CLASS_CARGO` and the wrecks' `CLASS_NO_DRAW` never lock
+ * (PlayerEntity.m:3038-3051).
+ */
+describe("ship field: pods, plates and wrecks at Oolite's radius (D-06, D-06a)", () => {
+  /** A world with one piece `distance` metres along +X from the origin. */
+  function fieldWithPieceAt(
+    distance: number,
+    specKey: string,
+    radius: number,
+    kind: Extract<EntityKind, "cargo" | "wreckage"> = "cargo",
+  ) {
+    const world = createWorld(1);
+    addDebris(world, vec(distance, 0, 0), specKey, radius, kind);
+    return createShipField(world, undefined, debrisFixture());
+  }
+
+  it("should block with a pod at 9.96 m and not at 9.98 m", () => {
+    // 0.1 x 993.37 = 99.337 m^2: 9.96^2 = 99.2016 is inside, 9.98^2 = 99.6004
+    // is outside.
+    expect(
+      fieldWithPieceAt(9.96, "barrel", FIXTURE_POD.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(true);
+    expect(
+      fieldWithPieceAt(9.98, "barrel", FIXTURE_POD.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(false);
+  });
+
+  it("should block with a plate at 5.22 m and not at 5.24 m", () => {
+    // 0.1 x 273.44 = 27.344 m^2: 5.22^2 = 27.2484 is inside, 5.24^2 = 27.4576
+    // is outside.
+    expect(
+      fieldWithPieceAt(5.22, "alloy", FIXTURE_PLATE.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(true);
+    expect(
+      fieldWithPieceAt(5.24, "alloy", FIXTURE_PLATE.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(false);
+  });
+
+  it("should always block inside and never outside the pod's and the plate's radius", () => {
+    // Arrange: each piece with the radius its mass gives, sqrt(0.1 x mass)
+    const pieces = [FIXTURE_POD, FIXTURE_PLATE].map((model) => ({
+      model,
+      threshold: Math.sqrt(0.1 * model.mass),
+    }));
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...pieces),
+        fc.double({ min: 0, max: 0.999, noNaN: true }),
+        fc.double({ min: 1.001, max: 1000, noNaN: true }),
+        ({ model, threshold }, inside, outside) => {
+          // Act
+          const near = fieldWithPieceAt(
+            threshold * inside,
+            model.key,
+            model.radius,
+          );
+          const far = fieldWithPieceAt(
+            threshold * outside,
+            model.key,
+            model.radius,
+          );
+
+          // Assert
+          expect(near.blocks(ORIGIN, RANGE)).toBe(true);
+          expect(near.blockingShip(ORIGIN, RANGE)).not.toBe(NO_ENTITY);
+          expect(far.blocks(ORIGIN, RANGE)).toBe(false);
+          expect(far.blockingShip(ORIGIN, RANGE)).toBe(NO_ENTITY);
+        },
+      ),
+    );
+  });
+
+  it("should block with each wreck just inside its scaled mass radius and not just outside", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...FIXTURE_WRECKS),
+        fc.double({ min: 0.5, max: 2, noNaN: true }),
+        (wreck, scale) => {
+          // Arrange: a wreck drawn at `scale` weighs mass x scale^3
+          const threshold = Math.sqrt(0.1 * wreck.mass * scale ** 3);
+          const radius = wreck.radius * scale;
+
+          // Act
+          const near = fieldWithPieceAt(
+            threshold * 0.999,
+            wreck.key,
+            radius,
+            "wreckage",
+          );
+          const far = fieldWithPieceAt(
+            threshold * 1.001,
+            wreck.key,
+            radius,
+            "wreckage",
+          );
+
+          // Assert
+          expect(near.blocks(ORIGIN, RANGE)).toBe(true);
+          expect(far.blocks(ORIGIN, RANGE)).toBe(false);
+        },
+      ),
+    );
+  });
+
+  it("should block with each wreck at its model scale inside 16-25 m", () => {
+    // sqrt(0.1 x 3,979.17) = 19.95 m, more-wreckage2 24.07 m, more-wreckage3
+    // 16.37 m, more-wreckage4 20.86 m, more-wreckage5 25.13 m.
+    const radii = [19.95, 24.07, 16.37, 20.86, 25.13];
+    FIXTURE_WRECKS.forEach((wreck, index) => {
+      const radius = radii[index] ?? 0;
+      expect(
+        fieldWithPieceAt(
+          radius - 0.01,
+          wreck.key,
+          wreck.radius,
+          "wreckage",
+        ).blocks(ORIGIN, RANGE),
+      ).toBe(true);
+      expect(
+        fieldWithPieceAt(
+          radius + 0.01,
+          wreck.key,
+          wreck.radius,
+          "wreckage",
+        ).blocks(ORIGIN, RANGE),
+      ).toBe(false);
+    });
+  });
+
+  it("should name a nearer pod with the higher id over a farther ship with the lower id", () => {
+    // Arrange: the viper (radius 58.34 m) at 6 m first, the pod at 4 m second
+    const world = createWorld(1);
+    const ship = addShip(world, vec(6, 0, 0));
+    const pod = addDebris(world, vec(0, 4, 0), "barrel", FIXTURE_POD.radius);
+
+    // Act
+    const named = createShipField(world, MASSES, debrisFixture()).blockingShip(
+      ORIGIN,
+      RANGE,
+    );
+
+    // Assert
+    expect(ship.id).toBeLessThan(pod.id);
+    expect(named).toBe(pod.id);
+  });
+
+  it("should name the lower id of a ship and a pod at the same distance", () => {
+    const shipFirst = createWorld(1);
+    const ship = addShip(shipFirst, vec(5, 0, 0));
+    addDebris(shipFirst, vec(0, 0, -5), "barrel", FIXTURE_POD.radius);
+    expect(
+      createShipField(shipFirst, MASSES, debrisFixture()).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(ship.id);
+
+    const podFirst = createWorld(1);
+    const pod = addDebris(
+      podFirst,
+      vec(0, 0, -5),
+      "barrel",
+      FIXTURE_POD.radius,
+    );
+    addShip(podFirst, vec(5, 0, 0));
+    expect(
+      createShipField(podFirst, MASSES, debrisFixture()).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(pod.id);
+  });
+
+  it("should never set the mass lock for a pod, a plate or a wreck at any distance", () => {
+    const pieces = [
+      {
+        key: FIXTURE_POD.key,
+        radius: FIXTURE_POD.radius,
+        kind: "cargo" as const,
+      },
+      {
+        key: FIXTURE_PLATE.key,
+        radius: FIXTURE_PLATE.radius,
+        kind: "cargo" as const,
+      },
+      ...FIXTURE_WRECKS.map((wreck) => ({
+        key: wreck.key,
+        radius: wreck.radius,
+        kind: "wreckage" as const,
+      })),
+    ];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...pieces),
+        fc.double({ min: 0, max: 30_000, noNaN: true }),
+        (piece, distance) => {
+          const field = fieldWithPieceAt(
+            distance,
+            piece.key,
+            piece.radius,
+            piece.kind,
+          );
+          expect(field.massLocked(ORIGIN, RANGE)).toBe(false);
+        },
+      ),
+    );
+    // The control: a viper at the same kind of distance does lock.
+    expect(
+      createShipField(worldWithShipAt(10), MASSES, debrisFixture()).massLocked(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(true);
   });
 });

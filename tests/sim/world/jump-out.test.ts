@@ -52,6 +52,7 @@ import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
+import { FIXTURE_POD, debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { layout } = laveFixture();
@@ -252,6 +253,51 @@ describe("exitSystem: the jump (D-02)", () => {
 
     // Assert
     expect(results.get(trader.id)).toEqual([true]);
+  });
+
+  it("should be blocked by a pod within its blockage radius, and not without the debris content (D-06)", () => {
+    // Arrange: a pod 5 m from the trader; 5^2 = 25 < 0.1 x 993.37 = 99.337
+    // (the class-free loop, ShipEntity.m:12517-12531)
+    const withPod = (scene: JumpScene): { trader: Entity; pod: Entity } => {
+      const trader = ship(scene.world, { specKey: "adder", fuel: 70 });
+      const pod = spawnEntity(
+        scene.world,
+        {
+          kind: "cargo",
+          specKey: "barrel",
+          scanClass: "CLASS_CARGO",
+          position: vec(HERE.x, HERE.y, HERE.z + 5),
+          orientation: identity(),
+          radius: FIXTURE_POD.radius,
+        },
+        0,
+      );
+      if (!pod.ok) throw new Error(`spawn refused: ${pod.reason}`);
+      return { trader, pod: pod.entity };
+    };
+    const base = jumpScene();
+    const scene: JumpScene = {
+      ...base,
+      facts: { ...base.facts, debris: debrisFixture() },
+    };
+    const { trader, pod } = withPod(scene);
+    const bare = jumpScene();
+    const unweighed = withPod(bare);
+
+    // Act
+    const blocked = runTick(scene, {
+      [trader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+    const free = runTick(bare, {
+      [unweighed.trader.id]: (ctx) => ctx.ctl.exitSystem(ctx.self, 3),
+    });
+
+    // Assert
+    expect(blocked.results.get(trader.id)).toEqual([false]);
+    expect(blocked.deliveredAt.get(trader.id)).toEqual([
+      `${trader.id}:shipWitchspaceBlocked(${pod.id})`,
+    ]);
+    expect(free.results.get(unweighed.trader.id)).toEqual([true]);
   });
 
   it("should count the player in flight as a blocker", () => {

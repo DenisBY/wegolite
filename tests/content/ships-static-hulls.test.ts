@@ -7,9 +7,9 @@
  * The generated file is compiled at build time from the vendored `.dat` models
  * with the existing octree, radius and mass ports. These cases pin that it
  * parses under the strict, bounded static schema and through the lazy loader;
- * that it holds exactly the four static and debris hulls and the five ident
- * names in order; that the Coriolis and buoy subentities sit where Oolite puts
- * them; that every radius equals the compiled client or debris record; that it
+ * that it holds exactly the four static and debris hulls and the ten names
+ * (five ident, five wreck) in order; that the Coriolis and buoy subentities
+ * sit where Oolite puts them; that every radius equals the compiled client or debris record; that it
  * stays under its size gate and matches a golden digest; that the schema
  * rejects every bound it carries, naming the path; and that only the session
  * start-up calls the loader, behind the traffic flag, and nothing in the sim
@@ -244,7 +244,7 @@ describe("the generated static hull file", () => {
     );
   });
 
-  it("holds exactly the four hulls and the five ident names, in order", () => {
+  it("holds exactly the four hulls and the ten names, in order", () => {
     const artifact = parsedArtifact();
     expect(artifact.hulls.map((hull) => hull.key)).toEqual([
       "coriolis-station",
@@ -258,6 +258,11 @@ describe("the generated static hull file", () => {
       "buoy-witchpoint",
       "barrel",
       "alloy",
+      "wreckage-component",
+      "more-wreckage2",
+      "more-wreckage3",
+      "more-wreckage4",
+      "more-wreckage5",
     ]);
   });
 
@@ -268,6 +273,11 @@ describe("the generated static hull file", () => {
       { key: "buoy-witchpoint", name: "Witchpoint Beacon" },
       { key: "barrel", name: "Cargo container" },
       { key: "alloy", name: "Metal fragment" },
+      { key: "wreckage-component", name: "Wreckage" },
+      { key: "more-wreckage2", name: "Wreckage" },
+      { key: "more-wreckage3", name: "Wreckage" },
+      { key: "more-wreckage4", name: "Wreckage" },
+      { key: "more-wreckage5", name: "Wreckage" },
     ]);
   });
 
