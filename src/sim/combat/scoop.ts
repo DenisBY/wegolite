@@ -23,7 +23,9 @@
  * The player's hold belongs to the combat state, which `stepWorld` does not
  * have, so a player capture travels as a `PlayerCapture` record: `stepWorld`
  * appends it to the caller's accumulator and `stepSim` inserts it
- * (`stowCaptures`).
+ * (`stowCaptures`). An NPC's hold is in the world (`../world/npc-hold.ts`), so
+ * `stepWorld` fills it at the capture and tells the scooper's AI with
+ * `shipScoopedOther` (AI-12, plan 24-14).
  *
  * Messages (D-03b). Oolite's `[shipAI message:@"CARGO_SCOOPED"]` and
  * `@"HOLD_FULL"` (`11346-11348`) are legacy messages to a plist AI: no
@@ -40,11 +42,14 @@ import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, dot, length, rotate, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { playerVelocity } from "../world/drift.js";
+import { shipKindFor } from "../npc/stats.js";
+import type { AiShipKind, NpcFlightStats } from "../npc/stats.js";
+import { playerVelocity, shipVelocity } from "../world/drift.js";
 import type { Entity } from "../world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId, ScanClass } from "../world/ids.js";
-import { MAX_ENTITY_VELOCITY } from "../world/limits.js";
+import { MAX_ENTITY_CARGO, MAX_ENTITY_VELOCITY } from "../world/limits.js";
+import { npcHoldCount } from "../world/npc-hold.js";
 import type { World } from "../world/world.js";
 import type { PlayerCombatState } from "./state.js";
 
@@ -83,6 +88,25 @@ export interface ScoopFitting {
 export interface ScoopFacts extends ScoopFitting {
   /** Oolite's `[cargo count]`. */
   readonly held: number;
+}
+
+/**
+ * What the scoop tests read of the NPC `ship`: its kind's scoop and
+ * `max_cargo`, and the pods it holds. No hold has more than `MAX_ENTITY_CARGO`
+ * pods, which only the Anaconda's 250 exceeds. Undefined without its kind's
+ * facts; such a ship scoops nothing.
+ */
+export function npcScoopFacts(
+  ship: Entity,
+  kinds: readonly AiShipKind[] | undefined,
+): ScoopFacts | undefined {
+  const kind = shipKindFor(kinds, ship.specKey);
+  if (kind === undefined) return undefined;
+  return {
+    working: kind.hasScoop,
+    capacityPods: Math.min(kind.maxCargo, MAX_ENTITY_CARGO),
+    held: npcHoldCount(ship),
+  };
 }
 
 /** The ship that would scoop, as `canScoop` sees it. */
@@ -234,6 +258,24 @@ export function playerTractorHauler(player: FlightState): TractorHauler {
       rotate(player.orientation, PLAYER_SCOOP_POSITION),
     ),
     velocity: playerVelocity(player),
+  };
+}
+
+/**
+ * The NPC `ship` as the ship that tows. Its tractor point is its kind's
+ * `scoop_position`, the ship's centre for a kind without one
+ * (`oo_vectorForKey:`, `ShipEntity.m:483`).
+ */
+export function npcTractorHauler(
+  ship: Entity,
+  { scoopPosition }: NpcFlightStats,
+): TractorHauler {
+  return {
+    point:
+      scoopPosition === undefined
+        ? ship.position
+        : add(ship.position, rotate(ship.orientation, scoopPosition)),
+    velocity: shipVelocity(ship),
   };
 }
 

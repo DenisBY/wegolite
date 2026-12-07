@@ -120,6 +120,13 @@ export interface AiEvent {
   readonly a?: EntityId;
   readonly b?: EntityId;
   readonly n?: number;
+  /**
+   * `shipScoopedOther` only: the commodity key of the scooped pod `a`; absent
+   * for a pod with no contents. Oolite's handler reads `other.commodity`
+   * (`oolite-priorityai.js:5604`) while the pod still exists. Here the pod has
+   * left the world when the event arrives, so the event carries the key.
+   */
+  readonly commodity?: string;
 }
 
 /**

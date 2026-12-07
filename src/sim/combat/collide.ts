@@ -100,7 +100,7 @@ import { DOCK_SCRAPE_DAMAGE_FACTOR } from "./dock-scrape.js";
 import type { HullData, HullTable } from "./hit.js";
 import type { HitRecord } from "./ledger.js";
 import { collideWithShip } from "./response.js";
-import { canScoop, scoopIn } from "./scoop.js";
+import { canScoop, npcScoopFacts, scoopIn } from "./scoop.js";
 import type { PlayerCombatState } from "./state.js";
 import { isHitByOctree } from "./octree.js";
 
@@ -636,9 +636,11 @@ export function stationContactByOctree(
  * random draw (`takeScrapeDamage`'s roll only sets `being_mined`, asteroids,
  * `ShipEntity.m:11659-11667`).
  *
- * Scooping (CBT-11, `./scoop.ts`): a contact between the player and a pod or
- * plate first asks `canScoop` (`ShipEntity.m:11035-11042`); a pod it accepts is
- * taken in tow and gets no response. A pod it refuses is rammed (PD-05).
+ * Scooping (CBT-11, AI-12, `./scoop.ts`): a contact of the player or an NPC
+ * ship with a pod or plate first asks `canScoop` (`ShipEntity.m:11035-11042`);
+ * a pod it accepts is taken in tow and gets no response. A pod it refuses is
+ * rammed (PD-05). An NPC scoops only with its kind's facts
+ * (`StepOptions.aiSystem`).
  */
 export function resolveCollisions(
   world: World,
@@ -927,17 +929,25 @@ export function resolveCollisions(
   }
   if (contacts.length === 0) return done(0);
 
-  // `canScoop:` then `scoopIn:` for the player as the hauler (CBT-11). The hold
-  // is this tick's already: `stepSim` stowed the world step's captures before
-  // this stage runs. A refused pod is rammed (PD-05).
+  // `canScoop:` then `scoopIn:` (CBT-11, AI-12). The holds are this tick's
+  // already: the world step filled the NPCs' and `stepSim` stowed the player's
+  // captures before this stage runs. A refused pod is rammed (PD-05).
   const scoop = options.combat?.scoop;
+  const kinds = options.aiSystem?.shipKinds;
   const takeInTow = (hauler: Collider, pod: Collider): boolean => {
-    if (hauler.id !== PLAYER_ID || pod.entity?.kind !== "cargo") return false;
-    if (scoop === undefined || combat === undefined) return false;
-    const facts = { ...scoop, held: combat.hold.length };
-    const ship = { ...poseOf(hauler), scanClass: "CLASS_PLAYER" } as const;
-    if (!canScoop(ship, pod.entity, facts)) return false;
-    scoopIn(pod.entity, PLAYER_ID);
+    if (pod.entity?.kind !== "cargo") return false;
+    if (hauler.entity?.kind === "ship") {
+      const facts = npcScoopFacts(hauler.entity, kinds);
+      if (facts === undefined) return false;
+      if (!canScoop(hauler.entity, pod.entity, facts)) return false;
+    } else {
+      if (hauler.id !== PLAYER_ID) return false;
+      if (scoop === undefined || combat === undefined) return false;
+      const facts = { ...scoop, held: combat.hold.length };
+      const ship = { ...poseOf(hauler), scanClass: "CLASS_PLAYER" } as const;
+      if (!canScoop(ship, pod.entity, facts)) return false;
+    }
+    scoopIn(pod.entity, hauler.id);
     return true;
   };
 

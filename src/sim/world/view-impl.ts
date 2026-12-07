@@ -46,7 +46,7 @@ import { axisAngle, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
-import { statsFor } from "../npc/stats.js";
+import { shipKindFor, statsFor } from "../npc/stats.js";
 import { mountRange, npcWeaponType, weaponTypeOn } from "../npc/weapons.js";
 import type {
   AiShipKind,
@@ -530,12 +530,7 @@ export function createWorldView(
 
   /** The system facts' row for an entity's kind, undefined without facts or row. */
   function shipKindOf(entity: Entity): AiShipKind | undefined {
-    const kinds = facts?.system?.shipKinds;
-    if (kinds === undefined) return undefined;
-    for (const kind of kinds) {
-      if (kind.specKey === entity.specKey) return kind;
-    }
-    return undefined;
+    return shipKindFor(facts?.system?.shipKinds, entity.specKey);
   }
 
   /**
