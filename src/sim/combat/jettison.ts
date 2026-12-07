@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The player's jettison (Phase 24, D-03, plan 24-08): Oolite's `dumpCargo`
+ * (`PlayerEntity.m:5928-5942`) through `dumpCargoItem:nil`, which takes the pod
+ * at index 0 of the hold (`ShipEntity.m:10866-10900`, pin 7437f22). The throw
+ * itself is `ejectPod` (`../world/eject.ts`).
+ *
+ * Dumps are more than 0.5 s apart (`ShipEntity.m:10871`,
+ * `CARGO_DUMP_SPACING_TICKS`), so a held request dumps every 61 ticks.
+ *
+ * The pod leaves the hold only once it exists in the world: a refused spawn
+ * leaves the hold, the dump latch, the spacing and the hash as they were.
+ *
+ * Without the debris content or the docking geometry there is no pod model or
+ * no hull box, and a request does nothing. The app loads the catalogue only
+ * with traffic on (`src/app/session/start-session.ts`); production always has
+ * it, and a browser spec that ejects boots with `traffic=1`.
+ *
+ * `stepSim` calls this in flight only and after the player's combat step, so a
+ * shot of the same tick is already paid for. Whether one left is the combat
+ * step's own answer (`firedThisTick`): the last-shot clock has moved on by then
+ * and can no longer tell.
+ */
+
+import { TICKS_PER_SECOND } from "../ai/time.js";
+import type { ControlIntent } from "../flight/controller.js";
+import type { FlightState } from "../flight/state.js";
+import type { StepOptions } from "../flight/step.js";
+import { PLAYER_AFT_EJECT_POSITION, ejectPod } from "../world/eject.js";
+import type { World } from "../world/world.js";
+import { SHOT_TIMER_SATURATION_TICKS } from "./constants.js";
+import type { PlayerCombatState } from "./state.js";
+
+/**
+ * The spacing of the dumps, `getTime - cargo_dump_time > 0.5`
+ * (`ShipEntity.m:10871`), in ticks: a dump needs more than this many since the
+ * last one.
+ */
+export const CARGO_DUMP_SPACING_TICKS = 0.5 * TICKS_PER_SECOND;
+
+/** What one tick of the player's jettison reads besides the combat state. */
+export interface PlayerJettisonInputs {
+  readonly player: FlightState;
+  readonly world: World;
+  readonly intent: ControlIntent;
+  readonly options: StepOptions | undefined;
+  /** Whether a player's shot left on this tick. */
+  readonly firedThisTick: boolean;
+}
+
+/**
+ * One tick of the universe clock for the player's last dump: Oolite compares
+ * the absolute `cargo_dump_time`, so `cargoDumpTicks` advances on every stepped
+ * tick, as `advanceLastShotClock` does (`./weapons.ts`), before the tick's own
+ * request is tested.
+ */
+export function advanceCargoDumpClock(state: PlayerCombatState): void {
+  state.cargoDumpTicks = Math.min(
+    SHOT_TIMER_SATURATION_TICKS,
+    state.cargoDumpTicks + 1,
+  );
+}
+
+/**
+ * One tick of the player's jettison: a request with a pod held and the last
+ * dump more than 0.5 s ago throws out the pod at index 0, starts the spacing
+ * and sets the dump latch, unless a shot left on the same tick
+ * (`cargo_dump_time > last_shot_time` is false for equal times,
+ * `PlayerEntity.m:3086`).
+ */
+export function stepPlayerJettison(
+  combat: PlayerCombatState,
+  inputs: PlayerJettisonInputs,
+): void {
+  const { player, world, intent, options, firedThisTick } = inputs;
+  if (intent.jettison !== true) return;
+  if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return;
+  const pod = combat.hold[0];
+  const model = options?.combat?.debris?.pod;
+  const box = options?.dock?.ship;
+  if (pod === undefined || model === undefined || box === undefined) return;
+  const ejected = ejectPod(
+    world,
+    { kind: "player", flight: player },
+    pod,
+    player.tick,
+    { position: PLAYER_AFT_EJECT_POSITION, box, model },
+  );
+  if (ejected === undefined) return;
+  combat.hold.shift();
+  combat.cargoDumpTicks = 0;
+  if (!firedThisTick) combat.cargoDumpedSinceShot = true;
+}

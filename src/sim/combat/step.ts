@@ -110,6 +110,7 @@ import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
 import type { InternalDamageFacts } from "./internal-damage.js";
+import { advanceCargoDumpClock } from "./jettison.js";
 import { applyLedger } from "./ledger.js";
 import type { HitReaction, HitRecord } from "./ledger.js";
 import {
@@ -226,6 +227,7 @@ function hasEvent(
  * 7. On every path, the docked one included, the clock of the last shot on any
  *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
  *    `last_shot_time` is an absolute universe time, which runs while docked.
+ *    So does the clock of the last cargo dump (`advanceCargoDumpClock`).
  */
 export function stepPlayerCombat(
   combat: PlayerCombatState,
@@ -243,6 +245,7 @@ export function stepPlayerCombat(
   if (hasEvent(flightEvents, "docked")) {
     dockReset(combat);
     advanceLastShotClock(combat);
+    advanceCargoDumpClock(combat);
     return { events, shots };
   }
   if (hasEvent(flightEvents, "launched")) launchReset(combat);
@@ -286,6 +289,7 @@ export function stepPlayerCombat(
     coolCabin(combat, dt);
   }
   advanceLastShotClock(combat);
+  advanceCargoDumpClock(combat);
   return { events, shots };
 }
 

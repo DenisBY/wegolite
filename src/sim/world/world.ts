@@ -150,6 +150,9 @@ export const MAX_FIRE_REQUESTS = MAX_ENTITIES * 4;
 /** The `shipJumpedOut` sim event (D-12), queued on `World.jumpOuts`. */
 export type ShipJumpedOut = Extract<SimEvent, { kind: "shipJumpedOut" }>;
 
+/** The `podEjected` sim event (Phase 24, D-03), queued on `World.podEjections`. */
+export type PodEjected = Extract<SimEvent, { kind: "podEjected" }>;
+
 /**
  * One NPC comms message the player received this tick (Phase 23 D-09, plan
  * 23-15): the sender, the compiled comms key and its params, never text.
@@ -236,6 +239,15 @@ export interface World {
    * empty at every tick boundary, never hashed and never snapshotted.
    */
   jumpOuts: ShipJumpedOut[];
+  /**
+   * The pods dumped since the last flush (Phase 24, D-03, plan 24-08), in dump
+   * order, as the `podEjected` sim events `stepWorld` and `drainAiEventsNow`
+   * move into the step's events (`flushPodEjections`, `./eject.ts`). Queued
+   * here because an NPC dumps inside an AI call, which has no event list.
+   * Transient like the jump-outs: empty at every tick boundary, never hashed
+   * and never snapshotted.
+   */
+  podEjections: PodEjected[];
   /**
    * Well-formed AI events dropped by the pass cap, the per-drain delivery
    * budget, the per-tick budget or the queue-length cap. Hashed state;
@@ -457,6 +469,7 @@ export function createWorld(worldSeed: number): World {
     aiInline: null,
     playerComms: [],
     jumpOuts: [],
+    podEjections: [],
     aiDropped: 0,
     staticHealth: createStaticHealth(),
     buoys: createBuoyStates(),

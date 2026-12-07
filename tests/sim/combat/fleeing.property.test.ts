@@ -40,6 +40,19 @@ import type {
   FleeingInputs,
   PlayerFleeingStatus,
 } from "../../../src/sim/combat/fleeing.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import { createWorld } from "../../../src/sim/world/world.js";
+import {
+  FIRE,
+  JETTISON,
+  jettisonOptions,
+  stepJettison,
+} from "../../helpers/jettison-scenario.js";
+import type { JettisonScene } from "../../helpers/jettison-scenario.js";
+import { laveFixture } from "../../helpers/lave.js";
+import { playerInFlight } from "../../helpers/scoop-scenario.js";
 
 describe("stepFleeing", () => {
   it("should turn NONE into MAYBE at red when the player stopped firing 10 s ago and flies above 75 % of top speed", () => {
@@ -164,8 +177,7 @@ describe("stepFleeing", () => {
 
   it("should turn MAYBE or UNLIKELY into CARGO on a cargo dump after the last shot, before the shot test", () => {
     // PlayerEntity.m:3086-3087 precedes :3088, so a recent shot does not
-    // undo it. The caller passes false until Phase 24 (todo
-    // 2026-12-04-player-fleeing-cargo-branch.md).
+    // undo it.
     const dumped = {
       ...RUNNING,
       energy: 100,
@@ -316,7 +328,86 @@ describe("stepFleeing at the 10-second boundary (1199, 1200, 1201 ticks)", () =>
   });
 });
 
+describe("the CARGO branch through a real dump (plan 24-08)", () => {
+  it.each([
+    ["MAYBE", PLAYER_FLEEING_MAYBE],
+    ["UNLIKELY", PLAYER_FLEEING_UNLIKELY],
+  ] as const)(
+    "should turn %s into CARGO on the tick after a dump",
+    (_name, status) => {
+      // The machine reads the tick's start, so the dump's own tick still sees
+      // `cargo_dump_time` as it was (PlayerEntity.m:2384-2386, :3086).
+      const scene = atRed(status);
+
+      stepJettison(scene, JETTISON);
+      const onDumpTick = scene.combat.fleeing;
+      stepJettison(scene);
+
+      expect(onDumpTick).toBe(status);
+      expect(scene.combat.fleeing).toBe(PLAYER_FLEEING_CARGO);
+    },
+  );
+
+  it("should not take CARGO when a shot followed the dump", () => {
+    // From NONE the dump's tick and the shot's leave CARGO out of reach; the
+    // UNLIKELY set after them can only move through the latch at red.
+    const scene = atRed(PLAYER_FLEEING_NONE);
+    stepJettison(scene, JETTISON);
+    stepJettison(scene, FIRE);
+    scene.combat.fleeing = PLAYER_FLEEING_UNLIKELY;
+
+    stepJettison(scene);
+
+    expect(scene.combat.fleeing).toBe(PLAYER_FLEEING_UNLIKELY);
+  });
+
+  it("should still take CARGO 200 s after the dump when no shot followed", () => {
+    // Both tick clocks saturate at 100 s; the latch keeps the order.
+    const scene = atRed(PLAYER_FLEEING_NONE);
+    stepJettison(scene, JETTISON);
+    for (let tick = 0; tick < 24_000; tick += 1) stepJettison(scene);
+    scene.combat.energy = LOW_ENERGY;
+    scene.combat.fleeing = PLAYER_FLEEING_MAYBE;
+
+    stepJettison(scene);
+
+    expect(scene.combat.fleeing).toBe(PLAYER_FLEEING_CARGO);
+  });
+
+  it("should forget the dump at a launch", () => {
+    // `loadCargoPods` sets `cargo_dump_time = 0` (PlayerEntity.m:418).
+    const scene = atRed(PLAYER_FLEEING_NONE);
+    stepJettison(scene, JETTISON);
+    const docked = initFlightState(laveFixture().layout);
+
+    stepJettison({ ...scene, player: docked }, ZERO_INTENT, [
+      { kind: "launch" },
+    ]);
+    scene.combat.fleeing = PLAYER_FLEEING_UNLIKELY;
+    stepJettison(scene);
+
+    expect(scene.combat.fleeing).toBe(PLAYER_FLEEING_UNLIKELY);
+  });
+});
+
 // Helpers
+
+/** Energy below a quarter of 256, which puts the player at red. */
+const LOW_ENERGY = 40;
+
+/** A slow player at red with one pod and no shot fired, at `status`. */
+function atRed(status: PlayerFleeingStatus): JettisonScene {
+  const combat = createPlayerCombatState();
+  combat.energy = LOW_ENERGY;
+  combat.fleeing = status;
+  combat.hold = [{ commodity: "food", amount: 1 }];
+  return {
+    player: playerInFlight(100),
+    world: createWorld(24),
+    combat,
+    options: jettisonOptions(),
+  };
+}
 
 /** Oolite's `ALERT_CONDITION_*` (`ShipEntity.h:169-172`). */
 const DOCKED = 0;

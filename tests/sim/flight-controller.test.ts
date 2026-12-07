@@ -154,6 +154,28 @@ describe("ControlIntent.fire (CBT-05)", () => {
   });
 });
 
+describe("ControlIntent.jettison (D-03)", () => {
+  const frame = { pitch: 0, roll: 0, speed: 0, precision: false };
+
+  it("should be true only while the frame requests a jettison", () => {
+    const view = flightView(flyingState());
+    expect(player.update(view, { ...frame, jettison: true }).jettison).toBe(
+      true,
+    );
+    expect(
+      player.update(view, { ...frame, jettison: false }),
+    ).not.toHaveProperty("jettison");
+    expect(player.update(view, frame)).not.toHaveProperty("jettison");
+  });
+
+  it("should never be requested outside flight", () => {
+    const docked = flightView(initFlightState(layout));
+    expect(player.update(docked, { ...frame, jettison: true })).toEqual(
+      ZERO_INTENT,
+    );
+  });
+});
+
 describe("ScriptedLaunchController", () => {
   it("emits zeros", () => {
     const scripted = new ScriptedLaunchController();

@@ -34,6 +34,7 @@ import type { LaserMounts } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
+import { stepPlayerJettison } from "./combat/jettison.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import {
   applyPlayerPush,
@@ -66,7 +67,8 @@ import type { World } from "./world/world.js";
  * One fixed step: `stepFlight`, then, only when a combat state is passed,
  * `stepPlayerCombat`, then, only when a world is passed, the player is
  * launching or in flight after the flight step, and the flight events hold no
- * `hyperspaceJumped`, `stepWorld`, then `resolveShots`. Returns the flight
+ * `hyperspaceJumped`, the player's jettison (`stepPlayerJettison`, with a combat
+ * state and in flight) and `stepWorld`, then `resolveShots`. Returns the flight
  * events followed by the combat pre-world events, the world events and the
  * resolution events.
  *
@@ -177,6 +179,18 @@ export function stepSim(
     (player.mode === "launching" || player.mode === "inFlight") &&
     !flightEvents.some((event) => event.kind === "hyperspaceJumped")
   ) {
+    // The dump key (D-03) works in flight only: Oolite polls it there and in the
+    // witchspace countdown (`PlayerEntityControls.m:658-663`, 1465-1469), which
+    // Wegolite flies in flight. Before the facts, so they carry the hold it left.
+    if (combat !== undefined && player.mode === "inFlight") {
+      stepPlayerJettison(combat, {
+        player,
+        world,
+        intent,
+        options,
+        firedThisTick: shots.length > 0,
+      });
+    }
     facts = npcStepFactsFor(options, combat, { player, layout, world }, config);
     if (combat !== undefined && fleeingStart !== undefined) {
       facts = stepPlayerFleeing(combat, facts, fleeingStart);
@@ -238,8 +252,8 @@ export function stepSim(
  * tick's start, before the flight and combat steps, as Oolite's
  * `updateAlertCondition` reads it at the start of the player's update (review
  * fix F1): the alert condition (`playerAlertCondition`), `flightSpeed`, the
- * energy, both shields and `t - last_shot_time` (`lastShotTicks`, which runs
- * while docked) as the previous tick left them.
+ * energy, both shields, `t - last_shot_time` (`lastShotTicks`, which runs
+ * while docked) and the dump latch as the previous tick left them.
  */
 function fleeingInputsAtStart(
   combat: PlayerCombatState,
@@ -254,10 +268,7 @@ function fleeingInputsAtStart(
     energy: combat.energy,
     fwdShield: combat.fwdShield,
     aftShield: combat.aftShield,
-    // No jettison before Phase 24, so CARGO is unreachable (todo
-    // `.planning/todos/pending/2026-12-04-player-fleeing-cargo-branch.md`,
-    // guarded by `tests/guards/player-flee-cargo-tripwire.test.ts`).
-    cargoDumpedSinceShot: false,
+    cargoDumpedSinceShot: combat.cargoDumpedSinceShot,
   };
 }
 

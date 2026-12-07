@@ -246,6 +246,11 @@ export type SimEvent =
       cause: PlayerDeathCause;
       velocity: Vec3;
     }
+  /**
+   * A ship threw a cargo pod out (Phase 24, D-03): `pod` is the spawned entity
+   * and `owner` the dumper, `PLAYER_ID` for the player. Queued by `ejectPod`
+   * (`./world/eject.ts`), once per pod that spawned; not routed yet.
+   */
   | { kind: "podEjected"; pod: EntityId; owner: EntityId }
   | { kind: "proximityWarning"; id: EntityId; other: EntityId }
   | { kind: "energyLow"; id: EntityId }

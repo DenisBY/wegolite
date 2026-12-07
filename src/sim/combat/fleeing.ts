@@ -96,9 +96,8 @@ export interface FleeingInputs {
   readonly aftShield: number;
   /**
    * Oolite's `cargo_dump_time > last_shot_time`: the player jettisoned cargo
-   * after its last shot. Wegolite has no jettison before Phase 24, so the
-   * caller passes false (todo
-   * `.planning/todos/pending/2026-12-04-player-fleeing-cargo-branch.md`).
+   * after its last shot (`PlayerCombatState.cargoDumpedSinceShot` before the
+   * tick's combat step).
    */
   readonly cargoDumpedSinceShot: boolean;
 }

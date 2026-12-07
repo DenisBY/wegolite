@@ -65,7 +65,8 @@ export function fireGate(
  * Pay for a shot (W3, `PlayerEntity.m:5485-5494`): the energy cost, the heat of
  * the firing facing, and the facing's shot timer back to zero, and the time
  * since the last shot on any facing too (`last_shot_time = [UNIVERSE getTime]`,
- * `ShipEntity.m:10381`).
+ * `ShipEntity.m:10381`). Any earlier cargo dump is now before the last shot, so
+ * the dump latch is cleared (`PlayerCombatState.cargoDumpedSinceShot`).
  */
 export function applyShot(
   state: PlayerCombatState,
@@ -77,6 +78,7 @@ export function applyShot(
   state.laserTemp[facing] += stats.shotTemperature;
   state.shotTicks[facing] = 0;
   state.lastShotTicks = 0;
+  state.cargoDumpedSinceShot = false;
 }
 
 /**

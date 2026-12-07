@@ -110,6 +110,27 @@ export interface PlayerCombatState {
    */
   fleeing: PlayerFleeingStatus;
   /**
+   * Oolite's `cargo_dump_time > last_shot_time` (`PlayerEntity.m:3086`): the
+   * player dumped cargo after its last shot, which the fleeing machine's CARGO
+   * branch reads. A dump sets it (`./jettison.ts`) unless a shot left on the
+   * same tick, where Oolite's two times are equal; a shot clears it
+   * (`applyShot`) and so does a launch (`cargo_dump_time = 0`,
+   * `PlayerEntity.m:418`). A latch and not a comparison of two tick counters,
+   * because a saturating counter loses the order after 100 s without a shot
+   * and without a dump. False is pristine; not saved.
+   */
+  cargoDumpedSinceShot: boolean;
+  /**
+   * Ticks since the last cargo dump, saturating at
+   * `SHOT_TIMER_SATURATION_TICKS`: Oolite's `getTime - cargo_dump_time`, which
+   * only spaces the dumps (`ShipEntity.m:10871`), so saturating loses nothing.
+   * It advances on every stepped tick (`advanceCargoDumpClock`,
+   * `./jettison.ts`); a dump sets it to 0 and a launch saturates it
+   * (`cargo_dump_time = 0`, `PlayerEntity.m:418`). Saturated is pristine; not
+   * saved.
+   */
+  cargoDumpTicks: number;
+  /**
    * The cargo pods held in flight (Phase 24, D-02), at most `MAX_HELD_PODS`.
    * Order is state: index 0 is the eject position, where a scooped pod is
    * inserted (`ShipEntity.m:11343`) and from where a dump takes its pod
@@ -144,6 +165,8 @@ export function createPlayerCombatState(): PlayerCombatState {
     identTarget: NO_ENTITY,
     standing: { legalStatus: 0, kills: 0 },
     fleeing: PLAYER_FLEEING_NONE,
+    cargoDumpedSinceShot: false,
+    cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
     hold: [],
   };
 }
@@ -168,6 +191,8 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.standing.legalStatus !== 0 ||
     state.standing.kills !== 0 ||
     state.fleeing !== PLAYER_FLEEING_NONE ||
+    state.cargoDumpedSinceShot ||
+    state.cargoDumpTicks !== SHOT_TIMER_SATURATION_TICKS ||
     state.hold.length !== 0
   ) {
     return false;
@@ -209,7 +234,9 @@ export function dockReset(state: PlayerCombatState): void {
 
 /**
  * Launching (`PlayerEntity.m:6439-6448`): the weapon facing returns to fore, the
- * four laser temperatures go to 0 and both shields refill. The standing is not
+ * four laser temperatures go to 0 and both shields refill. The dump latch is
+ * cleared and the time since the last dump saturated, as loading the pods at a
+ * launch sets `cargo_dump_time` to 0 (`PlayerEntity.m:418`). The standing is not
  * touched.
  */
 export function launchReset(state: PlayerCombatState): void {
@@ -217,6 +244,8 @@ export function launchReset(state: PlayerCombatState): void {
   for (const facing of FACINGS) state.laserTemp[facing] = 0;
   state.fwdShield = BASELINE_SHIELD_LEVEL;
   state.aftShield = BASELINE_SHIELD_LEVEL;
+  state.cargoDumpedSinceShot = false;
+  state.cargoDumpTicks = SHOT_TIMER_SATURATION_TICKS;
 }
 
 /** A finite number clamped to `low..high`, else `fallback`; null when valid. */
@@ -237,14 +266,15 @@ function repaired(
  * (T-13-09). Non-finite shields, energy and cabin return to their pristine
  * values and finite out-of-range ones clamp; a non-finite laser temperature is
  * 0; an unknown view is fore; a timer that is not an integer within
- * `0..SHOT_TIMER_SATURATION_TICKS` (a facing's or `lastShotTicks`) is saturated; a target that is not a uint32
- * is cleared; a non-boolean ident flag is off; a standing that is not an object
- * is pristine, and a legal status or kill tally that is not an integer within
- * its bound (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own; a
- * fleeing status that is not one of the five integers `-1..3` is NONE
- * (T-23.1-11); a hold that is not an array is empty, a pod whose commodity is
- * not a non-empty `COMMODITY_KEY_PATTERN` key of at most
- * `MAX_COMMODITY_KEY_LENGTH` or whose amount is not an integer
+ * `0..SHOT_TIMER_SATURATION_TICKS` (a facing's, `lastShotTicks` or
+ * `cargoDumpTicks`) is saturated; a target that is not a uint32 is cleared; a
+ * non-boolean ident flag is off; a standing that is not an object is pristine,
+ * and a legal status or kill tally that is not an integer within its bound
+ * (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own; a fleeing status
+ * that is not one of the five integers `-1..3` is NONE (T-23.1-11); a dump
+ * latch that is not a boolean is false (T-24-30); a hold that is not an array
+ * is empty, a pod whose commodity is not a non-empty `COMMODITY_KEY_PATTERN`
+ * key of at most `MAX_COMMODITY_KEY_LENGTH` or whose amount is not an integer
  * `1..MAX_POD_AMOUNT` is dropped (one repair each), and a hold longer than
  * `MAX_HELD_PODS` keeps its first `MAX_HELD_PODS` pods (one repair); the kept
  * pods keep their order (T-24-04).
@@ -306,12 +336,12 @@ export function sanitizeCombat(state: PlayerCombatState): number {
       state.laserTemp[facing] = temp;
       count += 1;
     }
-    if (!isShotTimer(state.shotTicks[facing])) {
+    if (!isTickClock(state.shotTicks[facing])) {
       state.shotTicks[facing] = SHOT_TIMER_SATURATION_TICKS;
       count += 1;
     }
   }
-  if (!isShotTimer(state.lastShotTicks)) {
+  if (!isTickClock(state.lastShotTicks)) {
     state.lastShotTicks = SHOT_TIMER_SATURATION_TICKS;
     count += 1;
   }
@@ -338,6 +368,14 @@ export function sanitizeCombat(state: PlayerCombatState): number {
 
   if (!isPlayerFleeingStatus(state.fleeing)) {
     state.fleeing = PLAYER_FLEEING_NONE;
+    count += 1;
+  }
+  if (typeof state.cargoDumpedSinceShot !== "boolean") {
+    state.cargoDumpedSinceShot = false;
+    count += 1;
+  }
+  if (!isTickClock(state.cargoDumpTicks)) {
+    state.cargoDumpTicks = SHOT_TIMER_SATURATION_TICKS;
     count += 1;
   }
 
@@ -398,8 +436,8 @@ function minShotTicks(shotTicks: PerFacing): number {
   );
 }
 
-/** Whether a shot timer is an integer within `0..SHOT_TIMER_SATURATION_TICKS`. */
-function isShotTimer(ticks: number): boolean {
+/** Whether a tick clock is an integer within `0..SHOT_TIMER_SATURATION_TICKS`. */
+function isTickClock(ticks: number): boolean {
   return (
     Number.isInteger(ticks) &&
     ticks >= 0 &&
@@ -432,13 +470,16 @@ function repairStandingLeaf(
  * `canon`, never `JSON.stringify`. Throws on a non-finite number, so call
  * `sanitizeCombat` first. The standing (FOUND-20, plan 21-06) is the optional
  * part, `|std:<legalStatus>,<kills>`, printed only while it is not pristine,
- * the fleeing status (plan 23.1-06) the optional part `|flee:<status>`,
- * printed only while it is not NONE, and `lastShotTicks` the optional last
- * part, `|last:<ticks>`, printed only while it differs from the smallest
- * per-facing timer (only after a dock, review fix F1), which the `shot:` part
- * already carries otherwise. The held pods (Phase 24, D-02) are the optional
- * part after it, `|hold:<commodity>,<amount>;...` in list order, printed only
- * while the hold is not empty; a commodity key cannot hold `,`, `;` or `|`
+ * the fleeing status (plan 23.1-06) the optional part `|flee:<status>`, printed
+ * only while it is not NONE, and `lastShotTicks` the optional part after it,
+ * `|last:<ticks>`, printed only while it differs from the smallest per-facing
+ * timer (only after a dock, review fix F1), which the `shot:` part already
+ * carries otherwise. The dump latch (Phase 24, D-03) is the optional part
+ * `|dsl:true`, printed only while it is set, and the time since the last dump
+ * the part after it, `|dump:<ticks>`, printed only while it is not saturated.
+ * The held pods (D-02) are the optional last part,
+ * `|hold:<commodity>,<amount>;...` in list order, printed only while the hold
+ * is not empty; a commodity key cannot hold `,`, `;` or `|`
  * (`COMMODITY_KEY_PATTERN`), so the text is unambiguous. A state that never set
  * any of them prints the text it printed before (pristine-omit, D-08).
  */
@@ -463,6 +504,10 @@ export function serializeCombat(state: PlayerCombatState): string {
   }
   if (state.lastShotTicks !== minShotTicks(state.shotTicks)) {
     parts.push(`last:${canon(state.lastShotTicks, 0)}`);
+  }
+  if (state.cargoDumpedSinceShot) parts.push("dsl:true");
+  if (state.cargoDumpTicks !== SHOT_TIMER_SATURATION_TICKS) {
+    parts.push(`dump:${canon(state.cargoDumpTicks, 0)}`);
   }
   if (state.hold.length > 0) {
     const pods = state.hold.map(

@@ -96,6 +96,11 @@ export function mix32(a: number, b: number): number {
  * entity, never in `ENTITY_RNG_PURPOSES`, and takes nothing from the "ai" or
  * "combat" streams. The priority AI's view and the pods a kill releases read
  * the same list.
+ *
+ * "eject" (code 12, plan 24-08) is the direction jitter and the orientation of a
+ * jettisoned pod, stateless: `ejectPod` (`src/sim/world/eject.ts`) forks it per
+ * dump from the world seed and the dumping ship's id, mixes in the tick and
+ * discards it. A ship dumps at most one pod per tick, so the pair names one dump.
  */
 export type RngPurpose =
   | "world"
@@ -108,13 +113,14 @@ export type RngPurpose =
   | "repop"
   | "inj"
   | "pop"
-  | "hold";
+  | "hold"
+  | "eject";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
- * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop" and
- * "hold" are not listed: each is forked per spawn, per tick, per event or per
- * read and never stored.
+ * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop",
+ * "hold" and "eject" are not listed: each is forked per spawn, per tick, per
+ * event or per read and never stored.
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -136,6 +142,7 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     inj: 9,
     pop: 10,
     hold: 11,
+    eject: 12,
   });
 
 const MAX_UINT32 = 0xffffffff;

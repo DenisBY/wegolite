@@ -62,6 +62,7 @@ import type { DockingPort, ExitFacts } from "./departure.js";
 import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
+import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
 import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import { killShip } from "./kill.js";
@@ -259,11 +260,12 @@ export function stepWorld(
   // next update, so an alert set at the end of tick N steers tick N+1.
   runProximityPass(world, player, getView, npc);
   // The NPC comms the player received this tick (plan 23-15, D-09), in
-  // posting order, and the NPCs that left by witchspace (D-12), in leaving
-  // order, before the commit's removals: both queues are empty when the step
-  // returns.
+  // posting order, the NPCs that left by witchspace (D-12), in leaving order,
+  // and the dumped pods (Phase 24, D-03), in dump order, before the commit's
+  // removals: the three queues are empty when the step returns.
   flushPlayerComms(world, events);
   flushJumpOuts(world, events);
+  flushPodEjections(world, events);
 
   // Sanitize every live entity before the commit, so no non-finite or
   // out-of-domain value reaches a hash or a snapshot (T-08-21, T-08-44).
@@ -760,6 +762,7 @@ export function drainAiEventsNow(
   if (world.aiQueue.length === 0) {
     flushPlayerComms(world, events);
     flushJumpOuts(world, events);
+    flushPodEjections(world, events);
     return;
   }
   let view: WorldView | undefined;
@@ -777,10 +780,11 @@ export function drainAiEventsNow(
   const exit = exitFactsOf(layout, player, npc);
   drainAiEvents(world, registry, tick, getView, events, port, exit);
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
-  // A handler here may have sent comms the player received (plan 23-15) or
-  // jumped out (D-12).
+  // A handler here may have sent comms the player received (plan 23-15),
+  // jumped out (D-12) or dumped a pod (Phase 24, D-03).
   flushPlayerComms(world, events);
   flushJumpOuts(world, events);
+  flushPodEjections(world, events);
   for (let i = 0; i < world.store.live.length; i += 1) {
     const entity = world.store.live[i];
     if (entity !== undefined && !entity.dead) sanitizeEntity(entity);
