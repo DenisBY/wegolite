@@ -1049,6 +1049,7 @@ describe("arrival", () => {
       publishFailure: () => calls.push("publishFailure"),
       autosave: () => calls.push("autosave"),
       syncEconomyProbe: () => calls.push("syncEconomyProbe"),
+      closeFlightStatus: () => calls.push("closeFlightStatus"),
       closeChart: () => calls.push("closeChart"),
     };
     return {
@@ -1374,6 +1375,7 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
       publishFailure: quiet,
       autosave: quiet,
       syncEconomyProbe: quiet,
+      closeFlightStatus: quiet,
       closeChart: quiet,
     });
     const events: SimEvent[] = [];

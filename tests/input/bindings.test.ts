@@ -516,15 +516,46 @@ describe("chart and hyperspace bindings", () => {
     // F6 opens the chart in flight and from every docked screen, the F2
     // screen included; on the chart it stays live and the session ignores it
     // (owner decision 2026-11-24, docked-f-keys).
+    // Over the in-flight status overlay it closes the overlay first (Phase 24).
     expect(ACTION_CONTEXTS.chart).toEqual([
       "flight",
       "dockHome",
       "dockScreen",
       "chart",
       "saveScreen",
+      "flightStatus",
     ]);
     // H is flight-scoped: inert while docked.
     expect(ACTION_CONTEXTS.hyperspace).toEqual(["flight"]);
+  });
+
+  it("gives the status overlay its keys, each bound to one action there (Phase 24, D-07)", () => {
+    const live = ACTION_IDS.filter((action) =>
+      ACTION_CONTEXTS[action].includes("flightStatus"),
+    );
+    const owners = new Map<string, string>();
+    for (const action of live) {
+      for (const code of DEFAULT_BINDINGS[action]) {
+        expect(owners.get(code), `${code} is bound twice`).toBeUndefined();
+        owners.set(code, action);
+      }
+    }
+    expect(Object.fromEntries(owners)).toEqual({
+      F5: "stationStatus",
+      Digit5: "stationStatus",
+      KeyP: "pause",
+      F6: "chart",
+      Digit6: "chart",
+      F1: "viewFore",
+      Digit1: "viewFore",
+      F2: "viewAft",
+      Digit2: "viewAft",
+      F3: "viewPort",
+      Digit3: "viewPort",
+      F4: "viewStarboard",
+      Digit4: "viewStarboard",
+      Escape: "flightStatusBack",
+    });
   });
 
   it("keeps the arrow keys conflict-free across flight, dockScreen and chart", () => {

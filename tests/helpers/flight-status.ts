@@ -11,10 +11,12 @@ import { readFileSync } from "node:fs";
 
 import type { SessionState } from "../../src/app/session/context.js";
 import { parseEquipment } from "../../src/content/equipment.js";
+import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { FlightStatusMount } from "../../src/ui/flight-status.js";
 import type { StatusModel } from "../../src/ui/station-model.js";
 import { commoditiesFixture } from "./commodities.js";
 import { labelsFixture } from "./labels.js";
+import { laveFixture } from "./lave.js";
 
 const catalogue = parseEquipment(
   JSON.parse(
@@ -36,6 +38,8 @@ export function installFlightStatus(ctx: SessionState): MountCall[] {
   ctx.core.labels = labelsFixture();
   ctx.core.equipmentCatalogue = catalogue;
   ctx.core.commodities = commoditiesFixture();
+  ctx.core.layout = laveFixture().layout;
+  ctx.core.combat = createPlayerCombatState();
   const calls: MountCall[] = [];
   const mount: FlightStatusMount = {
     open: (model) => {

@@ -234,15 +234,8 @@ describe("the finding sequences through the real input state (quick 261124-pze F
   });
 });
 
-describe("F5 and F6 pressed in one frame in flight (Phase 24, D-07)", () => {
-  // Oolite's one poll reads F5 before the chart key (PlayerEntityControls.m:
-  // 3903-3913, then 3918-3945), so it ends on the chart whatever the order.
-  // Here opening the chart switches the input context, which empties the
-  // status queue: the F5 edge is dropped, not refused.
-  it.each([
-    ["F5", "F6"],
-    ["F6", "F5"],
-  ])("ends on the chart for %s then %s", (first, second) => {
+describe("F5 and F6 in flight with the real controllers (Phase 24, D-07)", () => {
+  function flying() {
     const ctx = createSessionState({
       system,
       saveStatus: "absent",
@@ -269,7 +262,10 @@ describe("F5 and F6 pressed in one frame in flight (Phase 24, D-07)", () => {
     });
     installFlightStatus(ctx);
     const flightStatus = createFlightStatusController(ctx, {
+      pending: [],
       targetSystem: () => undefined,
+      openChart: chart.openChart,
+      closeChart: chart.closeChart,
       updateProbe: () => undefined,
     });
     const handed: (readonly ActionId[])[] = [];
@@ -282,6 +278,18 @@ describe("F5 and F6 pressed in one frame in flight (Phase 24, D-07)", () => {
       handleSaveScreenActions: () => undefined,
       applyStationAction: () => undefined,
     });
+    return { ctx, input, flush, handed };
+  }
+
+  // Oolite's one poll reads F5 before the chart key (PlayerEntityControls.m:
+  // 3903-3913, then 3918-3945), so it ends on the chart whatever the order.
+  // Here opening the chart switches the input context, which empties the
+  // status queue: the F5 edge is dropped, not refused.
+  it.each([
+    ["F5", "F6"],
+    ["F6", "F5"],
+  ])("ends on the chart for %s then %s in one frame", (first, second) => {
+    const { ctx, input, flush, handed } = flying();
 
     input.keyDown(first);
     input.keyDown(second);
@@ -291,5 +299,20 @@ describe("F5 and F6 pressed in one frame in flight (Phase 24, D-07)", () => {
     expect(ctx.chart.chartOpen).toBe(true);
     expect(ctx.flightStatus.open).toBe(false);
     expect(input.getContext()).toBe("chart");
+  });
+
+  it("ends on the chart too for F5, then F6 a frame later", () => {
+    const { ctx, input, flush } = flying();
+
+    input.keyDown("F5");
+    flush();
+    expect(ctx.flightStatus.open).toBe(true);
+    input.keyDown("F6");
+    flush();
+
+    expect(ctx.chart.chartOpen).toBe(true);
+    expect(ctx.flightStatus.open).toBe(false);
+    expect(input.getContext()).toBe("chart");
+    expect(ctx.chart.contextBeforeChart).toBe("flight");
   });
 });

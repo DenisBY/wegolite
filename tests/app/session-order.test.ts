@@ -377,6 +377,11 @@ function harness(): Harness {
           `autosave poseSet=${String(ctx.core.currentPose !== initialPose)} clockDelta=${String(ctx.core.lastDockClockDelta)}`,
         );
       },
+      closeFlightStatus: () => {
+        log.push("closeFlightStatus");
+        ctx.flightStatus.open = false;
+        ctx.runtime.input?.setContext(ctx.flightStatus.contextBefore);
+      },
       closeChart: () => {
         // The chart restores its saved context and clears the open flag.
         log.push("closeChart");
@@ -515,6 +520,20 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       "input.setContext dockHome screen=home page=1 pending=null notice= message=",
       ...DOCKED_MANUAL.slice(2),
     ]);
+  });
+
+  it("docked behind the open status overlay: the overlay closes first, so the final input context is dockHome (Phase 24, D-07)", () => {
+    const { ctx, log, router } = harness();
+    ctx.flightStatus.open = true;
+    router.dispatch(EVENTS.docked);
+    expect(ctx.flightStatus.open).toBe(false);
+    expect(log.slice(0, 3)).toEqual([
+      "closeFlightStatus",
+      "input.setContext flight screen=home page=1 pending=null notice= message=",
+      "launchSequence.reset",
+    ]);
+    const contexts = log.filter((line) => line.startsWith("input.setContext"));
+    expect(contexts.at(-1)).toMatch(/^input\.setContext dockHome /);
   });
 
   it("docked with the chart closed never closes it, and the steps keep their order (WORLD-11)", () => {

@@ -107,6 +107,7 @@ function harness(): Harness {
     autosave: () => calls.push("autosave"),
     openChart: () => calls.push("openChart"),
     closeChart: () => calls.push("closeChart"),
+    openFlightStatusFromChart: () => calls.push("openFlightStatusFromChart"),
     openSaveScreen: () => calls.push("openSaveScreen"),
     closeSaveScreen: () => calls.push("closeSaveScreen"),
     launchSequence: preRoll,
@@ -450,19 +451,57 @@ describe("navigateByKey: the docked screen keys from every screen (docked-f-keys
     expect(h.calls).toEqual(["openChart", "openSaveScreen"]);
   });
 
-  it("in flight no key acts on the open chart; nothing opens a station screen", () => {
+  function inFlight() {
     const h = navHarness();
     const state = initFlightState(layout);
     state.mode = "inFlight";
     h.ctx.core.state = state;
     h.ctx.chart.chartOpen = true;
-    for (const [action] of SECTION_KEYS) h.controller.navigateByKey(action);
+    return h;
+  }
+
+  it("F5 opens the flight status over the chart; every other key does nothing", () => {
+    const h = inFlight();
+    h.controller.navigateByKey("stationStatus");
+    expect(h.calls).toEqual(["openFlightStatusFromChart"]);
+
+    h.calls.length = 0;
+    for (const [action] of SECTION_KEYS) {
+      if (action !== "stationStatus") h.controller.navigateByKey(action);
+    }
     h.controller.navigateByKey("saveLoad");
-    expect(h.calls).toEqual([]);
     h.controller.navigateByKey("chart");
     expect(h.calls).toEqual([]);
     expect(h.ctx.chart.chartOpen).toBe(true);
     expect(h.ctx.station.stationScreen).toBe("home");
+  });
+
+  it("in flight F5 reaches nothing here without the chart, while paused or while launching", () => {
+    const closed = inFlight();
+    closed.ctx.chart.chartOpen = false;
+    closed.controller.navigateByKey("stationStatus");
+    expect(closed.calls).toEqual([]);
+
+    const paused = inFlight();
+    paused.ctx.runtime.paused = true;
+    paused.controller.navigateByKey("stationStatus");
+    expect(paused.calls).toEqual([]);
+
+    const launching = inFlight();
+    if (launching.ctx.core.state === undefined) throw new Error("no state");
+    launching.ctx.core.state.mode = "launching";
+    launching.controller.navigateByKey("stationStatus");
+    expect(launching.calls).toEqual([]);
+  });
+
+  it("docked, F5 over the chart still opens the docked Status page 1", () => {
+    const h = navHarness();
+    h.ctx.chart.chartOpen = true;
+    h.ctx.station.stationPage = 2;
+    h.controller.navigateByKey("stationStatus");
+    expect(h.calls).not.toContain("openFlightStatusFromChart");
+    expect(h.ctx.station.stationScreen).toBe("status");
+    expect(h.ctx.station.stationPage).toBe(1);
   });
 
   it("every screen key does nothing while the overwrite question is open (quick 261124-pze F1)", () => {

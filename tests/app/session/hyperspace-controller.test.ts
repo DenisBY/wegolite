@@ -187,6 +187,11 @@ function harness(
     },
     autosave: () => calls.push("autosave"),
     syncEconomyProbe: () => calls.push("syncEconomyProbe"),
+    closeFlightStatus: () => {
+      calls.push("closeFlightStatus");
+      ctx.flightStatus.open = false;
+      ctx.runtime.input?.setContext(ctx.flightStatus.contextBefore);
+    },
     closeChart: () => {
       // The chart controller's close: clear the flag, restore the saved context.
       calls.push("closeChart");
@@ -338,11 +343,26 @@ describe("handleHyperspaceJumped behind an open chart (WORLD-11)", () => {
     ]);
   });
 
+  it("closes the open status overlay in the same step (Phase 24, D-07)", () => {
+    const { ctx, controller, calls, contexts } = harness();
+    ctx.flightStatus.open = true;
+
+    controller.handleHyperspaceJumped(jumped);
+
+    expect(ctx.flightStatus.open).toBe(false);
+    expect(contexts).toEqual(["flight"]);
+    expect(calls.slice(0, 2)).toEqual([
+      `enterSystem ${destination?.id ?? ""}`,
+      "closeFlightStatus",
+    ]);
+  });
+
   it("never closes a chart that is already closed", () => {
     const { ctx, controller, calls, contexts } = harness();
     expect(ctx.chart.chartOpen).toBe(false);
     controller.handleHyperspaceJumped(jumped);
     expect(calls).not.toContain("closeChart");
+    expect(calls).not.toContain("closeFlightStatus");
     expect(contexts).toEqual([]);
   });
 

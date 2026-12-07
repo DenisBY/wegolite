@@ -606,3 +606,28 @@ describe("same-frame key order across a docked screen key (quick 261124-pze F2)"
     expect(state.drainSaveScreenActions()).toEqual(["saveScreenSave"]);
   });
 });
+
+describe("the keys of the in-flight status overlay (Phase 24, D-07)", () => {
+  it.each([
+    ["F5", "stationStatus"],
+    ["Escape", "flightStatusBack"],
+    ["Digit2", "viewAft"],
+    ["F6", "chart"],
+  ])(
+    "queues %s as %s for the overlay, past the sink and every other queue",
+    (code, action) => {
+      const state = createInputState();
+      state.setContext("flightStatus");
+      const sunk: string[] = [];
+      state.setStationScreenHandler((entry) => sunk.push(entry));
+
+      expect(state.keyDown(code)).toBe(true);
+
+      expect(sunk).toEqual([]);
+      expect(state.drainStationActions()).toEqual([]);
+      expect(state.drainChartActions()).toEqual([]);
+      expect(state.drainCommands()).toEqual([]);
+      expect(state.drainFlightStatusActions()).toEqual([action]);
+    },
+  );
+});

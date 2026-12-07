@@ -1555,6 +1555,7 @@ describe("renderFrame launch view from inside the dock slot (quick 261118-l26, 2
       ensureSelection: none,
       renderStation: none,
       autosave: none,
+      closeFlightStatus: none,
       closeChart: none,
     });
     flow({ kind: "launched" });

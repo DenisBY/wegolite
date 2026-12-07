@@ -60,6 +60,7 @@ import {
   commoditiesFixture,
   commodityUnits,
 } from "../../helpers/commodities.js";
+import { installFlightStatus } from "../../helpers/flight-status.js";
 import { laveFixture } from "../../helpers/lave.js";
 import {
   clientCatalogue,
@@ -822,6 +823,25 @@ describe("loadFromSave order", () => {
     expect(h.hud.hidden).toBe(true);
   });
 
+  it("(a) a Load closes the in-flight status overlay and removes its panel (Phase 24, D-07)", async () => {
+    const h = harness();
+    const mountCalls = installFlightStatus(h.ctx);
+    h.ctx.flightStatus.open = true;
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: flyingBlob().raw,
+    });
+
+    await h.controller.loadFromSave();
+
+    expect(h.ctx.flightStatus.open).toBe(false);
+    expect(mountCalls.map((entry) => entry.call)).toEqual(["close"]);
+    const contexts = h.log.filter((line) =>
+      line.startsWith("input.setContext"),
+    );
+    expect(contexts).toEqual(["input.setContext flight"]);
+  });
+
   it("(a) a successful in-flight Load takes the flight branch of the same order", async () => {
     const h = harness();
     watched(h);
@@ -1240,6 +1260,7 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       publishFailure: quiet,
       autosave: quiet,
       syncEconomyProbe: quiet,
+      closeFlightStatus: quiet,
       closeChart: quiet,
     });
     const read: { current: SaveReadResult } = {
