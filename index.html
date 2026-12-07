@@ -260,24 +260,28 @@
         display: block;
       }
 
-      #docked h2 {
+      /* The generic docked rules below stop at the F5 component
+         (.status-panel, plan 24-02): its nodes take their styles from the
+         .status-panel rules alone, so the component looks the same in any
+         mount. */
+      #docked h2:not(.status-panel *) {
         margin: 0 0 1rem;
         font-size: 24px;
         letter-spacing: 0.08em;
       }
 
-      #docked dl {
+      #docked dl:not(.status-panel *) {
         display: grid;
         grid-template-columns: auto 1fr;
         gap: 0.25rem 1.5rem;
         margin: 0 0 1.5rem;
       }
 
-      #docked dt {
+      #docked dt:not(.status-panel *) {
         opacity: 0.7;
       }
 
-      #docked dd {
+      #docked dd:not(.status-panel *) {
         margin: 0;
       }
 
@@ -401,15 +405,6 @@
         letter-spacing: 0.04em;
       }
 
-      #docked .station-equipment {
-        margin: 0 0 1rem;
-        padding-left: 1.2rem;
-      }
-
-      #docked [data-status-page] {
-        margin: 0 0 1rem;
-      }
-
       /* F8 fits all 17 goods and Oolite's cash-and-load line at 1280x720
          without scrolling (quick task 261118-cyo): tighter rows, a smaller
          heading margin and a narrower screen padding, on the market only. */
@@ -453,9 +448,44 @@
         line-height: 1.4;
       }
 
+      /* The F5 status and manifest component (plan 24-02, D-07b): one
+         template (#status-panel), mounted docked and in flight. Every rule
+         starts at the component root, never at a mount, and the root carries
+         the type it used to inherit from #docked, so each mount shows the same
+         look. */
+      .status-panel {
+        color: #33ff66;
+        font: 18px/1.7 monospace;
+      }
+
+      .status-panel h2 {
+        margin: 0 0 1rem;
+        font-size: 24px;
+        letter-spacing: 0.08em;
+      }
+
+      .status-panel dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0.25rem 1.5rem;
+        margin: 0 0 1.5rem;
+      }
+
+      .status-panel dt {
+        opacity: 0.7;
+      }
+
+      .status-panel dd {
+        margin: 0;
+      }
+
+      .status-panel [data-status-page] {
+        margin: 0 0 1rem;
+      }
+
       /* F5 page 1: the fields on the left and Oolite's Equipment list on the
          right, with tighter rows, so the list is visible at 1280x720. */
-      #docked .station-status-columns {
+      .status-panel .station-status-columns {
         display: grid;
         grid-template-columns: auto minmax(16rem, 1fr);
         gap: 0 3rem;
@@ -463,44 +493,81 @@
         line-height: 1.45;
       }
 
-      #docked .station-status-columns dl {
+      .status-panel .station-status-columns dl {
         gap: 0.1rem 1.5rem;
         margin: 0;
       }
 
-      #docked .station-status-equipment h3 {
+      .status-panel .station-status-equipment h3 {
         margin: 0 0 0.1rem;
         font-size: inherit;
         font-weight: normal;
         opacity: 0.7;
       }
 
-      #docked .station-status-equipment .station-equipment {
+      .status-panel .station-status-equipment .station-equipment {
         margin: 0;
+        padding-left: 1.2rem;
       }
 
       /* F5 page 2: Oolite's manifest lines. */
-      #docked .station-manifest-header {
+      .status-panel .station-manifest-header {
         display: flex;
         gap: 3rem;
         margin: 0 0 0.5rem;
       }
 
-      #docked .station-manifest {
+      .status-panel .station-manifest {
         margin: 0;
         padding-left: 1.2rem;
         list-style: none;
       }
 
-      #docked .station-manifest-empty {
+      .status-panel .station-manifest-empty {
         margin: 0;
       }
 
-      #docked .station-manifest-empty:empty {
+      .status-panel .station-manifest-empty:empty {
         display: none;
       }
 
-      #docked button {
+      /* The two page buttons: what "#docked button" and the docked subnav
+         rules gave them together. */
+      .status-panel .station-subnav button {
+        padding: 0.2rem 0.6rem;
+        border: 1px solid #2f8a47;
+        border-bottom: 3px solid #2f8a47;
+        background: transparent;
+        color: #33ff66;
+        font: inherit;
+        font-size: 15px;
+        cursor: pointer;
+      }
+
+      .status-panel .station-subnav button:hover {
+        background: #0a2a12;
+        color: #33ff66;
+        border-color: #33ff66;
+      }
+
+      .status-panel .station-subnav button:focus-visible {
+        background: transparent;
+        color: #33ff66;
+        outline: 2px solid #ffd966;
+        outline-offset: 2px;
+      }
+
+      .status-panel .station-subnav button[aria-pressed="true"] {
+        background: #0a2a12;
+        color: #33ff66;
+        font-weight: bold;
+        border-color: #33ff66;
+        border-bottom-color: #33ff66;
+      }
+
+      /* :where() keeps the old specificity: a bare :not() would lift these
+         rules over "#docked .home-btn-refuel" and "#docked .home-btn-launch". */
+      #docked button:where(:not(.status-panel *)) {
         padding: 0.6rem 1rem;
         border: 1px solid #33ff66;
         background: transparent;
@@ -509,8 +576,8 @@
         cursor: pointer;
       }
 
-      #docked button:hover,
-      #docked button:focus-visible {
+      #docked button:hover:where(:not(.status-panel *)),
+      #docked button:focus-visible:where(:not(.status-panel *)) {
         background: #33ff66;
         color: #000;
       }
@@ -973,8 +1040,22 @@
       #docked .station-nav button,
       #chart .station-nav button,
       #save-load .station-nav button,
-      #docked .station-subnav button,
       #chart .station-subnav button {
+        padding: 0.2rem 0.6rem;
+        border: 1px solid #2f8a47;
+        border-bottom: 3px solid #2f8a47;
+        background: transparent;
+        color: #33ff66;
+        font: inherit;
+        font-size: 15px;
+        cursor: pointer;
+      }
+
+      /* The docked sub-tab rules stand alone, out of the #chart and
+         #save-load groups (a list with one unsupported selector is dropped
+         whole), and stop at the F5 component, which styles its own page
+         buttons (.status-panel .station-subnav button). */
+      #docked .station-subnav button:not(.status-panel *) {
         padding: 0.2rem 0.6rem;
         border: 1px solid #2f8a47;
         border-bottom: 3px solid #2f8a47;
@@ -988,8 +1069,13 @@
       #docked .station-nav button:hover,
       #chart .station-nav button:hover,
       #save-load .station-nav button:hover,
-      #docked .station-subnav button:hover,
       #chart .station-subnav button:hover {
+        background: #0a2a12;
+        color: #33ff66;
+        border-color: #33ff66;
+      }
+
+      #docked .station-subnav button:hover:not(.status-panel *) {
         background: #0a2a12;
         color: #33ff66;
         border-color: #33ff66;
@@ -998,8 +1084,14 @@
       #docked .station-nav button:focus-visible,
       #chart .station-nav button:focus-visible,
       #save-load .station-nav button:focus-visible,
-      #docked .station-subnav button:focus-visible,
       #chart .station-subnav button:focus-visible {
+        background: transparent;
+        color: #33ff66;
+        outline: 2px solid #ffd966;
+        outline-offset: 2px;
+      }
+
+      #docked .station-subnav button:focus-visible:not(.status-panel *) {
         background: transparent;
         color: #33ff66;
         outline: 2px solid #ffd966;
@@ -1009,8 +1101,15 @@
       #docked .station-nav button[aria-current="page"],
       #chart .station-nav button[aria-current="page"],
       #save-load .station-nav button[aria-current="page"],
-      #docked .station-subnav button[aria-pressed="true"],
       #chart .station-subnav button[aria-pressed="true"] {
+        background: #0a2a12;
+        color: #33ff66;
+        font-weight: bold;
+        border-color: #33ff66;
+        border-bottom-color: #33ff66;
+      }
+
+      #docked .station-subnav button[aria-pressed="true"]:not(.status-panel *) {
         background: #0a2a12;
         color: #33ff66;
         font-weight: bold;
@@ -1538,6 +1637,35 @@
         <p data-footer-role="status" data-status-tone="" role="status"></p>
       </div>
     </template>
+    <!-- The F5 status and manifest (plan 24-02, D-07b): the only copy of
+         its markup, cloned by createStatusPanel into each mount. -->
+    <template id="status-panel">
+      <div class="status-panel">
+        <h2>Status</h2>
+        <div
+          class="station-subnav"
+          role="group"
+          aria-label="Status pages"
+          data-station-subnav="status"
+        ></div>
+        <p data-field="status-page"></p>
+        <div data-status-page="1" class="station-status-columns">
+          <dl data-status-fields></dl>
+          <div class="station-status-equipment">
+            <h3 data-field="status-equipment-heading">Equipment</h3>
+            <ul class="station-equipment" data-status-equipment></ul>
+          </div>
+        </div>
+        <div data-status-page="2" hidden>
+          <p class="station-manifest-header">
+            <span data-field="manifest-cargo"></span>
+            <span data-field="manifest-cabins"></span>
+          </p>
+          <ul class="station-manifest" data-manifest-rows></ul>
+          <p class="station-manifest-empty" data-field="manifest-empty"></p>
+        </div>
+      </div>
+    </template>
     <div id="docked" hidden>
       <header class="station-header">
         <span class="station-header-system" data-field="system"></span>
@@ -2054,31 +2182,9 @@
             hidden
           ></p>
         </div>
-        <div data-station-panel="status" hidden>
-          <h2>Status</h2>
-          <div
-            class="station-subnav"
-            role="group"
-            aria-label="Status pages"
-            data-station-subnav="status"
-          ></div>
-          <p data-field="status-page"></p>
-          <div data-status-page="1" class="station-status-columns">
-            <dl data-status-fields></dl>
-            <div class="station-status-equipment">
-              <h3 data-field="status-equipment-heading">Equipment</h3>
-              <ul class="station-equipment" data-status-equipment></ul>
-            </div>
-          </div>
-          <div data-status-page="2" hidden>
-            <p class="station-manifest-header">
-              <span data-field="manifest-cargo"></span>
-              <span data-field="manifest-cabins"></span>
-            </p>
-            <ul class="station-manifest" data-manifest-rows></ul>
-            <p class="station-manifest-empty" data-field="manifest-empty"></p>
-          </div>
-        </div>
+        <!-- The F5 component (src/ui/status-panel.ts) is cloned here from
+             the status-panel template. -->
+        <div data-station-panel="status" hidden></div>
         <div data-station-panel="interfaces" hidden>
           <h2 data-field="interfaces-title"></h2>
           <p data-field="interfaces-empty"></p>
