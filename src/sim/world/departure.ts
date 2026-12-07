@@ -1161,7 +1161,7 @@ function refused(reason: LaunchRefusal): LaunchResult {
  * What an NPC's exit reads of the step beyond the station port: the system
  * layout (the station and buoys as blockers), the player (a blocker unless
  * docked, and the origin of Oolite's sorted order) and the NPC facts (the
- * masses, `massFor`).
+ * masses, `massFor`; the pods' content and eject points of a dump).
  */
 export interface ExitFacts {
   readonly layout: SystemLayout;

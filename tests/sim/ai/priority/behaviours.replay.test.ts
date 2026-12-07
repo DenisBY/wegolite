@@ -1214,10 +1214,9 @@ const PERFORMS: Readonly<Record<string, string>> = {
 
 /**
  * The engine calls compared elsewhere (the defense targets, the threat and
- * course reads, the comms) and the calls Wegolite replaces by decision:
+ * course reads, the comms) and the call Wegolite replaces by decision:
  * `dockEscorts`, escort release on clearance, which the D-01 stand-in
- * replaces (FIDELITY "NPC docking stand-in (D-01)"), and `dumpCargo`, a
- * recorded cut until Phase 24 (NPC jettison; plan 23-25's cut row).
+ * replaces (FIDELITY "NPC docking stand-in (D-01)").
  */
 const NOT_CONTROL_CALLS = new Set([
   "addDefenseTarget",
@@ -1227,7 +1226,6 @@ const NOT_CONTROL_CALLS = new Set([
   "checkCourseToDestination",
   "commsMessage",
   "dockEscorts",
-  "dumpCargo",
 ]);
 
 /** The control calls the actor made in the eval, as the oracle recorded them. */
@@ -1235,7 +1233,10 @@ function recordedCalls(entry: EvalEntry): string[] {
   return entry.calls.flatMap((c) => {
     if (c.ship !== entry.ship || NOT_CONTROL_CALLS.has(c.member)) return [];
     const perform = PERFORMS[c.member];
-    return [perform === undefined ? c.member : `perform ${perform}`];
+    if (perform !== undefined) return [`perform ${perform}`];
+    if (c.member === "dumpCargo")
+      return [`dumpCargo ${JSON.stringify(c.args[0])}`];
+    return [c.member];
   });
 }
 
@@ -1254,6 +1255,7 @@ function replayedCalls(calls: readonly ReplayCall[], self: number): string[] {
   return calls.flatMap((c) => {
     if (c.args[0] !== self) return [];
     if (c.member === "perform") return [`perform ${String(c.args[1])}`];
+    if (c.member === "dumpCargo") return [`dumpCargo ${String(c.args[1])}`];
     return REPLAYED_MEMBERS.has(c.member) ? [c.member] : [];
   });
 }

@@ -34,9 +34,13 @@ import { identity, vec } from "../../../src/sim/math.js";
 import { steerShip } from "../../../src/sim/npc/dispatch.js";
 import type { SteerContext } from "../../../src/sim/npc/dispatch.js";
 import { OOLITE_DEFAULT_FLIGHT_STATS } from "../../../src/sim/npc/stats.js";
+import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
+import { npcHoldCount } from "../../../src/sim/world/npc-hold.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
+import { debrisFixtureWithBoxes } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { ShipControl } from "../../../src/sim/world/control.js";
 import {
@@ -103,6 +107,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   exitSystem: true,
   notifyGroupOfWormhole: true,
   enterWormhole: true,
+  dumpCargo: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2325,5 +2330,95 @@ describe("exitSystem refuses what the stand-in cannot perform (plan 23-19, D-02)
 
     // Assert
     expect(self).toEqual(before);
+  });
+});
+
+describe("dumpCargo (LAW-06, plan 24-13; OOJSShip.m:2157-2190)", () => {
+  const { layout } = laveFixture();
+  const DUMP_TICK = 9;
+  const facts: NpcStepFacts = {
+    flight: realNpcFlightTable(),
+    debris: debrisFixtureWithBoxes(),
+  };
+  const withoutDebris: NpcStepFacts = { flight: realNpcFlightTable() };
+
+  /** A laden Cobra trader far from everything. */
+  function hauler(world: World, position = vec(0, 50_000, 0)) {
+    return spawnOk(world, { specKey: "cobra3-trader", cargo: 5, position });
+  }
+
+  interface Built {
+    readonly view?: boolean;
+    readonly exit?: NpcStepFacts | null;
+  }
+
+  /** The control of `id`, as a step builds it unless `built` leaves a part out. */
+  function controlFor(world: World, id: number, built: Built = {}) {
+    const player = initFlightState(layout);
+    player.mode = "inFlight";
+    player.position = vec(0, 120_000, 0);
+    const { view = true, exit = facts } = built;
+    return createShipControl(
+      world,
+      id,
+      DUMP_TICK,
+      view
+        ? createWorldView(world, player, layout, 0, undefined, facts)
+        : undefined,
+      undefined,
+      exit === null ? undefined : exitFactsOf(layout, player, exit),
+    );
+  }
+
+  it("should throw the first pod out inside the call and queue the rest 0.75 s apart", () => {
+    const world = createWorld(1);
+    const self = hauler(world);
+
+    controlFor(world, self.id).dumpCargo(self.id, 3);
+
+    expect(npcHoldCount(self)).toBe(4);
+    expect(self.dumpDue).toEqual([DUMP_TICK + 90, DUMP_TICK + 180]);
+    expect(world.store.live.map(({ kind }) => kind)).toEqual(["ship", "cargo"]);
+  });
+
+  it("should schedule nothing for another entity, the player, a static or a ghost", () => {
+    const world = createWorld(1);
+    const self = hauler(world);
+    const other = hauler(world, vec(9_000, 50_000, 0));
+    const before = structuredClone([self, other]);
+    const control = controlFor(world, self.id);
+
+    for (const id of [other.id, PLAYER_ID, MAIN_STATION_ID, NO_ENTITY, 9999]) {
+      control.dumpCargo(id, 2);
+    }
+
+    expect(world.store.live).toEqual(before);
+  });
+
+  it.each([0, 65, Number.NaN, 1.5, -1])(
+    "should schedule nothing for a count of %s (OOJSShip.m:2180-2182)",
+    (count) => {
+      const world = createWorld(1);
+      const self = hauler(world);
+      const before = structuredClone(self);
+
+      controlFor(world, self.id).dumpCargo(self.id, count);
+
+      expect(world.store.live).toEqual([before]);
+    },
+  );
+
+  it.each<[string, Built]>([
+    ["without a view", { view: false }],
+    ["without exit facts", { exit: null }],
+    ["without debris content in its exit facts", { exit: withoutDebris }],
+  ])("should schedule nothing on a control built %s", (_, built) => {
+    const world = createWorld(1);
+    const self = hauler(world);
+    const before = structuredClone(self);
+
+    controlFor(world, self.id, built).dumpCargo(self.id, 2);
+
+    expect(world.store.live).toEqual([before]);
   });
 });

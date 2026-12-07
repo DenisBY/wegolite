@@ -382,17 +382,14 @@
     },
     "dumpCargo": {
       "count": 1,
-      "fidelity": "E-325",
       "functions": [
         "behaviourPayOffPirates"
       ],
-      "owner": "Phase 24 (salvage and scooping)",
-      "reason": "NPC cargo dumping releases no pods before Phase 24 (the rest of behaviourPayOffPirates runs; 23-RESEARCH Pitfall 6)",
       "resultUsed": false,
       "roles": [
         "trader"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "enterWormhole": {
       "count": 4,

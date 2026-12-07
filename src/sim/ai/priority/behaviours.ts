@@ -708,16 +708,14 @@ export function behaviourFleeCombat(ctx: AiContext): void {
 }
 
 /**
- * `behaviourPayOffPirates` (`:3455-3462`): the demanded cargo is dumped,
- * the agreement announced (priority 1), the demand dropped and marked paid
- * (`oolite_intership`, the ship's own `cd`), then `behaviourFleeCombat`.
- * `dumpCargo` releases nothing until Phase 24 (NPC jettison): a recorded cut
- * (plan 23-25's cut row), so the demand is announced and marked paid but no
- * pod leaves the hold.
+ * `behaviourPayOffPirates` (`:3455-3462`): the demanded cargo is dumped, one
+ * pod now and one every 0.75 s after (plan 24-13), the agreement announced
+ * (priority 1), the demand dropped and marked paid (`oolite_intership`, the
+ * ship's own `cd`), then `behaviourFleeCombat`.
  */
 export function behaviourPayOffPirates(ctx: AiContext): void {
   const demand = cargoDemand(ctx.ai, "cargodemand");
-  // this.ship.dumpCargo(demand): a recorded cut until Phase 24.
+  ctx.ctl.dumpCargo(ctx.self, demand);
   communicate(
     ctx,
     "oolite_agreeingToDumpCargo",

@@ -1509,10 +1509,10 @@ const PERFORM_BEHAVIOURS: Readonly<Record<string, string>> = {
  * view reads (`findNearestStation`, `threatAssessment`, `checkScanner`,
  * `checkCourseToDestination`, and the pirate reach's `hasEquipmentProviding`
  * and `damageAssessment`, plan 23.1-15, answered by the view), the defense-target
- * writes (compared as the state they leave), and the two calls Wegolite
+ * writes (compared as the state they leave), and the one call Wegolite
  * replaces by recorded decision: `dockEscorts` (escort release on clearance,
- * the D-01 stand-in, FIDELITY "NPC docking stand-in (D-01)") and `dumpCargo`
- * (a recorded cut until Phase 24, NPC jettison), as plan 23-20's sweep.
+ * the D-01 stand-in, FIDELITY "NPC docking stand-in (D-01)"), as plan 23-20's
+ * sweep.
  */
 const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
   "findNearestStation",
@@ -1525,7 +1525,6 @@ const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
   "removeDefenseTarget",
   "clearDefenseTargets",
   "dockEscorts",
-  "dumpCargo",
 ]);
 
 /**
@@ -1546,6 +1545,7 @@ const RECORDED_CALL_EVENTS: Readonly<Record<string, readonly string[]>> = {
   broadcastDistressMessage: ["distressMessageReceived"],
   commsMessage: ["commsMessageReceived"],
   enterWormhole: [],
+  dumpCargo: ["cargoDumpedNearby"],
 };
 
 /** The ship-set members the oracle records, as the control names them. */
@@ -2317,6 +2317,8 @@ function recordedCallsOf(
         `commsMessage ${typeof message === "string" ? message : JSON.stringify(message)}`,
       ];
     }
+    if (e.member === "dumpCargo")
+      return [`dumpCargo ${JSON.stringify(e.args[0])}`];
     return [e.member];
   });
 }
@@ -2833,6 +2835,11 @@ export function replayTimeline(
         if (id !== s.id) return;
         recorded("enterWormhole");
         log.calls.push("enterWormhole");
+      },
+      dumpCargo: (id, count) => {
+        if (id !== s.id) return;
+        recorded("dumpCargo");
+        log.calls.push(`dumpCargo ${String(count)}`);
       },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };
