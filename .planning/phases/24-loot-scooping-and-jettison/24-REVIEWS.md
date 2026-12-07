@@ -255,3 +255,74 @@ paused for the Claude pace and review the next replan instead. Raw reports: `.re
 - R3-11 24-14 ledger row says "Task 2" for the collect port, now Task 3 — deepseek.
 - R3-12 24-18 Task 3: assert each exit code separately and echo them, not a concatenated string — step, nemotron.
 - R3-13 24-15 Task 1 must stay one commit (the new `BodyView.commodity` read and the tripwire deletion) — nemotron.
+
+---
+
+# Round 4 — the round-2 and round-3 replans (plans at 0e72d016)
+
+Reviewers: fable (NON-BLOCKING, 6 MEDIUM, 4 LOW), opus (NON-BLOCKING, 4 MEDIUM, 3 LOW), step-5 (NON-BLOCKING, 3 LOW),
+deepseek (BLOCKING, 2 HIGH), nemotron (BLOCKING; its two HIGHs rejected below). Raw reports and the opencode triage:
+`.review-diagnostics/20261206-round4/`.
+
+## Actionable findings
+
+### HIGH
+- **R4-1 `economy.pods` breaks the core-loop docked comparison** — deepseek; verified (`core-loop.spec.ts:330` reads
+  the arrival in flight, `:383` compares after Continue docked; `pods` is empty when docked). Fix 24-04: keep `pods`
+  out of the docked equality; assert the in-flight pods separately (a second in-flight read).
+- **R4-2 `#flight-status` has no overlay CSS and the F5 nodes inherit their type from `#docked`** — deepseek (HIGH),
+  opus, fable (`index.html:152-161` `#docked` colour and font; `#chart` overlay rule `:1091-1102`). Fix: 24-02 puts
+  `color: #33ff66; font: 18px/1.7 monospace` on `.status-panel` (docked computed styles unchanged; add `line-height`
+  to the readings); 24-09 Task 1 styles `#flight-status` like `#chart` (position, inset, z-index, background, padding)
+  and Task 3 asserts the container's position/z-index/background and compares `line-height` too.
+
+### MEDIUM
+- **R4-3 The economy probe goes stale in flight** — opus (`syncEconomyProbe` runs only from `commitProfile` and fixed
+  points; 24-04 removes the in-flight `cargoDestroyed` commit). Fix 24-04: refresh the probe on every hold change
+  (per-frame in flight, or from the router on `podEjected`, `cargoRotated`, the scoop event and `cargoDestroyed`); a
+  test that after a jettison the probe's `pods` is one shorter.
+- **R4-4 `ejectPod` has no view for the `cargoDumpedNearby` scan** — opus. Type the dumper (player variant with its
+  `FlightState`, or an NPC id); pass a `WorldView` (the player path builds it from `player` and `layout`; NPC paths
+  pass the step's lazy view); scan with `view.scanner(dumperId, true)` (ignore unpowered, ShipEntity.m:10896); skip the
+  player id and recipients with `ai === null` (as `broadcastComms`, comms.ts:147-151); a case with 32+ pods nearer than
+  the pirate. (24-08, 24-10, 24-12, 24-13.)
+- **R4-5 The dibs loops need a view in `scoopIn`** — opus. Name the signature (`scoopIn(world, view, pod, haulerId)`
+  or a lazy getter), add `src/sim/combat/collide.ts` and `src/sim/world/step.ts` to 24-15. (24-07, 24-14, 24-15.)
+- **R4-6 The flight mount has no subnav page buttons** — fable (`createStationNav` fills the first
+  `[data-station-subnav="status"]` only, `station-nav.ts:41,63-110`, `start-session.ts:809`). Build the page buttons in
+  `createStatusPanel` (its `setPage` sets `aria-pressed`), keep the docked click wiring in `station-nav.ts`, list both
+  files, gate that both mounts hold the same buttons, state whether they are clickable in flight.
+- **R4-7 No data path for the NPC eject point and scoop position** — fable. The per-kind table is `NpcFlightStats`
+  (`stats.ts:38-58`, `flightTableFrom` 478), not "NpcStats"; `scoopPosition` is never consumed by the sim. Add
+  `aftEjectPosition?` and `scoopPosition?` to the flight record/table (and `tests/helpers/npc-flight.ts`); pass the
+  flight facts to the dump functions; add `src/sim/npc/stats.ts` to 24-14.
+- **R4-8 `tests/guards/dead-mode-gates.test.ts` pins** — fable (`probe-publisher.ts: 4` negative mode comparisons;
+  new `flight-status-controller.ts`). Re-pin in 24-09 Task 1 and 24-17 Task 3 with their comments; run `tests/guards`
+  in 24-09 Tasks 1-2.
+- **R4-9 Hook cases belong in `tests/app/session/probe-publisher.test.ts`** — fable (24-17 Task 3).
+- **R4-10 Scooping the locked pod prints "Target lost."** — fable (Oolite `suppressTargetLost`, ShipEntity.m:11377,
+  PlayerEntity.m:3704-3716, 10771-10774; Wegolite `ident.ts:271-275`, `event-router.ts:623-626`). Fix 24-07: clear the
+  ident target silently when it is the scooped pod, with a test; 24-15 states the player-as-rival dibs case.
+- **R4-11 README Controls rows in 24-11 Task 1** — fable (`tests/contract/readme.test.ts:96-99`).
+- **R4-12 Clear the flight-status queue in `clearAll`, `setPaused(true)`, and `hasQueuedEdges`; reset the overlay on
+  `dispose` and save restore; queued-edge-flush case "F5 then F6 in flight"** — deepseek, opus, fable, step, nemotron.
+- **R4-13 `tests/helpers/ai-facts.ts` and a fractional `hasScoop` kind** (24-16) — deepseek.
+- **R4-14 Typing follow-through** — nemotron, deepseek: 24-10 `stepPlayerJettison` passes `mass`; 24-14 Task 2 lists
+  every BodyView builder file and the inline `toEqual` literals (`view.test.ts:322,361`).
+
+### LOW
+- R4-15 24-09 Task 1 ships an overlay that cannot be closed or paused: move `pause`/`flightStatusBack` (and README row)
+  into Task 1, or the CHANGELOG line to Task 2; state the `advanceTicks` branch with the overlay open — opus, fable.
+- R4-16 24-01 phase table stale (waves, `spawnTestPods` row) — opus; MAX_POD_AMOUNT readers incl. `entity.ts`,
+  `world.ts:820-824` — step.
+- R4-17 24-02: retire `#docked .station-equipment` (no F3 equipment list exists) and drop its gate; correct the template
+  element list (one h2, one h3, one dl, two ul, the subnav) — step, fable.
+- R4-18 24-08: clamp the eject velocity with `clampDebrisVelocity`, name the orientation, jettison in flight only — fable.
+- R4-19 24-12: a second schedule adds to the pending count; NPC dumps keep the 0.5 s spacing — fable; the import cycle
+  debris → npc-hold → eject → debris — deepseek; gate the null → undefined mapping — nemotron.
+- R4-20 24-17: the `DRAW_CALL_BUDGET. \(50, kept` gate — use a fixed string — nemotron.
+
+## Rejected
+- nemotron "applyLedger crashes when combat is undefined": the internal-damage branch already reads `combat.energy`
+  (ledger.ts:316), so `combat` is narrowed there.
+- nemotron "24-18 verify stops on the first failure": the gates run with `;` and the statuses are checked at the end.
