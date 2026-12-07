@@ -97,10 +97,10 @@ export function mix32(a: number, b: number): number {
  * "combat" streams. The priority AI's view and the pods a kill releases read
  * the same list.
  *
- * "eject" (code 12, plan 24-08) is the direction jitter of a jettisoned pod,
- * stateless: `ejectPod` (`src/sim/world/eject.ts`) forks it per dump from the
- * world seed and the dumping ship's id, mixes in the tick and discards it. A
- * ship dumps at most one pod per tick, so the pair names one dump.
+ * "eject" (code 12, plan 24-08) is the direction jitter and the orientation of a
+ * jettisoned pod, stateless: `ejectPod` (`src/sim/world/eject.ts`) forks it per
+ * dump from the world seed and the dumping ship's id, mixes in the tick and
+ * discards it. A ship dumps at most one pod per tick, so the pair names one dump.
  */
 export type RngPurpose =
   | "world"

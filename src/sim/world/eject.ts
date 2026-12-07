@@ -13,11 +13,13 @@
  *   `(randf() - randf()) / 100` (`:10950-10952`), on top of the dumper's forward
  *   axis times its flight speed (`:10954`). The dumper's own drift velocity is
  *   not part of it.
- * - The six jitter draws come from a stateless "eject" fork per dumper and
- *   tick, so a dump moves no stored stream.
- * - The cargo tumble (roll, pitch and a random orientation, `:10964-10966`) and
- *   the ejecta temperature (`:10974`) are not drawn: the pod keeps the identity
- *   orientation (FIDELITY E-353).
+ * - It is true cargo, so it tumbles: its orientation is `quaternion_set_random`
+ *   (`:10966`, `randomQuaternion`), as for every released piece. The roll and
+ *   pitch rates (`:10964-10965`) are not drawn, because the render layer derives
+ *   the tumble from the orientation (FIDELITY E-86); the ejecta temperature
+ *   (`:10974`) is not drawn either (FIDELITY E-353).
+ * - The six jitter draws and then the four of the orientation come from a
+ *   stateless "eject" fork per dumper and tick, so a dump moves no stored stream.
  *
  * The point, the box and the start are in Wegolite's local axes (Oolite's with
  * z negated); the mirror of both leaves the push mirrored, so it is the same
@@ -37,16 +39,7 @@
 import type { HoldPod } from "../economy/cargo.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
-import {
-  add,
-  identity,
-  length,
-  normalizeVec,
-  rotate,
-  scale,
-  sub,
-  vec,
-} from "../math.js";
+import { add, length, normalizeVec, rotate, scale, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
 import { clampDebrisVelocity, spawnCargoPiece } from "./debris.js";
@@ -54,6 +47,7 @@ import type { DebrisModel } from "./debris.js";
 import type { Entity } from "./entity.js";
 import { PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
+import { randomQuaternion } from "./placement.js";
 import type { World } from "./world.js";
 
 /** `eject_speed` for cargo, m/s (`ShipEntity.m:10915`). */
@@ -162,12 +156,14 @@ export function ejectPod(
     normalizeVec(offset),
     vec(jitter(), jitter(), jitter()),
   );
+  // After the jitter, as the C draws them.
+  const tumble = randomQuaternion(stream);
   const spawned = spawnCargoPiece(
     world,
     source.model,
     {
       position: add(position, offset),
-      orientation: identity(),
+      orientation: tumble,
       velocity: clampDebrisVelocity(
         add(
           scale(rotate(orientation, FORWARD), speed),
