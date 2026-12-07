@@ -102,6 +102,7 @@ function body(
     position,
     orientation: identity(),
     speed: 0,
+    totalSpeed: 0,
     radius,
   };
 }

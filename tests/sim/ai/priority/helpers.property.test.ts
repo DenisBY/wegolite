@@ -431,6 +431,7 @@ function viewOf(c: Case): WorldView {
       position: b.position,
       orientation: { w: 1, x: 0, y: 0, z: 0 },
       speed: b.speed,
+      totalSpeed: b.speed,
       radius: 0,
     };
   };

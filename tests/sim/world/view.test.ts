@@ -138,6 +138,7 @@ const SHIP_MEMBERS: Record<keyof ShipView, true> = {
   position: true,
   orientation: true,
   speed: true,
+  totalSpeed: true,
   radius: true,
   behaviour: true,
   targetId: true,

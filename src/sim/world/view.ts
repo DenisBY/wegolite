@@ -38,7 +38,15 @@ export interface BodyView {
   readonly scanClass: ScanClass;
   readonly position: Vec3;
   readonly orientation: Quat;
+  /** The flight speed along the nose; 0 for a drifting pod. */
   readonly speed: number;
+  /**
+   * Oolite's `[entity speed]`: the magnitude of the total velocity
+   * (`Entity.m:713-716`), which for a ship is its drift plus its forward axis
+   * times its flight speed (`ShipEntity.m:11163-11166`). 0 for a static body, a
+   * pushed buoy included.
+   */
+  readonly totalSpeed: number;
   /**
    * The body's collision radius in metres (Oolite's `collision_radius`). For
    * the player it is the hull collision radius the caller passes to

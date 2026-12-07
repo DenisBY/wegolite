@@ -42,7 +42,7 @@ import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
 import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
-import { axisAngle, mul } from "../math.js";
+import { axisAngle, length, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
@@ -55,6 +55,7 @@ import type {
 } from "../npc/stats.js";
 import type { Entity } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
+import { playerVelocity, shipVelocity } from "./drift.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -108,6 +109,7 @@ function copyBody(body: BodyView): BodyView {
     position: copyVec(body.position),
     orientation: copyQuat(body.orientation),
     speed: body.speed,
+    totalSpeed: body.totalSpeed,
     radius: body.radius,
   };
 }
@@ -436,6 +438,7 @@ export function createWorldView(
         position: player.position,
         orientation: player.orientation,
         speed: player.speed,
+        totalSpeed: length(playerVelocity(player)),
         radius: playerRadius,
       };
     }
@@ -466,6 +469,7 @@ export function createWorldView(
             : buoyPosition(world, layout, buoyKey),
         orientation,
         speed: 0,
+        totalSpeed: 0,
         radius: body.radius,
       };
     }
@@ -478,6 +482,7 @@ export function createWorldView(
       position: entity.position,
       orientation: entity.orientation,
       speed: entity.speed,
+      totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
     };
   }
@@ -490,6 +495,7 @@ export function createWorldView(
       position: copyVec(entity.position),
       orientation: copyQuat(entity.orientation),
       speed: entity.speed,
+      totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
       behaviour: entity.nav.behaviour,
       targetId: entity.nav.targetId,

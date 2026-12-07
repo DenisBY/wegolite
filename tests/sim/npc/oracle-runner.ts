@@ -48,9 +48,10 @@ import {
   calculateTargetPosition,
   startTrackingCurve,
 } from "../../../src/sim/npc/tracking-curve.js";
-import { quat, rotate, sub, vec } from "../../../src/sim/math.js";
+import { length, quat, rotate, sub, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
+import { shipVelocity } from "../../../src/sim/world/drift.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import { NO_ENTITY } from "../../../src/sim/world/ids.js";
 import type {
@@ -244,6 +245,7 @@ function bodyView(body: RunnerBody): BodyView {
     position: body.position,
     orientation: body.orientation,
     speed: body.speed,
+    totalSpeed: body.speed,
     radius: body.radius,
   };
 }
@@ -277,6 +279,7 @@ function entityBody(entity: Entity): BodyView {
     position: entity.position,
     orientation: entity.orientation,
     speed: entity.speed,
+    totalSpeed: length(shipVelocity(entity)),
     radius: entity.radius,
   };
 }
