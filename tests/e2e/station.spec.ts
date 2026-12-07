@@ -20,6 +20,8 @@ import {
   getProbe,
   waitForReady,
 } from "./helpers/probe.js";
+import { dockedSaveAt } from "./helpers/save-fixtures.js";
+import { writeRaw } from "./helpers/save-store.js";
 
 test.setTimeout(180_000);
 
@@ -646,6 +648,41 @@ test("F3 is a two-pane keyboard outfitting screen with a guarded two-state confi
   expect(probe.economy?.credits).toBe(1700);
   expect(probe.economy?.missiles).toBe(0);
   expect(probe.save?.committed).toBe(committedBefore + 1);
+
+  expect(errors).toEqual([]);
+});
+
+test("F3 at Diso (raw tech level 7) offers Fuel Scoops right after the Large Cargo Bay", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  // A fresh commander docked at Diso; Lave (raw 4) is below Fuel Scoops'
+  // tech level 5, so the Lave F3 test above lists no such row.
+  await page.goto("/?test=1");
+  await waitForReady(page);
+  await writeRaw(page, dockedSaveAt("Diso"));
+  await page.reload();
+  await continueFromKeyboard(page);
+
+  await page.keyboard.press("Digit3");
+  await waitForScreen(page, "outfitting");
+
+  const rows = page.locator("[data-outfitting-rows] [data-equipment-key]");
+  const keys = await rows.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("data-equipment-key")),
+  );
+  expect(keys.indexOf("EQ_FUEL_SCOOPS")).toBe(keys.indexOf("EQ_CARGO_BAY") + 1);
+
+  // Oolite's price, 5,250 decicredits, in the Large Cargo Bay row's format,
+  // and the starting 100 credits do not cover it.
+  const scoops = page.locator(
+    '[data-outfitting-rows] [data-equipment-key="EQ_FUEL_SCOOPS"]',
+  );
+  await expect(scoops).toContainText("Fuel Scoops");
+  await expect(scoops).toContainText(formatDecicredits(5_250));
+  await expect(scoops).toContainText("525.0");
+  await expect(scoops).toContainText("Not enough credits");
+  await expect(scoops).toHaveClass(/dimmed/);
 
   expect(errors).toEqual([]);
 });
