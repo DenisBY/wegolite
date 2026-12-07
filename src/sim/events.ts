@@ -292,8 +292,8 @@ export type SimEvent =
  * destruction (`shipDestroyed`, through `killShip`, and a second group of
  * `entityRemoved` after the ledger's commit, `combat/step.ts`); the player's
  * death (`playerDestroyed`, posted by `killPlayer`); later, comms
- * (`commsMessage`), spawning
- * (`shipSpawned`), legal status (`legalStatusChanged`) and missiles and ECM (`missileLaunched`,
+ * (`commsMessage`), spawning (`shipSpawned`), legal status
+ * (`legalStatusChanged`) and missiles and ECM (`missileLaunched`,
  * `missileDetonated`, `ecmFired`); `energyLow` and `proximityWarning` have no
  * producer yet. `cargoScooped` and `podEjected` were reserved too and left the
  * list when Phase 24 gave them their producers and their router arms.

@@ -70,10 +70,10 @@ const EDGE_COMMANDS: Readonly<Partial<Record<ActionId, Command>>> = {
   viewAft: { kind: "setView", view: "aft" },
   viewPort: { kind: "setView", view: "port" },
   viewStarboard: { kind: "setView", view: "starboard" },
-  // `fire` and `jettison` are held frame fields and `eject` has no command: Oolite guards the
-  // Escape handler on `hasEscapePod` before any double-press tracking
-  // (PlayerEntityControls.m, KEY_REPEAT_INTERVAL 0.20), and no escape pod can
-  // be bought in this milestone, so a double press does nothing.
+  // `fire` and `jettison` are held frame fields and `eject` has no command:
+  // Oolite guards the Escape handler on `hasEscapePod` before any double-press
+  // tracking (PlayerEntityControls.m, KEY_REPEAT_INTERVAL 0.20), and no escape
+  // pod can be bought in this milestone, so a double press does nothing.
 };
 
 /**
