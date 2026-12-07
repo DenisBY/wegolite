@@ -22,11 +22,11 @@ provides:
 affects: [24-10, 24-11, 24-12, 24-13, 24-18]
 
 actuals:
-  tokens: 15652
+  tokens: 16534
   tasks: 2
-  commits: 3
+  commits: 6
 plan_head_before: af7fb89d89ece5ba59ce03dd9cd304be872d302e
-plan_head_after: 93ed48c1b83fa8a1e22e5d989a85a7f8fde3cd95
+plan_head_after: 91448ad2060fd8a39a7512bece05532e61aa7b4a
 
 tech-stack:
   added: []
@@ -58,6 +58,7 @@ key-files:
     - tests/sim/combat/fleeing.property.test.ts
     - tests/sim/flight-controller.test.ts
     - tests/sim/rng.test.ts
+    - tests/render/debris-layer.test.ts
     - FIDELITY.md
     - .planning/PROJECT.md
   deleted:
@@ -66,6 +67,7 @@ key-files:
 key-decisions:
   - "podEjected leaves ejectPod through World.podEjections, so ejectPod keeps the planned five parameters and an NPC dump inside an AI call can emit it"
   - "The jettison runs before the tick's NPC facts are built, so the AI and the tractor read the hold after the dump"
+  - "A jettisoned pod gets Oolite's random orientation from the eject fork, so the render rule tumbles it (coordinator decision, overrides R4-18)"
   - "The dump clock advances in stepPlayerCombat beside the last-shot clock, docked and jump ticks included"
 
 patterns-established:
@@ -133,8 +135,19 @@ coverage:
         ref: "tests/sim/combat/jettison.test.ts#a held jettison across frame rates"
         status: pass
     human_judgment: false
+  - id: D8
+    description: "A jettisoned pod leaves with a random orientation from its own fork and tumbles on screen"
+    requirement: LAW-06
+    verification:
+      - kind: unit
+        ref: "tests/sim/combat/jettison.test.ts#ejectPod"
+        status: pass
+      - kind: unit
+        ref: "tests/render/debris-layer.test.ts#the tumble of a jettisoned pod (D-03, ShipEntity.m:10962-10967)"
+        status: pass
+    human_judgment: false
 
-duration: 37min
+duration: 53min
 completed: 2026-12-07
 status: complete
 ---
@@ -146,15 +159,15 @@ status: complete
 ## Performance
 
 - **Started:** 2026-12-07T16:27:53Z
-- **Completed:** 2026-12-07T17:04:45Z
+- **Completed:** 2026-12-07T17:20:26Z, with the follow-up below (the two tasks: 17:04:45Z)
 - **Tasks:** 2 of 2
-- **Files changed:** 26 (the moved todo included)
+- **Files changed:** 27 (the moved todo included, this file not)
 
-`actuals.tokens` is the changed lines without FIDELITY.md (62,610 characters / 4), as in 24-07.
+`actuals.tokens` is the changed lines without FIDELITY.md (66,137 characters / 4), as in 24-07. `actuals.commits` includes the first commit of this file (`48228f6e`).
 
 ## Accomplishments
 
-- `ejectPod` ports `dumpItem:` for the player and for an NPC dumper: the push out of the hull box, 100 m/s plus the forward motion, six jitter draws on a stateless `eject` fork, the identity orientation.
+- `ejectPod` ports `dumpItem:` for the player and for an NPC dumper: the push out of the hull box, 100 m/s plus the forward motion, six jitter draws and a random orientation on a stateless `eject` fork.
 - `stepPlayerJettison` takes the pod out of the hold only when its entity exists. `stepSim` calls it in flight only, after the combat step and before the world step.
 - The latch `cargoDumpedSinceShot` replaces the constant `false`, so the CARGO branch of the fleeing machine works. The tripwire guard and the todo closed in the same commit, and FIDELITY E-329 is faithful.
 - `cargoDumpTicks` spaces the dumps. Both new fields are hashed only while not pristine, so no golden moved.
@@ -164,6 +177,15 @@ status: complete
 
 1. **Task 1: the dump, the latch, the tripwire retired (tracer)** - `e570adb6` (feat). The whole unit suite passed on this commit on the remote machine, which contains the task's verify list. Its result arrived after Task 2 was committed. Before that commit, Task 2's own verify had passed on a tree that contains Task 1.
 2. **Task 2: the 0.5 s spacing and the cadence proof** - `1ffdb2f1` (test), `93ed48c1` (feat)
+3. **Follow-up: the pod tumbles** - `dee168e3` (test), `91448ad2` (fix)
+
+## Follow-up: a jettisoned pod tumbles
+
+The first version gave the pod the identity orientation, as the plan says (R4-18), and reported that the pod then never tumbles on screen: the render rule (E-86) derives the rate from the orientation, and the identity gives zero. The coordinator decided to match Oolite, which overrides the plan's text.
+
+- `ejectPod` now draws the orientation with `randomQuaternion` (`src/sim/world/placement.ts`), the port of `quaternion_set_random` that every released piece uses. The four draws follow the six jitter draws on the same fork. The velocity cases were not changed and pass before and after the fix.
+- The roll and pitch rates and the temperature stay undrawn.
+- **RED:** 4 of 50 cases failed, each on the identity orientation: the fork's draws, the unit-and-not-identity property, two dumps that differ, and the render tumble. **GREEN:** the targeted list, 1676 passed.
 
 ## TDD evidence (Task 2)
 
@@ -178,7 +200,7 @@ status: complete
 ## FIDELITY
 
 - **E-329** is faithful. Its placement note (the machine steps only on world ticks) moved into the mechanic cell.
-- **E-353** is new: the tumble draws (`ShipEntity.m:10964-10966`) and the temperature draw (10974) are not taken, and `CARGO_DUMPED` (10893) is not posted. The row also states a visible result the plan does not spell out. The render rule builds its tumble rate from the orientation (E-86), and the identity gives a rate of zero, so **a jettisoned pod is drawn without any tumble**, while a pod from a destroyed ship tumbles.
+- **E-353** is new. The roll and pitch rates (`ShipEntity.m:10964-10965`) are not drawn but derived from the orientation as in E-86, the temperature (10974) is not drawn, and `CARGO_DUMPED` (10893) is not posted. The follow-up rewrote the row in place, without re-padding the table.
 
 No golden and no twin hash was re-pinned.
 
@@ -196,14 +218,17 @@ No golden and no twin hash was re-pinned.
 
 **6. One extra test file:** `tests/helpers/jettison-scenario.ts`.
 
-**7. The commit ledger file was not written.** The worktree hook refuses writes into the git directory, so `plan_head_before` is the base that was verified at the start, and `commits` is `git rev-list --count` from it.
+**7. The identity orientation of the plan (R4-18) was replaced** by a random one; see the follow-up.
+
+**8. The commit ledger file was not written.** The worktree hook refuses writes into the git directory, so `plan_head_before` is the base that was verified at the start, and `commits` is `git rev-list --count` from it.
 
 ## Verification
 
 - Local, in Docker: both tasks' verify lists, `typecheck` and the full `lint` pass.
-- `tests/contract/fidelity.test.ts` with `OOLITE_SRC` set to the 7437f22 tree: all 24 cases at both `feat` commits.
+- `tests/contract/fidelity.test.ts` with `OOLITE_SRC` set to the 7437f22 tree: all 24 cases at both `feat` commits and at `91448ad2`.
 - Remote full unit suite at `e570adb6`: 450 files passed, 1 skipped; 14,488 tests passed, 87 skipped; exit 0.
 - Remote full unit suite at `93ed48c1`: 450 files passed, 1 skipped; 14,499 tests passed, 87 skipped; exit 0.
+- Remote full unit suite at `91448ad2`: 450 files passed, 1 skipped; 14,503 tests passed, 87 skipped; exit 0.
 - No browser run: the change is in `src/sim` only and no input reaches it yet.
 - **20-seed NPC acceptance: not run here.** The orchestrator runs it after the merge, so this plan records no 21 of 21 result.
 
@@ -213,7 +238,7 @@ None. `InputFrame.jettison` has no producer until plan 24-11, as planned.
 
 ## Next Phase Readiness
 
-- **24-10:** `ejectPod` calls `spawnCargoPiece` after the jitter draws, and `debrisAdmitted` is still private. The reaction on the dumper and the `cargoDumpedNearby` broadcast are not there yet. `PlayerJettisonInputs` is an object, so `layout` can be added to it.
+- **24-10:** `ejectPod` calls `spawnCargoPiece` after the jitter and orientation draws, and `debrisAdmitted` is still private. The reaction on the dumper and the `cargoDumpedNearby` broadcast are not there yet. `PlayerJettisonInputs` is an object, so `layout` can be added to it.
 - **24-11:** the guard can read `podEjected` with the owner `PLAYER_ID` from the step's events; the kind is still in `RESERVED_EVENT_KINDS`.
 - **24-12:** call `ejectPod` with `{ kind: "npc", entity }`; the event needs no extra wiring.
 - LAW-06 stays open: plans 24-10, 24-11 and 24-12 also declare it.
@@ -224,4 +249,4 @@ None. `InputFrame.jettison` has no producer until plan 24-11, as planned.
 
 ## Self-Check: PASSED
 
-The five created files exist, the three commits are on the branch, the only deleted file is the tripwire guard, and the plan's acceptance greps hold.
+The five created files exist, the plan's commits are on the branch, the only deleted file is the tripwire guard, and the plan's acceptance greps hold.
