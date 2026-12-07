@@ -186,6 +186,7 @@ export function stepSim(
       stepPlayerJettison(combat, {
         player,
         world,
+        layout,
         intent,
         options,
         firedThisTick: shots.length > 0,

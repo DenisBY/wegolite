@@ -28,7 +28,10 @@ import { TICKS_PER_SECOND } from "../ai/time.js";
 import type { ControlIntent } from "../flight/controller.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
+import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import { PLAYER_AFT_EJECT_POSITION, ejectPod } from "../world/eject.js";
+import type { SystemLayout } from "../world/layout.js";
+import { createWorldView } from "../world/view-impl.js";
 import type { World } from "../world/world.js";
 import { SHOT_TIMER_SATURATION_TICKS } from "./constants.js";
 import type { PlayerCombatState } from "./state.js";
@@ -44,6 +47,8 @@ export const CARGO_DUMP_SPACING_TICKS = 0.5 * TICKS_PER_SECOND;
 export interface PlayerJettisonInputs {
   readonly player: FlightState;
   readonly world: World;
+  /** The layout the dump's broadcast scans in. */
+  readonly layout: SystemLayout;
   readonly intent: ControlIntent;
   readonly options: StepOptions | undefined;
   /** Whether a player's shot left on this tick. */
@@ -74,7 +79,7 @@ export function stepPlayerJettison(
   combat: PlayerCombatState,
   inputs: PlayerJettisonInputs,
 ): void {
-  const { player, world, intent, options, firedThisTick } = inputs;
+  const { player, world, layout, intent, options, firedThisTick } = inputs;
   if (intent.jettison !== true) return;
   if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return;
   const pod = combat.hold[0];
@@ -87,6 +92,7 @@ export function stepPlayerJettison(
     pod,
     player.tick,
     { position: PLAYER_AFT_EJECT_POSITION, box, model },
+    () => createWorldView(world, player, layout, PLAYER_COLLISION_RADIUS_M),
   );
   if (ejected === undefined) return;
   combat.hold.shift();

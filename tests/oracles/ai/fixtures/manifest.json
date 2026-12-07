@@ -807,8 +807,10 @@
       "handlers": [
         "responseComponent_standard_cargoDumpedNearby"
       ],
-      "owner": "Phase 24 (cargo pods and scooping)",
-      "producer": "none",
+      "owner": "plan 24-10 (Phase 24)",
+      "producer": [
+        "src/sim/world/eject.ts"
+      ],
       "roles": [
         "trader",
         "escort",

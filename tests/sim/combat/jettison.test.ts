@@ -37,7 +37,7 @@ import {
 } from "../../../src/sim/rng.js";
 import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
 import { ejectPod } from "../../../src/sim/world/eject.js";
-import type { EjectSource } from "../../../src/sim/world/eject.js";
+import type { EjectDumper, EjectSource } from "../../../src/sim/world/eject.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
@@ -51,6 +51,7 @@ import {
   JETTISON,
   ejected,
   jettisonOptions,
+  sceneView,
   stepJettison,
 } from "../../helpers/jettison-scenario.js";
 import type { JettisonScene } from "../../helpers/jettison-scenario.js";
@@ -227,13 +228,7 @@ describe("ejectPod", () => {
   it("should spawn and return a pod of the source's model", () => {
     const world = createWorld(5);
 
-    const pod = ejectPod(
-      world,
-      { kind: "player", flight: playerInFlight() },
-      FOOD,
-      9,
-      SOURCE,
-    );
+    const pod = eject(world, { kind: "player", flight: playerInFlight() });
 
     expect(world.store.get(pod?.id ?? 0)).toBe(pod);
     expect(pod).toMatchObject({
@@ -287,7 +282,7 @@ describe("ejectPod", () => {
     const flight = playerInFlight(50);
     const source = { ...SOURCE, position: vec(0, 0, 0) };
 
-    const pod = ejectPod(world, { kind: "player", flight }, FOOD, 9, source);
+    const pod = eject(world, { kind: "player", flight }, { source });
 
     expect(pod?.position).toEqual(FAR);
     expectVelocity(pod, add3(vec(0, 0, -50), jitterOf(5, PLAYER_ID, 9)));
@@ -300,7 +295,7 @@ describe("ejectPod", () => {
     const flight = playerInFlight(200);
     flight.drift = vec(30, -40, 50);
 
-    const pod = ejectPod(world, { kind: "player", flight }, FOOD, 9, SOURCE);
+    const pod = eject(world, { kind: "player", flight });
 
     expectVelocity(pod, add3(vec(0, 0, -300), jitterOf(5, PLAYER_ID, 9)));
   });
@@ -308,13 +303,7 @@ describe("ejectPod", () => {
   it("should clamp a velocity beyond the entity domain", () => {
     const flight = playerInFlight(2 * MAX_ENTITY_VELOCITY);
 
-    const pod = ejectPod(
-      createWorld(5),
-      { kind: "player", flight },
-      FOOD,
-      9,
-      SOURCE,
-    );
+    const pod = eject(createWorld(5), { kind: "player", flight });
 
     expect(pod?.velocity.z).toBe(-MAX_ENTITY_VELOCITY);
   });
@@ -323,7 +312,7 @@ describe("ejectPod", () => {
     const world = createWorld(5);
     const entity = spawnShip(world, vec(500, 0, 0), 80);
 
-    const pod = ejectPod(world, { kind: "npc", entity }, undefined, 9, SOURCE);
+    const pod = eject(world, { kind: "npc", entity }, { pod: undefined });
 
     expect(pod?.position).toEqual(vec(500, 0, -13));
     expectVelocity(pod, add3(vec(0, 0, -180), jitterOf(5, entity.id, 9)));
@@ -435,14 +424,29 @@ function onlyPod(world: World): Entity {
   return pod;
 }
 
+/** What `eject` throws out, when and from where. */
+interface EjectInit {
+  readonly pod?: HoldPod | undefined;
+  readonly tick?: number;
+  readonly source?: EjectSource;
+}
+
+/** `ejectPod` with a pod of Food out of `SOURCE` at tick 9 unless `init` says otherwise. */
+function eject(
+  world: World,
+  dumper: EjectDumper,
+  init: EjectInit = {},
+): Entity | undefined {
+  const { pod, tick, source } = { pod: FOOD, tick: 9, source: SOURCE, ...init };
+  return ejectPod(world, dumper, pod, tick, source, () => sceneView(world));
+}
+
 /** Where `source` puts a pod relative to a player at `FAR` facing -Z. */
 function ejectOffset(source: EjectSource): Vec3 {
-  const pod = ejectPod(
+  const pod = eject(
     createWorld(5),
     { kind: "player", flight: playerInFlight() },
-    FOOD,
-    9,
-    source,
+    { source },
   );
   if (pod === undefined) throw new Error("the pod was refused");
   return sub(pod.position, FAR);
@@ -461,12 +465,10 @@ function ejectDraws(
 
 /** The orientation of a pod the player throws out at `tick`. */
 function orientationAt(tick: number, worldSeed = 5): Quat {
-  const pod = ejectPod(
+  const pod = eject(
     createWorld(worldSeed),
     { kind: "player", flight: playerInFlight() },
-    FOOD,
-    tick,
-    SOURCE,
+    { tick },
   );
   if (pod === undefined) throw new Error("the pod was refused");
   return pod.orientation;

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * One cargo pod thrown out of a ship (Phase 24, D-03, plan 24-08): Oolite's
+ * One cargo pod thrown out of a ship (Phase 24, D-03): Oolite's
  * `dumpItem:` (`ShipEntity.m:10903-10990`, pin 7437f22), shared by the player's
  * jettison (`../combat/jettison.ts`) and, from plan 24-12, the NPC dumps.
  *
@@ -25,12 +25,13 @@
  * z negated); the mirror of both leaves the push mirrored, so it is the same
  * port.
  *
- * Messages (D-03b): `dumpCargoItem` also runs `[self
- * broadcastAIMessage:@"CARGO_DUMPED"]` (`:10893`). That is a message of the
- * plist state machines with no priority-AI handler and no name in
- * `AI_EVENT_NAMES`, so it is not posted, as `../npc/target.ts` does not post
- * `TARGET_LOST`. The JS `cargoDumpedNearby` broadcast (`:10894-10900`) comes
- * with plan 24-10, and so does the reaction on the dumper (`:10955`).
+ * Messages (D-03b): once the pod is out, every ship the dumper scans hears
+ * `cargoDumpedNearby` (`broadcastDump`), which is how a pirate counts what it is
+ * paid. `dumpCargoItem` first runs `[self broadcastAIMessage:@"CARGO_DUMPED"]`
+ * (`:10893`). That is a message of the plist state machines with no priority-AI
+ * handler and no name in `AI_EVENT_NAMES`, so it is not posted, as
+ * `../npc/target.ts` does not post `TARGET_LOST`. The reaction on the dumper
+ * (`:10955`) is not applied yet.
  *
  * Total: content that is not usable makes the spawn refuse, and a refusal
  * changes nothing; no function here throws.
@@ -48,6 +49,8 @@ import type { Entity } from "./entity.js";
 import { PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import { randomQuaternion } from "./placement.js";
+import type { WorldView } from "./view.js";
+import { postAiEvent } from "./world.js";
 import type { World } from "./world.js";
 
 /** `eject_speed` for cargo, m/s (`ShipEntity.m:10915`). */
@@ -133,10 +136,32 @@ function clearOfBox({ position, box, model }: EjectSource): Vec3 {
 }
 
 /**
+ * Tell the ships `dumper` scans that it threw out `pod` (`ShipEntity.m:
+ * 10894-10900`). The scan is `checkScannerIgnoringUnpowered`, so drifting pods
+ * never take a ship's place among the 32 it reports. The player and a ship
+ * without an AI have no script to hear it, as in `broadcastComms`.
+ */
+function broadcastDump(
+  world: World,
+  view: WorldView,
+  dumper: EntityId,
+  pod: EntityId,
+): void {
+  for (const to of view.scanner(dumper, true)) {
+    if (to === view.playerId) continue;
+    const recipient = world.store.get(to);
+    if (recipient === undefined || recipient.ai === null) continue;
+    postAiEvent(world, { to, name: "cargoDumpedNearby", a: pod, b: dumper });
+  }
+}
+
+/**
  * Throw one pod out of `dumper` at `tick` (see the module comment). `pod` is
  * what it carries; undefined ejects an anonymous pod. Returns the spawned
- * entity and queues its `podEjected` event, or returns undefined when the spawn
- * was refused (`spawnCargoPiece`), which changes nothing.
+ * entity, queues its `podEjected` event and tells the scanned ships, or returns
+ * undefined when the spawn was refused (`spawnCargoPiece`), which changes
+ * nothing. `getView` gives the view the broadcast scans with; a refusal never
+ * calls it.
  */
 export function ejectPod(
   world: World,
@@ -144,6 +169,7 @@ export function ejectPod(
   pod: HoldPod | undefined,
   tick: number,
   source: EjectSource,
+  getView: () => WorldView,
 ): Entity | undefined {
   const { id, position, orientation, speed } = motionOf(dumper);
   const offset = rotate(orientation, clearOfBox(source));
@@ -176,6 +202,7 @@ export function ejectPod(
   );
   if (spawned === undefined) return undefined;
   world.podEjections.push({ kind: "podEjected", pod: spawned.id, owner: id });
+  broadcastDump(world, getView(), id, spawned.id);
   return spawned;
 }
 

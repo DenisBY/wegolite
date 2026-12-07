@@ -14,12 +14,15 @@ import { ZERO_INTENT } from "../../src/sim/flight/controller.js";
 import type { ControlIntent } from "../../src/sim/flight/controller.js";
 import type { FlightState } from "../../src/sim/flight/state.js";
 import type { StepOptions } from "../../src/sim/flight/step.js";
+import { PLAYER_COLLISION_RADIUS_M } from "../../src/sim/npc/stats.js";
 import { stepSim } from "../../src/sim/sim.js";
 import { DT } from "../../src/sim/time.js";
+import { createWorldView } from "../../src/sim/world/view-impl.js";
+import type { WorldView } from "../../src/sim/world/view.js";
 import type { World } from "../../src/sim/world/world.js";
 import { laveDockGeometry } from "./dock-pose.js";
 import { laveFixture } from "./lave.js";
-import { scoopOptions } from "./scoop-scenario.js";
+import { playerInFlight, scoopOptions } from "./scoop-scenario.js";
 
 const { layout, config } = laveFixture();
 
@@ -62,6 +65,14 @@ export function stepJettison(
     scene.options,
     scene.combat,
   );
+}
+
+/** A fresh view of `world` with the player of the scenes in flight. */
+export function sceneView(
+  world: World,
+  player: FlightState = playerInFlight(),
+): WorldView {
+  return createWorldView(world, player, layout, PLAYER_COLLISION_RADIUS_M);
 }
 
 /** The pods thrown out among `events`, in order. */
