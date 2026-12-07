@@ -81,8 +81,14 @@ export const STATIC_HULL_KEYS: readonly string[] = [
 ];
 
 /**
- * The ident targets whose display names the artifact carries, in order, so no
- * display name is typed into app code (plan 18-06).
+ * The keys whose display names the artifact carries, in order, so no display
+ * name is typed into app code (plan 18-06): the ident targets, then the five
+ * wrecks (plan 24-03, D-06a). A wreck is never an ident target in Oolite (its
+ * `scan_class` is `CLASS_NO_DRAW`, so it is not on the scanner,
+ * shipdata.plist:4243); its name, "Wreckage" (`name`, shipdata.plist:4241,
+ * inherited by `more-wreckage2`..`5` through `like_ship`, :4557-4584), is
+ * compiled here only so a jump the wreck blocks is refused naming it, as
+ * Oolite's `witch-blocked` string does with `[blocker name]`.
  */
 export const STATIC_NAME_KEYS: readonly string[] = [
   STATION_RECORDS.coriolis.shipKey,
@@ -90,6 +96,11 @@ export const STATIC_NAME_KEYS: readonly string[] = [
   "buoy-witchpoint",
   "barrel",
   "alloy",
+  "wreckage-component",
+  "more-wreckage2",
+  "more-wreckage3",
+  "more-wreckage4",
+  "more-wreckage5",
 ];
 
 function fail(key: string, file: string, detail: string): never {

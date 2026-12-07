@@ -123,6 +123,26 @@
     {
       "key": "alloy",
       "name": "Metal fragment"
+    },
+    {
+      "key": "wreckage-component",
+      "name": "Wreckage"
+    },
+    {
+      "key": "more-wreckage2",
+      "name": "Wreckage"
+    },
+    {
+      "key": "more-wreckage3",
+      "name": "Wreckage"
+    },
+    {
+      "key": "more-wreckage4",
+      "name": "Wreckage"
+    },
+    {
+      "key": "more-wreckage5",
+      "name": "Wreckage"
     }
   ]
 }

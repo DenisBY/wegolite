@@ -748,6 +748,9 @@ describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
         ),
         orientation: identity(),
         radius: wreck.radius,
+        // Oolite's wreck energy (max_energy, shipdata.plist:4236): the wreck
+        // burns down while it cools and must outlast the countdown.
+        maxEnergy: 20_000,
       },
       0,
     );
