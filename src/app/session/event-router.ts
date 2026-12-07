@@ -216,6 +216,8 @@ export interface StationFlowDeps {
    * completes behind an open chart closes it first (WORLD-11).
    */
   readonly closeChart: () => void;
+  /** Close the in-flight status overlay; it restores its saved context. */
+  readonly closeFlightStatus: () => void;
 }
 
 /** launched, launchComplete and docked: the station and launch transitions. */
@@ -236,6 +238,7 @@ export function createStationFlow(
     renderStation,
     autosave,
     closeChart,
+    closeFlightStatus,
   } = deps;
   /**
    * D-01, Oolite's `loadCargoPods` at launch (`PlayerEntity.m:410-418`): the
@@ -314,7 +317,9 @@ export function createStationFlow(
         // chart first: it restores its saved input context, then the station
         // sets `dockHome` below, so the station shell never shows beneath an
         // open chart and the final input context is the docked one.
+        // The status overlay (Phase 24, D-07) closes for the same reason.
         if (ctx.chart.chartOpen) closeChart();
+        if (ctx.flightStatus.open) closeFlightStatus();
         // D-12: the exact delta is the event's, never a wall/frame comparison.
         ctx.core.lastDockClockDelta = event.clockDelta;
         launchSequence.reset();
@@ -1073,6 +1078,8 @@ export const PLAYER_EXPLOSION_SETTINGS: ExplosionSettings = Object.freeze({
 export interface DeathFlowDeps {
   /** Close the galactic chart (a no-op when closed; restores its saved context). */
   readonly closeChart: () => void;
+  /** Close the in-flight status overlay (a no-op when closed; restores its saved context). */
+  readonly closeFlightStatus: () => void;
   /** Close the F2 screen (a no-op when closed; restores its saved context). */
   readonly closeSaveScreen: () => void;
   readonly launchSequence: Pick<LaunchSequence, "reset">;
@@ -1085,11 +1092,11 @@ export interface DeathFlowDeps {
  * subscriber. It latches the session first; everything else the death does
  * follows only a successful latch, so a second event repeats nothing. Without
  * `deps` it is the latch alone (the router's default, T-20-11). With them it
- * also shuts the session down around the frozen world: it closes an open chart
- * and an open F2 screen (both restore a saved context, so the `gameOver`
- * context is set after them), clears the HUD message queue (Oolite's "No
- * messages for the dead"), resets the launch sequence, hides the HUD canvas and
- * adds the player's explosion to the live scene.
+ * also shuts the session down around the frozen world: it closes an open chart,
+ * the F5 status overlay and an open F2 screen (each restores a saved context, so
+ * the `gameOver` context is set after them), clears the HUD message queue
+ * (Oolite's "No messages for the dead"), resets the launch sequence, hides the
+ * HUD canvas and adds the player's explosion to the live scene.
  */
 export function createDeathFlow(
   ctx: SessionState,
@@ -1100,6 +1107,7 @@ export function createDeathFlow(
     if (!latchGameOver(ctx, event.cause)) return;
     if (deps === undefined) return;
     deps.closeChart();
+    deps.closeFlightStatus();
     deps.closeSaveScreen();
     ctx.runtime.input?.setContext("gameOver");
     deps.messages.clear();

@@ -278,6 +278,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     closeChart: () => {
       chartController.closeChart();
     },
+    closeFlightStatus: () => {
+      flightStatusController.closeFlightStatus();
+    },
   });
   const {
     refusalCopy,
@@ -309,6 +312,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     },
     closeChart: () => {
       chartController.closeChart();
+    },
+    openFlightStatusFromChart: () => {
+      flightStatusController.openFlightStatusFromChart();
     },
     openSaveScreen: () => {
       saveController.openSaveScreen();
@@ -447,6 +453,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
   // D-07 (Phase 24): the read-only F5 status overlay in flight.
   const flightStatusController = createFlightStatusController(ctx, {
     targetSystem,
+    pending,
+    openChart: chartController.openChart,
+    closeChart: chartController.closeChart,
     updateProbe: probePublisher.updateProbe,
   });
   const { handleFlightStatusActions, refreshFlightStatus } =
@@ -497,6 +506,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       renderStation,
       autosave,
       closeChart: chartController.closeChart,
+      closeFlightStatus: flightStatusController.closeFlightStatus,
     }),
     damageFlow: createDamageFlow(ctx, { commitProfile, messages }),
     hudMessages: createHudMessages({ messages }, ctx),
@@ -518,6 +528,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     }),
     deathFlow: createDeathFlow(ctx, {
       closeChart: chartController.closeChart,
+      closeFlightStatus: flightStatusController.closeFlightStatus,
       closeSaveScreen,
       launchSequence,
       hudCanvas,

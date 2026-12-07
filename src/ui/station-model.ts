@@ -24,9 +24,12 @@ import {
   capacityPodsFor,
   holdPodsUsed,
   availablePods,
+  unloadCargoPods,
 } from "../sim/economy/cargo.js";
+import type { HoldPod } from "../sim/economy/cargo.js";
 import type { Market, MarketGood } from "../sim/economy/market.js";
 import type { TradePlan } from "../sim/economy/trade.js";
+import type { FlightAlertCondition } from "../sim/combat/alert.js";
 import { FACINGS, NO_LASER } from "../sim/combat/mounts.js";
 import type { Facing } from "../sim/combat/mounts.js";
 import { jumpBetween } from "../sim/hyperspace/jump.js";
@@ -620,6 +623,17 @@ export function formatRating(rating: string, kills: number): string {
   return `${rating}   (${String(count)})`;
 }
 const DOCKED_CONDITION = "Docked";
+/** Oolite's `condition` names after "Docked" (`descriptions.plist:87-93`). */
+const ALERT_CONDITIONS: Readonly<Record<FlightAlertCondition, string>> =
+  Object.freeze({ green: "Green", yellow: "Yellow", red: "Red" });
+
+/** What F5 shows in flight beyond the profile (Phase 24, D-07). */
+export interface StatusFlightFacts {
+  /** The HUD's live alert. */
+  readonly condition: FlightAlertCondition;
+  /** The pods in the hold; docked they are already part of the profile's cargo. */
+  readonly heldPods: readonly HoldPod[];
+}
 
 function clampPage(page: number): 1 | 2 {
   const normalized = Number.isFinite(page) ? Math.trunc(page) : 1;
@@ -641,6 +655,12 @@ function clampPage(page: number): 1 | 2 {
  * count is 0 and the maximum is the berths), then one line per tradeable good
  * carried in `sortOrder` (`PlayerEntity.m:7390-7425` lists the hold in market
  * order), or "No cargo carried.".
+ *
+ * `flight` is given only in flight (Phase 24, D-07): the condition is the live
+ * alert, each line merges the safe with the held pods, and the cargo line adds
+ * one per held pod, as `cargoQuantityOnBoard` does (`PlayerEntity.m:9508-9545`).
+ * A kilogram or gram good in pods also names its pod count, "(1 TC)"
+ * (`PlayerEntity.m:7374-7386`); docked Oolite holds no pods and names none.
  */
 export function buildStatusModel(
   profile: PlayerProfile,
@@ -650,6 +670,7 @@ export function buildStatusModel(
   commodities: readonly Commodity[],
   page: number,
   targetSystemName?: string,
+  flight?: StatusFlightFacts,
 ): StatusModel {
   const equipmentByKey = new Map(
     equipmentCatalogue.map((record) => [record.key, record]),
@@ -663,7 +684,13 @@ export function buildStatusModel(
       label: "Hyperspace System",
       value: targetSystemName ?? UNKNOWN_HYPERSPACE_SYSTEM,
     },
-    { label: "Condition", value: DOCKED_CONDITION },
+    {
+      label: "Condition",
+      value:
+        flight === undefined
+          ? DOCKED_CONDITION
+          : ALERT_CONDITIONS[flight.condition],
+    },
     { label: "Fuel", value: `${(profile.fuel / 10).toFixed(1)} Light Years` },
     { label: "Cash", value: formatDecicredits(profile.credits) },
     { label: "Legal Status", value: labels.legalStatus[0] ?? "" },
@@ -706,18 +733,28 @@ export function buildStatusModel(
   const units = new Map(
     commodities.map((commodity) => [commodity.key, commodity.unit]),
   );
+  const heldPods = flight?.heldPods ?? [];
+  const carried = unloadCargoPods(profile.cargo, heldPods);
+  const podsByGood = new Map<string, number>();
+  for (const { commodity } of heldPods) {
+    podsByGood.set(commodity, (podsByGood.get(commodity) ?? 0) + 1);
+  }
   const manifest: ManifestRow[] = [...commodities]
     .sort((left, right) => left.sortOrder - right.sortOrder)
     .filter(
-      (commodity) =>
-        commodity.tradeable && (profile.cargo[commodity.key] ?? 0) > 0,
+      (commodity) => commodity.tradeable && (carried[commodity.key] ?? 0) > 0,
     )
-    .map((commodity) => ({
-      key: commodity.key,
-      text: `${String(profile.cargo[commodity.key] ?? 0)} ${commodity.unit} × ${commodity.name}`,
-    }));
+    .map((commodity) => {
+      const pods = podsByGood.get(commodity.key) ?? 0;
+      const podText =
+        commodity.unit !== "t" && pods > 0 ? ` (${String(pods)} TC)` : "";
+      return {
+        key: commodity.key,
+        text: `${String(carried[commodity.key] ?? 0)} ${commodity.unit} × ${commodity.name}${podText}`,
+      };
+    });
 
-  const usedPods = holdPodsUsed(profile.cargo, units);
+  const usedPods = holdPodsUsed(profile.cargo, units) + heldPods.length;
   const capacityPods = capacityPodsFor(
     profile.equipment,
     profile.passengerBerths,

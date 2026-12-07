@@ -275,7 +275,7 @@ export interface HudModelOptions {
  * hashed (`hashFlight`) and pinned by the recorded launch-and-fly golden. In
  * flight the sim flag still carries the ship-caused locks.
  */
-function conditionOf(
+export function conditionOf(
   state: FlightState,
   layout: SystemLayout,
   combat: PlayerCombatState,

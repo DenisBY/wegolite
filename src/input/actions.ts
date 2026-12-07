@@ -408,12 +408,19 @@ export const ACTION_CONTEXTS: Readonly<
   targetStation: contexts("flight"),
   compassCycle: contexts("flight"),
   precision: contexts("flight"),
-  chart: contexts("flight", "dockHome", "dockScreen", "chart", "saveScreen"),
+  chart: contexts(
+    "flight",
+    "dockHome",
+    "dockScreen",
+    "chart",
+    "saveScreen",
+    "flightStatus",
+  ),
   hyperspace: contexts("flight"),
-  viewFore: contexts("flight"),
-  viewAft: contexts("flight"),
-  viewPort: contexts("flight"),
-  viewStarboard: contexts("flight"),
+  viewFore: contexts("flight", "flightStatus"),
+  viewAft: contexts("flight", "flightStatus"),
+  viewPort: contexts("flight", "flightStatus"),
+  viewStarboard: contexts("flight", "flightStatus"),
   fire: contexts("flight"),
   ident: contexts("flight"),
   untarget: contexts("flight"),
@@ -440,14 +447,15 @@ export const ACTION_CONTEXTS: Readonly<
   saveScreenCancel: contexts("saveScreen"),
   stationMarket: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
   stationOutfitting: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
-  // F5 also opens the read-only status overlay in flight, as Oolite's does
-  // (`PlayerEntityControls.m:1623, 3903-3913` at the pin 7437f22).
+  // F5 also opens the read-only status overlay in flight and turns its page, as
+  // Oolite's does (`PlayerEntityControls.m:1623, 3903-3913` at the pin 7437f22).
   stationStatus: contexts(
     "flight",
     "dockHome",
     "dockScreen",
     "chart",
     "saveScreen",
+    "flightStatus",
   ),
   stationInterfaces: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
   stationBack: contexts("dockScreen"),

@@ -89,8 +89,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/app/session/save-controller.ts": 2,
   "src/app/session/sim-driver.ts": 2,
   "src/app/session/start-session.ts": 3,
-  // docked-f-keys: navigateByKey opens nothing unless docked, so "dead",
-  // "launching" and "inFlight" all fail closed (reviewed 2026-11-24).
+  // docked-f-keys: navigateByKey opens a station screen only while docked, so
+  // "dead", "launching" and "inFlight" fail closed (reviewed 2026-11-24). Its one
+  // in-flight branch, F5 over the open chart, matches "inFlight" positively and
+  // opens only the read-only status overlay, so every other mode still falls
+  // through to the docked-only return (Phase 24, reviewed 2026-12-07).
   "src/app/session/station-controller.ts": 5,
   "src/persistence/autosave.ts": 0,
   "src/persistence/save.ts": 0,
