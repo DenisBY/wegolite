@@ -10,11 +10,22 @@
 
 import { describe, expect, it } from "vitest";
 
-import { tractorStep } from "../../../src/sim/combat/scoop.js";
+import {
+  PLAYER_SCOOP_POSITION,
+  scoopIn,
+  tractorStep,
+} from "../../../src/sim/combat/scoop.js";
+import type { ScoopFitting } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import { add, vec } from "../../../src/sim/math.js";
-import { PLAYER_ID } from "../../../src/sim/world/ids.js";
+import type { Vec3 } from "../../../src/sim/math.js";
+import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
+import type { Entity } from "../../../src/sim/world/entity.js";
+import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { createWorld } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
+import { FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import {
   FAR,
   playerInFlight,
@@ -22,7 +33,9 @@ import {
   scoopOptions,
   spawnPiece,
   stepScene,
+  workingScoop,
 } from "../../helpers/scoop-scenario.js";
+import type { PieceInit } from "../../helpers/scoop-scenario.js";
 
 /** Ahead of the nose and a little low: the hull of a slow ship reaches it. */
 const AHEAD_AND_BELOW = vec(0, -10, -60);
@@ -47,6 +60,17 @@ describe("tractorStep", () => {
     expect(pod.velocity.x).toBeCloseTo(1.25, 5);
     expect(pod.velocity.y).toBeCloseTo(-32.0375, 5);
     expect(pod.velocity.z).toBeCloseTo(-81.3, 5);
+  });
+
+  it("should pull a pod at the tractor point itself by the velocity difference alone", () => {
+    // No radius, so the pod is not in reach: the inverse-square term is the one
+    // that would divide by zero. 0.3125 x 16 = 5.
+    const pod = spawnPiece(createWorld(1), vec(0, 0, 0));
+    pod.radius = 0;
+
+    tractorStep(pod, { point: FAR, velocity: vec(0, 16, 0) }, 1000, 0.5);
+
+    expect(pod.velocity).toEqual(vec(0, 5, 0));
   });
 });
 
@@ -85,3 +109,211 @@ describe("a pod ahead of and below a slow player", () => {
     expect(world.store.get(pod.id)).toBeUndefined();
   });
 });
+
+describe("the capture", () => {
+  it.each([
+    { gap: -0.01, captured: true, says: "take a pod just inside" },
+    { gap: 0.01, captured: false, says: "keep pulling a pod just outside" },
+  ])("should $says twice its radius from the scoop", ({ gap, captured }) => {
+    const { world, combat, step } = scene();
+    const pod = inTow(world, below(2 * FIXTURE_POD.radius + gap));
+
+    const events = step();
+
+    expect(scooped(events)).toHaveLength(captured ? 1 : 0);
+    expect(combat.hold).toHaveLength(captured ? 1 : 0);
+    expect(pod.dead).toBe(captured);
+    if (!captured) expect(pod.nav.behaviour).toBe("TRACTORED");
+  });
+
+  it("should take a pod exactly at the scoop", () => {
+    const { world, combat, step } = scene();
+    inTow(world, PLAYER_SCOOP_POSITION);
+
+    step();
+
+    expect(combat.hold).toEqual([{ commodity: "food", amount: 1 }]);
+  });
+
+  it("should scoop a metal plate as a tonne of alloys", () => {
+    const { world, combat, step } = scene({ collisions: true, speed: 10 });
+    spawnPiece(world, AHEAD_AND_BELOW, {
+      model: "plate",
+      commodity: "alloys",
+      amount: 1,
+    });
+
+    const events = Array.from({ length: 600 }, step).flat();
+
+    expect(scooped(events)).toMatchObject([{ commodity: "alloys", amount: 1 }]);
+    expect(combat.hold).toEqual([{ commodity: "alloys", amount: 1 }]);
+  });
+
+  it("should put the later of two pods captured on one tick first in the hold", () => {
+    const { world, combat, step } = scene();
+    inTow(world, below(5), { commodity: "food" });
+    inTow(world, below(6), { commodity: "furs" });
+
+    const events = step();
+
+    expect(scooped(events).map(({ commodity }) => commodity)).toEqual([
+      "food",
+      "furs",
+    ]);
+    expect(combat.hold.map(({ commodity }) => commodity)).toEqual([
+      "furs",
+      "food",
+    ]);
+  });
+
+  it("should let go of a pod in reach when the hold is full", () => {
+    const { world, combat, step } = scene({ scoop: workingScoop(2) });
+    combat.hold = holdOf(2);
+    const pod = inTow(world, below(5));
+
+    const events = step();
+
+    expect(scooped(events)).toEqual([]);
+    expect(combat.hold).toHaveLength(2);
+    expect(inFlight(world, pod)).toBe(true);
+  });
+
+  it("should let go of the second of two pods in reach when the first fills the hold", () => {
+    const { world, combat, step } = scene({ scoop: workingScoop(2) });
+    combat.hold = holdOf(1);
+    const first = inTow(world, below(5), { commodity: "food" });
+    const second = inTow(world, below(6), { commodity: "furs" });
+
+    const events = step();
+
+    expect(scooped(events)).toMatchObject([
+      { commodity: "food", holdFull: true },
+    ]);
+    expect(combat.hold).toHaveLength(2);
+    expect(world.store.get(first.id)).toBeUndefined();
+    expect(inFlight(world, second)).toBe(true);
+  });
+});
+
+describe("a pod in tow", () => {
+  // ShipEntity.m:3767: the two collision radii and 250 m.
+  const REACH = PLAYER_COLLISION_RADIUS_M + FIXTURE_POD.radius + 250;
+
+  it("should stay in tow just inside the tractor's reach", () => {
+    const { world, step } = scene();
+    const pod = inTow(world, below(REACH - 0.1));
+
+    step();
+
+    expect(pod.nav).toMatchObject({
+      behaviour: "TRACTORED",
+      targetId: PLAYER_ID,
+    });
+  });
+
+  it("should escape just beyond the tractor's reach", () => {
+    const { world, step } = scene();
+    const pod = inTow(world, below(REACH + 0.1));
+
+    step();
+
+    expect(inFlight(world, pod)).toBe(true);
+  });
+
+  it("should escape when the scoop is damaged", () => {
+    const { world, step } = scene({
+      scoop: { working: false, capacityPods: 20 },
+    });
+    const pod = inTow(world, below(50));
+
+    step();
+
+    expect(inFlight(world, pod)).toBe(true);
+  });
+
+  it("should escape when the hold is full", () => {
+    const { world, combat, step } = scene({ scoop: workingScoop(2) });
+    combat.hold = holdOf(2);
+    const pod = inTow(world, below(50));
+
+    step();
+
+    expect(inFlight(world, pod)).toBe(true);
+  });
+
+  it("should escape on the tick another pod fills the hold", () => {
+    const { world, combat, step } = scene({ scoop: workingScoop(2) });
+    combat.hold = holdOf(1);
+    inTow(world, below(5));
+    const pod = inTow(world, below(50));
+
+    step();
+
+    expect(combat.hold).toHaveLength(2);
+    expect(inFlight(world, pod)).toBe(true);
+  });
+
+  it("should pass through the hull unharmed, even where the scoop would refuse it", () => {
+    const { world, step } = scene({ collisions: true, speed: 60 });
+    const pod = inTow(world, vec(25, 4, -10));
+
+    const events = step();
+
+    expect(events.filter(({ kind }) => kind === "shipHit")).toEqual([]);
+    expect(pod.energy).toBe(pod.maxEnergy);
+  });
+});
+
+// Helpers
+
+interface SceneInit {
+  readonly scoop?: ScoopFitting;
+  /** Off by default: the tow is the world step's, with no contact in the way. */
+  readonly collisions?: boolean;
+  readonly speed?: number;
+}
+
+/** A player in flight with an empty hold, and the tick of its world. */
+function scene({
+  scoop = workingScoop(),
+  collisions = false,
+  speed = 0,
+}: SceneInit = {}) {
+  const player = playerInFlight(speed);
+  const world = createWorld(7);
+  const combat = createPlayerCombatState();
+  const options = scoopOptions(scoop, collisions);
+  return {
+    world,
+    combat,
+    step: () => stepScene(player, world, combat, options),
+  };
+}
+
+/** A place `distance` metres straight below the player's scoop. */
+function below(distance: number): Vec3 {
+  return add(PLAYER_SCOOP_POSITION, vec(0, -distance, 0));
+}
+
+/** A pod at `offset` that the player has already taken in tow. */
+function inTow(world: World, offset: Vec3, init?: PieceInit): Entity {
+  const pod = spawnPiece(world, offset, init);
+  scoopIn(pod, PLAYER_ID);
+  return pod;
+}
+
+/** A live pod that no ship tows. */
+function inFlight(world: World, pod: Entity): boolean {
+  return (
+    world.store.get(pod.id) !== undefined &&
+    pod.nav.behaviour === "IDLE" &&
+    pod.nav.targetId === NO_ENTITY
+  );
+}
+
+function holdOf(pods: number): HoldPod[] {
+  return Array.from({ length: pods }, () => ({
+    commodity: "textiles",
+    amount: 1,
+  }));
+}
