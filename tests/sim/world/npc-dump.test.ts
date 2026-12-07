@@ -16,15 +16,33 @@ import {
   generateMarket,
   marketSeedForSystem,
 } from "../../../src/sim/economy/market.js";
+import type { HoldPod } from "../../../src/sim/economy/cargo.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
+import { clampFrameDelta } from "../../../src/sim/loop.js";
 import { add, identity, scale, sub, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { flightTableFrom, statsFor } from "../../../src/sim/npc/stats.js";
 import type { FlightRecord, NpcStepFacts } from "../../../src/sim/npc/stats.js";
+import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
 import type { DebrisContent } from "../../../src/sim/world/debris.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
-import { dumpOneNpcPod } from "../../../src/sim/world/npc-dump.js";
-import { currentHold, npcHoldCount } from "../../../src/sim/world/npc-hold.js";
+import {
+  dumpOneNpcPod,
+  scheduleNpcDump,
+  stepNpcDumps,
+} from "../../../src/sim/world/npc-dump.js";
+import {
+  currentHold,
+  npcHoldCount,
+  npcHoldScoop,
+} from "../../../src/sim/world/npc-hold.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
+import {
+  parseWorldSnapshot,
+  restoreWorld,
+  snapshotWorld,
+} from "../../../src/sim/world/snapshot.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
@@ -140,6 +158,36 @@ describe("dumpOneNpcPod", () => {
     expect(hashWorld(PLAYER, world)).toBe(before);
   });
 
+  it.each([
+    { gap: 60, dumped: 1 },
+    { gap: 61, dumped: 2 },
+  ])(
+    "should have thrown out $dumped pods after a second call $gap ticks later",
+    ({ gap, dumped }) => {
+      // More than 0.5 s must pass (ShipEntity.m:10871); a tick is 1/120 s.
+      const world = createWorld(24);
+      const trader = spawnTrader(world, 3);
+      dump(world, trader);
+
+      tryDump(world, trader, FACTS, DUMP_TICK + gap);
+
+      expect(npcHoldCount(trader)).toBe(3 - dumped);
+    },
+  );
+
+  it("should not space the next dump by one the world was too full for", () => {
+    const world = createWorld(24);
+    const trader = spawnTrader(world, 2);
+    fillTo(world, 244);
+    tryDump(world, trader, FACTS);
+    world.store.live[1]!.dead = true;
+    world.store.commit();
+
+    const pod = tryDump(world, trader, FACTS, DUMP_TICK + 1);
+
+    expect(pod).toBeDefined();
+  });
+
   it.each<[string, number, NpcStepFacts | undefined]>([
     ["an empty hold", 0, factsWith(debrisFixtureWithBoxes())],
     ["no step facts", 2, undefined],
@@ -156,6 +204,185 @@ describe("dumpOneNpcPod", () => {
 
     expect(tryDump(world, trader, facts)).toBeUndefined();
     expect(hashWorld(PLAYER, world)).toBe(before);
+  });
+});
+
+describe("scheduleNpcDump", () => {
+  it("should throw one pod out at once and then one every 0.75 s, in hold order", () => {
+    // Arrange
+    const scene = trading(4);
+    const hold = holdOf(scene);
+
+    // Act
+    schedule(scene, 3);
+    run(scene, 240);
+
+    // Assert
+    expect(dumpsOf(scene)).toEqual([
+      { after: 0, pod: hold[0] },
+      { after: 90, pod: hold[1] },
+      { after: 180, pod: hold[2] },
+    ]);
+    expect(holdOf(scene)).toEqual(hold.slice(3));
+  });
+
+  it("should use up a call that finds the hold empty", () => {
+    const scene = trading(2);
+
+    schedule(scene, 3);
+    run(scene, 180);
+    npcHoldScoop(scene.trader, GOLD);
+    run(scene, 180);
+
+    expect(dumpTimes(scene)).toEqual([0, 90]);
+    expect(holdOf(scene)).toEqual([GOLD]);
+  });
+
+  it("should throw out a pod scooped after the call was queued", () => {
+    const scene = trading(1);
+
+    schedule(scene, 3);
+    run(scene, 60);
+    npcHoldScoop(scene.trader, GOLD);
+    run(scene, 180);
+
+    expect(dumpsOf(scene)[1]).toEqual({ after: 90, pod: GOLD });
+    expect(dumpTimes(scene)).toEqual([0, 90]);
+  });
+
+  it("should add the calls of a second schedule to those of the first", () => {
+    // Worked out by hand from OOJSShip.m:2185-2187 and ShipEntity.m:10871: the
+    // calls at 30 and 120 come 30 ticks after a dump, so the spacing refuses
+    // them, and they are used up.
+    const scene = trading(4);
+
+    schedule(scene, 3);
+    run(scene, 30);
+    schedule(scene, 2);
+    const queued = scene.trader.dumpDue.map((due) => due - START);
+    run(scene, 150);
+
+    expect(queued).toEqual([90, 120, 180]);
+    expect(dumpTimes(scene)).toEqual([0, 90, 180]);
+    expect(npcHoldCount(scene.trader)).toBe(1);
+    expect(scene.trader.dumpDue).toEqual([]);
+  });
+
+  it("should use up a call the world is too full for, and keep its pod for the next", () => {
+    // Arrange
+    const scene = trading(3);
+    const hold = holdOf(scene);
+    schedule(scene, 3);
+    run(scene, 89);
+
+    // Act: full on the second call only.
+    const before = scene.world.store.live.length;
+    fillTo(scene.world, 244);
+    run(scene, 1);
+    for (const piece of scene.world.store.live.slice(before)) piece.dead = true;
+    run(scene, 270);
+
+    // Assert
+    expect(dumpsOf(scene)).toEqual([
+      { after: 0, pod: hold[0] },
+      { after: 180, pod: hold[1] },
+    ]);
+    expect(holdOf(scene)).toEqual([hold[2]]);
+  });
+
+  it.each([0, 65, -1, 1.5, Number.NaN])(
+    "should do nothing with a count of %s (OOJSShip.m:2178-2182)",
+    (count) => {
+      const scene = trading(3);
+      const before = hashOf(scene);
+
+      schedule(scene, count);
+
+      expect(hashOf(scene)).toBe(before);
+    },
+  );
+
+  it("should accept a count of 64", () => {
+    const scene = trading(3);
+
+    schedule(scene, 64);
+
+    expect(scene.trader.dumpDue).toEqual(
+      Array.from({ length: 63 }, (_, i) => START + 90 * (i + 1)),
+    );
+  });
+
+  it("should keep the 256 earliest calls of a queue that would grow past them", () => {
+    // Five schedules of 64 queue 315 calls: five on each of 63 ticks. The
+    // earliest 256 are five on each of the first 51, and one on the 52nd.
+    const scene = trading(0);
+
+    for (let i = 0; i < 5; i += 1) schedule(scene, 64);
+
+    const { dumpDue } = scene.trader;
+    expect(dumpDue).toHaveLength(256);
+    expect(dumpDue.slice(-2)).toEqual([START + 90 * 51, START + 90 * 52]);
+  });
+
+  it("should go on after a restore as the uninterrupted world does", () => {
+    // Arrange
+    const scene = trading(3);
+    schedule(scene, 3);
+    run(scene, 45);
+
+    // Act
+    const restored = restore(scene);
+    const { dumpDue, lastDumpTick } = restored.trader;
+    run(scene, 180);
+    run(restored, 180);
+
+    // Assert
+    expect(dumpDue).toEqual([START + 90, START + 180]);
+    expect(lastDumpTick).toBe(START);
+    expect(dumpTimes(restored)).toEqual([0, 90, 180]);
+    expect(hashOf(restored)).toBe(hashOf(scene));
+  });
+
+  it.each([30, 144])("should hash every tick at %i Hz as at 60 Hz", (hz) => {
+    const reference = replay(60);
+
+    expect(reference.times).toEqual([10, 100, 190]);
+    expect(replay(hz)).toEqual(reference);
+  });
+});
+
+describe("stepNpcDumps", () => {
+  it("should tell a pirate in scan once for the pod of a due call", () => {
+    const { world, trader } = queued();
+    const pirate = spawnPirate(world);
+
+    stepNpcDumps(world, START + 90, FACTS, () => sceneView(world));
+
+    const pod = world.store.live.at(-1);
+    expect(world.aiQueue).toEqual([
+      { to: pirate.id, name: "cargoDumpedNearby", a: pod?.id, b: trader.id },
+    ]);
+  });
+
+  it.each<[string, NpcStepFacts | undefined]>([
+    ["no step facts", undefined],
+    ["no debris content", { flight: realNpcFlightTable() }],
+  ])("should keep a due call with %s", (_, facts) => {
+    const scene = queued();
+    const before = hashOf(scene);
+
+    stepNpcDumps(scene.world, START + 90, facts, () => sceneView(scene.world));
+
+    expect(hashOf(scene)).toBe(before);
+  });
+
+  it("should throw nothing out of a dead ship", () => {
+    const { world, trader } = queued();
+    trader.dead = true;
+
+    stepNpcDumps(world, START + 90, FACTS, () => sceneView(world));
+
+    expect(npcHoldCount(trader)).toBe(2);
   });
 });
 
@@ -185,7 +412,7 @@ describe("flightTableFrom and the eject point", () => {
 
 // Helpers
 
-const { system } = laveFixture();
+const { system, layout } = laveFixture();
 const COMMODITIES = commoditiesFixture();
 const FLIGHT = realNpcFlightTable();
 
@@ -203,6 +430,14 @@ const CONTENT: DebrisContent = {
 const FACTS: NpcStepFacts = { flight: FLIGHT, debris: CONTENT };
 
 const PLAYER = playerInFlight();
+
+/** The tick of a lone dump. */
+const DUMP_TICK = 9;
+
+/** The tick a scene starts on. */
+const START = PLAYER.tick;
+
+const GOLD: HoldPod = { commodity: "gold", amount: 9 };
 
 const RECORD: FlightRecord = {
   key: "freighter",
@@ -263,8 +498,9 @@ function tryDump(
   world: World,
   trader: Entity,
   facts: NpcStepFacts | undefined,
+  tick = DUMP_TICK,
 ): Entity | undefined {
-  return dumpOneNpcPod(world, trader, 9, facts, () => sceneView(world));
+  return dumpOneNpcPod(world, trader, tick, facts, () => sceneView(world));
 }
 
 /** One dump that must succeed. */
@@ -278,7 +514,88 @@ function dump(
   return pod;
 }
 
-function contentsOf(pod: Entity): { commodity: string; amount: number } {
+/** A trader in a world that `stepWorld` runs. */
+interface Scene {
+  readonly world: World;
+  readonly trader: Entity;
+  readonly player: FlightState;
+}
+
+function trading(cargo: number): Scene {
+  const world = createWorld(24);
+  return { world, trader: spawnTrader(world, cargo), player: playerInFlight() };
+}
+
+/** A trader that threw out one of 3 pods, with a call queued 90 ticks later. */
+function queued(): Scene {
+  const scene = trading(3);
+  schedule(scene, 2);
+  return scene;
+}
+
+function schedule({ world, trader, player }: Scene, count: number): void {
+  scheduleNpcDump(world, trader, count, player.tick, FACTS, () =>
+    sceneView(world, player),
+  );
+}
+
+function run({ world, player }: Scene, ticks: number): void {
+  for (let i = 0; i < ticks; i += 1) {
+    player.tick += 1;
+    stepWorld(world, player, layout, DT, undefined, FACTS);
+  }
+}
+
+/** The scene from its snapshot, through JSON. */
+function restore({ world, trader, player }: Scene): Scene {
+  const json: unknown = JSON.parse(JSON.stringify(snapshotWorld(world)));
+  const back = restoreWorld(parseWorldSnapshot(json));
+  const ship = back.store.get(trader.id);
+  if (ship === undefined) throw new Error("the trader was not restored");
+  return { world: back, trader: ship, player: structuredClone(player) };
+}
+
+function holdOf({ world, trader }: Scene): (HoldPod | null)[] {
+  return currentHold(world, trader, CONTENT);
+}
+
+/** The pods thrown out so far, with their ticks since the start. */
+function dumpsOf({ world }: Scene): { after: number; pod: HoldPod }[] {
+  return world.store.live
+    .filter((entity) => entity.kind === "cargo")
+    .map((pod) => ({ after: pod.spawnTick - START, pod: contentsOf(pod) }));
+}
+
+function dumpTimes(scene: Scene): number[] {
+  return dumpsOf(scene).map(({ after }) => after);
+}
+
+function hashOf({ world, player }: Scene): string {
+  return hashWorld(player, world);
+}
+
+/** Every tick's hash of 240 ticks with a schedule of 3 on tick 10, and the dumps. */
+function replay(hz: number): { hashes: string[]; times: number[] } {
+  const scene = trading(4);
+  const hashes: string[] = [];
+  let accumulator = 0;
+  while (hashes.length < 240) {
+    accumulator += clampFrameDelta(1 / hz);
+    for (
+      let steps = 0;
+      accumulator >= DT && steps < MAX_STEPS_PER_FRAME && hashes.length < 240;
+      steps += 1
+    ) {
+      run(scene, 1);
+      if (scene.player.tick === START + 10) schedule(scene, 3);
+      accumulator -= DT;
+      hashes.push(hashOf(scene));
+    }
+  }
+  return { hashes, times: dumpTimes(scene) };
+}
+
+function contentsOf(pod: Entity): HoldPod {
   return { commodity: pod.podCommodity, amount: pod.podAmount };
 }
 

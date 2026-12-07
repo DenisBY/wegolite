@@ -34,6 +34,7 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
+  MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
@@ -790,6 +791,20 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
       ]),
       "range",
     ],
+    // The dump schedule (plan 24-12): ascending ticks, and the last dump's tick.
+    ["dumpDue as an object", set(`${E0}.dumpDue`, {}), "type"],
+    ["dumpDue descending", set(`${E0}.dumpDue`, [20, 10]), "range"],
+    [
+      "dumpDue over MAX_NPC_DUMP_QUEUE",
+      set(`${E0}.dumpDue`, dueTicks(MAX_NPC_DUMP_QUEUE + 1)),
+      "range",
+    ],
+    ["a due tick of -1", set(`${E0}.dumpDue`, [-1]), "counter"],
+    ["a due tick of 1.5", set(`${E0}.dumpDue`, [1.5]), "counter"],
+    ["a due tick of null", set(`${E0}.dumpDue`, [null]), "counter"],
+    ["lastDumpTick -1", set(`${E0}.lastDumpTick`, -1), "counter"],
+    ["lastDumpTick NaN", set(`${E0}.lastDumpTick`, Number.NaN), "counter"],
+    ["lastDumpTick as a string", set(`${E0}.lastDumpTick`, "9"), "counter"],
     [
       "weapon.temperature over MAX_WEAPON_TEMPERATURE",
       set(`${WPN}.temperature`, MAX_WEAPON_TEMPERATURE + 1),
@@ -1698,6 +1713,137 @@ describe("the hold deltas in the hash and the snapshot (plan 24-06, D-08 amendme
     expect(() => snapshotWorld(amount)).toThrow(SnapshotError);
   });
 });
+
+describe("the dump schedule in the hash and the snapshot (plan 24-12, D-08 amendment)", () => {
+  it("should leave a ship that never dumped without a dump segment or key", () => {
+    // Arrange
+    const world = richWorld();
+
+    // Act
+    const lines = world.store.live.map((entity) => serializeEntity(entity));
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    expect(lines.some((line) => line.includes("dump:"))).toBe(false);
+    for (const entity of entities) {
+      expect(Object.hasOwn(entity, "dumpDue")).toBe(false);
+      expect(Object.hasOwn(entity, "lastDumpTick")).toBe(false);
+    }
+  });
+
+  it("should append the last dump and the due ticks as one segment after the hold", () => {
+    // Arrange
+    const target = richWorld().store.live[0] as Entity;
+    target.holdDumped = 1;
+    const before = serializeEntity(target);
+
+    // Act
+    target.dumpDue = [190, 280];
+    const due = serializeEntity(target);
+    target.lastDumpTick = 0;
+    const both = serializeEntity(target);
+
+    // Assert: a dump on tick 0 is not "never".
+    expect(due).toBe(`${before};dump:-,190,280`);
+    expect(both).toBe(`${before};dump:0,190,280`);
+  });
+
+  it("should restore the schedule through JSON", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.dumpDue = [190, 190, 280];
+    target.lastDumpTick = 0;
+
+    // Act
+    const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+    // Assert
+    const back = restored.store.live[0] as Entity;
+    expect([back.dumpDue, back.lastDumpTick]).toEqual([[190, 190, 280], 0]);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+  });
+
+  it("should read a snapshot without the keys as a ship that never dumped", () => {
+    const world = restoreWorld(parseWorldSnapshot(jsonOf(richWorld())));
+
+    const entity = world.store.live[0] as Entity;
+    expect(entity.dumpDue).toEqual([]);
+    expect(entity.lastDumpTick).toBeUndefined();
+  });
+
+  it.each<[string, unknown]>([
+    ["that is no array", "190"],
+    ["that is not ascending", [280, 190]],
+    ["with a negative tick", [-1, 190]],
+    ["with a fraction", [190.5]],
+    ["with NaN", [190, Number.NaN]],
+    ["with a string", ["190"]],
+    ["over MAX_NPC_DUMP_QUEUE", dueTicks(257)],
+  ])("should empty a list of due ticks %s", (_name, value) => {
+    // Arrange
+    const entity = richWorld().store.live[0] as Entity;
+    (entity as { dumpDue: unknown }).dumpDue = value;
+
+    // Act
+    const repaired = sanitizeEntity(entity);
+
+    // Assert
+    expect(repaired).toBe(true);
+    expect(entity.dumpDue).toEqual([]);
+    expect(sanitizeEntity(entity)).toBe(false);
+  });
+
+  it("should keep a list of exactly 256 due ticks, in the sanitizer and the parser", () => {
+    // Arrange
+    const world = richWorld();
+    const entity = world.store.live[0] as Entity;
+    entity.dumpDue = dueTicks(256);
+
+    // Act
+    const repaired = sanitizeEntity(entity);
+    const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+    // Assert
+    expect(repaired).toBe(false);
+    expect(entity.dumpDue).toEqual(dueTicks(256));
+    expect(restored.store.live[0]?.dumpDue).toEqual(dueTicks(256));
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "9", null])(
+    "should unset a last dump tick of %s",
+    (value) => {
+      // Arrange
+      const entity = richWorld().store.live[0] as Entity;
+      (entity as { lastDumpTick: unknown }).lastDumpTick = value;
+
+      // Act
+      const repaired = sanitizeEntity(entity);
+
+      // Assert
+      expect(repaired).toBe(true);
+      expect(entity).not.toHaveProperty("lastDumpTick");
+      expect(sanitizeEntity(entity)).toBe(false);
+    },
+  );
+
+  it("should refuse a non-finite tick when snapshotting a world", () => {
+    // Arrange
+    const due = richWorld();
+    (due.store.live[0] as Entity).dumpDue = [Number.NaN];
+    const last = richWorld();
+    (last.store.live[0] as Entity).lastDumpTick = Number.NaN;
+
+    // Act / Assert
+    expect(() => snapshotWorld(due)).toThrow(SnapshotError);
+    expect(() => snapshotWorld(last)).toThrow(SnapshotError);
+  });
+});
+
+/** `count` ascending ticks, one schedule step apart. */
+function dueTicks(count: number): number[] {
+  return Array.from({ length: count }, (_, i) => 90 * (i + 1));
+}
 
 describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
   /** A v5 entity key set to `value` in the first entity of a JSON snapshot. */
@@ -2943,6 +3089,23 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "one pod scooped",
       apply: (e) => {
         e.holdScooped = [{ commodity: "gold", amount: 9 }];
+      },
+    },
+  ],
+  // The dump schedule (plan 24-12).
+  dumpDue: [
+    {
+      name: "two calls queued",
+      apply: (e) => {
+        e.dumpDue = [190, 280];
+      },
+    },
+  ],
+  lastDumpTick: [
+    {
+      name: "dumped on tick 0",
+      apply: (e) => {
+        e.lastDumpTick = 0;
       },
     },
   ],
