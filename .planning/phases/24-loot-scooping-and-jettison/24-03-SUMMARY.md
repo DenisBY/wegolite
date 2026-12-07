@@ -213,3 +213,9 @@ Pods released by jettison (24-08/24-10) and scooping (24-07, 24-14) block a jump
 
 - Commits 5e41a7f2, 66c5054e, 96013097, 183d56c7 are on this branch; 4 commits since 1c11e645.
 - Acceptance: `debrisMassOf` in ship-field.ts (5), `createShipField(...debris` in sim.ts (1), the old D-08 phrase and the old early-return guard gone (0, 0), the todo in completed, `"Wreckage"` in ships-static-hulls.json, `assets:check` no differences.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 144215d7 (`npm run test:acceptance`): 21/21 passed (20 epochs + totals),
+exit 0, 87 s. Totals: stationArrivals 40, interceptArrivals 40, fleeArrivals 40, avoidCollisionEntries 23,
+attackTicksNearPlayer 61662, stuckWindowsEvaluated 175, frozenWindowsEvaluated 293.
