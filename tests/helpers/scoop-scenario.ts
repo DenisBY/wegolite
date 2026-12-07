@@ -64,12 +64,17 @@ export function scoopOptions(
   };
 }
 
-/** The app's options with the NPC kinds' scoops and holds; the player has no scoop. */
-export function npcScoopOptions(): StepOptions {
+/**
+ * The app's options with the NPC kinds' scoops and holds, and a player with
+ * `scoop`, which does not work by default.
+ */
+export function npcScoopOptions(
+  scoop: ScoopFitting = { working: false, capacityPods: 20 },
+): StepOptions {
   const { ai } = committedAiTrafficContent();
   if (ai === undefined) throw new Error("the content has no AI facts");
   return {
-    ...scoopOptions({ working: false, capacityPods: 20 }),
+    ...scoopOptions(scoop),
     aiSystem: aiSystemFactsFor(system, {
       galaxy: galaxy0(),
       commodities: commoditiesFixture(),
