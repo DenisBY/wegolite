@@ -391,3 +391,61 @@ reports and the opencode triage: `.review-diagnostics/20261207-round5/`.
 ## Rejected
 - nemotron "24-09 dispose/restore resets missing": the plan adds them in Task 2 with their gates.
 - nemotron "`EjectDumper` needs an id on the player variant": the player id is `PLAYER_ID`, a constant.
+
+---
+
+# Round 6 — the round-5 replan (plans at 3007b39b)
+
+Reviewers: fable (NON-BLOCKING, 3 MEDIUM, 5 LOW), opus (NON-BLOCKING, 4 MEDIUM, 3 LOW), deepseek (BLOCKING on one HIGH,
+which fable and opus rate MEDIUM; 3 MEDIUM, 3 LOW), nemotron (18 table rows; its HIGHs rejected below), step-5 (stalled
+over two hours, stopped; no report). Raw reports: `.review-diagnostics/20261207-round6/`.
+
+## Actionable findings
+
+### HIGH (deepseek; MEDIUM for fable and opus) — verified
+- **R6-1 The same-tick dump rule reads `lastShotTicks === 0`, which is 1 by then** — `stepPlayerCombat` calls
+  `applyShot` (step.ts:255, weapons.ts:79) and then `advanceLastShotClock` unconditionally (step.ts:279) before
+  `stepPlayerJettison` runs, so a shot-and-dump tick sets the latch (CARGO next tick), unlike Oolite's equal-times
+  `cargo_dump_time > last_shot_time`. Fix 24-08 Task 1: decide "fired this tick" from the combat step's own result
+  (a player shot in `stepped.shots`, sim.ts:166, or a `firedThisTick` in the result) passed to `stepPlayerJettison`;
+  the case runs through `stepSim` (fire and Shift+D on one tick); add step.ts:232-280 to `read_first`.
+
+### MEDIUM
+- **R6-2 The silent clear needs the captured pod's id** — opus, fable. `cargoScooped` carries no pod id and the pod is
+  gone when `stepWorld` returns. Fix 24-07 Task 1: the player's capture record that `stepWorld` hands to `stepSim`
+  carries `pod: EntityId` (or `cargoScooped` gains it, with the fixture literals in `session-order.test.ts` ~1215-1257
+  and `step.test.ts:1061` updated in Task 1); Task 3 compares against it.
+- **R6-3 Gate `rg -c "createFlightStatus" start-session.ts` EXPECT==1 cannot pass (import + call)** — fable, opus,
+  deepseek. Use EXPECT==2 or match the call only.
+- **R6-4 DOM cases in a Node-only Vitest suite; click delegation has no route to the container** — fable, deepseek, opus
+  (`vitest.config.ts` `environment: "node"`, no jsdom; `chart-controller.test.ts:8-11`). The controller test uses a
+  recording mount double; "one panel / none docked / none after close" and the click/focus/abort cases live in
+  `tests/e2e/flight-status.spec.ts`; `createFlightStatus(root, { signal, onPage })` owns the delegation (move the gate
+  to `src/ui/flight-status.ts`).
+- **R6-5 F5 over the in-flight chart is dead** — opus (Oolite: F5 on any GUI screen opens status,
+  PlayerEntityControls.m:1623, 3903-3913; Wegolite `stationStatus` in "chart" takes the sink, keyboard.ts:259-275,
+  `navigateByKey` returns unless docked). Fix 24-09 Task 3: in flight, `stationStatus` from the chart closes the chart
+  and opens the overlay on page 1, with a case.
+- **R6-6 The 24-09 split reintroduced R4-15** — deepseek: Tasks 1-2 ship an overlay that cannot be closed or paused.
+  Either make the overlay unreachable until Task 3 (the route lands but `stationStatus` stays unbound in "flight") or
+  bring `flightStatusBack`/`pause` into Task 1.
+
+### LOW
+- R6-7 24-08 gate `cargoDumpedSinceShot` in weapons.ts: count the assignment `cargoDumpedSinceShot = false` (doc comment).
+- R6-8 24-09: the same-frame F5-then-F6 edge is dropped by `setContext("chart")` clearing the queue (chart-controller.ts:135),
+  not refused; assert the end state and an empty drain.
+- R6-9 24-09: `tests/e2e/station.spec.ts:852-873` ("station F-keys are inert in flight") presses F5; take F5 out or
+  assert the overlay and close it; list the spec in Task 3.
+- R6-10 24-07/24-15: record the known HEAD divergence (Wegolite prints "Target lost." for a destroyed or vanished lock;
+  Oolite only for out-of-range, PlayerEntity.m:2836-2839) as a pending todo with the evidence, not a Phase 24 change.
+- R6-11 24-15: the "player outside the scooper's scan" case needs a margin (non-zero `scoopPosition` or approach from
+  the player's side) and asserts its preconditions.
+- R6-12 Stale 24-09 task numbers in disposition tables and in 24-18's cross-reference to the fixture `cargo` option;
+  the fixture `cargo` option for in-flight fixtures (deepseek).
+
+## Rejected
+- nemotron "24-15 double-processing of the player's lock": `noteLostTarget` on the player prints nothing and the
+  `playerDibs` drop is idempotent (clearing an already-cleared lock).
+- nemotron "24-15 rival-scan fails_when missing the pod-scan condition", and its spec-name findings
+  (`flight-overlay.spec.ts`, `flight-panel.spec.ts`): the plans name `flight-status.spec.ts`; the scans follow
+  ShipEntity.m:11211-11233 and 11364-11375 as round 5 verified.
