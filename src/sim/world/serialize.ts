@@ -253,14 +253,21 @@ export function serializeEntity(entity: Entity): string {
   // not 0. Only a ship whose tree reads it ever counts a
   // metre (OQ6), so every hash pinned before the field existed holds.
   if (entity.odometer !== 0) segments.push(`odo:${canon(entity.odometer)}`);
-  // The hold deltas (plan 24-06, a D-08 amendment inside version 5): the last
-  // segment, the dumped count and then every scooped pod, only when the hold is
-  // not as it spawned.
+  // The hold deltas (plan 24-06, a D-08 amendment inside version 5): the dumped
+  // count and then every scooped pod, only when the hold is not as it spawned.
   if (entity.holdDumped !== 0 || entity.holdScooped.length > 0) {
     const scooped = entity.holdScooped.map(
       (pod) => `,${encodeHashString(pod.commodity)},${int(pod.amount)}`,
     );
     segments.push(`hold:${int(entity.holdDumped)}${scooped.join("")}`);
+  }
+  // The dump schedule (plan 24-12, a D-08 amendment inside version 5): the last
+  // segment, the last dump's tick (`-` for none) and then every due tick, only
+  // when the ship dumped or has a call queued.
+  const { dumpDue, lastDumpTick } = entity;
+  if (lastDumpTick !== undefined || dumpDue.length > 0) {
+    const last = lastDumpTick === undefined ? "-" : int(lastDumpTick);
+    segments.push(`dump:${[last, ...dumpDue.map(int)].join()}`);
   }
   return segments.join(";");
 }

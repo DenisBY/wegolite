@@ -32,6 +32,7 @@
     "viper-pursuit"
   ],
   "fields": [
+    "aftEjectPosition",
     "aftWeapon",
     "aftWeaponPosition",
     "aiType",
@@ -156,6 +157,7 @@
       "hyperspaceMotor": false,
       "fuel": 0,
       "scoopPosition": [0, 0, 0],
+      "aftEjectPosition": [0, 6.5, -28],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -214,6 +216,7 @@
       "hyperspaceMotor": true,
       "fuel": 70,
       "scoopPosition": [0, -5.099999904632568, 22.724000930786133],
+      "aftEjectPosition": [0, -7.5, -23.68000030517578],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -263,6 +266,7 @@
       "hyperspaceMotor": false,
       "fuel": 0,
       "scoopPosition": [0, 0, 0],
+      "aftEjectPosition": [0, -11.5, -22.5],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -312,6 +316,7 @@
       "hyperspaceMotor": false,
       "fuel": 0,
       "scoopPosition": [0, 0, 0],
+      "aftEjectPosition": [0, -15, -21],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -369,6 +374,7 @@
       "hyperspaceMotor": false,
       "fuel": 0,
       "scoopPosition": [0, -6.599999904632568, 8.399999618530273],
+      "aftEjectPosition": [0, -14, -28],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -431,6 +437,7 @@
       "hyperspaceMotor": true,
       "fuel": 70,
       "scoopPosition": [0, -5, -9],
+      "aftEjectPosition": [0, -14.199999809265137, -34.099998474121094],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -486,6 +493,7 @@
       "hyperspaceMotor": false,
       "fuel": 70,
       "scoopPosition": [0, -7.283999919891357, 4.627999782562256],
+      "aftEjectPosition": [0, -19, -40],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -535,6 +543,7 @@
       "hyperspaceMotor": false,
       "fuel": 0,
       "scoopPosition": [0, -2, -3],
+      "aftEjectPosition": [0, -9.260000228881836, -35.099998474121094],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -595,6 +604,7 @@
       "hyperspaceMotor": true,
       "fuel": 70,
       "scoopPosition": [0, -15.212808609008789, 26.539899826049805],
+      "aftEjectPosition": [0, -10.286999702453613, -28.100000381469727],
       "countsAsKill": true,
       "escorts": 0,
       "escortRoles": null,
@@ -661,6 +671,7 @@
       ],
       "scanClass": "CLASS_NEUTRAL",
       "scoopPosition": [0, -6.21999979019165, 17.479999542236328],
+      "aftEjectPosition": [0, -10, -45],
       "starboardWeapon": "EQ_WEAPON_NONE",
       "starboardWeaponPosition": [
         -27.731950759887695, 7.759329795837402, 2.576240062713623
@@ -733,6 +744,7 @@
       "roles": ["trader(0.5)", "trader-courier(0.1)"],
       "scanClass": "CLASS_NEUTRAL",
       "scoopPosition": [0, -30, -60],
+      "aftEjectPosition": [0, -24, -76],
       "starboardWeapon": "EQ_WEAPON_NONE",
       "starboardWeaponPosition": [26.255348205566406, 9.75, -31.56558609008789],
       "thrust": 14
@@ -807,6 +819,7 @@
       "roles": ["trader(0.25)", "trader-courier(0.05)"],
       "scanClass": "CLASS_NEUTRAL",
       "scoopPosition": [0, -6.100643157958984, 44.291900634765625],
+      "aftEjectPosition": [0, -24, -76],
       "starboardWeapon": "EQ_WEAPON_NONE",
       "starboardWeaponPosition": [
         21.775299072265625, 2.228950023651123, -5.451449871063232
@@ -860,6 +873,7 @@
       "roles": ["pirate(0.25)", "pirate-medium-fighter(0.5)"],
       "scanClass": "CLASS_NEUTRAL",
       "scoopPosition": [0, -5.5, 25],
+      "aftEjectPosition": [0, -13.25, -23.799999237060547],
       "starboardWeapon": "EQ_WEAPON_NONE",
       "starboardWeaponPosition": [47.400001525878906, -2.299999952316284, 0],
       "thrust": 32
@@ -909,6 +923,7 @@
       "roles": ["trader(0.5)", "sunskim-trader"],
       "scanClass": "CLASS_NEUTRAL",
       "scoopPosition": [0, -15.212808609008789, 26.539899826049805],
+      "aftEjectPosition": [0, -10.286999702453613, -28.100000381469727],
       "starboardWeapon": "EQ_WEAPON_NONE",
       "starboardWeaponPosition": [30, -2, 6.25],
       "thrust": 32
@@ -958,6 +973,7 @@
       "roles": ["interceptor", "wingman"],
       "scanClass": "CLASS_POLICE",
       "scoopPosition": [0, 0, 0],
+      "aftEjectPosition": [0, 10.5, -22],
       "starboardWeapon": "EQ_WEAPON_NONE",
       "starboardWeaponPosition": [23.75, 0, -1.75],
       "thrust": 50

@@ -6,12 +6,12 @@
  *
  * The expected values live in `tests/golden/content/ships-npc.json`, which was
  * written by hand from `shipdata.plist` and is never generated. The compiled
- * records (forty-four fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
+ * records (forty-five fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
  * `radius`, the five Phase 13 combat fields, the four Phase 14 flight fields,
  * the ten Phase 15 DATA-14 fields, the Phase 16 `boundingBox`, the quick
  * 261119-i9g `laserColor`, the twelve plan 21-05 DATA-17 role fields, the
- * plan 22-05 `hyperspaceMotor` and the plan 23-37 `weaponFacings` and
- * `turretCount`)
+ * plan 22-05 `hyperspaceMotor`, the plan 23-37 `weaponFacings` and
+ * `turretCount` and the plan 24-12 `aftEjectPosition`)
  * are compared with it, with the resolved template parents, and with the committed generated
  * file, so a drift in any one of the four fails.
  */
@@ -279,10 +279,10 @@ describe("NPC ship records", () => {
     expect(resolved.map((entry) => entry.key)).not.toContain("shuttle");
   });
 
-  it("carries exactly the golden's forty-four fields and passes the strict schema", () => {
+  it("carries exactly the golden's forty-five fields and passes the strict schema", () => {
     for (const record of records) {
       expect(Object.keys(record).sort()).toEqual(golden.fields);
-      expect(golden.fields).toHaveLength(44);
+      expect(golden.fields).toHaveLength(45);
       expect(NpcShipSchema.safeParse(record).success).toBe(true);
     }
   });
@@ -1798,6 +1798,29 @@ describe("NPC role fields (DATA-17, plan 21-05)", () => {
         compileNpcShips(edited("bounty", 65536), masses, radii, meshes),
       ).excerpt,
     ).toContain("bounty");
+  });
+
+  it("reads aft_eject_position, and leaves the field out of a ship that authors none (ShipEntity.m:10929-10936)", () => {
+    expect(
+      compiled(edited("aft_eject_position", "0.0 -5.1 -22.724"), "viper")
+        .aftEjectPosition,
+    ).toEqual([0, Math.fround(-5.1), Math.fround(-22.724)]);
+    const without = withExtras("viper", (extras) =>
+      Object.fromEntries(
+        Object.entries(extras).filter(([k]) => k !== "aft_eject_position"),
+      ),
+    );
+    expect(compiled(without, "viper")).not.toHaveProperty("aftEjectPosition");
+    expect(
+      capture(() =>
+        compileNpcShips(
+          edited("aft_eject_position", "1 2"),
+          masses,
+          radii,
+          meshes,
+        ),
+      ).excerpt,
+    ).toContain("aft_eject_position");
   });
 
   it("bounds fuel to an unsigned short and reads scoop_position and counts_as_kill", () => {

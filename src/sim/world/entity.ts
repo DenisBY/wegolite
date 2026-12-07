@@ -289,6 +289,19 @@ export interface Entity {
    * (plan 24-06): an integer 0 to `cargo`. Snapshotted only when not 0.
    */
   holdDumped: number;
+  /**
+   * The ticks of the queued dumps, ascending, at most `MAX_NPC_DUMP_QUEUE` (plan
+   * 24-12): Oolite queues the later pods of a `dumpCargo` one delayed call each
+   * (`OOJSShip.m:2185-2187`). Written only by `./npc-dump.ts`. Hashed with
+   * `lastDumpTick` as the optional `;dump:` segment and snapshotted only when
+   * not empty.
+   */
+  dumpDue: readonly number[];
+  /**
+   * The tick of the ship's last dump, Oolite's `cargo_dump_time`
+   * (`ShipEntity.m:10987`); absent while it has dumped nothing.
+   */
+  lastDumpTick?: number;
 }
 
 /** What a caller supplies to spawn an entity. */

@@ -142,6 +142,17 @@ export const MAX_WEAPON_TEMPERATURE = 1e3;
 export const MAX_ENTITY_CARGO = 200;
 
 /**
+ * The most queued dumps an entity may hold (plan 24-12), a safety limit against
+ * a hostile snapshot: Oolite queues delayed calls without a bound. No reachable
+ * state comes near it. The one caller is a trader's pay-off
+ * (`behaviourPayOffPirates`, `oolite-priorityai.js:3455-3462`), which dumps once
+ * per demand and queues at most 24 later calls, because a demand is at most 25
+ * pods (the largest compiled `maxCargo` is 250). The calls drain one per 0.75 s,
+ * so 256 of them would need eleven demands paid within 18 s.
+ */
+export const MAX_NPC_DUMP_QUEUE = 256;
+
+/**
  * The most energy the main station holds (`shipdata.plist:1732`, `max_energy`
  * 25000). The station only absorbs hits (Phase 18). A format bound: changing it
  * is a snapshot-format change (a `WORLD_SNAPSHOT_VERSION` bump).

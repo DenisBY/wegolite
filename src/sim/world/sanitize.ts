@@ -52,7 +52,10 @@
  * `odometer` becomes 0 (plan 23.1-08). Of the hold deltas (plan 24-06),
  * `holdDumped` is held to `0..cargo` (not an integer becomes 0), and
  * `holdScooped` loses every pod with a bad key or amount, and its oldest pods
- * past `MAX_ENTITY_CARGO` held in all (no array becomes empty). A bad `injector.accumulator` becomes 1, the
+ * past `MAX_ENTITY_CARGO` held in all (no array becomes empty). Of the dump
+ * schedule (plan 24-12), `dumpDue` becomes empty unless it is an ascending array
+ * of at most `MAX_NPC_DUMP_QUEUE` uint32 ticks, and a `lastDumpTick` that is no
+ * uint32 is unset. A bad `injector.accumulator` becomes 1, the
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
@@ -117,6 +120,7 @@ import {
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
   MAX_INJECTOR_ACCUMULATOR,
+  MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
@@ -850,6 +854,7 @@ function cleanV5Fields(entity: Entity): boolean {
   mark(odometer.repaired);
 
   mark(cleanHoldDeltas(entity));
+  mark(cleanDumpSchedule(entity));
   return repaired;
 }
 
@@ -882,6 +887,30 @@ function cleanHoldDeltas(entity: Entity): boolean {
     repaired = true;
   }
   return repaired;
+}
+
+/** Repair the dump schedule (plan 24-12) in place; true when a repair counted. */
+function cleanDumpSchedule(entity: Entity): boolean {
+  let repaired = false;
+  if (!isDumpQueue(entity.dumpDue)) {
+    entity.dumpDue = [];
+    repaired = true;
+  }
+  const last = entity.lastDumpTick;
+  if (last !== undefined && !isUint32(last)) {
+    delete entity.lastDumpTick;
+    repaired = true;
+  }
+  return repaired;
+}
+
+/** Whether `due` is an ascending list of at most `MAX_NPC_DUMP_QUEUE` ticks. */
+function isDumpQueue(due: readonly number[]): boolean {
+  return (
+    Array.isArray(due) &&
+    due.length <= MAX_NPC_DUMP_QUEUE &&
+    due.every((tick: number, i) => isUint32(tick) && tick >= (due[i - 1] ?? 0))
+  );
 }
 
 /**

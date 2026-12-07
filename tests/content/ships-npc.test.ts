@@ -561,6 +561,18 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     }
   });
 
+  it("takes aftEjectPosition as three finite numbers or not at all (plan 24-12)", () => {
+    expect(accepts(withField("aftEjectPosition", [0, -7.5, -23]))).toBe(true);
+    const without = { ...firstRecord() };
+    delete without["aftEjectPosition"];
+    expect(accepts([without])).toBe(true);
+    for (const bad of [null, [0, 0], [0, 0, Number.NaN], "0 0 0"]) {
+      expect(accepts(withField("aftEjectPosition", bad)), String(bad)).toBe(
+        false,
+      );
+    }
+  });
+
   it("takes hyperspaceMotor as a plain boolean, never a number or a probability", () => {
     expect(accepts(withField("hyperspaceMotor", true))).toBe(true);
     expect(accepts(withField("hyperspaceMotor", false))).toBe(true);
