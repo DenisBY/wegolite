@@ -682,3 +682,28 @@ export const ESCORT_PATTERN: readonly (readonly [number, number])[] =
     Object.freeze([-3, -3] as const),
     Object.freeze([3, -3] as const),
   ]);
+
+/* ---------------------------------------------------------------------------
+ * Collecting a pod (the collect half of `behaviour_intercept_target:`)
+ * ------------------------------------------------------------------------- */
+
+/** The slow-down time is this over `thrust x SHIP_THRUST_FACTOR` (`ShipEntity.m:3843`). */
+export const COLLECT_SLOWDOWN = 96;
+
+/** The turn floor's share of the maximum speed, per pitch and roll rate (`ShipEntity.m:3844`). */
+export const COLLECT_TURN_SPEED_COEFFICIENT = 0.005;
+
+/** The share of its flight speed a ship slows down to (`ShipEntity.m:3847`). */
+export const COLLECT_SPEED_CUT = 0.75;
+
+/** The desired range is this share of the pod's collision radius (`ShipEntity.m:3863`). */
+export const COLLECT_RANGE_FACTOR = 0.5;
+
+/** The frustration per second without a range gain (`ShipEntity.m:3873`). */
+export const COLLECT_FRUSTRATION_RATE = 0.9;
+
+/** Collecting reports frustration past this many seconds (`ShipEntity.m:3874`). */
+export const COLLECT_FRUSTRATION_LIMIT = 10;
+
+/** What a report takes off the frustration, seconds (`ShipEntity.m:3877`). */
+export const COLLECT_FRUSTRATION_REPEAT = 5;

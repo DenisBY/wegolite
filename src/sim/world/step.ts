@@ -29,6 +29,8 @@
 import { AI_REGISTRY } from "../ai/registry.js";
 import { PLAYER_MASS_KG } from "../combat/constants.js";
 import {
+  npcScoopFacts,
+  npcTractorHauler,
   outOfTractorRange,
   playerTractorHauler,
   releaseTow,
@@ -44,7 +46,7 @@ import { refreshEscorts } from "../npc/escort.js";
 import { runProximityPass } from "../npc/proximity.js";
 import { PLAYER_COLLISION_RADIUS_M, statsFor } from "../npc/stats.js";
 import { startPendingTrackingCurves } from "../npc/tracking-curve.js";
-import type { NpcStepFacts } from "../npc/stats.js";
+import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
@@ -69,6 +71,7 @@ import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
 import { stepNpcDumps } from "./npc-dump.js";
+import { npcHoldScoop } from "./npc-hold.js";
 import {
   sanitizeBuoyStates,
   sanitizeEntity,
@@ -208,7 +211,7 @@ export function stepWorld(
     dt,
     events,
     heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
-    playerTowContext(player, npc, playerCaptures),
+    towContext(player, npc, playerCaptures),
   );
   // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
   // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
@@ -337,7 +340,7 @@ function thinkNow(
  * The debris pass (D-01, D16-19, D16-11), in ascending id over a length
  * snapshot, for every live, non-dead entity of kind `cargo` or `wreckage`:
  *
- * - Tow (cargo only, CBT-11): a pod or plate in tow by the player is pulled or
+ * - Tow (cargo only, CBT-11, AI-12): a pod or plate in tow is pulled or
  *   captured first, as Oolite runs a ship's behaviour before it moves it
  *   (`towPod`, `../combat/scoop.ts`); only with a `tow` context. A
  *   captured pod is marked dead and takes no further part.
@@ -392,22 +395,52 @@ export function stepDebris(
   }
 }
 
-/** What the debris pass needs to tow pods to the player (CBT-11). */
+/** What the debris pass needs to tow pods to a ship (CBT-11, AI-12). */
 interface TowContext {
-  readonly player: FlightState;
+  /** Where the masses of the pods come from. */
+  readonly content: DebrisContent;
+  /** Absent: a pod in tow by the player is left as it is. */
+  readonly player?: PlayerTow;
+  /** The NPC kinds' stats, for their tractor points. */
+  readonly flight: NpcStepFacts["flight"];
+  /** The NPC kinds' scoops and holds; a pod in tow by any other kind waits. */
+  readonly kinds: readonly AiShipKind[] | undefined;
+}
+
+/** The player as the ship that tows. */
+interface PlayerTow {
+  readonly state: FlightState;
   /** The scoop, and the hold as this step began. */
   readonly facts: ScoopFacts;
   /** The caller's accumulator, in capture order. */
   readonly captures: PlayerCapture[];
-  /** Where the masses of the pods come from. */
-  readonly content: DebrisContent;
 }
 
 /**
- * One tick of a pod in tow by the player (`ShipEntity.m:3729-3803`): the
- * capture once it is in reach, otherwise the pull (`tractorStep`). Any other pod
- * is left alone.
- *
+ * One tick of a pod in tow (`ShipEntity.m:3729-3803`): the capture once it is
+ * in reach, otherwise the pull (`tractorStep`). A pod that is not in tow is left
+ * alone. A pod whose hauler has left the world is let go ("should correct
+ * 'uncollidable objects' bug", `2395-2405`).
+ */
+function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
+  if (pod.nav.behaviour !== "TRACTORED") return;
+  const mass = debrisMassOf(pod, tow.content);
+  if (mass === undefined) return;
+  if (pod.nav.targetId === PLAYER_ID) {
+    if (tow.player !== undefined) {
+      towPodToPlayer(world, pod, tow.player, mass, dt);
+    }
+    return;
+  }
+  const ship = world.store.get(pod.nav.targetId);
+  if (ship?.kind !== "ship") {
+    releaseTow(pod);
+    return;
+  }
+  towPodToNpc(world, pod, ship, tow, mass, dt);
+}
+
+/**
  * Oolite puts a captured pod into the hold at once, so "full" counts this
  * tick's earlier captures. A pod in reach of a full hold is let go and flies
  * free; Oolite leaves it in tow until room frees (FIDELITY.md PD-05). A pod out
@@ -415,14 +448,14 @@ interface TowContext {
  * out of the tractor's range (`3767-3794`). A pod in reach is captured even
  * when the scoop was damaged meanwhile, as in Oolite (`3736-3741`).
  */
-function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
-  if (pod.nav.behaviour !== "TRACTORED" || pod.nav.targetId !== PLAYER_ID) {
-    return;
-  }
-  const mass = debrisMassOf(pod, tow.content);
-  if (mass === undefined) return;
-  const hauler = playerTractorHauler(tow.player);
-  const { facts, captures } = tow;
+function towPodToPlayer(
+  world: World,
+  pod: Entity,
+  { state, facts, captures }: PlayerTow,
+  mass: number,
+  dt: number,
+): void {
+  const hauler = playerTractorHauler(state);
   const full = facts.held + captures.length >= facts.capacityPods;
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
     if (full) releaseTow(pod);
@@ -439,20 +472,69 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
 }
 
 /**
- * What the debris pass needs to tow pods to the player, or undefined when the
- * step has no scoop facts, no debris content or no accumulator.
+ * The same for an NPC (AI-12), which loses a pod out of reach only by its range:
+ * Oolite asks about the scoop and the hold there for the player alone
+ * (`3768-3778`). A pod in reach of a full hold is let go, as for the player.
  */
-function playerTowContext(
+function towPodToNpc(
+  world: World,
+  pod: Entity,
+  ship: Entity,
+  { flight, kinds }: TowContext,
+  mass: number,
+  dt: number,
+): void {
+  const facts = npcScoopFacts(ship, kinds);
+  if (facts === undefined) return;
+  const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
+  if (tractorStep(pod, hauler, mass, dt) === "inReach") {
+    if (facts.held >= facts.capacityPods) releaseTow(pod);
+    else scoopUpByNpc(world, ship, pod);
+    return;
+  }
+  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod);
+}
+
+/**
+ * `scoopUp:` for an NPC with room in its hold (`ShipEntity.m:11249-11378`), in
+ * Oolite's order: the pod goes into the hold at index 0 (`11343`), it leaves the
+ * world (`STATUS_IN_HOLD`, `11344`, makes it no valid target), and only then the
+ * scooper hears `shipScoopedOther` (`11351`). A pod with no contents goes into
+ * no hold, but the event is sent ("always fire, even without commodity").
+ */
+function scoopUpByNpc(world: World, ship: Entity, pod: Entity): void {
+  const { podCommodity: commodity, podAmount: amount } = pod;
+  const hasContents = commodity !== "" && amount > 0;
+  if (hasContents) npcHoldScoop(ship, { commodity, amount });
+  world.store.kill(pod.id);
+  postAiEvent(world, {
+    to: ship.id,
+    name: "shipScoopedOther",
+    a: pod.id,
+    ...(hasContents ? { commodity } : {}),
+  });
+}
+
+/**
+ * What the debris pass needs to tow pods, or undefined without debris content.
+ * The player tows only with its scoop facts and the caller's accumulator.
+ */
+function towContext(
   player: FlightState,
   npc: NpcStepFacts | undefined,
   captures: PlayerCapture[] | undefined,
 ): TowContext | undefined {
-  const facts = npc?.playerScoop;
   const content = npc?.debris;
-  if (facts === undefined || content === undefined || captures === undefined) {
-    return undefined;
-  }
-  return { player, facts, captures, content };
+  if (content === undefined) return undefined;
+  const facts = npc?.playerScoop;
+  return {
+    content,
+    flight: npc?.flight,
+    kinds: npc?.system?.shipKinds,
+    ...(facts === undefined || captures === undefined
+      ? {}
+      : { player: { state: player, facts, captures } }),
+  };
 }
 
 /**

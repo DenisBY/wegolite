@@ -138,6 +138,7 @@ const SHIP_MEMBERS: Record<keyof ShipView, true> = {
   position: true,
   orientation: true,
   speed: true,
+  totalSpeed: true,
   radius: true,
   behaviour: true,
   targetId: true,
@@ -326,6 +327,7 @@ describe("isValid, body and ship across id classes", () => {
       position: vec(10, 20, 30),
       orientation: identity(),
       speed: 3,
+      totalSpeed: 3,
       radius: 50,
       behaviour: "IDLE",
       targetId: NO_ENTITY,
@@ -365,6 +367,7 @@ describe("isValid, body and ship across id classes", () => {
       position: vec(1, 2, 3),
       orientation: identity(),
       speed: 9,
+      totalSpeed: 9,
       radius: 50,
     });
   });
@@ -441,6 +444,65 @@ describe("returned objects are copies (T-08-13)", () => {
     hits.length = 0;
 
     expect(view.scan(a.id, 1e13)).toEqual(snapshot);
+  });
+});
+
+describe("BodyView.totalSpeed is the magnitude of the total velocity", () => {
+  it("a drifting pod moves at its drift, though its flight speed is 0", () => {
+    const world = createWorld(1);
+    const pod = spawnOk(world, {
+      kind: "cargo",
+      scanClass: "CLASS_CARGO",
+      speed: 0,
+      velocity: vec(3, 4, 0),
+    });
+    const view = createWorldView(world, inFlight(), layout);
+
+    expect(view.body(pod.id)).toMatchObject({ speed: 0, totalSpeed: 5 });
+    expect(view.ship(pod.id)).toMatchObject({ speed: 0, totalSpeed: 5 });
+  });
+
+  it.each([
+    { velocity: vec(0, 0, 0), totalSpeed: 120 },
+    { velocity: vec(0, 50, 0), totalSpeed: 130 },
+  ])(
+    "a ship at 120 m/s with drift $velocity.y moves at $totalSpeed",
+    ({ velocity, totalSpeed }) => {
+      const world = createWorld(1);
+      const ship = spawnOk(world, { speed: 120, velocity });
+      const view = createWorldView(world, inFlight(), layout);
+
+      expect(view.body(ship.id)?.totalSpeed).toBe(totalSpeed);
+      expect(view.ship(ship.id)?.totalSpeed).toBe(totalSpeed);
+    },
+  );
+
+  it("the player's drift counts", () => {
+    const player = { ...inFlight(), speed: 0, drift: vec(6, 8, 0) };
+    const view = createWorldView(createWorld(1), player, layout);
+
+    expect(view.body(PLAYER_ID)?.totalSpeed).toBe(10);
+  });
+
+  it.each([
+    MAIN_STATION_ID,
+    PLANET_ID,
+    SUN_ID,
+    STATION_NAV_BUOY_ID,
+    WITCHPOINT_BUOY_ID,
+  ])("the static body %i is at rest", (id) => {
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+
+    expect(view.body(id)?.totalSpeed).toBe(0);
+  });
+
+  it("a component that is not finite counts as 0", () => {
+    const world = createWorld(1);
+    const ship = spawnOk(world, { speed: 0 });
+    ship.velocity = vec(NaN, 4, Infinity);
+    const view = createWorldView(world, inFlight(), layout);
+
+    expect(view.body(ship.id)?.totalSpeed).toBe(4);
   });
 });
 

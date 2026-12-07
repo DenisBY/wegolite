@@ -31,6 +31,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   their scanner range, whether by a trader or by you. Traders that give in now
   really drop the pods. Run while you drop yours: a pirate fights on against a
   ship that stands its ground.
+- Other ships fitted with a cargo scoop now pick up the cargo pods and metal
+  plates they fly into, while they have room, instead of ramming them.
 
 ### Changed
 

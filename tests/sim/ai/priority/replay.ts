@@ -411,6 +411,7 @@ export function fakeView(
       position: vec3(f.position),
       orientation: identity(),
       speed: f.speed,
+      totalSpeed: f.speed,
       radius: 0,
       behaviour: behaviourOf(f.behaviour),
       targetId: f.target ?? NO_ENTITY,
@@ -442,6 +443,7 @@ export function fakeView(
         position: vec3(p.position),
         orientation: identity(),
         speed: p.speed,
+        totalSpeed: p.speed,
         radius: 0,
       };
     }
@@ -455,6 +457,7 @@ export function fakeView(
         position: vec3(st.position),
         orientation: { w, x, y, z },
         speed: 0,
+        totalSpeed: 0,
         radius: st.collisionRadius,
       };
     }
@@ -466,6 +469,7 @@ export function fakeView(
         position: vec3(facts.planet.position),
         orientation: identity(),
         speed: 0,
+        totalSpeed: 0,
         radius: facts.planet.radius,
       };
     }
@@ -477,6 +481,7 @@ export function fakeView(
         position: vec3(facts.sun.position),
         orientation: identity(),
         speed: 0,
+        totalSpeed: 0,
         radius: facts.sun.radius,
       };
     }

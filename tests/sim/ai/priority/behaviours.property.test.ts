@@ -176,6 +176,7 @@ describe("behaviourApproachDestination's waypoint bound (F2)", () => {
       position: { x: here.x + 2_000, y: here.y, z: here.z },
       orientation: { w: 1, x: 0, y: 0, z: 0 },
       speed: 0,
+      totalSpeed: 0,
       radius: 1_000,
     };
     const { ctx } = contextOf(c, {

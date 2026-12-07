@@ -1222,8 +1222,10 @@
       "handlers": [
         "responseComponent_standard_shipScoopedOther"
       ],
-      "owner": "Phase 24 (salvage and scooping); pirate reach only (Phase 23.1)",
-      "producer": "none",
+      "owner": "plan 24-14 (Phase 24)",
+      "producer": [
+        "src/sim/world/step.ts"
+      ],
       "roles": [
         "pirate",
         "pirateFighter",

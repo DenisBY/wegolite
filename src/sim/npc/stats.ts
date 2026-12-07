@@ -63,6 +63,12 @@ export interface NpcFlightStats {
    * local axes; absent for a kind that authors none (`../world/npc-dump.ts`).
    */
   readonly aftEjectPosition?: Vec3;
+  /**
+   * Where the ship's tractor pulls a scooped pod (`scoop_position`, Oolite's
+   * `tractor_position`), in Wegolite's local axes; absent reads as the ship's
+   * centre (`../combat/scoop.ts`, `npcTractorHauler`).
+   */
+  readonly scoopPosition?: Vec3;
 }
 
 /**
@@ -132,6 +138,14 @@ export function statsFor(
 export interface AiRoleCategory {
   readonly category: string;
   readonly roles: readonly string[];
+}
+
+/** The AI's facts of the ship kind `specKey`; undefined when none has that key. */
+export function shipKindFor(
+  kinds: readonly AiShipKind[] | undefined,
+  specKey: string,
+): AiShipKind | undefined {
+  return kinds?.find((kind) => kind.specKey === specKey);
 }
 
 /**
@@ -484,19 +498,20 @@ export interface FlightRecord {
   readonly aftWeapon?: string;
   /** `aft_eject_position` in Oolite's model axes; absent when not authored. */
   readonly aftEjectPosition?: readonly [number, number, number];
+  /** `scoop_position` in Oolite's model axes; absent in a hand-built record. */
+  readonly scoopPosition?: readonly [number, number, number];
 }
 
 /**
- * The eject point of a record in Wegolite's axes (z negated), as a property to
- * spread; nothing when the record has none or it is not finite, so the kind's
- * other stats stay usable.
+ * A point of a record in Wegolite's axes (z negated); undefined when the record
+ * has none or it is not finite, so the kind's other stats stay usable.
  */
-function ejectPointOf({
-  aftEjectPosition: point,
-}: FlightRecord): Pick<NpcFlightStats, "aftEjectPosition"> {
-  if (point === undefined || !point.every(Number.isFinite)) return {};
+function localPointOf(
+  point: readonly [number, number, number] | undefined,
+): Vec3 | undefined {
+  if (point === undefined || !point.every(Number.isFinite)) return undefined;
   const [x, y, z] = point;
-  return { aftEjectPosition: Object.freeze(vec(x, y, -z)) };
+  return Object.freeze(vec(x, y, -z));
 }
 
 /**
@@ -508,8 +523,10 @@ export function flightTableFrom(
   records: readonly FlightRecord[],
 ): readonly NpcFlightStats[] {
   return Object.freeze(
-    records.map((record) =>
-      Object.freeze({
+    records.map((record) => {
+      const aftEjectPosition = localPointOf(record.aftEjectPosition);
+      const scoopPosition = localPointOf(record.scoopPosition);
+      return Object.freeze({
         specKey: record.key,
         maxFlightSpeed: record.maxFlightSpeed,
         maxFlightRoll: record.maxFlightRoll,
@@ -520,9 +537,10 @@ export function flightTableFrom(
           ? record.forwardWeapon
           : NO_LASER,
         aftWeapon: isMountKey(record.aftWeapon) ? record.aftWeapon : NO_LASER,
-        ...ejectPointOf(record),
-      }),
-    ),
+        ...(aftEjectPosition === undefined ? {} : { aftEjectPosition }),
+        ...(scoopPosition === undefined ? {} : { scoopPosition }),
+      });
+    }),
   );
 }
 

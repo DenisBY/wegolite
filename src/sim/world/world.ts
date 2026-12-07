@@ -1061,6 +1061,12 @@ function isWellFormedAiEvent(event: AiEvent): boolean {
   }
   if (event.a !== undefined && !isUint32(event.a)) return false;
   if (event.b !== undefined && !isUint32(event.b)) return false;
+  if (
+    event.commodity !== undefined &&
+    (event.commodity === "" || !isLegalCommodityKey(event.commodity))
+  ) {
+    return false;
+  }
   return event.n === undefined || isBounded(event.n);
 }
 
@@ -1083,7 +1089,8 @@ export function inlineActorIs(world: World, id: EntityId): boolean {
 
 /**
  * Post an AI event. A malformed event (an id or `name` outside the shared
- * domain, a non-finite or over-large `n`) is ignored and not counted.
+ * domain, a non-finite or over-large `n`, an empty or illegal `commodity`) is
+ * ignored and not counted.
  *
  * Inline self-delivery (Phase 23 D-21): a well-formed event addressed to the
  * ship whose `drainAfterThink` module is running (`world.aiInline`), while
@@ -1095,8 +1102,8 @@ export function inlineActorIs(world: World, id: EntityId): boolean {
  * unit left, which it spends. Otherwise, and for every other event, it is
  * queued for the next drain: a well-formed event posted while the queue holds
  * `MAX_AI_QUEUE_LENGTH` events is dropped and counted in `aiDropped`, else a
- * copy holding only `to`, `name` and the present `a`, `b` and `n` is appended,
- * so no extra field travels with it. The inline handler gets the same copy.
+ * copy holding only `to`, `name` and the present `a`, `b`, `n` and `commodity`
+ * is appended, so no extra field travels with it. The inline handler gets the same copy.
  */
 export function postAiEvent(world: World, event: AiEvent): void {
   if (!isWellFormedAiEvent(event)) return;
@@ -1106,6 +1113,7 @@ export function postAiEvent(world: World, event: AiEvent): void {
     ...(event.a === undefined ? {} : { a: event.a }),
     ...(event.b === undefined ? {} : { b: event.b }),
     ...(event.n === undefined ? {} : { n: event.n }),
+    ...(event.commodity === undefined ? {} : { commodity: event.commodity }),
   };
   const sink = world.aiInline;
   if (
