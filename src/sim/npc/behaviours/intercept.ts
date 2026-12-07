@@ -6,10 +6,10 @@
  * fly at full speed toward the primary target, scaled by how well the ship is
  * tracking it.
  *
- * Only the INTERCEPT half is ported; BEHAVIOUR_COLLECT_TARGET (3827-3880) is
- * AI-12. Oolite posts `shipAchievedDesiredRange` on EVERY update while the range
- * to the target is below the desired range (3822-3825), and
- * `trackPrimaryTarget:` may then post `shipTargetLost`: for a target that is
+ * This is the INTERCEPT half; BEHAVIOUR_COLLECT_TARGET (3827-3880, AI-12) is
+ * ported in `./collect.ts`. Oolite posts `shipAchievedDesiredRange` on EVERY
+ * update while the range to the target is below the desired range (3822-3825),
+ * and `trackPrimaryTarget:` may then post `shipTargetLost`: for a target that is
  * gone, `rangeToPrimaryTarget` is 0 (9727), so one tick posts
  * `shipAchievedDesiredRange` and then `shipTargetLost`, in that order. The
  * plist message `DESIRED_RANGE_ACHIEVED` has no consumer and is not posted, and

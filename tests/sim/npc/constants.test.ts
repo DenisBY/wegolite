@@ -345,3 +345,21 @@ describe("the proximity pass and escort formation (plan 14-15)", () => {
     ]);
   });
 });
+
+describe("collecting a pod (plan 24-14)", () => {
+  it.each([
+    ["COLLECT_SLOWDOWN", ledger.COLLECT_SLOWDOWN, 96], // :3843
+    [
+      "COLLECT_TURN_SPEED_COEFFICIENT",
+      ledger.COLLECT_TURN_SPEED_COEFFICIENT,
+      0.005,
+    ], // :3844
+    ["COLLECT_SPEED_CUT", ledger.COLLECT_SPEED_CUT, 0.75], // :3847
+    ["COLLECT_RANGE_FACTOR", ledger.COLLECT_RANGE_FACTOR, 0.5], // :3863
+    ["COLLECT_FRUSTRATION_RATE", ledger.COLLECT_FRUSTRATION_RATE, 0.9], // :3873
+    ["COLLECT_FRUSTRATION_LIMIT", ledger.COLLECT_FRUSTRATION_LIMIT, 10], // :3874
+    ["COLLECT_FRUSTRATION_REPEAT", ledger.COLLECT_FRUSTRATION_REPEAT, 5], // :3877
+  ])("%s is %d", (_name, actual, expected) => {
+    expect(actual).toBe(expected);
+  });
+});
