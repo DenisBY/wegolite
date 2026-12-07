@@ -10,6 +10,8 @@
  * Dumps are more than 0.5 s apart (`ShipEntity.m:10871`,
  * `CARGO_DUMP_SPACING_TICKS`), so a held request dumps every 61 ticks.
  *
+ * `rotatePlayerCargo` chooses which commodity is at index 0.
+ *
  * The pod leaves the hold only once it exists in the world: a refusal leaves
  * the hold, the dump latch, the spacing and the hash as they were. With a pod
  * held it is named (`jettisonRefused`) at torus speed and in a full world; an
@@ -114,4 +116,22 @@ export function stepPlayerJettison(
   combat.cargoDumpTicks = 0;
   if (!inputs.firedThisTick) combat.cargoDumpedSinceShot = true;
   return [];
+}
+
+/**
+ * Bring the hold's next commodity to index 0, the eject position, and name it:
+ * Oolite's `rotateCargo` (`PlayerEntity.m:5944-5985`). Its first loop moves the
+ * leading pods of the current commodity to the end, its second the rest of
+ * them, each in hold order, so together they move that commodity behind all
+ * others; a hold of one commodity keeps its order. An empty hold does nothing.
+ */
+export function rotatePlayerCargo(combat: PlayerCombatState): SimEvent[] {
+  const current = combat.hold[0]?.commodity;
+  combat.hold = [
+    ...combat.hold.filter(({ commodity }) => commodity !== current),
+    ...combat.hold.filter(({ commodity }) => commodity === current),
+  ];
+  const ready = combat.hold[0];
+  if (ready === undefined) return [];
+  return [{ kind: "cargoRotated", commodity: ready.commodity }];
 }

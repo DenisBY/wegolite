@@ -258,6 +258,11 @@ export type SimEvent =
    * piece (`cap`). The pod stays in the hold; not routed yet.
    */
   | { kind: "jettisonRefused"; reason: "torus" | "cap" }
+  /**
+   * The player rotated the hold (Phase 24, D-03): `commodity` is what the next
+   * jettison throws out. Not routed yet.
+   */
+  | { kind: "cargoRotated"; commodity: string }
   | { kind: "proximityWarning"; id: EntityId; other: EntityId }
   | { kind: "energyLow"; id: EntityId }
   // A diagnostic kind, not a reserved presentation kind (FOUND-15, D-04):
