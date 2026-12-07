@@ -577,6 +577,9 @@ export function createSaveController(
       ctx.station.lastTrade = null;
       ctx.chart.chartOpen = false;
       ctx.chart.chart?.hide();
+      // The status overlay too; the context is set for the restored mode below.
+      ctx.flightStatus.open = false;
+      ctx.flightStatus.mount?.close();
       ctx.save.saveScreenOpen = false;
       ctx.save.manualSavePending = false;
       ctx.save.saveScreenNotice = "";

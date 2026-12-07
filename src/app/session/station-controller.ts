@@ -106,6 +106,8 @@ export interface StationControllerDeps {
   readonly autosave: () => void;
   readonly openChart: () => void;
   readonly closeChart: () => void;
+  /** F5 over the in-flight chart: the chart gives way to the status overlay. */
+  readonly openFlightStatusFromChart: () => void;
   readonly openSaveScreen: () => void;
   readonly closeSaveScreen: () => void;
   /**
@@ -130,6 +132,7 @@ export function createStationController(
     autosave,
     openChart,
     closeChart,
+    openFlightStatusFromChart,
     openSaveScreen,
     closeSaveScreen,
     launchSequence,
@@ -986,9 +989,13 @@ export function createStationController(
    * `PlayerEntityControls.m:3921-3940`, but Wegolite has one zoomable chart
    * whose presets Tab switches).
    *
-   * In flight (the chart is the only overlay there) F6 on the open chart does
-   * nothing either, and every other key does nothing; during the launch
-   * pre-roll the station is already behind the player, so nothing opens.
+   * In flight this sink only sees the keys pressed over the open chart, and one
+   * of them acts: F5 opens the read-only status overlay in the chart's place, as
+   * Oolite's F5 does from any GUI screen but the status screen
+   * (`PlayerEntityControls.m:1623, 3903-3913`; Phase 24, D-07). The keyboard
+   * cannot tell an in-flight chart from a docked one, so it is decided here. F6
+   * and every other key do nothing; during the launch pre-roll the station is
+   * already behind the player, so nothing opens.
    */
   function navigateByKey(action: ActionId): void {
     const currentState = ctx.core.state;
@@ -1005,6 +1012,14 @@ export function createStationController(
     }
     // F6 on an open chart is a no-op: never close it, never switch its preset.
     if (action === "chart" && ctx.chart.chartOpen) return;
+    if (
+      action === "stationStatus" &&
+      ctx.chart.chartOpen &&
+      currentState.mode === "inFlight"
+    ) {
+      openFlightStatusFromChart();
+      return;
+    }
     if (currentState.mode !== "docked" || launchSequence.preRolling) return;
     if (action === "saveLoad" && ctx.save.saveScreenOpen) return;
 

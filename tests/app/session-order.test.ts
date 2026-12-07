@@ -377,6 +377,11 @@ function harness(): Harness {
           `autosave poseSet=${String(ctx.core.currentPose !== initialPose)} clockDelta=${String(ctx.core.lastDockClockDelta)}`,
         );
       },
+      closeFlightStatus: () => {
+        log.push("closeFlightStatus");
+        ctx.flightStatus.open = false;
+        ctx.runtime.input?.setContext(ctx.flightStatus.contextBefore);
+      },
       closeChart: () => {
         // The chart restores its saved context and clears the open flag.
         log.push("closeChart");
@@ -515,6 +520,20 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       "input.setContext dockHome screen=home page=1 pending=null notice= message=",
       ...DOCKED_MANUAL.slice(2),
     ]);
+  });
+
+  it("docked behind the open status overlay: the overlay closes first, so the final input context is dockHome (Phase 24, D-07)", () => {
+    const { ctx, log, router } = harness();
+    ctx.flightStatus.open = true;
+    router.dispatch(EVENTS.docked);
+    expect(ctx.flightStatus.open).toBe(false);
+    expect(log.slice(0, 3)).toEqual([
+      "closeFlightStatus",
+      "input.setContext flight screen=home page=1 pending=null notice= message=",
+      "launchSequence.reset",
+    ]);
+    const contexts = log.filter((line) => line.startsWith("input.setContext"));
+    expect(contexts.at(-1)).toMatch(/^input\.setContext dockHome /);
   });
 
   it("docked with the chart closed never closes it, and the steps keep their order (WORLD-11)", () => {
@@ -1296,6 +1315,7 @@ describe("frame phase order", () => {
     readonly advanceDeltas: number[];
     readonly handled: {
       chart: (readonly ActionId[])[];
+      flightStatus: (readonly ActionId[])[];
       saveScreen: (readonly ActionId[])[];
     };
     readonly toggle: { pause: boolean };
@@ -1313,6 +1333,7 @@ describe("frame phase order", () => {
     options: {
       readonly mode?: FlightState["mode"];
       readonly stationActions?: readonly ActionId[];
+      readonly flightStatusActions?: readonly ActionId[];
       /** Parse `?test=1&clock=manual` into the session's flags. */
       readonly manualClock?: boolean;
     } = {},
@@ -1335,7 +1356,11 @@ describe("frame phase order", () => {
     const pending: Command[] = [];
     const probe = { frames: 0 };
     const advanceDeltas: number[] = [];
-    const handled: FrameHarness["handled"] = { chart: [], saveScreen: [] };
+    const handled: FrameHarness["handled"] = {
+      chart: [],
+      flightStatus: [],
+      saveScreen: [],
+    };
     const toggle = { pause: false };
     const scheduled: FrameRequestCallback[] = [];
     let nextRafId = 100;
@@ -1355,6 +1380,10 @@ describe("frame phase order", () => {
       drainChartActions: () => {
         log.push("drainChartActions");
         return chartActions;
+      },
+      drainFlightStatusActions: () => {
+        log.push("drainFlightStatusActions");
+        return options.flightStatusActions ?? [];
       },
       drainSaveScreenActions: () => {
         log.push("drainSaveScreenActions");
@@ -1406,6 +1435,12 @@ describe("frame phase order", () => {
       handleChartActions: (actions) => {
         handled.chart.push(actions);
       },
+      handleFlightStatusActions: (actions) => {
+        handled.flightStatus.push(actions);
+      },
+      refreshFlightStatus: () => {
+        log.push("refreshFlightStatus");
+      },
       handleSaveScreenActions: (actions) => {
         handled.saveScreen.push(actions);
       },
@@ -1441,6 +1476,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainStationActions",
       "applyStationAction",
@@ -1466,6 +1502,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainStationActions",
       "applyStationAction",
@@ -1519,6 +1556,23 @@ describe("frame phase order", () => {
     expect(paused.log.slice(0, 2)).toEqual(["consumePauseToggle", "resume"]);
   });
 
+  it("hands F5 in flight to the status overlay once, after the chart edges", () => {
+    const { frame, log, handled } = frameHarness({
+      mode: "inFlight",
+      flightStatusActions: ["stationStatus"],
+    });
+
+    frame(1000);
+
+    expect(handled.flightStatus).toEqual([["stationStatus"]]);
+    expect(log.slice(0, 4)).toEqual([
+      "consumePauseToggle",
+      "drainChartActions",
+      "drainFlightStatusActions",
+      "drainSaveScreenActions",
+    ]);
+  });
+
   it("applies no station action in flight", () => {
     const { frame, log } = frameHarness({
       mode: "inFlight",
@@ -1542,6 +1596,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainCommands",
       "drainStationActions",
@@ -1568,9 +1623,10 @@ describe("frame phase order", () => {
     frame(1000);
     frame(1016);
 
-    expect(log.slice(0, 8)).toEqual([
+    expect(log.slice(0, 9)).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainCommands",
       "drainStationActions",
@@ -1619,6 +1675,54 @@ describe("frame phase order", () => {
     expect(log).toContain("updateProbe");
   });
 
+  it("in flight behind the open status overlay: drains, steps behind it, refreshes the panel, never draws (Phase 24, D-07)", () => {
+    const { ctx, frame, log, pending, advanceDeltas } = frameHarness({
+      mode: "inFlight",
+    });
+    ctx.flightStatus.open = true;
+    ctx.core.currentFrame = { pitch: 1, roll: 1, speed: 1, precision: true };
+    pending.push(LAUNCH);
+
+    frame(1000);
+
+    expect(log).toEqual([
+      "consumePauseToggle",
+      "drainChartActions",
+      "drainFlightStatusActions",
+      "drainSaveScreenActions",
+      "drainCommands",
+      "drainStationActions",
+      "advanceBehind",
+      "refreshFlightStatus",
+      "redrawGate.request",
+      "updateProbe",
+    ]);
+    expect(pending).toEqual([]);
+    expect(ctx.core.currentFrame).toEqual({
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      precision: false,
+    });
+    frame(1016);
+    expect(advanceDeltas[1]).toBeCloseTo(0.016, 10);
+  });
+
+  it("behind the open status overlay the world stands still while paused and under the manual clock", () => {
+    const paused = frameHarness({ mode: "inFlight" });
+    paused.ctx.flightStatus.open = true;
+    paused.ctx.runtime.paused = true;
+    paused.frame(1000);
+    expect(paused.log).not.toContain("advanceBehind");
+    expect(paused.log).not.toContain("advanceFrame");
+
+    const manual = frameHarness({ mode: "inFlight", manualClock: true });
+    manual.ctx.flightStatus.open = true;
+    manual.frame(1000);
+    expect(manual.log).not.toContain("advanceBehind");
+    expect(manual.log).toContain("refreshFlightStatus");
+  });
+
   it("freezes behind the open save screen: drains, empties pending, never steps or draws", () => {
     const { ctx, frame, log, pending, probe, handled } = frameHarness();
     ctx.save.saveScreenOpen = true;
@@ -1629,6 +1733,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainCommands",
       "drainStationActions",
@@ -1668,6 +1773,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainStationActions",
       "drainCommands",

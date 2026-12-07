@@ -38,6 +38,7 @@ import { createNpcModelLoader, trafficModelGlb } from "./npc-models.js";
 import { createRenderDriver } from "./session/render-driver.js";
 import type { RenderDriver } from "./session/render-driver.js";
 import { createChartController } from "./session/chart-controller.js";
+import { createFlightStatusController } from "./session/flight-status-controller.js";
 import { createSettingsController } from "./session/settings-controller.js";
 import {
   canOverwrite,
@@ -277,6 +278,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     closeChart: () => {
       chartController.closeChart();
     },
+    closeFlightStatus: () => {
+      flightStatusController.closeFlightStatus();
+    },
   });
   const {
     refusalCopy,
@@ -308,6 +312,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     },
     closeChart: () => {
       chartController.closeChart();
+    },
+    openFlightStatusFromChart: () => {
+      flightStatusController.openFlightStatusFromChart();
     },
     openSaveScreen: () => {
       saveController.openSaveScreen();
@@ -443,6 +450,16 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     updateProbe: probePublisher.updateProbe,
     syncStationNav,
   });
+  // D-07 (Phase 24): the read-only F5 status overlay in flight.
+  const flightStatusController = createFlightStatusController(ctx, {
+    targetSystem,
+    pending,
+    openChart: chartController.openChart,
+    closeChart: chartController.closeChart,
+    updateProbe: probePublisher.updateProbe,
+  });
+  const { handleFlightStatusActions, refreshFlightStatus } =
+    flightStatusController;
   const settingsController = createSettingsController(ctx, {
     scenes,
     renderFrame,
@@ -489,6 +506,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       renderStation,
       autosave,
       closeChart: chartController.closeChart,
+      closeFlightStatus: flightStatusController.closeFlightStatus,
     }),
     damageFlow: createDamageFlow(ctx, { commitProfile, messages }),
     hudMessages: createHudMessages({ messages }, ctx),
@@ -510,6 +528,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     }),
     deathFlow: createDeathFlow(ctx, {
       closeChart: chartController.closeChart,
+      closeFlightStatus: flightStatusController.closeFlightStatus,
       closeSaveScreen,
       launchSequence,
       hudCanvas,
@@ -554,6 +573,8 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     pause,
     resume,
     handleChartActions,
+    handleFlightStatusActions,
+    refreshFlightStatus,
     handleSaveScreenActions,
     applyStationAction,
     updateProbe: probePublisher.updateProbe,
@@ -562,6 +583,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
   // frame's routing before a docked screen key reaches its synchronous sink.
   const flushQueuedEdges = createQueuedEdgeFlush(ctx, {
     handleChartActions,
+    handleFlightStatusActions,
     handleSaveScreenActions,
     applyStationAction,
   });
@@ -611,6 +633,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     flushQueuedEdges,
     navigateStation,
     setStationPage,
+    setFlightStatusPage: flightStatusController.setFlightStatusPage,
     sortMarket,
     selectMarketRow,
     activateMarketRow,

@@ -6,7 +6,7 @@
  *
  * Node only, no DOM: a real `SessionState`, a docked flight state and a real
  * `createInputState` as the session's input source, with recording doubles for
- * the three appliers. The flush mirrors the frame's routing (steps 2, 3 and 6
+ * the appliers. The flush mirrors the frame's routing (steps 2, 3 and 6
  * of `frame-loop.ts`), and the input layer runs it before a docked screen key
  * reaches its synchronous sink, so keys pressed in one frame apply in the order
  * they were pressed.
@@ -16,6 +16,8 @@ import { describe, expect, it } from "vitest";
 
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
+import { createChartController } from "../../../src/app/session/chart-controller.js";
+import { createFlightStatusController } from "../../../src/app/session/flight-status-controller.js";
 import { createQueuedEdgeFlush } from "../../../src/app/session/frame-loop.js";
 import type { ActionId } from "../../../src/input/actions.js";
 import { createInputState } from "../../../src/input/keyboard.js";
@@ -23,7 +25,9 @@ import type {
   InputState,
   KeyboardInputSource,
 } from "../../../src/input/keyboard.js";
+import type { ChartOverlay } from "../../../src/ui/chart.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import { installFlightStatus } from "../../helpers/flight-status.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { system, layout } = laveFixture();
@@ -51,6 +55,9 @@ function harness(overrides: Partial<FlushDeps> = {}): Harness {
   const deps: FlushDeps = {
     handleChartActions: (actions: readonly ActionId[]) => {
       for (const action of actions) log.push(`chart:${action}`);
+    },
+    handleFlightStatusActions: (actions: readonly ActionId[]) => {
+      for (const action of actions) log.push(`flightStatus:${action}`);
     },
     handleSaveScreenActions: (actions: readonly ActionId[]) => {
       for (const action of actions) log.push(`save:${action}`);
@@ -91,6 +98,15 @@ describe("createQueuedEdgeFlush routing (quick 261124-pze F2)", () => {
       expect(h.log).toEqual(["chart:chartBack"]);
       expect(h.input.drainChartActions()).toEqual([]);
     }
+  });
+
+  it("hands the in-flight status edges to their handler after the chart edges", () => {
+    const h = harness();
+    h.input.keyDown("F5");
+    h.input.keyDown("F6");
+    h.flush();
+    expect(h.log).toEqual(["chart:chart", "flightStatus:stationStatus"]);
+    expect(h.input.drainFlightStatusActions()).toEqual([]);
   });
 
   it("hands the Save/Load edges over with the chart closed and discards them with it open", () => {
@@ -155,6 +171,15 @@ describe("createQueuedEdgeFlush routing (quick 261124-pze F2)", () => {
     expect(h.input.drainSaveScreenActions()).toEqual([]);
     expect(h.input.drainStationActions()).toEqual([]);
   });
+
+  it("drops a queued F5 in the game-over state", () => {
+    const h = harness();
+    h.input.keyDown("F5");
+    h.ctx.runtime.gameOver = true;
+    h.flush();
+    expect(h.log).toEqual([]);
+    expect(h.input.drainFlightStatusActions()).toEqual([]);
+  });
 });
 
 describe("the finding sequences through the real input state (quick 261124-pze F2)", () => {
@@ -206,5 +231,88 @@ describe("the finding sequences through the real input state (quick 261124-pze F
     expect(live.log).toEqual(["chart:chartBack", "sink:chart"]);
     expect(live.ctx.chart.chartOpen).toBe(true);
     expect(live.input.getContext()).toBe("chart");
+  });
+});
+
+describe("F5 and F6 in flight with the real controllers (Phase 24, D-07)", () => {
+  function flying() {
+    const ctx = createSessionState({
+      system,
+      saveStatus: "absent",
+      saveSkipReason: "",
+    });
+    const state = initFlightState(layout);
+    state.mode = "inFlight";
+    ctx.core.state = state;
+    const input = createInputState();
+    ctx.runtime.input = input as unknown as KeyboardInputSource;
+    ctx.chart.chart = {
+      show: () => undefined,
+      hide: () => undefined,
+      view: () => undefined,
+      viewport: () => ({ width: 800, height: 600 }),
+      setTitle: () => undefined,
+      resetFind: () => undefined,
+    } as unknown as ChartOverlay;
+    const chart = createChartController(ctx, {
+      galaxy: [system],
+      galaxyById: new Map([[system.id, system]]),
+      updateProbe: () => undefined,
+      syncStationNav: () => undefined,
+    });
+    installFlightStatus(ctx);
+    const flightStatus = createFlightStatusController(ctx, {
+      pending: [],
+      targetSystem: () => undefined,
+      openChart: chart.openChart,
+      closeChart: chart.closeChart,
+      updateProbe: () => undefined,
+    });
+    const handed: (readonly ActionId[])[] = [];
+    const flush = createQueuedEdgeFlush(ctx, {
+      handleChartActions: chart.handleChartActions,
+      handleFlightStatusActions: (actions) => {
+        handed.push(actions);
+        flightStatus.handleFlightStatusActions(actions);
+      },
+      handleSaveScreenActions: () => undefined,
+      applyStationAction: () => undefined,
+    });
+    return { ctx, input, flush, handed };
+  }
+
+  // Oolite's one poll reads F5 before the chart key (PlayerEntityControls.m:
+  // 3903-3913, then 3918-3945), so it ends on the chart whatever the order.
+  // Here opening the chart switches the input context, which empties the
+  // status queue: the F5 edge is dropped, not refused.
+  it.each([
+    ["F5", "F6"],
+    ["F6", "F5"],
+  ])("ends on the chart for %s then %s in one frame", (first, second) => {
+    const { ctx, input, flush, handed } = flying();
+
+    input.keyDown(first);
+    input.keyDown(second);
+    flush();
+
+    expect(handed).toEqual([[]]);
+    expect(ctx.chart.chartOpen).toBe(true);
+    expect(ctx.flightStatus.open).toBe(false);
+    expect(input.getContext()).toBe("chart");
+  });
+
+  it("ends on the chart too for F5, then F6 a frame later", () => {
+    const { ctx, input, flush } = flying();
+
+    input.keyDown("F5");
+    flush();
+    expect(ctx.flightStatus.open).toBe(true);
+    input.keyDown("F6");
+    flush();
+
+    expect(ctx.chart.chartOpen).toBe(true);
+    expect(ctx.flightStatus.open).toBe(false);
+    expect(input.getContext()).toBe("chart");
+    expect(ctx.chart.contextBeforeChart).toBe("flight");
   });
 });

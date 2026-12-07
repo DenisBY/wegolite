@@ -10,7 +10,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { buildHudModel, preRollHudState } from "../../src/app/hud-model.js";
+import {
+  buildHudModel,
+  conditionOf,
+  preRollHudState,
+} from "../../src/app/hud-model.js";
 import {
   COMPASS_SIZE,
   HUD_ELEMENTS,
@@ -509,7 +513,7 @@ describe("buildHudModel condition light (Oolite's alert rule, quick task 261117-
     return state;
   }
 
-  function conditionOf(
+  function lightOf(
     state: ReturnType<typeof initFlightState>,
     options: Parameters<typeof buildHudModel>[8] = {},
   ) {
@@ -527,21 +531,21 @@ describe("buildHudModel condition light (Oolite's alert rule, quick task 261117-
   }
 
   it("is green for a pristine ship far from everything", () => {
-    expect(conditionOf(inFlightAt(200_000))).toBe("green");
+    expect(lightOf(inFlightAt(200_000))).toBe("green");
   });
 
   it("is yellow while mass-locked and red with hostiles as well", () => {
     const state = inFlightAt(200_000);
     state.torus.massLocked = true;
-    expect(conditionOf(state)).toBe("yellow");
-    expect(conditionOf(state, { hostiles: true })).toBe("red");
+    expect(lightOf(state)).toBe("yellow");
+    expect(lightOf(state, { hostiles: true })).toBe("red");
   });
 
   it("is red on low energy and 3,000 m above the planet surface", () => {
     const combat = createPlayerCombatState();
     combat.energy = 63;
-    expect(conditionOf(inFlightAt(200_000), { combat })).toBe("red");
-    expect(conditionOf(inFlightAt(3_000))).toBe("red");
+    expect(lightOf(inFlightAt(200_000), { combat })).toBe("red");
+    expect(lightOf(inFlightAt(3_000))).toBe("red");
   });
 
   // Oolite computes the flags in every in-space status, launching included
@@ -558,20 +562,34 @@ describe("buildHudModel condition light (Oolite's alert rule, quick task 261117-
   }
 
   it("is yellow while launching beside the station and red with hostiles", () => {
-    expect(conditionOf(atDockMouth("launching"))).toBe("yellow");
-    expect(conditionOf(atDockMouth("launching"), { hostiles: true })).toBe(
-      "red",
-    );
+    expect(lightOf(atDockMouth("launching"))).toBe("yellow");
+    expect(lightOf(atDockMouth("launching"), { hostiles: true })).toBe("red");
   });
 
   it("is yellow on the first in-flight frame after the launch, with the sim flag still stale", () => {
-    expect(conditionOf(atDockMouth("inFlight"))).toBe("yellow");
+    expect(lightOf(atDockMouth("inFlight"))).toBe("yellow");
+  });
+
+  it("conditionOf, which F5 in flight reads, gives the light's value (Phase 24, D-07)", () => {
+    const locked = inFlightAt(200_000);
+    locked.torus.massLocked = true;
+    const cases = [
+      [inFlightAt(200_000), false, "green"],
+      [locked, false, "yellow"],
+      [locked, true, "red"],
+    ] as const;
+    for (const [state, hostiles, expected] of cases) {
+      const combat = createPlayerCombatState();
+      const condition = conditionOf(state, fixture.layout, combat, hostiles);
+      expect(condition).toBe(expected);
+      expect(condition).toBe(lightOf(state, { combat, hostiles }));
+    }
   });
 
   it("is green only while docked, whatever the flags", () => {
     const combat = createPlayerCombatState();
     combat.energy = 63;
-    expect(conditionOf(atDockMouth("docked"), { hostiles: true, combat })).toBe(
+    expect(lightOf(atDockMouth("docked"), { hostiles: true, combat })).toBe(
       "green",
     );
   });

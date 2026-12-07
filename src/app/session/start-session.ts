@@ -69,6 +69,7 @@ import {
 import type { Market } from "../../sim/economy/market.js";
 import { applyFit, checkFit } from "../../sim/player/outfitting.js";
 import { createChart } from "../../ui/chart.js";
+import { createFlightStatus } from "../../ui/flight-status.js";
 import { createSaveLoadScreen } from "../../ui/save-load.js";
 import { buildChartView } from "../../ui/chart-model.js";
 import { buildSystemDataModel } from "../../ui/station-model.js";
@@ -84,6 +85,7 @@ import { createFpsCounter } from "../../ui/fps-counter.js";
 import type { StationShell } from "../../ui/station.js";
 import type { TitleScreen } from "../../ui/title.js";
 import type { ChartController } from "./chart-controller.js";
+import type { FlightStatusController } from "./flight-status-controller.js";
 import type { SessionState } from "./context.js";
 import type { HyperspaceController } from "./hyperspace-controller.js";
 import type { ProbePublisher } from "./probe-publisher.js";
@@ -164,6 +166,8 @@ export interface LifecycleDeps {
   readonly flushQueuedEdges: () => void;
   readonly navigateStation: StationController["navigateStation"];
   readonly setStationPage: StationController["setStationPage"];
+  /** The in-flight F5's page setter, the one its F5 key uses. */
+  readonly setFlightStatusPage: FlightStatusController["setFlightStatusPage"];
   readonly sortMarket: StationController["sortMarket"];
   /** The F8 row-click sink (quick 261125-ewd); it repeats its own guards. */
   readonly selectMarketRow: StationController["selectMarketRow"];
@@ -404,6 +408,7 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     flushQueuedEdges,
     navigateStation,
     setStationPage,
+    setFlightStatusPage,
     sortMarket,
     selectMarketRow,
     activateMarketRow,
@@ -757,6 +762,12 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     ctx.runtime.hud.resize();
     hudCanvas.hidden = true;
     ctx.chart.chart = createChart(document.body);
+    ctx.flightStatus.mount = createFlightStatus(document.body, {
+      signal: uiController.signal,
+      onPage: (page) => {
+        setFlightStatusPage(page);
+      },
+    });
     ctx.chart.chart.setViewBuilder((viewport) =>
       buildChartView(
         galaxy,
@@ -1140,6 +1151,9 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     ctx.chart.chart?.dispose();
     ctx.chart.chart = undefined;
     ctx.chart.chartOpen = false;
+    ctx.flightStatus.mount?.dispose();
+    ctx.flightStatus.mount = undefined;
+    ctx.flightStatus.open = false;
     ctx.save.saveLoad?.dispose();
     ctx.save.saveLoad = undefined;
     ctx.save.saveScreenOpen = false;

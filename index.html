@@ -1199,6 +1199,23 @@
         font: 18px/1.7 monospace;
       }
 
+      /* The read-only F5 status overlay in flight (Phase 24, D-07): the chart
+         overlay's layout with the station screen's inner padding and scrolling,
+         so the rows sit where the docked F5 shows them. */
+      #flight-status {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        padding: 0.85rem 2rem;
+        padding-bottom: var(--document-footer-height, 6rem);
+        overflow-y: auto;
+        background: #000;
+        color: #33ff66;
+        font: 18px/1.7 monospace;
+      }
+
       /* Find planet (quick task 261118-cyo): the chart header's text box. */
       #chart .chart-find {
         display: flex;
@@ -2191,6 +2208,8 @@
         </div>
       </section>
     </div>
+    <!-- Empty until F5 in flight mounts the shared status panel in it. -->
+    <div id="flight-status" hidden></div>
     <div id="chart" hidden>
       <header class="station-header">
         <span class="station-header-system" data-field="chart-title"

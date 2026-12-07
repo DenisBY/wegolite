@@ -448,11 +448,12 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
   }
 
   /**
-   * The chart branch's steps (WORLD-11): the simulation keeps running behind
-   * the opaque chart in flight, as in Oolite. It runs the whole fixed steps the
+   * The steps of the chart branch (WORLD-11) and of the status overlay branch
+   * (Phase 24, D-07): the simulation keeps running behind the opaque overlay in
+   * flight, as in Oolite. It runs the whole fixed steps the
    * delta owes (the same `MAX_STEPS_PER_FRAME` and `MAX_FRAME_DELTA` bounds as
    * `advanceFrame`, D-03) with no commands and the zero input frame, so
-   * nothing pressed while the chart is open steers the ship. It never drains
+   * nothing pressed while the overlay is open steers the ship. It never drains
    * the keyboard (the frame loop already did), never touches `pending` and
    * never autosaves: the pre-launch anchor belongs to the docked drain.
    */
@@ -479,18 +480,19 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
    * unsafe call is refused with the tick unchanged and nothing stepped, drained
    * or tainted: a disposed session (checked first), a flag-less session, an `n`
    * that is not a safe integer in 1..`MAX_ADVANCE_TICKS`, a paused session, an
-   * open Save/Load screen, an open chart while not in flight, a session without
-   * a state, or a latched game over (a dead world is frozen, D-01; the refusal
-   * comes before `markHookMutation`, so it does not taint).
+   * open Save/Load screen, an open chart or status overlay while not in flight,
+   * a session without a state, or a latched game over (a dead world is frozen,
+   * D-01; the refusal comes before `markHookMutation`, so it does not taint).
    *
    * The session is tainted before the first step (so the pre-launch autosave
    * and every docked or arrival autosave inside or after the call skip), the
    * drain runs once, the drained commands go to the first tick only and every
-   * tick shares the one input frame. With the chart open in flight it steps
-   * behind the chart as the frame loop does (WORLD-11): no drain, no commands
-   * and the zero input frame. The loop stops early when a step disposes or
+   * tick shares the one input frame. With the chart or the F5 status overlay
+   * open in flight it steps behind it as the frame loop does (WORLD-11): no
+   * drain, no commands and the zero input frame. The loop stops early when a step disposes or
    * pauses the session, opens the Save/Load screen, latches the game over (the
-   * step that killed the player) or changes whether the chart is open (a step that opens it, or a dock or a jump that closes it).
+   * step that killed the player) or changes whether the chart or the status
+   * overlay is open (a step that opens it, or a dock or a jump that closes it).
    *
    * A step that throws is not caught: the error reaches the caller (a test
    * spec). The session is already tainted, so no save can be written, and
@@ -507,7 +509,8 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       n < 1 ||
       n > MAX_ADVANCE_TICKS ||
       ctx.runtime.paused ||
-      (ctx.chart.chartOpen && currentState?.mode !== "inFlight") ||
+      ((ctx.chart.chartOpen || ctx.flightStatus.open) &&
+        currentState?.mode !== "inFlight") ||
       ctx.save.saveScreenOpen ||
       ctx.runtime.gameOver ||
       currentState === undefined ||
@@ -518,10 +521,11 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
 
     markHookMutation();
     const chartOpenAtStart = ctx.chart.chartOpen;
+    const statusOpenAtStart = ctx.flightStatus.open;
     let commands: readonly Command[] = [];
     let frameInput: InputFrame = ZERO_FRAME;
-    if (chartOpenAtStart) {
-      // Behind the opaque chart: no drain, no commands, the zero frame.
+    if (chartOpenAtStart || statusOpenAtStart) {
+      // Behind an opaque overlay: no drain, no commands, the zero frame.
       ctx.core.currentFrame = ZERO_FRAME;
     } else {
       ({ commands, frameInput } = drain(currentState, currentInput));
@@ -532,6 +536,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
         ctx.runtime.disposed ||
         ctx.runtime.paused ||
         ctx.chart.chartOpen !== chartOpenAtStart ||
+        ctx.flightStatus.open !== statusOpenAtStart ||
         ctx.save.saveScreenOpen ||
         ctx.runtime.gameOver
       ) {

@@ -351,6 +351,7 @@ function session(
     publishFailure: quiet,
     autosave: quiet,
     syncEconomyProbe: quiet,
+    closeFlightStatus: quiet,
     closeChart: quiet,
   };
   const controller = createHyperspaceController(ctx, controllerDeps);

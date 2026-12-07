@@ -76,6 +76,10 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/app/mode.ts": 0,
   "src/app/session/chart-controller.ts": 0,
   "src/app/session/event-router.ts": 0,
+  // The in-flight status overlay (plan 24-09) opens only when "inFlight", so
+  // "docked", "launching", "dead" and a later mode fail closed; docking, a jump
+  // and the death close it. Reviewed 2026-12-07.
+  "src/app/session/flight-status-controller.ts": 0,
   "src/app/session/frame-loop.ts": 0,
   // The four `?test=1` spawn hooks (shooter, attacker, flyers, anarchy) each
   // refuse unless the mode is "inFlight", so "dead" and "launching" fail closed
@@ -85,8 +89,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/app/session/save-controller.ts": 2,
   "src/app/session/sim-driver.ts": 2,
   "src/app/session/start-session.ts": 3,
-  // docked-f-keys: navigateByKey opens nothing unless docked, so "dead",
-  // "launching" and "inFlight" all fail closed (reviewed 2026-11-24).
+  // docked-f-keys: navigateByKey opens a station screen only while docked, so
+  // "dead", "launching" and "inFlight" fail closed (reviewed 2026-11-24). Its one
+  // in-flight branch, F5 over the open chart, matches "inFlight" positively and
+  // opens only the read-only status overlay, so every other mode still falls
+  // through to the docked-only return (Phase 24, reviewed 2026-12-07).
   "src/app/session/station-controller.ts": 5,
   "src/persistence/autosave.ts": 0,
   "src/persistence/save.ts": 0,

@@ -520,6 +520,8 @@ describe("dispose order", () => {
     ctx.runtime.hud = disposable(log, "hud") as never;
     ctx.chart.chart = disposable(log, "chart") as never;
     ctx.chart.chartOpen = true;
+    ctx.flightStatus.mount = disposable(log, "flightStatus") as never;
+    ctx.flightStatus.open = true;
     ctx.save.saveLoad = disposable(log, "saveLoad") as never;
     ctx.save.saveScreenOpen = true;
     ctx.core.scene = { name: "live" } as unknown as SystemScene;
@@ -542,6 +544,7 @@ describe("dispose order", () => {
     "assets.dispose",
     "hud.dispose",
     "chart.dispose",
+    "flightStatus.dispose",
     "saveLoad.dispose",
     "docked.dispose",
     "title.dispose",
@@ -568,6 +571,8 @@ describe("dispose order", () => {
     expect(ctx.station.stationNav).toBeUndefined();
     expect(ctx.chart.chart).toBeUndefined();
     expect(ctx.chart.chartOpen).toBe(false);
+    expect(ctx.flightStatus.mount).toBeUndefined();
+    expect(ctx.flightStatus.open).toBe(false);
     expect(ctx.save.saveLoad).toBeUndefined();
     expect(ctx.save.saveScreenOpen).toBe(false);
     expect(ctx.core.state).toBeUndefined();

@@ -312,7 +312,7 @@ describe("the docked screen keys on every docked screen (docked-f-keys)", () => 
     }
   });
 
-  it("keeps the flight meanings: views on F2 to F4, the queued chart on F6, nothing on F5 and F8", () => {
+  it("keeps the flight meanings: views on F2 to F4, the queued chart on F6, the in-flight status on F5, nothing on F8", () => {
     const state = createInputState();
     const sunk: string[] = [];
     state.setStationScreenHandler((next) => sunk.push(next));
@@ -324,6 +324,18 @@ describe("the docked screen keys on every docked screen (docked-f-keys)", () => 
       { kind: "setView", view: "starboard" },
     ]);
     expect(state.drainChartActions()).toEqual(["chart"]);
+    expect(state.drainFlightStatusActions()).toEqual(["stationStatus"]);
+    expect(state.drainStationActions()).toEqual([]);
+  });
+
+  it("drops a queued in-flight F5 on a focus loss and on a pause", () => {
+    const state = createInputState();
+    state.keyDown("F5");
+    state.clearAll();
+    expect(state.drainFlightStatusActions()).toEqual([]);
+    state.keyDown("F5");
+    state.setPaused(true);
+    expect(state.drainFlightStatusActions()).toEqual([]);
   });
 });
 
@@ -593,4 +605,29 @@ describe("same-frame key order across a docked screen key (quick 261124-pze F2)"
     // Without a flush the queued Save stays for the frame drain.
     expect(state.drainSaveScreenActions()).toEqual(["saveScreenSave"]);
   });
+});
+
+describe("the keys of the in-flight status overlay (Phase 24, D-07)", () => {
+  it.each([
+    ["F5", "stationStatus"],
+    ["Escape", "flightStatusBack"],
+    ["Digit2", "viewAft"],
+    ["F6", "chart"],
+  ])(
+    "queues %s as %s for the overlay, past the sink and every other queue",
+    (code, action) => {
+      const state = createInputState();
+      state.setContext("flightStatus");
+      const sunk: string[] = [];
+      state.setStationScreenHandler((entry) => sunk.push(entry));
+
+      expect(state.keyDown(code)).toBe(true);
+
+      expect(sunk).toEqual([]);
+      expect(state.drainStationActions()).toEqual([]);
+      expect(state.drainChartActions()).toEqual([]);
+      expect(state.drainCommands()).toEqual([]);
+      expect(state.drainFlightStatusActions()).toEqual([action]);
+    },
+  );
 });

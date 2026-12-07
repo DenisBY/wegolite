@@ -623,3 +623,69 @@ describe("buildHomeModel", () => {
     expect(outOfRangeModel.jumpStatusKind).toBe("warn");
   });
 });
+
+describe("buildStatusModel in flight (Phase 24, D-07)", () => {
+  function inFlight(
+    cargo: Record<string, number>,
+    flight: NonNullable<Parameters<typeof buildStatusModel>[7]>,
+  ) {
+    return buildStatusModel(
+      { ...newProfile(), cargo },
+      system,
+      labels,
+      catalogue,
+      commodities,
+      2,
+      undefined,
+      flight,
+    );
+  }
+
+  it.each([
+    ["green", "Green"],
+    ["yellow", "Yellow"],
+    ["red", "Red"],
+  ] as const)("shows the live %s alert as %s", (condition, text) => {
+    const model = inFlight({}, { condition, heldPods: [] });
+    expect(value(model, "Condition")).toBe(text);
+  });
+
+  it("merges the safe and the pods into one line per good and counts the pods", () => {
+    // 1,250 kg of gold at launch: 499 kg stay in the safe, 751 kg fill a pod.
+    const model = inFlight(
+      { gold: 499 },
+      {
+        condition: "green",
+        heldPods: [
+          { commodity: "gold", amount: 751 },
+          { commodity: "food", amount: 1 },
+        ],
+      },
+    );
+    // Oolite adds the pods of a kilogram or gram good (PlayerEntity.m:7374-7386,
+    // "manifest-cargo-quantity-extended", descriptions.plist:1588).
+    expect(model.manifest).toEqual([
+      { key: "food", text: "1 t × Food" },
+      { key: "gold", text: "1250 kg × Gold (1 TC)" },
+    ]);
+    expect(model.cargoText).toBe("Cargo 2 t (20 t)");
+    expect(model.emptyText).toBe("");
+  });
+
+  it("counts each held pod, also part-filled ones that would share a pod once unloaded", () => {
+    const model = inFlight(
+      {},
+      {
+        condition: "green",
+        heldPods: [
+          { commodity: "gold", amount: 10 },
+          { commodity: "gold", amount: 10 },
+        ],
+      },
+    );
+    expect(model.manifest).toEqual([
+      { key: "gold", text: "20 kg × Gold (2 TC)" },
+    ]);
+    expect(model.cargoText).toBe("Cargo 2 t (20 t)");
+  });
+});

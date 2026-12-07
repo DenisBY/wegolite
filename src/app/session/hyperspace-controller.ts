@@ -99,6 +99,8 @@ export interface HyperspaceControllerDeps {
    * that completes behind an open chart closes it (WORLD-11).
    */
   readonly closeChart: () => void;
+  /** Close the in-flight status overlay; it restores its saved context. */
+  readonly closeFlightStatus: () => void;
 }
 
 export function createHyperspaceController(
@@ -115,6 +117,7 @@ export function createHyperspaceController(
     autosave,
     syncEconomyProbe,
     closeChart,
+    closeFlightStatus,
   } = deps;
 
   /**
@@ -343,8 +346,10 @@ export function createHyperspaceController(
     // after the install and before the announcement, so the destination never
     // appears under an open chart and the input context returns to the one the
     // chart saved (flight). The failure branch above returns before this, so a
-    // failed arrival leaves the chart as it was.
+    // failed arrival leaves the chart as it was. The status overlay (Phase 24,
+    // D-07) closes with it.
     if (ctx.chart.chartOpen) closeChart();
+    if (ctx.flightStatus.open) closeFlightStatus();
     syncStatusOverlay();
     messages.enqueue(
       `Arrived at ${destination.name}`,

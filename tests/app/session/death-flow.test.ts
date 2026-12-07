@@ -440,6 +440,7 @@ function flowSession(
       // The chart restores its saved context when it closes.
       ctx.runtime.input?.setContext("flight");
     },
+    closeFlightStatus: () => log.push("closeFlightStatus"),
     closeSaveScreen: () => log.push("closeSaveScreen"),
     launchSequence: { reset: () => log.push("launchSequence.reset") },
     hudCanvas: {
@@ -472,7 +473,7 @@ const PLAYER_DIED: SimEvent = {
 };
 
 describe("the death flow shuts the session down around the frozen world (D-08, D-01)", () => {
-  it("closes the chart and the F2 screen before the gameOver context, then clears the messages, resets the launch sequence and hides the HUD", () => {
+  it("closes the chart, the status overlay and the F2 screen before the gameOver context, then clears the messages, resets the launch sequence and hides the HUD", () => {
     const { router, log, hud } = flowSession();
 
     router.dispatch(PLAYER_DIED);
@@ -484,6 +485,7 @@ describe("the death flow shuts the session down around the frozen world (D-08, D
       "closeChart",
       // closeChart restores the saved context first ...
       "input.setContext flight",
+      "closeFlightStatus",
       "closeSaveScreen",
       // ... and the last context change is gameOver.
       "input.setContext gameOver",

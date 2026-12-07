@@ -6,7 +6,7 @@
  *
  * The F5 status and manifest is one component: its markup is the single
  * `<template id="status-panel">` in `index.html`, and `src/ui/status-panel.ts`
- * is its only renderer, mounted docked and (from plan 24-09) in flight. A
+ * is its only renderer, mounted docked and in flight (plan 24-09). A
  * second copy would let the two mounts drift apart, so this guard fails on
  *
  * - (a) `index.html` holding more than one element that carries
@@ -18,7 +18,10 @@
  * - (c) the same files building a status page button: assigning
  *   `dataset.stationSubtab` or setting `data-station-subtab` (the component
  *   builds its two buttons once, review round 4 R4-6). Reading the attribute,
- *   as the docked click wiring does, is allowed.
+ *   as the docked click wiring does, is allowed;
+ * - (d) a mount (`src/ui/station.ts` docked, `src/ui/flight-status.ts` in
+ *   flight) that no longer calls `createStatusPanel`, or any other file that
+ *   does (plan 24-09).
  *
  * It keys on spelling, so it is green on the current tree and each trigger has
  * a synthetic input that fails below. It is a tripwire, not a proof: a copy
@@ -36,6 +39,9 @@ const REPO_ROOT = process.cwd();
 
 /** The one renderer, matched by its repo-relative path. */
 const RENDERER = "src/ui/status-panel.ts";
+
+/** The two mounts, the only callers of `createStatusPanel`. */
+const MOUNTS = ["src/ui/station.ts", "src/ui/flight-status.ts"] as const;
 
 /** The attributes of the nodes the renderer fills. */
 const FILLED_NODES = [
@@ -130,6 +136,34 @@ function sourceViolations(files: readonly SourceFile[]): string[] {
   return found;
 }
 
+/** The violations of rule (d) over `files`. */
+function mountViolations(files: readonly SourceFile[]): string[] {
+  const callers = files
+    .filter(
+      ({ path, source }) =>
+        path !== RENDERER &&
+        /\bcreateStatusPanel\s*\(/.test(withoutComments(source)),
+    )
+    .map(({ path }) => path);
+  const mounts: readonly string[] = MOUNTS;
+  return [
+    ...mounts
+      .filter((path) => !callers.includes(path))
+      .map((path) => `${path}: does not call createStatusPanel: ${RULE}`),
+    ...callers
+      .filter((path) => !mounts.includes(path))
+      .map((path) => `${path}: a third mount of createStatusPanel: ${RULE}`),
+  ];
+}
+
+/** Every `src` file with its text. */
+function srcFiles(): SourceFile[] {
+  return listSrcFiles().map((path) => ({
+    path,
+    source: readFileSync(join(REPO_ROOT, path), "utf8"),
+  }));
+}
+
 const INDEX_HTML = readFileSync(join(REPO_ROOT, "index.html"), "utf8");
 
 /** A minimal page holding the template once, as `index.html` does. */
@@ -155,12 +189,32 @@ describe("the F5 status panel has one markup source and one renderer (D-07b)", (
   });
 
   it("no src file other than the renderer selects the filled nodes or builds a page button", () => {
-    const files = listSrcFiles().map((path) => ({
-      path,
-      source: readFileSync(join(REPO_ROOT, path), "utf8"),
-    }));
+    const files = srcFiles();
     expect(files.some((file) => file.path === RENDERER)).toBe(true);
     expect(sourceViolations(files)).toEqual([]);
+  });
+
+  it("the docked and the flight mount, and no other file, call createStatusPanel", () => {
+    expect(mountViolations(srcFiles())).toEqual([]);
+  });
+
+  it("fails when a mount stops calling createStatusPanel or a third file calls it", () => {
+    const call = "const panel = createStatusPanel(document);";
+    expect(
+      mountViolations([
+        { path: "src/ui/station.ts", source: call },
+        {
+          path: "src/ui/flight-status.ts",
+          source: "// createStatusPanel(document) in a comment is no call",
+        },
+        { path: "src/ui/third.ts", source: call },
+      ]),
+    ).toEqual([
+      expect.stringContaining(
+        "src/ui/flight-status.ts: does not call createStatusPanel",
+      ),
+      expect.stringContaining("src/ui/third.ts: a third mount"),
+    ]);
   });
 
   it("a page with the template once, a style rule and a comment naming the nodes passes", () => {

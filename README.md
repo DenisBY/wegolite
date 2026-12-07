@@ -61,6 +61,11 @@ for that action.
 | Ident                | `R`                      |
 | Untarget             | `U`                      |
 | Eject (double press) | `Esc`                    |
+| Status close         | `Esc`                    |
+
+`F5` (or `5`) opens the status screen in flight too, also over the chart, as in
+Oolite. The world keeps running behind it; `F5` turns to the manifest and back,
+and `Esc`, a view key or `F6` leaves it.
 
 **Galactic chart**
 

@@ -57,6 +57,7 @@ export type ActionId =
   | "chartRange"
   | "chartBack"
   | "chartFind"
+  | "flightStatusBack"
   | "saveLoad"
   | "saveScreenUp"
   | "saveScreenDown"
@@ -74,6 +75,8 @@ export type InputContext =
   | "dockScreen"
   | "chart"
   | "saveScreen"
+  // The read-only F5 status overlay in flight (Phase 24, D-07).
+  | "flightStatus"
   // The game-over view (D-07): no action lists this context, so every binding
   // is inert and the browser-reserved F1 to F8 are swallowed (handled, nothing
   // fires, F5 included). Space and the click belong to the overlay itself.
@@ -87,7 +90,7 @@ export type InputContext =
  * (it has no Back action).
  */
 export const ESCAPE_SCREEN_CONTEXTS: ReadonlySet<InputContext> =
-  new Set<InputContext>(["dockScreen", "chart", "saveScreen"]);
+  new Set<InputContext>(["dockScreen", "chart", "saveScreen", "flightStatus"]);
 
 /**
  * The actions those contexts bind to Escape. The binding table's exemption is
@@ -97,6 +100,7 @@ export const ESCAPE_SCREEN_CONTEXTS: ReadonlySet<InputContext> =
 export const ESCAPE_SCREEN_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   "stationBack",
   "chartBack",
+  "flightStatusBack",
   "saveScreenReturn",
 ]);
 
@@ -150,6 +154,7 @@ export const ACTION_IDS: readonly ActionId[] = [
   "chartRange",
   "chartBack",
   "chartFind",
+  "flightStatusBack",
   "saveLoad",
   "saveScreenUp",
   "saveScreenDown",
@@ -237,6 +242,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<ActionId, readonly string[]>> =
     // Letters cannot start a search, because P pauses and others may be
     // rebound into the chart context.
     chartFind: Object.freeze(["Slash"]),
+    flightStatusBack: Object.freeze(["Escape"]),
     // F2 opens the standalone Save/Load screen; only while docked. Digit2 is
     // Oolite's alias (`key_gui_screen_options`, keyconfig2.plist:52-56); in
     // flight Digit2 stays the aft view, because the contexts are disjoint.
@@ -301,6 +307,7 @@ export const ACTION_LABELS: Readonly<Record<ActionId, string>> = Object.freeze({
   chartRange: "Chart preset",
   chartBack: "Chart close",
   chartFind: "Find planet",
+  flightStatusBack: "Status close",
   saveLoad: "Save / load",
   saveScreenUp: "Save/load up",
   saveScreenDown: "Save/load down",
@@ -388,18 +395,32 @@ export const ACTION_CONTEXTS: Readonly<
   speedUp: contexts("flight"),
   speedDown: contexts("flight"),
   torus: contexts("flight"),
-  pause: contexts("flight", "dockHome", "dockScreen", "chart", "saveScreen"),
+  pause: contexts(
+    "flight",
+    "dockHome",
+    "dockScreen",
+    "chart",
+    "saveScreen",
+    "flightStatus",
+  ),
   launch: contexts("dockHome"),
   dockingComputer: contexts("flight"),
   targetStation: contexts("flight"),
   compassCycle: contexts("flight"),
   precision: contexts("flight"),
-  chart: contexts("flight", "dockHome", "dockScreen", "chart", "saveScreen"),
+  chart: contexts(
+    "flight",
+    "dockHome",
+    "dockScreen",
+    "chart",
+    "saveScreen",
+    "flightStatus",
+  ),
   hyperspace: contexts("flight"),
-  viewFore: contexts("flight"),
-  viewAft: contexts("flight"),
-  viewPort: contexts("flight"),
-  viewStarboard: contexts("flight"),
+  viewFore: contexts("flight", "flightStatus"),
+  viewAft: contexts("flight", "flightStatus"),
+  viewPort: contexts("flight", "flightStatus"),
+  viewStarboard: contexts("flight", "flightStatus"),
   fire: contexts("flight"),
   ident: contexts("flight"),
   untarget: contexts("flight"),
@@ -412,6 +433,7 @@ export const ACTION_CONTEXTS: Readonly<
   chartRange: contexts("chart"),
   chartBack: contexts("chart"),
   chartFind: contexts("chart"),
+  flightStatusBack: contexts("flightStatus"),
   // F2 is docked-only: never in flight, and inert on its own screen. Over the
   // chart it is live; the session ignores it there in flight.
   saveLoad: contexts("dockHome", "dockScreen", "chart"),
@@ -425,7 +447,16 @@ export const ACTION_CONTEXTS: Readonly<
   saveScreenCancel: contexts("saveScreen"),
   stationMarket: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
   stationOutfitting: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
-  stationStatus: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
+  // F5 also opens the read-only status overlay in flight and turns its page, as
+  // Oolite's does (`PlayerEntityControls.m:1623, 3903-3913` at the pin 7437f22).
+  stationStatus: contexts(
+    "flight",
+    "dockHome",
+    "dockScreen",
+    "chart",
+    "saveScreen",
+    "flightStatus",
+  ),
   stationInterfaces: contexts("dockHome", "dockScreen", "chart", "saveScreen"),
   stationBack: contexts("dockScreen"),
   stationUp: contexts("dockScreen"),

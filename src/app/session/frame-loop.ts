@@ -17,7 +17,8 @@
  *      paused and not under the manual clock, the frame delta is added to
  *      `ctx.runtime.dockedMessageSeconds` (quick task 261117-u3m), chart and
  *      save screen included, as Oolite draws the message area on every screen;
- *   3. the chart drain, then the save-screen drain (the chart wins a tie);
+ *   3. the chart drain, the drain of the in-flight status overlay's edges, then
+ *      the save-screen drain (the chart wins a tie);
  *   4. the chart-open branch: drain, empty `pending`, and in flight (not paused,
  *      not under the manual clock) step the simulation behind the chart with no
  *      commands and the zero frame (WORLD-11, as in Oolite; supersedes the v1
@@ -37,7 +38,7 @@
  * `createQueuedEdgeFlush` (quick 261124-pze) applies the queued screen edges
  * between frames, with the routing rules of steps 2, 3 and 6: in the game-over
  * state everything is drained and nothing applied; chart edges always reach the
- * chart handler; Save/Load edges are dropped while the chart is open; docked
+ * chart handler and the status overlay's edges theirs; Save/Load edges are dropped while the chart is open; docked
  * station edges apply only with no overlay open, not paused and docked. The
  * input layer calls it before a docked screen key reaches its synchronous sink,
  * so a key pressed earlier in the same frame keeps its place in the order.
@@ -50,6 +51,7 @@ import type { WegoliteProbe } from "../probe.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { ChartController } from "./chart-controller.js";
 import type { SessionState } from "./context.js";
+import type { FlightStatusController } from "./flight-status-controller.js";
 import type { RenderDriver } from "./render-driver.js";
 import type { SaveController } from "./save-controller.js";
 import type { SimDriver } from "./sim-driver.js";
@@ -68,6 +70,8 @@ export interface LoopDeps {
   readonly pause: () => void;
   readonly resume: () => void;
   readonly handleChartActions: ChartController["handleChartActions"];
+  readonly handleFlightStatusActions: FlightStatusController["handleFlightStatusActions"];
+  readonly refreshFlightStatus: FlightStatusController["refreshFlightStatus"];
   readonly handleSaveScreenActions: SaveController["handleSaveScreenActions"];
   readonly applyStationAction: StationController["applyStationAction"];
   /** The probe publisher's per-frame publication. */
@@ -88,6 +92,8 @@ export function createFrameLoop(
     pause,
     resume,
     handleChartActions,
+    handleFlightStatusActions,
+    refreshFlightStatus,
     handleSaveScreenActions,
     applyStationAction,
     updateProbe,
@@ -134,6 +140,7 @@ export function createFrameLoop(
       currentInput.drainCommands();
       currentInput.drainStationActions();
       currentInput.drainChartActions();
+      currentInput.drainFlightStatusActions();
       currentInput.drainSaveScreenActions();
       pending.length = 0;
       ctx.core.currentFrame = { pitch: 0, roll: 0, speed: 0, precision: false };
@@ -164,19 +171,25 @@ export function createFrameLoop(
     // chart, Escape closes it and a KeyP over the chart still reaches the
     // pause handler above.
     handleChartActions(currentInput.drainChartActions());
+    // D-07 (Phase 24): F5 in flight opens the status overlay in the frame it is
+    // pressed. A chart opened just above switched the input context, which
+    // emptied this queue, so the chart wins when F5 and F6 land in one frame.
+    handleFlightStatusActions(currentInput.drainFlightStatusActions());
     // D-20: the F2 screen is another opaque edge-driven overlay; its actions
     // are applied before the freeze so Save/Load can run and Return can close.
     if (ctx.chart.chartOpen) currentInput.drainSaveScreenActions();
     else handleSaveScreenActions(currentInput.drainSaveScreenActions());
 
-    if (ctx.chart.chartOpen) {
+    if (ctx.chart.chartOpen || ctx.flightStatus.open) {
       // The overlay is opaque: drain everything and paint nothing. In flight
       // the simulation keeps running behind it (WORLD-11, as in Oolite; the v1
       // freeze D-01 is superseded), with no commands and the zero input frame
-      // so nothing pressed over the chart steers the ship. Docked it stays
-      // frozen, and so does a paused session. Under the manual clock only
-      // `advanceTicks` moves the simulation (D-09). A dock or an arrival behind
-      // the chart closes it (plan 12-13).
+      // so nothing pressed over it steers the ship. Docked it stays frozen, and
+      // so does a paused session. Under the manual clock only `advanceTicks`
+      // moves the simulation (D-09). A dock or an arrival behind the chart
+      // closes it (plan 12-13). The status overlay (Phase 24, D-07) takes the
+      // same branch; its panel is filled again after the steps, so it shows
+      // this frame's fuel and hold.
       currentInput.drainCommands();
       currentInput.drainStationActions();
       pending.length = 0;
@@ -188,6 +201,7 @@ export function createFrameLoop(
       ) {
         simDriver.advanceBehind(delta);
       }
+      if (ctx.flightStatus.open) refreshFlightStatus();
       redrawGate.request();
       updateProbe();
       return;
@@ -237,28 +251,38 @@ export function createFrameLoop(
  * The flush of the queued screen edges the input layer runs before a docked
  * screen key reaches its synchronous sink (quick 261124-pze). It mirrors the
  * frame's routing: step 2 (game over drains everything), step 3 (the chart
- * edges, then the Save/Load edges, which the open chart discards) and step 6
- * (station edges only with no overlay open, not paused and docked).
+ * edges, the status overlay's edges, then the Save/Load edges, which the open
+ * chart discards) and step 6 (station edges only with no overlay open, not
+ * paused and docked).
  */
 export function createQueuedEdgeFlush(
   ctx: SessionState,
   deps: Pick<
     LoopDeps,
-    "handleChartActions" | "handleSaveScreenActions" | "applyStationAction"
+    | "handleChartActions"
+    | "handleFlightStatusActions"
+    | "handleSaveScreenActions"
+    | "applyStationAction"
   >,
 ): () => void {
-  const { handleChartActions, handleSaveScreenActions, applyStationAction } =
-    deps;
+  const {
+    handleChartActions,
+    handleFlightStatusActions,
+    handleSaveScreenActions,
+    applyStationAction,
+  } = deps;
   return () => {
     const input = ctx.runtime.input;
     if (input === undefined) return;
     if (ctx.runtime.gameOver) {
       input.drainChartActions();
+      input.drainFlightStatusActions();
       input.drainSaveScreenActions();
       input.drainStationActions();
       return;
     }
     handleChartActions(input.drainChartActions());
+    handleFlightStatusActions(input.drainFlightStatusActions());
     if (ctx.chart.chartOpen) input.drainSaveScreenActions();
     else handleSaveScreenActions(input.drainSaveScreenActions());
     const stationActions = input.drainStationActions();

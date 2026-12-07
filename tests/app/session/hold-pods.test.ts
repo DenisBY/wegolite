@@ -110,6 +110,7 @@ function harness(cargo: Cargo): Harness {
       autosave: () => {
         log.push(`autosave ${holdText()}`);
       },
+      closeFlightStatus: () => undefined,
       closeChart: () => {
         log.push(`closeChart ${holdText()}`);
         ctx.chart.chartOpen = false;
@@ -409,6 +410,7 @@ function arrivalDeps(systems: readonly System[]): HyperspaceControllerDeps {
     publishFailure: none,
     autosave: none,
     syncEconomyProbe: none,
+    closeFlightStatus: none,
     closeChart: none,
   };
 }
