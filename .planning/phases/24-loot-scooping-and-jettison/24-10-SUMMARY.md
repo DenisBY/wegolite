@@ -190,3 +190,8 @@ None. `rotateCargo` has no sender, and `jettisonRefused` and `cargoRotated` have
 ## Self-Check: PASSED
 
 Both created files exist, the five commits are on the branch, no file was deleted, and the plan's acceptance greps hold.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 273f08e6 (`npm run test:acceptance`): 21/21 passed, exit 0, 89 s. This
+closes the plan's "21 of 21" criterion. The totals are the same as after plans 24-03 to 24-09.
