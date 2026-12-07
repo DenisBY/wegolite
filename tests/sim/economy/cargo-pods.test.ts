@@ -164,8 +164,8 @@ describe("the docking merge within capacity (D-01, T-24-08)", () => {
 
   it.each(RULES)(
     "should never need more $unit pods for the merged quantity than the held pods it merges (review finding 20)",
-    async ({ unit, podSize, safe }) => {
-      await fc.assert(
+    ({ unit, podSize, safe }) => {
+      fc.assert(
         fc.property(
           fc.integer({ min: 0, max: safe }),
           fc.array(fc.integer({ min: 1, max: podSize })),
@@ -184,7 +184,7 @@ describe("the docking merge within capacity (D-01, T-24-08)", () => {
     },
   );
 
-  it("should give back the hold it loaded: unloadCargoPods(loadCargoPods(c)) equals c", async () => {
+  it("should give back the hold it loaded: unloadCargoPods(loadCargoPods(c)) equals c", () => {
     /** A quantity a hold of up to 35 pods can carry, per unit. */
     const quantityOf = (unit: CommodityUnit): fc.Arbitrary<number> =>
       unit === "t"
@@ -207,7 +207,7 @@ describe("the docking merge within capacity (D-01, T-24-08)", () => {
         });
         return entries;
       });
-    await fc.assert(
+    fc.assert(
       fc.property(cargoArb, (entries) => {
         // Arrange
         const cargo = hold(entries);

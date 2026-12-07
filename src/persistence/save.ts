@@ -54,6 +54,8 @@ import type { LaserMounts } from "../sim/combat/mounts.js";
 import {
   GRAMS_PER_POD,
   KILOGRAMS_PER_POD,
+  MAX_GRAMS_IN_SAFE,
+  MAX_KILOGRAMS_IN_SAFE,
   capacityPodsFor,
   emptyCargo,
   holdPodsUsed,
@@ -646,6 +648,18 @@ function maxPodAmountFor(unit: CommodityUnit): number {
 }
 
 /**
+ * The most of `unit` an in-flight manifest may hold: the safe the launch
+ * leaves (Phase 24, D-01). Oolite's `loadCargoPods` moves every tonne into
+ * pods and keeps at most 499 kg / 499,999 g of a precious good
+ * (`PlayerEntity.m:308-355`, `MAX_KILOGRAMS_IN_SAFE`, `MAX_GRAMS_IN_SAFE`).
+ */
+function maxSafeAmountFor(unit: CommodityUnit): number {
+  if (unit === "kg") return MAX_KILOGRAMS_IN_SAFE;
+  if (unit === "g") return MAX_GRAMS_IN_SAFE;
+  return 0;
+}
+
+/**
  * The one semantic validation stage shared by the reader and the writer.
  *
  * Rejects unknown/duplicate equipment keys, the canonical-only exclusions and
@@ -707,6 +721,18 @@ export function validateSaveSemantics(
     }
     seenCargo.add(entry.key);
     cargo[entry.key] = entry.quantity;
+  }
+
+  // D-01/D-02 (T-24-07): in flight the cargo rides in the held pods and the
+  // manifest holds only the safe. More would come back a second time when the
+  // pods merge at docking. A docked manifest keeps the capacity rule below.
+  if (save.mode === "inFlight") {
+    for (const entry of save.cargo ?? []) {
+      const unit = allow.commodities.get(entry.key);
+      if (unit === undefined || entry.quantity > maxSafeAmountFor(unit)) {
+        return false;
+      }
+    }
   }
 
   // D-02: the held pods. A docked save holds none (docking merges them into the
