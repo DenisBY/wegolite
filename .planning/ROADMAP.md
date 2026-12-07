@@ -697,7 +697,7 @@ Plans:
 **Pitfalls to address**: M6 (scooping is a two-stage tractor process in the collision chain), m6 (one equipment key for cargo and fuel scooping), C12 (pods that never expire)
 **Decisions to settle**: the pod lifetime rule, for alloy plates as well as pods (unless Phase 23 settled it); that pods and plates block a witchspace jump as in Oolite (D-08); scooping with a damaged scoop; what the manifest shows for held pods in flight; the jettison key; a draw-call re-measure with pods on the scanner and in view
 **Todos**: `2026-11-20-divergence-d08-pods-plates-block-jump.md` (the D-08 decision above); `2026-11-21-retire-legacy-equipment-alias-read-tolerance.md` (folded in by the owner 2026-11-28: the v6 plan rewrites the save validators in `src/persistence/save.ts` and `autosave.ts`, so the dead alias tolerance goes in the same change). Scooped contraband stays legal until it lands; LAW-07 lands in Phase 25
-**Plans:** 10/18 plans executed in 14 waves (replanned after the cross-AI plan review rounds 1 and 2: the collection plan split into 24-14 and 24-15, the later plans renumbered; round 2 moved 24-04 after 24-03 for `src/sim/sim.ts` and the `spawnTestPods` hook into 24-17)
+**Plans:** 12/18 plans executed in 14 waves (replanned after the cross-AI plan review rounds 1 and 2: the collection plan split into 24-14 and 24-15, the later plans renumbered; round 2 moved 24-04 after 24-03 for `src/sim/sim.ts` and the `spawnTestPods` hook into 24-17)
 
 Plans:
 
@@ -726,8 +726,8 @@ Plans:
 - [x] 24-10-PLAN.md — Dump broadcast to scanned ships, torus and cap refusals, eject reaction, rotate
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 24-11-PLAN.md — Shift+D and Shift+R controls, the D-04 confirmation guard and the cargo messages
-- [ ] 24-12-PLAN.md — NPC dump schedule and compiled aft eject positions
+- [x] 24-11-PLAN.md — Shift+D and Shift+R controls, the D-04 confirmation guard and the cargo messages
+- [x] 24-12-PLAN.md — NPC dump schedule and compiled aft eject positions
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 24-13-PLAN.md — Pirate pay-off dumps for real; a met demand makes the pirate break off, for traders and the player
@@ -851,7 +851,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
-| 24. Loot, Scooping and Jettison | v2.4 | 10/18 | In Progress | - |
+| 24. Loot, Scooping and Jettison | v2.4 | 12/18 | In Progress | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
 

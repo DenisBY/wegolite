@@ -210,3 +210,12 @@ None. `scheduleNpcDump` has no caller in the game until plan 24-13, as planned.
 ## Self-Check: PASSED
 
 The three created files exist, the three commits are on the branch, no file was deleted, and the plan's acceptance greps hold.
+
+## Post-merge (orchestrator)
+
+- **20-seed NPC acceptance** on the remote test machine at merge commit adc2ae4f, which holds plans 24-11 and 24-12
+  (`npm run test:acceptance`): 21/21 passed, exit 0, 88 s. This closes the plan's "21 of 21" criterion. The totals are
+  the same as after the earlier plans of this phase.
+- **`verify`** at 1e5b5f81: exit 0, 14,708 unit tests and 28 Chromium smoke tests passed.
+- **FIDELITY:** the proposed row is applied as E-356 (E-355 went to plan 24-11), with a PROJECT.md Key Decisions row. The
+  `step.ts` citations are moved; the drift row now cites lines 203-204.
