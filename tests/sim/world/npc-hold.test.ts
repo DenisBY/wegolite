@@ -16,6 +16,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { Commodity } from "../../../src/content/types.js";
+import { conditionCargoIsProfitableHere } from "../../../src/sim/ai/priority/conditions-route.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import {
   generateMarket,
@@ -25,6 +26,7 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { AiSystemFacts } from "../../../src/sim/npc/stats.js";
 import { createRngState, rngNext } from "../../../src/sim/rng.js";
+import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import type {
   DebrisContent,
   PodMarketEntry,
@@ -49,6 +51,7 @@ import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { startedComponent } from "../ai/priority/replay.js";
 
 const COMMODITIES = commoditiesFixture();
 const { layout, system } = laveFixture();
@@ -73,7 +76,7 @@ const FACTS: AiSystemFacts = {
 };
 
 describe("a kill releases the pods the hold held", () => {
-  it("should release, at each surviving index, the pod the AI's view counted there", () => {
+  it("should release, at each surviving index, the pod the hold held there, whose good the AI's view lists", () => {
     let released = 0;
     for (let seed = 1; seed <= 24; seed += 1) {
       // Arrange
@@ -86,11 +89,13 @@ describe("a kill releases the pods the hold held", () => {
       // Act
       kill(world, trader, CONTENT);
 
-      // Assert: pod for pod, and the view listed the sums of those same pods.
+      // Assert: pod for pod, and the view listed the goods of those same pods.
       expect(podsOf(world).map(contentsOf)).toEqual(
         survivors.map((index) => seen[index]),
       );
-      expect(sumsOf(listed)).toEqual(sumsOfPods(seen));
+      expect(listed.map((good) => good.commodity).sort()).toEqual(
+        [...new Set(seen.map((pod) => pod?.commodity))].sort(),
+      );
       released += survivors.length;
     }
     expect(released).toBeGreaterThan(40);
@@ -323,6 +328,71 @@ describe("dumps and scoops change the hold", () => {
   });
 });
 
+describe("what the AI's view counts for a pod (ShipEntity.m:7235-7267)", () => {
+  it.each(["gold", "gem_stones"])(
+    "should count 1 for each spawn pod of %s while its release carries the drawn amount",
+    (key) => {
+      // Arrange: a market with that one good, so every pod holds it.
+      const only = oneSystem([key]);
+      const world = createWorld(8);
+      const trader = spawnTrader(world, 4);
+      trader.rng.combat = streamWithSurvivors(4, [1]);
+      const held = currentHold(world, trader, only.content)[1];
+
+      // Act
+      const listed = viewOf(world, only.facts).holdComposition(trader.id);
+      kill(world, trader, only.content);
+
+      // Assert: a template pod counts 1 (Universe.m:9334-9346); the pod that
+      // leaves has its own amount (Universe.m:3863-3878).
+      expect(listed).toEqual([{ commodity: key, quantity: 4 }]);
+      expect(podsOf(world).map(contentsOf)).toEqual([held]);
+      expect(held?.amount).toBeGreaterThan(1);
+    },
+  );
+
+  it("should count a scooped pod at its real amount, next to spawn pods at 1 each", () => {
+    // Arrange: 3 spawn pods of gold, one dumped, and two scooped pods.
+    const only = oneSystem(["gold", "gem_stones"], ["gold"]);
+    const world = createWorld(8);
+    const trader = spawnTrader(world, 3);
+    npcHoldCommitDump(trader);
+    npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+    npcHoldScoop(trader, { commodity: "gem_stones", amount: 30 });
+
+    // Act
+    const listed = viewOf(world, only.facts).holdComposition(trader.id);
+
+    // Assert
+    expect(listed).toEqual([
+      { commodity: "gold", quantity: 11 },
+      { commodity: "gem_stones", quantity: 30 },
+    ]);
+  });
+
+  it("should make a hold of 1 t Computers and one Gem-Stones pod profitable as spawn pods, not as scooped ones", () => {
+    // Arrange: at economy 5 Computers earn 0.24 a tonne and Gem-Stones lose
+    // 0.07 a gram; a Gem-Stones pod holds 4 g or more, so 0.24 - 0.07 is a
+    // profit and 0.24 - 4 x 0.07 a loss.
+    const two = oneSystem(["computers", "gem_stones"]);
+    const { world, trader } = traderWithOneOfEach(two.content);
+    const pods = currentHold(world, trader, two.content);
+
+    // Act: the same two pods, first as the ship spawned, then scooped.
+    const asSpawned = isProfitable(world, trader, two.facts);
+    npcHoldCommitDump(trader);
+    npcHoldCommitDump(trader);
+    for (const pod of [...pods].reverse()) {
+      if (pod !== null) npcHoldScoop(trader, pod);
+    }
+    const asScooped = isProfitable(world, trader, two.facts);
+
+    // Assert
+    expect(currentHold(world, trader, two.content)).toEqual(pods);
+    expect([asSpawned, asScooped]).toEqual([true, false]);
+  });
+});
+
 describe("a kill after dumps and scoops releases what is left", () => {
   it("should take exactly 2 survival draws for 5 spawned pods of which 3 were dumped", () => {
     let movedByTheDump = 0;
@@ -380,11 +450,57 @@ function piecesOf(world: World): string[] {
     .map((e) => serializeEntity({ ...e, podCommodity: "", podAmount: 0 }));
 }
 
-function viewOf(world: World): WorldView {
+function viewOf(world: World, facts: AiSystemFacts = FACTS): WorldView {
   const player = initFlightState(layout);
   player.mode = "inFlight";
   return createWorldView(world, player, layout, 0, undefined, {
-    system: FACTS,
+    system: facts,
+  });
+}
+
+/** A system that trades only `keys`, of which only `stocked` are in stock. */
+function oneSystem(
+  keys: readonly string[],
+  stocked: readonly string[] = keys,
+): { readonly content: DebrisContent; readonly facts: AiSystemFacts } {
+  const goods = COMMODITIES.filter((good) => keys.includes(good.key));
+  const market = keys.map((key) => ({
+    key,
+    quantity: stocked.includes(key) ? 20 : 0,
+  }));
+  return {
+    content: { ...debrisFixture(), goods, market },
+    facts: { ...rowSystemFacts(), goods, market },
+  };
+}
+
+/** A trader whose two spawn pods are of two different goods. */
+function traderWithOneOfEach(content: DebrisContent): {
+  readonly world: World;
+  readonly trader: Entity;
+} {
+  for (let seed = 1; seed < 100; seed += 1) {
+    const world = createWorld(seed);
+    const trader = spawnTrader(world, 2);
+    const [a, b] = currentHold(world, trader, content);
+    if (a?.commodity !== b?.commodity) return { world, trader };
+  }
+  throw new Error("no such seed");
+}
+
+/** The trader tree's profit test on a fresh AI component (no cached answer). */
+function isProfitable(
+  world: World,
+  trader: Entity,
+  facts: AiSystemFacts,
+): boolean {
+  const view = viewOf(world, facts);
+  return conditionCargoIsProfitableHere({
+    self: trader.id,
+    view,
+    ctl: createShipControl(world, trader.id, view.tick),
+    ai: startedComponent("replay", view.tick),
+    random: () => 0.5,
   });
 }
 
@@ -431,15 +547,6 @@ function sumsOf(
   listed: ReturnType<WorldView["holdComposition"]>,
 ): Map<string, number> {
   return new Map(listed.map((good) => [good.commodity, good.quantity]));
-}
-
-function sumsOfPods(pods: readonly (Contents | null)[]): Map<string, number> {
-  const sums = new Map<string, number>();
-  for (const pod of pods) {
-    if (pod === null) continue;
-    sums.set(pod.commodity, (sums.get(pod.commodity) ?? 0) + pod.amount);
-  }
-  return sums;
 }
 
 /**
