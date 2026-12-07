@@ -16,11 +16,14 @@
  *   (`behaviourDestroyCurrentTarget`); at the demand its true branch only fights
  *   a target that is still aggressive, and a fleeing ship is not
  *   (`conditionInCombatWithHostiles`, `:1525-1570`; `isAggressive`,
- *   `:1030-1037`), so the pirate breaks off at its next reconsideration.
+ *   `:1030-1037`), so the pirate breaks off at its next reconsideration. The
+ *   player flees when it dumps cargo at speed without having fired
+ *   (`PlayerEntity.m:3086-3093`).
  */
 
 import { describe, expect, it } from "vitest";
 
+import { aiSystemFactsFor } from "../../../../src/app/session/step-options.js";
 import { createPriorityAi } from "../../../../src/sim/ai/priority.js";
 import {
   addDefenseTarget,
@@ -40,19 +43,29 @@ import { add, identity, vec } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import type { DebrisContent } from "../../../../src/sim/world/debris.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
+import { PLAYER_ID } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import { npcHoldCount } from "../../../../src/sim/world/npc-hold.js";
 import { createWorld, spawnEntity } from "../../../../src/sim/world/world.js";
+import {
+  committedAiTrafficContent,
+  galaxy0,
+} from "../../../helpers/ai-world.js";
 import { commoditiesFixture } from "../../../helpers/commodities.js";
 import { debrisFixtureWithBoxes } from "../../../helpers/debris-fixture.js";
 import {
+  JETTISON,
   ejected,
   jettisonOptions,
   stepJettison,
 } from "../../../helpers/jettison-scenario.js";
 import type { JettisonScene } from "../../../helpers/jettison-scenario.js";
 import { laveFixture } from "../../../helpers/lave.js";
-import { FAR, playerInFlight } from "../../../helpers/scoop-scenario.js";
+import {
+  FAR,
+  playerInFlight,
+  spawnPiece,
+} from "../../../helpers/scoop-scenario.js";
 
 describe("a trader that pays a pirate off", () => {
   it("should drop the demanded pods 0.75 s apart, and no more", () => {
@@ -82,9 +95,91 @@ describe("a trader that pays a pirate off", () => {
   });
 });
 
+describe("a trader's pay-off in a world at the debris limit (E-354)", () => {
+  it.each([
+    { live: 243, left: 1 },
+    { live: 244, left: 0 },
+  ])(
+    "should put $left of 2 demanded pods out of a trader with $live live entities",
+    ({ live, left }) => {
+      const { trader, pirate, scene } = robbedTrader(2);
+      fillTo(scene, live);
+
+      const { dumps } = runFor(scene, 3 * TICKS_PER_SECOND, trader.id);
+
+      expect(cargoDemand(aiOf(trader), "cargodemandpaid")).toBe(1);
+      expect(dumps).toHaveLength(left);
+      expect(npcHoldCount(trader)).toBe(TRADER_PODS - left);
+      expect(Math.max(0, cargoDemand(aiOf(pirate), "cargoDropped"))).toBe(left);
+      expect(attacks(pirate, trader.id)).toBe(true);
+    },
+  );
+});
+
+describe("a player that pays a pirate off", () => {
+  it("should be attacked one pod short of the demand, and let go at the demand", () => {
+    const { pirate, scene } = robbedPlayer(RUNNING, 3);
+
+    jettison(scene);
+    jettison(scene);
+    runFor(scene, RECONSIDER_TICKS, PLAYER_ID);
+    const oneShort = attacks(pirate, PLAYER_ID);
+    const counted = cargoDemand(aiOf(pirate), "cargoDropped");
+    jettison(scene);
+    runFor(scene, RECONSIDER_TICKS, PLAYER_ID);
+
+    expect(counted).toBe(2);
+    expect(oneShort).toBe(true);
+    expect(attacks(pirate, PLAYER_ID)).toBe(false);
+  });
+
+  it("should be attacked on when it pays but does not run (isAggressive, :1030-1037)", () => {
+    const { pirate, scene } = robbedPlayer(STANDING, 2);
+
+    jettison(scene);
+    jettison(scene);
+    const counted = cargoDemand(aiOf(pirate), "cargoDropped");
+    runFor(scene, RECONSIDER_TICKS, PLAYER_ID);
+
+    expect(counted).toBe(2);
+    expect(attacks(pirate, PLAYER_ID)).toBe(true);
+  });
+
+  it("should not pay a pirate out of its scanner range", () => {
+    const { pirate, scene } = robbedPlayer(RUNNING, 1);
+    const far = spawnPirate(scene, vec(40_000, 0, 0));
+    for (let i = 0; i < THINK_TICKS; i += 1) stepJettison(scene);
+    setCargoDemand(aiOf(far), "cargodemanded", 1);
+
+    jettison(scene);
+
+    expect(cargoDemand(aiOf(pirate), "cargoDropped")).toBe(1);
+    expect(cargoDemand(aiOf(far), "cargoDropped")).toBe(-1);
+  });
+});
+
+describe("a pirate that has counted no pod, fighting a fleeing trader", () => {
+  // Only a pirate done with a robbery gets past the tree's combat entries to its
+  // mission, where it robs the trader anew and asks for 2 pods at least
+  // (`behaviourRobTarget`, :3594-3702).
+  it.each([
+    { demand: 0, outcome: "take it for no demand, and rob anew", anew: true },
+    { demand: 1, outcome: "hold to it", anew: false },
+  ])("should, at a demand of $demand, $outcome", ({ demand, anew }) => {
+    const { trader, pirate, scene } = robbedTrader(demand);
+    setCargoDemand(aiOf(trader), "cargodemand", -1);
+    setCargoDemand(aiOf(pirate), "cargoDropped", 0);
+
+    runFor(scene, RECONSIDER_TICKS, trader.id);
+
+    expect(cargoDemand(aiOf(pirate), "cargodemanded") >= 2).toBe(anew);
+    expect(attacks(pirate, trader.id)).toBe(true);
+  });
+});
+
 // Helpers
 
-const { system } = laveFixture();
+const { system, config } = laveFixture();
 const COMMODITIES = commoditiesFixture();
 
 /** The debris content of Lave, with the hulls' compiled boxes. */
@@ -110,11 +205,26 @@ const ROBBERY = vec(0, 0, -60_000);
 /** In scan of each other, out of laser range for as long as a pay-off takes. */
 const APART = vec(16_000, 0, 0);
 
-/** The app's step options with the debris content an NPC's hold reads. */
+/**
+ * The app's step options with the debris content an NPC's hold reads and the AI
+ * facts by which a pirate weighs the odds (an unknown hull counts as unarmed).
+ */
 function payOffOptions(): StepOptions {
   const options = jettisonOptions();
-  if (options.combat === undefined) throw new Error("no combat options");
-  return { ...options, combat: { ...options.combat, debris: CONTENT } };
+  const { ai } = committedAiTrafficContent();
+  if (options.combat === undefined || ai === undefined) {
+    throw new Error("the content is incomplete");
+  }
+  return {
+    ...options,
+    combat: { ...options.combat, debris: CONTENT },
+    aiSystem: aiSystemFactsFor(system, {
+      galaxy: galaxy0(),
+      commodities: COMMODITIES,
+      roleCategories: ai.roleCategories,
+      shipKinds: ai.shipKinds,
+    }),
+  };
 }
 
 function emptyScene(speed = 0): JettisonScene {
@@ -160,10 +270,10 @@ function spawnPriorityShip(scene: JettisonScene, init: ShipInit): Entity {
 /** A lone pirate that has thought once, so it watches for cargo. */
 function spawnPirate(scene: JettisonScene, offset: Vec3): Entity {
   return spawnPriorityShip(scene, {
-    specKey: "mamba",
+    specKey: "cobra3-pirate",
     tree: "pirate",
     offset,
-    maxEnergy: 85,
+    maxEnergy: 256,
     cargo: 0,
   });
 }
@@ -207,6 +317,45 @@ function robbedTrader(demand: number): {
 
 /** Enough for every ship's first think. */
 const THINK_TICKS = 60;
+
+/** Faster than the three quarters of top speed a fleeing player flies at. */
+const RUNNING = 0.9 * config.maxSpeed;
+
+/** Too slow to count as fleeing (`PlayerEntity.m:3092`). */
+const STANDING = 0.1 * config.maxSpeed;
+
+/**
+ * A pirate ahead and to the side has demanded `demand` pods of the player, who
+ * flies on at `speed` with 8 t of food and has fired no shot.
+ */
+function robbedPlayer(
+  speed: number,
+  demand: number,
+): { readonly scene: JettisonScene; readonly pirate: Entity } {
+  const scene = emptyScene(speed);
+  scene.combat.hold = Array.from({ length: 8 }, () => ({
+    commodity: "food",
+    amount: 1,
+  }));
+  const pirate = spawnPirate(scene, vec(16_000, 0, -6_000));
+  for (let i = 0; i < THINK_TICKS; i += 1) stepJettison(scene);
+  rob(pirate, PLAYER_ID, demand);
+  return { scene, pirate };
+}
+
+/** The player throws one pod out, then waits the 0.75 s of an NPC's dump. */
+function jettison(scene: JettisonScene): void {
+  const pods = ejected(stepJettison(scene, JETTISON));
+  if (pods.length !== 1) throw new Error("the player threw no pod out");
+  for (let i = 0; i < 90; i += 1) stepJettison(scene);
+}
+
+/** Add pods far from everyone until the world holds `count` live entities. */
+function fillTo({ world }: JettisonScene, count: number): void {
+  while (world.store.live.length < count) {
+    spawnPiece(world, vec(100_000 + 1_000 * world.store.live.length, 0, 0));
+  }
+}
 
 /** Step `ticks`; the ticks on which `dumper` threw a pod out. */
 function runFor(
