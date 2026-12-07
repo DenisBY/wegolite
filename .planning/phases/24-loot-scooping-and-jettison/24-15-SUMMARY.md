@@ -243,3 +243,10 @@ None.
 ## Self-Check: PASSED
 
 The three created files exist and the five commits are on the branch. The only deleted file is the salvage tripwire, as planned. The plan's acceptance greps hold, except the 20-seed run named above.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 5eec433c (`npm run test:acceptance`): 21/21 passed, exit 0, 90 s. This
+closes the plan's "21 of 21" criterion. The totals did not move from those of the earlier plans of this phase.
+
+The run used the remote's old tool packages (Vitest 5.0.5). The remote images were rebuilt from the lockfile after it.
