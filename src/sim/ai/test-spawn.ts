@@ -78,7 +78,7 @@ export const TEST_SHOOTER_KEY = "viper";
 /**
  * The cargo kind a hook shooter with cargo spawns with: `plentiful`, fixture
  * data (orchestrator decision 3, plan 21-14). A kill releases pods whose kind
- * is resolved at release (`resolvePodCargoKind`); the hook names its kind, so
+ * is resolved from the ship (`resolvePodCargoKind`); the hook names its kind, so
  * the pod contents never rely on the scarce-legal fallback of an unset kind.
  * Unused without `cargo`: a shooter without cargo is unchanged.
  */
