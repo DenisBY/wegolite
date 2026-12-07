@@ -35,6 +35,7 @@ import {
   witchBlockedLine,
 } from "../../../src/app/session/hyperspace-controller.js";
 import { createHyperspaceFlow } from "../../../src/app/session/event-router.js";
+import { targetNameMap } from "../../../src/app/session/start-session.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
@@ -50,6 +51,7 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { MAX_SAVE_EPOCH } from "../../../src/persistence/save.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { HYPERSPACE_COUNTDOWN_STEPS } from "../../../src/sim/hyperspace/countdown.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
@@ -63,6 +65,7 @@ import {
 } from "../../../src/sim/world/world.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { FIXTURE_POD, debrisFixture } from "../../helpers/debris-fixture.js";
 import { cutsOf, throughHud } from "../../helpers/hud-message-path.js";
 import { laveFixture } from "../../helpers/lave.js";
 import {
@@ -411,7 +414,7 @@ describe("handleHyperspaceJumped, a refused world begin (FOUND-17, WR-01)", () =
     expect(step(origin)).toBe(true);
     expect(step(undefined)).toBe(false);
     expect(
-      createShipField(origin, masses).massLocked(
+      createShipField(origin, masses, undefined).massLocked(
         farFlight().position,
         lave.layout.scannerRange,
       ),
@@ -517,6 +520,19 @@ describe("refusalCopy and targetSystem", () => {
  * record name, Oolite's `[blocker name]` (`PlayerEntity.m:6550-6554`).
  */
 describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
+  /** The compiled static names (ships-static-hulls.json), parsed as the boot parses them. */
+  const staticNames = StaticHullArtifactSchema.parse(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../src/content/generated/ships-static-hulls.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ),
+  ).names;
+
   /** In flight far from the station, the planet and both buoys. */
   function openSpaceFlight(): ReturnType<typeof initFlightState> {
     const state = initFlightState(lave.layout);
@@ -555,10 +571,14 @@ describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
     return result.entity.id;
   }
 
-  /** Run a countdown to completion in `world`; the last step's events. */
+  /**
+   * Run a countdown to completion in `world`; the last step's events. With
+   * `debris`, the step weighs pods, plates and wrecks too (D-06).
+   */
   function blockedCompletion(
     ctx: SessionState,
     world: NonNullable<WorldLifecycle["world"]>,
+    debris?: ReturnType<typeof debrisFixture>,
   ): SimEvent[] {
     // Diso is inside the 7 LY jump range from Lave.
     const diso = galaxy.find((entry) => entry.name === "Diso");
@@ -577,6 +597,9 @@ describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
         target: { id: diso.id, x: diso.chartX, y: diso.chartY },
         shipMasses: masses,
       },
+      ...(debris === undefined
+        ? {}
+        : { combat: { mounts: DEFAULT_LASER_MOUNTS, debris } }),
     };
     const step = (commands: Parameters<typeof stepSim>[5]): SimEvent[] =>
       stepSim(
@@ -653,6 +676,47 @@ describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
     ]);
     expect(postedLines(ctx, controller, after)).toEqual([
       "Witchspace jump aborted (too close to Python).",
+    ]);
+  });
+
+  it("names a pod 5 m away by its compiled name, Cargo container (D-06)", () => {
+    const { ctx, controller, lifecycle } = harness({ lifecycleEpoch: 1 });
+    const world = lifecycle?.world;
+    if (world === undefined) throw new Error("expected the origin world");
+    // The session's target names come from the compiled static names, as
+    // startSession installs them (start-session.ts, `targetNameMap`).
+    ctx.core.targetNames = targetNameMap(staticNames);
+    // 5^2 = 25 < 0.1 x 993.37 = 99.337: the pod blocks (ShipEntity.m:12527).
+    const spawned = spawnEntity(
+      world,
+      {
+        kind: "cargo",
+        specKey: "barrel",
+        scanClass: "CLASS_CARGO",
+        position: vec(
+          lave.layout.station.position.x + 600_000,
+          lave.layout.station.position.y + 5,
+          lave.layout.station.position.z,
+        ),
+        orientation: identity(),
+        radius: FIXTURE_POD.radius,
+      },
+      0,
+    );
+    if (!spawned.ok) throw new Error(`spawn refused: ${spawned.reason}`);
+
+    const events = blockedCompletion(ctx, world, debrisFixture());
+
+    expect(events).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: spawned.entity.id,
+      },
+    ]);
+    expect(postedLines(ctx, controller, events)).toEqual([
+      "Witchspace jump aborted (too close to Cargo container).",
     ]);
   });
 

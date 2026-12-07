@@ -112,10 +112,13 @@ export function stepSim(
 ): SimEvent[] {
   // A dead player freezes the simulation (D-01): no field, tick or hash moves.
   if (player.mode === "dead") return [];
+  // The ship field weighs NPC ships by their compiled masses and pods, plates
+  // and wrecks by the debris models (D-06, D-06a).
+  const debris = options?.combat?.debris;
   const ships =
     world === undefined
       ? undefined
-      : createShipField(world, options?.hyperspace?.shipMasses);
+      : createShipField(world, options?.hyperspace?.shipMasses, debris);
   // The fleeing machine's inputs as Oolite's update start sees them (review
   // fix F1): `updateAlertCondition` runs before the frame's controls, fire,
   // flight and bookkeeping (`PlayerEntity.m:2384-2432`), so the alert, the

@@ -131,7 +131,7 @@ describe("buoy clearance of the arrival and launch poses (D-06)", () => {
         worldSeedFor(marketSeedForSystem(system.id), 1),
       );
       expect(isPristineBuoyStates(world.buoys), system.id).toBe(true);
-      const field = createShipField(world, undefined);
+      const field = createShipField(world, undefined, undefined);
       for (const key of ["witchpoint", "navBuoy"] as const) {
         const buoy = field.buoy(key);
         expect(buoy.alive, `${system.id} ${key}`).toBe(true);

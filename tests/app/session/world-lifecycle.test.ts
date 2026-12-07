@@ -1273,7 +1273,7 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
     expect(pilot.id).toBe(113);
     // The jump is not blocked by a placed ship (the field reads the same world).
     expect(
-      createShipField(world, content.masses).blocks(
+      createShipField(world, content.masses, undefined).blocks(
         JUMP_POSITION,
         lave.layout.scannerRange,
       ),
@@ -1430,7 +1430,7 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
     const oldEntities = [...oldWorld.store.live];
     expect(oldEntities).toHaveLength(13);
     expect(
-      createShipField(oldWorld, ctx.core.npcTraffic?.masses).blocks(
+      createShipField(oldWorld, ctx.core.npcTraffic?.masses, undefined).blocks(
         JUMP_POSITION,
         lave.layout.scannerRange,
       ),

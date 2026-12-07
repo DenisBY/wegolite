@@ -295,7 +295,7 @@ describe("the torus with traffic on (WORLD-16)", () => {
    * lock-free point.
    */
   function freePoint(world: World): Vec3 {
-    const field = createShipField(world, content.masses);
+    const field = createShipField(world, content.masses, undefined);
     const station = lave.layout.station.position;
     const candidates: Vec3[] = [
       sub(station, scale(lave.layout.stationToPlanet, 120_000)),
@@ -321,7 +321,7 @@ describe("the torus with traffic on (WORLD-16)", () => {
     const point = freePoint(on.world);
     // Asserted through the ship field: no placed ship is inside the range.
     expect(
-      createShipField(on.world, content.masses).massLocked(
+      createShipField(on.world, content.masses, undefined).massLocked(
         point,
         SCANNER_RANGE,
       ),
@@ -357,7 +357,7 @@ describe("the torus with traffic on (WORLD-16)", () => {
     }
     if (point === undefined) throw new Error("no ship clear of every body");
     expect(
-      createShipField(on.world, content.masses).massLocked(
+      createShipField(on.world, content.masses, undefined).massLocked(
         point,
         SCANNER_RANGE,
       ),
