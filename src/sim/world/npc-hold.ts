@@ -26,7 +26,9 @@
  * `ShipEntity.m:7347-7371`, a list of template pods) and draws its amount when
  * the template becomes a real pod, at the release or the dump
  * (`cargoPodFromTemplate:`, `Universe.m:3863-3878`). Here both are fixed with
- * the hold; a pod that leaves the ship has the same distribution either way
+ * the hold; a pod that leaves the ship has the same distribution either way.
+ * Until then a template has amount 1 (`Universe.m:9334-9346`), so the AI's view
+ * counts 1 for each spawn pod and the real amount only for a scooped pod
  * (FIDELITY, "Trader hold for the AI's profit test").
  *
  * `debris.ts` never imports this module at run time: the release gets the hold

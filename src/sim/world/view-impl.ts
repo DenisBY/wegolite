@@ -1013,14 +1013,16 @@ export function createWorldView(
       }
       // The one hold list a kill releases too (D-08, plan 24-06), never a draw
       // from the "ai" or "combat" stream.
+      // A spawn pod counts 1 whatever its unit, as Oolite's template pods do
+      // (`Universe.m:9334-9346`); a scooped pod, in front of them, is a real
+      // container and counts its amount (`ShipEntity.m:11343`).
+      const scooped = entity.holdScooped.length;
       const amounts = new Map<string, number>();
-      for (const pod of currentHold(world, entity, system)) {
-        if (pod === null) continue;
-        amounts.set(
-          pod.commodity,
-          (amounts.get(pod.commodity) ?? 0) + pod.amount,
-        );
-      }
+      currentHold(world, entity, system).forEach((pod, i) => {
+        if (pod === null) return;
+        const amount = i < scooped ? pod.amount : 1;
+        amounts.set(pod.commodity, (amounts.get(pod.commodity) ?? 0) + amount);
+      });
       // `cargoListForScripting` (`ShipEntity.m:7235-7267`) lists the market's
       // goods in order, each with a non-zero quantity in the hold; the first
       // goods entry of a key takes its sum.

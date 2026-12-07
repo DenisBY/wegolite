@@ -297,8 +297,9 @@ export interface WorldView {
    * (`oolite-priorityai.js:2537`, `ShipEntity.m:7235-7267`): the pods of a live
    * dynamic entity's hold (`currentHold`, `./npc-hold.ts`, Phase 24 D-08), the
    * list a kill releases from, read with the system facts' goods and
-   * first-generation market. The pods are summed per commodity and listed in
-   * the goods' order, as `cargoListForScripting` lists the market's goods; a
+   * first-generation market. The pods are summed per commodity, a pod the ship
+   * spawned with as 1 and a scooped pod as its amount, and listed in the goods'
+   * order, as `cargoListForScripting` lists the market's goods; a
    * commodity with no pod is not listed. The same world and entity give the
    * same list on every call, and the read takes nothing from the "ai" or
    * "combat" streams. Empty for an empty hold, any other id, or without the
@@ -602,7 +603,7 @@ export interface CargoSpaceView {
 /** One commodity of a hold as `holdComposition` reports it (`ship.cargoList`). */
 export interface HoldCommodityView {
   readonly commodity: string;
-  /** The summed amount of the commodity's pods, in its unit. */
+  /** The sum over the commodity's pods: 1 per spawn pod, the amount per scooped pod. */
   readonly quantity: number;
 }
 
