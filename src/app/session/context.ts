@@ -83,6 +83,7 @@ import { newProfile } from "../../sim/player/profile.js";
 import type { InputFrame } from "../../sim/state.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import type { ChartOverlay } from "../../ui/chart.js";
+import type { FlightStatusMount } from "../../ui/flight-status.js";
 import type { ChartCamera } from "../../ui/chart-model.js";
 import { galaxyPreset } from "../../ui/chart-model.js";
 import type { ControlsPanel } from "../../ui/controls.js";
@@ -276,7 +277,11 @@ export interface SessionChartState {
 
 /** The read-only F5 status overlay in flight (Phase 24, D-07). */
 export interface SessionFlightStatusState {
+  /** The overlay's DOM mount; it holds a panel only while `open`. */
+  mount: FlightStatusMount | undefined;
   open: boolean;
+  /** The page shown: 1 the status fields, 2 the manifest. */
+  page: 1 | 2;
   contextBefore: InputContext;
 }
 
@@ -495,7 +500,9 @@ export function createSessionState(init: SessionStateInit): SessionState {
       contextBeforeChart: "flight",
     },
     flightStatus: {
+      mount: undefined,
       open: false,
+      page: 1,
       contextBefore: "flight",
     },
     save: {

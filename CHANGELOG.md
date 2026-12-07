@@ -21,6 +21,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With working Fuel Scoops you can scoop cargo: fly slowly so that a cargo pod
   or metal plate meets the underside of your nose. It is pulled in, named on
   the HUD and kept in the hold until you dock.
+- F5 shows your status screen in flight too. The world keeps running behind it,
+  and Escape closes it.
 
 ### Changed
 

@@ -69,6 +69,7 @@ import {
 import type { Market } from "../../sim/economy/market.js";
 import { applyFit, checkFit } from "../../sim/player/outfitting.js";
 import { createChart } from "../../ui/chart.js";
+import { createFlightStatus } from "../../ui/flight-status.js";
 import { createSaveLoadScreen } from "../../ui/save-load.js";
 import { buildChartView } from "../../ui/chart-model.js";
 import { buildSystemDataModel } from "../../ui/station-model.js";
@@ -757,6 +758,7 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     ctx.runtime.hud.resize();
     hudCanvas.hidden = true;
     ctx.chart.chart = createChart(document.body);
+    ctx.flightStatus.mount = createFlightStatus(document.body);
     ctx.chart.chart.setViewBuilder((viewport) =>
       buildChartView(
         galaxy,
@@ -1140,6 +1142,9 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     ctx.chart.chart?.dispose();
     ctx.chart.chart = undefined;
     ctx.chart.chartOpen = false;
+    ctx.flightStatus.mount?.dispose();
+    ctx.flightStatus.mount = undefined;
+    ctx.flightStatus.open = false;
     ctx.save.saveLoad?.dispose();
     ctx.save.saveLoad = undefined;
     ctx.save.saveScreenOpen = false;

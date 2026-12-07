@@ -71,6 +71,7 @@ export interface LoopDeps {
   readonly resume: () => void;
   readonly handleChartActions: ChartController["handleChartActions"];
   readonly handleFlightStatusActions: FlightStatusController["handleFlightStatusActions"];
+  readonly refreshFlightStatus: FlightStatusController["refreshFlightStatus"];
   readonly handleSaveScreenActions: SaveController["handleSaveScreenActions"];
   readonly applyStationAction: StationController["applyStationAction"];
   /** The probe publisher's per-frame publication. */
@@ -92,6 +93,7 @@ export function createFrameLoop(
     resume,
     handleChartActions,
     handleFlightStatusActions,
+    refreshFlightStatus,
     handleSaveScreenActions,
     applyStationAction,
     updateProbe,
@@ -178,14 +180,16 @@ export function createFrameLoop(
     if (ctx.chart.chartOpen) currentInput.drainSaveScreenActions();
     else handleSaveScreenActions(currentInput.drainSaveScreenActions());
 
-    if (ctx.chart.chartOpen) {
+    if (ctx.chart.chartOpen || ctx.flightStatus.open) {
       // The overlay is opaque: drain everything and paint nothing. In flight
       // the simulation keeps running behind it (WORLD-11, as in Oolite; the v1
       // freeze D-01 is superseded), with no commands and the zero input frame
-      // so nothing pressed over the chart steers the ship. Docked it stays
-      // frozen, and so does a paused session. Under the manual clock only
-      // `advanceTicks` moves the simulation (D-09). A dock or an arrival behind
-      // the chart closes it (plan 12-13).
+      // so nothing pressed over it steers the ship. Docked it stays frozen, and
+      // so does a paused session. Under the manual clock only `advanceTicks`
+      // moves the simulation (D-09). A dock or an arrival behind the chart
+      // closes it (plan 12-13). The status overlay (Phase 24, D-07) takes the
+      // same branch; its panel is filled again after the steps, so it shows
+      // this frame's fuel and hold.
       currentInput.drainCommands();
       currentInput.drainStationActions();
       pending.length = 0;
@@ -197,6 +201,7 @@ export function createFrameLoop(
       ) {
         simDriver.advanceBehind(delta);
       }
+      if (ctx.flightStatus.open) refreshFlightStatus();
       redrawGate.request();
       updateProbe();
       return;
@@ -246,8 +251,9 @@ export function createFrameLoop(
  * The flush of the queued screen edges the input layer runs before a docked
  * screen key reaches its synchronous sink (quick 261124-pze). It mirrors the
  * frame's routing: step 2 (game over drains everything), step 3 (the chart
- * edges, the status overlay's edges, then the Save/Load edges, which the open chart discards) and step 6
- * (station edges only with no overlay open, not paused and docked).
+ * edges, the status overlay's edges, then the Save/Load edges, which the open
+ * chart discards) and step 6 (station edges only with no overlay open, not
+ * paused and docked).
  */
 export function createQueuedEdgeFlush(
   ctx: SessionState,

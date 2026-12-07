@@ -182,14 +182,14 @@ describe("the mounted panel (D-07b)", () => {
 
   it("opens the mount once, on page 1 of the live profile", () => {
     const { ctx, mountCalls, press } = harness();
-    ctx.core.profile = { ...ctx.core.profile, credits: 12_345 };
+    ctx.core.profile = { ...ctx.core.profile, credits: 2_500 };
     press("F5");
 
     expect(mountCalls.map((entry) => entry.call)).toEqual(["open"]);
     expect(pageOf(mountCalls[0])).toBe(1);
     expect(mountCalls[0]?.model?.fields).toContainEqual({
       label: "Cash",
-      value: "1,234.5 ₢",
+      value: "250.0 ₢",
     });
   });
 

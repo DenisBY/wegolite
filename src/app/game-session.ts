@@ -446,9 +446,11 @@ export function createGameSession(options: GameSessionOptions): GameSession {
   });
   // D-07 (Phase 24): the read-only F5 status overlay in flight.
   const flightStatusController = createFlightStatusController(ctx, {
+    targetSystem,
     updateProbe: probePublisher.updateProbe,
   });
-  const { handleFlightStatusActions } = flightStatusController;
+  const { handleFlightStatusActions, refreshFlightStatus } =
+    flightStatusController;
   const settingsController = createSettingsController(ctx, {
     scenes,
     renderFrame,
@@ -561,6 +563,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     resume,
     handleChartActions,
     handleFlightStatusActions,
+    refreshFlightStatus,
     handleSaveScreenActions,
     applyStationAction,
     updateProbe: probePublisher.updateProbe,
