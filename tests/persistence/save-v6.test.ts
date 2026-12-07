@@ -342,10 +342,32 @@ describe("the held pods in a v6 save (D-02, T-24-01, T-24-03)", () => {
     expectCorrupt(inFlightBlob(food(21)));
   });
 
-  it("the manifest's pods and the held pods share the capacity", () => {
-    const manifest = { cargo: [{ key: "food", quantity: 15 }] };
-    expectRead(inFlightBlob(food(5), manifest));
-    expectCorrupt(inFlightBlob(food(6), manifest));
+  it("an in-flight manifest holds only the safe: any tonne, 500 kg or 500,000 g is corrupt (D-01, T-24-07)", () => {
+    // The launch moves every tonne and everything above the safe into pods
+    // (PlayerEntity.m:299-357), so a manifest above the safe would duplicate
+    // cargo when the pods merge back at docking.
+    const manifest = (key: string, quantity: number) => ({
+      cargo: [{ key, quantity }],
+    });
+    expectCorrupt(inFlightBlob(food(5), manifest("food", 1)));
+    expectCorrupt(inFlightBlob([], manifest("gold", 500)));
+    expectCorrupt(inFlightBlob([], manifest("gem_stones", 500_000)));
+    expectRead(inFlightBlob([], manifest("gold", 499)));
+    expectRead(inFlightBlob([], manifest("platinum", 499)));
+    expectRead(inFlightBlob([], manifest("gem_stones", 499_999)));
+    expectRead(
+      inFlightBlob(
+        [{ commodity: "gold", amount: 1000 }],
+        manifest("gold", 499),
+      ),
+    );
+  });
+
+  it("a docked manifest keeps the capacity rule: 20 t of food is read, 21 t is corrupt", () => {
+    const docked = (quantity: number) =>
+      validV6({ cargo: [{ key: "food", quantity }] });
+    expectRead(docked(20));
+    expectCorrupt(docked(21));
   });
 
   it("the Large Cargo Bay takes the hold to 35 pods", () => {

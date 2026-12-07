@@ -10,8 +10,17 @@
  * opens and before the docking autosave.
  */
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
+import type { StationSpec, System } from "../../../src/content/types.js";
+import type { InputContext } from "../../../src/input/actions.js";
+import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
+import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
+import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
+import { buildStepOptions } from "../../../src/app/session/step-options.js";
+import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
 import {
@@ -20,13 +29,33 @@ import {
 } from "../../../src/app/session/event-router.js";
 import type { EventRouter } from "../../../src/app/session/event-router.js";
 import { setCargo } from "../../../src/sim/economy/cargo.js";
+import {
+  generateMarket,
+  marketSeedForSystem,
+} from "../../../src/sim/economy/market.js";
+import {
+  PlayerController,
+  ScriptedLaunchController,
+  flightView,
+} from "../../../src/sim/flight/controller.js";
+import { clampFrameDelta } from "../../../src/sim/loop.js";
+import { stepSim } from "../../../src/sim/sim.js";
+import type { InputFrame } from "../../../src/sim/state.js";
+import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
+import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
 import type { Cargo } from "../../../src/sim/economy/cargo.js";
-import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import {
+  createPlayerCombatState,
+  serializeCombat,
+} from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { dockGeometryOf, stationRecordsOf } from "../../helpers/stations.js";
 
 const lave = laveFixture();
 
@@ -191,3 +220,195 @@ describe("the hold at docking (D-01)", () => {
     expect(log).toEqual(['autosave pods=0 cargo={"gold":400}']);
   });
 });
+
+/** No stick, no throttle: the ship flies out of the launch and coasts. */
+const IDLE_FRAME: InputFrame = {
+  pitch: 0,
+  roll: 0,
+  speed: 0,
+  precision: false,
+};
+
+/** The run length in fixed steps (5 s at 1/120 s). */
+const CADENCE_STEPS = 600;
+
+/**
+ * A docked session holding `cargo` launched and flown for `CADENCE_STEPS`
+ * fixed steps, its frames arriving every `frameDt` seconds: the real sim step,
+ * every event through the real router and station flow, and the world
+ * lifecycle begun on `launched` as the session does. Returns the world hash,
+ * the combat text it hashes (whose `|hold:` part lists the held pods) and the
+ * manifest.
+ */
+function launchAtCadence(
+  cargo: Cargo,
+  frameDt: number,
+): {
+  readonly hash: string;
+  readonly combat: string;
+  readonly manifest: Record<string, number>;
+} {
+  const { ctx, router } = harness(cargo);
+  const state = ctx.core.state;
+  const combat = ctx.core.combat;
+  if (state === undefined || combat === undefined) {
+    throw new Error("the harness has no flight or combat state");
+  }
+  const player = new PlayerController();
+  const scripted = new ScriptedLaunchController();
+  const lifecycle = createWorldLifecycle({ traffic: false });
+  const marketSeed = marketSeedForSystem(lave.system.id);
+  const options = buildStepOptions({
+    fuel: ctx.core.profile.fuel,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set(ctx.core.profile.equipment),
+    dock: laveDockGeometry(),
+    laserMounts: ctx.core.profile.laserMounts,
+  });
+
+  let steps = 0;
+  let accumulator = 0;
+  while (steps < CADENCE_STEPS) {
+    accumulator += clampFrameDelta(frameDt);
+    let stepsThisFrame = 0;
+    while (
+      accumulator >= DT &&
+      stepsThisFrame < MAX_STEPS_PER_FRAME &&
+      steps < CADENCE_STEPS
+    ) {
+      const controller = state.mode === "launching" ? scripted : player;
+      const events = stepSim(
+        state,
+        lifecycle.world,
+        lave.layout,
+        lave.config,
+        controller.update(flightView(state), IDLE_FRAME),
+        steps === 0 ? [{ kind: "launch" }] : [],
+        DT,
+        options,
+        combat,
+      );
+      for (const event of events) {
+        if (event.kind === "launched") lifecycle.begin(marketSeed);
+        router.dispatch(event);
+      }
+      accumulator -= DT;
+      steps += 1;
+      stepsThisFrame += 1;
+    }
+    if (stepsThisFrame === MAX_STEPS_PER_FRAME) accumulator = 0;
+  }
+  return {
+    hash: hashWorld(state, lifecycle.world, combat),
+    combat: serializeCombat(combat),
+    manifest: { ...ctx.core.profile.cargo },
+  };
+}
+
+describe("the launched hold across frame rates (D-01)", () => {
+  it("should hash the same after a launch with cargo and 600 steps at 30, 60 and 144 Hz", () => {
+    // Arrange
+    const cargo = hold({ food: 3, gold: 1250 });
+
+    // Act
+    const at30 = launchAtCadence(cargo, 1 / 30);
+    const at60 = launchAtCadence(cargo, 1 / 60);
+    const at144 = launchAtCadence(cargo, 1 / 144);
+
+    // Assert
+    expect(at30).toEqual(at60);
+    expect(at144).toEqual(at60);
+    // Not vacuous: the launch happened, and the hold rode in the hash.
+    expect(at60.combat).toContain("|hold:food,1;food,1;food,1;gold,751");
+    expect(at60.manifest).toEqual({ gold: 499 });
+  });
+});
+
+const galaxy = JSON.parse(
+  readFileSync(
+    new URL("../../../src/content/generated/systems/g0.json", import.meta.url),
+    "utf8",
+  ),
+) as System[];
+
+describe("the held pods through a witchspace jump (D-01)", () => {
+  it("should arrive with the same pods in the same order and the safe unchanged", () => {
+    // Arrange: launch from Lave with 2 t of food and 1,499 kg of gold, then
+    // stand in flight with the market and the target the jump needs.
+    const { ctx, router } = harness(hold({ food: 2, gold: 1499 }));
+    router.dispatch({ kind: "launched" });
+    const state = ctx.core.state;
+    if (state === undefined) throw new Error("no flight state");
+    state.mode = "inFlight";
+    const destination = galaxy.find((entry) => entry.id !== lave.system.id);
+    if (destination === undefined) throw new Error("the galaxy has one system");
+    ctx.core.layout = lave.layout;
+    ctx.core.config = lave.config;
+    ctx.core.stationDef = lave.stationDef;
+    ctx.core.stationKey = lave.stationDef.key;
+    ctx.core.dockGeometry = dockGeometryOf("coriolis");
+    ctx.core.stationRecords = stationRecordsOf();
+    ctx.core.marketSeed = marketSeedForSystem(lave.system.id);
+    ctx.core.market = generateMarket(
+      lave.system,
+      commoditiesFixture(),
+      ctx.core.marketSeed,
+    );
+    ctx.core.hyperspaceTargetId = destination.id;
+    const podsBefore = ctx.core.combat?.hold.map((pod) => ({ ...pod }));
+    const safeBefore = { ...ctx.core.profile.cargo };
+    expect(podsBefore).toEqual([
+      { commodity: "food", amount: 1 },
+      { commodity: "food", amount: 1 },
+      { commodity: "gold", amount: 1000 },
+    ]);
+    const controller = createHyperspaceController(ctx, arrivalDeps(galaxy));
+    ctx.runtime.input = {
+      getContext: (): InputContext => "flight",
+      setContext: () => undefined,
+    } as unknown as KeyboardInputSource;
+
+    // Act: the arrival path the jump event drives.
+    controller.handleHyperspaceJumped({
+      destinationId: destination.id,
+      clockDeltaSeconds: 576,
+      fuelCost: 10,
+    });
+
+    // Assert: the jump arrived, and the hold crossed it untouched.
+    expect(ctx.core.system).toBe(destination);
+    expect(ctx.core.combat?.hold).toEqual(podsBefore);
+    expect({ ...ctx.core.profile.cargo }).toEqual(safeBefore);
+    expect(safeBefore).toEqual({ gold: 499 });
+  });
+});
+
+/** Recording-free doubles for the arrival's scene, messages and saves. */
+function arrivalDeps(systems: readonly System[]): HyperspaceControllerDeps {
+  let entered: { system: System; stationDef: StationSpec } | undefined;
+  const none = (): void => undefined;
+  return {
+    scenes: {
+      enterSystem: (system, stationDef) => {
+        entered = { system, stationDef };
+        return {} as ReturnType<
+          HyperspaceControllerDeps["scenes"]["enterSystem"]
+        >;
+      },
+      layout: () =>
+        entered === undefined
+          ? undefined
+          : deriveSystemLayout(entered.system, entered.stationDef),
+    },
+    galaxyById: new Map(systems.map((entry) => [entry.id, entry])),
+    messages: { enqueue: none, clearPrevious: none },
+    faults: undefined,
+    showBootFailure: none,
+    publishFailure: none,
+    autosave: none,
+    syncEconomyProbe: none,
+    closeChart: none,
+  };
+}
