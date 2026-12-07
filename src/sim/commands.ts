@@ -42,4 +42,9 @@ export type Command =
   /** D-04: the ident key. Payload-free; the sim owns the target scan. */
   | { kind: "ident" }
   /** D-04: drop the current lock (Oolite `key_untarget_missile`). */
-  | { kind: "untarget" };
+  | { kind: "untarget" }
+  /**
+   * D-03: bring the hold's next commodity to the eject position. Payload-free;
+   * the sim owns the hold.
+   */
+  | { kind: "rotateCargo" };

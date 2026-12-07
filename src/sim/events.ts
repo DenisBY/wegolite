@@ -252,6 +252,17 @@ export type SimEvent =
    * (`./world/eject.ts`), once per pod that spawned; not routed yet.
    */
   | { kind: "podEjected"; pod: EntityId; owner: EntityId }
+  /**
+   * A jettison with a pod held was refused (Phase 24, D-03), once per tick of
+   * the request: at `torus` speed, or because the world is too full for another
+   * piece (`cap`). The pod stays in the hold; not routed yet.
+   */
+  | { kind: "jettisonRefused"; reason: "torus" | "cap" }
+  /**
+   * The player rotated the hold (Phase 24, D-03): `commodity` is what the next
+   * jettison throws out. Not routed yet.
+   */
+  | { kind: "cargoRotated"; commodity: string }
   | { kind: "proximityWarning"; id: EntityId; other: EntityId }
   | { kind: "energyLow"; id: EntityId }
   // A diagnostic kind, not a reserved presentation kind (FOUND-15, D-04):
