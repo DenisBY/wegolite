@@ -390,6 +390,7 @@ function session(
     launchSequence: createLaunchSequence(() => 0),
     onPreRollStart: () => undefined,
     router,
+    messages,
     equipmentSet: () => new Set(ctx.core.profile.equipment),
     targetSystem: () => controller.targetSystem(),
     autosave: quiet,

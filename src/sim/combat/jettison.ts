@@ -36,6 +36,7 @@ import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import { PLAYER_AFT_EJECT_POSITION, ejectPod } from "../world/eject.js";
+import { PLAYER_ID } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import { createWorldView } from "../world/view-impl.js";
 import type { World } from "../world/world.js";
@@ -51,6 +52,14 @@ export const CARGO_DUMP_SPACING_TICKS = 0.5 * TICKS_PER_SECOND;
 
 /** `flightSpeed > 4.0 * maxFlightSpeed` locks the hold (`PlayerEntity.m:5930`). */
 const HOLD_LOCK_SPEED_FACTOR = 4;
+
+/** Whether the player is too fast for the hold to open. */
+export function isHoldLocked(
+  player: Pick<FlightState, "speed">,
+  config: Pick<FlightConfig, "maxSpeed">,
+): boolean {
+  return player.speed > HOLD_LOCK_SPEED_FACTOR * config.maxSpeed;
+}
 
 /** What one tick of the player's jettison reads besides the combat state. */
 export interface PlayerJettisonInputs {
@@ -94,7 +103,7 @@ export function stepPlayerJettison(
   const { player, world, layout, config, intent, options } = inputs;
   const pod = combat.hold[0];
   if (intent.jettison !== true || pod === undefined) return [];
-  if (player.speed > HOLD_LOCK_SPEED_FACTOR * config.maxSpeed) {
+  if (isHoldLocked(player, config)) {
     return [{ kind: "jettisonRefused", reason: "torus" }];
   }
   if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return [];
@@ -116,6 +125,13 @@ export function stepPlayerJettison(
   combat.cargoDumpTicks = 0;
   if (!inputs.firedThisTick) combat.cargoDumpedSinceShot = true;
   return [];
+}
+
+/** Whether `event` is a pod the player threw out, not one of an NPC. */
+export function isPlayerPodEjected(
+  event: SimEvent,
+): event is Extract<SimEvent, { kind: "podEjected" }> {
+  return event.kind === "podEjected" && event.owner === PLAYER_ID;
 }
 
 /**

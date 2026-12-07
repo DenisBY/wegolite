@@ -60,7 +60,8 @@ export function capCodes(codes: readonly string[]): string[] {
  * pause (INPUT-01: Escape is Back in the screens and eject in flight). The
  * documented exemption survives for a stored blob that still binds `pause` to
  * `Escape` alongside a screen Back action (`stationBack`, `chartBack`), which
- * the input layer resolves by context and paused state.
+ * the input layer resolves by context and paused state. A Shift-required action
+ * and a plain one may share a code too (R is ident, Shift+R rotates the cargo).
  */
 export function createBindingMap(
   source?: Partial<Record<ActionId, readonly string[]>>,
@@ -94,12 +95,19 @@ export function contextsOverlap(left: ActionId, right: ActionId): boolean {
 }
 
 /**
- * The only pair allowed to share a code: `pause` and a screen Back action on
- * Escape. The default table no longer binds Escape to pause (INPUT-01); the
- * exemption exists for a stored blob that still does. The input layer resolves
- * it by context and paused state, so it is not an ambiguity.
+ * The two kinds of pair allowed to share a code, because the input layer
+ * resolves both without ambiguity:
+ * - Exactly one of the two needs Shift (`SHIFT_REQUIRED_ACTIONS`): Shift picks
+ *   that one and the plain key the other. Two Shift-required actions, or two
+ *   plain ones, still clash.
+ * - `pause` and a screen Back action on Escape, resolved by context and paused
+ *   state. The default table no longer binds Escape to pause (INPUT-01); the
+ *   exemption exists for a stored blob that still does.
  */
 function isExemptPair(left: ActionId, right: ActionId, code: string): boolean {
+  if (SHIFT_REQUIRED_ACTIONS.has(left) !== SHIFT_REQUIRED_ACTIONS.has(right)) {
+    return true;
+  }
   if (code !== "Escape") return false;
   const pair = [left, right];
   return (
@@ -222,7 +230,10 @@ export function chordLabel(action: ActionId, code: string): string {
 }
 
 /** The current codes for an action, e.g. `"Right arrow"` or `"P / Esc"`. */
-export function labelFor(map: BindingMap, action: ActionId): string {
+export function labelFor(
+  map: Readonly<Record<ActionId, readonly string[]>>,
+  action: ActionId,
+): string {
   const codes = map[action] ?? [];
   if (codes.length === 0) return "(unbound)";
   return codes.map((code) => chordLabel(action, code)).join(" / ");

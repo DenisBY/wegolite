@@ -52,6 +52,7 @@ import type {
   SubscriberName,
 } from "../../src/app/session/event-router.js";
 import type { DockFeedback } from "../../src/app/dock-feedback.js";
+import { createJettisonGuardState } from "../../src/app/jettison-guard.js";
 import { trafficContent } from "../../src/app/session/traffic.js";
 import { NpcShipCatalogueSchema } from "../../src/content/schemas/ship-npc.js";
 import type { GameLoop } from "../../src/app/game-loop.js";
@@ -70,6 +71,7 @@ import {
   MESSAGE_ROWS,
   createMessageQueue,
 } from "../../src/render/hud/messages.js";
+import { commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
 
 const lave = laveFixture();
@@ -147,6 +149,9 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     amount: 1,
     holdFull: false,
   },
+  podEjected: { kind: "podEjected", pod: 101, owner: 100 },
+  jettisonRefused: { kind: "jettisonRefused", reason: "torus" },
+  cargoRotated: { kind: "cargoRotated", commodity: "food" },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -162,7 +167,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 27 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 30 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -191,12 +196,15 @@ describe("the pinned subscriber order and routing table", () => {
       playerDestroyed: ["deathFlow"],
       commsMessage: ["hudMessages"],
       cargoScooped: ["hudMessages"],
+      podEjected: ["hudMessages"],
+      jettisonRefused: ["hudMessages"],
+      cargoRotated: ["hudMessages"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(27);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(30);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
-    // Twenty-four kinds have one subscriber. launched and docked have the
+    // All but three kinds have one subscriber. launched and docked have the
     // ordered pair (plan 08-15), so the world lifecycle runs after the station
     // flow; the countdown start has the HUD message first and then the
     // hyperspace subscriber's station prefetch (plan 22.1-09).
@@ -667,6 +675,52 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       "messages.enqueue Hyperspace countdown cancelled for 3",
     ]);
   });
+
+  it.each<{ when: string; event: SimEvent; lines: string[] }>([
+    {
+      when: "a jettison at torus speed",
+      // hold-locked, 3 s (PlayerEntity.m:5930-5933).
+      event: { kind: "jettisonRefused", reason: "torus" },
+      lines: [
+        "messages.enqueue Cargo ejection system offline (speed too high). for 3",
+      ],
+    },
+    // A full world: Oolite has no line for it (FIDELITY E-354).
+    {
+      when: "a jettison into a full world",
+      event: { kind: "jettisonRefused", reason: "cap" },
+      lines: [],
+    },
+    {
+      when: "a rotated hold",
+      // ready-to-eject-commodity, 3 s (PlayerEntity.m:5966).
+      event: { kind: "cargoRotated", commodity: "food" },
+      lines: ["messages.enqueue Ready to eject Food. for 3"],
+    },
+  ])("posts Oolite's line, if it has one, for $when", ({ event, lines }) => {
+    const { ctx, log, router } = harness();
+    ctx.core.commodities = commoditiesFixture();
+
+    router.dispatch(event);
+
+    expect(log).toEqual(lines);
+  });
+
+  it.each([EVENTS.launched, EVENTS.docked])(
+    "asks for a jettison confirmation again after $kind",
+    (event) => {
+      const { ctx, router } = harness();
+      ctx.core.jettisonGuard = {
+        held: false,
+        armedAt: 10,
+        confirmedAt: 20,
+      };
+
+      router.dispatch(event);
+
+      expect(ctx.core.jettisonGuard).toEqual(createJettisonGuardState());
+    },
+  );
 
   describe("the countdown start and cancel on the real message queue (quick task 261117-u3m)", () => {
     function realQueue() {
@@ -1257,7 +1311,6 @@ describe("an unrouted kind", () => {
         position: { x: 0, y: 0, z: 0 },
         cause: { damage: "laser" },
       },
-      podEjected: { kind: "podEjected", pod: 101, owner: 102 },
       proximityWarning: { kind: "proximityWarning", id: 101, other: 102 },
       energyLow: { kind: "energyLow", id: 101 },
     };

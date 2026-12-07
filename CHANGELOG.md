@@ -24,6 +24,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - F5 shows your status screen in flight too, also over the chart. The world
   keeps running behind it. F5 again turns to the cargo manifest, which lists the
   cargo pods you carry, and Escape closes it.
+- Shift+D jettisons the next cargo pod. Press it twice to confirm; after that it
+  works at once while your jettisons are at most 10 seconds apart. Shift+R
+  chooses which commodity goes next.
 
 ### Changed
 

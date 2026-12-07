@@ -251,6 +251,7 @@ function harness(
         realRouter.dispatch(event);
       },
     },
+    messages: createMessageQueue(),
     equipmentSet: () => new Set<string>(),
     targetSystem: () => undefined,
     autosave: () => {

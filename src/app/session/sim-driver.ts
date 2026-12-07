@@ -35,8 +35,12 @@
  */
 
 import type { Commodity, System } from "../../content/types.js";
+import { DEFAULT_BINDINGS } from "../../input/actions.js";
+import { labelFor } from "../../input/bindings.js";
 import type { KeyboardInputSource } from "../../input/keyboard.js";
+import type { MessageQueue } from "../../render/hud/messages.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
+import { isHoldLocked, isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import type { Command } from "../../sim/commands.js";
 import type {
   PlayerController,
@@ -49,8 +53,14 @@ import type { InputFrame } from "../../sim/state.js";
 import { stepSim } from "../../sim/sim.js";
 import { DT } from "../../sim/time.js";
 import { mapHyperspaceBeginEdges } from "../hyperspace-commands.js";
+import {
+  JETTISON_PROMPT_SECONDS,
+  recordJettison,
+  stepJettisonGuard,
+} from "../jettison-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import type { SessionState } from "./context.js";
+import { commodityName } from "./event-router.js";
 import type { EventRouter } from "./event-router.js";
 import {
   buildStepOptions,
@@ -77,6 +87,8 @@ export interface SimDriverDeps {
   >;
   /** Every event of a step is dispatched here, in emission order. */
   readonly router: EventRouter;
+  /** The HUD queue, for the jettison prompt, which is no sim event (D-04). */
+  readonly messages: Pick<MessageQueue, "enqueue" | "clearPrevious">;
   /** The owned equipment, as a read-only set rebuilt only when it changes. */
   readonly equipmentSet: () => ReadonlySet<string>;
   /** The committed target record, resolved through the validated catalogue. */
@@ -137,6 +149,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     scripted,
     launchSequence,
     router,
+    messages,
     equipmentSet,
     targetSystem,
     autosave,
@@ -255,6 +268,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     if (liveState.mode === "dead") return;
     ctx.core.previousPose = ctx.core.currentPose;
     const modeBefore = liveState.mode;
+    const tickBefore = liveState.tick;
     const controller = liveState.mode === "launching" ? scripted : player;
     const intent = controller.update(flightView(liveState), frameInput);
     // Ownership travels beside the command, never inside it: one read-only
@@ -318,6 +332,12 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       // that has not finished booting, which then steps without combat.
       ctx.core.combat,
     );
+    if (events.some(isPlayerPodEjected)) {
+      ctx.core.jettisonGuard = recordJettison(
+        ctx.core.jettisonGuard,
+        tickBefore,
+      );
+    }
     for (const event of events) router.dispatch(event);
     // The view timeline advances on the same fixed steps as the simulation,
     // and only after the step that entered `launching` (which does not move
@@ -371,6 +391,42 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
   }
 
   /**
+   * The frame with its raw jettison key replaced by the confirmed request
+   * (D-04), and what the guard has to say: the prompt of a press that only armed
+   * it, forced past the queue's repeat rule because every such press must say
+   * so, or the refusal at torus speed.
+   */
+  function guardJettison(
+    currentState: FlightState,
+    frame: InputFrame,
+  ): InputFrame {
+    const held = frame.jettison === true;
+    const next = ctx.core.combat?.hold[0];
+    const { config } = ctx.core;
+    const { state, forward, refused, prompt } = stepJettisonGuard(
+      ctx.core.jettisonGuard,
+      {
+        held: held && currentState.mode === "inFlight",
+        tick: currentState.tick,
+        torus: config !== undefined && isHoldLocked(currentState, config),
+        commodity:
+          next === undefined ? undefined : commodityName(ctx, next.commodity),
+        keyLabel: labelFor(
+          ctx.runtime.bindings ?? DEFAULT_BINDINGS,
+          "jettison",
+        ),
+      },
+    );
+    ctx.core.jettisonGuard = state;
+    if (prompt !== undefined) {
+      messages.clearPrevious();
+      messages.enqueue(prompt, JETTISON_PROMPT_SECONDS);
+    }
+    if (refused) router.dispatch({ kind: "jettisonRefused", reason: "torus" });
+    return forward === held ? frame : { ...frame, jettison: forward };
+  }
+
+  /**
    * The drain both entry points share (Pitfall 3): the keyboard commands plus
    * `pending`, the launch filter, the launch pre-roll start or the pre-launch
    * autosave, the hyperspace edge mapping and one input frame stored in
@@ -419,7 +475,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       currentState.hyperspaceCountdown > 0,
     );
     // One immutable frame per rendered frame, shared by every fixed step.
-    const frameInput = currentInput.frame();
+    const frameInput = guardJettison(currentState, currentInput.frame());
     ctx.core.currentFrame = frameInput;
     return { commands, frameInput };
   }

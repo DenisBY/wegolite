@@ -61,6 +61,8 @@ for that action.
 | Ident                | `R`                      |
 | Untarget             | `U`                      |
 | Eject (double press) | `Esc`                    |
+| Jettison cargo       | `Shift+D`                |
+| Rotate cargo         | `Shift+R`                |
 | Status close         | `Esc`                    |
 
 `F5` (or `5`) opens the status screen in flight too, also over the chart, as in
