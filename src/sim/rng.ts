@@ -76,7 +76,9 @@ export function mix32(a: number, b: number): number {
  * The four purposes of milestone v2.4 (FOUND-20, plan 21-03) are registered
  * now so later phases only add call sites, and are stateless as well (never
  * stored on an entity, never in `ENTITY_RNG_PURPOSES`):
- *  - "pod" (code 6): the contents of a pod at release, drawn once (plan 21-14);
+ *  - "pod" (code 6): the contents of a pod at release (plan 21-14), unused
+ *    since plan 24-06 (a released pod's contents come from "hold"); the code
+ *    stays taken;
  *  - "scoop" (code 7): the spawn-time roll for a scoop fitting (Phase 22);
  *  - "repop" (code 8): the repopulation draws (Phase 26);
  *  - "inj" (code 9): the spawn-time roll for fuel injectors (Phase 22).
@@ -87,14 +89,13 @@ export function mix32(a: number, b: number): number {
  * (`src/sim/world/population/streams.ts`), never stored on an entity and never
  * in `ENTITY_RNG_PURPOSES`.
  *
- * "hold" (code 11, plan 23-14, Phase 23 D-15) is the priority AI's view of a
- * trader's hold, stateless like "pod": `WorldView.holdComposition` forks it
- * per call from the world seed and the ship's id, draws the hold through the
- * one goods sampler (`drawPodContents`) and discards it, so it is never stored
- * on an entity, never in `ENTITY_RNG_PURPOSES`, and takes nothing from the
- * "ai" or "combat" streams. The pods a kill releases are drawn from "pod",
- * independently of it until Phase 24 (FIDELITY "Trader hold for the AI's
- * profit test").
+ * "hold" (code 11, plan 23-14) is the hold a ship spawned with, stateless:
+ * `currentHold` (`src/sim/world/npc-hold.ts`, Phase 24 D-08) forks it per read
+ * from the world seed and the ship's id, draws the hold through the one goods
+ * sampler (`drawPodContents`) and discards it, so it is never stored on an
+ * entity, never in `ENTITY_RNG_PURPOSES`, and takes nothing from the "ai" or
+ * "combat" streams. The priority AI's view and the pods a kill releases read
+ * the same list.
  */
 export type RngPurpose =
   | "world"

@@ -7,10 +7,9 @@
  * `oolite-priorityai.js` (pin 7437f22) ported condition by condition, each
  * under its Oolite name in `ROUTE_CONDITIONS`.
  *
- * The trader's hold is read through `WorldView.holdComposition`, drawn
- * without stored state (D-15): Wegolite keeps only a capsule count, and the
- * view derives the hold from the stateless "hold" fork through the one goods
- * sampler. The AI zone never draws it itself.
+ * The trader's hold is read through `WorldView.holdComposition`, the one list
+ * of held pods a kill releases from too (`currentHold`,
+ * `../../world/npc-hold.ts`, Phase 24 D-08). The AI zone never draws it itself.
  */
 
 import { length, sub } from "../../math.js";

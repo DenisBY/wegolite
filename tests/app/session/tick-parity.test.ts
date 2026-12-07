@@ -1144,7 +1144,15 @@ const ENTITIES_AT_KILL = 33;
 // override becomes `z` (the record's own aft mount, also EQ_WEAPON_NONE); no
 // weapon, position, rng or debris line moves. The browser twin
 // (`TWIN_HASH_60_AFTER_KILL`) follows it.
-const HASH_60_AFTER_KILL = "9f2d8666";
+// Re-pinned in plan 24-06 (D-08, the standing v2.4 approval) from "9f2d8666".
+// Cause, measured by diffing the 60-tick world text against the plan's start
+// commit: three `pod:` segments differ and, with the `pod:` segments removed,
+// the two texts are identical. A released pod now carries the pod the hold held
+// at its index, from the "hold" fork (`e130` "furs" -> "radioactives", `e132`
+// "alloys" -> "liquor_wines"; the other two pods drew the same good), and the
+// plate `e134` gains `;pod:"alloys",1` (`ShipEntity.m:8105`). The browser twin
+// (`TWIN_HASH_60_AFTER_KILL`) follows it.
+const HASH_60_AFTER_KILL = "f91d0c80";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {

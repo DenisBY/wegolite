@@ -3,7 +3,8 @@
 
 /**
  * The trader's hold as the priority AI reads it (Phase 23 D-15, plan 23-14):
- * `WorldView.holdComposition` draws the hold without stored state, through one
+ * `WorldView.holdComposition` reads the one hold list (`currentHold`, Phase 24
+ * D-08), which for a hold as it spawned is one
  * `drawPodContents` call with count = `cargo` on the first-generation market,
  * from the stateless "hold" fork. The tests pin the decision's promises: the
  * draw takes nothing from the "ai" or "combat" streams (T-23-28), the same

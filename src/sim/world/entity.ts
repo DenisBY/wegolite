@@ -179,7 +179,8 @@ export interface Entity {
   weapon: WeaponComponent;
   /**
    * The cargo capsule count (D-06): an integer 0 to `MAX_ENTITY_CARGO`, chosen
-   * at spawn. Hashed as the optional `;cargo:` segment (zero omitted).
+   * at spawn and never changed after it: what the ship holds now is read from
+   * `./npc-hold.ts`. Hashed as the optional `;cargo:` segment (zero omitted).
    */
   cargo: number;
   /**
@@ -205,15 +206,16 @@ export interface Entity {
   groupId: EntityId;
   /**
    * Oolite's `cargo_flag` for a merchantman (FOUND-20): an index into
-   * `CARGO_KINDS`, 0 = unset. Phase 22 sets it, plan 21-14's release reads it.
+   * `CARGO_KINDS`, 0 = unset. Phase 22 sets it, `currentHold` reads it.
    * Hashed as the optional `;ck:` segment (0 omitted).
    */
   cargoKind: number;
   /**
    * A pod's contents (FOUND-20): a commodity key (0 to
    * `MAX_COMMODITY_KEY_LENGTH` characters of `[a-z0-9_]`, "" none) and an
-   * integer amount 0 to `MAX_POD_AMOUNT`. Set only on cargo entities, by plan
-   * 21-14's release. Hashed as one optional `;pod:` segment, printed whenever
+   * integer amount 0 to `MAX_POD_AMOUNT`. Set only on cargo entities, at the
+   * release: a pod carries the pod its hull held, a plate 1 t of Alloys
+   * (`./debris.ts`). Hashed as one optional `;pod:` segment, printed whenever
    * either part is not pristine, so pristine-omit never hides a difference.
    */
   podCommodity: string;
