@@ -1419,6 +1419,9 @@ describe("frame phase order", () => {
       handleFlightStatusActions: (actions) => {
         handled.flightStatus.push(actions);
       },
+      refreshFlightStatus: () => {
+        log.push("refreshFlightStatus");
+      },
       handleSaveScreenActions: (actions) => {
         handled.saveScreen.push(actions);
       },
@@ -1651,6 +1654,54 @@ describe("frame phase order", () => {
     expect(log).not.toContain("advanceBehind");
     expect(log).not.toContain("advanceFrame");
     expect(log).toContain("updateProbe");
+  });
+
+  it("in flight behind the open status overlay: drains, steps behind it, refreshes the panel, never draws (Phase 24, D-07)", () => {
+    const { ctx, frame, log, pending, advanceDeltas } = frameHarness({
+      mode: "inFlight",
+    });
+    ctx.flightStatus.open = true;
+    ctx.core.currentFrame = { pitch: 1, roll: 1, speed: 1, precision: true };
+    pending.push(LAUNCH);
+
+    frame(1000);
+
+    expect(log).toEqual([
+      "consumePauseToggle",
+      "drainChartActions",
+      "drainFlightStatusActions",
+      "drainSaveScreenActions",
+      "drainCommands",
+      "drainStationActions",
+      "advanceBehind",
+      "refreshFlightStatus",
+      "redrawGate.request",
+      "updateProbe",
+    ]);
+    expect(pending).toEqual([]);
+    expect(ctx.core.currentFrame).toEqual({
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      precision: false,
+    });
+    frame(1016);
+    expect(advanceDeltas[1]).toBeCloseTo(0.016, 10);
+  });
+
+  it("behind the open status overlay the world stands still while paused and under the manual clock", () => {
+    const paused = frameHarness({ mode: "inFlight" });
+    paused.ctx.flightStatus.open = true;
+    paused.ctx.runtime.paused = true;
+    paused.frame(1000);
+    expect(paused.log).not.toContain("advanceBehind");
+    expect(paused.log).not.toContain("advanceFrame");
+
+    const manual = frameHarness({ mode: "inFlight", manualClock: true });
+    manual.ctx.flightStatus.open = true;
+    manual.frame(1000);
+    expect(manual.log).not.toContain("advanceBehind");
+    expect(manual.log).toContain("refreshFlightStatus");
   });
 
   it("freezes behind the open save screen: drains, empties pending, never steps or draws", () => {

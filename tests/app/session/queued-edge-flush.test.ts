@@ -27,6 +27,7 @@ import type {
 } from "../../../src/input/keyboard.js";
 import type { ChartOverlay } from "../../../src/ui/chart.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import { installFlightStatus } from "../../helpers/flight-status.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { system, layout } = laveFixture();
@@ -266,7 +267,9 @@ describe("F5 and F6 pressed in one frame in flight (Phase 24, D-07)", () => {
       updateProbe: () => undefined,
       syncStationNav: () => undefined,
     });
+    installFlightStatus(ctx);
     const flightStatus = createFlightStatusController(ctx, {
+      targetSystem: () => undefined,
       updateProbe: () => undefined,
     });
     const handed: (readonly ActionId[])[] = [];

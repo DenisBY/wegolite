@@ -879,7 +879,9 @@ test("real F3/F5/F8 presses never reload the page", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("station F-keys are inert in flight", async ({ page }) => {
+test("F8 opens no station screen in flight; F3 selects a view", async ({
+  page,
+}) => {
   // The old 150 s non-launch budget plus the first-launch wait (quick
   // 261120-ryc).
   test.setTimeout(150_000 + FIRST_LAUNCH_WAIT_MS);
@@ -894,10 +896,13 @@ test("station F-keys are inert in flight", async ({ page }) => {
     { timeout: FIRST_LAUNCH_WAIT_MS },
   );
 
-  for (const key of ["F8", "F3", "F5"]) {
-    await page.keyboard.press(key);
-  }
-  await page.waitForTimeout(300);
+  // The status key is not pressed here: in flight it opens the status overlay,
+  // which flight-status.spec.ts covers (Phase 24, D-07).
+  await page.keyboard.press("F8");
+  // F3 is the port view in flight, so the view's change also proves that the
+  // F8 pressed before it was handled.
+  await page.keyboard.press("F3");
+  await page.waitForFunction(() => window.__wegolite?.combat?.view === "port");
 
   const after = await getProbe(page);
   expect(after.mode).toBe("inFlight");

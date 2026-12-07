@@ -1064,6 +1064,7 @@ describe("the manual clock (tracer)", () => {
       resume: () => undefined,
       handleChartActions: () => undefined,
       handleFlightStatusActions: () => undefined,
+      refreshFlightStatus: () => undefined,
       handleSaveScreenActions: () => undefined,
       applyStationAction: () => undefined,
       updateProbe: () => undefined,
@@ -1113,6 +1114,7 @@ describe("the docked message clock (quick task 261117-u3m)", () => {
       resume: () => undefined,
       handleChartActions: () => undefined,
       handleFlightStatusActions: () => undefined,
+      refreshFlightStatus: () => undefined,
       handleSaveScreenActions: () => undefined,
       applyStationAction: () => undefined,
       updateProbe: () => undefined,
@@ -1221,6 +1223,12 @@ describe("advanceTicks, the refusal table", () => {
   it("refuses while the chart is open and the ship is docked", () => {
     const h = harness({ manual: true });
     h.ctx.chart.chartOpen = true;
+    expectRefused(h, 0, h.driver.advanceTicks(3));
+  });
+
+  it("refuses while the status overlay is open and the ship is not in flight", () => {
+    const h = harness({ manual: true });
+    h.ctx.flightStatus.open = true;
     expectRefused(h, 0, h.driver.advanceTicks(3));
   });
 
@@ -1434,6 +1442,41 @@ describe("advanceTicks, the stepping contract", () => {
     expect(h.driver.advanceTicks(5)).toBe(start + 2);
     expect(calls).toBe(2);
   });
+
+  it("steps behind the open status overlay in flight: no drain, no commands, the zero frame (Phase 24, D-07)", () => {
+    const h = harness({ manual: true, mode: "inFlight" });
+    h.ctx.flightStatus.open = true;
+    h.queue.push(launch);
+    h.pending.push(launch);
+    const start = h.ctx.core.state?.tick ?? -1;
+
+    expect(h.driver.advanceTicks(3)).toBe(start + 3);
+
+    expect(h.stepCommands).toEqual([[], [], []]);
+    expect(h.counts.drains).toBe(0);
+    expect(h.queue).toEqual([launch]);
+    expect(h.pending).toEqual([launch]);
+    for (const seen of h.seenFrames) {
+      expect(seen).toEqual({ pitch: 0, roll: 0, speed: 0, precision: false });
+    }
+  });
+
+  it.each([true, false])(
+    "stops after the step that flips the status overlay (open at the start: %s)",
+    (openAtStart) => {
+      const h = harness({ manual: true, mode: "inFlight" });
+      h.ctx.flightStatus.open = openAtStart;
+      const start = h.ctx.core.state?.tick ?? -1;
+      let calls = 0;
+      hooks.onStep = () => {
+        calls += 1;
+        if (calls === 2) h.ctx.flightStatus.open = !openAtStart;
+      };
+
+      expect(h.driver.advanceTicks(5)).toBe(start + 2);
+      expect(calls).toBe(2);
+    },
+  );
 
   it("stops after the step that opens the chart in flight", () => {
     const h = harness({ manual: true, mode: "inFlight" });
@@ -2012,6 +2055,7 @@ describe("a dead session (plan 20-06, DEATH-01, D-01, D-06)", () => {
       handleChartActions: () => {
         calls.handleChart += 1;
       },
+      refreshFlightStatus: () => undefined,
       handleFlightStatusActions: () => {
         calls.handleFlightStatus += 1;
       },
