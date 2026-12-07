@@ -22,8 +22,9 @@
  * stepped on with the same inputs, still hash the same after ten seconds.
  *
  * The populated fight (Phase 23.1, CBT-19, plan 23.1-20, R1-M2): the Lave
- * world of lifecycle epoch 25, where a pirate pack attacks a python trader
- * within the first minute, flies with NPC fire on as ordinary play does
+ * world of lifecycle epoch 19, where a pirate pack attacks a python trader
+ * within the first minute and the trader pays it off under fire, flies with
+ * NPC fire on as ordinary play does
  * (every priority ship carries the priority `fire` param from its creation,
  * `createPriorityAi`, the A3 rule) and no attacker is added. The player is the
  * undying listener of plan 23.1-18: it parks, and before every step its
@@ -93,16 +94,18 @@ const AFTER_SNAPSHOT_STEPS = 10 * TICKS_PER_SECOND;
 const TIMEOUT_MS = 120_000;
 
 /**
- * The Lave world of lifecycle epoch 25: a pirate pack of five (ids 118 to
- * 122) closes on python trader 102 at the world's start.
+ * The Lave world of lifecycle epoch 19: a pirate pack of five (ids 123 to
+ * 127) closes on python trader 103 at the world's start. Epoch 25 served until
+ * plan 24-13: its trader now drops the demanded pods at tick 192 and its pack
+ * breaks off before the first shot.
  */
-const FIGHT_EPOCH = 25;
+const FIGHT_EPOCH = 19;
 
 /**
  * Steps of the populated fight: the parking manoeuvre, then idle. Measured
- * once (scratch run, plan 23.1-20): the first pirate shot came at tick 1930
- * and the first pirate hit on the python at tick 2291; 3000 steps hold both
- * with margin.
+ * once (scratch run, plan 24-13): the first pirate shot came at tick 697, the
+ * trader's first pod at tick 808 and the first pirate hit on the python at tick
+ * 997; 3000 steps hold all three with margin.
  */
 const FIGHT_STEPS = 3_000;
 
