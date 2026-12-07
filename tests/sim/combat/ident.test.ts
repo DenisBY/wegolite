@@ -28,6 +28,7 @@ import {
 import {
   identTargetSnapshot,
   stepIdent,
+  updateIdentTarget,
 } from "../../../src/sim/combat/ident.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -432,6 +433,7 @@ describe("losing the lock", () => {
     expect(combat.identTarget).toBe(second);
   });
 
+  // Oolite prints nothing here: .planning/todos/pending/2026-12-07-target-lost-on-destroyed-or-vanished-lock.md
   it("drops a ship that is gone from the world", () => {
     const player = flyingPlayer();
     const combat = createPlayerCombatState();
@@ -464,6 +466,68 @@ describe("losing the lock", () => {
     combat.identTarget = Number.NaN;
     step(player, world, combat);
     expect(combat.identTarget).toBe(NO_ENTITY);
+  });
+});
+
+describe("a lock on a pod that another ship took this tick", () => {
+  function queued(): {
+    readonly player: FlightState;
+    readonly world: World;
+    readonly combat: PlayerCombatState;
+    readonly update: () => SimEvent[];
+  } {
+    const player = flyingPlayer();
+    const world = createWorld(7);
+    const combat = createPlayerCombatState();
+    const pod = spawnShip(world, "barrel", ahead(5000, 500), {
+      kind: "cargo",
+      scanClass: "CLASS_CARGO",
+    });
+    combat.identEngaged = true;
+    combat.identTarget = pod;
+    world.playerDibs.push(pod);
+    return {
+      player,
+      world,
+      combat,
+      update: () => {
+        const events: SimEvent[] = [];
+        updateIdentTarget(combat, player, world, events, layout);
+        return events;
+      },
+    };
+  }
+
+  it.each([true, false])(
+    "goes without a report, the ident engaged: %s",
+    (engaged) => {
+      const { combat, update } = queued();
+      combat.identEngaged = engaged;
+
+      expect(update()).toEqual([]);
+      expect(combat.identTarget).toBe(NO_ENTITY);
+      expect(combat.identEngaged).toBe(engaged);
+    },
+  );
+
+  it("gives way to the next target in the sights at once", () => {
+    const { world, combat, update } = queued();
+    const next = spawnShip(world, "adder", ahead(3000));
+
+    expect(update()).toEqual([{ kind: "identLocked", specKey: "adder" }]);
+    expect(combat.identTarget).toBe(next);
+  });
+
+  it("is forgotten by the end of the step, with or without a combat state", () => {
+    const { player, world, combat } = queued();
+
+    step(player, world, combat);
+    const withCombat = [...world.playerDibs];
+    world.playerDibs.push(101);
+    stepSim(player, world, layout, config, ZERO_INTENT, [], DT, OPTIONS);
+
+    expect(withCombat).toEqual([]);
+    expect(world.playerDibs).toEqual([]);
   });
 });
 
@@ -720,6 +784,7 @@ describe("a static lock is lost as a ship's is (D-05)", () => {
     return state;
   }
 
+  // Oolite prints nothing here: .planning/todos/pending/2026-12-07-target-lost-on-destroyed-or-vanished-lock.md
   it("a locked nav buoy destroyed by a real shot emits identLost after shipDestroyed on that tick", () => {
     const world = createWorld(7);
     const player = playerAt(add(layout.navBuoy.position, HULL_LINE), PLUS_X);

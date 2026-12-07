@@ -19,7 +19,9 @@
  * "Dibs!" (AI-12, plan 24-15): both the start of the tow and the capture take
  * the pod from every other ship that has it as its target, "to stop other ships
  * from trying to scoop/shoot this cargo". The first reads the pod's scan
- * (`11223-11231`), the second the scooper's (`11366-11374`).
+ * (`11223-11231`), the second the scooper's (`11366-11374`). The player's target
+ * is its ident lock, which is combat state, so its loss travels on
+ * `World.playerDibs` to `updateIdentTarget` (`./ident.ts`).
  *
  * State. Oolite's `STATUS_BEING_SCOOPED` is `nav.behaviour === "TRACTORED"`
  * with `nav.targetId` the hauler (A-07); both are hashed and in the world
@@ -158,7 +160,8 @@ export type GetScoopView = () => WorldView | undefined;
  * `scoopIn:` into `getTractoredBy:` (`ShipEntity.m:11211-11238`): the pod is
  * taken in tow by `haulerId`, and the other ships in the pod's scan lose it. A
  * pod already in tow keeps its hauler ("Act only once"). Without a view nobody
- * loses it.
+ * loses it. The player loses its lock without a report: `noteLostTarget` prints
+ * nothing (`8774-8797`).
  */
 export function scoopIn(
   world: World,
@@ -169,11 +172,15 @@ export function scoopIn(
   if (pod.nav.behaviour === "TRACTORED") return;
   pod.nav.behaviour = "TRACTORED";
   pod.nav.targetId = haulerId;
-  for (const id of getView()?.scanner(pod.id, true) ?? []) {
-    const ship = world.store.get(id);
-    if (id !== haulerId && ship?.nav.targetId === pod.id) {
-      noteLostTarget(world, ship);
+  const view = getView();
+  for (const id of view?.scanner(pod.id, true) ?? []) {
+    if (id === haulerId) continue;
+    if (id === PLAYER_ID) {
+      if (view?.playerIdentTarget() === pod.id) world.playerDibs.push(pod.id);
+      continue;
     }
+    const ship = world.store.get(id);
+    if (ship?.nav.targetId === pod.id) noteLostTarget(world, ship);
   }
 }
 
@@ -181,6 +188,11 @@ export function scoopIn(
  * The end of `scoopUp:` (`ShipEntity.m:11360-11375`): the ships in the scan of
  * `scooperId` that went for the pod after its tow began lose it. Runs once the
  * pod has left the world, so their event names no valid target.
+ *
+ * The player loses its lock on a pod another ship scooped wherever it is: a pod
+ * in a hold is no valid target (`PlayerEntity.m:3614`), and `primaryTarget`
+ * drops an invalid one without a message (`ShipEntity.m:8718-8733`). `stepSim`
+ * clears the lock on a pod the player scooped itself.
  */
 export function loseCapturedPod(
   world: World,
@@ -188,11 +200,15 @@ export function loseCapturedPod(
   scooperId: EntityId,
   getView: GetScoopView,
 ): void {
-  for (const id of getView()?.scanner(scooperId, true) ?? []) {
+  const view = getView();
+  for (const id of view?.scanner(scooperId, true) ?? []) {
     const ship = world.store.get(id);
     if (id !== scooperId && ship?.nav.targetId === podId) {
       noteLostTarget(world, ship);
     }
+  }
+  if (scooperId !== PLAYER_ID && view?.playerIdentTarget() === podId) {
+    world.playerDibs.push(podId);
   }
 }
 

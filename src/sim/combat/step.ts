@@ -1214,6 +1214,7 @@ export function resolveShots(
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)
       updateIdentTarget(combat, player, world, events, layout);
+    world.playerDibs.length = 0;
   }
   return events;
 }

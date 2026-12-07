@@ -2165,6 +2165,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     playerComms: [],
     jumpOuts: [],
     podEjections: [],
+    playerDibs: [],
     aiDropped: parsed.aiDropped,
     staticHealth: parsed.staticHealth,
     buoys:
