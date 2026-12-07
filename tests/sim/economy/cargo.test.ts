@@ -13,7 +13,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { Commodity } from "../../../src/content/types.js";
-import type { InternalDamageFacts } from "../../../src/sim/combat/internal-damage.js";
+import type { InternalDamagePod } from "../../../src/sim/combat/internal-damage.js";
 import {
   BASE_CAPACITY_PODS,
   CARGO_BAY_PODS,
@@ -236,7 +236,7 @@ describe("holdPods", () => {
   it("does not mutate its inputs and is assignable to the roll's pods", () => {
     const hold = Object.freeze({ food: 3, gold: 2000 });
     const list = Object.freeze([...commodities]);
-    const pods: InternalDamageFacts["pods"] = holdPods(hold, list);
+    const pods: readonly InternalDamagePod[] = holdPods(hold, list);
     expect(pods).toHaveLength(holdPodsUsed(hold, units));
     expect(hold).toEqual({ food: 3, gold: 2000 });
   });

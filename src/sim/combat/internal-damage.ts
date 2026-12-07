@@ -10,7 +10,8 @@
  * `:6097-6185`, with `PLAYER_INTERNAL_DAMAGE_FACTOR 31` (`PlayerEntity.h:331`).
  *
  * The module only reports: it pushes `equipmentDamaged` and `cargoDestroyed`
- * events and edits the caller's work copy. The profile update, the wording and
+ * events and edits the caller's work (a destroyed pod leaves the stored hold
+ * the work holds, Phase 24 D-01). The profile update, the wording and
  * the draw source belong to the callers (`./ledger.ts` in plan 19-04, the app
  * in plan 19-10).
  *
@@ -91,32 +92,40 @@ export interface InternalDamagePod {
   readonly amount: number;
 }
 
-/** What the roll reads about the player's ship (never mutated). */
+/**
+ * What the roll reads about the player's ship (never mutated). The pods are
+ * not here: they are the combat state's stored hold (Phase 24, D-01), which
+ * the roll edits in place.
+ */
 export interface InternalDamageFacts {
   readonly items: readonly InternalDamageItem[];
-  /** `maxAvailableCargoSpace`: the hold capacity in pods, 20 for a new Cobra. */
-  readonly capacityPods: number;
   /**
-   * Unread since Phase 24 (D-01): the ledger takes the candidate pods from the
-   * combat state's stored hold. Removed with every builder in plan 24-04 Task 2.
+   * `maxAvailableCargoSpace`: the hold capacity in pods, 20 for a new Cobra.
+   * The n_considered term (`PlayerEntity.m:6099-6101`), never the number of
+   * pods held (review round 1 finding 21).
    */
-  readonly pods: readonly InternalDamagePod[];
+  readonly capacityPods: number;
 }
 
-/** The mutable copy a roll edits: a damaged item or a lost pod leaves it. */
+/** What a roll edits: a damaged item or a lost pod leaves it. */
 export interface InternalDamageWork {
   items: InternalDamageItem[];
   capacityPods: number;
+  /** The stored hold itself, not a copy: a destroyed pod leaves it. */
   pods: InternalDamagePod[];
 }
 
 /**
- * A work copy of `facts`: arrays and records are copied (the facts are never
- * mutated), only the first occurrence of a key is kept, and a non-finite or
- * negative probability counts as 0.
+ * The work a roll edits: a copy of the facts' items (the facts are never
+ * mutated; only the first occurrence of a key is kept, and a non-finite or
+ * negative probability counts as 0), the capacity, and `pods`, the player's
+ * stored hold itself (D-01), so a pod the roll destroys leaves it as Oolite
+ * removes it from `cargo` (`PlayerEntity.m:6112`). The die picks a pod when it
+ * lands below the hold's length (`:6105`).
  */
 export function internalDamageWork(
   facts: InternalDamageFacts,
+  pods: InternalDamagePod[],
 ): InternalDamageWork {
   const seen = new Set<string>();
   const items: InternalDamageItem[] = [];
@@ -129,14 +138,7 @@ export function internalDamageWork(
       damageProbability: Number.isFinite(p) && p > 0 ? p : 0,
     });
   }
-  return {
-    items,
-    capacityPods: facts.capacityPods,
-    pods: facts.pods.map((pod) => ({
-      commodity: pod.commodity,
-      amount: pod.amount,
-    })),
-  };
+  return { items, capacityPods: facts.capacityPods, pods };
 }
 
 /**

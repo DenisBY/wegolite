@@ -166,8 +166,9 @@ export interface CombatOptions {
   readonly collisions?: boolean;
   /**
    * What the player's internal-damage roll reads (CBT-08, Phase 19,
-   * `./internal-damage.ts`): the installed items with their damage odds, the
-   * hold capacity and the cargo pods. Derived by the app from the validated
+   * `./internal-damage.ts`): the installed items with their damage odds and
+   * the hold capacity; the cargo pods are the combat state's stored hold
+   * (Phase 24, D-01). Derived by the app from the validated
    * profile and the loaded content each step, never carried in a command.
    * Absent means no roll, which keeps the frozen acceptance harness and every
    * existing test byte-identical.

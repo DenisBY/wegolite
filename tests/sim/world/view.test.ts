@@ -1198,7 +1198,7 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
         {
           combat: {
             mounts: DEFAULT_LASER_MOUNTS,
-            internalDamage: { items: [], capacityPods, pods: [] },
+            internalDamage: { items: [], capacityPods },
           },
         },
         combat,

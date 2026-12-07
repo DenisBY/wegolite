@@ -124,7 +124,10 @@ describe("the stored hold after a launch (D-01)", () => {
     expect(combat.hold).toEqual([]);
     const facts = internalDamageFactsFor(profile, catalogue);
     /** One 64-point hit on `tick`; the number of pods it destroyed. */
-    const lost = (tick: number, hold: { commodity: string; amount: number }[]) => {
+    const lost = (
+      tick: number,
+      hold: { commodity: string; amount: number }[],
+    ) => {
       const state = initFlightState(lave.layout);
       state.mode = "inFlight";
       state.position = vec(1e7, 0, 0);
@@ -173,7 +176,6 @@ describe("internalDamageFactsFor", () => {
     const facts = internalDamageFactsFor(
       holding(["EQ_DOCK_COMP", "EQ_CARGO_BAY", "EQ_GAL_DRIVE"]),
       catalogue,
-      commodities,
     );
     expect(facts.items).toEqual([
       { key: "EQ_DOCK_COMP", damageProbability: 1 },
@@ -186,7 +188,6 @@ describe("internalDamageFactsFor", () => {
     const facts = internalDamageFactsFor(
       holding(["EQ_NOT_IN_THE_CATALOGUE", "EQ_CARGO_BAY"]),
       catalogue,
-      commodities,
     );
     expect(facts.items).toEqual([
       { key: "EQ_NOT_IN_THE_CATALOGUE", damageProbability: 0 },
@@ -203,7 +204,6 @@ describe("internalDamageFactsFor", () => {
       internalDamageFactsFor(
         holding(equipment, { passengerBerths, cargo }),
         catalogue,
-        commodities,
       ).capacityPods;
     expect(capacity([], 0)).toBe(20);
     expect(capacity(["EQ_CARGO_BAY"], 0)).toBe(35);
@@ -220,23 +220,17 @@ describe("internalDamageFactsFor", () => {
     expect(Object.keys(facts).sort()).toEqual(["capacityPods", "items"]);
   });
 
-  it("never mutates the profile or the catalogues", () => {
+  it("never mutates the profile or the catalogue", () => {
     const profile = holding(["EQ_DOCK_COMP"], { cargo: { gold: 2700 } });
     const profileBefore = JSON.stringify(profile);
     const catalogueBefore = JSON.stringify(catalogue);
-    const commoditiesBefore = JSON.stringify(commodities);
-    internalDamageFactsFor(profile, catalogue, commodities);
+    internalDamageFactsFor(profile, catalogue);
     expect(JSON.stringify(profile)).toBe(profileBefore);
     expect(JSON.stringify(catalogue)).toBe(catalogueBefore);
-    expect(JSON.stringify(commodities)).toBe(commoditiesBefore);
   });
 
   it("D-03: the items above probability 0 are exactly the keys the repair door repairs", () => {
-    const facts = internalDamageFactsFor(
-      holding(F3_KEYS),
-      catalogue,
-      commodities,
-    );
+    const facts = internalDamageFactsFor(holding(F3_KEYS), catalogue);
     const damageable = facts.items
       .filter((item) => item.damageProbability > 0)
       .map((item) => item.key);
@@ -256,11 +250,7 @@ describe("internalDamageFactsFor", () => {
     // reverses to 53 - 52 = 1, and Oolite's damageableCounter is 1 (the bay's
     // canBeDamaged is NO), so 1 < 1 fails: no pick draw, nothing damaged.
     const roll = (equipment: readonly string[], die: number) => {
-      const facts = internalDamageFactsFor(
-        holding(equipment),
-        catalogue,
-        commodities,
-      );
+      const facts = internalDamageFactsFor(holding(equipment), catalogue);
       expect(facts.capacityPods).toBe(35);
       expect(consideredCount(facts.capacityPods)).toBe(53);
       const queue = [0, (die + 0.5) / 53, 0.5];
@@ -268,7 +258,7 @@ describe("internalDamageFactsFor", () => {
       const events: SimEvent[] = [];
       rollInternalDamage(
         32,
-        internalDamageWork(facts),
+        internalDamageWork(facts, []),
         () => {
           const value = queue[draws];
           if (value === undefined) throw new Error("draw queue exhausted");
@@ -312,7 +302,6 @@ describe("buildStepOptions and the internal-damage facts", () => {
     const facts: InternalDamageFacts = {
       items: [{ key: "EQ_DOCK_COMP", damageProbability: 1 }],
       capacityPods: 20,
-      pods: [],
     };
     const options = buildStepOptions({ ...input, internalDamage: facts });
     expect(options.combat?.internalDamage).toBe(facts);

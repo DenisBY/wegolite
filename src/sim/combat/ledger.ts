@@ -317,15 +317,12 @@ export function applyLedger(
         world !== undefined &&
         (record.kind === "scrape" || combat.energy > 0)
       ) {
-        if (damageWork === undefined) {
-          damageWork = internalDamageWork(internalDamage);
-          // D-01 (review round 3 R3-3): the candidate pods are the stored hold
-          // itself (`PlayerEntity.m:6105-6113` removes the pod from `cargo`),
-          // so a destroyed pod leaves `combat.hold` at its index, the others
-          // keep their order, and a later hit of this call sees the hold after
-          // the earlier removal. `capacityPods` stays the n_considered term.
-          damageWork.pods = combat.hold;
-        }
+        // D-01 (review round 3 R3-3): the candidate pods are the stored hold
+        // itself (`PlayerEntity.m:6105-6113` removes the pod from `cargo`), so
+        // a destroyed pod leaves `combat.hold` at its index, the others keep
+        // their order, and a later hit of this call sees the hold after the
+        // earlier removal. `capacityPods` stays the n_considered term.
+        damageWork ??= internalDamageWork(internalDamage, combat.hold);
         damageRng ??= createRngState(
           internalDamageSeed(world.worldSeed, player.tick),
         );

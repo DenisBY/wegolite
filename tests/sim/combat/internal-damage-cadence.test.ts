@@ -144,7 +144,6 @@ function runAtCadence(frameDt: number): {
     const facts: InternalDamageFacts = {
       items,
       capacityPods: 20,
-      pods: [],
     };
     const options: StepOptions = {
       combat: {

@@ -280,11 +280,7 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
     ...(cargo === undefined
       ? {}
       : {
-          internalDamage: internalDamageFactsFor(
-            { ...profile, cargo },
-            equipmentCatalogue(),
-            commodities(),
-          ),
+          internalDamage: internalDamageFactsFor(profile, equipmentCatalogue()),
         }),
     ai: aiStepContent(content),
   });
