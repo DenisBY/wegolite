@@ -516,6 +516,8 @@ function gatherColliders(
     // `ShipEntity.m:1858-1868`).
     if (entity.dead) continue;
     if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
+    // Nor a pod in tow (`STATUS_BEING_SCOOPED`, the same lines).
+    if (entity.nav.behaviour === "TRACTORED") continue;
     const hull = hulls.get(entity.specKey);
     if (hull === undefined) continue;
     const mass =
@@ -933,7 +935,8 @@ export function resolveCollisions(
     if (hauler.id !== PLAYER_ID || pod.entity?.kind !== "cargo") return false;
     if (scoop === undefined || combat === undefined) return false;
     const facts = { ...scoop, held: combat.hold.length };
-    if (!canScoop(poseOf(hauler), pod.entity, facts)) return false;
+    const ship = { ...poseOf(hauler), scanClass: "CLASS_PLAYER" } as const;
+    if (!canScoop(ship, pod.entity, facts)) return false;
     scoopIn(pod.entity, PLAYER_ID);
     return true;
   };

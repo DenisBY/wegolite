@@ -28,7 +28,13 @@
 
 import { AI_REGISTRY } from "../ai/registry.js";
 import { PLAYER_MASS_KG } from "../combat/constants.js";
-import { playerTractorHauler, scoopUp, tractorStep } from "../combat/scoop.js";
+import {
+  outOfTractorRange,
+  playerTractorHauler,
+  releaseTow,
+  scoopUp,
+  tractorStep,
+} from "../combat/scoop.js";
 import type { PlayerCapture, ScoopFacts } from "../combat/scoop.js";
 import type { AiContext, AiEvent, AiModule } from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
@@ -389,8 +395,16 @@ interface TowContext {
 }
 
 /**
- * One tick of a pod in tow by the player: the pull (`tractorStep`), or the
- * capture once it is in reach. Any other pod is left alone.
+ * One tick of a pod in tow by the player (`ShipEntity.m:3729-3803`): the
+ * capture once it is in reach, otherwise the pull (`tractorStep`). Any other pod
+ * is left alone.
+ *
+ * Oolite puts a captured pod into the hold at once, so "full" counts this
+ * tick's earlier captures. A pod in reach of a full hold is let go and flies
+ * free; Oolite leaves it in tow until room frees (FIDELITY.md PD-05). A pod out
+ * of reach is let go when the scoop stops working, the hold fills or the pod is
+ * out of the tractor's range (`3767-3794`). A pod in reach is captured even
+ * when the scoop was damaged meanwhile, as in Oolite (`3736-3741`).
  */
 function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
   if (pod.nav.behaviour !== "TRACTORED" || pod.nav.targetId !== PLAYER_ID) {
@@ -399,8 +413,19 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
   const mass = debrisMassOf(pod, tow.content);
   if (mass === undefined) return;
   const hauler = playerTractorHauler(tow.player);
+  const { facts, captures } = tow;
+  const full = facts.held + captures.length >= facts.capacityPods;
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    scoopUp(world, pod, tow.captures);
+    if (full) releaseTow(pod);
+    else scoopUp(world, pod, captures);
+    return;
+  }
+  if (
+    full ||
+    !facts.working ||
+    outOfTractorRange(pod, hauler.point, PLAYER_COLLISION_RADIUS_M)
+  ) {
+    releaseTow(pod);
   }
 }
 

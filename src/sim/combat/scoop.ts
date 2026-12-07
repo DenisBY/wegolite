@@ -38,12 +38,12 @@
 
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
-import { add, dot, rotate, sub, vec } from "../math.js";
+import { add, dot, length, rotate, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { playerVelocity } from "../world/drift.js";
 import type { Entity } from "../world/entity.js";
-import { PLAYER_ID } from "../world/ids.js";
-import type { EntityId } from "../world/ids.js";
+import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
+import type { EntityId, ScanClass } from "../world/ids.js";
 import { MAX_ENTITY_VELOCITY } from "../world/limits.js";
 import type { World } from "../world/world.js";
 import type { PlayerCombatState } from "./state.js";
@@ -52,6 +52,9 @@ const f = Math.fround;
 
 /** Oolite's `TRACTOR_FORCE` (`ShipEntity.h:94`). */
 export const TRACTOR_FORCE = 2500;
+
+/** "250m range for tractor beam" (`ShipEntity.m:3767`). */
+export const TRACTOR_RANGE_M = 250;
 
 /**
  * The player's tractor point in ship axes: the `scoop_position`
@@ -86,13 +89,18 @@ export interface ScoopFacts extends ScoopFitting {
 export interface ScoopHauler {
   readonly position: Vec3;
   readonly orientation: Quat;
+  readonly scanClass: ScanClass;
 }
 
 /**
- * `canScoop:` (`ShipEntity.m:11183-11209`) for the player's ship: the scoop
- * works, the hold has room, the pod is not behind the ship and, because the
- * player scoops on the underside, not above it. A pod exactly abeam or level
- * passes.
+ * `canScoop:` (`ShipEntity.m:11183-11209`), its tests in order: the scoop
+ * works, the hold has room, the hauler is not itself cargo (no power), the
+ * other body is cargo and holds something, and it is not behind the hauler. The
+ * player scoops on the underside, so for it the pod is not above the ship
+ * either. A pod exactly abeam or level passes.
+ *
+ * Oolite's `CARGO_NOT_CARGO` is a pod with no contents here. Its `isStation`
+ * test has no counterpart: a station is a static body, never an `Entity`.
  */
 export function canScoop(
   hauler: ScoopHauler,
@@ -101,10 +109,15 @@ export function canScoop(
 ): boolean {
   if (!facts.working) return false;
   if (facts.held >= facts.capacityPods) return false;
+  if (hauler.scanClass === "CLASS_CARGO") return false;
+  if (pod.kind !== "cargo" || pod.scanClass !== "CLASS_CARGO") return false;
+  if (pod.podCommodity === "" || pod.podAmount <= 0) return false;
   const loc = sub(pod.position, hauler.position);
   if (dot(rotate(hauler.orientation, LOCAL_FORWARD), loc) < 0) return false;
-  if (dot(rotate(hauler.orientation, LOCAL_UP), loc) > 0) return false;
-  return true;
+  return !(
+    hauler.scanClass === "CLASS_PLAYER" &&
+    dot(rotate(hauler.orientation, LOCAL_UP), loc) > 0
+  );
 }
 
 /**
@@ -116,6 +129,15 @@ export function scoopIn(pod: Entity, haulerId: EntityId): void {
   if (pod.nav.behaviour === "TRACTORED") return;
   pod.nav.behaviour = "TRACTORED";
   pod.nav.targetId = haulerId;
+}
+
+/**
+ * The pod is let go: it drifts again and is a collider again
+ * (`ShipEntity.m:3783-3793`, and `11260` for a full hold at the capture).
+ */
+export function releaseTow(pod: Entity): void {
+  pod.nav.behaviour = "IDLE";
+  pod.nav.targetId = NO_ENTITY;
 }
 
 /** The ship that tows, as `tractorStep` sees it. */
@@ -178,6 +200,20 @@ export function tractorStep(
     pull(velocity.z, hauler.velocity.z, dp.z),
   );
   return "pulled";
+}
+
+/**
+ * True when `pod` is out of the reach of a tractor at `point`, strictly more
+ * than the two collision radii and `TRACTOR_RANGE_M` away (`ShipEntity.m:3767`).
+ * Oolite measures it before the pod moves, after the pull of the same tick.
+ */
+export function outOfTractorRange(
+  pod: Entity,
+  point: Vec3,
+  haulerRadius: number,
+): boolean {
+  const reach = f(f(haulerRadius) + f(pod.radius) + TRACTOR_RANGE_M);
+  return length(sub(point, pod.position)) > reach;
 }
 
 /**
