@@ -1039,9 +1039,9 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
 
 /**
  * Plan 23-10's pirate scenarios, recorded for Phase 23.1's port (D-19). No
- * cargo pod is ever present: salvage collection is Phase 24's, and hiding
- * pods from the salvage predicate is the pirate port's (23-RESEARCH Pitfall
- * 6), so every scenario's description says so.
+ * cargo pod is ever present, and every scenario's description says so. Salvage
+ * collection, which those recorded texts still call Phase 24's, is ported
+ * (plan 24-15) and tested in `tests/sim/npc/salvage.test.ts`.
  */
 function pirateScenarios(): AiScenario[] {
   const NO_PODS =
@@ -2043,6 +2043,7 @@ function helpScenarios(): AiScenario[] {
       draws: [{ ship: 1, values: [0.25, 0.5, 0.375] }],
       engineDraws: [{ ship: 1, values: [0.5] }],
     }),
+    // The recorded description predates plan 24-13, which ported the release.
     scenario({
       id: "trader/pays-off-pirates",
       role: "trader",

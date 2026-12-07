@@ -597,19 +597,16 @@
     },
     "performCollect": {
       "count": 1,
-      "fidelity": "E-342",
       "functions": [
         "behaviourCollectSalvage"
       ],
-      "owner": "Phase 24 (salvage and scooping)",
-      "reason": "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
       "resultUsed": false,
       "roles": [
         "pirate",
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "performEscort": {
       "count": 2,
@@ -1394,21 +1391,18 @@
       "engineCalls": [
         "performCollect"
       ],
-      "fidelity": "E-342",
       "kind": "behaviour",
       "lines": [
         2882,
         2889
       ],
-      "owner": "Phase 24 (salvage and scooping)",
       "place": "prototype",
-      "reason": "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
       "roles": [
         "pirate",
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "behaviourDestroyCurrentTarget": {
       "engineCalls": [
@@ -4029,21 +4023,18 @@
     },
     "responseComponent_standard_shipScoopedOther": {
       "engineCalls": [],
-      "fidelity": "E-342",
       "kind": "response",
       "lines": [
         5602,
         5610
       ],
-      "owner": "Phase 24 (salvage and scooping)",
       "place": "prototype",
-      "reason": "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
       "roles": [
         "pirate",
         "pirateFighter",
         "pirateFreighter"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_standard_shipTargetLost": {
       "engineCalls": [],

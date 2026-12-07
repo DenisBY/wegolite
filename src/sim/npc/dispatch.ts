@@ -69,6 +69,7 @@ import {
 } from "./behaviours/attack-evade.js";
 import { behaviourAvoidCollision } from "./behaviours/avoid-collision.js";
 import { behaviourCloseWithTarget } from "./behaviours/close-with-target.js";
+import { behaviourCollectTarget } from "./behaviours/collect.js";
 import { behaviourEvasiveAction } from "./behaviours/evasive.js";
 import { behaviourFaceDestination } from "./behaviours/face-destination.js";
 import { behaviourFleeTarget } from "./behaviours/flee.js";
@@ -179,6 +180,7 @@ export const BEHAVIOUR_ROUTES: ReadonlyMap<BehaviourId, BehaviourStep> =
     ["FORMATION_BREAK", behaviourFlyFromDestination],
     ["FACE_DESTINATION", behaviourFaceDestination],
     ["INTERCEPT_TARGET", behaviourInterceptTarget],
+    ["COLLECT_TARGET", behaviourCollectTarget],
     ["FLEE_TARGET", behaviourFleeTarget],
     ["EVASIVE_ACTION", behaviourEvasiveAction],
     ["FLEE_EVASIVE_ACTION", behaviourEvasiveAction],

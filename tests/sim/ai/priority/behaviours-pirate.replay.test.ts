@@ -90,7 +90,7 @@ const ROWS: readonly Row[] = [
 ];
 
 describe("every pirate behaviour over the pirate fixtures", () => {
-  it("should register the four ports and the CollectSalvage cut stub under their Oolite names", () => {
+  it("should register the four recorded behaviours and behaviourCollectSalvage under their Oolite names", () => {
     // Act / Assert
     expect(Object.keys(pirate.PIRATE_BEHAVIOURS).sort()).toEqual(
       [...ROWS.map((r) => r.name), "behaviourCollectSalvage"].sort(),
@@ -327,9 +327,9 @@ describe("behaviourLandOnPlanet (:3388-3395)", () => {
   });
 });
 
-describe("behaviourCollectSalvage (:2882-2889), a recorded cut (E-342)", () => {
-  it("should apply the standard set and collect nothing", () => {
-    // Arrange: any pirate's think will do; the stub reads nothing.
+describe("behaviourCollectSalvage (:2882-2889)", () => {
+  it("should add the scooped-other handler to the standard set and perform the collect", () => {
+    // Arrange: any pirate's think will do; no recorded scenario has a pod.
     const fixture = fixtureNamed("pirate/fighter-join-target-group");
     const at = evalAt(fixture, "behaviourJoinTargetGroup", 1, 61);
 
@@ -339,8 +339,12 @@ describe("behaviourCollectSalvage (:2882-2889), a recorded cut (E-342)", () => {
     });
 
     // Assert
-    expect(readSlot(run.ai.params, "hs")).toBe("standard");
-    expect(run.entered).toEqual([]);
+    expect(readSlot(run.ai.params, "hs")).toBe("collectSalvage");
+    expect(HANDLER_SETS.collectSalvage).toEqual({
+      ...HANDLER_SETS.standard,
+      shipScoopedOther: "standard_shipScoopedOther",
+    });
+    expect(controlLog(run.entered, 1)).toEqual(["perform COLLECT_TARGET"]);
   });
 });
 

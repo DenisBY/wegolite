@@ -475,11 +475,10 @@ const ESCORT_LIST: PriorityList = Object.freeze([
 
 /**
  * The pirate's priority list (`oolite-pirateAI.js:42-140`): the losing and
- * cargo-demand combat entries, the salvage node (`:70-89`; its behaviour is
- * plan 23.1-14's cut stub, FIDELITY E-342), hostile stations and hunters,
- * regrouping, then going home with enough loot or leading the hunt for
- * more, the group leader through the templates and the others following it,
- * then `templateWitchspaceJumpAnywhere()` concatenated (`:140`).
+ * cargo-demand combat entries, the salvage node (`:70-89`), hostile stations
+ * and hunters, regrouping, then going home with enough loot or leading the
+ * hunt for more, the group leader through the templates and the others
+ * following it, then `templateWitchspaceJumpAnywhere()` concatenated (`:140`).
  */
 const PIRATE_LIST: PriorityList = Object.freeze([
   /* Combat */
@@ -584,9 +583,8 @@ const PIRATE_LIST: PriorityList = Object.freeze([
 /**
  * The pirate fighter's priority list (`oolite-pirateFighterAI.js:43-127`):
  * the losing and cargo-demand combat entries, a requested jump, the salvage
- * node (`:76-95`; its behaviour is plan 23.1-14's cut stub, FIDELITY E-342),
- * the hunters, following its leader, finding a new leader or going home,
- * then `templateWitchspaceJumpAnywhere()` concatenated (`:127`).
+ * node (`:76-95`), the hunters, following its leader, finding a new leader or
+ * going home, then `templateWitchspaceJumpAnywhere()` concatenated (`:127`).
  */
 const PIRATE_FIGHTER_LIST: PriorityList = Object.freeze([
   /* Combat */

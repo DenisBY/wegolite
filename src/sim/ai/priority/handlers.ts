@@ -20,7 +20,7 @@
  *   `applyHandlers` always adds (`:257-262`), are not events here: the wake is
  *   the module's `think`, and a dead ship gets no event.
  * - **Arguments.** A response receives the arguments the JS handler receives,
- *   in Oolite's order, mapped from the event's `a`, `b` and `n`
+ *   in Oolite's order, mapped from the event's `a`, `b`, `n` and `commodity`
  *   (`RESPONSE_ARGUMENTS`, `responseArguments`).
  * - **Engine effects.** Before the response runs, the module applies the
  *   engine-side state Oolite writes at the event's site (`ENGINE_EFFECTS`,
@@ -89,14 +89,16 @@ export const RESPONSE_IDS = [
   "expectWitchspace_shipTargetLost",
   // Plan 23-22, D-17: the kill notification's response (:4905, :5544).
   "standard_shipKilledOther",
+  // Plan 24-15: the salvage behaviour's own handler (:2886, :5602).
+  "standard_shipScoopedOther",
 ] as const;
 export type ResponseId = (typeof RESPONSE_IDS)[number];
 
 /** One handler set: at most one response id per event name. */
 export type HandlerSet = Readonly<Partial<Record<AiEventName, ResponseId>>>;
 
-/** The argument a JS handler receives: an entity id or a number, or null. */
-export type ResponseArgument = number | null;
+/** The argument a JS handler receives: an entity id, a number, a commodity key or null. */
+export type ResponseArgument = number | string | null;
 
 /** A response: Oolite's `responseComponent_*` over the actor's context. */
 export type PriorityResponse = (
@@ -212,6 +214,12 @@ const STANDARD_COMPOSED = {
   ],
   /** `behaviourSunskim` (`:3705-3710`): standard, then scooping. */
   sunskim: [SCOOPING],
+  /** `behaviourCollectSalvage` (`:2882-2887`). */
+  collectSalvage: [
+    Object.freeze({
+      shipScoopedOther: "standard_shipScoopedOther",
+    } satisfies HandlerSet),
+  ],
 } as const satisfies Readonly<Record<string, readonly HandlerSet[]>>;
 
 /** The id of a handler set. */
@@ -238,6 +246,7 @@ export const HANDLER_SETS: Readonly<Record<HandlerSetId, HandlerSet>> =
     ),
     witchspaceJump: composeStandard(STANDARD_COMPOSED.witchspaceJump),
     sunskim: composeStandard(STANDARD_COMPOSED.sunskim),
+    collectSalvage: composeStandard(STANDARD_COMPOSED.collectSalvage),
   });
 
 /**
@@ -266,7 +275,7 @@ export function applyHandlers(ctx: AiContext, setId: string): void {
 }
 
 /** Where a JS handler argument comes from: an event field. */
-type ArgumentSource = "a" | "b" | "n";
+type ArgumentSource = "a" | "b" | "n" | "commodity";
 
 /**
  * The JS handler's arguments, in order, by event name, where they differ from
@@ -277,6 +286,9 @@ type ArgumentSource = "a" | "b" | "n";
  *   (plan 23-15), the sender in `a`.
  * - `helpRequestReceived(ally, enemy)`: `ShipEntityAI.m:315-348`, the
  *   requester in `a`, its target in `b`.
+ * - `shipScoopedOther(other)`: `ShipEntity.m:11351` passes the pod, of which
+ *   the handler reads only `other.commodity`. The pod has left the world at
+ *   delivery, so the response receives that key, null for an empty pod.
  * - `shipTargetLost(target)`: `ShipEntity.m:8774-8797` passes the lost target
  *   only while it is still valid (`a`, absent otherwise, so null); the lost
  *   id in `b` is engine-side only (`ENGINE_EFFECTS`).
@@ -286,6 +298,7 @@ export const RESPONSE_ARGUMENTS: Readonly<
 > = Object.freeze({
   commsMessageReceived: Object.freeze(["n", "a"] as const),
   helpRequestReceived: Object.freeze(["a", "b"] as const),
+  shipScoopedOther: Object.freeze(["commodity"] as const),
   shipTargetLost: Object.freeze(["a"] as const),
 });
 

@@ -33,6 +33,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ship that stands its ground.
 - Other ships fitted with a cargo scoop now pick up the cargo pods and metal
   plates they fly into, while they have room, instead of ramming them.
+- Pirates with a cargo scoop now go after loose cargo pods and metal plates,
+  including the ones you drop, and scoop them up.
 
 ### Changed
 

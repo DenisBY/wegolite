@@ -111,7 +111,16 @@ function copyBody(body: BodyView): BodyView {
     speed: body.speed,
     totalSpeed: body.totalSpeed,
     radius: body.radius,
+    ...(body.commodity === undefined ? {} : { commodity: body.commodity }),
   };
+}
+
+/** `BodyView.commodity` of `entity`: only a cargo body with contents has one. */
+function commodityFact(entity: Entity): Pick<BodyView, "commodity"> {
+  const { kind, podCommodity, podAmount } = entity;
+  return kind === "cargo" && podCommodity !== "" && podAmount > 0
+    ? { commodity: podCommodity }
+    : {};
 }
 
 function distanceSquared(a: Vec3, b: Vec3): number {
@@ -484,6 +493,7 @@ export function createWorldView(
       speed: entity.speed,
       totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
+      ...commodityFact(entity),
     };
   }
 
@@ -497,6 +507,7 @@ export function createWorldView(
       speed: entity.speed,
       totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
+      ...commodityFact(entity),
       behaviour: entity.nav.behaviour,
       targetId: entity.nav.targetId,
       destination: copyVec(entity.nav.destination),

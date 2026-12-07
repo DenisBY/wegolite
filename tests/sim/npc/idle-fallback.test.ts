@@ -16,7 +16,7 @@
  * pilots, flight scripts) report nothing, so their worlds do not move.
  *
  * The modules are synthetic, in a test registry. TRACK_TARGET and
- * COLLECT_TARGET have no route (`src/sim/npc/dispatch.ts`); STOP_STILL and
+ * FLY_THRU_NAVPOINTS have no route (`src/sim/npc/dispatch.ts`); STOP_STILL and
  * FLEE_TARGET have one. Expected events come from those rules, never from a
  * run of the code under test.
  */
@@ -52,12 +52,12 @@ const { layout, config } = laveFixture();
 
 /** Two ids the steering does not route, and two it does. */
 const UNROUTED: BehaviourId = "TRACK_TARGET";
-const OTHER_UNROUTED: BehaviourId = "COLLECT_TARGET";
+const OTHER_UNROUTED: BehaviourId = "FLY_THRU_NAVPOINTS";
 const ROUTED: BehaviourId = "STOP_STILL";
 const ROUTED_FLEE: BehaviourId = "FLEE_TARGET";
 
 describe("the ids these cases rely on", () => {
-  it("leaves TRACK_TARGET and COLLECT_TARGET unrouted and routes STOP_STILL, FLEE_TARGET and IDLE", () => {
+  it("leaves TRACK_TARGET and FLY_THRU_NAVPOINTS unrouted and routes STOP_STILL, FLEE_TARGET and IDLE", () => {
     expect(BEHAVIOUR_ROUTES.has(UNROUTED)).toBe(false);
     expect(BEHAVIOUR_ROUTES.has(OTHER_UNROUTED)).toBe(false);
     expect(BEHAVIOUR_ROUTES.has(ROUTED)).toBe(true);

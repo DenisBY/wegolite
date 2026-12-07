@@ -51,3 +51,9 @@ With Phase 24's cargo scooping:
   `COLLECT_TARGET` behaviour (Oolite `BEHAVIOUR_COLLECT_TARGET`) and `responseComponent_standard_shipScoopedOther`;
 - record fixtures that carry pods, so the replay reaches the true branches;
 - replace the tripwire with positive cases and close FIDELITY E-342.
+
+## Closed
+
+Closed by plan 24-15 (with the steering and the NPC scoop path of 24-14). The predicates read `BodyView.commodity`, the
+positive cases are in `tests/sim/npc/salvage.test.ts`, the tripwire is deleted and FIDELITY E-342 is `faithful`. No
+oracle fixture with a pod was recorded: the predicates and the behaviour are tested against the cited source lines.

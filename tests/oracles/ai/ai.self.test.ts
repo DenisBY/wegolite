@@ -379,7 +379,7 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(Object.keys(MANIFEST.drawSites)).toHaveLength(25);
   });
 
-  it("every status follows the rule: the pirate-only reach is ported, its three recorded cuts aside (D-19 closed by plan 23.1-15)", () => {
+  it("every status follows the rule: the pirate-only reach is ported, its one recorded cut aside (D-19 closed by plan 23.1-15)", () => {
     expect(statusProblems(MANIFEST)).toEqual([]);
     const pirateOnly = Object.entries(MANIFEST.functions).filter(
       ([, f]) => !f.roles.some((r) => PHASE_23_ROLES.includes(r)),
@@ -388,22 +388,18 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(pirateOnly).toHaveLength(45);
     expect(
       pirateOnly.filter(([, f]) => f.status !== "port").map(([name]) => name),
-    ).toEqual([
-      "behaviourCollectSalvage",
-      "conditionInNovaSpace",
-      "responseComponent_standard_shipScoopedOther",
-    ]);
+    ).toEqual(["conditionInNovaSpace"]);
   });
 
   it("the status check catches a pirate-only entry marked unreached and a pirate-only cut with no FIDELITY row", () => {
     const rob = MANIFEST.functions.behaviourRobTarget;
-    const salvage = MANIFEST.functions.behaviourCollectSalvage;
-    if (rob === undefined || salvage?.status !== "cut") {
+    const nova = MANIFEST.functions.conditionInNovaSpace;
+    if (rob === undefined || nova?.status !== "cut") {
       throw new Error(
-        "the manifest lacks behaviourRobTarget or the behaviourCollectSalvage cut",
+        "the manifest lacks behaviourRobTarget or the conditionInNovaSpace cut",
       );
     }
-    const bare: typeof salvage = { ...salvage };
+    const bare: typeof nova = { ...nova };
     delete bare.fidelity;
     const broken: AiManifest = {
       ...MANIFEST,
@@ -414,12 +410,12 @@ describe("the reachability manifest (plan 23-10)", () => {
           status: "unreached",
           reason: "a synthetic mutation",
         },
-        behaviourCollectSalvage: bare,
+        conditionInNovaSpace: bare,
       },
     };
     expect(statusProblems(broken)).toEqual([
-      "functions.behaviourCollectSalvage: cut with no FIDELITY row but reached only by pirate, pirateFighter, pirateFreighter",
       "functions.behaviourRobTarget: unreached but reached only by pirate, pirateFreighter, whose trees are ported",
+      "functions.conditionInNovaSpace: cut with no FIDELITY row but reached only by pirate, pirateFreighter",
     ]);
   });
 

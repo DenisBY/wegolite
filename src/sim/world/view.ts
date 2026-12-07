@@ -53,6 +53,11 @@ export interface BodyView {
    * `createWorldView`, else 0.
    */
   readonly radius: number;
+  /**
+   * Oolite's `ship.commodity` of a pod or plate: the key of what it holds.
+   * Absent for every other body and for an empty pod (`CARGO_NOT_CARGO`).
+   */
+  readonly commodity?: string;
 }
 
 /** A dynamic entity: a body plus its navigation state. */

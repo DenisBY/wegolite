@@ -9,8 +9,8 @@
  * `RESPONSES` table that `HANDLER_SETS` refers to by id (`./handlers.ts`).
  *
  * - **Arguments.** A response receives the JS handler's arguments in Oolite's
- *   order (`responseArguments`, `./handlers.ts`): an entity id, a number or
- *   null. An argument that names no body the view can see is Oolite's null;
+ *   order (`responseArguments`, `./handlers.ts`): an entity id, a number, a
+ *   commodity key or null. An argument that names no body is Oolite's null;
  *   where the JS reads a property of it first (`whom.target`), the handler
  *   ends there with a TypeError, and the port returns at the same point.
  * - **Draws.** Every `Math.random()` is `ctx.random()` at the same program
@@ -681,6 +681,27 @@ function standardShipLaunchedFromStation(ctx: AiContext, args: Args): void {
 }
 
 /**
+ * `responseComponent_standard_shipScoopedOther(other)` (`:5602-5610`): a pod
+ * with a commodity is announced with `oolite_scoopedCargo` at priority 4; the
+ * count of dropped pods is forgotten and the ship reconsiders. The param holds
+ * the commodity key, because the sim has no display names. No comms role holds
+ * the message at the pin, so nothing is sent.
+ */
+function standardShipScoopedOther(ctx: AiContext, args: Args): void {
+  const commodity = args[0];
+  if (typeof commodity === "string") {
+    communicate(
+      ctx,
+      "oolite_scoopedCargo",
+      { oolite_goodsDescription: commodity },
+      4,
+    );
+  }
+  setCargoDemand(ctx.ai, "cargoDropped", -1);
+  reconsiderNow(ctx);
+}
+
+/**
  * `responseComponent_standard_shipAchievedDesiredRange()` (`:5201-5241`):
  * the last waypoint of `oolite_waypoints` is popped (the list unset when it
  * empties); without a list, a reached patrol point (`oolite_waypoint` within
@@ -1010,6 +1031,7 @@ export const RESPONSES: Readonly<Record<ResponseId, PriorityResponse>> =
     standard_shipKilledOther: standardShipKilledOther,
     standard_shipLaunchedEscapePod: standardShipLaunchedEscapePod,
     standard_shipLaunchedFromStation: standardShipLaunchedFromStation,
+    standard_shipScoopedOther: standardShipScoopedOther,
     standard_shipWillEnterWormhole: standardShipWillEnterWormhole,
     standard_wormholeSuggested: standardWormholeSuggested,
     standard_shipTargetLost: standardShipTargetLost,
