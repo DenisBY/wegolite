@@ -63,6 +63,7 @@ const lave = laveFixture();
 /** Every key F3 can install in `equipment` (`SINGLE_INSTANCE_KEYS`). */
 const F3_KEYS = [
   "EQ_CARGO_BAY",
+  "EQ_FUEL_SCOOPS",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
@@ -151,7 +152,7 @@ describe("internalDamageFactsFor", () => {
     const damageable = facts.items
       .filter((item) => item.damageProbability > 0)
       .map((item) => item.key);
-    // The profile order is EQ_CARGO_BAY, EQ_DOCK_COMP, EQ_GAL_DRIVE, ...
+    // The profile order is EQ_CARGO_BAY, EQ_FUEL_SCOOPS, EQ_DOCK_COMP, ...
     const expected = F3_KEYS.filter((key) =>
       (DAMAGEABLE_EQUIPMENT_KEYS as readonly string[]).includes(key),
     );

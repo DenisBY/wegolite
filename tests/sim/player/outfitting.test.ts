@@ -46,6 +46,7 @@ import {
   laserPriceMap,
   parseLaserFitKey,
   parseRepairFitKey,
+  providesCargoScoop,
   repairFitKey,
   repairPrice,
   repairTechLevel,
@@ -90,6 +91,7 @@ function makeProfile(overrides: Partial<PlayerProfile> = {}): PlayerProfile {
 
 const fuel = item("EQ_FUEL");
 const cargoBay = item("EQ_CARGO_BAY");
+const fuelScoops = item("EQ_FUEL_SCOOPS");
 const dockComputer = item("EQ_DOCK_COMP");
 const galDrive = item("EQ_GAL_DRIVE");
 const compass = item("EQ_ADVANCED_COMPASS");
@@ -104,6 +106,7 @@ describe("the D-11 visible set", () => {
     expect(VISIBLE_EQUIPMENT_KEYS).toEqual([
       "EQ_FUEL",
       "EQ_CARGO_BAY",
+      "EQ_FUEL_SCOOPS",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
@@ -1548,5 +1551,90 @@ describe("the repair door (refusals, boundaries, prices)", () => {
     expect(check).toEqual({ ok: false, reason: "damaged" });
     expect(isListedForPurchase(check)).toBe(false);
     expect(applyFit(profile, dockComputer, ctxAt(11))).toBe(profile);
+  });
+});
+
+describe("Fuel Scoops (Phase 24, CBT-11)", () => {
+  const rich = (overrides: Partial<PlayerProfile> = {}) =>
+    makeProfile({ credits: 1_000_000, ...overrides });
+
+  it("carries Oolite's price and tech level (equipment.plist:43-51)", () => {
+    expect(fuelScoops.price).toBe(5_250);
+    expect(fuelScoops.techLevel).toBe(5);
+    expect(fuelScoops.damageProbability).toBeGreaterThan(0);
+  });
+
+  it("is sold from raw tech level 5, equality allowed, and refused at 4", () => {
+    expect(
+      checkFit(rich(), fuelScoops, makeContext({ techLevelRaw: 5 })),
+    ).toEqual({
+      ok: true,
+    });
+    expect(
+      checkFit(rich(), fuelScoops, makeContext({ techLevelRaw: 4 })),
+    ).toEqual({
+      ok: false,
+      reason: "techLevel",
+    });
+  });
+
+  it("is bought once for 5,250 dc and refused a second time as owned", () => {
+    const ctx = makeContext({ techLevelRaw: 5 });
+    const bought = applyFit(rich(), fuelScoops, ctx);
+    expect(bought.equipment).toEqual(["EQ_FUEL_SCOOPS"]);
+    expect(bought.credits).toBe(1_000_000 - 5_250);
+
+    expect(checkFit(bought, fuelScoops, ctx)).toEqual({
+      ok: false,
+      reason: "owned",
+    });
+    expect(applyFit(bought, fuelScoops, ctx)).toBe(bought);
+  });
+
+  it("is repaired at half price one raw tech level lower and works again", () => {
+    const damaged = rich({ damagedEquipment: ["EQ_FUEL_SCOOPS"] });
+    expect(checkFit(damaged, fuelScoops, makeContext())).toEqual({
+      ok: false,
+      reason: "damaged",
+    });
+    // Repairable at raw 4 (Lave), not at raw 3.
+    expect(
+      checkRepair(damaged, fuelScoops, makeContext({ techLevelRaw: 3 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+    const repaired = applyRepair(
+      damaged,
+      fuelScoops,
+      makeContext({ techLevelRaw: 4 }),
+    );
+    expect(repaired.credits).toBe(1_000_000 - 2_625);
+    expect(repaired.equipment).toEqual(["EQ_FUEL_SCOOPS"]);
+    expect(repaired.damagedEquipment).toEqual([]);
+    expect(
+      providesCargoScoop(repaired.equipment, repaired.damagedEquipment),
+    ).toBe(true);
+  });
+});
+
+describe("providesCargoScoop (Oolite hasCargoScoop, D-01)", () => {
+  it("is true when Fuel Scoops are fitted and not damaged", () => {
+    expect(providesCargoScoop(["EQ_FUEL_SCOOPS"], [])).toBe(true);
+    expect(
+      providesCargoScoop(["EQ_CARGO_BAY", "EQ_FUEL_SCOOPS"], ["EQ_DOCK_COMP"]),
+    ).toBe(true);
+  });
+
+  it("is false when the Fuel Scoops are damaged (a damaged item provides nothing)", () => {
+    expect(providesCargoScoop([], ["EQ_FUEL_SCOOPS"])).toBe(false);
+    // A forged profile holding the key in both lists still has no scoop.
+    expect(providesCargoScoop(["EQ_FUEL_SCOOPS"], ["EQ_FUEL_SCOOPS"])).toBe(
+      false,
+    );
+  });
+
+  it("is false when no Fuel Scoops are fitted, whatever else is", () => {
+    expect(providesCargoScoop([], [])).toBe(false);
+    expect(
+      providesCargoScoop(["EQ_CARGO_BAY", "EQ_DOCK_COMP", "EQ_GAL_DRIVE"], []),
+    ).toBe(false);
   });
 });

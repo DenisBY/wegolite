@@ -455,6 +455,7 @@ describe("the equipment allow-lists of the boot (D-03)", () => {
         "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
         "EQ_CARGO_BAY",
         "EQ_DOCK_COMP",
+        "EQ_FUEL_SCOOPS",
         "EQ_GAL_DRIVE",
       ].sort(),
     );

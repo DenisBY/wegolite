@@ -483,7 +483,7 @@ const FORBIDDEN_EQUIPMENT: ReadonlySet<string> = new Set([
  * The two equipment allow-lists a boot builds from the catalogue (D-03).
  *
  * `equipment` is the catalogue keys in `VISIBLE_EQUIPMENT_KEYS` that
- * `FORBIDDEN_EQUIPMENT` and `RETIRED_COUNT_KEYS` do not reject: the five F3
+ * `FORBIDDEN_EQUIPMENT` and `RETIRED_COUNT_KEYS` do not reject: the six F3
  * single-instance keys, the only keys play can put in a profile.
  * `damageableEquipment` is the catalogue keys in `DAMAGEABLE_EQUIPMENT_KEYS`. So
  * the roll never sees an installed key the repair door cannot repair, and a

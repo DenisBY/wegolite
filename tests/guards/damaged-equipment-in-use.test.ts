@@ -31,7 +31,11 @@
  * "EQ_GAL_DRIVE"`) moves the count and fails. Raise a pin only for a new list
  * entry that is not a consumer (plan 19-03 raised both from 2 to 3 with its
  * `DAMAGEABLE_EQUIPMENT_KEYS`); a consumer is not a reason to raise it, it
- * takes the todo's damaged-item clause with it.
+ * takes the todo's damaged-item clause with it. Plan 24-05 added
+ * `EQ_FUEL_SCOOPS` to all three lists and moved no pin: the key is not pinned
+ * here, because its damaged-item clause (a damaged item provides nothing,
+ * `ShipEntity.m:2803-2818`) lives in `providesCargoScoop` beside the lists
+ * and is tested there, not deferred.
  *
  * It keys on spelling, so it is green on the current tree and each trigger has
  * a synthetic input that fails. It is a limited tripwire, not a proof: a

@@ -41,9 +41,10 @@ describe("PlayerProfile.damagedEquipment", () => {
 });
 
 describe("DAMAGEABLE_EQUIPMENT_KEYS (D-03, the one damageable set)", () => {
-  it("is frozen and holds the four F3 damageable keys in visible order", () => {
+  it("is frozen and holds the five F3 damageable keys in visible order", () => {
     expect(Object.isFrozen(DAMAGEABLE_EQUIPMENT_KEYS)).toBe(true);
     expect([...DAMAGEABLE_EQUIPMENT_KEYS]).toEqual([
+      "EQ_FUEL_SCOOPS",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
