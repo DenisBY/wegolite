@@ -715,6 +715,8 @@ export function createHudMessages(
           ),
           4.5,
         );
+        // hold-full (descriptions.plist:547, PlayerEntity.m:5152-5157).
+        if (event.holdFull) messages.enqueue("Cargo hold full.", 4.5);
         break;
     }
   };

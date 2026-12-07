@@ -204,6 +204,12 @@ export function stepSim(
       events.push(
         ...stowCaptures(combat, captures, facts.playerScoop.capacityPods),
       );
+      // A scooped pod is no target (`isValidTarget`, `PlayerEntity.m:3614`) and
+      // `primaryTarget` drops it without a message (`ShipEntity.m:8718-8733`),
+      // so the lock goes here, before `updateIdentTarget` would report it lost.
+      if (captures.some(({ pod }) => pod === combat.identTarget)) {
+        combat.identTarget = NO_ENTITY;
+      }
     }
     worldStepped = true;
   }
