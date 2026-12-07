@@ -259,3 +259,10 @@ AI-12, LAW-06 and CBT-11 are shared with later plans of this phase. This plan de
 - Created files exist: `src/sim/world/npc-hold.ts`, `tests/sim/world/npc-hold.test.ts`.
 - Commits exist on the branch: `d945958c`, `9197cf4e`, `c464acdb`, `a56e8db7`, `80e3b00b`, `228e1d4e`.
 - Deleted as planned: `tests/guards/npc-cargo-after-spawn-tripwire.test.ts`.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 2b5899fb (`npm run test:acceptance`): 21/21 passed, exit 0, 88 s. This
+closes the plan's "21 of 21" criterion. Totals: stationArrivals 40, interceptArrivals 40, fleeArrivals 40,
+avoidCollisionEntries 23, attackTicksNearPlayer 61662, stuckWindowsEvaluated 175, frozenWindowsEvaluated 293 (the same
+totals as after plan 24-03).
