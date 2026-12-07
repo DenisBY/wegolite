@@ -12,6 +12,7 @@
 
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
+import type { HoldPod } from "../economy/cargo.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
@@ -274,6 +275,20 @@ export interface Entity {
    * snapshotted only when not 0 (pristine-omit, D-08).
    */
   odometer: number;
+  /**
+   * The pods the ship scooped and still holds, newest first (Phase 24 D-08,
+   * plan 24-06): Oolite inserts a scooped pod at index 0 (`ShipEntity.m:11343`).
+   * They lie in front of the spawn pods that are left; read and written only
+   * through `./npc-hold.ts`. At most `MAX_ENTITY_CARGO` pods are held in all;
+   * the hull's own capacity is the scoop's question. Hashed with `holdDumped` as
+   * the optional `;hold:` segment and snapshotted only when not empty.
+   */
+  holdScooped: HoldPod[];
+  /**
+   * How many of the `cargo` spawn pods left through the front of the hold
+   * (plan 24-06): an integer 0 to `cargo`. Snapshotted only when not 0.
+   */
+  holdDumped: number;
 }
 
 /** What a caller supplies to spawn an entity. */

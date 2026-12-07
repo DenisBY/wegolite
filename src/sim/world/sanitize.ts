@@ -49,7 +49,10 @@
  * weapon type (that facing only) and for an `injector` that is not an object,
  * false for `markedForFines` and `"fore"` for a `weapon.loadedFacing` that is
  * not one of the four facings (plan 23.1-04); a non-finite or negative
- * `odometer` becomes 0 (plan 23.1-08). A bad `injector.accumulator` becomes 1, the
+ * `odometer` becomes 0 (plan 23.1-08). Of the hold deltas (plan 24-06),
+ * `holdDumped` is held to `0..cargo` (not an integer becomes 0), and
+ * `holdScooped` loses every pod with a bad key or amount, and its oldest pods
+ * past `MAX_ENTITY_CARGO` held in all (no array becomes empty). A bad `injector.accumulator` becomes 1, the
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
@@ -80,6 +83,7 @@
 import type { AiComponent, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
 import { isFacing } from "../combat/mounts.js";
+import { isHeldPod } from "../combat/state.js";
 import { identity, normalize, quat, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED, createSteerComponent } from "../npc/state.js";
@@ -844,6 +848,39 @@ function cleanV5Fields(entity: Entity): boolean {
   const odometer = cleanRange(entity.odometer, Number.MAX_VALUE, 0);
   entity.odometer = odometer.value;
   mark(odometer.repaired);
+
+  mark(cleanHoldDeltas(entity));
+  return repaired;
+}
+
+/**
+ * Repair the hold deltas (plan 24-06) in place, after `cargo` (`cleanV4Fields`),
+ * which bounds both; true when a repair counted.
+ */
+function cleanHoldDeltas(entity: Entity): boolean {
+  let repaired = false;
+  const dumped = entity.holdDumped;
+  if (!Number.isSafeInteger(dumped) || dumped < 0) {
+    entity.holdDumped = 0;
+    repaired = true;
+  } else if (dumped > entity.cargo) {
+    entity.holdDumped = entity.cargo;
+    repaired = true;
+  } else {
+    entity.holdDumped = noNegativeZero(dumped);
+  }
+
+  const scooped: unknown = entity.holdScooped;
+  if (!Array.isArray(scooped)) {
+    entity.holdScooped = [];
+    return true;
+  }
+  const room = MAX_ENTITY_CARGO - (entity.cargo - entity.holdDumped);
+  const valid = scooped.filter((pod) => isHeldPod(pod)).slice(0, room);
+  if (valid.length !== scooped.length) {
+    entity.holdScooped = valid;
+    repaired = true;
+  }
   return repaired;
 }
 

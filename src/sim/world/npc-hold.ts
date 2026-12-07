@@ -8,12 +8,19 @@
  * as Oolite keeps one `cargo` array per ship (`ShipEntity.m:7229-7267`,
  * `7814-7879`).
  *
- * The list is derived, not stored pod by pod. `Entity.cargo` is the number of
- * pods the ship spawned with and never changes; their contents are one
+ * The list is the pods the ship scooped (`Entity.holdScooped`, newest first) and
+ * then the pods it spawned with, without the `Entity.holdDumped` that already
+ * left through the front. Only those two deltas are stored. `Entity.cargo` is
+ * the number of pods the ship spawned with and never changes; their contents,
+ * derived on each read, are one
  * `drawPodContents` call for that count on the stateless "hold" fork of the
  * world seed and the ship's id. The draw takes every commodity before every
  * amount, so it is not prefix-stable: the spawn hold is always drawn whole, for
- * the spawn count.
+ * the spawn count, and the dumped pods are cut from its front after the draw.
+ *
+ * A dump is a peek and a commit: the dumper reads `npcHoldFront`, spawns the
+ * pod, and calls `npcHoldCommitDump` only when the spawn succeeded, so a refused
+ * spawn changes neither the hold nor the hash.
  *
  * Oolite fixes a pod's commodity when the ship gets its cargo (`setCargoFlag:`,
  * `ShipEntity.m:7347-7371`, a list of template pods) and draws its amount when
@@ -49,9 +56,47 @@ function spawnCountOf(entity: Pick<Entity, "cargo">): number {
     : 0;
 }
 
+/** The stored part of a hold. */
+type StoredHold = Pick<Entity, "cargo" | "holdScooped" | "holdDumped">;
+
+/** How many spawn pods left the hold, held to `0..spawn count`. */
+function dumpedCountOf(entity: StoredHold): number {
+  const dumped = entity.holdDumped;
+  return Number.isSafeInteger(dumped) && dumped > 0
+    ? Math.min(dumped, spawnCountOf(entity))
+    : 0;
+}
+
 /** How many pods `entity` holds (`[cargo count]`), without any draw. */
-export function npcHoldCount(entity: Pick<Entity, "cargo">): number {
-  return spawnCountOf(entity);
+export function npcHoldCount(entity: StoredHold): number {
+  return (
+    entity.holdScooped.length + spawnCountOf(entity) - dumpedCountOf(entity)
+  );
+}
+
+/**
+ * Put a scooped pod at the front of the hold (`[cargo insertObject:other
+ * atIndex:0]`, `ShipEntity.m:11343`). False, changing nothing, when the hold
+ * already has `MAX_ENTITY_CARGO` pods; whether the hull has room is the
+ * caller's question (`canScoop:`).
+ */
+export function npcHoldScoop(entity: StoredHold, pod: HoldPod): boolean {
+  if (npcHoldCount(entity) >= MAX_ENTITY_CARGO) return false;
+  entity.holdScooped.unshift({ commodity: pod.commodity, amount: pod.amount });
+  return true;
+}
+
+/**
+ * Take the front pod (`npcHoldFront`) out of the hold, after its dump
+ * succeeded; nothing on an empty hold.
+ */
+export function npcHoldCommitDump(entity: StoredHold): void {
+  if (entity.holdScooped.length > 0) {
+    entity.holdScooped.shift();
+    return;
+  }
+  const dumped = dumpedCountOf(entity);
+  if (dumped < spawnCountOf(entity)) entity.holdDumped = dumped + 1;
 }
 
 /**
@@ -96,8 +141,21 @@ function spawnHold(
  */
 export function currentHold(
   world: Pick<World, "worldSeed">,
-  entity: Pick<Entity, "id" | "cargo" | "cargoKind" | "role">,
+  entity: StoredHold & Pick<Entity, "id" | "cargoKind" | "role">,
   content: HoldContent,
 ): readonly (HoldPod | null)[] {
-  return spawnHold(world, entity, content, spawnCountOf(entity));
+  const spawned = spawnHold(world, entity, content, spawnCountOf(entity));
+  return [...entity.holdScooped, ...spawned.slice(dumpedCountOf(entity))];
+}
+
+/**
+ * The pod that leaves next (index 0 of `currentHold`): `null` for an anonymous
+ * pod, `undefined` for an empty hold. Changes nothing.
+ */
+export function npcHoldFront(
+  world: Pick<World, "worldSeed">,
+  entity: StoredHold & Pick<Entity, "id" | "cargoKind" | "role">,
+  content: HoldContent,
+): HoldPod | null | undefined {
+  return currentHold(world, entity, content)[0];
 }

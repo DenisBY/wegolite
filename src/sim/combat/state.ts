@@ -345,8 +345,11 @@ export function sanitizeCombat(state: PlayerCombatState): number {
   return count;
 }
 
-/** Whether a value is a valid held pod (see `sanitizeCombat`). */
-function isHeldPod(pod: unknown): pod is HoldPod {
+/**
+ * Whether a value is a valid held pod (see `sanitizeCombat`); the same rule
+ * holds for a pod an NPC scooped (`../world/sanitize.ts`).
+ */
+export function isHeldPod(pod: unknown): pod is HoldPod {
   if (
     typeof pod !== "object" ||
     pod === null ||
