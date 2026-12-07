@@ -1296,6 +1296,7 @@ describe("frame phase order", () => {
     readonly advanceDeltas: number[];
     readonly handled: {
       chart: (readonly ActionId[])[];
+      flightStatus: (readonly ActionId[])[];
       saveScreen: (readonly ActionId[])[];
     };
     readonly toggle: { pause: boolean };
@@ -1313,6 +1314,7 @@ describe("frame phase order", () => {
     options: {
       readonly mode?: FlightState["mode"];
       readonly stationActions?: readonly ActionId[];
+      readonly flightStatusActions?: readonly ActionId[];
       /** Parse `?test=1&clock=manual` into the session's flags. */
       readonly manualClock?: boolean;
     } = {},
@@ -1335,7 +1337,11 @@ describe("frame phase order", () => {
     const pending: Command[] = [];
     const probe = { frames: 0 };
     const advanceDeltas: number[] = [];
-    const handled: FrameHarness["handled"] = { chart: [], saveScreen: [] };
+    const handled: FrameHarness["handled"] = {
+      chart: [],
+      flightStatus: [],
+      saveScreen: [],
+    };
     const toggle = { pause: false };
     const scheduled: FrameRequestCallback[] = [];
     let nextRafId = 100;
@@ -1355,6 +1361,10 @@ describe("frame phase order", () => {
       drainChartActions: () => {
         log.push("drainChartActions");
         return chartActions;
+      },
+      drainFlightStatusActions: () => {
+        log.push("drainFlightStatusActions");
+        return options.flightStatusActions ?? [];
       },
       drainSaveScreenActions: () => {
         log.push("drainSaveScreenActions");
@@ -1406,6 +1416,9 @@ describe("frame phase order", () => {
       handleChartActions: (actions) => {
         handled.chart.push(actions);
       },
+      handleFlightStatusActions: (actions) => {
+        handled.flightStatus.push(actions);
+      },
       handleSaveScreenActions: (actions) => {
         handled.saveScreen.push(actions);
       },
@@ -1441,6 +1454,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainStationActions",
       "applyStationAction",
@@ -1466,6 +1480,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainStationActions",
       "applyStationAction",
@@ -1519,6 +1534,23 @@ describe("frame phase order", () => {
     expect(paused.log.slice(0, 2)).toEqual(["consumePauseToggle", "resume"]);
   });
 
+  it("hands F5 in flight to the status overlay once, after the chart edges", () => {
+    const { frame, log, handled } = frameHarness({
+      mode: "inFlight",
+      flightStatusActions: ["stationStatus"],
+    });
+
+    frame(1000);
+
+    expect(handled.flightStatus).toEqual([["stationStatus"]]);
+    expect(log.slice(0, 4)).toEqual([
+      "consumePauseToggle",
+      "drainChartActions",
+      "drainFlightStatusActions",
+      "drainSaveScreenActions",
+    ]);
+  });
+
   it("applies no station action in flight", () => {
     const { frame, log } = frameHarness({
       mode: "inFlight",
@@ -1542,6 +1574,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainCommands",
       "drainStationActions",
@@ -1568,9 +1601,10 @@ describe("frame phase order", () => {
     frame(1000);
     frame(1016);
 
-    expect(log.slice(0, 8)).toEqual([
+    expect(log.slice(0, 9)).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainCommands",
       "drainStationActions",
@@ -1629,6 +1663,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainCommands",
       "drainStationActions",
@@ -1668,6 +1703,7 @@ describe("frame phase order", () => {
     expect(log).toEqual([
       "consumePauseToggle",
       "drainChartActions",
+      "drainFlightStatusActions",
       "drainSaveScreenActions",
       "drainStationActions",
       "drainCommands",

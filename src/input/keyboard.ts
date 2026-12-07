@@ -122,6 +122,12 @@ export interface InputState {
   drainChartActions(): ActionId[];
   /** Save/Load screen edges (open/close, rows, save, load) for the drain. */
   drainSaveScreenActions(): ActionId[];
+  /**
+   * F5 in flight and every action of the in-flight status overlay but pause
+   * (Phase 24, D-07). They have their own queue because the station queue is
+   * discarded in flight and the synchronous sink serves the docked screens.
+   */
+  drainFlightStatusActions(): ActionId[];
   /** Release every held key (blur, visibility loss, pause, launch). */
   clearAll(): void;
   /** Replace the action table after a rebind. */
@@ -165,6 +171,7 @@ export function createInputState(
   const stationActions: ActionId[] = [];
   const chartActions: ActionId[] = [];
   const saveScreenActions: ActionId[] = [];
+  const flightStatusActions: ActionId[] = [];
   let pauseToggle = false;
   let map = bindings;
   let codeToActions = buildCodeToActions(map);
@@ -186,7 +193,8 @@ export function createInputState(
     return (
       stationActions.length > 0 ||
       chartActions.length > 0 ||
-      saveScreenActions.length > 0
+      saveScreenActions.length > 0 ||
+      flightStatusActions.length > 0
     );
   }
 
@@ -254,6 +262,13 @@ export function createInputState(
         // the universal pause key.
         if (ESCAPE_SCREEN_CONTEXTS.has(context) && code === "Escape") continue;
         pauseToggle = true;
+        continue;
+      }
+      if (
+        context === "flightStatus" ||
+        (context === "flight" && action === "stationStatus")
+      ) {
+        flightStatusActions.push(action);
         continue;
       }
       if (STATION_NAV_ACTIONS.has(action) && context !== "flight") {
@@ -345,12 +360,18 @@ export function createInputState(
       saveScreenActions.length = 0;
       return drained;
     },
+    drainFlightStatusActions() {
+      const drained = flightStatusActions.slice();
+      flightStatusActions.length = 0;
+      return drained;
+    },
     clearAll() {
       held.clear();
       pending.length = 0;
       stationActions.length = 0;
       chartActions.length = 0;
       saveScreenActions.length = 0;
+      flightStatusActions.length = 0;
       pauseToggle = false;
     },
     setBindings(next) {
@@ -370,6 +391,7 @@ export function createInputState(
       stationActions.length = 0;
       chartActions.length = 0;
       saveScreenActions.length = 0;
+      flightStatusActions.length = 0;
     },
     getContext,
     setPaused(next) {
@@ -380,6 +402,7 @@ export function createInputState(
         stationActions.length = 0;
         chartActions.length = 0;
         saveScreenActions.length = 0;
+        flightStatusActions.length = 0;
       }
     },
     setStationScreenHandler(handler) {

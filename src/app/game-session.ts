@@ -38,6 +38,7 @@ import { createNpcModelLoader, trafficModelGlb } from "./npc-models.js";
 import { createRenderDriver } from "./session/render-driver.js";
 import type { RenderDriver } from "./session/render-driver.js";
 import { createChartController } from "./session/chart-controller.js";
+import { createFlightStatusController } from "./session/flight-status-controller.js";
 import { createSettingsController } from "./session/settings-controller.js";
 import {
   canOverwrite,
@@ -443,6 +444,11 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     updateProbe: probePublisher.updateProbe,
     syncStationNav,
   });
+  // D-07 (Phase 24): the read-only F5 status overlay in flight.
+  const flightStatusController = createFlightStatusController(ctx, {
+    updateProbe: probePublisher.updateProbe,
+  });
+  const { handleFlightStatusActions } = flightStatusController;
   const settingsController = createSettingsController(ctx, {
     scenes,
     renderFrame,
@@ -554,6 +560,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     pause,
     resume,
     handleChartActions,
+    handleFlightStatusActions,
     handleSaveScreenActions,
     applyStationAction,
     updateProbe: probePublisher.updateProbe,
@@ -562,6 +569,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
   // frame's routing before a docked screen key reaches its synchronous sink.
   const flushQueuedEdges = createQueuedEdgeFlush(ctx, {
     handleChartActions,
+    handleFlightStatusActions,
     handleSaveScreenActions,
     applyStationAction,
   });

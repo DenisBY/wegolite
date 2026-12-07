@@ -274,6 +274,12 @@ export interface SessionChartState {
   contextBeforeChart: InputContext;
 }
 
+/** The read-only F5 status overlay in flight (Phase 24, D-07). */
+export interface SessionFlightStatusState {
+  open: boolean;
+  contextBefore: InputContext;
+}
+
 /** The F2 Save/Load screen (D-20..D-23) and the autosave bookkeeping. */
 export interface SessionSaveState {
   saveLoad: SaveLoadScreen | undefined;
@@ -366,6 +372,7 @@ export interface SessionState {
   readonly core: SessionCore;
   readonly station: SessionStationState;
   readonly chart: SessionChartState;
+  readonly flightStatus: SessionFlightStatusState;
   readonly save: SessionSaveState;
   readonly runtime: SessionRuntime;
 }
@@ -486,6 +493,10 @@ export function createSessionState(init: SessionStateInit): SessionState {
       chartFindMatches: [],
       chartFindIndex: 0,
       contextBeforeChart: "flight",
+    },
+    flightStatus: {
+      open: false,
+      contextBefore: "flight",
     },
     save: {
       saveLoad: undefined,

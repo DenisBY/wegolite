@@ -61,6 +61,7 @@ for that action.
 | Ident                | `R`                      |
 | Untarget             | `U`                      |
 | Eject (double press) | `Esc`                    |
+| Status close         | `Esc`                    |
 
 **Galactic chart**
 

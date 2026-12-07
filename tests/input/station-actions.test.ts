@@ -312,7 +312,7 @@ describe("the docked screen keys on every docked screen (docked-f-keys)", () => 
     }
   });
 
-  it("keeps the flight meanings: views on F2 to F4, the queued chart on F6, nothing on F5 and F8", () => {
+  it("keeps the flight meanings: views on F2 to F4, the queued chart on F6, the in-flight status on F5, nothing on F8", () => {
     const state = createInputState();
     const sunk: string[] = [];
     state.setStationScreenHandler((next) => sunk.push(next));
@@ -324,6 +324,18 @@ describe("the docked screen keys on every docked screen (docked-f-keys)", () => 
       { kind: "setView", view: "starboard" },
     ]);
     expect(state.drainChartActions()).toEqual(["chart"]);
+    expect(state.drainFlightStatusActions()).toEqual(["stationStatus"]);
+    expect(state.drainStationActions()).toEqual([]);
+  });
+
+  it("drops a queued in-flight F5 on a focus loss and on a pause", () => {
+    const state = createInputState();
+    state.keyDown("F5");
+    state.clearAll();
+    expect(state.drainFlightStatusActions()).toEqual([]);
+    state.keyDown("F5");
+    state.setPaused(true);
+    expect(state.drainFlightStatusActions()).toEqual([]);
   });
 });
 

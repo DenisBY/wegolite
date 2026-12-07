@@ -76,6 +76,10 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/app/mode.ts": 0,
   "src/app/session/chart-controller.ts": 0,
   "src/app/session/event-router.ts": 0,
+  // The in-flight status overlay (plan 24-09) opens only when "inFlight", so
+  // "docked", "launching", "dead" and a later mode fail closed; docking, a jump
+  // and the death close it. Reviewed 2026-12-07.
+  "src/app/session/flight-status-controller.ts": 0,
   "src/app/session/frame-loop.ts": 0,
   // The four `?test=1` spawn hooks (shooter, attacker, flyers, anarchy) each
   // refuse unless the mode is "inFlight", so "dead" and "launching" fail closed
