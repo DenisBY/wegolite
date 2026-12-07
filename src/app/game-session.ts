@@ -633,6 +633,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     flushQueuedEdges,
     navigateStation,
     setStationPage,
+    setFlightStatusPage: flightStatusController.setFlightStatusPage,
     sortMarket,
     selectMarketRow,
     activateMarketRow,

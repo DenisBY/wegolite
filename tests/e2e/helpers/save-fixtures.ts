@@ -18,7 +18,10 @@
 import { STATION_RECORDS } from "../../../src/content/stations.js";
 import type { System } from "../../../src/content/types.js";
 import { encodeSave } from "../../../src/persistence/save.js";
-import type { SaveFlightPose } from "../../../src/persistence/save.js";
+import type {
+  SaveFlightPose,
+  SaveInputs,
+} from "../../../src/persistence/save.js";
 import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
 
 import { saveInputs } from "../../helpers/save-builders.js";
@@ -44,18 +47,19 @@ export interface FixturePose {
 
 /**
  * What a docked fixture may carry beyond the fresh starting profile (Phase 19,
- * SAVE-09): the installed equipment and the damaged equipment, in damage order.
- * Both go through the production `encodeSave`, so a fixture is never a blob the
+ * SAVE-09): the installed equipment, the damaged equipment, in damage order, and
+ * the cargo, one commodity key and quantity per good (Phase 24). All go through the production `encodeSave`, so a fixture is never a blob the
  * writer could not have written.
  */
 export interface DockedSaveOptions {
   readonly equipment?: readonly string[];
   readonly damagedEquipment?: readonly string[];
+  readonly cargo?: SaveInputs["cargo"];
 }
 
 /**
  * A docked save at the named galaxy-0 system, with a fresh starting profile
- * unless `options` fits or damages equipment.
+ * unless `options` fits or damages equipment or loads cargo.
  */
 export function dockedSaveAt(
   systemName: string,
@@ -70,6 +74,7 @@ export function dockedSaveAt(
       ...(options.damagedEquipment === undefined
         ? {}
         : { damagedEquipment: options.damagedEquipment }),
+      ...(options.cargo === undefined ? {} : { cargo: options.cargo }),
       marketSeed: marketSeedForSystem(system.id),
       systemId: system.id,
       stationKey: stationKeyOf(system),
@@ -79,11 +84,13 @@ export function dockedSaveAt(
 
 /**
  * What an in-flight fixture may carry beyond the fresh starting profile (Phase
- * 20): the same two lists a docked fixture takes, so a save written in flight
- * can hold an installed and a damaged item. Both go through the production
- * `encodeSave`.
+ * 20): the two equipment lists a docked fixture takes, so a save written in
+ * flight can hold an installed and a damaged item. Both go through the
+ * production `encodeSave`. It takes no `cargo`: `inFlightSaveAt` writes none, and
+ * in flight the hold is pods beside the safe (save format 6), so a cargo list
+ * would be dropped silently.
  */
-export type InFlightSaveOptions = DockedSaveOptions;
+export type InFlightSaveOptions = Omit<DockedSaveOptions, "cargo">;
 
 /**
  * An in-flight save at the named galaxy-0 system. The flight has no rotation

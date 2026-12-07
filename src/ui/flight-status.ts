@@ -7,8 +7,9 @@
  * The panel exists only while the overlay is open: `open` clones the shared
  * template through `createStatusPanel` into `#flight-status` and `close`
  * removes it again, so the docked screens never share the page with a second
- * F5. `document` is touched only inside `createFlightStatus`, never at module
- * scope.
+ * F5. The container outlives those panels, so the clicks on the component's page
+ * buttons are delegated from it, once per session (T-24-36). `document` is
+ * touched only inside `createFlightStatus`, never at module scope.
  */
 
 import type { StatusModel } from "./station-model.js";
@@ -26,7 +27,24 @@ export interface FlightStatusMount {
   dispose(): void;
 }
 
-export function createFlightStatus(root: HTMLElement): FlightStatusMount {
+export interface FlightStatusOptions {
+  /** The session's listener signal; its abort removes the two listeners. */
+  readonly signal: AbortSignal;
+  /** A click on one of the panel's two page buttons. */
+  readonly onPage: (page: 1 | 2) => void;
+}
+
+/** The page button an event hit, if any. */
+function pageButtonOf(event: Event): HTMLElement | null {
+  return event.target instanceof Element
+    ? event.target.closest<HTMLElement>("[data-station-subtab]")
+    : null;
+}
+
+export function createFlightStatus(
+  root: HTMLElement,
+  { signal, onPage }: FlightStatusOptions,
+): FlightStatusMount {
   const overlay =
     root.id === "flight-status" ? root : root.querySelector("#flight-status");
   if (!(overlay instanceof HTMLElement)) {
@@ -34,6 +52,24 @@ export function createFlightStatus(root: HTMLElement): FlightStatusMount {
   }
   const container = overlay;
   let panel: StatusPanel | undefined;
+
+  container.addEventListener(
+    "click",
+    (event) => {
+      const page = pageButtonOf(event)?.dataset.stationSubtab;
+      if (page === "1") onPage(1);
+      else if (page === "2") onPage(2);
+    },
+    { signal },
+  );
+  // A pointer press must never move keyboard focus, as in the docked wiring.
+  container.addEventListener(
+    "mousedown",
+    (event) => {
+      if (pageButtonOf(event) !== null) event.preventDefault();
+    },
+    { signal },
+  );
 
   function close(): void {
     panel?.root.remove();
