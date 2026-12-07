@@ -77,10 +77,14 @@ export const MAX_PASSENGER_BERTHS = 7;
 
 /**
  * The exact F3 set, in D-11's display order. Anything else is `notOffered`.
+ * Fuel Scoops (Phase 24, CBT-11) sit right after the Large Cargo Bay, their
+ * place in Oolite's `equipment.plist` order among the items F3 sells (the bay
+ * at lines 26-34, the unsold E.C.M. at 35-42, Fuel Scoops at 43-51).
  */
 export const VISIBLE_EQUIPMENT_KEYS = [
   "EQ_FUEL",
   "EQ_CARGO_BAY",
+  "EQ_FUEL_SCOOPS",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
@@ -94,11 +98,12 @@ export const VISIBLE_EQUIPMENT_KEYS = [
 export type VisibleEquipmentKey = (typeof VISIBLE_EQUIPMENT_KEYS)[number];
 
 /**
- * The five keys that live in `profile.equipment` and are bought exactly once.
+ * The six keys that live in `profile.equipment` and are bought exactly once.
  * Missiles and berths are integer counts, never duplicate keys.
  */
 export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
   "EQ_CARGO_BAY",
+  "EQ_FUEL_SCOOPS",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
@@ -116,6 +121,7 @@ export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
  * lists that the in-use tripwire (19-15) lets name the drive and ANA keys.
  */
 export const DAMAGEABLE_EQUIPMENT_KEYS = Object.freeze([
+  "EQ_FUEL_SCOOPS",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
@@ -127,6 +133,29 @@ export type DamageableKey = (typeof DAMAGEABLE_EQUIPMENT_KEYS)[number];
 /** Whether `value` is a damageable key (by membership, never `in`). */
 export function isDamageableKey(value: unknown): value is DamageableKey {
   return DAMAGEABLE_EQUIPMENT_KEYS.some((key) => key === value);
+}
+
+/**
+ * Whether the ship has a working cargo scoop (Phase 24, CBT-11, D-01).
+ *
+ * Oolite's `hasCargoScoop` asks for equipment providing `EQ_CARGO_SCOOPS`
+ * (`ShipEntity.m:3543-3546`), and Fuel Scoops provide it
+ * (`equipment.plist:43-51`, `provides = ("EQ_CARGO_SCOOPS")`). The one item
+ * Wegolite sells that provides it is `EQ_FUEL_SCOOPS`. A damaged item provides
+ * nothing: Oolite holds it as `<key>_DAMAGED` (`ShipEntity.m:3189-3197`), a key
+ * that neither equals the asked type nor names an equipment type, so
+ * `hasEquipmentItemProviding` passes it by (`ShipEntity.m:2803-2818`).
+ * Wegolite moves a damaged key from `equipment` to `damagedEquipment`
+ * (`applyEquipmentDamaged`), so the scoop works exactly when it is fitted and
+ * not damaged.
+ */
+export function providesCargoScoop(
+  equipment: readonly string[],
+  damaged: readonly string[],
+): boolean {
+  return (
+    equipment.includes("EQ_FUEL_SCOOPS") && !damaged.includes("EQ_FUEL_SCOOPS")
+  );
 }
 
 /** Player-facing copy that overrides the catalogue description in the F3 detail. */
@@ -351,7 +380,7 @@ export function fitPrice(
  *
  * The order is deliberate and differs from `canPurchase`: price is validated
  * before the tech gate, so a corrupt catalogue row can never reach arithmetic
- * (T-05-09). The five single-instance keys delegate tech, ownership and
+ * (T-05-09). The six single-instance keys delegate tech, ownership and
  * affordability to `canPurchase`, keeping Phase 4's tested predicate on the
  * production path. Price and fuel are already valid by then, so its own
  * `invalidPrice` branch is unreachable here on purpose — do not drop the early
@@ -478,7 +507,7 @@ export function checkFit(
  * `checkFit` is re-run first, so an out-of-set key, a stale context or a
  * forged price is refused here too. A refusal returns the **same** profile
  * object; the caller can compare identity instead of re-reading every field.
- * The five single-instance keys delegate their append-and-charge to
+ * The six single-instance keys delegate their append-and-charge to
  * `purchase`, keeping exactly one implementation on the production path.
  *
  * Fuel fills to capacity, missiles and berths increment their counts, and the

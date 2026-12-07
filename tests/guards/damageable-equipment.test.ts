@@ -12,7 +12,9 @@
  * the save allow-list and the repair door all read one array,
  * `DAMAGEABLE_EQUIPMENT_KEYS`. This guard fails when the real compiled
  * catalogue and that array drift apart, when the repair door grows a second
- * literal, or when a laser record enters the set.
+ * literal, or when a laser record enters the set. Plan 24-05 made Fuel Scoops
+ * single-instance (CBT-11); their compiled `damageProbability` is 1, so the
+ * compiled comparison below requires them in the damageable array too.
  */
 
 import { readFileSync } from "node:fs";

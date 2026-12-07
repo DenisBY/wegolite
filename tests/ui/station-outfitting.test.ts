@@ -23,10 +23,17 @@ import { parseEquipment } from "../../src/content/equipment.js";
 import type { Equipment } from "../../src/content/types.js";
 import { formatDecicredits, newProfile } from "../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../src/sim/player/profile.js";
+import { applyEquipmentDamaged } from "../../src/sim/player/damage.js";
 import {
+  FUEL_CAPACITY,
+  MAX_MISSILES,
   REPAIRABLE_EQUIPMENT_KEYS,
+  applyFit,
+  applyRepair,
+  providesCargoScoop,
   repairFitKey,
 } from "../../src/sim/player/outfitting.js";
+import type { FitContext } from "../../src/sim/player/outfitting.js";
 import {
   OUTFITTING_EMPTY_TEXT,
   REPAIR_DETAIL_TEMPLATE,
@@ -112,6 +119,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
     expect(model.rows.map((entry) => entry.key)).toEqual([
       "EQ_FUEL",
       "EQ_CARGO_BAY",
+      "EQ_FUEL_SCOOPS",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
@@ -159,6 +167,7 @@ describe("listed and hidden rows", () => {
 
   it("hides every item above Lave's raw tech level", () => {
     for (const key of [
+      "EQ_FUEL_SCOOPS",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
@@ -652,5 +661,91 @@ describe("laser rows and the facing selection (CBT-05)", () => {
       expect(model.facingFor).toBeNull();
       expect(model.rows.map((entry) => entry.key)).toContain("EQ_CARGO_BAY");
     }
+  });
+});
+
+describe("Fuel Scoops at F3 (Phase 24, CBT-11)", () => {
+  /** Diso, a galaxy-0 system at raw tech level 7. */
+  const DISO_RAW = 7;
+
+  function catalogueItem(key: string): Equipment {
+    const record = catalogue.find((candidate) => candidate.key === key);
+    if (record === undefined) throw new Error(`no equipment "${key}"`);
+    return record;
+  }
+
+  const fuelScoops = catalogueItem("EQ_FUEL_SCOOPS");
+
+  function context(techLevelRaw: number): FitContext {
+    return {
+      techLevelRaw,
+      fuelCapacity: FUEL_CAPACITY,
+      missileCapacity: MAX_MISSILES,
+      availablePods: 20,
+      missilePrice: catalogueItem("EQ_MISSILE").price,
+    };
+  }
+
+  const keys = (built: Model) => built.rows.map((entry) => entry.key);
+
+  it("lists Fuel Scoops right after the Large Cargo Bay from raw tech level 5", () => {
+    for (const raw of [5, DISO_RAW]) {
+      const listed = keys(build(makeProfile(), raw));
+      expect(listed.indexOf("EQ_FUEL_SCOOPS")).toBe(
+        listed.indexOf("EQ_CARGO_BAY") + 1,
+      );
+    }
+    expect(keys(build(makeProfile(), 4))).not.toContain("EQ_FUEL_SCOOPS");
+
+    const scoops = row(build(makeProfile(), DISO_RAW), "EQ_FUEL_SCOOPS");
+    expect(scoops.name).toBe("Fuel Scoops");
+    expect(scoops.cost).toBe(5_250);
+    expect(scoops.priceText).toBe("525.0 ₢");
+    // The new commander's 100 credits do not cover it.
+    expect(scoops.reason).toBe("Not enough credits");
+  });
+
+  it("is bought once: the bought row leaves the list and a second purchase is refused", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, fuelScoops, context(DISO_RAW));
+    expect(bought.credits).toBe(1_000_000 - 5_250);
+    expect(providesCargoScoop(bought.equipment, bought.damagedEquipment)).toBe(
+      true,
+    );
+    expect(keys(build(bought, DISO_RAW))).not.toContain("EQ_FUEL_SCOOPS");
+    expect(applyFit(bought, fuelScoops, context(DISO_RAW))).toBe(bought);
+  });
+
+  it("shows damaged Fuel Scoops as a repair row, and the repair restores the scoop", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, fuelScoops, context(DISO_RAW));
+    const damaged = applyEquipmentDamaged(bought, "EQ_FUEL_SCOOPS");
+    expect(damaged.damagedEquipment).toEqual(["EQ_FUEL_SCOOPS"]);
+    expect(
+      providesCargoScoop(damaged.equipment, damaged.damagedEquipment),
+    ).toBe(false);
+
+    const listed = build(damaged, DISO_RAW);
+    expect(keys(listed)).not.toContain("EQ_FUEL_SCOOPS");
+    const repair = row(listed, "EQ_FUEL_SCOOPS@repair");
+    expect(repair.label).toBe("Repair: Fuel Scoops");
+    expect(repair.cost).toBe(2_625);
+    expect(repair.verb).toBe("Repair");
+    expect(repair.confirmable).toBe(true);
+    // One raw tech level lower than buying: Lave (raw 4) repairs it.
+    expect(keys(build(damaged, laveTechLevelRaw))).toContain(
+      "EQ_FUEL_SCOOPS@repair",
+    );
+
+    const repaired = applyRepair(damaged, fuelScoops, context(DISO_RAW));
+    expect(repaired.credits).toBe(damaged.credits - 2_625);
+    expect(
+      providesCargoScoop(repaired.equipment, repaired.damagedEquipment),
+    ).toBe(true);
+    expect(
+      keys(build(repaired, DISO_RAW)).some((key) =>
+        key.startsWith("EQ_FUEL_SCOOPS"),
+      ),
+    ).toBe(false);
   });
 });

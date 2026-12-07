@@ -14,6 +14,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - NPC comms messages appear on the HUD as in Oolite (shown once NPC AI is on):
   the sender's name on one row and the message below it, in green, for 4.5
   seconds. Oolite's comm log window is not there yet (recorded in FIDELITY.md).
+- Fuel Scoops can be bought on the F3 equipment screen at Oolite's price (525
+  credits) at stations of tech level 6 or higher, listed right after the Large
+  Cargo Bay. They are needed to scoop cargo pods, can be damaged like other
+  equipment and repaired at F3. Scooping fuel at the sun is not available yet.
 
 ### Changed
 
