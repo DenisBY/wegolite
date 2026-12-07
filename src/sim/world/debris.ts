@@ -464,9 +464,9 @@ function hullOf(
 /**
  * True when the cap admits one more debris piece: the live count is below
  * `DEBRIS_ENTITY_LIMIT` (D16-05). Reads world state only, so it is identical at
- * every cadence; it runs after the piece's draws, so a refusal moves no draw.
+ * every cadence; a release asks after the piece's draws, so no draw moves.
  */
-function debrisAdmitted(world: World): boolean {
+export function debrisAdmitted(world: World): boolean {
   return liveEntityCount(world) < DEBRIS_ENTITY_LIMIT;
 }
 

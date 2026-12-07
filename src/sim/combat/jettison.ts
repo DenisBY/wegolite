@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The player's jettison (Phase 24, D-03, plan 24-08): Oolite's `dumpCargo`
+ * The player's jettison (Phase 24, D-03): Oolite's `dumpCargo`
  * (`PlayerEntity.m:5928-5942`) through `dumpCargoItem:nil`, which takes the pod
  * at index 0 of the hold (`ShipEntity.m:10866-10900`, pin 7437f22). The throw
  * itself is `ejectPod` (`../world/eject.ts`).
@@ -10,8 +10,10 @@
  * Dumps are more than 0.5 s apart (`ShipEntity.m:10871`,
  * `CARGO_DUMP_SPACING_TICKS`), so a held request dumps every 61 ticks.
  *
- * The pod leaves the hold only once it exists in the world: a refused spawn
- * leaves the hold, the dump latch, the spacing and the hash as they were.
+ * The pod leaves the hold only once it exists in the world: a refusal leaves
+ * the hold, the dump latch, the spacing and the hash as they were. With a pod
+ * held it is named (`jettisonRefused`) at torus speed and in a full world; an
+ * empty hold and the wait for the spacing say nothing, as in Oolite.
  *
  * Without the debris content or the docking geometry there is no pod model or
  * no hull box, and a request does nothing. The app loads the catalogue only
@@ -25,6 +27,8 @@
  */
 
 import { TICKS_PER_SECOND } from "../ai/time.js";
+import type { SimEvent } from "../events.js";
+import type { FlightConfig } from "../flight/config.js";
 import type { ControlIntent } from "../flight/controller.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
@@ -33,7 +37,7 @@ import { PLAYER_AFT_EJECT_POSITION, ejectPod } from "../world/eject.js";
 import type { SystemLayout } from "../world/layout.js";
 import { createWorldView } from "../world/view-impl.js";
 import type { World } from "../world/world.js";
-import { SHOT_TIMER_SATURATION_TICKS } from "./constants.js";
+import { PLAYER_MASS_KG, SHOT_TIMER_SATURATION_TICKS } from "./constants.js";
 import type { PlayerCombatState } from "./state.js";
 
 /**
@@ -43,12 +47,16 @@ import type { PlayerCombatState } from "./state.js";
  */
 export const CARGO_DUMP_SPACING_TICKS = 0.5 * TICKS_PER_SECOND;
 
+/** `flightSpeed > 4.0 * maxFlightSpeed` locks the hold (`PlayerEntity.m:5930`). */
+const HOLD_LOCK_SPEED_FACTOR = 4;
+
 /** What one tick of the player's jettison reads besides the combat state. */
 export interface PlayerJettisonInputs {
   readonly player: FlightState;
   readonly world: World;
   /** The layout the dump's broadcast scans in. */
   readonly layout: SystemLayout;
+  readonly config: FlightConfig;
   readonly intent: ControlIntent;
   readonly options: StepOptions | undefined;
   /** Whether a player's shot left on this tick. */
@@ -69,33 +77,41 @@ export function advanceCargoDumpClock(state: PlayerCombatState): void {
 }
 
 /**
- * One tick of the player's jettison: a request with a pod held and the last
- * dump more than 0.5 s ago throws out the pod at index 0, starts the spacing
- * and sets the dump latch, unless a shot left on the same tick
- * (`cargo_dump_time > last_shot_time` is false for equal times,
- * `PlayerEntity.m:3086`).
+ * One tick of the player's jettison: a request with a pod held, below torus
+ * speed and with the last dump more than 0.5 s ago throws out the pod at index
+ * 0, starts the spacing and sets the dump latch, unless a shot left on the same
+ * tick (`cargo_dump_time > last_shot_time` is false for equal times,
+ * `PlayerEntity.m:3086`). Returns the refusal, if any; the dump itself is
+ * reported by `ejectPod`. The tests run in Oolite's order: the hold
+ * (`PlayerEntityControls.m:1467`), the speed, the spacing.
  */
 export function stepPlayerJettison(
   combat: PlayerCombatState,
   inputs: PlayerJettisonInputs,
-): void {
-  const { player, world, layout, intent, options, firedThisTick } = inputs;
-  if (intent.jettison !== true) return;
-  if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return;
+): SimEvent[] {
+  const { player, world, layout, config, intent, options } = inputs;
   const pod = combat.hold[0];
+  if (intent.jettison !== true || pod === undefined) return [];
+  if (player.speed > HOLD_LOCK_SPEED_FACTOR * config.maxSpeed) {
+    return [{ kind: "jettisonRefused", reason: "torus" }];
+  }
+  if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return [];
   const model = options?.combat?.debris?.pod;
   const box = options?.dock?.ship;
-  if (pod === undefined || model === undefined || box === undefined) return;
+  if (model === undefined || box === undefined) return [];
   const ejected = ejectPod(
     world,
     { kind: "player", flight: player },
     pod,
     player.tick,
-    { position: PLAYER_AFT_EJECT_POSITION, box, model },
+    { position: PLAYER_AFT_EJECT_POSITION, box, model, mass: PLAYER_MASS_KG },
     () => createWorldView(world, player, layout, PLAYER_COLLISION_RADIUS_M),
   );
-  if (ejected === undefined) return;
+  if (ejected === undefined) {
+    return [{ kind: "jettisonRefused", reason: "cap" }];
+  }
   combat.hold.shift();
   combat.cargoDumpTicks = 0;
-  if (!firedThisTick) combat.cargoDumpedSinceShot = true;
+  if (!inputs.firedThisTick) combat.cargoDumpedSinceShot = true;
+  return [];
 }

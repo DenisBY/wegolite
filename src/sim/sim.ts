@@ -183,14 +183,17 @@ export function stepSim(
     // witchspace countdown (`PlayerEntityControls.m:658-663`, 1465-1469), which
     // Wegolite flies in flight. Before the facts, so they carry the hold it left.
     if (combat !== undefined && player.mode === "inFlight") {
-      stepPlayerJettison(combat, {
-        player,
-        world,
-        layout,
-        intent,
-        options,
-        firedThisTick: shots.length > 0,
-      });
+      events.push(
+        ...stepPlayerJettison(combat, {
+          player,
+          world,
+          layout,
+          config,
+          intent,
+          options,
+          firedThisTick: shots.length > 0,
+        }),
+      );
     }
     facts = npcStepFactsFor(options, combat, { player, layout, world }, config);
     if (combat !== undefined && fleeingStart !== undefined) {

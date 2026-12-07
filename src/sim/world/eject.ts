@@ -30,8 +30,11 @@
  * paid. `dumpCargoItem` first runs `[self broadcastAIMessage:@"CARGO_DUMPED"]`
  * (`:10893`). That is a message of the plist state machines with no priority-AI
  * handler and no name in `AI_EVENT_NAMES`, so it is not posted, as
- * `../npc/target.ts` does not post `TARGET_LOST`. The reaction on the dumper
- * (`:10955`) is not applied yet.
+ * `../npc/target.ts` does not post `TARGET_LOST`.
+ *
+ * A world too full for another piece refuses the throw before anything is drawn
+ * or moved (`debrisAdmitted`). Oolite removes and announces the pod first and
+ * loses it at its cap (FIDELITY E-354).
  *
  * Total: content that is not usable makes the spawn refuse, and a refusal
  * changes nothing; no function here throws.
@@ -43,7 +46,11 @@ import type { FlightState } from "../flight/state.js";
 import { add, length, normalizeVec, rotate, scale, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
-import { clampDebrisVelocity, spawnCargoPiece } from "./debris.js";
+import {
+  clampDebrisVelocity,
+  debrisAdmitted,
+  spawnCargoPiece,
+} from "./debris.js";
 import type { DebrisModel } from "./debris.js";
 import type { Entity } from "./entity.js";
 import { PLAYER_ID } from "./ids.js";
@@ -82,6 +89,8 @@ export interface EjectSource {
   readonly box: { readonly min: Vec3; readonly max: Vec3 };
   /** The pod model (`DebrisContent.pod`); its radius is Oolite's `jcr`. */
   readonly model: DebrisModel;
+  /** The dumper's mass in kg, which its reaction divides by. */
+  readonly mass: number;
 }
 
 /** What `dumpItem:` reads of the dumper. */
@@ -136,6 +145,28 @@ function clearOfBox({ position, box, model }: EjectSource): Vec3 {
 }
 
 /**
+ * Push `dumper` back from a pod thrown along `direction`: `-eject_speed * [jetto
+ * mass] / [self mass]` (`ShipEntity.m:10916`, `:10955`), into the player's drift
+ * or the NPC's velocity. Masses that give no finite push move nothing.
+ */
+function recoil(
+  dumper: EjectDumper,
+  direction: Vec3,
+  { model, mass }: EjectSource,
+): void {
+  const speed = (-CARGO_EJECT_SPEED * model.mass) / mass;
+  if (!Number.isFinite(speed)) return;
+  const push = scale(direction, speed);
+  if (dumper.kind === "player") {
+    const { flight } = dumper;
+    flight.drift = clampDebrisVelocity(add(flight.drift, push));
+  } else {
+    const { entity } = dumper;
+    entity.velocity = clampDebrisVelocity(add(entity.velocity, push));
+  }
+}
+
+/**
  * Tell the ships `dumper` scans that it threw out `pod` (`ShipEntity.m:
  * 10894-10900`). The scan is `checkScannerIgnoringUnpowered`, so drifting pods
  * never take a ship's place among the 32 it reports. The player and a ship
@@ -158,9 +189,9 @@ function broadcastDump(
 /**
  * Throw one pod out of `dumper` at `tick` (see the module comment). `pod` is
  * what it carries; undefined ejects an anonymous pod. Returns the spawned
- * entity, queues its `podEjected` event and tells the scanned ships, or returns
- * undefined when the spawn was refused (`spawnCargoPiece`), which changes
- * nothing. `getView` gives the view the broadcast scans with; a refusal never
+ * entity, pushes the dumper back, queues the `podEjected` event and tells the
+ * scanned ships, or returns undefined when the world is too full or the spawn
+ * was refused (`spawnCargoPiece`), which changes nothing. `getView` gives the view the broadcast scans with; a refusal never
  * calls it.
  */
 export function ejectPod(
@@ -171,6 +202,7 @@ export function ejectPod(
   source: EjectSource,
   getView: () => WorldView,
 ): Entity | undefined {
+  if (!debrisAdmitted(world)) return undefined;
   const { id, position, orientation, speed } = motionOf(dumper);
   const offset = rotate(orientation, clearOfBox(source));
   const stream = createRngState(
@@ -201,6 +233,7 @@ export function ejectPod(
     pod,
   );
   if (spawned === undefined) return undefined;
+  recoil(dumper, direction, source);
   world.podEjections.push({ kind: "podEjected", pod: spawned.id, owner: id });
   broadcastDump(world, getView(), id, spawned.id);
   return spawned;
