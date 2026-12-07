@@ -38,7 +38,7 @@ import {
 import type {
   SaveAllowLists,
   SaveInputs,
-  SaveV5,
+  SaveV6,
 } from "../../src/persistence/save.js";
 import {
   PlayerController,
@@ -414,7 +414,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
   });
 
   it("defaults a field-less Phase 4 blob to an empty hold and a fresh ship", () => {
-    const save: SaveV5 = {
+    const save: SaveV6 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
@@ -443,8 +443,9 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(profile.damagedEquipment).toEqual([]);
   });
 
-  it("folds one legacy alias into its count and drops it", () => {
-    const save: SaveV5 = {
+  it("takes the explicit counts and a copy of the equipment list, folding nothing (save v6)", () => {
+    const equipment = ["EQ_DOCK_COMP", "EQ_CARGO_BAY"];
+    const save: SaveV6 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
@@ -455,46 +456,20 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       mode: "docked",
       clockSeconds: CLOCK_START + 600,
       credits: 1000,
-      equipment: ["EQ_DOCK_COMP", "EQ_MISSILE", "EQ_PASSENGER_BERTH"],
-      damagedEquipment: [],
-      system: { id: "g0-s7" },
-      station: { key: "coriolis-station" },
-      marketSeed: SEED,
-    };
-    const profile = profileFromSave(save);
-
-    expect(profile.equipment).toEqual(["EQ_DOCK_COMP"]);
-    expect(profile.damagedEquipment).toEqual([]);
-    expect(profile.missiles).toBe(1);
-    expect(profile.passengerBerths).toBe(1);
-  });
-
-  it("adds the alias to an explicit zero rather than replacing it", () => {
-    const save: SaveV5 = {
-      version: SAVE_VERSION,
-      laserMounts: DEFAULT_LASER_MOUNTS,
-      epoch: 0,
-      nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
-      legalStatus: 0,
-      kills: 0,
-      pods: [],
-      mode: "docked",
-      clockSeconds: CLOCK_START + 600,
-      credits: 1000,
-      equipment: ["EQ_MISSILE", "EQ_PASSENGER_BERTH"],
+      equipment,
       damagedEquipment: [],
       missiles: 0,
-      passengerBerths: 0,
+      passengerBerths: 2,
       system: { id: "g0-s7" },
       station: { key: "coriolis-station" },
       marketSeed: SEED,
     };
     const profile = profileFromSave(save);
 
-    // The same rule the validator measures: never `max(count, 1)`.
-    expect(profile.missiles).toBe(1);
-    expect(profile.passengerBerths).toBe(1);
-    expect(profile.damagedEquipment).toEqual([]);
+    expect(profile.equipment).toEqual(["EQ_DOCK_COMP", "EQ_CARGO_BAY"]);
+    expect(profile.equipment).not.toBe(equipment);
+    expect(profile.missiles).toBe(0);
+    expect(profile.passengerBerths).toBe(2);
   });
 });
 
@@ -707,7 +682,7 @@ describe("revision ordering", () => {
 
 describe("restoreFromSave", () => {
   it("restores docked mode at the saved clock with a market snapshot", () => {
-    const save: SaveV5 = {
+    const save: SaveV6 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
@@ -740,7 +715,7 @@ describe("restoreFromSave", () => {
   });
 
   it("returns the persisted market seed when the blob carries one", () => {
-    const save: SaveV5 = {
+    const save: SaveV6 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,

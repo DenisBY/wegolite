@@ -27,16 +27,12 @@ import { NEW_GAME_FUEL, NEW_GAME_MISSILES } from "../sim/player/profile.js";
 import type { PlayerProfile } from "../sim/player/profile.js";
 import type { SystemLayout } from "../sim/world/layout.js";
 import { encodeSave, isEncodedSaveValid } from "./save.js";
-import {
-  FRESH_WORLD_NEXT_ENTITY_ID,
-  LEGACY_BERTH_ALIAS,
-  LEGACY_MISSILE_ALIAS,
-} from "./save.js";
+import { FRESH_WORLD_NEXT_ENTITY_ID } from "./save.js";
 import type {
   SaveAllowLists,
   SaveCargoEntry,
   SaveInputs,
-  SaveV5,
+  SaveV6,
 } from "./save.js";
 import type { SaveStore, WriteResult } from "./store.js";
 
@@ -129,7 +125,7 @@ export function snapshotForSave(
   const mode = state.mode === "inFlight" ? "inFlight" : "docked";
 
   return {
-    // `SaveV5Schema.clockSeconds` is an integer; flight advances the clock by
+    // `SaveV6Schema.clockSeconds` is an integer; flight advances the clock by
     // `DT` (1/120), so a snapshot taken after any flight is fractional. Floor
     // it at the writer boundary: the save contract must never depend on how
     // long the player flew.
@@ -189,7 +185,7 @@ export function snapshotForSave(
  * order. Every other combat field is per-flight and starts pristine.
  */
 export function combatFromSave(
-  save: Pick<SaveV5, "legalStatus" | "kills" | "pods">,
+  save: Pick<SaveV6, "legalStatus" | "kills" | "pods">,
 ): PlayerCombatState {
   const combat = createPlayerCombatState();
   combat.standing = { legalStatus: save.legalStatus, kills: save.kills };
@@ -233,40 +229,14 @@ export async function queueAutosave(
   }
 }
 
-/** The Phase 4 alias count rule: explicit plus at most one alias. */
-function effectiveCount(
-  explicit: number | undefined,
-  hasAlias: boolean,
-  fallback: number,
-): number {
-  if (explicit !== undefined) return explicit + (hasAlias ? 1 : 0);
-  return hasAlias ? 1 : fallback;
-}
-
 /**
  * Build a profile from a validated save.
  *
- * A field-less Phase 4 blob defaults to an empty hold, a full tank, three
- * missiles and no berths. The Phase 4 equipment aliases are folded into their
- * counts and removed from the equipment list; the dump is canonical from then
- * on.
+ * A blob without the optional hold fields defaults to an empty hold, a full
+ * tank, three missiles and no berths. The equipment list is copied as it is:
+ * the validator refuses the Phase 4 equipment aliases since save v6.
  */
-export function profileFromSave(save: SaveV5): PlayerProfile {
-  const equipment: string[] = [];
-  let hasBerthAlias = false;
-  let hasMissileAlias = false;
-  for (const key of save.equipment) {
-    if (key === LEGACY_BERTH_ALIAS) {
-      hasBerthAlias = true;
-      continue;
-    }
-    if (key === LEGACY_MISSILE_ALIAS) {
-      hasMissileAlias = true;
-      continue;
-    }
-    equipment.push(key);
-  }
-
+export function profileFromSave(save: SaveV6): PlayerProfile {
   const cargo = emptyCargo() as Record<string, number>;
   for (const entry of save.cargo ?? []) {
     cargo[entry.key] = entry.quantity;
@@ -274,13 +244,13 @@ export function profileFromSave(save: SaveV5): PlayerProfile {
 
   return {
     credits: save.credits,
-    equipment,
+    equipment: [...save.equipment],
     // Damage order is kept (SAVE-09): the list is copied, never re-sorted.
     damagedEquipment: [...save.damagedEquipment],
     cargo,
     fuel: save.fuel ?? NEW_GAME_FUEL,
-    missiles: effectiveCount(save.missiles, hasMissileAlias, NEW_GAME_MISSILES),
-    passengerBerths: effectiveCount(save.passengerBerths, hasBerthAlias, 0),
+    missiles: save.missiles ?? NEW_GAME_MISSILES,
+    passengerBerths: save.passengerBerths ?? 0,
     laserMounts: { ...save.laserMounts },
   };
 }
@@ -300,9 +270,9 @@ export function profileFromSave(save: SaveV5): PlayerProfile {
  * `mode === "launching"`, so this preserves the saved producer exactly.
  */
 export function restoreFromSave(
-  save: SaveV5,
+  save: SaveV6,
   layout: SystemLayout,
-  profileFactory: (save: SaveV5) => PlayerProfile,
+  profileFactory: (save: SaveV6) => PlayerProfile,
 ): RestoredGame {
   const state = initFlightState(layout);
   state.clockSeconds = save.clockSeconds;

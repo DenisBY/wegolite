@@ -19,6 +19,7 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 
+import fc from "fast-check";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -45,7 +46,7 @@ import {
   MAX_SAVE_STATION_KEY_CHARS,
   MAX_SAVE_SYSTEM_ID_CHARS,
   SAVE_VERSION,
-  SaveV5Schema,
+  SaveV6Schema,
   encodeSave,
   equipmentAllowLists,
   isEncodedSaveValid,
@@ -67,6 +68,7 @@ import type { PlayerProfile } from "../../src/sim/player/profile.js";
 import { loadEquipment } from "../../src/content/equipment.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
+import type { HoldPod } from "../../src/sim/economy/cargo.js";
 import {
   MAX_BOUNTY,
   MAX_COMMODITY_KEY_LENGTH,
@@ -107,7 +109,7 @@ function snapshot(profile: PlayerProfile) {
   );
 }
 
-describe("laser mounts and damaged equipment through a v5 save (tracer)", () => {
+describe("laser mounts and damaged equipment through a v6 save (tracer)", () => {
   it("a new game carries the Cobra's stock fit: a pulse laser fore, nothing elsewhere", () => {
     const mounts = newProfile().laserMounts;
     expect(mounts).toEqual(DEFAULT_LASER_MOUNTS);
@@ -270,8 +272,178 @@ describe("held pods and the standing through a v6 save (tracer, D-02)", () => {
   });
 });
 
+/**
+ * The v6 semantics of the held pods (D-02, T-24-01, T-24-03): the same bytes
+ * go through the reader (`parseSave`) and the writer gate
+ * (`isEncodedSaveValid`), which share `validateSaveSemantics`.
+ */
+describe("the held pods in a v6 save (D-02, T-24-01, T-24-03)", () => {
+  /** A Cobra with the Large Cargo Bay: 35 pods, the most a hold can carry. */
+  const BAY_ALLOW: SaveAllowLists = {
+    ...ALLOW,
+    equipment: new Set(["EQ_DOCK_COMP", "EQ_CARGO_BAY"]),
+  };
+
+  /** An in-flight blob from the production writer, holding `pods`. */
+  function inFlightBlob(
+    pods: readonly HoldPod[],
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const combat = createPlayerCombatState();
+    combat.hold = [...pods];
+    const blob = JSON.parse(encodeSave(inFlightSnapshot(combat))) as Record<
+      string,
+      unknown
+    >;
+    return { ...blob, ...overrides };
+  }
+
+  function expectRead(
+    blob: Record<string, unknown>,
+    allow: SaveAllowLists = ALLOW,
+  ): void {
+    const raw = JSON.stringify(blob);
+    expect(parseSave(raw, allow).ok).toBe(true);
+    expect(isEncodedSaveValid(raw, allow)).toBe(true);
+  }
+
+  function expectCorrupt(
+    blob: Record<string, unknown>,
+    allow: SaveAllowLists = ALLOW,
+  ): void {
+    const raw = JSON.stringify(blob);
+    expect(parseSave(raw, allow)).toEqual({ ok: false, reason: "corrupt" });
+    expect(isEncodedSaveValid(raw, allow)).toBe(false);
+  }
+
+  const food = (count: number): HoldPod[] =>
+    Array.from({ length: count }, () => ({ commodity: "food", amount: 1 }));
+
+  it("a v5 blob (version 5, without the three v6 fields) is corrupt", () => {
+    const v5: Record<string, unknown> = { ...validV6(), version: 5 };
+    delete v5["legalStatus"];
+    delete v5["kills"];
+    delete v5["pods"];
+    expect(parseSave(JSON.stringify(v5), ALLOW)).toEqual({
+      ok: false,
+      reason: "corrupt",
+    });
+  });
+
+  it("a docked save holding one pod is corrupt; the same pod in flight is read", () => {
+    expectRead(validV6());
+    expectCorrupt(validV6({ pods: [{ commodity: "food", amount: 1 }] }));
+    expectRead(inFlightBlob([{ commodity: "food", amount: 1 }]));
+  });
+
+  it("held pods fill the hold up to its capacity and not one pod beyond", () => {
+    // A stock Cobra: 20 pods, no cargo bay, no berths.
+    expectRead(inFlightBlob(food(20)));
+    expectCorrupt(inFlightBlob(food(21)));
+  });
+
+  it("the manifest's pods and the held pods share the capacity", () => {
+    const manifest = { cargo: [{ key: "food", quantity: 15 }] };
+    expectRead(inFlightBlob(food(5), manifest));
+    expectCorrupt(inFlightBlob(food(6), manifest));
+  });
+
+  it("the Large Cargo Bay takes the hold to 35 pods", () => {
+    const bay = { equipment: ["EQ_CARGO_BAY"] };
+    expectRead(inFlightBlob(food(MAX_SAVE_PODS), bay), BAY_ALLOW);
+    expectCorrupt(inFlightBlob(food(MAX_SAVE_PODS), bay));
+  });
+
+  it.each([
+    ["an unknown commodity", { commodity: "spice", amount: 1 }],
+    [
+      "Alien Items, which cargo never holds",
+      { commodity: "alien_items", amount: 1 },
+    ],
+    ["a zero amount", { commodity: "food", amount: 0 }],
+    ["a ton pod of 2 t", { commodity: "food", amount: 2 }],
+    ["a kilogram pod of 1,001 kg", { commodity: "gold", amount: 1001 }],
+    [
+      "a gram pod of 1,000,001 g",
+      { commodity: "gem_stones", amount: 1_000_001 },
+    ],
+  ])("a held pod with %s is corrupt", (_name, pod) => {
+    expectCorrupt(inFlightBlob([{ commodity: "food", amount: 1 }, pod]));
+  });
+
+  it.each([
+    ["1 t of Alloys (a scooped plate)", { commodity: "alloys", amount: 1 }],
+    ["1,000 kg of Gold", { commodity: "gold", amount: 1000 }],
+    ["1 kg of Platinum", { commodity: "platinum", amount: 1 }],
+    [
+      "1,000,000 g of Gem-Stones",
+      { commodity: "gem_stones", amount: 1_000_000 },
+    ],
+  ])("a held pod of %s is read", (_name, pod) => {
+    expectRead(inFlightBlob([pod]));
+  });
+
+  it("encode, parse and encode give the same string for 0 to 35 held pods of any tradeable commodity", () => {
+    const tradeable = [...ALLOW.commodities.entries()];
+    const podArb = fc.constantFrom(...tradeable).chain(([commodity, unit]) =>
+      fc
+        .integer({
+          min: 1,
+          max: unit === "kg" ? 1000 : unit === "g" ? 1_000_000 : 1,
+        })
+        .map((amount): HoldPod => ({ commodity, amount })),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(podArb, { maxLength: MAX_SAVE_PODS }),
+        fc.integer({ min: 0, max: MAX_BOUNTY }),
+        fc.integer({ min: 0, max: MAX_KILL_TALLY }),
+        (pods, legalStatus, kills) => {
+          const combat = createPlayerCombatState();
+          combat.standing = { legalStatus, kills };
+          combat.hold = pods;
+          const inputs: SaveInputs = {
+            ...inFlightSnapshot(combat),
+            equipment: ["EQ_CARGO_BAY"],
+          };
+          const first = encodeSave(inputs);
+          const parsed = parseSave(first, BAY_ALLOW);
+          expect(parsed.ok).toBe(true);
+          if (!parsed.ok) return;
+          const restored = combatFromSave(parsed.save);
+          const again = encodeSave({
+            ...inputs,
+            legalStatus: restored.standing.legalStatus,
+            kills: restored.standing.kills,
+            pods: restored.hold,
+          });
+          expect(again).toBe(first);
+        },
+      ),
+    );
+  });
+
+  it.each([0, 1, MAX_SAVE_PODS])(
+    "encode, parse and encode give the same string for %s held pods",
+    (count) => {
+      const combat = createPlayerCombatState();
+      combat.hold = food(count);
+      const inputs: SaveInputs = {
+        ...inFlightSnapshot(combat),
+        equipment: ["EQ_CARGO_BAY"],
+      };
+      const first = encodeSave(inputs);
+      const parsed = parseSave(first, BAY_ALLOW);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.save.pods).toHaveLength(count);
+      expect(encodeSave({ ...inputs, pods: parsed.save.pods })).toBe(first);
+    },
+  );
+});
+
 describe("the equipment allow-lists of the boot (D-03)", () => {
-  it("over the compiled catalogue: damageable is the one damageable set, equipment is the F3 keys and the two aliases", async () => {
+  it("over the compiled catalogue: damageable is the one damageable set, equipment is the F3 keys without the retired count keys", async () => {
     const catalogue = await loadEquipment();
     const lists = equipmentAllowLists(catalogue);
     expect([...lists.damageableEquipment].sort()).toEqual(
@@ -284,8 +456,6 @@ describe("the equipment allow-lists of the boot (D-03)", () => {
         "EQ_CARGO_BAY",
         "EQ_DOCK_COMP",
         "EQ_GAL_DRIVE",
-        "EQ_MISSILE",
-        "EQ_PASSENGER_BERTH",
       ].sort(),
     );
   });
@@ -308,7 +478,13 @@ describe("the equipment allow-lists of the boot (D-03)", () => {
     expect([...lists.damageableEquipment]).toEqual([]);
   });
 
-  it.each(["EQ_ECM", "EQ_WEAPON_PULSE_LASER", "EQ_FUEL"])(
+  it.each([
+    "EQ_ECM",
+    "EQ_WEAPON_PULSE_LASER",
+    "EQ_FUEL",
+    "EQ_MISSILE",
+    "EQ_PASSENGER_BERTH",
+  ])(
     "under the production lists a blob with %s in equipment, or in damagedEquipment, is corrupt",
     async (key) => {
       const catalogue = await loadEquipment();
@@ -724,8 +900,13 @@ const WORST_CASE_ENCODED = encodeSave(WORST_CASE_INPUTS);
 describe("worst-case v6 save", () => {
   it(`the schema bound (not a save that parses: the combined 64-key rule rejects 64 plus 16 keys) encodes under MAX_SAVE_CHARS (measured ${String(WORST_CASE_ENCODED.length)} characters), is schema-valid, and is not vacuous`, () => {
     expect(WORST_CASE_ENCODED.length).toBeLessThan(MAX_SAVE_CHARS);
-    expect(WORST_CASE_ENCODED.length).toBeGreaterThanOrEqual(46_000);
-    expect(SaveV5Schema.safeParse(JSON.parse(WORST_CASE_ENCODED)).success).toBe(
+    // The v6 figure the limit is sized against (50,274 at plan 24-01, 46,796
+    // at v5): the limit keeps at least the v5 headroom of 28.6%.
+    expect(WORST_CASE_ENCODED.length).toBeGreaterThanOrEqual(50_000);
+    expect(
+      (MAX_SAVE_CHARS - WORST_CASE_ENCODED.length) / MAX_SAVE_CHARS,
+    ).toBeGreaterThanOrEqual((65_536 - 46_796) / 65_536);
+    expect(SaveV6Schema.safeParse(JSON.parse(WORST_CASE_ENCODED)).success).toBe(
       true,
     );
     const parsed = JSON.parse(WORST_CASE_ENCODED) as Record<string, unknown>;
@@ -756,7 +937,7 @@ describe("worst-case v6 save", () => {
         worstKey(40, MAX_SAVE_EQUIPMENT_KEY_CHARS),
       ],
     });
-    expect(SaveV5Schema.safeParse(JSON.parse(over)).success).toBe(false);
+    expect(SaveV6Schema.safeParse(JSON.parse(over)).success).toBe(false);
   });
 });
 
@@ -1145,7 +1326,7 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
   });
 
   describe("the version boundary", () => {
-    it.each([0, -1, 1, 2, 3, 4, 4.5])(
+    it.each([0, -1, 1, 2, 3, 4, 4.5, 5])(
       "version %s is corrupt on read and refused on write",
       (version) => {
         expectRefused(validV6({ version }));

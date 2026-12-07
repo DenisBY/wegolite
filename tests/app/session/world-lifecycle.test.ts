@@ -2019,7 +2019,7 @@ describe("load", () => {
 });
 
 describe("anchored save: only the epoch and the anchor counter of the world enter the save", () => {
-  /** The exact v5 allow-lists (SaveInputs and the encoded SaveV5). */
+  /** The exact v6 allow-lists (SaveInputs and the encoded SaveV6). */
   const INPUT_KEYS = [
     "cargo",
     "clockSeconds",
