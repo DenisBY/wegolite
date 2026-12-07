@@ -65,11 +65,12 @@ const EDGE_COMMANDS: Readonly<Partial<Record<ActionId, Command>>> = {
   hyperspace: { kind: "beginHyperspace" },
   ident: { kind: "ident" },
   untarget: { kind: "untarget" },
+  rotateCargo: { kind: "rotateCargo" },
   viewFore: { kind: "setView", view: "fore" },
   viewAft: { kind: "setView", view: "aft" },
   viewPort: { kind: "setView", view: "port" },
   viewStarboard: { kind: "setView", view: "starboard" },
-  // `fire` is a held frame field and `eject` has no command: Oolite guards the
+  // `fire` and `jettison` are held frame fields and `eject` has no command: Oolite guards the
   // Escape handler on `hasEscapePod` before any double-press tracking
   // (PlayerEntityControls.m, KEY_REPEAT_INTERVAL 0.20), and no escape pod can
   // be bought in this milestone, so a double press does nothing.
@@ -106,6 +107,9 @@ function buildCodeToActions(map: BindingMap): Map<string, ActionId[]> {
   }
   return result;
 }
+
+/** The codes whose release ends every held Shift chord. */
+const SHIFT_CODES: ReadonlySet<string> = new Set(["ShiftLeft", "ShiftRight"]);
 
 /** The DOM-free keyboard state. */
 export interface InputState {
@@ -167,6 +171,8 @@ export function createInputState(
   bindings: BindingMap = createBindingMap(),
 ): InputState {
   const held = new Set<string>();
+  // The codes pressed as a Shift chord, held while both the key and Shift are.
+  const shiftHeld = new Set<string>();
   const pending: Command[] = [];
   const stationActions: ActionId[] = [];
   const chartActions: ActionId[] = [];
@@ -181,8 +187,13 @@ export function createInputState(
   let flushQueued: (() => void) | undefined;
 
   function pressed(action: ActionId): boolean {
-    const codes = map[action] ?? [];
-    return codes.some((code) => held.has(code));
+    const down = SHIFT_REQUIRED_ACTIONS.has(action) ? shiftHeld : held;
+    return (map[action] ?? []).some((code) => down.has(code));
+  }
+
+  function releaseAll(): void {
+    held.clear();
+    shiftHeld.clear();
   }
 
   function inContext(action: ActionId): boolean {
@@ -252,7 +263,7 @@ export function createInputState(
         (action) => !SHIFT_REQUIRED_ACTIONS.has(action),
       );
     }
-    if (!useShift) held.add(code);
+    (useShift ? shiftHeld : held).add(code);
 
     for (const action of firing) {
       if (action === "pause") {
@@ -318,6 +329,8 @@ export function createInputState(
     keyDown,
     keyUp(code) {
       held.delete(code);
+      shiftHeld.delete(code);
+      if (SHIFT_CODES.has(code)) shiftHeld.clear();
     },
     frame(): InputFrame {
       // A station screen has no flight axes; a held KeyW must not pitch the
@@ -332,6 +345,7 @@ export function createInputState(
         speed: (pressed("speedUp") ? 1 : 0) - (pressed("speedDown") ? 1 : 0),
         precision: pressed("precision"),
         fire: pressed("fire"),
+        jettison: pressed("jettison"),
         // `thrust` stays undefined: it is the Phase 1 probe axis, not flight.
       };
     },
@@ -366,7 +380,7 @@ export function createInputState(
       return drained;
     },
     clearAll() {
-      held.clear();
+      releaseAll();
       pending.length = 0;
       stationActions.length = 0;
       chartActions.length = 0;
@@ -386,7 +400,7 @@ export function createInputState(
       context = next;
       // A held flight key or a queued station action must not survive the mode
       // change; the session revalidates each drained action as defence in depth.
-      held.clear();
+      releaseAll();
       pending.length = 0;
       stationActions.length = 0;
       chartActions.length = 0;
@@ -397,7 +411,7 @@ export function createInputState(
     setPaused(next) {
       paused = next;
       if (paused) {
-        held.clear();
+        releaseAll();
         pending.length = 0;
         stationActions.length = 0;
         chartActions.length = 0;

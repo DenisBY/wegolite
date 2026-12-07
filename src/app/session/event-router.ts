@@ -32,7 +32,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 27 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 28 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -52,6 +52,7 @@ import type {
   SimEvent,
   WitchspaceBlocker,
 } from "../../sim/events.js";
+import { isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import { poseOf } from "../../sim/flight/state.js";
 import { PLAYER_COMMS_REF } from "../../sim/ai/priority/comms.js";
 import { expandComms } from "../../ui/comms-text.js";
@@ -129,6 +130,8 @@ export const ROUTED_EVENT_KINDS = [
   "commsMessage",
   // Plan 24-07 (CBT-11): a pod the player's scoop put into the hold.
   "cargoScooped",
+  // Plan 24-11 (D-03, D-05): a pod a ship threw out; the HUD names the player's.
+  "podEjected",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -168,6 +171,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   playerDestroyed: ["deathFlow"],
   commsMessage: ["hudMessages"],
   cargoScooped: ["hudMessages"],
+  podEjected: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -723,8 +727,28 @@ export function createHudMessages(
         // hold-full (descriptions.plist:547, PlayerEntity.m:5152-5157).
         if (event.holdFull) messages.enqueue("Cargo hold full.", 4.5);
         break;
+      case "podEjected": {
+        // commodity-ejected, 3 s with forceDisplay (PlayerEntity.m:5938). The
+        // pod is read from the world at the event and its id never stored.
+        if (!isPlayerPodEjected(event)) break;
+        const pod = ctx.core.worldLifecycle?.world?.store.live.find(
+          ({ id }) => id === event.pod,
+        );
+        if (pod === undefined) break;
+        messages.clearPrevious();
+        messages.enqueue(`${commodityName(ctx, pod.podCommodity)} ejected.`, 3);
+        break;
+      }
     }
   };
+}
+
+/** A commodity's display name; its key until the catalogue is loaded. */
+export function commodityName(ctx: SessionState, key: string): string {
+  return (
+    ctx.core.commodities?.find((commodity) => commodity.key === key)?.name ??
+    key
+  );
 }
 
 /** Oolite's unit words, one and several (descriptions.plist:1907-1912). */

@@ -18,6 +18,7 @@ import {
   ACTION_LABELS,
   DEFAULT_BINDINGS,
   RESERVED_F_KEYS,
+  SHIFT_REQUIRED_ACTIONS,
   STATION_SCREEN_ACTIONS,
 } from "../../src/input/actions.js";
 import type { ActionId } from "../../src/input/actions.js";
@@ -219,11 +220,28 @@ describe("context-aware conflicts", () => {
       for (const [index, left] of actions.entries()) {
         for (const right of actions.slice(index + 1)) {
           if (!contextsOverlap(left, right)) continue;
+          // Shift picks the one, the plain key the other.
+          const needsShift = SHIFT_REQUIRED_ACTIONS.has(left);
+          if (needsShift !== SHIFT_REQUIRED_ACTIONS.has(right)) continue;
           clashes.push(`${code}: ${left} / ${right}`);
         }
       }
     }
     expect(clashes).toEqual([]);
+  });
+
+  it("lets a plain and a Shift-required action share a code, as ident and rotateCargo do", () => {
+    const map = createBindingMap();
+
+    expect(map.ident).toEqual(["KeyR"]);
+    expect(map.rotateCargo).toEqual(["KeyR"]);
+    expect(detectConflict(map, "rotateCargo", "KeyR")).toBeUndefined();
+  });
+
+  it("still reports two Shift-required actions on one code", () => {
+    const map = createBindingMap();
+
+    expect(detectConflict(map, "jettison", "KeyR")).toBe("rotateCargo");
   });
 });
 
@@ -396,8 +414,6 @@ describe("createInputState", () => {
   });
 
   it("resolves a KeyC rebind chord-aware: Shift+C docks, plain C pauses", () => {
-    // The rebinding UI rejects a duplicate code, so this is the defensive
-    // case: both actions share the same code in the persisted table.
     const map = createBindingMap();
     map.pause = ["KeyC"];
     map.dockingComputer = ["KeyC"];

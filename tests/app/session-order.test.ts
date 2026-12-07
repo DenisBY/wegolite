@@ -147,6 +147,7 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     amount: 1,
     holdFull: false,
   },
+  podEjected: { kind: "podEjected", pod: 101, owner: 100 },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -162,7 +163,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 27 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 28 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -191,12 +192,13 @@ describe("the pinned subscriber order and routing table", () => {
       playerDestroyed: ["deathFlow"],
       commsMessage: ["hudMessages"],
       cargoScooped: ["hudMessages"],
+      podEjected: ["hudMessages"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(27);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(28);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
-    // Twenty-four kinds have one subscriber. launched and docked have the
+    // All but three kinds have one subscriber. launched and docked have the
     // ordered pair (plan 08-15), so the world lifecycle runs after the station
     // flow; the countdown start has the HUD message first and then the
     // hyperspace subscriber's station prefetch (plan 22.1-09).
@@ -1257,7 +1259,6 @@ describe("an unrouted kind", () => {
         position: { x: 0, y: 0, z: 0 },
         cause: { damage: "laser" },
       },
-      podEjected: { kind: "podEjected", pod: 101, owner: 102 },
       proximityWarning: { kind: "proximityWarning", id: 101, other: 102 },
       energyLow: { kind: "energyLow", id: 101 },
     };

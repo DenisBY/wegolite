@@ -49,6 +49,8 @@ export type ActionId =
   | "ident"
   | "untarget"
   | "eject"
+  | "jettison"
+  | "rotateCargo"
   | "chartUp"
   | "chartDown"
   | "chartLeft"
@@ -146,6 +148,8 @@ export const ACTION_IDS: readonly ActionId[] = [
   "ident",
   "untarget",
   "eject",
+  "jettison",
+  "rotateCargo",
   "chartUp",
   "chartDown",
   "chartLeft",
@@ -231,6 +235,10 @@ export const DEFAULT_BINDINGS: Readonly<Record<ActionId, readonly string[]>> =
     ident: Object.freeze(["KeyR"]),
     untarget: Object.freeze(["KeyU"]),
     eject: Object.freeze(["Escape"]),
+    // Oolite's `key_dump_cargo` "D" and `key_rotate_cargo` "R", both with Shift;
+    // plain R is ident (keyconfig.plist:50, 63-64).
+    jettison: Object.freeze(["KeyD"]),
+    rotateCargo: Object.freeze(["KeyR"]),
     chartUp: Object.freeze(["ArrowUp"]),
     chartDown: Object.freeze(["ArrowDown"]),
     chartLeft: Object.freeze(["ArrowLeft"]),
@@ -299,6 +307,8 @@ export const ACTION_LABELS: Readonly<Record<ActionId, string>> = Object.freeze({
   ident: "Ident",
   untarget: "Untarget",
   eject: "Eject (double press)",
+  jettison: "Jettison cargo",
+  rotateCargo: "Rotate cargo",
   chartUp: "Chart up",
   chartDown: "Chart down",
   chartLeft: "Chart left",
@@ -322,7 +332,8 @@ export const ACTION_LABELS: Readonly<Record<ActionId, string>> = Object.freeze({
 /**
  * The actions Oolite requires Shift for. `dockingComputer` is Oolite's fast
  * autopilot (`n_key_autodock`, `C`); plain `C` is the ordinary autopilot, which
- * this build does not have.
+ * this build does not have. `jettison` and `rotateCargo` are `key_dump_cargo`
+ * and `key_rotate_cargo` (`keyconfig2.plist:219-226`).
  *
  * This is action metadata, not keyboard state: the input resolver enforces it
  * and the display layer renders the chord from it. Bindings still store plain
@@ -330,6 +341,8 @@ export const ACTION_LABELS: Readonly<Record<ActionId, string>> = Object.freeze({
  */
 export const SHIFT_REQUIRED_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   "dockingComputer",
+  "jettison",
+  "rotateCargo",
 ]);
 
 /**
@@ -425,6 +438,8 @@ export const ACTION_CONTEXTS: Readonly<
   ident: contexts("flight"),
   untarget: contexts("flight"),
   eject: contexts("flight"),
+  jettison: contexts("flight"),
+  rotateCargo: contexts("flight"),
   chartUp: contexts("chart"),
   chartDown: contexts("chart"),
   chartLeft: contexts("chart"),

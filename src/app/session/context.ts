@@ -52,6 +52,8 @@ import { AI_DEFAULT } from "./test-flags.js";
 import type { TestFlags } from "./test-flags.js";
 import type { StationRecords } from "./station-install.js";
 import type { TrafficContent } from "./traffic.js";
+import { createJettisonGuardState } from "../jettison-guard.js";
+import type { JettisonGuardState } from "../jettison-guard.js";
 import type { WorldLifecycle } from "./world-lifecycle.js";
 import type { KeyboardInputSource } from "../../input/keyboard.js";
 import type { InputContext } from "../../input/actions.js";
@@ -193,6 +195,11 @@ export interface SessionCore {
    * flight clock is replaced.
    */
   lastCombatMessageTimes: CombatMessageTimes;
+  /**
+   * The jettison confirmation (D-04). Session state on the flight tick: never
+   * saved or hashed, and reset on Load, where the tick is replaced.
+   */
+  jettisonGuard: JettisonGuardState;
   /** Replaced, not cleared, on Load: a fresh instance drops both envelopes. */
   dockFeedback: DockFeedback;
   lastModel: HudModel | undefined;
@@ -467,6 +474,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       launchSeen: false,
       lastScrapeMessageTime: null,
       lastCombatMessageTimes: createCombatMessageTimes(),
+      jettisonGuard: createJettisonGuardState(),
       dockFeedback: createDockFeedback(),
       lastModel: undefined,
       worldLifecycle: undefined,

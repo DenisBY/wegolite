@@ -36,6 +36,7 @@ import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import { PLAYER_AFT_EJECT_POSITION, ejectPod } from "../world/eject.js";
+import { PLAYER_ID } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import { createWorldView } from "../world/view-impl.js";
 import type { World } from "../world/world.js";
@@ -116,6 +117,13 @@ export function stepPlayerJettison(
   combat.cargoDumpTicks = 0;
   if (!inputs.firedThisTick) combat.cargoDumpedSinceShot = true;
   return [];
+}
+
+/** Whether `event` is a pod the player threw out, not one of an NPC. */
+export function isPlayerPodEjected(
+  event: SimEvent,
+): event is Extract<SimEvent, { kind: "podEjected" }> {
+  return event.kind === "podEjected" && event.owner === PLAYER_ID;
 }
 
 /**

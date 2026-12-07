@@ -1066,13 +1066,12 @@ describe("entityRemoved and the reserved event kinds", () => {
         cause: { damage: "laser" },
         velocity: { x: 0, y: 0, z: 0 },
       },
-      { kind: "podEjected", pod: 104, owner: 101 },
       { kind: "proximityWarning", id: 101, other: 102 },
       { kind: "energyLow", id: 101 },
     ];
     const kinds = literals.map((event) => event.kind);
-    expect(new Set(RESERVED_EVENT_KINDS).size).toBe(14);
-    expect(RESERVED_EVENT_KINDS).toHaveLength(14);
+    expect(new Set(RESERVED_EVENT_KINDS).size).toBe(13);
+    expect(RESERVED_EVENT_KINDS).toHaveLength(13);
     expect([...RESERVED_EVENT_KINDS].sort()).toEqual([...kinds].sort());
   });
 });

@@ -59,6 +59,7 @@ import type {
   SaveStore,
 } from "../../../src/persistence/store.js";
 import type { SaveLoadScreen } from "../../../src/ui/save-load.js";
+import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { Command } from "../../../src/sim/commands.js";
 import { DOCK_COMPUTER_KEY } from "../../../src/sim/dock/computer.js";
 import {
@@ -179,6 +180,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
     // The zero-length pre-roll: the manual-clock path (quick 261118-os8).
     launchSequence: createLaunchSequence(() => 0),
     onPreRollStart: () => undefined,
+    messages: createMessageQueue(),
     router: createEventRouter(ctx, {
       stationFlow: quiet,
       damageFlow: quiet,
@@ -1398,6 +1400,7 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
       // The zero-length pre-roll: the manual-clock path (quick 261118-os8).
       launchSequence: createLaunchSequence(() => 0),
       onPreRollStart: () => undefined,
+      messages: createMessageQueue(),
       router: {
         dispatch: (event) => {
           events.push(event);

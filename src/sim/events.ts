@@ -249,7 +249,7 @@ export type SimEvent =
   /**
    * A ship threw a cargo pod out (Phase 24, D-03): `pod` is the spawned entity
    * and `owner` the dumper, `PLAYER_ID` for the player. Queued by `ejectPod`
-   * (`./world/eject.ts`), once per pod that spawned; not routed yet.
+   * (`./world/eject.ts`), once per pod that spawned.
    */
   | { kind: "podEjected"; pod: EntityId; owner: EntityId }
   /**
@@ -284,7 +284,7 @@ export type SimEvent =
   | { kind: "cargoDestroyed"; commodity: string; amount: number };
 
 /**
- * The 14 presentation and audio kinds reserved ahead of their producers so the
+ * The 13 presentation and audio kinds reserved ahead of their producers so the
  * vocabulary is fixed before Phases 13 and 17 consume it (Pitfall 13). Where
  * each first appears: 8 `entityRemoved` (by `stepWorld`, one per committed
  * removal, ascending); 13 lasers and hits (`laserFired`, `shipHit`); 15
@@ -292,11 +292,10 @@ export type SimEvent =
  * `entityRemoved` after the ledger's commit, `combat/step.ts`); the player's
  * death (`playerDestroyed`, posted by `killPlayer`); later, comms
  * (`commsMessage`), spawning
- * (`shipSpawned`), pods (`podEjected`), legal status
- * (`legalStatusChanged`) and missiles and ECM (`missileLaunched`,
+ * (`shipSpawned`), legal status (`legalStatusChanged`) and missiles and ECM (`missileLaunched`,
  * `missileDetonated`, `ecmFired`); `energyLow` and `proximityWarning` have no
- * producer yet. `cargoScooped` was reserved too and left the list when
- * Phase 24 gave it its producer and its router arm.
+ * producer yet. `cargoScooped` and `podEjected` were reserved too and left the
+ * list when Phase 24 gave them their producers and their router arms.
  *
  * Phase 13 emits `laserFired` and `shipHit` (`../sim.ts` through
  * `combat/step.ts`); `energyLow` and `proximityWarning` stay unemitted for now
@@ -325,14 +324,13 @@ export const RESERVED_EVENT_KINDS = [
   "shipSpawned",
   "legalStatusChanged",
   "playerDestroyed",
-  "podEjected",
   "proximityWarning",
   "energyLow",
 ] as const satisfies readonly SimEvent["kind"][];
 
 /*
  * `aiFaulted` (FOUND-15, D-04) is a diagnostic kind and is not part of
- * `RESERVED_EVENT_KINDS` (the 14-kind pin stays). `stepWorld` emits one per
+ * `RESERVED_EVENT_KINDS` (the 13-kind pin stays). `stepWorld` emits one per
  * fault: an AI module that throws in `think` or `onEvent` is replaced by nullAI
  * (`entity.ai = null`) and the entity stays in the world. It also emits one,
  * with the site `idleFallback` and the AI kept, each time a `drainAfterThink`

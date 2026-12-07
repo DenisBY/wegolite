@@ -542,6 +542,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     scripted,
     launchSequence,
     router,
+    messages,
     equipmentSet,
     targetSystem,
     autosave,
