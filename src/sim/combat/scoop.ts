@@ -16,6 +16,11 @@
  *    the world and its contents go into the hold at index 0, the eject
  *    position (`11343`).
  *
+ * "Dibs!" (AI-12, plan 24-15): both the start of the tow and the capture take
+ * the pod from every other ship that has it as its target, "to stop other ships
+ * from trying to scoop/shoot this cargo". The first reads the pod's scan
+ * (`11223-11231`), the second the scooper's (`11366-11374`).
+ *
  * State. Oolite's `STATUS_BEING_SCOOPED` is `nav.behaviour === "TRACTORED"`
  * with `nav.targetId` the hauler (A-07); both are hashed and in the world
  * snapshot already, so a tow adds no field.
@@ -49,7 +54,9 @@ import type { Entity } from "../world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId, ScanClass } from "../world/ids.js";
 import { MAX_ENTITY_CARGO, MAX_ENTITY_VELOCITY } from "../world/limits.js";
+import { noteLostTarget } from "../world/lost-target.js";
 import { npcHoldCount } from "../world/npc-hold.js";
+import type { WorldView } from "../world/view.js";
 import type { World } from "../world/world.js";
 import type { PlayerCombatState } from "./state.js";
 
@@ -144,15 +151,49 @@ export function canScoop(
   );
 }
 
+/** The step's view, built at the first read; undefined without a layout. */
+export type GetScoopView = () => WorldView | undefined;
+
 /**
  * `scoopIn:` into `getTractoredBy:` (`ShipEntity.m:11211-11238`): the pod is
- * taken in tow by `haulerId`. A pod already in tow keeps its hauler ("Act only
- * once"). The "dibs" loop over the scanned ships (`11222-11232`) is plan 24-15.
+ * taken in tow by `haulerId`, and the other ships in the pod's scan lose it. A
+ * pod already in tow keeps its hauler ("Act only once"). Without a view nobody
+ * loses it.
  */
-export function scoopIn(pod: Entity, haulerId: EntityId): void {
+export function scoopIn(
+  world: World,
+  pod: Entity,
+  haulerId: EntityId,
+  getView: GetScoopView,
+): void {
   if (pod.nav.behaviour === "TRACTORED") return;
   pod.nav.behaviour = "TRACTORED";
   pod.nav.targetId = haulerId;
+  for (const id of getView()?.scanner(pod.id, true) ?? []) {
+    const ship = world.store.get(id);
+    if (id !== haulerId && ship?.nav.targetId === pod.id) {
+      noteLostTarget(world, ship);
+    }
+  }
+}
+
+/**
+ * The end of `scoopUp:` (`ShipEntity.m:11360-11375`): the ships in the scan of
+ * `scooperId` that went for the pod after its tow began lose it. Runs once the
+ * pod has left the world, so their event names no valid target.
+ */
+export function loseCapturedPod(
+  world: World,
+  podId: EntityId,
+  scooperId: EntityId,
+  getView: GetScoopView,
+): void {
+  for (const id of getView()?.scanner(scooperId, true) ?? []) {
+    const ship = world.store.get(id);
+    if (id !== scooperId && ship?.nav.targetId === podId) {
+      noteLostTarget(world, ship);
+    }
+  }
 }
 
 /**
@@ -283,12 +324,13 @@ export function npcTractorHauler(
  * `scoopUp:` for the player (`ShipEntity.m:11244-11378`): the pod leaves the
  * world, with no explosion and no credit (`11378`), and its contents are
  * recorded for the hold. It leaves `live` at the next `commitWorld`, whose
- * caller emits its `entityRemoved`.
+ * caller emits its `entityRemoved`. Then the dibs of `loseCapturedPod`.
  */
 export function scoopUp(
   world: World,
   pod: Entity,
   captures: PlayerCapture[],
+  getView: GetScoopView,
 ): void {
   if (!world.store.kill(pod.id)) return;
   captures.push({
@@ -296,6 +338,7 @@ export function scoopUp(
     commodity: pod.podCommodity,
     amount: pod.podAmount,
   });
+  loseCapturedPod(world, pod.id, PLAYER_ID, getView);
 }
 
 /**

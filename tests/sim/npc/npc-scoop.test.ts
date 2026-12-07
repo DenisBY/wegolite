@@ -156,11 +156,13 @@ describe("an NPC with a scoop", () => {
     expect(
       scene.heard.map(({ event, subjectInWorld }) => [
         event.to,
+        event.name,
         subjectInWorld,
       ]),
     ).toEqual([
-      [rival.id, false],
-      [pirate.id, false],
+      [rival.id, "shipCloseContact", false],
+      [pirate.id, "shipScoopedOther", false],
+      [rival.id, "shipTargetLost", false],
     ]);
   });
 
@@ -433,7 +435,7 @@ function npcScene(): NpcScene {
     pod,
     towed: (hauler, offset, init) => {
       const piece = pod(offset, init);
-      scoopIn(piece, hauler.id);
+      scoopIn(world, piece, hauler.id, () => undefined);
       return piece;
     },
     stepUntilGone: (piece) => stepUntil(piece, () => piece.dead),

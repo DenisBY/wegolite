@@ -29,6 +29,7 @@
 import { AI_REGISTRY } from "../ai/registry.js";
 import { PLAYER_MASS_KG } from "../combat/constants.js";
 import {
+  loseCapturedPod,
   npcScoopFacts,
   npcTractorHauler,
   outOfTractorRange,
@@ -211,7 +212,7 @@ export function stepWorld(
     dt,
     events,
     heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
-    towContext(player, npc, playerCaptures),
+    towContext(player, npc, playerCaptures, getView),
   );
   // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
   // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
@@ -405,6 +406,8 @@ interface TowContext {
   readonly flight: NpcStepFacts["flight"];
   /** The NPC kinds' scoops and holds; a pod in tow by any other kind waits. */
   readonly kinds: readonly AiShipKind[] | undefined;
+  /** The step's view, for the scan of a ship that captures a pod. */
+  readonly getView: () => WorldView;
 }
 
 /** The player as the ship that tows. */
@@ -428,7 +431,7 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
   if (mass === undefined) return;
   if (pod.nav.targetId === PLAYER_ID) {
     if (tow.player !== undefined) {
-      towPodToPlayer(world, pod, tow.player, mass, dt);
+      towPodToPlayer(world, pod, tow.player, tow.getView, mass, dt);
     }
     return;
   }
@@ -452,6 +455,7 @@ function towPodToPlayer(
   world: World,
   pod: Entity,
   { state, facts, captures }: PlayerTow,
+  getView: () => WorldView,
   mass: number,
   dt: number,
 ): void {
@@ -459,7 +463,7 @@ function towPodToPlayer(
   const full = facts.held + captures.length >= facts.capacityPods;
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
     if (full) releaseTow(pod);
-    else scoopUp(world, pod, captures);
+    else scoopUp(world, pod, captures, getView);
     return;
   }
   if (
@@ -480,7 +484,7 @@ function towPodToNpc(
   world: World,
   pod: Entity,
   ship: Entity,
-  { flight, kinds }: TowContext,
+  { flight, kinds, getView }: TowContext,
   mass: number,
   dt: number,
 ): void {
@@ -489,7 +493,7 @@ function towPodToNpc(
   const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
     if (facts.held >= facts.capacityPods) releaseTow(pod);
-    else scoopUpByNpc(world, ship, pod);
+    else scoopUpByNpc(world, ship, pod, getView);
     return;
   }
   if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod);
@@ -499,10 +503,16 @@ function towPodToNpc(
  * `scoopUp:` for an NPC with room in its hold (`ShipEntity.m:11249-11378`), in
  * Oolite's order: the pod goes into the hold at index 0 (`11343`), it leaves the
  * world (`STATUS_IN_HOLD`, `11344`, makes it no valid target), and only then the
- * scooper hears `shipScoopedOther` (`11351`). A pod with no contents goes into
- * no hold, but the event is sent ("always fire, even without commodity").
+ * scooper hears `shipScoopedOther` (`11351`) and its rivals lose the pod
+ * (`11360-11375`). A pod with no contents goes into no hold, but the event is
+ * sent ("always fire, even without commodity").
  */
-function scoopUpByNpc(world: World, ship: Entity, pod: Entity): void {
+function scoopUpByNpc(
+  world: World,
+  ship: Entity,
+  pod: Entity,
+  getView: () => WorldView,
+): void {
   const { podCommodity: commodity, podAmount: amount } = pod;
   const hasContents = commodity !== "" && amount > 0;
   if (hasContents) npcHoldScoop(ship, { commodity, amount });
@@ -513,6 +523,7 @@ function scoopUpByNpc(world: World, ship: Entity, pod: Entity): void {
     a: pod.id,
     ...(hasContents ? { commodity } : {}),
   });
+  loseCapturedPod(world, pod.id, ship.id, getView);
 }
 
 /**
@@ -523,6 +534,7 @@ function towContext(
   player: FlightState,
   npc: NpcStepFacts | undefined,
   captures: PlayerCapture[] | undefined,
+  getView: () => WorldView,
 ): TowContext | undefined {
   const content = npc?.debris;
   if (content === undefined) return undefined;
@@ -531,6 +543,7 @@ function towContext(
     content,
     flight: npc?.flight,
     kinds: npc?.system?.shipKinds,
+    getView,
     ...(facts === undefined || captures === undefined
       ? {}
       : { player: { state: player, facts, captures } }),

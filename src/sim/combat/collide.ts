@@ -63,7 +63,7 @@ import {
 } from "../hyperspace/countdown.js";
 import { add, dot, rotate, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { massFor } from "../npc/stats.js";
+import { massFor, PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import { DT } from "../time.js";
 import {
@@ -93,6 +93,8 @@ import {
   stationPose,
 } from "../world/statics.js";
 import type { BuoyKey } from "../world/statics.js";
+import { createWorldView } from "../world/view-impl.js";
+import type { WorldView } from "../world/view.js";
 import type { World } from "../world/world.js";
 import { PLAYER_HULL_KEY } from "./aim.js";
 import { PLAYER_MASS_KG } from "./constants.js";
@@ -640,7 +642,9 @@ export function stationContactByOctree(
  * ship with a pod or plate first asks `canScoop` (`ShipEntity.m:11035-11042`);
  * a pod it accepts is taken in tow and gets no response. A pod it refuses is
  * rammed (PD-05). An NPC scoops only with its kind's facts
- * (`StepOptions.aiSystem`).
+ * (`StepOptions.aiSystem`). The tow takes the pod from the other ships in its
+ * scan, read through a view with the step's facts `npc`; without a `layout`
+ * there is no view and they keep it.
  */
 export function resolveCollisions(
   world: World,
@@ -649,6 +653,7 @@ export function resolveCollisions(
   options: StepOptions,
   layout?: SystemLayout,
   dt: number = DT,
+  npc?: NpcStepFacts,
 ): { records: HitRecord[]; stats: CollisionStats } {
   const records: HitRecord[] = [];
   let sweptPairs = 0;
@@ -934,6 +939,18 @@ export function resolveCollisions(
   // captures before this stage runs. A refused pod is rammed (PD-05).
   const scoop = options.combat?.scoop;
   const kinds = options.aiSystem?.shipKinds;
+  let view: WorldView | undefined;
+  const getView = (): WorldView | undefined =>
+    layout === undefined
+      ? undefined
+      : (view ??= createWorldView(
+          world,
+          player,
+          layout,
+          PLAYER_COLLISION_RADIUS_M,
+          undefined,
+          npc,
+        ));
   const takeInTow = (hauler: Collider, pod: Collider): boolean => {
     if (pod.entity?.kind !== "cargo") return false;
     if (hauler.entity?.kind === "ship") {
@@ -947,7 +964,7 @@ export function resolveCollisions(
       const ship = { ...poseOf(hauler), scanClass: "CLASS_PLAYER" } as const;
       if (!canScoop(ship, pod.entity, facts)) return false;
     }
-    scoopIn(pod.entity, hauler.id);
+    scoopIn(world, pod.entity, hauler.id, getView);
     return true;
   };
 

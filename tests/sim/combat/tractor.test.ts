@@ -354,7 +354,7 @@ function below(distance: number): Vec3 {
 /** A pod at `offset` that the player has already taken in tow. */
 function inTow(world: World, offset: Vec3, init?: PieceInit): Entity {
   const pod = spawnPiece(world, offset, init);
-  scoopIn(pod, PLAYER_ID);
+  scoopIn(world, pod, PLAYER_ID, () => undefined);
   return pod;
 }
 

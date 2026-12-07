@@ -1240,7 +1240,8 @@
       "producer": [
         "src/sim/npc/target.ts",
         "src/sim/world/control-impl.ts",
-        "src/sim/world/kill.ts"
+        "src/sim/world/kill.ts",
+        "src/sim/world/lost-target.ts"
       ],
       "roles": [
         "trader",
