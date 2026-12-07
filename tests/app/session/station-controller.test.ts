@@ -50,6 +50,7 @@ import {
   commoditiesFixture,
   commodityUnits,
 } from "../../helpers/commodities.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
 
@@ -1358,6 +1359,7 @@ describe("laser purchase at F3", () => {
         h.ctx.core.market,
         catalogue,
         { epoch: 0, anchorNextEntityId: undefined },
+        createPlayerCombatState(),
       ),
     );
     const parsed = parseSave(encoded, SAVE_ALLOW);

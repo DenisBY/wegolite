@@ -2173,3 +2173,34 @@ describe("pods and plates are shot; wrecks are not (D-07)", () => {
     expect(energyOf(world, plate)).toBe(DEBRIS_MAX_ENERGY);
   });
 });
+
+describe("the held pods through a stepped tick (D-02, review round 1 finding 6)", () => {
+  it("a combat state holding one 1,000,000 g pod keeps it unchanged through one tick in flight", () => {
+    // Arrange
+    const player = flyingPlayer();
+    const combat = createPlayerCombatState();
+    combat.hold = [{ commodity: "gem_stones", amount: 1_000_000 }];
+
+    // Act: the step sanitizes the combat state before anything else.
+    stepOnce(player, undefined, combat, ZERO_INTENT, stockOptions());
+
+    // Assert
+    expect(player.mode).toBe("inFlight");
+    expect(combat.hold).toEqual([
+      { commodity: "gem_stones", amount: 1_000_000 },
+    ]);
+  });
+
+  it("the stepped sanitizer still drops a pod above the bound (non-vacuous)", () => {
+    const player = flyingPlayer();
+    const combat = createPlayerCombatState();
+    combat.hold = [
+      { commodity: "gem_stones", amount: 1_000_001 },
+      { commodity: "food", amount: 1 },
+    ];
+
+    stepOnce(player, undefined, combat, ZERO_INTENT, stockOptions());
+
+    expect(combat.hold).toEqual([{ commodity: "food", amount: 1 }]);
+  });
+});

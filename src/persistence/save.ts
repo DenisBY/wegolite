@@ -33,9 +33,12 @@
  * the sanitized flight pose and the market snapshot (D-13).
  *
  * The two leg-anchor fields (Phase 11, SAVE-07) are the lifecycle `epoch` and
- * the anchor world's `nextEntityId`. No entity, combat, law or cargo cost-basis
- * field exists in the save (Key Decision 2026-11-13): the world is rebuilt from
- * the market seed and the epoch, never stored.
+ * the anchor world's `nextEntityId`. No entity field exists in the save (Key
+ * Decision 2026-11-13): the world is rebuilt from the market seed and the
+ * epoch, never stored, so NPCs are regenerated. Since v6 (Phase 24, D-02) the
+ * save carries the player's legal status, kill tally and the ordered list of
+ * cargo pods held in flight; the rest of the combat state (shields, energy,
+ * temperatures, view, fleeing) is not saved, and neither is a cargo cost basis.
  */
 
 import { z } from "zod";
@@ -53,21 +56,30 @@ import {
   emptyCargo,
   holdPodsUsed,
 } from "../sim/economy/cargo.js";
+import type { HoldPod } from "../sim/economy/cargo.js";
 import { MARKET_LIMIT } from "../sim/economy/market.js";
 import type { Market } from "../sim/economy/market.js";
+import { MAX_HELD_PODS } from "../sim/combat/state.js";
 import { CLOCK_START } from "../sim/flight/state.js";
 import {
   DAMAGEABLE_EQUIPMENT_KEYS,
   VISIBLE_EQUIPMENT_KEYS,
 } from "../sim/player/outfitting.js";
+import {
+  COMMODITY_KEY_PATTERN,
+  MAX_BOUNTY,
+  MAX_COMMODITY_KEY_LENGTH,
+  MAX_KILL_TALLY,
+  MAX_POD_AMOUNT,
+} from "../sim/world/limits.js";
 
 /**
  * The schema version this build writes and the only one it reads (D-13, D-11).
- * It is 5 since Phase 19 (D-11), which added the damaged-equipment list. There
- * is no migration: a blob of any older version is `corrupt` (backed up once,
- * cleared by New game).
+ * It is 6 since Phase 24 (D-02), which added the legal status, the kill tally
+ * and the ordered list of held pods in one bump. There is no migration: a blob
+ * of any older version is `corrupt` (backed up once, cleared by New game).
  */
-export const SAVE_VERSION = 5 as const;
+export const SAVE_VERSION = 6 as const;
 
 /**
  * The largest raw blob the parser will even attempt to parse (D-15, T-06-04).
@@ -197,6 +209,27 @@ export const FRESH_WORLD_NEXT_ENTITY_ID = 101;
  */
 export const MAX_SAVE_NEXT_ENTITY_ID = 0x1_0000_0000;
 
+/**
+ * The most held pods one save may carry (Phase 24, D-02): the largest hold,
+ * 20 t plus the Large Cargo Bay's 15 t, the bound `sanitizeCombat` shares.
+ */
+export const MAX_SAVE_PODS = MAX_HELD_PODS;
+
+/**
+ * One cargo pod held in flight (Phase 24, D-02): a commodity key of the
+ * `COMMODITY_KEY_PATTERN` alphabet (which refuses `__proto__`, T-24-01) and an
+ * amount in its unit. The schema bounds the amount by the shared pod bound;
+ * the semantic validator applies the per-unit bound and the allow-list.
+ */
+export const SavePodSchema = z.strictObject({
+  commodity: z
+    .string()
+    .min(1)
+    .max(MAX_COMMODITY_KEY_LENGTH)
+    .regex(COMMODITY_KEY_PATTERN),
+  amount: z.number().int().min(1).max(MAX_POD_AMOUNT),
+});
+
 export const CargoEntrySchema = z.strictObject({
   key: z.string().min(1).max(MAX_SAVE_EQUIPMENT_KEY_CHARS),
   quantity: z.number().int().min(1).max(MAX_SAVE_CARGO_QUANTITY),
@@ -272,7 +305,7 @@ export const LaserMountsSchema = z.strictObject({
 });
 
 /**
- * The current v5 schema (Phase 19, D-11), listing every key explicitly.
+ * The current v6 schema (Phase 24, D-02), listing every key explicitly.
  *
  * One strict object: an unknown key is corrupt. `mode`, an optional committed
  * target, exactly one seed encoding (`market` or `marketSeed`, enforced by the
@@ -283,7 +316,11 @@ export const LaserMountsSchema = z.strictObject({
  * `laserMounts`. Laser keys live there and never in `equipment` (the semantic
  * validator refuses a laser key there as double encoding); and the required
  * `damagedEquipment` (Phase 19): the damaged items, in damage order, never as a
- * `_DAMAGED` key and never also in `equipment`.
+ * `_DAMAGED` key and never also in `equipment`. Version 6 adds the required
+ * `legalStatus` (0..`MAX_BOUNTY`), `kills` (0..`MAX_KILL_TALLY`) and `pods`:
+ * the ordered held pods, at most `MAX_SAVE_PODS`, index 0 the eject position,
+ * empty when docked (the semantic validator enforces the docked rule, the
+ * capacity and the per-unit amounts).
  */
 export const SaveV5Schema = z.strictObject({
   version: z.literal(SAVE_VERSION),
@@ -324,6 +361,9 @@ export const SaveV5Schema = z.strictObject({
     .min(FRESH_WORLD_NEXT_ENTITY_ID)
     .max(MAX_SAVE_NEXT_ENTITY_ID),
   laserMounts: LaserMountsSchema,
+  legalStatus: z.number().int().min(0).max(MAX_BOUNTY),
+  kills: z.number().int().min(0).max(MAX_KILL_TALLY),
+  pods: z.array(SavePodSchema).max(MAX_SAVE_PODS),
 });
 
 export type SaveV5 = z.infer<typeof SaveV5Schema>;
@@ -396,6 +436,15 @@ export interface SaveInputs {
   readonly nextEntityId: number;
   /** The laser fitted to each facing (CBT-05). */
   readonly laserMounts: LaserMounts;
+  /** The player's legal status (Phase 24, D-02), `PlayerStanding.legalStatus`. */
+  readonly legalStatus: number;
+  /** The player's kill tally (Phase 24, D-02), `PlayerStanding.kills`. */
+  readonly kills: number;
+  /**
+   * The cargo pods held in flight, in order: index 0 is the eject position
+   * (Phase 24, D-02). Always empty for a docked save.
+   */
+  readonly pods: readonly HoldPod[];
 }
 
 /** The Phase 4 equipment alias for one passenger berth. */
@@ -771,7 +820,7 @@ export function boundCorruptBackup(raw: string): string {
 }
 
 /**
- * Project trusted values into the canonical v5 blob.
+ * Project trusted values into the canonical v6 blob.
  *
  * Exactly one seed is always emitted: the market snapshot wins when present
  * (and `marketSeed` is omitted), otherwise the seed is written. A docked save
@@ -817,6 +866,12 @@ export function encodeSave(inputs: SaveInputs): string {
       port: inputs.laserMounts.port,
       starboard: inputs.laserMounts.starboard,
     },
+    legalStatus: inputs.legalStatus,
+    kills: inputs.kills,
+    pods: inputs.pods.map((pod) => ({
+      commodity: pod.commodity,
+      amount: pod.amount,
+    })),
     ...(inputs.targetSystem === undefined
       ? {}
       : { targetSystem: inputs.targetSystem }),

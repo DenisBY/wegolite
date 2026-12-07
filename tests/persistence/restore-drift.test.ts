@@ -33,6 +33,7 @@ import { stepFlight } from "../../src/sim/flight/step.js";
 import { vec } from "../../src/sim/math.js";
 import { newProfile } from "../../src/sim/player/profile.js";
 import { DT } from "../../src/sim/time.js";
+import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
 import { saveAllowLists } from "../helpers/save-builders.js";
@@ -75,6 +76,7 @@ describe("restoreFromSave and the drift", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(inputs.mode).toBe("inFlight");
     expect(JSON.stringify(inputs)).not.toContain("drift");
@@ -104,6 +106,7 @@ describe("restoreFromSave and the drift", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     const written = await queueAutosave(store, 1, inputs, ALLOW);
     expect(written.committed).toBe(true);

@@ -58,6 +58,7 @@ import { worldSeedFor } from "../../src/sim/rng.js";
 import { FIRST_DYNAMIC_ID } from "../../src/sim/world/ids.js";
 import { serializeWorldSection } from "../../src/sim/world/serialize.js";
 import { liveEntityCount, spawnEntity } from "../../src/sim/world/world.js";
+import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
 import { currentSave, saveInputs } from "../helpers/save-builders.js";
@@ -136,6 +137,7 @@ function snapshot(mode: "docked" | "inFlight", counters: SaveWorldCounters) {
     laveMarket,
     catalogue,
     counters,
+    createPlayerCombatState(),
     "g0-s1",
   );
 }
@@ -425,11 +427,13 @@ describe("epoch and counter bounds and required fields (D-03, D-04)", () => {
   it.each([
     ["worldSeed", 1],
     ["entities", []],
-    ["legalStatus", 0],
-    ["kills", 0],
+    // Save v6 carries the standing and the held pods, never the per-flight
+    // rest of the combat state.
+    ["fleeing", 0],
+    ["fwdShield", 128],
     ["cargoCostBasis", {}],
   ])(
-    "a blob carrying %s is corrupt (a save never carries world state)",
+    "a blob carrying %s is corrupt (a save never carries world or per-flight state)",
     (key, value) => {
       expect(parseOf(currentSave({ [key]: value }))).toEqual({
         ok: false,

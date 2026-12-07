@@ -17,6 +17,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking (pre-1.0):** saves use format 6, which also stores your legal
+  status, your kill tally and the cargo pods you hold in flight. Saves from
+  earlier versions are reported as corrupt and cannot be loaded; start a new
+  game. Ships in the system are still not saved, so a Continue brings back
+  pirates you destroyed.
 - NPC AI is on by default: the traders, pirates and escorts you meet fly
   their own Oolite AI instead of drifting inert. Ships destroyed or docked
   are not replaced yet, so a system thins out the longer you stay; repopulation

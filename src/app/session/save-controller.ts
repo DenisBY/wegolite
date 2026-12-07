@@ -26,6 +26,7 @@
 import type { System } from "../../content/types.js";
 import type { ActionId } from "../../input/actions.js";
 import {
+  combatFromSave,
   profileFromSave,
   queueAutosave,
   restoreFromSave,
@@ -40,7 +41,6 @@ import {
   generateMarket,
   marketSeedForSystem,
 } from "../../sim/economy/market.js";
-import { createPlayerCombatState } from "../../sim/combat/state.js";
 import { poseOf } from "../../sim/flight/state.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import { deriveSystemLayout } from "../../sim/world/layout.js";
@@ -154,7 +154,8 @@ export function createSaveController(
    * manual F2 Save, so the two producers can never diverge (D-21). The v3
    * counters (epoch, anchor counter) come from the live world lifecycle; without
    * one the snapshot is not ready (a session always creates its lifecycle before
-   * its state).
+   * its state). The standing and the held pods come from the live combat state
+   * (save v6), which a session installs and drops together with its state.
    */
   function buildSnapshotInputs(): SaveInputs | undefined {
     const currentState = ctx.core.state;
@@ -164,11 +165,13 @@ export function createSaveController(
       return undefined;
     }
     const lifecycle = ctx.core.worldLifecycle;
+    const currentCombat = ctx.core.combat;
     const currentStationKey = ctx.core.stationKey;
     const currentMarket = ctx.core.market;
     const catalogue = ctx.core.commodities;
     if (
       currentState === undefined ||
+      currentCombat === undefined ||
       currentStationKey === undefined ||
       currentMarket === undefined ||
       catalogue === undefined ||
@@ -184,6 +187,7 @@ export function createSaveController(
       currentMarket,
       catalogue,
       lifecycle,
+      currentCombat,
       ctx.core.hyperspaceTargetId,
     );
   }
@@ -528,9 +532,11 @@ export function createSaveController(
 
       // One synchronous install block: no early return after this point.
       ctx.core.state = restored.state;
-      // A combat state is not saved: a Load starts pristine, whatever the
-      // replaced session's shields, temperatures, view or ident were.
-      ctx.core.combat = createPlayerCombatState();
+      // Save v6 keeps the standing and the held pods (Phase 24, D-02); the
+      // rest of the combat state is not saved: shields, energy, temperatures,
+      // view, ident and fleeing start pristine, whatever the replaced session
+      // had, and the launch and dock resets set them from there.
+      ctx.core.combat = combatFromSave(saved);
       ctx.core.layout = nextLayout;
       ctx.core.profile = restored.profile;
       ctx.core.market = nextMarket;

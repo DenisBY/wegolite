@@ -49,6 +49,7 @@ import { parseTestFlags } from "./test-flags.js";
 import { createSystemPopulate, hullTable, trafficContent } from "./traffic.js";
 import { createWorldLifecycle, restoreWorldAnchor } from "./world-lifecycle.js";
 import {
+  combatFromSave,
   profileFromSave,
   restoreFromSave,
 } from "../../persistence/autosave.js";
@@ -700,10 +701,14 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     const restoredInFlight = flightState.mode === "inFlight";
 
     ctx.core.state = flightState;
-    // A pristine combat state beside every flight state: a new game and a
-    // Continue both start with full shields and cool lasers (a combat state is
-    // not saved).
-    ctx.core.combat = createPlayerCombatState();
+    // A combat state beside every flight state: a new game starts pristine, a
+    // Continue restores the saved standing and held pods (save v6, Phase 24,
+    // D-02). Shields, energy, temperatures, view, ident and fleeing are not
+    // saved, so both start with full shields and cool lasers.
+    ctx.core.combat =
+      restoring && restore !== undefined
+        ? combatFromSave(restore)
+        : createPlayerCombatState();
     ctx.core.layout = systemLayout;
     ctx.core.config = flightConfig;
     ctx.core.scene = nextScene;

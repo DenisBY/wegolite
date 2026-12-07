@@ -15,6 +15,8 @@
  * unavailable.
  */
 
+import { createPlayerCombatState } from "../sim/combat/state.js";
+import type { PlayerCombatState } from "../sim/combat/state.js";
 import { initFlightState } from "../sim/flight/state.js";
 import type { FlightState } from "../sim/flight/state.js";
 import type { Commodity } from "../content/types.js";
@@ -89,6 +91,10 @@ export interface SaveWorldCounters {
  * from, and all triggers give the same bytes. The epoch is the last world's, and
  * the next launch bumps it as the session would have. An in-flight save writes
  * the anchor world's counter, never the live one.
+ *
+ * From the combat state only the standing and the held pods are saved (v6,
+ * Phase 24, D-02); the pods are copied pod by pod in their order, so a later
+ * change to the live hold cannot reach the inputs.
  */
 export function snapshotForSave(
   state: FlightState,
@@ -98,6 +104,7 @@ export function snapshotForSave(
   market: Market | undefined,
   commodities: readonly Commodity[],
   counters: SaveWorldCounters,
+  combat: Pick<PlayerCombatState, "standing" | "hold">,
   targetSystemId?: string,
 ): SaveInputs {
   // DEATH-06: the save schema has no dead mode, and encoding a dead player as
@@ -167,7 +174,30 @@ export function snapshotForSave(
       mode === "inFlight"
         ? (counters.anchorNextEntityId ?? FRESH_WORLD_NEXT_ENTITY_ID)
         : FRESH_WORLD_NEXT_ENTITY_ID,
+    legalStatus: combat.standing.legalStatus,
+    kills: combat.standing.kills,
+    pods: combat.hold.map((pod) => ({
+      commodity: pod.commodity,
+      amount: pod.amount,
+    })),
   };
+}
+
+/**
+ * The combat state a validated save restores (v6, Phase 24, D-02): a fresh
+ * pristine state with the saved standing and a copy of the saved pods in their
+ * order. Every other combat field is per-flight and starts pristine.
+ */
+export function combatFromSave(
+  save: Pick<SaveV5, "legalStatus" | "kills" | "pods">,
+): PlayerCombatState {
+  const combat = createPlayerCombatState();
+  combat.standing = { legalStatus: save.legalStatus, kills: save.kills };
+  combat.hold = save.pods.map((pod) => ({
+    commodity: pod.commodity,
+    amount: pod.amount,
+  }));
+  return combat;
 }
 
 /**

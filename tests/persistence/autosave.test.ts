@@ -174,6 +174,7 @@ describe("snapshotForSave", () => {
         MARKET,
         COMMODITIES,
         NO_WORLD,
+        createPlayerCombatState(),
       ),
     ).toThrow(/a dead player is never saved/);
   });
@@ -190,6 +191,7 @@ describe("snapshotForSave", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(launching.mode).toBe("docked");
     completeLaunch(state);
@@ -202,6 +204,7 @@ describe("snapshotForSave", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(flying.mode).toBe("inFlight");
   });
@@ -218,6 +221,7 @@ describe("snapshotForSave", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     // No launch command has run, so beginLaunch has not applied +600 s yet.
     // A new game starts at the scenario clock, floored by the snapshot
@@ -244,6 +248,7 @@ describe("snapshotForSave", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(inputs.clockSeconds).toBe(Math.floor(NEW_GAME_CLOCK_SECONDS + 600));
     expect(inputs.credits).toBe(1000);
@@ -289,6 +294,7 @@ describe("snapshotForSave", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     const result = await queueAutosave(store, 1, inputs, ALLOW);
     expect(result.committed).toBe(true);
@@ -316,6 +322,7 @@ describe("snapshotForSave", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     const result = await queueAutosave(store, 1, inputs, ALLOW);
     expect(result.committed).toBe(true);
@@ -342,6 +349,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
 
     const expected = COMMODITIES.filter(
@@ -372,6 +380,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
 
     const parsed = parseSave(encodeSave(inputs), ALLOW);
@@ -399,6 +408,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(again).toEqual(inputs);
   });
@@ -409,6 +419,9 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
       nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
+      legalStatus: 0,
+      kills: 0,
+      pods: [],
       mode: "docked",
       clockSeconds: CLOCK_START + 600,
       credits: 1000,
@@ -436,6 +449,9 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
       nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
+      legalStatus: 0,
+      kills: 0,
+      pods: [],
       mode: "docked",
       clockSeconds: CLOCK_START + 600,
       credits: 1000,
@@ -459,6 +475,9 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
       nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
+      legalStatus: 0,
+      kills: 0,
+      pods: [],
       mode: "docked",
       clockSeconds: CLOCK_START + 600,
       credits: 1000,
@@ -495,6 +514,9 @@ describe("writer bounds", () => {
     stationKey: "coriolis-station",
     epoch: MAX_SAVE_EPOCH,
     nextEntityId: MAX_SAVE_NEXT_ENTITY_ID,
+    legalStatus: 0,
+    kills: 0,
+    pods: [],
     laserMounts: DEFAULT_LASER_MOUNTS,
   };
 
@@ -548,6 +570,7 @@ describe("queueAutosave failure paths", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     const result = await queueAutosave(store, 1, inputs, ALLOW);
     expect(result.committed).toBe(false);
@@ -564,6 +587,7 @@ describe("queueAutosave failure paths", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     const result = await queueAutosave(store, 1, inputs, ALLOW);
     expect(result).toMatchObject({ committed: false, revision: 1 });
@@ -580,6 +604,7 @@ describe("queueAutosave failure paths", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     // A negative balance cannot be encoded into a blob `parseSave` accepts.
     const result = await queueAutosave(
@@ -608,6 +633,7 @@ describe("queueAutosave failure paths", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect((await queueAutosave(store, 1, valid, ALLOW)).committed).toBe(true);
     const previous = store.raw;
@@ -650,6 +676,7 @@ describe("revision ordering", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     const second = snapshotForSave(
       initFlightState(layout),
@@ -659,6 +686,7 @@ describe("revision ordering", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
 
     expect((await queueAutosave(store, 1, first, ALLOW)).committed).toBe(true);
@@ -684,6 +712,9 @@ describe("restoreFromSave", () => {
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
       nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
+      legalStatus: 0,
+      kills: 0,
+      pods: [],
       mode: "docked",
       clockSeconds: CLOCK_START + 660,
       credits: 5000,
@@ -714,6 +745,9 @@ describe("restoreFromSave", () => {
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
       nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
+      legalStatus: 0,
+      kills: 0,
+      pods: [],
       mode: "docked",
       clockSeconds: CLOCK_START + 660,
       credits: 5000,
@@ -753,6 +787,7 @@ describe("docked and in-flight round trips", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(inputs.mode).toBe("docked");
     expect(inputs.flight).toBeUndefined();
@@ -789,6 +824,7 @@ describe("docked and in-flight round trips", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(inputs.mode).toBe("inFlight");
     expect(inputs.flight?.torus).toBe(true);
@@ -854,6 +890,7 @@ describe("docked and in-flight round trips", () => {
       MARKET,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(inputs.mode).toBe("inFlight");
 
@@ -901,6 +938,7 @@ describe("docked and in-flight round trips", () => {
       persistedMarket,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
     expect(inputs.mode).toBe("inFlight");
 
@@ -939,6 +977,7 @@ describe("docked and in-flight round trips", () => {
       staleMarket,
       COMMODITIES,
       NO_WORLD,
+      createPlayerCombatState(),
     );
 
     const result = await queueAutosave(store, 1, inputs, ALLOW);

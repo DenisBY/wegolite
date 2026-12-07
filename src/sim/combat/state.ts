@@ -9,6 +9,11 @@
  * The ident target is an id of the current world only. Dock and jump clear it,
  * and no code outside `src/sim` stores it, because entity ids are unique only
  * within the world that issued them (`src/sim/world/ids.ts`).
+ *
+ * Save v6 (Phase 24, D-02) persists two parts of this state: the standing and
+ * the held pods (`hold`). Every other field is per-flight and is not saved:
+ * shields, energy, temperatures, timers, view, ident and the fleeing status
+ * start pristine on a Load and are set again by the launch and dock resets.
  */
 
 import { PLAYER_FLEEING_NONE, isPlayerFleeingStatus } from "./fleeing.js";
@@ -23,21 +28,37 @@ import {
   SHIP_MIN_CABIN_TEMP,
   SHOT_TIMER_SATURATION_TICKS,
 } from "./constants.js";
+import { BASE_CAPACITY_PODS, CARGO_BAY_PODS } from "../economy/cargo.js";
+import type { HoldPod } from "../economy/cargo.js";
 import { canon } from "../hash.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
-import { MAX_BOUNTY, MAX_KILL_TALLY } from "../world/limits.js";
+import {
+  COMMODITY_KEY_PATTERN,
+  MAX_BOUNTY,
+  MAX_COMMODITY_KEY_LENGTH,
+  MAX_KILL_TALLY,
+  MAX_POD_AMOUNT,
+} from "../world/limits.js";
 
 /** One value per weapon facing. */
 export type PerFacing = Record<Facing, number>;
 
 /**
+ * The most pods the player's hold may carry in flight: the largest hold, the
+ * Cobra Mk III's 20 t plus the Large Cargo Bay's 15 t (D-02). The save schema
+ * and `sanitizeCombat` share this bound.
+ */
+export const MAX_HELD_PODS = BASE_CAPACITY_PODS + CARGO_BAY_PODS;
+
+/**
  * The player's standing with the law (FOUND-20, plan 21-06): Oolite's player
  * bounty, the legal-status score (`PlayerEntity` `legalStatus`; 0 is clean, a
  * fugitive is above 50), and the kill tally (`ship_kills`). Hashed through the
- * combat line so the law is visible to every cadence and golden (pitfall C2);
- * save v6 persists them in Phase 24. At rest until Phase 25 writes them: no
- * production path sets either field, and a dock or a launch leaves both alone.
+ * combat line so the law is visible to every cadence and golden (pitfall C2).
+ * Save v6 saves both (Phase 24, D-02) and a Load restores them. At rest until
+ * Phase 25 writes them: no production path sets either field, and a dock or a
+ * launch leaves both alone.
  */
 export interface PlayerStanding {
   /** The legal status, an integer `0..MAX_BOUNTY`. */
@@ -84,9 +105,20 @@ export interface PlayerCombatState {
   /**
    * Oolite's `fleeing_status` (`PlayerEntity.h:240-246`), stepped once per
    * stepped tick by `stepFleeing` (`./fleeing.ts`, plan 23.1-06); NONE (0) is
-   * pristine. Neither saved nor snapshotted, like the rest of this state.
+   * pristine. Not saved: a Load starts at NONE, unlike the standing and the
+   * hold, which save v6 keeps.
    */
   fleeing: PlayerFleeingStatus;
+  /**
+   * The cargo pods held in flight (Phase 24, D-02), at most `MAX_HELD_PODS`.
+   * Order is state: index 0 is the eject position, where a scooped pod is
+   * inserted (`ShipEntity.m:11343`) and from where a dump takes its pod
+   * (`dumpCargoItem:nil`, `ShipEntity.m:10866-10900`). Two pods of one
+   * commodity stay two entries. Empty is pristine. Saved by v6; the dock and
+   * launch resets leave it alone (plan 24-04 adds the launch load and the
+   * docking merge).
+   */
+  hold: HoldPod[];
 }
 
 function perFacing(value: number): PerFacing {
@@ -112,6 +144,7 @@ export function createPlayerCombatState(): PlayerCombatState {
     identTarget: NO_ENTITY,
     standing: { legalStatus: 0, kills: 0 },
     fleeing: PLAYER_FLEEING_NONE,
+    hold: [],
   };
 }
 
@@ -134,7 +167,8 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.identTarget !== NO_ENTITY ||
     state.standing.legalStatus !== 0 ||
     state.standing.kills !== 0 ||
-    state.fleeing !== PLAYER_FLEEING_NONE
+    state.fleeing !== PLAYER_FLEEING_NONE ||
+    state.hold.length !== 0
   ) {
     return false;
   }
@@ -208,7 +242,12 @@ function repaired(
  * is pristine, and a legal status or kill tally that is not an integer within
  * its bound (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own; a
  * fleeing status that is not one of the five integers `-1..3` is NONE
- * (T-23.1-11).
+ * (T-23.1-11); a hold that is not an array is empty, a pod whose commodity is
+ * not a non-empty `COMMODITY_KEY_PATTERN` key of at most
+ * `MAX_COMMODITY_KEY_LENGTH` or whose amount is not an integer
+ * `1..MAX_POD_AMOUNT` is dropped (one repair each), and a hold longer than
+ * `MAX_HELD_PODS` keeps its first `MAX_HELD_PODS` pods (one repair); the kept
+ * pods keep their order (T-24-04).
  *
  * @returns the number of repaired fields; 0 for a valid state. Idempotent.
  */
@@ -301,6 +340,48 @@ export function sanitizeCombat(state: PlayerCombatState): number {
     state.fleeing = PLAYER_FLEEING_NONE;
     count += 1;
   }
+
+  count += repairHold(state);
+  return count;
+}
+
+/** Whether a value is a valid held pod (see `sanitizeCombat`). */
+function isHeldPod(pod: unknown): pod is HoldPod {
+  if (
+    typeof pod !== "object" ||
+    pod === null ||
+    !("commodity" in pod) ||
+    !("amount" in pod)
+  ) {
+    return false;
+  }
+  const { commodity, amount } = pod;
+  return (
+    typeof commodity === "string" &&
+    commodity.length > 0 &&
+    commodity.length <= MAX_COMMODITY_KEY_LENGTH &&
+    COMMODITY_KEY_PATTERN.test(commodity) &&
+    typeof amount === "number" &&
+    Number.isInteger(amount) &&
+    amount >= 1 &&
+    amount <= MAX_POD_AMOUNT
+  );
+}
+
+/** The hold part of `sanitizeCombat`; returns the number of repairs. */
+function repairHold(state: PlayerCombatState): number {
+  const hold: unknown = state.hold;
+  if (!Array.isArray(hold)) {
+    state.hold = [];
+    return 1;
+  }
+  const valid = state.hold.filter((pod) => isHeldPod(pod));
+  let count = state.hold.length - valid.length;
+  if (valid.length > MAX_HELD_PODS) {
+    valid.length = MAX_HELD_PODS;
+    count += 1;
+  }
+  if (count > 0) state.hold = valid;
   return count;
 }
 
@@ -352,8 +433,11 @@ function repairStandingLeaf(
  * printed only while it is not NONE, and `lastShotTicks` the optional last
  * part, `|last:<ticks>`, printed only while it differs from the smallest
  * per-facing timer (only after a dock, review fix F1), which the `shot:` part
- * already carries otherwise. A state that never set any of them prints the
- * text it printed before (pristine-omit, D-08).
+ * already carries otherwise. The held pods (Phase 24, D-02) are the optional
+ * part after it, `|hold:<commodity>,<amount>;...` in list order, printed only
+ * while the hold is not empty; a commodity key cannot hold `,`, `;` or `|`
+ * (`COMMODITY_KEY_PATTERN`), so the text is unambiguous. A state that never set
+ * any of them prints the text it printed before (pristine-omit, D-08).
  */
 export function serializeCombat(state: PlayerCombatState): string {
   const temps = FACINGS.map((facing) => canon(state.laserTemp[facing]));
@@ -376,6 +460,12 @@ export function serializeCombat(state: PlayerCombatState): string {
   }
   if (state.lastShotTicks !== minShotTicks(state.shotTicks)) {
     parts.push(`last:${canon(state.lastShotTicks, 0)}`);
+  }
+  if (state.hold.length > 0) {
+    const pods = state.hold.map(
+      (pod) => `${pod.commodity},${canon(pod.amount, 0)}`,
+    );
+    parts.push(`hold:${pods.join(";")}`);
   }
   return parts.join("|");
 }
