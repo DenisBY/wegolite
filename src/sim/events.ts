@@ -201,11 +201,18 @@ export type SimEvent =
     }
   | { kind: "missileDetonated"; missile: EntityId; position: Vec3 }
   | { kind: "ecmFired"; source: EntityId; position: Vec3 }
+  /**
+   * Phase 24, CBT-11: the player's scoop put one pod into the hold (`stepSim`,
+   * `./combat/scoop.ts`). `commodity` is the commodity key and `amount` the
+   * pod's quantity; the pod itself has left the world. `holdFull` is true when
+   * this pod filled the hold (Oolite's `HOLD_FULL`, `ShipEntity.m:11347-11348`).
+   */
   | {
       kind: "cargoScooped";
       scooper: EntityId;
       commodity: string;
       amount: number;
+      holdFull: boolean;
     }
   | { kind: "shipSpawned"; id: EntityId; specKey: string }
   /**
@@ -261,18 +268,19 @@ export type SimEvent =
   | { kind: "cargoDestroyed"; commodity: string; amount: number };
 
 /**
- * The 15 presentation and audio kinds reserved ahead of their producers so the
+ * The 14 presentation and audio kinds reserved ahead of their producers so the
  * vocabulary is fixed before Phases 13 and 17 consume it (Pitfall 13). Where
  * each first appears: 8 `entityRemoved` (by `stepWorld`, one per committed
  * removal, ascending); 13 lasers and hits (`laserFired`, `shipHit`); 15
  * destruction (`shipDestroyed`, through `killShip`, and a second group of
  * `entityRemoved` after the ledger's commit, `combat/step.ts`); the player's
- * death (`playerDestroyed`, posted by `killPlayer`); later, scooping
- * and comms (`cargoScooped`, `commsMessage`), spawning
+ * death (`playerDestroyed`, posted by `killPlayer`); later, comms
+ * (`commsMessage`), spawning
  * (`shipSpawned`), pods (`podEjected`), legal status
  * (`legalStatusChanged`) and missiles and ECM (`missileLaunched`,
  * `missileDetonated`, `ecmFired`); `energyLow` and `proximityWarning` have no
- * producer yet.
+ * producer yet. `cargoScooped` was reserved too and left the list when
+ * Phase 24 gave it its producer and its router arm.
  *
  * Phase 13 emits `laserFired` and `shipHit` (`../sim.ts` through
  * `combat/step.ts`); `energyLow` and `proximityWarning` stay unemitted for now
@@ -298,7 +306,6 @@ export const RESERVED_EVENT_KINDS = [
   "missileLaunched",
   "missileDetonated",
   "ecmFired",
-  "cargoScooped",
   "shipSpawned",
   "legalStatusChanged",
   "playerDestroyed",
@@ -309,7 +316,7 @@ export const RESERVED_EVENT_KINDS = [
 
 /*
  * `aiFaulted` (FOUND-15, D-04) is a diagnostic kind and is not part of
- * `RESERVED_EVENT_KINDS` (the 15-kind pin stays). `stepWorld` emits one per
+ * `RESERVED_EVENT_KINDS` (the 14-kind pin stays). `stepWorld` emits one per
  * fault: an AI module that throws in `think` or `onEvent` is replaced by nullAI
  * (`entity.ai = null`) and the entity stays in the world. It also emits one,
  * with the site `idleFallback` and the AI kept, each time a `drainAfterThink`

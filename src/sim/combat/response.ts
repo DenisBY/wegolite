@@ -14,7 +14,9 @@
  *
  * What is ported and what is not:
  *
- * - No scoop branch (11035-11042, PD-05): rammed pods take damage.
+ * - The scoop branch (11035-11042) is the caller's: `./collide.ts` asks
+ *   `canScoop` (`./scoop.ts`) first and calls this kernel only for a contact it
+ *   refuses. A refused pod is rammed and takes damage (PD-05).
  * - No station special case (`otherIsStation`, 11030, 11112, 11142) in the
  *   kernel: the stage ports it (Phase 22.2) with `destroyable: false` for the
  *   station and by dropping every write addressed to it.

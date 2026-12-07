@@ -708,6 +708,31 @@ describe("stepOnce, the single flight step", () => {
     });
   });
 
+  it("should hand the live profile's scoop and hold capacity to the next step, until the scoop is damaged (CBT-11)", () => {
+    const seen: unknown[] = [];
+    hooks.onOptions = (options) => {
+      seen.push((options as { combat?: { scoop?: unknown } }).combat?.scoop);
+    };
+    const { ctx, driver } = harness({ mode: "inFlight" });
+    ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_CARGO_BAY", "EQ_FUEL_SCOOPS"],
+      passengerBerths: 1,
+    };
+
+    driver.stepOnce([], IDLE);
+    ctx.core.profile = applyEquipmentDamaged(
+      ctx.core.profile,
+      "EQ_FUEL_SCOOPS",
+    );
+    driver.stepOnce([], IDLE);
+
+    expect(seen).toEqual([
+      { working: true, capacityPods: 30 },
+      { working: false, capacityPods: 30 },
+    ]);
+  });
+
   it("moves the pose window forward by one step", () => {
     const { ctx, driver } = harness({ mode: "inFlight" });
     const before = ctx.core.currentPose;

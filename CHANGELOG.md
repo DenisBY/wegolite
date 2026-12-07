@@ -18,6 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   credits) at stations of tech level 6 or higher, listed right after the Large
   Cargo Bay. They are needed to scoop cargo pods, can be damaged like other
   equipment and repaired at F3. Scooping fuel at the sun is not available yet.
+- With working Fuel Scoops you can scoop cargo: fly slowly so that a cargo pod
+  or metal plate meets the underside of your nose. It is pulled in, named on
+  the HUD and kept in the hold until you dock.
 
 ### Changed
 

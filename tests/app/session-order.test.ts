@@ -140,6 +140,13 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     key: "oolite-comms-surrender",
     params: {},
   },
+  cargoScooped: {
+    kind: "cargoScooped",
+    scooper: 1,
+    commodity: "food",
+    amount: 1,
+    holdFull: false,
+  },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -155,7 +162,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 26 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 27 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -183,12 +190,13 @@ describe("the pinned subscriber order and routing table", () => {
       cargoDestroyed: ["damageFlow"],
       playerDestroyed: ["deathFlow"],
       commsMessage: ["hudMessages"],
+      cargoScooped: ["hudMessages"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(26);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(27);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
-    // Twenty-three kinds have one subscriber. launched and docked have the
+    // Twenty-four kinds have one subscriber. launched and docked have the
     // ordered pair (plan 08-15), so the world lifecycle runs after the station
     // flow; the countdown start has the HUD message first and then the
     // hyperspace subscriber's station prefetch (plan 22.1-09).
@@ -1217,12 +1225,6 @@ describe("an unrouted kind", () => {
         kind: "ecmFired",
         source: 101,
         position: { x: 0, y: 0, z: 0 },
-      },
-      cargoScooped: {
-        kind: "cargoScooped",
-        scooper: 100,
-        commodity: "x",
-        amount: 1,
       },
       shipSpawned: { kind: "shipSpawned", id: 101, specKey: "x" },
       legalStatusChanged: {

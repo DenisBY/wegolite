@@ -27,6 +27,7 @@ import type { NpcWeapons } from "../../sim/combat/aim.js";
 import type { HullTable } from "../../sim/combat/hit.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
 import type { LaserMounts } from "../../sim/combat/mounts.js";
+import type { ScoopFitting } from "../../sim/combat/scoop.js";
 import type { DockGeometry } from "../../sim/dock/geometry.js";
 import { capacityPodsFor } from "../../sim/economy/cargo.js";
 import { firstGenerationMarket } from "../../sim/economy/market.js";
@@ -38,6 +39,7 @@ import type {
   AiSystemFacts,
   NpcFlightStats,
 } from "../../sim/npc/stats.js";
+import { providesCargoScoop } from "../../sim/player/outfitting.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
@@ -121,6 +123,11 @@ export interface StepOptionsInput {
    */
   readonly internalDamage?: InternalDamageFacts;
   /**
+   * The player's cargo scoop and hold capacity (CBT-11, Phase 24), from
+   * `scoopFittingFor`. Absent means the player scoops nothing.
+   */
+  readonly scoop?: ScoopFitting;
+  /**
    * The priority AI's static content (plan 23-24); absent with the AI flag
    * off, and absent means no `aiSystem`.
    */
@@ -156,6 +163,24 @@ export function internalDamageFactsFor(
       key,
       damageProbability: probabilities.get(key) ?? 0,
     })),
+    capacityPods: capacityPodsFor(profile.equipment, profile.passengerBerths),
+  };
+}
+
+/**
+ * The player's cargo scoop (CBT-11, Phase 24 D-01) as the sim reads it: whether
+ * it is fitted and undamaged (`providesCargoScoop`) and Oolite's
+ * `maxAvailableCargoSpace` in pods. The held pods are not facts: they are the
+ * combat state's stored hold. Pure.
+ */
+export function scoopFittingFor(
+  profile: Pick<
+    PlayerProfile,
+    "equipment" | "damagedEquipment" | "passengerBerths"
+  >,
+): ScoopFitting {
+  return {
+    working: providesCargoScoop(profile.equipment, profile.damagedEquipment),
     capacityPods: capacityPodsFor(profile.equipment, profile.passengerBerths),
   };
 }
@@ -279,8 +304,8 @@ export function aiSystemFactsFor(
  * `undefined` (`exactOptionalPropertyTypes`): `target` only when a target is
  * committed, `shipMasses` only when the caller has them, `dock` only when the
  * geometry exists, `npcFlight` only when the caller has the table, and
- * `combat.hulls`, `combat.npcWeapons`, `combat.debris` and
- * `combat.internalDamage` only when the caller has them. `combat.debris`
+ * `combat.hulls`, `combat.npcWeapons`, `combat.debris`,
+ * `combat.internalDamage` and `combat.scoop` only when the caller has them. `combat.debris`
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
@@ -301,6 +326,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     npcFlight,
     debris,
     internalDamage,
+    scoop,
     ai,
   } = input;
   const hyperspace = {
@@ -335,6 +361,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
       ? {}
       : { debris: debrisWithMarket(debris, system) }),
     ...(internalDamage === undefined ? {} : { internalDamage }),
+    ...(scoop === undefined ? {} : { scoop }),
   };
   const base = {
     equipment,

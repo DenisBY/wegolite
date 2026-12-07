@@ -41,6 +41,8 @@ import {
   stepPlayerCombat,
 } from "./combat/step.js";
 import type { ShotRequest } from "./combat/step.js";
+import { stowCaptures } from "./combat/scoop.js";
+import type { PlayerCapture } from "./combat/scoop.js";
 import type { PlayerCombatState } from "./combat/state.js";
 import type { Command } from "./commands.js";
 import type { SimEvent } from "./events.js";
@@ -182,6 +184,9 @@ export function stepSim(
     // The burnt-out wrecks' blasts on the in-flight player (plan 23-29): the
     // world step accumulates, this step adds it to the drift once.
     const heatDeathPush: BlastPush = { x: 0, y: 0, z: 0 };
+    // The pods the player's scoop took (CBT-11): the world step accumulates,
+    // this step puts them into the hold, before the collision stage reads it.
+    const captures: PlayerCapture[] = [];
     events.push(
       ...stepWorld(
         world,
@@ -191,9 +196,15 @@ export function stepSim(
         AI_REGISTRY,
         facts,
         heatDeathPush,
+        captures,
       ),
     );
     applyPlayerPush(player, heatDeathPush);
+    if (combat !== undefined && facts.playerScoop !== undefined) {
+      events.push(
+        ...stowCaptures(combat, captures, facts.playerScoop.capacityPods),
+      );
+    }
     worldStepped = true;
   }
 
@@ -353,6 +364,10 @@ function playerAlertCondition(
  *   combat state), which `WorldView.cargoSpace(PLAYER_ID)` reads for a
  *   pirate's victim scan (`oolite-priorityai.js:2302`). Omitted without those
  *   facts (the view reads an empty hold of capacity 0).
+ * - `playerScoop` (CBT-11, plan 24-07): the player's scoop fitting
+ *   (`options.combat.scoop`) with the held pods, the length of the stored hold,
+ *   which the tractor reads; it does not depend on the internal-damage facts.
+ *   Omitted without that fitting or without a combat state.
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
  *   the fleeing machine has stepped on the inputs it took at the tick's start
  *   (`stepPlayerFleeing`), so a builder that reads the combat state before the
@@ -380,6 +395,7 @@ export function npcStepFactsFor(
   const dock = options?.dock;
   const debris = options?.combat?.debris;
   const hold = options?.combat?.internalDamage;
+  const scoop = options?.combat?.scoop;
   const hulls = debris?.hulls;
   return {
     ...(flight === undefined ? {} : { flight }),
@@ -402,6 +418,9 @@ export function npcStepFactsFor(
             held: combat?.hold.length ?? 0,
           },
         }),
+    ...(scoop === undefined || combat === undefined
+      ? {}
+      : { playerScoop: { ...scoop, held: combat.hold.length } }),
     ...(dock === undefined ? {} : { dock }),
     ...(hulls === undefined ? {} : { hulls }),
     ...(debris === undefined ? {} : { debris }),
