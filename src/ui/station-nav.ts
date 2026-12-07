@@ -16,7 +16,6 @@
  */
 
 import {
-  STATUS_SUBTABS,
   activeTabId,
   isTabEnabled,
   liveStationTabs,
@@ -39,7 +38,14 @@ export interface StationNav {
 }
 
 const NAV_HOSTS = ["docked", "chart", "saveLoad"] as const;
-const SUBNAV_HOSTS = ["status"] as const;
+/**
+ * The docked F5 page buttons. The F5 component (`status-panel.ts`) builds them
+ * and owns their `aria-pressed`; the nav only wires the docked mount's clicks.
+ * The host is resolved inside the docked mount, because a second mount (the
+ * in-flight F5) holds the same markup and `requireHost` takes the first match.
+ */
+const STATUS_SUBNAV_HOST =
+  '[data-station-panel="status"] [data-station-subnav="status"]';
 
 function requireHost(root: ParentNode, selector: string): HTMLElement {
   const element = root.querySelector(selector);
@@ -68,10 +74,7 @@ export function createStationNav(
     name,
     element: requireHost(root, `[data-station-nav="${name}"]`),
   }));
-  const subnavs = SUBNAV_HOSTS.map((name) => ({
-    name,
-    element: requireHost(root, `[data-station-subnav="${name}"]`),
-  }));
+  const statusSubnav = requireHost(root, STATUS_SUBNAV_HOST);
 
   const controller = new AbortController();
   const { signal } = controller;
@@ -79,10 +82,6 @@ export function createStationNav(
   const tabButtons: {
     readonly host: string;
     readonly id: StationTabId;
-    readonly button: HTMLButtonElement;
-  }[] = [];
-  const subButtons: {
-    readonly value: string;
     readonly button: HTMLButtonElement;
   }[] = [];
 
@@ -97,23 +96,7 @@ export function createStationNav(
     element.replaceChildren(...buttons);
   }
 
-  for (const { element } of subnavs) {
-    const entries = STATUS_SUBTABS.map((entry) => ({
-      value: String(entry.page),
-      label: entry.label,
-    }));
-    const buttons = entries.map((entry) => {
-      const button = makeButton();
-      button.dataset.stationSubtab = entry.value;
-      button.textContent = entry.label;
-      button.setAttribute("aria-pressed", "false");
-      subButtons.push({ value: entry.value, button });
-      return button;
-    });
-    element.replaceChildren(...buttons);
-  }
-
-  for (const { element } of [...navs, ...subnavs]) {
+  for (const element of [...navs.map((nav) => nav.element), statusSubnav]) {
     // A pointer press must never move keyboard focus off the screen section.
     element.addEventListener("mousedown", (event) => event.preventDefault(), {
       signal,
@@ -139,23 +122,19 @@ export function createStationNav(
     );
   }
 
-  for (const { element } of subnavs) {
-    element.addEventListener(
-      "click",
-      (event) => {
-        const target = event.target;
-        if (!(target instanceof Element)) return;
-        const button = target.closest<HTMLButtonElement>(
-          "[data-station-subtab]",
-        );
-        if (button === null || !element.contains(button)) return;
-        const value = button.dataset.stationSubtab;
-        if (value === "1") handlers.onStatusPage(1);
-        else if (value === "2") handlers.onStatusPage(2);
-      },
-      { signal },
-    );
-  }
+  statusSubnav.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const button = target.closest<HTMLButtonElement>("[data-station-subtab]");
+      if (button === null || !statusSubnav.contains(button)) return;
+      const value = button.dataset.stationSubtab;
+      if (value === "1") handlers.onStatusPage(1);
+      else if (value === "2") handlers.onStatusPage(2);
+    },
+    { signal },
+  );
 
   let cachedKey = "";
 
@@ -192,11 +171,6 @@ export function createStationNav(
       const chartNav = navs.find((entry) => entry.name === "chart");
       if (chartNav !== undefined) {
         chartNav.element.hidden = state.mode !== "docked";
-      }
-
-      for (const { value, button } of subButtons) {
-        const pressed = value === String(state.page);
-        setAttribute(button, "aria-pressed", pressed ? "true" : "false");
       }
     },
     dispose(): void {

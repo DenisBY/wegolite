@@ -26,13 +26,13 @@
  */
 
 import { createStationFooter } from "./station-footer.js";
+import { createStatusPanel } from "./status-panel.js";
 import type { DockedPanel } from "./docked.js";
 
 import { isMarketSortColumn, legalityTitle } from "./station-model.js";
 import type {
   HomeModel,
   InterfacesModel,
-  LabelledField,
   MarketModel,
   MarketSortColumn,
   OutfittingModel,
@@ -108,15 +108,6 @@ function span(text: string, className?: string): HTMLSpanElement {
   if (className !== undefined) element.className = className;
   element.textContent = text;
   return element;
-}
-
-/** Append one label/value pair to a definition list. */
-function appendField(list: HTMLElement, field: LabelledField): void {
-  const term = document.createElement("dt");
-  term.textContent = field.label;
-  const value = document.createElement("dd");
-  value.textContent = field.value;
-  list.append(term, value);
 }
 
 export function createStationShell(
@@ -212,56 +203,10 @@ export function createStationShell(
     '[data-field="outfitting-empty"]',
     "the outfitting empty-state line",
   );
-  const statusPage = requireElement<HTMLElement>(
-    root,
-    '[data-field="status-page"]',
-    "the status page indicator",
-  );
-  const statusPageOne = requireElement<HTMLElement>(
-    root,
-    '[data-status-page="1"]',
-    "the status page-1 block",
-  );
-  const statusPageTwo = requireElement<HTMLElement>(
-    root,
-    '[data-status-page="2"]',
-    "the status page-2 block",
-  );
-  const statusFields = requireElement<HTMLElement>(
-    root,
-    "[data-status-fields]",
-    "the status field list",
-  );
-  const statusEquipment = requireElement<HTMLElement>(
-    root,
-    "[data-status-equipment]",
-    "the status equipment list",
-  );
-  const statusEquipmentHeading = requireElement<HTMLElement>(
-    root,
-    '[data-field="status-equipment-heading"]',
-    "the status equipment heading",
-  );
-  const manifestCargo = requireElement<HTMLElement>(
-    root,
-    '[data-field="manifest-cargo"]',
-    "the manifest cargo line",
-  );
-  const manifestCabins = requireElement<HTMLElement>(
-    root,
-    '[data-field="manifest-cabins"]',
-    "the manifest cabins line",
-  );
-  const manifestRows = requireElement<HTMLElement>(
-    root,
-    "[data-manifest-rows]",
-    "the manifest list",
-  );
-  const manifestEmpty = requireElement<HTMLElement>(
-    root,
-    '[data-field="manifest-empty"]',
-    "the manifest empty line",
-  );
+  // The F5 component, cloned once from its template into the status mount
+  // (plan 24-02, D-07b).
+  const statusView = createStatusPanel(root.ownerDocument);
+  statusPanel.replaceChildren(statusView.root);
   const footer = createStationFooter(root);
 
   const controller = new AbortController();
@@ -356,32 +301,6 @@ export function createStationShell(
     outfittingPrice.textContent = detail?.priceText ?? "";
     outfittingEmpty.textContent = model.emptyText;
     outfittingEmpty.hidden = model.emptyText === "";
-  }
-
-  function renderStatus(model: StatusModel): void {
-    statusPage.textContent = model.pageText;
-    statusFields.replaceChildren();
-    for (const field of model.fields) appendField(statusFields, field);
-    statusEquipment.replaceChildren();
-    for (const name of model.equipment) {
-      const item = document.createElement("li");
-      item.textContent = name;
-      statusEquipment.append(item);
-    }
-    // Oolite's "Equipment:" heading (`status-equipment`) heads a non-empty list.
-    statusEquipmentHeading.hidden = model.equipment.length === 0;
-    manifestCargo.textContent = model.cargoText;
-    manifestCabins.textContent = model.cabinsText;
-    manifestRows.replaceChildren();
-    for (const row of model.manifest) {
-      const item = document.createElement("li");
-      item.dataset.key = row.key;
-      item.textContent = row.text;
-      manifestRows.append(item);
-    }
-    manifestEmpty.textContent = model.emptyText;
-    statusPageOne.hidden = model.page !== 1;
-    statusPageTwo.hidden = model.page !== 2;
   }
 
   function applyScreen(screen: StationScreen): void {
@@ -479,7 +398,7 @@ export function createStationShell(
         renderOutfitting(view.outfitting);
       }
       if (view.screen === "status" && view.status !== undefined) {
-        renderStatus(view.status);
+        statusView.render(view.status);
       }
       if (view.screen === "interfaces" && view.interfaces !== undefined) {
         interfacesTitle.textContent = view.interfaces.title;
