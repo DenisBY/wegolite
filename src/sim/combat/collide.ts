@@ -100,6 +100,7 @@ import { DOCK_SCRAPE_DAMAGE_FACTOR } from "./dock-scrape.js";
 import type { HullData, HullTable } from "./hit.js";
 import type { HitRecord } from "./ledger.js";
 import { collideWithShip } from "./response.js";
+import { canScoop, scoopIn } from "./scoop.js";
 import type { PlayerCombatState } from "./state.js";
 import { isHitByOctree } from "./octree.js";
 
@@ -515,6 +516,8 @@ function gatherColliders(
     // `ShipEntity.m:1858-1868`).
     if (entity.dead) continue;
     if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
+    // Nor a pod in tow (`STATUS_BEING_SCOOPED`, the same lines).
+    if (entity.nav.behaviour === "TRACTORED") continue;
     const hull = hulls.get(entity.specKey);
     if (hull === undefined) continue;
     const mass =
@@ -631,7 +634,11 @@ export function stationContactByOctree(
  * reads the energy after the earlier damage of the frame,
  * `ShipEntity.m:11111-11112`). No `shipCollided` event (RESEARCH A8); no
  * random draw (`takeScrapeDamage`'s roll only sets `being_mined`, asteroids,
- * `ShipEntity.m:11659-11667`); no scoop (PD-05).
+ * `ShipEntity.m:11659-11667`).
+ *
+ * Scooping (CBT-11, `./scoop.ts`): a contact between the player and a pod or
+ * plate first asks `canScoop` (`ShipEntity.m:11035-11042`); a pod it accepts is
+ * taken in tow and gets no response. A pod it refuses is rammed (PD-05).
  */
 export function resolveCollisions(
   world: World,
@@ -920,6 +927,20 @@ export function resolveCollisions(
   }
   if (contacts.length === 0) return done(0);
 
+  // `canScoop:` then `scoopIn:` for the player as the hauler (CBT-11). The hold
+  // is this tick's already: `stepSim` stowed the world step's captures before
+  // this stage runs. A refused pod is rammed (PD-05).
+  const scoop = options.combat?.scoop;
+  const takeInTow = (hauler: Collider, pod: Collider): boolean => {
+    if (hauler.id !== PLAYER_ID || pod.entity?.kind !== "cargo") return false;
+    if (scoop === undefined || combat === undefined) return false;
+    const facts = { ...scoop, held: combat.hold.length };
+    const ship = { ...poseOf(hauler), scanClass: "CLASS_PLAYER" } as const;
+    if (!canScoop(ship, pod.entity, facts)) return false;
+    scoopIn(pod.entity, PLAYER_ID);
+    return true;
+  };
+
   // 4. and 5. Each body's own list, in rank order.
   runContactCalls(ranked.length, contacts, (self, other, part) => {
     const cs = ranked[self];
@@ -927,6 +948,9 @@ export function resolveCollisions(
     if (cs === undefined || co === undefined) return false;
     // A contact found before a pod or plate docked in this pass is not answered.
     if (cs.entity?.dead === true || co.entity?.dead === true) return false;
+    // The scoop branch, before any response (`ShipEntity.m:11035-11042`): it
+    // answers NO, so the other body's call runs too and finds the pod in tow.
+    if (takeInTow(cs, co) || takeInTow(co, cs)) return false;
     const selfPosition = positionOf(cs);
     const otherPose = poseOf(co);
     const sub =

@@ -20,6 +20,7 @@
 import type { Commodity } from "../../content/types.js";
 import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
+import type { ScoopFacts } from "../combat/scoop.js";
 import type { DockGeometry } from "../dock/geometry.js";
 import type { Vec3 } from "../math.js";
 import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
@@ -414,6 +415,13 @@ export interface NpcStepFacts {
    * hold of capacity 0) when the step carries no such facts.
    */
   readonly playerHold?: PlayerHoldFacts;
+  /**
+   * The player's cargo scoop (CBT-11, Phase 24): the app's fitting
+   * (`CombatOptions.scoop`) and the pods held as the world step begins
+   * (`combat.hold.length`), which the tractor reads. Absent without a combat
+   * state or without that fitting; then no pod is towed to the player.
+   */
+  readonly playerScoop?: ScoopFacts;
   /**
    * Oolite's `isFleeing` for the player, `fleeingStatus >= PLAYER_FLEEING_CARGO`
    * (`OOJSShip.m:982-986`, 3904-3906), from `PlayerCombatState.fleeing` after

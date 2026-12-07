@@ -24,9 +24,19 @@ import type { HullPose } from "../../../src/sim/combat/collide.js";
 import type { HullData } from "../../../src/sim/combat/hit.js";
 import { isHitByOctree } from "../../../src/sim/combat/octree.js";
 import type { HullOctree, OctreeNode } from "../../../src/sim/combat/octree.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { SimEvent } from "../../../src/sim/events.js";
 import { axisAngle, identity, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
+import { createWorld } from "../../../src/sim/world/world.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
+import {
+  playerInFlight,
+  scooped,
+  scoopOptions,
+  spawnPiece,
+  stepScene,
+} from "../../helpers/scoop-scenario.js";
 
 const IJK_IDENTITY: readonly [Vec3, Vec3, Vec3] = [
   vec(1, 0, 0),
@@ -368,5 +378,42 @@ describe("doOctreesCollide: the composition over subentities (ShipEntity.m:1878-
         ),
       ).toBeNull();
     }
+  });
+});
+
+describe("a pod the player's scoop refuses (PD-05, ShipEntity.m:11035-11042)", () => {
+  it.each([
+    {
+      refusal: "the hold is full",
+      scoop: { working: true, capacityPods: 1 },
+      held: 1,
+    },
+    {
+      refusal: "the scoop is damaged",
+      scoop: { working: false, capacityPods: 20 },
+      held: 1,
+    },
+  ])("should be rammed when $refusal", ({ scoop, held }) => {
+    const player = playerInFlight(20);
+    const world = createWorld(7);
+    const combat = createPlayerCombatState();
+    combat.hold = Array.from({ length: held }, () => ({
+      commodity: "textiles",
+      amount: 1,
+    }));
+    const pod = spawnPiece(world, vec(0, -10, -60));
+
+    const events: SimEvent[] = [];
+    for (let tick = 0; tick < 300; tick += 1) {
+      events.push(...stepScene(player, world, combat, scoopOptions(scoop)));
+    }
+
+    // 20 m/s is above the 15.3 m/s a pod survives.
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: "shipHit", target: pod.id }),
+    );
+    expect(world.store.get(pod.id)).toBeUndefined();
+    expect(scooped(events)).toEqual([]);
+    expect(combat.hold).toHaveLength(held);
   });
 });

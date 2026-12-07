@@ -52,7 +52,11 @@ import { mapHyperspaceBeginEdges } from "../hyperspace-commands.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import type { SessionState } from "./context.js";
 import type { EventRouter } from "./event-router.js";
-import { buildStepOptions, internalDamageFactsFor } from "./step-options.js";
+import {
+  buildStepOptions,
+  internalDamageFactsFor,
+  scoopFittingFor,
+} from "./step-options.js";
 import type { AiStepContent } from "./step-options.js";
 import type { TrafficAi } from "./traffic.js";
 
@@ -293,6 +297,9 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       // The player's internal-damage facts (CBT-08), present only with both
       // catalogues loaded; omitted otherwise (no roll).
       ...(internalDamage === undefined ? {} : { internalDamage }),
+      // The player's cargo scoop (CBT-11), read live: a scoop damaged by one
+      // step is gone in the next.
+      scoop: scoopFittingFor(ctx.core.profile),
       // The priority AI's system facts (plan 23-24), only with the AI flag on.
       ...(aiContent === undefined ? {} : { ai: aiContent }),
     });

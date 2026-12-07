@@ -1058,7 +1058,6 @@ describe("entityRemoved and the reserved event kinds", () => {
       { kind: "missileLaunched", missile: 103, shooter: 101, target: 102 },
       { kind: "missileDetonated", missile: 103, position: origin },
       { kind: "ecmFired", source: 101, position: origin },
-      { kind: "cargoScooped", scooper: 100, commodity: "food", amount: 1 },
       { kind: "shipSpawned", id: 101, specKey: "viper" },
       { kind: "legalStatusChanged", from: "clean", to: "offender" },
       {
@@ -1072,8 +1071,8 @@ describe("entityRemoved and the reserved event kinds", () => {
       { kind: "energyLow", id: 101 },
     ];
     const kinds = literals.map((event) => event.kind);
-    expect(new Set(RESERVED_EVENT_KINDS).size).toBe(15);
-    expect(RESERVED_EVENT_KINDS).toHaveLength(15);
+    expect(new Set(RESERVED_EVENT_KINDS).size).toBe(14);
+    expect(RESERVED_EVENT_KINDS).toHaveLength(14);
     expect([...RESERVED_EVENT_KINDS].sort()).toEqual([...kinds].sort());
   });
 });

@@ -121,6 +121,7 @@ import {
 } from "./mounts.js";
 import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
 import { coolCabin, rechargeEnergyAndShields } from "./shields.js";
+import type { ScoopFitting } from "./scoop.js";
 import { dockReset, launchReset, sanitizeCombat } from "./state.js";
 import type { PlayerCombatState } from "./state.js";
 import {
@@ -174,6 +175,13 @@ export interface CombatOptions {
    * existing test byte-identical.
    */
   readonly internalDamage?: InternalDamageFacts;
+  /**
+   * The player's cargo scoop and hold capacity (CBT-11, Phase 24 D-01,
+   * `./scoop.ts`). Derived by the app from the validated profile each step,
+   * never carried in a command. Absent means the player scoops nothing: every
+   * pod it touches is rammed.
+   */
+  readonly scoop?: ScoopFitting;
 }
 
 /** One shot queued for resolution after the world step. */

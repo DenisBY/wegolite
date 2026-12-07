@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Cargo scooping (CBT-11, Phase 24 D-01), Oolite's three stages at the pin
+ * `7437f22`:
+ *
+ * 1. The scoop branch of the collision stage (`collideWithShip:`,
+ *    `ShipEntity.m:11035-11042`): on a contact, `canScoop:` (`11183-11209`)
+ *    and then `scoopIn:` (`11235-11238`), which only calls the pod's
+ *    `getTractoredBy:` (`11211-11233`). `./collide.ts` runs it.
+ * 2. The tractor (`behaviour_tractored:`, `3729-3803`) on every tick, until the
+ *    pod is within twice its radius of the hauler's tractor point.
+ *    `../world/step.ts` (`stepDebris`) runs it before the pod drifts.
+ * 3. The capture (`scoopUp:`, `scoopUpProcess:`, `11244-11378`): the pod leaves
+ *    the world and its contents go into the hold at index 0, the eject
+ *    position (`11343`).
+ *
+ * State. Oolite's `STATUS_BEING_SCOOPED` is `nav.behaviour === "TRACTORED"`
+ * with `nav.targetId` the hauler (A-07); both are hashed and in the world
+ * snapshot already, so a tow adds no field.
+ *
+ * The player's hold belongs to the combat state, which `stepWorld` does not
+ * have, so a player capture travels as a `PlayerCapture` record: `stepWorld`
+ * appends it to the caller's accumulator and `stepSim` inserts it
+ * (`stowCaptures`).
+ *
+ * Messages (D-03b). Oolite's `[shipAI message:@"CARGO_SCOOPED"]` and
+ * `@"HOLD_FULL"` (`11346-11348`) are legacy messages to a plist AI: no
+ * priority-AI handler reads them and `AI_EVENT_NAMES` has no such name, so they
+ * are not posted, as `../npc/target.ts` does for `TARGET_LOST`. The one
+ * consumer Oolite has for the player, `interpretAIMessage:` printing
+ * "Cargo hold full." on HOLD_FULL (`PlayerEntity.m:5152-5157`), is the
+ * `holdFull` flag of the `cargoScooped` event.
+ *
+ * Axes: Wegolite's are Oolite's with z negated, its local forward is -Z.
+ */
+
+import type { SimEvent } from "../events.js";
+import type { FlightState } from "../flight/state.js";
+import { add, dot, length, rotate, sub, vec } from "../math.js";
+import type { Quat, Vec3 } from "../math.js";
+import { playerVelocity } from "../world/drift.js";
+import type { Entity } from "../world/entity.js";
+import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
+import type { EntityId, ScanClass } from "../world/ids.js";
+import { MAX_ENTITY_VELOCITY } from "../world/limits.js";
+import type { World } from "../world/world.js";
+import type { PlayerCombatState } from "./state.js";
+
+const f = Math.fround;
+
+/** Oolite's `TRACTOR_FORCE` (`ShipEntity.h:94`). */
+export const TRACTOR_FORCE = 2500;
+
+/** "250m range for tractor beam" (`ShipEntity.m:3767`). */
+export const TRACTOR_RANGE_M = 250;
+
+/**
+ * The player's tractor point in ship axes: the `scoop_position`
+ * "0.0 -5.5 25.0" of the player's shipdata record, which Oolite reads into
+ * `tractor_position` (`ShipEntity.m:483`), z negated. A literal because
+ * `src/sim` may not import the catalogue;
+ * `tests/contract/player-scoop-position.test.ts` pins it to the compiled record.
+ */
+export const PLAYER_SCOOP_POSITION: Vec3 = Object.freeze(vec(0, -5.5, -25));
+
+const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
+const LOCAL_UP: Vec3 = vec(0, 1, 0);
+
+/**
+ * The player's scoop as the app reads it from the validated profile each step
+ * (`CombatOptions.scoop`).
+ */
+export interface ScoopFitting {
+  /** A cargo scoop is fitted and not damaged (`hasCargoScoop`, `ShipEntity.m:3543-3546`). */
+  readonly working: boolean;
+  /** Oolite's `maxAvailableCargoSpace`, in pods. */
+  readonly capacityPods: number;
+}
+
+/** What the scoop tests of one hauler read: its fitting and the pods it holds. */
+export interface ScoopFacts extends ScoopFitting {
+  /** Oolite's `[cargo count]`. */
+  readonly held: number;
+}
+
+/** The ship that would scoop, as `canScoop` sees it. */
+export interface ScoopHauler {
+  readonly position: Vec3;
+  readonly orientation: Quat;
+  readonly scanClass: ScanClass;
+}
+
+/**
+ * `canScoop:` (`ShipEntity.m:11183-11209`), its tests in order: the scoop
+ * works, the hold has room, the hauler is not itself cargo (no power), the
+ * other body is cargo and holds something, and it is not behind the hauler. The
+ * player scoops on the underside, so for it the pod is not above the ship
+ * either. A pod exactly abeam or level passes.
+ *
+ * Oolite's `CARGO_NOT_CARGO` is a pod with no contents here. Its `isStation`
+ * test has no counterpart: a station is a static body, never an `Entity`.
+ */
+export function canScoop(
+  hauler: ScoopHauler,
+  pod: Entity,
+  facts: ScoopFacts,
+): boolean {
+  if (!facts.working) return false;
+  if (facts.held >= facts.capacityPods) return false;
+  if (hauler.scanClass === "CLASS_CARGO") return false;
+  if (pod.kind !== "cargo" || pod.scanClass !== "CLASS_CARGO") return false;
+  if (pod.podCommodity === "" || pod.podAmount <= 0) return false;
+  const loc = sub(pod.position, hauler.position);
+  if (dot(rotate(hauler.orientation, LOCAL_FORWARD), loc) < 0) return false;
+  return !(
+    hauler.scanClass === "CLASS_PLAYER" &&
+    dot(rotate(hauler.orientation, LOCAL_UP), loc) > 0
+  );
+}
+
+/**
+ * `scoopIn:` into `getTractoredBy:` (`ShipEntity.m:11211-11238`): the pod is
+ * taken in tow by `haulerId`. A pod already in tow keeps its hauler ("Act only
+ * once"). The "dibs" loop over the scanned ships (`11222-11232`) is plan 24-15.
+ */
+export function scoopIn(pod: Entity, haulerId: EntityId): void {
+  if (pod.nav.behaviour === "TRACTORED") return;
+  pod.nav.behaviour = "TRACTORED";
+  pod.nav.targetId = haulerId;
+}
+
+/**
+ * The pod is let go: it drifts again and is a collider again
+ * (`ShipEntity.m:3783-3793`, and `11260` for a full hold at the capture).
+ */
+export function releaseTow(pod: Entity): void {
+  pod.nav.behaviour = "IDLE";
+  pod.nav.targetId = NO_ENTITY;
+}
+
+/** The ship that tows, as `tractorStep` sees it. */
+export interface TractorHauler {
+  /** `absoluteTractorPosition` (`ShipEntity.m:1400-1403`). */
+  readonly point: Vec3;
+  /** Its total velocity: drift plus forward speed (`ShipEntity.m:11158-11166`). */
+  readonly velocity: Vec3;
+}
+
+/** The pod is within reach of the scoop and was left alone, or it was pulled. */
+export type TractorOutcome = "inReach" | "pulled";
+
+/**
+ * One tick of `behaviour_tractored:` (`ShipEntity.m:3729-3803`) on `pod` of
+ * `mass` kg. It changes the pod's velocity by exactly three terms, with
+ * `tf = TRACTOR_FORCE / mass` and `dp` from the pod to the tractor point:
+ *
+ * - the velocity difference times `0.25 x tf x dt` (`3743-3748`);
+ * - `dp` times `0.5 x tf x dt` (`3751-3755`);
+ * - `dp` times `5 x tf x dt / |dp|^2`, none at the point itself (`3757-3763`).
+ *
+ * There is no damping: the thrust of 25 set for it is 0 again before the
+ * method returns (`3799-3802`), and `applyThrust:` brakes only with a thrust.
+ * Within twice the pod's radius of the point, strictly, the pod is in reach and
+ * its velocity is left alone (`3731, 3736-3741`).
+ *
+ * The velocity and the locals `tf`, `moment` and `d2` are GLfloat in the C and
+ * round here; `dp` and the distance are doubles. The result is held to
+ * `MAX_ENTITY_VELOCITY`.
+ */
+export function tractorStep(
+  pod: Entity,
+  hauler: TractorHauler,
+  mass: number,
+  dt: number,
+): TractorOutcome {
+  const dp = sub(hauler.point, pod.position);
+  const distanceSq = dot(dp, dp);
+  if (Math.sqrt(distanceSq) < pod.radius * 2) return "inReach";
+  const tf = f(TRACTOR_FORCE / f(mass));
+  const matching = f(dt * 0.25 * tf);
+  const spring = f(dt * 0.5 * tf);
+  const d2 = f(distanceSq);
+  const inverse = d2 > 0 ? f((dt * 5 * tf) / d2) : 0;
+  const pull = (podV: number, haulerV: number, d: number): number => {
+    const matched = f(f(podV) + f(matching * f(f(haulerV) - f(podV))));
+    const sprung = f(matched + spring * d);
+    const pulled = f(sprung + inverse * d);
+    const bounded = Math.max(
+      -MAX_ENTITY_VELOCITY,
+      Math.min(MAX_ENTITY_VELOCITY, pulled),
+    );
+    return bounded === 0 ? 0 : bounded;
+  };
+  const { velocity } = pod;
+  pod.velocity = vec(
+    pull(velocity.x, hauler.velocity.x, dp.x),
+    pull(velocity.y, hauler.velocity.y, dp.y),
+    pull(velocity.z, hauler.velocity.z, dp.z),
+  );
+  return "pulled";
+}
+
+/**
+ * True when `pod` is out of the reach of a tractor at `point`, strictly more
+ * than the two collision radii and `TRACTOR_RANGE_M` away (`ShipEntity.m:3767`).
+ * Oolite measures it before the pod moves, after the pull of the same tick.
+ */
+export function outOfTractorRange(
+  pod: Entity,
+  point: Vec3,
+  haulerRadius: number,
+): boolean {
+  const reach = f(f(haulerRadius) + f(pod.radius) + TRACTOR_RANGE_M);
+  return length(sub(point, pod.position)) > reach;
+}
+
+/**
+ * One pod the player's scoop took this tick. `pod` is its id, which names no
+ * live entity any more: the capture has removed it.
+ */
+export interface PlayerCapture {
+  readonly pod: EntityId;
+  readonly commodity: string;
+  readonly amount: number;
+}
+
+/** The player as the ship that tows. */
+export function playerTractorHauler(player: FlightState): TractorHauler {
+  return {
+    point: add(
+      player.position,
+      rotate(player.orientation, PLAYER_SCOOP_POSITION),
+    ),
+    velocity: playerVelocity(player),
+  };
+}
+
+/**
+ * `scoopUp:` for the player (`ShipEntity.m:11244-11378`): the pod leaves the
+ * world, with no explosion and no credit (`11378`), and its contents are
+ * recorded for the hold. It leaves `live` at the next `commitWorld`, whose
+ * caller emits its `entityRemoved`.
+ */
+export function scoopUp(
+  world: World,
+  pod: Entity,
+  captures: PlayerCapture[],
+): void {
+  if (!world.store.kill(pod.id)) return;
+  captures.push({
+    pod: pod.id,
+    commodity: pod.podCommodity,
+    amount: pod.podAmount,
+  });
+}
+
+/**
+ * Put this tick's captures into the player's hold, in capture order, each at
+ * index 0 (`ShipEntity.m:11343`), so the later of two sits first. Returns one
+ * `cargoScooped` per capture; `holdFull` is Oolite's `HOLD_FULL` test right
+ * after the insert (`11347-11348`).
+ */
+export function stowCaptures(
+  combat: PlayerCombatState,
+  captures: readonly PlayerCapture[],
+  capacityPods: number,
+): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (const { commodity, amount } of captures) {
+    combat.hold.unshift({ commodity, amount });
+    events.push({
+      kind: "cargoScooped",
+      scooper: PLAYER_ID,
+      commodity,
+      amount,
+      holdFull: combat.hold.length >= capacityPods,
+    });
+  }
+  return events;
+}

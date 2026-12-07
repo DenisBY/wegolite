@@ -28,6 +28,14 @@
 
 import { AI_REGISTRY } from "../ai/registry.js";
 import { PLAYER_MASS_KG } from "../combat/constants.js";
+import {
+  outOfTractorRange,
+  playerTractorHauler,
+  releaseTow,
+  scoopUp,
+  tractorStep,
+} from "../combat/scoop.js";
+import type { PlayerCapture, ScoopFacts } from "../combat/scoop.js";
 import type { AiContext, AiEvent, AiModule } from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
@@ -51,11 +59,11 @@ import {
   stepDepartures,
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
-import { wreckHeatDrain } from "./debris.js";
+import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
 import type { Entity } from "./entity.js";
-import { NO_ENTITY } from "./ids.js";
+import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
@@ -109,6 +117,13 @@ function aiModuleFor(registry: AiRegistry, key: string): AiModule | undefined {
  * E-150); the player is pushed only in flight and only with it, and the
  * caller adds it to the player's drift (`stepSim`), so the world step itself
  * never writes the `FlightState`.
+ *
+ * `playerCaptures` is the caller's accumulator of the pods the player's scoop
+ * took during this step, in capture order (CBT-11, Phase 24 D-01): a captured
+ * pod leaves the world here, and the caller puts its contents into the hold
+ * (`stepSim`, `stowCaptures`). Without it, or without the player's scoop facts
+ * or the debris content, no pod in tow by the player is pulled or captured: it
+ * keeps its `TRACTORED` behaviour, so nothing is lost.
  */
 export function stepWorld(
   world: World,
@@ -118,6 +133,7 @@ export function stepWorld(
   registry: AiRegistry = AI_REGISTRY,
   npc?: NpcStepFacts,
   playerPush?: BlastPush,
+  playerCaptures?: PlayerCapture[],
 ): SimEvent[] {
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new RangeError(
@@ -190,6 +206,7 @@ export function stepWorld(
     dt,
     events,
     heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
+    playerTowContext(player, npc, playerCaptures),
   );
 
   // Think. The view is shared with the update phase and built lazily, only when
@@ -311,6 +328,10 @@ function thinkNow(
  * The debris pass (D-01, D16-19, D16-11), in ascending id over a length
  * snapshot, for every live, non-dead entity of kind `cargo` or `wreckage`:
  *
+ * - Tow (cargo only, CBT-11): a pod or plate in tow by the player is pulled or
+ *   captured first, as Oolite runs a ship's behaviour before it moves it
+ *   (`towPod`, `../combat/scoop.ts`); only with a `tow` context. A
+ *   captured pod is marked dead and takes no further part.
  * - Drift: the piece moves by `velocity * dt`; a zero velocity writes nothing.
  *   Ships and buoys drift in `stepShipDrift` and `stepBuoyDrift` (`./drift.ts`).
  * - Burn-down (wreckage only, D16-11): a wreck's energy is its remaining
@@ -340,6 +361,7 @@ export function stepDebris(
   dt: number,
   events: SimEvent[],
   blast?: DebrisContext,
+  tow?: TowContext,
 ): void {
   const live = world.store.live;
   const n = live.length;
@@ -347,6 +369,10 @@ export function stepDebris(
     const entity = live[i];
     if (entity === undefined || entity.dead) continue;
     if (entity.kind !== "cargo" && entity.kind !== "wreckage") continue;
+    if (tow !== undefined && entity.kind === "cargo") {
+      towPod(world, entity, tow, dt);
+      if (entity.dead) continue;
+    }
     driftEntity(entity, dt);
     if (entity.kind !== "wreckage") continue;
     const ageSeconds = (tick - entity.spawnTick) * dt;
@@ -355,6 +381,69 @@ export function stepDebris(
       killShip(world, entity.id, NO_ENTITY, events, blast);
     }
   }
+}
+
+/** What the debris pass needs to tow pods to the player (CBT-11). */
+interface TowContext {
+  readonly player: FlightState;
+  /** The scoop, and the hold as this step began. */
+  readonly facts: ScoopFacts;
+  /** The caller's accumulator, in capture order. */
+  readonly captures: PlayerCapture[];
+  /** Where the masses of the pods come from. */
+  readonly content: DebrisContent;
+}
+
+/**
+ * One tick of a pod in tow by the player (`ShipEntity.m:3729-3803`): the
+ * capture once it is in reach, otherwise the pull (`tractorStep`). Any other pod
+ * is left alone.
+ *
+ * Oolite puts a captured pod into the hold at once, so "full" counts this
+ * tick's earlier captures. A pod in reach of a full hold is let go and flies
+ * free; Oolite leaves it in tow until room frees (FIDELITY.md PD-05). A pod out
+ * of reach is let go when the scoop stops working, the hold fills or the pod is
+ * out of the tractor's range (`3767-3794`). A pod in reach is captured even
+ * when the scoop was damaged meanwhile, as in Oolite (`3736-3741`).
+ */
+function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
+  if (pod.nav.behaviour !== "TRACTORED" || pod.nav.targetId !== PLAYER_ID) {
+    return;
+  }
+  const mass = debrisMassOf(pod, tow.content);
+  if (mass === undefined) return;
+  const hauler = playerTractorHauler(tow.player);
+  const { facts, captures } = tow;
+  const full = facts.held + captures.length >= facts.capacityPods;
+  if (tractorStep(pod, hauler, mass, dt) === "inReach") {
+    if (full) releaseTow(pod);
+    else scoopUp(world, pod, captures);
+    return;
+  }
+  if (
+    full ||
+    !facts.working ||
+    outOfTractorRange(pod, hauler.point, PLAYER_COLLISION_RADIUS_M)
+  ) {
+    releaseTow(pod);
+  }
+}
+
+/**
+ * What the debris pass needs to tow pods to the player, or undefined when the
+ * step has no scoop facts, no debris content or no accumulator.
+ */
+function playerTowContext(
+  player: FlightState,
+  npc: NpcStepFacts | undefined,
+  captures: PlayerCapture[] | undefined,
+): TowContext | undefined {
+  const facts = npc?.playerScoop;
+  const content = npc?.debris;
+  if (facts === undefined || content === undefined || captures === undefined) {
+    return undefined;
+  }
+  return { player, facts, captures, content };
 }
 
 /**

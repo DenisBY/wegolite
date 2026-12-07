@@ -32,7 +32,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 26 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 27 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -42,6 +42,7 @@
  * test passes recording doubles.
  */
 
+import type { Commodity, CommodityUnit } from "../../content/types.js";
 import type { ExplosionSettings } from "../../render/bodies/explosions.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
@@ -126,6 +127,8 @@ export const ROUTED_EVENT_KINDS = [
   "playerDestroyed",
   // Plan 23-13 (D-09): an NPC's comms message reaching the player.
   "commsMessage",
+  // Plan 24-07 (CBT-11): a pod the player's scoop put into the hold.
+  "cargoScooped",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -164,6 +167,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   cargoDestroyed: ["damageFlow"],
   playerDestroyed: ["deathFlow"],
   commsMessage: ["hudMessages"],
+  cargoScooped: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -696,8 +700,44 @@ export function createHudMessages(
         );
         break;
       }
+      case "cargoScooped":
+        // ShipEntity.m:11337-11339.
+        messages.clearPrevious();
+        messages.enqueue(
+          describeCommodity(
+            ctx.core.commodities?.find(
+              ({ key }) => key === event.commodity,
+            ) ?? {
+              name: event.commodity,
+              unit: "t",
+            },
+            event.amount,
+          ),
+          4.5,
+        );
+        // hold-full (descriptions.plist:547, PlayerEntity.m:5152-5157).
+        if (event.holdFull) messages.enqueue("Cargo hold full.", 4.5);
+        break;
     }
   };
+}
+
+/** Oolite's unit words, one and several (descriptions.plist:1907-1912). */
+const UNIT_WORDS: Readonly<
+  Record<CommodityUnit, readonly [one: string, several: string]>
+> = {
+  t: ["ton", "tons"],
+  kg: ["kilogram", "kilograms"],
+  g: ["gram", "grams"],
+};
+
+/** Oolite's `describeCommodity:amount:` (Universe.m:4008-4045): "1 ton Food". */
+export function describeCommodity(
+  commodity: Pick<Commodity, "name" | "unit">,
+  amount: number,
+): string {
+  const [one, several] = UNIT_WORDS[commodity.unit];
+  return `${String(amount)} ${amount === 1 ? one : several} ${commodity.name}`;
 }
 
 /** D-08 copy is app-owned and fixed; the sim event carries facts only. */
