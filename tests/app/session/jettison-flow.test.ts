@@ -7,8 +7,6 @@
  * the manual clock, with a player in free flight holding a few pods.
  */
 
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import { createGameLoop } from "../../../src/app/game-loop.js";
@@ -21,7 +19,8 @@ import {
 import { createSimDriver } from "../../../src/app/session/sim-driver.js";
 import { parseTestFlags } from "../../../src/app/session/test-flags.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
-import { CommoditySchema } from "../../../src/content/schemas/commodity.js";
+import type { ActionId } from "../../../src/input/actions.js";
+import { bindAction, createBindingMap } from "../../../src/input/bindings.js";
 import { createInputState } from "../../../src/input/keyboard.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
@@ -30,15 +29,12 @@ import {
   PlayerController,
   ScriptedLaunchController,
 } from "../../../src/sim/flight/controller.js";
+import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
 import { playerInFlight } from "../../helpers/scoop-scenario.js";
-
-const COMMODITIES = CommoditySchema.array().parse(
-  JSON.parse(readFileSync("src/content/generated/commodities.json", "utf8")),
-);
 
 describe("jettisoning with Shift+D", () => {
   it("should ask first and throw the next pod out on the second press", () => {
@@ -54,6 +50,87 @@ describe("jettisoning with Shift+D", () => {
       "Press Shift+D again to jettison Food.",
       "Food ejected.",
     ]);
+  });
+
+  it("should throw out a pod about every half second while the key is held", () => {
+    const flight = flightWith("food", "food", "food", "food");
+    flight.tap("KeyD");
+
+    // The first pod leaves at once, the others 61 and 122 ticks later.
+    flight.holdFor("KeyD", 130);
+
+    expect(flight.hold()).toEqual(["food"]);
+  });
+
+  it("should stay confirmed for 10 s after the last pod of a held key", () => {
+    const flight = flightWith("food", "food", "food", "food");
+    flight.tap("KeyD");
+    flight.holdFor("KeyD", 130);
+
+    flight.wait(1180);
+    flight.tap("KeyD");
+
+    expect(flight.hold()).toEqual([]);
+  });
+
+  it("should say that the hold is locked at torus speed and keep the pods", () => {
+    const flight = flightWith("food");
+    flight.flyAt(20);
+
+    flight.tap("KeyD");
+    flight.tap("KeyD");
+
+    expect(flight.hold()).toEqual(["food"]);
+    expect(flight.hud()).toEqual([
+      "Cargo ejection system offline (speed too high).",
+    ]);
+  });
+
+  it("should not throw out a pod unasked when the key is held while the ship slows down", () => {
+    const flight = flightWith("food");
+    flight.flyAt(4.001);
+
+    flight.holdFor("KeyD", 600, 600);
+
+    expect(flight.speedFactor()).toBeLessThan(4);
+    expect(flight.hold()).toEqual(["food"]);
+  });
+
+  it.each([0, 20])(
+    "should say nothing with an empty hold at %i times the top speed",
+    (factor) => {
+      const flight = flightWith();
+      flight.flyAt(factor);
+
+      flight.tap("KeyD");
+      flight.tap("KeyD");
+
+      expect(flight.hud()).toEqual([]);
+    },
+  );
+
+  it("should follow a rebound key in the action and in the prompt", () => {
+    const flight = flightWith("food");
+    flight.rebind("jettison", "KeyK");
+
+    flight.tap("KeyD");
+    expect(flight.hud()).toEqual([]);
+
+    flight.tap("KeyK");
+    expect(flight.hud()).toEqual(["Press Shift+K again to jettison Food."]);
+    flight.tap("KeyK");
+    expect(flight.hold()).toEqual([]);
+  });
+});
+
+describe("choosing the next pod with Shift+R", () => {
+  it("should bring the next commodity to the front once per press and name it", () => {
+    const flight = flightWith("food", "computers", "furs");
+
+    flight.holdFor("KeyR", 30);
+
+    expect(flight.hold()).toEqual(["computers", "furs", "food"]);
+    expect(flight.hud()).toEqual(["Ready to eject Computers."]);
   });
 });
 
@@ -78,7 +155,7 @@ function flightWith(...commodities: string[]) {
     worldLifecycle,
     layout: lave.layout,
     config: lave.config,
-    commodities: COMMODITIES,
+    commodities: commoditiesFixture(),
     dockGeometry: laveDockGeometry(),
     npcTraffic: {
       catalogue: [],
@@ -93,7 +170,9 @@ function flightWith(...commodities: string[]) {
   } satisfies Partial<typeof ctx.core>);
   ctx.runtime.testFlags = parseTestFlags("?test=1&clock=manual");
   ctx.runtime.loop = createGameLoop();
-  const input = createInputState();
+  const bindings = createBindingMap();
+  ctx.runtime.bindings = bindings;
+  const input = createInputState(bindings);
   ctx.runtime.input = input as KeyboardInputSource;
 
   const messages = createMessageQueue();
@@ -124,6 +203,27 @@ function flightWith(...commodities: string[]) {
       driver.advanceTicks(2);
       input.keyUp(code);
       driver.advanceTicks(2);
+    },
+    /** Shift and the key down for `ticks`, one frame per `perFrame`, then up. */
+    holdFor: (code: string, ticks: number, perFrame = 2): void => {
+      input.keyDown(code, false, { shift: true });
+      for (let tick = 0; tick < ticks; tick += perFrame) {
+        driver.advanceTicks(perFrame);
+      }
+      input.keyUp(code);
+      driver.advanceTicks(2);
+    },
+    wait: (ticks: number): void => {
+      driver.advanceTicks(ticks);
+    },
+    /** Fly at `factor` times the top speed, above 1 as after the torus drive. */
+    flyAt: (factor: number): void => {
+      state.speed = factor * lave.config.maxSpeed;
+    },
+    speedFactor: (): number => state.speed / lave.config.maxSpeed,
+    rebind: (action: ActionId, code: string): void => {
+      expect(bindAction(bindings, action, code)).toEqual({ ok: true });
+      input.setBindings(bindings);
     },
     hold: (): string[] => combat.hold.map(({ commodity }) => commodity),
     /** The HUD's live message rows, oldest first. */

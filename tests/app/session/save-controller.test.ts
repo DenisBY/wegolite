@@ -54,6 +54,7 @@ import { newProfile } from "../../../src/sim/player/profile.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import type { InputContext } from "../../../src/input/actions.js";
 import type { GameLoop } from "../../../src/app/game-loop.js";
+import { createJettisonGuardState } from "../../../src/app/jettison-guard.js";
 import type { WegoliteProbe } from "../../../src/app/probe.js";
 import type { SaveLoadScreen } from "../../../src/ui/save-load.js";
 import {
@@ -959,6 +960,19 @@ describe("loadFromSave order", () => {
       identLost: null,
       identOff: null,
     });
+  });
+
+  it("a Load asks for a jettison confirmation again, whatever the replaced tick was (plan 24-11)", async () => {
+    const h = harness();
+    h.ctx.core.jettisonGuard = { held: false, armedAt: 10, confirmedAt: 20 };
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: flyingBlob().raw,
+    });
+
+    await h.controller.loadFromSave();
+
+    expect(h.ctx.core.jettisonGuard).toEqual(createJettisonGuardState());
   });
 
   it("(h) a docked or in-flight Load resets the market column sort to the catalogue order (quick 261118-n7z)", async () => {

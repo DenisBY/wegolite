@@ -67,6 +67,26 @@ describe("the Shift chords of the cargo keys", () => {
     expect(state.drainCommands()).toEqual([{ kind: "rotateCargo" }]);
   });
 
+  it("should neither jettison nor rotate without Shift", () => {
+    const state = createInputState();
+
+    state.keyDown("KeyD", false, { shift: false });
+    state.keyDown("KeyR", false, { shift: false });
+
+    expect(state.frame().jettison).toBe(false);
+    expect(state.drainCommands()).not.toContainEqual({ kind: "rotateCargo" });
+  });
+
+  it("should rotate once for a held key", () => {
+    const state = createInputState();
+
+    state.keyDown("KeyR", false, SHIFT);
+    state.keyDown("KeyR", true, SHIFT);
+    state.keyDown("KeyR", true, SHIFT);
+
+    expect(state.drainCommands()).toEqual([{ kind: "rotateCargo" }]);
+  });
+
   it("should hold the jettison while both Shift and D are down", () => {
     const state = createInputState();
     expect(state.frame().jettison).toBe(false);
