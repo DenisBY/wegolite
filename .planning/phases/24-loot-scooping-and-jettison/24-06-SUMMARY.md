@@ -19,11 +19,11 @@ provides:
 affects: [24-07, 24-10, 24-12, 24-13, 24-14, 24-15, 24-16]
 
 actuals:
-  tokens: 51371
+  tokens: 53334
   tasks: 3
-  commits: 4
+  commits: 7
 plan_head_before: 1cad6432821eee6fbc16ba943d33d8b78abb962b
-plan_head_after: a56e8db73d55da9e910e72092ac236e06ed041cb
+plan_head_after: 228e1d4e315d574c41d6a6d4d2c3bbfbc7fccddc
 
 tech-stack:
   added: []
@@ -60,12 +60,12 @@ key-files:
 key-decisions:
   - "An NPC's hold is stored deltas on an immutable spawn count (D-08): holdScooped newest first, holdDumped from the front, no snapshot version bump"
   - "The stored cap is MAX_ENTITY_CARGO held pods in all; the hull's capacity stays the scoop's check (canScoop, 24-14), because neither the entity nor the sanitizer knows it"
-  - "E-263 stays a divergence row: Oolite's profit test counts amount 1 per unreleased kg or g pod, Wegolite counts the amount the pod carries"
+  - "The AI's profit test counts 1 for each spawn pod and the real amount of a scooped pod, as Oolite does; E-263 is faithful (follow-up, orchestrator decision)"
 
 patterns-established:
   - "Read and write an NPC hold only through src/sim/world/npc-hold.ts; never assign Entity.cargo after spawn"
 
-requirements-completed: [AI-12, LAW-06, CBT-11]
+requirements-completed: []
 
 coverage:
   - id: D1
@@ -114,6 +114,14 @@ coverage:
         ref: "tests/sim/world/snapshot-codec.test.ts#the hold deltas in the hash and the snapshot (plan 24-06, D-08 amendment)"
         status: pass
     human_judgment: false
+  - id: D6
+    description: "The AI's view counts 1 for each spawn pod whatever its unit and the real amount of a scooped pod; the two counts flip the profit test"
+    requirement: AI-12
+    verification:
+      - kind: unit
+        ref: "tests/sim/world/npc-hold.test.ts#what the AI's view counts for a pod (ShipEntity.m:7235-7267)"
+        status: pass
+    human_judgment: false
 
 duration: 38min
 completed: 2026-12-07
@@ -126,7 +134,7 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 38 min (remote queue and runs included)
+- **Duration:** about 38 min (remote queue and runs included), without the follow-up
 - **Started:** 2026-12-07T14:42:47Z
 - **Tasks:** 3 of 3
 - **Files changed:** 23
@@ -143,6 +151,9 @@ status: complete
 1. **Task 1 (tracer): one hold list, plates with Alloys, the re-pin** - `d945958c` (feat)
 2. **Task 2: stored deltas** - `9197cf4e` (test, RED), `c464acdb` (feat, GREEN)
 3. **Task 3: tripwire retired, records** - `a56e8db7` (docs)
+4. **Follow-up: the profit test counts as Oolite's does** - `80e3b00b` (test, RED), `228e1d4e` (fix, GREEN)
+
+`commits: 7` in the frontmatter is measured to `228e1d4e` and includes the first version of this SUMMARY (`9687723d`).
 
 Tracer gate: the Task 1 verify was run again on the commit, 115 files and 3676 tests passed, before Task 2 started.
 
@@ -156,10 +167,17 @@ Tracer gate: the Task 1 verify was run again on the commit, 115 files and 3676 t
 Consequences:
 
 - A released pod has the same distribution in both games, so the release by index stands.
-- The AI's profit test differs. `cargoListForScripting` (`ShipEntity.m:7235-7267`) sums `commodityAmount`, so in Oolite each unreleased pod of a kg or g good counts as 1. Wegolite counts the drawn amount (1 to 16 kg, 4 to 34 g). This can change the sign of `conditionCargoIsProfitableHere` for a hold that mixes such goods with tonnes.
-- The difference has existed since plan 23-14 and was not recorded. This plan keeps it, because its Task 1 requires the view's pods to equal the released pods, and records it in E-263.
+- `cargoListForScripting` (`ShipEntity.m:7235-7267`) sums `commodityAmount`, so in Oolite's profit test each unreleased pod of a kg or g good counts as 1. Wegolite had counted the drawn amount (1 to 16 kg, 4 to 34 g) since plan 23-14, unrecorded. The three plan tasks kept that and recorded it; the follow-up below removed it.
 
-**Open question for the orchestrator:** keep this divergence, or make the view count 1 per unreleased kg or g pod as Oolite does. The second needs `holdComposition` to treat spawn pods and scooped pods differently. It is a fidelity decision and was not made here beyond following the plan.
+## Follow-up: the profit test counts as Oolite's does
+
+The orchestrator decided before the merge to match Oolite, because the difference was not clearly better.
+
+- **Confirmed in the source:** a scooped pod is the container itself. `scoopUpProcess:` inserts `other` at index 0 with its own amount (`ShipEntity.m:11343`), and `reifyCargoPod:` returns a pod that is no template unchanged (`Universe.m:3854-3861`).
+- **Change:** `WorldView.holdComposition` counts 1 for each spawn pod left in the hold, whatever its unit, and the real amount of each scooped pod. The scooped pods are the first `holdScooped.length` entries of `currentHold`, so one list stays the source and nothing is drawn twice. The pods a kill or a dump releases are unchanged.
+- **Tests first** (`80e3b00b`): 5 cases failed, each on its assertion. They cover gold and gem-stones spawn pods that count 1 and release the drawn amount, scooped pods at their real amount, and a hold of Computers and Gem-Stones that is profitable as spawn pods and not as the same pods scooped. The fifth is the existing `hold.test.ts` case, which had pinned the sums of the drawn amounts.
+- **Records:** E-263 is `faithful`; the PROJECT.md D-08 row and the `npc-hold.ts` module comment describe the count. No CHANGELOG line: the effect is which trader docks to sell, which a player cannot tell apart.
+- **Pins:** none moved, so `combat.spec.ts` was not run again.
 
 ## Re-pinned golden
 
@@ -179,20 +197,21 @@ The other files the plan expected to move (`debris.test.ts`, `v5-hash.test.ts`, 
 
 ## Verification
 
+- Follow-up, remote full suite at `228e1d4e`: 444 files passed, 1 skipped; 14416 tests passed, 87 skipped; exit 0 in 474 s. Locally before the commit: `tests/sim` and `tests/app/session` (8311 passed, 2 skipped), typecheck, the full lint, and the FIDELITY verbatim check (24 of 24).
 - Remote full suite at `a56e8db7`: 444 files passed, 1 skipped; 14412 tests passed, 87 skipped; exit 0 in 477 s.
 - Remote browser: `tests/e2e/combat.spec.ts`, chromium, 2 passed at `a56e8db7`.
 - FIDELITY verbatim check against the pinned Oolite tree: 24 of 24 passed. It used the extracted tree already present at `/tmp/oolite-7437f22`; I did not extract it again.
-- Typecheck and the full lint passed at the final code tree (`a56e8db7`).
+- Typecheck and the full lint passed at `a56e8db7`.
 - **20-seed acceptance run: not run by this executor.** The plan asks for it; the dispatch brief overrides the plan and says the orchestrator runs it after the merge. The plan's "21 of 21" criterion stays open until then.
 
 ## Deviations from Plan
 
 ### Auto-fixed Issues
 
-**1. [Rule 1 - Bug] The E-263 row is not marked faithful**
+**1. [Rule 1 - Bug] The E-263 row was not marked faithful in Task 3 (resolved by the follow-up, `228e1d4e`)**
 - **Found during:** Task 1 (A-04), written in Task 3
 - **Issue:** the plan's Task 3 says to mark the trader hold row faithful, but the profit test counts other amounts than Oolite's.
-- **Fix:** the row stays a divergence limited to that amount. The list itself is described as Oolite's.
+- **Fix:** Task 3 kept the row as a divergence limited to that amount. The follow-up changed the count, and the row is faithful now.
 - **Files modified:** `FIDELITY.md`, `.planning/PROJECT.md`
 - **Commit:** `a56e8db7`
 
@@ -228,7 +247,7 @@ None. `npcHoldScoop`, `npcHoldFront` and `npcHoldCommitDump` have no production 
 
 ## Requirements
 
-AI-12, LAW-06 and CBT-11 are shared with later plans of this phase. This plan delivers only their NPC hold part, so `.planning/REQUIREMENTS.md` was not changed.
+AI-12, LAW-06 and CBT-11 are shared with later plans of this phase. This plan delivers only their NPC hold part, so `requirements-completed` is empty and `.planning/REQUIREMENTS.md` was not changed.
 
 ## Next Phase Readiness
 
@@ -238,5 +257,5 @@ AI-12, LAW-06 and CBT-11 are shared with later plans of this phase. This plan de
 ## Self-Check: PASSED
 
 - Created files exist: `src/sim/world/npc-hold.ts`, `tests/sim/world/npc-hold.test.ts`.
-- Commits exist on the branch: `d945958c`, `9197cf4e`, `c464acdb`, `a56e8db7`.
+- Commits exist on the branch: `d945958c`, `9197cf4e`, `c464acdb`, `a56e8db7`, `80e3b00b`, `228e1d4e`.
 - Deleted as planned: `tests/guards/npc-cargo-after-spawn-tripwire.test.ts`.
