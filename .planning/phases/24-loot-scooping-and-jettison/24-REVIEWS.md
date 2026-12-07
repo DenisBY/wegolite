@@ -449,3 +449,47 @@ over two hours, stopped; no report). Raw reports: `.review-diagnostics/20261207-
 - nemotron "24-15 rival-scan fails_when missing the pod-scan condition", and its spec-name findings
   (`flight-overlay.spec.ts`, `flight-panel.spec.ts`): the plans name `flight-status.spec.ts`; the scans follow
   ShipEntity.m:11211-11233 and 11364-11375 as round 5 verified.
+
+---
+
+# Round 7 — the round-6 replan, narrow (plans at 20ec6da6)
+
+Reviewers: fable (NON-BLOCKING, 2 MEDIUM, 4 LOW), opus (NON-BLOCKING, 1 MEDIUM, 5 LOW), step-5 (NON-BLOCKING,
+3 MEDIUM, 2 LOW), deepseek (BLOCKING on one HIGH that fable and opus rate MEDIUM; 3 LOW), nemotron (429 twice, no
+report). All twelve R6 fixes verified correct. Raw reports: `.review-diagnostics/20261207-round7/`.
+
+## Actionable findings
+
+### HIGH (deepseek; MEDIUM for fable and opus) — verified
+- **R7-1 Two captures on one tick overfill the hold** — the insert is deferred to `stepSim`, and the capture-time
+  check in `stepDebris` reads `playerHold.held` from the facts built before `stepWorld` (sim.ts:175, 393-399); Oolite
+  inserts at once (ShipEntity.m:11343) so its next `scoopUpProcess` sees the grown count (11258-11261). Fix 24-07
+  Task 1: the capture and the mid-pull release compare `playerHold.held + captures.length` with the capacity; Task 2:
+  at capacity - 1, two pods at the capture distance on one tick: the first is captured (`holdFull: true`), the second
+  returns to flight and stays a world entity, `combat.hold.length` equals the capacity.
+
+### MEDIUM
+- **R7-2 24-09 Task 3 turns `station-controller.test.ts:452-465` red** — fable ("in flight no key acts on the open
+  chart", `calls` toEqual []). Extend `read_first` to 353-470; rewrite the case: F5 records exactly
+  `["openFlightStatusFromChart"]`, the other keys nothing.
+- **R7-3 24-09 page state for `refreshFlightStatus`** — step: `buildStatusModel` needs the page
+  (station-model.ts:645-653); state that the controller holds the page `setFlightStatusPage` sets and refresh uses it.
+- **R7-4 24-09 browser spec boot and timeout** — step: name the boot helper and a per-test timeout as the other
+  launching specs do (`flight.spec.ts:34`, `station.spec.ts:846`).
+- **R7-5 24-09 CDP listener case** — step: name the steps (`newCDPSession`, `DOM.getDocument`, `querySelector`,
+  `resolveNode`, `DOMDebugger.getEventListeners`, detach), or replace it with a behaviour check (a click after dispose
+  changes nothing).
+
+### LOW
+- R7-6 24-08: the same-tick case's fleeing half needs a red alert (or yellow below full energy) and MAYBE, or drop it;
+  gate `firedThisTick` on the derivation (`shots.length > 0`) not the name — fable, opus, step.
+- R7-7 24-09: `openFlightStatusFromChart` checks its refusals before closing the chart (paused: chart stays open) — opus.
+- R7-8 24-09: the browser "F6 then F5" waits for `#chart` visible before F5; pin or resolve the same-frame F6-then-F5
+  edge — opus, fable.
+- R7-9 24-09: the mousedown focus case uses a real pointer press — opus.
+- R7-10 24-09: CHANGELOG line in Task 2 (the overlay is visible there); correct Task 1's sentence — opus.
+- R7-11 24-09: `@ts-expect-error` on an `InFlightSaveOptions` literal with `cargo`, or drop the clause — fable.
+- R7-12 24-15: the R6-11 lock is seeded (`identTarget`), not acquired (IDENT_ACQUIRE_RANGE = R - 100); cite the
+  converted `[0, -5.1, -22.724]` or a hand-built point on the forward axis — fable, deepseek.
+- R7-13 24-09: the dead-mode guard note (dead-mode-gates.test.ts:87-89) and the station.spec.ts:844 title — deepseek.
+- R7-14 24-09: the Node controller test names its content seeds (labels, catalogue) — step.
