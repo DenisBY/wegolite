@@ -65,7 +65,11 @@ import {
 } from "../../../src/sim/world/world.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
-import { FIXTURE_POD, debrisFixture } from "../../helpers/debris-fixture.js";
+import {
+  FIXTURE_POD,
+  FIXTURE_WRECKS,
+  debrisFixture,
+} from "../../helpers/debris-fixture.js";
 import { cutsOf, throughHud } from "../../helpers/hud-message-path.js";
 import { laveFixture } from "../../helpers/lave.js";
 import {
@@ -717,6 +721,50 @@ describe("a jump blocked by an NPC ship names the ship (plan 23-32)", () => {
     ]);
     expect(postedLines(ctx, controller, events)).toEqual([
       "Witchspace jump aborted (too close to Cargo container).",
+    ]);
+  });
+
+  it("names a wreck 10 m away by its compiled name, Wreckage (D-06a)", () => {
+    const { ctx, controller, lifecycle } = harness({ lifecycleEpoch: 1 });
+    const world = lifecycle?.world;
+    if (world === undefined) throw new Error("expected the origin world");
+    ctx.core.targetNames = targetNameMap(staticNames);
+    // more-wreckage3 at its model scale: 10^2 = 100 < 0.1 x 2,678.52 = 267.85.
+    const wreck = FIXTURE_WRECKS.find(
+      (model) => model.key === "more-wreckage3",
+    );
+    if (wreck === undefined)
+      throw new Error("the fixture has no more-wreckage3");
+    const spawned = spawnEntity(
+      world,
+      {
+        kind: "wreckage",
+        specKey: wreck.key,
+        scanClass: "CLASS_NO_DRAW",
+        position: vec(
+          lave.layout.station.position.x + 600_000,
+          lave.layout.station.position.y,
+          lave.layout.station.position.z + 10,
+        ),
+        orientation: identity(),
+        radius: wreck.radius,
+      },
+      0,
+    );
+    if (!spawned.ok) throw new Error(`spawn refused: ${spawned.reason}`);
+
+    const events = blockedCompletion(ctx, world, debrisFixture());
+
+    expect(events).toEqual([
+      {
+        kind: "hyperspaceRefused",
+        reason: "blocked",
+        blocker: "ship",
+        blockerId: spawned.entity.id,
+      },
+    ]);
+    expect(postedLines(ctx, controller, events)).toEqual([
+      "Witchspace jump aborted (too close to Wreckage).",
     ]);
   });
 

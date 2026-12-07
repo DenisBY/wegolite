@@ -14,6 +14,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
@@ -54,6 +55,7 @@ import type { EntityKind } from "../../../src/sim/world/ids.js";
 import {
   FIXTURE_PLATE,
   FIXTURE_POD,
+  FIXTURE_WRECKS,
   debrisFixture,
 } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -1034,5 +1036,241 @@ describe("ship field: a pod blocks a completing jump (D-06)", () => {
     const events = runCountdown(state, world, jumpOptions(true));
 
     expect(events.map((event) => event.kind)).toContain("hyperspaceJumped");
+  });
+});
+
+/**
+ * Pods, plates and wrecks at Oolite's radius (D-06, D-06a). The rule is the
+ * one `checkShipsInVicinityForWitchJumpExit` applies to every ship,
+ * `0.1 x mass > d^2` (ShipEntity.m:12527), so each piece blocks strictly
+ * inside sqrt(0.1 x its mass): a pod (993.37) inside 9.967 m, a plate
+ * (273.44) inside 5.229 m. A wreck's mass is its model mass scaled by the
+ * cube of its radius over the model's (`rescaleBy:`, Universe.m:5505), so a
+ * wreck drawn at scale k blocks inside sqrt(0.1 x mass x k^3). Mass lock never
+ * moves: `CLASS_CARGO` and the wrecks' `CLASS_NO_DRAW` never lock
+ * (PlayerEntity.m:3038-3051).
+ */
+describe("ship field: pods, plates and wrecks at Oolite's radius (D-06, D-06a)", () => {
+  /** A world with one piece `distance` metres along +X from the origin. */
+  function fieldWithPieceAt(
+    distance: number,
+    specKey: string,
+    radius: number,
+    kind: Extract<EntityKind, "cargo" | "wreckage"> = "cargo",
+  ) {
+    const world = createWorld(1);
+    addDebris(world, vec(distance, 0, 0), specKey, radius, kind);
+    return createShipField(world, undefined, debrisFixture());
+  }
+
+  it("should block with a pod at 9.96 m and not at 9.98 m", () => {
+    // 0.1 x 993.37 = 99.337 m^2: 9.96^2 = 99.2016 is inside, 9.98^2 = 99.6004
+    // is outside.
+    expect(
+      fieldWithPieceAt(9.96, "barrel", FIXTURE_POD.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(true);
+    expect(
+      fieldWithPieceAt(9.98, "barrel", FIXTURE_POD.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(false);
+  });
+
+  it("should block with a plate at 5.22 m and not at 5.24 m", () => {
+    // 0.1 x 273.44 = 27.344 m^2: 5.22^2 = 27.2484 is inside, 5.24^2 = 27.4576
+    // is outside.
+    expect(
+      fieldWithPieceAt(5.22, "alloy", FIXTURE_PLATE.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(true);
+    expect(
+      fieldWithPieceAt(5.24, "alloy", FIXTURE_PLATE.radius).blocks(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(false);
+  });
+
+  it("should always block inside and never outside the pod's and the plate's radius", () => {
+    // Arrange: each piece with the radius its mass gives, sqrt(0.1 x mass)
+    const pieces = [FIXTURE_POD, FIXTURE_PLATE].map((model) => ({
+      model,
+      threshold: Math.sqrt(0.1 * model.mass),
+    }));
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...pieces),
+        fc.double({ min: 0, max: 0.999, noNaN: true }),
+        fc.double({ min: 1.001, max: 1000, noNaN: true }),
+        ({ model, threshold }, inside, outside) => {
+          // Act
+          const near = fieldWithPieceAt(
+            threshold * inside,
+            model.key,
+            model.radius,
+          );
+          const far = fieldWithPieceAt(
+            threshold * outside,
+            model.key,
+            model.radius,
+          );
+
+          // Assert
+          expect(near.blocks(ORIGIN, RANGE)).toBe(true);
+          expect(near.blockingShip(ORIGIN, RANGE)).not.toBe(NO_ENTITY);
+          expect(far.blocks(ORIGIN, RANGE)).toBe(false);
+          expect(far.blockingShip(ORIGIN, RANGE)).toBe(NO_ENTITY);
+        },
+      ),
+    );
+  });
+
+  it("should block with each wreck just inside its scaled mass radius and not just outside", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...FIXTURE_WRECKS),
+        fc.double({ min: 0.5, max: 2, noNaN: true }),
+        (wreck, scale) => {
+          // Arrange: a wreck drawn at `scale` weighs mass x scale^3
+          const threshold = Math.sqrt(0.1 * wreck.mass * scale ** 3);
+          const radius = wreck.radius * scale;
+
+          // Act
+          const near = fieldWithPieceAt(
+            threshold * 0.999,
+            wreck.key,
+            radius,
+            "wreckage",
+          );
+          const far = fieldWithPieceAt(
+            threshold * 1.001,
+            wreck.key,
+            radius,
+            "wreckage",
+          );
+
+          // Assert
+          expect(near.blocks(ORIGIN, RANGE)).toBe(true);
+          expect(far.blocks(ORIGIN, RANGE)).toBe(false);
+        },
+      ),
+    );
+  });
+
+  it("should block with each wreck at its model scale inside 16-25 m", () => {
+    // sqrt(0.1 x 3,979.17) = 19.95 m, more-wreckage2 24.07 m, more-wreckage3
+    // 16.37 m, more-wreckage4 20.86 m, more-wreckage5 25.13 m.
+    const radii = [19.95, 24.07, 16.37, 20.86, 25.13];
+    FIXTURE_WRECKS.forEach((wreck, index) => {
+      const radius = radii[index] ?? 0;
+      expect(
+        fieldWithPieceAt(
+          radius - 0.01,
+          wreck.key,
+          wreck.radius,
+          "wreckage",
+        ).blocks(ORIGIN, RANGE),
+      ).toBe(true);
+      expect(
+        fieldWithPieceAt(
+          radius + 0.01,
+          wreck.key,
+          wreck.radius,
+          "wreckage",
+        ).blocks(ORIGIN, RANGE),
+      ).toBe(false);
+    });
+  });
+
+  it("should name a nearer pod with the higher id over a farther ship with the lower id", () => {
+    // Arrange: the viper (radius 58.34 m) at 6 m first, the pod at 4 m second
+    const world = createWorld(1);
+    const ship = addShip(world, vec(6, 0, 0));
+    const pod = addDebris(world, vec(0, 4, 0), "barrel", FIXTURE_POD.radius);
+
+    // Act
+    const named = createShipField(world, MASSES, debrisFixture()).blockingShip(
+      ORIGIN,
+      RANGE,
+    );
+
+    // Assert
+    expect(ship.id).toBeLessThan(pod.id);
+    expect(named).toBe(pod.id);
+  });
+
+  it("should name the lower id of a ship and a pod at the same distance", () => {
+    const shipFirst = createWorld(1);
+    const ship = addShip(shipFirst, vec(5, 0, 0));
+    addDebris(shipFirst, vec(0, 0, -5), "barrel", FIXTURE_POD.radius);
+    expect(
+      createShipField(shipFirst, MASSES, debrisFixture()).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(ship.id);
+
+    const podFirst = createWorld(1);
+    const pod = addDebris(
+      podFirst,
+      vec(0, 0, -5),
+      "barrel",
+      FIXTURE_POD.radius,
+    );
+    addShip(podFirst, vec(5, 0, 0));
+    expect(
+      createShipField(podFirst, MASSES, debrisFixture()).blockingShip(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(pod.id);
+  });
+
+  it("should never set the mass lock for a pod, a plate or a wreck at any distance", () => {
+    const pieces = [
+      {
+        key: FIXTURE_POD.key,
+        radius: FIXTURE_POD.radius,
+        kind: "cargo" as const,
+      },
+      {
+        key: FIXTURE_PLATE.key,
+        radius: FIXTURE_PLATE.radius,
+        kind: "cargo" as const,
+      },
+      ...FIXTURE_WRECKS.map((wreck) => ({
+        key: wreck.key,
+        radius: wreck.radius,
+        kind: "wreckage" as const,
+      })),
+    ];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...pieces),
+        fc.double({ min: 0, max: 30_000, noNaN: true }),
+        (piece, distance) => {
+          const field = fieldWithPieceAt(
+            distance,
+            piece.key,
+            piece.radius,
+            piece.kind,
+          );
+          expect(field.massLocked(ORIGIN, RANGE)).toBe(false);
+        },
+      ),
+    );
+    // The control: a viper at the same kind of distance does lock.
+    expect(
+      createShipField(worldWithShipAt(10), MASSES, debrisFixture()).massLocked(
+        ORIGIN,
+        RANGE,
+      ),
+    ).toBe(true);
   });
 });

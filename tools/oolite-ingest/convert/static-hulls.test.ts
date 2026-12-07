@@ -5,9 +5,10 @@
  * The static hull artifact converter (DATA-15).
  *
  * The octree, radius and mass are the existing build-time ports; these cases
- * pin that the converter compiles the four static and debris hulls and the five
- * ident names in order, resolves every solid subentity to its own model, octree
- * and mass at its authored position, refuses what the record cannot carry (a
+ * pin that the converter compiles the four static and debris hulls and the ten
+ * names (the five ident names and the five wreck names) in order, resolves
+ * every solid subentity to its own model, octree and mass at its authored
+ * position, refuses what the record cannot carry (a
  * non-identity orientation, a solid subentity with no key), and that the
  * emitted bytes are deterministic, equal the committed file, and keep each
  * octree root on one line.
@@ -126,13 +127,18 @@ describe("compileStaticHulls", () => {
     ]);
   });
 
-  it("compiles the five ident names in STATIC_NAME_KEYS order", () => {
+  it("compiles the ten names in STATIC_NAME_KEYS order", () => {
     expect([...STATIC_NAME_KEYS]).toEqual([
       "coriolis-station",
       "buoy",
       "buoy-witchpoint",
       "barrel",
       "alloy",
+      "wreckage-component",
+      "more-wreckage2",
+      "more-wreckage3",
+      "more-wreckage4",
+      "more-wreckage5",
     ]);
     expect(artifact.names.map((name) => name.key)).toEqual([
       ...STATIC_NAME_KEYS,
