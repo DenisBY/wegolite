@@ -347,11 +347,12 @@ function playerAlertCondition(
  *   `WorldView.targetWeaponRange(PLAYER_ID)` reads at the injector sites
  *   (`ShipEntity.m:4419`, 4647). Omitted without a combat state or when that
  *   facing holds no laser (the view reads 0).
- * - `playerHold` (plan 23.1-07): the player's hold capacity and held pods
- *   from `options.combat.internalDamage` (`capacityPods`, the pod count),
- *   which `WorldView.cargoSpace(PLAYER_ID)` reads for a pirate's victim scan
- *   (`oolite-priorityai.js:2302`). Omitted without those facts (the view
- *   reads an empty hold of capacity 0).
+ * - `playerHold` (plan 23.1-07): the player's hold capacity from
+ *   `options.combat.internalDamage` (`capacityPods`) and the held pods, the
+ *   length of the combat state's stored hold (Phase 24, D-01; 0 without a
+ *   combat state), which `WorldView.cargoSpace(PLAYER_ID)` reads for a
+ *   pirate's victim scan (`oolite-priorityai.js:2302`). Omitted without those
+ *   facts (the view reads an empty hold of capacity 0).
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
  *   the fleeing machine has stepped on the inputs it took at the tick's start
  *   (`stepPlayerFleeing`), so a builder that reads the combat state before the
@@ -398,7 +399,7 @@ export function npcStepFactsFor(
       : {
           playerHold: {
             capacity: hold.capacityPods,
-            held: hold.pods.length,
+            held: combat?.hold.length ?? 0,
           },
         }),
     ...(dock === undefined ? {} : { dock }),

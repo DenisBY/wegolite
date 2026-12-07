@@ -244,9 +244,23 @@ export interface WegoliteLastTradeProbe {
   readonly amount: number;
 }
 
-/** The live economy state (ECON-01/ECON-02/ECON-03/ECON-05). */
+/** One held cargo pod (Phase 24, D-01): a commodity and its amount in its unit. */
+export interface WegoliteHoldPodProbe {
+  commodity: string;
+  amount: number;
+}
+
+/**
+ * The live economy state (ECON-01/ECON-02/ECON-03/ECON-05).
+ *
+ * In flight (Phase 24, D-01) the hold is a pod list beside a manifest that
+ * keeps only the safe; `cargo` and `holdPods` publish the hold as docking would
+ * merge it, so they read the same before a launch, in flight and after the
+ * dock, and `pods` shows the list itself.
+ */
 export interface WegoliteEconomyProbe {
   credits: number;
+  /** The manifest docking would produce: the safe plus every held pod. */
   cargo: Record<string, number>;
   marketSeed: number;
   /** The live market's own system id (NAV-05 reload proof). */
@@ -256,7 +270,7 @@ export interface WegoliteEconomyProbe {
   fuel: number;
   missiles: number;
   passengerBerths: number;
-  /** Pods the hold currently occupies. */
+  /** Pods the hold currently occupies: the held pods plus the manifest's. */
   holdPods: number;
   /** The hold's capacity in pods (20, or 35 with the cargo bay). */
   capacityPods: number;
@@ -267,6 +281,13 @@ export interface WegoliteEconomyProbe {
    * the profile's list, never an alias, so the page cannot mutate the profile.
    */
   damagedEquipment: string[];
+  /**
+   * The held pods in hold order (Phase 24, D-01): index 0 is the next pod to be
+   * jettisoned. Empty while docked, because docking merges them into the
+   * manifest. Element-by-element copies of the combat state's hold, never an
+   * alias, so the page cannot mutate the sim's hold (T-24-29).
+   */
+  pods: WegoliteHoldPodProbe[];
 }
 
 /**

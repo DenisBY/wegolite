@@ -17,7 +17,10 @@ import {
   internalDamageWork,
   rollInternalDamage,
 } from "../../../src/sim/combat/internal-damage.js";
-import type { InternalDamageFacts } from "../../../src/sim/combat/internal-damage.js";
+import type {
+  InternalDamageFacts,
+  InternalDamagePod,
+} from "../../../src/sim/combat/internal-damage.js";
 import { applyLedger } from "../../../src/sim/combat/ledger.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -560,16 +563,13 @@ describe("applyLedger internal damage", () => {
   const FACTS: InternalDamageFacts = {
     items: KEYS.map((key) => ({ key, damageProbability: 1 })),
     capacityPods: 20,
-    pods: [],
   };
-  const FACTS_WITH_PODS: InternalDamageFacts = {
-    ...FACTS,
-    pods: [
-      { commodity: "food", amount: 1 },
-      { commodity: "food", amount: 1 },
-      { commodity: "food", amount: 1 },
-    ],
-  };
+  /** A stored hold of three pods (Phase 24, D-01: the facts carry none). */
+  const THREE_PODS: readonly InternalDamagePod[] = [
+    { commodity: "food", amount: 1 },
+    { commodity: "food", amount: 1 },
+    { commodity: "food", amount: 1 },
+  ];
 
   function bareCombat(shield = 0) {
     const combat = createPlayerCombatState();
@@ -582,21 +582,20 @@ describe("applyLedger internal damage", () => {
     records: readonly HitRecord[],
     tick: number,
     facts: InternalDamageFacts | undefined,
-    options: { world?: World | undefined; shield?: number } = {},
+    options: {
+      world?: World | undefined;
+      shield?: number;
+      /** The stored hold (D-01); the roll's pods come from it. */
+      hold?: { commodity: string; amount: number }[];
+    } = {},
   ): SimEvent[] {
     const events: SimEvent[] = [];
     const flight = player();
     flight.tick = tick;
     const world = "world" in options ? options.world : createWorld(1);
-    applyLedger(
-      world,
-      true,
-      flight,
-      bareCombat(options.shield ?? 0),
-      records,
-      events,
-      facts,
-    );
+    const combat = bareCombat(options.shield ?? 0);
+    if (options.hold !== undefined) combat.hold = options.hold;
+    applyLedger(world, true, flight, combat, records, events, facts);
     return events;
   }
 
@@ -615,11 +614,15 @@ describe("applyLedger internal damage", () => {
     tick: number,
     facts: InternalDamageFacts,
     applied: readonly number[],
+    pods: readonly InternalDamagePod[] = [],
   ): SimEvent[][] {
     const rng = createRngState(
       internalDamageSeed(createWorld(1).worldSeed, tick),
     );
-    const work = internalDamageWork(facts);
+    const work = internalDamageWork(
+      facts,
+      pods.map((pod) => ({ ...pod })),
+    );
     return applied.map((amount) => {
       const out: SimEvent[] = [];
       rollInternalDamage(amount, work, () => rngNext(rng), out);
@@ -754,7 +757,6 @@ describe("applyLedger internal damage", () => {
     const one: InternalDamageFacts = {
       items: [{ key: "k_ecm", damageProbability: 1 }],
       capacityPods: 20,
-      pods: [],
     };
     let damagedTicks = 0;
     let naiveDoubles = 0;
@@ -783,7 +785,7 @@ describe("applyLedger internal damage", () => {
         const out: SimEvent[] = [];
         rollInternalDamage(
           96,
-          internalDamageWork(one),
+          internalDamageWork(one, []),
           () => rngNext(rng),
           out,
         );
@@ -801,8 +803,10 @@ describe("applyLedger internal damage", () => {
       record(PLAYER_ID, 9, 64, "scrape"),
     ];
     for (let tick = 0; tick < 20; tick += 1) {
-      const [first, second] = oracle(tick, FACTS_WITH_PODS, [8224, 64]);
-      const events = runDamage(records, tick, FACTS_WITH_PODS);
+      const [first, second] = oracle(tick, FACTS, [8224, 64], THREE_PODS);
+      // The pods ride in the stored hold (D-01, R3-3); the facts carry none.
+      const hold = THREE_PODS.map((pod) => ({ ...pod }));
+      const events = runDamage(records, tick, FACTS, { hold });
       expect(events).toEqual([
         hit(8224),
         ...(first ?? []),
@@ -811,6 +815,11 @@ describe("applyLedger internal damage", () => {
       ]);
       // The capped first record uses up the damageable things.
       expect((first ?? []).length).toBeGreaterThan(0);
+      // Every pod the roll destroyed has left the stored hold.
+      const destroyed = [...(first ?? []), ...(second ?? [])].filter(
+        (event) => event.kind === "cargoDestroyed",
+      ).length;
+      expect(hold).toHaveLength(THREE_PODS.length - destroyed);
     }
   });
 });

@@ -16,8 +16,10 @@
  * split, with its statement order unchanged.
  *
  * Phase 19 (D-01, D-04, D-07): `equipmentDamaged` and `cargoDestroyed` are
- * routed to `damageFlow` alone. It commits the profile in one atomic update and
- * prints Oolite's HUD message only when its own commit took effect, as
+ * routed to `damageFlow` alone. For a damaged item it commits the profile in one
+ * atomic update and prints Oolite's HUD message only when its own commit took
+ * effect (a destroyed pod has already left the stored hold, Phase 24 D-01, so it
+ * only prints), as
  * `hyperspaceFlow` prints `hyperspaceRefused`: only the subscriber that ran the
  * commit knows whether it did (a refused, repeated or stale event prints
  * nothing, T-19-17). It writes no save (D-11).
@@ -53,10 +55,8 @@ import { poseOf } from "../../sim/flight/state.js";
 import { PLAYER_COMMS_REF } from "../../sim/ai/priority/comms.js";
 import { expandComms } from "../../ui/comms-text.js";
 import { COMMANDER_NAME, SHIP_NAME } from "../../ui/station-model.js";
-import {
-  applyCargoDestroyed,
-  applyEquipmentDamaged,
-} from "../../sim/player/damage.js";
+import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import {
@@ -197,6 +197,12 @@ export interface StationFlowDeps {
   readonly messages: Pick<MessageQueue, "enqueue">;
   readonly syncStationNav: () => void;
   readonly syncEconomyProbe: () => void;
+  /**
+   * Commit an accepted profile change (the station controller's
+   * `commitProfile`): the launch commits the safe manifest and the dock the
+   * merged one (D-01).
+   */
+  readonly commitProfile: (next: PlayerProfile) => boolean;
   readonly persistSettings: () => void;
   readonly ensureSelection: () => void;
   readonly renderStation: () => void;
@@ -220,12 +226,40 @@ export function createStationFlow(
     messages,
     syncStationNav,
     syncEconomyProbe,
+    commitProfile,
     persistSettings,
     ensureSelection,
     renderStation,
     autosave,
     closeChart,
   } = deps;
+  /**
+   * D-01, Oolite's `loadCargoPods` at launch (`PlayerEntity.m:410-418`): the
+   * whole hold becomes the ordered pod list of the combat state, and the
+   * manifest keeps only the safe. Without a combat state or the commodity list
+   * nothing moves, so no cargo can be lost; an empty hold commits nothing.
+   */
+  const loadHold = (): void => {
+    const combat = ctx.core.combat;
+    const commodities = ctx.core.commodities;
+    if (combat === undefined || commodities === undefined) return;
+    const loaded = loadCargoPods(ctx.core.profile.cargo, commodities);
+    if (loaded.pods.length === 0) return;
+    combat.hold = [...combat.hold, ...loaded.pods];
+    commitProfile({ ...ctx.core.profile, cargo: loaded.manifest });
+  };
+  /**
+   * D-01, Oolite's `unloadCargoPods` at docking (`PlayerEntity.m:263-279`):
+   * every held pod merges back into the manifest and the hold empties, before
+   * the station opens and before the docking autosave.
+   */
+  const unloadHold = (): void => {
+    const combat = ctx.core.combat;
+    if (combat === undefined || combat.hold.length === 0) return;
+    const merged = unloadCargoPods(ctx.core.profile.cargo, combat.hold);
+    combat.hold = [];
+    commitProfile({ ...ctx.core.profile, cargo: merged });
+  };
   return (event) => {
     switch (event.kind) {
       case "launched":
@@ -247,8 +281,9 @@ export function createStationFlow(
           ctx.core.previousPose = poseOf(ctx.core.state);
         }
         messages.enqueue("Launching — stand by", MESSAGE_DURATION_SECONDS);
-        // D-17: no write here. The pre-launch anchor was taken in `frame()`
-        // while the state was still docked.
+        // D-01: the hold becomes pods. D-17: no write here. The pre-launch
+        // anchor was taken in `frame()` while the state was still docked.
+        loadHold();
         syncEconomyProbe();
         break;
       case "launchComplete":
@@ -267,6 +302,9 @@ export function createStationFlow(
         );
         break;
       case "docked": {
+        // D-01: the pods merge into the manifest first, so the market, the
+        // station screens and the docking autosave below all see the whole hold.
+        unloadHold();
         // A dock behind the chart (WORLD-11): the simulation keeps running
         // behind an open chart, so the dock can complete under it. Close the
         // chart first: it restores its saved input context, then the station
@@ -850,14 +888,17 @@ export interface DamageFlowDeps {
 }
 
 /**
- * equipmentDamaged and cargoDestroyed (Phase 19, D-01, D-04, D-07): apply the
- * pure profile operation, commit it once, and print Oolite's message only when
- * `commitProfile` returned true. A refused operation returns the same profile,
- * so nothing is committed and nothing is printed (T-19-17), as Oolite prints
- * each message only for the change it makes (`PlayerEntity.m:6105-6113`,
- * `6155-6171`). Each message clears the previous one first and lasts 4.5 s
- * (`PlayerEntity.m:6110-6111, 6164-6171`). No save is written here (D-11): the
- * damage becomes durable at the existing triggers.
+ * equipmentDamaged and cargoDestroyed (Phase 19, D-01, D-04, D-07).
+ * `equipmentDamaged` applies the pure profile operation, commits it once, and
+ * prints Oolite's message only when `commitProfile` returned true. A refused
+ * operation returns the same profile, so nothing is committed and nothing is
+ * printed (T-19-17), as Oolite prints each message only for the change it makes
+ * (`PlayerEntity.m:6155-6171`). `cargoDestroyed` (Phase 24, D-01) only prints:
+ * the sim posts it for the pod it removed from the stored hold
+ * (`PlayerEntity.m:6105-6113`), so the profile has nothing to lose. Each message
+ * clears the previous one first and lasts 4.5 s (`PlayerEntity.m:6110-6111,
+ * 6164-6171`). No save is written here (D-11): the damage becomes durable at
+ * the existing triggers.
  */
 export function createDamageFlow(
   ctx: SessionState,
@@ -886,19 +927,9 @@ export function createDamageFlow(
       }
       case "cargoDestroyed": {
         // descriptions.plist:896; PlayerEntity.m:6105-6113: Oolite prints the
-        // message for the pod it removes, so a refused loss (no such goods
-        // held, or more than held) prints nothing.
-        if (
-          !commitProfile(
-            applyCargoDestroyed(
-              ctx.core.profile,
-              event.commodity,
-              event.amount,
-            ),
-          )
-        ) {
-          return;
-        }
+        // message for the pod it removes. The sim has already removed that pod
+        // from the stored hold (D-01); the manifest holds only the safe, which
+        // internal damage never touches, so there is nothing to commit.
         const name =
           ctx.core.commodities?.find((record) => record.key === event.commodity)
             ?.name ?? event.commodity;

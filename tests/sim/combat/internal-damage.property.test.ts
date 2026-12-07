@@ -6,7 +6,8 @@
  * threats T-19-02 and T-19-03).
  *
  * For any facts (arbitrary keys, probabilities including NaN, negative and
- * Infinity, capacities including negative and NaN, pods) and any applied amount
+ * Infinity, capacities including negative and NaN), any stored hold of pods
+ * and any applied amount
  * (including NaN, Infinity, 1e18 and 1e308), driven by a stream from any uint32
  * seed: `rollInternalDamage` never throws, never mutates its input facts, never
  * damages one item twice through one work copy, never destroys more pods than
@@ -25,7 +26,10 @@ import {
   MAX_INTERNAL_DAMAGE_ROLLS,
   rollInternalDamage,
 } from "../../../src/sim/combat/internal-damage.js";
-import type { InternalDamageFacts } from "../../../src/sim/combat/internal-damage.js";
+import type {
+  InternalDamageFacts,
+  InternalDamagePod,
+} from "../../../src/sim/combat/internal-damage.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { createRngState, rngNext } from "../../../src/sim/rng.js";
 
@@ -69,14 +73,16 @@ const factsArb: fc.Arbitrary<InternalDamageFacts> = fc.record({
     { maxLength: 10 },
   ),
   capacityPods: capacityArb,
-  pods: fc.array(
-    fc.record({
-      commodity: fc.constantFrom("food", "gold", "radioactives"),
-      amount: fc.integer({ min: 1, max: 35 }),
-    }),
-    { maxLength: 8 },
-  ),
 });
+
+/** The stored hold the roll edits in place (Phase 24, D-01). */
+const podsArb: fc.Arbitrary<InternalDamagePod[]> = fc.array(
+  fc.record({
+    commodity: fc.constantFrom("food", "gold", "radioactives"),
+    amount: fc.integer({ min: 1, max: 35 }),
+  }),
+  { maxLength: 8 },
+);
 
 /** A JSON snapshot that keeps NaN and the infinities distinct from null. */
 function snapshot(facts: InternalDamageFacts): string {
@@ -92,15 +98,16 @@ describe("rollInternalDamage totality", () => {
     fc.assert(
       fc.property(
         factsArb,
+        podsArb,
         fc.array(appliedArb, { minLength: 1, maxLength: 3 }),
         fc.integer({ min: 0, max: 0xffffffff }),
-        (facts, hits, seed) => {
+        (facts, pods, hits, seed) => {
           const before = snapshot(facts);
-          const work = internalDamageWork(facts);
+          const podCount = pods.length;
+          const work = internalDamageWork(facts, pods);
           const sanitised = new Map(
             work.items.map((entry) => [entry.key, entry.damageProbability]),
           );
-          const podCount = facts.pods.length;
           const stream = createRngState(seed);
           let draws = 0;
           const draw = (): number => {
@@ -154,11 +161,15 @@ describe("rollInternalDamage totality", () => {
     fc.assert(
       fc.property(
         factsArb,
+        podsArb,
         fc.array(appliedArb, { minLength: 1, maxLength: 3 }),
         fc.integer({ min: 0, max: 0xffffffff }),
-        (facts, hits, seed) => {
+        (facts, pods, hits, seed) => {
           const run = (dropZero: boolean) => {
-            const work = internalDamageWork(facts);
+            const work = internalDamageWork(
+              facts,
+              pods.map((pod) => ({ ...pod })),
+            );
             if (dropZero) {
               work.items = work.items.filter(
                 (entry) => entry.damageProbability > 0,
@@ -208,7 +219,7 @@ describe("rollInternalDamage totality", () => {
           let draws = 0;
           rollInternalDamage(
             applied,
-            internalDamageWork({ items: [], capacityPods: 20, pods: [] }),
+            internalDamageWork({ items: [], capacityPods: 20 }, []),
             () => {
               draws += 1;
               return rngNext(stream);

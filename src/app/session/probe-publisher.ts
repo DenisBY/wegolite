@@ -29,7 +29,12 @@
  */
 
 import type * as THREE from "three";
-import { capacityPodsFor, holdPodsUsed } from "../../sim/economy/cargo.js";
+import {
+  capacityPodsFor,
+  holdPodsUsed,
+  unloadCargoPods,
+} from "../../sim/economy/cargo.js";
+import type { HoldPod } from "../../sim/economy/cargo.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import type { Vec3 } from "../../sim/math.js";
 import { SINGLE_INSTANCE_KEYS } from "../../sim/player/outfitting.js";
@@ -106,6 +111,9 @@ export interface ProbePublisher {
   withdrawProbe: () => void;
 }
 
+/** The hold of a session without a combat state: no pods. */
+const NO_HELD_PODS: readonly HoldPod[] = [];
+
 export function toTuple(position: Vec3): [number, number, number] {
   return [position.x, position.y, position.z];
 }
@@ -139,9 +147,16 @@ export function createProbePublisher(
         : "kind" in ctx.station.stationPending
           ? { kind: "fit" as const, key: ctx.station.stationPending.key }
           : { kind: "trade" as const, key: ctx.station.stationPending.key };
+    // D-01: in flight the manifest keeps only the safe and the rest rides in
+    // the combat state's pods; `cargo` and `holdPods` publish the hold as
+    // docking will merge it (identical to the manifest while docked, when the
+    // hold is empty), and `pods` copies the list in order (review round 1
+    // finding 3; T-24-29: fresh objects, never an alias).
+    const combat = ctx.core.combat;
+    const hold = combat === undefined ? NO_HELD_PODS : combat.hold;
     probe.economy = {
       credits: ctx.core.profile.credits,
-      cargo: { ...ctx.core.profile.cargo },
+      cargo: { ...unloadCargoPods(ctx.core.profile.cargo, hold) },
       marketSeed: ctx.core.marketSeed,
       marketSystemId: currentMarket.systemId,
       market: currentMarket.goods.map((good) => ({
@@ -152,13 +167,19 @@ export function createProbePublisher(
       fuel: ctx.core.profile.fuel,
       missiles: ctx.core.profile.missiles,
       passengerBerths: ctx.core.profile.passengerBerths,
-      holdPods: holdPodsUsed(ctx.core.profile.cargo, ctx.core.commodityUnits),
+      holdPods:
+        hold.length +
+        holdPodsUsed(ctx.core.profile.cargo, ctx.core.commodityUnits),
       capacityPods: capacityPodsFor(
         ctx.core.profile.equipment,
         ctx.core.profile.passengerBerths,
       ),
       lastTrade: ctx.station.lastTrade,
       damagedEquipment: [...ctx.core.profile.damagedEquipment],
+      pods: hold.map((pod) => ({
+        commodity: pod.commodity,
+        amount: pod.amount,
+      })),
     };
     probe.station = {
       open: ctx.core.state?.mode === "docked",
@@ -405,7 +426,41 @@ export function createProbePublisher(
     saveProbe.notice = ctx.save.saveScreenNotice;
   }
 
+  /**
+   * Whether the stored hold differs from the published `economy.pods` (review
+   * round 4 R4-3): a different length, or a different commodity or amount at
+   * any index. A plain loop, so an unchanged hold allocates nothing per frame.
+   * An economy not yet published counts as no difference (R5-12):
+   * `syncEconomyProbe` would publish nothing without a market anyway.
+   */
+  function heldPodsChanged(): boolean {
+    const published = probe.economy?.pods;
+    if (published === undefined) return false;
+    const combat = ctx.core.combat;
+    const hold = combat === undefined ? NO_HELD_PODS : combat.hold;
+    if (hold.length !== published.length) return true;
+    for (let i = 0; i < hold.length; i += 1) {
+      const pod = hold[i];
+      const shown = published[i];
+      if (
+        pod === undefined ||
+        shown === undefined ||
+        pod.commodity !== shown.commodity ||
+        pod.amount !== shown.amount
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function updateProbe(): void {
+    // R4-3: in flight the hold changes without a profile commit (cargo damage,
+    // and later the jettison, the rotation and the scoop), so the economy probe
+    // follows the hold here, every frame, only when it changed.
+    if (ctx.core.state?.mode === "inFlight" && heldPodsChanged()) {
+      syncEconomyProbe();
+    }
     const counts = frameCounts(renderer);
     probe.calls = counts.calls;
     probe.triangles = counts.triangles;

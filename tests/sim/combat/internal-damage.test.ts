@@ -29,8 +29,17 @@ import type {
   InternalDamageFacts,
   InternalDamageItem,
   InternalDamagePod,
+  InternalDamageWork,
 } from "../../../src/sim/combat/internal-damage.js";
+import { applyLedger } from "../../../src/sim/combat/ledger.js";
+import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
+import { identity, vec } from "../../../src/sim/math.js";
+import { createWorld } from "../../../src/sim/world/world.js";
+import { laveFixture } from "../../helpers/lave.js";
 import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
 import { forkSeed, mix32, worldSeedFor } from "../../../src/sim/rng.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
@@ -65,17 +74,31 @@ function item(key: string, damageProbability = 1): InternalDamageItem {
 
 function facts(
   items: readonly InternalDamageItem[],
-  pods: readonly InternalDamagePod[] = [],
   capacityPods = 20,
 ): InternalDamageFacts {
-  return { items, capacityPods, pods };
+  return { items, capacityPods };
+}
+
+/**
+ * The work a roll edits: `items` and `capacityPods` as facts, and a fresh
+ * stored hold of `pods` (the roll removes a destroyed pod from it in place).
+ */
+function workOf(
+  items: readonly InternalDamageItem[],
+  pods: readonly InternalDamagePod[] = [],
+  capacityPods = 20,
+): InternalDamageWork {
+  return internalDamageWork(
+    facts(items, capacityPods),
+    pods.map((entry) => ({ ...entry })),
+  );
 }
 
 const LAVE_MARKET_SEED = marketSeedForSystem("g0-s7");
 
 describe("the tracer: one 32-point bank hit damages the docking computer", () => {
   it("consumes the gate, the die and the pick draws and emits equipmentDamaged", () => {
-    const work = internalDamageWork(facts([item("EQ_DOCK_COMP")]));
+    const work = workOf([item("EQ_DOCK_COMP")]);
     const events: SimEvent[] = [];
     // Gate: floor(0 * 32) = 0 < 32 passes. Die: floor(37.5 / 38 * 38) = 37, so
     // the reversed die is 38 - 38 = 0 < 1 damageable. Pick: target 0.5 * 1.
@@ -160,7 +183,7 @@ function constant(value: number): Scripted {
 
 describe("the gate loop (PlayerEntity.m:5690-5697)", () => {
   it("amount 1 fails on draw 1/32 after exactly one draw", () => {
-    const work = internalDamageWork(facts([item("EQ_DOCK_COMP")]));
+    const work = workOf([item("EQ_DOCK_COMP")]);
     const events: SimEvent[] = [];
     const source = scripted([1 / 32]);
     rollInternalDamage(1, work, source.draw, events);
@@ -169,7 +192,7 @@ describe("the gate loop (PlayerEntity.m:5690-5697)", () => {
   });
 
   it("amount 1 passes on draw 0 and then rolls the die", () => {
-    const work = internalDamageWork(facts([]));
+    const work = workOf([]);
     const events: SimEvent[] = [];
     const source = scripted([0, 0.5]);
     rollInternalDamage(1, work, source.draw, events);
@@ -180,16 +203,16 @@ describe("the gate loop (PlayerEntity.m:5690-5697)", () => {
   it("keeps the fractional amount: 5.5 admits draws 0 to 5 and refuses 6", () => {
     for (let k = 0; k <= 5; k += 1) {
       const source = scripted([gateDraw(k), 0.5]);
-      rollInternalDamage(5.5, internalDamageWork(facts([])), source.draw, []);
+      rollInternalDamage(5.5, workOf([]), source.draw, []);
       expect(source.consumed()).toBe(2);
     }
     const refused = scripted([gateDraw(6)]);
-    rollInternalDamage(5.5, internalDamageWork(facts([])), refused.draw, []);
+    rollInternalDamage(5.5, workOf([]), refused.draw, []);
     expect(refused.consumed()).toBe(1);
   });
 
   it("amount exactly 32 always rolls once and stops", () => {
-    const work = internalDamageWork(facts([item("EQ_DOCK_COMP")]));
+    const work = workOf([item("EQ_DOCK_COMP")]);
     const events: SimEvent[] = [];
     // The gate at 31 still passes (31 < 32); the loop then ends at amount 0,
     // so a fourth draw would throw.
@@ -201,16 +224,16 @@ describe("the gate loop (PlayerEntity.m:5690-5697)", () => {
 
   it("32.5 iterates twice: the second gate passes only on draw 0", () => {
     const passes = scripted([gateDraw(31), 0.5, 0, 0.5]);
-    rollInternalDamage(32.5, internalDamageWork(facts([])), passes.draw, []);
+    rollInternalDamage(32.5, workOf([]), passes.draw, []);
     expect(passes.consumed()).toBe(4);
     const fails = scripted([gateDraw(31), 0.5, 1 / 32]);
-    rollInternalDamage(32.5, internalDamageWork(facts([])), fails.draw, []);
+    rollInternalDamage(32.5, workOf([]), fails.draw, []);
     expect(fails.consumed()).toBe(3);
   });
 
   it("makes no draw for 0, a negative, NaN or an infinity", () => {
     for (const applied of [0, -1, -0, Number.NaN, Infinity, -Infinity]) {
-      const work = internalDamageWork(facts([item("EQ_DOCK_COMP")]));
+      const work = workOf([item("EQ_DOCK_COMP")]);
       const source = scripted([]);
       const events: SimEvent[] = [];
       rollInternalDamage(applied, work, source.draw, events);
@@ -222,16 +245,46 @@ describe("the gate loop (PlayerEntity.m:5690-5697)", () => {
 
   it("a finite 1e9 makes at most 256 gate draws", () => {
     const source = constant(0.5);
-    rollInternalDamage(1e9, internalDamageWork(facts([])), source.draw, []);
+    rollInternalDamage(1e9, workOf([]), source.draw, []);
     // Empty work: each iteration draws the gate and the die, nothing else.
     expect(source.consumed()).toBe(2 * MAX_INTERNAL_DAMAGE_ROLLS);
   });
 });
 
 describe("the cargo branch (PlayerEntity.m:6105-6113)", () => {
+  it("should size the die by the capacity, not the pods held: die 5 misses 3 pods and hits pod 5 of 20 (finding 21)", () => {
+    // n_considered = (capacity + mass / 10000) * 95 / 100 = 38 for capacity 20
+    // (PlayerEntity.m:6099-6101) whatever the hold holds. Die 5 is below 20
+    // pods, so it names pod 5; with 3 pods it is not cargo, and the reversed
+    // die 38 - 6 = 32 finds no damageable item.
+    const fewPods = Array.from({ length: 3 }, (_, i) => pod("food", i + 1));
+    const manyPods = Array.from({ length: 20 }, (_, i) => pod("food", i + 1));
+
+    const few = workOf([], fewPods, 20);
+    const fewEvents: SimEvent[] = [];
+    const fewDraws = scripted([0, dieDraw(5, 38)]);
+    rollInternalDamage(32, few, fewDraws.draw, fewEvents);
+
+    const many = workOf([], manyPods, 20);
+    const manyEvents: SimEvent[] = [];
+    const manyDraws = scripted([0, dieDraw(5, 38)]);
+    rollInternalDamage(32, many, manyDraws.draw, manyEvents);
+
+    expect(fewEvents).toEqual([]);
+    expect(few.pods).toHaveLength(3);
+    expect(manyEvents).toEqual([
+      { kind: "cargoDestroyed", commodity: "food", amount: 6 },
+    ]);
+    expect(many.pods).toHaveLength(19);
+    // The same draws either way: the gate and the die, no pick.
+    expect(fewDraws.consumed()).toBe(2);
+    expect(manyDraws.consumed()).toBe(2);
+  });
+
   it("destroys the pod the die names and draws no pick", () => {
-    const work = internalDamageWork(
-      facts([item("EQ_DOCK_COMP")], [pod("food", 1), pod("gold", 1000)]),
+    const work = workOf(
+      [item("EQ_DOCK_COMP")],
+      [pod("food", 1), pod("gold", 1000)],
     );
     const events: SimEvent[] = [];
     const source = scripted([0, dieDraw(1, 38)]);
@@ -245,9 +298,7 @@ describe("the cargo branch (PlayerEntity.m:6105-6113)", () => {
   });
 
   it("destroys pod 0 on die 0", () => {
-    const work = internalDamageWork(
-      facts([], [pod("food", 1), pod("gold", 2)]),
-    );
+    const work = workOf([], [pod("food", 1), pod("gold", 2)]);
     const events: SimEvent[] = [];
     rollInternalDamage(32, work, scripted([0, dieDraw(0, 38)]).draw, events);
     expect(events).toEqual([
@@ -256,8 +307,9 @@ describe("the cargo branch (PlayerEntity.m:6105-6113)", () => {
   });
 
   it("die == pods.length is not the cargo branch", () => {
-    const work = internalDamageWork(
-      facts([item("EQ_DOCK_COMP")], [pod("food", 1), pod("gold", 1000)]),
+    const work = workOf(
+      [item("EQ_DOCK_COMP")],
+      [pod("food", 1), pod("gold", 1000)],
     );
     const events: SimEvent[] = [];
     // Die 2: reversed = 38 - 3 = 35, not below the one damageable item.
@@ -270,9 +322,7 @@ describe("the cargo branch (PlayerEntity.m:6105-6113)", () => {
   });
 
   it("a destroyed pod damages no equipment on that roll", () => {
-    const work = internalDamageWork(
-      facts([item("EQ_DOCK_COMP")], [pod("food", 1)]),
-    );
+    const work = workOf([item("EQ_DOCK_COMP")], [pod("food", 1)]);
     const events: SimEvent[] = [];
     rollInternalDamage(32, work, scripted([0, dieDraw(0, 38)]).draw, events);
     expect(events.map((event) => event.kind)).toEqual(["cargoDestroyed"]);
@@ -284,7 +334,7 @@ describe("the reversed die (PlayerEntity.m:6115, 6131)", () => {
   const four = [item("EQ_A"), item("EQ_B"), item("EQ_C"), item("EQ_D")];
 
   it("die 34 gives reversed 3 and damages", () => {
-    const work = internalDamageWork(facts(four));
+    const work = workOf(four);
     const events: SimEvent[] = [];
     // Pick u 0.3: target 1.2 over odds 4; the running sum first exceeds it at B.
     const source = scripted([0, dieDraw(34, 38), 0.3]);
@@ -299,7 +349,7 @@ describe("the reversed die (PlayerEntity.m:6115, 6131)", () => {
   });
 
   it("die 33 gives reversed 4, which is not below four: nothing, no pick draw", () => {
-    const work = internalDamageWork(facts(four));
+    const work = workOf(four);
     const events: SimEvent[] = [];
     const source = scripted([0, dieDraw(33, 38)]);
     rollInternalDamage(32, work, source.draw, events);
@@ -309,7 +359,7 @@ describe("the reversed die (PlayerEntity.m:6115, 6131)", () => {
   });
 
   it("die 37 gives reversed 0 and damages", () => {
-    const work = internalDamageWork(facts(four));
+    const work = workOf(four);
     const events: SimEvent[] = [];
     rollInternalDamage(
       32,
@@ -321,7 +371,7 @@ describe("the reversed die (PlayerEntity.m:6115, 6131)", () => {
   });
 
   it("considered 0 with no pods draws no die and the reversed die wraps: nothing", () => {
-    const work = internalDamageWork(facts([item("EQ_DOCK_COMP")], [], 0));
+    const work = workOf([item("EQ_DOCK_COMP")], [], 0);
     const events: SimEvent[] = [];
     const source = scripted([]);
     resolveInternalDamage(work, 0, source.draw, events);
@@ -331,8 +381,10 @@ describe("the reversed die (PlayerEntity.m:6115, 6131)", () => {
   });
 
   it("considered 0 with a pod draws no die and destroys pod 0 (d = 0, :6102)", () => {
-    const work = internalDamageWork(
-      facts([item("EQ_DOCK_COMP")], [pod("food", 1), pod("gold", 2)], 0),
+    const work = workOf(
+      [item("EQ_DOCK_COMP")],
+      [pod("food", 1), pod("gold", 2)],
+      0,
     );
     const events: SimEvent[] = [];
     const source = scripted([]);
@@ -355,7 +407,7 @@ describe("the weighted pick (PlayerEntity.m:6132-6142)", () => {
     u: number,
     items: readonly InternalDamageItem[] = profile,
   ): SimEvent[] {
-    const work = internalDamageWork(facts(items));
+    const work = workOf(items);
     const events: SimEvent[] = [];
     // Die 37: reversed 0, below every damageable count used here.
     const source = scripted([0, dieDraw(37, 38), u]);
@@ -406,7 +458,7 @@ describe("the weighted pick (PlayerEntity.m:6132-6142)", () => {
   it("odds of 0 make no damageable slot, so no pick is drawn", () => {
     // `damageableCounter` counts only `canBeDamaged` items (:6119-6126): 0
     // here, so reversed 0 < 0 fails and the pick draw is never made.
-    const work = internalDamageWork(facts([item("EQ_A", 0)]));
+    const work = workOf([item("EQ_A", 0)]);
     const events: SimEvent[] = [];
     const source = scripted([0, dieDraw(37, 38)]);
     rollInternalDamage(32, work, source.draw, events);
@@ -421,8 +473,7 @@ describe("the damageable slots count only canBeDamaged items (PlayerEntity.m:611
   // (OOEquipmentType.m:512-520). Capacity 35 with the bay: considered
   // (35 + 21) * 95 / 100 = 53. Gate draw 0 passes at amount 32 (one
   // iteration); no pods, so the die never names cargo.
-  const withBay = (keys: readonly InternalDamageItem[]) =>
-    internalDamageWork(facts(keys, [], 35));
+  const withBay = (keys: readonly InternalDamageItem[]) => workOf(keys, [], 35);
 
   it("bay + docking computer: die 52 (reversed 0) picks the docking computer", () => {
     expect(consideredCount(35)).toBe(53);
@@ -462,7 +513,7 @@ describe("the damageable slots count only canBeDamaged items (PlayerEntity.m:611
 
 describe("one work copy across two rolls (Pitfall 6)", () => {
   it("cannot damage the only item twice", () => {
-    const work = internalDamageWork(facts([item("EQ_DOCK_COMP")]));
+    const work = workOf([item("EQ_DOCK_COMP")]);
     const events: SimEvent[] = [];
     const source = scripted([0, dieDraw(37, 38), 0.5, 0, dieDraw(37, 38)]);
     rollInternalDamage(32, work, source.draw, events);
@@ -476,7 +527,7 @@ describe("the 256-iteration cap (recorded divergence E-167)", () => {
   // An empty work copy and capacity 20: each iteration draws the gate and the
   // die (2 draws) and changes nothing.
   function emptyWork() {
-    return internalDamageWork(facts([]));
+    return workOf([]);
   }
 
   it("8192 makes exactly 256 iterations, Oolite's count", () => {
@@ -527,25 +578,165 @@ describe("consideredCount", () => {
 });
 
 describe("internalDamageWork", () => {
-  it("copies, keeps the first occurrence of a key and sanitises probabilities", () => {
-    const input = facts(
-      [
-        item("EQ_A", 1),
-        item("EQ_A", 0),
-        item("EQ_B", Number.NaN),
-        item("EQ_C", -3),
-      ],
-      [pod("food", 2)],
-    );
+  it("copies the items, keeps the first occurrence of a key and sanitises probabilities", () => {
+    const input = facts([
+      item("EQ_A", 1),
+      item("EQ_A", 0),
+      item("EQ_B", Number.NaN),
+      item("EQ_C", -3),
+    ]);
     const before = JSON.stringify(input);
-    const work = internalDamageWork(input);
-    expect(work.items).toEqual([
+    const result = internalDamageWork(input, []);
+    expect(result.items).toEqual([
       item("EQ_A", 1),
       item("EQ_B", 0),
       item("EQ_C", 0),
     ]);
-    work.items.length = 0;
-    work.pods.length = 0;
+    result.items.length = 0;
     expect(JSON.stringify(input)).toBe(before);
+  });
+
+  it("edits the stored hold itself: a destroyed pod leaves the array it was given (D-01)", () => {
+    const hold = [pod("food", 1), pod("gold", 1000)];
+    const result = internalDamageWork(facts([]), hold);
+    expect(result.pods).toBe(hold);
+    const events: SimEvent[] = [];
+    rollInternalDamage(32, result, scripted([0, dieDraw(1, 38)]).draw, events);
+    expect(hold).toEqual([pod("food", 1)]);
+  });
+});
+
+/**
+ * The stored hold through the ledger (Phase 24, D-01, review round 3 R3-3):
+ * Oolite's `takeInternalDamage` removes the pod from the player's `cargo`
+ * array (`PlayerEntity.m:6105-6113`), so the ledger's roll takes its candidate
+ * pods from `combat.hold` and a destroyed pod leaves it there. The tick is
+ * chosen by what the roll destroys; the assertions are on the hold and the
+ * events.
+ */
+describe("the stored hold through the ledger (D-01)", () => {
+  const { layout } = laveFixture();
+  const POD_FOOD = { commodity: "food", amount: 1 } as const;
+  const POD_GOLD = { commodity: "gold", amount: 751 } as const;
+  const POD_FURS = { commodity: "furs", amount: 1 } as const;
+  /** No damageable item, a 20-pod hold: only the cargo branch can act. */
+  const NO_ITEMS = facts([], 20);
+
+  function flyingPlayer(tick: number): FlightState {
+    const state = initFlightState(layout);
+    state.mode = "inFlight";
+    state.position = vec(1e7, 0, 0);
+    state.orientation = identity();
+    state.tick = tick;
+    return state;
+  }
+
+  function hit(amount: number): HitRecord {
+    return {
+      kind: "laser",
+      target: PLAYER_ID,
+      source: 9,
+      amount,
+      sourcePosition: vec(1e7, 0, -2000),
+    };
+  }
+
+  /** One ledger call on a stored hold of food, gold and furs, shields down. */
+  function damage(
+    tick: number,
+    records: readonly HitRecord[],
+  ): { hold: readonly InternalDamagePod[]; destroyed: SimEvent[] } {
+    const combat = createPlayerCombatState();
+    combat.fwdShield = 0;
+    combat.aftShield = 0;
+    combat.hold = [POD_FOOD, POD_GOLD, POD_FURS].map((entry) => ({
+      ...entry,
+    }));
+    const events: SimEvent[] = [];
+    applyLedger(
+      createWorld(1),
+      true,
+      flyingPlayer(tick),
+      combat,
+      records,
+      events,
+      NO_ITEMS,
+    );
+    return {
+      hold: combat.hold,
+      destroyed: events.filter((event) => event.kind === "cargoDestroyed"),
+    };
+  }
+
+  function firstTick(
+    records: readonly HitRecord[],
+    accept: (destroyed: readonly SimEvent[]) => boolean,
+  ): number {
+    for (let tick = 0; tick < 20_000; tick += 1) {
+      if (accept(damage(tick, records).destroyed)) return tick;
+    }
+    throw new Error("vacuity guard: no tick found");
+  }
+
+  it("should remove the pod the die names at index 1 from combat.hold, keep the others in order and report its commodity and amount", () => {
+    // Arrange: a tick whose one 64-point hit destroys the middle pod.
+    const records = [hit(64)];
+    const tick = firstTick(
+      records,
+      (destroyed) =>
+        destroyed.length === 1 &&
+        destroyed[0]?.kind === "cargoDestroyed" &&
+        destroyed[0].commodity === "gold",
+    );
+
+    // Act
+    const result = damage(tick, records);
+
+    // Assert
+    expect(result.hold).toEqual([POD_FOOD, POD_FURS]);
+    expect(result.destroyed).toEqual([
+      { kind: "cargoDestroyed", commodity: "gold", amount: 751 },
+    ]);
+  });
+
+  it("should remove two different pods for two cargo hits in one ledger call", () => {
+    // Arrange: a tick whose two hits each destroy a pod.
+    const records = [hit(64), hit(64)];
+    const tick = firstTick(records, (destroyed) => destroyed.length === 2);
+
+    // Act
+    const result = damage(tick, records);
+
+    // Assert: one pod is left, and the two reports name the other two.
+    expect(result.hold).toHaveLength(1);
+    const reported = result.destroyed.map((event) =>
+      event.kind === "cargoDestroyed" ? event.commodity : "",
+    );
+    const left = result.hold[0]?.commodity ?? "";
+    expect([...reported, left].sort()).toEqual(["food", "furs", "gold"]);
+  });
+
+  it("should never touch the manifest's safe: an empty stored hold loses nothing", () => {
+    // A hold of 0 pods (400 kg of gold rides in the manifest's safe): no roll
+    // can destroy cargo, whatever the tick.
+    for (let tick = 0; tick < 500; tick += 1) {
+      const combat = createPlayerCombatState();
+      combat.fwdShield = 0;
+      combat.aftShield = 0;
+      const events: SimEvent[] = [];
+      applyLedger(
+        createWorld(1),
+        true,
+        flyingPlayer(tick),
+        combat,
+        [hit(64)],
+        events,
+        NO_ITEMS,
+      );
+      expect(events.some((event) => event.kind === "cargoDestroyed")).toBe(
+        false,
+      );
+      expect(combat.hold).toEqual([]);
+    }
   });
 });

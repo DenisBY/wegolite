@@ -26,6 +26,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   earlier versions are reported as corrupt and cannot be loaded; start a new
   game. Ships in the system are still not saved, so a Continue brings back
   pirates you destroyed.
+- In flight your cargo rides in pods, as in Oolite: at launch every tonne goes
+  into its own pod, and gold, platinum and gem-stones go into pods of 1,000 kg
+  or 1,000,000 g, except up to 499 kg or 499,999 g of each that stays in the
+  safe. Docking puts everything back into the manifest before the market
+  opens.
 - A cargo pod, metal plate or wreck within a few metres of your ship now
   aborts a witchspace jump, as in Oolite: "Witchspace jump aborted (too close
   to Cargo container)." It still never stops the torus drive. The same rule

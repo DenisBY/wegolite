@@ -28,7 +28,7 @@ import type { HullTable } from "../../sim/combat/hit.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
 import type { LaserMounts } from "../../sim/combat/mounts.js";
 import type { DockGeometry } from "../../sim/dock/geometry.js";
-import { capacityPodsFor, holdPods } from "../../sim/economy/cargo.js";
+import { capacityPodsFor } from "../../sim/economy/cargo.js";
 import { firstGenerationMarket } from "../../sim/economy/market.js";
 import type { StepOptions } from "../../sim/flight/step.js";
 import { NAV_BUOY_MASS } from "../../sim/hyperspace/countdown.js";
@@ -138,13 +138,14 @@ export interface StepOptionsInput {
  * counts it toward neither the damageable slots nor the odds (`:6119-6126`,
  * `canBeDamaged`), so it never changes the roll.
  * `capacityPods` is Oolite's `maxAvailableCargoSpace` (`ShipEntity.m:7198-7201`),
- * the hold's capacity and not its free space. `pods` is `holdPods` of the hold.
- * Pure; never mutates the profile or the catalogues.
+ * the hold's capacity and not its free space, and the roll's n_considered term
+ * (`PlayerEntity.m:6099-6101`). The pods are not facts: they are the combat
+ * state's stored hold (Phase 24, D-01), which the roll edits in place.
+ * Pure; never mutates the profile or the catalogue.
  */
 export function internalDamageFactsFor(
-  profile: Pick<PlayerProfile, "equipment" | "passengerBerths" | "cargo">,
+  profile: Pick<PlayerProfile, "equipment" | "passengerBerths">,
   catalogue: readonly Pick<Equipment, "key" | "damageProbability">[],
-  commodities: readonly Pick<Commodity, "key" | "unit" | "sortOrder">[],
 ): InternalDamageFacts {
   const probabilities = new Map<string, number>();
   for (const record of catalogue) {
@@ -156,7 +157,6 @@ export function internalDamageFactsFor(
       damageProbability: probabilities.get(key) ?? 0,
     })),
     capacityPods: capacityPodsFor(profile.equipment, profile.passengerBerths),
-    pods: holdPods(profile.cargo, commodities),
   };
 }
 

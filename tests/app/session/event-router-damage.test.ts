@@ -5,10 +5,12 @@
  * The damage subscriber (Phase 19, plan 19-10; D-01, D-04, D-07, D-11;
  * CBT-08, CBT-12; threat T-19-17).
  *
- * `equipmentDamaged` and `cargoDestroyed` are routed to `damageFlow` alone. It
- * runs the pure profile operation, commits it once through `commitProfile`, and
- * prints Oolite's message only when that commit took effect, so a refused,
- * repeated or stale event prints nothing.
+ * `equipmentDamaged` and `cargoDestroyed` are routed to `damageFlow` alone. For
+ * a damaged item it runs the pure profile operation, commits it once through
+ * `commitProfile`, and prints Oolite's message only when that commit took
+ * effect, so a refused, repeated or stale event prints nothing. A destroyed pod
+ * has already left the stored hold in the sim (Phase 24, D-01), so the
+ * subscriber only prints its message.
  */
 
 import { readFileSync } from "node:fs";
@@ -134,39 +136,31 @@ function holding(gold: number): PlayerProfile {
 }
 
 describe("the damage subscriber: cargoDestroyed", () => {
-  it("commits once and prints the commodity name for 4.5 s after one clearPrevious", () => {
-    const { ctx, log, commits, router } = harness(holding(2700));
+  it("prints the commodity name for 4.5 s after one clearPrevious and commits nothing (the pod already left the stored hold, D-01)", () => {
+    const { ctx, log, commits, router } = harness(holding(499));
+    const before = ctx.core.profile;
     router.dispatch({
       kind: "cargoDestroyed",
       commodity: "gold",
       amount: 1000,
     });
-    expect(commits).toHaveLength(1);
-    expect(ctx.core.profile.cargo.gold).toBe(1700);
+    expect(commits).toEqual([]);
+    expect(ctx.core.profile).toBe(before);
+    expect(ctx.core.profile.cargo.gold).toBe(499);
     expect(log).toEqual(["clearPrevious", "enqueue Gold destroyed. for 4.5"]);
   });
 
-  it("prints nothing when no such goods are held", () => {
-    const { ctx, log, commits, router } = harness(newProfile());
-    const before = ctx.core.profile;
-    router.dispatch({ kind: "cargoDestroyed", commodity: "gold", amount: 1 });
+  it("prints once per destroyed pod, also for goods the manifest no longer lists", () => {
+    const { log, commits, router } = harness(newProfile());
+    router.dispatch({ kind: "cargoDestroyed", commodity: "food", amount: 1 });
+    router.dispatch({ kind: "cargoDestroyed", commodity: "food", amount: 1 });
     expect(commits).toEqual([]);
-    expect(ctx.core.profile).toBe(before);
-    expect(log).toEqual([]);
-  });
-
-  it("prints nothing when more is destroyed than is held", () => {
-    const { ctx, log, commits, router } = harness(holding(999));
-    const before = ctx.core.profile;
-    router.dispatch({
-      kind: "cargoDestroyed",
-      commodity: "gold",
-      amount: 1000,
-    });
-    expect(commits).toEqual([]);
-    expect(ctx.core.profile).toBe(before);
-    expect(ctx.core.profile.cargo.gold).toBe(999);
-    expect(log).toEqual([]);
+    expect(log).toEqual([
+      "clearPrevious",
+      "enqueue Food destroyed. for 4.5",
+      "clearPrevious",
+      "enqueue Food destroyed. for 4.5",
+    ]);
   });
 
   it("falls back to the key for an unknown name, never an empty string", () => {

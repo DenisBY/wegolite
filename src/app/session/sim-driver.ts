@@ -197,7 +197,8 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
    * on the session core and rebuilt only when the profile, the equipment
    * catalogue or the commodities object changes (the `equipmentSet()` pattern;
    * the step runs at 120 Hz). Undefined until both catalogues are loaded, so no
-   * roll happens and no probability is ever guessed.
+   * roll happens and no probability is ever guessed. The pods are not facts: the
+   * roll reads the combat state's stored hold (Phase 24, D-01).
    */
   function internalDamageFacts(): InternalDamageFacts | undefined {
     const { profile, equipmentCatalogue, commodities } = ctx.core;
@@ -219,7 +220,6 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       ctx.core.internalDamageCache = internalDamageFactsFor(
         profile,
         equipmentCatalogue,
-        commodities,
       );
     }
     return ctx.core.internalDamageCache;

@@ -347,6 +347,12 @@ function harness(): Harness {
       syncEconomyProbe: () => {
         log.push("syncEconomyProbe");
       },
+      commitProfile: (next) => {
+        log.push("commitProfile");
+        if (next === ctx.core.profile) return false;
+        ctx.core.profile = next;
+        return true;
+      },
       persistSettings: () => {
         log.push(
           `persistSettings launchSeen=${String(ctx.core.launchSeen)} settingsLaunchSeen=${String(settings.launchSeen)}`,

@@ -576,6 +576,131 @@ describe("syncEconomyProbe", () => {
   });
 });
 
+/**
+ * The economy probe in flight (Phase 24, D-01; review round 1 finding 3,
+ * round 4 R4-3, round 5 R5-12): the manifest keeps only the safe and the rest
+ * rides in the combat state's stored hold, which changes without a profile
+ * commit, so `updateProbe` re-publishes the economy whenever the hold differs.
+ */
+describe("the economy probe and the stored hold (D-01)", () => {
+  /** A session in flight at Lave with a market, 400 kg of gold and three held pods. */
+  function inFlight(): Harness {
+    const built = harness();
+    const { ctx } = built;
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+    ctx.core.state.mode = "inFlight";
+    ctx.core.commodities = commoditiesFixture();
+    ctx.core.commodityUnits = new Map(
+      commoditiesFixture().map((record) => [record.key, record.unit]),
+    );
+    ctx.core.marketSeed = marketSeedForSystem(system.id);
+    ctx.core.market = generateMarket(
+      system,
+      commoditiesFixture(),
+      ctx.core.marketSeed,
+    );
+    ctx.core.profile = { ...newProfile(), cargo: { gold: 400 } };
+    const combat = createPlayerCombatState();
+    combat.hold = [
+      { commodity: "food", amount: 1 },
+      { commodity: "gold", amount: 1000 },
+      { commodity: "furs", amount: 1 },
+    ];
+    ctx.core.combat = combat;
+    return built;
+  }
+
+  it("publishes the merged manifest, the pods the hold occupies and an ordered copy of the hold", () => {
+    const { ctx, probe, publisher } = inFlight();
+
+    publisher.syncEconomyProbe();
+
+    expect(probe.economy?.cargo).toEqual({ gold: 1400, food: 1, furs: 1 });
+    expect(probe.economy?.holdPods).toBe(3);
+    expect(probe.economy?.pods).toEqual([
+      { commodity: "food", amount: 1 },
+      { commodity: "gold", amount: 1000 },
+      { commodity: "furs", amount: 1 },
+    ]);
+    // A copy, never an alias (T-24-29): the page cannot reach the sim's hold.
+    probe.economy?.pods.pop();
+    const first = probe.economy?.pods[0];
+    if (first !== undefined) first.amount = 99;
+    expect(ctx.core.combat?.hold).toEqual([
+      { commodity: "food", amount: 1 },
+      { commodity: "gold", amount: 1000 },
+      { commodity: "furs", amount: 1 },
+    ]);
+  });
+
+  it("publishes an empty pod list and the manifest as it is while docked", () => {
+    const { ctx, probe, publisher } = inFlight();
+    if (ctx.core.state !== undefined) ctx.core.state.mode = "docked";
+    if (ctx.core.combat !== undefined) ctx.core.combat.hold = [];
+
+    publisher.syncEconomyProbe();
+
+    expect(probe.economy?.cargo).toEqual({ gold: 400 });
+    expect(probe.economy?.holdPods).toBe(0);
+    expect(probe.economy?.pods).toEqual([]);
+  });
+
+  it("re-publishes on the next frame after a pod leaves the hold: one pod shorter, one pod lower", () => {
+    const { ctx, probe, publisher } = inFlight();
+    publisher.syncEconomyProbe();
+
+    ctx.core.combat?.hold.splice(1, 1);
+    publisher.updateProbe();
+
+    expect(probe.economy?.pods).toEqual([
+      { commodity: "food", amount: 1 },
+      { commodity: "furs", amount: 1 },
+    ]);
+    expect(probe.economy?.holdPods).toBe(2);
+    expect(probe.economy?.cargo).toEqual({ gold: 400, food: 1, furs: 1 });
+  });
+
+  it("re-publishes the new order after two pods swap places", () => {
+    const { ctx, probe, publisher } = inFlight();
+    publisher.syncEconomyProbe();
+
+    const combat = ctx.core.combat;
+    if (combat === undefined) throw new Error("no combat state");
+    combat.hold = [
+      { commodity: "gold", amount: 1000 },
+      { commodity: "food", amount: 1 },
+      { commodity: "furs", amount: 1 },
+    ];
+    publisher.updateProbe();
+
+    expect(probe.economy?.pods).toEqual([
+      { commodity: "gold", amount: 1000 },
+      { commodity: "food", amount: 1 },
+      { commodity: "furs", amount: 1 },
+    ]);
+  });
+
+  it("leaves the published economy object as it is while the hold is unchanged", () => {
+    const { probe, publisher } = inFlight();
+    publisher.syncEconomyProbe();
+    const published = probe.economy;
+
+    publisher.updateProbe();
+    publisher.updateProbe();
+
+    expect(probe.economy).toBe(published);
+  });
+
+  it("publishes no economy from the frame while none has been published yet", () => {
+    const { probe, publisher } = inFlight();
+
+    publisher.updateProbe();
+
+    expect(probe.economy).toBeUndefined();
+  });
+});
+
 describe("worldHash and the combat state (plan 13-11)", () => {
   it("hashes the live combat state when it is not pristine, and as the flight hash while it is", () => {
     const { ctx, probe, publisher } = harness();

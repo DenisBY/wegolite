@@ -12,8 +12,9 @@
  * Viper fires through the NPC gate at a parked player and the whole `stepSim`
  * runs (the pattern of `flight-cadence.test.ts`, which indexes its log by tick
  * and drives an accumulator per cadence). Between steps the test applies each
- * emitted event to its local facts as the app will, so later rolls see the
- * damage.
+ * damaged item to its local facts as the app will, so later rolls see the
+ * damage; a destroyed pod leaves the combat state's stored hold in the sim
+ * itself (Phase 24, D-01), which starts with the three pods.
  */
 
 import { readFileSync } from "node:fs";
@@ -75,22 +76,21 @@ const VIPER_JSON = (
   ) as NpcJson[]
 ).find((record) => record.key === "viper") as NpcJson;
 
-/** The four F3 keys at probability 1, a 20 t hold and three 1 t pods. */
-function initialFacts(): {
-  items: InternalDamageItem[];
-  pods: InternalDamagePod[];
-} {
-  return {
-    items: ["k_ecm", "k_scoop", "k_pod", "k_unit"].map((key) => ({
-      key,
-      damageProbability: 1,
-    })),
-    pods: [
-      { commodity: "food", amount: 1 },
-      { commodity: "food", amount: 1 },
-      { commodity: "food", amount: 1 },
-    ],
-  };
+/** The four F3 keys at probability 1 (the hold is 20 t). */
+function initialItems(): InternalDamageItem[] {
+  return ["k_ecm", "k_scoop", "k_pod", "k_unit"].map((key) => ({
+    key,
+    damageProbability: 1,
+  }));
+}
+
+/** The stored hold the player launched with: three 1 t pods. */
+function initialHold(): InternalDamagePod[] {
+  return [
+    { commodity: "food", amount: 1 },
+    { commodity: "food", amount: 1 },
+    { commodity: "food", amount: 1 },
+  ];
 }
 
 /** A player launched, skipped to flight, parked at `FAR` and facing -Z. */
@@ -113,9 +113,14 @@ type LogEntry = readonly [tick: number, kind: string, what: string];
  * capped at five steps) with frames of `frameDt` seconds, and log every damage
  * event by tick.
  */
-function runAtCadence(frameDt: number): LogEntry[] {
+function runAtCadence(frameDt: number): {
+  readonly log: LogEntry[];
+  /** The pods the fight left in the stored hold, in hold order. */
+  readonly survivors: readonly InternalDamagePod[];
+} {
   const player = flyingPlayer();
   const combat = createPlayerCombatState();
+  combat.hold = initialHold();
   const world = createWorld(7);
   const spawned = spawnTestShooter(
     world,
@@ -132,14 +137,13 @@ function runAtCadence(frameDt: number): LogEntry[] {
   );
   expect(spawned).toBe(true);
 
-  const local = initialFacts();
+  let items = initialItems();
   const log: LogEntry[] = [];
 
   const stepOnce = (): void => {
     const facts: InternalDamageFacts = {
-      items: local.items,
+      items,
       capacityPods: 20,
-      pods: local.pods,
     };
     const options: StepOptions = {
       combat: {
@@ -163,14 +167,9 @@ function runAtCadence(frameDt: number): LogEntry[] {
     for (const event of events) {
       if (event.kind === "equipmentDamaged") {
         log.push([player.tick, event.kind, event.key]);
-        local.items = local.items.filter((item) => item.key !== event.key);
+        items = items.filter((item) => item.key !== event.key);
       } else if (event.kind === "cargoDestroyed") {
         log.push([player.tick, event.kind, event.commodity]);
-        const index = local.pods.findIndex(
-          (pod) =>
-            pod.commodity === event.commodity && pod.amount === event.amount,
-        );
-        if (index >= 0) local.pods.splice(index, 1);
       }
     }
   };
@@ -192,7 +191,7 @@ function runAtCadence(frameDt: number): LogEntry[] {
     }
     if (stepsThisFrame === MAX_STEPS_PER_FRAME) accumulator = 0;
   }
-  return log;
+  return { log, survivors: combat.hold };
 }
 
 describe("internal damage cadence (CBT-08, D-01)", () => {
@@ -201,8 +200,13 @@ describe("internal damage cadence (CBT-08, D-01)", () => {
     const at60 = runAtCadence(1 / 60);
     const at144 = runAtCadence(1 / 144);
     // Vacuity guard: a fight that never damages anything proves nothing.
-    expect(at60.length).toBeGreaterThan(0);
-    expect(at30).toEqual(at60);
-    expect(at144).toEqual(at60);
+    expect(at60.log.length).toBeGreaterThan(0);
+    expect(at30.log).toEqual(at60.log);
+    expect(at144.log).toEqual(at60.log);
+    // Every destroyed pod left the stored hold, at every cadence alike.
+    const lost = at60.log.filter(([, kind]) => kind === "cargoDestroyed");
+    expect(at60.survivors).toHaveLength(3 - lost.length);
+    expect(at30.survivors).toEqual(at60.survivors);
+    expect(at144.survivors).toEqual(at60.survivors);
   });
 });

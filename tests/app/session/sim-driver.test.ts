@@ -610,7 +610,6 @@ describe("stepOnce, the single flight step", () => {
         internalDamage?: {
           items: { key: string; damageProbability: number }[];
           capacityPods: number;
-          pods: { commodity: string; amount: number }[];
         };
       };
     }
@@ -660,11 +659,6 @@ describe("stepOnce, the single flight step", () => {
           { key: "EQ_DOCK_COMP", damageProbability: 1 },
         ],
         capacityPods: 30,
-        pods: [
-          { commodity: "gold", amount: 1000 },
-          { commodity: "gold", amount: 1000 },
-          { commodity: "gold", amount: 201 },
-        ],
       });
     });
 
@@ -685,17 +679,18 @@ describe("stepOnce, the single flight step", () => {
         "EQ_CARGO_BAY",
       ]);
 
-      // A cargo change (a trade, a destroyed pod) re-derives the pods.
+      // A cargo change rebuilds the facts, which still carry no pods: the
+      // roll reads the combat state's stored hold (Phase 24, D-01).
       built.ctx.core.profile = {
         ...built.ctx.core.profile,
         cargo: { gold: 1700 },
       };
       const afterCargo = stepAndSee(built).combat?.internalDamage;
       expect(afterCargo).not.toBe(afterDamage);
-      expect(afterCargo?.pods).toEqual([
-        { commodity: "gold", amount: 1000 },
-        { commodity: "gold", amount: 201 },
-      ]);
+      expect(afterCargo).toEqual({
+        items: [{ key: "EQ_CARGO_BAY", damageProbability: 0 }],
+        capacityPods: 30,
+      });
     });
 
     it("omits the facts, and so the roll, without the equipment catalogue or the commodities", () => {
