@@ -32,6 +32,7 @@ import {
 } from "../../../src/sim/npc/behaviours/attack-evade.js";
 import { behaviourAvoidCollision } from "../../../src/sim/npc/behaviours/avoid-collision.js";
 import { behaviourCloseWithTarget } from "../../../src/sim/npc/behaviours/close-with-target.js";
+import { behaviourCollectTarget } from "../../../src/sim/npc/behaviours/collect.js";
 import { behaviourEvasiveAction } from "../../../src/sim/npc/behaviours/evasive.js";
 import { behaviourFaceDestination } from "../../../src/sim/npc/behaviours/face-destination.js";
 import { behaviourFleeTarget } from "../../../src/sim/npc/behaviours/flee.js";
@@ -215,6 +216,8 @@ const IN_SCOPE: readonly BehaviourId[] = [
   "AVOID_COLLISION",
   // the native landing (plan 23-19, D-03)
   "LAND_ON_PLANET",
+  // collecting a pod (plans 24-14 and 24-15, AI-12)
+  "COLLECT_TARGET",
 ];
 
 /** The behaviour each in-scope id runs, written from Oolite's switch (`ShipEntity.m:2485-2638`). */
@@ -245,6 +248,7 @@ const EXPECTED: readonly (readonly [BehaviourId, BehaviourStep])[] = [
   ["FORMATION_FORM_UP", behaviourFormationFormUp],
   ["AVOID_COLLISION", behaviourAvoidCollision],
   ["LAND_ON_PLANET", behaviourLandOnPlanet], // 2592-2594
+  ["COLLECT_TARGET", behaviourCollectTarget], // 2512-2515
 ];
 
 describe("every in-scope behaviour id routes to its own behaviour", () => {

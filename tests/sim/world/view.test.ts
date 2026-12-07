@@ -130,8 +130,11 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   playerRoleWeights: true,
 };
 
-/** The exhaustive member set of ShipView (Phase 21 added the roster reads). */
-const SHIP_MEMBERS: Record<keyof ShipView, true> = {
+/**
+ * The exhaustive member set of ShipView (Phase 21 added the roster reads);
+ * `commodity` is there only for a pod or plate with contents.
+ */
+const SHIP_MEMBERS: Record<Exclude<keyof ShipView, "commodity">, true> = {
   id: true,
   kind: true,
   scanClass: true,
@@ -272,6 +275,26 @@ describe("the view's member set", () => {
       Object.keys(SHIP_MEMBERS).sort(),
     );
   });
+
+  it.each([
+    { name: "a pod", podCommodity: "food", podAmount: 2, commodity: "food" },
+    { name: "an empty pod", podCommodity: "", podAmount: 0 },
+  ])(
+    "gives the body and the ship view of $name its commodity: $commodity",
+    ({ podCommodity, podAmount, commodity }) => {
+      const world = createWorld(1);
+      const pod = spawnOk(world, {
+        kind: "cargo",
+        scanClass: "CLASS_CARGO",
+        podCommodity,
+        podAmount,
+      });
+      const view = createWorldView(world, inFlight(), layout);
+
+      expect(view.body(pod.id)?.commodity).toBe(commodity);
+      expect(view.ship(pod.id)?.commodity).toBe(commodity);
+    },
+  );
 });
 
 describe("isValid, body and ship across id classes", () => {

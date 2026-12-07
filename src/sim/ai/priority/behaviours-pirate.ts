@@ -20,9 +20,6 @@
  *   group join through `joinGroup` (the D-22 amendment of this plan).
  * - **Write-through** (plan 23-08, round-2 R2-M7): no decoded state, slot
  *   value or view read is held across a `ctx.ctl` call.
- *
- * `behaviourCollectSalvage` is a recorded cut (FIDELITY E-342): registered
- * so the pirate trees resolve their salvage node, it collects nothing.
  */
 
 import { add, rotate, scale, vec } from "../../math.js";
@@ -46,25 +43,17 @@ function maxSpeed(ctx: AiContext): number {
 }
 
 // ---------------------------------------------------------------------------
-// Cuts (FIDELITY E-342)
+// Salvage
 
 /**
- * `behaviourCollectSalvage` (`:2882-2889`), a recorded cut (FIDELITY E-342,
- * todo `2026-12-04-pirate-salvage-collection.md`): Wegolite collects no
- * cargo before Phase 24. Registered like `behaviourSunskim` but without its
- * perform: it applies the standard set only (Oolite's
- * `responsesAddStandard`, `:4888-4924`, adds no `shipScoopedOther`) and
- * performs nothing; Oolite's two further lines, the
- * `standard_shipScoopedOther` handler (`:2886`) and `performCollect`
- * (`:2888`), are cut. It is unreachable while
- * `conditionScannerContainsSalvageForMe` cannot match (its commodity term,
- * `SALVAGE_POD_COMMODITY`, is cut, plan 23.1-09) and exists so the pirate,
- * fighter and freighter trees resolve their salvage node
- * (`oolite-pirateAI.js:72-79`); `tests/guards/salvage-predicates-tripwire.test.ts`
- * watches the collect path.
+ * `behaviourCollectSalvage` (`:2882-2889`): the standard set with
+ * `standard_shipScoopedOther`, then `performCollect` (`OOJSShip.m:3439`,
+ * `ShipEntityAI.m:359-363`) on the pod the tree's
+ * `configurationAcquireScannedTarget` made the target.
  */
 export function behaviourCollectSalvage(ctx: AiContext): void {
-  applyHandlers(ctx, "standard");
+  applyHandlers(ctx, "collectSalvage");
+  ctx.ctl.perform(ctx.self, "COLLECT_TARGET");
 }
 
 // ---------------------------------------------------------------------------

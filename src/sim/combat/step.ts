@@ -1101,8 +1101,8 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * events whether or not it is passed, so it changes no event, order or state.
  *
  * `npc` is the tick's `NpcStepFacts` as `stepSim` built them for the world step
- * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view and the
- * immediate drain's view read the same system facts and ident lock as the
+ * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view, the
+ * collision stage's view and the immediate drain's view read the same system facts and ident lock as the
  * thinks. Absent, both views answer the facts' documented empty values.
  */
 export function resolveShots(
@@ -1142,7 +1142,8 @@ export function resolveShots(
     // The collision records join the one ledger after the laser records (A5),
     // the corridor's band scrapes on NPC ships among them (plan 23-28).
     records.push(
-      ...resolveCollisions(world, player, combat, options, layout, dt).records,
+      ...resolveCollisions(world, player, combat, options, layout, dt, npc)
+        .records,
     );
   }
   // The docking slot's band records join after the collision records, as
@@ -1213,6 +1214,7 @@ export function resolveShots(
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)
       updateIdentTarget(combat, player, world, events, layout);
+    world.playerDibs.length = 0;
   }
   return events;
 }

@@ -499,12 +499,6 @@ const PURSUIT: Cut = {
     "no witchspace pursuit: the world is replaced at the player's jump, so no NPC sees playerWillEnterWitchspace",
   owner: "after v2.4",
 };
-const SALVAGE_COLLECTION: Cut = {
-  reason:
-    "no ship collects cargo before Phase 24: behaviourCollectSalvage applies the standard handlers and performs no collect, shipScoopedOther is never delivered, and the salvage predicates never match a pod (todo 2026-12-04-pirate-salvage-collection.md)",
-  owner: "Phase 24 (salvage and scooping)",
-  fidelity: "E-342",
-};
 const NOVA: Cut = {
   reason: "no nova space in v2.4: the condition is always false",
   owner: "after v2.4",
@@ -529,8 +523,6 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   configurationSetDestinationToNearestWormhole: WORMHOLE_SEARCH,
   conditionInInterstellarSpace: INTERSTELLAR,
   conditionInNovaSpace: NOVA,
-  behaviourCollectSalvage: SALVAGE_COLLECTION,
-  responseComponent_standard_shipScoopedOther: SALVAGE_COLLECTION,
   conditionCascadeDetected: CASCADE,
   responseComponent_standard_cascadeWeaponDetected: CASCADE,
   responseComponent_standard_playerWillEnterWitchspace: PURSUIT,
@@ -554,7 +546,6 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
   fireECM: { status: "cut", ...MISSILES },
   explode: { status: "cut", ...ESCAPE_PODS },
-  performCollect: { status: "cut", ...SALVAGE_COLLECTION },
   patrolReportIn: {
     status: "unreached",
     reason:

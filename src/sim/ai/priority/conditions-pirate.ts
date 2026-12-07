@@ -40,7 +40,6 @@ import {
   groupShips,
   isAggressive,
   isFighting,
-  isLiveBody,
   isPackedTruthy,
   isPirate,
   isStation,
@@ -65,16 +64,19 @@ import {
 } from "./state.js";
 
 /**
- * The salvage predicates' `s.commodity != null` term (`:2361`, `:2374`):
- * null while no ship can collect a pod, so no pod is salvage and both
- * predicates answer false after their scan's draw. A pod does exist and is
- * scannable (a death releases pods with contents, and the pirates' scanner
- * configuration does not skip unpowered bodies), so this term is the whole
- * cut. Phase 24 brings cargo collection and reads the pod's commodity here
- * (FIDELITY E-342, todo `2026-12-04-pirate-salvage-collection.md`; the
- * tripwire `tests/guards/salvage-predicates-tripwire.test.ts` watches it).
+ * The salvage predicates' test of one scanned body (`:2361`, `:2374`): a pod or
+ * plate in space that holds something and moves slower than `maxspeed`.
+ * Oolite's `s.velocity.magnitude()` is the total speed: a drifting pod has no
+ * flight speed. A pod already in tow still counts (`Entity.m:1033-1048`).
  */
-const SALVAGE_POD_COMMODITY: string | null = null;
+function isSalvage(ctx: AiContext, id: EntityId, maxspeed: number): boolean {
+  const body = ctx.view.body(id);
+  return (
+    body?.scanClass === "CLASS_CARGO" &&
+    body.commodity !== undefined &&
+    body.totalSpeed < maxspeed
+  );
+}
 
 /** `conditionCombatOddsGood` (`:1448-1451`): odds of 1.2 or better. */
 export function conditionCombatOddsGood(ctx: AiContext): boolean {
@@ -493,9 +495,8 @@ export function conditionIsGroupLeader(ctx: AiContext): boolean {
  * unset or 0 entry is recomputed on every call (Oolite's `!0`): the ship's
  * own `maxSpeed` when it can scoop (`conditionCanScoopCargo`), then the
  * fastest ship of its group, last first, with free hold space and scoops.
- * The scan then looks for salvage, a body in space of `CLASS_CARGO` with a
- * commodity slower than that (always drawing its offset, `:705`); the
- * commodity is `SALVAGE_POD_COMMODITY`, null while collection is cut.
+ * The scan then looks for salvage slower than that (`isSalvage`), drawing its
+ * offset (`:705`) unless the current target already is salvage.
  */
 export function conditionScannerContainsSalvageForGroup(
   ctx: AiContext,
@@ -530,34 +531,26 @@ export function conditionScannerContainsSalvageForGroup(
       maxspeed,
     );
   }
-  return checkScannerWithPredicate(
-    ctx,
-    (c, s) =>
-      isLiveBody(c, s) &&
-      scanClassOf(c, s) === "CLASS_CARGO" &&
-      SALVAGE_POD_COMMODITY !== null &&
-      (c.view.body(s)?.speed ?? 0) <
-        ltcacheEntry(c.ai, "conditionScannerContainsSalvageForGroup"),
+  return checkScannerWithPredicate(ctx, (c, s) =>
+    isSalvage(
+      c,
+      s,
+      ltcacheEntry(c.ai, "conditionScannerContainsSalvageForGroup"),
+    ),
   );
 }
 
 /**
  * `conditionScannerContainsSalvageForMe` (`:2367-2376`): false with no draw
  * when the ship cannot scoop (`:2369-2372`); else a scan for salvage slower
- * than its own `maxSpeed` (drawing its offset, `:705`), the commodity term
- * cut as in `conditionScannerContainsSalvageForGroup`.
+ * than its own `maxSpeed`, as in `conditionScannerContainsSalvageForGroup`.
  */
 export function conditionScannerContainsSalvageForMe(ctx: AiContext): boolean {
   if (!conditionCanScoopCargo(ctx)) {
     return false;
   }
-  return checkScannerWithPredicate(
-    ctx,
-    (c, s) =>
-      isLiveBody(c, s) &&
-      scanClassOf(c, s) === "CLASS_CARGO" &&
-      SALVAGE_POD_COMMODITY !== null &&
-      (c.view.body(s)?.speed ?? 0) < (c.view.ship(c.self)?.maxSpeed ?? 0),
+  return checkScannerWithPredicate(ctx, (c, s) =>
+    isSalvage(c, s, c.view.ship(c.self)?.maxSpeed ?? 0),
   );
 }
 

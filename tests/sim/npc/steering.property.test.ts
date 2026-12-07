@@ -71,7 +71,6 @@ const OUT_OF_SCOPE: readonly BehaviourId[] = [
   "ATTACK_MINING_TARGET",
   "TRACK_AS_TURRET",
   "FLY_THRU_NAVPOINTS",
-  "COLLECT_TARGET",
   "ENERGY_BOMB_COUNTDOWN",
   "TRACTORED",
   "SCRIPTED_AI",
@@ -91,10 +90,10 @@ const NAVIGATION: readonly BehaviourId[] = [
 ];
 
 /**
- * The target behaviours of plan 14-12 (COLLECT_TARGET stays in OUT_OF_SCOPE:
- * the collect half is AI-12). Plans 14-14 and 14-15 add attack.
+ * The target behaviours: plan 14-12's intercept and the collect half of the
+ * same Oolite method (plans 24-14 and 24-15).
  */
-const PURSUIT: readonly BehaviourId[] = ["INTERCEPT_TARGET"];
+const PURSUIT: readonly BehaviourId[] = ["INTERCEPT_TARGET", "COLLECT_TARGET"];
 
 /** Flee and the two evasive behaviours it can switch into (plan 14-13). */
 const FLIGHT: readonly BehaviourId[] = [

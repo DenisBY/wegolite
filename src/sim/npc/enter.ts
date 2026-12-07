@@ -90,6 +90,11 @@ export function enterBehaviour(entity: Entity, behaviour: BehaviourId): void {
       steer.frustration = 0;
       steer.entryPending = false;
       break;
+    case "COLLECT_TARGET": // performCollect, ShipEntityAI.m:359-363
+      nav.behaviour = "COLLECT_TARGET";
+      steer.frustration = 0;
+      steer.entryPending = false;
+      break;
     case "FLEE_TARGET": // performFlee, ShipEntityAI.m:379-392
       if (nav.behaviour === "FLEE_EVASIVE_ACTION") {
         // the guard makes the call a no-op: nothing changes, and no earlier

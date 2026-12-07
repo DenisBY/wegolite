@@ -249,6 +249,14 @@ export interface World {
    */
   podEjections: PodEjected[];
   /**
+   * The pods whose loss takes the player's ident lock without a report this
+   * tick (Phase 24, plan 24-15): another ship took the pod in tow or scooped it
+   * up (`../combat/scoop.ts`). `updateIdentTarget` reads them and
+   * `resolveShots` empties the list after it. Transient like the pod ejections:
+   * empty at every tick boundary, never hashed and never snapshotted.
+   */
+  playerDibs: EntityId[];
+  /**
    * Well-formed AI events dropped by the pass cap, the per-drain delivery
    * budget, the per-tick budget or the queue-length cap. Hashed state;
    * saturates at `MAX_UINT32`.
@@ -470,6 +478,7 @@ export function createWorld(worldSeed: number): World {
     playerComms: [],
     jumpOuts: [],
     podEjections: [],
+    playerDibs: [],
     aiDropped: 0,
     staticHealth: createStaticHealth(),
     buoys: createBuoyStates(),

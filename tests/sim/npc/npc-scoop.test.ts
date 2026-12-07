@@ -12,13 +12,11 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { aiSystemFactsFor } from "../../../src/app/session/step-options.js";
 import type { AiEvent } from "../../../src/sim/ai/types.js";
 import { resolveCollisions } from "../../../src/sim/combat/collide.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import { scoopIn } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
-import type { StepOptions } from "../../../src/sim/flight/step.js";
 import {
   add,
   axisAngle,
@@ -43,15 +41,13 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
-import { committedAiTrafficContent, galaxy0 } from "../../helpers/ai-world.js";
-import { commoditiesFixture } from "../../helpers/commodities.js";
 import { FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import {
   FAR,
+  npcScoopOptions,
   playerInFlight,
-  scoopOptions,
   spawnPiece,
 } from "../../helpers/scoop-scenario.js";
 import type { PieceInit } from "../../helpers/scoop-scenario.js";
@@ -160,11 +156,13 @@ describe("an NPC with a scoop", () => {
     expect(
       scene.heard.map(({ event, subjectInWorld }) => [
         event.to,
+        event.name,
         subjectInWorld,
       ]),
     ).toEqual([
-      [rival.id, false],
-      [pirate.id, false],
+      [rival.id, "shipCloseContact", false],
+      [pirate.id, "shipScoopedOther", false],
+      [rival.id, "shipTargetLost", false],
     ]);
   });
 
@@ -327,25 +325,10 @@ describe("the commodity of an AI event", () => {
 
 // Helpers
 
-const { layout, system } = laveFixture();
+const { layout } = laveFixture();
 
 /** Clear of the player, which takes no part. */
 const PLACE = vec(5_000, 0, 0);
-
-/** The app's options with the kinds' scoops and holds. */
-function npcScoopOptions(): StepOptions {
-  const { ai } = committedAiTrafficContent();
-  if (ai === undefined) throw new Error("the content has no AI facts");
-  return {
-    ...scoopOptions(undefined),
-    aiSystem: aiSystemFactsFor(system, {
-      galaxy: galaxy0(),
-      commodities: commoditiesFixture(),
-      roleCategories: ai.roleCategories,
-      shipKinds: ai.shipKinds,
-    }),
-  };
-}
 
 interface Heard {
   readonly event: AiEvent;
@@ -452,7 +435,7 @@ function npcScene(): NpcScene {
     pod,
     towed: (hauler, offset, init) => {
       const piece = pod(offset, init);
-      scoopIn(piece, hauler.id);
+      scoopIn(world, piece, hauler.id, () => undefined);
       return piece;
     },
     stepUntilGone: (piece) => stepUntil(piece, () => piece.dead),

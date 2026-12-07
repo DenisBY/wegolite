@@ -53,3 +53,11 @@ Task 3).
    - Port the silent drop. The two pinned cases in `tests/sim/combat/ident.test.ts` change, and this todo closes
      in the same commit.
    - Record the owner's decision to keep the message in a FIDELITY row, citing the lines above.
+
+## Tripwire
+
+Plan 24-15 marked the two cases of `tests/sim/combat/ident.test.ts` that pin this behaviour with a comment that names
+this todo, so a change to either leads here:
+
+- "drops a ship that is gone from the world";
+- "a locked nav buoy destroyed by a real shot emits identLost after shipDestroyed on that tick".

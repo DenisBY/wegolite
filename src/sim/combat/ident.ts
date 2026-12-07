@@ -253,7 +253,9 @@ export function stepIdent(
 
 /**
  * The post-world half (`updateTargeting`): runs after shot resolution and the
- * kills, only on a tick that stepped the world. A target that is no longer
+ * kills, only on a tick that stepped the world. A lock on a pod that another
+ * ship took this tick (`World.playerDibs`) goes first, without a report
+ * (`ShipEntity.m:8718-8733, 8774-8797`). A target that is no longer
  * valid is dropped with `identLost` (ident stays engaged), so a buoy destroyed
  * this tick loses its lock on the same tick (D-05); then, with ident engaged,
  * no target and the player in flight, the target in the sights is locked and
@@ -267,6 +269,9 @@ export function updateIdentTarget(
   events: SimEvent[],
   layout: SystemLayout,
 ): void {
+  if (world.playerDibs.includes(combat.identTarget)) {
+    combat.identTarget = NO_ENTITY;
+  }
   if (
     combat.identTarget !== NO_ENTITY &&
     !isValidTarget(world, player, combat.identTarget, layout)

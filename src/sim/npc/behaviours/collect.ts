@@ -6,9 +6,6 @@
  * plan 24-14; `ShipEntity.m:3827-3882`): fly at a drifting pod, slowing down in
  * time to scoop it. `./intercept.ts` is the other half.
  *
- * No behaviour id routes here yet: plan 24-15 registers it with the salvage AI
- * and adds the `CARGO_NOT_CARGO` term of the first exit (3832).
- *
  * `frustration` and `successFactor` are GLfloat in Oolite: every write is
  * `Math.fround` (the steering contract of plan 14-09).
  */
@@ -45,7 +42,8 @@ export function behaviourCollectTarget(
   const { maxFlightSpeed, maxFlightPitch, maxFlightRoll, thrust } = ctx.stats;
   const range = rangeToPrimaryTarget(entity, ctx); // 3819
   const target = targetBody(entity, ctx.view);
-  if (target?.scanClass !== "CLASS_CARGO") {
+  // Oolite's `CARGO_NOT_CARGO` is a pod with no commodity here.
+  if (target?.scanClass !== "CLASS_CARGO" || target.commodity === undefined) {
     noteLostTargetAndGoIdle(entity, ctx); // 3832-3835
     return;
   }

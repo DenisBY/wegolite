@@ -1344,8 +1344,8 @@ export function createAiHost(input: AiHostInput): AiHost {
         }
         return full ? answer.full : answer.quick;
       },
-      // Pods are not released until Phase 24 (the release is a recorded
-      // cut); the call itself is recorded.
+      // The harness records the call and releases no pod; the port's release
+      // is `scheduleNpcDump` (`src/sim/world/npc-dump.ts`).
       dumpCargo: () => undefined,
       // `ShipDamageAssessment` (`OOJSShip.m`): the engine's count of missing
       // supplies (fuel, missiles, damaged equipment), an engine answer.

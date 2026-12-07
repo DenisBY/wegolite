@@ -7,6 +7,7 @@
  * through the real `stepSim` with the app's collision stage on.
  */
 
+import { aiSystemFactsFor } from "../../src/app/session/step-options.js";
 import { DEFAULT_LASER_MOUNTS } from "../../src/sim/combat/mounts.js";
 import type { ScoopFitting } from "../../src/sim/combat/scoop.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
@@ -24,12 +25,14 @@ import { DEBRIS_MAX_ENERGY } from "../../src/sim/world/debris.js";
 import type { Entity } from "../../src/sim/world/entity.js";
 import { spawnEntity } from "../../src/sim/world/world.js";
 import type { World } from "../../src/sim/world/world.js";
+import { committedAiTrafficContent, galaxy0 } from "./ai-world.js";
+import { commoditiesFixture } from "./commodities.js";
 import { debrisFixture, FIXTURE_PLATE, FIXTURE_POD } from "./debris-fixture.js";
 import { fullHullTable } from "./hull-table.js";
 import { laveFixture } from "./lave.js";
 import { realNpcFlightTable } from "./npc-flight.js";
 
-const { layout, config } = laveFixture();
+const { layout, config, system } = laveFixture();
 const HULLS = fullHullTable();
 const NPC_FLIGHT = realNpcFlightTable();
 const DEBRIS = debrisFixture();
@@ -58,6 +61,26 @@ export function scoopOptions(
       ...(collisions ? { hulls: HULLS, collisions: true } : {}),
       ...(scoop === undefined ? {} : { scoop }),
     },
+  };
+}
+
+/**
+ * The app's options with the NPC kinds' scoops and holds, and a player with
+ * `scoop`, which does not work by default.
+ */
+export function npcScoopOptions(
+  scoop: ScoopFitting = { working: false, capacityPods: 20 },
+): StepOptions {
+  const { ai } = committedAiTrafficContent();
+  if (ai === undefined) throw new Error("the content has no AI facts");
+  return {
+    ...scoopOptions(scoop),
+    aiSystem: aiSystemFactsFor(system, {
+      galaxy: galaxy0(),
+      commodities: commoditiesFixture(),
+      roleCategories: ai.roleCategories,
+      shipKinds: ai.shipKinds,
+    }),
   };
 }
 

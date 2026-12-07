@@ -163,7 +163,7 @@ describe("the course of a ship that collects a pod", () => {
 
     scene.steer();
 
-    expect(scene.ship.nav.behaviour).toBe("INTERCEPT_TARGET");
+    expect(scene.ship.nav.behaviour).toBe("COLLECT_TARGET");
     expect(scene.ship.nav.destination).toEqual(scene.pod.position);
   });
 });
@@ -184,6 +184,21 @@ describe("a ship that cannot collect its target", () => {
   it("should go idle and change nothing else when the target is not cargo", () => {
     const scene = collectScene({});
     scene.pod.scanClass = "CLASS_ROCK";
+    const before = structuredClone(scene.ship);
+
+    scene.steer();
+
+    expect(scene.ship).toEqual(idleFrom(before));
+    expect(scene.events).toEqual([
+      { name: "shipTargetLost", a: scene.pod.id, b: scene.pod.id },
+    ]);
+  });
+
+  it("should go idle and change nothing else when the pod is empty", () => {
+    // `CARGO_NOT_CARGO` (3832).
+    const scene = collectScene({});
+    scene.pod.podCommodity = "";
+    scene.pod.podAmount = 0;
     const before = structuredClone(scene.ship);
 
     scene.steer();
@@ -341,10 +356,10 @@ function collectScene({
     radius: 5,
     speed: 0,
     velocity: podVelocity,
+    podCommodity: "food",
+    podAmount: 1,
   });
-  // A pursuit, so that going idle is a change. Plan 24-15 registers the id of
-  // this behaviour; the function under test does not read it.
-  ship.nav.behaviour = "INTERCEPT_TARGET";
+  ship.nav.behaviour = "COLLECT_TARGET";
   ship.nav.targetId = pod.id;
   const events: SteerEvent[] = [];
   const ctx: SteerContext = {

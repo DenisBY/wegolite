@@ -224,6 +224,16 @@ describe("snapshot resume equality (FOUND-12)", () => {
     expect(world.store.live.some((e) => e.speed > 0)).toBe(true);
   });
 
+  it("neither hashes nor keeps the pods another ship took from the player's lock", () => {
+    const { player, world } = scenario();
+    const empty = hashWorld(player, world);
+
+    world.playerDibs.push(101);
+
+    expect(hashWorld(player, world)).toBe(empty);
+    expect(roundTrip(world).playerDibs).toEqual([]);
+  });
+
   it("keeps a world whose ships hold a non-default steering record equal for 1,000 ticks", () => {
     const { player, world } = scenario();
     const [a, b, c] = world.store.live;
