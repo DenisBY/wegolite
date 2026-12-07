@@ -6,14 +6,14 @@ current_phase: 24
 current_phase_name: Loot, Scooping and Jettison
 status: executing
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-06T17:24:47.138Z"
-last_activity: 2026-12-06
-last_activity_desc: Phase 23.1 complete, transitioned to Phase 24
-state_head: fe42f3e1de27994e955020103374837b457d9e41
+last_updated: "2026-12-07T11:47:48.738Z"
+last_activity: 2026-12-07
+last_activity_desc: Phase 24 execution started
+state_head: a7808c152d6992b2dbd861e0116a96dc887cbcbb
 progress:
   total_phases: 10
   completed_phases: 6
-  total_plans: 151
+  total_plans: 152
   completed_plans: 134
   percent: 60
 ---
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-28)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 23.1 — Pirates, Fire and the Switch-On
+**Current focus:** Phase 24 — Loot, Scooping and Jettison
 
 ## Current Position
 
-Phase: 24 (Loot, Scooping and Jettison) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-06 - Completed quick task 261206-ft3: landing NPCs stopped nose at the planet now land (FIDELITY E-273)
+Phase: 24 (Loot, Scooping and Jettison) — EXECUTING
+Plan: 1 of 18
+Status: Executing Phase 24
+Last activity: 2026-12-07 — Phase 24 execution started
 
 
 ## Performance Metrics
