@@ -20,7 +20,11 @@ import type { StatusPanel } from "./status-panel.js";
 export interface FlightStatusMount {
   /** Build the panel, fill it and show the overlay. */
   open(model: StatusModel): void;
-  /** Fill the open panel again; nothing while closed. */
+  /**
+   * Fill the open panel again when the content changed; nothing while closed.
+   * The session calls it every frame, and `StatusPanel.render` builds the rows
+   * anew, so an unchanged model must not reach it.
+   */
   render(model: StatusModel): void;
   /** Remove the panel and hide the overlay. */
   close(): void;
@@ -52,6 +56,8 @@ export function createFlightStatus(
   }
   const container = overlay;
   let panel: StatusPanel | undefined;
+  /** The shown model as text: it is plain data built anew every frame. */
+  let shown = "";
 
   container.addEventListener(
     "click",
@@ -82,12 +88,17 @@ export function createFlightStatus(
       close();
       panel = createStatusPanel(container.ownerDocument);
       panel.render(model);
+      shown = JSON.stringify(model);
       container.append(panel.root);
       container.scrollTop = 0;
       container.hidden = false;
     },
     render(model) {
-      panel?.render(model);
+      if (panel === undefined) return;
+      const next = JSON.stringify(model);
+      if (next === shown) return;
+      shown = next;
+      panel.render(model);
     },
     close,
     dispose: close,

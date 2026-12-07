@@ -70,12 +70,26 @@ async function continueDocked(page: Page, save: string): Promise<void> {
   await expect(page.locator("#docked")).toBeVisible();
 }
 
+/** The texts of every `selector` node in the mount, read in one step. */
+function textsOf(mount: Locator, selector: string): Promise<string[]> {
+  return mount.evaluate(
+    (root, nodes) =>
+      [...root.querySelectorAll(nodes)].map((node) => node.textContent ?? ""),
+    selector,
+  );
+}
+
 /** The labelled rows, `[label, value]`, in page order. */
 async function rowsOf(mount: Locator): Promise<(readonly [string, string])[]> {
-  const labels = await mount.locator("[data-status-fields] dt").allInnerTexts();
-  const values = await mount.locator("[data-status-fields] dd").allInnerTexts();
-  expect(values).toHaveLength(labels.length);
-  return labels.map((label, index) => [label, values[index] ?? ""] as const);
+  const cells = await textsOf(
+    mount,
+    "[data-status-fields] dt, [data-status-fields] dd",
+  );
+  const rows: (readonly [string, string])[] = [];
+  for (let index = 0; index + 1 < cells.length; index += 2) {
+    rows.push([cells[index] ?? "", cells[index + 1] ?? ""]);
+  }
+  return rows;
 }
 
 /** The page buttons: text and pressed state, in page order. */
@@ -167,7 +181,14 @@ test("F5 in flight shows one status panel over a running world, and Escape remov
     "Page 1/2",
   );
   await expect(overlay.locator("[data-status-fields]")).toContainText("Lave");
+  // The session refreshes the panel every frame, but unchanged rows stay the
+  // same nodes, so a text selection survives and nothing is rebuilt.
+  const row = await overlay
+    .locator("[data-status-fields] dd")
+    .first()
+    .elementHandle();
   await expectWorldRunning(page);
+  expect(await row?.evaluate((node) => node.isConnected)).toBe(true);
   expect((await getProbe(page)).mode).toBe("inFlight");
 
   await press(page, "Escape");
@@ -196,9 +217,7 @@ test("the flight mount shows the docked F5: the same rows, buttons and styles, l
   await press(page, "F5");
   await expect(docked.locator('[data-status-page="1"]')).toBeVisible();
   const dockedRows = await rowsOf(docked);
-  const dockedEquipment = await docked
-    .locator("[data-status-equipment] li")
-    .allInnerTexts();
+  const dockedEquipment = await textsOf(docked, "[data-status-equipment] li");
   const dockedButtons = await pageButtonsOf(docked);
   const dockedStyles = await stylesOf(docked);
   const stationPadding = await computed(page.locator("#station-screen"), [
@@ -224,9 +243,9 @@ test("the flight mount shows the docked F5: the same rows, buttons and styles, l
     rows.map(([label, value]) => [label, label === "Condition" ? "" : value]);
   expect(withoutCondition(flightRows)).toEqual(withoutCondition(dockedRows));
   expect(new Map(flightRows).get("Condition")).toMatch(/^(Green|Yellow|Red)$/);
-  expect(
-    await flight.locator("[data-status-equipment] li").allInnerTexts(),
-  ).toEqual(dockedEquipment);
+  expect(await textsOf(flight, "[data-status-equipment] li")).toEqual(
+    dockedEquipment,
+  );
   expect(await pageButtonsOf(flight)).toEqual(dockedButtons);
   expect(await stylesOf(flight)).toEqual(dockedStyles);
 
