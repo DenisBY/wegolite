@@ -697,7 +697,7 @@ Plans:
 **Pitfalls to address**: M6 (scooping is a two-stage tractor process in the collision chain), m6 (one equipment key for cargo and fuel scooping), C12 (pods that never expire)
 **Decisions to settle**: the pod lifetime rule, for alloy plates as well as pods (unless Phase 23 settled it); that pods and plates block a witchspace jump as in Oolite (D-08); scooping with a damaged scoop; what the manifest shows for held pods in flight; the jettison key; a draw-call re-measure with pods on the scanner and in view
 **Todos**: `2026-11-20-divergence-d08-pods-plates-block-jump.md` (the D-08 decision above); `2026-11-21-retire-legacy-equipment-alias-read-tolerance.md` (folded in by the owner 2026-11-28: the v6 plan rewrites the save validators in `src/persistence/save.ts` and `autosave.ts`, so the dead alias tolerance goes in the same change). Scooped contraband stays legal until it lands; LAW-07 lands in Phase 25
-**Plans:** 3/18 plans executed in 14 waves (replanned after the cross-AI plan review rounds 1 and 2: the collection plan split into 24-14 and 24-15, the later plans renumbered; round 2 moved 24-04 after 24-03 for `src/sim/sim.ts` and the `spawnTestPods` hook into 24-17)
+**Plans:** 5/18 plans executed in 14 waves (replanned after the cross-AI plan review rounds 1 and 2: the collection plan split into 24-14 and 24-15, the later plans renumbered; round 2 moved 24-04 after 24-03 for `src/sim/sim.ts` and the `spawnTestPods` hook into 24-17)
 
 Plans:
 
@@ -709,8 +709,8 @@ Plans:
 - [x] 24-03-PLAN.md — Pods, plates and wrecks block a witchspace jump as in Oolite (D-06, D-06a); D-08 todo closed
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 24-04-PLAN.md — The hold becomes an ordered pod list at launch, survives a jump and merges back at docking (D-01)
-- [ ] 24-05-PLAN.md — Fuel Scoops sold at F3, single, damageable and repairable; the cargo-scoop predicate
+- [x] 24-04-PLAN.md — The hold becomes an ordered pod list at launch, survives a jump and merges back at docking (D-01)
+- [x] 24-05-PLAN.md — Fuel Scoops sold at F3, single, damageable and repairable; the cargo-scoop predicate
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 24-06-PLAN.md — NPC hold as stored deltas over the immutable spawn hold; NPC cargo tripwire retired
@@ -851,7 +851,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 22.2 Station as a collider for NPC ships (E-135) | v2.4 | 8/8 | Complete    | 2026-11-28 |
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
-| 24. Loot, Scooping and Jettison | v2.4 | 3/18 | In Progress | - |
+| 24. Loot, Scooping and Jettison | v2.4 | 5/18 | In Progress | - |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
 
