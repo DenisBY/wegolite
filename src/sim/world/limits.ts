@@ -227,11 +227,16 @@ export const MAX_COMMODITY_KEY_LENGTH = 64;
 export const COMMODITY_KEY_PATTERN = /^(?!__proto__$)[a-z0-9_]*$/;
 
 /**
- * The most units in one pod (`Entity.podAmount`). Oolite's largest drawn
- * amount is 34 (`Universe.m:3990-3994`); this keeps a corrupt value out of the
- * hash.
+ * The most units in one pod (`Entity.podAmount` and a held pod's amount,
+ * Phase 24, D-02): 1,000,000 g, the largest amount one pod may hold, which a
+ * player pod reaches once plan 24-04 loads gram goods into pods (Oolite's
+ * `GRAMS_PER_POD`, `PlayerEntity.h:1296`). Oolite's largest drawn amount (34,
+ * `Universe.m:3990-3994`) is unaffected: `podAmountOf` in `debris.ts` never
+ * draws above it. The bound keeps a corrupt value out of the hash; the entity
+ * sanitizer, the world snapshot reader, the spawn gate and `sanitizeCombat`
+ * all read this one constant.
  */
-export const MAX_POD_AMOUNT = 255;
+export const MAX_POD_AMOUNT = 1_000_000;
 
 /**
  * The most fuel a ship may hold (`Entity.fuel`, tenths of a light year):

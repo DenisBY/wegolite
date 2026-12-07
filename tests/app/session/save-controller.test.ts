@@ -234,6 +234,7 @@ function harness(options: HarnessOptions = {}): Harness {
   // A session creates its lifecycle before its state; the writer needs it.
   ctx.core.worldLifecycle = createWorldLifecycle({ traffic: false });
   ctx.core.state = initFlightState(layout);
+  ctx.core.combat = createPlayerCombatState();
   ctx.core.stationDef = stationDef;
   ctx.core.stationRecords = stationRecordsOf();
   ctx.core.stationKey = "coriolis-station";
@@ -339,6 +340,7 @@ function dockedBlob(): { raw: string; inputs: SaveInputs } {
     market,
     catalogue,
     { epoch: 0, anchorNextEntityId: undefined },
+    createPlayerCombatState(),
     undefined,
   );
   return { raw: encodeSave(inputs), inputs };
@@ -354,6 +356,7 @@ function flyingBlob(): { raw: string; inputs: SaveInputs } {
     market,
     catalogue,
     { epoch: 0, anchorNextEntityId: undefined },
+    createPlayerCombatState(),
     undefined,
   );
   return { raw: encodeSave(inputs), inputs };
@@ -1292,6 +1295,7 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       targetMarket,
       catalogue,
       { epoch: 0, anchorNextEntityId: undefined },
+      createPlayerCombatState(),
       undefined,
     );
     return { kind: "ok", raw: encodeSave(inputs) };

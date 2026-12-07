@@ -19,6 +19,7 @@ import {
   SAVE_VERSION,
   boundCorruptBackup,
   encodeSave,
+  isEncodedSaveValid,
   parseSave,
 } from "../../src/persistence/save.js";
 import {
@@ -324,18 +325,23 @@ describe("cargo and hold semantics", () => {
       save: validSave({ equipment: ["EQ_PASSENGER_BERTH_REMOVAL"] }),
     },
     {
-      name: "alias plus a non-zero explicit count is ambiguous",
+      name: "a berth alias plus a non-zero explicit count",
       save: validSave({
         equipment: ["EQ_PASSENGER_BERTH"],
         passengerBerths: 1,
       }),
     },
     {
-      name: "20 t plus a lone berth alias exceeds the effective 15 t",
-      save: validSave({
-        equipment: ["EQ_PASSENGER_BERTH"],
-        cargo: [{ key: "food", quantity: 20 }],
-      }),
+      name: "a lone Phase 4 berth alias (retired with save v6)",
+      save: validSave({ equipment: ["EQ_PASSENGER_BERTH"] }),
+    },
+    {
+      name: "a lone Phase 4 missile alias (retired with save v6)",
+      save: validSave({ equipment: ["EQ_MISSILE"] }),
+    },
+    {
+      name: "a missile alias plus a non-zero missile count",
+      save: validSave({ equipment: ["EQ_MISSILE"], missiles: 2 }),
     },
   ];
 
@@ -349,17 +355,12 @@ describe("cargo and hold semantics", () => {
     });
   }
 
-  it("accepts a lone Phase 4 berth alias and folds it in as one berth", () => {
-    const save = validSave({ equipment: ["EQ_PASSENGER_BERTH"] });
-    expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
-  });
-
-  it("rejects a lone missile alias plus a non-zero missile count", () => {
-    const save = validSave({ equipment: ["EQ_MISSILE"], missiles: 2 });
-    expect(parseSave(raw(save), ALLOW)).toEqual({
-      ok: false,
-      reason: "corrupt",
-    });
+  it("refuses a lone Phase 4 alias in the writer gate as well", () => {
+    for (const key of ["EQ_PASSENGER_BERTH", "EQ_MISSILE"]) {
+      expect(
+        isEncodedSaveValid(raw(validSave({ equipment: [key] })), ALLOW),
+      ).toBe(false);
+    }
   });
 });
 
@@ -513,12 +514,15 @@ describe("encodeSave", () => {
       "epoch",
       "equipment",
       "fuel",
+      "kills",
       "laserMounts",
+      "legalStatus",
       "marketSeed",
       "missiles",
       "mode",
       "nextEntityId",
       "passengerBerths",
+      "pods",
       "station",
       "system",
       "version",

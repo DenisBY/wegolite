@@ -696,16 +696,17 @@ describe("combat and hull wiring at start-up (plan 13-11)", () => {
     expect(source).toContain("explosions: explosionCatalogue");
   });
 
-  it("creates a pristine combat state beside the flight state, for a new game and a Continue alike", () => {
+  it("creates the combat state beside the flight state: pristine for a new game, the saved standing and pods for a Continue (save v6)", () => {
     expect(source.match(/createPlayerCombatState\(\)/g)).toHaveLength(1);
     const state = source.indexOf("ctx.core.state = flightState;");
-    const combat = source.indexOf(
-      "ctx.core.combat = createPlayerCombatState();",
-    );
+    const combat = source.indexOf("ctx.core.combat =", state);
     expect(state).toBeGreaterThan(-1);
     // Installed by the one assignment that serves both branches of the restore.
     expect(combat).toBeGreaterThan(state);
     expect(combat - state).toBeLessThan(400);
+    expect(flat(source.slice(combat, source.indexOf(";", combat) + 1))).toBe(
+      "ctx.core.combat = restoring && restore !== undefined ? combatFromSave(restore) : createPlayerCombatState();",
+    );
     expect(isPristineCombat(createPlayerCombatState())).toBe(true);
   });
 

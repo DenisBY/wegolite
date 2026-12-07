@@ -189,6 +189,7 @@ function session(): Session {
   };
   ctx.core.worldLifecycle = createWorldLifecycle({ traffic: false });
   ctx.core.state = initFlightState(layout);
+  ctx.core.combat = createPlayerCombatState();
   ctx.core.stationDef = stationDef;
   ctx.core.stationRecords = stationRecordsOf();
   ctx.core.stationKey = "coriolis-station";

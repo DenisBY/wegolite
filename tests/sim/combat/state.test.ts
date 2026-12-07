@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { SHOT_TIMER_SATURATION_TICKS } from "../../../src/sim/combat/constants.js";
 import type { Facing } from "../../../src/sim/combat/mounts.js";
 import {
+  MAX_HELD_PODS,
   createPlayerCombatState,
   dockReset,
   isPristineCombat,
@@ -24,6 +25,7 @@ import {
   serializeCombat,
 } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import { MAX_BOUNTY, MAX_KILL_TALLY } from "../../../src/sim/world/limits.js";
 
 const FACING_LIST: readonly Facing[] = ["fore", "aft", "port", "starboard"];
@@ -43,6 +45,7 @@ function dirtyState(): PlayerCombatState {
     identTarget: 77,
     standing: { legalStatus: 0, kills: 0 },
     fleeing: 3,
+    hold: [],
   };
 }
 
@@ -63,6 +66,7 @@ function singleFieldEdits(): readonly (readonly [
     ["standing.kills", (s) => void (s.standing.kills = 3)],
     ["fleeing", (s) => void (s.fleeing = 1)],
     ["lastShotTicks", (s) => void (s.lastShotTicks = 5)],
+    ["hold", (s) => void s.hold.push({ commodity: "food", amount: 1 })],
   ];
   for (const facing of FACING_LIST) {
     edits.push([`laserTemp.${facing}`, (s) => void (s.laserTemp[facing] = 1)]);
@@ -91,6 +95,7 @@ describe("createPlayerCombatState and isPristineCombat", () => {
       identTarget: 0,
       standing: { legalStatus: 0, kills: 0 },
       fleeing: 0,
+      hold: [],
     });
   });
 
@@ -99,6 +104,7 @@ describe("createPlayerCombatState and isPristineCombat", () => {
     const second = createPlayerCombatState();
     expect(first).not.toBe(second);
     expect(first.standing).not.toBe(second.standing);
+    expect(first.hold).not.toBe(second.hold);
     expect(first.laserTemp).not.toBe(second.laserTemp);
     expect(first.shotTicks).not.toBe(second.shotTicks);
   });
@@ -168,6 +174,22 @@ describe("the standing survives a dock and a launch (FOUND-20)", () => {
     state.standing.legalStatus = 64;
     dockReset(state);
     expect(isPristineCombat(state)).toBe(false);
+  });
+});
+
+describe("the held pods survive a dock and a launch (D-02; plan 24-04 adds the load and the merge)", () => {
+  it("leaves the hold and its order unchanged through dockReset and launchReset", () => {
+    const state = dirtyState();
+    state.hold = [
+      { commodity: "gold", amount: 7 },
+      { commodity: "food", amount: 1 },
+    ];
+    dockReset(state);
+    launchReset(state);
+    expect(state.hold).toEqual([
+      { commodity: "gold", amount: 7 },
+      { commodity: "food", amount: 1 },
+    ]);
   });
 });
 
@@ -555,5 +577,147 @@ describe("serializeCombat", () => {
     first.energy = 100;
     second.energy = 100 + 1e-9;
     expect(serializeCombat(first)).toBe(serializeCombat(second));
+  });
+});
+
+describe("sanitizeCombat on the held pods (D-02, T-24-04)", () => {
+  it("keeps a valid hold, a 1,000,000 g pod included, with 0 repairs and the order unchanged", () => {
+    const state = createPlayerCombatState();
+    state.hold = [
+      { commodity: "gem_stones", amount: 1_000_000 },
+      { commodity: "food", amount: 1 },
+      { commodity: "food", amount: 1 },
+    ];
+    expect(sanitizeCombat(state)).toBe(0);
+    expect(state.hold).toEqual([
+      { commodity: "gem_stones", amount: 1_000_000 },
+      { commodity: "food", amount: 1 },
+      { commodity: "food", amount: 1 },
+    ]);
+  });
+
+  it.each<readonly [string, unknown]>([
+    ["an amount of 0", { commodity: "food", amount: 0 }],
+    [
+      "an amount above 1,000,000",
+      { commodity: "gem_stones", amount: 1_000_001 },
+    ],
+    ["a fractional amount", { commodity: "gold", amount: 1.5 }],
+    ["a non-finite amount", { commodity: "gold", amount: Number.NaN }],
+    ["an upper-case key", { commodity: "Food", amount: 1 }],
+    ["an empty key", { commodity: "", amount: 1 }],
+    ["the prototype key", { commodity: "__proto__", amount: 1 }],
+    ["a key over 64 characters", { commodity: "a".repeat(65), amount: 1 }],
+    ["a non-string key", { commodity: 7, amount: 1 }],
+    ["a missing amount", { commodity: "food" }],
+    ["null", null],
+    ["a string", "food"],
+  ])("drops a pod with %s and keeps its neighbours in order", (_name, bad) => {
+    const state = createPlayerCombatState();
+    const hold: unknown[] = [
+      { commodity: "food", amount: 1 },
+      bad,
+      { commodity: "gold", amount: 3 },
+    ];
+    // A hostile value a corrupt input could carry: the sanitizer's own domain.
+    state.hold = hold as HoldPod[];
+    expect(sanitizeCombat(state)).toBe(1);
+    expect(state.hold).toEqual([
+      { commodity: "food", amount: 1 },
+      { commodity: "gold", amount: 3 },
+    ]);
+  });
+
+  it("keeps the first MAX_HELD_PODS pods of a longer hold and counts one repair", () => {
+    expect(MAX_HELD_PODS).toBe(35);
+    const state = createPlayerCombatState();
+    state.hold = Array.from({ length: MAX_HELD_PODS + 2 }, (_, index) => ({
+      commodity: "gold",
+      amount: index + 1,
+    }));
+    expect(sanitizeCombat(state)).toBe(1);
+    expect(state.hold).toHaveLength(MAX_HELD_PODS);
+    expect(state.hold[0]).toEqual({ commodity: "gold", amount: 1 });
+    expect(state.hold[MAX_HELD_PODS - 1]).toEqual({
+      commodity: "gold",
+      amount: MAX_HELD_PODS,
+    });
+  });
+
+  it("replaces a hold that is not an array with an empty one and counts one repair", () => {
+    const state = createPlayerCombatState();
+    const notAList: unknown = { commodity: "food", amount: 1 };
+    state.hold = notAList as HoldPod[];
+    expect(sanitizeCombat(state)).toBe(1);
+    expect(state.hold).toEqual([]);
+  });
+
+  it("property: any hold is repaired to valid pods, stays serialisable and is idempotent", () => {
+    fc.assert(
+      fc.property(fc.array(fc.anything()), (values) => {
+        const state = createPlayerCombatState();
+        state.hold = values as HoldPod[];
+        sanitizeCombat(state);
+        expect(state.hold.length).toBeLessThanOrEqual(MAX_HELD_PODS);
+        for (const pod of state.hold) {
+          expect(pod.commodity).toMatch(/^[a-z0-9_]{1,64}$/);
+          expect(Number.isInteger(pod.amount)).toBe(true);
+          expect(pod.amount).toBeGreaterThanOrEqual(1);
+          expect(pod.amount).toBeLessThanOrEqual(1_000_000);
+        }
+        expect(() => serializeCombat(state)).not.toThrow();
+        expect(sanitizeCombat(state)).toBe(0);
+      }),
+    );
+  });
+});
+
+describe("serializeCombat on the held pods (D-02)", () => {
+  it("prints an empty hold as nothing, so every existing combat line is unchanged", () => {
+    // The dirty state's line before the hold existed (see the field-by-field case).
+    expect(serializeCombat(dirtyState())).toBe(
+      "combat=view:starboard|shield:40.000000,50.000000|energy:100.000000|cabin:150.000000|" +
+        "temp:11.000000,22.000000,33.000000,44.000000|shot:1,2,3,4|ident:true:77|flee:3",
+    );
+    expect(serializeCombat(createPlayerCombatState())).not.toContain("hold:");
+  });
+
+  it("prints the pods as a |hold: last part in list order", () => {
+    const pristineText = serializeCombat(createPlayerCombatState());
+    const state = createPlayerCombatState();
+    state.hold = [
+      { commodity: "gold", amount: 7 },
+      { commodity: "food", amount: 1 },
+    ];
+    expect(serializeCombat(state)).toBe(`${pristineText}|hold:gold,7;food,1`);
+    state.lastShotTicks = 5;
+    expect(serializeCombat(state)).toBe(
+      `${pristineText}|last:5|hold:gold,7;food,1`,
+    );
+  });
+
+  it("is order-sensitive: the same pods in another order give another line", () => {
+    const first = createPlayerCombatState();
+    first.hold = [
+      { commodity: "gold", amount: 7 },
+      { commodity: "food", amount: 1 },
+    ];
+    const second = createPlayerCombatState();
+    second.hold = [
+      { commodity: "food", amount: 1 },
+      { commodity: "gold", amount: 7 },
+    ];
+    expect(serializeCombat(first)).not.toBe(serializeCombat(second));
+  });
+
+  it("keeps two pods of one commodity as two entries", () => {
+    const one = createPlayerCombatState();
+    one.hold = [{ commodity: "food", amount: 1 }];
+    const two = createPlayerCombatState();
+    two.hold = [
+      { commodity: "food", amount: 1 },
+      { commodity: "food", amount: 1 },
+    ];
+    expect(serializeCombat(two)).toBe(`${serializeCombat(one)};food,1`);
   });
 });

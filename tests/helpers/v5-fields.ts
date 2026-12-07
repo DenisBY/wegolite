@@ -77,8 +77,8 @@ export const V5_SCALARS: readonly V5Scalar[] = [
   {
     key: "podAmount",
     pristine: 0,
-    accepted: [0, 34, 255],
-    outOfBound: [256, -1, 1.5, Number.NaN],
+    accepted: [0, 34, 255, 1_000_000],
+    outOfBound: [1_000_001, -1, 1.5, Number.NaN],
     wrongType: NUMBER_WRONG_TYPE,
   },
   {

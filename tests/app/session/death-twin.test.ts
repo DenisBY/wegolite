@@ -71,7 +71,7 @@ import {
   equipmentAllowLists,
   parseSave,
 } from "../../../src/persistence/save.js";
-import type { SaveV5 } from "../../../src/persistence/save.js";
+import type { SaveV6 } from "../../../src/persistence/save.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { Command } from "../../../src/sim/commands.js";
@@ -144,7 +144,7 @@ interface Twin {
   /** Every sim event the router was handed, in order. */
   readonly events: SimEvent[];
   /** The save the session restored from, as the production parser read it. */
-  readonly save: SaveV5;
+  readonly save: SaveV6;
   /** The restored tick (the sim's first tick of this Continue). */
   readonly restoredTick: number;
 }

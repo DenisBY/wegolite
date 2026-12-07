@@ -42,7 +42,7 @@ import { loadShipCatalogue } from "./content/ships.js";
 import { LAZY_GALAXY_COUNT, galaxy0 } from "./content/systems.js";
 import { createIndexedDbSaveStore } from "./persistence/idb-store.js";
 import { equipmentAllowLists, parseSave } from "./persistence/save.js";
-import type { SaveAllowLists, SaveV5 } from "./persistence/save.js";
+import type { SaveAllowLists, SaveV6 } from "./persistence/save.js";
 import type { SaveStatus } from "./persistence/store.js";
 import { createAssetCache } from "./render/asset-cache.js";
 import { drawFrame, frameCounts } from "./render/frame-counters.js";
@@ -176,7 +176,7 @@ if (!boot.ok) {
   // carry a dock subentity. A forged key can therefore never reach `findShip`.
   const saveStore = createIndexedDbSaveStore();
   let saveStatus: SaveStatus;
-  let bootSave: SaveV5 | undefined;
+  let bootSave: SaveV6 | undefined;
   let allowLists: SaveAllowLists = {
     equipment: new Set(),
     damageableEquipment: new Set(),
@@ -192,8 +192,8 @@ if (!boot.ok) {
       loadCommodities(),
     ]);
     allowLists = {
-      // D-03: the keys play can put in a profile (the F3 set plus the read-mode
-      // aliases), and the one damageable set; never every catalogue key.
+      // D-03: the keys play can put in a profile (the F3 set), and the one
+      // damageable set; never every catalogue key.
       ...equipmentAllowLists(equipment),
       systems: new Set(galaxy0().map((system) => system.id)),
       stations: new Set(

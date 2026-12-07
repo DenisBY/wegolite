@@ -85,7 +85,8 @@ export function saveAllowLists(
 /**
  * Encoder inputs for a fresh docked Lave save: the opening clock, 1000 credits,
  * no equipment, cargo, missiles or berths, a full tank, epoch 0, the fresh-world
- * counter and the stock laser mounts.
+ * counter, the stock laser mounts, a clean standing (legal status 0, no kills)
+ * and no held pods.
  *
  * The semantic validator requires exactly one seed encoding, so the default
  * carries the system's derived `marketSeed` (what a fresh game derives); an
@@ -108,6 +109,9 @@ export function saveInputs(overrides: Partial<SaveInputs> = {}): SaveInputs {
     epoch: 0,
     nextEntityId: FRESH_COUNTER,
     laserMounts: DEFAULT_LASER_MOUNTS,
+    legalStatus: 0,
+    kills: 0,
+    pods: [],
     ...overrides,
   };
 }

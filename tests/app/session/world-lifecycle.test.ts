@@ -98,6 +98,7 @@ import {
   commoditiesFixture,
   commodityUnits,
 } from "../../helpers/commodities.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { stationRecordsOf } from "../../helpers/stations.js";
 
@@ -134,6 +135,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
     saveSkipReason: "",
   });
   ctx.core.state = initFlightState(lave.layout);
+  ctx.core.combat = createPlayerCombatState();
   ctx.core.layout = lave.layout;
   ctx.core.config = lave.config;
   ctx.core.marketSeed = MARKET_SEED;
@@ -1549,6 +1551,7 @@ function laveBlob(
       laveMarket,
       catalogue,
       counters,
+      createPlayerCombatState(),
       undefined,
     ),
   );
@@ -1596,6 +1599,7 @@ function loadHarness(
   const log: string[] = [];
   const read = { current: { kind: "absent" } as SaveReadResult };
   ctx.core.state = initFlightState(lave.layout);
+  ctx.core.combat = createPlayerCombatState();
   ctx.core.stationDef = lave.stationDef;
   ctx.core.stationRecords = stationRecordsOf();
   ctx.core.stationKey = "coriolis-station";
@@ -2015,7 +2019,7 @@ describe("load", () => {
 });
 
 describe("anchored save: only the epoch and the anchor counter of the world enter the save", () => {
-  /** The exact v5 allow-lists (SaveInputs and the encoded SaveV5). */
+  /** The exact v6 allow-lists (SaveInputs and the encoded SaveV6). */
   const INPUT_KEYS = [
     "cargo",
     "clockSeconds",
@@ -2025,13 +2029,16 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
     "equipment",
     "flight",
     "fuel",
+    "kills",
     "laserMounts",
+    "legalStatus",
     "market",
     "marketSeed",
     "missiles",
     "mode",
     "nextEntityId",
     "passengerBerths",
+    "pods",
     "stationKey",
     "systemId",
     "targetSystem",
@@ -2052,6 +2059,9 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
     "epoch",
     "nextEntityId",
     "laserMounts",
+    "legalStatus",
+    "kills",
+    "pods",
     "market",
     "marketSeed",
     "targetSystem",

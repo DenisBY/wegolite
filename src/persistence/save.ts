@@ -33,9 +33,12 @@
  * the sanitized flight pose and the market snapshot (D-13).
  *
  * The two leg-anchor fields (Phase 11, SAVE-07) are the lifecycle `epoch` and
- * the anchor world's `nextEntityId`. No entity, combat, law or cargo cost-basis
- * field exists in the save (Key Decision 2026-11-13): the world is rebuilt from
- * the market seed and the epoch, never stored.
+ * the anchor world's `nextEntityId`. No entity field exists in the save (Key
+ * Decision 2026-11-13): the world is rebuilt from the market seed and the
+ * epoch, never stored, so NPCs are regenerated. Since v6 (Phase 24, D-02) the
+ * save carries the player's legal status, kill tally and the ordered list of
+ * cargo pods held in flight; the rest of the combat state (shields, energy,
+ * temperatures, view, fleeing) is not saved, and neither is a cargo cost basis.
  */
 
 import { z } from "zod";
@@ -49,25 +52,36 @@ import {
 } from "../sim/combat/mounts.js";
 import type { LaserMounts } from "../sim/combat/mounts.js";
 import {
+  GRAMS_PER_POD,
+  KILOGRAMS_PER_POD,
   capacityPodsFor,
   emptyCargo,
   holdPodsUsed,
 } from "../sim/economy/cargo.js";
+import type { HoldPod } from "../sim/economy/cargo.js";
 import { MARKET_LIMIT } from "../sim/economy/market.js";
 import type { Market } from "../sim/economy/market.js";
+import { MAX_HELD_PODS } from "../sim/combat/state.js";
 import { CLOCK_START } from "../sim/flight/state.js";
 import {
   DAMAGEABLE_EQUIPMENT_KEYS,
   VISIBLE_EQUIPMENT_KEYS,
 } from "../sim/player/outfitting.js";
+import {
+  COMMODITY_KEY_PATTERN,
+  MAX_BOUNTY,
+  MAX_COMMODITY_KEY_LENGTH,
+  MAX_KILL_TALLY,
+  MAX_POD_AMOUNT,
+} from "../sim/world/limits.js";
 
 /**
  * The schema version this build writes and the only one it reads (D-13, D-11).
- * It is 5 since Phase 19 (D-11), which added the damaged-equipment list. There
- * is no migration: a blob of any older version is `corrupt` (backed up once,
- * cleared by New game).
+ * It is 6 since Phase 24 (D-02), which added the legal status, the kill tally
+ * and the ordered list of held pods in one bump. There is no migration: a blob
+ * of any older version is `corrupt` (backed up once, cleared by New game).
  */
-export const SAVE_VERSION = 5 as const;
+export const SAVE_VERSION = 6 as const;
 
 /**
  * The largest raw blob the parser will even attempt to parse (D-15, T-06-04).
@@ -75,7 +89,7 @@ export const SAVE_VERSION = 5 as const;
  * It sits above the schema-maxima bound: what `encodeSave` produces when every
  * field is at its schema bound at once, with worst-case JSON escaping. That
  * bound is not a save that parses (see below), so it overstates the largest
- * valid save; it is the figure the limit is sized against. The v5 schema
+ * valid save; it is the figure the limit is sized against. The v6 schema
  * maxima are:
  *
  * - equipment, 64 keys of 64 characters: 64 × 64 × 6 = 24,576 characters
@@ -87,19 +101,26 @@ export const SAVE_VERSION = 5 as const;
  * - the v4 `laserMounts` object, four mount keys of at most 24 characters:
  *   about 170;
  * - the v5 `damagedEquipment` list, 16 keys of 64 characters:
- *   16 × (64 × 6 + 3) = 6,192 characters.
+ *   16 × (64 × 6 + 3) = 6,192 characters;
+ * - the v6 standing and held pods: `legalStatus` and `kills` about 40, and
+ *   35 pods of a 64-character key (the pod key alphabet needs no escaping)
+ *   holding 1,000,000: 35 × 98 ≈ 3,430 characters.
  *
- * Measured by tests/persistence/save-v5.test.ts: 46,796 characters at the
- * schema maxima, comfortably under 65,536 while remaining a hard resource bound
- * checked before `JSON.parse`. No parseable save reaches it: the combined
- * 64-key rule rejects 64 equipment plus 16 damaged keys. With the 64 combined
- * keys that rule allows, the same worst case measures 40,605 characters (64
- * equipment, none damaged) or 40,604 (48 plus 16), and the allow-lists cut a
- * real save far lower still. Size the limit against the schema-maxima figure, not the
- * reachable one. The version sniff copies at most `MAX_VERSION_SNIFF_CHARS`
- * characters, never the whole stored string.
+ * Measured by tests/persistence/save-v6.test.ts: 50,274 characters at the v6
+ * schema maxima (46,796 at v5). Under the old limit of 65,536 that would leave
+ * 23% headroom against the 28.6% the v5 figure had, so save v6 (Phase 24, plan
+ * 24-01) raises the limit to 72 KiB, 73,728 characters: 31.8% headroom, at
+ * least the v5 margin in absolute (23,454 against 18,740) and relative terms.
+ * It stays a hard resource bound checked before `JSON.parse`. No parseable
+ * save reaches it: the combined 64-key rule rejects 64 equipment plus 16
+ * damaged keys, and the allow-lists cut a real save far lower still. Size the
+ * limit against the schema-maxima figure, not the reachable one. An older
+ * build sees a v6 blob above its own 65,536 as oversized and sniffs its
+ * version, which is above its own, so the blob stays inert there. The version
+ * sniff copies at most `MAX_VERSION_SNIFF_CHARS` characters, never the whole
+ * stored string.
  */
-export const MAX_SAVE_CHARS = 65_536;
+export const MAX_SAVE_CHARS = 73_728;
 
 /** The most equipment keys one profile may carry. */
 export const MAX_SAVE_EQUIPMENT = 64;
@@ -197,6 +218,27 @@ export const FRESH_WORLD_NEXT_ENTITY_ID = 101;
  */
 export const MAX_SAVE_NEXT_ENTITY_ID = 0x1_0000_0000;
 
+/**
+ * The most held pods one save may carry (Phase 24, D-02): the largest hold,
+ * 20 t plus the Large Cargo Bay's 15 t, the bound `sanitizeCombat` shares.
+ */
+export const MAX_SAVE_PODS = MAX_HELD_PODS;
+
+/**
+ * One cargo pod held in flight (Phase 24, D-02): a commodity key of the
+ * `COMMODITY_KEY_PATTERN` alphabet (which refuses `__proto__`, T-24-01) and an
+ * amount in its unit. The schema bounds the amount by the shared pod bound;
+ * the semantic validator applies the per-unit bound and the allow-list.
+ */
+export const SavePodSchema = z.strictObject({
+  commodity: z
+    .string()
+    .min(1)
+    .max(MAX_COMMODITY_KEY_LENGTH)
+    .regex(COMMODITY_KEY_PATTERN),
+  amount: z.number().int().min(1).max(MAX_POD_AMOUNT),
+});
+
 export const CargoEntrySchema = z.strictObject({
   key: z.string().min(1).max(MAX_SAVE_EQUIPMENT_KEY_CHARS),
   quantity: z.number().int().min(1).max(MAX_SAVE_CARGO_QUANTITY),
@@ -272,7 +314,7 @@ export const LaserMountsSchema = z.strictObject({
 });
 
 /**
- * The current v5 schema (Phase 19, D-11), listing every key explicitly.
+ * The current v6 schema (Phase 24, D-02), listing every key explicitly.
  *
  * One strict object: an unknown key is corrupt. `mode`, an optional committed
  * target, exactly one seed encoding (`market` or `marketSeed`, enforced by the
@@ -283,9 +325,13 @@ export const LaserMountsSchema = z.strictObject({
  * `laserMounts`. Laser keys live there and never in `equipment` (the semantic
  * validator refuses a laser key there as double encoding); and the required
  * `damagedEquipment` (Phase 19): the damaged items, in damage order, never as a
- * `_DAMAGED` key and never also in `equipment`.
+ * `_DAMAGED` key and never also in `equipment`. Version 6 adds the required
+ * `legalStatus` (0..`MAX_BOUNTY`), `kills` (0..`MAX_KILL_TALLY`) and `pods`:
+ * the ordered held pods, at most `MAX_SAVE_PODS`, index 0 the eject position,
+ * empty when docked (the semantic validator enforces the docked rule, the
+ * capacity and the per-unit amounts).
  */
-export const SaveV5Schema = z.strictObject({
+export const SaveV6Schema = z.strictObject({
   version: z.literal(SAVE_VERSION),
   mode: z.enum(["docked", "inFlight"]),
   clockSeconds: z
@@ -324,9 +370,12 @@ export const SaveV5Schema = z.strictObject({
     .min(FRESH_WORLD_NEXT_ENTITY_ID)
     .max(MAX_SAVE_NEXT_ENTITY_ID),
   laserMounts: LaserMountsSchema,
+  legalStatus: z.number().int().min(0).max(MAX_BOUNTY),
+  kills: z.number().int().min(0).max(MAX_KILL_TALLY),
+  pods: z.array(SavePodSchema).max(MAX_SAVE_PODS),
 });
 
-export type SaveV5 = z.infer<typeof SaveV5Schema>;
+export type SaveV6 = z.infer<typeof SaveV6Schema>;
 export type SaveCargoEntry = z.infer<typeof CargoEntrySchema>;
 
 /** The catalogue facts a boot must supply before a blob can be trusted. */
@@ -355,7 +404,7 @@ export type SaveParseFailure =
   "corrupt" | "future-version" | "absent" | "unreadable";
 
 export type SaveParseResult =
-  | { readonly ok: true; readonly save: SaveV5 }
+  | { readonly ok: true; readonly save: SaveV6 }
   | { readonly ok: false; readonly reason: SaveParseFailure };
 
 /** A flight pose in the wire shape: tuples, not the sim's `{x,y,z}` objects. */
@@ -368,7 +417,7 @@ export interface SaveFlightPose {
   readonly torus: boolean;
 }
 
-/** The trusted values `encodeSave` projects into a `SaveV5`. */
+/** The trusted values `encodeSave` projects into a `SaveV6`. */
 export interface SaveInputs {
   readonly clockSeconds: number;
   readonly credits: number;
@@ -396,13 +445,26 @@ export interface SaveInputs {
   readonly nextEntityId: number;
   /** The laser fitted to each facing (CBT-05). */
   readonly laserMounts: LaserMounts;
+  /** The player's legal status (Phase 24, D-02), `PlayerStanding.legalStatus`. */
+  readonly legalStatus: number;
+  /** The player's kill tally (Phase 24, D-02), `PlayerStanding.kills`. */
+  readonly kills: number;
+  /**
+   * The cargo pods held in flight, in order: index 0 is the eject position
+   * (Phase 24, D-02). Always empty for a docked save.
+   */
+  readonly pods: readonly HoldPod[];
 }
 
-/** The Phase 4 equipment alias for one passenger berth. */
-export const LEGACY_BERTH_ALIAS = "EQ_PASSENGER_BERTH";
-
-/** The Phase 4 equipment alias for one missile. */
-export const LEGACY_MISSILE_ALIAS = "EQ_MISSILE";
+/**
+ * The Phase 4 equipment keys for one passenger berth and one missile. A
+ * canonical save carries the counts instead; since save v6 (Phase 24) a key in
+ * `equipment` is corrupt in the reader and refused by the writer gate.
+ */
+const RETIRED_COUNT_KEYS: ReadonlySet<string> = new Set([
+  "EQ_PASSENGER_BERTH",
+  "EQ_MISSILE",
+]);
 
 /**
  * Equipment keys a canonical snapshot never carries. Every `EQ_WEAPON_*` key
@@ -421,8 +483,8 @@ const FORBIDDEN_EQUIPMENT: ReadonlySet<string> = new Set([
  * The two equipment allow-lists a boot builds from the catalogue (D-03).
  *
  * `equipment` is the catalogue keys in `VISIBLE_EQUIPMENT_KEYS` that
- * `FORBIDDEN_EQUIPMENT` does not reject: the five F3 single-instance keys and the
- * two read-mode aliases, the only keys play can put in a profile.
+ * `FORBIDDEN_EQUIPMENT` and `RETIRED_COUNT_KEYS` do not reject: the five F3
+ * single-instance keys, the only keys play can put in a profile.
  * `damageableEquipment` is the catalogue keys in `DAMAGEABLE_EQUIPMENT_KEYS`. So
  * the roll never sees an installed key the repair door cannot repair, and a
  * forged key in either field is corrupt.
@@ -436,7 +498,10 @@ export function equipmentAllowLists(
   return {
     equipment: new Set(
       [...keys].filter(
-        (key) => visible.has(key) && !FORBIDDEN_EQUIPMENT.has(key),
+        (key) =>
+          visible.has(key) &&
+          !FORBIDDEN_EQUIPMENT.has(key) &&
+          !RETIRED_COUNT_KEYS.has(key),
       ),
     ),
     damageableEquipment: new Set(
@@ -538,16 +603,16 @@ export function parseSave(
   if (parsed["version"] !== SAVE_VERSION) {
     return { ok: false, reason: "corrupt" };
   }
-  const current = SaveV5Schema.safeParse(parsed);
+  const current = SaveV6Schema.safeParse(parsed);
   if (!current.success) return { ok: false, reason: "corrupt" };
-  const save: SaveV5 = current.data;
+  const save: SaveV6 = current.data;
 
   // The schema proves the shape; the shared semantic validator proves the
   // referents, cargo accounting and canonical equipment. It is the same stage
   // the writer runs before committing, so a snapshot cannot be written that the
   // parser would reject (T-05-19).
   try {
-    if (!validateSaveSemantics(save, allow, "read")) {
+    if (!validateSaveSemantics(save, allow)) {
       return { ok: false, reason: "corrupt" };
     }
   } catch {
@@ -568,18 +633,31 @@ export function parseSave(
 }
 
 /**
+ * The largest amount one held pod of `unit` may carry. A ton pod is exactly
+ * 1 t: Oolite's `getRandomAmountOfCommodity` returns 1 for tonnes
+ * (`Universe.m:3977-3996`) and every pod this build makes from tonnes carries
+ * 1. A kilogram or gram pod holds at most one full pod of its unit
+ * (`KILOGRAMS_PER_POD`, `GRAMS_PER_POD`, `PlayerEntity.h:1294-1297`).
+ */
+function maxPodAmountFor(unit: CommodityUnit): number {
+  if (unit === "kg") return KILOGRAMS_PER_POD;
+  if (unit === "g") return GRAMS_PER_POD;
+  return 1;
+}
+
+/**
  * The one semantic validation stage shared by the reader and the writer.
  *
- * Rejects unknown/duplicate equipment keys, the canonical-only exclusions,
- * unknown/duplicate/zero cargo keys, an over-capacity hold and — in `"write"`
- * mode — the Phase 4 equipment aliases a canonical snapshot never writes. In
- * `"read"` mode one alias is accepted only when its explicit count is zero;
- * the alias and a non-zero count together are ambiguous double-encoding.
+ * Rejects unknown/duplicate equipment keys, the canonical-only exclusions and
+ * the retired Phase 4 count keys, unknown/duplicate/zero cargo keys, a held pod
+ * that is not a valid pod of a tradeable commodity, any held pod in a docked
+ * save, and a hold whose manifest pods plus held pods exceed its capacity. The
+ * reader and the writer gate run it alike: since save v6 there is no read-only
+ * leniency.
  */
 export function validateSaveSemantics(
-  save: SaveV5,
+  save: SaveV6,
   allow: SaveAllowLists,
-  mode: "read" | "write",
 ): boolean {
   // CBT-05: every facing carries a known mount key (the schema proves it; this
   // keeps the writer gate and a hand-built value honest too).
@@ -588,20 +666,11 @@ export function validateSaveSemantics(
   }
 
   const seenEquipment = new Set<string>();
-  let hasBerthAlias = false;
-  let hasMissileAlias = false;
-
   for (const key of save.equipment) {
     if (seenEquipment.has(key) || !allow.equipment.has(key)) return false;
     seenEquipment.add(key);
-    if (FORBIDDEN_EQUIPMENT.has(key)) return false;
-    if (key === LEGACY_BERTH_ALIAS) {
-      if (mode === "write") return false;
-      hasBerthAlias = true;
-    }
-    if (key === LEGACY_MISSILE_ALIAS) {
-      if (mode === "write") return false;
-      hasMissileAlias = true;
+    if (FORBIDDEN_EQUIPMENT.has(key) || RETIRED_COUNT_KEYS.has(key)) {
+      return false;
     }
   }
 
@@ -622,13 +691,10 @@ export function validateSaveSemantics(
     return false;
   }
 
-  if (hasBerthAlias && (save.passengerBerths ?? 0) !== 0) return false;
-  if (hasMissileAlias && (save.missiles ?? 0) !== 0) return false;
-
-  // Normalise the alias into the effective count BEFORE measuring the hold, so
-  // a 20 t hold plus a lone berth alias is corrupt at the effective 15 t.
-  const effectiveBerths = (save.passengerBerths ?? 0) + (hasBerthAlias ? 1 : 0);
-  const capacityPods = capacityPodsFor(save.equipment, effectiveBerths);
+  const capacityPods = capacityPodsFor(
+    save.equipment,
+    save.passengerBerths ?? 0,
+  );
   if (capacityPods < 0) return false;
 
   const cargo = emptyCargo() as Record<string, number>;
@@ -643,8 +709,19 @@ export function validateSaveSemantics(
     cargo[entry.key] = entry.quantity;
   }
 
+  // D-02: the held pods. A docked save holds none (docking merges them into the
+  // manifest); in flight each is a valid pod of a tradeable commodity, and the
+  // pods plus the manifest's pods fit the hold.
+  if (save.mode === "docked" && save.pods.length > 0) return false;
+  for (const pod of save.pods) {
+    const unit = allow.commodities.get(pod.commodity);
+    if (unit === undefined) return false;
+    if (pod.amount < 1 || pod.amount > maxPodAmountFor(unit)) return false;
+  }
+
   const usedPods = holdPodsUsed(cargo, allow.commodities);
-  if (!Number.isSafeInteger(usedPods) || usedPods > capacityPods) return false;
+  if (!Number.isSafeInteger(usedPods)) return false;
+  if (usedPods + save.pods.length > capacityPods) return false;
 
   // D-16/Pitfall 9: exactly one seed per encoding. Both present (a hand-edited
   // save where `marketSeed` and `market.seed` disagree) or neither present is
@@ -738,7 +815,7 @@ export function isEncodedSaveValid(
   } catch {
     return false;
   }
-  const result = SaveV5Schema.safeParse(parsed);
+  const result = SaveV6Schema.safeParse(parsed);
   if (!result.success) return false;
   // The reader's referent allow-lists (see `parseSave`) apply here too, so the
   // writer can never replace a good blob with bytes the reader would classify as
@@ -746,7 +823,7 @@ export function isEncodedSaveValid(
   if (!allow.systems.has(result.data.system.id)) return false;
   if (!allow.stations.has(result.data.station.key)) return false;
   try {
-    return validateSaveSemantics(result.data, allow, "write");
+    return validateSaveSemantics(result.data, allow);
   } catch {
     return false;
   }
@@ -771,7 +848,7 @@ export function boundCorruptBackup(raw: string): string {
 }
 
 /**
- * Project trusted values into the canonical v5 blob.
+ * Project trusted values into the canonical v6 blob.
  *
  * Exactly one seed is always emitted: the market snapshot wins when present
  * (and `marketSeed` is omitted), otherwise the seed is written. A docked save
@@ -793,7 +870,7 @@ export function encodeSave(inputs: SaveInputs): string {
           })),
         };
 
-  const save: SaveV5 = {
+  const save: SaveV6 = {
     version: SAVE_VERSION,
     mode: inputs.mode,
     clockSeconds: inputs.clockSeconds,
@@ -817,6 +894,12 @@ export function encodeSave(inputs: SaveInputs): string {
       port: inputs.laserMounts.port,
       starboard: inputs.laserMounts.starboard,
     },
+    legalStatus: inputs.legalStatus,
+    kills: inputs.kills,
+    pods: inputs.pods.map((pod) => ({
+      commodity: pod.commodity,
+      amount: pod.amount,
+    })),
     ...(inputs.targetSystem === undefined
       ? {}
       : { targetSystem: inputs.targetSystem }),

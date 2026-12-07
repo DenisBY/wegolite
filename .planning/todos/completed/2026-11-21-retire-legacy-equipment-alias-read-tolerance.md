@@ -58,3 +58,12 @@ narrowing a validator is its own change (scope minimum).
 
 The commit that retires the tolerance deletes the guard and moves this todo to
 `completed/`.
+
+## Closed
+
+Closed by plan 24-01 (Phase 24, save v6): both constants, the read-mode branch of
+`validateSaveSemantics` (and its `mode` parameter), the `profileFromSave` fold and
+`effectiveCount` are gone; the two keys are dropped from the production equipment
+allow-list and refused by the validator in the reader and the writer gate alike; the
+alias cases of `tests/persistence/save.test.ts` and `tests/persistence/autosave.test.ts`
+now expect refusal or were replaced; the guard is deleted.
