@@ -28,7 +28,15 @@ import type { DebrisModelInfo } from "../../src/render/bodies/debris.js";
 import { axisAngle, mul, normalize } from "../../src/sim/math.js";
 import type { Quat } from "../../src/sim/math.js";
 import type { DebrisContact } from "../../src/sim/world/contacts.js";
+import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import { MAX_ENTITIES } from "../../src/sim/world/ids.js";
+import { createWorld } from "../../src/sim/world/world.js";
+import {
+  JETTISON,
+  jettisonOptions,
+  stepJettison,
+} from "../helpers/jettison-scenario.js";
+import { playerInFlight } from "../helpers/scoop-scenario.js";
 
 interface Synthetic {
   readonly gltf: GLTF;
@@ -365,6 +373,11 @@ function norm(q: Quat): number {
 
 const SKEW: Quat = normalize({ w: 0.7, x: 0.3, y: -0.5, z: 0.4 });
 
+/** The absolute dot product of two quaternions. */
+function quatDot(a: Quat, b: Quat): number {
+  return Math.abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
+}
+
 describe("tumbleOrientation (D-03, D16-10, OC-2)", () => {
   it("is the orientation itself at flight time 0", () => {
     expect(tumbleOrientation(SKEW, TUMBLING, 0)).toEqual(SKEW);
@@ -431,6 +444,30 @@ describe("tumbleOrientation (D-03, D16-10, OC-2)", () => {
       Math.abs(turnA.w - turnB.w) + Math.abs(turnA.z - turnB.z),
     ).toBeGreaterThan(1e-3);
     expect(tumbleOrientation(SKEW, TUMBLING, 3)).toEqual(a);
+  });
+});
+
+describe("the tumble of a jettisoned pod (D-03, ShipEntity.m:10962-10967)", () => {
+  it("should turn the pod on as the flight time runs", () => {
+    const combat = createPlayerCombatState();
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    const world = createWorld(24);
+    stepJettison(
+      { player: playerInFlight(), world, combat, options: jettisonOptions() },
+      JETTISON,
+    );
+    const pod = world.store.live[0];
+    if (pod === undefined) throw new Error("no pod was thrown out");
+    // The compiled pod's rates (`ships-debris.json`).
+    const info = { ...TUMBLING, maxFlightRoll: 0.5, maxFlightPitch: 0.5 };
+
+    const [first = 1, second = 1] = [1, 2].map((t) =>
+      quatDot(pod.orientation, tumbleOrientation(pod.orientation, info, t)),
+    );
+
+    // |q . q'| is the cosine of half the angle turned: 1 is no turn.
+    expect(first).toBeLessThan(1 - 1e-4);
+    expect(second).toBeLessThan(first);
   });
 });
 

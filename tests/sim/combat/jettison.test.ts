@@ -9,6 +9,7 @@
  * Expected points and velocities are derived by hand from the C.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
@@ -19,8 +20,15 @@ import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { clampFrameDelta } from "../../../src/sim/loop.js";
-import { dot, identity, sub, vec } from "../../../src/sim/math.js";
-import type { Vec3 } from "../../../src/sim/math.js";
+import {
+  dot,
+  identity,
+  normalize,
+  quat,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import {
   createRngState,
   forkSeed,
@@ -216,7 +224,7 @@ describe("a held jettison across frame rates", () => {
 });
 
 describe("ejectPod", () => {
-  it("should spawn and return a pod of the source's model, at the identity orientation", () => {
+  it("should spawn and return a pod of the source's model", () => {
     const world = createWorld(5);
 
     const pod = ejectPod(
@@ -233,8 +241,34 @@ describe("ejectPod", () => {
       specKey: FIXTURE_POD.key,
       radius: POD_RADIUS,
       spawnTick: 9,
-      orientation: identity(),
     });
+  });
+
+  it("should turn the pod by the fork's draws after the six of the jitter", () => {
+    // `quaternion_set_random` (ShipEntity.m:10966, OOQuaternion.m:41-48): four
+    // components of `Ranrot() % 1024 - 511.5`, normalised.
+    const [w, x, y, z] = ejectDraws(5, PLAYER_ID, 9, 10)
+      .slice(6)
+      .map((u) => Math.floor(u * 1024) - 511.5);
+    const raw = quat(w ?? 0, x ?? 0, y ?? 0, z ?? 0);
+
+    expect(orientationAt(9)).toEqual(normalize(raw));
+  });
+
+  it("should always turn the pod by a unit quaternion off the identity, the same for the same dump", () => {
+    fc.assert(
+      fc.property(fc.nat(), fc.nat(), (seed, tick) => {
+        const { w, x, y, z } = orientationAt(tick, seed);
+
+        expect(Math.hypot(w, x, y, z)).toBeCloseTo(1, 12);
+        expect(Math.hypot(x, y, z)).toBeGreaterThan(0);
+        expect(orientationAt(tick, seed)).toEqual({ w, x, y, z });
+      }),
+    );
+  });
+
+  it("should turn two dumps of one ship differently", () => {
+    expect(orientationAt(70)).not.toEqual(orientationAt(9));
   });
 
   it("should push the start out of the box grown by the pod's radius, in steps of it", () => {
@@ -414,10 +448,33 @@ function ejectOffset(source: EjectSource): Vec3 {
   return sub(pod.position, FAR);
 }
 
+/** The first `count` draws of the fork of one dump. */
+function ejectDraws(
+  worldSeed: number,
+  id: EntityId,
+  tick: number,
+  count: number,
+): number[] {
+  const stream = createRngState(mix32(forkSeed(worldSeed, id, "eject"), tick));
+  return Array.from({ length: count }, () => rngNext(stream));
+}
+
+/** The orientation of a pod the player throws out at `tick`. */
+function orientationAt(tick: number, worldSeed = 5): Quat {
+  const pod = ejectPod(
+    createWorld(worldSeed),
+    { kind: "player", flight: playerInFlight() },
+    FOOD,
+    tick,
+    SOURCE,
+  );
+  if (pod === undefined) throw new Error("the pod was refused");
+  return pod.orientation;
+}
+
 /** 100 x `(randf() - randf()) / 100` per axis, from the dump's own fork. */
 function jitterOf(worldSeed: number, id: EntityId, tick: number): Vec3 {
-  const stream = createRngState(mix32(forkSeed(worldSeed, id, "eject"), tick));
-  const u = [1, 2, 3, 4, 5, 6].map(() => rngNext(stream));
+  const u = ejectDraws(worldSeed, id, tick, 6);
   const at = (i: number): number => u[i] ?? Number.NaN;
   return vec(at(0) - at(1), at(2) - at(3), at(4) - at(5));
 }
