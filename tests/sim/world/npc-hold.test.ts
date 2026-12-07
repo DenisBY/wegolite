@@ -12,9 +12,11 @@
  * survivor `[jetsam objectAtIndex:i]`), never by calling the release.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { Commodity } from "../../../src/content/types.js";
+import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import {
   generateMarket,
   marketSeedForSystem,
@@ -30,7 +32,15 @@ import type {
 import type { Entity } from "../../../src/sim/world/entity.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { killShip } from "../../../src/sim/world/kill.js";
-import { currentHold, npcHoldCount } from "../../../src/sim/world/npc-hold.js";
+import { MAX_ENTITY_CARGO } from "../../../src/sim/world/limits.js";
+import {
+  currentHold,
+  npcHoldCommitDump,
+  npcHoldCount,
+  npcHoldFront,
+  npcHoldScoop,
+} from "../../../src/sim/world/npc-hold.js";
+import { serializeEntity } from "../../../src/sim/world/serialize.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import type { WorldView } from "../../../src/sim/world/view.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -192,7 +202,183 @@ describe("the view's cargo space", () => {
   });
 });
 
+describe("dumps and scoops change the hold", () => {
+  it("should equal a plain array after any sequence of dumps and scoops", () => {
+    const pod: fc.Arbitrary<HoldPod> = fc.record({
+      commodity: fc.constantFrom("food", "gold", "gem_stones", "slaves"),
+      amount: fc.integer({ min: 1, max: 1_000_000 }),
+    });
+    const operation = fc.oneof(
+      fc.constant({ kind: "dump" as const }),
+      fc.record({ kind: fc.constant("scoop" as const), pod }),
+    );
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 0xffffffff }),
+        fc.nat({ max: 12 }),
+        fc.array(operation, { maxLength: 40 }),
+        (seed, cargo, operations) => {
+          // Arrange
+          const world = createWorld(seed);
+          const trader = spawnTrader(world, cargo);
+          const model = [...currentHold(world, trader, CONTENT)];
+
+          for (const op of operations) {
+            // Act
+            if (op.kind === "scoop") {
+              npcHoldScoop(trader, op.pod);
+              model.unshift(op.pod);
+            } else {
+              expect(npcHoldFront(world, trader, CONTENT)).toEqual(model[0]);
+              npcHoldCommitDump(trader);
+              model.shift();
+            }
+
+            // Assert
+            expect(currentHold(world, trader, CONTENT)).toEqual(model);
+            expect(npcHoldCount(trader)).toBe(model.length);
+          }
+          expect(trader.cargo).toBe(cargo);
+        },
+      ),
+    );
+  });
+
+  it("should keep Entity.cargo at the spawn count through a scoop and dumps", () => {
+    // Arrange
+    const world = createWorld(6);
+    const trader = spawnTrader(world, 2);
+
+    // Act: the scooped pod leaves first, then a spawn pod.
+    npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+    npcHoldCommitDump(trader);
+    npcHoldCommitDump(trader);
+
+    // Assert
+    expect(trader.cargo).toBe(2);
+    expect(npcHoldCount(trader)).toBe(1);
+  });
+
+  it("should change nothing on a peek, so a refused dump leaves the ship as it was", () => {
+    // Arrange: a scooped pod in front of the spawn pods.
+    const world = createWorld(6);
+    const trader = spawnTrader(world, 4);
+    npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+    const before = serializeEntity(trader);
+
+    // Act
+    const front = npcHoldFront(world, trader, CONTENT);
+
+    // Assert
+    expect(front).toEqual({ commodity: "gold", amount: 9 });
+    expect(serializeEntity(trader)).toBe(before);
+    expect(npcHoldCount(trader)).toBe(5);
+  });
+
+  it("should tell an anonymous front pod (null) from an empty hold (undefined)", () => {
+    // Arrange
+    const world = createWorld(6);
+    const trader = spawnTrader(world, 1);
+
+    // Act / Assert
+    expect(npcHoldFront(world, trader, debrisFixture())).toBeNull();
+    npcHoldCommitDump(trader);
+    expect(npcHoldFront(world, trader, CONTENT)).toBeUndefined();
+    const empty = serializeEntity(trader);
+    npcHoldCommitDump(trader);
+    expect(serializeEntity(trader)).toBe(empty);
+  });
+
+  it("should refuse a scoop into a hold of MAX_ENTITY_CARGO pods", () => {
+    // Arrange
+    const world = createWorld(6);
+    const trader = spawnTrader(world, MAX_ENTITY_CARGO);
+
+    // Act
+    const refused = npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+    npcHoldCommitDump(trader);
+    const taken = npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+
+    // Assert
+    expect([refused, taken]).toEqual([false, true]);
+    expect(npcHoldCount(trader)).toBe(MAX_ENTITY_CARGO);
+  });
+
+  it("should show the changed hold to the AI's view", () => {
+    // Arrange: the whole spawn hold dumped, one pod scooped.
+    const world = createWorld(2);
+    const trader = spawnTrader(world, 2);
+    npcHoldCommitDump(trader);
+    npcHoldCommitDump(trader);
+    npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+
+    // Act
+    const view = viewOf(world);
+
+    // Assert
+    expect(sumsOf(view.holdComposition(trader.id))).toEqual(
+      new Map([["gold", 9]]),
+    );
+    expect(view.cargoSpace(trader.id).used).toBe(1);
+  });
+});
+
+describe("a kill after dumps and scoops releases what is left", () => {
+  it("should take exactly 2 survival draws for 5 spawned pods of which 3 were dumped", () => {
+    let movedByTheDump = 0;
+    for (let seed = 1; seed <= 24; seed += 1) {
+      // Arrange: the same death stream over 5 - 3 pods, 2 pods and 5 pods.
+      const dumped = createWorld(seed);
+      const two = createWorld(seed);
+      const five = createWorld(seed);
+      const trader = spawnTrader(dumped, 5);
+      const hold = currentHold(dumped, trader, CONTENT);
+      const survivors = survivingIndices(trader.rng.combat, 2);
+      for (let i = 0; i < 3; i += 1) npcHoldCommitDump(trader);
+
+      // Act
+      kill(dumped, trader, CONTENT);
+      kill(two, spawnTrader(two, 2), CONTENT);
+      kill(five, spawnTrader(five, 5), CONTENT);
+
+      // Assert: the pieces after the pods (their draws follow the pods') are
+      // those of a ship with 2 pods, and the pods are the two never dumped.
+      expect(piecesOf(dumped)).toEqual(piecesOf(two));
+      expect(podsOf(dumped).map(contentsOf)).toEqual(
+        survivors.map((index) => hold[index + 3]),
+      );
+      if (piecesOf(dumped).join() !== piecesOf(five).join()) {
+        movedByTheDump += 1;
+      }
+    }
+    expect(movedByTheDump).toBeGreaterThan(0);
+  });
+
+  it("should release a scooped pod when index 0 survives", () => {
+    // Arrange: one scooped pod in front of three spawn pods; only index 0 lives.
+    const world = createWorld(3);
+    const trader = spawnTrader(world, 3);
+    npcHoldScoop(trader, { commodity: "gold", amount: 9 });
+    trader.rng.combat = streamWithSurvivors(4, [0]);
+
+    // Act
+    kill(world, trader, CONTENT);
+
+    // Assert
+    expect(podsOf(world).map(contentsOf)).toEqual([
+      { commodity: "gold", amount: 9 },
+    ]);
+  });
+});
+
 // Helpers
+
+/** Every released piece, without what it carries. */
+function piecesOf(world: World): string[] {
+  return world.store.live
+    .filter((e) => !e.dead)
+    .map((e) => serializeEntity({ ...e, podCommodity: "", podAmount: 0 }));
+}
 
 function viewOf(world: World): WorldView {
   const player = initFlightState(layout);
