@@ -30,7 +30,15 @@ import type {
   InternalDamageItem,
   InternalDamagePod,
 } from "../../../src/sim/combat/internal-damage.js";
+import { applyLedger } from "../../../src/sim/combat/ledger.js";
+import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
+import { identity, vec } from "../../../src/sim/math.js";
+import { createWorld } from "../../../src/sim/world/world.js";
+import { laveFixture } from "../../helpers/lave.js";
 import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
 import { forkSeed, mix32, worldSeedFor } from "../../../src/sim/rng.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
@@ -547,5 +555,140 @@ describe("internalDamageWork", () => {
     work.items.length = 0;
     work.pods.length = 0;
     expect(JSON.stringify(input)).toBe(before);
+  });
+});
+
+/**
+ * The stored hold through the ledger (Phase 24, D-01, review round 3 R3-3):
+ * Oolite's `takeInternalDamage` removes the pod from the player's `cargo`
+ * array (`PlayerEntity.m:6105-6113`), so the ledger's roll takes its candidate
+ * pods from `combat.hold` and a destroyed pod leaves it there. The tick is
+ * chosen by what the roll destroys; the assertions are on the hold and the
+ * events.
+ */
+describe("the stored hold through the ledger (D-01)", () => {
+  const { layout } = laveFixture();
+  const POD_FOOD = { commodity: "food", amount: 1 } as const;
+  const POD_GOLD = { commodity: "gold", amount: 751 } as const;
+  const POD_FURS = { commodity: "furs", amount: 1 } as const;
+  /** No damageable item, a 20-pod hold: only the cargo branch can act. */
+  const NO_ITEMS = facts([], [], 20);
+
+  function flyingPlayer(tick: number): FlightState {
+    const state = initFlightState(layout);
+    state.mode = "inFlight";
+    state.position = vec(1e7, 0, 0);
+    state.orientation = identity();
+    state.tick = tick;
+    return state;
+  }
+
+  function hit(amount: number): HitRecord {
+    return {
+      kind: "laser",
+      target: PLAYER_ID,
+      source: 9,
+      amount,
+      sourcePosition: vec(1e7, 0, -2000),
+    };
+  }
+
+  /** One ledger call on a stored hold of food, gold and furs, shields down. */
+  function damage(
+    tick: number,
+    records: readonly HitRecord[],
+  ): { hold: readonly InternalDamagePod[]; destroyed: SimEvent[] } {
+    const combat = createPlayerCombatState();
+    combat.fwdShield = 0;
+    combat.aftShield = 0;
+    combat.hold = [POD_FOOD, POD_GOLD, POD_FURS].map((entry) => ({
+      ...entry,
+    }));
+    const events: SimEvent[] = [];
+    applyLedger(
+      createWorld(1),
+      true,
+      flyingPlayer(tick),
+      combat,
+      records,
+      events,
+      NO_ITEMS,
+    );
+    return {
+      hold: combat.hold,
+      destroyed: events.filter((event) => event.kind === "cargoDestroyed"),
+    };
+  }
+
+  function firstTick(
+    records: readonly HitRecord[],
+    accept: (destroyed: readonly SimEvent[]) => boolean,
+  ): number {
+    for (let tick = 0; tick < 20_000; tick += 1) {
+      if (accept(damage(tick, records).destroyed)) return tick;
+    }
+    throw new Error("vacuity guard: no tick found");
+  }
+
+  it("should remove the pod the die names at index 1 from combat.hold, keep the others in order and report its commodity and amount", () => {
+    // Arrange: a tick whose one 64-point hit destroys the middle pod.
+    const records = [hit(64)];
+    const tick = firstTick(
+      records,
+      (destroyed) =>
+        destroyed.length === 1 &&
+        destroyed[0]?.kind === "cargoDestroyed" &&
+        destroyed[0].commodity === "gold",
+    );
+
+    // Act
+    const result = damage(tick, records);
+
+    // Assert
+    expect(result.hold).toEqual([POD_FOOD, POD_FURS]);
+    expect(result.destroyed).toEqual([
+      { kind: "cargoDestroyed", commodity: "gold", amount: 751 },
+    ]);
+  });
+
+  it("should remove two different pods for two cargo hits in one ledger call", () => {
+    // Arrange: a tick whose two hits each destroy a pod.
+    const records = [hit(64), hit(64)];
+    const tick = firstTick(records, (destroyed) => destroyed.length === 2);
+
+    // Act
+    const result = damage(tick, records);
+
+    // Assert: one pod is left, and the two reports name the other two.
+    expect(result.hold).toHaveLength(1);
+    const reported = result.destroyed.map((event) =>
+      event.kind === "cargoDestroyed" ? event.commodity : "",
+    );
+    const left = result.hold[0]?.commodity ?? "";
+    expect([...reported, left].sort()).toEqual(["food", "furs", "gold"]);
+  });
+
+  it("should never touch the manifest's safe: an empty stored hold loses nothing", () => {
+    // A hold of 0 pods (400 kg of gold rides in the manifest's safe): no roll
+    // can destroy cargo, whatever the tick.
+    for (let tick = 0; tick < 500; tick += 1) {
+      const combat = createPlayerCombatState();
+      combat.fwdShield = 0;
+      combat.aftShield = 0;
+      const events: SimEvent[] = [];
+      applyLedger(
+        createWorld(1),
+        true,
+        flyingPlayer(tick),
+        combat,
+        [hit(64)],
+        events,
+        NO_ITEMS,
+      );
+      expect(events.some((event) => event.kind === "cargoDestroyed")).toBe(
+        false,
+      );
+      expect(combat.hold).toEqual([]);
+    }
   });
 });

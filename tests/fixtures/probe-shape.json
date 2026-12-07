@@ -170,7 +170,10 @@
       "marketSeed": "number",
       "marketSystemId": "string",
       "missiles": "number",
-      "passengerBerths": "number"
+      "passengerBerths": "number",
+      "pods": {
+        "[]": []
+      }
     },
     "flightTime": "number",
     "frames": "number",
@@ -397,7 +400,10 @@
       "marketSeed": "number",
       "marketSystemId": "string",
       "missiles": "number",
-      "passengerBerths": "number"
+      "passengerBerths": "number",
+      "pods": {
+        "[]": []
+      }
     },
     "flightTime": "number",
     "frames": "number",
@@ -624,7 +630,10 @@
       "marketSeed": "number",
       "marketSystemId": "string",
       "missiles": "number",
-      "passengerBerths": "number"
+      "passengerBerths": "number",
+      "pods": {
+        "[]": []
+      }
     },
     "flightTime": "number",
     "frames": "number",
@@ -851,7 +860,10 @@
       "marketSeed": "number",
       "marketSystemId": "string",
       "missiles": "number",
-      "passengerBerths": "number"
+      "passengerBerths": "number",
+      "pods": {
+        "[]": []
+      }
     },
     "flightTime": "number",
     "frames": "number",
@@ -1078,7 +1090,10 @@
       "marketSeed": "number",
       "marketSystemId": "string",
       "missiles": "number",
-      "passengerBerths": "number"
+      "passengerBerths": "number",
+      "pods": {
+        "[]": []
+      }
     },
     "flightTime": "number",
     "frames": "number",
@@ -1324,7 +1339,10 @@
       "marketSeed": "number",
       "marketSystemId": "string",
       "missiles": "number",
-      "passengerBerths": "number"
+      "passengerBerths": "number",
+      "pods": {
+        "[]": []
+      }
     },
     "flightTime": "number",
     "frames": "number",

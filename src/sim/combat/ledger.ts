@@ -44,7 +44,9 @@
  * (`PlayerEntity.m:5746-5752`), on the damage that got past the shield
  * (`DamageResult.applied`). One stream (`internalDamageSeed(worldSeed, tick)`)
  * and one work copy serve every player record of the call, in ledger order, so
- * a later record cannot damage what an earlier one already took. A laser hit
+ * a later record cannot damage what an earlier one already took. The work's pods
+ * are the combat state's stored hold itself (Phase 24, D-01): a destroyed pod
+ * leaves `combat.hold`, as Oolite removes it from `cargo`. A laser hit
  * that empties the bank rolls nothing (the player is dead, faithful); a scrape
  * that empties it still rolls, which is not Oolite's result for equipment
  * (`getDestroyedBy:` removes all equipment before the roll loop,
@@ -315,7 +317,15 @@ export function applyLedger(
         world !== undefined &&
         (record.kind === "scrape" || combat.energy > 0)
       ) {
-        damageWork ??= internalDamageWork(internalDamage);
+        if (damageWork === undefined) {
+          damageWork = internalDamageWork(internalDamage);
+          // D-01 (review round 3 R3-3): the candidate pods are the stored hold
+          // itself (`PlayerEntity.m:6105-6113` removes the pod from `cargo`),
+          // so a destroyed pod leaves `combat.hold` at its index, the others
+          // keep their order, and a later hit of this call sees the hold after
+          // the earlier removal. `capacityPods` stays the n_considered term.
+          damageWork.pods = combat.hold;
+        }
         damageRng ??= createRngState(
           internalDamageSeed(world.worldSeed, player.tick),
         );

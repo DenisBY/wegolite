@@ -1190,20 +1190,20 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     // (`OOJSShip.m:836-846`, `ShipEntity.m:7198-7214`).
     const world = createWorld(1);
     const pod = { commodity: "food", amount: 1 } as const;
-    const factsWith = (capacityPods: number, pods: number): NpcStepFacts =>
-      npcStepFactsFor(
+    // The held pods are the combat state's stored hold (Phase 24, D-01).
+    const factsWith = (capacityPods: number, pods: number): NpcStepFacts => {
+      const combat = createPlayerCombatState();
+      combat.hold = Array.from({ length: pods }, () => ({ ...pod }));
+      return npcStepFactsFor(
         {
           combat: {
             mounts: DEFAULT_LASER_MOUNTS,
-            internalDamage: {
-              items: [],
-              capacityPods,
-              pods: Array.from({ length: pods }, () => pod),
-            },
+            internalDamage: { items: [], capacityPods, pods: [] },
           },
         },
-        undefined,
+        combat,
       );
+    };
     const holdOf = (facts: NpcStepFacts | undefined): CargoSpaceView =>
       createWorldView(
         world,

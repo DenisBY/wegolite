@@ -1550,6 +1550,7 @@ describe("renderFrame launch view from inside the dock slot (quick 261118-l26, 2
       messages: { enqueue: none },
       syncStationNav: none,
       syncEconomyProbe: none,
+      commitProfile: () => false,
       persistSettings: none,
       ensureSelection: none,
       renderStation: none,

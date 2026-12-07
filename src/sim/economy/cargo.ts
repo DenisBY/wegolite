@@ -165,6 +165,62 @@ export function holdPods(
 }
 
 /**
+ * Oolite's launch (`loadCargoPods`, `PlayerEntity.m:410-418`, D-01): the whole
+ * hold becomes pods and the manifest keeps only the safe.
+ *
+ * `pods` is `holdPods(cargo, commodities)`, in that order (index 0 is the eject
+ * position). `manifest` is what `loadCargoPodsForType:fromManifest:`
+ * (`:299-357`) leaves behind: nothing of a good in tonnes (`:308-314`), and up
+ * to 499 kg / 499,999 g of a good in kilograms or grams (`:315-355`). A key the
+ * list does not know is loaded as tonnes, as `holdPods` does, so it leaves the
+ * manifest too. An entry `holdPods` makes no pod of (an invalid or non-positive
+ * quantity) stays in the manifest untouched, so nothing is lost:
+ * `unloadCargoPods(manifest, pods)` is `cargo` again for every hold. Pure;
+ * never mutates its inputs. Oolite also zeroes `cargo_dump_time` here
+ * (`:418`); that clock belongs to the jettison (plan 24-08).
+ */
+export function loadCargoPods(
+  cargo: Cargo,
+  commodities: readonly PodCommodity[],
+): { readonly manifest: Cargo; readonly pods: HoldPod[] } {
+  const units = new Map<string, CommodityUnit>();
+  for (const commodity of commodities) units.set(commodity.key, commodity.unit);
+  const manifest = Object.create(null) as Record<string, number>;
+  for (const [key, quantity] of Object.entries(cargo)) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      manifest[key] = quantity;
+      continue;
+    }
+    const rule = podRule(units.get(key) ?? "t");
+    if (rule === undefined) continue;
+    manifest[key] = Math.min(quantity, rule.safe);
+  }
+  return { manifest, pods: holdPods(cargo, commodities) };
+}
+
+/**
+ * Oolite's docking merge (`unloadCargoPods`, `PlayerEntity.m:263-279`, through
+ * `unloadAllCargoPodsForType:toManifest:` at `:199-221`, D-01): every pod's
+ * amount is added back to its good in the manifest. The result is a new
+ * null-prototype map: the manifest's entries in their order, then each good a
+ * pod brings that the manifest lacked, in pod order. Pure; never mutates its
+ * inputs. With no pods the result equals the manifest.
+ */
+export function unloadCargoPods(
+  manifest: Cargo,
+  pods: readonly HoldPod[],
+): Cargo {
+  const merged = Object.create(null) as Record<string, number>;
+  for (const [key, quantity] of Object.entries(manifest)) {
+    merged[key] = quantity;
+  }
+  for (const pod of pods) {
+    merged[pod.commodity] = (merged[pod.commodity] ?? 0) + pod.amount;
+  }
+  return merged;
+}
+
+/**
  * Pods used by every cargo entry **except** `exceptKey`.
  *
  * The kg/g buy limit needs the space taken by the other goods only: the pod

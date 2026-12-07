@@ -96,6 +96,10 @@ export interface InternalDamageFacts {
   readonly items: readonly InternalDamageItem[];
   /** `maxAvailableCargoSpace`: the hold capacity in pods, 20 for a new Cobra. */
   readonly capacityPods: number;
+  /**
+   * Unread since Phase 24 (D-01): the ledger takes the candidate pods from the
+   * combat state's stored hold. Removed with every builder in plan 24-04 Task 2.
+   */
   readonly pods: readonly InternalDamagePod[];
 }
 

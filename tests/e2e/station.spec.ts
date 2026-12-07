@@ -363,6 +363,7 @@ test("launch and redock reuse the persisted seed, prices and stock", async ({
     "marketSystemId",
     "missiles",
     "passengerBerths",
+    "pods",
   ]);
 
   expect(errors).toEqual([]);

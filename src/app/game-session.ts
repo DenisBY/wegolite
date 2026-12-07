@@ -483,6 +483,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       messages,
       syncStationNav,
       syncEconomyProbe: probePublisher.syncEconomyProbe,
+      commitProfile,
       persistSettings,
       ensureSelection,
       renderStation,

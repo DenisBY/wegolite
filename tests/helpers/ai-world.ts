@@ -53,6 +53,7 @@ import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
 import type { Command } from "../../src/sim/commands.js";
 import type { DockGeometry } from "../../src/sim/dock/geometry.js";
+import { loadCargoPods } from "../../src/sim/economy/cargo.js";
 import type { Cargo } from "../../src/sim/economy/cargo.js";
 import { marketSeedForSystem } from "../../src/sim/economy/market.js";
 import type { SimEvent } from "../../src/sim/events.js";
@@ -181,7 +182,9 @@ export interface AiWorldTwinOptions {
    */
   readonly systemId?: string;
   /**
-   * The player's hold (plan 23.1-17). Given, the step carries the player's
+   * The player's hold (plan 23.1-17). Given, the player has launched with it
+   * as the session launches (Phase 24, D-01): the combat state's stored hold
+   * holds its pods (`loadCargoPods`), and the step carries the player's
    * internal-damage facts as the session builds them (`internalDamageFactsFor`
    * over the committed equipment and commodities), so the AI sees the hold's
    * capacity and use (`NpcStepFacts.playerHold`). Absent, as before, the step
@@ -258,6 +261,9 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
     lifecycle.end();
   }
   const cargo = twinOptions.playerCargo;
+  if (cargo !== undefined) {
+    combat.hold = loadCargoPods(cargo, commodities()).pods;
+  }
   const options = buildStepOptions({
     fuel: profile.fuel,
     system,

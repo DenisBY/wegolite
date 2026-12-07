@@ -582,21 +582,20 @@ describe("applyLedger internal damage", () => {
     records: readonly HitRecord[],
     tick: number,
     facts: InternalDamageFacts | undefined,
-    options: { world?: World | undefined; shield?: number } = {},
+    options: {
+      world?: World | undefined;
+      shield?: number;
+      /** The stored hold (D-01); the roll's pods come from it. */
+      hold?: { commodity: string; amount: number }[];
+    } = {},
   ): SimEvent[] {
     const events: SimEvent[] = [];
     const flight = player();
     flight.tick = tick;
     const world = "world" in options ? options.world : createWorld(1);
-    applyLedger(
-      world,
-      true,
-      flight,
-      bareCombat(options.shield ?? 0),
-      records,
-      events,
-      facts,
-    );
+    const combat = bareCombat(options.shield ?? 0);
+    if (options.hold !== undefined) combat.hold = options.hold;
+    applyLedger(world, true, flight, combat, records, events, facts);
     return events;
   }
 
@@ -802,7 +801,9 @@ describe("applyLedger internal damage", () => {
     ];
     for (let tick = 0; tick < 20; tick += 1) {
       const [first, second] = oracle(tick, FACTS_WITH_PODS, [8224, 64]);
-      const events = runDamage(records, tick, FACTS_WITH_PODS);
+      // The pods ride in the stored hold (D-01, R3-3); the facts carry none.
+      const hold = FACTS_WITH_PODS.pods.map((pod) => ({ ...pod }));
+      const events = runDamage(records, tick, FACTS, { hold });
       expect(events).toEqual([
         hit(8224),
         ...(first ?? []),
@@ -811,6 +812,11 @@ describe("applyLedger internal damage", () => {
       ]);
       // The capped first record uses up the damageable things.
       expect((first ?? []).length).toBeGreaterThan(0);
+      // Every pod the roll destroyed has left the stored hold.
+      const destroyed = [...(first ?? []), ...(second ?? [])].filter(
+        (event) => event.kind === "cargoDestroyed",
+      ).length;
+      expect(hold).toHaveLength(FACTS_WITH_PODS.pods.length - destroyed);
     }
   });
 });

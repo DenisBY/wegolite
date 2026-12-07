@@ -205,6 +205,8 @@ interface ArrivalBlob {
   mode: string;
   clockSeconds: number;
   targetSystem?: string;
+  /** The held pods in hold order (save v6, D-02). */
+  pods: { commodity: string; amount: number }[];
   flight?: {
     position: [number, number, number];
     orientation: [number, number, number, number];
@@ -327,12 +329,19 @@ test("new game to launch to trade to hyperspace to dock to save and reload", asy
   await waitForCommitted(page, 3);
 
   // Read the arrival save the game wrote, and record the state it carries.
+  // In flight the probe publishes the hold as docking will merge it (D-01), so
+  // this snapshot and the docked one after the Continue compare equal.
   const arrival = await snapshot(page);
+  const inFlightPods = (await getProbe(page)).economy?.pods ?? [];
   const raw = await readRaw(page);
   expect(raw).not.toBeNull();
   const blob = JSON.parse(raw ?? "{}") as ArrivalBlob;
   expect(blob.mode).toBe("inFlight");
   expect(blob.targetSystem).toBe(DISO_ID);
+  // The tonne of Food rides in a pod in flight (D-01), and the in-flight save
+  // keeps the ordered pod list the probe shows (D-02, review round 4 R4-1).
+  expect(inFlightPods.length).toBeGreaterThan(0);
+  expect(inFlightPods).toEqual(blob.pods);
   if (blob.flight === undefined) {
     throw new Error("the arrival blob has no pose");
   }
