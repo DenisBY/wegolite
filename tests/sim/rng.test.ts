@@ -204,6 +204,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       inj: 9,
       pop: 10,
       hold: 11,
+      eject: 12,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);
@@ -222,6 +223,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       "inj",
       "pop",
       "hold",
+      "eject",
     ] as const;
     // Codes are appended, never renumbered: the five old codes keep their value.
     expect(RNG_PURPOSE_CODES.world).toBe(1);

@@ -39,6 +39,11 @@ export interface InputFrame {
    * golden keep replaying; absent means not firing.
    */
   fire?: boolean;
+  /**
+   * D-03: a jettison is requested while this is true (the held dump key).
+   * Optional like `fire`; absent means no request.
+   */
+  jettison?: boolean;
   thrust?: number;
 }
 

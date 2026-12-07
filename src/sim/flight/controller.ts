@@ -34,6 +34,12 @@ export interface ControlIntent {
    * sets it: the scripted launch controller and `ZERO_INTENT` never fire.
    */
   readonly fire?: boolean;
+  /**
+   * D-03: a jettison is requested. Optional like `fire` and set by the player
+   * controller only. Consumed by `stepPlayerJettison`
+   * (`../combat/jettison.ts`), never by `stepFlight`.
+   */
+  readonly jettison?: boolean;
 }
 
 /** The read-only slice of the state a controller may see. */
@@ -91,9 +97,10 @@ export class PlayerController implements ShipController {
       precision: frame.precision,
       // Plan 04 wires the torus edge; the frame carries axes only.
       torusToggle: false,
-      // Omit the key rather than write `fire: false`, so an intent without a
-      // held key is structurally what it was before combat existed.
+      // Omit the keys rather than write `false`, so an intent without a held
+      // key is structurally what it was before combat existed.
       ...(frame.fire === true ? { fire: true } : {}),
+      ...(frame.jettison === true ? { jettison: true } : {}),
     };
   }
 }

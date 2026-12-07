@@ -44,3 +44,11 @@ the shot timers, compare it with the last shot time as `cargo_dump_time > last_s
 `cargoDumpedSinceShot` in `stepPlayerFleeing`. Add the MAYBE and UNLIKELY to CARGO rows and the CARGO to LIKELY row
 through a real dump to `tests/sim/combat/fleeing.property.test.ts`, make FIDELITY E-329 faithful, and delete the
 tripwire and this todo. If the dump time enters the hashed combat state, print it with pristine-omit.
+
+## Resolution
+
+Closed by plan 24-08 (Phase 24, D-03, 2026-12-07). The player's jettison sets the latch
+`PlayerCombatState.cargoDumpedSinceShot`, a shot or a launch clears it, and `fleeingInputsAtStart` in `src/sim/sim.ts`
+passes it, so MAYBE and UNLIKELY reach CARGO on the tick after a dump. A latch instead of the dump tick the fix above
+proposes: both tick clocks saturate at 100 s and would lose the order. FIDELITY E-329 is faithful and
+`tests/guards/player-flee-cargo-tripwire.test.ts` is deleted.

@@ -45,6 +45,7 @@ function dirtyState(): PlayerCombatState {
     identTarget: 77,
     standing: { legalStatus: 0, kills: 0 },
     fleeing: 3,
+    cargoDumpedSinceShot: false,
     hold: [],
   };
 }
@@ -66,6 +67,7 @@ function singleFieldEdits(): readonly (readonly [
     ["standing.kills", (s) => void (s.standing.kills = 3)],
     ["fleeing", (s) => void (s.fleeing = 1)],
     ["lastShotTicks", (s) => void (s.lastShotTicks = 5)],
+    ["cargoDumpedSinceShot", (s) => void (s.cargoDumpedSinceShot = true)],
     ["hold", (s) => void s.hold.push({ commodity: "food", amount: 1 })],
   ];
   for (const facing of FACING_LIST) {
@@ -95,6 +97,7 @@ describe("createPlayerCombatState and isPristineCombat", () => {
       identTarget: 0,
       standing: { legalStatus: 0, kills: 0 },
       fleeing: 0,
+      cargoDumpedSinceShot: false,
       hold: [],
     });
   });
@@ -201,6 +204,13 @@ describe("launchReset", () => {
     expect(state.laserTemp).toEqual({ fore: 0, aft: 0, port: 0, starboard: 0 });
     expect(state.fwdShield).toBe(128);
     expect(state.aftShield).toBe(128);
+  });
+
+  it("clears the dump latch, as loading the pods does (PlayerEntity.m:418)", () => {
+    const state = createPlayerCombatState();
+    state.cargoDumpedSinceShot = true;
+    launchReset(state);
+    expect(state.cargoDumpedSinceShot).toBe(false);
   });
 
   it("does not touch energy, cabin, timers or ident", () => {
@@ -384,6 +394,27 @@ describe("sanitizeCombat on the fleeing status (plan 23.1-06, T-23.1-11)", () =>
         expect(sanitizeCombat(state)).toBe(0);
       }),
     );
+  });
+});
+
+describe("sanitizeCombat on the dump latch (T-24-30)", () => {
+  it("keeps both booleans with 0 repairs", () => {
+    for (const latch of [true, false]) {
+      const state = createPlayerCombatState();
+      state.cargoDumpedSinceShot = latch;
+      expect(sanitizeCombat(state)).toBe(0);
+      expect(state.cargoDumpedSinceShot).toBe(latch);
+    }
+  });
+
+  it("repairs a value that is not a boolean to false, one repair each", () => {
+    for (const bad of [1, "true", null, undefined]) {
+      const state = createPlayerCombatState();
+      (state as { cargoDumpedSinceShot: unknown }).cargoDumpedSinceShot = bad;
+      expect(sanitizeCombat(state), String(bad)).toBe(1);
+      expect(state.cargoDumpedSinceShot).toBe(false);
+      expect(sanitizeCombat(state)).toBe(0);
+    }
   });
 });
 
@@ -669,6 +700,18 @@ describe("sanitizeCombat on the held pods (D-02, T-24-04)", () => {
         expect(sanitizeCombat(state)).toBe(0);
       }),
     );
+  });
+});
+
+describe("serializeCombat on the dump latch (D-03)", () => {
+  it("prints it as a |dsl: part before the hold, only while it is set", () => {
+    const pristineText = serializeCombat(createPlayerCombatState());
+    expect(pristineText).not.toContain("dsl:");
+    const state = createPlayerCombatState();
+    state.cargoDumpedSinceShot = true;
+    expect(serializeCombat(state)).toBe(`${pristineText}|dsl:true`);
+    state.hold = [{ commodity: "food", amount: 1 }];
+    expect(serializeCombat(state)).toBe(`${pristineText}|dsl:true|hold:food,1`);
   });
 });
 

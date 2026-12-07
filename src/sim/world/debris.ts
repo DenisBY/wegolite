@@ -828,8 +828,11 @@ export function drawPodContents(
   }));
 }
 
-/** One pod's or plate's drawn placement (13 draws). */
-interface Scatter {
+/**
+ * One pod's or plate's placement: the 13 draws of `scatter` for a released
+ * piece, the eject point for a jettisoned pod (`./eject.ts`).
+ */
+export interface Scatter {
   readonly position: Vec3;
   readonly orientation: Quat;
   readonly velocity: Vec3;
@@ -877,19 +880,20 @@ function scatter(
  * Attempt one pod's or plate's spawn behind the cap gate (D16-05): kind
  * `cargo`, `CLASS_CARGO`, energy 1 of 1, no recharge, no AI, speed 0 (D16-15),
  * carrying `contents` when given (plan 21-14).
- * The result is never read: a refusal (the gate, a missing model or any
- * `spawnEntity` refusal such as a non-finite radius) leaves `nextId`, the live
- * array and every later draw untouched.
+ * Returns the spawned entity, or undefined on a refusal (the gate, a missing
+ * model or any `spawnEntity` refusal such as a non-finite radius), which leaves
+ * `nextId`, the live array and every later draw untouched. A release ignores
+ * the result; a jettison (`./eject.ts`) keeps the pod in the hold on a refusal.
  */
-function spawnCargoPiece(
+export function spawnCargoPiece(
   world: World,
   model: DebrisModel | undefined,
   piece: Scatter,
   tick: number,
   contents?: PodContents,
-): void {
-  if (model === undefined || !debrisAdmitted(world)) return;
-  spawnEntity(
+): Entity | undefined {
+  if (model === undefined || !debrisAdmitted(world)) return undefined;
+  const result = spawnEntity(
     world,
     {
       kind: "cargo",
@@ -909,6 +913,7 @@ function spawnCargoPiece(
     },
     tick,
   );
+  return result.ok ? result.entity : undefined;
 }
 
 /** The model of a content slot when it is an object, else undefined. */
