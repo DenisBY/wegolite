@@ -233,3 +233,8 @@ None beyond the deviations.
 ## Self-Check: PASSED
 
 The seven created files exist, the five commits are on the branch, no tracked file was deleted, and the plan's acceptance greps hold.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit c6659acb (`npm run test:acceptance`): 21/21 passed, exit 0, 88 s. The
+totals are the same as after plans 24-03 and 24-06.
