@@ -271,6 +271,20 @@ export interface EntitySnapshot {
    * negative (T-23.1-15).
    */
   odometer?: number;
+  /**
+   * The hold deltas (plan 24-06, a D-08 widen-only amendment inside version 5):
+   * the scooped pods, newest first, written only when there are any, and the
+   * dumped spawn pods, 0 to `cargo`, written only when not 0; absent reads as a
+   * hold as it spawned. At most `MAX_ENTITY_CARGO` pods are held in all.
+   */
+  holdScooped?: HoldPodSnapshot[];
+  holdDumped?: number;
+}
+
+/** One scooped pod: a commodity key and 1 to `MAX_POD_AMOUNT` units. */
+export interface HoldPodSnapshot {
+  commodity: string;
+  amount: number;
 }
 
 /** The energy of the damageable statics (`StaticHealth` in `./entity.ts`). */
@@ -505,6 +519,10 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.cargoKind, `${at}.cargoKind`);
   requireFinite(entity.podAmount, `${at}.podAmount`);
   requireFinite(entity.odometer, `${at}.odometer`);
+  requireFinite(entity.holdDumped, `${at}.holdDumped`);
+  entity.holdScooped.forEach((pod, i) => {
+    requireFinite(pod.amount, `${at}.holdScooped[${String(i)}].amount`);
+  });
   requireFinite(entity.fuel, `${at}.fuel`);
   requireFinite(entity.homeSystem, `${at}.homeSystem`);
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
@@ -668,6 +686,18 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     ...(entity.odometer === 0
       ? {}
       : { odometer: noNegativeZero(entity.odometer) }),
+    // Pristine-omit (plan 24-06): written only when the hold changed.
+    ...(entity.holdScooped.length === 0
+      ? {}
+      : {
+          holdScooped: entity.holdScooped.map(({ commodity, amount }) => ({
+            commodity,
+            amount,
+          })),
+        }),
+    ...(entity.holdDumped === 0
+      ? {}
+      : { holdDumped: noNegativeZero(entity.holdDumped) }),
   };
 }
 
@@ -1660,6 +1690,35 @@ function parseGroupId(value: unknown, path: string): EntityId {
   return n;
 }
 
+/**
+ * The scooped pods (plan 24-06): an array of at most `max` pods, each a
+ * non-empty commodity key and an integer amount of 1 to `MAX_POD_AMOUNT`.
+ */
+function parseScooped(
+  value: unknown,
+  path: string,
+  max: number,
+): HoldPodSnapshot[] {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > max) fail("range", path, `more than ${String(max)} pods`);
+  return Array.from(source, (element, i) => {
+    const at = `${path}[${String(i)}]`;
+    const o = asObject(element, at, ["commodity", "amount"]);
+    const commodity = patternString(
+      read(o, "commodity"),
+      `${at}.commodity`,
+      MAX_COMMODITY_KEY_LENGTH,
+      COMMODITY_KEY_PATTERN,
+    );
+    if (commodity.length === 0) fail("string", `${at}.commodity`, "is empty");
+    return {
+      commodity,
+      amount: integerIn(read(o, "amount"), `${at}.amount`, 1, MAX_POD_AMOUNT),
+    };
+  });
+}
+
 function parseEntity(value: unknown, path: string): EntitySnapshot {
   const o = asObject(value, path, [
     "id",
@@ -1696,6 +1755,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "weaponTypes",
     "markedForFines",
     "odometer",
+    "holdScooped",
+    "holdDumped",
   ]);
   const id = read(o, "id");
   if (
@@ -1810,6 +1871,22 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     odometerValue === undefined
       ? 0
       : parseOdometer(odometerValue, `${path}.odometer`);
+  // The hold deltas (plan 24-06, a D-08 widen-only amendment inside version
+  // 5): optional, absent meaning a hold as it spawned; `cargo` bounds both.
+  const dumpedValue = read(o, "holdDumped");
+  const holdDumped =
+    dumpedValue === undefined
+      ? 0
+      : boundedInteger(dumpedValue, `${path}.holdDumped`, cargo);
+  const scoopedValue = read(o, "holdScooped");
+  const holdScooped =
+    scoopedValue === undefined
+      ? []
+      : parseScooped(
+          scoopedValue,
+          `${path}.holdScooped`,
+          MAX_ENTITY_CARGO - (cargo - holdDumped),
+        );
   return {
     id,
     kind,
@@ -1845,6 +1922,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     weaponTypes,
     markedForFines,
     ...(odometer === 0 ? {} : { odometer }),
+    ...(holdScooped.length === 0 ? {} : { holdScooped }),
+    ...(holdDumped === 0 ? {} : { holdDumped }),
   };
 }
 
@@ -2016,6 +2095,8 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     weaponTypes: e.weaponTypes,
     markedForFines: e.markedForFines,
     odometer: e.odometer ?? 0,
+    holdScooped: e.holdScooped ?? [],
+    holdDumped: e.holdDumped ?? 0,
   }));
   return {
     worldSeed: parsed.worldSeed,

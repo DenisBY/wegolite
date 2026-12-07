@@ -9,9 +9,9 @@
  * internals: `getContainersOfGoods` (`Universe.m:3894-3940`),
  * `getRandomAmountOfCommodity` (`Universe.m:3977-3996`) and `setCargoFlag:`
  * (`ShipEntity.m:7318-7373`), with `Ranrot() % N` = `floor(u * N)`. The tests
- * prove four things: the contents come from the stateless `pod` fork, so no
- * combat-stream draw moves; the kind is resolved at release by the stated
- * rule; the commodity and amount follow Oolite's rules in distribution; and
+ * prove four things: the contents come from the victim's hold (the stateless
+ * `hold` fork, plan 24-06), so no combat-stream draw moves; the kind is resolved
+ * by the stated rule; the commodity and amount follow Oolite's rules in distribution; and
  * both new functions are total on malformed input.
  */
 
@@ -126,13 +126,19 @@ function release(
     readonly role?: string;
     readonly cargoKind?: number;
   },
-): { readonly world: World; readonly victim: Entity } {
+): {
+  readonly world: World;
+  readonly victim: Entity;
+  /** The victim's combat stream before the kill. */
+  readonly stream: number;
+} {
   const world = createWorld(seed);
   const victim = spawnVictim(world, options);
+  const stream = victim.rng.combat;
   expect(
     killShip(world, victim.id, PLAYER_ID, [], { tick: 5, content: debris }),
   ).toBe(true);
-  return { world, victim };
+  return { world, victim, stream };
 }
 
 function podsOf(world: World): Entity[] {
@@ -167,7 +173,26 @@ function oracleWeights(
   });
 }
 
-describe("the pod fork leaves every combat-stream draw unchanged (T-21-28)", () => {
+/**
+ * The indices that survive a death whose combat stream is `stream`
+ * (`ShipEntity.m:7829-7877`): the `canFragment` roll, then one roll per capsule
+ * (70, 40, then 10 percent) and 13 placement draws per survivor.
+ */
+function oracleSurvivors(stream: number, count: number): Set<number> {
+  const rng = createRngState(stream);
+  rngNext(rng);
+  const survivors = new Set<number>();
+  let chance = 70;
+  for (let i = 0; i < count && survivors.size < 15; i += 1) {
+    if (Math.floor(rngNext(rng) * 100) >= chance) continue;
+    if (chance > 10) chance -= 30;
+    survivors.add(i);
+    for (let draw = 0; draw < 13; draw += 1) rngNext(rng);
+  }
+  return survivors;
+}
+
+describe("the hold fork leaves every combat-stream draw unchanged (T-21-28)", () => {
   it("keeps 13 draws per survivor", () => {
     expect(POD_DRAWS_PER_SURVIVOR).toBe(13);
   });
@@ -196,21 +221,23 @@ describe("the pod fork leaves every combat-stream draw unchanged (T-21-28)", () 
     expect(withOthers).toBeGreaterThan(0);
   });
 
-  it("draws the contents of every survivor, in capsule order, from the pod fork", () => {
+  it("releases each survivor, in capsule order, with the contents the hold fork gave its index", () => {
     for (let seed = 1; seed <= 12; seed += 1) {
-      const { world, victim } = release(seed, content(), {
+      const { world, victim, stream } = release(seed, content(), {
         cargo: 10,
         role: "trader",
       });
       const pods = podsOf(world);
       expect(pods.length).toBeGreaterThan(0);
-      const expected = drawPodContents(
+      const held = drawPodContents(
         KIND.plentiful,
-        createRngState(forkSeed(world.worldSeed, victim.id, "pod")),
+        createRngState(forkSeed(world.worldSeed, victim.id, "hold")),
         COMMODITIES,
         LAVE_MARKET,
-        pods.length,
+        10,
       );
+      const survivors = oracleSurvivors(stream, 10);
+      const expected = held.filter((_, index) => survivors.has(index));
       expect(pods.map((p) => [p.podCommodity, p.podAmount])).toEqual(
         expected.map((c) => [c.commodity, c.amount]),
       );

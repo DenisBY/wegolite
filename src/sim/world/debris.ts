@@ -42,11 +42,12 @@
  * Draws for features not modelled are not taken (D16-24): Oolite's 50 % pod
  * role roll (`Universe.m:3863-3878`) and `randomEjectaTemperature`
  * (`ShipEntity.m:7562-7582`). Every pod is one `barrel` cargopod (D16-01,
- * OC-1). Its commodity and amount (plan 21-14, CBT-11's pod clause, staged) come
- * from the stateless `pod` fork of the victim, never from the combat stream, so
- * no draw above moves: see `drawPodContents`. They are drawn only when the
- * content carries `goods` and a `market`; without either the pod stays
- * anonymous, bit for bit as before.
+ * OC-1). Its commodity and amount (CBT-11's pod clause) are those of the pod
+ * the victim held: `killShip` passes the hold (`currentHold`, `./npc-hold.ts`,
+ * plan 24-06), drawn from a stateless fork and never from the combat stream, so
+ * no draw above moves. The survivor at capsule index `i` is the pod `hold[i]`
+ * (`[jetsam objectAtIndex:i]`, `ShipEntity.m:7841`); a `null` entry is an
+ * anonymous pod. A plate carries 1 t of Alloys (`ShipEntity.m:8105`).
  *
  * Records (D16-15): a pod or a plate is kind `cargo`, scan class `CLASS_CARGO`, max energy
  * 1, no recharge, no AI, speed 0, the pod model's radius. Its position is the
@@ -99,7 +100,7 @@ import {
   vec,
 } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { createRngState, forkSeed, rngNext } from "../rng.js";
+import { createRngState, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
 import { CARGO_KINDS } from "./entity.js";
@@ -422,14 +423,6 @@ function kick(stream: RngState): number {
 /** The zero box used for a hull with no content entry. */
 const ZERO_BOX: DebrisBox = { min: vec(0, 0, 0), max: vec(0, 0, 0) };
 
-/** The capsule count to examine: `victim.cargo` when it is in the domain, else 0. */
-function capsuleCount(victim: Entity): number {
-  const cargo = victim.cargo;
-  return Number.isSafeInteger(cargo) && cargo >= 0 && cargo <= MAX_ENTITY_CARGO
-    ? cargo
-    : 0;
-}
-
 /** A non-null object: the only shape a content record may have. */
 function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null;
@@ -584,11 +577,21 @@ function boxOf(hull: DebrisHull | undefined): DebrisBox {
   };
 }
 
-/** What a released pod carries (plan 21-14): a commodity key and a unit count. */
+/** What a pod or a plate carries (plan 21-14): a commodity key and a unit count. */
 export interface PodContents {
   readonly commodity: string;
   readonly amount: number;
 }
+
+/**
+ * What every alloy plate carries from its spawn: 1 t of Alloys
+ * (`[plate setCommodity:@"alloys" andAmount:1]`, `ShipEntity.m:8105`; the
+ * `CARGO_ALLOY` type sets the same, `ShipEntity.m:949-953`).
+ */
+const PLATE_CONTENTS: PodContents = Object.freeze({
+  commodity: "alloys",
+  amount: 1,
+});
 
 /** The `CARGO_KINDS` index of `name`, resolved once from the frozen tuple. */
 const kindIndex = (name: (typeof CARGO_KINDS)[number]): number =>
@@ -748,13 +751,14 @@ function podAmountOf(rng: RngState, unit: unknown): number {
 /**
  * The contents of `count` pods of a ship of cargo kind `kind` (plan 21-14,
  * CBT-11's pod clause): one commodity and amount per pod, drawn from `rng`, the
- * stateless `pod` fork of the victim, never from the combat stream.
+ * stateless `hold` fork of the ship (`currentHold`, `./npc-hold.ts`), never from
+ * the combat stream.
  *
  * Order: every pod's commodity first, in capsule index order
  * (`getContainersOfGoods`, `Universe.m:3894-3940`, run once by `setCargoFlag:`,
  * `ShipEntity.m:7347-7365`), then every pod's amount (`cargoPodFromTemplate`,
  * `Universe.m:3863-3873` to `3977-3996`), as the real pods are
- * made at release. Per capsule, with `total` the sum of the weights
+ * made. Per capsule, with `total` the sum of the weights
  * (`podWeightsOf`): no draw when `total` is 0, then the first good (the
  * `co_type = 0` initial, `Universe.m:3916-3926`, ported as written); otherwise
  * `qr = 1 + (r % total)` and the first good whose running weight reaches `qr`.
@@ -1250,44 +1254,15 @@ export function blastDebrisPiece(
 }
 
 /**
- * The contents of the `count` pods `victim` releases (plan 21-14): drawn from
- * the stateless `pod` fork `forkSeed(worldSeed, victim.id, "pod")`, so the
- * victim's `combat` stream, and with it every placement, survival, wreck and
- * plate draw, is the same with and without contents. None (anonymous pods) when
- * the content has no `goods` or no `market`, when no pod survived (no draw at
- * all) or when the victim's id is outside the fork's domain.
- */
-function podContentsOf(
-  world: World,
-  victim: Entity,
-  content: DebrisContent,
-  count: number,
-): readonly PodContents[] {
-  const goods: unknown = content.goods;
-  const market: unknown = content.market;
-  if (count === 0 || !Array.isArray(goods) || !Array.isArray(market)) {
-    return [];
-  }
-  const id = victim.id;
-  if (!Number.isSafeInteger(id) || id < 0 || id > MAX_UINT32) return [];
-  const rng = createRngState(forkSeed(world.worldSeed, id, "pod"));
-  return drawPodContents(
-    resolvePodCargoKind(victim),
-    rng,
-    goods as readonly Commodity[],
-    market as readonly PodMarketEntry[],
-    count,
-  );
-}
-
-/**
  * Release the debris of the ship `victim`, already marked dead by `killShip`,
- * into `world` on tick `ctx.tick`. Total; see the module doc for the rule, the
- * draw order and the cap.
+ * into `world` on tick `ctx.tick`. `hold` is what the victim held, in eject
+ * order (`currentHold`), a parameter because `./npc-hold.ts` imports this
+ * module. Total; see the module doc for the rule, the draw order and the cap.
  */
 export function releaseDebris(
   world: World,
   victim: Entity,
+  hold: readonly (PodContents | null)[],
   ctx: DebrisContext,
 ): void {
   const stream = createRngState(victim.rng.combat);
@@ -1304,27 +1279,26 @@ export function releaseDebris(
   // The pods (ShipEntity.m:7814-7879).
   // A pod model that is not an object still takes every draw and spawns nothing.
   const pod = modelOf(ctx.content.pod);
-  const capsules = capsuleCount(victim);
+  const held = Math.min(hold.length, MAX_ENTITY_CARGO);
   const origin = vecOrZero(victim.position);
   const base = debrisBaseVelocity(victim);
   let chance = POD_CARGO_CHANCE_START;
   let limit = POD_LIMIT;
-  // Every survivor's 13 draws are taken in order here; the spawns follow, so
-  // the contents (from the pod fork, below) can be drawn for all survivors at
-  // once. No draw depends on a spawn, so the order of draws is unchanged.
-  const survivors: Scatter[] = [];
-  for (let i = 0; i < capsules; i += 1) {
+  // One survival draw per held pod, whether or not its contents are known.
+  for (let i = 0; i < held; i += 1) {
     if (Math.floor(rngNext(stream) * 100) < chance) {
       if (chance > POD_CARGO_CHANCE_FLOOR) chance -= POD_CARGO_CHANCE_STEP;
       limit -= 1;
-      survivors.push(scatter(stream, box, origin, base));
+      // A refused spawn (the cap gate, a missing model) still had its draws.
+      spawnCargoPiece(
+        world,
+        pod,
+        scatter(stream, box, origin, base),
+        ctx.tick,
+        hold[i] ?? undefined,
+      );
     }
     if (limit <= 0) break;
-  }
-  const contents = podContentsOf(world, victim, ctx.content, survivors.length);
-  for (let i = 0; i < survivors.length; i += 1) {
-    // A refused spawn (the cap gate, a missing model) still had its draws.
-    spawnCargoPiece(world, pod, survivors[i] as Scatter, ctx.tick, contents[i]);
   }
 
   // The wreckage (ShipEntity.m:8042-8069, Universe.m:5497-5526).
@@ -1409,7 +1383,13 @@ export function releaseDebris(
   const plateCount = canFragment ? Math.floor(nAlloys) : 0;
   const plate = modelOf(ctx.content.plate);
   for (let i = 0; i < plateCount; i += 1) {
-    spawnCargoPiece(world, plate, scatter(stream, box, origin, base), ctx.tick);
+    spawnCargoPiece(
+      world,
+      plate,
+      scatter(stream, box, origin, base),
+      ctx.tick,
+      PLATE_CONTENTS,
+    );
   }
 
   // The blast, last, over every body now live (ShipEntity.m:8123-8126).

@@ -80,7 +80,8 @@
  * Debris (Phase 16, `./debris.ts`). When the caller passes a `DebrisContext`,
  * a ship's debris is released here, after `shipDestroyed` and the kill
  * notifications, into the same tick: `releaseDebris` draws from the victim's own
- * `combat` stream and spawns the pieces. They are spawned after `stepWorld`'s
+ * `combat` stream and spawns the pieces, the pods with the contents of the
+ * victim's current hold (`currentHold`, `./npc-hold.ts`, Phase 24 D-08). They are spawned after `stepWorld`'s
  * sanitise pass, are in the domain by construction, post no event and stay live
  * through the caller's second commit. Without a context (every Phase 15 caller)
  * nothing is released, and a non-ship victim never releases debris.
@@ -107,6 +108,7 @@ import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_UINT32 } from "./limits.js";
+import { currentHold } from "./npc-hold.js";
 import { buoyPosition } from "./statics.js";
 import type { StaticTarget } from "./statics.js";
 import { postAiEvent } from "./world.js";
@@ -210,7 +212,10 @@ export function killShip(
     velocity: shipVelocity(entity),
   });
   notifyKill(world, id, normalised);
-  if (debris !== undefined) releaseDebris(world, entity, debris);
+  if (debris !== undefined) {
+    const hold = currentHold(world, entity, debris.content);
+    releaseDebris(world, entity, hold, debris);
+  }
   return true;
 }
 

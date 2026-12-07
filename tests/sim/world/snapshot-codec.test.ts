@@ -34,6 +34,7 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
+  MAX_POD_AMOUNT,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -740,6 +741,55 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
       "non-finite",
     ],
     ["odometer as a string", set(`${E0}.odometer`, "25000"), "type"],
+    // The hold deltas (plan 24-06): the first ship spawned with 7 pods.
+    ["holdDumped -1", set(`${E0}.holdDumped`, -1), "range"],
+    ["holdDumped over the spawn count", set(`${E0}.holdDumped`, 8), "range"],
+    ["holdDumped 1.5", set(`${E0}.holdDumped`, 1.5), "range"],
+    ["holdDumped as a string", set(`${E0}.holdDumped`, "1"), "type"],
+    ["holdScooped as an object", set(`${E0}.holdScooped`, {}), "type"],
+    [
+      "holdScooped past the cargo cap",
+      set(
+        `${E0}.holdScooped`,
+        Array.from({ length: MAX_ENTITY_CARGO - 7 + 1 }, () => ({
+          commodity: "food",
+          amount: 1,
+        })),
+      ),
+      "range",
+    ],
+    [
+      "a scooped pod that is null",
+      set(`${E0}.holdScooped`, [null]),
+      "not-object",
+    ],
+    [
+      "a scooped pod with an unknown key",
+      set(`${E0}.holdScooped`, [{ commodity: "food", amount: 1, extra: 0 }]),
+      "unknown-key",
+    ],
+    [
+      "a scooped pod with an empty commodity",
+      set(`${E0}.holdScooped`, [{ commodity: "", amount: 1 }]),
+      "string",
+    ],
+    [
+      "a scooped pod with an illegal commodity",
+      set(`${E0}.holdScooped`, [{ commodity: "Food", amount: 1 }]),
+      "string",
+    ],
+    [
+      "a scooped pod with no amount",
+      set(`${E0}.holdScooped`, [{ commodity: "food", amount: 0 }]),
+      "range",
+    ],
+    [
+      "a scooped pod over MAX_POD_AMOUNT",
+      set(`${E0}.holdScooped`, [
+        { commodity: "food", amount: MAX_POD_AMOUNT + 1 },
+      ]),
+      "range",
+    ],
     [
       "weapon.temperature over MAX_WEAPON_TEMPERATURE",
       set(`${WPN}.temperature`, MAX_WEAPON_TEMPERATURE + 1),
@@ -1481,6 +1531,171 @@ describe("the odometer in the hash and the snapshot (plan 23.1-08, D-08 amendmen
 
     // Act / Assert
     expect(() => snapshotWorld(bad)).toThrow(SnapshotError);
+  });
+});
+
+describe("the hold deltas in the hash and the snapshot (plan 24-06, D-08 amendment)", () => {
+  it("should leave a hold as it spawned without a hold segment or key", () => {
+    // Arrange: the first ship holds 7 pods, none dumped or scooped.
+    const world = richWorld();
+
+    // Act
+    const lines = world.store.live.map((entity) => serializeEntity(entity));
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    expect(lines.some((line) => line.includes("hold:"))).toBe(false);
+    for (const entity of entities) {
+      expect(Object.hasOwn(entity, "holdScooped")).toBe(false);
+      expect(Object.hasOwn(entity, "holdDumped")).toBe(false);
+    }
+  });
+
+  it("should append the deltas as one segment after the odometer", () => {
+    // Arrange
+    const target = richWorld().store.live[0] as Entity;
+    target.odometer = 5;
+    const before = serializeEntity(target);
+    target.holdDumped = 3;
+
+    // Act
+    const dumped = serializeEntity(target);
+    target.holdScooped = [
+      { commodity: "gold", amount: 9 },
+      { commodity: "food", amount: 1 },
+    ];
+    const both = serializeEntity(target);
+
+    // Assert
+    expect(dumped).toBe(`${before};hold:3`);
+    expect(both).toBe(`${before};hold:3,"gold",9,"food",1`);
+  });
+
+  it("should restore the deltas through JSON, sharing no array with the source", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.holdDumped = 3;
+    target.holdScooped = [{ commodity: "gold", amount: 9 }];
+
+    // Act
+    const snapshot = snapshotWorld(world);
+    const text = JSON.stringify(snapshot);
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+    const hashes = entityHashes(world);
+    target.holdScooped.shift();
+
+    // Assert
+    const back = restored.store.live[0] as Entity;
+    expect(back.holdDumped).toBe(3);
+    expect(back.holdScooped).toEqual([{ commodity: "gold", amount: 9 }]);
+    expect(entityHashes(restored)).toEqual(hashes);
+    expect(JSON.stringify(snapshot)).toBe(text);
+  });
+
+  it("should read a snapshot without the keys, or with pristine ones, as no change", () => {
+    // Arrange: a version-5 snapshot written before the amendment has no keys.
+    const explicit = jsonOf(richWorld());
+    setAt(explicit, `${E0}.holdDumped`, 0);
+    setAt(explicit, `${E0}.holdScooped`, []);
+
+    // Act
+    const worlds = [jsonOf(richWorld()), explicit].map((json) =>
+      restoreWorld(parseWorldSnapshot(json)),
+    );
+
+    // Assert
+    for (const world of worlds) {
+      const entity = world.store.live[0] as Entity;
+      expect([entity.holdDumped, entity.holdScooped]).toEqual([0, []]);
+      expect(entityHashes(world)).toEqual(entityHashes(richWorld()));
+    }
+  });
+
+  it.each<[string, unknown, number]>([
+    ["equal to the spawn count", 7, 7],
+    ["above it", 8, 7],
+    ["negative", -1, 0],
+    ["a fraction", 1.5, 0],
+    ["NaN", Number.NaN, 0],
+    ["infinite", Number.POSITIVE_INFINITY, 0],
+    ["not a number", "3", 0],
+  ])("should hold a dumped count %s to 0..cargo", (_name, value, expected) => {
+    // Arrange
+    const entity = richWorld().store.live[0] as Entity;
+    (entity as { holdDumped: unknown }).holdDumped = value;
+
+    // Act
+    const repaired = sanitizeEntity(entity);
+
+    // Assert
+    expect(entity.holdDumped).toBe(expected);
+    expect(repaired).toBe(value !== expected);
+    expect(sanitizeEntity(entity)).toBe(false);
+  });
+
+  it("should drop a scooped pod with a bad key or amount and keep the others in order", () => {
+    // Arrange
+    const gold = { commodity: "gold", amount: 9 };
+    const food = { commodity: "food", amount: 1 };
+    const entity = richWorld().store.live[0] as Entity;
+    (entity as { holdScooped: unknown }).holdScooped = [
+      { commodity: "", amount: 1 },
+      gold,
+      { commodity: "Gold", amount: 1 },
+      { commodity: "food", amount: 0 },
+      { commodity: "food", amount: 1.5 },
+      { commodity: "food", amount: MAX_POD_AMOUNT + 1 },
+      { commodity: "food", amount: Number.NaN },
+      null,
+      food,
+    ];
+
+    // Act
+    const repaired = sanitizeEntity(entity);
+
+    // Assert
+    expect(repaired).toBe(true);
+    expect(entity.holdScooped).toEqual([gold, food]);
+    expect(sanitizeEntity(entity)).toBe(false);
+  });
+
+  it("should reset a scooped list that is no array and cut one past the cargo cap", () => {
+    // Arrange: 7 spawn pods, 2 of them dumped, leave room for 195 scooped ones.
+    const none = richWorld().store.live[0] as Entity;
+    (none as { holdScooped: unknown }).holdScooped = "gold";
+    const full = richWorld().store.live[0] as Entity;
+    full.holdDumped = 2;
+    full.holdScooped = Array.from({ length: 250 }, (_, i) => ({
+      commodity: "gold",
+      amount: i + 1,
+    }));
+
+    // Act
+    const repaired = [sanitizeEntity(none), sanitizeEntity(full)];
+
+    // Assert: the newest pods stay.
+    expect(repaired).toEqual([true, true]);
+    expect(none.holdScooped).toEqual([]);
+    expect(full.holdScooped.map((pod) => pod.amount)).toEqual(
+      Array.from({ length: MAX_ENTITY_CARGO - 5 }, (_, i) => i + 1),
+    );
+  });
+
+  it("should refuse a non-finite dumped count or amount when snapshotting a world", () => {
+    // Arrange
+    const count = richWorld();
+    (count.store.live[0] as Entity).holdDumped = Number.NaN;
+    const amount = richWorld();
+    (amount.store.live[0] as Entity).holdScooped = [
+      { commodity: "gold", amount: Number.NaN },
+    ];
+
+    // Act / Assert
+    expect(() => snapshotWorld(count)).toThrow(SnapshotError);
+    expect(() => snapshotWorld(amount)).toThrow(SnapshotError);
   });
 });
 
@@ -2711,6 +2926,23 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "grown by one metre",
       apply: (e) => {
         e.odometer = Math.fround(e.odometer + 1);
+      },
+    },
+  ],
+  // The hold deltas (plan 24-06): dumped from the 7 spawn pods, and scooped.
+  holdDumped: [
+    {
+      name: "one pod dumped",
+      apply: (e) => {
+        e.holdDumped += 1;
+      },
+    },
+  ],
+  holdScooped: [
+    {
+      name: "one pod scooped",
+      apply: (e) => {
+        e.holdScooped = [{ commodity: "gold", amount: 9 }];
       },
     },
   ],

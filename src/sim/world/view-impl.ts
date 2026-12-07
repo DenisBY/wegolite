@@ -45,7 +45,7 @@ import { SCANNER_MAX_RANGE } from "../flight/torus.js";
 import { axisAngle, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
-import { createRngState, forkSeed } from "../rng.js";
+import { createRngState } from "../rng.js";
 import { statsFor } from "../npc/stats.js";
 import { mountRange, npcWeaponType, weaponTypeOn } from "../npc/weapons.js";
 import type {
@@ -53,7 +53,6 @@ import type {
   NpcStepFacts,
   PlayerHoldFacts,
 } from "../npc/stats.js";
-import { drawPodContents, resolvePodCargoKind } from "./debris.js";
 import type { Entity } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
@@ -68,6 +67,7 @@ import {
 import type { AiEquipmentKey, EntityId, SharedParamKey } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { routeFromSystem } from "./neighbourhood.js";
+import { currentHold, npcHoldCount } from "./npc-hold.js";
 import { locationByCode } from "./placement.js";
 import type { LocationCode } from "./placement.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
@@ -501,7 +501,7 @@ export function createWorldView(
       groupId: entity.groupId,
       energy: entity.energy,
       maxEnergy: entity.maxEnergy,
-      cargo: entity.cargo,
+      cargo: npcHoldCount(entity),
       accuracy: entity.steer.accuracy,
       escortSlot: entity.steer.escortSlot,
       ownerId: entity.ownerId,
@@ -998,35 +998,31 @@ export function createWorldView(
       const entity = world.store.get(id);
       if (entity === undefined) return { capacity: 0, used: 0, available: 0 };
       const capacity = shipKindOf(entity)?.maxCargo ?? 0;
-      return {
-        capacity,
-        used: entity.cargo,
-        available: Math.max(0, capacity - entity.cargo),
-      };
+      const used = npcHoldCount(entity);
+      return { capacity, used, available: Math.max(0, capacity - used) };
     },
     holdComposition(id: EntityId): readonly HoldCommodityView[] {
       const entity = world.store.get(id);
       const system = facts?.system;
-      if (entity === undefined || entity.cargo <= 0 || system === undefined) {
+      if (
+        entity === undefined ||
+        npcHoldCount(entity) <= 0 ||
+        system === undefined
+      ) {
         return [];
       }
-      // D-15: one draw of the whole hold through the goods sampler the pod
-      // release uses, from the stateless "hold" fork (never the "ai" or
-      // "combat" stream, never stored).
-      const pods = drawPodContents(
-        resolvePodCargoKind(entity),
-        createRngState(forkSeed(world.worldSeed, entity.id, "hold")),
-        system.goods,
-        system.market,
-        entity.cargo,
-      );
+      // The one hold list a kill releases too (D-08, plan 24-06), never a draw
+      // from the "ai" or "combat" stream.
+      // A spawn pod counts 1 whatever its unit, as Oolite's template pods do
+      // (`Universe.m:9334-9346`); a scooped pod, in front of them, is a real
+      // container and counts its amount (`ShipEntity.m:11343`).
+      const scooped = entity.holdScooped.length;
       const amounts = new Map<string, number>();
-      for (const pod of pods) {
-        amounts.set(
-          pod.commodity,
-          (amounts.get(pod.commodity) ?? 0) + pod.amount,
-        );
-      }
+      currentHold(world, entity, system).forEach((pod, i) => {
+        if (pod === null) return;
+        const amount = i < scooped ? pod.amount : 1;
+        amounts.set(pod.commodity, (amounts.get(pod.commodity) ?? 0) + amount);
+      });
       // `cargoListForScripting` (`ShipEntity.m:7235-7267`) lists the market's
       // goods in order, each with a non-zero quantity in the hold; the first
       // goods entry of a key takes its sum.

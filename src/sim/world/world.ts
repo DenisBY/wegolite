@@ -1022,6 +1022,9 @@ export function spawnEntity(
       markedForFines: init.markedForFines ?? false,
       // Oolite's `distanceTravelled` starts at zero (`Entity.h:128`).
       odometer: 0,
+      // The hold as it spawned: nothing scooped, nothing dumped.
+      holdScooped: [],
+      holdDumped: 0,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

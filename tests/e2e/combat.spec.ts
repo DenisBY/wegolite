@@ -119,7 +119,11 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // the aft bit (setWeaponMount:toWeapon:), so the 14 such populated ships carry
 // `z` instead of an explicit "EQ_WEAPON_NONE" in `wty:`, the only field that
 // differs; the browser equals Node.
-const TWIN_HASH_60_AFTER_KILL = "9f2d8666";
+// Follows the Node twin's re-pin in plan 24-06 (D-08), from "9f2d8666": a
+// released pod carries the pod the hold held at its index (two pods change
+// their good) and the plate carries `pod:"alloys",1`, the only segments that
+// differ; the browser equals Node.
+const TWIN_HASH_60_AFTER_KILL = "f91d0c80";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**

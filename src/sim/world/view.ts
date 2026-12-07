@@ -70,7 +70,7 @@ export interface ShipView extends BodyView {
   readonly energy: number;
   /** `Entity.maxEnergy`: the ship's energy ceiling; the AI's flee thresholds read it (Phase 23). */
   readonly maxEnergy: number;
-  /** `Entity.cargo`: the cargo capsule count; the pirate's pick of prey reads it (Phase 23). */
+  /** The pods the ship holds now (`npcHoldCount`, `./npc-hold.ts`). */
   readonly cargo: number;
   /** `Entity.steer.accuracy`: the resolved laser accuracy (-5 to 5), or the unresolved sentinel. */
   readonly accuracy: number;
@@ -282,7 +282,7 @@ export interface WorldView {
   /**
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system
-   * facts (0 without them), the use its `Entity.cargo`, the space available
+   * facts (0 without them), the use its held pods (`npcHoldCount`), the space available
    * the capacity less the use, never below 0. The player's hold comes from
    * the step fact `NpcStepFacts.playerHold` (plan 23.1-07), as Oolite reads it
    * (`OOJSShip.m:836-846`): the capacity is `maxAvailableCargoSpace`, the
@@ -294,19 +294,16 @@ export interface WorldView {
   cargoSpace(id: EntityId): CargoSpaceView;
   /**
    * `ship.cargoList` as `conditionCargoIsProfitableHere` reads it
-   * (`oolite-priorityai.js:2537`, `ShipEntity.m:7235-7267`), drawn without
-   * stored state (Phase 23 D-15, plan 23-14): Wegolite keeps only a capsule
-   * count (`Entity.cargo`), so a live dynamic entity with `cargo > 0` has its
-   * hold drawn by one `drawPodContents` call over the system facts' goods and
-   * first-generation market, from the stateless "hold" fork of the world seed
-   * and its id, with the kind the pod release resolves. The pods are summed per
-   * commodity and listed in the goods' order, as `cargoListForScripting`
-   * lists the market's goods; a commodity with no pod is not listed. The same
-   * world and id give the same list on every call; the draw takes nothing from
-   * the "ai" or "combat" streams, and the pods a kill releases are drawn
-   * independently (FIDELITY "Trader hold for the AI's profit test", until
-   * Phase 24). Empty, without forking, for `cargo == 0`, any other id, or
-   * without the facts. A fresh array.
+   * (`oolite-priorityai.js:2537`, `ShipEntity.m:7235-7267`): the pods of a live
+   * dynamic entity's hold (`currentHold`, `./npc-hold.ts`, Phase 24 D-08), the
+   * list a kill releases from, read with the system facts' goods and
+   * first-generation market. The pods are summed per commodity, a pod the ship
+   * spawned with as 1 and a scooped pod as its amount, and listed in the goods'
+   * order, as `cargoListForScripting` lists the market's goods; a
+   * commodity with no pod is not listed. The same world and entity give the
+   * same list on every call, and the read takes nothing from the "ai" or
+   * "combat" streams. Empty for an empty hold, any other id, or without the
+   * facts. A fresh array.
    */
   holdComposition(id: EntityId): readonly HoldCommodityView[];
   /**
@@ -606,7 +603,7 @@ export interface CargoSpaceView {
 /** One commodity of a hold as `holdComposition` reports it (`ship.cargoList`). */
 export interface HoldCommodityView {
   readonly commodity: string;
-  /** The summed amount of the commodity's pods, in its unit. */
+  /** The sum over the commodity's pods: 1 per spawn pod, the amount per scooped pod. */
   readonly quantity: number;
 }
 

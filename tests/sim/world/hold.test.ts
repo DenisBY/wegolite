@@ -3,14 +3,15 @@
 
 /**
  * The trader's hold as the priority AI reads it (Phase 23 D-15, plan 23-14):
- * `WorldView.holdComposition` draws the hold without stored state, through one
+ * `WorldView.holdComposition` reads the one hold list (`currentHold`, Phase 24
+ * D-08), which for a hold as it spawned is one
  * `drawPodContents` call with count = `cargo` on the first-generation market,
  * from the stateless "hold" fork. The tests pin the decision's promises: the
  * draw takes nothing from the "ai" or "combat" streams (T-23-28), the same
  * world gives the same hold on every read, the pods a kill releases are the
  * same whether or not the hold was read, and the hold is aggregated per
- * commodity in the goods' order (`cargoListForScripting`,
- * `ShipEntity.m:7235-7267`).
+ * commodity in the goods' order, 1 for each spawn pod (`cargoListForScripting`,
+ * `ShipEntity.m:7235-7267`, over template pods of amount 1).
  */
 
 import fc from "fast-check";
@@ -182,7 +183,7 @@ describe("holdComposition takes nothing from the stored streams (D-15, T-23-28)"
 });
 
 describe("holdComposition draws the hold by D-15's rule", () => {
-  it("should be one drawPodContents call of count cargo from the hold fork, summed per commodity in the goods' order", () => {
+  it("should be one drawPodContents call of count cargo from the hold fork, counted per commodity in the goods' order", () => {
     for (let seed = 1; seed <= 16; seed += 1) {
       // Arrange
       const world = createWorld(seed);
@@ -199,12 +200,11 @@ describe("holdComposition draws the hold by D-15's rule", () => {
       // Act
       const hold = viewOf(world).holdComposition(trader.id);
 
-      // Assert: the pods' sums per commodity, listed once each in goods order.
+      // Assert: the pods per commodity, listed once each in goods order.
       for (const { commodity, quantity } of hold) {
-        const sum = pods
-          .filter((pod) => pod.commodity === commodity)
-          .reduce((total, pod) => total + pod.amount, 0);
-        expect(quantity).toBe(sum);
+        expect(quantity).toBe(
+          pods.filter((pod) => pod.commodity === commodity).length,
+        );
       }
       expect(hold.map((c) => c.commodity).sort()).toEqual(
         [...new Set(pods.map((pod) => pod.commodity))].sort(),
@@ -229,10 +229,7 @@ describe("holdComposition draws the hold by D-15's rule", () => {
       );
       const podSums = new Map<string, number>();
       for (const pod of fromPodFork) {
-        podSums.set(
-          pod.commodity,
-          (podSums.get(pod.commodity) ?? 0) + pod.amount,
-        );
+        podSums.set(pod.commodity, (podSums.get(pod.commodity) ?? 0) + 1);
       }
 
       // Act

@@ -201,8 +201,8 @@ export function serializeEntity(entity: Entity): string {
   }
   if (entity.cargo !== 0) segments.push(`cargo:${int(entity.cargo)}`);
   // The optional v5 segments (FOUND-20, pitfall C2): the fixed order bty, role,
-  // grp, ck, pod, fuel, inj, sys, wpf, wty, fine, odo, after `cargo:`, each present
-  // only when its field is not pristine, so a v5 entity that sets none of the
+  // grp, ck, pod, fuel, inj, sys, wpf, wty, fine, odo, hold, after `cargo:`, each
+  // present only when its field is not pristine, so a v5 entity that sets none of the
   // fields hashes byte-identically to its v4 text.
   if (entity.bounty !== 0) segments.push(`bty:${int(entity.bounty)}`);
   if (entity.role !== "") {
@@ -249,10 +249,19 @@ export function serializeEntity(entity: Entity): string {
     );
   }
   if (entity.markedForFines) segments.push("fine:1");
-  // The odometer (plan 23.1-08, a D-08 amendment inside version 5): the last
-  // segment, only when not 0. Only a ship whose tree reads it ever counts a
+  // The odometer (plan 23.1-08, a D-08 amendment inside version 5): only when
+  // not 0. Only a ship whose tree reads it ever counts a
   // metre (OQ6), so every hash pinned before the field existed holds.
   if (entity.odometer !== 0) segments.push(`odo:${canon(entity.odometer)}`);
+  // The hold deltas (plan 24-06, a D-08 amendment inside version 5): the last
+  // segment, the dumped count and then every scooped pod, only when the hold is
+  // not as it spawned.
+  if (entity.holdDumped !== 0 || entity.holdScooped.length > 0) {
+    const scooped = entity.holdScooped.map(
+      (pod) => `,${encodeHashString(pod.commodity)},${int(pod.amount)}`,
+    );
+    segments.push(`hold:${int(entity.holdDumped)}${scooped.join("")}`);
+  }
   return segments.join(";");
 }
 

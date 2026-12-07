@@ -12,6 +12,7 @@
 
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
+import type { HoldPod } from "../economy/cargo.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
@@ -179,7 +180,8 @@ export interface Entity {
   weapon: WeaponComponent;
   /**
    * The cargo capsule count (D-06): an integer 0 to `MAX_ENTITY_CARGO`, chosen
-   * at spawn. Hashed as the optional `;cargo:` segment (zero omitted).
+   * at spawn and never changed after it: what the ship holds now is read from
+   * `./npc-hold.ts`. Hashed as the optional `;cargo:` segment (zero omitted).
    */
   cargo: number;
   /**
@@ -205,15 +207,16 @@ export interface Entity {
   groupId: EntityId;
   /**
    * Oolite's `cargo_flag` for a merchantman (FOUND-20): an index into
-   * `CARGO_KINDS`, 0 = unset. Phase 22 sets it, plan 21-14's release reads it.
+   * `CARGO_KINDS`, 0 = unset. Phase 22 sets it, `currentHold` reads it.
    * Hashed as the optional `;ck:` segment (0 omitted).
    */
   cargoKind: number;
   /**
    * A pod's contents (FOUND-20): a commodity key (0 to
    * `MAX_COMMODITY_KEY_LENGTH` characters of `[a-z0-9_]`, "" none) and an
-   * integer amount 0 to `MAX_POD_AMOUNT`. Set only on cargo entities, by plan
-   * 21-14's release. Hashed as one optional `;pod:` segment, printed whenever
+   * integer amount 0 to `MAX_POD_AMOUNT`. Set only on cargo entities, at the
+   * release: a pod carries the pod its hull held, a plate 1 t of Alloys
+   * (`./debris.ts`). Hashed as one optional `;pod:` segment, printed whenever
    * either part is not pristine, so pristine-omit never hides a difference.
    */
   podCommodity: string;
@@ -272,6 +275,20 @@ export interface Entity {
    * snapshotted only when not 0 (pristine-omit, D-08).
    */
   odometer: number;
+  /**
+   * The pods the ship scooped and still holds, newest first (Phase 24 D-08,
+   * plan 24-06): Oolite inserts a scooped pod at index 0 (`ShipEntity.m:11343`).
+   * They lie in front of the spawn pods that are left; read and written only
+   * through `./npc-hold.ts`. At most `MAX_ENTITY_CARGO` pods are held in all;
+   * the hull's own capacity is the scoop's question. Hashed with `holdDumped` as
+   * the optional `;hold:` segment and snapshotted only when not empty.
+   */
+  holdScooped: HoldPod[];
+  /**
+   * How many of the `cargo` spawn pods left through the front of the hold
+   * (plan 24-06): an integer 0 to `cargo`. Snapshotted only when not 0.
+   */
+  holdDumped: number;
 }
 
 /** What a caller supplies to spawn an entity. */
