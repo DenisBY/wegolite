@@ -326,3 +326,68 @@ deepseek (BLOCKING, 2 HIGH), nemotron (BLOCKING; its two HIGHs rejected below). 
 - nemotron "applyLedger crashes when combat is undefined": the internal-damage branch already reads `combat.energy`
   (ledger.ts:316), so `combat` is narrowed there.
 - nemotron "24-18 verify stops on the first failure": the gates run with `;` and the statuses are checked at the end.
+
+---
+
+# Round 5 — the round-4 replan (plans at ad9dae29)
+
+Reviewers: fable (BLOCKING, 1 HIGH, 4 MEDIUM, 4 LOW), opus (BLOCKING, 1 HIGH, 2 MEDIUM, 4 LOW), step-5 (BLOCKING,
+2 HIGH), deepseek (NON-BLOCKING, 6 MEDIUM, 2 LOW), nemotron (BLOCKING; its HIGHs reduced or rejected below). Raw
+reports and the opencode triage: `.review-diagnostics/20261207-round5/`.
+
+## Actionable findings
+
+### HIGH
+- **R5-1 `rotateCargo` KeyR clashes with `ident` KeyR** — step (verified: actions.ts:226 `ident: ["KeyR"]`, flight;
+  `createBindingMap` drops the later action, bindings.ts:65-87, `isExemptPair` is Escape-only, 102-110;
+  `tests/input/bindings.test.ts:208-224` fails). Oolite: R idents, Shift+R rotates. Fix 24-11 Task 1: a Shift-required
+  action may share its code with a non-Shift action in an overlapping context (exemption in `isExemptPair` /
+  `createBindingMap` and the clash test, resolved by the chord in `keyboard.ts`); list `tests/input/bindings.test.ts`
+  and `src/input/bindings.ts`; cases: R alone idents, Shift+R rotates, both bindings survive `createBindingMap`. Check
+  that KeyD has no other flight owner.
+- **R5-2 The dump latch never clears on a shot** — step (verified: the only `lastShotTicks = 0` is `applyShot`,
+  `src/sim/combat/weapons.ts:79`, not in 24-08's files). Fix 24-08 Task 1: clear `cargoDumpedSinceShot` in `applyShot`,
+  add `weapons.ts`, and a case that a shot after a dump drops the latch.
+- **R5-3 `suppressTargetLost` is not Oolite's behaviour** — fable (verified: `-[ShipEntity primaryTarget]`,
+  ShipEntity.m:8718-8733, already returns nil for an invalid target, so the block at PlayerEntity.m:3704-3716 that
+  reads the flag cannot run; a vanished target is silent; the flag would swallow the next out-of-range "Target lost.").
+  Fix 24-07 Task 3: drop the field (and its sanitize/hash/pristine work); on a player capture, clear `combat.identTarget`
+  silently when it is the scooped pod, right after `stepWorld` returns and before `resolveShots` (the hold insertion
+  point; opus R5-7), with a `stepSim`-level case "scoop the locked pod: no `identLost`" and a case "a target leaving
+  scanner range after a scoop still prints". Update 24-15 Task 3's wording that relied on the flag.
+- **R5-4 The flight mount duplicates every F5 node in the DOM** — opus (Playwright strict mode in `station.spec.ts`
+  291-745 and `station-tabs.spec.ts:584`; no 24-09 verify runs them). Fix 24-09: build the flight panel on open and
+  remove it on close (only one F5 instance while docked), or scope those selectors to `#docked` in Task 1; either way
+  add both specs to Task 1 and Task 3 browser verify, and reach the flight mount through `#flight-status`.
+
+### MEDIUM
+- **R5-5 `playerDibs` and `restoreWorld`** — deepseek, opus, fable, nemotron. Add `src/sim/world/snapshot.ts`
+  (`restoreWorld` literal, 1973-2031) to 24-15 Task 3 and the frontmatter; gates `playerDibs: []` in snapshot.ts == 1 and
+  `playerDibs` in `serialize.ts` == 0; a "not in snapshot or hash" case.
+- **R5-6 `aftEjectPosition?` under `exactOptionalPropertyTypes`** — opus (zod 4 `.optional()` infers `| undefined`;
+  `traffic.ts:377` passes the inferred rows). Type the field `?: readonly [number, number, number] | undefined` (and
+  `scoopPosition` in 24-14), or name the schema form; state whether `traffic.ts` changes.
+- **R5-7 Same-tick order of the capture and the ident update** — opus, deepseek (covered by R5-3's fix).
+- **R5-8 `#flight-status` needs `#station-screen`'s padding and `overflow-y: auto` (`index.html:245-251`)** — fable,
+  opus; assert the padding or the first row's left offset in the spec.
+- **R5-9 The 32-pod scan case can pass with the wrong call** — fable (`scanner` walks z-sorted, view-impl.ts:856-890).
+  Place the pods so `scanner(id, false)` lacks the pirate and `scanner(id, true)` holds it, and assert both (24-10).
+- **R5-10 24-09 size** — fable, deepseek, step, nemotron. Split Task 1 at its seam: (a) the input route (keyboard queue,
+  frame drain, flush, fakes and pins; no UI), (b) the mount, controller, CSS, `advanceTicks` and guard pin; make the
+  hand-back after Task 1 unconditional. Name where the flight mount is created and its `dispose` (fable LOW).
+- **R5-11 Import-cycle guard drops type-only imports** — step (50 type cycles today, 0 runtime). State it (24-12).
+- **R5-12 Probe refresh** — deepseek, opus, fable, nemotron: the in-flight test is written positively (`probe-publisher.ts`
+  stays pinned at 4; 24-17 re-pins to 5), and an unpublished economy (`probe-publisher.ts:133-135`) counts as no
+  difference (24-04).
+
+### LOW
+- R5-13 24-02: the `.status-panel` gate uses `[[:space:]]` (mawk has no `\s`) and also checks `color: #33ff66`.
+- R5-14 24-09: the F5-then-F6 bullet states two outcomes; `frame-loop.ts` (pinned 0) in `read_first`.
+- R5-15 24-12: `MAX_NPC_DUMP_CALLS` 64 is Oolite's per-call bound; say what bounds the queue.
+- R5-16 Stale names: `createPlayerCombatState` (24-07), "NpcStats" (24-14:124, 24-16:115 → `AiShipKind.hasScoop`).
+- R5-17 24-11: the `podEjected` fixture literal in `tests/sim/world/step.test.ts:1066`.
+- R5-18 24-15 Task 2: list the `scoopIn` test callers (scoop, tractor, npc-scoop tests).
+
+## Rejected
+- nemotron "24-09 dispose/restore resets missing": the plan adds them in Task 2 with their gates.
+- nemotron "`EjectDumper` needs an id on the player variant": the player id is `PLAYER_ID`, a constant.
