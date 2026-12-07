@@ -17,7 +17,9 @@ import {
 } from "../../../src/sim/combat/scoop.js";
 import type { ScoopFitting } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
+import type { SimEvent } from "../../../src/sim/events.js";
 import { add, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
@@ -264,7 +266,61 @@ describe("a pod in tow", () => {
   });
 });
 
+describe("the ident lock when a pod is scooped", () => {
+  it("should drop the lock on the scooped pod without reporting the target lost", () => {
+    const { world, combat, step } = scene();
+    lock(combat, inTow(world, below(5)));
+
+    const events = step();
+
+    expect(scooped(events)).toHaveLength(1);
+    expect(identKinds(events)).toEqual([]);
+    expect(combat.identTarget).toBe(NO_ENTITY);
+    expect(combat.identEngaged).toBe(true);
+  });
+
+  it("should lock the next target in the sights on the same tick", () => {
+    const { world, combat, step } = scene();
+    lock(combat, inTow(world, below(5)));
+    const next = spawnPiece(world, vec(0, 6, -1000));
+
+    const events = step();
+
+    expect(identKinds(events)).toEqual(["identLocked"]);
+    expect(combat.identTarget).toBe(next.id);
+  });
+
+  it("should keep a lock on another target and still report it lost when it leaves the scanner's range", () => {
+    const { world, combat, step } = scene();
+    inTow(world, below(5));
+    const other = spawnPiece(world, vec(0, 3000, 0));
+    lock(combat, other);
+
+    const scoopTick = step();
+    const lockAfterScoop = combat.identTarget;
+    other.position = add(FAR, vec(0, 30_000, 0));
+    const lossTick = step();
+
+    expect(scooped(scoopTick)).toHaveLength(1);
+    expect(identKinds(scoopTick)).toEqual([]);
+    expect(lockAfterScoop).toBe(other.id);
+    expect(identKinds(lossTick)).toEqual(["identLost"]);
+  });
+});
+
 // Helpers
+
+/** The player's ident is on and holds `target`. */
+function lock(combat: PlayerCombatState, target: Entity): void {
+  combat.identEngaged = true;
+  combat.identTarget = target.id;
+}
+
+function identKinds(events: readonly SimEvent[]): string[] {
+  return events
+    .map(({ kind }) => kind)
+    .filter((kind) => kind.startsWith("ident"));
+}
 
 interface SceneInit {
   readonly scoop?: ScoopFitting;

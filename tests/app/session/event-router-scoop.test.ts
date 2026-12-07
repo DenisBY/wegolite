@@ -39,6 +39,15 @@ describe("the HUD lines of a scoop", () => {
       `${line} for 4.5 s`,
     ]);
   });
+
+  it("should add that the hold is full after the pod that fills it", () => {
+    // descriptions.plist:547, PlayerEntity.m:5152-5157.
+    expect(shownFor({ commodity: "food", amount: 1, holdFull: true })).toEqual([
+      "cleared",
+      "1 ton Food for 4.5 s",
+      "Cargo hold full. for 4.5 s",
+    ]);
+  });
 });
 
 // Helpers
