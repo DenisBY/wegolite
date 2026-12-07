@@ -7,6 +7,10 @@
  * of the pod) and when another ship has scooped it up (`scoopUp:`,
  * `11360-11375`, the scan of the scooper).
  *
+ * The player is a rival too: its ident lock on the pod is Oolite's primary
+ * target, and it goes without a "Target lost." (`PlayerEntity.m:3614`,
+ * `ShipEntity.m:8718-8733, 8774-8797`).
+ *
  * The hauler faces -Z. A rival does not move, so the distances are the ones the
  * cases set. R is the scanner range of 25,600 m.
  */
@@ -17,6 +21,8 @@ import type { AiEvent } from "../../../src/sim/ai/types.js";
 import { resolveCollisions } from "../../../src/sim/combat/collide.js";
 import type { PlayerCapture } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { SimEvent } from "../../../src/sim/events.js";
+import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { add, identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { npcStepFactsFor } from "../../../src/sim/sim.js";
@@ -28,12 +34,15 @@ import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
+import { FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import {
   FAR,
   npcScoopOptions,
   playerInFlight,
   spawnPiece,
+  stepScene,
   workingScoop,
 } from "../../helpers/scoop-scenario.js";
 
@@ -157,9 +166,183 @@ describe.each(HAULERS)("a pod that %s has scooped up", (kind) => {
   });
 });
 
+describe("the player's lock on a pod", () => {
+  it("should go without a report when a ship takes the pod in tow", () => {
+    const scene = playerLockScene({ haulerAt: vec(5_000, 0, 0) });
+    const pod = scene.pod(vec(3, -12, -90), vec(0, 0, 10));
+    scene.lock(pod);
+
+    const events = scene.stepUntil(() => pod.nav.behaviour === "TRACTORED");
+
+    expect(pod.nav.targetId).toBe(scene.hauler);
+    expect(scene.combat.identTarget).toBe(NO_ENTITY);
+    expect(scene.combat.identEngaged).toBe(true);
+    expect(identKinds(events)).toEqual([]);
+  });
+
+  it("should go without a report when a ship has scooped the pod up", () => {
+    const scene = playerLockScene({ haulerAt: vec(5_000, 0, 0) });
+    const pod = scene.podInTow(vec(0, -5.5, -25));
+    scene.lock(pod);
+
+    const events = scene.stepUntil(() => pod.dead);
+
+    expect(scene.combat.identTarget).toBe(NO_ENTITY);
+    expect(scene.combat.identEngaged).toBe(true);
+    expect(identKinds(events)).toEqual([]);
+  });
+
+  it("should go without a report though the player is out of the scooper's scan", () => {
+    // The scoop point is 30 m ahead of the scooper, which faces the player from
+    // a distance d with R < d < R + 30 - 2r: the middle of that window. The lock
+    // is set after the tow began, beyond the range at which the ident acquires.
+    const distance = SCANNER_RANGE + (SCOOP_AHEAD - 2 * FIXTURE_POD.radius) / 2;
+    const scene = playerLockScene({
+      haulerAt: vec(0, 0, distance),
+      scoopPosition: vec(0, 0, -SCOOP_AHEAD),
+    });
+    const pod = scene.podInTow(
+      vec(0, 0, -(SCOOP_AHEAD + 2 * FIXTURE_POD.radius + 3)),
+    );
+    scene.lock(pod);
+    let scanBefore: readonly EntityId[] = [];
+    let lockBefore: EntityId = NO_ENTITY;
+
+    const events = scene.stepUntil(
+      () => pod.dead,
+      () => {
+        scanBefore = scene.scan(scene.hauler);
+        lockBefore = scene.combat.identTarget;
+      },
+    );
+
+    expect(scanBefore).not.toContain(PLAYER_ID);
+    expect(lockBefore).toBe(pod.id);
+    expect(scene.combat.identTarget).toBe(NO_ENTITY);
+    expect(identKinds(events)).toEqual([]);
+  });
+
+  it("should stay when a ship tows and scoops up another pod", () => {
+    const scene = playerLockScene({ haulerAt: vec(5_000, 0, 0) });
+    const pod = scene.pod(vec(3, -12, -90), vec(0, 0, 10));
+    const other = scene.pod(vec(0, 3_000, 0));
+    scene.lock(other);
+
+    const events = scene.stepUntil(() => pod.dead);
+
+    expect(scene.combat.identTarget).toBe(other.id);
+    expect(identKinds(events)).toEqual([]);
+  });
+
+  it("should stay when the player itself takes the pod in tow", () => {
+    const scene = playerLockScene({ haulerAt: vec(5_000, 0, 0) });
+    const pod = scene.pod(vec(-5_000 + 3, -12, -90), vec(0, 0, 10));
+    scene.lock(pod);
+
+    const events = scene.stepUntil(() => pod.nav.behaviour === "TRACTORED");
+
+    expect(pod.nav.targetId).toBe(PLAYER_ID);
+    expect(scene.combat.identTarget).toBe(pod.id);
+    expect(identKinds(events)).toEqual([]);
+  });
+
+  it("should still be reported lost when the pod leaves the scanner's range", () => {
+    const scene = playerLockScene({ haulerAt: vec(5_000, 0, 0) });
+    const pod = scene.pod(vec(0, 3_000, 0));
+    scene.lock(pod);
+    pod.position = add(FAR, vec(0, SCANNER_RANGE + 1, 0));
+
+    expect(identKinds(scene.step())).toEqual(["identLost"]);
+  });
+});
+
 // Helpers
 
 const { layout } = laveFixture();
+
+/** How far ahead of its centre the hand-built scoop point lies. */
+const SCOOP_AHEAD = 30;
+
+function identKinds(events: readonly SimEvent[]): string[] {
+  return events
+    .map(({ kind }) => kind)
+    .filter((kind) => kind.startsWith("ident"));
+}
+
+/**
+ * The whole simulation with the player at rest at `FAR` and a Cobra III pirate
+ * without an AI at `haulerAt` from it; `scoopPosition` replaces the kind's.
+ */
+function playerLockScene({
+  haulerAt,
+  scoopPosition,
+}: {
+  readonly haulerAt: Vec3;
+  readonly scoopPosition?: Vec3;
+}) {
+  const specKey = "cobra3-pirate";
+  const world = createWorld(24);
+  const player = playerInFlight();
+  const combat = createPlayerCombatState();
+  const options: StepOptions = {
+    ...npcScoopOptions(workingScoop()),
+    npcFlight: realNpcFlightTable().map((stats) =>
+      scoopPosition === undefined || stats.specKey !== specKey
+        ? stats
+        : { ...stats, scoopPosition },
+    ),
+  };
+  const result = spawnEntity(
+    world,
+    {
+      kind: "ship",
+      specKey,
+      scanClass: "CLASS_NEUTRAL",
+      position: add(FAR, haulerAt),
+      orientation: identity(),
+      radius: options.combat?.hulls?.get(specKey)?.collisionRadius ?? 0,
+      maxEnergy: 256,
+    },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  const hauler = result.entity.id;
+  const step = (): SimEvent[] => stepScene(player, world, combat, options);
+  const pod = (offset: Vec3, velocity = vec(0, 0, 0)): Entity =>
+    spawnPiece(world, add(haulerAt, offset), { velocity });
+  return {
+    world,
+    combat,
+    hauler,
+    /** A pod `offset` from the hauler. */
+    pod,
+    /** The same, already in tow by the hauler. */
+    podInTow: (offset: Vec3): Entity => {
+      const piece = pod(offset);
+      piece.nav.behaviour = "TRACTORED";
+      piece.nav.targetId = hauler;
+      return piece;
+    },
+    /** The player's ident is on and holds `target`. */
+    lock: (target: Entity): void => {
+      combat.identEngaged = true;
+      combat.identTarget = target.id;
+    },
+    scan: (id: EntityId): readonly EntityId[] =>
+      createWorldView(world, player, layout).scanner(id, true),
+    step,
+    /** All events up to the first tick after which `done`. */
+    stepUntil: (done: () => boolean, beforeTick?: () => void): SimEvent[] => {
+      const events: SimEvent[] = [];
+      for (let tick = 0; tick < 2_400; tick += 1) {
+        beforeTick?.();
+        events.push(...step());
+        if (done()) return events;
+      }
+      throw new Error("nothing happened to the pod");
+    },
+  };
+}
 
 /** A hauler at rest, the player or a Cobra III clear of the player. */
 function dibsScene(kind: HaulerKind) {
