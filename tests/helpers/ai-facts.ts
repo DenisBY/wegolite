@@ -61,7 +61,7 @@ export function rowSystemFacts(): AiSystemFacts {
       {
         specKey: "adder",
         maxCargo: 5,
-        hasScoop: true,
+        hasScoop: 1,
         hyperspaceMotor: true,
         weaponFacings: 1,
         turretCount: 0,
@@ -76,7 +76,7 @@ export function rowSystemFacts(): AiSystemFacts {
       {
         specKey: "test-ship",
         maxCargo: 0,
-        hasScoop: false,
+        hasScoop: 0,
         hyperspaceMotor: false,
         weaponFacings: 15,
         turretCount: 0,

@@ -1165,7 +1165,7 @@ describe("the system facts (Phase 23, plan 23-04)", () => {
 });
 
 describe("the ship facts (Phase 23, plan 23-04)", () => {
-  it("should report fuel injection from the injector and scoops from the kind", () => {
+  it("should report fuel injection from the injector, and scoops on every ship of a kind that always has them", () => {
     // Arrange
     const world = createWorld(1);
     const scooper = spawnOk(world, {
@@ -1182,6 +1182,28 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     expect(view.equipment(plain.id, "EQ_FUEL_INJECTION")).toBe(false);
     expect(view.equipment(plain.id, "EQ_FUEL_SCOOPS")).toBe(false);
     expect(view.equipment(plain.id, "EQ_CARGO_SCOOPS")).toBe(false);
+  });
+
+  it("should report scoops for the one ship of a kind with has_scoop 0.5 that rolled them", () => {
+    // Arrange: the first draws of the two "scoop" forks of world seed 1 are
+    // 0.8729 for id 101 and 0.4936 for id 102.
+    const world = createWorld(1);
+    const without = spawnOk(world, { specKey: "adder" });
+    const fitted = spawnOk(world, { specKey: "adder" });
+    const system = rowSystemFacts();
+    const view = createWorldView(world, inFlight(), layout, 0, undefined, {
+      system: {
+        ...system,
+        shipKinds: system.shipKinds.map((kind) => ({ ...kind, hasScoop: 0.5 })),
+      },
+    });
+
+    // Act / Assert
+    expect([without.id, fitted.id]).toEqual([101, 102]);
+    expect(view.equipment(without.id, "EQ_FUEL_SCOOPS")).toBe(false);
+    expect(view.equipment(without.id, "EQ_CARGO_SCOOPS")).toBe(false);
+    expect(view.equipment(fitted.id, "EQ_FUEL_SCOOPS")).toBe(true);
+    expect(view.equipment(fitted.id, "EQ_CARGO_SCOOPS")).toBe(true);
   });
 
   it("should report no escape pod, ECM or missile for any ship", () => {

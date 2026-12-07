@@ -24,6 +24,7 @@ import type { ScoopFacts } from "../combat/scoop.js";
 import type { DockGeometry } from "../dock/geometry.js";
 import { vec } from "../math.js";
 import type { Vec3 } from "../math.js";
+import { createRngState, forkSeed, rngNext } from "../rng.js";
 import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
@@ -149,10 +150,29 @@ export function shipKindFor(
 }
 
 /**
+ * Whether the NPC `id` was fitted with a scoop: Oolite's fuzzy boolean
+ * `has_scoop` (`ShipEntity.m:338`), `randf() < probability`
+ * (`OOFuzzyBooleanFromObject`, `OOCollectionExtractors.m:1143-1167`). Oolite
+ * rolls it once at set-up. Here the roll is the first draw of the ship's own
+ * "scoop" fork, so every read of one ship gives the same answer and nothing is
+ * stored.
+ */
+export function npcHasScoop(
+  worldSeed: number,
+  id: EntityId,
+  probability: number,
+): boolean {
+  return (
+    rngNext(createRngState(forkSeed(worldSeed, id, "scoop"))) < probability
+  );
+}
+
+/**
  * What the AI reads of one ship kind's compiled NPC record (the lazy NPC catalogue):
  * `maxCargo` is Oolite's `max_cargo` (`cargoSpaceCapacity`), `hasScoop` its
- * `has_scoop`, which fits `EQ_FUEL_SCOOPS` (and so provides
- * `EQ_CARGO_SCOOPS`, `equipment.plist`).
+ * `has_scoop`, the probability that a ship of the kind is fitted with
+ * `EQ_FUEL_SCOOPS` (which provides `EQ_CARGO_SCOOPS`, `equipment.plist`);
+ * `npcHasScoop` rolls it for one ship.
  *
  * Plan 23-37 adds the hull facts Oolite's `ShipThreatAssessment`
  * (`OOJSShip.m:3797-3916`, ported into the view by plan 23-38) reads:
@@ -162,7 +182,7 @@ export function shipKindFor(
 export interface AiShipKind {
   readonly specKey: string;
   readonly maxCargo: number;
-  readonly hasScoop: boolean;
+  readonly hasScoop: number;
   /**
    * Oolite's `hasHyperspaceMotor` (`ShipEntity.m`, `hyperspace_motor`,
    * default YES): the compiled record's `hyperspaceMotor` (plan 23-14; the
@@ -212,7 +232,7 @@ export interface AiShipKind {
  *   first-generation market quantities, for the hold draw of plan 23-14 and
  *   `conditionCargoIsProfitableHere`.
  * - `roleCategories`: the compiled role categories (`shipInRoleCategory`).
- * - `shipKinds`: the per-kind cargo capacity and scoop flag (`cargoSpace`,
+ * - `shipKinds`: the per-kind cargo capacity and scoop chance (`cargoSpace`,
  *   `equipment`) and the hull facts of the threat assessment (plan 23-37),
  *   built by `aiShipKindsFrom`.
  */
@@ -233,7 +253,7 @@ export interface AiSystemFacts {
 export interface AiShipKindRecord {
   readonly key: string;
   readonly maxCargo: number;
-  readonly hasScoop: number | boolean;
+  readonly hasScoop: number;
   readonly weaponFacings: number;
   readonly turretCount: number;
   readonly forwardWeapon: string;
@@ -277,6 +297,8 @@ function missileCapacityOf(capacity: number): number {
  *
  * - a `maxCargo` that is not a finite positive number becomes 0, a fraction is
  *   floored;
+ * - `hasScoop` needs no fallback: the roll answers no for a probability below
+ *   0 or not a number, and yes above 1, as Oolite's does;
  * - `weaponFacings` is masked with 15, as `ShipEntity.m:298` masks it, and a
  *   value that is not an integer becomes `VALID_WEAPON_FACINGS`, 15;
  * - a `turretCount` that is not a non-negative integer becomes 0;
@@ -296,7 +318,7 @@ export function aiShipKindsFrom(
           Number.isFinite(record.maxCargo) && record.maxCargo > 0
             ? Math.floor(record.maxCargo)
             : 0,
-        hasScoop: record.hasScoop === true || record.hasScoop === 1,
+        hasScoop: record.hasScoop,
         hyperspaceMotor: record.hyperspaceMotor === true,
         weaponFacings: Number.isInteger(record.weaponFacings)
           ? record.weaponFacings & VALID_WEAPON_FACINGS
