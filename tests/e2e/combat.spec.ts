@@ -123,7 +123,10 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // released pod carries the pod the hold held at its index (two pods change
 // their good) and the plate carries `pod:"alloys",1`, the only segments that
 // differ; the browser equals Node.
-const TWIN_HASH_60_AFTER_KILL = "f91d0c80";
+// Follows the Node twin's re-pin in plan 25-01 (D1), from "f91d0c80": the kill
+// of the police Viper is settled, so the player's standing (`kills` 1,
+// `legalStatus` 64) is the only difference; the browser equals Node.
+const TWIN_HASH_60_AFTER_KILL = "230ee518";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**
@@ -148,7 +151,9 @@ const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
 // "7bb254ef": the same refused aft writes as `TWIN_HASH_60_AFTER_KILL`, the
 // `wty:` field of the 14 populated ships without the aft bit the only
 // difference; the browser equals Node.
-const TWIN_DAMAGE_HASH_60_AFTER_KILL = "8cae0853";
+// Follows it again in plan 25-01 (D1), from "8cae0853": the same settled kill as
+// `TWIN_HASH_60_AFTER_KILL`; the browser equals Node.
+const TWIN_DAMAGE_HASH_60_AFTER_KILL = "d7cb5521";
 /** The four F3 items the CBT-08 fight grants through the hook while docked. */
 const DAMAGE_ITEMS = [
   "EQ_DOCK_COMP",

@@ -293,7 +293,7 @@ describe("comms.json", () => {
     expect(generated).toEqual(JSON.parse(readText(GOLDEN)));
   });
 
-  it("holds the ten oolite-comms keys, each verbatim from the vendored plist", () => {
+  it("holds the ten oolite-comms keys and the two reward texts, each verbatim from the vendored plist", () => {
     const plist = parseOpenStep(readText(SOURCE), SOURCE);
     if (plist.kind !== "dict") throw new Error("not a dictionary");
     const dictionary = dictToMap(plist);
@@ -353,8 +353,10 @@ describe("comms.json", () => {
     expect(comms.variables).toEqual([
       "%H",
       "%R",
+      "[credits|dcr]",
       "[oolite_demandSize]",
       "[oolite_entityName]",
+      "[score|dcr]",
     ]);
   });
 

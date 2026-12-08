@@ -1154,7 +1154,12 @@ const ENTITIES_AT_KILL = 33;
 // "alloys" -> "liquor_wines"; the other two pods drew the same good), and the
 // plate `e134` gains `;pod:"alloys",1` (`ShipEntity.m:8105`). The browser twin
 // (`TWIN_HASH_60_AFTER_KILL`) follows it.
-const HASH_60_AFTER_KILL = "f91d0c80";
+// Re-pinned in plan 25-01 (D1, the standing v2.4 approval) from "f91d0c80".
+// Cause, measured: the kill is settled, so the player's standing is no longer at
+// rest (`kills` 1, and `legalStatus` 64 because the shooter is a police Viper).
+// With both put back to 0 the hash is "f91d0c80" again, so nothing else moved.
+// The browser twin (`TWIN_HASH_60_AFTER_KILL`) follows it.
+const HASH_60_AFTER_KILL = "230ee518";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1506,8 +1511,13 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
  * `EQ_WEAPON_NONE` aft override becomes `z`, the record's own, also none); the
  * kill, the damaged item, the debris and the entity count do not move. The
  * browser twin (`TWIN_DAMAGE_HASH_60_AFTER_KILL`) follows it.
+ *
+ * Re-pinned in plan 25-01 (D1, the standing v2.4 approval) from "8cae0853", with
+ * the same measured cause as `HASH_60_AFTER_KILL`: the player's `kills` is 1 and
+ * its `legalStatus` 64 after the kill of the police Viper, and with both put
+ * back to 0 the hash is "8cae0853" again. The browser twin follows it.
  */
-const DAMAGE_HASH_60_AFTER_KILL = "8cae0853";
+const DAMAGE_HASH_60_AFTER_KILL = "d7cb5521";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {
