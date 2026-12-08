@@ -224,12 +224,19 @@ describe("the reachability walk (synthetic library)", () => {
     if (law?.status !== "deferred-25") {
       throw new Error("conditionLawOnly is not deferred");
     }
-    const { lines, place, roles } = law;
+    const { kind, lines, place, roles, engineCalls } = law;
     const again = syntheticManifest({
       ...first,
       functions: {
         ...first.functions,
-        conditionLawOnly: { lines, place, roles, status: "port" },
+        conditionLawOnly: {
+          kind,
+          lines,
+          place,
+          roles,
+          engineCalls,
+          status: "port",
+        },
       },
     });
     expect(again.functions.conditionLawOnly?.status).toBe("port");
