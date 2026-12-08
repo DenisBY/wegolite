@@ -8,7 +8,7 @@
  * engine of `ai-host.ts`, and write what they did as strict fixtures under
  * `tests/oracles/ai/fixtures/`.
  *
- * `vm` is not a security boundary. It is used here only on the seven fixed,
+ * `vm` is not a security boundary. It is used here only on the fixed,
  * pinned, GPL-licensed files of `AI_SCRIPT_SHA256`, read from the
  * operator-supplied `OOLITE_SRC` directory; every file is checked against its
  * recorded digest before any of them runs (`AiPinError`), so a tampered or
@@ -463,6 +463,58 @@ const PIRATE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
 };
 
 /**
+ * The categories the law scripts ask about on top of {@link ROLE_CATEGORIES},
+ * copied from the pinned `Resources/Config/role-categories.plist` (plan 25-04):
+ * the two of the offence handler (`oolite-priorityai.js:5132-5133`) and the
+ * four `oolite_friendlyRoles` of the police script.
+ */
+const LAW_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
+  ...ROLE_CATEGORIES,
+  "oolite-police-like": [
+    "trader",
+    "trader-courier",
+    "trader-courier+",
+    "shuttle",
+    "miner",
+    "hunter",
+    "hunter-medium",
+    "hunter-heavy",
+    "escape-capsule",
+    "police",
+    "rockhermit",
+  ],
+  "oolite-police-dislike": [
+    "pirate",
+    "pirate-light-fighter",
+    "pirate-medium-fighter",
+    "pirate-heavy-fighter",
+    "pirate-light-freighter",
+    "pirate-medium-freighter",
+    "pirate-heavy-freighter",
+    "pirate-aegis-raider",
+    "pirate-interceptor",
+    "assassin-light",
+    "assassin-medium",
+    "assassin-heavy",
+    "assassin-player",
+  ],
+  "oolite-trader": [
+    "trader",
+    "trader-courier",
+    "trader-courier+",
+    "trader-smuggler",
+  ],
+  "oolite-bounty-hunter": ["hunter", "hunter-medium", "hunter-heavy"],
+  "oolite-scavenger": [
+    "miner",
+    "rockhermit",
+    "rockhermit-chaotic",
+    "scavenger",
+  ],
+  "oolite-shuttle": ["shuttle"],
+};
+
+/**
  * The engine's answers to `system.locationFromCode` (`Universe.m:1783-1830`
  * draws a random point in each region; these are points inside them for the
  * scenarios' planet at z 400 km and sun at z -900 km).
@@ -538,6 +590,78 @@ function defender(
     engine: TRADER_THREAT,
     ...overrides,
   });
+}
+
+// --- the law scenarios' ships (plan 25-04) -----------------------------------
+
+/** Engine threat figures of a GalCop Viper with a beam laser. */
+const POLICE_THREAT = { threatAssessment: { full: 4.3, quick: 2.75 } };
+
+/** On lane 1 (witchpoint to planet), 100 km from the station at the origin. */
+const PATROL: readonly [number, number, number] = [10000, 0, 100000];
+
+/** A point relative to {@link PATROL}. */
+function nearPatrol(
+  dx: number,
+  dy: number,
+  dz: number,
+): [number, number, number] {
+  return [PATROL[0] + dx, PATROL[1] + dy, PATROL[2] + dz];
+}
+
+/**
+ * A lone GalCop Viper (police AI) on patrol: no hold, no scoops and no
+ * witchspace drive (`viper` in `shipdata.plist`), its supplies full.
+ */
+function police(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "police",
+    primaryRole: "police",
+    name: "GalCop Viper",
+    scanClass: "CLASS_POLICE",
+    position: nearPatrol(0, 0, 0),
+    maxSpeed: 320,
+    energy: 180,
+    maxEnergy: 180,
+    cargoSpaceCapacity: 0,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    collisionRadius: 44,
+    orientation: [1, 0, 0, 0],
+    distanceTravelled: 0,
+    engine: { ...POLICE_THREAT, damageAssessment: 0 },
+    ...overrides,
+  });
+}
+
+/** The player's ship: no AI, its legal status in `bounty`. */
+function playerShip(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return hull(id, {
+    primaryRole: "player",
+    scanClass: "CLASS_PLAYER",
+    engine: TRADER_THREAT,
+    ...overrides,
+  });
+}
+
+/** An injected engine event whose arguments are the entities `ids`. */
+function engineEvent(
+  tick: number,
+  ship: number,
+  name: string,
+  ...ids: readonly number[]
+): Injection {
+  return {
+    tick,
+    ship,
+    op: {
+      kind: "event",
+      name,
+      args: ids.map((id) => ({ ref: `#${String(id)}` })),
+    },
+  };
 }
 
 // --- the walker's synthetic functions ---------------------------------------
@@ -1035,7 +1159,46 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   // --- plan 23-10: the four pirate roles (D-19) ----------------------------
   ...pirateScenarios(),
   ...freighterAndInterceptorScenarios(),
+  ...policeScenarios(),
 ];
+
+/**
+ * Plan 25-04's police scenarios (`Resources/AIs/oolite-policeAI.js`, AI-05 and
+ * LAW-01), recorded for the ports of plans 25-07, 25-09 and 25-10.
+ */
+function policeScenarios(): AiScenario[] {
+  const many = (n: number, value = 0.5): number[] =>
+    Array.from({ length: n }, () => value);
+  const lawWorld = (
+    ships: ShipFacts[],
+    more: Parameters<typeof world>[1] = {},
+  ): WorldFacts => world(ships, { roleCategories: LAW_CATEGORIES, ...more });
+  return [
+    scenario({
+      id: "police/offence-player",
+      role: "police",
+      description:
+        'A lone patrol (#1) with a clean trader (#2) and the clean player (#3) on its scanner. At 60.8 s the player hits the trader: offenceCommittedNearby (:5123-5176) finds both clean and neither swap rule true, the player is no last assist and in no friendly category, so it answers on the comms at priority 4 (`bounty & 7 != 7` is always 0, :5161; the message is sent, because 60 s have passed and the player hears it), marks the player with 7 through setBounty ("seen by police"), takes it as a defence target and reconsiders, and the next think attacks it.',
+      ticks: { first: 0, last: 7400 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+          playerShip(3, {
+            position: nearPatrol(-2000, 500, 7000),
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 2,
+          }),
+        ],
+        { playerShip: 3 },
+      ),
+      changes: [{ tick: 7301, ship: 1, alertCondition: 3 }],
+      injections: [engineEvent(7300, 1, "offenceCommittedNearby", 3, 2)],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+  ];
+}
 
 /**
  * Plan 23-10's pirate scenarios, recorded for Phase 23.1's port (D-19). No

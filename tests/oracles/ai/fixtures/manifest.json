@@ -8,7 +8,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -20,14 +21,24 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:2564:15": {
+      "function": "conditionCoinFlip",
+      "owner": "plan 25-07",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "Resources/Scripts/oolite-priorityai.js:3354:37": {
       "function": "behaviourFollowGroupLeader",
       "roles": [
-        "pirate"
+        "pirate",
+        "police"
       ],
       "status": "port"
     },
@@ -60,21 +71,24 @@
     "Resources/Scripts/oolite-priorityai.js:4233:12": {
       "function": "configurationSelectRandomTradeStation",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:4242:12": {
       "function": "configurationSelectRandomTradeStation",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:4258:13": {
       "function": "configurationSelectRandomTradeStation",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -106,7 +120,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -118,7 +133,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -130,7 +146,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -142,7 +159,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -154,7 +172,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -166,49 +185,56 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6492:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6505:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6518:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6531:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6543:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6555:12": {
       "function": "waypointsSpacelanePatrol",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -220,7 +246,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -232,7 +259,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     }
@@ -257,7 +285,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -273,7 +302,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -291,7 +321,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -308,7 +339,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -325,7 +357,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -341,7 +374,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -357,7 +391,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -376,7 +411,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -407,7 +443,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -425,7 +462,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -444,7 +482,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -461,7 +500,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -480,7 +520,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -498,7 +539,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -522,9 +564,22 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
+    },
+    "markTargetForFines": {
+      "count": 1,
+      "functions": [
+        "behaviourFineCurrentTarget"
+      ],
+      "owner": "plan 25-07",
+      "resultUsed": false,
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "notifyGroupOfWormhole": {
       "count": 2,
@@ -539,19 +594,22 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "offerToEscort": {
-      "count": 1,
+      "count": 2,
       "functions": [
-        "behaviourOfferToEscort"
+        "behaviourOfferToEscort",
+        "configurationEscortGroupLeader"
       ],
       "resultUsed": true,
       "returns": "boolean",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
     },
@@ -569,15 +627,17 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "unreached"
     },
     "performAttack": {
-      "count": 10,
+      "count": 11,
       "functions": [
         "behaviourDestroyCurrentTarget",
         "behaviourRepelCurrentTarget",
+        "behaviourRespondToDistressCall",
         "behaviourRobTarget",
         "responseComponent_escort_helpRequestReceived",
         "responseComponent_standard_commsMessageReceived",
@@ -591,7 +651,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -604,7 +665,8 @@
       "roles": [
         "pirate",
         "pirateFighter",
-        "pirateFreighter"
+        "pirateFreighter",
+        "police"
       ],
       "status": "port"
     },
@@ -616,7 +678,8 @@
       ],
       "resultUsed": false,
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
     },
@@ -632,7 +695,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -650,17 +714,19 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "performFlyToRangeFromDestination": {
-      "count": 13,
+      "count": 14,
       "functions": [
         "behaviourApproachDestination",
         "behaviourDockWithStation",
         "behaviourEnterWitchspace",
         "behaviourFleeCombat",
+        "behaviourRespondToDistressCall",
         "behaviourSunskim",
         "responseComponent_standard_helpRequestReceived",
         "responseComponent_standard_shipLaunchedFromStation",
@@ -674,14 +740,16 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
     "performIdle": {
-      "count": 3,
+      "count": 4,
       "functions": [
         "behaviourDockWithStation",
+        "behaviourFineCurrentTarget",
         "behaviourFollowGroupLeader",
         "behaviourJoinTargetGroup"
       ],
@@ -692,7 +760,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -709,7 +778,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -733,7 +803,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -749,7 +820,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -771,7 +843,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     }
@@ -792,7 +865,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "approachingPlanetSurface"
     },
@@ -811,7 +885,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "cargoDumpedNearby"
     },
@@ -828,7 +903,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "cascadeWeaponDetected"
     },
@@ -847,7 +923,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "commsMessageReceived"
     },
@@ -866,7 +943,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "distressMessageReceived"
     },
@@ -885,7 +963,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "escortAccepted"
     },
@@ -898,7 +977,8 @@
       "owner": "none in v2.4: the D-01 docking stand-in replaces escort release on docking clearance (the dockEscorts call is cut, FIDELITY E-265)",
       "producer": "none",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "wegoliteName": "escortDock"
     },
@@ -918,7 +998,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "helpRequestReceived"
     },
@@ -936,7 +1017,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "offenceCommittedNearby"
     },
@@ -954,7 +1036,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ]
     },
     "playerWillEnterWitchspace": {
@@ -971,7 +1054,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "playerWillEnterWitchspace"
     },
@@ -990,7 +1074,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAIFrustrated"
     },
@@ -1009,7 +1094,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAcceptedEscort"
     },
@@ -1031,7 +1117,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAchievedDesiredRange"
     },
@@ -1050,7 +1137,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAttackedOther"
     },
@@ -1067,7 +1155,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAttackedWithMissile"
     },
@@ -1086,7 +1175,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAttackerDistracted"
     },
@@ -1105,7 +1195,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipAttacked"
     },
@@ -1124,7 +1215,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipBeingAttackedUnsuccessfully"
     },
@@ -1141,7 +1233,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipFiredMissile"
     },
@@ -1160,7 +1253,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipKilledOther"
     },
@@ -1177,7 +1271,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipLaunchedEscapePod"
     },
@@ -1196,7 +1291,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipLaunchedFromStation"
     },
@@ -1226,7 +1322,8 @@
       "roles": [
         "pirate",
         "pirateFighter",
-        "pirateFreighter"
+        "pirateFreighter",
+        "police"
       ],
       "wegoliteName": "shipScoopedOther"
     },
@@ -1249,7 +1346,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipTargetLost"
     },
@@ -1267,7 +1365,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "shipWillEnterWormhole"
     },
@@ -1303,7 +1402,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "stationWithdrewDockingClearance"
     },
@@ -1322,7 +1422,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "wegoliteName": "wormholeSuggested"
     }
@@ -1335,7 +1436,7 @@
       "kind": "helper",
       "lines": [
         38,
-        658
+        590
       ],
       "place": "constructor",
       "roles": [
@@ -1344,7 +1445,27 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
+      ],
+      "status": "port"
+    },
+    "allied": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        601,
+        658
+      ],
+      "place": "prototype",
+      "roles": [
+        "trader",
+        "escort",
+        "pirate",
+        "pirateFighter",
+        "pirateFreighter",
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1362,7 +1483,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1384,7 +1506,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1401,9 +1524,24 @@
       "roles": [
         "pirate",
         "pirateFighter",
-        "pirateFreighter"
+        "pirateFreighter",
+        "police"
       ],
       "status": "port"
+    },
+    "behaviourCommenceAttackOnCurrentTarget": {
+      "engineCalls": [],
+      "kind": "behaviour",
+      "lines": [
+        2892,
+        2896
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "behaviourDestroyCurrentTarget": {
       "engineCalls": [
@@ -1422,7 +1560,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1446,7 +1585,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1485,9 +1625,27 @@
       ],
       "place": "prototype",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
+    },
+    "behaviourFineCurrentTarget": {
+      "engineCalls": [
+        "markTargetForFines",
+        "performIdle"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3146,
+        3160
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "behaviourFleeCombat": {
       "engineCalls": [
@@ -1508,7 +1666,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1523,7 +1682,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirate"
+        "pirate",
+        "police"
       ],
       "status": "port"
     },
@@ -1634,7 +1794,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1674,6 +1835,23 @@
         "pirateFreighter"
       ],
       "status": "port"
+    },
+    "behaviourRespondToDistressCall": {
+      "engineCalls": [
+        "performAttack",
+        "performFlyToRangeFromDestination"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3559,
+        3591
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "behaviourRobTarget": {
       "engineCalls": [
@@ -1727,7 +1905,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1747,7 +1926,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1765,7 +1945,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1783,7 +1964,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1801,7 +1983,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1821,7 +2004,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1839,7 +2023,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1857,7 +2042,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -1892,7 +2078,8 @@
       "roles": [
         "pirate",
         "pirateFighter",
-        "pirateFreighter"
+        "pirateFreighter",
+        "police"
       ],
       "status": "port"
     },
@@ -1957,6 +2144,20 @@
       ],
       "status": "port"
     },
+    "conditionCoinFlip": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2562,
+        2565
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
     "conditionCombatOddsBad": {
       "engineCalls": [],
       "kind": "condition",
@@ -1971,7 +2172,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2018,7 +2220,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2036,7 +2239,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2099,9 +2303,24 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirate"
+        "pirate",
+        "police"
       ],
       "status": "port"
+    },
+    "conditionGroupLeaderIsStation": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2569,
+        2572
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "conditionGroupSuppliesLow": {
       "engineCalls": [
@@ -2133,6 +2352,20 @@
       ],
       "status": "port"
     },
+    "conditionHasReceivedDistressCall": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2593,
+        2608
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
     "conditionHasSelectedPlanet": {
       "engineCalls": [],
       "kind": "condition",
@@ -2158,7 +2391,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -2171,7 +2405,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2204,7 +2439,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2269,7 +2505,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
     },
@@ -2282,7 +2519,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirate"
+        "pirate",
+        "police"
       ],
       "status": "port"
     },
@@ -2302,7 +2540,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2315,7 +2554,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -2383,7 +2623,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2430,6 +2671,48 @@
         "pirateInterceptor"
       ],
       "status": "port"
+    },
+    "conditionScannerContainsEscapePods": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2177,
+        2186
+      ],
+      "owner": "plan 25-10",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
+    "conditionScannerContainsFineableOffender": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2189,
+        2195
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
+    "conditionScannerContainsFugitive": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2198,
+        2203
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "conditionScannerContainsHunters": {
       "engineCalls": [],
@@ -2503,6 +2786,20 @@
       ],
       "status": "port"
     },
+    "conditionScannerContainsSeriousOffender": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2214,
+        2220
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
     "conditionScannerContainsShipAttackingPirate": {
       "engineCalls": [],
       "kind": "condition",
@@ -2528,6 +2825,20 @@
         "escort"
       ],
       "status": "port"
+    },
+    "conditionScannerContainsSuspiciousShip": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2404,
+        2409
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "conditionScannerContainsTraderEnemy": {
       "engineCalls": [],
@@ -2564,7 +2875,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -2577,7 +2889,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -2612,7 +2925,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2666,7 +2980,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2731,7 +3046,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -2744,7 +3060,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirate"
+        "pirate",
+        "police"
       ],
       "status": "port"
     },
@@ -2764,9 +3081,26 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
+    },
+    "configurationEscortGroupLeader": {
+      "engineCalls": [
+        "offerToEscort"
+      ],
+      "kind": "configuration",
+      "lines": [
+        4769,
+        4791
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "configurationForgetCargoDemand": {
       "engineCalls": [],
@@ -2791,9 +3125,38 @@
       ],
       "place": "prototype",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
+    },
+    "configurationLightsOff": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4835,
+        4838
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
+    "configurationLightsOn": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4841,
+        4844
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     },
     "configurationSelectPlanet": {
       "engineCalls": [],
@@ -2820,7 +3183,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -2880,7 +3244,8 @@
       "place": "prototype",
       "roles": [
         "pirate",
-        "pirateFighter"
+        "pirateFighter",
+        "police"
       ],
       "status": "port"
     },
@@ -2893,7 +3258,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -2964,6 +3330,20 @@
       ],
       "status": "port"
     },
+    "configurationSetDestinationToScannedTarget": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4612,
+        4621
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
+    },
     "configurationSetDestinationToSelectedPlanet": {
       "engineCalls": [],
       "kind": "configuration",
@@ -2989,7 +3369,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -3038,7 +3419,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3087,7 +3469,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -3100,7 +3483,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3118,7 +3502,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3136,7 +3521,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3154,7 +3540,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3172,7 +3559,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3195,7 +3583,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -3213,7 +3602,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3231,7 +3621,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3249,7 +3640,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3267,7 +3659,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3285,7 +3678,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3303,7 +3697,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3320,7 +3715,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3338,7 +3734,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3356,7 +3753,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3374,7 +3772,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3392,7 +3791,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3410,7 +3810,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3428,7 +3829,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3446,7 +3848,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3467,7 +3870,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3485,7 +3889,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3503,7 +3908,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3521,7 +3927,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3534,7 +3941,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
     },
@@ -3551,7 +3959,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
     },
@@ -3571,7 +3980,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "unreached"
     },
@@ -3627,7 +4037,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3645,7 +4056,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3670,7 +4082,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -3690,7 +4103,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3708,7 +4122,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3726,7 +4141,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3748,7 +4164,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3768,7 +4185,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3791,7 +4209,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -3809,7 +4228,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3829,7 +4249,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3847,7 +4268,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3872,7 +4294,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -3890,7 +4313,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3912,7 +4336,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3934,7 +4359,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3957,7 +4383,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -3975,7 +4402,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -3998,7 +4426,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -4018,7 +4447,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4033,7 +4463,8 @@
       "roles": [
         "pirate",
         "pirateFighter",
-        "pirateFreighter"
+        "pirateFreighter",
+        "police"
       ],
       "status": "port"
     },
@@ -4051,7 +4482,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4069,7 +4501,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4110,7 +4543,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4133,7 +4567,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "cut"
     },
@@ -4151,7 +4586,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4164,7 +4600,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "escort"
+        "escort",
+        "police"
       ],
       "status": "port"
     },
@@ -4200,7 +4637,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4218,7 +4656,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4236,7 +4675,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4254,7 +4694,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4272,7 +4713,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4290,7 +4732,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4323,7 +4766,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4341,7 +4785,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4368,7 +4813,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "trader"
+        "trader",
+        "police"
       ],
       "status": "port"
     },
@@ -4447,7 +4893,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4460,7 +4907,8 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
     },
@@ -4473,9 +4921,24 @@
       ],
       "place": "prototype",
       "roles": [
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "police"
       ],
       "status": "port"
+    },
+    "waypointsWitchpointPatrol": {
+      "engineCalls": [],
+      "kind": "helper",
+      "lines": [
+        6637,
+        6666
+      ],
+      "owner": "plan 25-07",
+      "place": "prototype",
+      "roles": [
+        "police"
+      ],
+      "status": "deferred-25"
     }
   },
   "header": {
@@ -4516,22 +4979,43 @@
         "file": "Resources/AIs/oolite-pirateInterceptorAI.js",
         "lines": 176,
         "sha256": "a5293941ae183c502b870d4e99234d6d28a18bec18057c62a42def89c421958d"
+      },
+      {
+        "file": "Resources/AIs/oolite-policeAI.js",
+        "lines": 208,
+        "sha256": "a6456e97db8a0be99040892befbaa6a951e7609c10c1bbb5cfa4b5ace506679e"
+      },
+      {
+        "file": "Resources/AIs/oolite-bountyHunterAI.js",
+        "lines": 123,
+        "sha256": "92f503569d8a24f65d368dfd96ddcf279a69ce8ea7b988020b53b8ea7230be49"
+      },
+      {
+        "file": "Resources/AIs/oolite-defenseShipAI.js",
+        "lines": 88,
+        "sha256": "ff2406d9db5b022abcd9c4559641fe158ff17ce143b2301f04480afd759c5c9b"
+      },
+      {
+        "file": "Resources/AIs/oolite-stationAI.js",
+        "lines": 74,
+        "sha256": "4868185c10e352b759e23d807934f313c4da16de9d8c8a74622a9c5abc277327"
       }
     ]
   },
   "totals": {
     "drawSites": {
       "all": 36,
-      "reachable": 25
+      "reachable": 26
     },
     "functions": {
-      "escort": 104,
-      "pirate": 130,
-      "pirateFighter": 119,
-      "pirateFreighter": 138,
-      "pirateInterceptor": 121,
-      "trader": 123
+      "escort": 105,
+      "pirate": 131,
+      "pirateFighter": 120,
+      "pirateFreighter": 139,
+      "pirateInterceptor": 122,
+      "police": 128,
+      "trader": 124
     },
-    "union": 185
+    "union": 202
   }
 }

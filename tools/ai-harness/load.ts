@@ -11,7 +11,7 @@
  * name. Two entry points:
  *
  * - `readPinnedAiScripts` (the priority-AI recorder, plan 23-03) reads the
- *   library and the six role AIs of `tests/oracles/ai/schema.ts` and checks the
+ *   library and the role AIs of `tests/oracles/ai/schema.ts` and checks the
  *   SHA-256 of every file against `AI_SCRIPT_SHA256` before returning any
  *   source, so nothing reaches `runInContext` from a tampered or moved
  *   checkout (`AiPinError`).

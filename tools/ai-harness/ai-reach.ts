@@ -3,7 +3,7 @@
 
 /**
  * The priority-AI reachability walk (Phase 23, plan 23-10; AI-13's Phase 23
- * part): what each of the six role AIs can reach in Oolite's
+ * part): what each of the recorded role AIs can reach in Oolite's
  * `Resources/Scripts/oolite-priorityai.js` (pin 7437f22), written as
  * `tests/oracles/ai/fixtures/manifest.json`.
  *
@@ -20,8 +20,8 @@
  * roles and engine calls; `Math.random()` sites as `file:line:column`, the
  * column V8's stack reports for `random`; the engine calls; the events the
  * reached handler sets listen to) and, per entry, a status (`port`, `cut`,
- * `unreached`; every role is ported since plan 23.1-15, so no entry waits
- * for a later phase). Statuses, producers and owners are curated:
+ * `unreached`, and `deferred-25` for what only the law roles reach and Phase 25
+ * has not ported or cut yet). Statuses, producers and owners are curated:
  * a rerun keeps them from the committed file and derives them by rule only for
  * a new entry, so the rerun test checks Oolite's facts byte for byte.
  *
@@ -37,8 +37,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+import { z } from "zod";
+
 import { AI_EVENT_NAMES } from "../../src/sim/ai/types.js";
 import {
+  AI_LAW_ROLES,
   AI_LIBRARY_FILE,
   AI_ORACLE_PIN,
   AI_ROLE_FILES,
@@ -126,13 +129,20 @@ function range(first: number, last: number): number[] {
 /**
  * The functions of the library with their line spans. A prototype method and
  * the constructor end at the first `}` in column 0 after their start; a
- * constructor member at the first `\t}` after its start. The constructor's
- * own lines are its span without its members'.
+ * constructor member at the first `\t}` after its start. The brace may carry a
+ * semicolon and a comment: the constructor ends with `}; // end object
+ * constructor` (`:590`), and a walk that missed it took `allied` (`:601-658`)
+ * for a part of the constructor (until plan 25-04). The constructor's own lines
+ * are its span without its members'.
  */
 function functionSpans(lines: readonly string[]): FunctionSpan[] {
-  const closeAfter = (start: number, close: string): number => {
+  const closeAfter = (start: number, close: "}" | "\t}"): number => {
     for (let n = start + 1; n <= lines.length; n += 1) {
-      if (lineAt(lines, n).trimEnd() === close) {
+      const line = lineAt(lines, n);
+      if (
+        line.startsWith(close) &&
+        /^;?\s*(?:\/\/.*)?$/.test(line.slice(close.length))
+      ) {
         return n;
       }
     }
@@ -353,6 +363,7 @@ export function analyseReach(
     pirateFighter: total("pirateFighter"),
     pirateFreighter: total("pirateFreighter"),
     pirateInterceptor: total("pirateInterceptor"),
+    police: total("police"),
   };
 
   const functions = new Map<string, FunctionFact>();
@@ -667,14 +678,34 @@ const OUTBOUND_SEEDS: Readonly<Record<string, EventSeed>> = {
 };
 
 /**
- * The status rule for an entry without a committed status: its recorded cut,
- * else `port`. Every role is ported since plan 23.1-15, so no entry waits
- * for a later phase.
+ * The plan of Phase 25 that ports or cuts a function only the law roles reach,
+ * where it is not {@link LAW_PORT_OWNER}.
+ */
+const LAW_OWNERS: Readonly<Record<string, string>> = {
+  conditionScannerContainsEscapePods: "plan 25-10",
+};
+/** Plan 25-07 ports the law conditions, behaviours, configurations and generators. */
+const LAW_PORT_OWNER = "plan 25-07";
+
+/**
+ * The status rule for an entry without a committed status: its recorded cut
+ * (`seed`), else `deferred-25` when only the law roles reach it, with the plan
+ * that owns the function it belongs to (`from`, the first of them), else
+ * `port`.
  */
 function seedDisposition(
   seed: ManifestDisposition | undefined,
+  roles: readonly AiRole[],
+  from: readonly string[],
 ): ManifestDisposition {
-  return seed ?? { status: "port" };
+  if (seed !== undefined) {
+    return seed;
+  }
+  if (!roles.every((role) => AI_LAW_ROLES.includes(role))) {
+    return { status: "port" };
+  }
+  const owner = from.map((name) => LAW_OWNERS[name])[0] ?? LAW_PORT_OWNER;
+  return { status: "deferred-25", owner };
 }
 
 function cutOf(cut: Cut | undefined): ManifestDisposition | undefined {
@@ -708,12 +739,20 @@ function dispositionOf(
         reason: entry.reason,
         ...(entry.owner === undefined ? {} : { owner: entry.owner }),
       };
+    case "deferred-25":
+      return { status: entry.status, owner: entry.owner };
     default: {
       const exhaustive: never = entry;
       return exhaustive;
     }
   }
 }
+
+/** What a rerun keeps of a committed manifest; header and totals are the walk's. */
+export type CommittedLabels = Pick<
+  AiManifest,
+  "functions" | "drawSites" | "engineCalls" | "events"
+>;
 
 /**
  * The manifest: the walk's facts, each entry's disposition from `previous`
@@ -723,7 +762,7 @@ function dispositionOf(
 export function buildManifest(
   scripts: ReadonlyMap<string, PinnedScript>,
   facts: ReachFacts,
-  previous: AiManifest | null,
+  previous: CommittedLabels | null,
 ): AiManifest {
   const keep = (
     section: "functions" | "drawSites" | "engineCalls",
@@ -742,7 +781,7 @@ export function buildManifest(
       ...(NOW_PORTED.has(name)
         ? { status: "port" as const }
         : (keep("functions", name) ??
-          seedDisposition(cutOf(FUNCTION_CUTS[name])))),
+          seedDisposition(cutOf(FUNCTION_CUTS[name]), f.roles, [name]))),
     };
   }
   const drawSites: AiManifest["drawSites"] = {};
@@ -755,6 +794,8 @@ export function buildManifest(
           functions[d.function]?.status === "cut"
             ? cutOf(FUNCTION_CUTS[d.function])
             : undefined,
+          d.roles,
+          [d.function],
         )),
     };
   }
@@ -778,7 +819,11 @@ export function buildManifest(
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
       ...(keep("engineCalls", member) ??
-        seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited)),
+        seedDisposition(
+          ENGINE_CALL_SEEDS[member] ?? inherited,
+          c.roles,
+          c.functions,
+        )),
     };
   }
   const events: AiManifest["events"] = {};
@@ -862,18 +907,25 @@ export function manifestText(manifest: AiManifest): string {
   return `${JSON.stringify(sorted, null, 2)}\n`;
 }
 
-/** Read and parse a committed manifest, or `null` when there is none. */
-export function readManifest(path: string): AiManifest | null {
+/**
+ * Read the labels of a committed manifest, or `null` when there is none. Its
+ * header and totals are not read: they change with each added script or role,
+ * and a rerun writes them anew.
+ */
+export function readManifest(path: string): CommittedLabels | null {
   if (!existsSync(path)) {
     return null;
   }
-  return AiManifestSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+  const { functions, drawSites, engineCalls, events } = AiManifestSchema.shape;
+  return z
+    .object({ functions, drawSites, engineCalls, events })
+    .parse(JSON.parse(readFileSync(path, "utf8")));
 }
 
 /** Walk the pinned tree at `oolitesrc` and build the manifest over `previous`. */
 export function generateManifest(
   oolitesrc: string,
-  previous: AiManifest | null,
+  previous: CommittedLabels | null,
 ): AiManifest {
   const scripts = readPinnedAiScripts(oolitesrc);
   return buildManifest(scripts, analyseReach(scripts), previous);

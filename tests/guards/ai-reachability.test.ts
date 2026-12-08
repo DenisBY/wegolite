@@ -8,19 +8,23 @@
  *
  * The reachability manifest (`tests/oracles/ai/fixtures/manifest.json`, plan
  * 23-10) lists every function, engine call and event Oolite's priority
- * library reaches from the six role files, with a status per entry: `port`,
- * `cut` (a recorded cut with its FIDELITY row) or `unreached` (Oolite never
- * runs it for these roles). This guard holds the statuses to the port:
+ * library reaches from the recorded role files, with a status per entry:
+ * `port`, `cut` (a recorded cut with its FIDELITY row), `unreached` (Oolite
+ * never runs it for these roles) or, while Phase 25 runs, `deferred-25` (what
+ * only the law roles reach, with the plan that ports or cuts it). This guard
+ * holds the statuses to the port:
  *
  * - every `port` function is registered in the port table of its kind
  *   (`HELPERS` and the engine core, `COMBAT_CONDITIONS`, `ROUTE_CONDITIONS`,
  *   `CONFIGURATIONS`, `BEHAVIOURS`, `RESPONSES`, the handler sets,
  *   `TEMPLATES`), and every `port` engine call has its Wegolite call in the
  *   port's source;
- * - no entry has a status outside those three: Phase 23's `deferred-23.1`
- *   (the pirate reach, D-19) is gone since plan 23.1-15 ported every role,
- *   and the raw manifest is scanned before the schema parse, so such an entry
- *   names itself here as well as failing the schema;
+ * - no entry has a status outside those four, and `deferred-25` stands only
+ *   on an entry whose roles are all law roles (`AI_LAW_ROLES`, plan 25-04; plan
+ *   25-13 removes the status): a function the trader, escort or pirate trees
+ *   reach is ported or cut. Phase 23's `deferred-23.1` (the pirate reach, D-19)
+ *   is gone since plan 23.1-15. The raw manifest is scanned before the schema
+ *   parse, so a wrong status names its entry here;
  * - every behaviour id a trader or escort entry can request through a
  *   `perform*` engine call (`ShipEntityAI.m:350-479`), and every id the
  *   port's own `perform` calls name, has a route in `BEHAVIOUR_ROUTES` or is
@@ -101,6 +105,7 @@ import {
 import { BEHAVIOUR_ROUTES } from "../../src/sim/npc/dispatch.js";
 import {
   AiManifestSchema,
+  AI_LAW_ROLES,
   MANIFEST_STATUSES,
   type AiManifest,
   type ManifestEvent,
@@ -461,27 +466,52 @@ function isKnownStatus(
   return MANIFEST_STATUSES.some((known) => known === status);
 }
 
-/** Every entry's status in the raw manifest, as `section.key` and status. */
-function rawStatuses(raw: unknown): [string, unknown][] {
+interface RawStatus {
+  /** `section.key`. */
+  readonly key: string;
+  readonly status: unknown;
+  readonly roles: readonly unknown[];
+}
+
+/** Every entry's status and roles in the raw manifest. */
+function rawStatuses(raw: unknown): RawStatus[] {
   if (!isRecord(raw)) return [];
   return STATUS_SECTIONS.flatMap((section) => {
     const entries = raw[section];
     if (!isRecord(entries)) return [];
-    return Object.entries(entries).map(([key, entry]): [string, unknown] => [
-      `${section}.${key}`,
-      isRecord(entry) ? entry["status"] : undefined,
-    ]);
+    return Object.entries(entries).map(([key, entry]): RawStatus => {
+      const roles = isRecord(entry) ? entry["roles"] : undefined;
+      return {
+        key: `${section}.${key}`,
+        status: isRecord(entry) ? entry["status"] : undefined,
+        roles: Array.isArray(roles) ? roles : [],
+      };
+    });
   });
 }
 
-/** Every raw entry whose status is not `port`, `cut` or `unreached`, one line each. */
-function unknownStatuses(raw: unknown): string[] {
-  return rawStatuses(raw)
-    .filter(([, status]) => !isKnownStatus(status))
-    .map(
-      ([key, status]) =>
-        `${key}: status ${String(status)}, but every role is ported since plan 23.1-15 (port, cut or unreached only)`,
+/**
+ * Every raw entry whose status is unknown, or that is deferred to Phase 25
+ * although a role outside the law roles reaches it (or none at all), one line
+ * each.
+ */
+function wrongStatuses(raw: unknown): string[] {
+  return rawStatuses(raw).flatMap(({ key, status, roles }) => {
+    if (!isKnownStatus(status)) {
+      return [
+        `${key}: status ${String(status)} is none of ${MANIFEST_STATUSES.join(", ")}`,
+      ];
+    }
+    const others = roles.filter(
+      (role) => !AI_LAW_ROLES.some((law) => law === role),
     );
+    if (status === "deferred-25" && (roles.length === 0 || others.length > 0)) {
+      return [
+        `${key}: deferred-25, but ${others.join(", ") || "no role"} reaches it and only the law roles wait for Phase 25`,
+      ];
+    }
+    return [];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -611,16 +641,14 @@ describe("AI-13: every role's reach is ported or a recorded cut", () => {
     expect(REAL.fidelityRows.size).toBeGreaterThan(100);
   });
 
-  it("has no deferred-23.1 entry, and no status outside port, cut and unreached (the empty edge)", () => {
-    // Arrange: vacuity floor, the scan sees every section's entries.
+  it("has no unknown status, and deferred-25 only where the law roles alone reach an entry", () => {
+    // Arrange: vacuity floor, the scan sees every section's entries and roles.
     const statuses = rawStatuses(RAW_MANIFEST);
     expect(statuses.length).toBeGreaterThan(200);
+    expect(statuses.filter(({ roles }) => roles.length === 0)).toEqual([]);
 
     // Act / Assert
-    expect(statuses.filter(([, status]) => status === "deferred-23.1")).toEqual(
-      [],
-    );
-    expect(unknownStatuses(RAW_MANIFEST)).toEqual([]);
+    expect(wrongStatuses(RAW_MANIFEST)).toEqual([]);
   });
 
   it("finds every port entry in its table, every requested id routed and every tree function registered", () => {
@@ -669,33 +697,77 @@ describe("each reachability rule fails on a synthetic input", () => {
     );
   });
 
+  /** The committed manifest, raw, with `fields` written over one entry. */
+  const withEntry = (
+    section: (typeof STATUS_SECTIONS)[number],
+    key: string,
+    fields: Readonly<Record<string, unknown>>,
+  ): unknown => {
+    const raw: unknown = JSON.parse(read(MANIFEST_PATH));
+    if (!isRecord(raw)) throw new Error("the manifest is no object");
+    const entries = raw[section];
+    const entry = isRecord(entries) ? entries[key] : undefined;
+    if (!isRecord(entries) || !isRecord(entry)) {
+      throw new Error(`no ${section}.${key} entry`);
+    }
+    entries[key] = { ...entry, ...fields };
+    return raw;
+  };
+
   it.each([
     ["functions", "behaviourRobTarget"],
     ["drawSites", "Resources/Scripts/oolite-priorityai.js:3354:37"],
     ["engineCalls", "damageAssessment"],
   ] as const)(
-    "fails when %s.%s is deferred to 23.1, here and in the schema",
+    "fails when %s.%s is deferred to 23.1 again, here and in the schema",
     (section, key) => {
-      // Arrange: the committed manifest with one entry deferred again.
-      const raw: unknown = JSON.parse(read(MANIFEST_PATH));
-      if (!isRecord(raw)) throw new Error("the manifest is no object");
-      const entries = raw[section];
-      const entry = isRecord(entries) ? entries[key] : undefined;
-      if (!isRecord(entries) || !isRecord(entry)) {
-        throw new Error(`no ${section}.${key} entry`);
-      }
-      entries[key] = { ...entry, status: "deferred-23.1" };
+      // Arrange
+      const raw = withEntry(section, key, { status: "deferred-23.1" });
 
-      // Act
-      const found = unknownStatuses(raw);
-
-      // Assert
-      expect(found).toEqual([
-        `${section}.${key}: status deferred-23.1, but every role is ported since plan 23.1-15 (port, cut or unreached only)`,
+      // Act / Assert
+      expect(wrongStatuses(raw)).toEqual([
+        `${section}.${key}: status deferred-23.1 is none of port, cut, unreached, deferred-25`,
       ]);
       expect(AiManifestSchema.safeParse(raw).success).toBe(false);
     },
   );
+
+  it.each([
+    // A trader function that no law role reaches, and one of the pirates.
+    ["functions", "conditionCargoIsProfitableHere", /but trader/],
+    ["functions", "behaviourRobTarget", /but pirate, pirateFreighter reaches/],
+    // Shared with the police: the other roles still decide.
+    ["functions", "behaviourFleeCombat", /but trader, escort, pirate/],
+    ["drawSites", "Resources/Scripts/oolite-priorityai.js:3354:37", /pirate/],
+    ["engineCalls", "damageAssessment", /pirate/],
+  ] as const)(
+    "fails when %s.%s is deferred to Phase 25, which is for the law roles alone",
+    (section, key, message) => {
+      // Arrange: a disposition the schema accepts.
+      const raw = withEntry(section, key, {
+        status: "deferred-25",
+        owner: "plan 25-07",
+      });
+
+      // Act
+      const found = wrongStatuses(raw);
+
+      // Assert
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatch(message);
+    },
+  );
+
+  it("refuses a deferred-25 entry without the plan that owns it", () => {
+    const deferred = Object.entries(REAL.manifest.functions).find(
+      ([, entry]) => entry.status === "deferred-25",
+    );
+    if (deferred === undefined) throw new Error("no deferred-25 function");
+    for (const owner of [undefined, "", "Phase 25"]) {
+      const raw = withEntry("functions", deferred[0], { owner });
+      expect(AiManifestSchema.safeParse(raw).success).toBe(false);
+    }
+  });
 
   it("fails when a pirate tree's function leaves its port table, naming the tree", () => {
     // Arrange: the patrol condition no longer registered.
