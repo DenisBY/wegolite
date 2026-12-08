@@ -35,7 +35,7 @@ REQUIREMENTS.md "Scope decisions").
   longer holds for the main station; the first plan that touches the station updates the D2 row, the Phase 25 scope note
   and AI-14's text. — **Reversibility:** reversible — dropping case (2) removes one launch call and its station entries.
 - **D-02: The station's patrol replacement waits for Phase 26** (owner, 2026-12-08). Oolite's station launches a new
-  patrol when it sees none, reconsidered every 60 s (`behaviourStationLaunchPatrol`, `:3851-3878`; `launchPatrol`,
+  patrol when its group has none, reconsidered every 60 s (`behaviourStationLaunchPatrol`, `:3851-3878`; `launchPatrol`,
   `StationEntity.m:1664-1712`). Phase 26 sets the traffic limits from measured data, so it goes there. Until then a
   killed patrol does not come back. Todo: `2026-12-08-station-patrol-replacement.md`. The cut needs a FIDELITY row.
 
@@ -349,7 +349,7 @@ The decisions, in tree order (`oolite-stationAI.js`), with the two cuts:
 | `HasReceivedDistressCall` then `StationRespondToDistressCall` | 20 s | yes |
 | precondition `CheckScanner`; `ScannerContainsSalvage` then `LaunchSalvager` | 60 s | cut (AI-14) |
 | not `ScannerContainsPatrol` then `LaunchPatrol` | 60 s | cut until Phase 26 (D-02) |
-| `StationReduceAlertLevel`, `StationManageTraffic` | 60 s | yes |
+| `StationReduceAlertLevel`, `StationManageTraffic` | 60 s | no, never reached (see below) |
 
 Both calm paths (salvager, patrol) lower the alert by one in Oolite too, so the two cuts do not change the decay. The traffic entry is never reached: the patrol entry's `conditionScannerContainsPatrol` is defined nowhere in Oolite, so the engine treats the entry as unconditional, and only a patrol ship in the station's group stops the launch (corrected 2026-12-08, plan review round 2).
 
@@ -461,8 +461,9 @@ The four scripts reach 168 library functions. Everything not listed here already
 | `waypointsWitchpointPatrol` | 6637 | x | | | | port; mind the z mirror |
 | `templateLeadHuntingMission` | 6203 | | x | | | port; every leaf exists |
 | `allied` | 601 | x | x | x | x | already in `helpers.ts`; manifest entry only |
-| `configurationStationValidateTarget`, `...ReduceAlertLevel` | 4860-4880 | | | | x | port in the responder |
-| `behaviourStationLaunchDefenseShips`, `...RespondToDistressCall`, `...ManageTraffic` | 3795-3943 | | | | x | port in the responder |
+| `configurationStationValidateTarget` | 4867-4880 | | | | x | port in the responder |
+| `configurationStationReduceAlertLevel`, `behaviourStationManageTraffic` | 4860-4865, 3900-3906 | | | | x | `unreached` for the main station (corrected 2026-12-08, plan review round 3) |
+| `behaviourStationLaunchDefenseShips`, `...RespondToDistressCall` | 3795-3943 | | | | x | port in the responder |
 | `behaviourStationLaunchSalvager`, `...LaunchPatrol`, their conditions | 3820-3878 | | | | x | cut with a row (AI-14; D-02) |
 | station responses: `shipBeingAttacked`, `shipAttackedOther`, `shipKilledOther`, `shipTargetLost`, `helpRequestReceived`, `distressMessageReceived`, `offenceCommittedNearby` | 5775-6042 | | | | x | port in the responder |
 | station responses: cascade, missile | | | | | x | cut: no such weapons |

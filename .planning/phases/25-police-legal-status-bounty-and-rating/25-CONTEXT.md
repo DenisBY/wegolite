@@ -54,7 +54,7 @@ REQUIREMENTS.md "Scope decisions").
   longer holds for the main station; the first plan that touches the station updates the D2 row, the Phase 25 scope note
   and AI-14's text. — **Reversibility:** reversible — dropping case (2) removes one launch call and its station entries.
 - **D-02: The station's patrol replacement waits for Phase 26** (owner, 2026-12-08). Oolite's station launches a new
-  patrol when it sees none, reconsidered every 60 s (`behaviourStationLaunchPatrol`, `:3851-3878`; `launchPatrol`,
+  patrol when its group has none, reconsidered every 60 s (`behaviourStationLaunchPatrol`, `:3851-3878`; `launchPatrol`,
   `StationEntity.m:1664-1712`). Phase 26 sets the traffic limits from measured data, so it goes there. Until then a
   killed patrol does not come back. Todo: `2026-12-08-station-patrol-replacement.md`. The cut needs a FIDELITY row.
 

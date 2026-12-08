@@ -117,7 +117,8 @@ the fixes were made; fable and opus read the corrected plans in round 3. Raw rep
 - **R2-1 HIGH, the calm station (25-06, 25-13, RESEARCH Q2)** — deepseek, subq. `conditionScannerContainsPatrol` is defined
   nowhere in Oolite, so the patrol entry is unconditional, a calm evaluation scans once, and the traffic entry is never
   reached. Truth, scenarios, the port's calm step and the manifest statuses follow; the Phase 26 todo says it too.
-- **R2-2 MEDIUM, the pirate-only pin (25-04)** — deepseek. The filter is narrowed to the pirate roles, the 45 stays.
+- **R2-2 MEDIUM, the pirate-only pin (25-04)** — deepseek. The filter asks for at least one pirate role and neither trader nor escort, so the 45 stays
+  (the first wording, "all pirate roles", was wrong; see R3-1).
 - **R2-3 LOW, `unreached` (25-04, 25-13)** — deepseek, subq. The two assertions that refuse it name their exceptions.
 - **R2-4 LOW, a friend's hit on the station (25-13)** — deepseek. It also skips the broadcast and the event.
 - **R2-5 LOW, the energy clause of the computed alert (25-06, 25-13)** — subq. Stated; it never holds in Wegolite.
@@ -132,3 +133,16 @@ the fixes were made; fable and opus read the corrected plans in round 3. Raw rep
   old assertion went.
 - nemotron: the station judging its own case (the handler returns for `this.ship == victim`); police without an AI (the plan
   has the case); the cap of 24 in the codec; the raw alert in the host; the leader-role pin; the two LOWs.
+
+---
+
+# Round 3 (corrections at 09dd822d)
+
+Narrow review of the corrections: nemotron (NON-BLOCKING, no new finding), deepseek (BLOCKING). subq, fable and opus follow.
+
+- **R3-1 HIGH, the pirate-only filter (25-04)** — deepseek. Law roles share some of the 45 functions, so "all pirate roles" would
+  drop them. Fixed with the filter above; checked on the committed manifest: each of the 45 has a pirate role.
+- **R3-2 MEDIUM, stale texts** — deepseek. The traffic entry in the port table and inventory of RESEARCH, and the reason in
+  D-02 ("when it sees none" is "when its group has none"; the owner's decision itself does not change). Fixed.
+- **R3-3 LOW** — deepseek. The group cap in 25-14 (action and ledger agree now); the library pin in 25-06 is dropped, because
+  that suite does not read Oolite's tree. Fixed.
