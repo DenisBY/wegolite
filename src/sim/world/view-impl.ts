@@ -67,6 +67,7 @@ import {
 } from "./ids.js";
 import type { AiEquipmentKey, EntityId, SharedParamKey } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
+import { MAX_ENTITY_CARGO } from "./limits.js";
 import { routeFromSystem } from "./neighbourhood.js";
 import { currentHold, npcHoldCount } from "./npc-hold.js";
 import { locationByCode } from "./placement.js";
@@ -1016,7 +1017,9 @@ export function createWorldView(
       if (entity === undefined) return { capacity: 0, used: 0, available: 0 };
       const capacity = shipKindOf(entity)?.maxCargo ?? 0;
       const used = npcHoldCount(entity);
-      return { capacity, used, available: Math.max(0, capacity - used) };
+      // The room the scoop fills (`npcScoopFacts`), so an Anaconda is full at 200.
+      const room = Math.min(capacity, MAX_ENTITY_CARGO);
+      return { capacity, used, available: Math.max(0, room - used) };
     },
     holdComposition(id: EntityId): readonly HoldCommodityView[] {
       const entity = world.store.get(id);

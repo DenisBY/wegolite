@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Commodity } from "../../../src/content/types.js";
 import { conditionCargoIsProfitableHere } from "../../../src/sim/ai/priority/conditions-route.js";
+import { npcScoopFacts } from "../../../src/sim/combat/scoop.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import {
   generateMarket,
@@ -48,6 +49,7 @@ import type { WorldView } from "../../../src/sim/world/view.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
+import { committedAiTrafficContent } from "../../helpers/ai-world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -205,6 +207,27 @@ describe("the view's cargo space", () => {
     expect(space.used).toBe(3);
     expect(space.available).toBe(Math.max(0, space.capacity - 3));
   });
+
+  it.each([
+    { cargo: 199, available: 1 },
+    { cargo: 200, available: 0 },
+  ])(
+    "should leave an Anaconda with $cargo pods room for $available, as its scoop does, of a capacity of 250",
+    ({ cargo, available }) => {
+      // FIDELITY E-136: no ship holds more than 200 pods.
+      const shipKinds = committedAiTrafficContent().ai?.shipKinds ?? [];
+      const world = createWorld(2);
+      const anaconda = spawnTrader(world, cargo, "anaconda");
+
+      const space = viewOf(world, { ...FACTS, shipKinds }).cargoSpace(
+        anaconda.id,
+      );
+      const scoop = npcScoopFacts(world, anaconda, shipKinds);
+
+      expect(space).toEqual({ capacity: 250, used: cargo, available });
+      expect(scoop).toMatchObject({ capacityPods: cargo + available });
+    },
+  );
 });
 
 describe("dumps and scoops change the hold", () => {
@@ -504,12 +527,12 @@ function isProfitable(
   });
 }
 
-function spawnTrader(world: World, cargo: number): Entity {
+function spawnTrader(world: World, cargo: number, specKey = "adder"): Entity {
   const result = spawnEntity(
     world,
     {
       kind: "ship",
-      specKey: "adder",
+      specKey,
       scanClass: "CLASS_NEUTRAL",
       position: vec(100, 200, 300),
       orientation: identity(),

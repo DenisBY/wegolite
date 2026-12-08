@@ -296,13 +296,14 @@ export interface WorldView {
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system
    * facts (0 without them), the use its held pods (`npcHoldCount`), the space available
-   * the capacity less the use, never below 0. The player's hold comes from
-   * the step fact `NpcStepFacts.playerHold` (plan 23.1-07), as Oolite reads it
-   * (`OOJSShip.m:836-846`): the capacity is `maxAvailableCargoSpace`, the
-   * space available the capacity less the held pods, never below 0, and the
-   * use the capacity less the space available (so never above the capacity);
-   * all zero without the fact. A pirate's victim scan reads the player's
-   * capacity (`oolite-priorityai.js:2302`). All zero for any other id.
+   * the capacity, at most `MAX_ENTITY_CARGO`, less the use, never below 0. The
+   * player's hold comes from the step fact `NpcStepFacts.playerHold` (plan
+   * 23.1-07), as Oolite reads it (`OOJSShip.m:836-846`): the capacity is
+   * `maxAvailableCargoSpace`, the space available the capacity less the held
+   * pods, never below 0, and the use the capacity less the space available (so
+   * never above the capacity); all zero without the fact. A pirate's victim
+   * scan reads the player's capacity (`oolite-priorityai.js:2302`). All zero
+   * for any other id.
    */
   cargoSpace(id: EntityId): CargoSpaceView;
   /**
