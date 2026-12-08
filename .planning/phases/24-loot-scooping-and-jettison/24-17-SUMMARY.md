@@ -221,3 +221,8 @@ None.
 ## Self-Check: PASSED
 
 The four commits are on the branch and no file was deleted. `tests/e2e/helpers/budgets.ts`, `STATE.md` and `ROADMAP.md` are unchanged. The acceptance searches of Task 3 hold, except the two runs named under Deviations.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 0b1ecc33 (`npm run test:acceptance`): 21/21 passed, exit 0, 89 s. The
+totals did not move from those of the earlier plans of this phase.
