@@ -395,6 +395,8 @@ function playerAlertCondition(
  *   (`options.combat.scoop`) with the held pods, the length of the stored hold,
  *   which the tractor reads; it does not depend on the internal-damage facts.
  *   Omitted without that fitting or without a combat state.
+ * - `playerLaw` (plan 25-03): the combat state itself, so a script's write to
+ *   the player's status is read by the next ship in the same tick.
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
  *   the fleeing machine has stepped on the inputs it took at the tick's start
  *   (`stepPlayerFleeing`), so a builder that reads the combat state before the
@@ -433,6 +435,7 @@ export function npcStepFactsFor(
       ? {}
       : { playerAlert: playerAlertCondition(combat, alert) }),
     ...(score === 0 ? {} : { playerScore: score }),
+    ...(combat === undefined ? {} : { playerLaw: combat }),
     ...(combat === undefined || config === undefined
       ? {}
       : { playerThreat: playerThreatFacts(options, config) }),

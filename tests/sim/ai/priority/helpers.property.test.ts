@@ -479,6 +479,7 @@ function viewOf(c: Case): WorldView {
     // Plan 23-14: a buoy stands in for the planet when the case has one.
     mainPlanet: () => c.bodies.find((b) => b.kind === "buoy")?.id ?? NO_ENTITY,
     sun: () => NO_ENTITY,
+    markedForFines: () => false,
     playerStanding: () => ({
       legalStatus: byId(c.playerId)?.bounty ?? 0,
       kills: c.score,

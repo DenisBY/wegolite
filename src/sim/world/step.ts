@@ -81,7 +81,7 @@ import {
   sanitizeStaticHealth,
   sanitizeStation,
 } from "./sanitize.js";
-import { createWorldView } from "./view-impl.js";
+import { stepView } from "./view-impl.js";
 import type { WorldView } from "./view.js";
 import {
   commitWorld,
@@ -173,14 +173,7 @@ export function stepWorld(
   // data, so a range to the player (`rangeToPrimaryTarget`) and every steered
   // hash are independent of when an asset loads (T-14-47).
   const getView = (): WorldView =>
-    (view ??= createWorldView(
-      world,
-      player,
-      layout,
-      PLAYER_COLLISION_RADIUS_M,
-      undefined,
-      npc,
-    ));
+    (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
   // The docking stand-in's port facts of this tick (plan 23-17, D-01), at the
   // station angle the flight step has already advanced; undefined without a
   // port or ship boxes, and then nothing docks.
@@ -874,14 +867,7 @@ export function drainAiEventsNow(
   }
   let view: WorldView | undefined;
   const getView = (): WorldView =>
-    (view ??= createWorldView(
-      world,
-      player,
-      layout,
-      PLAYER_COLLISION_RADIUS_M,
-      undefined,
-      npc,
-    ));
+    (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
   const fireLength = world.fireQueue.length;
   const port = dockingPortOf(layout, player.stationAngle, npc);
   const exit = exitFactsOf(layout, player, npc);

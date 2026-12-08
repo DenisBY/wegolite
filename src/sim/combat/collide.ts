@@ -63,7 +63,7 @@ import {
 } from "../hyperspace/countdown.js";
 import { add, dot, rotate, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { massFor, PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
+import { massFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import { DT } from "../time.js";
 import {
@@ -94,7 +94,7 @@ import {
   stationPose,
 } from "../world/statics.js";
 import type { BuoyKey } from "../world/statics.js";
-import { createWorldView } from "../world/view-impl.js";
+import { stepView } from "../world/view-impl.js";
 import type { WorldView } from "../world/view.js";
 import type { World } from "../world/world.js";
 import { PLAYER_HULL_KEY } from "./aim.js";
@@ -941,14 +941,7 @@ export function resolveCollisions(
   const getView = (): WorldView | undefined =>
     layout === undefined
       ? undefined
-      : (view ??= createWorldView(
-          world,
-          player,
-          layout,
-          PLAYER_COLLISION_RADIUS_M,
-          undefined,
-          npc,
-        ));
+      : (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
   const takeInTow = (hauler: Collider, pod: Collider): boolean => {
     if (pod.entity?.kind !== "cargo") return false;
     if (hauler.entity?.kind === "ship") {

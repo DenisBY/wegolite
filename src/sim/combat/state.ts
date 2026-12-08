@@ -13,7 +13,8 @@
  * Save v6 (Phase 24, D-02) persists two parts of this state: the standing and
  * the held pods (`hold`). Every other field is per-flight and is not saved:
  * shields, energy, temperatures, timers, view, ident and the fleeing status
- * start pristine on a Load and are set again by the launch and dock resets.
+ * start pristine on a Load and are set again by the launch and dock resets. The
+ * fines mark is not saved either: a Load starts without it (FIDELITY E-359).
  */
 
 import { PLAYER_FLEEING_NONE, isPlayerFleeingStatus } from "./fleeing.js";
@@ -58,7 +59,8 @@ export const MAX_HELD_PODS = BASE_CAPACITY_PODS + CARGO_BAY_PODS;
  * combat line so the law is visible to every cadence and golden (pitfall C2).
  * Save v6 saves both (Phase 24, D-02) and a Load restores them. `settleKill`
  * (`./kill-credit.ts`) writes them in flight: the tally for a kill that counts,
- * the mark of 64 for a killed police ship. A dock or a launch leaves both alone.
+ * the mark of 64 for a killed police ship. A hyperspace arrival halves the
+ * status (`./step.ts`); a dock or a launch leaves both alone.
  */
 export interface PlayerStanding {
   /** The legal status, an integer `0..MAX_BOUNTY`. */
@@ -131,6 +133,13 @@ export interface PlayerCombatState {
    */
   cargoDumpTicks: number;
   /**
+   * Oolite's `being_fined` (`ShipEntity.m:12434-12440`): a police ship has
+   * marked the player for fines. Only a hyperspace arrival clears it
+   * (`PlayerEntity.m:6980`); docking, paying and launching do not. Absent is
+   * pristine; not saved.
+   */
+  markedForFines?: true;
+  /**
    * The cargo pods held in flight (Phase 24, D-02), at most `MAX_HELD_PODS`.
    * Order is state: index 0 is the eject position, where a scooped pod is
    * inserted (`ShipEntity.m:11343`) and from where a dump takes its pod
@@ -193,6 +202,7 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.fleeing !== PLAYER_FLEEING_NONE ||
     state.cargoDumpedSinceShot ||
     state.cargoDumpTicks !== SHOT_TIMER_SATURATION_TICKS ||
+    state.markedForFines !== undefined ||
     state.hold.length !== 0
   ) {
     return false;
@@ -216,7 +226,9 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
  * agree). The ident lock is cleared: its target id is meaningless outside the
  * world that issued it. Shot timers are not reset; Oolite advances them only in
  * bookkeeping (`:2487-2491`). The standing (legal status and kill tally) is not
- * touched: a dock does not clear a bounty or a tally. The fleeing status is
+ * touched: a dock does not clear a bounty or a tally. Nor is the fines mark:
+ * Oolite clears `being_fined` only at a hyperspace arrival
+ * (`PlayerEntity.m:6980`), so a paid fine leaves it too. The fleeing status is
  * NONE, which the docked alert condition gives in Oolite
  * (`PlayerEntity.m:3082`; plan 23.1-06).
  */
@@ -236,8 +248,9 @@ export function dockReset(state: PlayerCombatState): void {
  * Launching (`PlayerEntity.m:6439-6448`): the weapon facing returns to fore, the
  * four laser temperatures go to 0 and both shields refill. The dump latch is
  * cleared and the time since the last dump saturated, as loading the pods at a
- * launch sets `cargo_dump_time` to 0 (`PlayerEntity.m:418`). The standing is not
- * touched.
+ * launch sets `cargo_dump_time` to 0 (`PlayerEntity.m:418`). The standing and
+ * the fines mark are not touched: only a hyperspace arrival clears the mark
+ * (`PlayerEntity.m:6980`).
  */
 export function launchReset(state: PlayerCombatState): void {
   state.view = "fore";
@@ -272,7 +285,8 @@ function repaired(
  * and a legal status or kill tally that is not an integer within its bound
  * (`MAX_BOUNTY`, `MAX_KILL_TALLY`) is 0, each leaf on its own; a fleeing status
  * that is not one of the five integers `-1..3` is NONE (T-23.1-11); a dump
- * latch that is not a boolean is false (T-24-30); a hold that is not an array
+ * latch that is not a boolean is false (T-24-30); a fines mark that is not
+ * `true` is absent (T-25-08); a hold that is not an array
  * is empty, a pod whose commodity is not a non-empty `COMMODITY_KEY_PATTERN`
  * key of at most `MAX_COMMODITY_KEY_LENGTH` or whose amount is not an integer
  * `1..MAX_POD_AMOUNT` is dropped (one repair each), and a hold longer than
@@ -378,6 +392,11 @@ export function sanitizeCombat(state: PlayerCombatState): number {
     state.cargoDumpTicks = SHOT_TIMER_SATURATION_TICKS;
     count += 1;
   }
+  const mark: unknown = state.markedForFines;
+  if (mark !== undefined && mark !== true) {
+    delete state.markedForFines;
+    count += 1;
+  }
 
   count += repairHold(state);
   return count;
@@ -477,6 +496,8 @@ function repairStandingLeaf(
  * carries otherwise. The dump latch (Phase 24, D-03) is the optional part
  * `|dsl:true`, printed only while it is set, and the time since the last dump
  * the part after it, `|dump:<ticks>`, printed only while it is not saturated.
+ * The fines mark (Phase 25) is the optional part `|fine:true`, printed only
+ * while it is set.
  * The held pods (D-02) are the optional last part,
  * `|hold:<commodity>,<amount>;...` in list order, printed only while the hold
  * is not empty; a commodity key cannot hold `,`, `;` or `|`
@@ -509,6 +530,7 @@ export function serializeCombat(state: PlayerCombatState): string {
   if (state.cargoDumpTicks !== SHOT_TIMER_SATURATION_TICKS) {
     parts.push(`dump:${canon(state.cargoDumpTicks, 0)}`);
   }
+  if (state.markedForFines === true) parts.push("fine:true");
   if (state.hold.length > 0) {
     const pods = state.hold.map(
       (pod) => `${pod.commodity},${canon(pod.amount, 0)}`,

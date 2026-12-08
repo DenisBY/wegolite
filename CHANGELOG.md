@@ -13,6 +13,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   you destroy counts towards your kills, and every 256th earns you a "Right On,
   Commander!". Shooting a cargo pod or metal plate pays 0.1 credits and does not
   count.
+- Your legal status is halved, rounded down, each time you arrive in another
+  system by hyperspace, as in Oolite.
 - NPCs now fight in ordinary play: pirates hunt and rob traders, traders and
   their escorts fight back, and these ships fire their fore and aft lasers by
   Oolite's rules, at each other and at you.

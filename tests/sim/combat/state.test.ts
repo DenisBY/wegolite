@@ -457,7 +457,7 @@ describe("sanitizeCombat on the fines mark (T-25-08)", () => {
     for (const bad of [1, "true", null, {}, false]) {
       const state = createPlayerCombatState();
       (state as { markedForFines: unknown }).markedForFines = bad;
-      expect(sanitizeCombat(state), String(bad)).toBe(1);
+      expect(sanitizeCombat(state), JSON.stringify(bad)).toBe(1);
       expect(state).not.toHaveProperty("markedForFines");
       expect(isPristineCombat(state)).toBe(true);
       expect(sanitizeCombat(state)).toBe(0);

@@ -161,6 +161,7 @@ function view(options: {
     mainPlanet: () => 1,
     sun: () => 2,
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
+    markedForFines: () => false,
     groupLeader: () => NO_ENTITY,
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,

@@ -54,6 +54,8 @@ import type { ControlIntent } from "../flight/controller.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { AI_REGISTRY } from "../ai/registry.js";
+import { halveOnArrival } from "../law/legal-status.js";
+import type { PlayerLaw } from "../law/legal-status.js";
 import { add, dot, length, scale, sub, vec } from "../math.js";
 import {
   adjustMissedShots,
@@ -99,7 +101,7 @@ import type { SystemLayout } from "../world/layout.js";
 import { drainAiEventsNow } from "../world/step.js";
 import type { AiRegistry } from "../world/step.js";
 import type { WorldView } from "../world/view.js";
-import { createWorldView } from "../world/view-impl.js";
+import { stepView } from "../world/view-impl.js";
 import { commitWorld, postAiEvent } from "../world/world.js";
 import type { FireRequest, World } from "../world/world.js";
 import { PLAYER_HULL_KEY, npcLaserRay, playerLaserRay } from "./aim.js";
@@ -208,12 +210,24 @@ function hasEvent(
 }
 
 /**
+ * What a hyperspace arrival does to the player's standing with the law
+ * (LAW-02): the status is halved (`PlayerEntity.m:6887`) and the fines mark is
+ * cleared, "until you're scanned by a copper!" (`:6980`). Both happen on the
+ * tick of the jump, so before the app saves the arrival. Wegolite has no
+ * misjump, which would leave the status alone (`:6883`).
+ */
+function arriveInSystem(law: PlayerLaw): void {
+  law.standing.legalStatus = halveOnArrival(law.standing.legalStatus);
+  delete law.markedForFines;
+}
+
+/**
  * One tick of the player's combat, after `stepFlight`.
  *
  * 1. Repair the state (T-13-15), so no non-finite number reaches a hash.
  * 2. A `docked` event restores the ship (`dockReset`, DOCK-10) and ends the
  *    step: nothing cools, recharges or fires while docked (F6). A `launched`
- *    event applies `launchReset`.
+ *    event applies `launchReset`, a `hyperspaceJumped` event `arriveInSystem`.
  * 3. In flight, a `setView` command drained this step switches the view and the
  *    weapon facing together. It counts only when the ship was in flight at the
  *    start of the step as well as at its end, so the command of the tick that
@@ -251,6 +265,7 @@ export function stepPlayerCombat(
     return { events, shots };
   }
   if (hasEvent(flightEvents, "launched")) launchReset(combat);
+  if (hasEvent(flightEvents, "hyperspaceJumped")) arriveInSystem(combat);
 
   const inFlightAtStart = !hasEvent(flightEvents, "launchComplete");
   if (player.mode === "inFlight") {
@@ -359,12 +374,11 @@ function drainFireQueue(
     if (set === undefined) continue;
     const weapon = resolveNpcWeapon(shooter, set, facing);
     if (weapon === undefined || !isMountKey(weapon.laser)) continue;
-    const gateView = (view ??= createWorldView(
+    const gateView = (view ??= stepView(
       world,
       player,
       layout,
-      PLAYER_COLLISION_RADIUS_M,
-      undefined,
+      npc?.playerLaw,
       npc,
     ));
     const stream = createRngState(shooter.rng.combat);

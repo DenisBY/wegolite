@@ -34,11 +34,10 @@ import type { FlightConfig } from "../flight/config.js";
 import type { ControlIntent } from "../flight/controller.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import { PLAYER_AFT_EJECT_POSITION, ejectPod } from "../world/eject.js";
 import { PLAYER_ID } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
-import { createWorldView } from "../world/view-impl.js";
+import { stepView } from "../world/view-impl.js";
 import type { World } from "../world/world.js";
 import { PLAYER_MASS_KG, SHOT_TIMER_SATURATION_TICKS } from "./constants.js";
 import type { PlayerCombatState } from "./state.js";
@@ -116,7 +115,7 @@ export function stepPlayerJettison(
     pod,
     player.tick,
     { position: PLAYER_AFT_EJECT_POSITION, box, model, mass: PLAYER_MASS_KG },
-    () => createWorldView(world, player, layout, PLAYER_COLLISION_RADIUS_M),
+    () => stepView(world, player, layout, combat, undefined),
   );
   if (ejected === undefined) {
     return [{ kind: "jettisonRefused", reason: "cap" }];

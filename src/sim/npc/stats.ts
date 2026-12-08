@@ -22,6 +22,7 @@ import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
 import type { ScoopFacts } from "../combat/scoop.js";
 import type { DockGeometry } from "../dock/geometry.js";
+import type { PlayerLaw } from "../law/legal-status.js";
 import { vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { createRngState, forkSeed, rngNext } from "../rng.js";
@@ -473,6 +474,13 @@ export interface NpcStepFacts {
    * state.
    */
   readonly playerFleeing?: boolean;
+  /**
+   * The player's standing with the law (Phase 25, K5): the live combat state
+   * itself, never a copy, so a ship reads what another wrote earlier in the
+   * tick. `WorldView.playerStanding` and `WorldView.markedForFines` read it.
+   * Absent without a combat state; the player then reads as clean.
+   */
+  readonly playerLaw?: PlayerLaw;
   /** The main station's port (plan 23-17); absent with no dock geometry. */
   readonly dock?: DockGeometry;
   /**

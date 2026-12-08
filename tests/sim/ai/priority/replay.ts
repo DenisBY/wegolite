@@ -668,6 +668,7 @@ export function fakeView(
       facts.stations.find((s) => s.isMainStation)?.id ?? NO_ENTITY,
     mainPlanet: () => (facts.planet === null ? NO_ENTITY : FAKE_PLANET_ID),
     sun: () => (facts.sun === null ? NO_ENTITY : FAKE_SUN_ID),
+    markedForFines: () => false,
     playerStanding: () => ({
       legalStatus: ship(playerId)?.bounty ?? 0,
       kills: facts.player.score,
