@@ -157,6 +157,12 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
   },
   jettisonRefused: { kind: "jettisonRefused", reason: "torus" },
   cargoRotated: { kind: "cargoRotated", commodity: "food" },
+  killRewarded: {
+    kind: "killRewarded",
+    decicredits: 500,
+    counted: true,
+    kills: 1,
+  },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -172,7 +178,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 30 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 31 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -204,8 +210,9 @@ describe("the pinned subscriber order and routing table", () => {
       podEjected: ["hudMessages"],
       jettisonRefused: ["hudMessages"],
       cargoRotated: ["hudMessages"],
+      killRewarded: ["damageFlow"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(30);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(31);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
@@ -238,7 +245,7 @@ describe("the pinned subscriber order and routing table", () => {
     }
   });
 
-  it("offers each of the 25 kinds to exactly the subscribers its table entry names", () => {
+  it("offers each of the routed kinds to exactly the subscribers its table entry names", () => {
     for (const kind of ROUTED_EVENT_KINDS) {
       const ctx = createSessionState({
         system: lave.system,

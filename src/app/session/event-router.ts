@@ -22,7 +22,9 @@
  * only prints), as
  * `hyperspaceFlow` prints `hyperspaceRefused`: only the subscriber that ran the
  * commit knows whether it did (a refused, repeated or stale event prints
- * nothing, T-19-17). It writes no save (D-11).
+ * nothing, T-19-17). It writes no save (D-11). Plan 25-01 (D1) adds
+ * `killRewarded` to it for the same reason: the bounty line needs the balance
+ * after the commit.
  *
  * Phase 20 (DEATH-01, DEATH-06): `playerDestroyed` is routed to `deathFlow`
  * alone, the seventh and last subscriber. The router installs the session latch
@@ -32,7 +34,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 30 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 31 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -60,6 +62,7 @@ import { COMMANDER_NAME, SHIP_NAME } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { formatDecicredits, grantCredits } from "../../sim/player/profile.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import {
   shouldEmitScrapeMessage,
@@ -136,6 +139,8 @@ export const ROUTED_EVENT_KINDS = [
   // Plan 24-11 (D-05): a jettison at torus speed, and the hold's next commodity.
   "jettisonRefused",
   "cargoRotated",
+  // Plan 25-01 (D1): the player's reward for a kill, paid by `damageFlow`.
+  "killRewarded",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -178,6 +183,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   podEjected: ["hudMessages"],
   jettisonRefused: ["hudMessages"],
   cargoRotated: ["hudMessages"],
+  killRewarded: ["damageFlow"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -977,8 +983,58 @@ export interface DamageFlowDeps {
   readonly messages: Pick<MessageQueue, "enqueue" | "clearPrevious">;
 }
 
+/** How long the bounty line stays, in seconds (`PlayerEntity.m:6084`). */
+const BOUNTY_MESSAGE_SECONDS = 6;
+
+/** How long "Right On, Commander!" stays, in seconds (`PlayerEntity.m:6091`). */
+const CONGRATULATION_SECONDS = 4;
+
+/** Oolite congratulates on every 256th counted kill (`PlayerEntity.m:6089`). */
+const CONGRATULATION_KILLS = 256;
+
 /**
- * equipmentDamaged and cargoDestroyed (Phase 19, D-01, D-04, D-07).
+ * The lines Oolite prints for a kill's reward, in its order
+ * (`PlayerEntity.m:6082-6093`): the bounty with the new balance when more than
+ * 9 decicredits were paid, then the congratulation. Nothing before the
+ * compiled texts are loaded.
+ */
+function killRewardLines(
+  ctx: SessionState,
+  reward: Extract<SimEvent, { kind: "killRewarded" }>,
+): { readonly text: string; readonly seconds: number }[] {
+  const strings = ctx.core.comms;
+  if (strings === undefined) return [];
+  const lines: { text: string; seconds: number }[] = [];
+  const add = (
+    key: string,
+    seconds: number,
+    params: Readonly<Record<string, string>> = {},
+  ): void => {
+    const text = expandComms(key, params, {
+      strings,
+      systemDescription: ctx.core.labels?.systemDescription ?? [],
+      systemName: ctx.core.system.name,
+      // Neither text has alternatives to choose from.
+      random: () => 0,
+    });
+    if (text !== undefined) lines.push({ text, seconds });
+  };
+  if (reward.decicredits > 9) {
+    // The expander looks a token up by its whole text, `|dcr` included.
+    add("bounty-awarded", BOUNTY_MESSAGE_SECONDS, {
+      "score|dcr": formatDecicredits(reward.decicredits),
+      "credits|dcr": formatDecicredits(ctx.core.profile.credits),
+    });
+  }
+  if (reward.counted && reward.kills % CONGRATULATION_KILLS === 0) {
+    add("right-on-commander", CONGRATULATION_SECONDS);
+  }
+  return lines;
+}
+
+/**
+ * equipmentDamaged and cargoDestroyed (Phase 19, D-01, D-04, D-07), and
+ * killRewarded (plan 25-01, D1): what a fight changes in the profile.
  * `equipmentDamaged` applies the pure profile operation, commits it once, and
  * prints Oolite's message only when `commitProfile` returned true. A refused
  * operation returns the same profile, so nothing is committed and nothing is
@@ -987,8 +1043,10 @@ export interface DamageFlowDeps {
  * the sim posts it for the pod it removed from the stored hold
  * (`PlayerEntity.m:6105-6113`), so the profile has nothing to lose. Each message
  * clears the previous one first and lasts 4.5 s (`PlayerEntity.m:6110-6111,
- * 6164-6171`). No save is written here (D-11): the damage becomes durable at
- * the existing triggers.
+ * 6164-6171`). `killRewarded` pays the bounty at the kill and prints its lines;
+ * a grant the profile refuses (a balance beyond the safe integers) prints
+ * nothing. No save is written here (D-11): the damage and the reward become
+ * durable at the existing triggers.
  */
 export function createDamageFlow(
   ctx: SessionState,
@@ -1030,6 +1088,14 @@ export function createDamageFlow(
         );
         break;
       }
+      case "killRewarded":
+        if (!commitProfile(grantCredits(ctx.core.profile, event.decicredits))) {
+          return;
+        }
+        for (const { text, seconds } of killRewardLines(ctx, event)) {
+          messages.enqueue(text, seconds);
+        }
+        break;
     }
   };
 }

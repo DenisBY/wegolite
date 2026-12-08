@@ -10,12 +10,14 @@
  * `oolite_killedNonTarget` and `oolite_killedUncrewedNonTarget`. Neither
  * Oolite's `$commsSettings` (`:6674-6719`, `COMMS_SETTINGS`) nor the compiled
  * comms table holds a template for them, so no kill message reaches the
- * player today, and the asymmetric same-tick mutual-kill credit (D-10, todo
- * `2026-11-18-mutual-kill-credit-symmetry.md`) stays unobservable. The first
- * template of that family turns the handler into a kill-credit consumer: this
- * guard fails then, so the credit is settled first (Phase 25, D11), and the
- * reading of an allied or uncrewed victim that is already gone from the view
- * is revisited with it.
+ * player today. The credit itself is settled (D11, the completed todo
+ * `2026-11-18-mutual-kill-credit-symmetry.md`): two ships that kill each other
+ * in one tick are credited to each other. What stays open is the notice: a
+ * killer that dies in the same tick is never told, where Oolite tells the one
+ * that dies second (FIDELITY E-302). The first template of that family makes
+ * the difference audible: this guard fails then, so that it is decided first,
+ * together with the reading of an allied or uncrewed victim that is already
+ * gone from the view.
  */
 
 import { readFileSync } from "node:fs";
@@ -26,9 +28,9 @@ import { z } from "zod";
 import { COMMS_SETTINGS } from "../../src/sim/ai/priority/comms.js";
 
 const KILL_TODO =
-  ".planning/todos/pending/2026-11-18-mutual-kill-credit-symmetry.md";
+  ".planning/todos/completed/2026-11-18-mutual-kill-credit-symmetry.md";
 
-const RULE = `a kill-message template exists: settle the same-tick mutual-kill credit first (D-17), see ${KILL_TODO}`;
+const RULE = `a kill-message template exists: decide the notice to a killer that dies in the same tick first (D-17), see ${KILL_TODO}`;
 
 /** Whether `key` names a kill-message template, in Oolite's or the compiled spelling. */
 function isKillTemplate(key: string): boolean {

@@ -112,6 +112,7 @@ import { stepIdent, updateIdentTarget } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
 import type { InternalDamageFacts } from "./internal-damage.js";
 import { advanceCargoDumpClock } from "./jettison.js";
+import { killVictimOf, settleKill } from "./kill-credit.js";
 import { applyLedger } from "./ledger.js";
 import type { HitReaction, HitRecord } from "./ledger.js";
 import {
@@ -1042,14 +1043,15 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * 2. `applyLedger` (`./ledger.ts`) applies every record in queue order (ascending
  *    shooter id) and returns the ships brought to 0 energy; every record applies
  *    before lethality is decided.
- * 3. When the world was stepped, `killShip` (`../world/kill.ts`) destroys each
- *    lethal victim in ascending victim id, crediting the ledger's killer only
- *    when it is still alive at that call (D-04); a lethal static victim (a
- *    buoy, ids 4 and 5, so always first) goes to `destroyBuoy` instead, which
- *    emits its `shipDestroyed` and leaves it in `world.statics` (D-13). In a
- *    same-tick mutual kill the
- *    lower-id victim is therefore credited to the other ship and the higher-id
- *    victim carries `NO_ENTITY`. With `options.combat.debris`, each kill also
+ * 3. When the world was stepped, each lethal victim, in ascending victim id, is
+ *    settled with the ledger's killer (`settleKill`, `./kill-credit.ts`: the
+ *    player's tally and reward, the mark for a killed police ship), the player
+ *    only when it survives the tick (D11), and then destroyed by `killShip`
+ *    (`../world/kill.ts`), credited to that killer, dead this tick or not; a
+ *    lethal static victim (a buoy, ids 4 and 5, so always first) goes to
+ *    `destroyBuoy` instead, which emits its `shipDestroyed` and leaves it in
+ *    `world.statics` (D-13). Ships that kill each other in one tick are so
+ *    credited to each other. With `options.combat.debris`, each kill also
  *    releases the victim's debris from its own stream (Phase 16), spawning
  *    pieces that post no event, and its blast pushes every movable body in
  *    range (`../world/debris.ts`, D-03); a destroyed pod or plate and a
@@ -1083,8 +1085,9 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * Event order: `laserFired*`, `shipHit*` (each player record's
  * `equipmentDamaged*` / `cargoDestroyed*` follow its own `shipHit`),
  * `shipDestroyed*`, `playerDestroyed` (after every `shipDestroyed`), `aiFaulted*` (a
- * handler that faults during the immediate drain), `entityRemoved*`, then the
- * ident events.
+ * handler that faults during the immediate drain), `entityRemoved*`, the
+ * ident events, then `killRewarded*`: Oolite delays the bounty line so that it
+ * follows the kill's own messages (`PlayerEntity.m:6082-6092`).
  *
  * `layout` and `registry` feed the immediate drain only; `stepSim` passes its
  * layout and `AI_REGISTRY`, a test may inject a registry.
@@ -1160,6 +1163,7 @@ export function resolveShots(
           navBuoy: world.buoys.navBuoy.subentityEnergy,
         };
   const outcome: { playerDeath?: PlayerDeathCause } = {};
+  const rewards: SimEvent[] = [];
   const hitReactions: HitReaction[] = reactions ?? [];
   const firstReaction = hitReactions.length;
   const lethal = applyLedger(
@@ -1193,7 +1197,17 @@ export function resolveShots(
         }
       }
     }
-    for (const hit of lethal) {
+    // Every victim as the damage left it, before any kill: a mark that one
+    // kill writes must not change what another one pays by the order of the ids.
+    const victims = lethal.map((hit) => killVictimOf(world, hit.victim));
+    const standing =
+      outcome.playerDeath === undefined ? combat?.standing : undefined;
+    for (const [index, hit] of lethal.entries()) {
+      const victim = victims[index];
+      if (victim !== undefined) {
+        // Oolite settles in `noteTargetDestroyed:`, before the victim dies.
+        settleKill(world, { victim, killer: hit.killer, standing }, rewards);
+      }
       const row = staticTargetById(hit.victim);
       if (row === undefined) {
         killShip(world, hit.victim, hit.killer, events, debris);
@@ -1217,5 +1231,6 @@ export function resolveShots(
       updateIdentTarget(combat, player, world, events, layout);
     world.playerDibs.length = 0;
   }
+  events.push(...rewards);
   return events;
 }

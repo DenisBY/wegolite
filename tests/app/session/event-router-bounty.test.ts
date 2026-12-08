@@ -44,6 +44,7 @@ import type { World } from "../../../src/sim/world/world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
+import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
 import { FAR, playerInFlight } from "../../helpers/scoop-scenario.js";
@@ -215,6 +216,7 @@ function flightWith({
     dockGeometry: laveDockGeometry(),
     profile: setCredits(ctx.core.profile, credits),
     comms: texts ? COMMS : undefined,
+    hulls: fullHullTable(),
     npcTraffic: {
       catalogue: [],
       records: [],

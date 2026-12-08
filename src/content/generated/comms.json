@@ -18,6 +18,10 @@
       ]
     },
     {
+      "key": "bounty-awarded",
+      "value": "Bounty: [score|dcr]\nTotal: [credits|dcr]"
+    },
+    {
       "key": "describe-Pirate",
       "value": [
         "Brigand",
@@ -115,12 +119,18 @@
         "Leave %H now or be destroyed.",
         "%H Police. Offending ship targeted. Moving to intercept."
       ]
+    },
+    {
+      "key": "right-on-commander",
+      "value": "Right On, Commander!"
     }
   ],
   "variables": [
     "%H",
     "%R",
+    "[credits|dcr]",
     "[oolite_demandSize]",
-    "[oolite_entityName]"
+    "[oolite_entityName]",
+    "[score|dcr]"
   ]
 }

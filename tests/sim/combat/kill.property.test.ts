@@ -325,7 +325,7 @@ describe("a kill on the tick a ship spawns (tracer, FOUND-19, D-12)", () => {
   });
 });
 
-describe("two ships that kill each other on one tick (D-04)", () => {
+describe("two ships that kill each other on one tick (D11)", () => {
   /**
    * Two one-energy Vipers nose to nose in the far region, 1,000 m apart, behind
    * the player's back so the player is nobody's target line. `lowFacesMinusZ`
@@ -357,7 +357,7 @@ describe("two ships that kill each other on one tick (D-04)", () => {
   }
 
   it.each([true, false])(
-    "credits the lower id to the other ship and the higher id to nobody (lowFacesMinusZ %s)",
+    "credits each of the two to the other, whichever id is the lower (lowFacesMinusZ %s)",
     (lowFacesMinusZ) => {
       const { player, combat, world, ids, events } = duel(lowFacesMinusZ);
       const low = Math.min(ids.minus, ids.plus);
@@ -365,8 +365,8 @@ describe("two ships that kill each other on one tick (D-04)", () => {
 
       const destroyed = ofKind(events, "shipDestroyed");
       expect(destroyed.map((event) => event.id)).toEqual([low, high]);
-      // D-04: a killer dead at kill time is NO_ENTITY, never "each other".
-      expect(destroyed.map((event) => event.killer)).toEqual([high, NO_ENTITY]);
+      // D11: the credit does not depend on who is destroyed first.
+      expect(destroyed.map((event) => event.killer)).toEqual([high, low]);
       const removed = ofKind(events, "entityRemoved");
       expect(removed.map((event) => event.id)).toEqual([low, high]);
       expect(ofKind(events, "shipHit")).toHaveLength(2);
@@ -786,13 +786,15 @@ interface FightLog {
  * Fold one step's events into the log and check the per-id rules: at most one
  * `shipDestroyed` per id and for a ship id only, exactly one `entityRemoved`
  * after it, no `aiFaulted`, and a killer that is nobody, the player, or a ship
- * still alive when its victim was killed (D-04).
+ * that was alive when the step began: one destroyed in the same step keeps its
+ * credit (D11), one destroyed in an earlier step never gets any.
  */
 function recordEvents(
   log: FightLog,
   events: readonly SimEvent[],
   shipIds: ReadonlySet<number>,
 ): void {
+  const destroyedEarlier = new Set(log.destroyed);
   for (const event of events) {
     if (event.kind === "aiFaulted") {
       throw new Error(`ship ${String(event.id)} faulted at ${event.site}`);
@@ -809,9 +811,11 @@ function recordEvents(
         killer !== PLAYER_ID &&
         (killer === event.id ||
           !shipIds.has(killer) ||
-          log.destroyed.has(killer))
+          destroyedEarlier.has(killer))
       ) {
-        throw new Error(`ship ${String(event.id)} credited to a dead killer`);
+        throw new Error(
+          `ship ${String(event.id)} credited to ${String(killer)}, destroyed in an earlier step`,
+        );
       }
       log.destroyed.add(event.id);
     } else if (event.kind === "entityRemoved") {
@@ -841,8 +845,8 @@ function recordEvents(
 /**
  * The mutual kills of one step: ships A below B destroyed on this step where
  * A's killer is B and every `shipHit` on B has A as its source, so no third
- * ship's record can be B's credited killer. D-04 then makes B's killer nobody,
- * which is asserted here.
+ * ship's record can be B's credited killer. B's killer is then A (D11), which
+ * is asserted here.
  */
 function mutualKillsOf(events: readonly SimEvent[]): number {
   const destroyed = ofKind(events, "shipDestroyed");
@@ -853,8 +857,10 @@ function mutualKillsOf(events: readonly SimEvent[]): number {
       if (a.id >= b.id || a.killer !== b.id) continue;
       const onB = hits.filter((hit) => hit.target === b.id);
       if (onB.length === 0 || onB.some((hit) => hit.source !== a.id)) continue;
-      if (b.killer !== NO_ENTITY) {
-        throw new Error(`mutual kill of ${String(b.id)} credited a dead ship`);
+      if (b.killer !== a.id) {
+        throw new Error(
+          `mutual kill: ${String(b.id)} credited to ${String(b.killer)}, not to ${String(a.id)}`,
+        );
       }
       count += 1;
     }

@@ -43,11 +43,7 @@ import {
   DEBRIS_MAX_ENERGY,
   debrisMassOf,
 } from "../../../src/sim/world/debris.js";
-import {
-  MAIN_STATION_ID,
-  NO_ENTITY,
-  PLAYER_ID,
-} from "../../../src/sim/world/ids.js";
+import { MAIN_STATION_ID, PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -627,7 +623,7 @@ describe("ships, pods and plates (D-01, D-07, PD-05)", () => {
     expect(deaths).toBe(0);
   });
 
-  it("two Kraits that kill each other in one ram: both die on the same tick, credited by the ledger's same-tick rule (D-10 asymmetry)", () => {
+  it("two Kraits that kill each other in one ram: both die on the same tick, each credited to the other (D11)", () => {
     const player = flyingPlayer();
     const combat = createPlayerCombatState();
     const world = createWorld(7);
@@ -642,11 +638,11 @@ describe("ships, pods and plates (D-01, D-07, PD-05)", () => {
     for (let tick = 0; tick < 240 && kills.length === 0; tick += 1) {
       kills = destroyed(step(player, world, combat, withDebris()));
     }
-    // Ascending victim id: the lower id is credited to the other ship, which
-    // is dead by the time the higher id is killed, so that one carries nobody.
+    // Each ram record is the other ship's, and the credit is the record's
+    // source, also for the ship that is destroyed second.
     expect(kills.map((k) => [k.id, k.killer])).toEqual([
       [a, b],
-      [b, NO_ENTITY],
+      [b, a],
     ]);
     expect(world.store.get(a)).toBeUndefined();
     expect(world.store.get(b)).toBeUndefined();

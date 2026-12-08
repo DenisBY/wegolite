@@ -141,9 +141,10 @@ export interface HitRecord {
 }
 
 /**
- * A ship or buoy the ledger brought to 0 energy this tick, with the source of
- * the first lethal record. `killShip` and `destroyBuoy` re-check the killer at
- * kill time (D-04), so this is a claim, not the final credit.
+ * A ship, pod or buoy the ledger brought to 0 energy this tick, with the source
+ * of the first lethal record. That is the final credit (D11): `killShip` and
+ * `destroyBuoy` record it as it is, also when the killer dies in the same tick,
+ * and `settleKill` (`./kill-credit.ts`) settles the kill with it.
  */
 export interface LethalHit {
   readonly victim: EntityId;

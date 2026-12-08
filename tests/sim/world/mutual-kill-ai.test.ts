@@ -48,7 +48,6 @@ import { stepFlight } from "../../../src/sim/flight/step.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { DT } from "../../../src/sim/time.js";
-import { NO_ENTITY } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
@@ -85,8 +84,11 @@ describe("a same-tick mutual kill (D-17)", () => {
         record("scrape", rammer, laserer),
       ]);
 
-      // Assert
-      expect(destroyedIds(events).sort((a, b) => a - b)).toEqual([low, high]);
+      // Assert: each is credited to the other (D11), and neither is told.
+      expect(creditsOf(events)).toEqual([
+        [low, high],
+        [high, low],
+      ]);
       expect(scene.heard).toEqual([]);
     },
   );
@@ -285,8 +287,9 @@ function killTick(scene: Scene, records: readonly HitRecord[]): SimEvent[] {
   );
 }
 
-function destroyedIds(events: readonly SimEvent[]): EntityId[] {
-  return events.flatMap((event) =>
-    event.kind === "shipDestroyed" && event.id !== NO_ENTITY ? [event.id] : [],
+/** Each destroyed ship with the killer it is credited to, in event order. */
+function creditsOf(events: readonly SimEvent[]): [EntityId, EntityId][] {
+  return events.flatMap((event): [EntityId, EntityId][] =>
+    event.kind === "shipDestroyed" ? [[event.id, event.killer]] : [],
   );
 }

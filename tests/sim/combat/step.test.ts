@@ -666,12 +666,14 @@ describe("hit resolution order (A6, Pitfall 7)", () => {
     const before = npcContacts(world).length;
     const events = stepOnce(player, world, combat, FIRE, stockOptions());
 
-    // The event tail: the beam, the hit, the destruction, the removal.
-    expect(events.slice(-4).map((event) => event.kind)).toEqual([
+    // The event tail: the beam, the hit, the destruction, the removal and
+    // the player's reward (D1).
+    expect(events.slice(-5).map((event) => event.kind)).toEqual([
       "laserFired",
       "shipHit",
       "shipDestroyed",
       "entityRemoved",
+      "killRewarded",
     ]);
     const destroyed = ofKind(events, "shipDestroyed");
     expect(destroyed).toEqual([

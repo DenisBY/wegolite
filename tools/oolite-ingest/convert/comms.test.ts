@@ -86,19 +86,24 @@ function closureKeys(plist: PlistValue): Set<string> {
 }
 
 describe("COMMS_ROOT_KEYS", () => {
-  it("lists the ten oolite-comms keys in the plist's order", () => {
-    expect(COMMS_ROOT_KEYS).toHaveLength(10);
-    expect(new Set(COMMS_ROOT_KEYS).size).toBe(10);
+  it("lists the two reward texts and the ten oolite-comms keys in the plist's order", () => {
+    expect(COMMS_ROOT_KEYS).toHaveLength(12);
+    expect(new Set(COMMS_ROOT_KEYS).size).toBe(12);
     if (vendored.kind !== "dict") throw new Error("not a dictionary");
     const inPlist = vendored.entries
       .map((entry) => entry.key)
-      .filter((key) => key.startsWith("oolite-comms-"));
+      .filter(
+        (key) =>
+          key === "bounty-awarded" ||
+          key === "right-on-commander" ||
+          key.startsWith("oolite-comms-"),
+      );
     expect(inPlist).toEqual([...COMMS_ROOT_KEYS]);
   });
 });
 
 describe("compileComms", () => {
-  it("holds the ten roots and every key they reach, and nothing else", () => {
+  it("holds the twelve roots and every key they reach, and nothing else", () => {
     const comms = compileComms(vendored);
     const keys = comms.entries.map((entry) => entry.key);
 
@@ -113,7 +118,7 @@ describe("compileComms", () => {
     ]) {
       expect(keys, key).toContain(key);
     }
-    expect(keys).toHaveLength(15);
+    expect(keys).toHaveLength(17);
     expect(keys).toEqual([...keys].sort());
   });
 
@@ -170,8 +175,10 @@ describe("compileComms", () => {
     expect(comms.variables).toEqual([
       "%H",
       "%R",
+      "[credits|dcr]",
       "[oolite_demandSize]",
       "[oolite_entityName]",
+      "[score|dcr]",
     ]);
     const keys = comms.entries.map((entry) => entry.key);
     expect(keys).not.toContain("oolite_entityName");

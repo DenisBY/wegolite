@@ -232,7 +232,12 @@ describe("expandComms", () => {
     const strings = parseComms(
       JSON.parse(readFileSync("src/content/generated/comms.json", "utf8")),
     );
-    const params = { oolite_entityName: "Jameson", oolite_demandSize: "3" };
+    const params = {
+      oolite_entityName: "Jameson",
+      oolite_demandSize: "3",
+      "score|dcr": "50.0 ₢",
+      "credits|dcr": "150.0 ₢",
+    };
     const rows = parseLabels(
       JSON.parse(readFileSync("src/content/generated/labels.json", "utf8")),
     ).systemDescription;
