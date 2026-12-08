@@ -124,6 +124,33 @@ describe("the player's standing as a ship sees it in stepSim (K5)", () => {
     ]);
   });
 
+  it("should show a ship what another ship wrote earlier in the same tick", () => {
+    // Arrange
+    const world = createWorld(1);
+    const first = spawnShip(world);
+    const second = spawnShip(world, { x: 5000 });
+    first.nav.targetId = PLAYER_ID;
+    const seen: LawSeen[] = [];
+    script.onEvent = () => undefined;
+    script.think = (ctx) => {
+      if (ctx.self === second.id) {
+        seen.push(lawSeen("second", ctx));
+        return;
+      }
+      ctx.ctl.markOffender(ctx.self, PLAYER_ID, "seenByPolice");
+      ctx.ctl.markTargetForFines(ctx.self);
+    };
+    const combat = createPlayerCombatState();
+
+    // Act
+    step(world, combat);
+
+    // Assert
+    expect(first.id).toBeLessThan(second.id);
+    expect(seen).toEqual([{ by: "second", legalStatus: 7, marked: true }]);
+    expect(combat.standing.legalStatus).toBe(7);
+  });
+
   it("should show a clean player as status 0 without a mark", () => {
     // Arrange
     const world = createWorld(1);
@@ -167,7 +194,7 @@ function offender(legalStatus: number): PlayerCombatState {
 /** A Viper 1,500 m ahead of the player's nose, with the test's script as AI. */
 function spawnShip(
   world: World,
-  options: { readonly thinks?: boolean } = {},
+  options: { readonly thinks?: boolean; readonly x?: number } = {},
 ): Entity {
   const result = spawnEntity(
     world,
@@ -175,7 +202,7 @@ function spawnShip(
       kind: "ship",
       specKey: "viper",
       scanClass: "CLASS_NEUTRAL",
-      position: vec(1e7, 0, -1500),
+      position: vec(1e7 + (options.x ?? 0), 0, -1500),
       orientation: identity(),
       radius: 30,
       maxEnergy: 180,

@@ -11,6 +11,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import {
   addDefenseTarget,
   cargoDemand,
@@ -42,7 +44,11 @@ import { debrisFixtureWithBoxes } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
-import type { ShipControl } from "../../../src/sim/world/control.js";
+import type { FlightMode } from "../../../src/sim/flight/state.js";
+import type {
+  ScriptOffence,
+  ShipControl,
+} from "../../../src/sim/world/control.js";
 import {
   createShipControl,
   isValidInWorld,
@@ -58,7 +64,7 @@ import {
   SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
-import type { BehaviourId } from "../../../src/sim/world/ids.js";
+import type { BehaviourId, ScanClass } from "../../../src/sim/world/ids.js";
 import {
   MAX_ENTITY_MAGNITUDE,
   MAX_UINT32,
@@ -108,6 +114,9 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   notifyGroupOfWormhole: true,
   enterWormhole: true,
   dumpCargo: true,
+  markOffender: true,
+  reduceOffence: true,
+  markTargetForFines: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2420,5 +2429,306 @@ describe("dumpCargo (LAW-06, plan 24-13; OOJSShip.m:2157-2190)", () => {
     controlFor(world, self.id, built).dumpCargo(self.id, 2);
 
     expect(world.store.live).toEqual([before]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The closed law writes (Phase 25, plan 25-03). Expected values come from
+// `oolite-priorityai.js` and `ShipEntity.m` (pin 7437f22) and, for the 4/5
+// rounding, from the measurement in `tools/oolite-reference/README.md`.
+
+/** A world with one police ship as the actor and a player with a law. */
+interface LawScene {
+  readonly world: World;
+  readonly self: Entity;
+  readonly combat: PlayerCombatState;
+  readonly ctl: ShipControl;
+}
+
+function lawScene(mode: FlightMode = "inFlight"): LawScene {
+  const { layout } = laveFixture();
+  const world = createWorld(1);
+  const self = spawnOk(world, { scanClass: "CLASS_POLICE" });
+  const combat = createPlayerCombatState();
+  const player = initFlightState(layout);
+  player.mode = mode;
+  const exit = exitFactsOf(layout, player, { playerLaw: combat });
+  const ctl = createShipControl(world, self.id, 0, undefined, undefined, exit);
+  return { world, self, combat, ctl };
+}
+
+const OFFENCES: readonly ScriptOffence[] = [
+  "seenByPolice",
+  "attackedInnocent",
+  "attackedPolice",
+];
+
+describe("markOffender (LAW-01; oolite-priorityai.js:5049-5055, :5123-5176, :5363-5373)", () => {
+  it.each<[ScriptOffence, number, number]>([
+    ["seenByPolice", 0, 7],
+    ["seenByPolice", 64, 71],
+    ["attackedInnocent", 0, 8],
+    ["attackedInnocent", 7, 15],
+    ["attackedPolice", 0, 15],
+    ["attackedPolice", 7, 15],
+    ["attackedPolice", 15, 15],
+  ])(
+    "should mark %s by OR on the player and on a ship: %i to %i",
+    (offence, before, after) => {
+      const { world, self, combat, ctl } = lawScene();
+      const trader = spawnOk(world, { bounty: before });
+      combat.standing.legalStatus = before;
+
+      ctl.markOffender(self.id, PLAYER_ID, offence);
+      ctl.markOffender(self.id, trader.id, offence);
+
+      expect(combat.standing.legalStatus).toBe(after);
+      expect(trader.bounty).toBe(after);
+    },
+  );
+
+  it.each<[ScanClass, ScriptOffence, number]>([
+    ["CLASS_POLICE", "seenByPolice", 7],
+    ["CLASS_POLICE", "attackedPolice", 15],
+    ["CLASS_POLICE", "attackedInnocent", 0],
+    ["CLASS_THARGOID", "seenByPolice", 7],
+    ["CLASS_THARGOID", "attackedPolice", 15],
+    ["CLASS_THARGOID", "attackedInnocent", 8],
+  ])(
+    "should leave a clean %s ship marked %s at %i, by the rule of its path",
+    (scanClass, offence, after) => {
+      const { world, self, ctl } = lawScene();
+      const target = spawnOk(world, { scanClass });
+
+      ctl.markOffender(self.id, target.id, offence);
+
+      expect(target.bounty).toBe(after);
+    },
+  );
+
+  it.each(["toString", "killedPolice", "", 64])(
+    "should write nothing for an offence outside the closed list: %s",
+    (offence) => {
+      const { world, self, combat, ctl } = lawScene();
+      const trader = spawnOk(world);
+
+      ctl.markOffender(self.id, PLAYER_ID, offence as ScriptOffence);
+      ctl.markOffender(self.id, trader.id, offence as ScriptOffence);
+
+      expect(combat.standing.legalStatus).toBe(0);
+      expect(trader.bounty).toBe(0);
+    },
+  );
+});
+
+describe("reduceOffence (oolite-priorityai.js:5316-5322)", () => {
+  it.each([
+    [64, 51],
+    [7, 6],
+    [2, 2],
+    [0, 0],
+  ])(
+    "should take a fifth off, rounded to nearest: %i to %i",
+    (before, after) => {
+      const { world, self, combat, ctl } = lawScene();
+      const trader = spawnOk(world, { bounty: before });
+      combat.standing.legalStatus = before;
+
+      ctl.reduceOffence(self.id, PLAYER_ID);
+      ctl.reduceOffence(self.id, trader.id);
+
+      expect(combat.standing.legalStatus).toBe(after);
+      expect(trader.bounty).toBe(after);
+    },
+  );
+});
+
+describe("markTargetForFines (OOJSShip.m:3351-3368, ShipEntity.m:12434-12440)", () => {
+  it("should mark an offending player once", () => {
+    const { self, combat, ctl } = lawScene();
+    combat.standing.legalStatus = 7;
+    self.nav.targetId = PLAYER_ID;
+
+    expect(ctl.markTargetForFines(self.id)).toBe(true);
+    expect(combat.markedForFines).toBe(true);
+    expect(ctl.markTargetForFines(self.id)).toBe(false);
+    expect(combat.markedForFines).toBe(true);
+  });
+
+  it("should mark an offending ship once", () => {
+    const { world, self, ctl } = lawScene();
+    const trader = spawnOk(world, { bounty: 7 });
+    self.nav.targetId = trader.id;
+
+    expect(ctl.markTargetForFines(self.id)).toBe(true);
+    expect(trader.markedForFines).toBe(true);
+    expect(ctl.markTargetForFines(self.id)).toBe(false);
+  });
+
+  it("should not mark a clean target or answer without one", () => {
+    const { world, self, combat, ctl } = lawScene();
+    const trader = spawnOk(world);
+
+    for (const target of [PLAYER_ID, trader.id, NO_ENTITY, MAIN_STATION_ID]) {
+      self.nav.targetId = target;
+      expect(ctl.markTargetForFines(self.id), String(target)).toBe(false);
+    }
+
+    expect(combat).not.toHaveProperty("markedForFines");
+    expect(trader.markedForFines).toBe(false);
+  });
+
+  it("should not mark a docked player", () => {
+    const { self, combat, ctl } = lawScene("docked");
+    combat.standing.legalStatus = 7;
+    self.nav.targetId = PLAYER_ID;
+
+    expect(ctl.markTargetForFines(self.id)).toBe(false);
+    expect(combat).not.toHaveProperty("markedForFines");
+  });
+});
+
+describe("the law writes refuse what they must (T-25-06)", () => {
+  /** Every law write `caller` can make on `target`. */
+  function writeAll(ctl: ShipControl, caller: number, target: number): void {
+    for (const offence of OFFENCES) ctl.markOffender(caller, target, offence);
+    ctl.reduceOffence(caller, target);
+    ctl.markTargetForFines(caller);
+  }
+
+  it("should write nothing for a caller that is not the live actor", () => {
+    const { world, self, combat, ctl } = lawScene();
+    const trader = spawnOk(world, { bounty: 64 });
+    combat.standing.legalStatus = 64;
+    trader.nav.targetId = PLAYER_ID;
+    const before = structuredClone([self, trader]);
+
+    for (const caller of [trader.id, PLAYER_ID, NO_ENTITY, 9999]) {
+      writeAll(ctl, caller, PLAYER_ID);
+      writeAll(ctl, caller, trader.id);
+    }
+    expect(world.store.live).toEqual(before);
+
+    killEntity(world, self.id);
+    writeAll(ctl, self.id, PLAYER_ID);
+    writeAll(ctl, self.id, trader.id);
+
+    expect(trader.bounty).toBe(64);
+    expect(combat.standing.legalStatus).toBe(64);
+    expect(combat).not.toHaveProperty("markedForFines");
+  });
+
+  it("should write nothing on a dead or unknown target, a static or a pod", () => {
+    const { world, self, ctl } = lawScene();
+    const wreck = spawnOk(world, { bounty: 64 });
+    const pod = spawnOk(world, {
+      kind: "cargo",
+      scanClass: "CLASS_CARGO",
+      ai: null,
+    });
+    killEntity(world, wreck.id);
+
+    for (const target of [wreck.id, pod.id, 9999, NO_ENTITY, MAIN_STATION_ID]) {
+      self.nav.targetId = target;
+      writeAll(ctl, self.id, target);
+    }
+
+    expect(wreck.bounty).toBe(64);
+    expect(wreck.markedForFines).toBe(false);
+    expect(pod.bounty).toBe(0);
+    expect(self.bounty).toBe(0);
+  });
+
+  it("should write nothing on a dead player", () => {
+    const { self, combat, ctl } = lawScene("dead");
+    combat.standing.legalStatus = 64;
+    self.nav.targetId = PLAYER_ID;
+
+    writeAll(ctl, self.id, PLAYER_ID);
+
+    expect(combat.standing.legalStatus).toBe(64);
+    expect(combat).not.toHaveProperty("markedForFines");
+  });
+
+  it("should answer false and not throw for the player in a step without a combat state", () => {
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    const ctl = createShipControl(world, self.id, 0);
+    self.nav.targetId = PLAYER_ID;
+
+    writeAll(ctl, self.id, PLAYER_ID);
+
+    expect(ctl.markTargetForFines(self.id)).toBe(false);
+  });
+});
+
+describe("the police reset of a ship's own update (ShipEntity.m:2138-2150)", () => {
+  const police = { scanClass: "CLASS_POLICE" } as const;
+
+  /** Step `world` one tick and list the `shipTargetLost` events delivered. */
+  function stepOnce(world: World): string[] {
+    const lost: string[] = [];
+    const record: EventScript = (ctx, event) => {
+      if (event.name !== "shipTargetLost") return;
+      lost.push(`${String(ctx.self)}:${String(event.a)},${String(event.b)}`);
+    };
+    const handlers = new Map(
+      world.store.live.map(({ id }) => [id, record] as const),
+    );
+    runThinks(world, new Map(), [1], handlers);
+    return lost;
+  }
+
+  it("should clean a marked police ship, with an AI and without one, and no other ship", () => {
+    const world = createWorld(1);
+    const viper = priorityShip(world, { ...police, bounty: 7 });
+    const inert = priorityShip(world, { ...police, bounty: 7, ai: null });
+    const pirate = priorityShip(world, { bounty: 7 });
+
+    stepOnce(world);
+
+    expect([viper.bounty, inert.bounty, pirate.bounty]).toEqual([0, 0, 7]);
+  });
+
+  it("should lose a police target and tell the AI once, leaving the behaviour and the frustration", () => {
+    const world = createWorld(1);
+    const other = priorityShip(world, police);
+    const viper = priorityShip(world, police);
+    viper.nav.targetId = other.id;
+    viper.nav.behaviour = "STOP_STILL";
+    viper.steer.frustration = 2;
+
+    const lost = stepOnce(world);
+
+    expect(viper.nav.targetId).toBe(NO_ENTITY);
+    expect(lost).toEqual([
+      `${String(viper.id)}:${String(other.id)},${String(other.id)}`,
+    ]);
+    expect(viper.nav.behaviour).toBe("STOP_STILL");
+    expect(viper.steer.frustration).toBe(2);
+  });
+
+  it("should lose the police target of a police ship without an AI", () => {
+    const world = createWorld(1);
+    const other = priorityShip(world, police);
+    const inert = priorityShip(world, { ...police, ai: null });
+    inert.nav.targetId = other.id;
+
+    expect(stepOnce(world)).toEqual([]);
+
+    expect(inert.nav.targetId).toBe(NO_ENTITY);
+  });
+
+  it("should keep a police ship's pirate target and a pirate's police target", () => {
+    const world = createWorld(1);
+    const viper = priorityShip(world, police);
+    const pirate = priorityShip(world, { bounty: 7 });
+    viper.nav.targetId = pirate.id;
+    pirate.nav.targetId = viper.id;
+
+    expect(stepOnce(world)).toEqual([]);
+
+    expect(viper.nav.targetId).toBe(pirate.id);
+    expect(pirate.nav.targetId).toBe(viper.id);
   });
 });
