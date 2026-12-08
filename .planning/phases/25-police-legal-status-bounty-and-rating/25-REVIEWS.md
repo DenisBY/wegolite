@@ -188,3 +188,11 @@ opus NON-BLOCKING, fable BLOCKING (R4-6). Neither found an error in the correcti
 - **R4-11 LOW, the target switch (25-06, 25-13, RESEARCH)** — opus. The draw also happens when the old target aims at nothing. Fixed.
 - **R4-12 LOW, the player role of a ship in group 3 (25-04, 25-07, 25-12)** — fable. Taken from the station without a draw. Fixed.
 - **R4-13 LOW, the station's status and the scan test (25-14), `view.test.ts` (25-12)** — opus. Fixed.
+
+# Round 5 (corrections at 9357ab12)
+
+Narrow review: deepseek (NON-BLOCKING), nemotron (BLOCKING, not upheld: both of its MEDIUM findings report code as missing that 25-07 and 25-12 tell the executor to write).
+
+- **R5-1 MEDIUM, the scripted station's own group (25-06)** — deepseek. The host gives a group only to an entity with a ship fact. Fixed: an optional `group` in the station facts.
+- **R5-2 LOW, the start draw of the station is at `:1184` only (25-13)** — deepseek. Fixed.
+- **R5-3 LOW, two docs and the case of the station in the group (25-14)** — deepseek. Fixed.
