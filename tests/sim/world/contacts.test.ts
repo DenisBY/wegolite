@@ -13,16 +13,33 @@
 
 import { describe, expect, it } from "vitest";
 
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import { vec } from "../../../src/sim/math.js";
 import {
   cargoContacts,
   debrisContacts,
   npcContacts,
 } from "../../../src/sim/world/contacts.js";
 import type { ScanClass } from "../../../src/sim/world/ids.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
+import { killShip } from "../../../src/sim/world/kill.js";
 import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { createWorld } from "../../../src/sim/world/world.js";
+import {
+  debrisFixture,
+  FIXTURE_PLATE,
+  FIXTURE_POD,
+  FIXTURE_WRECKS,
+} from "../../helpers/debris-fixture.js";
 import { LAVE_EPOCH1_WORLD_SEED } from "../../helpers/inert-world.js";
+import {
+  playerInFlight,
+  scooped,
+  scoopOptions,
+  spawnPiece,
+  stepScene,
+} from "../../helpers/scoop-scenario.js";
 
 const IDENTITY = { w: 1, x: 0, y: 0, z: 0 };
 
@@ -305,5 +322,57 @@ describe("cargoContacts (CBT-11)", () => {
     spawnPodAhead(world, SCANNER_RANGE + 4);
     expect(onScanner(world)).toHaveLength(1);
     expect(onScanner(world, { x: 0, y: 0, z: 1 })).toEqual([]);
+  });
+
+  it("shows the pods and plates of a kill and none of its wrecks, in id order", () => {
+    // shipdata.plist: barrel and alloy are CLASS_CARGO (633, 205); all five
+    // wreckage models take CLASS_NO_DRAW from one template (4243).
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    for (let i = 0; i < 12; i += 1) {
+      const ship = spawnEntity(
+        world,
+        {
+          kind: "ship",
+          specKey: "anaconda",
+          scanClass: "CLASS_NEUTRAL",
+          position: { x: 500 * i, y: 0, z: 0 },
+          orientation: IDENTITY,
+          radius: 100,
+          cargo: 20,
+        },
+        0,
+      );
+      if (!ship.ok) throw new Error(ship.reason);
+      const debris = { tick: 0, content: debrisFixture() };
+      killShip(world, ship.entity.id, PLAYER_ID, [], debris);
+    }
+    const all = debrisContacts(world).map((contact) => contact.specKey);
+    const wrecks = new Set(FIXTURE_WRECKS.map((wreck) => wreck.key));
+    // The kills left all three sorts (vacuity guard).
+    expect(all).toContain(FIXTURE_POD.key);
+    expect(all).toContain(FIXTURE_PLATE.key);
+    expect(all.some((key) => wrecks.has(key))).toBe(true);
+
+    expect(onScanner(world).map((contact) => contact.specKey)).toEqual(
+      all.filter((key) => !wrecks.has(key)),
+    );
+  });
+
+  it("keeps a pod in tow on the scanner until it is scooped", () => {
+    const player = playerInFlight(10);
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    const combat = createPlayerCombatState();
+    const pod = spawnPiece(world, vec(0, -10, -60));
+    const options = scoopOptions();
+
+    let towed = 0;
+    let taken = false;
+    for (let tick = 0; tick < 600 && !taken; tick += 1) {
+      taken = scooped(stepScene(player, world, combat, options)).length > 0;
+      if (pod.nav.behaviour === "TRACTORED" && !taken) towed += 1;
+      expect(onScanner(world, player.position)).toHaveLength(taken ? 0 : 1);
+    }
+    expect(towed).toBeGreaterThan(0);
+    expect(taken).toBe(true);
   });
 });

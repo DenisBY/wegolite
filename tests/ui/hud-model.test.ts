@@ -40,7 +40,7 @@ import {
 import { add, length, sub, vec } from "../../src/sim/math.js";
 import type { Vec3 } from "../../src/sim/math.js";
 import { npcContacts } from "../../src/sim/world/contacts.js";
-import type { NpcContact } from "../../src/sim/world/contacts.js";
+import type { CargoContact, NpcContact } from "../../src/sim/world/contacts.js";
 import {
   LAVE_EPOCH1_WORLD_SEED,
   buildInertWorld,
@@ -141,6 +141,57 @@ function contactAt(
     kind,
   };
 }
+
+/** A pod `offset` metres from `origin`. */
+function podAt(origin: Vec3, offset: Vec3): CargoContact {
+  return {
+    position: add(origin, offset),
+    orientation: { w: 1, x: 0, y: 0, z: 0 },
+    radius: 4,
+    specKey: "barrel",
+    velocity: vec(0, 0, 0),
+    kind: "cargo",
+  };
+}
+
+describe("buildHudModel cargo contacts (CBT-11)", () => {
+  it("plots the pods after the ships, in the given order, each where it is", () => {
+    const { layout, config } = laveFixture();
+    const state = initFlightState(layout);
+    state.orientation = { w: 1, x: 0, y: 0, z: 0 };
+    const half = layout.scannerRange / 2;
+
+    const model = buildHudModel(
+      state,
+      layout,
+      config,
+      "",
+      70,
+      0,
+      "",
+      [contactAt(state.position, 10_000, "neutral")],
+      {
+        // To the right first, then nearer and to the left: not by distance.
+        cargo: [
+          podAt(state.position, vec(half, 0, 0)),
+          podAt(state.position, vec(-half / 2, 0, 0)),
+        ],
+      },
+    );
+
+    expect(model.contacts.map((contact) => contact.id)).toEqual([
+      ...STATIC_CONTACT_IDS,
+      "ship",
+      "cargo",
+      "cargo",
+    ]);
+    const pods = model.contacts.slice(4);
+    expect(pods.map((pod) => pod.kind)).toEqual(["cargo", "cargo"]);
+    expect(pods.every((pod) => pod.visible)).toBe(true);
+    expect(pods[0]?.x).toBeCloseTo(SCANNER_WIDTH / 4, 6);
+    expect(pods[1]?.x).toBeCloseTo(-SCANNER_WIDTH / 8, 6);
+  });
+});
 
 describe("buildHudModel NPC contacts (WORLD-15)", () => {
   it("is exactly today's three static contacts with no NPC argument or an empty list", () => {
