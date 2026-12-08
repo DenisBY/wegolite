@@ -13,7 +13,8 @@ files:
 ## Problem
 
 No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, 4 to 6 from
-Phase 23.1, 7 and 8 from Phase 23. **Items 1, 2 and 4 are done** (validate-phase of Phases 23.1 and 24, 2026-12-08); 3 and 5 to 8 are open:
+Phase 23.1, 7 and 8 from Phase 23. **Items 1, 2 and 4 are done** (validate-phase of Phases 23.1 and 24, 2026-12-08),
+and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08); 3, 5, 7 and 8 are open:
 
 1. The guard "never writes station markup as HTML" reads only `src/ui/station.ts`. The F5 renderer moved to
    `src/ui/status-panel.ts` in plan 24-02, and `src/ui/flight-status.ts` is new. Both write text only today, but a
