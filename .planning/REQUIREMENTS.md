@@ -45,7 +45,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [x] **CBT-19**: NPC ships fire their lasers (fore and aft) at the player and at each other under their own AI in ordinary play. *(Lasers only: missiles are forced to zero at spawn behind a tripwire guard, todo `2026-11-25-missiles-and-ecm`.)*
 - [x] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
 - [ ] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
-- [ ] **AI-12**: NPC ships collect cargo pods (collect and tractored behaviours). *(Narrowed: mining and land-on-planet steering deferred.)*
+- [x] **AI-12**: NPC ships collect cargo pods (collect and tractored behaviours). *(Narrowed: mining and land-on-planet steering deferred.)*
 - [x] **AI-15**: The NPC proximity alert pass tests a pair (ship-ship, ship-station, ship-player, ship-buoy) only when Oolite's collision chain (`filterSortedLists`) puts both bodies in one z chain, not only the pairs that include a buoy. *(Added 2026-11-28, folded todo; Phase 22.2.)*
 
 ### Law and reward
@@ -56,12 +56,12 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [ ] **LAW-04**: Killing a ship with a bounty pays 10 x bounty at the moment of the kill with Oolite's message; the credit goes to the ship whose damage zeroed the target's energy, independent of entity order, and the player is paid only if alive.
 - [ ] **LAW-08**: Kills that count toward Oolite's combat rating increment the kill tally; F5 shows the rating (Harmless to Elite), and the tally and legal status survive save and load.
 - [ ] **LAW-07**: Contraband penalties on docking and launch, as Oolite applies them (todo `2026-11-25-cargo-legality-penalties`; moved from Future Requirements by the owner 2026-11-28)
-- [ ] **SAVE-11**: Saves move to schema v6 in one bump, adding legal status, kill tally and the scooped-pod list with no migration (an older save is corrupt, as at v5).
+- [x] **SAVE-11**: Saves move to schema v6 in one bump, adding legal status, kill tally and the scooped-pod list with no migration (an older save is corrupt, as at v5).
 
 ### Cargo
 
-- [ ] **CBT-11**: Player can buy Fuel Scoops at F3 (damageable, repairable) and scoop cargo pods by Oolite's geometry and tractor rule; scooped pods are held as Oolite holds them until docking. Destroyed ships' pods carry a commodity and amount.
-- [ ] **LAW-06**: Player can jettison cargo, and pirates whose cargo demand is met break off as in Oolite.
+- [x] **CBT-11**: Player can buy Fuel Scoops at F3 (damageable, repairable) and scoop cargo pods by Oolite's geometry and tractor rule; scooped pods are held as Oolite holds them until docking. Destroyed ships' pods carry a commodity and amount.
+- [x] **LAW-06**: Player can jettison cargo, and pirates whose cargo demand is met break off as in Oolite.
 
 ### Acceptance
 
@@ -122,10 +122,10 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | CBT-19 | Phase 23.1 | Complete |
 | CBT-20 | Phase 23 | Complete |
 | WORLD-09 | Phase 23 | Complete |
-| CBT-11 | Phase 24 | Pending |
-| LAW-06 | Phase 24 | Pending |
-| AI-12 | Phase 24 | Pending |
-| SAVE-11 | Phase 24 | Pending |
+| CBT-11 | Phase 24 | Complete |
+| LAW-06 | Phase 24 | Complete |
+| AI-12 | Phase 24 | Complete |
+| SAVE-11 | Phase 24 | Complete |
 | AI-05 | Phase 25 | Pending |
 | AI-04 | Phase 25 | Pending |
 | LAW-01 | Phase 25 | Pending |
