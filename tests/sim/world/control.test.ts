@@ -2662,7 +2662,7 @@ describe("the law writes refuse what they must (T-25-06)", () => {
   });
 });
 
-describe("the police reset of a ship's own update (ShipEntity.m:2138-2150)", () => {
+describe("the police reset of a ship's own update (ShipEntity.m:2141-2151)", () => {
   const police = { scanClass: "CLASS_POLICE" } as const;
 
   /** Step `world` one tick and list the `shipTargetLost` events delivered. */

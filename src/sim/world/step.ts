@@ -71,6 +71,7 @@ import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
+import { noteLostTarget } from "./lost-target.js";
 import { stepNpcDumps } from "./npc-dump.js";
 import { npcHoldScoop } from "./npc-hold.js";
 import {
@@ -162,7 +163,7 @@ export function stepWorld(
   // (`steerShip`, plan 14-11), in ascending id order over the length snapshot,
   // with its own flight constants (`statsFor`, Oolite's defaults for a kind with
   // no row). An entity with no AI (an inert ship, or one whose module faulted)
-  // is skipped: its speed field is not integrated (Phase 12 D-02), though its
+  // is not steered: its speed field is not integrated (Phase 12 D-02), though its
   // drift velocity is (`stepShipDrift` below). Each steered ship draws only from its own "combat" stream,
   // through a local copy written back after the call, so spawning or removing
   // another ship never changes its draws (D-04). Events the steering posts go to
@@ -181,7 +182,9 @@ export function stepWorld(
   const exit = exitFactsOf(layout, player, npc);
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
-    if (entity === undefined || entity.dead || entity.ai === null) continue;
+    if (entity === undefined || entity.dead) continue;
+    keepPoliceClean(world, entity);
+    if (entity.ai === null) continue;
     steerEntity(world, entity, getView(), dt, npc, port);
     // The escort leader refresh (ShipEntity.m:2427-2436): right after the
     // leader's own update, every steered ship it owns gets its formation
@@ -597,6 +600,23 @@ function driftEntity(entity: Entity, dt: number): void {
     y: p.y + v.y * dt,
     z: p.z + v.z * dt,
   };
+}
+
+/**
+ * "reset any inadvertant legal mishaps" (`ShipEntity.m:2141-2151`), the part of
+ * a police ship's own update that its AI takes no part in: a bounty that a mark
+ * left on it is 0 again, and a police target is lost. The loss is Oolite's plain
+ * `noteLostTarget`, so the behaviour and the frustration stay. Any other ship and
+ * a clean police ship with no police target are not touched.
+ */
+function keepPoliceClean(world: World, entity: Entity): void {
+  if (entity.scanClass !== "CLASS_POLICE") return;
+  if (entity.bounty > 0) entity.bounty = 0;
+  const target = entity.nav.targetId;
+  // A ship that targets itself has no primary target (`:8725-8730`).
+  if (target === entity.id) return;
+  if (world.store.get(target)?.scanClass !== "CLASS_POLICE") return;
+  noteLostTarget(world, entity);
 }
 
 /**

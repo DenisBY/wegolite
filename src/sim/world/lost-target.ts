@@ -3,7 +3,8 @@
 
 /**
  * `noteLostTarget` (`ShipEntity.m:8774-8797`) for a ship that loses its target
- * by what another ship does (AI-12, plan 24-15).
+ * by what another ship does (AI-12, plan 24-15), or because it is a police ship
+ * and so is its target (`:2147-2150`, plan 25-03).
  * `noteLostTargetAndGoIdle` (`../npc/target.ts`) is the steering's own.
  */
 

@@ -59,8 +59,10 @@ export const MAX_HELD_PODS = BASE_CAPACITY_PODS + CARGO_BAY_PODS;
  * combat line so the law is visible to every cadence and golden (pitfall C2).
  * Save v6 saves both (Phase 24, D-02) and a Load restores them. `settleKill`
  * (`./kill-credit.ts`) writes them in flight: the tally for a kill that counts,
- * the mark of 64 for a killed police ship. A hyperspace arrival halves the
- * status (`./step.ts`); a dock or a launch leaves both alone.
+ * the mark of 64 for a killed police ship. A ship's script marks or reduces the
+ * status through its closed control writes (`ShipControl.markOffender` and
+ * `reduceOffence`), and a hyperspace arrival halves it (`./step.ts`). A dock or a
+ * launch leaves both alone.
  */
 export interface PlayerStanding {
   /** The legal status, an integer `0..MAX_BOUNTY`. */

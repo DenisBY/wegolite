@@ -2847,6 +2847,21 @@ export function replayTimeline(
         recorded("dumpCargo");
         log.calls.push(`dumpCargo ${String(count)}`);
       },
+      // Plan 25-03: recorded, not applied; the fixture's facts hold the status.
+      markOffender: (id, target, offence) => {
+        if (id !== s.id) return;
+        log.crossShip.push(`${String(target)}.markOffender ${offence}`);
+      },
+      reduceOffence: (id, target) => {
+        if (id !== s.id) return;
+        log.crossShip.push(`${String(target)}.reduceOffence`);
+      },
+      markTargetForFines: (id) => {
+        if (id !== s.id) return false;
+        const answer = recorded("markTargetForFines") === true;
+        log.calls.push("markTargetForFines");
+        return answer;
+      },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };
   };

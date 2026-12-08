@@ -36,6 +36,24 @@ const OFFENDER_FROM = 1;
 /** The lowest status that is a fugitive's (`OOConstToString.m:409-412`). */
 const FUGITIVE_FROM = 51;
 
+/**
+ * An offence that a police ship saw: `setBounty(attacker.bounty | 7, "seen by
+ * police")` (`oolite-priorityai.js:5123-5176`).
+ */
+export const OFFENCE_SEEN_BY_POLICE = 7;
+
+/**
+ * An attack whose victim called for help: `aggressor.bounty |= 8`
+ * (`oolite-priorityai.js:5049-5055`).
+ */
+export const OFFENCE_ATTACKED_INNOCENT = 8;
+
+/**
+ * An attack on a police ship: `setBounty(whom.bounty | 15, "attacked police")`
+ * (`oolite-priorityai.js:5363-5373`).
+ */
+export const OFFENCE_ATTACKED_POLICE = 15;
+
 /** The offence of destroying a police ship (`PlayerEntity.m:6066-6069`, `ShipEntity.m:8338-8344`). */
 export const OFFENCE_KILLED_POLICE = 64;
 
@@ -59,6 +77,17 @@ export function mayBeMarkedAsOffender(scanClass: ScanClass): boolean {
     scanClass !== "CLASS_THARGOID" &&
     scanClass !== "CLASS_STATION"
   );
+}
+
+/**
+ * Whether the script property `ship.bounty` can raise the bounty of a ship of
+ * `scanClass`: a police ship refuses every value but 0, and every other class
+ * takes it (`setBounty:withReason:` with the reason "by script",
+ * `ShipEntity.m:7102-7116`). The script function `setBounty` refuses no class
+ * (`:7118`), and the engine's own marks ask `mayBeMarkedAsOffender`.
+ */
+export function mayRaiseBountyProperty(scanClass: ScanClass): boolean {
+  return scanClass !== "CLASS_POLICE";
 }
 
 /**

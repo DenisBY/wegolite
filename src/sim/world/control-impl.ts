@@ -8,8 +8,9 @@
  * Every method is a no-op unless `id` is the actor and the actor is a live
  * dynamic entity of this world, so an AI can never write another entity (T-08-12)
  * except through the closed cross-ship members of Phase 23 (D-16, D-22, D-23;
- * plan 23-06, T-23-12), each of which writes only what Oolite's priority AI
- * writes on another ship and refuses everything else.
+ * plan 23-06, T-23-12) and the law writes of Phase 25 (plan 25-03, T-25-06),
+ * each of which writes only what Oolite's priority AI writes on another ship or
+ * on the player and refuses everything else.
  * Every argument is checked against the shared serialised domain of
  * `./limits.ts`, the same domain `spawnEntity`, `sanitizeEntity` and the
  * snapshot parser enforce, so a legitimate AI write is never turned into
@@ -35,6 +36,15 @@ import {
 } from "../ai/priority/state.js";
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
+import {
+  assistedPolice,
+  markOffender,
+  mayRaiseBountyProperty,
+  OFFENCE_ATTACKED_INNOCENT,
+  OFFENCE_ATTACKED_POLICE,
+  OFFENCE_SEEN_BY_POLICE,
+} from "../law/legal-status.js";
+import type { PlayerLaw } from "../law/legal-status.js";
 import type { Vec3 } from "../math.js";
 import { enterBehaviour } from "../npc/enter.js";
 import { targetBody } from "../npc/target.js";
@@ -56,7 +66,11 @@ import {
   MAX_UINT32,
   ROLE_PATTERN,
 } from "./limits.js";
-import type { DockingInstructions, ShipControl } from "./control.js";
+import type {
+  DockingInstructions,
+  ScriptOffence,
+  ShipControl,
+} from "./control.js";
 import {
   dockingInstructionsFor,
   enterWormholeFor,
@@ -87,6 +101,13 @@ function isBounded(n: number): boolean {
 function isNonNegativeBounded(n: number): boolean {
   return isBounded(n) && n >= 0;
 }
+
+/** The status bits of each offence a script can mark (`ShipControl.markOffender`). */
+const OFFENCE_BITS: Readonly<Record<ScriptOffence, number>> = {
+  seenByPolice: OFFENCE_SEEN_BY_POLICE,
+  attackedInnocent: OFFENCE_ATTACKED_INNOCENT,
+  attackedPolice: OFFENCE_ATTACKED_POLICE,
+};
 
 /** A value `writeShared` carries; each field takes one shape of it. */
 type SharedValue = number | boolean | string;
@@ -236,9 +257,10 @@ function escortGroupShips(world: World, self: Entity): Entity[] {
  * docking facts (`dockingPortOf`, plan 23-17), which the docking request
  * reads; a control built without it answers no docking request. `exit` is
  * the step's exit facts (the layout, the player and the NPC masses, plan
- * 23-19), which the witchspace exit reads, and whose debris content and
- * flight table a cargo dump reads (plan 24-13); a control built without it
- * refuses every exit and every dump.
+ * 23-19), which the witchspace exit reads, whose debris content and flight
+ * table a cargo dump reads (plan 24-13), and whose `playerLaw` the law writes
+ * on the player change (plan 25-03); a control built without it refuses every
+ * exit, every dump and every law write on the player.
  */
 export function createShipControl(
   world: World,
@@ -253,6 +275,17 @@ export function createShipControl(
   /** The actor when `id` names it and it is live; otherwise undefined. */
   function actor(id: EntityId): Entity | undefined {
     return id === actorId ? world.store.get(id) : undefined;
+  }
+
+  /** The player's law, unless the player is dead or the step has none. */
+  function livePlayerLaw(): PlayerLaw | undefined {
+    return exit?.player.mode === "dead" ? undefined : exit?.npc?.playerLaw;
+  }
+
+  /** The live ship `id` names; a pod, a static and the player are none. */
+  function liveShip(id: EntityId): Entity | undefined {
+    const entity = world.store.get(id);
+    return entity?.kind === "ship" ? entity : undefined;
   }
 
   /**
@@ -565,6 +598,55 @@ export function createShipControl(
       if (npc?.debris === undefined) return;
       // `scheduleNpcDump` checks the count.
       scheduleNpcDump(world, entity, count, tick, npc, () => actorView);
+    },
+    markOffender(id: EntityId, target: EntityId, offence: ScriptOffence): void {
+      if (actor(id) === undefined) return;
+      if (!Object.hasOwn(OFFENCE_BITS, offence)) return;
+      const bits = OFFENCE_BITS[offence];
+      if (target === PLAYER_ID) {
+        const standing = livePlayerLaw()?.standing;
+        if (standing === undefined) return;
+        standing.legalStatus = markOffender(standing.legalStatus, bits);
+        return;
+      }
+      const ship = liveShip(target);
+      if (ship === undefined) return;
+      if (
+        offence === "attackedInnocent" &&
+        !mayRaiseBountyProperty(ship.scanClass)
+      ) {
+        return;
+      }
+      ship.bounty = markOffender(ship.bounty, bits);
+    },
+    reduceOffence(id: EntityId, target: EntityId): void {
+      if (actor(id) === undefined) return;
+      if (target === PLAYER_ID) {
+        const standing = livePlayerLaw()?.standing;
+        if (standing === undefined) return;
+        standing.legalStatus = assistedPolice(standing.legalStatus);
+        return;
+      }
+      const ship = liveShip(target);
+      if (ship !== undefined) ship.bounty = assistedPolice(ship.bounty);
+    },
+    markTargetForFines(id: EntityId): boolean {
+      const self = actor(id);
+      if (self === undefined) return false;
+      // The target as it is at the call (`OOJSShip.m:3359`).
+      const target = self.nav.targetId;
+      if (target === PLAYER_ID) {
+        const law = livePlayerLaw();
+        if (law === undefined || exit?.player.mode === "docked") return false;
+        if (law.markedForFines === true) return false;
+        if (law.standing.legalStatus <= 0) return false;
+        law.markedForFines = true;
+        return true;
+      }
+      const ship = liveShip(target);
+      if (ship === undefined || ship.markedForFines) return false;
+      ship.markedForFines = ship.bounty > 0;
+      return ship.markedForFines;
     },
   };
 }
