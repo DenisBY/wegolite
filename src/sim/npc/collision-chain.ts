@@ -72,7 +72,7 @@ export interface ChainBody {
   readonly position: Vec3;
   /** The collision radius, metres. */
   readonly radius: number;
-  /** `canCollide` (`Entity.m:825`; false for wreckage, `ShipEntity.m:1858-1868`). */
+  /** `canCollide` (`Entity.m:825`, `ShipEntity.m:1858-1876`). */
   readonly canCollide: boolean;
 }
 

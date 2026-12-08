@@ -71,6 +71,7 @@ import {
   debrisMassOf,
   dockDebrisPiece,
 } from "../world/debris.js";
+import { canCollide } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import { PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -514,12 +515,9 @@ function gatherColliders(
   };
   const debris = options.combat?.debris;
   for (const entity of world.store.live) {
-    // Ships, pods and plates (D-07); a wreck never (`canCollide`,
-    // `ShipEntity.m:1858-1868`).
-    if (entity.dead) continue;
+    // Ships, pods and plates (D-07); never a wreck or a pod in tow.
+    if (!canCollide(entity)) continue;
     if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
-    // Nor a pod in tow (`STATUS_BEING_SCOOPED`, the same lines).
-    if (entity.nav.behaviour === "TRACTORED") continue;
     const hull = hulls.get(entity.specKey);
     if (hull === undefined) continue;
     const mass =

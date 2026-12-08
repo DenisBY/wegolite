@@ -20,7 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   equipment and repaired at F3. Scooping fuel at the sun is not available yet.
 - With working Fuel Scoops you can scoop cargo: fly slowly so that a cargo pod
   or metal plate meets the underside of your nose. It is pulled in, named on
-  the HUD and kept in the hold until you dock.
+  the HUD and kept in the hold until you dock. While it is pulled in, shots and
+  your ident system pass it by.
 - F5 shows your status screen in flight too, also over the chart. The world
   keeps running behind it. F5 again turns to the cargo manifest, which lists the
   cargo pods you carry, and Escape closes it.

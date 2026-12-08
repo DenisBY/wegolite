@@ -24,6 +24,7 @@ import {
   proximityAlertFor,
 } from "../../../src/sim/npc/proximity.js";
 import type { ProximityBody } from "../../../src/sim/npc/proximity.js";
+import { scoopIn } from "../../../src/sim/combat/scoop.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
@@ -719,7 +720,7 @@ describe("case (c) per station kind: the proximity radius is the kind's own (own
 });
 
 describe("case (d): a light ship never alerts", () => {
-  function pass(otherMass: number): number[] {
+  function pass(otherMass: number, towed = false): number[] {
     const world = createWorld(1);
     // PD-06: this scenario is not about the witchpoint beacon (owner decision 2026-11-20)
     world.staticHealth.witchpoint = 0;
@@ -734,11 +735,12 @@ describe("case (d): a light ship never alerts", () => {
     flyTo(a, vec(0, 0, -30000), VIPER_SPEED);
     // an inert body at the same lateral offset as case (a), half way along A's
     // track (A reaches it after 1,000 m, 375 ticks), mass from a shipMasses row
-    spawnShip(world, {
+    const other = spawnShip(world, {
       specKey: "pod",
       position: vec(1.25 * (VIPER + VIPER), 0, 0),
       radius: VIPER,
     });
+    if (towed) scoopIn(world, other, PLAYER_ID, () => undefined);
     const alerts: number[] = [];
     for (let t = 1; t <= 400; t += 1) {
       stepOnce(world, player, {
@@ -756,6 +758,10 @@ describe("case (d): a light ship never alerts", () => {
 
   it("is alerted by the same body at 5,000 kg, so the pass really did reach it", () => {
     expect(pass(5000).some((id) => id === 102)).toBe(true);
+  });
+
+  it("is not alerted by the same body in tow, which cannot collide (ShipEntity.m:1858-1863)", () => {
+    expect(pass(5000, true).every((id) => id === 0)).toBe(true);
   });
 });
 
@@ -861,7 +867,11 @@ describe("the collision-chain prefilter gates every pair (AI-15, plan 22.2-04)",
    * full speed along `axis`, each starting START metres from the origin.
    * Returns, per tick, the alert each holds at the end of the tick.
    */
-  function closingAlerts(axis: "x" | "z", ticks: number) {
+  function closingAlerts(
+    axis: "x" | "z",
+    ticks: number,
+    addOthers: (world: World) => void = () => undefined,
+  ) {
     const world = createWorld(1);
     // PD-06: this scenario is not about the witchpoint beacon (owner decision 2026-11-20)
     world.staticHealth.witchpoint = 0;
@@ -885,6 +895,7 @@ describe("the collision-chain prefilter gates every pair (AI-15, plan 22.2-04)",
       steered: true,
     });
     flyTo(b, at(30000), VIPER_SPEED);
+    addOthers(world);
     const alertsA: number[] = [];
     const alertsB: number[] = [];
     for (let t = 1; t <= ticks; t += 1) {
@@ -909,6 +920,29 @@ describe("the collision-chain prefilter gates every pair (AI-15, plan 22.2-04)",
     // the first pass below the chain separation sets both alerts
     expect(alertsA[onset - 1]).toBe(b.id);
     expect(alertsB[onset - 1]).toBe(a.id);
+  });
+
+  it.each([
+    { towed: false, threshold: CHAIN + 20, says: "links" },
+    { towed: true, threshold: CHAIN, says: "in tow does not link" },
+  ])("a pod between the two $says their chains", ({ towed, threshold }) => {
+    // At a separation s the gap between the two z extents runs from
+    // 2 R_B - s / 2 to s / 2 - 2 R_A, around z = -40. A pod of radius 5 there
+    // spans 20 m, so it closes a gap of up to 20 m; in tow it cannot collide
+    // (ShipEntity.m:1858-1863, Universe.m:6729) and closes none.
+    const onset = firstTickBelow(threshold);
+    const { a, b, alertsA, alertsB } = closingAlerts("z", onset, (world) => {
+      const pod = spawnShip(world, {
+        specKey: "pod",
+        position: vec(0, 0, R_B - R_A),
+        radius: 5,
+      });
+      if (towed) scoopIn(world, pod, PLAYER_ID, () => undefined);
+    });
+    expect(alertsA.slice(0, -1).every((id) => id === 0)).toBe(true);
+    expect(alertsB.slice(0, -1).every((id) => id === 0)).toBe(true);
+    expect(alertsA.at(-1)).toBe(b.id);
+    expect(alertsB.at(-1)).toBe(a.id);
   });
 
   it("keeps the pair trigger for the same pair closing along x", () => {

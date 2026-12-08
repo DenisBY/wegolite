@@ -36,6 +36,7 @@ import type { NpcWeapon } from "../../../src/sim/combat/aim.js";
 import type { HullTable } from "../../../src/sim/combat/hit.js";
 import { applyLedger } from "../../../src/sim/combat/ledger.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { scoopIn } from "../../../src/sim/combat/scoop.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
 import type { ShotRequest } from "../../../src/sim/combat/step.js";
 import {
@@ -2144,6 +2145,46 @@ describe("pods and plates are shot; wrecks are not (D-07)", () => {
     expect(ofKind(events, "shipHit")).toEqual([]);
     expect(beamLength(events)).toBeGreaterThan(1600);
     expect(energyOf(world, wreck)).toBe(DEBRIS_MAX_ENERGY);
+  });
+
+  it.each([
+    { towed: false, says: "stops at a pod adrift" },
+    { towed: true, says: "passes a pod in tow and hits the ship behind it" },
+  ])("the player's pulse $says", ({ towed }) => {
+    // `canCollide` is NO for STATUS_BEING_SCOOPED (ShipEntity.m:1858-1863),
+    // which the laser asks (Universe.m:5578).
+    const player = flyingPlayer();
+    const world = createWorld(7);
+    const pod = spawnDebris(
+      world,
+      "cargo",
+      "barrel",
+      add(foreMount(), vec(0, 0, -1500)),
+    );
+    const behind = spawnInto(
+      world,
+      "viper",
+      add(foreMount(), vec(0, 0, -3000)),
+    );
+    const piece = world.store.get(pod);
+    if (piece === undefined) throw new Error("no pod");
+    if (towed) scoopIn(world, piece, PLAYER_ID, () => undefined);
+
+    const events = resolveShots(
+      world,
+      true,
+      player,
+      createPlayerCombatState(),
+      [playerShot(player)],
+      hullOptions(FULL),
+      DT,
+      layout,
+    );
+
+    expect(ofKind(events, "shipHit").map((hit) => hit.target)).toEqual([
+      towed ? behind : pod,
+    ]);
+    expect(piece.dead).toBe(!towed);
   });
 
   it("with realHullTable no pod or plate is a candidate: the same shots change nothing", () => {

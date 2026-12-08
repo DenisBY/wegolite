@@ -68,6 +68,7 @@ import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
+import { canCollide } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -575,7 +576,7 @@ function coolShips(world: World, dt: number): void {
  * launching or in flight, and the live, non-dead dynamic ships of the world
  * together with its pods and plates (kind `cargo`, D-07, plan 18-15; candidates
  * only when their `barrel` or `alloy` hull is in the table), in one ascending
- * pass; wrecks never (`canCollide`, `ShipEntity.m:1858-1868`). A
+ * pass; a wreck or a pod in tow never (`canCollide`). A
  * shooter is never its own candidate. Without the static hulls (traffic off, or
  * the ten-hull table of the frozen acceptance worlds) no static is listed. The
  * statics and the ships are listed only when the world was stepped this tick,
@@ -690,11 +691,11 @@ function resolveShotHits(
     });
   }
   if (world !== undefined && worldStepped) {
-    // Ships, and pods and plates (D-07: `cargo` can collide); never a wreck
-    // (`ShipEntity.m:1858-1868`). A piece whose spec key has no hull is "not
-    // loaded" in `firstShipHit` and cannot be hit.
+    // Ships, and pods and plates (D-07); never a wreck or a pod in tow
+    // (`Universe.m:5578`). A piece whose spec key has no hull is "not loaded"
+    // in `firstShipHit` and cannot be hit.
     for (const entity of world.store.live) {
-      if (entity.dead) continue;
+      if (!canCollide(entity)) continue;
       if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
       targets.push({
         id: entity.id,

@@ -304,6 +304,22 @@ export interface Entity {
   lastDumpTick?: number;
 }
 
+/**
+ * Oolite's `canCollide` of a dynamic entity (`ShipEntity.m:1858-1876`): not a
+ * dead one, a wreck or a pod in tow (`STATUS_BEING_SCOOPED`, which is
+ * `nav.behaviour === "TRACTORED"`). What cannot collide is no collider, stops
+ * no laser, is never locked by the ident system and is in no collision chain,
+ * so it raises no proximity alert. A lock the player already has does not ask
+ * it (`PlayerEntity.m:3595-3628`).
+ */
+export function canCollide(entity: Entity): boolean {
+  return (
+    !entity.dead &&
+    entity.kind !== "wreckage" &&
+    entity.nav.behaviour !== "TRACTORED"
+  );
+}
+
 /** What a caller supplies to spawn an entity. */
 export interface SpawnInit {
   kind: EntityKind;

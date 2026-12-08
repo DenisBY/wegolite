@@ -31,6 +31,7 @@ import {
   updateIdentTarget,
 } from "../../../src/sim/combat/ident.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
+import { scoopIn } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import {
@@ -62,6 +63,7 @@ import {
   MAIN_STATION_ID,
   NAV_BUOY_SUBENTITY_ID,
   NO_ENTITY,
+  PLAYER_ID,
   STATION_NAV_BUOY_ID,
   WITCHPOINT_BUOY_ID,
   WITCHPOINT_BUOY_SUBENTITY_ID,
@@ -732,6 +734,38 @@ describe("both buoys, pods and plates lock; wrecks never (D-07)", () => {
         radius: 5,
       });
     }
+  });
+
+  it("never locks a pod in tow, locks the ship behind it, and keeps a lock it had before the tow", () => {
+    // `canCollide` (ShipEntity.m:1858-1863) is asked for a new lock
+    // (Universe.m:5691) and not for the one the player has
+    // (PlayerEntity.m:3595-3628).
+    const onAxis = add(ahead(3000), toWegoliteLocal(COBRA_VIEW_OFFSETS.fore));
+    const player = flyingPlayer();
+    const combat = createPlayerCombatState();
+    const world = createWorld(7);
+    const podId = spawnShip(world, "barrel", onAxis, {
+      kind: "cargo",
+      scanClass: "CLASS_CARGO",
+      radius: 5,
+    });
+    const behind = spawnShip(world, "adder", ahead(5000));
+    const pod = world.store.get(podId);
+    if (pod === undefined) throw new Error("no pod");
+
+    step(player, world, combat, [IDENT]);
+    const beforeTow = combat.identTarget;
+    scoopIn(world, pod, PLAYER_ID, () => undefined);
+    const events: SimEvent[] = [];
+    updateIdentTarget(combat, player, world, events, layout);
+    const duringTow = combat.identTarget;
+    combat.identTarget = NO_ENTITY;
+    updateIdentTarget(combat, player, world, events, layout);
+
+    expect(beforeTow).toBe(podId);
+    expect(duringTow).toBe(podId);
+    expect(combat.identTarget).toBe(behind);
+    expect(events).toEqual([{ kind: "identLocked", specKey: "adder" }]);
   });
 
   it("never locks a wreck in the sights and locks the ship behind it", () => {

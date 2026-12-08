@@ -59,6 +59,7 @@
 import type { FlightState } from "../flight/state.js";
 import { dot, rotate, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
+import { canCollide } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import { dockInstruction, launchEndTick } from "../ai/priority/state.js";
 import {
@@ -352,8 +353,8 @@ export function runProximityPass(
  * The bodies of Oolite's sorted lists and their chains: the planet and the sun
  * (both collide, `Entity.m:825`, `OOSunEntity.m:221`, with their radius as the
  * collision radius, `OOPlanetEntity.m:120`), the station, the live buoys, the
- * player while it is out of the station, and every live entity (a wreck is
- * listed but cannot collide, `ShipEntity.m:1858-1868`).
+ * player while it is out of the station, and every live entity (a wreck or a
+ * pod in tow is listed but cannot collide, `Universe.m:6729`).
  */
 function chainsOf(
   world: World,
@@ -379,7 +380,7 @@ function chainsOf(
       id: entity.id,
       position: entity.position,
       radius: entity.radius,
-      canCollide: entity.kind !== "wreckage",
+      canCollide: canCollide(entity),
     });
   }
   return collisionChains(bodies);

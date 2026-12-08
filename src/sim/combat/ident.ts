@@ -17,10 +17,10 @@
  * (`Universe.m:5689-5707`, plan 18-06, CBT-17): the main station and the two
  * buoys (the static targets of `../world/statics.ts`, ids 3 to 5, at their
  * live position, PD-02, and their layout radius, the collision radius), the
- * dynamic ships, and the pods and plates (kind `cargo`, D-07). A wreck cannot
- * collide (`ShipEntity.m:1858-1868`) and is never a target; a destroyed buoy is
- * no target (D-05); a buoy's frangible subentity is no entity of its own in
- * Oolite's list and is never a target either.
+ * dynamic ships, and the pods and plates (kind `cargo`, D-07). A wreck or a
+ * pod in tow cannot collide and is never locked (`canCollide`); a destroyed
+ * buoy is no target (D-05); a buoy's frangible subentity is no entity of its
+ * own in Oolite's list and is never a target either.
  *
  * The combat step runs it in two halves, both inside `./step.ts` so `../sim.ts`
  * is unchanged:
@@ -41,6 +41,7 @@ import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, dot, lengthSquared, rotate, sub } from "../math.js";
 import type { Vec3 } from "../math.js";
+import { canCollide } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -101,8 +102,9 @@ function staticSphere(
 }
 
 /**
- * Whether a store entity can be an ident target: a live ship, pod or plate
- * (`canCollide`, D-07). A wreck never can.
+ * Whether a store entity can be the target a lock holds: a live ship, pod or
+ * plate (D-07). A pod taken in tow under the lock stays its target; a new lock
+ * also asks `canCollide`.
  */
 function isTargetableEntity(entity: Entity): boolean {
   return !entity.dead && (entity.kind === "ship" || entity.kind === "cargo");
@@ -152,9 +154,9 @@ function isValidTarget(
  * cameras use. Candidates are visited in ascending id: the static targets (the
  * station, 3, and the buoys, 4 and 5, unless destroyed, at their live position
  * and layout radius), then the live dynamic ships, pods and plates of the
- * store; the strict `<` keeps the first on an equal distance. A wreck cannot
- * collide and is skipped, as is a `CLASS_NO_DRAW` entity, as Oolite skips both
- * (`Universe.m:5691`). Returns `NO_ENTITY` when nothing is in the sights.
+ * store; the strict `<` keeps the first on an equal distance. What cannot
+ * collide, a wreck or a pod in tow, is skipped, as is a `CLASS_NO_DRAW` entity,
+ * as Oolite skips both (`Universe.m:5691`). Returns `NO_ENTITY` when nothing is in the sights.
  */
 function firstEntityTargetedByPlayer(
   player: FlightState,
@@ -191,9 +193,8 @@ function firstEntityTargetedByPlayer(
     if (sphere !== undefined) consider(row.id, sphere.position, sphere.radius);
   }
   for (const entity of world.store.live) {
-    if (!isTargetableEntity(entity) || entity.scanClass === "CLASS_NO_DRAW") {
-      continue;
-    }
+    if (!isTargetableEntity(entity) || !canCollide(entity)) continue;
+    if (entity.scanClass === "CLASS_NO_DRAW") continue;
     consider(entity.id, entity.position, entity.radius);
   }
   return hit;
