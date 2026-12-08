@@ -162,6 +162,8 @@ Shipped files:
 - `steps/bump-rotated.steps`: the Phase 23 slow-bump jam against a turned
   Python (see "Slow-bump jam against a turned ship (Phase 23)" below). It needs
   a probe OXP that is not in the repository.
+- `steps/law-probe.steps`: the Phase 25 law measurement (see "Law measurement
+  (Phase 25)" below). It needs a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -859,6 +861,64 @@ the player kept 3 m/s and went straight into the Python (centre 95.78 m to
 50.44 m ahead along its nose); the Python never moved. At that frame time the
 drift brake (`thrust` 32 m/s^2) removes 8 m/s per update, more than the bounce,
 so this is not what Oolite does at 60 frames per second.
+
+## Law measurement (Phase 25)
+
+**What and why.** Oolite lowers the legal status of a ship that helped the police
+with `whom.setBounty(whom.bounty*4/5,"assisting police")`
+(`oolite-priorityai.js:5321`), and 7 x 4 / 5 is 5.6. `setBounty` and the `bounty`
+setter both convert with `JS_ValueToInt32` (`OOJSShip.m:1340-1347`,
+`:2809-2832`). Whether that function rounds or truncates could not be read in the
+checkout, because the JavaScript engine's source is not there (assumption A1 of
+`25-RESEARCH.md`). Plan 25-02 measured it before any code depended on it.
+
+### The probe (not committed)
+
+`/tmp/oolite-probes/law/law.oxp/Config/script.js` is a world script
+(`wegolite-law`). Two seconds after the launch at Lave it spawns one trader
+300 km from the origin along unit(planet x sun), freezes it with
+`oolite-nullAI.js`, and for each value below calls `setBounty(value, "probe")`
+from a bounty of 0, reads `bounty` back, and does the same with
+`ship.bounty = value`. It then runs Oolite's own expression from a bounty of 7
+and of 64, and repeats all of it on the player's ship. It logs one `LAW-BOUNTY`
+line per value and `LAW-BOUNTY-DONE`, all inside one script call, so no ship
+reacts to a probe value.
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/law-probe.steps \
+  --addons /tmp/oolite-probes/law --out /tmp/oolite-law-probe --timeout 600
+```
+
+### Result: fractional bounties (Oolite 1.93.1-255, measured 2026-12-08)
+
+The trader and the player gave the same number, and so did `setBounty` and the
+setter.
+
+| In  | Stored |
+| --- | ------ |
+| 0.8 | 1      |
+| 1.6 | 2      |
+| 2.4 | 2      |
+| 4.5 | 5      |
+| 5.4 | 5      |
+| 5.5 | 6      |
+| 5.6 | 6      |
+| 12  | 12     |
+
+| `setBounty(bounty * 4 / 5)` from | Passed | Stored |
+| -------------------------------- | ------ | ------ |
+| 7                                | 5.6    | 6      |
+| 64                               | 51.2   | 51     |
+
+The line that decides it:
+
+```text
+[wegolite-law]: LAW-BOUNTY who=player via=x4/5 from=7 in=5.6 out=6
+```
+
+Outcome: NEAREST. The conversion is `Math.floor(x + 0.5)`: 7 becomes 6. 4.5 and
+5.5 both went up, so a half rounds up and not to the even number (measured for
+positive values only).
 
 ## Headless notes and troubleshooting
 

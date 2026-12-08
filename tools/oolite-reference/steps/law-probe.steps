@@ -1,0 +1,16 @@
+# Phase 25 plan 02 (assumption A1): what Oolite stores when a script passes a fractional bounty.
+# Needs the throwaway probe OXP (outside the repository, never committed) at
+# /tmp/oolite-probes/law/law.oxp/Config/script.js:
+#   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/law-probe.steps \
+#     --addons /tmp/oolite-probes/law --out /tmp/oolite-law-probe --timeout 600
+# The probe is a world script (wegolite-law). Normal Start docks the player at Lave and the script
+# launches after 3 s. Two seconds later it sets fractional bounties on a spawned trader and on the
+# player, through setBounty and through the bounty setter, and logs one LAW-BOUNTY line per value
+# read back, then LAW-BOUNTY-DONE.
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 120 LAW-BOUNTY-DONE
+sleep 3
