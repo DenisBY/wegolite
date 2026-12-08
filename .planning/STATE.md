@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-28)
+See: .planning/PROJECT.md (updated 2026-12-08)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 24 — Loot, Scooping and Jettison
+**Current focus:** Phase 25 — Police, Legal Status, Bounty and Rating
 
 ## Current Position
 
@@ -841,10 +841,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T14:59:03.026Z
+Last session: 2026-12-08T10:00:00.000Z
 Stopped at: Phase 24 complete, ready to plan Phase 25
-Resume file: .planning/phases/24-loot-scooping-and-jettison/24-CONTEXT.md
+Resume file: None
 
 ## Operator Next Steps
 
-- Review the v2.4 roadmap (`.planning/ROADMAP.md`), then discuss Phase 21 with /gsd-discuss-phase 21 (research flag High: plan-phase researches before planning)
+- Discuss Phase 25 with /gsd-discuss-phase 25 (todo triage first, see AGENTS.md)
+- Still open after the close of Phase 24: the security audit (/gsd-secure-phase) of Phases 23, 23.1 and 24, and the validation audit (/gsd-validate-phase) of Phases 23.1 and 24
