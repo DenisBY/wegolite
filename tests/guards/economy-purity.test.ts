@@ -289,12 +289,43 @@ describe("the economy files are pure and deterministic", () => {
 });
 
 describe("the shell and session stay text-only and seed-bound", () => {
+  /** Every F5 and station renderer: the shell, the component, the flight mount. */
+  const MARKUP_FILES = [
+    path.join("src", "ui", "station.ts"),
+    path.join("src", "ui", "status-panel.ts"),
+    path.join("src", "ui", "flight-status.ts"),
+  ] as const;
+
+  /** The HTML-writing sinks, as they would be spelled in a source line. */
+  function htmlWrites(source: string): string[] {
+    const cleaned = withoutLineComments(source);
+    return [/\.innerHTML\b/, /insertAdjacentHTML/, /\.outerHTML\b/].flatMap(
+      (pattern) => (pattern.test(cleaned) ? [pattern.source] : []),
+    );
+  }
+
   it("never writes station markup as HTML", () => {
-    const shell = path.join(REPO_ROOT, "src", "ui", "station.ts");
-    const cleaned = withoutLineComments(readFileSync(shell, "utf8"));
-    expect(cleaned).not.toMatch(/\.innerHTML\b/);
-    expect(cleaned).not.toMatch(/insertAdjacentHTML/);
-    expect(cleaned).not.toMatch(/\.outerHTML\b/);
+    for (const file of MARKUP_FILES) {
+      const source = readFileSync(path.join(REPO_ROOT, file), "utf8");
+      expect(htmlWrites(source), file).toEqual([]);
+    }
+  });
+
+  it("sees an HTML write in each markup file's own text, and ignores a comment", () => {
+    for (const file of MARKUP_FILES) {
+      const source = readFileSync(path.join(REPO_ROOT, file), "utf8");
+      for (const write of [
+        "node.innerHTML = text;",
+        "node.insertAdjacentHTML('beforeend', text);",
+        "node.outerHTML = text;",
+      ]) {
+        expect(
+          htmlWrites(`${source}\n${write}\n`),
+          `${file}: ${write}`,
+        ).not.toEqual([]);
+      }
+    }
+    expect(htmlWrites("// node.innerHTML = text;\n")).toEqual([]);
   });
 
   it("never rebuilds a profile from a two-field credits/equipment literal", () => {

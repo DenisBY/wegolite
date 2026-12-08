@@ -385,6 +385,52 @@ describe("the held pods in a v6 save (D-02, T-24-01, T-24-03)", () => {
     expectCorrupt(inFlightBlob([{ commodity: "food", amount: 1 }, pod]));
   });
 
+  describe("a hostile pod or equipment list is refused for its own defect only (T-24-01, T-24-03)", () => {
+    const FOOD: HoldPod = { commodity: "food", amount: 1 };
+
+    it("a pod whose commodity is the text __proto__ is corrupt, even on an allow-list that names it", () => {
+      // The allow-list is made to accept the key, so only the schema's key
+      // alphabet can refuse it. The key arrives as a value in the JSON text.
+      const hostile: SaveAllowLists = {
+        ...ALLOW,
+        commodities: new Map([...ALLOW.commodities, ["__proto__", "t"]]),
+      };
+      const raw = JSON.stringify(
+        inFlightBlob([{ commodity: "__proto__", amount: 1 }]),
+      );
+      expect(raw).toContain('"commodity":"__proto__"');
+      expectRead(inFlightBlob([FOOD]), hostile);
+      expectCorrupt(
+        inFlightBlob([{ commodity: "__proto__", amount: 1 }]),
+        hostile,
+      );
+    });
+
+    it("a pod carrying a key beyond commodity and amount is corrupt", () => {
+      expectRead(inFlightBlob([FOOD]));
+      // The writer would drop the key, so it is set on the blob afterwards.
+      expectCorrupt(inFlightBlob([], { pods: [{ ...FOOD, owner: "npc" }] }));
+    });
+
+    it("36 pods are corrupt with the Large Cargo Bay fitted; 35 are read", () => {
+      const bay = { equipment: ["EQ_CARGO_BAY"] };
+      expectRead(inFlightBlob(food(35), bay), BAY_ALLOW);
+      expectCorrupt(inFlightBlob(food(36), bay), BAY_ALLOW);
+    });
+
+    it("EQ_FUEL_SCOOPS listed twice is corrupt; once it is read", () => {
+      const scoops: SaveAllowLists = {
+        ...ALLOW,
+        equipment: new Set(["EQ_DOCK_COMP", "EQ_FUEL_SCOOPS"]),
+      };
+      expectRead(inFlightBlob([], { equipment: ["EQ_FUEL_SCOOPS"] }), scoops);
+      expectCorrupt(
+        inFlightBlob([], { equipment: ["EQ_FUEL_SCOOPS", "EQ_FUEL_SCOOPS"] }),
+        scoops,
+      );
+    });
+  });
+
   it.each([
     ["1 t of Alloys (a scooped plate)", { commodity: "alloys", amount: 1 }],
     ["1 t of Alien Items", { commodity: "alien_items", amount: 1 }],
