@@ -7,12 +7,14 @@
  * A contact is an id-free snapshot rebuilt from the live world: the oracles are
  * the id-scope rule (no field carries an entity id), the copy rule (mutating a
  * contact never changes an entity) and Oolite's scanner colour classes (police
- * apart from every other ship).
+ * apart from every other ship). Pods and plates are Oolite's `CLASS_CARGO` and
+ * show on the scanner within its range (CBT-11).
  */
 
 import { describe, expect, it } from "vitest";
 
 import {
+  cargoContacts,
   debrisContacts,
   npcContacts,
 } from "../../../src/sim/world/contacts.js";
@@ -169,7 +171,7 @@ function spawnDebris(
   expect(result.ok).toBe(true);
 }
 
-describe("debrisContacts (WORLD-17, D16-26)", () => {
+describe("debrisContacts (WORLD-17)", () => {
   it("is empty without a world and for a world with no entity", () => {
     expect(debrisContacts(undefined)).toEqual([]);
     expect(debrisContacts(createWorld(LAVE_EPOCH1_WORLD_SEED))).toEqual([]);
@@ -207,11 +209,12 @@ describe("debrisContacts (WORLD-17, D16-26)", () => {
     ]);
   });
 
-  it("carries no entity id and exactly the five snapshot fields", () => {
+  it("carries no entity id and exactly the six snapshot fields", () => {
     const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
     spawnDebris(world, "cargo", "barrel", 10, 4);
     const contact = debrisContacts(world)[0];
     expect(Object.keys(contact ?? {}).sort()).toEqual([
+      "kind",
       "orientation",
       "position",
       "radius",
@@ -259,5 +262,48 @@ describe("debrisContacts (WORLD-17, D16-26)", () => {
     const entity = world.store.live[0];
     expect(entity?.position).toEqual({ x: 10, y: -10, z: 5 });
     expect(entity?.orientation).toEqual({ w: 0.5, x: 0.5, y: 0.5, z: 0.5 });
+  });
+});
+
+/** Oolite's scanner range in metres (`SCANNER_MAX_RANGE`). */
+const SCANNER_RANGE = 25_600;
+const ORIGIN = { x: 0, y: 0, z: 0 };
+
+/** A pod (radius 4) `distance` metres ahead of the origin, along -Z. */
+function spawnPodAhead(world: World, distance: number): void {
+  const result = spawnEntity(
+    world,
+    {
+      kind: "cargo",
+      specKey: "barrel",
+      scanClass: "CLASS_CARGO",
+      position: { x: 0, y: 0, z: -distance },
+      orientation: IDENTITY,
+      radius: 4,
+    },
+    0,
+  );
+  expect(result.ok).toBe(true);
+}
+
+function onScanner(world: World, origin = ORIGIN) {
+  return cargoContacts(debrisContacts(world), origin, SCANNER_RANGE);
+}
+
+describe("cargoContacts (CBT-11)", () => {
+  it("shows a pod 5 km ahead where it is, as cargo", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    spawnPodAhead(world, 5_000);
+    const contacts = onScanner(world);
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]?.kind).toBe("cargo");
+    expect(contacts[0]?.position).toEqual({ x: 0, y: 0, z: -5_000 });
+  });
+
+  it("shows a pod until its hull is beyond the scanner range (HeadUpDisplay.m:1167-1176)", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    spawnPodAhead(world, SCANNER_RANGE + 4);
+    expect(onScanner(world)).toHaveLength(1);
+    expect(onScanner(world, { x: 0, y: 0, z: 1 })).toEqual([]);
   });
 });

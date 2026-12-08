@@ -460,6 +460,7 @@ describe("SystemScene owns only what it created", () => {
           radius: 5,
           specKey: "barrel",
           velocity: { x: 0, y: 0, z: 0 },
+          kind: "cargo",
         },
       ],
       { x: 0, y: 0, z: 0 },

@@ -18,8 +18,9 @@
  *
  * The kind is the scanner colour class only: Oolite draws a police ship in
  * `police_color1` and every other non-hostile ship in `neutral_color`
- * (`ShipEntity.m` lines 5582-5586). Hostility, cargo and the other classes
- * come with the phases that give them meaning.
+ * (`ShipEntity.m` lines 5582-5586). Hostility and the other classes come with
+ * the phases that give them meaning. Cargo pods and metal plates are debris
+ * contacts; `cargoContacts` picks the ones the scanner shows (CBT-11).
  */
 
 import type { Quat, Vec3 } from "../math.js";
@@ -67,13 +68,17 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
 }
 
 /**
+ * How the scanner treats a piece of debris: `cargo` is a `CLASS_CARGO` pod or
+ * plate, drawn in Oolite's `cargo_color` (`ShipEntity.m:5655-5657`); `hidden`
+ * is any other class. A wreck is `CLASS_NO_DRAW`, which Oolite's scanner skips
+ * (`HeadUpDisplay.m:1156`).
+ */
+export type DebrisContactKind = "cargo" | "hidden";
+
+/**
  * One piece of debris (a cargo pod, a metal plate or a wreck) as the render
  * sees it (WORLD-17). Plain data, no entity id, every vector and quaternion
  * copied, like `NpcContact`.
- *
- * Debris is presentation-only here: it is drawn, never shown on the scanner.
- * Oolite draws `CLASS_CARGO` on the scanner; that gap is recorded (D16-26) and
- * deferred with scooping (CBT-11), so `npcContacts` stays ships only.
  */
 export interface DebrisContact {
   readonly position: Vec3;
@@ -87,6 +92,12 @@ export interface DebrisContact {
    * Nothing in the sim reads a contact.
    */
   readonly velocity: Vec3;
+  readonly kind: DebrisContactKind;
+}
+
+/** A debris contact the scanner draws (CBT-11). */
+export interface CargoContact extends DebrisContact {
+  readonly kind: "cargo";
 }
 
 /**
@@ -121,7 +132,31 @@ export function debrisContacts(
         y: entity.velocity.y,
         z: entity.velocity.z,
       },
+      kind: entity.scanClass === "CLASS_CARGO" ? "cargo" : "hidden",
     });
   }
   return contacts;
+}
+
+/**
+ * The pods and plates among `debris` (a frame's `debrisContacts`) that the
+ * scanner shows from `origin`, in the same order. As in Oolite a piece counts
+ * until its hull is beyond `range`, so its radius is subtracted from the
+ * distance (`HeadUpDisplay.m:1167-1176`). A pod in tow is still in the world,
+ * so it stays until it is scooped. The contacts are the given ones, not copies:
+ * a frame allocates only the array.
+ */
+export function cargoContacts(
+  debris: readonly DebrisContact[],
+  origin: Vec3,
+  range: number,
+): readonly CargoContact[] {
+  return debris.filter((contact): contact is CargoContact => {
+    if (contact.kind !== "cargo") return false;
+    const dx = contact.position.x - origin.x;
+    const dy = contact.position.y - origin.y;
+    const dz = contact.position.z - origin.z;
+    const reach = range + contact.radius;
+    return dx * dx + dy * dy + dz * dz <= reach * reach;
+  });
 }

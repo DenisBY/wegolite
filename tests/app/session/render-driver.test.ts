@@ -554,6 +554,41 @@ describe("renderFrame NPC contacts (WORLD-15)", () => {
     expect(h.ctx.core.lastModel).toBe(models[0]);
   });
 
+  it("plots the world's pods in scanner range as cargo, after the ships (CBT-11)", () => {
+    const { h, models } = flying(true);
+    const world = h.ctx.core.worldLifecycle?.world;
+    const player = h.ctx.core.state;
+    if (world === undefined || player === undefined)
+      throw new Error("no world");
+    for (const distance of [5_000, 30_000]) {
+      const result = spawnEntity(
+        world,
+        {
+          kind: "cargo",
+          specKey: "barrel",
+          scanClass: "CLASS_CARGO",
+          position: {
+            x: player.position.x + distance,
+            y: player.position.y,
+            z: player.position.z,
+          },
+          orientation: identity(),
+          radius: 4,
+        },
+        0,
+      );
+      if (!result.ok) throw new Error(result.reason);
+    }
+    h.driver.renderFrame(0);
+
+    const beyondShips = (models[0]?.contacts ?? []).slice(3 + 12);
+    expect(beyondShips.map(({ id, kind }) => ({ id, kind }))).toEqual([
+      { id: "cargo", kind: "cargo" },
+    ]);
+    expect(beyondShips[0]?.visible).toBe(true);
+    expect(beyondShips[0]?.distance).toBeCloseTo(5_000, 6);
+  });
+
   it("shows exactly today's three contacts with no world (docked, traffic off)", () => {
     const { h, models } = flying(false);
     expect(h.ctx.core.worldLifecycle).toBeUndefined();

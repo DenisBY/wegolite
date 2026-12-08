@@ -35,7 +35,11 @@ import type { Vec3 } from "../../sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
-import { debrisContacts, npcContacts } from "../../sim/world/contacts.js";
+import {
+  cargoContacts,
+  debrisContacts,
+  npcContacts,
+} from "../../sim/world/contacts.js";
 import type { DebrisContact } from "../../sim/world/contacts.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import {
@@ -608,7 +612,8 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // and not kept (G-8); no world (docked, traffic off) is empty. The one
     // array feeds the dust's shadow test, the model requests, the instanced
     // NPC layer and the scanner. WORLD-17: the pods, plates and wrecks, as
-    // id-free debris contacts, likewise (the shadow test and the debris layer).
+    // id-free debris contacts, likewise (the shadow test, the debris layer and,
+    // for the pods and plates, the scanner).
     const world = ctx.core.worldLifecycle?.world;
     const contacts = npcContacts(world);
     const debris = debrisContacts(world);
@@ -703,7 +708,6 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // at this frame and not kept. Their models ride the same per-session
     // loader and its first-in-flight-frame latch (DATA-13), so a cold start
     // requests no debris GLB; a key whose model has not arrived is not drawn.
-    // Debris is not on the scanner (D16-26).
     npcModels.request(debris.map((contact) => contact.specKey));
     // D-01c, D-01d: debris already in flight keeps moving on screen only, with
     // no time limit: each piece is drawn at its last sim position plus its
@@ -837,6 +841,13 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
           viewAspect: currentScene.camera.aspect,
           messageRows: rows,
           buoys,
+          // The pods and plates in scanner range (CBT-11), drawn as Oolite
+          // draws `CLASS_CARGO` (`ShipEntity.m:5655-5657`).
+          cargo: cargoContacts(
+            debris,
+            hudState.position,
+            currentLayout.scannerRange,
+          ),
           // Oolite's hostiles flag (`PlayerEntity.m:2935-2950`), read from
           // the live world at this frame and not kept (G-8).
           hostiles: hostilesNearPlayer(

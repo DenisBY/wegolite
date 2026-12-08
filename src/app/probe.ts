@@ -98,7 +98,7 @@ export interface WegoliteHudProbe {
    * (option B, quick task 261118-cyn).
    */
   lift: number;
-  /** Visible scanner contacts, by body id (station/navBuoy/witchpoint). */
+  /** Visible scanner contacts (station, navBuoy, witchpoint, ship, cargo), never an entity id. */
   contacts: string[];
   compass: WegoliteHudCompassProbe;
   aegis: AegisStatus;

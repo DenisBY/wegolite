@@ -83,6 +83,7 @@ function piece(
     radius,
     specKey,
     velocity: { x: 0, y: 0, z: 0 },
+    kind: "cargo",
   };
 }
 
