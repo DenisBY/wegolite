@@ -773,12 +773,12 @@ Plans:
 **Pitfalls to address**: C6 (the damage path's AI-visible side effects), C7 (legal status is a bit-flag score kept mostly in AI scripts), C8 (kill credit, bounty and tally are the first consumers of three tripwires), M4 (the player's role history), M9 (the HUD message FIFO), m1 (units and the reward formula), m2 (rating thresholds and display), m3 (halving only at a jump), m5 (fines and `markedForFines` are a separate feature)
 **Decisions to settle**: how much of `launchPolice` the station responder takes (D2's scope); the fine's rounding and the partial payment when credits are short; message wording where Oolite's text depends on the build; LAW-07 (contraband penalties) joins as the last plan (owner, 2026-11-28; the market's Restricted-column hover text, FIDELITY E-190, already promises the penalty); the autopilot disengage on a damaged docking computer (the Phase 19 note); a draw-call re-measure with police in the fight
 **Todos**: `2026-11-18-mutual-kill-credit-symmetry.md` (first plan; tripwire `kill-credit-consumers`); `2026-11-25-cargo-legality-penalties.md` (last plan, LAW-07)
-**Plans:** 18 plans in 14 waves (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
+**Plans:** 2/18 plans executed in 14 waves (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
 
 Plans:
 **Wave 1**
-- [ ] 25-01-PLAN.md — Kill credit (D11): symmetric claim, bounty at the kill, tally, "killed police" mark, Oolite's messages; mutual-kill todo closed
-- [ ] 25-02-PLAN.md — Measure setBounty's rounding and a calm station's launches in headless Oolite
+- [x] 25-01-PLAN.md — Kill credit (D11): symmetric claim, bounty at the kill, tally, "killed police" mark, Oolite's messages; mutual-kill todo closed
+- [x] 25-02-PLAN.md — Measure setBounty's rounding and a calm station's launches in headless Oolite
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 25-03-PLAN.md — The law module: the player's live status in every AI view, closed mark writes, halving at arrival, the fines flag
@@ -899,7 +899,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
-| 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/18 | Not started | - |
+| 25. Police, Legal Status, Bounty and Rating | v2.4 | 2/18 | In Progress | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
 
 ## Backlog
