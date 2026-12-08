@@ -3850,6 +3850,14 @@ const RECORD_REJECTIONS: readonly (readonly [
     "entity-id",
   ],
   [
+    "a member order with an id above MAX_UINT32",
+    "groups[0].memberOrder[1]",
+    set("groups", [
+      { id: 101, leader: 101, memberOrder: [102, MAX_UINT32 + 1] },
+    ]),
+    "entity-id",
+  ],
+  [
     "a member order with a repeated id",
     "groups[0].memberOrder[2]",
     set("groups", [{ id: 101, leader: 101, memberOrder: [102, 101, 102] }]),
