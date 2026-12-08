@@ -138,7 +138,7 @@ the fixes were made; fable and opus read the corrected plans in round 3. Raw rep
 
 # Round 3 (corrections at 09dd822d)
 
-Narrow review of the corrections: nemotron (NON-BLOCKING, no new finding), deepseek (BLOCKING). subq, fable and opus follow.
+Narrow review of the corrections: nemotron (NON-BLOCKING, no new finding), deepseek (BLOCKING). subq (NON-BLOCKING) read the same version; its four findings were already fixed by 0056a833.
 
 - **R3-1 HIGH, the pirate-only filter (25-04)** — deepseek. Law roles share some of the 45 functions, so "all pirate roles" would
   drop them. Fixed with the filter above; checked on the committed manifest: each of the 45 has a pirate role.
@@ -146,3 +146,20 @@ Narrow review of the corrections: nemotron (NON-BLOCKING, no new finding), deeps
   D-02 ("when it sees none" is "when its group has none"; the owner's decision itself does not change). Fixed.
 - **R3-3 LOW** — deepseek. The group cap in 25-14 (action and ledger agree now); the library pin in 25-06 is dropped, because
   that suite does not read Oolite's tree. Fixed.
+
+## Full re-review of the replan (4a39e53e..0056a833) by fable and opus
+
+Both BLOCKING, without a HIGH: one MEDIUM each that execution would not have shown. All round 1 findings are solved, except for the case of R3-5. step-5 read the replan 7b35ebbc (NON-BLOCKING); its report came after its time limit. Each finding below was read in the source; no test was run.
+
+- **R3-4 MEDIUM, the station in its group's member list (25-12)** — opus. `groupMemberIdsOf` was in no file list, and a ship's alert reads it directly, so a patrol beside its fighting station would have stayed yellow. Fixed: the helper is the one place, with a case in `view-alert.test.ts`.
+- **R3-5 MEDIUM, green with an old target (25-06, 25-13)** — fable, step-5. The row of RESEARCH Q2 had no trace and no case. Fixed: three scenarios and the cases.
+- **R3-6 MEDIUM, the station replay (25-13, 25-06)** — opus. The recorded draws and the accuracy had no way into the responder, and the scripted station had no `accuracy`. Fixed with a context argument and the fact.
+- **R3-7 LOW, a police launch without a target wakes the station (25-13, 25-14)** — fable, opus. Fixed.
+- **R3-8 LOW, the station's own help request comes back to it (25-13)** — opus. Fixed, with both sides of `postHelpRequest`.
+- **R3-9 LOW, the dockings at the police cap (25-14)** — fable. Fixed.
+- **R3-10 LOW, `ensureStationGroup` at every blocked tick (25-14)** — fable. Fixed: only when the launch block does not lie ahead.
+- **R3-11 LOW, checks (25-04, 25-13, 25-14)** — opus, fable. The pin at `oolite-priorityai.js:998:12`, `ai-reach.test.ts`, the manifest rerun over the pinned tree, and two counts of a common word. Fixed.
+- **R3-12 LOW, the place and the helper of the police reset (25-03)** — step-5. Fixed.
+- **R3-13 LOW, the wording of the yellow row (RESEARCH Q2)** — fable. Fixed.
+
+Not taken from step-5: the way down from red (the plan already says what the finding asks for), the 63-point branch (25-09 has its row), the count of `checkScanner` files, the `ELSEWHERE` counts (the pinned key list already fails on drift), a case for a launch without a group record (unreachable), and the witness note in 25-02 (the placement covers it).
