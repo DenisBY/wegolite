@@ -93,6 +93,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   mainPlanet: true,
   sun: true,
   playerStanding: true,
+  markedForFines: true,
   groupLeader: true,
   scanner: true,
   playerIdentTarget: true,
@@ -1004,7 +1005,7 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
     const combat = createPlayerCombatState();
     combat.standing.legalStatus = 12;
     combat.standing.kills = 40;
-    const view = createWorldView(world, inFlight(), layout, 0, combat.standing);
+    const view = createWorldView(world, inFlight(), layout, 0, combat);
 
     const first = mutable(view.playerStanding());
     expect(first).toEqual({ legalStatus: 12, kills: 40 });
@@ -1016,6 +1017,26 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
     // The view reads the live standing on each call.
     combat.standing.kills = 41;
     expect(view.playerStanding().kills).toBe(41);
+  });
+
+  it("answers the fines mark of the player and of a live ship, read at the call", () => {
+    const world = createWorld(1);
+    const marked = spawnOk(world);
+    marked.markedForFines = true;
+    const unmarked = spawnOk(world);
+    const combat = createPlayerCombatState();
+    const view = createWorldView(world, inFlight(), layout, 0, combat);
+
+    expect(view.markedForFines(PLAYER_ID)).toBe(false);
+    combat.markedForFines = true;
+    expect(view.markedForFines(PLAYER_ID)).toBe(true);
+    expect(view.markedForFines(marked.id)).toBe(true);
+    expect(view.markedForFines(unmarked.id)).toBe(false);
+    // The station, an unknown id and a dead ship have no mark.
+    expect(view.markedForFines(view.mainStation())).toBe(false);
+    expect(view.markedForFines(9_999)).toBe(false);
+    killEntity(world, marked.id);
+    expect(view.markedForFines(marked.id)).toBe(false);
   });
 
   it("reports the pristine standing when none is passed", () => {
