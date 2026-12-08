@@ -1,4 +1,5 @@
-# Phase 25 plan 02 (assumption A1): what Oolite stores when a script passes a fractional bounty.
+# Phase 25 plan 02: what Oolite stores when a script passes a fractional bounty (assumption A1), and
+# how many ships each of three hits on a calm main station launches (assumption A7, K1).
 # Needs the throwaway probe OXP (outside the repository, never committed) at
 # /tmp/oolite-probes/law/law.oxp/Config/script.js:
 #   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/law-probe.steps \
@@ -6,11 +7,15 @@
 # The probe is a world script (wegolite-law). Normal Start docks the player at Lave and the script
 # launches after 3 s. Two seconds later it sets fractional bounties on a spawned trader and on the
 # player, through setBounty and through the bounty setter, and logs one LAW-BOUNTY line per value
-# read back, then LAW-BOUNTY-DONE.
+# read back, then LAW-BOUNTY-DONE. It then sets the player's bounty to 0, holds the player 6 km behind
+# the main station, damages the station on three consecutive frames and logs one LAW-STATION line per
+# hit and per later change, one LAW-LAUNCH line per launched ship, and LAW-STATION-DONE 180 s after the
+# first hit.
 window 120
 sleep 10
 key Return
 sleep 3
 key Return
 waitlog 120 LAW-BOUNTY-DONE
+waitlog 360 LAW-STATION-DONE
 sleep 3
