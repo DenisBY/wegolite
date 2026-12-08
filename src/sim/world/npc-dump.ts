@@ -19,6 +19,7 @@
  * the first call is made now and every later one is queued 0.75 s after the one
  * before. `Entity.dumpDue` holds one tick per queued call, so a second request
  * adds to the first, and each call is made once, whether a pod leaves or not.
+ * The calls of a ship that has left the world go with it (FIDELITY E-356).
  *
  * This is a module of its own, not part of `npc-hold.ts`, so that the hold does
  * not import the ejection (`tests/guards/import-cycles.test.ts`).

@@ -36,6 +36,8 @@ import {
   npcHoldCount,
   npcHoldScoop,
 } from "../../../src/sim/world/npc-hold.js";
+import { retireShip } from "../../../src/sim/world/retire.js";
+import type { RetireReason } from "../../../src/sim/world/retire.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   parseWorldSnapshot,
@@ -375,6 +377,19 @@ describe("stepNpcDumps", () => {
 
     expect(hashOf(scene)).toBe(before);
   });
+
+  it.each<RetireReason>(["docked", "jumped", "landed"])(
+    "should drop the queued calls of a ship that has %s (FIDELITY E-356)",
+    (reason) => {
+      const scene = trading(3);
+      schedule(scene, 3);
+      retireShip(scene.world, scene.trader.id, reason);
+
+      run(scene, 200);
+
+      expect(dumpTimes(scene)).toEqual([0]);
+    },
+  );
 
   it("should throw nothing out of a dead ship", () => {
     const { world, trader } = queued();
