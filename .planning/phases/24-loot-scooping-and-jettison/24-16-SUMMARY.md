@@ -201,3 +201,8 @@ None.
 ## Self-Check: PASSED
 
 Both created files exist and the three commits are on the branch. No file was deleted. The plan's acceptance searches hold, except the 20-seed run named above.
+
+## 20-seed NPC acceptance (post-merge, orchestrator)
+
+Run on the remote test machine at merge commit 90bee872 (`npm run test:acceptance`, Vitest 5.1.1): 21/21 passed, exit 0,
+91 s. This closes the plan's "21 of 21" criterion. The totals did not move from those of the earlier plans of this phase.
