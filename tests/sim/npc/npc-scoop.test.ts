@@ -17,6 +17,7 @@ import { resolveCollisions } from "../../../src/sim/combat/collide.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import { scoopIn } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import type { StepOptions } from "../../../src/sim/flight/step.js";
 import {
   add,
   axisAngle,
@@ -48,6 +49,7 @@ import {
   FAR,
   npcScoopOptions,
   playerInFlight,
+  scoopOptions,
   spawnPiece,
 } from "../../helpers/scoop-scenario.js";
 import type { PieceInit } from "../../helpers/scoop-scenario.js";
@@ -260,6 +262,17 @@ describe("a pod in tow by an NPC", () => {
     });
   });
 
+  it("should fly free when its hauler's kind has no scoop facts, as with the AI off", () => {
+    const scene = npcScene(scoopOptions());
+    const pirate = scene.ship("cobra3-pirate");
+    const pod = scene.towed(pirate, vec(0, 0, -300));
+
+    scene.step();
+
+    expect(pod.nav).toMatchObject({ behaviour: "IDLE", targetId: NO_ENTITY });
+    expect(pirate.dead).toBe(false);
+  });
+
   it("should fly free when its hauler is destroyed", () => {
     const scene = npcScene();
     const pirate = scene.ship("cobra3-pirate");
@@ -361,11 +374,10 @@ interface NpcScene {
 }
 
 /** Ships at rest far from everything, with the world step and the collisions. */
-function npcScene(): NpcScene {
+function npcScene(options: StepOptions = npcScoopOptions()): NpcScene {
   const world = createWorld(24);
   const player = playerInFlight();
   const combat = createPlayerCombatState();
-  const options = npcScoopOptions();
   const heard: Heard[] = [];
   const hits: HitRecord[] = [];
   const registry: AiRegistry = {

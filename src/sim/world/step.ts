@@ -478,7 +478,9 @@ function towPodToPlayer(
 /**
  * The same for an NPC (AI-12), which loses a pod out of reach only by its range:
  * Oolite asks about the scoop and the hold there for the player alone
- * (`3768-3778`). A pod in reach of a full hold is let go, as for the player.
+ * (`3768-3778`). A pod in reach of a full hold is let go, as for the player, and
+ * so is the pod of a ship without its kind's facts, which scoops nothing (a
+ * world restored with the AI off).
  */
 function towPodToNpc(
   world: World,
@@ -489,7 +491,10 @@ function towPodToNpc(
   dt: number,
 ): void {
   const facts = npcScoopFacts(world, ship, kinds);
-  if (facts === undefined) return;
+  if (facts === undefined) {
+    releaseTow(pod);
+    return;
+  }
   const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
     if (facts.held >= facts.capacityPods) releaseTow(pod);
