@@ -166,7 +166,7 @@ Not taken from step-5: the way down from red (the plan already says what the fin
 
 # Round 4 (corrections at 6d08df42)
 
-Narrow review: nemotron, deepseek and subq, all NON-BLOCKING. fable and opus follow on the corrected version.
+Narrow review: nemotron, deepseek and subq, all NON-BLOCKING.
 
 - **R4-1 MEDIUM, the station's target is invisible to the AI (25-12)** — subq (as LOW; raised by the orchestrator, because no planned case would show it). `targetOf` reads `view.ship`, which a static does not have, so a ship would dock at the station that targets it and a patrol would not join its station's fight. Fixed with `stationTarget()` and two cases.
 - **R4-2 MEDIUM, `groupLeader(3)` (25-12)** — subq, deepseek. The behaviour asked for it, the action did not name it. Fixed.
@@ -175,3 +175,16 @@ Narrow review: nemotron, deepseek and subq, all NON-BLOCKING. fable and opus fol
 - **R4-5 LOW, texts** — deepseek, subq. The fixture count in the SUMMARY of 25-06, Q1 of RESEARCH, the docs of `postDistress`, of the group members and of `launched`. Fixed.
 
 Not taken: the explicit code for `groupMemberIdsOf` (nemotron; the action already names it), and the group record built every tick while the slot is occupied (subq; an occupied slot moves the launch block 2 s ahead, `departure.ts:958-959`).
+
+## fable and opus on 264b72cb
+
+opus NON-BLOCKING, fable BLOCKING (R4-6). Neither found an error in the corrections of rounds 3 and 4 against Oolite, except R4-9. Read in the source by the orchestrator; no test was run.
+
+- **R4-6 MEDIUM, the recorded station stands outside its own group (25-04, 25-06)** — fable. The host builds a group from the facts as they stand, so a police fixture could replay green against a group without the station, while the world lists it first. Fixed: the station is the first ship, the host refuses another group, and the distress trace shows the returning help request.
+- **R4-7 MEDIUM, `stationTarget()` came four waves too late (25-07, 25-12)** — fable, opus. The interface, `targetOf` and the replay view are in 25-07 now; 25-12 fills the real view.
+- **R4-8 MEDIUM, `hasHostileTarget` of the scripted station was a fixed fact (25-06)** — opus. Fixed: computed from the target and the raw level.
+- **R4-9 LOW, the hit without a live target (25-13)** — fable. It clears no defence target, and its event has no target. Fixed.
+- **R4-10 LOW, the responder's context (25-13)** — both. It reads ships through the view, one random source serves the whole tick, the start of the script is a named exclusion, and the help request is drained after the station's evaluation. Fixed.
+- **R4-11 LOW, the target switch (25-06, 25-13, RESEARCH)** — opus. The draw also happens when the old target aims at nothing. Fixed.
+- **R4-12 LOW, the player role of a ship in group 3 (25-04, 25-07, 25-12)** — fable. Taken from the station without a draw. Fixed.
+- **R4-13 LOW, the station's status and the scan test (25-14), `view.test.ts` (25-12)** — opus. Fixed.
