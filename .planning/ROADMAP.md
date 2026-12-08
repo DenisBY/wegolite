@@ -766,7 +766,7 @@ Plans:
 **Implied work** (flagged at roadmap creation; no requirement text changed):
   - The police and light-hunter trees with their recorded traces; the offence marks as AI handlers and engine marks (`| 7`, `| 15`, `| 63`, `| 8`, `| 64`); the station responder; the police launch through the Phase 23 stand-in.
   - Scanner kinds for police and offenders, the fine and refusal messages, and HUD message priority (M9).
-  - Property tests: legal status never falls except by Oolite's rules (halving at arrival, the paid fine), and the rating is monotone in kills.
+  - Property tests: legal status never falls except by Oolite's three rules (the halving at arrival, the paid fine, and the reduction to 4/5 when the player draws an attacker off police, `oolite-priorityai.js:5316-5322`), and the rating is monotone in kills.
 
 **Standing gate**: QUAL-12
 **Research flag**: Medium; needs phase research. The legal flows and the station responder, the scope of the docking check (manual docking is not refused), and the D11 credit cases.
