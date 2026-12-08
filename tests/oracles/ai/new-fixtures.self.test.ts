@@ -2,23 +2,28 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Self-test of the three pirate fixtures plan 23.1-02 records before the
- * pirate port (Pitfall 2: a reachable function no fixture evaluates replays
- * vacuously). Each fixture must evaluate the functions the later plans port
- * (23.1-08 PatrolIsOver, 23.1-09 InCombatWithHostiles, 23.1-11
- * AcquireHostileCombatTarget and ForgetCargoDemand, 23.1-14
- * JoinTargetGroup) with the result named here. Every value is read from the
+ * Self-test of the fixtures that a plan records before the port they are for
+ * (Pitfall 2: a reachable function no fixture evaluates replays vacuously):
+ * the three pirate fixtures of plan 23.1-02 and the law fixtures of plan 25-04.
+ * Each fixture must evaluate the functions the later plans port (for the
+ * pirates 23.1-08 PatrolIsOver, 23.1-09 InCombatWithHostiles, 23.1-11
+ * AcquireHostileCombatTarget and ForgetCargoDemand, 23.1-14 JoinTargetGroup;
+ * for the law roles 25-07, 25-09 and 25-10) with the result named here, and
+ * reach the branch its scenario was written for. Every value is read from the
  * recorded trace and facts, recorded by `tools/ai-harness/ai-record.ts` from
  * Oolite's scripts at pin 7437f22; nothing here reads Wegolite code.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import {
+  AI_LAW_ROLES,
+  AI_LIBRARY_FILE,
   AiFixtureSchema,
+  AiManifestSchema,
   type AiFixture,
   type ShipFacts,
   type TraceEntry,
@@ -208,6 +213,467 @@ describe("pirate/interceptor-patrol-over", () => {
   );
 });
 
+describe("the police fixtures (plan 25-04): an offence near a patrol", () => {
+  it("police/offence-player marks the clean player with 7, takes it as a defence target and announces it at priority 4", () => {
+    const fixture = load("police/offence-player");
+    expect(facts(fixture, 3).bounty).toBe(0);
+    expect(fixture.facts.player.ship).toBe(3);
+    expect(marks(fixture)).toEqual([[3, 7, "seen by police"]]);
+    expect(offenceCalls(fixture)).toEqual([
+      ["commsMessage", "addDefenseTarget"],
+    ]);
+    expect(comms(fixture, 1, "oolite_offenceDetected")).toEqual([[4, true]]);
+    expect(lastWalk(fixture, 1).behaviour).toBe(
+      "behaviourDestroyCurrentTarget",
+    );
+  });
+
+  it("police/offence-npc marks the pirate only for the offence on the scanner, and the mark turns a fine into an attack", () => {
+    const fixture = load("police/offence-npc");
+    // Beyond the scanner, by a police ship, against the patrol: no reaction.
+    expect(offenceCalls(fixture)).toEqual([[], [], [], ["addDefenseTarget"]]);
+    expect(marks(fixture)).toEqual([[3, 32 | 7, "seen by police"]]);
+    expect(
+      distance(facts(fixture, 1).position, facts(fixture, 4).position),
+    ).toBeGreaterThan(facts(fixture, 1).scannerRange);
+    expect(
+      walks(fixture, 1)
+        .map((w) => w.behaviour)
+        .slice(0, 2),
+    ).toEqual([
+      "behaviourFineCurrentTarget",
+      "behaviourCommenceAttackOnCurrentTarget",
+    ]);
+  });
+
+  it("police/offence-swapped marks the victim only when the roles ask for it and it fights", () => {
+    const fixture = load("police/offence-swapped");
+    const events = evals(
+      fixture,
+      1,
+      "responseComponent_standard_offenceCommittedNearby",
+    ).map((e) => e.args);
+    expect(events).toEqual([
+      [{ ref: "#2" }, { ref: "#3" }],
+      [{ ref: "#4" }, { ref: "#5" }],
+      [{ ref: "#6" }, { ref: "#7" }],
+    ]);
+    expect([3, 5, 7].map((id) => facts(fixture, id).hasHostileTarget)).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect(marks(fixture).map(([ship]) => ship)).toEqual([3, 4, 7]);
+  });
+
+  it("police/offence-npc-friendly-fire forgives a clean ship that aims at a pirate, and not an offender", () => {
+    const fixture = load("police/offence-npc-friendly-fire");
+    const [forgiven, seen] = evals(
+      fixture,
+      1,
+      "responseComponent_standard_offenceCommittedNearby",
+    );
+    expect(forgiven?.calls).toEqual([
+      { args: [{ ref: "#4" }], member: "addDefenseTarget", ship: 1 },
+    ]);
+    expect(seen?.calls.map((c) => c.member)).toEqual([
+      "setBounty",
+      "addDefenseTarget",
+    ]);
+    expect(marks(fixture)).toEqual([[2, 4 | 7, "seen by police"]]);
+  });
+
+  it("police/offence-player-friendly-fire draws at :998 on both sides, and the forgotten assist costs the player its mark", () => {
+    const fixture = load("police/offence-player-friendly-fire");
+    expect(draws(fixture, 1, "998:12")).toEqual([0.75, 0.25]);
+    expect(comms(fixture, 1, "oolite_friendlyFire")).toHaveLength(2);
+    expect(marks(fixture)).toEqual([[3, 7, "seen by police"]]);
+  });
+
+  it("police/offence-comms-priority announces attackers with the bounties 0, 7 and 8 at priority 4 (`bounty & 7 != 7` is never true)", () => {
+    const fixture = load("police/offence-comms-priority");
+    expect([3, 4, 5].map((id) => facts(fixture, id).bounty)).toEqual([0, 7, 8]);
+    expect(
+      comms(fixture, 1, "oolite_offenceDetected").map(([priority]) => priority),
+    ).toEqual([4, 4, 4]);
+    expect(marks(fixture).map(([ship, value]) => [ship, value])).toEqual([
+      [3, 7],
+      [4, 7],
+      [5, 15],
+    ]);
+  });
+});
+
+describe("the police fixtures (plan 25-04): offenders on the scanner", () => {
+  it("police/fine-offenders marks the player and the trader once each, with the lights off", () => {
+    const fixture = load("police/fine-offenders");
+    expect(
+      results(fixture, 1, "conditionScannerContainsFineableOffender"),
+    ).toEqual([true, true, false]);
+    expect(targets(fixture, 1)).toEqual(["#3", "#2"]);
+    expect(
+      evals(fixture, 1, "behaviourFineCurrentTarget").map((e) =>
+        e.calls.find((c) => c.member === "markTargetForFines"),
+      ),
+    ).toEqual([
+      expect.objectContaining({ returned: true }),
+      expect.objectContaining({ returned: true }),
+    ]);
+    expect(lights(fixture, 1).at(-1)).toBe(false);
+  });
+
+  it("police/fugitive attacks the bounty of 51 and not the one of 50, and keeps its target without a draw", () => {
+    const fixture = load("police/fugitive");
+    expect([2, 3].map((id) => facts(fixture, id).bounty)).toEqual([51, 50]);
+    const found = evals(fixture, 1, "conditionScannerContainsFugitive");
+    expect(found.map((e) => [e.result, e.draws.length])).toEqual([
+      [true, 1],
+      [true, 0],
+    ]);
+    expect(targets(fixture, 1)).toEqual(["#2", "#2"]);
+    expect(lastWalk(fixture, 1).behaviour).toBe(
+      "behaviourCommenceAttackOnCurrentTarget",
+    );
+    expect(comms(fixture, 1, "oolite_beginningFight")).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      "police/serious-offender-corporate",
+      7,
+      true,
+      "behaviourCommenceAttackOnCurrentTarget",
+    ],
+    ["police/serious-offender-anarchy", 0, false, "behaviourFineCurrentTarget"],
+  ] as const)(
+    "%s (government %i): a bounty of 20 is a serious offence: %s",
+    (id, government, serious, behaviour) => {
+      const fixture = load(id);
+      expect(fixture.facts.system.government).toBe(government);
+      expect(facts(fixture, 2).bounty).toBe(20);
+      expect(
+        results(fixture, 1, "conditionScannerContainsSeriousOffender"),
+      ).toEqual([serious]);
+      expect(lastWalk(fixture, 1).behaviour).toBe(behaviour);
+    },
+  );
+
+  it("police/equal-offenders takes either of two equal offenders, by the offset the draw gives", () => {
+    const fixture = load("police/equal-offenders");
+    const at = (id: number) => facts(fixture, id).position;
+    expect(facts(fixture, 3).bounty).toBe(facts(fixture, 4).bounty);
+    for (const patrol of [1, 2]) {
+      expect(distance(at(patrol), at(3))).toBe(distance(at(patrol), at(4)));
+    }
+    expect(scans(fixture, 1)).toEqual([["#3", "#2", "#4"]]);
+    expect(scans(fixture, 2)).toEqual([["#3", "#1", "#4"]]);
+    expect([targets(fixture, 1), targets(fixture, 2)]).toEqual([
+      ["#3"],
+      ["#4"],
+    ]);
+  });
+
+  it("police/suspicious-ship follows a clean ship with a pirate's role on one side of the coin only", () => {
+    const fixture = load("police/suspicious-ship");
+    expect(facts(fixture, 3).bounty).toBe(0);
+    expect(draws(fixture, 1, "2564:15")).toEqual([0.25]);
+    expect(draws(fixture, 2, "2564:15")).toEqual([0.5]);
+    expect(
+      results(fixture, 1, "conditionScannerContainsSuspiciousShip"),
+    ).toEqual([true]);
+    expect(
+      evals(fixture, 1, "configurationSetDestinationToScannedTarget")[0]?.sets,
+    ).toContainEqual({
+      member: "destination",
+      ship: 1,
+      value: { v: facts(fixture, 3).position },
+    });
+    expect(evals(fixture, 2, "conditionScannerContainsSuspiciousShip")).toEqual(
+      [],
+    );
+  });
+
+  it("police/empty-scanner draws for each scan of nothing and patrols", () => {
+    const fixture = load("police/empty-scanner");
+    expect(scans(fixture, 1)).toEqual([[]]);
+    expect(draws(fixture, 1, "705:31")).toHaveLength(4);
+    for (const fn of [
+      "conditionScannerContainsFugitive",
+      "conditionScannerContainsSeriousOffender",
+      "conditionScannerContainsFineableOffender",
+      "conditionScannerContainsSuspiciousShip",
+    ]) {
+      expect(results(fixture, 1, fn)).toEqual([false]);
+    }
+    expect(evals(fixture, 1, "configurationSetWaypoint")).toHaveLength(1);
+  });
+
+  it("police/lights turns the lights off for a fine and leaves them on in a fight", () => {
+    const fixture = load("police/lights");
+    const [fine, fight] = walks(fixture, 1);
+    expect(fine?.behaviour).toBe("behaviourFineCurrentTarget");
+    expect(fight?.behaviour).toBe("behaviourDestroyCurrentTarget");
+    // Each think turns them on first; the fine is behind the second write.
+    expect(lights(fixture, 1).slice(0, 3)).toEqual([true, false, true]);
+    expect(evals(fixture, 1, "configurationLightsOff")).toHaveLength(1);
+    expect(lights(fixture, 1).at(-1)).toBe(true);
+  });
+});
+
+describe("the police fixtures (plan 25-04): calls for help, attacks and helpers", () => {
+  it("police/distress-near writes 8 to the aggressor on the scanner and attacks it; a call against police is ignored", () => {
+    const fixture = load("police/distress-near");
+    expect(sets(fixture, "bounty")).toEqual([[3, 8]]);
+    expect(marks(fixture)).toEqual([]);
+    expect(
+      results(fixture, 1, "conditionHasReceivedDistressCall").slice(0, 2),
+    ).toEqual([false, true]);
+    expect(targets(fixture, 1)).toEqual(["#3"]);
+    expect(comms(fixture, 1, "oolite_distressResponseAggressor")).toEqual([
+      [2, true],
+    ]);
+  });
+
+  it("police/distress-far marks nobody, flies to the caller and forgets the call after 30 s", () => {
+    const fixture = load("police/distress-far");
+    expect(sets(fixture, "bounty")).toEqual([]);
+    expect(results(fixture, 1, "conditionHasReceivedDistressCall")).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    const [respond] = evals(fixture, 1, "behaviourRespondToDistressCall");
+    expect(respond?.sets).toContainEqual({
+      member: "destination",
+      ship: 1,
+      value: { v: facts(fixture, 2).position },
+    });
+    expect(respond?.sets).toContainEqual({
+      member: "desiredSpeed",
+      ship: 1,
+      value: 7 * facts(fixture, 1).maxSpeed,
+    });
+    expect(comms(fixture, 1, "oolite_distressResponseSender")).toHaveLength(2);
+  });
+
+  it("police/distress-swapped attacks the caller, the worse offender of the two", () => {
+    const fixture = load("police/distress-swapped");
+    expect(facts(fixture, 2).bounty).toBe(30);
+    expect(sets(fixture, "bounty")).toEqual([[3, 8]]);
+    expect(
+      evals(fixture, 1, "behaviourRespondToDistressCall")[0]?.sets,
+    ).toContainEqual({ member: "target", ship: 1, value: { ref: "#2" } });
+  });
+
+  it("police/attacked marks whoever aims at the patrol with 15", () => {
+    expect(marks(load("police/attacked"))).toEqual([
+      [2, 15, "attacked police"],
+      [3, 64 | 15, "attacked police"],
+    ]);
+  });
+
+  it("police/assisted takes a fifth off each new helper's bounty, the clean and the police excepted", () => {
+    const fixture = load("police/assisted");
+    expect(
+      evals(
+        fixture,
+        1,
+        "responseComponent_standard_shipAttackerDistracted",
+      ).map((e) => e.args[0]),
+    ).toEqual([2, 2, 3, 3, 4, 5, 2].map((id) => ({ ref: `#${String(id)}` })));
+    // The last one starts from 6, the nearest integer to 5.6 (plan 25-02).
+    expect(marks(fixture)).toEqual([
+      [2, (7 * 4) / 5, "assisting police"],
+      [3, (64 * 4) / 5, "assisting police"],
+      [2, (6 * 4) / 5, "assisting police"],
+    ]);
+  });
+
+  it("police/losing-combat flees below a quarter of its energy", () => {
+    const fixture = load("police/losing-combat");
+    expect(results(fixture, 1, "conditionLosingCombat")).toEqual([true]);
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourFleeCombat");
+  });
+});
+
+describe("the police fixtures (plan 25-04): patrols and their groups", () => {
+  it("police/station-patrol flies around the station that leads its group, reports in and returns to base", () => {
+    const fixture = load("police/station-patrol");
+    // The station is the leader and the first ship (StationEntity.m:649-651).
+    expect(fixture.facts.groups).toEqual([
+      expect.objectContaining({ leader: 100, ships: [100, 1] }),
+    ]);
+    // It copies the station's player role: no draw at :1200.
+    expect(draws(fixture, 1, "1200:46")).toEqual([]);
+    expect(
+      new Set(results(fixture, 1, "conditionGroupLeaderIsStation")),
+    ).toEqual(new Set([true]));
+    expect(waypoints(fixture, 1)).toEqual([
+      [0, 0, 25000],
+      [0, -25000, 0],
+    ]);
+    expect(
+      fixture.trace.filter(
+        (e) => e.type === "call" && e.member === "patrolReportIn",
+      ),
+    ).toHaveLength(2);
+    expect(results(fixture, 1, "conditionPatrolIsOver").at(-1)).toBe(true);
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourDockWithStation");
+  });
+
+  it("police/station-patrol-separated lets a patrol go twice the scanner range from its station", () => {
+    const fixture = load("police/station-patrol-separated");
+    expect(
+      [1, 2].map((id) => results(fixture, id, "conditionGroupIsSeparated")),
+    ).toEqual([[false], [true]]);
+    expect(
+      evals(fixture, 2, "configurationSetDestinationToGroupLeader"),
+    ).toHaveLength(1);
+  });
+
+  it("police/witchpoint-patrol flies its four points in a ring, and beyond its distance to the main station", () => {
+    const fixture = load("police/witchpoint-patrol");
+    // A generator is no recorded function: configurationSetWaypoint calls the
+    // one the script installed for this primary role, and records its points.
+    expect(facts(fixture, 1).primaryRole).toBe("police-witchpoint-patrol");
+    expect(evals(fixture, 1, "configurationSetWaypoint")).toHaveLength(6);
+    expect(waypoints(fixture, 1)).toEqual([
+      [15000, 0, 5000],
+      [0, 15000, -5000],
+      [-15000, 0, 5000],
+      [0, -15000, -5000],
+      [15000, 0, 5000],
+      [0, 0, 300000],
+    ]);
+  });
+
+  it("police/patrol-over returns to base near the planet and goes on elsewhere", () => {
+    const fixture = load("police/patrol-over");
+    expect(results(fixture, 1, "conditionMainPlanetNearby")[0]).toBe(true);
+    expect(results(fixture, 2, "conditionMainPlanetNearby")[0]).toBe(false);
+    expect(
+      evals(fixture, 1, "configurationSelectRandomTradeStation"),
+    ).toHaveLength(1);
+    expect(evals(fixture, 2, "configurationSetWaypoint")).toHaveLength(1);
+  });
+
+  it("police/lost-leader appoints the ship with a witchspace drive and writes the leader's role", () => {
+    const fixture = load("police/lost-leader");
+    const appoint = evals(fixture, 2, "configurationAppointGroupLeader")[0];
+    expect(appoint?.sets.map((s) => [s.member, s.ship, s.value])).toEqual([
+      ["leader", 2, { ref: "#3" }],
+      ["leader", 2, { ref: "#2" }],
+      ["primaryRole", 2, "police"],
+    ]);
+    // The role lets it take the other one.
+    expect(offers(fixture)).toEqual([[3, { ref: "#2" }, true]]);
+  });
+
+  it("police/lost-escort-leader makes a wingman the leader and gives it the leader's role", () => {
+    const fixture = load("police/lost-escort-leader");
+    expect(sets(fixture, "primaryRole")).toEqual([
+      [2, "wingman"],
+      [3, "wingman"],
+      [3, "police"],
+      [2, "wingman"],
+    ]);
+    expect(offers(fixture).at(-1)).toEqual([2, { ref: "#3" }, true]);
+  });
+
+  it("police/wingman-accepted offers once, as a wingman, and escorts", () => {
+    const fixture = load("police/wingman-accepted");
+    expect(facts(fixture, 1).maxEscorts).toBe(0);
+    expect(evals(fixture, 2, "configurationEscortGroupLeader")).toHaveLength(2);
+    expect(offers(fixture)).toEqual([[2, { ref: "#1" }, true]]);
+    expect(sets(fixture, "primaryRole")).toEqual([[2, "wingman"]]);
+    expect(results(fixture, 2, "conditionIsEscorting")).toEqual([true, true]);
+    expect(lastWalk(fixture, 2).behaviour).toBe("behaviourEscortMothership");
+  });
+
+  it("police/wingman-refused takes its old role back and follows", () => {
+    const fixture = load("police/wingman-refused");
+    expect(offers(fixture)).toEqual([[2, { ref: "#1" }, false]]);
+    expect(sets(fixture, "primaryRole")).toEqual([
+      [2, "wingman"],
+      [2, "police-witchpoint-patrol"],
+    ]);
+    expect(results(fixture, 2, "conditionIsEscorting")).toEqual([false]);
+    expect(lastWalk(fixture, 2).behaviour).toBe("behaviourFollowGroupLeader");
+  });
+
+  it("police/group-separated sends a lost member to its leader before it offers itself", () => {
+    const fixture = load("police/group-separated");
+    expect(results(fixture, 2, "conditionGroupIsSeparated")).toEqual([true]);
+    expect(offers(fixture)).toEqual([]);
+    expect(
+      evals(fixture, 2, "configurationSetDestinationToGroupLeader"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("the police script's own functions", () => {
+  // Reached by the police script and by no trader, escort or pirate script.
+  const POLICE_FUNCTIONS = [
+    "behaviourCommenceAttackOnCurrentTarget",
+    "behaviourFineCurrentTarget",
+    "behaviourRespondToDistressCall",
+    "conditionCoinFlip",
+    "conditionGroupLeaderIsStation",
+    "conditionHasReceivedDistressCall",
+    "conditionScannerContainsEscapePods",
+    "conditionScannerContainsFineableOffender",
+    "conditionScannerContainsFugitive",
+    "conditionScannerContainsSeriousOffender",
+    "conditionScannerContainsSuspiciousShip",
+    "configurationEscortGroupLeader",
+    "configurationLightsOff",
+    "configurationLightsOn",
+    "configurationSetDestinationToScannedTarget",
+    "waypointsWitchpointPatrol",
+  ];
+
+  it.each(POLICE_FUNCTIONS.filter((fn) => fn.startsWith("condition")))(
+    "%s is recorded with both answers, the pods' condition without a true one",
+    (fn) => {
+      const answers = familyEvals("police", fn).map((e) => Boolean(e.result));
+      expect(answers).toContain(false);
+      // No ship in these scenarios has scoops and no pod is there (AI-10).
+      expect(answers.includes(true)).toBe(
+        fn !== "conditionScannerContainsEscapePods",
+      );
+    },
+  );
+
+  // The waypoint generator is proved by police/witchpoint-patrol above.
+  it.each(
+    POLICE_FUNCTIONS.filter((fn) => /^(?:behaviour|configuration)/.test(fn)),
+  )("%s is recorded in a police fixture", (fn) => {
+    expect(familyEvals("police", fn).length).toBeGreaterThan(0);
+  });
+
+  it("are the manifest's functions that only the law roles reach", () => {
+    const manifest = AiManifestSchema.parse(
+      JSON.parse(
+        readFileSync(
+          fileURLToPath(new URL("./fixtures/manifest.json", import.meta.url)),
+          "utf8",
+        ),
+      ),
+    );
+    expect(
+      Object.entries(manifest.functions)
+        .filter(
+          ([, f]) =>
+            f.roles.includes("police") &&
+            f.roles.every((role) => AI_LAW_ROLES.includes(role)),
+        )
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(POLICE_FUNCTIONS);
+  });
+});
+
 // Helpers
 
 type EvalEntry = Extract<TraceEntry, { type: "eval" }>;
@@ -232,6 +698,131 @@ function walks(fixture: AiFixture, ship: number): WalkEntry[] {
   return fixture.trace.filter(
     (e): e is WalkEntry => e.type === "walk" && e.ship === ship,
   );
+}
+
+function lastWalk(fixture: AiFixture, ship: number): WalkEntry {
+  const last = walks(fixture, ship).at(-1);
+  if (last === undefined) throw new Error(`#${String(ship)} never walked`);
+  return last;
+}
+
+/** Every evaluation of `fn` in the family's fixtures. */
+function familyEvals(family: string, fn: string): EvalEntry[] {
+  return readdirSync(
+    fileURLToPath(new URL(`./fixtures/${family}/`, import.meta.url)),
+  )
+    .sort()
+    .flatMap((name) => load(`${family}/${name.replace(/\.json$/, "")}`).trace)
+    .filter((e): e is EvalEntry => e.type === "eval" && e.fn === fn);
+}
+
+/** Every `setBounty` call: the marked ship, the value and the reason. */
+function marks(fixture: AiFixture): [number, unknown, unknown][] {
+  return fixture.trace.flatMap((e): [number, unknown, unknown][] =>
+    e.type === "call" && e.member === "setBounty"
+      ? [[e.ship, e.args[0], e.args[1]]]
+      : [],
+  );
+}
+
+/** What the patrol #1 itself calls in each `offenceCommittedNearby`. */
+function offenceCalls(fixture: AiFixture): string[][] {
+  return evals(
+    fixture,
+    1,
+    "responseComponent_standard_offenceCommittedNearby",
+  ).map((e) => e.calls.filter((c) => c.ship === 1).map((c) => c.member));
+}
+
+/** Every write of the property `member`: the written ship and the value. */
+function sets(fixture: AiFixture, member: string): [number, unknown][] {
+  return fixture.trace.flatMap((e): [number, unknown][] =>
+    e.type === "set" && e.member === member ? [[e.ship, e.value]] : [],
+  );
+}
+
+function lights(fixture: AiFixture, ship: number): unknown[] {
+  return sets(fixture, "lightsActive").flatMap(([id, value]) =>
+    id === ship ? [value] : [],
+  );
+}
+
+/** The targets `ship` takes, as references. */
+function targets(fixture: AiFixture, ship: number): string[] {
+  return sets(fixture, "target").flatMap(([id, value]) =>
+    id === ship ? [refOf(value)] : [],
+  );
+}
+
+/** Priority and outcome of each message `key` that `ship` sends or holds back. */
+function comms(
+  fixture: AiFixture,
+  ship: number,
+  key: string,
+): [number, boolean][] {
+  return fixture.trace.flatMap((e): [number, boolean][] =>
+    e.type === "comms" && e.ship === ship && e.key === key
+      ? [[e.priority, e.sent]]
+      : [],
+  );
+}
+
+/** The values `ship` draws at `line:column` of the library. */
+function draws(fixture: AiFixture, ship: number, at: string): number[] {
+  return fixture.trace.flatMap((e) =>
+    e.type === "draw" &&
+    e.ship === ship &&
+    e.site === `${AI_LIBRARY_FILE}:${at}`
+      ? [e.value]
+      : [],
+  );
+}
+
+/** What each `checkScanner` of `ship` returns, as references. */
+function scans(fixture: AiFixture, ship: number): string[][] {
+  return fixture.trace.flatMap((e) =>
+    e.type === "call" &&
+    e.ship === ship &&
+    e.member === "checkScanner" &&
+    Array.isArray(e.returned)
+      ? [e.returned.map(refOf)]
+      : [],
+  );
+}
+
+/** Each `offerToEscort`: the offering ship, the mother and the answer. */
+function offers(fixture: AiFixture): [number, unknown, unknown][] {
+  return fixture.trace.flatMap((e): [number, unknown, unknown][] =>
+    e.type === "call" && e.member === "offerToEscort"
+      ? [[e.ship, e.args[0], e.returned]]
+      : [],
+  );
+}
+
+/** The points `ship` writes as its waypoint, to the metre. */
+function waypoints(fixture: AiFixture, ship: number): number[][] {
+  return fixture.trace.flatMap((e) => {
+    if (
+      e.type !== "param" ||
+      e.ship !== ship ||
+      e.key !== "oolite_waypoint" ||
+      e.value === null ||
+      typeof e.value !== "object" ||
+      !("v" in e.value)
+    ) {
+      return [];
+    }
+    return [e.value.v.map((x) => Math.round(x) + 0)];
+  });
+}
+
+function refOf(value: unknown): string {
+  return typeof value === "object" &&
+    value !== null &&
+    "ref" in value &&
+    typeof value.ref === "string"
+    ? value.ref
+    : JSON.stringify(value);
 }
 
 function facts(fixture: AiFixture, id: number): ShipFacts {

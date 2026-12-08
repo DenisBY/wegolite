@@ -111,7 +111,37 @@ const REQUIRED = [
   "trader/select-station-offender",
   "trader/select-station-any",
   // plan 25-04 (the law roles, for plans 25-06 to 25-12)
-  "police/offence-player",
+  ...[
+    "offence-player",
+    "offence-npc",
+    "offence-swapped",
+    "offence-npc-friendly-fire",
+    "offence-player-friendly-fire",
+    "offence-comms-priority",
+    "fine-offenders",
+    "fugitive",
+    "serious-offender-corporate",
+    "serious-offender-anarchy",
+    "distress-near",
+    "distress-far",
+    "distress-swapped",
+    "attacked",
+    "assisted",
+    "station-patrol",
+    "station-patrol-separated",
+    "witchpoint-patrol",
+    "patrol-over",
+    "lost-leader",
+    "lost-escort-leader",
+    "wingman-accepted",
+    "wingman-refused",
+    "group-separated",
+    "suspicious-ship",
+    "lights",
+    "losing-combat",
+    "equal-offenders",
+    "empty-scanner",
+  ].map((name) => `police/${name}`),
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -355,7 +385,10 @@ describe("priority-AI oracle fixtures", () => {
     const holders = FIXTURES.filter((f) =>
       entries(f.fixture, "draw").some((d) => d.site === site),
     );
-    expect(holders.map((f) => f.id)).toEqual(["pirate/attack-responses"]);
+    expect(holders.map((f) => f.id)).toEqual([
+      "pirate/attack-responses",
+      "police/offence-player-friendly-fire",
+    ]);
     const without = FIXTURES.map((f) => ({
       ...f.fixture,
       trace: f.fixture.trace.filter(

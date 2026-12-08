@@ -59,6 +59,10 @@
  *   on the ship whose script marks it. The fines mark is
  *   `ShipEntity.m:12429-12440`. The engine's own update, which cleans a marked
  *   police ship (`:2141-2150`), is not run.
+ * - A station in a group (plan 25-04) is its leader and its first ship; any
+ *   other shape is refused when the host is made. The station itself stays
+ *   passive: it receives no event, and its script answers only the role it
+ *   takes the player for.
  * - `messageTime` (`ShipEntity.m:12391-12395`, `:2224-2228`): 6 s after a
  *   broadcast in range of the player, read by the distress call's gate.
  */
@@ -203,6 +207,9 @@ const IN_SPACE_STATUSES = new Set([
   "STATUS_EFFECT",
   "STATUS_ACTIVE",
 ]);
+
+/** `MAX_ESCORTS` (`ShipEntity.h:76`). */
+const MAX_ESCORTS = 16;
 
 /** `messageTime` after a message the player hears (`ShipEntity.m:12394`), s. */
 const MESSAGE_SECONDS = 6;
@@ -1314,6 +1321,14 @@ export function createAiHost(input: AiHostInput): AiHost {
     if (escorts.contains(other)) {
       return true;
     }
+    // A patrol takes the maximum without an escort count of its own
+    // (`:11951-11953`); a thargoid mothership is outside the recorded roles.
+    if (
+      m.maxEscorts === 0 &&
+      (m.primaryRole === "police" || m.primaryRole === "hunter")
+    ) {
+      m.maxEscorts = MAX_ESCORTS;
+    }
     if (escorts.members.length - 1 >= m.maxEscorts) {
       return false;
     }
@@ -1383,10 +1398,27 @@ export function createAiHost(input: AiHostInput): AiHost {
     return members.includes(String(role));
   }
 
+  /** `ship.threatAssessment(full)`, from the facts' engine answer. */
+  function threatAssessment(
+    answer: { full: number; quick: number } | undefined,
+    full: unknown,
+  ): unknown {
+    if (answer === undefined) {
+      return miss("ship.threatAssessment (no engine answer)");
+    }
+    return full ? answer.full : answer.quick;
+  }
+
   function shipMethods(state: EntityState): Record<string, Fn> {
     const facts = state.ship;
     if (facts === null) {
-      return {};
+      const station = state.station;
+      return station === null
+        ? {}
+        : {
+            threatAssessment: (full) =>
+              threatAssessment(station.engine?.threatAssessment, full),
+          };
     }
     const entity = (value: unknown): EntityState | null =>
       isRecord(value) ? (byProxy.get(value) ?? null) : null;
@@ -1445,17 +1477,19 @@ export function createAiHost(input: AiHostInput): AiHost {
       broadcastDistressMessage: () => {
         broadcastDistress(state);
       },
-      threatAssessment: (full) => {
-        const answer = facts.engine.threatAssessment;
-        if (answer === undefined) {
-          return miss("ship.threatAssessment (no engine answer)");
-        }
-        return full ? answer.full : answer.quick;
-      },
+      threatAssessment: (full) =>
+        threatAssessment(facts.engine.threatAssessment, full),
       setBounty: (...args) => {
         setBountyByCall(state, args);
       },
       markTargetForFines: () => markTargetForFines(state),
+      // `ShipPatrolReportIn` (`OOJSShip.m:3329-3349`): it writes only the
+      // station's `last_patrol_report_time` and returns nothing.
+      patrolReportIn: (value) => {
+        if ((entity(value)?.station ?? null) === null) {
+          miss("ship.patrolReportIn (not a station: a JS error)");
+        }
+      },
       // The harness records the call and releases no pod; the port's release
       // is `scheduleNpcDump` (`src/sim/world/npc-dump.ts`).
       dumpCargo: () => undefined,
@@ -1607,6 +1641,46 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /**
+   * The script of a station that runs no AI here (plan 25-04). Oolite's has
+   * started and has decided what it takes the player for, so a patrol copies
+   * the role without a draw (`oolite-priorityai.js:1179-1188`); every other
+   * member is unmodelled until the station's own script runs (plan 25-06).
+   */
+  const PASSIVE_STATION_SCRIPT = passive("station.AIScript", {
+    oolite_intership: passive("station.AIScript.oolite_intership", {
+      oolite_player_role: "player-unknown",
+    }),
+  });
+
+  /** A read-only object whose other members and writes land in `missing`. */
+  function passive(
+    label: string,
+    members: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    return new Proxy<Record<string, unknown>>(
+      {},
+      {
+        get(_target, key): unknown {
+          if (typeof key === "symbol" || OBJECT_MEMBERS.has(key)) {
+            return undefined;
+          }
+          return Object.hasOwn(members, key)
+            ? members[key]
+            : miss(`${label}.${key}`);
+        },
+        set(_target, key): boolean {
+          miss(`${label}.${String(key)} (write)`);
+          return true;
+        },
+        deleteProperty(_target, key): boolean {
+          miss(`${label}.${String(key)} (delete)`);
+          return true;
+        },
+      },
+    );
+  }
+
   function stationRead(state: EntityState, key: string): unknown {
     const f = state.station;
     if (f === null) {
@@ -1657,6 +1731,16 @@ export function createAiHost(input: AiHostInput): AiHost {
         return axis(state, "station.vectorUp", [0, 1, 0]);
       case "mass":
         return factOrMiss(f.mass, "station.mass (no fact)");
+      case "group":
+        return (
+          state.group?.proxy ?? miss("station.group (no group in the facts)")
+        );
+      // A station does not fly (no `max_flight_speed`); read for every member
+      // of a group (`oolite-priorityai.js:747`).
+      case "maxSpeed":
+        return 0;
+      case "AIScript":
+        return PASSIVE_STATION_SCRIPT;
       default:
         return miss(`station.${key}`);
     }
@@ -2103,21 +2187,56 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /**
+   * Refuse a station group Oolite cannot have: a station without a group leads
+   * its own (`StationEntity.m:649-651`), and becoming the leader made it the
+   * first ship (`OOShipGroup.m:159-168`).
+   */
+  function checkStationGroup(g: GroupFacts): void {
+    const stations = g.ships.filter((id) => entityById(id).station !== null);
+    const [first] = stations;
+    if (g.leader !== null && entityById(g.leader).station !== null) {
+      if (g.ships[0] !== g.leader) {
+        throw new Error(
+          `group ${String(g.id)}: its leader, station #${String(g.leader)}, is not its first ship`,
+        );
+      }
+    } else if (first !== undefined) {
+      throw new Error(
+        `group ${String(g.id)}: station #${String(first)} is a member but not its leader`,
+      );
+    }
+    if (stations.length > 1) {
+      throw new Error(`group ${String(g.id)}: more than one station`);
+    }
+    if (first !== undefined && entityById(first).station?.group !== g.id) {
+      throw new Error(
+        `group ${String(g.id)}: its station #${String(first)} does not name it as its group`,
+      );
+    }
+  }
+
   function applyFacts(): void {
     const groups = new Map<number, GroupState>();
     for (const g of facts.groups as readonly GroupFacts[]) {
+      checkStationGroup(g);
       const group = makeGroup(`group:${String(g.id)}`, g.name, null);
       group.members = g.ships.map(entityById);
       group.leader = g.leader === null ? null : entityById(g.leader);
       groups.set(g.id, group);
     }
     for (const state of entities.values()) {
-      const id = state.ship?.group ?? null;
+      const id = state.ship?.group ?? state.station?.group ?? null;
       if (id !== null) {
         const group = groups.get(id);
         if (group === undefined) {
           throw new Error(
-            `ship #${String(state.id)}: no facts group ${String(id)}`,
+            `${state.ship === null ? "station" : "ship"} #${String(state.id)}: no facts group ${String(id)}`,
+          );
+        }
+        if (state.station !== null && group.leader !== state) {
+          throw new Error(
+            `station #${String(state.id)}: it does not lead its group ${String(id)} as first ship`,
           );
         }
         state.group = group;

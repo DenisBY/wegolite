@@ -301,6 +301,19 @@ export const StationFactsSchema = z
     ),
     /** kg; read by the witchspace blocker test (absent: unmodelled). */
     mass: z.number().positive().optional(),
+    /**
+     * The facts group the station leads as its first ship
+     * (`StationEntity.m:649-651`, `OOShipGroup.m:159-168`); absent: none is
+     * modelled (plan 25-04). The host refuses any other membership.
+     */
+    group: z.number().int().positive().optional(),
+    /**
+     * `station.threatAssessment(full)`, read when the station's group counts
+     * the odds of a fight near it (`oolite-priorityai.js:1098-1108`).
+     */
+    engine: EngineAnswersSchema.pick({ threatAssessment: true })
+      .strict()
+      .optional(),
   })
   .strict();
 export type StationFacts = z.infer<typeof StationFactsSchema>;
