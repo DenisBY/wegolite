@@ -4,11 +4,15 @@
 /**
  * `killShip`: the one idempotent kill path (FOUND-19, D-02, D-04, D-13).
  *
- * It lives in `src/sim/world/` and not in `combat/` so that Phase 16's debris
- * expiry inside `stepWorld` can call it without importing combat: debris leaves
- * the world through this same function (D-02). It marks an
- * entity dead through `world.store.kill`; the entity leaves `live` at the next
- * `commitWorld`, which the caller runs (the second commit of
+ * It lives in `src/sim/world/` because the debris expiry inside `stepWorld`
+ * calls it: debris leaves the world through this same function (D-02). It does
+ * reach combat code, the hull geometry that `./debris.ts` places pieces with.
+ * What it must not import is the part of combat that calls it or decides a kill
+ * (`../combat/step.ts`, `../combat/ledger.ts`, `../combat/kill-credit.ts`): the
+ * caller hands it the killer, and it records and announces the death.
+ *
+ * It marks an entity dead through `world.store.kill`; the entity leaves `live`
+ * at the next `commitWorld`, which the caller runs (the second commit of
  * `resolveShots`, `../combat/step.ts`).
  *
  * A ship leaves the world through this function when it dies and through
@@ -20,18 +24,18 @@
  * removal is the sanitiser's repair of an entity whose kind is unknown
  * (`sanitizeEntity`), which is never a ship.
  *
- * The killer is normalised here, at the call (D-04: a dead or missing killer is
- * tolerated, recorded as `NO_ENTITY`): `PLAYER_ID` stays `PLAYER_ID`; any other
- * id stays only when it is a safe integer in `0..MAX_UINT32`, differs from the
- * victim and names a live ship in the store at this moment. A killer that an
- * earlier `killShip` of the same pass already marked dead therefore becomes
- * `NO_ENTITY`, so in a same-tick mutual kill, resolved in ascending victim id,
- * the lower-id victim is credited to the other ship and the higher-id victim
- * carries `NO_ENTITY`.
+ * The credit is the caller's claim, the damage ledger's for a kill in combat
+ * (`../combat/ledger.ts`), and it is final (D11): `PLAYER_ID` and any other
+ * ship of the store are kept, whether or not that ship died earlier in the same
+ * tick. Two ships that kill each other in one tick are therefore credited to
+ * each other, whatever their ids. Only an id that names no such ship (nobody,
+ * the victim itself, a static, debris, a ship already committed away, a
+ * malformed number) becomes `NO_ENTITY`. What the credit is worth is settled by
+ * `../combat/kill-credit.ts`, not here.
  *
  * Notifications (D-04, FOUND-19; narrowed to Oolite's rule by Phase 23 D-13).
  * After `shipDestroyed`, a ship's death posts AI events through `postAiEvent`
- * (never delivered here), only to the normalised killer when it is a live NPC
+ * (never delivered here), only to the credited killer while it is a live NPC
  * ship, in Oolite's order. Oolite's laser kill calls `[hunter
  * noteTargetDestroyed:self]` before the victim dies (`ShipEntity.m:11560-11562`);
  * when the victim was the hunter's primary target, `noteTargetDestroyed`
@@ -52,8 +56,8 @@
  * holder whose behaviour tracks its target learns of the loss one update later
  * through its own steering (`noteLostTargetAndGoIdle`, 8799-8804), exactly
  * once, and a holder whose behaviour does not track never hears of it. A
- * killer normalised to `NO_ENTITY` (dead or missing at this call) is told
- * nothing, and the player has no AI (its lock ends through
+ * killer that is already dead at this call is told nothing, though the kill is
+ * credited to it, and the player has no AI (its lock ends through
  * `updateIdentTarget`). The caller delivers the events with `drainAiEventsNow`
  * before the tick's second commit.
  *
@@ -114,30 +118,32 @@ import type { StaticTarget } from "./statics.js";
 import { postAiEvent } from "./world.js";
 import type { World } from "./world.js";
 
-/** The killer to record: the player, a live ship other than the victim, or nobody. */
-function normaliseKiller(
-  world: World,
-  victim: EntityId,
-  killer: EntityId,
-): EntityId {
+/**
+ * The killer to record: the player, a ship other than the victim that is still
+ * in the store (dead this tick or not, D11), or nobody.
+ */
+function creditOf(world: World, victim: EntityId, killer: EntityId): EntityId {
   if (killer === PLAYER_ID) return PLAYER_ID;
   if (!Number.isSafeInteger(killer) || killer < 0 || killer > MAX_UINT32) {
     return NO_ENTITY;
   }
   if (killer === NO_ENTITY || killer === victim) return NO_ENTITY;
-  return world.store.get(killer)?.kind === "ship" ? killer : NO_ENTITY;
+  // `live` still holds the tick's dead until the commit; `get` hides them.
+  const ship = world.store.live.find((entity) => entity.id === killer);
+  return ship?.kind === "ship" ? killer : NO_ENTITY;
 }
 
 /**
  * Tell the killer, in Oolite's order (D-13): when the victim was its target,
  * `shipTargetLost` then `shipTargetDestroyed` and its target cleared
  * (`noteTargetDestroyed`), then `shipKilledOther` (`noteKilledBy`). Nobody
- * else is told: third parties learn from their own steering.
+ * else is told: third parties learn from their own steering, and a killer that
+ * died earlier in the same tick gets no AI event.
  */
 function notifyKill(world: World, victim: EntityId, killer: EntityId): void {
-  if (killer === NO_ENTITY || killer === PLAYER_ID) return;
   const hunter = world.store.get(killer);
-  if (hunter?.kind === "ship" && hunter.nav.targetId === victim) {
+  if (hunter?.kind !== "ship") return;
+  if (hunter.nav.targetId === victim) {
     hunter.nav.targetId = NO_ENTITY;
     postAiEvent(world, {
       to: killer,
@@ -161,7 +167,7 @@ function copyVec(v: Vec3): Vec3 {
  * missing, already dead or static; otherwise marks it dead and returns true.
  *
  * A ship also gets a `shipDestroyed` event with its position, radius and spec
- * key and the normalised killer, and posts the kill notifications described
+ * key and the credited killer, and posts the kill notifications described
  * above, then, with a `debris` context, releases its debris, whose blast ends
  * the release. Any other kind (Phase 16's cargo and wreckage) is only marked
  * dead, posts nothing and releases nothing; with a `debris` context a pod or
@@ -196,7 +202,7 @@ export function killShip(
     }
     return true;
   }
-  const normalised = normaliseKiller(world, id, killer);
+  const credited = creditOf(world, id, killer);
   events.push({
     kind: "shipDestroyed",
     id,
@@ -207,11 +213,11 @@ export function killShip(
     },
     radius: entity.radius,
     specKey: entity.specKey,
-    killer: normalised,
+    killer: credited,
     // A fresh vector, never the entity's drift (D-02).
     velocity: shipVelocity(entity),
   });
-  notifyKill(world, id, normalised);
+  notifyKill(world, id, credited);
   if (debris !== undefined) {
     const hold = currentHold(world, entity, debris.content);
     releaseDebris(world, entity, hold, debris);
@@ -223,7 +229,7 @@ export function killShip(
  * Announce the destruction of the buoy `target` (Phase 18, CBT-17, D-04, D-13):
  * one `shipDestroyed` with the static id, a copy of its live position
  * (`buoyPosition`, PD-02), its layout radius, its ident key as the spec key
- * (`"buoy"` or `"buoy-witchpoint"`) and the killer normalised as for a ship.
+ * (`"buoy"` or `"buoy-witchpoint"`) and the killer credited as for a ship.
  * Returns whether it emitted.
  *
  * Total: it does nothing for the station, or for a buoy whose health is not
@@ -253,7 +259,7 @@ export function destroyBuoy(
     position: { x: position.x, y: position.y, z: position.z },
     radius: layout[target.layoutKey].radius,
     specKey: target.identKey,
-    killer: normaliseKiller(world, target.id, killer),
+    killer: creditOf(world, target.id, killer),
     // A buoy's flight speed is 0, so its total velocity is its drift (a copy).
     velocity: copyVec(world.buoys[target.layoutKey].velocity),
   });

@@ -77,3 +77,14 @@ comms only and reads no credit. It is not a consumer of the asymmetry:
 every other file stays banned for the name. This todo stays open for Phase 25 (D11, LAW-*). Oolite tells
 the killer that dies second in a frame (it is still alive when the first victim dies); Wegolite tells none.
 Plan 23-33 records that FIDELITY row with the other event-delivery rows.
+
+## Closed
+
+Closed by plan 25-01 (D11, LAW-04, LAW-08) with the option "make the credit symmetric". `shipDestroyed.killer` is the
+source of the damage record that emptied the victim, also when that ship died earlier in the same tick, so two ships
+that kill each other are credited to each other whatever their ids. The player is paid only when it survives the tick.
+The notice stays as it was: a killer that is dead at the kill is told nothing (FIDELITY E-302).
+
+The credit has two consumers: `settleKill` (`src/sim/combat/kill-credit.ts`) reads it, and the `killRewarded` arm of
+`src/app/session/event-router.ts` pays the settled reward. The guard names both with the tests that cover them and
+refuses every other file. `tests/guards/comms-killed-template.test.ts` stays as it is for the notice.

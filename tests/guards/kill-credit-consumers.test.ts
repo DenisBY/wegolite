@@ -2,45 +2,48 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Kill-credit consumer tripwire (Phase 17, D-10 and D-13.1; Phase 23 D-17).
+ * Kill-credit consumer tripwire (Phase 17, D-10 and D-13.1; Phase 23 D-17;
+ * rewritten by plan 25-01, D11).
  *
- * `killShip` credits a kill through one asymmetric rule: in a same-tick mutual
- * kill the lower-id victim is credited to the other ship and the higher-id
- * victim ends with no killer, where Oolite's update order decides. That is a
- * recorded divergence and harmless while nothing reads the credit. The first
- * code that does (a bounty, a rating, legal status, a kill message) must settle
- * the asymmetry first; this guard makes that mechanical.
+ * The credit of a kill is settled: it is the source of the damage record that
+ * emptied the victim, and two ships that kill each other in one tick are
+ * credited to each other, whatever their ids (the todo named below holds the
+ * decision). Its consumers are the entries of `KILL_CREDIT_CONSUMERS`, each
+ * with the test that covers it, a same-tick mutual kill included. Every other
+ * file stays banned, so a new consumer is added here together with its test.
  *
- * It scans comment-stripped `src/**` for two things:
+ * It scans comment-stripped `src/**` for three things:
  *
  * - the AI kill notifications `shipTargetDestroyed` and `shipKilledOther`
- *   outside the two files that define and post them, and
- * - the whole word `killer` outside the kill path. Every way to read the credit
- *   names the field: a property or index read, a destructuring pattern, an
- *   alias of the type. A local variable that is merely named `killer` is flagged
- *   too, which is the signal the guard wants to raise: a new file talking about
- *   a killer is where the credit gets consumed.
+ *   outside the two files that define and post them,
+ * - the whole word `killer` outside the kill path and the consumers that read
+ *   the credit. Every way to read the credit names the field: a property or
+ *   index read, a destructuring pattern, an alias of the type. A local variable
+ *   that is merely named `killer` is flagged too, which is the signal the guard
+ *   wants to raise: a new file talking about a killer is where the credit gets
+ *   consumed, and
+ * - the player's settled reward, the event kind `killRewarded`, outside its
+ *   definition and the consumers of it.
  *
  * D-17 (Phase 23, consensus): the priority AI handles `shipKilledOther` with
  * comms only (`responseComponent_standard_shipKilledOther`,
- * `oolite-priorityai.js:5544-5576`). That handler never sees the asymmetry,
- * because dead killers get no events: every kill of a tick is resolved
- * before the one drain that delivers the notifications, and a dead entity is
- * skipped (`deliverAiEvent`), so in a same-tick mutual kill neither killer is
- * told, whatever the credit says. The event name alone is therefore allowed
- * in the one priority event file, `src/sim/ai/priority/responses.ts`
- * (`SHIP_KILLED_OTHER_FILES`); `shipTargetDestroyed` and the word `killer`
- * stay banned there, and every other file, the handler sets and the
- * composition root included, stays banned for the name. The comms tripwire
+ * `oolite-priorityai.js:5544-5576`) and reads no credit. Dead killers get no
+ * events: every kill of a tick is resolved before the one drain that delivers
+ * the notifications, and a dead entity is skipped (`deliverAiEvent`), so in a
+ * same-tick mutual kill neither killer is told, though each is credited. The
+ * event name alone is therefore allowed in the one priority event file,
+ * `src/sim/ai/priority/responses.ts` (`SHIP_KILLED_OTHER_FILES`);
+ * `shipTargetDestroyed` and the word `killer` stay banned there, and every
+ * other file, the handler sets and the composition root included, stays banned
+ * for the name. The comms tripwire
  * (`tests/guards/comms-killed-template.test.ts`) fails before a kill message
  * could reach the player.
  *
  * It is a tripwire, not a proof: it cannot see a credit carried by a name other
- * than `killer`. A legitimate consumer changes the allowlists below in the same
- * commit as the decision recorded in the todo.
+ * than `killer`.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -49,7 +52,7 @@ import { lineOf, listSrcFiles, withoutComments } from "./source-scan.js";
 const REPO_ROOT = process.cwd();
 
 const KILL_CREDIT_TODO =
-  ".planning/todos/pending/2026-11-18-mutual-kill-credit-symmetry.md";
+  ".planning/todos/completed/2026-11-18-mutual-kill-credit-symmetry.md";
 
 /** The files that define or post the AI kill notifications. */
 const KILL_EVENT_FILES: readonly string[] = [
@@ -65,7 +68,7 @@ const SHIP_KILLED_OTHER_FILES: readonly string[] = [
   "src/sim/ai/priority/responses.ts",
 ];
 
-/** The kill path: the only files that may name the kill credit. */
+/** The kill path: the files that find, record and hand on the kill credit. */
 const KILL_PATH_FILES: readonly string[] = [
   "src/sim/world/kill.ts",
   "src/sim/combat/ledger.ts",
@@ -73,11 +76,47 @@ const KILL_PATH_FILES: readonly string[] = [
   "src/sim/events.ts",
 ];
 
-const KILL_CREDIT_RULE = `kill credit has a consumer: revisit the asymmetric same-tick mutual-kill credit first (D-10), see ${KILL_CREDIT_TODO}`;
+/** The file that defines the player's reward event. */
+const REWARD_EVENT_FILE = "src/sim/events.ts";
+
+/** A file that may consume the credit, and what it may name. */
+interface KillCreditConsumer {
+  readonly path: string;
+  readonly names: readonly ("killer" | "killRewarded")[];
+  /** The test that covers it, a same-tick mutual kill included. */
+  readonly coveredBy: string;
+}
+
+const KILL_CREDIT_CONSUMERS: readonly KillCreditConsumer[] = [
+  {
+    // `settleKill`: the player's tally and reward, the mark for a police ship.
+    path: "src/sim/combat/kill-credit.ts",
+    names: ["killer", "killRewarded"],
+    coveredBy: "tests/sim/combat/kill-credit.test.ts",
+  },
+  {
+    // The `killRewarded` arm of the damage flow: the credits and the HUD lines.
+    path: "src/app/session/event-router.ts",
+    names: ["killRewarded"],
+    coveredBy: "tests/app/session/event-router-bounty.test.ts",
+  },
+];
+
+const KILL_CREDIT_RULE = `kill credit has a new consumer: add it to KILL_CREDIT_CONSUMERS with a test that covers a same-tick mutual kill (D11), see ${KILL_CREDIT_TODO}`;
 
 interface SourceFile {
   readonly path: string;
   readonly source: string;
+}
+
+/** Whether the consumer list allows `path` to name `word`. */
+function isConsumerOf(
+  path: string,
+  word: KillCreditConsumer["names"][number],
+): boolean {
+  return KILL_CREDIT_CONSUMERS.some(
+    (consumer) => consumer.path === path && consumer.names.includes(word),
+  );
 }
 
 /** Violations over `files`: `<path>:<line>: <rule>`; comments never count. */
@@ -102,7 +141,17 @@ function killCreditViolations(files: readonly SourceFile[]): string[] {
       }
     }
 
-    if (KILL_PATH_FILES.includes(path)) continue;
+    if (path !== REWARD_EVENT_FILE && !isConsumerOf(path, "killRewarded")) {
+      for (const match of cleaned.matchAll(/\bkillRewarded\b/g)) {
+        found.push(
+          `${path}:${lineOf(cleaned, match.index)}: ${KILL_CREDIT_RULE}`,
+        );
+      }
+    }
+
+    if (KILL_PATH_FILES.includes(path) || isConsumerOf(path, "killer")) {
+      continue;
+    }
     for (const match of cleaned.matchAll(/\bkiller\b/g)) {
       found.push(
         `${path}:${lineOf(cleaned, match.index)}: ${KILL_CREDIT_RULE}`,
@@ -112,12 +161,12 @@ function killCreditViolations(files: readonly SourceFile[]): string[] {
   return found;
 }
 
-describe("kill credit has no consumer outside the kill path", () => {
+describe("kill credit has no consumer outside the listed ones", () => {
   const APP = "src/app/session/x.ts";
   const violationsOf = (source: string, path = APP): string[] =>
     killCreditViolations([{ path, source }]);
 
-  it("finds no consumer anywhere in src today", () => {
+  it("finds no other consumer anywhere in src today", () => {
     const files = listSrcFiles();
 
     // Vacuity floor: a broken walk must fail rather than pass on an empty list.
@@ -126,6 +175,7 @@ describe("kill credit has no consumer outside the kill path", () => {
       ...KILL_EVENT_FILES,
       ...KILL_PATH_FILES,
       ...SHIP_KILLED_OTHER_FILES,
+      ...KILL_CREDIT_CONSUMERS.map((consumer) => consumer.path),
     ]) {
       expect(files).toContain(path);
     }
@@ -139,13 +189,36 @@ describe("kill credit has no consumer outside the kill path", () => {
     expect(found, found.join("\n")).toEqual([]);
   });
 
-  it("names the todo in its message", () => {
+  it.each(KILL_CREDIT_CONSUMERS)(
+    "has a test for $path, which names the credit it is listed for",
+    ({ path, names, coveredBy }) => {
+      const cleaned = withoutComments(
+        readFileSync(join(REPO_ROOT, path), "utf8"),
+      );
+
+      expect(existsSync(join(REPO_ROOT, coveredBy)), coveredBy).toBe(true);
+      for (const name of names) expect(cleaned).toContain(name);
+    },
+  );
+
+  it("names the decided todo in its message", () => {
     const found = violationsOf("const who = event.killer;\n");
 
     expect(found).toEqual([`${APP}:1: ${KILL_CREDIT_RULE}`]);
-    expect(found[0]).toContain(
-      ".planning/todos/pending/2026-11-18-mutual-kill-credit-symmetry.md",
-    );
+    expect(found[0]).toContain(KILL_CREDIT_TODO);
+    expect(existsSync(join(REPO_ROOT, KILL_CREDIT_TODO))).toBe(true);
+  });
+
+  it("allows the listed consumers what they are listed for, and no more", () => {
+    const credit = "const who = hit.killer;\n";
+    const reward = 'if (event.kind === "killRewarded") pay();\n';
+
+    expect(violationsOf(credit, "src/sim/combat/kill-credit.ts")).toEqual([]);
+    expect(violationsOf(reward, "src/app/session/event-router.ts")).toEqual([]);
+    expect(violationsOf(credit, "src/app/session/event-router.ts")).toEqual([
+      `src/app/session/event-router.ts:1: ${KILL_CREDIT_RULE}`,
+    ]);
+    expect(violationsOf(reward)).toEqual([`${APP}:1: ${KILL_CREDIT_RULE}`]);
   });
 
   it("reports every way to read the credit: property, optional property, index, destructuring, alias", () => {

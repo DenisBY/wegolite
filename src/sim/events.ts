@@ -214,6 +214,20 @@ export type SimEvent =
       amount: number;
       holdFull: boolean;
     }
+  /**
+   * The player's reward for one kill (D1, LAW-04, LAW-08), posted by
+   * `settleKill` (`./combat/kill-credit.ts`) when the player survived the tick
+   * and something was paid or counted. The sim has already raised the tally;
+   * the app adds `decicredits` to the profile and prints Oolite's lines.
+   * `counted` says whether the kill raised the tally, `kills` is the tally
+   * after it. Not a reserved kind.
+   */
+  | {
+      kind: "killRewarded";
+      decicredits: number;
+      counted: boolean;
+      kills: number;
+    }
   | { kind: "shipSpawned"; id: EntityId; specKey: string }
   /**
    * An NPC left the system by witchspace (Phase 23 D-12, plan 23.1-18): the

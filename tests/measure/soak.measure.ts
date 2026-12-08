@@ -133,9 +133,9 @@
  * Destruction classes (D-28; R1-M3, R1-M4; RESEARCH Q5: with pirates firing in
  * an anarchy, unstaged kills are correct, so the todo's "no `shipDestroyed`
  * without a staged fight" becomes this attacker-chain check). The attacker is
- * read from the `killer` field of each `shipDestroyed`, which `killShip`
- * normalises (`normaliseKiller`, src/sim/world/kill.ts:115-127) to the player
- * or a ship live at the kill, else `NO_ENTITY`. When `killer` is `NO_ENTITY`
+ * read from the `killer` field of each `shipDestroyed`, which `killShip` keeps
+ * (`creditOf`, src/sim/world/kill.ts) for the player or a ship that was live
+ * when the tick's kills began, else `NO_ENTITY`. When `killer` is `NO_ENTITY`
  * the chain continues through the victim's lethal `shipHit`: the last
  * `shipHit` whose `target` is the victim before its `shipDestroyed` in that
  * step's events (`applyLedger` skips every record on an already doomed target,
@@ -162,8 +162,9 @@
  *      1a with that evidence; 1b without it (for example a ram between
  *      non-hostile ships), its own class;
  * - 2  attacker whose credit was lost: `killer` is `NO_ENTITY` and the lethal
- *      source is a ship no longer live at the kill (killed earlier in the
- *      same pass, kill.ts:23-30, or departed in that tick);
+ *      source is a ship no longer live when the damage was applied (departed
+ *      in that tick); a killer destroyed in the same pass keeps its credit
+ *      since plan 25-01 (D11) and is class 1;
  * - 3  contact in a fight: the lethal source is a body that credits nobody
  *      (the main station, a buoy, a pod or a plate) and the victim took a
  *      `shipHit` from a ship or the player within its last 3600 ticks, the

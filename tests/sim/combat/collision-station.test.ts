@@ -9,7 +9,7 @@
  * pair it is in (`CollisionRegion.m:327-340`), the docking corridor's
  * exemption before the octree test, never damaged, moved or destroyed
  * (`StationEntity.m:1159-1170`), and the other body's damage credited to
- * nobody (`normaliseKiller`: the station is not a store ship).
+ * nobody (`creditedKiller`: the station is not a store ship).
  *
  * The expected damage is the requirement's formula `dam = m_station x v^2 /
  * 5e7` with `v` the closing speed along the line of centres, never a value read

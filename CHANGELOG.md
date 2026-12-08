@@ -8,6 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Destroying a ship with a price on its head pays you its bounty at once, as in
+  Oolite. The HUD shows the bounty and your new balance for 6 seconds. Every ship
+  you destroy counts towards your kills, and every 256th earns you a "Right On,
+  Commander!". Shooting a cargo pod or metal plate pays 0.1 credits and does not
+  count.
 - NPCs now fight in ordinary play: pirates hunt and rob traders, traders and
   their escorts fight back, and these ships fire their fore and aft lasers by
   Oolite's rules, at each other and at you.

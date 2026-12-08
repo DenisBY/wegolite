@@ -23,8 +23,8 @@
  * The expected numbers come from the rules, not from a run: the Viper's beam
  * does 6 a hit (`equipment.plist`), so a ship with energy `e` and no recharge
  * dies on the hit that takes it to 0 or below; the ledger applies one tick's
- * records in ascending shooter id (D-16); `killShip` normalises a killer that an
- * earlier kill of the same pass removed to `NO_ENTITY` (D-10).
+ * records in ascending shooter id (D-16); `killShip` keeps the ledger's credit
+ * also for a killer that an earlier kill of the same pass destroyed (D11).
  *
  * Every wait is bounded and the loop is asserted to have ended on its event, not
  * on its bound (a vacuity guard). The mutual-kill seeds are fixed in the test
@@ -632,7 +632,7 @@ describe("two ships hit a third on one tick: the ledger runs in ascending shoote
  */
 const MUTUAL_SEEDS = { lowFacesMinusZ: 7, lowFacesPlusZ: 13 } as const;
 
-describe("a same-tick mutual kill between NPCs: credit stays asymmetric by ascending id (D-10)", () => {
+describe("a same-tick mutual kill between NPCs: each is credited to the other (D11)", () => {
   /**
    * Two one-energy Viper pilots nose to nose 1,000 m apart, each the other's
    * target. `lowFacesMinusZ` decides which of the two takes the lower id (spawn
@@ -667,7 +667,7 @@ describe("a same-tick mutual kill between NPCs: credit stays asymmetric by ascen
     [true, MUTUAL_SEEDS.lowFacesMinusZ],
     [false, MUTUAL_SEEDS.lowFacesPlusZ],
   ])(
-    "lets the lower id die credited to the higher and the higher die credited to nobody (lowFacesMinusZ %s, seed %i)",
+    "credits each of the two to the other, whichever id is the lower (lowFacesMinusZ %s, seed %i)",
     (lowFacesMinusZ, seed) => {
       const { arena, low, high, ticks, ended } = duel(seed, lowFacesMinusZ);
       // The first firing tick, found by a bounded loop: it ended on the event.
@@ -686,11 +686,10 @@ describe("a same-tick mutual kill between NPCs: credit stays asymmetric by ascen
         [low, high],
         [high, low],
       ]);
-      // Victims die in ascending id; a killer that an earlier kill of the same
-      // pass removed is NO_ENTITY (`normaliseKiller`).
+      // Victims die in ascending id, and the order changes no credit.
       const destroyed = ofKind(events, "shipDestroyed");
       expect(destroyed.map((event) => event.id)).toEqual([low, high]);
-      expect(destroyed.map((event) => event.killer)).toEqual([high, NO_ENTITY]);
+      expect(destroyed.map((event) => event.killer)).toEqual([high, low]);
       expect(ofKind(events, "entityRemoved").map((event) => event.id)).toEqual([
         low,
         high,
@@ -704,8 +703,8 @@ describe("a same-tick mutual kill between NPCs: credit stays asymmetric by ascen
     const second = duel(MUTUAL_SEEDS.lowFacesMinusZ, true);
     expect(second.arena.ticks).toEqual(first.arena.ticks);
     expect(second.arena.hashes).toEqual(first.arena.hashes);
-    // Both ships are dead when the tick's AI events are delivered, so the credited
-    // ship is told nothing either (no live module receives a kill notice).
+    // Both ships are dead when the tick's AI events are delivered, so neither
+    // credited ship is told (no live module receives a kill notice).
     expect(first.arena.deliveries).toEqual([]);
   });
 
@@ -716,7 +715,7 @@ describe("a same-tick mutual kill between NPCs: credit stays asymmetric by ascen
     const events = arena.ticks[ticks - 1] as SimEvent[];
     const destroyed = ofKind(events, "shipDestroyed");
     expect(destroyed.map((event) => event.id)).toEqual([a, b]);
-    expect(destroyed.map((event) => event.killer)).toEqual([b, NO_ENTITY]);
+    expect(destroyed.map((event) => event.killer)).toEqual([b, a]);
     expect(arena.world.store.get(a)).toBeUndefined();
     expect(arena.world.store.get(b)).toBeUndefined();
   });

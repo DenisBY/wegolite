@@ -1038,7 +1038,7 @@ export function resolveCollisions(
     // its parent's id (no other collider has a subentity of its own). The
     // main station takes none (`StationEntity.m:1165-1170`): no record
     // targets it, and the other body's record names it as the source, so the
-    // ledger credits nobody (`normaliseKiller`: the station is no store ship).
+    // ledger credits nobody (`creditedKiller`: the station is no store ship).
     if (response.applied1 && cs.stationPose === undefined) {
       records.push({
         kind: "scrape",

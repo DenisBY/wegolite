@@ -239,16 +239,30 @@ describe("killShip", () => {
       expect(killer).toBe(live);
     });
 
-    it("records NO_ENTITY for NO_ENTITY, a missing id, a dead ship, the victim itself and a non-integer", () => {
-      expect(killerOf(() => NO_ENTITY)).toBe(NO_ENTITY);
-      expect(killerOf(() => 9999)).toBe(NO_ENTITY);
+    it("keeps a ship that died earlier in the same tick (D11)", () => {
+      let dead = -1;
+      const killer = killerOf((world) => {
+        dead = spawn(world, "ship");
+        world.store.kill(dead);
+        return dead;
+      });
+      expect(killer).toBe(dead);
+    });
+
+    it("records NO_ENTITY for a ship that a commit already removed", () => {
       expect(
         killerOf((world) => {
-          const dead = spawn(world, "ship");
-          world.store.kill(dead);
-          return dead;
+          const gone = spawn(world, "ship");
+          world.store.kill(gone);
+          world.store.commit();
+          return gone;
         }),
       ).toBe(NO_ENTITY);
+    });
+
+    it("records NO_ENTITY for NO_ENTITY, a missing id, the victim itself and a non-integer", () => {
+      expect(killerOf(() => NO_ENTITY)).toBe(NO_ENTITY);
+      expect(killerOf(() => 9999)).toBe(NO_ENTITY);
       expect(killerOf((_, victim) => victim)).toBe(NO_ENTITY);
       expect(killerOf(() => 1.5)).toBe(NO_ENTITY);
       expect(killerOf(() => Number.NaN)).toBe(NO_ENTITY);
@@ -283,17 +297,14 @@ describe("killShip", () => {
       return { low, high, killers };
     }
 
-    it("credits the lower-id victim to the other ship and the higher-id victim NO_ENTITY when resolved in ascending victim id", () => {
-      const { low, high, killers } = mutual("lowFirst");
-      expect(killers.get(low)).toBe(high);
-      expect(killers.get(high)).toBe(NO_ENTITY);
-    });
-
-    it("mirrors when the calls are made in the opposite order: the rule is 'killer alive at the call'", () => {
-      const { low, high, killers } = mutual("highFirst");
-      expect(killers.get(high)).toBe(low);
-      expect(killers.get(low)).toBe(NO_ENTITY);
-    });
+    it.each(["lowFirst", "highFirst"] as const)(
+      "credits each ship to the other, whichever is destroyed first (%s, D11)",
+      (order) => {
+        const { low, high, killers } = mutual(order);
+        expect(killers.get(low)).toBe(high);
+        expect(killers.get(high)).toBe(low);
+      },
+    );
   });
 });
 
@@ -408,7 +419,7 @@ describe("kill notifications (D-04, narrowed by Phase 23 D-13)", () => {
     expect(world.aiQueue).toEqual([]);
   });
 
-  it("tells nothing to a killer that was destroyed earlier in the pass (normalised to NO_ENTITY)", () => {
+  it("tells nothing to a killer that was destroyed earlier in the pass, though the kill is credited to it (D11)", () => {
     const world = createWorld(1);
     const killer = spawnAi(world);
     const victim = spawnAi(world);
@@ -416,10 +427,7 @@ describe("kill notifications (D-04, narrowed by Phase 23 D-13)", () => {
     const events: SimEvent[] = [];
     killShip(world, killer, PLAYER_ID, events);
     killShip(world, victim, killer, events);
-    expect(destroyed(events).map((e) => e.killer)).toEqual([
-      PLAYER_ID,
-      NO_ENTITY,
-    ]);
+    expect(destroyed(events).map((e) => e.killer)).toEqual([PLAYER_ID, killer]);
     expect(world.aiQueue).toEqual([]);
     drain(world, recorder(log));
     expect(log).toEqual([]);
@@ -1357,7 +1365,7 @@ describe("destroyBuoy (D-04, D-13)", () => {
     expect(worldHash(world)).toBe(before);
   });
 
-  it("normalises the killer as killShip does (D-04)", () => {
+  it("credits the killer as killShip does (D11)", () => {
     const world = createWorld(1);
     const live = spawn(world, "ship");
     const dead = spawn(world, "ship");
@@ -1382,7 +1390,7 @@ describe("destroyBuoy (D-04, D-13)", () => {
     expect(killers).toEqual([
       PLAYER_ID,
       live,
-      NO_ENTITY,
+      dead,
       NO_ENTITY,
       NO_ENTITY,
       NO_ENTITY,

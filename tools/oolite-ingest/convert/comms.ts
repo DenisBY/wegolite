@@ -6,7 +6,8 @@
  * (DATA-17, CONTEXT's discretion on the subset size).
  *
  * The subset is the minimum: the ten `oolite-comms-*` templates of the
- * priority AI (`COMMS_ROOT_KEYS`) plus every description key they reach
+ * priority AI and the two texts of a kill's reward (`COMMS_ROOT_KEYS`) plus
+ * every description key they reach
  * through `[name]` references, computed as a transitive closure (iterative,
  * with a visited set, so a reference cycle is followed once and never loops).
  * A bracketed name made only of digits (`[7]`) is not a description key and
@@ -47,10 +48,13 @@ export const COMMS_PATH = "src/content/generated/comms.json";
 export const COMMS_SOURCE_FILE = "third_party/oolite/Config/descriptions.plist";
 
 /**
- * The ten message templates of the priority AI, in the plist's order
- * (`descriptions.plist` lines 652-673).
+ * The texts of a kill's reward (`descriptions.plist` lines 489-490, plan
+ * 25-01), then the ten message templates of the priority AI (lines 652-673), in
+ * the plist's order.
  */
 export const COMMS_ROOT_KEYS: readonly string[] = [
+  "bounty-awarded",
+  "right-on-commander",
   "oolite-comms-contractAttack",
   "oolite-comms-makePirateDemand",
   "oolite-comms-acceptPirateDemand",

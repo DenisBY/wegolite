@@ -126,7 +126,7 @@ import type { PlayerCombatState } from "./state.js";
  * `takeScrapeDamage` (`PlayerEntity.m:5701-5753`, `ShipEntity.m:11636-11676`,
  * queued by the collision stage, `./collide.ts`). Only the player tells them
  * apart (a scrape does not heat the cabin); every other target takes either
- * kind the same way.
+ * kind the same way, and only the settlement of its kill (`byOwner`) differs.
  */
 export interface HitRecord {
   readonly kind: "laser" | "scrape";
@@ -141,13 +141,21 @@ export interface HitRecord {
 }
 
 /**
- * A ship or buoy the ledger brought to 0 energy this tick, with the source of
- * the first lethal record. `killShip` and `destroyBuoy` re-check the killer at
- * kill time (D-04), so this is a claim, not the final credit.
+ * A ship, pod or buoy the ledger brought to 0 energy this tick, with the source
+ * of the first lethal record. That is the final credit (D11): `killShip` and
+ * `destroyBuoy` record it as it is, also when the killer dies in the same tick,
+ * and `settleKill` (`./kill-credit.ts`) settles the kill with it.
  */
 export interface LethalHit {
   readonly victim: EntityId;
   readonly killer: EntityId;
+  /**
+   * Present when the lethal hit was a laser shot by the victim's own owner:
+   * Oolite then has no hunter to settle the kill with (`ShipEntity.m:11454-11465`,
+   * `11558-11563`), though the owner stays the killer. A ram has no such rule
+   * (`ShipEntity.m:11655-11670`).
+   */
+  readonly byOwner?: true;
 }
 
 /**
@@ -252,7 +260,7 @@ export function applyLedger(
   reactions?: HitReaction[],
   layout?: SystemLayout,
 ): LethalHit[] {
-  const lethal = new Map<EntityId, EntityId>();
+  const lethal = new Map<EntityId, LethalHit>();
   // Victims already flagged lethal in a reaction: the flag is once per victim.
   const flagged = new Set<EntityId>();
   const react = (
@@ -378,7 +386,10 @@ export function applyLedger(
         });
         react(record, after <= 0, Math.max(0, after));
         if (after <= 0) {
-          lethal.set(record.target, creditedKiller(world, record));
+          lethal.set(record.target, {
+            victim: record.target,
+            killer: creditedKiller(world, record),
+          });
         }
         continue;
       }
@@ -409,11 +420,20 @@ export function applyLedger(
     });
     // The floored value written above, never a re-read of the energy.
     react(record, after <= 0, Math.max(0, after));
-    if (after <= 0) lethal.set(record.target, creditedKiller(world, record));
+    if (after <= 0) {
+      const killer = creditedKiller(world, record);
+      lethal.set(record.target, {
+        victim: record.target,
+        killer,
+        ...(record.kind === "laser" &&
+        killer !== NO_ENTITY &&
+        killer === entity.ownerId
+          ? { byOwner: true }
+          : {}),
+      });
+    }
   }
-  return [...lethal.entries()]
-    .map(([victim, killer]) => ({ victim, killer }))
-    .sort((a, b) => a.victim - b.victim);
+  return [...lethal.values()].sort((a, b) => a.victim - b.victim);
 }
 
 /** The killer a lethal record credits: the player, a live other ship, or nobody. */
