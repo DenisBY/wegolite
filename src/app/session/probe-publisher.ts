@@ -26,6 +26,7 @@
  * Plan 14-18 adds the hook member `spawnTestFlyers` (three scripted flying NPCs).
  * Plan 17-10 adds `spawnTestAttacker` (one Viper that attacks the player and fires).
  * Plan 21-16 adds `spawnTestAnarchy` (one inert ship of every catalogue record).
+ * Plan 24-17 adds `spawnTestPods` (cargo pods at rest ahead of the scoop).
  */
 
 import type * as THREE from "three";
@@ -45,6 +46,7 @@ import {
   spawnTestAnarchy,
   spawnTestAttacker,
   spawnTestFlyers,
+  spawnTestPods,
   spawnTestShooter,
 } from "../../sim/ai/test-spawn.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
@@ -345,6 +347,34 @@ export function createProbePublisher(
     return spawnTestAnarchy(world, liveState, traffic.records, liveState.tick);
   }
 
+  /**
+   * The hook's cargo pod seam (plan 24-17, CBT-11): `count` pods of 1 t of Food
+   * at rest ahead of the player's scoop. It needs a ship in flight, a live world
+   * and the pod model, which loads with the traffic content; anything else
+   * returns false and changes nothing, taint included. The session is tainted
+   * before the world is touched, so no autosave can make a pod durable.
+   *
+   * The page may pass anything as `count`: after the taint, a defined value that
+   * is not a number returns false, and a number is handed to the sim, which
+   * accepts an integer 1 to `MAX_TEST_PODS` and spawns all the pods or none.
+   */
+  function spawnPods(count?: unknown): boolean {
+    const liveState = ctx.core.state;
+    if (
+      liveState === undefined ||
+      ctx.runtime.disposed ||
+      liveState.mode !== "inFlight"
+    ) {
+      return false;
+    }
+    const world = ctx.core.worldLifecycle?.world;
+    const pod = ctx.core.npcTraffic?.debris?.pod;
+    if (world === undefined || pod === undefined) return false;
+    markHookMutation();
+    if (count !== undefined && typeof count !== "number") return false;
+    return spawnTestPods(world, liveState, pod, liveState.tick, count);
+  }
+
   /** The sim members of the hook, bound at call time (G-8). */
   const simHook: WegoliteSimTestHook = {
     worldHash,
@@ -353,6 +383,7 @@ export function createProbePublisher(
     spawnTestFlyers: spawnFlyers,
     spawnTestAttacker: spawnAttacker,
     spawnTestAnarchy: spawnAnarchy,
+    spawnTestPods: spawnPods,
   };
 
   /**

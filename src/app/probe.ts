@@ -469,6 +469,18 @@ export interface WegoliteSimTestHook {
    * returns a boolean only and exposes no entity id.
    */
   spawnTestAnarchy(): boolean;
+  /**
+   * Put `count` cargo pods (an integer 1 to 10, default 1) of 1 t of Food at
+   * rest ahead of the player (plan 24-17, CBT-11): on the line through the fuel
+   * scoop along the nose, the first 200 m ahead and each further one 20 m on. It
+   * works only in flight with a live world and traffic content (the pod model
+   * loads with it); otherwise it returns false and changes nothing. It marks the
+   * session tainted before it mutates the world, so no autosave can make a pod
+   * durable. It is all or nothing: an invalid count or a world without room for
+   * every pod spawns none and returns false, with the session tainted. It
+   * returns a boolean only and exposes no entity id.
+   */
+  spawnTestPods(count?: number): boolean;
 }
 
 export interface WegoliteTestHook
@@ -759,6 +771,11 @@ export function createTestHook(
     },
     spawnTestAnarchy: () => {
       if (!sim.spawnTestAnarchy()) return false;
+      hook.tainted = true;
+      return true;
+    },
+    spawnTestPods: (count?: number) => {
+      if (!sim.spawnTestPods(count)) return false;
       hook.tainted = true;
       return true;
     },

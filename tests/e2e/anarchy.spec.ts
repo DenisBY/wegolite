@@ -6,19 +6,21 @@
  *
  * The NPC layer costs one draw call per (model, primitive) present, and the
  * 29-record catalogue carries about 55 primitives, so a scene with every hull at
- * once can pass the 50-call budget (RESEARCH 8.1 estimates about 73). This spec
+ * once can come near the 80-call budget (D14, 2026-11-27; RESEARCH 8.1 estimated
+ * about 73 calls before the primitives of each hull were merged). This spec
  * measures it: it spawns one inert ship of every catalogue key around the player
  * (`test.spawnTestAnarchy()`), waits until every one of the 29 models has arrived
  * and drawn, reads `probe.calls` and `probe.triangles`, then runs a fight (the
  * player's lasers on the `?test=1` cargo shooter) and reads both again with the
- * kill's debris and explosion live.
+ * kill's debris and explosion live. The third reading adds ten cargo pods in the
+ * forward view to that scene (`test.spawnTestPods(10)`, plan 24-17).
  *
- * The four counts are attached to the report and printed, and compared with
- * the shared budgets of `helpers/budgets.ts` (plan 21-19): both triangle counts
+ * The six counts are attached to the report and printed, and compared with
+ * the shared budgets of `helpers/budgets.ts` (plan 21-19): all triangle counts
  * must be within `TRIANGLE_BUDGET` (250,000; no authorisation covers a triangle
- * raise), and both call counts within `DRAW_CALL_BUDGET` (50, kept by D-05
- * after fix (1); raised to 80 by the owner on 2026-11-27, ROADMAP D14). `docs/PERFORMANCE.md`
- * "Full-anarchy draw-call spike" records them.
+ * raise), and all call counts within `DRAW_CALL_BUDGET` (80, set by the owner on
+ * 2026-11-27, ROADMAP D14). `docs/PERFORMANCE.md` "Full-anarchy draw-call spike"
+ * records them.
  *
  * Readiness is by key, never a fixed sleep: every catalogue key's GLB and the
  * textures it references (the NPC-owned ones) must have finished downloading,
@@ -67,6 +69,8 @@ const KILL_CHUNK_TICKS = 30;
 const KILL_BOUND_TICKS = 2_400;
 /** Ticks after the kill at which the scene is read (the combat spec's 60). */
 const AFTER_KILL_TICKS = 60;
+/** The pods the third reading adds, 200 to 380 m ahead (the hook's most). */
+const POD_COUNT = 10;
 /** Loop frames a settled read waits for, so the counters describe the scene. */
 const SETTLE_FRAMES = 3;
 /** Consecutive equal draw-call reads that count as settled. */
@@ -205,6 +209,16 @@ async function shipContacts(page: Page): Promise<number> {
     () =>
       (window.__wegolite?.hud.contacts ?? []).filter(
         (contact) => contact === "ship",
+      ).length,
+  );
+}
+
+/** The cargo contacts (pods and plates) on the scanner, read from the probe. */
+async function cargoContacts(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      (window.__wegolite?.hud.contacts ?? []).filter(
+        (contact) => contact === "cargo",
       ).length,
   );
 }
@@ -360,11 +374,43 @@ test("a full anarchy of the 29 hulls and a fight with its debris and explosion: 
     "the debris and the explosion add draw calls to the anarchy",
   ).toBeGreaterThan(worst.calls);
 
+  // 5. Ten pods in the forward view, one tick on, so the explosion is still live
+  //    and the reading is the after-kill scene plus the pods.
+  const cargoBefore = await cargoContacts(page);
+  expect(
+    await page.evaluate(
+      (count) => window.__wegolite?.test?.spawnTestPods(count),
+      POD_COUNT,
+    ),
+    "the hook placed the pods",
+  ).toBe(true);
+  await advance(page, 1);
+  await expect
+    .poll(() => cargoContacts(page), { timeout: SLOW })
+    .toBeGreaterThanOrEqual(cargoBefore + POD_COUNT);
+  const podAssets = recordAssets(
+    { key: "barrel", glb: "models/barrel.glb" },
+    shared,
+  );
+  await expect
+    .poll(() => podAssets.filter((path) => !finished.has(path)), {
+      timeout: SLOW,
+    })
+    .toEqual([]);
+  await waitForFrames(page, SETTLE_FRAMES);
+  const withPods = await settledCounters(page);
+  expect(
+    withPods.triangles,
+    "the pods are drawn: they add triangles to the after-kill scene",
+  ).toBeGreaterThan(afterKill.triangles);
+
   const report = {
     worstCaseCalls: worst.calls,
     worstCaseTriangles: worst.triangles,
     afterKillCalls: afterKill.calls,
     afterKillTriangles: afterKill.triangles,
+    withPodsCalls: withPods.calls,
+    withPodsTriangles: withPods.triangles,
     keys: records.length,
     debrisEntities,
   };
@@ -378,8 +424,12 @@ test("a full anarchy of the 29 hulls and a fight with its debris and explosion: 
       description: `${afterKill.calls} calls, ${afterKill.triangles} triangles (debris and explosion live, kill + ${AFTER_KILL_TICKS} ticks)`,
     },
     {
+      type: "anarchy-with-pods",
+      description: `${withPods.calls} calls, ${withPods.triangles} triangles (the after-kill scene and ${POD_COUNT} pods in view)`,
+    },
+    {
       type: "anarchy-calls-within-budget",
-      description: `worst case ${withinBudget(worst.calls, DRAW_CALL_BUDGET)}, after kill ${withinBudget(afterKill.calls, DRAW_CALL_BUDGET)} (budget ${DRAW_CALL_BUDGET})`,
+      description: `worst case ${withinBudget(worst.calls, DRAW_CALL_BUDGET)}, after kill ${withinBudget(afterKill.calls, DRAW_CALL_BUDGET)}, with pods ${withinBudget(withPods.calls, DRAW_CALL_BUDGET)} (budget ${DRAW_CALL_BUDGET})`,
     },
   );
   await test.info().attach("anarchy-counts", {
@@ -401,12 +451,20 @@ test("a full anarchy of the 29 hulls and a fight with its debris and explosion: 
     `after-kill calls ${afterKill.calls} within the ${DRAW_CALL_BUDGET}-call budget`,
   ).toBe(true);
   expect(
+    withinBudget(withPods.calls, DRAW_CALL_BUDGET),
+    `calls with pods ${withPods.calls} within the ${DRAW_CALL_BUDGET}-call budget`,
+  ).toBe(true);
+  expect(
     withinBudget(worst.triangles, TRIANGLE_BUDGET),
     `worst-case triangles ${worst.triangles} within the ${TRIANGLE_BUDGET} triangle budget`,
   ).toBe(true);
   expect(
     withinBudget(afterKill.triangles, TRIANGLE_BUDGET),
     `after-kill triangles ${afterKill.triangles} within the ${TRIANGLE_BUDGET} triangle budget`,
+  ).toBe(true);
+  expect(
+    withinBudget(withPods.triangles, TRIANGLE_BUDGET),
+    `triangles with pods ${withPods.triangles} within the ${TRIANGLE_BUDGET} triangle budget`,
   ).toBe(true);
 
   expect(errors).toEqual([]);

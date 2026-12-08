@@ -81,10 +81,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // and the death close it. Reviewed 2026-12-07.
   "src/app/session/flight-status-controller.ts": 0,
   "src/app/session/frame-loop.ts": 0,
-  // The four `?test=1` spawn hooks (shooter, attacker, flyers, anarchy) each
-  // refuse unless the mode is "inFlight", so "dead" and "launching" fail closed
-  // (the anarchy hook, plan 21-16, reviewed 2026-11-26).
-  "src/app/session/probe-publisher.ts": 4,
+  // The five `?test=1` spawn hooks (shooter, attacker, flyers, anarchy, pods)
+  // each refuse unless the mode is "inFlight", so "dead" and "launching" fail
+  // closed (the anarchy hook, plan 21-16, reviewed 2026-11-26; the pods hook,
+  // plan 24-17, reviewed 2026-12-08).
+  "src/app/session/probe-publisher.ts": 5,
   "src/app/session/render-driver.ts": 0,
   "src/app/session/save-controller.ts": 2,
   "src/app/session/sim-driver.ts": 2,

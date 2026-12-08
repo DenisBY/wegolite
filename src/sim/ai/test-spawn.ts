@@ -23,8 +23,12 @@
  * `spawnTestAnarchy` (plan 21-16, QUAL-09 staged) is the fourth: one inert ship
  * of every catalogue record on a ring ahead of the player, for the full-anarchy
  * draw-call spike (`tests/e2e/anarchy.spec.ts`). The ships have no AI.
+ *
+ * `spawnTestPods` (plan 24-17, CBT-11) is the fifth: cargo pods at rest ahead of
+ * the player's scoop, for the pod draw-call reading and the scoop journey.
  */
 
+import { PLAYER_SCOOP_POSITION } from "../combat/scoop.js";
 import type { FlightState } from "../flight/state.js";
 import {
   add,
@@ -43,6 +47,8 @@ import {
 import type { Quat, Vec3 } from "../math.js";
 import { statsFor } from "../npc/stats.js";
 import type { NpcFlightStats } from "../npc/stats.js";
+import { DEBRIS_ENTITY_LIMIT, spawnCargoPiece } from "../world/debris.js";
+import type { DebrisModel, PodContents } from "../world/debris.js";
 import { CARGO_KINDS } from "../world/entity.js";
 import type { SpawnInit } from "../world/entity.js";
 import { MAX_ENTITIES, PLAYER_ID } from "../world/ids.js";
@@ -466,6 +472,69 @@ export function spawnTestAnarchy(
   }
   for (const init of inits) {
     if (!spawnEntity(world, init, tick).ok) return false;
+  }
+  return true;
+}
+
+/** How far ahead of the player's scoop the first test pod sits, in metres. */
+export const TEST_POD_DISTANCE = 200;
+
+/** The gap between two test pods along the player's nose, in metres. */
+export const TEST_POD_SPACING = 20;
+
+/** The most pods one `spawnTestPods` call places. */
+export const MAX_TEST_PODS = 10;
+
+/** What every test pod carries: 1 t of Food. */
+const TEST_POD_CONTENTS: PodContents = Object.freeze({
+  commodity: "food",
+  amount: 1,
+});
+
+/**
+ * Spawn `count` cargo pods at rest ahead of the player (plan 24-17, CBT-11).
+ *
+ * The pods sit on the line through the player's scoop (`PLAYER_SCOOP_POSITION`)
+ * along the nose, the first `TEST_POD_DISTANCE` metres from the scoop and each
+ * further one `TEST_POD_SPACING` metres on, so a ship flying straight on reaches
+ * them one by one. Each is `podModel` with the player's orientation and 1 t of
+ * Food, spawned by the same `spawnCargoPiece` a kill and a jettison use.
+ *
+ * It returns false and leaves the world untouched when `count` is not an integer
+ * 1 to `MAX_TEST_PODS`, when the debris gate would refuse any of the pods, or
+ * when the first pod is refused (a pose or a model outside the world's domain).
+ *
+ * Like the other seams it is reachable only from the `?test=1` hook, which
+ * taints the session first, and from tests.
+ */
+export function spawnTestPods(
+  world: World,
+  player: Pick<FlightState, "position" | "orientation">,
+  podModel: DebrisModel,
+  tick: number,
+  count = 1,
+): boolean {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_TEST_PODS) {
+    return false;
+  }
+  if (liveEntityCount(world) + count - 1 >= DEBRIS_ENTITY_LIMIT) return false;
+  const { position, orientation } = player;
+  const scoop = add(position, rotate(orientation, PLAYER_SCOOP_POSITION));
+  const nose = rotate(orientation, LOCAL_FORWARD);
+  for (let i = 0; i < count; i += 1) {
+    const ahead = TEST_POD_DISTANCE + i * TEST_POD_SPACING;
+    const pod = spawnCargoPiece(
+      world,
+      podModel,
+      {
+        position: add(scoop, scale(nose, ahead)),
+        orientation,
+        velocity: vec(0, 0, 0),
+      },
+      tick,
+      TEST_POD_CONTENTS,
+    );
+    if (pod === undefined) return false;
   }
   return true;
 }
