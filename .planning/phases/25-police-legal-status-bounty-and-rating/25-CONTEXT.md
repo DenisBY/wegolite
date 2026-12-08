@@ -163,7 +163,8 @@ Worth including, approved by the owner on 2026-12-08:
 ### Fidelity, todos and tripwires
 - `FIDELITY.md` — E-190 (Restricted column), E-225 (flashers), and the rows on hit reactions, the mutual kill, the NPC
   launch, the station's threat assessment, the pilot term, the station patrol's group and the patrol report-in.
-- The seven folded todos in `.planning/todos/pending/`, and `2026-12-08-station-patrol-replacement.md` (Phase 26).
+- The eight files of the folded todos in `.planning/todos/pending/`: seven that this phase closes, and
+  `2026-11-17-phase-16-review-info-items.md` for its IN-04. Also `2026-12-08-station-patrol-replacement.md` (Phase 26).
 - `tests/guards/kill-credit-consumers.test.ts`, `leader-role-tripwire.test.ts`, `npc-flashers-tripwire.test.ts`,
   `comms-killed-template.test.ts`, `ai-reachability.test.ts`, `damaged-equipment-in-use.test.ts` (it matches the word
   `autopilot` in code), all in `tests/guards/`.

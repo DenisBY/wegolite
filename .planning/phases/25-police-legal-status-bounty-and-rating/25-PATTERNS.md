@@ -90,7 +90,7 @@ export function behaviourCollectSalvage(ctx: AiContext): void {
 
 **Configuration:** `configurationSetDestinationToWaypoint` (`configurations-pirate.ts:278-285`); `configurationAppointGroupLeader` (`:310-324`), to be extended with the leader role.
 
-**Registration.** Each file ends in a frozen table keyed by the Oolite name, whose keys the reachability guard reads (`behaviours-pirate.ts:260-266`): `Object.freeze({...} satisfies Record<string, Behaviour>)`. Add the table to `PRIORITY_TABLES` in `src/sim/ai/priority.ts:72-80`.
+**Registration.** Each file ends in a frozen table keyed by the Oolite name, whose keys the reachability guard reads (`behaviours-pirate.ts:260-266`): `Object.freeze({...} satisfies Record<string, Behaviour>)`. The table is imported by name in `src/sim/ai/priority/trees.ts` and in `tests/guards/ai-reachability.test.ts`, not added to `PRIORITY_TABLES` (corrected 2026-12-08, plan review round 1, finding 5).
 
 ### `trees.ts`, `flags.ts`, `waypoints.ts`, `handlers.ts`, `responses.ts`
 

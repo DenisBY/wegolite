@@ -221,7 +221,7 @@ Several statements in CONTEXT.md, ROADMAP.md and PITFALLS.md need correcting bef
 | K7 | ROADMAP scope note: no defence ships, no LAW-07 | D-01 and the owner decision of 2026-11-28 override both | The first station plan updates the note, the D2 row and AI-14's text |
 | K8 | CONTEXT: D-08 is a red-alert check | The HUD alert scan reads only store entities (`hostilesNearPlayer`, `src/sim/combat/alert.ts`), but Oolite counts any ship, and a station is one (`PlayerEntity.m:2943-2951`, `StationEntity.m:1111-1114`) | A main station that targets the player at yellow or red must turn the player's alert red |
 
-Minor: CONTEXT's canonical refs say "seven folded todos"; with the flashers todo there are eight files.
+Minor: CONTEXT's canonical refs said "seven folded todos"; there are eight files (corrected 2026-12-08).
 
 ## Architectural Responsibility Map
 
@@ -305,7 +305,7 @@ Sequence for a hit by a ship that is not in the station's group:
 2. `setPrimaryAggressor`, `setFoundTarget`, then `launchPolice`. With no primary target the loop's first pass finds no entity, calls `noteLostTarget` and returns an empty array. Nothing is launched.
 3. If `amount < energy`, the ship damage path runs: the offence broadcast, then `shipBeingAttacked`, whose station handler raises the alert 1 to 2 to 3 and sets the target.
 4. The **second** hit finds a target and launches up to 4; the **third** launches up to 4 more, to the cap of 8.
-5. Without a second hit, the station's next evaluation (about 0.1 s plus its reaction time, then every 5 s) launches **one** defence ship per evaluation while fewer than 3 are out and the target is aggressive.
+5. Without a second hit, the station's next evaluation (0.6 to 1.6 s after the hit: `reconsiderNow` waits 0.1 s plus a reaction time of (10 - accuracy) / 10 s, and a station's accuracy lies between -5 and 5; then every 5 s) launches **one** defence ship per evaluation while fewer than 3 are out and the target is aggressive.
 
 Both kinds share `defenders_launched`. It rises when a ship is queued and falls only when a police or defence ship docks (`StationEntity.m:1068-1083`), never when one dies. So the cap is per world, not per fight.
 
@@ -332,7 +332,7 @@ Field mapping and the additions it needs (all optional, omitted from hash and sn
 |--------------|-------|--------|
 | `alertLevel` | `alert` (0 docked, 1 green, 2 yellow, 3 red; pristine 1) | exists |
 | `defenders_launched` | `launched` | exists, but `launchFromStation` increments it at **release**; Oolite at **queueing**. Count `pending + launched` against the caps, or move the increment to queueing |
-| `defenseTargets` | `marks` (max 32, ascending, unique) | exists. Oolite's list is ordered by insertion; see the open question |
+| `defenseTargets` | `marks` (format bound 32, ascending, unique) | exists. `marks` is this list and nothing else: a ship belongs to it whatever its bounty. Oolite's is an `OOWeakSet` of at most 24 (`MAX_TARGETS`) without an order, and the station's script only asks whether a ship is in it, so the ascending order is free (corrected 2026-12-08, plan review round 1, finding 7) |
 | `primaryTarget` | `target?: EntityId` | new |
 | distress aggressor, sender, time | `distress?: { aggressor; sender; tick }` | new |
 | next evaluation | `wakeAt?: number` | new |
@@ -351,9 +351,27 @@ The decisions, in tree order (`oolite-stationAI.js`), with the two cuts:
 | not `ScannerContainsPatrol` then `LaunchPatrol` | 60 s | cut until Phase 26 (D-02) |
 | `StationReduceAlertLevel`, `StationManageTraffic` | 60 s | yes |
 
-Each calm path lowers the alert by one per 60 s in Oolite too, so the two cuts do not change the decay.
+Each calm path (salvager, patrol, traffic) lowers the alert by one in Oolite too, so the two cuts do not change the decay.
 
-**The alert quirk, port it exactly.** The JavaScript `increaseAlertLevel()` works only while the *ship's* `alertCondition < 3`, and `decreaseAlertLevel()` only while it is `> 1` (`OOJSStation.m:531-564`, `ShipEntity.m:12868-12877`), and that condition is never green in space and reads red while the station has a hostile target (a target plus a yellow or red alert). So the distress behaviour, which sets the target first, reaches only yellow from green, while the offence and attacked handlers, which raise the alert before setting the target, reach red.
+**The alert, corrected 2026-12-08 (plan review round 1, finding 1).** Oolite has two values, and this section used to mix them:
+
+- **The raw level L** (`alertLevel`, 1 green, 2 yellow, 3 red). The script's `station.alertCondition` is this raw level (`OOJSStation.m:250-251`, `:540`, `:557`), not the ship property. So `conditionInCombat` is true for the station exactly when L is 3 (`oolite-priorityai.js:1516`), with or without a target.
+- **The computed condition C** (`ShipEntity.m:12868-12877`): 3 while the station has a hostile target, which means a target and L of 2 or 3 (`StationEntity.m:1110-1113`), otherwise 2 in space. It is read only inside `increaseAlertLevel()`, which acts while C is below 3, and `decreaseAlertLevel()`, which acts while C is above 1, so always in space (`OOJSStation.m:531-564`). The raise is therefore blocked exactly when a target is set and L is 2 or 3.
+
+The sequences that follow, read entry by entry in `oolite-stationAI.js` and `oolite-priorityai.js` (L -> L' is the raw level):
+
+| Case | Handler, at once | Evaluations after it |
+|------|------------------|----------------------|
+| First hit, green, no target | mark 64, `launchPolice` finds no target and launches nothing (Q1); then `shipBeingAttacked`: L 1 -> 2 -> 3, defence target, target = attacker, reconsider | after 0.6 to 1.6 s the fight entry (L = 3): one `launchDefenseShip` and a help request while the target is aggressive, again every 5 s |
+| Offence, green, no target | mark 7, defence target, L 1 -> 2 -> 3, target = attacker, reconsider | as above |
+| Offence at red | mark 7, defence target, the target stays, reconsider | as above |
+| Offence or hit at yellow with a target | both raises are blocked, L stays 2; the offence handler still sets target = attacker | not in combat (L = 2): the distress entry or a calm entry, which lowers L to 1 |
+| Offence or hit at green with an old target still set | the first raise works, the second is blocked: L = 2 | as above |
+| Distress call from green | mark 8 when the aggressor is in range, the call is remembered, reconsider | the distress entry sets the target first, so L 1 -> 2 and the second raise is blocked; one `launchDefenseShip`, a help request, 20 s. At 20 s the call still counts (it lives 30 s): a second launch, L stays 2. At 40 s a calm entry: L 2 -> 1, the target stays set. One call gives at most two defence launches |
+| Red, the target beyond the scanner | - | the precondition drops the target (also from the defence targets), which asks for a new evaluation in 0.6 to 1.6 s; the fight entry runs in the same evaluation (L = 3), has no aggressive target and lowers L 3 -> 2. The next evaluation is a calm entry: L 2 -> 1, then 60 s |
+| Red, the target gone, docked or no longer aggressive in range | - | the fight entry lowers L 3 -> 2 and the next evaluation, 5 s later, is a calm entry: L 2 -> 1, then 60 s |
+
+So from red to green it takes two evaluations a few seconds apart, not one level per 60 s. "An offence or a hit takes a green station to red" is true only without a target. K1 and K8 do not change: the first hit launches nothing through `launchPolice`, and K8's player alert reads target and raw level.
 
 **Wiring.** `deliverAiEvent` (`src/sim/world/step.ts`) delivers only to store entities with an AI, and `postDistress` (`src/sim/world/requests.ts`) only to `kind === "ship"`. Add a branch for `MAIN_STATION_ID` in both. The wake runs first in the think phase (id 3 is the lowest id). Draws are stateless and keyed by world seed, `MAIN_STATION_ID`, tick and purpose.
 
@@ -531,7 +549,7 @@ Host extensions: `setBounty`, the `bounty` setter, `markTargetForFines`, `marked
 
 **For an NPC killer:** `| 64` if the victim is police (`ShipEntity.m:8338-8344`). Nothing else.
 
-**A hit by the owner.** A lethal hit by the victim's owner skips the credit (`ShipEntity.m:11454-11465`, `:11560-11561`).
+**A hit by the owner.** A lethal laser hit by the victim's owner settles nothing: no reward, tally or mark (`ShipEntity.m:11454-11465`, `:11560-11561`). The owner still hears `shipKilledOther`, because `getDestroyedBy:` gets the real shooter (`ShipEntity.m:7735-7765`; corrected 2026-12-08, finding 17).
 
 **Consumers guarded by `tests/guards/kill-credit-consumers.test.ts`:** `KILL_EVENT_FILES` (`ai/types.ts`, `world/kill.ts`), `SHIP_KILLED_OTHER_FILES` (`ai/priority/responses.ts`), `KILL_PATH_FILES` (`world/kill.ts`, `combat/ledger.ts`, `combat/step.ts`, `events.ts`); the word `killer` is banned elsewhere in `src/`. The first plan changes the guard from "no consumer may exist" to "these consumers, each with a named test". Also affected: `tests/sim/combat/collision-stage.test.ts`, `tests/sim/world/mutual-kill-ai.test.ts`, FIDELITY E-302 and the header of `kill.ts` (IN-04).
 
@@ -609,7 +627,7 @@ One module, `src/sim/law/`, should own all of these. Values are OR-ed unless not
 | Helped police | round(x 4 / 5) | police handler | 5316-5322 |
 | Escort of a ship with a status | `1 \| (ranrot & 15)`, NPCs only | engine | `ShipEntityAI.m:641-675` |
 
-A police ship never holds a bounty (`ShipEntity.m:7102-7116`), so writes to one are dropped.
+Which ships a write can reach depends on the engine path, corrected 2026-12-08 (plan review round 1, finding 6). The table is in plan 25-03, "The write paths": the script's `setBounty(value, reason)` has no class filter, the property write `bounty |= 8` refuses a police ship, and `markAsOffender:` refuses police, Thargoids and stations. A CLASS_POLICE ship that did get a bounty sets it back to 0 at its own next update and drops a police target (`ShipEntity.m:2141-2150`).
 
 ## Dock, Jump and Display Rules
 
@@ -753,9 +771,9 @@ export function halveOnArrival(status: number): number {
 **Warning signs:** tests that build a view by hand with a standing, and none through `stepSim`.
 
 ### Pitfall 2: The station's alert climbs too fast
-**What goes wrong:** a distress call turns the station red.
-**Why it happens:** the gate on the ship's own `alertCondition` is not ported.
-**How to avoid:** port the gate; replay the distress and the offence trace.
+**What goes wrong:** a distress call turns the station red, or the station never leaves combat.
+**Why it happens:** the gate of `increaseAlertLevel()` on the ship's computed condition is not ported, or that computed condition is also given to `conditionInCombat`, which reads the raw level (Q2, corrected 2026-12-08).
+**How to avoid:** keep both values apart: the raw level for every reader, the computed one only inside the raise and the lowering; replay the distress, the offence and the decay traces.
 
 ### Pitfall 3: Launch counters drift
 **What goes wrong:** more than 8 or 3 ships out, or a station that never launches again.
@@ -857,7 +875,7 @@ With `threshold = 50 - government * 6` (8 in a corporate state, 50 in an anarchy
 |---|-------|---------|---------------|
 | A1 | `JS_ValueToInt32` in Oolite's SpiderMonkey rounds to nearest, half up. Secondary sources only; the engine's source is not in the checkout | Q6, law module | Status differs by 1 after helping police |
 | A2 | The station needs no `lastAssist` or forgiveness state | Q2 | One more optional field |
-| A3 | Station `marks` in ascending order instead of Oolite's insertion order changes no reachable decision | Q2 | Target choice with several offenders differs; then keep insertion order |
+| A3 | Station `marks` in ascending order changes no reachable decision. Settled in source 2026-12-08: the defence targets are a set without an order, and the station's script only asks `indexOf` | Q2 | none left; the trace with two offenders of plan 25-06 confirms it |
 | A4 | Delivering offences immediately fits the fault containment of the existing drain | Q4 | A small refactor of `deliverAiEvent` first |
 | A5 | One draw call for all lit Vipers | Q8, Flashers | At most three calls instead; still inside the budget |
 | A6 | The player's credits have room for every reward without a new bound | Q7 | Clamp at the profile's schema limit |
@@ -869,15 +887,14 @@ None of these needs an owner decision. A2 and A3 are settled by the station trac
 
 1. **Is `marks` the right home for `defenseTargets`?**
    - What we know: its comment says "the entity ids the station marks as offenders", sorted ascending.
-   - What's unclear: Oolite walks its list in insertion order when it acquires a target.
-   - Recommendation: record a trace with two offenders; if the order shows, keep insertion order in `marks` (no production writer exists yet, so no saved data changes).
+   - Answer (2026-12-08, plan review round 1): yes. `marks` is the station's defence-target list, whatever the bounty of its members. Oolite's list is a weak set of at most 24 without an order, and the station's script never walks it to choose a target. The ascending order stays, the writes keep to 24, and plan 25-06 confirms it with a trace of two offenders.
 
 2. **Where does the launch get its ship records?**
    - What we know: `launchFromStation` needs a built AI, box and speed; `NpcStepFacts` carries no catalogue, tech level or AI table. The app builds step options from `ctx.core.npcTraffic` in `sim-driver.ts` and `step-options.ts`.
    - Recommendation: add one read-only `launch` fact (police and interceptor records, tech level, AI table). Without it the pending queue stays and nothing launches, so old tests keep their worlds.
 
 3. **Exact texts of D-03, D-06 and D-07.**
-   - Recommendation: "Legal status: Offender"; Oolite's fine text plus "You could pay only 100 ₢. Your legal status is still Offender."; "Restricted cargo: Slaves (10 t). Launching will make your legal status Offender (10). Press again to launch."; "Red alert! Cannot engage docking computer.". Each has its FIDELITY row. In D-06 the added sentence must use the word **after** the part payment, which can be "Offender" when it was "Fugitive" before.
+   - Recommendation: "Legal status: Offender"; Oolite's fine text plus "You could pay only 100 ₢. Your legal status is still Offender."; "Restricted cargo: Slaves (10 t). Launching will make your legal status Offender (10). Press again to launch."; "Red Alert! Cannot engage docking computer.". Each has its FIDELITY row. In D-06 the added sentence must use the word **after** the part payment, which can be "Offender" when it was "Fugitive" before.
 
 4. **Can the fine leave the status at 0 when the money is short?**
    - What we know: `payback < legalStatus` whenever `credits < fine`, so at least 1 remains, and the added sentence never has to say "Clean".
