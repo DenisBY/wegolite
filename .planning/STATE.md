@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: 24
-current_phase_name: Loot, Scooping and Jettison
-status: executing
-stopped_at: Phase 24 context gathered
-last_updated: "2026-12-07T11:47:48.738Z"
-last_activity: 2026-12-07
-last_activity_desc: Phase 24 execution started
-state_head: a7808c152d6992b2dbd861e0116a96dc887cbcbb
+current_phase: 25
+current_phase_name: Police, Legal Status, Bounty and Rating
+status: planning
+stopped_at: Phase 24 complete, ready to plan Phase 25
+last_updated: "2026-12-08T09:42:02.749Z"
+last_activity: 2026-12-08
+last_activity_desc: Phase 24 complete, transitioned to Phase 25
+state_head: 10bbb65249429b2651fbfc52710da14693bd8cf4
 progress:
   total_phases: 10
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 152
-  completed_plans: 134
-  percent: 60
+  completed_plans: 152
+  percent: 70
 ---
 
 # Project State
@@ -29,16 +29,16 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 
 ## Current Position
 
-Phase: 24 (Loot, Scooping and Jettison) — EXECUTING
-Plan: 1 of 18
-Status: Executing Phase 24
-Last activity: 2026-12-07 — Phase 24 execution started
+Phase: 25 — Police, Legal Status, Bounty and Rating
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-08 — Phase 24 complete, transitioned to Phase 25
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 351
+- Total plans completed: 369
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -72,6 +72,7 @@ Last activity: 2026-12-07 — Phase 24 execution started
 | 22.3 | 16 | - | - |
 | 23 | 38 | - | - |
 | 23.1 | 24 | - | - |
+| 24 | 18 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -841,7 +842,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-06T14:59:03.026Z
-Stopped at: Phase 24 context gathered
+Stopped at: Phase 24 complete, ready to plan Phase 25
 Resume file: .planning/phases/24-loot-scooping-and-jettison/24-CONTEXT.md
 
 ## Operator Next Steps
