@@ -84,6 +84,26 @@ function holding(
   return { ...newProfile(), equipment, ...extra };
 }
 
+describe("the player's law in the step facts (K5)", () => {
+  it("should be the live combat state, so a later write is read", () => {
+    // Arrange
+    const combat = createPlayerCombatState();
+
+    // Act
+    const facts = npcStepFactsFor(undefined, combat);
+    combat.standing.legalStatus = 12;
+    combat.markedForFines = true;
+
+    // Assert
+    expect(facts.playerLaw?.standing.legalStatus).toBe(12);
+    expect(facts.playerLaw?.markedForFines).toBe(true);
+  });
+
+  it("should be absent without a combat state", () => {
+    expect(npcStepFactsFor(undefined, undefined)).toEqual({});
+  });
+});
+
 /**
  * The stored hold after a launch (Phase 24, D-01): the launch moves the hold
  * into the combat state's pods (`loadCargoPods`, `PlayerEntity.m:410-418`) and

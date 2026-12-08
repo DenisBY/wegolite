@@ -25,7 +25,9 @@
  * writes at once, so a ship that thinks later in the same tick (a higher id)
  * reads the new value in that tick and a ship that already thought reads it at
  * its next think, and each refuses, without clamping or throwing, anything
- * outside its closed contract.
+ * outside its closed contract. The law writes of Phase 25 (`markOffender`,
+ * `reduceOffence`, `markTargetForFines`) follow the same rules and can reach the
+ * player too; there is no general write of a bounty.
  */
 
 import type { Vec3 } from "../math.js";
@@ -52,6 +54,13 @@ export interface DockingInstructions {
   /** `docking_stage`: -1 for a pre-queue answer, 4 to 9 on the slot axis. */
   readonly dockingStage: number;
 }
+
+/**
+ * What a ship's script can mark another ship for, the closed list of
+ * `ShipControl.markOffender`.
+ */
+export type ScriptOffence =
+  "seenByPolice" | "attackedInnocent" | "attackedPolice";
 
 export interface ShipControl {
   /**
@@ -273,4 +282,39 @@ export interface ShipControl {
    * or without debris content in the step's exit facts, does nothing.
    */
   dumpCargo(id: EntityId, count: number): void;
+  /**
+   * Mark `target`, the player or a live ship, for `offence`: its bits are ORed
+   * into the player's legal status or the ship's bounty (Phase 25, LAW-01).
+   *
+   * - `seenByPolice`, 7 (`oolite-priorityai.js:5123-5176`), and
+   *   `attackedPolice`, 15 (`:5363-5373`), call the script function
+   *   `setBounty`, which refuses no class (`ShipEntity.m:7118`).
+   * - `attackedInnocent`, 8 (`:5049-5055`), writes the script property
+   *   `bounty`, which a police ship refuses (`ShipEntity.m:7102-7116`).
+   *
+   * The player is never refused (`PlayerEntity.m:5982-6005`). A police ship
+   * that was marked is clean again at its own next update
+   * (`ShipEntity.m:2143-2146`). Nothing is written for a dead or unknown
+   * target, or for the player in a step without a combat state.
+   */
+  markOffender(id: EntityId, target: EntityId, offence: ScriptOffence): void;
+  /**
+   * Take a fifth off the status of `target`, the player or a live ship, for
+   * drawing an attacker off the police: `setBounty(bounty*4/5, "assisting
+   * police")` (`oolite-priorityai.js:5316-5322`, `ShipEntity.m:7118`), once per
+   * call. Which ships deserve it is the handler's question (`:5316-5320`).
+   * Nothing is written where `markOffender` writes nothing.
+   */
+  reduceOffence(id: EntityId, target: EntityId): void;
+  /**
+   * Mark the actor's current target for fines and answer whether this call did
+   * (the JS `ship.markTargetForFines()`, `OOJSShip.m:3351-3368`,
+   * `ShipEntity.m:12434-12440`): true when the target is the player or a live
+   * ship, has a status above 0 and was not marked yet; the player also must not
+   * be docked. Oolite reads `legalStatus`, which for a Thargoid or a rock is
+   * not its bounty (`ShipEntity.m:7146-7153`); the one caller picks only
+   * neutral ships and the player (`oolite-priorityai.js:2193`), so the bounty
+   * is read here.
+   */
+  markTargetForFines(id: EntityId): boolean;
 }

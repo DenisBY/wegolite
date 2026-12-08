@@ -39,14 +39,19 @@ import type { AiComponent } from "../ai/types.js";
 import { isBehaviourHostile } from "../combat/alert.js";
 import { NO_LASER } from "../combat/mounts.js";
 import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
-import type { PlayerStanding } from "../combat/state.js";
 import type { FlightState } from "../flight/state.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
+import type { PlayerLaw } from "../law/legal-status.js";
 import { axisAngle, length, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
-import { npcHasScoop, shipKindFor, statsFor } from "../npc/stats.js";
+import {
+  npcHasScoop,
+  PLAYER_COLLISION_RADIUS_M,
+  shipKindFor,
+  statsFor,
+} from "../npc/stats.js";
 import { mountRange, npcWeaponType, weaponTypeOn } from "../npc/weapons.js";
 import type {
   AiShipKind,
@@ -414,13 +419,16 @@ export function locationFromLayout(
  * the object it was created with; create a new view after replacing the
  * `FlightState`. The returned view is read-only and hands out copies.
  *
- * `playerRadius` is the player's hull collision radius in metres, reported as
- * `body(PLAYER_ID).radius`. The world step passes it from its facts; a caller
- * that omits it gets 0.
+ * The code under `src/` makes its views with `stepView`, which fixes the radius
+ * and cannot be called without saying whose law the view reads; this function
+ * is its core and the tests' door.
  *
- * `standing` is the player's `PlayerCombatState.standing`, read on each
- * `playerStanding()` call and copied (Phase 21); a caller that omits it gets the
- * pristine standing. No call site passes it yet (Phase 25 does).
+ * `playerRadius` is the player's hull collision radius in metres, reported as
+ * `body(PLAYER_ID).radius`; a caller that omits it gets 0.
+ *
+ * `law` is the player's live standing (a `PlayerCombatState`), read on each
+ * `playerStanding()` and `markedForFines()` call; a caller that omits it gets a
+ * clean player.
  *
  * `facts` is the tick's `NpcStepFacts` (Phase 23, plan 23-04): the members that
  * read facts the world cannot hold (the system, the player's ident lock) answer
@@ -432,7 +440,7 @@ export function createWorldView(
   player: FlightState,
   layout: SystemLayout,
   playerRadius = 0,
-  standing?: PlayerStanding,
+  law?: PlayerLaw,
   facts?: NpcStepFacts,
 ): WorldView {
   /**
@@ -850,9 +858,13 @@ export function createWorldView(
     },
     playerStanding(): StandingView {
       return {
-        legalStatus: standing?.legalStatus ?? 0,
-        kills: standing?.kills ?? 0,
+        legalStatus: law?.standing.legalStatus ?? 0,
+        kills: law?.standing.kills ?? 0,
       };
+    },
+    markedForFines(id: EntityId): boolean {
+      if (id === PLAYER_ID) return law?.markedForFines === true;
+      return world.store.get(id)?.markedForFines ?? false;
     },
     groupLeader(groupId: EntityId): EntityId {
       // A linear scan: a world holds at most `MAX_WORLD_GROUPS` records.
@@ -1196,4 +1208,27 @@ export function createWorldView(
       );
     },
   };
+}
+
+/**
+ * The view every step of the simulation makes: `createWorldView` with the
+ * player's compiled hull radius and a required `law`, so a new call site cannot
+ * forget the player's standing (K5). `law` is undefined only in a step without
+ * a combat state.
+ */
+export function stepView(
+  world: World,
+  player: FlightState,
+  layout: SystemLayout,
+  law: PlayerLaw | undefined,
+  facts: NpcStepFacts | undefined,
+): WorldView {
+  return createWorldView(
+    world,
+    player,
+    layout,
+    PLAYER_COLLISION_RADIUS_M,
+    law,
+    facts,
+  );
 }

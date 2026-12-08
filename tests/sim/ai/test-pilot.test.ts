@@ -267,6 +267,7 @@ function fakeView(spec: FakeSpec): WorldView {
     mainPlanet: () => 1,
     sun: () => 2,
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
+    markedForFines: () => false,
     groupLeader: () => NO_ENTITY,
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
@@ -343,6 +344,12 @@ function recordingControl(calls: Call[]): ShipControl {
     },
     enterWormhole: (...args) => void calls.push(["enterWormhole", ...args]),
     dumpCargo: (...args) => void calls.push(["dumpCargo", ...args]),
+    markOffender: (...args) => void calls.push(["markOffender", ...args]),
+    reduceOffence: (...args) => void calls.push(["reduceOffence", ...args]),
+    markTargetForFines: (...args) => {
+      calls.push(["markTargetForFines", ...args]);
+      return false;
+    },
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
   };

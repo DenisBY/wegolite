@@ -136,12 +136,18 @@ export interface WorldView {
   mainPlanet(): EntityId;
   sun(): EntityId;
   /**
-   * The player's legal standing (`PlayerCombatState.standing`) as given to
-   * `createWorldView`, a fresh copy on every call; pristine
-   * (`{ legalStatus: 0, kills: 0 }`) when the view was made without one. The
-   * police scan and the offence rules read it (Phase 25).
+   * The player's legal standing (`PlayerCombatState.standing`), read from the
+   * live combat state and copied on every call, so a status another ship wrote
+   * earlier in the tick is seen; pristine (`{ legalStatus: 0, kills: 0 }`) in a
+   * step without a combat state. The police scan and the offence rules read it
+   * (Phase 25).
    */
   playerStanding(): StandingView;
+  /**
+   * Oolite's `ship.markedForFines` (`being_fined`, `ShipEntity.m:12429-12432`)
+   * of the player or a live dynamic entity; false for any other id.
+   */
+  markedForFines(id: EntityId): boolean;
   /**
    * The leader of the `World.groups` record with this id, `NO_ENTITY` for an
    * unknown or malformed id (Phase 23's group AI events), and `NO_ENTITY` when

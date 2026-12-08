@@ -111,6 +111,12 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/sim/hyperspace/arrival.ts": 0,
   "src/sim/npc/proximity.ts": 1,
   "src/sim/sim.ts": 0,
+  // The law writes on the player (plan 25-03): a "dead" player is not marked,
+  // forgiven or fined, and a "docked" one is not marked for fines, as Oolite's
+  // `markTargetForFines` refuses STATUS_DEAD and STATUS_DOCKED
+  // (`OOJSShip.m:3361`); its `setBounty` refuses no status, so "docked",
+  // "launching" and "inFlight" take an offence; reviewed 2026-12-09.
+  "src/sim/world/control-impl.ts": 0,
   // The launch occupancy test (plan 23-18, `dockingCorridorIsEmpty`) weighs
   // the player in every mode but "docked", as Oolite weighs every ship whose
   // status is not STATUS_DOCKED (`DockEntity.m:939`): "launching", "inFlight"

@@ -364,7 +364,7 @@ describe("npcStepFactsFor", () => {
     const withoutCombat = npcStepFactsFor(undefined, undefined);
 
     // Assert
-    expect(withUnlocked).toEqual({});
+    expect(withUnlocked).not.toHaveProperty("playerIdentTarget");
     expect(withoutCombat).toEqual({});
   });
 });

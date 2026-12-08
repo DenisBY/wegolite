@@ -85,6 +85,12 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       calls.push(["notifyGroupOfWormhole", ...args]),
     enterWormhole: (...args) => calls.push(["enterWormhole", ...args]),
     dumpCargo: (...args) => calls.push(["dumpCargo", ...args]),
+    markOffender: (...args) => calls.push(["markOffender", ...args]),
+    reduceOffence: (...args) => calls.push(["reduceOffence", ...args]),
+    markTargetForFines: (...args) => {
+      calls.push(["markTargetForFines", ...args]);
+      return false;
+    },
   };
   return { ctl, calls };
 }
@@ -161,6 +167,7 @@ function view(options: {
     mainPlanet: () => 1,
     sun: () => 2,
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
+    markedForFines: () => false,
     groupLeader: () => NO_ENTITY,
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,

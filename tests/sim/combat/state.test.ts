@@ -70,6 +70,7 @@ function singleFieldEdits(): readonly (readonly [
     ["lastShotTicks", (s) => void (s.lastShotTicks = 5)],
     ["cargoDumpedSinceShot", (s) => void (s.cargoDumpedSinceShot = true)],
     ["cargoDumpTicks", (s) => void (s.cargoDumpTicks = 5)],
+    ["markedForFines", (s) => void (s.markedForFines = true)],
     ["hold", (s) => void s.hold.push({ commodity: "food", amount: 1 })],
   ];
   for (const facing of FACING_LIST) {
@@ -196,6 +197,18 @@ describe("the held pods survive a dock and a launch (D-02; plan 24-04 adds the l
       { commodity: "gold", amount: 7 },
       { commodity: "food", amount: 1 },
     ]);
+  });
+});
+
+describe("the fines mark survives a dock and a launch (K3, PlayerEntity.m:6980)", () => {
+  it("stays set through dockReset and launchReset, which clears the dump latch beside it", () => {
+    const state = dirtyState();
+    state.markedForFines = true;
+    state.cargoDumpedSinceShot = true;
+    dockReset(state);
+    launchReset(state);
+    expect(state.markedForFines).toBe(true);
+    expect(state.cargoDumpedSinceShot).toBe(false);
   });
 });
 
@@ -423,6 +436,30 @@ describe("sanitizeCombat on the dump latch (T-24-30)", () => {
       (state as { cargoDumpedSinceShot: unknown }).cargoDumpedSinceShot = bad;
       expect(sanitizeCombat(state), String(bad)).toBe(1);
       expect(state.cargoDumpedSinceShot).toBe(false);
+      expect(sanitizeCombat(state)).toBe(0);
+    }
+  });
+});
+
+describe("sanitizeCombat on the fines mark (T-25-08)", () => {
+  it("keeps a set mark and an absent one with 0 repairs", () => {
+    const marked = createPlayerCombatState();
+    marked.markedForFines = true;
+    expect(sanitizeCombat(marked)).toBe(0);
+    expect(marked.markedForFines).toBe(true);
+
+    const unmarked = createPlayerCombatState();
+    expect(sanitizeCombat(unmarked)).toBe(0);
+    expect(unmarked).not.toHaveProperty("markedForFines");
+  });
+
+  it("removes any other value, one repair each", () => {
+    for (const bad of [1, "true", null, {}, false]) {
+      const state = createPlayerCombatState();
+      (state as { markedForFines: unknown }).markedForFines = bad;
+      expect(sanitizeCombat(state), JSON.stringify(bad)).toBe(1);
+      expect(state).not.toHaveProperty("markedForFines");
+      expect(isPristineCombat(state)).toBe(true);
       expect(sanitizeCombat(state)).toBe(0);
     }
   });
@@ -765,6 +802,24 @@ describe("serializeCombat on the dump latch (D-03)", () => {
     expect(serializeCombat(state)).toBe(`${pristineText}|dsl:true`);
     state.hold = [{ commodity: "food", amount: 1 }];
     expect(serializeCombat(state)).toBe(`${pristineText}|dsl:true|hold:food,1`);
+  });
+});
+
+describe("serializeCombat on the fines mark (T-25-07)", () => {
+  it("prints it as a |fine: part before the hold, only while it is set", () => {
+    const pristineText = serializeCombat(createPlayerCombatState());
+    expect(pristineText).toBe(
+      "combat=view:fore|shield:128.000000,128.000000|energy:256.000000|cabin:60.000000|" +
+        "temp:0.000000,0.000000,0.000000,0.000000|shot:12000,12000,12000,12000|ident:false:0",
+    );
+    const state = createPlayerCombatState();
+    state.markedForFines = true;
+    expect(serializeCombat(state)).toBe(`${pristineText}|fine:true`);
+    state.cargoDumpedSinceShot = true;
+    state.hold = [{ commodity: "food", amount: 1 }];
+    expect(serializeCombat(state)).toBe(
+      `${pristineText}|dsl:true|fine:true|hold:food,1`,
+    );
   });
 });
 

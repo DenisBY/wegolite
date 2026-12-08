@@ -668,6 +668,7 @@ export function fakeView(
       facts.stations.find((s) => s.isMainStation)?.id ?? NO_ENTITY,
     mainPlanet: () => (facts.planet === null ? NO_ENTITY : FAKE_PLANET_ID),
     sun: () => (facts.sun === null ? NO_ENTITY : FAKE_SUN_ID),
+    markedForFines: () => false,
     playerStanding: () => ({
       legalStatus: ship(playerId)?.bounty ?? 0,
       kills: facts.player.score,
@@ -2845,6 +2846,21 @@ export function replayTimeline(
         if (id !== s.id) return;
         recorded("dumpCargo");
         log.calls.push(`dumpCargo ${String(count)}`);
+      },
+      // Plan 25-03: recorded, not applied; the fixture's facts hold the status.
+      markOffender: (id, target, offence) => {
+        if (id !== s.id) return;
+        log.crossShip.push(`${String(target)}.markOffender ${offence}`);
+      },
+      reduceOffence: (id, target) => {
+        if (id !== s.id) return;
+        log.crossShip.push(`${String(target)}.reduceOffence`);
+      },
+      markTargetForFines: (id) => {
+        if (id !== s.id) return false;
+        const answer = recorded("markTargetForFines") === true;
+        log.calls.push("markTargetForFines");
+        return answer;
       },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };

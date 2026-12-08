@@ -51,9 +51,13 @@ import {
 } from "../../../src/sim/combat/state.js";
 import { generateMarket } from "../../../src/sim/economy/market.js";
 import { setCargo } from "../../../src/sim/economy/cargo.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
+import { stepSim } from "../../../src/sim/sim.js";
+import { DT } from "../../../src/sim/time.js";
+import { createWorld } from "../../../src/sim/world/world.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import type { InputContext } from "../../../src/input/actions.js";
 import type { GameLoop } from "../../../src/app/game-loop.js";
@@ -347,7 +351,10 @@ function dockedBlob(): { raw: string; inputs: SaveInputs } {
   return { raw: encodeSave(inputs), inputs };
 }
 
-function flyingBlob(): { raw: string; inputs: SaveInputs } {
+function flyingBlob(combat = createPlayerCombatState()): {
+  raw: string;
+  inputs: SaveInputs;
+} {
   const profile = { ...newProfile(), credits: 987 };
   const inputs = snapshotForSave(
     flyingState(),
@@ -357,7 +364,7 @@ function flyingBlob(): { raw: string; inputs: SaveInputs } {
     market,
     catalogue,
     { epoch: 0, anchorNextEntityId: undefined },
-    createPlayerCombatState(),
+    combat,
     undefined,
   );
   return { raw: encodeSave(inputs), inputs };
@@ -453,6 +460,70 @@ describe("autosave guards", () => {
     expect(ctx.save.saveStatus).toBe("valid");
     expect(ctx.save.saveSkipReason).toBe("");
     expect(log).toContain("renderStation");
+  });
+});
+
+describe("the player's standing with the law in a save (LAW-02, K3)", () => {
+  it("should hold the halved status in the save made after a jump", async () => {
+    // Arrange: an offender whose hyperspace countdown ends on this tick.
+    const { ctx, controller, writes } = harness({ status: "absent" });
+    const player = flyingState();
+    player.hyperspaceCountdown = 1;
+    player.hyperspaceTarget = { id: "g0-s9", dist: 9, fuelCost: 36 };
+    const combat = createPlayerCombatState();
+    combat.standing.legalStatus = 64;
+    ctx.core.state = player;
+    ctx.core.combat = combat;
+
+    // Act
+    const events = stepSim(
+      player,
+      createWorld(1),
+      layout,
+      lave.config,
+      ZERO_INTENT,
+      [],
+      DT,
+      {
+        hyperspace: {
+          fuel: 70,
+          origin: { id: "g0-s7", x: 20, y: 173 },
+          target: { id: "g0-s9", x: 28, y: 60 },
+        },
+      },
+      combat,
+    );
+    controller.autosave();
+    await flush();
+
+    // Assert
+    expect(events.map(({ kind }) => kind)).toContain("hyperspaceJumped");
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0]?.json ?? "{}")).toMatchObject({
+      legalStatus: 32,
+    });
+  });
+
+  it("should load the status of an in-flight save without a fines mark (FIDELITY E-359)", async () => {
+    // Arrange: the saved player was marked, and so is the one being replaced.
+    const saved = createPlayerCombatState();
+    saved.standing.legalStatus = 12;
+    saved.markedForFines = true;
+    const h = harness();
+    const replaced = createPlayerCombatState();
+    replaced.markedForFines = true;
+    h.ctx.core.combat = replaced;
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: flyingBlob(saved).raw,
+    });
+
+    // Act
+    await h.controller.loadFromSave();
+
+    // Assert
+    expect(h.ctx.core.combat.standing.legalStatus).toBe(12);
+    expect(h.ctx.core.combat).not.toHaveProperty("markedForFines");
   });
 });
 
