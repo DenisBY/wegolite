@@ -364,6 +364,8 @@ export function analyseReach(
     pirateFreighter: total("pirateFreighter"),
     pirateInterceptor: total("pirateInterceptor"),
     police: total("police"),
+    hunter: total("hunter"),
+    defence: total("defence"),
   };
 
   const functions = new Map<string, FunctionFact>();

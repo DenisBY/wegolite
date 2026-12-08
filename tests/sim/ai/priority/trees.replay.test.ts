@@ -108,6 +108,10 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
   police:
     "plan 25-10: the police trees are written there, and this file replays the family from then on (recorded by plan 25-04)",
+  hunter:
+    "plan 25-10: the hunter tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
+  defence:
+    "plan 25-10: the defence ship's tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
 };
 
 /** The fixture ids of a family, from the directory. */
@@ -494,7 +498,7 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     },
   );
 
-  it("should replay the pirate fixtures here and name the escort and group fixtures as plan 23-33's and the police fixtures as plan 25-10's", () => {
+  it("should replay the pirate fixtures here and name the escort and group fixtures as plan 23-33's and the police, hunter and defence fixtures as plan 25-10's", () => {
     // Arrange
     const families = readdirSync(FIXTURE_ROOT, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -507,13 +511,17 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     );
     expect(REPLAYED_FAMILIES).toContain("pirate");
     expect(Object.keys(ELSEWHERE).sort()).toEqual([
+      "defence",
       "escort",
       "group",
+      "hunter",
       "police",
     ]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
-    expect(ELSEWHERE["police"]).toMatch(/25-10/);
+    for (const family of ["police", "hunter", "defence"]) {
+      expect(ELSEWHERE[family]).toMatch(/25-10/);
+    }
   });
 });
 

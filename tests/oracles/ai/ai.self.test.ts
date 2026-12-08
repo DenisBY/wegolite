@@ -142,6 +142,31 @@ const REQUIRED = [
     "equal-offenders",
     "empty-scanner",
   ].map((name) => `police/${name}`),
+  ...[
+    "fugitive",
+    "huntable-good-odds",
+    "huntable-bad-odds",
+    "bounty-at-half-threshold",
+    "bounty-above-half-threshold",
+    "distress",
+    "offence-ignored",
+    "lead-mission-lone",
+    "lead-mission-leader",
+    "follower",
+    "lost-leader",
+    "salvage-after-kill",
+    "empty-scanner",
+  ].map((name) => `hunter/${name}`),
+  ...[
+    "repel",
+    "repel-without-station",
+    "mothership-attacking",
+    "mothership-attacking-fleeing",
+    "attacked",
+    "home-dock",
+    "home-approach",
+    "no-home-station",
+  ].map((name) => `defence/${name}`),
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -470,11 +495,13 @@ describe("the reachability manifest (plan 23-10)", () => {
         pirateFreighter: 139,
         pirateInterceptor: 122,
         police: 128,
+        hunter: 122,
+        defence: 95,
       },
-      union: 202,
+      union: 210,
       drawSites: { reachable: 26, all: 36 },
     });
-    expect(Object.keys(MANIFEST.functions)).toHaveLength(202);
+    expect(Object.keys(MANIFEST.functions)).toHaveLength(210);
     expect(Object.keys(MANIFEST.drawSites)).toHaveLength(26);
   });
 
@@ -527,7 +554,7 @@ describe("the reachability manifest (plan 23-10)", () => {
     };
     expect(statusProblems(broken)).toEqual([
       "functions.behaviourRobTarget: unreached but reached only by pirate, pirateFreighter, whose trees are ported",
-      "functions.conditionInNovaSpace: cut with no FIDELITY row but reached only by pirate, pirateFreighter",
+      "functions.conditionInNovaSpace: cut with no FIDELITY row but reached only by pirate, pirateFreighter, hunter",
     ]);
   });
 

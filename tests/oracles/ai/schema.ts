@@ -60,6 +60,8 @@ export const AI_ROLES = [
   "pirateFreighter",
   "pirateInterceptor",
   "police",
+  "hunter",
+  "defence",
 ] as const;
 export type AiRole = (typeof AI_ROLES)[number];
 
@@ -67,7 +69,7 @@ export type AiRole = (typeof AI_ROLES)[number];
  * The roles of Phase 25 (police, hunters, defence ships). Only an entry that no
  * other role reaches may have the manifest status `deferred-25`.
  */
-export const AI_LAW_ROLES: readonly AiRole[] = ["police"];
+export const AI_LAW_ROLES: readonly AiRole[] = ["police", "hunter", "defence"];
 
 /** The role file of each role, relative to the Oolite tree. */
 export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
@@ -78,6 +80,8 @@ export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
   pirateFreighter: "Resources/AIs/oolite-pirateFreighterAI.js",
   pirateInterceptor: "Resources/AIs/oolite-pirateInterceptorAI.js",
   police: "Resources/AIs/oolite-policeAI.js",
+  hunter: "Resources/AIs/oolite-bountyHunterAI.js",
+  defence: "Resources/AIs/oolite-defenseShipAI.js",
 };
 
 /**
@@ -266,6 +270,17 @@ export const ShipFactsSchema = z
      * mark that a script sets lives in the host (plan 25-04).
      */
     markedForFines: z.boolean().optional(),
+    /**
+     * `ship.commodity` (`OOJSShip.m:856-860`) of a cargo pod, null for an empty
+     * one; read by the salvage predicates (`oolite-priorityai.js:2367-2376`).
+     */
+    commodity: z.string().min(1).nullable().optional(),
+    /**
+     * `ship.owner` (`OOJSEntity.m:216-219`), null for a ship that owns itself;
+     * read by `homeStation` (`oolite-priorityai.js:916`). A station owns the
+     * defence ship it launches (`StationEntity.m:1438`).
+     */
+    owner: ShipId.nullable().optional(),
   })
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;

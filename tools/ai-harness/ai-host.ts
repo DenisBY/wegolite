@@ -62,7 +62,7 @@
  * - A station in a group (plan 25-04) is its leader and its first ship; any
  *   other shape is refused when the host is made. The station itself stays
  *   passive: it receives no event, and its script answers only the role it
- *   takes the player for.
+ *   takes the player for and that it paid no pirate.
  * - `messageTime` (`ShipEntity.m:12391-12395`, `:2224-2228`): 6 s after a
  *   broadcast in range of the player, read by the distress call's gate.
  */
@@ -1355,8 +1355,14 @@ export function createAiHost(input: AiHostInput): AiHost {
       if ((mother.ship?.bounty ?? 0) > 0 && (state.ship?.bounty ?? 0) <= 0) {
         miss("offerToEscort (a mother with a legal status)");
       }
+      if (state.ship !== null) {
+        state.ship.owner = mother.id;
+      }
       setGroup(state, escortGroupOf(mother));
       return true;
+    }
+    if (state.ship !== null) {
+      state.ship.owner = null;
     }
     deliverTo(state.id, state, "escortRejected", [mother.proxy]);
     return false;
@@ -1562,6 +1568,12 @@ export function createAiHost(input: AiHostInput): AiHost {
         return f[key];
       case "markedForFines":
         return f.markedForFines ?? false;
+      case "commodity":
+        return factOrMiss(f.commodity, "ship.commodity (no fact)");
+      case "owner": {
+        const owner = factOrMiss(f.owner, "ship.owner (no fact)");
+        return typeof owner === "number" ? entityById(owner).proxy : owner;
+      }
       case "lightsActive":
         return state.lightsActive;
       case "position":
@@ -1650,6 +1662,9 @@ export function createAiHost(input: AiHostInput): AiHost {
   const PASSIVE_STATION_SCRIPT = passive("station.AIScript", {
     oolite_intership: passive("station.AIScript.oolite_intership", {
       oolite_player_role: "player-unknown",
+      // `conditionLosingCombat` asks the leader (`:1638`). A ship writes it only
+      // on itself when it pays a pirate (`:3460`), which no station does.
+      cargodemandpaid: undefined,
     }),
   });
 

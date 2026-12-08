@@ -783,6 +783,7 @@ describe("ai-host: a station that leads a group (plan 25-04)", () => {
     expect(post.maxSpeed).toBe(0);
     const script = post.AIScript as Record<string, Record<string, unknown>>;
     expect(script.oolite_intership?.oolite_player_role).toBe("player-unknown");
+    expect(script.oolite_intership?.cargodemandpaid).toBeUndefined();
     const threat = post.threatAssessment as (full: boolean) => unknown;
     expect(host.withShip(1, () => [threat(true), threat(false)])).toEqual([
       12.5, 8,
@@ -879,6 +880,50 @@ describe("ai-host: a station that leads a group (plan 25-04)", () => {
     expect([...host.missing]).toEqual([]);
     host.withShip(1, () => report(host.entity(2)));
     expect(host.missing.size).toBe(1);
+  });
+});
+
+describe("ai-host: owner and commodity (plan 25-04)", () => {
+  it("answer the facts, a null included, and are a miss without one", () => {
+    const host = hostOf([
+      ship(1, { owner: 2 }),
+      ship(2, { owner: null, commodity: "food" }),
+      ship(3, { commodity: null }),
+    ]);
+    expect(host.entity(1).owner).toBe(host.entity(2));
+    expect(host.entity(2).owner).toBeNull();
+    expect(host.entity(2).commodity).toBe("food");
+    expect(host.entity(3).commodity).toBeNull();
+    expect([...host.missing]).toEqual([]);
+
+    void host.entity(3).owner;
+    void host.entity(1).commodity;
+    expect([...host.missing]).toEqual([
+      "ship.owner (no fact)",
+      "ship.commodity (no fact)",
+    ]);
+  });
+
+  it("an accepted escort is owned by its mother, a refused one by itself (ShipEntityAI.m:641-675)", () => {
+    const host = hostOf(
+      [
+        ship(1, { maxEscorts: 1 }),
+        ship(2, { primaryRole: "escort" }),
+        ship(3, { primaryRole: "escort", owner: 1 }),
+      ],
+      [],
+      { roleCategories: { "oolite-escort": ["escort"] } },
+    );
+    for (const id of [2, 3]) {
+      host.withShip(id, () =>
+        (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+          host.entity(1),
+        ),
+      );
+    }
+    expect(host.entity(2).owner).toBe(host.entity(1));
+    expect(host.entity(3).owner).toBeNull();
+    expect([...host.missing]).toEqual([]);
   });
 });
 

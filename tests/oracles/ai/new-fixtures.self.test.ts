@@ -612,6 +612,238 @@ describe("the police fixtures (plan 25-04): patrols and their groups", () => {
   });
 });
 
+describe("the hunter fixtures (plan 25-04)", () => {
+  it("hunter/fugitive attacks whatever the odds", () => {
+    const fixture = load("hunter/fugitive");
+    expect(results(fixture, 1, "conditionScannerContainsFugitive")).toEqual([
+      true,
+      true,
+    ]);
+    expect(evals(fixture, 1, "conditionCombatOddsBad")).toEqual([]);
+    expect(lastWalk(fixture, 1).behaviour).toBe(
+      "behaviourCommenceAttackOnCurrentTarget",
+    );
+  });
+
+  it.each([
+    [
+      "hunter/huntable-good-odds",
+      false,
+      "behaviourCommenceAttackOnCurrentTarget",
+    ],
+    ["hunter/huntable-bad-odds", true, "behaviourApproachDestination"],
+  ] as const)(
+    "%s takes the offender as its target; bad odds: %s",
+    (id, bad, behaviour) => {
+      const fixture = load(id);
+      expect(
+        results(fixture, 1, "conditionScannerContainsHuntableOffender"),
+      ).toEqual([true]);
+      expect(targets(fixture, 1)).toEqual(["#2"]);
+      expect(results(fixture, 1, "conditionCombatOddsBad")).toEqual([bad]);
+      expect(lastWalk(fixture, 1).behaviour).toBe(behaviour);
+    },
+  );
+
+  it.each([
+    ["hunter/bounty-at-half-threshold", 16, false],
+    ["hunter/bounty-above-half-threshold", 17, true],
+  ] as const)(
+    "%s: a bounty of %i against half of 50 - 6 x 3 is huntable: %s (AI-04, strictly greater)",
+    (id, bounty, huntable) => {
+      const fixture = load(id);
+      expect(fixture.facts.system.government).toBe(3);
+      expect(facts(fixture, 2).bounty).toBe(bounty);
+      expect(
+        results(fixture, 1, "conditionScannerContainsHuntableOffender"),
+      ).toEqual([huntable]);
+      expect(targets(fixture, 1)).toEqual(huntable ? ["#2"] : []);
+    },
+  );
+
+  it("hunter/distress answers the call and marks nobody", () => {
+    const fixture = load("hunter/distress");
+    expect(results(fixture, 1, "conditionHasReceivedDistressCall")).toContain(
+      true,
+    );
+    expect(targets(fixture, 1)).toEqual(["#3"]);
+    expect(sets(fixture, "bounty")).toEqual([]);
+    expect(marks(fixture)).toEqual([]);
+  });
+
+  it("hunter/offence-ignored marks neither an offence beside it nor one against it", () => {
+    const fixture = load("hunter/offence-ignored");
+    expect(offenceCalls(fixture)).toEqual([[]]);
+    expect(
+      evals(fixture, 1, "responseComponent_standard_shipBeingAttacked"),
+    ).toHaveLength(1);
+    expect(marks(fixture)).toEqual([]);
+  });
+
+  it("hunter/lead-mission-lone takes a waypoint and flies on, or returns from a patrol that is over", () => {
+    const fixture = load("hunter/lead-mission-lone");
+    expect(fixture.facts.groups).toEqual([]);
+    expect(results(fixture, 1, "conditionIsGroupLeader")).toEqual([true, true]);
+    expect(results(fixture, 1, "conditionHasWaypoint")).toEqual([false, true]);
+    expect(results(fixture, 2, "conditionPatrolIsOver")).toEqual([true]);
+    expect(
+      evals(fixture, 2, "configurationSetDestinationToSelectedStation"),
+    ).toHaveLength(1);
+  });
+
+  it("hunter/lead-mission-leader patrols at the cruise speed of a group", () => {
+    const fixture = load("hunter/lead-mission-leader");
+    expect(results(fixture, 1, "conditionIsGroupLeader")).toEqual([true]);
+    expect(evals(fixture, 1, "configurationSetWaypoint")).toHaveLength(1);
+    expect(
+      sets(fixture, "desiredSpeed").find(([ship]) => ship === 1)?.[1],
+    ).toBe(facts(fixture, 1).maxSpeed * 0.8);
+  });
+
+  it("hunter/follower follows near its leader and returns to it from beyond the scanner", () => {
+    const fixture = load("hunter/follower");
+    expect(walks(fixture, 2).map((w) => w.behaviour)).toEqual([
+      "behaviourFollowGroupLeader",
+      "behaviourFollowGroupLeader",
+    ]);
+    expect(draws(fixture, 2, "3354:37")).toHaveLength(2);
+    expect(results(fixture, 3, "conditionGroupIsSeparated")).toEqual([
+      true,
+      true,
+    ]);
+    expect(scans(fixture, 3)).toEqual([]);
+  });
+
+  it("hunter/lost-leader appoints a leader and writes no role", () => {
+    const fixture = load("hunter/lost-leader");
+    expect(sets(fixture, "leader")).toEqual([[2, { ref: "#3" }]]);
+    expect(sets(fixture, "primaryRole")).toEqual([]);
+  });
+
+  it("hunter/salvage-after-kill collects the filled pod and passes over the empty one", () => {
+    const fixture = load("hunter/salvage-after-kill");
+    expect([3, 4].map((id) => facts(fixture, id).commodity)).toEqual([
+      "food",
+      null,
+    ]);
+    expect(
+      evals(fixture, 1, "responseComponent_standard_shipKilledOther"),
+    ).toHaveLength(1);
+    expect(scans(fixture, 1).at(-1)).toEqual(["#4", "#3"]);
+    expect(targets(fixture, 1)).toEqual(["#2", "#3"]);
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourCollectSalvage");
+  });
+
+  it("hunter/empty-scanner finds nothing to hunt and patrols", () => {
+    const fixture = load("hunter/empty-scanner");
+    expect(scans(fixture, 1)).toEqual([[]]);
+    expect(draws(fixture, 1, "705:31")).toHaveLength(2);
+    expect(evals(fixture, 1, "configurationSetWaypoint")).toHaveLength(1);
+  });
+});
+
+describe("the defence-ship fixtures (plan 25-04)", () => {
+  /** The ships whose full threat counts in the odds of #1. */
+  const counted = (fixture: AiFixture): number[] =>
+    fixture.trace.flatMap((e) =>
+      e.type === "call" && e.member === "threatAssessment" ? [e.ship] : [],
+    );
+
+  it("defence/repel counts the station near the target in the odds and fights on", () => {
+    const fixture = load("defence/repel");
+    expect(distance([0, 0, 0], facts(fixture, 2).position)).toBeLessThan(
+      facts(fixture, 1).scannerRange,
+    );
+    expect(counted(fixture)).toEqual([1, 100, 2]);
+    expect(results(fixture, 1, "conditionCombatOddsTerrible")[0]).toBe(false);
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourRepelCurrentTarget");
+  });
+
+  it("defence/repel-without-station does not count a station 60 km away and flees", () => {
+    const fixture = load("defence/repel-without-station");
+    expect(counted(fixture)).toEqual([1, 2]);
+    expect(results(fixture, 1, "conditionCombatOddsTerrible")[0]).toBe(true);
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourFleeCombat");
+  });
+
+  it.each([
+    ["defence/mothership-attacking", true, "behaviourRepelCurrentTarget"],
+    ["defence/mothership-attacking-fleeing", false, "behaviourDockWithStation"],
+  ] as const)(
+    "%s: the station that leads the group attacks a hostile target: %s",
+    (id, attacking, behaviour) => {
+      const fixture = load(id);
+      const [station] = fixture.facts.stations;
+      expect(station).toMatchObject({ target: 2, hasHostileTarget: true });
+      expect(fixture.facts.groups[0]).toMatchObject({
+        leader: 100,
+        ships: [100, 1],
+      });
+      expect(
+        results(fixture, 1, "conditionMothershipIsAttackingHostileTarget"),
+      ).toEqual([attacking]);
+      expect(lastWalk(fixture, 1).behaviour).toBe(behaviour);
+    },
+  );
+
+  it("defence/attacked marks offenders as the police do", () => {
+    expect(marks(load("defence/attacked"))).toEqual([
+      [2, 7, "seen by police"],
+      [2, 15, "attacked police"],
+    ]);
+  });
+
+  it("defence/home-dock docks at the station that owns it", () => {
+    const fixture = load("defence/home-dock");
+    expect(facts(fixture, 1).owner).toBe(100);
+    expect(results(fixture, 1, "conditionHomeStationNearby")).toEqual([true]);
+    expect(
+      evals(fixture, 1, "configurationSetHomeStationForDocking"),
+    ).toHaveLength(1);
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourDockWithStation");
+  });
+
+  it("defence/home-approach finds its home station through the group and flies to it", () => {
+    const fixture = load("defence/home-approach");
+    expect(facts(fixture, 1).owner).toBeNull();
+    expect(results(fixture, 1, "conditionHomeStationNearby")).toEqual([false]);
+    expect(results(fixture, 1, "conditionHomeStationExists")).toEqual([true]);
+    expect(
+      evals(fixture, 1, "configurationSetDestinationToHomeStation")[0]?.sets,
+    ).toContainEqual({ member: "desiredRange", ship: 1, value: 15000 });
+  });
+
+  it("defence/no-home-station falls back to any friendly station, near or far", () => {
+    const fixture = load("defence/no-home-station");
+    for (const id of [1, 2]) {
+      expect(results(fixture, id, "conditionHomeStationExists")).toEqual([
+        false,
+      ]);
+    }
+    expect(lastWalk(fixture, 1).behaviour).toBe("behaviourDockWithStation");
+    expect(lastWalk(fixture, 2).behaviour).toBe("behaviourApproachDestination");
+  });
+});
+
+describe("the hunter and defence scripts' own functions", () => {
+  it.each([
+    ["hunter", "conditionScannerContainsHuntableOffender"],
+    ["defence", "conditionMothershipIsAttackingHostileTarget"],
+    ["defence", "conditionHomeStationNearby"],
+    ["defence", "conditionHomeStationExists"],
+  ])("%s fixtures record %s with both answers", (family, fn) => {
+    const answers = familyEvals(family, fn).map((e) => e.result);
+    expect(new Set(answers)).toEqual(new Set([true, false]));
+  });
+
+  it.each([
+    "configurationSetDestinationToHomeStation",
+    "configurationSetHomeStationForDocking",
+  ])("defence fixtures record %s", (fn) => {
+    expect(familyEvals("defence", fn).length).toBeGreaterThan(0);
+  });
+});
+
 describe("the police script's own functions", () => {
   // Reached by the police script and by no trader, escort or pirate script.
   const POLICE_FUNCTIONS = [
