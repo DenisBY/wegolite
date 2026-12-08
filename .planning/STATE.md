@@ -848,4 +848,4 @@ Resume file: None
 ## Operator Next Steps
 
 - Discuss Phase 25 with /gsd-discuss-phase 25 (todo triage first, see AGENTS.md)
-- Still open after the close of Phase 24: the security audit (/gsd-secure-phase) of Phase 23, and the validation audit (/gsd-validate-phase) of Phases 23.1 and 24
+- Still open after the close of Phase 24: the validation audit (/gsd-validate-phase) of Phases 23.1 and 24

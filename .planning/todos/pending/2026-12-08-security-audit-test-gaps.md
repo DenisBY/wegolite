@@ -1,7 +1,7 @@
 ---
 created: 2026-12-08T10:30:00.000Z
-title: Test gaps found by the security audits of Phases 23.1 and 24
-source: gsd-security-auditor, notes in 24-SECURITY.md and 23.1-SECURITY.md
+title: Test gaps found by the security audits of Phases 23, 23.1 and 24
+source: gsd-security-auditor, notes in 24-SECURITY.md, 23.1-SECURITY.md and 23-SECURITY.md
 area: testing
 severity: minor
 files:
@@ -12,7 +12,8 @@ files:
 
 ## Problem
 
-No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, the others from Phase 23.1:
+No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, 4 to 6 from
+Phase 23.1, 7 and 8 from Phase 23:
 
 1. The guard "never writes station markup as HTML" reads only `src/ui/station.ts`. The F5 renderer moved to
    `src/ui/status-panel.ts` in plan 24-02, and `src/ui/flight-status.ts` is new. Both write text only today, but a
@@ -28,6 +29,10 @@ No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, the
    (`tests/acceptance/thresholds.ts:484`), and `src/sim/ai/test-spawn.ts`, which is on the list, changed four times
    without the owner's trailer. The frozen function `spawnTestFlyers` itself is unchanged.
 6. `AGENTS.md` asks for a rerun of `test:acceptance` after NPC changes, but not of `test:acceptance:collisions`.
+7. The checks that need Oolite's source (fixture reruns, digest refusals, the verbatim FIDELITY check) skip without
+   `OOLITE_SRC`, so no gate runs them. A hand edit that keeps a fixture valid would pass `verify-full`. They were green
+   on 2026-12-08.
+8. `tests/guards/departure-path.test.ts` does not see a direct `store.kill(` on a ship.
 
 ## Solution
 
@@ -38,3 +43,5 @@ No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, the
 5. Pin the hash of `spawnTestFlyers` and of the other frozen files in a guard test, or move the other test hooks out of
    `test-spawn.ts`.
 6. Name the variant in the same `AGENTS.md` paragraph, for changes to the collision code (owner's file: ask first).
+7. Name one command for these checks and run it at every phase close, or give a gate the checkout.
+8. Scan for `store.kill(` too, with today's harmless callers on an allow-list.
