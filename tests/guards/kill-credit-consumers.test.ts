@@ -92,7 +92,7 @@ const KILL_CREDIT_CONSUMERS: readonly KillCreditConsumer[] = [
     // `settleKill`: the player's tally and reward, the mark for a police ship.
     path: "src/sim/combat/kill-credit.ts",
     names: ["killer", "killRewarded"],
-    coveredBy: "tests/app/session/event-router-bounty.test.ts",
+    coveredBy: "tests/sim/combat/kill-credit.test.ts",
   },
   {
     // The `killRewarded` arm of the damage flow: the credits and the HUD lines.

@@ -1204,7 +1204,7 @@ export function resolveShots(
       outcome.playerDeath === undefined ? combat?.standing : undefined;
     for (const [index, hit] of lethal.entries()) {
       const victim = victims[index];
-      if (victim !== undefined) {
+      if (victim !== undefined && hit.byOwner !== true) {
         // Oolite settles in `noteTargetDestroyed:`, before the victim dies.
         settleKill(world, { victim, killer: hit.killer, standing }, rewards);
       }
