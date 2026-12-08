@@ -1,0 +1,105 @@
+# Phase 25 — Cross-AI plan review, round 1 (plans at 5a212093)
+
+Reviewers: opus, fable, subq-savant-1.4, deepseek-v4.1-flash, nemotron-3-ultra. step-5-preview timed out after 90 minutes
+without a report. Raw reports: `.review-diagnostics/20261208-round1/` (untracked).
+
+Verdict: BLOCKING. The orchestrator read the cited source before triage; an item is marked "reported" where it did not.
+Votes: Q1 to Q4 (technical) and Q5 to Q9 (the owner's divergences D-03 to D-08) are "agree" from all five reviewers.
+
+## Actionable findings (incorporate each, or record a disposition in the plan)
+
+### HIGH
+
+1. **The station script reads the raw alert level (25-06, 25-12, 25-13, RESEARCH Q2)** — opus, fable, subq.
+   `OOJSStation.m:250-251` returns `alertLevel`. Only `increaseAlertLevel()` and `decreaseAlertLevel()` test the engine's
+   computed condition (`:540`, `:557`; `ShipEntity.m:12868-12877`; `StationEntity.m:1110-1113`). The plans give the script
+   the computed value. Consequences: an offence would take a green station only to yellow; a yellow station with a target
+   would count as in combat (`conditionInCombat`); a red station without a target would not, so the decay is wrong. The
+   traces would be recorded through the same wrong host, so the replay could not show it.
+   Fix: the host and the view for id 3 answer the raw level; the two alert methods and the responder's equivalent keep the
+   computed gate; `hasHostileTarget` stays. Correct RESEARCH Q2 (the paragraph on the alert quirk and the decay line) and
+   the truths of 25-06, 25-12 and 25-13: re-derive the decay from `behaviourStationLaunchDefenseShips` and the calm
+   entries, do not copy a reviewer's figures. Add scenarios: red without a target; yellow with a target after a distress
+   call. 25-02's probe states the expected first value (1).
+2. **The scripted station needs `checkScanner` and `launchPatrol` (25-06)** — deepseek, subq. `scan` records a miss for an
+   entity without `ship` (`tools/ai-harness/ai-host.ts:787-791`), and `oolite-stationAI.js` reaches both. Model the scan
+   from the station's position and range; record the launch calls as calls answered from scenario facts.
+3. **The station role arrives before its fixtures (25-04)** — subq. `tests/oracles/ai/ai.self.test.ts:297-307` wants every
+   manifest draw site drawn and none "unreached". Either add the station role in 25-06, or give the sites an explained
+   open status that 25-06 closes. No commit may leave the suite red.
+4. **New comms keys break an existing property (25-01)** — subq. `tests/ui/comms-text.test.ts:231` expands every compiled
+   key and refuses brackets; `src/ui/comms-text.ts` has no `|dcr`. Put the test, the expander (if it changes) and
+   `tests/ui` into Task 1's files and verify command.
+5. **The law tables do not belong into `PRIORITY_TABLES` (25-07)** — subq. It has four members
+   (`src/sim/ai/priority/engine.ts:121-126`). Wire the tables where `trees.ts` and the reachability guard read them, and
+   change the acceptance grep to a real consumer.
+
+### MEDIUM
+
+6. **Marks written by scripts have no class filter (25-03, 25-04, 25-06, 25-09, 25-13)** — opus, fable.
+   `setBounty(value, reason)` reaches `setBounty:withReasonAsString:` (`ShipEntity.m:7118`), which filters nothing. The
+   filters are in `setBounty:withReason:` (`:7102`) and `markAsOffender:` (`:11832`). Let each write follow its Oolite path:
+   7, 15 and the station's 8 for any ship; the standard handler's `bounty |= 8` through the property setter's rule; 64, 96
+   and the kill path through `markAsOffender:`. Add a station scenario with a police attacker.
+7. **Defence targets are not only marked offenders (25-12, 25-13)** — deepseek. Oolite adds an unmarked pirate as a
+   defence target (`oolite-priorityai.js:6013-6019`), capped at `MAX_TARGETS` 24 (`ShipEntity.h:38`). Say that `marks` is the
+   station's defence-target list, whatever the ship's bounty, with Oolite's cap (the format bound is 32), or give it an own
+   field.
+8. **The station's attacked event (25-13)** — deepseek. Name who posts it. Two hits of one tick: Oolite handles the event
+   inside the hit, so the second hit already has a target. Deliver it inside the hit, or record the divergence with a row
+   and a case.
+9. **The mark of 64 or 96 (25-13)** — deepseek. 96 when the attacker's status is already at least 64
+   (`StationEntity.m:1135-1141`). State the rule; add 128 -> 224 and 7 -> 71.
+10. **Group 3 after the patrol died (25-12, 25-14)** — deepseek. `pruneEmptyGroups` drops the record and `addGroupMember`
+    refuses a join without one. The launch must create it again; add the case.
+11. **Group 3 in the codec (25-12)** — subq. `parseGroups` reads ids and leaders from `FIRST_DYNAMIC_ID` and starts its
+    ascending check at 100. Name the place.
+12. **A ship that flees from the player is hostile on the scanner (25-16)** — deepseek. `FLEE_TARGET` is in Oolite's list
+    (`ShipEntity.m:6398`) and in `alert.ts:65`. Correct the case.
+13. **Authority order (25-11)** — subq. `findEntitiesMatchingPredicate` returns distance-from-player order
+    (`Universe.m:5869`), and the first officer's mark changes what the second reads. Port that order, ties by id.
+14. **The broadcast's inputs (25-11)** — subq, fable. `postHitReaction(world, hit)` has neither the player's status nor the
+    events, the registry or the step facts. Name the signature change and its callers.
+15. **The escort status draw is lost (25-10)** — subq. `invoke` (`src/sim/world/step.ts`) writes `entity.rng.ai` back after
+    the call. Draw with the context's random and pass the value, or use a stream that `invoke` does not write back.
+16. **`kill.property.test.ts` throws on symmetric credit (25-01)** — subq. Rewrite `recordEvents` and `mutualKillsOf` to
+    D11's rule and keep the floors.
+17. **Owner filter (25-01)** — subq. Oolite skips only the payment for the owner's laser kill and still sends
+    `shipKilledOther` (`ShipEntity.m:11560`, `:7740-7765`). Filter the settlement, not the event's killer; check E-301.
+18. **The probe (25-02)** — subq. `stationLaunchedShip` goes to the station's own scripts only (`DockEntity.m:855`): attach
+    the handler there or poll a count. Set the player's bounty to 0 before the station part.
+19. **The shared mark rule (25-03)** — subq. 25-01 exports it from `legal-status.ts`, or 25-03 lists `kill-credit.ts`.
+    Follows item 6.
+20. **`ELSEWHERE` (25-04)** — subq. `trees.replay.test.ts:495-510` pins the families; add each in the task that creates its
+    folder, with the pin.
+21. **`CORE_PORTS` (25-07 Task 3)** — subq. Add `tests/guards/ai-reachability.test.ts` to the task.
+22. **The D2 row (25-13)** — subq. The clause "no defence ships, no full ..." is replaced, not followed by an amendment.
+23. **Cadence (25-15, VALIDATION)** — subq. The driver is in `tests/sim/world/ai-cadence.test.ts`; name that file in the
+    task, the verify command and VALIDATION.
+24. **The docking branch (25-16)** — subq. Write Oolite's branch into the action: the aegis shortcut only for a status up to
+    50, otherwise a station inside scanner range (`PlayerEntityControls.m:4683-4711`).
+25. **The fine from end to end (25-15, 25-16 or 25-18)** — opus, fable. One test: a patrol marks the player for fines
+    through `stepSim`, a manual docking follows through the real router, credits, status and the save change. Also one
+    automated case "shoot a clean trader in sight of a patrol, become an Offender" in the real session, if 25-11's
+    `stepSim` case does not already prove that join.
+
+### LOW
+
+26. 25-14: the defence-ship script sets no leader role (opus). 25-14: name the 2 s retry write at the entity cap (deepseek).
+27. 25-18: a third launch press during the pre-roll shows no warning and starts no second launch (opus).
+28. 25-06: name the recording command; 25-04 and 25-06: the last gate runs the harness suites with `OOLITE_SRC` (fable).
+29. 25-03: `launchReset` must not clear the fines mark, K3 (fable).
+30. 25-10 Task 3: say which mark the scenario seeds by hand (fable).
+31. 25-16: Oolite writes "Red Alert!"; only the device's name changes (fable).
+32. 25-07: the entity field is `odometer`; `distanceTravelled` is the view's method (deepseek).
+33. CONTEXT: the number of folded todos (fable).
+
+## Dispositions by the orchestrator
+
+- **Plan size** (nemotron, fable, the plan checker): not split. Fifteen plans of Phases 23.1 and 24 had estimates from 140k
+  to 210k, and their summaries report no executor that ran out of context. The planner may still split where a fix of this
+  round makes a plan grow.
+- **nemotron H2 to H5**: rejected. 25-13 edits `offence.ts`; 25-14 already counts at queueing; the frozen acceptance
+  thresholds are intended; a missed call site of 25-03 fails the typecheck.
+- **nemotron M1**: the header-only proof of 25-04 is a one-time comparison; item 28 adds the standing byte-for-byte rerun.
+  **M2**: 25-07 is held by the replay, its use follows in 25-10 and 25-15. **M3**: 25-12 already has tagged fields.
