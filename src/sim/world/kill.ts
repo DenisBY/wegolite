@@ -4,11 +4,15 @@
 /**
  * `killShip`: the one idempotent kill path (FOUND-19, D-02, D-04, D-13).
  *
- * It lives in `src/sim/world/` and not in `combat/` so that Phase 16's debris
- * expiry inside `stepWorld` can call it without importing combat: debris leaves
- * the world through this same function (D-02). It marks an
- * entity dead through `world.store.kill`; the entity leaves `live` at the next
- * `commitWorld`, which the caller runs (the second commit of
+ * It lives in `src/sim/world/` because the debris expiry inside `stepWorld`
+ * calls it: debris leaves the world through this same function (D-02). It does
+ * reach combat code, the hull geometry that `./debris.ts` places pieces with.
+ * What it must not import is the part of combat that calls it or decides a kill
+ * (`../combat/step.ts`, `../combat/ledger.ts`, `../combat/kill-credit.ts`): the
+ * caller hands it the killer, and it records and announces the death.
+ *
+ * It marks an entity dead through `world.store.kill`; the entity leaves `live`
+ * at the next `commitWorld`, which the caller runs (the second commit of
  * `resolveShots`, `../combat/step.ts`).
  *
  * A ship leaves the world through this function when it dies and through

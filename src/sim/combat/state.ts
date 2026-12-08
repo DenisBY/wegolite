@@ -56,9 +56,9 @@ export const MAX_HELD_PODS = BASE_CAPACITY_PODS + CARGO_BAY_PODS;
  * bounty, the legal-status score (`PlayerEntity` `legalStatus`; 0 is clean, a
  * fugitive is above 50), and the kill tally (`ship_kills`). Hashed through the
  * combat line so the law is visible to every cadence and golden (pitfall C2).
- * Save v6 saves both (Phase 24, D-02) and a Load restores them. At rest until
- * Phase 25 writes them: no production path sets either field, and a dock or a
- * launch leaves both alone.
+ * Save v6 saves both (Phase 24, D-02) and a Load restores them. `settleKill`
+ * (`./kill-credit.ts`) writes them in flight: the tally for a kill that counts,
+ * the mark of 64 for a killed police ship. A dock or a launch leaves both alone.
  */
 export interface PlayerStanding {
   /** The legal status, an integer `0..MAX_BOUNTY`. */

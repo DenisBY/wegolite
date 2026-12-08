@@ -30,7 +30,7 @@ changes behaviour; the owner decided on 2026-11-17 to record them and not fix th
   144 Hz on a real GPU. Same shape as NPC ships. Fix: previous-tick position on contacts, lerp by alpha.
 - IN-02 (explosion layer header overstates "no allocation" and "exact Oolite colour"): reword with the next edit
   of `src/render/bodies/explosions.ts`.
-- IN-04 (stale layering comment in `src/sim/world/kill.ts`): update with the next edit of that file.
+- IN-04 (stale layering comment in `src/sim/world/kill.ts`): done in plan 25-01, the header states today's rule.
 - IN-05 (a debris key could collide with an NPC ship key): add a disjointness check in
   `tools/oolite-ingest/generate.ts` or a content test when Phase 18 adds debris kinds.
 - IN-03 (`--export-pin` repo check compares path text only): low value, the script is human-run; fix only if
