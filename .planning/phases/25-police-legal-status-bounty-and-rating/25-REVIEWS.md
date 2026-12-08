@@ -197,10 +197,21 @@ Narrow review: deepseek (NON-BLOCKING), nemotron (BLOCKING, not upheld: both of 
 - **R5-2 LOW, the start draw of the station is at `:1184` only (25-13)** — deepseek. Fixed.
 - **R5-3 LOW, two docs and the case of the station in the group (25-14)** — deepseek. Fixed.
 
-subq read 9357ab12, fable and opus e4c1a7b8, all NON-BLOCKING: no HIGH, and every finding would show itself in execution. step-5 is still reading.
+subq read 9357ab12, fable and opus e4c1a7b8, all NON-BLOCKING: no HIGH, and every finding would show itself in execution. step-5 read e4c1a7b8 too (NON-BLOCKING).
 
 - **R5-4 MEDIUM, what a ship reads of a station in its group (25-04, 25-06, 25-07)** — opus. `group`, `maxSpeed`, the threat answer and `primaryRole`. Fixed; the `group` fact of R5-1 is in 25-04 now.
 - **R5-5 LOW, the help request in the responder's context (25-13)** — opus, fable. Fixed.
 - **R5-6 LOW, the second replay view (25-07)** — opus, fable. Fixed: `viewAt` falls through for a station.
 - **R5-7 LOW, the refused groups (25-04, 25-06)** — subq, fable. Every group with a station that does not lead it, and a scripted station without a group. Fixed, with the test file.
 - **R5-8 LOW, file lists and texts (25-01, 25-07, 25-12, 25-13)** — subq, fable. Fixed.
+- **R5-9 MEDIUM, the default of the station's random source (25-13)** — step-5. About 60 test files call the two steps directly. Fixed: optional, with the same fork.
+- **R5-10 LOW, the causes of the re-pin (25-12) and the status of the fakes (25-14)** — step-5. Fixed.
+
+Not taken: the FIDELITY rows of the two cut entries (step-5; Task 3 of 25-13 writes them).
+
+# Round 6 (corrections at 307f54c4)
+
+Narrow review: nemotron (no new finding) and deepseek, both NON-BLOCKING. The plans are ready for execution.
+
+- **R6-1 LOW, the group rule from the station's side (25-04)** — deepseek. Fixed.
+- **R6-2 LOW, `read_first` and the help request of Task 1 (25-13)** — deepseek. Fixed.
