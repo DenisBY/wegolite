@@ -351,7 +351,7 @@ The decisions, in tree order (`oolite-stationAI.js`), with the two cuts:
 | not `ScannerContainsPatrol` then `LaunchPatrol` | 60 s | cut until Phase 26 (D-02) |
 | `StationReduceAlertLevel`, `StationManageTraffic` | 60 s | yes |
 
-Each calm path (salvager, patrol, traffic) lowers the alert by one in Oolite too, so the two cuts do not change the decay.
+Both calm paths (salvager, patrol) lower the alert by one in Oolite too, so the two cuts do not change the decay. The traffic entry is never reached: the patrol entry's `conditionScannerContainsPatrol` is defined nowhere in Oolite, so the engine treats the entry as unconditional, and only a patrol ship in the station's group stops the launch (corrected 2026-12-08, plan review round 2).
 
 **The alert, corrected 2026-12-08 (plan review round 1, finding 1).** Oolite has two values, and this section used to mix them:
 

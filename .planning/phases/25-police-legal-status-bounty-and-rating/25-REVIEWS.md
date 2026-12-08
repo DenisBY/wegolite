@@ -103,3 +103,32 @@ Votes: Q1 to Q4 (technical) and Q5 to Q9 (the owner's divergences D-03 to D-08) 
   thresholds are intended; a missed call site of 25-03 fails the typecheck.
 - **nemotron M1**: the header-only proof of 25-04 is a one-time comparison; item 28 adds the standing byte-for-byte rerun.
   **M2**: 25-07 is held by the replay, its use follows in 25-10 and 25-15. **M3**: 25-12 already has tagged fields.
+
+---
+
+# Round 2 (replan at 7b35ebbc)
+
+Reviewers: deepseek (BLOCKING), subq (NON-BLOCKING), nemotron (NON-BLOCKING). step-5-preview, fable and opus had not reported when
+the fixes were made; fable and opus read the corrected plans in round 3. Raw reports:
+`.review-diagnostics/20261208-round2/` (untracked).
+
+## Fixed (read in the source by the orchestrator)
+
+- **R2-1 HIGH, the calm station (25-06, 25-13, RESEARCH Q2)** — deepseek, subq. `conditionScannerContainsPatrol` is defined
+  nowhere in Oolite, so the patrol entry is unconditional, a calm evaluation scans once, and the traffic entry is never
+  reached. Truth, scenarios, the port's calm step and the manifest statuses follow; the Phase 26 todo says it too.
+- **R2-2 MEDIUM, the pirate-only pin (25-04)** — deepseek. The filter is narrowed to the pirate roles, the 45 stays.
+- **R2-3 LOW, `unreached` (25-04, 25-13)** — deepseek, subq. The two assertions that refuse it name their exceptions.
+- **R2-4 LOW, a friend's hit on the station (25-13)** — deepseek. It also skips the broadcast and the event.
+- **R2-5 LOW, the energy clause of the computed alert (25-06, 25-13)** — subq. Stated; it never holds in Wegolite.
+- **R2-6 LOW, the police refusal of the distress mark (25-03)** — subq. Only a direct case shows it.
+- **R2-7 LOW** — subq: the stale remark on PATTERNS (25-07), an unreachable case at the group cap (25-14). deepseek: two
+  acceptance lines on markers (25-15, 25-16).
+
+## Rejected
+
+- deepseek, ident lock (25-16): Oolite also loses the lock beyond scanner range (`PlayerEntity.m:3595-3603`). Wave 4 sharing
+  FIDELITY.md: 25-07 does not touch it. The grep in 25-01 stays: the cases of the task prove the rule, the grep only that the
+  old assertion went.
+- nemotron: the station judging its own case (the handler returns for `this.ship == victim`); police without an AI (the plan
+  has the case); the cap of 24 in the codec; the raw alert in the host; the leader-role pin; the two LOWs.

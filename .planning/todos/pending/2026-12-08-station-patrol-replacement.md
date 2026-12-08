@@ -13,7 +13,9 @@ files:
 
 ## Problem
 
-Oolite's main station launches a new patrol ship when its scanner shows none, reconsidered every 60 s
+Oolite's main station launches a new patrol ship when its group has none, reconsidered every 60 s while it is calm. The
+script means to ask the scanner, but its condition `conditionScannerContainsPatrol` is defined nowhere, so a patrol that is
+only on the scanner does not stop the launch
 (`Resources/AIs/oolite-stationAI.js`; `behaviourStationLaunchPatrol`, `oolite-priorityai.js:3851-3878`; `launchPatrol`,
 `StationEntity.m:1664-1712`, pin 7437f22). It launches nothing while its group already has a patrol in flight, or while
 8 defenders (`max_police`) are out. Phase 25 ports the station's police launches for an attack, an offence and a distress
