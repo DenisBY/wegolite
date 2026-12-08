@@ -5,11 +5,11 @@ milestone_name: Pirates and Police
 current_phase: 25
 current_phase_name: Police, Legal Status, Bounty and Rating
 status: planning
-stopped_at: Phase 24 complete, ready to plan Phase 25
-last_updated: "2026-12-08T09:42:02.749Z"
+stopped_at: Phase 25 context gathered
+last_updated: "2026-12-08T11:40:50.965Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 24 complete, transitioned to Phase 25
-state_head: 10bbb65249429b2651fbfc52710da14693bd8cf4
+state_head: 18cda5fead818e68b66d46833abed88c5d58372c
 progress:
   total_phases: 10
   completed_phases: 7
@@ -841,9 +841,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-08T10:00:00.000Z
-Stopped at: Phase 24 complete, ready to plan Phase 25
-Resume file: None
+Last session: 2026-12-08T11:40:48.080Z
+Stopped at: Phase 25 context gathered
+Resume file: .planning/phases/25-police-legal-status-bounty-and-rating/25-CONTEXT.md
 
 ## Operator Next Steps
 
