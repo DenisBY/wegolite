@@ -130,10 +130,15 @@ Must include:
 - `2026-12-02-ai-ship-status-launching-and-exiting.md` (`resolves_phase: 25`): its tripwire fires on the first
   production caller of `launchFromStation`, which is D-01.
 - `2026-12-02-player-launch-and-dock-block-npc-launches.md` (`resolves_phase: 25`): the same trigger.
+- `2026-11-17-phase-16-review-info-items.md`, item IN-04 only: its trigger is the next edit of `src/sim/world/kill.ts`,
+  which the kill-credit plan makes. The header's layering reason is stale (`kill.ts` imports `debris.ts`, which imports
+  combat geometry); correct the comment. The other items stay pending, so the todo does not move to completed.
 
 Worth including, approved by the owner on 2026-12-08:
 - `2026-11-29-police-viper-flashers.md`: eight lights on each police Viper hull, switched by the police tree's
-  `configurationLightsOn` and `configurationLightsOff`; closes FIDELITY E-225 and replaces its tripwire.
+  `configurationLightsOn` and `configurationLightsOff`; closes FIDELITY E-225 and replaces its tripwire. Its tests must
+  not read the `flashers` records of `tests/fixtures/oolite-reference/scene-colour.json`: they are misplaced, and
+  `tests/guards/scene-colour-capture-tripwire.test.ts` fails on it (`2026-12-01-scene-colour-capture-placement.md`).
 
 </decisions>
 
@@ -230,7 +235,7 @@ Worth including, approved by the owner on 2026-12-08:
 - The station's patrol replacement: Phase 26 (D-02).
 
 ### Reviewed Todos (not folded)
-The pending todos were sorted on 2026-12-08 (54 files; the less related ones were read in their opening part only).
+The 54 pending todos were sorted on 2026-12-08 and each was read in full.
 Must include and worth including: see Folded Todos. Can wait, one line each:
 - `2026-11-10-add-planet-and-sun-collision.md`: flight collisions, unrelated to the law.
 - `2026-11-11-cargo-purchase-cost-basis-tracking.md`: economy display, its own task by the owner's choice.
@@ -238,7 +243,7 @@ Must include and worth including: see Folded Todos. Can wait, one line each:
 - `2026-11-14-measure-oolite-reference-in-docker.md`: its remaining captures are Phase 26's; research may use the container.
 - `2026-11-16-ci-e2e-timeout-margins.md`: Phase 26 applies it to the milestone's new specs.
 - `2026-11-16-phase-14-review-followups.md`: needs the owner's detector trailer; Phase 26.
-- `2026-11-17-phase-16-review-info-items.md`: act only on a measured problem.
+- `2026-11-17-phase-16-review-info-items.md`: IN-04 is folded (above); the rest waits for its own trigger.
 - `2026-11-17-ui-flight-hud-differences-from-oolite.md`: its own HUD scope; this phase only adds messages.
 - `2026-11-18-outfitting-bargain-tech-days.md`: F3 stock rule, unrelated.
 - `2026-11-18-wire-the-hud-altitude-bar.md`: only a first-use hint is left.
@@ -255,7 +260,9 @@ Must include and worth including: see Folded Todos. Can wait, one line each:
 - `2026-11-25-move-to-node-26-lts.md`: tooling.
 - `2026-11-25-osv-scanner-with-container-releases.md`: waits for published images.
 - `2026-11-26-npc-atlas-texture-memory.md`: needs a GPU memory measurement.
-- `2026-11-26-npc-variant-family-instancing.md`: only if the draw-call re-measure fails the budget.
+- `2026-11-26-npc-variant-family-instancing.md`: its trigger is a failed budget or new render keys. The police and light
+  hunter hulls are already in the Phase 22 population, so the phase should add no hull key; the flashers add a batch, so
+  re-measure, and run plan 21-18 if a hull key is added or the budget fails.
 - `2026-11-27-hud-message-texts-and-localisation.md`: with localisation; its naming rule already applies to D-08.
 - `2026-11-27-lint-type-assertions-and-source-text-tests.md`: tooling.
 - `2026-11-28-game-over-station-name-traffic-off.md`: not visible to players.
