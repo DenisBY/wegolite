@@ -1,7 +1,7 @@
 ---
 created: 2026-12-08T10:30:00.000Z
-title: Test gaps found by the Phase 24 security audit
-source: gsd-security-auditor, 24-SECURITY.md notes
+title: Test gaps found by the security audits of Phases 23.1 and 24
+source: gsd-security-auditor, notes in 24-SECURITY.md and 23.1-SECURITY.md
 area: testing
 severity: minor
 files:
@@ -12,7 +12,7 @@ files:
 
 ## Problem
 
-No threat is open. Three small gaps remain:
+No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, the others from Phase 23.1:
 
 1. The guard "never writes station markup as HTML" reads only `src/ui/station.ts`. The F5 renderer moved to
    `src/ui/status-panel.ts` in plan 24-02, and `src/ui/flight-status.ts` is new. Both write text only today, but a
@@ -22,9 +22,19 @@ No threat is open. Three small gaps remain:
 3. Older than Phase 24, only under `?test=1`, found by reading and not reproduced: `writeManualSave` does not recheck
    `testTainted`. A page that opens the overwrite question untainted, calls a test hook and then confirms could save the
    test change.
+4. The decoder refuses a `memberOrder` id above `MAX_UINT32` (`src/sim/world/snapshot.ts:1643-1663`), but the rejection
+   table in `tests/sim/world/snapshot-codec.test.ts` has no row for it.
+5. No test enforces the freeze of the acceptance harness: nothing reads `FROZEN_HARNESS_FILES`
+   (`tests/acceptance/thresholds.ts:484`), and `src/sim/ai/test-spawn.ts`, which is on the list, changed four times
+   without the owner's trailer. The frozen function `spawnTestFlyers` itself is unchanged.
+6. `AGENTS.md` asks for a rerun of `test:acceptance` after NPC changes, but not of `test:acceptance:collisions`.
 
 ## Solution
 
 1. Add both files to the guard's list.
 2. Add the four cases to `save-v6.test.ts`.
 3. Reproduce it first, then refuse a tainted session in `writeManualSave` too, next to its game-over check.
+4. Add the row.
+5. Pin the hash of `spawnTestFlyers` and of the other frozen files in a guard test, or move the other test hooks out of
+   `test-spawn.ts`.
+6. Name the variant in the same `AGENTS.md` paragraph, for changes to the collision code (owner's file: ask first).
