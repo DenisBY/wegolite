@@ -36,6 +36,7 @@ import {
   AI_ROLE_FILES,
   AI_SCRIPT_FILES,
   type ShipFacts,
+  type StationFacts,
   type WorldFacts,
 } from "../../tests/oracles/ai/schema.js";
 import { createAiHost, type AiHost } from "./ai-host.js";
@@ -113,11 +114,26 @@ function ship(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
   };
 }
 
-function hostOf(ships: ShipFacts[], groups: WorldFacts["groups"] = []): AiHost {
+function hostOf(
+  ships: ShipFacts[],
+  groups: WorldFacts["groups"] = [],
+  {
+    player,
+    engineDraws = [],
+    stations = [],
+    roleCategories,
+  }: {
+    player?: number;
+    engineDraws?: readonly [number, number[]][];
+    stations?: StationFacts[];
+    roleCategories?: NonNullable<WorldFacts["roleCategories"]>;
+  } = {},
+): AiHost {
   return createAiHost({
     facts: {
       ships,
-      stations: [],
+      stations,
+      ...(roleCategories === undefined ? {} : { roleCategories }),
       groups,
       planet: null,
       sun: null,
@@ -132,10 +148,11 @@ function hostOf(ships: ShipFacts[], groups: WorldFacts["groups"] = []): AiHost {
       player: {
         roleWeights: Array.from({ length: 8 }, () => "player-unknown" as const),
         score: 0,
+        ...(player === undefined ? {} : { ship: player }),
       },
     },
     draws: new Map(),
-    engineDraws: new Map(),
+    engineDraws: new Map(engineDraws),
   });
 }
 
@@ -549,6 +566,396 @@ describe("ai-host: escorts (plan 23-07)", () => {
     expect(host.entity(3).group).toBeNull();
     expect(group.ships).not.toContain(host.entity(3));
   });
+});
+
+describe("ai-host: the legal status (plan 25-04)", () => {
+  /** A patrol #1, a trader #2, a second police ship #3 and the player #4. */
+  const lawHost = (more: Partial<ShipFacts> = {}): AiHost =>
+    hostOf(
+      [
+        ship(1, { scanClass: "CLASS_POLICE", target: 2 }),
+        ship(2, more),
+        ship(3, { scanClass: "CLASS_POLICE" }),
+        ship(4, { role: "none", scanClass: "CLASS_PLAYER", ...more }),
+      ],
+      [],
+      { player: 4 },
+    );
+  const setBounty = (host: AiHost, id: number, ...args: unknown[]): unknown =>
+    host.withShip(1, () =>
+      (host.entity(id).setBounty as (...a: unknown[]) => unknown)(...args),
+    );
+
+  it.each([
+    [(7 * 4) / 5, 6],
+    [(64 * 4) / 5, 51],
+    [2.5, 3],
+    [0.4, 0],
+    [15, 15],
+  ])("setBounty(%d) stores %d, the nearest integer", (value, stored) => {
+    const host = lawHost();
+    setBounty(host, 2, value, "assisting police");
+    expect(host.entity(2).bounty).toBe(stored);
+    expect([...host.missing]).toEqual([]);
+  });
+
+  it("setBounty reaches a police ship and the player, and is recorded on the marked ship", () => {
+    const host = lawHost();
+    setBounty(host, 3, 7, "seen by police");
+    setBounty(host, 4, 15, "attacked police");
+
+    expect(host.entity(3).bounty).toBe(7);
+    expect(host.entity(4).bounty).toBe(15);
+    expect((host.globals.player as Record<string, unknown>).bounty).toBe(15);
+    expect(
+      host.trace.flatMap((e) =>
+        e.type === "call" ? [[e.ship, e.member, e.args]] : [],
+      ),
+    ).toEqual([
+      [3, "setBounty", [7, "seen by police"]],
+      [4, "setBounty", [15, "attacked police"]],
+    ]);
+  });
+
+  it.each([
+    ["no reason", [7]],
+    ["a reason that is no string", [7, 3]],
+    ["a negative value", [-1, "seen by police"]],
+    ["a value that is no number", ["seven", "seen by police"]],
+  ])("setBounty with %s is a miss and writes nothing", (_what, args) => {
+    const host = lawHost({ bounty: 5 });
+    setBounty(host, 2, ...args);
+    expect(host.entity(2).bounty).toBe(5);
+    expect([...host.missing]).toEqual([
+      "ship.setBounty (bad arguments: a JS error)",
+    ]);
+  });
+
+  it("the bounty setter refuses a police ship any value but 0, and neither a trader nor the player", () => {
+    const host = lawHost({ bounty: 3 });
+    const write = (id: number, value: unknown): unknown => {
+      host.withShip(1, () => {
+        host.entity(id).bounty = value;
+      });
+      return host.entity(id).bounty;
+    };
+    expect(write(3, 8)).toBe(0);
+    setBounty(host, 3, 7, "seen by police");
+    expect(write(3, 8)).toBe(7);
+    expect(write(3, 0)).toBe(0);
+    expect(write(2, 11)).toBe(11);
+    expect(write(4, 11)).toBe(11);
+    expect(write(2, -4)).toBe(0);
+    expect([...host.missing]).toEqual([]);
+  });
+
+  it("the fines mark takes an offender once, and neither a clean ship nor a missing target", () => {
+    const mark = (host: AiHost): unknown =>
+      host.withShip(1, () =>
+        (host.entity(1).markTargetForFines as () => unknown)(),
+      );
+    const offender = lawHost({ bounty: 20 });
+    expect(offender.entity(2).markedForFines).toBe(false);
+    expect(mark(offender)).toBe(true);
+    expect(offender.entity(2).markedForFines).toBe(true);
+    expect(mark(offender)).toBe(false);
+
+    const clean = lawHost();
+    expect(mark(clean)).toBe(false);
+    expect(clean.entity(2).markedForFines).toBe(false);
+
+    const none = hostOf([ship(1)]);
+    expect(mark(none)).toBe(false);
+  });
+
+  it("a ship's primary role and lights can be written, the player's role cannot", () => {
+    const host = lawHost();
+    const patrol = host.entity(1);
+    expect(patrol.lightsActive).toBe(true);
+    host.withShip(1, () => {
+      patrol.primaryRole = "wingman";
+      patrol.lightsActive = false;
+    });
+    expect(patrol.primaryRole).toBe("wingman");
+    expect(patrol.lightsActive).toBe(false);
+    expect([...host.missing]).toEqual([]);
+
+    host.withShip(1, () => {
+      host.entity(4).primaryRole = "wingman";
+    });
+    expect(host.entity(4).primaryRole).toBe("trader");
+    expect(host.missing.size).toBe(1);
+  });
+
+  it("player.bounty without a player ship is a miss, not a clean record", () => {
+    const host = hostOf([ship(1)]);
+    void (host.globals.player as Record<string, unknown>).bounty;
+    expect([...host.missing]).toEqual(["player.bounty (no player ship)"]);
+  });
+
+  it("a message the player hears holds the distress call back for at most 6 s (messageTime > 2 * randf())", () => {
+    /** The distress calls #2 hears, `ticks` after #1 spoke in the open. */
+    const heard = (ticks: number, playerZ: number): number => {
+      const host = hostOf(
+        [
+          ship(1, { aggressor: 3 }),
+          ship(2),
+          ship(3, { role: "none" }),
+          ship(4, { role: "none", position: [0, 0, playerZ] }),
+        ],
+        [],
+        { player: 4, engineDraws: [[1, [0.5]]] },
+      );
+      let calls = 0;
+      host.bind(2, {
+        global: { distressMessageReceived: () => undefined },
+        start: () => undefined,
+        wake: () => undefined,
+        invoke: (name) => {
+          calls += name === "distressMessageReceived" ? 1 : 0;
+        },
+      });
+      const one = host.entity(1);
+      host.withShip(1, () => {
+        (one.commsMessage as (m: string) => void)("hi");
+      });
+      host.setTick(ticks);
+      host.withShip(1, () => {
+        (one.broadcastDistressMessage as () => void)();
+      });
+      expect([...host.missing]).toEqual([]);
+      return calls;
+    };
+    // 6 s count down to the draw's 1 s: silent before 5 s, sent from then on.
+    expect(heard(599, 4000)).toBe(0);
+    expect(heard(600, 4000)).toBe(1);
+    // The player out of range heard nothing.
+    expect(heard(1, 30000)).toBe(1);
+  });
+});
+
+describe("ai-host: a station that leads a group (plan 25-04)", () => {
+  const station = (overrides: Partial<StationFacts> = {}): StationFacts => ({
+    id: 100,
+    name: "Coriolis Station",
+    allegiance: "galcop",
+    isMainStation: true,
+    scanClass: "CLASS_STATION",
+    position: [0, 0, 0],
+    orientation: [1, 0, 0, 0],
+    port: [0, 0, 500],
+    portUp: [0, 1, 0],
+    collisionRadius: 1000,
+    bounty: 0,
+    hasHostileTarget: false,
+    target: null,
+    market: {},
+    ...overrides,
+  });
+  /** The patrol #1 (and #2) in group 9 with the facts given. */
+  const groupHost = (
+    leader: number | null,
+    ships: number[],
+    stations: StationFacts[],
+  ): AiHost =>
+    hostOf(
+      [ship(1, { group: 9 }), ship(2)],
+      [{ id: 9, name: "station group", leader, ships }],
+      { stations },
+    );
+
+  it("answers the members of its group: the group, no speed, its threat and the role it takes the player for", () => {
+    const host = groupHost(
+      100,
+      [100, 1],
+      [
+        station({
+          group: 9,
+          engine: { threatAssessment: { full: 12.5, quick: 8 } },
+        }),
+      ],
+    );
+    const post = host.entity(100);
+    const group = host.entity(1).group as Record<string, unknown>;
+    expect(post.group).toBe(group);
+    expect(group.leader).toBe(post);
+    expect(group.ships).toEqual([post, host.entity(1)]);
+    expect(post.maxSpeed).toBe(0);
+    const script = post.AIScript as Record<string, Record<string, unknown>>;
+    expect(script.oolite_intership?.oolite_player_role).toBe("player-unknown");
+    expect(script.oolite_intership?.cargodemandpaid).toBeUndefined();
+    const threat = post.threatAssessment as (full: boolean) => unknown;
+    expect(host.withShip(1, () => [threat(true), threat(false)])).toEqual([
+      12.5, 8,
+    ]);
+    expect([...host.missing]).toEqual([]);
+  });
+
+  it("answers nothing else: no threat without a fact, no controller, no write to its script, no group without one", () => {
+    const host = groupHost(null, [1], [station()]);
+    const post = host.entity(100);
+    const script = post.AIScript as Record<string, Record<string, unknown>>;
+    host.withShip(1, () => {
+      (post.threatAssessment as (full: boolean) => unknown)(true);
+      void script.oolite_priorityai;
+      const intership = script.oolite_intership;
+      if (intership !== undefined) {
+        intership.cargodemanded = 3;
+      }
+      void post.group;
+    });
+    expect([...host.missing]).toEqual([
+      "ship.threatAssessment (no engine answer)",
+      "station.AIScript.oolite_priorityai",
+      "station.AIScript.oolite_intership.cargodemanded (write)",
+      "station.group (no group in the facts)",
+    ]);
+  });
+
+  it.each([
+    [
+      "a station that is a member but not the leader",
+      1,
+      [1, 100],
+      [station({ group: 9 })],
+      /station #100 is a member but not its leader/,
+    ],
+    [
+      "a station in a group without a leader",
+      null,
+      [100, 1],
+      [station({ group: 9 })],
+      /station #100 is a member but not its leader/,
+    ],
+    [
+      "a leading station that is not the first ship",
+      100,
+      [1, 100],
+      [station({ group: 9 })],
+      /leader, station #100, is not its first ship/,
+    ],
+    [
+      "a leading station that is not in the list",
+      100,
+      [1],
+      [station({ group: 9 })],
+      /leader, station #100, is not its first ship/,
+    ],
+    [
+      "a second station",
+      100,
+      [100, 1, 101],
+      [station({ group: 9 }), station({ id: 101, isMainStation: false })],
+      /more than one station/,
+    ],
+    [
+      "a leading station whose facts name no group",
+      100,
+      [100, 1],
+      [station()],
+      /station #100 does not name it as its group/,
+    ],
+    [
+      "a station whose facts name a group it is not in",
+      1,
+      [1],
+      [station({ group: 9 })],
+      /station #100: it does not lead its group 9 as first ship/,
+    ],
+    [
+      "a station whose facts name a group that is not there",
+      1,
+      [1],
+      [station({ group: 8 })],
+      /station #100: no facts group 8/,
+    ],
+  ] as const)("refuses %s", (_what, leader, ships, stations, message) => {
+    expect(() => groupHost(leader, [...ships], [...stations])).toThrow(message);
+  });
+
+  it("a patrol reports in to a station and to nothing else", () => {
+    const host = groupHost(100, [100, 1], [station({ group: 9 })]);
+    const report = host.entity(1).patrolReportIn as (s: unknown) => unknown;
+    expect(host.withShip(1, () => report(host.entity(100)))).toBeUndefined();
+    expect([...host.missing]).toEqual([]);
+    host.withShip(1, () => report(host.entity(2)));
+    expect(host.missing.size).toBe(1);
+  });
+});
+
+describe("ai-host: owner and commodity (plan 25-04)", () => {
+  it("answer the facts, a null included, and are a miss without one", () => {
+    const host = hostOf([
+      ship(1, { owner: 2 }),
+      ship(2, { owner: null, commodity: "food" }),
+      ship(3, { commodity: null }),
+    ]);
+    expect(host.entity(1).owner).toBe(host.entity(2));
+    expect(host.entity(2).owner).toBeNull();
+    expect(host.entity(2).commodity).toBe("food");
+    expect(host.entity(3).commodity).toBeNull();
+    expect([...host.missing]).toEqual([]);
+
+    void host.entity(3).owner;
+    void host.entity(1).commodity;
+    expect([...host.missing]).toEqual([
+      "ship.owner (no fact)",
+      "ship.commodity (no fact)",
+    ]);
+  });
+
+  it("an accepted escort is owned by its mother, a refused one by itself (ShipEntityAI.m:641-675)", () => {
+    const host = hostOf(
+      [
+        ship(1, { maxEscorts: 1 }),
+        ship(2, { primaryRole: "escort" }),
+        ship(3, { primaryRole: "escort", owner: 1 }),
+      ],
+      [],
+      { roleCategories: { "oolite-escort": ["escort"] } },
+    );
+    for (const id of [2, 3]) {
+      host.withShip(id, () =>
+        (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+          host.entity(1),
+        ),
+      );
+    }
+    expect(host.entity(2).owner).toBe(host.entity(1));
+    expect(host.entity(3).owner).toBeNull();
+    expect([...host.missing]).toEqual([]);
+  });
+});
+
+describe("ai-host: a patrol's escorts (plan 25-04)", () => {
+  it.each([
+    ["police", 0, 16],
+    ["hunter", 0, 16],
+    ["police", 1, 1],
+    ["police-witchpoint-patrol", 0, 0],
+  ])(
+    "a leader with the role %s and an escort count of %i takes %i wingmen",
+    (primaryRole, maxEscorts, taken) => {
+      const wings = Array.from({ length: 17 }, (_, i) => i + 2);
+      const host = hostOf(
+        [
+          ship(1, { primaryRole, maxEscorts }),
+          ...wings.map((id) => ship(id, { primaryRole: "wingman" })),
+        ],
+        [],
+        { roleCategories: { "oolite-escort": ["wingman"] } },
+      );
+      const accepted = wings.filter(
+        (id) =>
+          host.withShip(id, () =>
+            (host.entity(id).offerToEscort as (m: unknown) => unknown)(
+              host.entity(1),
+            ),
+          ) === true,
+      );
+      expect(accepted).toEqual(wings.slice(0, taken));
+    },
+  );
 });
 
 describe.skipIf(NEEDS_TREE)("recorder against the pinned tree", () => {

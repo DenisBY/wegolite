@@ -48,7 +48,10 @@ export const AI_ORACLE_PIN = "7437f22";
 /** The library every priority AI runs on. */
 export const AI_LIBRARY_FILE = "Resources/Scripts/oolite-priorityai.js";
 
-/** The six role AIs Phase 23 records (D-19). */
+/**
+ * The recorded role AIs: the six of Phase 23 (D-19) and, since plan 25-04, the
+ * law roles of {@link AI_LAW_ROLES}.
+ */
 export const AI_ROLES = [
   "trader",
   "escort",
@@ -56,8 +59,17 @@ export const AI_ROLES = [
   "pirateFighter",
   "pirateFreighter",
   "pirateInterceptor",
+  "police",
+  "hunter",
+  "defence",
 ] as const;
 export type AiRole = (typeof AI_ROLES)[number];
+
+/**
+ * The roles of Phase 25 (police, hunters, defence ships). Only an entry that no
+ * other role reaches may have the manifest status `deferred-25`.
+ */
+export const AI_LAW_ROLES: readonly AiRole[] = ["police", "hunter", "defence"];
 
 /** The role file of each role, relative to the Oolite tree. */
 export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
@@ -67,9 +79,16 @@ export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
   pirateFighter: "Resources/AIs/oolite-pirateFighterAI.js",
   pirateFreighter: "Resources/AIs/oolite-pirateFreighterAI.js",
   pirateInterceptor: "Resources/AIs/oolite-pirateInterceptorAI.js",
+  police: "Resources/AIs/oolite-policeAI.js",
+  hunter: "Resources/AIs/oolite-bountyHunterAI.js",
+  defence: "Resources/AIs/oolite-defenseShipAI.js",
 };
 
-/** `sha256sum` of each pinned file at 7437f22 (measured from a `git archive` tree). */
+/**
+ * `sha256sum` of each pinned file at 7437f22 (measured from a `git archive`
+ * tree). Every fixture header lists all of them, so the four law scripts were
+ * added together (plan 25-04), before the roles that run them.
+ */
 export const AI_SCRIPT_SHA256: Readonly<Record<string, string>> = {
   "Resources/Scripts/oolite-priorityai.js":
     "fc3fe2a7b30f2133a8e5cfd345b55f3ccb4587e3b7bc431ee7b081864a83dcfd",
@@ -85,6 +104,14 @@ export const AI_SCRIPT_SHA256: Readonly<Record<string, string>> = {
     "e084b776eb26f9c1284ffb6947cbaff9ba4d4b807d0c502624a1ab3e6b26c77b",
   "Resources/AIs/oolite-pirateInterceptorAI.js":
     "a5293941ae183c502b870d4e99234d6d28a18bec18057c62a42def89c421958d",
+  "Resources/AIs/oolite-policeAI.js":
+    "a6456e97db8a0be99040892befbaa6a951e7609c10c1bbb5cfa4b5ace506679e",
+  "Resources/AIs/oolite-bountyHunterAI.js":
+    "92f503569d8a24f65d368dfd96ddcf279a69ce8ea7b988020b53b8ea7230be49",
+  "Resources/AIs/oolite-defenseShipAI.js":
+    "ff2406d9db5b022abcd9c4559641fe158ff17ce143b2301f04480afd759c5c9b",
+  "Resources/AIs/oolite-stationAI.js":
+    "4868185c10e352b759e23d807934f313c4da16de9d8c8a74622a9c5abc277327",
 };
 
 /** Every pinned file, the library first. */
@@ -237,6 +264,23 @@ export const ShipFactsSchema = z
      * `conditionPatrolIsOver` (plan 23-10's interceptor scenarios).
      */
     distanceTravelled: z.number().nonnegative().optional(),
+    /**
+     * `ship.markedForFines` (`being_fined`, `ShipEntity.m:12429-12440`) at the
+     * start or from a change on; absent: not marked, as every ship starts. A
+     * mark that a script sets lives in the host (plan 25-04).
+     */
+    markedForFines: z.boolean().optional(),
+    /**
+     * `ship.commodity` (`OOJSShip.m:856-860`) of a cargo pod, null for an empty
+     * one; read by the salvage predicates (`oolite-priorityai.js:2367-2376`).
+     */
+    commodity: z.string().min(1).nullable().optional(),
+    /**
+     * `ship.owner` (`OOJSEntity.m:216-219`), null for a ship that owns itself;
+     * read by `homeStation` (`oolite-priorityai.js:916`). A station owns the
+     * defence ship it launches (`StationEntity.m:1438`).
+     */
+    owner: ShipId.nullable().optional(),
   })
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;
@@ -272,6 +316,19 @@ export const StationFactsSchema = z
     ),
     /** kg; read by the witchspace blocker test (absent: unmodelled). */
     mass: z.number().positive().optional(),
+    /**
+     * The facts group the station leads as its first ship
+     * (`StationEntity.m:649-651`, `OOShipGroup.m:159-168`); absent: none is
+     * modelled (plan 25-04). The host refuses any other membership.
+     */
+    group: z.number().int().positive().optional(),
+    /**
+     * `station.threatAssessment(full)`, read when the station's group counts
+     * the odds of a fight near it (`oolite-priorityai.js:1098-1108`).
+     */
+    engine: EngineAnswersSchema.pick({ threatAssessment: true })
+      .strict()
+      .optional(),
   })
   .strict();
 export type StationFacts = z.infer<typeof StationFactsSchema>;
@@ -618,12 +675,17 @@ export type ManifestFunctionKind = (typeof MANIFEST_FUNCTION_KINDS)[number];
  *   owns it (plan 23-25 adds the FIDELITY row it points at);
  * - `unreached`: the text walk reaches it but Oolite never runs it for these
  *   roles (a flag no role sets, a site no scenario can reach), with the
- *   reason.
- *
- * Phase 23's fourth status, for the pirate reach that waited for Phase 23.1
- * (D-19), is gone since plan 23.1-15 ported every role.
+ *   reason;
+ * - `deferred-25`: reached only by the law roles and not yet ported or cut,
+ *   with the plan of Phase 25 that does it (plan 25-04; plan 25-13 removes the
+ *   status). Phase 23's `deferred-23.1` did the same for the pirate reach.
  */
-export const MANIFEST_STATUSES = ["port", "cut", "unreached"] as const;
+export const MANIFEST_STATUSES = [
+  "port",
+  "cut",
+  "unreached",
+  "deferred-25",
+] as const;
 export type ManifestStatus = (typeof MANIFEST_STATUSES)[number];
 
 const ManifestRoles = z.array(z.enum(AI_ROLES)).min(1);
@@ -644,12 +706,18 @@ const DISPOSITION_SHAPES = {
     reason: Prose,
     owner: Prose.optional(),
   },
+  deferred: {
+    status: z.literal("deferred-25"),
+    /** The plan that ports or cuts the entry. */
+    owner: z.string().regex(/^plan 25-\d{2}$/),
+  },
 } as const;
 
 export const ManifestDispositionSchema = z.discriminatedUnion("status", [
   z.object(DISPOSITION_SHAPES.port).strict(),
   z.object(DISPOSITION_SHAPES.cut).strict(),
   z.object(DISPOSITION_SHAPES.unreached).strict(),
+  z.object(DISPOSITION_SHAPES.deferred).strict(),
 ]);
 export type ManifestDisposition = z.infer<typeof ManifestDispositionSchema>;
 
@@ -659,6 +727,7 @@ function withDisposition<T extends z.ZodRawShape>(shape: T) {
     z.object({ ...shape, ...DISPOSITION_SHAPES.port }).strict(),
     z.object({ ...shape, ...DISPOSITION_SHAPES.cut }).strict(),
     z.object({ ...shape, ...DISPOSITION_SHAPES.unreached }).strict(),
+    z.object({ ...shape, ...DISPOSITION_SHAPES.deferred }).strict(),
   ]);
 }
 

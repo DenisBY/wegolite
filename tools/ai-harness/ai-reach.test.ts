@@ -29,6 +29,7 @@ import { describe, expect, it } from "vitest";
 import {
   AI_LIBRARY_FILE,
   AI_ROLE_FILES,
+  AI_ROLES,
   AI_SCRIPT_FILES,
   type AiManifest,
 } from "../../tests/oracles/ai/schema.js";
@@ -96,6 +97,15 @@ const LIBRARY = [
   "{", // 44
   "\treturn Math.random() < 0.5;", // 45
   "}", // 46
+  "PriorityAIController.prototype.conditionLawOnly = function()", // 47
+  "{", // 48
+  "\tthis.ship.markTargetForFines();", // 49
+  "\treturn Math.random() < 0.5;", // 50
+  "}", // 51
+  "PriorityAIController.prototype.conditionScannerContainsEscapePods = function()", // 52
+  "{", // 53
+  "\treturn false;", // 54
+  "}", // 55
   "",
 ].join("\n");
 
@@ -104,13 +114,15 @@ const ROLE_SOURCES: Readonly<Record<string, string>> = {
     "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ condition: ai.conditionTraderOnly, notcondition: ai.conditionSunskimPossible }]); };\n",
   [AI_ROLE_FILES.pirate]:
     "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ behaviour: ai.behaviourRob }]); };\n",
+  [AI_ROLE_FILES.police]:
+    "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ condition: ai.conditionLawOnly, behaviour: ai.behaviourRob, notcondition: ai.conditionScannerContainsEscapePods }]); };\n",
 };
 
 function pinned(file: string, source: string): PinnedScript {
   return { file, source, sha256: "0".repeat(64), lines: 1 };
 }
 
-/** The seven files the walker reads, the library and the two roles above. */
+/** The files the walker reads: the library, the roles above, the rest empty. */
 function synthetic(library: string = LIBRARY): Map<string, PinnedScript> {
   return new Map(
     AI_SCRIPT_FILES.map((file) => [
@@ -135,24 +147,37 @@ describe("the reachability walk (synthetic library)", () => {
     const m = syntheticManifest();
     expect(m.functions.conditionTraderOnly?.roles).toEqual(["trader"]);
     expect(m.functions.helperDeep?.roles).toEqual(["trader"]);
-    expect(m.functions.behaviourRob?.roles).toEqual(["pirate"]);
+    expect(m.functions.behaviourRob?.roles).toEqual(["pirate", "police"]);
     expect(
       m.functions.responseComponent_standard_shipBeingAttacked?.roles,
-    ).toEqual(["pirate"]);
+    ).toEqual(["pirate", "police"]);
+    expect(m.functions.conditionLawOnly?.roles).toEqual(["police"]);
     // Every role runs the constructor, so its members and what they reach.
     for (const name of [
       "PriorityAIController",
       "setPriorities",
       "helperShared",
     ]) {
-      expect(m.functions[name]?.roles).toHaveLength(6);
+      expect(m.functions[name]?.roles).toEqual([...AI_ROLES]);
     }
     expect(m.functions.conditionNobodyCalls).toBeUndefined();
     expect(m.totals.functions.trader).toBe(7);
     expect(m.totals.functions.escort).toBe(4);
-    expect(m.totals.union).toBe(9);
+    expect(m.totals.functions.police).toBe(8);
+    expect(m.totals.union).toBe(11);
     expect(m.functions.setPriorities?.place).toBe("member");
     expect(m.functions.PriorityAIController?.lines).toEqual([2, 13]);
+  });
+
+  it("a closing brace with a semicolon and a comment ends the constructor, as Oolite's does (:590)", () => {
+    const lines = LIBRARY.split("\n");
+    expect(lines[12]).toBe("}");
+    lines[12] = "}; // end object constructor";
+    const scripts = synthetic(lines.join("\n"));
+    const m = buildManifest(scripts, analyseReach(scripts), null);
+
+    expect(m.functions.PriorityAIController?.lines).toEqual([2, 13]);
+    expect(m.functions.helperShared?.lines).toEqual([14, 17]);
   });
 
   it("draw sites carry the column V8 reports for random, and unreached sites are counted but not listed", () => {
@@ -162,11 +187,12 @@ describe("the reachability walk (synthetic library)", () => {
       `${AI_LIBRARY_FILE}:25:15`,
       `${AI_LIBRARY_FILE}:31:24`,
       `${AI_LIBRARY_FILE}:31:40`,
+      `${AI_LIBRARY_FILE}:50:14`,
     ]);
     expect(m.drawSites[`${AI_LIBRARY_FILE}:7:20`]?.function).toBe(
       "setPriorities",
     );
-    expect(m.totals.drawSites).toEqual({ reachable: 4, all: 5 });
+    expect(m.totals.drawSites).toEqual({ reachable: 5, all: 6 });
   });
 
   it("statuses follow the rule: any role's reach is port, a recorded cut is cut, pirate-only reach included (plan 23.1-15)", () => {
@@ -176,6 +202,70 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.functions.behaviourRob?.status).toBe("port");
     expect(m.drawSites[`${AI_LIBRARY_FILE}:31:24`]?.status).toBe("port");
     expect(m.drawSites[`${AI_LIBRARY_FILE}:25:15`]?.status).toBe("port");
+  });
+
+  it("what only a law role reaches waits for Phase 25 with its plan, and what it shares does not (plan 25-04)", () => {
+    const m = syntheticManifest();
+    const open = { status: "deferred-25", owner: "plan 25-07" };
+    expect(m.functions.conditionLawOnly).toMatchObject(open);
+    expect(m.drawSites[`${AI_LIBRARY_FILE}:50:14`]).toMatchObject(open);
+    expect(m.engineCalls.markTargetForFines).toMatchObject(open);
+    expect(m.functions.conditionScannerContainsEscapePods).toMatchObject({
+      status: "deferred-25",
+      owner: "plan 25-10",
+    });
+    expect(m.functions.behaviourRob?.status).toBe("port");
+    expect(m.functions.setPriorities?.status).toBe("port");
+  });
+
+  it("a rerun keeps the label a later plan wrote over deferred-25", () => {
+    const first = syntheticManifest();
+    const law = first.functions.conditionLawOnly;
+    if (law?.status !== "deferred-25") {
+      throw new Error("conditionLawOnly is not deferred");
+    }
+    const { kind, lines, place, roles, engineCalls } = law;
+    const again = syntheticManifest({
+      ...first,
+      functions: {
+        ...first.functions,
+        conditionLawOnly: {
+          kind,
+          lines,
+          place,
+          roles,
+          engineCalls,
+          status: "port",
+        },
+      },
+    });
+    expect(again.functions.conditionLawOnly?.status).toBe("port");
+  });
+
+  it("reads the labels of a manifest whose header and totals are older than the pinned scripts and roles", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ai-reach-old-"));
+    try {
+      const path = join(dir, "manifest.json");
+      const manifest = syntheticManifest();
+      const { functions, drawSites, engineCalls, events } = manifest;
+      writeFileSync(
+        path,
+        JSON.stringify({
+          ...manifest,
+          header: { ...manifest.header, scripts: [] },
+          totals: { functions: {} },
+        }),
+      );
+      expect(readManifest(path)).toEqual({
+        functions,
+        drawSites,
+        engineCalls,
+        events,
+      });
+      expect(readManifest(join(dir, "absent.json"))).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("engine calls record their callers and whether a result is used, with its type", () => {
@@ -209,7 +299,7 @@ describe("the reachability walk (synthetic library)", () => {
       direction: "inbound",
       wegoliteName: "shipAttacked",
       handlers: ["responseComponent_standard_shipBeingAttacked"],
-      roles: ["pirate"],
+      roles: ["pirate", "police"],
       producer: "none",
       owner: "plan 23-21 (Phase 23)",
     });

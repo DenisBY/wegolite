@@ -50,6 +50,21 @@
  *   `responseComponent*` prototype method, the controller's private
  *   parameters mirrored through its `setParameter`, the chosen priority-list
  *   entry recorded as a `walk`, `applyHandlers` and `communicate` recorded.
+ * - The legal status (plan 25-04): `ship.setBounty(value, reason)` reaches any
+ *   ship and the `bounty` setter refuses any value but 0 for a police ship
+ *   (`ShipEntity.m:7102-7118`), the player excepted from neither
+ *   (`PlayerEntity.m:5982-6040`); both convert with `JS_ValueToInt32`, whose
+ *   result on Oolite's engine was measured as the nearest integer, halves up
+ *   (plan 25-02). The call or set is recorded on the ship that is marked, not
+ *   on the ship whose script marks it. The fines mark is
+ *   `ShipEntity.m:12429-12440`. The engine's own update, which cleans a marked
+ *   police ship (`:2141-2150`), is not run.
+ * - A station in a group (plan 25-04) is its leader and its first ship; any
+ *   other shape is refused when the host is made. The station itself stays
+ *   passive: it receives no event, and its script answers only the role it
+ *   takes the player for and that it paid no pirate.
+ * - `messageTime` (`ShipEntity.m:12391-12395`, `:2224-2228`): 6 s after a
+ *   broadcast in range of the player, read by the distress call's gate.
  */
 
 import type {
@@ -166,6 +181,10 @@ interface EntityState {
   intership: Record<string, unknown> | null;
   readonly extra: Map<string, unknown>;
   commsSent: number;
+  /** When the player last heard this ship (`messageTime` counts down from it). */
+  heardAt: number | null;
+  /** `_lightsActive` (`ShipEntity.m:258`): on for every new ship. */
+  lightsActive: boolean;
   controller: object | null;
   readonly parameters: Map<string, unknown>;
 }
@@ -188,6 +207,22 @@ const IN_SPACE_STATUSES = new Set([
   "STATUS_EFFECT",
   "STATUS_ACTIVE",
 ]);
+
+/** `MAX_ESCORTS` (`ShipEntity.h:76`). */
+const MAX_ESCORTS = 16;
+
+/** `messageTime` after a message the player hears (`ShipEntity.m:12394`), s. */
+const MESSAGE_SECONDS = 6;
+
+/**
+ * `JS_ValueToInt32` of Oolite's SpiderMonkey for a non-negative number: the
+ * nearest integer, halves up (measured in plan 25-02: 7 x 4/5 is 6). Negative
+ * fractions were not measured and are the caller's to refuse. Not the `| 0` of
+ * `populator-host.ts`, which truncates.
+ */
+export function nearestInt32(value: number): number {
+  return Math.floor(value + 0.5);
+}
 
 /** Members every JS object answers through its prototype; never inventoried. */
 const OBJECT_MEMBERS = new Set([
@@ -1106,28 +1141,114 @@ export function createAiHost(input: AiHostInput): AiHost {
 
   /**
    * The ships that receive a broadcast (`broadcastMessage:`,
-   * `ShipEntity.m:12373-12397`). A player within range would set the
-   * sender's `messageTime`, which the stub does not hold, so that is refused.
+   * `ShipEntity.m:12373-12397`). The player runs no AI script, so a message it
+   * hears leaves only the sender's `messageTime`.
    */
   function broadcastComms(state: EntityState, message: unknown): void {
     state.commsSent += 1;
     for (const ship of scan(state, false)) {
-      if (isPlayerShip(ship)) {
-        miss("comms broadcast in range of the player (messageTime)");
-        continue;
+      if (!isPlayerShip(ship)) {
+        deliverTo(state.id, ship, "commsMessageReceived", [
+          message,
+          state.proxy,
+        ]);
       }
-      deliverTo(state.id, ship, "commsMessageReceived", [message, state.proxy]);
     }
+    const id = facts.player.ship;
+    if (
+      id !== undefined &&
+      positionOf(state).squaredDistanceTo(positionOf(entityById(id))) <
+        SCANNER_MAX_RANGE * SCANNER_MAX_RANGE
+    ) {
+      state.heardAt = clock.adjustedSeconds;
+    }
+  }
+
+  /** `messageTime`, counted down per update (`ShipEntity.m:2224-2228`). */
+  function messageTimeOf(state: EntityState): number {
+    return state.heardAt === null
+      ? 0
+      : Math.max(0, MESSAGE_SECONDS - (clock.adjustedSeconds - state.heardAt));
+  }
+
+  // --- the legal status (plan 25-04) ----------------------------------------
+
+  /** `setBounty:withReasonAsString:` (`ShipEntity.m:7118-7137`): any ship. */
+  function writeBounty(state: EntityState, amount: number): void {
+    const f = state.ship ?? state.station;
+    if (f === null) {
+      miss("bounty of a wormhole");
+      return;
+    }
+    // `shipBountyChanged` goes to the marked ship; no role script handles it.
+    f.bounty = amount;
+  }
+
+  /** `ship.setBounty(value, reason)` (`OOJSShip.m:2808-2832`). */
+  function setBountyByCall(state: EntityState, args: readonly unknown[]): void {
+    const amount = Number(args[0]);
+    if (
+      args.length < 2 ||
+      typeof args[1] !== "string" ||
+      !Number.isFinite(amount) ||
+      amount < 0
+    ) {
+      miss("ship.setBounty (bad arguments: a JS error)");
+      return;
+    }
+    writeBounty(state, nearestInt32(amount));
+  }
+
+  /**
+   * The `bounty` property's setter (`OOJSShip.m:1340-1347`): a negative value
+   * is 0, then `setBounty:withReason:` by script (`ShipEntity.m:7102-7116`),
+   * which leaves a police ship at what it has unless the value is 0. The
+   * player's override has no class rule (`PlayerEntity.m:5987-5991`).
+   */
+  function setBountyByProperty(state: EntityState, value: unknown): void {
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) {
+      miss("ship.bounty (non-number write)");
+      return;
+    }
+    const next = amount < 0 ? 0 : nearestInt32(amount);
+    const scanClass = state.ship?.scanClass ?? state.station?.scanClass;
+    if (scanClass === "CLASS_POLICE" && next !== 0 && !isPlayerShip(state)) {
+      return;
+    }
+    writeBounty(state, next);
+  }
+
+  /**
+   * `ship.markTargetForFines()` (`OOJSShip.m:3351-3368`): `markForFines` on
+   * the current target (`ShipEntity.m:12434-12440`), which answers true only
+   * for an offender that is not marked yet.
+   */
+  function markTargetForFines(state: EntityState): unknown {
+    const target = primaryTarget(state);
+    if (target === null) {
+      return false;
+    }
+    const f = target.ship;
+    if (f === null || f.scanClass === "CLASS_THARGOID") {
+      return miss("ship.markTargetForFines (a station or Thargoid target)");
+    }
+    if (f.markedForFines === true) {
+      return false;
+    }
+    // `legalStatus` (`ShipEntity.m:7146-7153`): a rock has none.
+    f.markedForFines = f.scanClass !== "CLASS_ROCK" && f.bounty > 0;
+    return f.markedForFines;
   }
 
   /**
    * `broadcastDistressMessageWithDumping:NO` (`ShipEntityAI.m:681-743`, the
    * JS call's form, `OOJSShip.m:3657-3663`): the unpowered scan, the found
    * target cleared, no primary aggressor ends it, then the `messageTime >
-   * 2 * randf()` gate (`:693`, an engine draw; `messageTime` is 0 because no
-   * player is ever in comms range here), then `distressMessageReceived` to
-   * every scanned ship when the sender is clean (bounty 0; every NPC here
-   * has a crew).
+   * 2 * randf()` gate (`:693`, an engine draw), then `distressMessageReceived`
+   * to every scanned ship when the sender is clean (bounty 0; every NPC here
+   * has a crew). The player gets it like any ship, because the sender runs a
+   * JS AI (`:714`, `hasNewAI`), and no AI script of its own handles it.
    */
   function broadcastDistress(state: EntityState): void {
     const scanned = scan(state, true);
@@ -1136,18 +1257,13 @@ export function createAiHost(input: AiHostInput): AiHost {
     if (aggressor === null) {
       return;
     }
-    const messageTime = 0;
     if (
-      messageTime >
+      messageTimeOf(state) >
       2 * engineDraw(state, "src/Core/Entities/ShipEntityAI.m:693")
     ) {
       return;
     }
     for (const ship of scanned) {
-      if (isPlayerShip(ship)) {
-        miss("distress call in range of the player");
-        continue;
-      }
       if ((state.ship?.bounty ?? 0) === 0) {
         deliverTo(state.id, ship, "distressMessageReceived", [
           aggressor.proxy,
@@ -1205,6 +1321,14 @@ export function createAiHost(input: AiHostInput): AiHost {
     if (escorts.contains(other)) {
       return true;
     }
+    // A patrol takes the maximum without an escort count of its own
+    // (`:11951-11953`); a thargoid mothership is outside the recorded roles.
+    if (
+      m.maxEscorts === 0 &&
+      (m.primaryRole === "police" || m.primaryRole === "hunter")
+    ) {
+      m.maxEscorts = MAX_ESCORTS;
+    }
     if (escorts.members.length - 1 >= m.maxEscorts) {
       return false;
     }
@@ -1231,8 +1355,14 @@ export function createAiHost(input: AiHostInput): AiHost {
       if ((mother.ship?.bounty ?? 0) > 0 && (state.ship?.bounty ?? 0) <= 0) {
         miss("offerToEscort (a mother with a legal status)");
       }
+      if (state.ship !== null) {
+        state.ship.owner = mother.id;
+      }
       setGroup(state, escortGroupOf(mother));
       return true;
+    }
+    if (state.ship !== null) {
+      state.ship.owner = null;
     }
     deliverTo(state.id, state, "escortRejected", [mother.proxy]);
     return false;
@@ -1274,10 +1404,27 @@ export function createAiHost(input: AiHostInput): AiHost {
     return members.includes(String(role));
   }
 
+  /** `ship.threatAssessment(full)`, from the facts' engine answer. */
+  function threatAssessment(
+    answer: { full: number; quick: number } | undefined,
+    full: unknown,
+  ): unknown {
+    if (answer === undefined) {
+      return miss("ship.threatAssessment (no engine answer)");
+    }
+    return full ? answer.full : answer.quick;
+  }
+
   function shipMethods(state: EntityState): Record<string, Fn> {
     const facts = state.ship;
     if (facts === null) {
-      return {};
+      const station = state.station;
+      return station === null
+        ? {}
+        : {
+            threatAssessment: (full) =>
+              threatAssessment(station.engine?.threatAssessment, full),
+          };
     }
     const entity = (value: unknown): EntityState | null =>
       isRecord(value) ? (byProxy.get(value) ?? null) : null;
@@ -1303,9 +1450,8 @@ export function createAiHost(input: AiHostInput): AiHost {
       hasEquipmentProviding: (key) =>
         typeof key === "string" && facts.equipment.includes(key),
       // `ShipCommsMessage` (`OOJSShip.m:2346-2372`): one argument is the
-      // broadcast to the ships on the scanner (`ShipEntity.m:12373-12397`);
-      // the player is never in range in these scenarios. The narrowcast form
-      // is not modelled.
+      // broadcast to the ships on the scanner (`ShipEntity.m:12373-12397`).
+      // The narrowcast form is not modelled.
       commsMessage: (...args) => {
         if (args.length > 1) {
           miss("ship.commsMessage (narrowcast)");
@@ -1337,12 +1483,18 @@ export function createAiHost(input: AiHostInput): AiHost {
       broadcastDistressMessage: () => {
         broadcastDistress(state);
       },
-      threatAssessment: (full) => {
-        const answer = facts.engine.threatAssessment;
-        if (answer === undefined) {
-          return miss("ship.threatAssessment (no engine answer)");
+      threatAssessment: (full) =>
+        threatAssessment(facts.engine.threatAssessment, full),
+      setBounty: (...args) => {
+        setBountyByCall(state, args);
+      },
+      markTargetForFines: () => markTargetForFines(state),
+      // `ShipPatrolReportIn` (`OOJSShip.m:3329-3349`): it writes only the
+      // station's `last_patrol_report_time` and returns nothing.
+      patrolReportIn: (value) => {
+        if ((entity(value)?.station ?? null) === null) {
+          miss("ship.patrolReportIn (not a station: a JS error)");
         }
-        return full ? answer.full : answer.quick;
       },
       // The harness records the call and releases no pod; the port's release
       // is `scheduleNpcDump` (`src/sim/world/npc-dump.ts`).
@@ -1414,6 +1566,16 @@ export function createAiHost(input: AiHostInput): AiHost {
       case "destinationSystem":
       case "maxEscorts":
         return f[key];
+      case "markedForFines":
+        return f.markedForFines ?? false;
+      case "commodity":
+        return factOrMiss(f.commodity, "ship.commodity (no fact)");
+      case "owner": {
+        const owner = factOrMiss(f.owner, "ship.owner (no fact)");
+        return typeof owner === "number" ? entityById(owner).proxy : owner;
+      }
+      case "lightsActive":
+        return state.lightsActive;
       case "position":
         return vec(f.position);
       case "velocity":
@@ -1491,6 +1653,49 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /**
+   * The script of a station that runs no AI here (plan 25-04). Oolite's has
+   * started and has decided what it takes the player for, so a patrol copies
+   * the role without a draw (`oolite-priorityai.js:1179-1188`); every other
+   * member is unmodelled until the station's own script runs (plan 25-06).
+   */
+  const PASSIVE_STATION_SCRIPT = passive("station.AIScript", {
+    oolite_intership: passive("station.AIScript.oolite_intership", {
+      oolite_player_role: "player-unknown",
+      // `conditionLosingCombat` asks the leader (`:1638`). A ship writes it only
+      // on itself when it pays a pirate (`:3460`), which no station does.
+      cargodemandpaid: undefined,
+    }),
+  });
+
+  /** A read-only object whose other members and writes land in `missing`. */
+  function passive(
+    label: string,
+    members: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    return new Proxy<Record<string, unknown>>(
+      {},
+      {
+        get(_target, key): unknown {
+          if (typeof key === "symbol" || OBJECT_MEMBERS.has(key)) {
+            return undefined;
+          }
+          return Object.hasOwn(members, key)
+            ? members[key]
+            : miss(`${label}.${key}`);
+        },
+        set(_target, key): boolean {
+          miss(`${label}.${String(key)} (write)`);
+          return true;
+        },
+        deleteProperty(_target, key): boolean {
+          miss(`${label}.${String(key)} (delete)`);
+          return true;
+        },
+      },
+    );
+  }
+
   function stationRead(state: EntityState, key: string): unknown {
     const f = state.station;
     if (f === null) {
@@ -1541,6 +1746,16 @@ export function createAiHost(input: AiHostInput): AiHost {
         return axis(state, "station.vectorUp", [0, 1, 0]);
       case "mass":
         return factOrMiss(f.mass, "station.mass (no fact)");
+      case "group":
+        return (
+          state.group?.proxy ?? miss("station.group (no group in the facts)")
+        );
+      // A station does not fly (no `max_flight_speed`); read for every member
+      // of a group (`oolite-priorityai.js:747`).
+      case "maxSpeed":
+        return 0;
+      case "AIScript":
+        return PASSIVE_STATION_SCRIPT;
       default:
         return miss(`station.${key}`);
     }
@@ -1738,6 +1953,24 @@ export function createAiHost(input: AiHostInput): AiHost {
             case "desiredSpeed":
               state.desiredSpeed = Number(value);
               break;
+            case "bounty":
+              setBountyByProperty(state, value);
+              break;
+            case "lightsActive":
+              state.lightsActive = Boolean(value);
+              break;
+            case "primaryRole":
+              // `OOJSShip.m:1249-1258`: the player's role is read-only.
+              if (
+                state.ship === null ||
+                isPlayerShip(state) ||
+                typeof value !== "string"
+              ) {
+                miss("ship.primaryRole (write: no NPC ship or no string)");
+              } else {
+                state.ship.primaryRole = value;
+              }
+              break;
             case "group": {
               // `kShip_group` (`OOJSShip.m:1419-1425`): a group or null goes
               // through `setGroup:` (`ShipEntity.m:5975-5989`).
@@ -1912,6 +2145,8 @@ export function createAiHost(input: AiHostInput): AiHost {
       intership: null,
       extra: new Map(),
       commsSent: 0,
+      heardAt: null,
+      lightsActive: true,
       controller: null,
       parameters: new Map(),
     };
@@ -1967,21 +2202,56 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /**
+   * Refuse a station group Oolite cannot have: a station without a group leads
+   * its own (`StationEntity.m:649-651`), and becoming the leader made it the
+   * first ship (`OOShipGroup.m:159-168`).
+   */
+  function checkStationGroup(g: GroupFacts): void {
+    const stations = g.ships.filter((id) => entityById(id).station !== null);
+    const [first] = stations;
+    if (g.leader !== null && entityById(g.leader).station !== null) {
+      if (g.ships[0] !== g.leader) {
+        throw new Error(
+          `group ${String(g.id)}: its leader, station #${String(g.leader)}, is not its first ship`,
+        );
+      }
+    } else if (first !== undefined) {
+      throw new Error(
+        `group ${String(g.id)}: station #${String(first)} is a member but not its leader`,
+      );
+    }
+    if (stations.length > 1) {
+      throw new Error(`group ${String(g.id)}: more than one station`);
+    }
+    if (first !== undefined && entityById(first).station?.group !== g.id) {
+      throw new Error(
+        `group ${String(g.id)}: its station #${String(first)} does not name it as its group`,
+      );
+    }
+  }
+
   function applyFacts(): void {
     const groups = new Map<number, GroupState>();
     for (const g of facts.groups as readonly GroupFacts[]) {
+      checkStationGroup(g);
       const group = makeGroup(`group:${String(g.id)}`, g.name, null);
       group.members = g.ships.map(entityById);
       group.leader = g.leader === null ? null : entityById(g.leader);
       groups.set(g.id, group);
     }
     for (const state of entities.values()) {
-      const id = state.ship?.group ?? null;
+      const id = state.ship?.group ?? state.station?.group ?? null;
       if (id !== null) {
         const group = groups.get(id);
         if (group === undefined) {
           throw new Error(
-            `ship #${String(state.id)}: no facts group ${String(id)}`,
+            `${state.ship === null ? "station" : "ship"} #${String(state.id)}: no facts group ${String(id)}`,
+          );
+        }
+        if (state.station !== null && group.leader !== state) {
+          throw new Error(
+            `station #${String(state.id)}: it does not lead its group ${String(id)} as first ship`,
           );
         }
         state.group = group;
@@ -2175,6 +2445,13 @@ export function createAiHost(input: AiHostInput): AiHost {
     ...(facts.player.ship === undefined
       ? {}
       : { ship: entityById(facts.player.ship).proxy }),
+    // `player.bounty` (`OOJSPlayer.m:269-270`) is the same figure as
+    // `player.ship.bounty`: the player object carries its legal status.
+    get bounty(): unknown {
+      return facts.player.ship === undefined
+        ? miss("player.bounty (no player ship)")
+        : entityById(facts.player.ship).proxy.bounty;
+    },
   });
 
   class AiVector3D extends StubVector3D {

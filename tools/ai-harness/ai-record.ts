@@ -8,7 +8,7 @@
  * engine of `ai-host.ts`, and write what they did as strict fixtures under
  * `tests/oracles/ai/fixtures/`.
  *
- * `vm` is not a security boundary. It is used here only on the seven fixed,
+ * `vm` is not a security boundary. It is used here only on the fixed,
  * pinned, GPL-licensed files of `AI_SCRIPT_SHA256`, read from the
  * operator-supplied `OOLITE_SRC` directory; every file is checked against its
  * recorded digest before any of them runs (`AiPinError`), so a tampered or
@@ -463,6 +463,58 @@ const PIRATE_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
 };
 
 /**
+ * The categories the law scripts ask about on top of {@link ROLE_CATEGORIES},
+ * copied from the pinned `Resources/Config/role-categories.plist` (plan 25-04):
+ * the two of the offence handler (`oolite-priorityai.js:5132-5133`) and the
+ * four `oolite_friendlyRoles` of the police script.
+ */
+const LAW_CATEGORIES: NonNullable<WorldFacts["roleCategories"]> = {
+  ...ROLE_CATEGORIES,
+  "oolite-police-like": [
+    "trader",
+    "trader-courier",
+    "trader-courier+",
+    "shuttle",
+    "miner",
+    "hunter",
+    "hunter-medium",
+    "hunter-heavy",
+    "escape-capsule",
+    "police",
+    "rockhermit",
+  ],
+  "oolite-police-dislike": [
+    "pirate",
+    "pirate-light-fighter",
+    "pirate-medium-fighter",
+    "pirate-heavy-fighter",
+    "pirate-light-freighter",
+    "pirate-medium-freighter",
+    "pirate-heavy-freighter",
+    "pirate-aegis-raider",
+    "pirate-interceptor",
+    "assassin-light",
+    "assassin-medium",
+    "assassin-heavy",
+    "assassin-player",
+  ],
+  "oolite-trader": [
+    "trader",
+    "trader-courier",
+    "trader-courier+",
+    "trader-smuggler",
+  ],
+  "oolite-bounty-hunter": ["hunter", "hunter-medium", "hunter-heavy"],
+  "oolite-scavenger": [
+    "miner",
+    "rockhermit",
+    "rockhermit-chaotic",
+    "scavenger",
+  ],
+  "oolite-shuttle": ["shuttle"],
+};
+
+/**
  * The engine's answers to `system.locationFromCode` (`Universe.m:1783-1830`
  * draws a random point in each region; these are points inside them for the
  * scenarios' planet at z 400 km and sun at z -900 km).
@@ -538,6 +590,190 @@ function defender(
     engine: TRADER_THREAT,
     ...overrides,
   });
+}
+
+// --- the law scenarios' ships (plan 25-04) -----------------------------------
+
+/** Engine threat figures of a GalCop Viper with a beam laser. */
+const POLICE_THREAT = { threatAssessment: { full: 4.3, quick: 2.75 } };
+
+/** On lane 1 (witchpoint to planet), 100 km from the station at the origin. */
+const PATROL: readonly [number, number, number] = [10000, 0, 100000];
+
+/** A point relative to {@link PATROL}. */
+function nearPatrol(
+  dx: number,
+  dy: number,
+  dz: number,
+): [number, number, number] {
+  return [PATROL[0] + dx, PATROL[1] + dy, PATROL[2] + dz];
+}
+
+/**
+ * A lone GalCop Viper (police AI) on patrol: no hold, no scoops and no
+ * witchspace drive (`viper` in `shipdata.plist`), its supplies full.
+ */
+function police(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "police",
+    primaryRole: "police",
+    name: "GalCop Viper",
+    scanClass: "CLASS_POLICE",
+    position: nearPatrol(0, 0, 0),
+    maxSpeed: 320,
+    energy: 180,
+    maxEnergy: 180,
+    cargoSpaceCapacity: 0,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    collisionRadius: 44,
+    orientation: [1, 0, 0, 0],
+    distanceTravelled: 0,
+    engine: { ...POLICE_THREAT, damageAssessment: 0 },
+    ...overrides,
+  });
+}
+
+/** A lone light bounty hunter (hunter AI) in a Mamba without scoops. */
+function hunter(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return police(id, {
+    role: "hunter",
+    primaryRole: "hunter",
+    name: "Mamba",
+    scanClass: "CLASS_NEUTRAL",
+    energy: 240,
+    maxEnergy: 240,
+    collisionRadius: 50,
+    engine: {
+      threatAssessment: { full: 3.3, quick: 2.7 },
+      damageAssessment: 0,
+    },
+    ...overrides,
+  });
+}
+
+/**
+ * A Viper launched to defend a station (defence ship AI): its primary role is
+ * `defense_ship` and it keeps the police class (`StationEntity.m:1420-1450`).
+ */
+function defence(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return police(id, {
+    role: "defence",
+    primaryRole: "defense_ship",
+    owner: null,
+    ...overrides,
+  });
+}
+
+/** `n` equal draws. */
+function many(n: number, value = 0.5): number[] {
+  return Array.from({ length: n }, () => value);
+}
+
+/** A world whose role categories are the law scripts'. */
+function lawWorld(
+  ships: ShipFacts[],
+  more: Parameters<typeof world>[1] = {},
+): WorldFacts {
+  return world(ships, { roleCategories: LAW_CATEGORIES, ...more });
+}
+
+/** The player's ship: no AI, its legal status in `bounty`. */
+function playerShip(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return hull(id, {
+    primaryRole: "player",
+    scanClass: "CLASS_PLAYER",
+    engine: TRADER_THREAT,
+    ...overrides,
+  });
+}
+
+/** A fighting ship without an AI, a pirate by its role, with a legal status. */
+function outlaw(
+  id: number,
+  bounty: number,
+  position: [number, number, number],
+  overrides: Partial<ShipFacts> = {},
+): ShipFacts {
+  return hull(id, {
+    primaryRole: "pirate",
+    name: "Krait",
+    position,
+    bounty,
+    isPirate: true,
+    alertCondition: 3,
+    hasHostileTarget: overrides.target !== undefined,
+    engine: { threatAssessment: { full: 3.3, quick: 2.7 } },
+    ...overrides,
+  });
+}
+
+/**
+ * The main station as the leader and first ship of its own group, with the
+ * patrol #1 in it. It is turned so that it faces +x: facing the sun's
+ * direction its four patrol points would fall together (as in
+ * `pirate/interceptor-station-patrol`).
+ */
+const STATION_GROUP: { stations: StationFacts[]; groups: GroupFacts[] } = {
+  stations: [
+    {
+      ...MAIN_STATION,
+      orientation: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+      group: 9,
+    },
+  ],
+  groups: [{ id: 9, name: "station group", leader: 100, ships: [100, 1] }],
+};
+
+/** The four points of `waypointsWitchpointPatrol` (`:6646-6651`). */
+const WITCHPOINT_POINTS: readonly [
+  [number, number, number],
+  [number, number, number],
+  [number, number, number],
+  [number, number, number],
+] = [
+  [15000, 0, 5000],
+  [0, 15000, -5000],
+  [-15000, 0, 5000],
+  [0, -15000, -5000],
+];
+
+/**
+ * Within 500 m of the first two points of `waypointsStationPatrol` for
+ * {@link STATION_GROUP}: (0, 0, 25000) and (0, -25000, 0).
+ */
+const STATION_POINTS: readonly [
+  [number, number, number],
+  [number, number, number],
+] = [
+  [0, 0, 24900],
+  [0, -25000, 100],
+];
+
+/** The main station near the planet, so no patrol case sees it. */
+const PLANET_STATION: StationFacts = {
+  ...MAIN_STATION,
+  position: [0, 0, 300000],
+};
+
+/** An injected engine event whose arguments are the entities `ids`. */
+function engineEvent(
+  tick: number,
+  ship: number,
+  name: string,
+  ...ids: readonly number[]
+): Injection {
+  return {
+    tick,
+    ship,
+    op: {
+      kind: "event",
+      name,
+      args: ids.map((id) => ({ ref: `#${String(id)}` })),
+    },
+  };
 }
 
 // --- the walker's synthetic functions ---------------------------------------
@@ -1035,7 +1271,1059 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   // --- plan 23-10: the four pirate roles (D-19) ----------------------------
   ...pirateScenarios(),
   ...freighterAndInterceptorScenarios(),
+  ...policeScenarios(),
+  ...hunterScenarios(),
+  ...defenceScenarios(),
 ];
+
+/**
+ * Plan 25-04's police scenarios (`Resources/AIs/oolite-policeAI.js`, AI-05 and
+ * LAW-01), recorded for the ports of plans 25-07, 25-09 and 25-10.
+ */
+function policeScenarios(): AiScenario[] {
+  return [
+    scenario({
+      id: "police/offence-player",
+      role: "police",
+      description:
+        'A lone patrol (#1) with a clean trader (#2) and the clean player (#3) on its scanner. At 60.8 s the player hits the trader: offenceCommittedNearby (:5123-5176) finds both clean and neither swap rule true, the player is no last assist and in no friendly category, so it answers on the comms at priority 4 (`bounty & 7 != 7` is always 0, :5161; the message is sent, because 60 s have passed and the player hears it), marks the player with 7 through setBounty ("seen by police"), takes it as a defence target and reconsiders, and the next think attacks it.',
+      ticks: { first: 0, last: 7400 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+          playerShip(3, {
+            position: nearPatrol(-2000, 500, 7000),
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 2,
+          }),
+        ],
+        { playerShip: 3 },
+      ),
+      changes: [{ tick: 7301, ship: 1, alertCondition: 3 }],
+      injections: [engineEvent(7300, 1, "offenceCommittedNearby", 3, 2)],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/offence-npc",
+      role: "police",
+      description:
+        "A pirate (#3) whose bounty of 32 is exactly the fine threshold of government 3 gets a fine; then it hits the clean trader (#2) it aims at, beside the patrol: offenceCommittedNearby (:5123-5176) marks it with setBounty(32 | 7 = 39), takes it as a defence target, and the next think attacks it as a serious offender. The same handler ignores an offence beyond the scanner (#4, 26 km away), one by a police ship (#5) and one against the patrol itself.",
+      ticks: { first: 0, last: 300 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+        outlaw(3, 32, nearPatrol(-2000, 500, 7000), { target: 2 }),
+        outlaw(4, 0, nearPatrol(0, 25000, 7200), { target: 2 }),
+        hull(5, {
+          primaryRole: "police",
+          scanClass: "CLASS_POLICE",
+          position: nearPatrol(3000, 0, -4000),
+          target: 2,
+        }),
+      ]),
+      injections: [
+        engineEvent(90, 1, "offenceCommittedNearby", 4, 2),
+        engineEvent(91, 1, "offenceCommittedNearby", 5, 2),
+        engineEvent(92, 1, "offenceCommittedNearby", 3, 1),
+        engineEvent(100, 1, "offenceCommittedNearby", 3, 2),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/offence-swapped",
+      role: "police",
+      description:
+        "Attacker and victim both clean (:5130-5146). At tick 90 a trader (#2) hits a ship with a pirate's role (#3) that has a hostile target: the handler swaps them and marks #3 with 7. At tick 100 a trader (#4) hits a ship with a pirate's role (#5) that fights nobody: the roles ask for the swap, the hostility does not, and #4 is marked. At tick 110 a trader (#6) hits a smuggler (#7, not on the police's liked list) that fights: the second role rule alone swaps them.",
+      ticks: { first: 0, last: 120 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000), target: 3 }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 2 }),
+        hull(4, { position: nearPatrol(4000, 1000, 6000), target: 5 }),
+        hull(5, {
+          primaryRole: "pirate",
+          position: nearPatrol(-4000, 500, 8000),
+        }),
+        hull(6, { position: nearPatrol(5000, 2000, -5000), target: 7 }),
+        hull(7, {
+          primaryRole: "trader-smuggler",
+          position: nearPatrol(-5000, 500, -6000),
+          hasHostileTarget: true,
+          target: 6,
+        }),
+      ]),
+      injections: [
+        engineEvent(90, 1, "offenceCommittedNearby", 2, 3),
+        engineEvent(100, 1, "offenceCommittedNearby", 4, 5),
+        engineEvent(110, 1, "offenceCommittedNearby", 6, 7),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/offence-npc-friendly-fire",
+      role: "police",
+      description:
+        "A clean hunter (#2) that aims at a pirate (#4) hits a trader (#3): the handler takes it for friendly fire (:5147-5156), marks nobody and takes the pirate as its own defence target. At tick 100 the same hunter, now with a bounty of 4, does it again: an offender is not forgiven and gets 4 | 7 = 7.",
+      ticks: { first: 0, last: 110 },
+      facts: lawWorld([
+        police(1),
+        hull(2, {
+          primaryRole: "hunter",
+          position: nearPatrol(2000, 1000, 5000),
+          hasHostileTarget: true,
+          target: 4,
+        }),
+        hull(3, { position: nearPatrol(0, 500, 6000) }),
+        outlaw(4, 20, nearPatrol(-2000, 500, 7000), { target: 2 }),
+      ]),
+      changes: [{ tick: 99, ship: 2, bounty: 4 }],
+      injections: [
+        engineEvent(90, 1, "offenceCommittedNearby", 2, 3),
+        engineEvent(100, 1, "offenceCommittedNearby", 2, 3),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/offence-player-friendly-fire",
+      role: "police",
+      description:
+        "The player (#3) helps the patrol (shipAttackerDistracted makes it the last assist), then hits a trader (#2) three times. ignorePlayerFriendlyFire (:988-1028) forgives the first and draws 0.75 at :998 (the assist is kept), forgives the second and draws 0.25 (the assist is forgotten), and does not forgive the third: the player's role is in none of the friendly categories, so it is marked with 7.",
+      ticks: { first: 0, last: 130 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+          playerShip(3, { position: nearPatrol(-2000, 500, 7000) }),
+        ],
+        { playerShip: 3 },
+      ),
+      injections: [
+        engineEvent(90, 1, "shipAttackerDistracted", 3),
+        engineEvent(100, 1, "offenceCommittedNearby", 3, 2),
+        engineEvent(110, 1, "offenceCommittedNearby", 3, 2),
+        engineEvent(120, 1, "offenceCommittedNearby", 3, 2),
+      ],
+      // Eight draws to the end of the first think, then the two at :998.
+      draws: [{ ship: 1, values: [...many(8), 0.75, 0.25, ...many(8)] }],
+    }),
+    scenario({
+      id: "police/offence-comms-priority",
+      role: "police",
+      description:
+        "Three offenders with the bounties 0 (#3), 7 (#4) and 8 (#5) are seen one after the other: `attacker.bounty & 7 != 7` (:5161) is `bounty & (7 != 7)`, always 0, so all three are announced at priority 4 and never at 3. Their bounties become 7, 7 and 15.",
+      ticks: { first: 0, last: 120 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 2 }),
+        outlaw(4, 7, nearPatrol(-3000, 500, 8000), { target: 2 }),
+        outlaw(5, 8, nearPatrol(-4000, 500, 9000), { target: 2 }),
+      ]),
+      injections: [
+        engineEvent(90, 1, "offenceCommittedNearby", 3, 2),
+        engineEvent(100, 1, "offenceCommittedNearby", 4, 2),
+        engineEvent(110, 1, "offenceCommittedNearby", 5, 2),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/fine-offenders",
+      role: "police",
+      description:
+        "A trader (#2) and the player (#3), both with a bounty of 20, below the fine threshold of government 3 (32): the patrol turns its lights off, takes one as the scanned target and marks it for fines (conditionScannerContainsFineableOffender :2189, behaviourFineCurrentTarget :3146), 10 s later the other, and 10 s after that nobody is left to fine.",
+      ticks: { first: 0, last: 2500 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000), bounty: 20 }),
+          playerShip(3, {
+            position: nearPatrol(-2000, 500, 7000),
+            bounty: 20,
+          }),
+        ],
+        { playerShip: 3 },
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/fugitive",
+      role: "police",
+      description:
+        "A fugitive (#2, bounty 51) and an offender at the limit (#3, bounty 50, not a fugitive): conditionScannerContainsFugitive (:2198, strictly above 50) takes #2, behaviourCommenceAttackOnCurrentTarget (:2892) announces the fight and attacks, and the next think, 1 s later, keeps the current target without a draw.",
+      ticks: { first: 0, last: 200 },
+      facts: lawWorld([
+        police(1),
+        outlaw(2, 51, nearPatrol(2000, 1000, 5000)),
+        outlaw(3, 50, nearPatrol(-2000, 500, 4000)),
+      ]),
+      draws: [{ ship: 1, values: [...many(3), ...many(21, 0)] }],
+    }),
+    scenario({
+      id: "police/serious-offender-corporate",
+      role: "police",
+      description:
+        "A bounty of 20 in a corporate state (government 7, fine threshold 8): conditionScannerContainsSeriousOffender (:2214) attacks the offender (#2). Another ship with exactly 8 (#3) is no serious offender there.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000), bounty: 20 }),
+          hull(3, { position: nearPatrol(-2000, 500, 4000), bounty: 8 }),
+        ],
+        { system: { ...SYSTEM, government: 7 } },
+      ),
+      draws: [{ ship: 1, values: [...many(3), ...many(21, 0)] }],
+    }),
+    scenario({
+      id: "police/serious-offender-anarchy",
+      role: "police",
+      description:
+        "The same ships in an anarchy (government 0, fine threshold 50): no serious offender, so the patrol only marks one for fines.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000), bounty: 20 }),
+          hull(3, { position: nearPatrol(-2000, 500, 4000), bounty: 8 }),
+        ],
+        { system: { ...SYSTEM, government: 0 } },
+      ),
+      draws: [{ ship: 1, values: [...many(3), ...many(21, 0)] }],
+    }),
+    scenario({
+      id: "police/distress-near",
+      role: "police",
+      description:
+        "A trader (#2) calls for help against a clean ship (#3) inside the patrol's scanner: distressMessageReceived (:5037-5060) writes `aggressor.bounty |= 8` and remembers the call, and behaviourRespondToDistressCall (:3559-3600) attacks the aggressor and announces it. A call against a police ship (#4) is ignored before that.",
+      ticks: { first: 0, last: 1480 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 2 }),
+        hull(4, {
+          primaryRole: "police",
+          scanClass: "CLASS_POLICE",
+          position: nearPatrol(3000, 0, -4000),
+        }),
+      ]),
+      injections: [
+        engineEvent(1300, 1, "distressMessageReceived", 4, 2),
+        engineEvent(1400, 1, "distressMessageReceived", 3, 2),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/distress-far",
+      role: "police",
+      description:
+        "The caller (#2) is on the patrol's scanner and the aggressor (#3) is not (30 km): no mark, the call is remembered, and the patrol flies to the caller at seven times its speed (:3588-3598). 30 s after the call conditionHasReceivedDistressCall (:2593) forgets it.",
+      ticks: { first: 0, last: 5200 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 20000) }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 30000), { target: 2 }),
+      ]),
+      injections: [engineEvent(100, 1, "distressMessageReceived", 3, 2)],
+      draws: [{ ship: 1, values: many(30) }],
+    }),
+    scenario({
+      id: "police/distress-swapped",
+      role: "police",
+      description:
+        "The caller (#2, bounty 30) is the worse offender of the two: after the mark the aggressor (#3) has 8, so behaviourRespondToDistressCall swaps them (:3566-3571) and attacks the caller.",
+      ticks: { first: 0, last: 300 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000), bounty: 30 }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 2 }),
+      ]),
+      injections: [engineEvent(100, 1, "distressMessageReceived", 3, 2)],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/attacked",
+      role: "police",
+      description:
+        'Two ships that aim at the patrol hit it: shipBeingAttacked (:5363-5373) marks a clean pirate (#2) with 15 and the player (#3, bounty 64) with 64 | 15 = 79, both "attacked police".',
+      ticks: { first: 0, last: 400 },
+      facts: lawWorld(
+        [
+          police(1),
+          outlaw(2, 0, nearPatrol(2000, 1000, 5000), { target: 1 }),
+          playerShip(3, {
+            position: nearPatrol(-2000, 500, 7000),
+            bounty: 64,
+            hasHostileTarget: true,
+            alertCondition: 3,
+            target: 1,
+          }),
+        ],
+        { playerShip: 3 },
+      ),
+      changes: [
+        { tick: 100, ship: 1, alertCondition: 3, aggressor: 2 },
+        { tick: 110, ship: 1, aggressor: 3 },
+      ],
+      injections: [
+        engineEvent(100, 1, "shipBeingAttacked", 2),
+        engineEvent(110, 1, "shipBeingAttacked", 3),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/assisted",
+      role: "police",
+      description:
+        "Ships draw the patrol's attacker away (shipAttackerDistracted, :5294-5328). A trader (#2) with a bounty of 7 gets 7 * 4/5 = 5.6, the player (#3) with 64 gets 51.2, and the same helper again nothing, until another one came between; a clean trader (#4) and a police ship (#5) get nothing. The calls record the fractions; the host stores the nearest integers, 6 and 51 (plan 25-02).",
+      ticks: { first: 0, last: 120 },
+      facts: lawWorld(
+        [
+          police(1),
+          hull(2, { position: nearPatrol(2000, 1000, 5000), bounty: 7 }),
+          playerShip(3, {
+            position: nearPatrol(-2000, 500, 7000),
+            bounty: 64,
+          }),
+          hull(4, { position: nearPatrol(1000, 1000, 4000) }),
+          hull(5, {
+            primaryRole: "police",
+            scanClass: "CLASS_POLICE",
+            position: nearPatrol(3000, 0, -4000),
+            bounty: 5,
+          }),
+        ],
+        { playerShip: 3 },
+      ),
+      injections: [
+        engineEvent(70, 1, "shipAttackerDistracted", 2),
+        engineEvent(75, 1, "shipAttackerDistracted", 2),
+        engineEvent(80, 1, "shipAttackerDistracted", 3),
+        engineEvent(85, 1, "shipAttackerDistracted", 3),
+        engineEvent(90, 1, "shipAttackerDistracted", 4),
+        engineEvent(95, 1, "shipAttackerDistracted", 5),
+        // Another helper came between: a new assist, 6 * 4/5 = 4.8.
+        engineEvent(100, 1, "shipAttackerDistracted", 2),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/station-patrol",
+      role: "police",
+      description:
+        "A station patrol (#1) in the group that the main station leads as its first ship (StationEntity.m:649-651): it copies the station's player role without a draw (:1179-1188) and takes the points of waypointsStationPatrol (:6588) around its leader. At the first point (tick 200) shipAchievedDesiredRange clears the waypoint and reports in (patrolReportIn, :5226-5235); the next think takes the second point. At tick 500 it reaches that one with 210 km behind it: the patrol is over, and it selects the station and, from behind it (tick 640), asks to dock.",
+      ticks: { first: 0, last: 650 },
+      facts: lawWorld(
+        [
+          police(1, {
+            primaryRole: "police-station-patrol",
+            position: [3000, 4000, 5000],
+            group: 9,
+          }),
+        ],
+        STATION_GROUP,
+      ),
+      changes: [
+        { tick: 199, ship: 1, position: STATION_POINTS[0] },
+        {
+          tick: 499,
+          ship: 1,
+          position: STATION_POINTS[1],
+          distanceTravelled: 210000,
+        },
+        // On the far side from the dock, as `trader()`: 25.9 km from it, so the
+        // docking request gets the pre-queue answer.
+        { tick: 640, ship: 1, position: [-25400, 0, 100] },
+      ],
+      injections: [
+        engineEvent(200, 1, "shipAchievedDesiredRange"),
+        engineEvent(500, 1, "shipAchievedDesiredRange"),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/station-patrol-separated",
+      role: "police",
+      description:
+        "Two station patrols 50 km (#1) and 52 km (#2) from the station that leads their group: twice the scanner range is 51.2 km (conditionGroupIsSeparated, :1855-1859), so only #2 returns to its leader.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          police(1, {
+            primaryRole: "police-station-patrol",
+            position: [0, 0, 50000],
+            group: 9,
+          }),
+          police(2, {
+            primaryRole: "police-station-patrol",
+            position: [0, 0, 52000],
+            group: 9,
+          }),
+        ],
+        {
+          ...STATION_GROUP,
+          groups: [
+            { id: 9, name: "station group", leader: 100, ships: [100, 1, 2] },
+          ],
+        },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "police/witchpoint-patrol",
+      role: "police",
+      description:
+        "A witchpoint patrol flies waypointsWitchpointPatrol (:6637): the first point from anywhere else, then, within 500 m of a point, the next one, and from the fourth the first again. At the last point it has 600,001 m behind it, more than the planet's z + 200 km: it heads for the main station with a range of 10 km.",
+      ticks: { first: 0, last: 1580 },
+      facts: lawWorld(
+        [
+          police(1, {
+            primaryRole: "police-witchpoint-patrol",
+            position: [1000, 2000, 3000],
+          }),
+        ],
+        { stations: [PLANET_STATION] },
+      ),
+      changes: [
+        ...WITCHPOINT_POINTS.map((position, i) => ({
+          tick: 299 + 300 * i,
+          ship: 1,
+          position,
+        })),
+        {
+          tick: 1499,
+          ship: 1,
+          position: WITCHPOINT_POINTS[0],
+          distanceTravelled: 600001,
+        },
+      ],
+      injections: [300, 600, 900, 1200, 1500].map((tick) =>
+        engineEvent(tick, 1, "shipAchievedDesiredRange"),
+      ),
+      draws: [{ ship: 1, values: many(48) }],
+    }),
+    scenario({
+      id: "police/patrol-over",
+      role: "police",
+      description:
+        "Two long-range patrols with 210 km behind them and no waypoint (conditionPatrolIsOver, :2698): the one near the planet (#1, conditionMainPlanetNearby) selects the station and returns to base, the one on the lane (#2) takes a new waypoint.",
+      ticks: { first: 0, last: 140 },
+      facts: lawWorld(
+        [
+          police(1, {
+            position: [30000, 0, 380000],
+            distanceTravelled: 210000,
+          }),
+          police(2, { distanceTravelled: 210000 }),
+        ],
+        { stations: [PLANET_STATION] },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "police/lost-leader",
+      role: "police",
+      description:
+        'A patrol group of three loses its leader (#1) at tick 30, before any think. The group\'s ships are then [#3, #2] (OOShipGroup.m:268-296, the last member takes the hole). At tick 61 #2 finds no leader (configurationAppointGroupLeader, :4747), appoints the first ship (#3) and then itself, because it is the first with a witchspace drive, and writes the script\'s leader role over its primary role: "interceptor" becomes "police". That role is what makes it accept #3 as a wingman in the same tick (ShipEntity.m:11951-11953).',
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          police(1, { group: 9 }),
+          police(2, {
+            primaryRole: "interceptor",
+            name: "GalCop Viper Interceptor",
+            position: nearPatrol(800, 0, -900),
+            maxSpeed: 520,
+            hasHyperspaceMotor: true,
+            fuel: 7,
+            group: 9,
+          }),
+          police(3, {
+            primaryRole: "interceptor",
+            position: nearPatrol(-800, 0, -1800),
+            group: 9,
+          }),
+        ],
+        {
+          groups: [
+            { id: 9, name: "police patrol", leader: 1, ships: [1, 2, 3] },
+          ],
+        },
+      ),
+      changes: [{ tick: 30, ship: 1, status: "STATUS_DEAD" }],
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "police/lost-escort-leader",
+      role: "police",
+      description:
+        'The same loss in flight: #2 and #3 fly as the wingmen of #1, which is killed at tick 100. At tick 3662 #2 appoints #3, the one with a witchspace drive, whose primary role goes from "wingman" to "police", and offers itself to the new leader.',
+      ticks: { first: 0, last: 3700 },
+      facts: lawWorld(
+        [
+          police(1, { group: 9 }),
+          police(2, { position: nearPatrol(800, 0, -900), group: 9 }),
+          police(3, {
+            primaryRole: "interceptor",
+            name: "GalCop Viper Interceptor",
+            position: nearPatrol(-800, 0, -1800),
+            maxSpeed: 520,
+            hasHyperspaceMotor: true,
+            fuel: 7,
+            group: 9,
+          }),
+        ],
+        {
+          groups: [
+            { id: 9, name: "police patrol", leader: 1, ships: [1, 2, 3] },
+          ],
+        },
+      ),
+      changes: [{ tick: 100, ship: 1, status: "STATUS_DEAD" }],
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(60) })),
+    }),
+    scenario({
+      id: "police/wingman-accepted",
+      role: "police",
+      description:
+        'A group member (#2) offers itself to its leader (#1, primary role police, no escort count): configurationEscortGroupLeader (:4769) writes the role "wingman", the leader accepts up to MAX_ESCORTS (ShipEntity.m:11951-11953), and the member flies as its escort (conditionIsEscorting, behaviourEscortMothership). On the next think it is in the escort group already and offers nothing.',
+      ticks: { first: 0, last: 3800 },
+      facts: lawWorld(
+        [
+          police(1, { group: 9 }),
+          police(2, { position: nearPatrol(800, 0, -900), group: 9 }),
+        ],
+        {
+          groups: [{ id: 9, name: "police patrol", leader: 1, ships: [1, 2] }],
+        },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(48) })),
+    }),
+    scenario({
+      id: "police/wingman-refused",
+      role: "police",
+      description:
+        "The same offer to a leader with the role police-witchpoint-patrol and no escort count, which takes no escort: the member (#2) gets its old primary role back (:4786-4789) and follows its leader loosely (behaviourFollowGroupLeader, draw :3354).",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          police(1, { primaryRole: "police-witchpoint-patrol", group: 9 }),
+          police(2, {
+            primaryRole: "police-witchpoint-patrol",
+            position: nearPatrol(800, 0, -900),
+            group: 9,
+          }),
+        ],
+        {
+          groups: [{ id: 9, name: "police patrol", leader: 1, ships: [1, 2] }],
+        },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "police/group-separated",
+      role: "police",
+      description:
+        "A group member (#2) 26 km from its leader (#1), beyond the scanner range of 25.6 km, flies to the leader before it offers itself as an escort (conditionGroupIsSeparated, :1860-1863).",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          police(1, { group: 9 }),
+          police(2, { position: nearPatrol(0, 0, -26000), group: 9 }),
+        ],
+        {
+          groups: [{ id: 9, name: "police patrol", leader: 1, ships: [1, 2] }],
+        },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "police/suspicious-ship",
+      role: "police",
+      description:
+        "Two patrols with a clean ship of a pirate's role (#3) on the scanner. #1 flips 0.25 at conditionCoinFlip (:2564) and follows it at 4 km (conditionScannerContainsSuspiciousShip :2404, configurationSetDestinationToScannedTarget :4612); #2 flips 0.5 and patrols.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([
+        police(1),
+        police(2, { position: nearPatrol(0, 3000, -2000) }),
+        hull(3, {
+          primaryRole: "pirate",
+          position: nearPatrol(2000, 1000, 5000),
+        }),
+      ]),
+      draws: [
+        // Role, personality, first wake, three scans, then the flip.
+        { ship: 1, values: [...many(6), 0.25, ...many(12)] },
+        { ship: 2, values: many(24) },
+      ],
+    }),
+    scenario({
+      id: "police/lights",
+      role: "police",
+      description:
+        "Lights off at a fine and on in a fight: the first think ends at the fine of a trader (#2) with the lights off (configurationLightsOff, :4835); at tick 100 a pirate (#3) attacks, and the next think turns them on (configurationLightsOn, :4841) and ends in the fight, so they stay on.",
+      ticks: { first: 0, last: 260 },
+      facts: lawWorld([
+        police(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000), bounty: 20 }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 1 }),
+      ]),
+      changes: [{ tick: 100, ship: 1, alertCondition: 3, aggressor: 3 }],
+      injections: [engineEvent(100, 1, "shipBeingAttacked", 3)],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/losing-combat",
+      role: "police",
+      description:
+        "A patrol with less than a quarter of its energy flees (conditionLosingCombat, :1573, behaviourFleeCombat) from the pirate (#2) that it fights.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([
+        police(1, {
+          energy: 40,
+          alertCondition: 3,
+          hasHostileTarget: true,
+          target: 2,
+          defenseTargets: [2],
+          aggressor: 2,
+        }),
+        outlaw(2, 40, nearPatrol(2000, 1000, 5000), { target: 1 }),
+      ]),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "police/equal-offenders",
+      role: "police",
+      description:
+        "Two offenders (#3, #4) with the same bounty of 40 at the same distance from each of two patrols: the scanner's order decides (lower z first, then higher z), from the offset the draw at :705 gives. #1 scans [#3, #2, #4] and draws 0, so it takes #3; #2 scans [#3, #1, #4] and draws 0.5, so it starts at #1 and takes #4.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([
+        police(1),
+        police(2, { position: nearPatrol(3000, 0, -4000) }),
+        hull(3, { position: nearPatrol(-4000, 0, -3000), bounty: 40 }),
+        hull(4, { position: nearPatrol(4000, 0, 3000), bounty: 40 }),
+      ]),
+      draws: [
+        { ship: 1, values: [...many(3), 0, 0, ...many(12)] },
+        { ship: 2, values: many(24) },
+      ],
+    }),
+    scenario({
+      id: "police/empty-scanner",
+      role: "police",
+      description:
+        'Nothing on the scanner: the three scan conditions still draw (:705) and find nothing, the coin falls on "follow" (0.25) with nobody to follow (a fourth scan), and the patrol takes a waypoint.',
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([police(1)]),
+      draws: [{ ship: 1, values: [...many(6), 0.25, ...many(12)] }],
+    }),
+  ];
+}
+
+/**
+ * Plan 25-04's hunter scenarios (`Resources/AIs/oolite-bountyHunterAI.js`,
+ * AI-04), recorded for the ports of plans 25-07, 25-09 and 25-10.
+ */
+function hunterScenarios(): AiScenario[] {
+  /** A hunter's think on one offender with the bounty `bounty`. */
+  const halfThreshold = (
+    name: string,
+    bounty: number,
+    description: string,
+  ): AiScenario =>
+    scenario({
+      id: `hunter/${name}`,
+      role: "hunter",
+      description,
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([
+        hunter(1),
+        outlaw(2, bounty, nearPatrol(2000, 1000, 5000)),
+      ]),
+      draws: [{ ship: 1, values: many(24) }],
+    });
+  return [
+    scenario({
+      id: "hunter/fugitive",
+      role: "hunter",
+      description:
+        "A fugitive (#2, bounty 51) that is far stronger than the hunter (quick 12 against 3.3): the fugitive entry asks for no odds, so the hunter attacks, and again 1 s later.",
+      ticks: { first: 0, last: 140 },
+      facts: lawWorld([
+        hunter(1),
+        outlaw(2, 51, nearPatrol(2000, 1000, 5000), {
+          engine: { threatAssessment: { full: 16, quick: 12 } },
+        }),
+      ]),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "hunter/huntable-good-odds",
+      role: "hunter",
+      description:
+        "An offender with a bounty of 40 (above half of the fine threshold of government 3, not above 50) at odds of 3.3 / 2.7 = 1.22: conditionScannerContainsHuntableOffender (:2205) takes it, conditionCombatOddsBad (below 0.65, :1435) is false, and the hunter attacks.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([hunter(1), outlaw(2, 40, nearPatrol(2000, 1000, 5000))]),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "hunter/huntable-bad-odds",
+      role: "hunter",
+      description:
+        "The same offender at odds of 3.3 / 5.5 = 0.6: the hunter takes it as its target, finds the odds bad and goes on patrol instead.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([
+        hunter(1),
+        outlaw(2, 40, nearPatrol(2000, 1000, 5000), {
+          engine: { threatAssessment: { full: 7, quick: 5.5 } },
+        }),
+      ]),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    halfThreshold(
+      "bounty-at-half-threshold",
+      16,
+      "A bounty of 16, exactly half of the fine threshold of government 3 (32): the comparison is strictly greater (:2208), so there is nothing to hunt (AI-04).",
+    ),
+    halfThreshold(
+      "bounty-above-half-threshold",
+      17,
+      "A bounty of 17, one above half of the fine threshold of government 3 (32): the hunter attacks (AI-04).",
+    ),
+    scenario({
+      id: "hunter/distress",
+      role: "hunter",
+      description:
+        "A trader (#2) calls for help against a clean ship (#3) on the hunter's scanner: the hunter listens for calls and attacks the aggressor, and marks nobody, because only a police ship does (:5049-5055).",
+      ticks: { first: 0, last: 200 },
+      facts: lawWorld([
+        hunter(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 2 }),
+      ]),
+      injections: [engineEvent(100, 1, "distressMessageReceived", 3, 2)],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "hunter/offence-ignored",
+      role: "hunter",
+      description:
+        "The hunter has no oolite_flag_markOffenders: an offence beside it (offenceCommittedNearby) changes nothing, and a ship that attacks it (#3) gets no mark, only an answer.",
+      ticks: { first: 0, last: 120 },
+      facts: lawWorld([
+        hunter(1),
+        hull(2, { position: nearPatrol(2000, 1000, 5000) }),
+        outlaw(3, 0, nearPatrol(-2000, 500, 7000), { target: 2 }),
+      ]),
+      changes: [
+        { tick: 99, ship: 3, target: 1 },
+        { tick: 100, ship: 1, alertCondition: 3, aggressor: 3 },
+      ],
+      injections: [
+        engineEvent(90, 1, "offenceCommittedNearby", 3, 2),
+        engineEvent(100, 1, "shipBeingAttacked", 3),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "hunter/lead-mission-lone",
+      role: "hunter",
+      description:
+        "templateLeadHuntingMission (:6203) for two lone hunters, each the leader of nobody (conditionIsGroupLeader is true without a group). #1 on the lane takes a waypoint and, 30 s later, flies on to it; #2 near the planet with 210 km behind it selects a station (conditionPatrolIsOver under conditionMainPlanetNearby) and flies there.",
+      ticks: { first: 0, last: 3700 },
+      facts: lawWorld(
+        [
+          hunter(1),
+          hunter(2, {
+            position: [30000, 0, 380000],
+            distanceTravelled: 210000,
+          }),
+        ],
+        { stations: [PLANET_STATION] },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(36) })),
+    }),
+    scenario({
+      id: "hunter/lead-mission-leader",
+      role: "hunter",
+      description:
+        "The leader (#1) of a group of two flies the same mission at its cruise speed; its follower (#2) follows.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          hunter(1, { group: 9 }),
+          hunter(2, { position: nearPatrol(800, 0, -900), group: 9 }),
+        ],
+        {
+          groups: [{ id: 9, name: "hunter pack", leader: 1, ships: [1, 2] }],
+        },
+      ),
+      draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "hunter/follower",
+      role: "hunter",
+      description:
+        "Two followers of #1: #2 is near and follows (behaviourFollowGroupLeader, draw :3354), and again 15 s later; #3 is 26 km away, beyond the scanner range, and flies to the leader first (conditionGroupIsSeparated, before any scan).",
+      ticks: { first: 0, last: 1900 },
+      facts: lawWorld(
+        [
+          hunter(1, { group: 9 }),
+          hunter(2, { position: nearPatrol(800, 0, -900), group: 9 }),
+          hunter(3, { position: nearPatrol(0, 0, -26000), group: 9 }),
+        ],
+        {
+          groups: [{ id: 9, name: "hunter pack", leader: 1, ships: [1, 2, 3] }],
+        },
+      ),
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(36) })),
+    }),
+    scenario({
+      id: "hunter/lost-leader",
+      role: "hunter",
+      description:
+        "A pack of three loses its leader (#1) at tick 30. The hunter script sets no leader role, so configurationAppointGroupLeader (:4747) appoints the first ship of the group (#3; none has a witchspace drive) and writes no primary role: a hunter-medium stays one.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          hunter(1, { group: 9 }),
+          hunter(2, {
+            primaryRole: "hunter-medium",
+            position: nearPatrol(800, 0, -900),
+            group: 9,
+          }),
+          hunter(3, {
+            primaryRole: "hunter-medium",
+            position: nearPatrol(-800, 0, -1800),
+            group: 9,
+          }),
+        ],
+        {
+          groups: [{ id: 9, name: "hunter pack", leader: 1, ships: [1, 2, 3] }],
+        },
+      ),
+      changes: [{ tick: 30, ship: 1, status: "STATUS_DEAD" }],
+      draws: [1, 2, 3].map((ship) => ({ ship, values: many(24) })),
+    }),
+    scenario({
+      id: "hunter/salvage-after-kill",
+      role: "hunter",
+      description:
+        "A hunter with scoops and room attacks a fugitive (#2). At tick 100 the fugitive is destroyed (shipKilledOther) and leaves a pod of food (#3, until then 100 km away) and an empty one (#4): the next think passes over the empty pod, which the scan lists first, finds the filled one (conditionScannerContainsSalvageForMe, :2367-2376) and collects it.",
+      ticks: { first: 0, last: 240 },
+      facts: lawWorld([
+        hunter(1, {
+          cargoSpaceCapacity: 5,
+          equipment: ["EQ_CARGO_SCOOPS"],
+        }),
+        outlaw(2, 60, nearPatrol(2000, 1000, 5000)),
+        hull(3, {
+          primaryRole: "cargopod",
+          name: "Cargo container",
+          scanClass: "CLASS_CARGO",
+          position: nearPatrol(0, 100000, 5100),
+          maxSpeed: 0,
+          commodity: "food",
+        }),
+        hull(4, {
+          primaryRole: "cargopod",
+          name: "Cargo container",
+          scanClass: "CLASS_CARGO",
+          position: nearPatrol(0, 100000, 4900),
+          maxSpeed: 0,
+          commodity: null,
+        }),
+      ]),
+      changes: [
+        { tick: 101, ship: 2, status: "STATUS_DEAD" },
+        { tick: 101, ship: 1, target: null, defenseTargets: [] },
+        { tick: 101, ship: 3, position: nearPatrol(2000, 1000, 5100) },
+        { tick: 101, ship: 4, position: nearPatrol(2000, 1000, 4900) },
+      ],
+      injections: [engineEvent(100, 1, "shipKilledOther", 2)],
+      draws: [{ ship: 1, values: [...many(3), ...many(21, 0)] }],
+    }),
+    scenario({
+      id: "hunter/empty-scanner",
+      role: "hunter",
+      description:
+        "Nothing on the scanner: the two scan conditions draw (:705) and find nothing, the salvage condition ends at the missing scoops, and the hunter takes a waypoint.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([hunter(1)]),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+  ];
+}
+
+/**
+ * Plan 25-04's defence-ship scenarios (`Resources/AIs/oolite-defenseShipAI.js`,
+ * AI-05), recorded for the ports of plans 25-07, 25-09 and 25-10. The station
+ * that leads the ships' group stays passive until plan 25-06.
+ */
+function defenceScenarios(): AiScenario[] {
+  /** The station group with the defence ships `ships`, the station as given. */
+  const stationGroup = (
+    ships: readonly number[],
+    station: Partial<StationFacts> = {},
+  ): { stations: StationFacts[]; groups: GroupFacts[] } => ({
+    stations: [
+      {
+        ...MAIN_STATION,
+        group: 9,
+        engine: { threatAssessment: { full: 9.5, quick: 7 } },
+        ...station,
+      },
+    ],
+    groups: [
+      { id: 9, name: "station group", leader: 100, ships: [100, ...ships] },
+    ],
+  });
+  return [
+    scenario({
+      id: "defence/repel",
+      role: "defence",
+      description:
+        "A defence ship in a fight with a pirate (#2) of threat 20, 11 km from the station that leads its group: with full energy conditionLosingCombat asks for the odds (:1076-1166), in which the station counts with 9.5, because it is within 25.6 km of the target: 13.8 / 20 is not terrible. behaviourRepelCurrentTarget (:3490) fights on.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          defence(1, {
+            position: [0, 2000, 8000],
+            group: 9,
+            alertCondition: 3,
+            hasHostileTarget: true,
+            target: 2,
+            defenseTargets: [2],
+            aggressor: 2,
+          }),
+          outlaw(2, 40, [2000, 3000, 10000], {
+            target: 1,
+            engine: { threatAssessment: { full: 20, quick: 15 } },
+          }),
+        ],
+        stationGroup([1]),
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/repel-without-station",
+      role: "defence",
+      description:
+        "The same fight 60 km from the station, which does not count there: 4.3 / 20 is terrible, and the ship flees.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          defence(1, {
+            position: [0, 2000, 58000],
+            group: 9,
+            alertCondition: 3,
+            hasHostileTarget: true,
+            target: 2,
+            defenseTargets: [2],
+            aggressor: 2,
+          }),
+          outlaw(2, 40, [2000, 3000, 60000], {
+            target: 1,
+            engine: { threatAssessment: { full: 20, quick: 15 } },
+          }),
+        ],
+        stationGroup([1]),
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/mothership-attacking",
+      role: "defence",
+      description:
+        "The defence ship itself is not in a fight, but the station that leads its group has an aggressive target (#2) on the ship's scanner: conditionMothershipIsAttackingHostileTarget (:1730) is true, and the ship takes the target and repels it.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          defence(1, { position: [0, 2000, 8000], group: 9 }),
+          outlaw(2, 40, [2000, 3000, 10000], { target: 100 }),
+        ],
+        stationGroup([1], { target: 2, hasHostileTarget: true }),
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/mothership-attacking-fleeing",
+      role: "defence",
+      description:
+        "The same station whose target flees: the target is not aggressive (:1735), so the fight is over and the ship returns to its home station.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [
+          defence(1, { position: [0, 2000, -25200], group: 9 }),
+          outlaw(2, 40, [2000, 3000, -20000], { target: 100, isFleeing: true }),
+        ],
+        stationGroup([1], { target: 2, hasHostileTarget: true }),
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/attacked",
+      role: "defence",
+      description:
+        "A defence ship of the police class sets oolite_flag_markOffenders: it marks a clean pirate (#2) that hits a trader (#3) beside it with 7, and with 7 | 15 = 15 when it is hit itself.",
+      ticks: { first: 0, last: 120 },
+      facts: lawWorld(
+        [
+          defence(1, { position: [0, 2000, -25200], group: 9 }),
+          outlaw(2, 0, [2000, 3000, -24000], { target: 3 }),
+          hull(3, { position: [-2000, 3000, -23000] }),
+        ],
+        stationGroup([1]),
+      ),
+      changes: [
+        { tick: 99, ship: 2, target: 1 },
+        { tick: 100, ship: 1, alertCondition: 3, aggressor: 2 },
+      ],
+      injections: [
+        engineEvent(90, 1, "offenceCommittedNearby", 2, 3),
+        engineEvent(100, 1, "shipBeingAttacked", 2),
+      ],
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/home-dock",
+      role: "defence",
+      description:
+        "The fight is over and the home station is within the scanner range (conditionHomeStationNearby, :1898): the ship docks there. The station owns the ship it launched (StationEntity.m:1438), which homeStation (:901) reads first.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [defence(1, { position: [0, 0, -25400], group: 9, owner: 100 })],
+        stationGroup([1]),
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/home-approach",
+      role: "defence",
+      description:
+        "The home station, here found as the leader of the ship's group (homeStation, :922-933; the ship has no owner), is 40 km away: it only exists (conditionHomeStationExists, :1892), and the ship flies to within 15 km of it.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld(
+        [defence(1, { position: [0, 0, 40000], group: 9 })],
+        stationGroup([1]),
+      ),
+      draws: [{ ship: 1, values: many(24) }],
+    }),
+    scenario({
+      id: "defence/no-home-station",
+      role: "defence",
+      description:
+        "Two defence ships without a group and an owner have no home station (homeStation is null): the one near the main station (#1) docks there as at any friendly station, the one 60 km away (#2) flies to it.",
+      ticks: { first: 0, last: 72 },
+      facts: lawWorld([
+        defence(1, { position: [0, 0, -25400] }),
+        defence(2, { position: [0, 0, 60000] }),
+      ]),
+      draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+  ];
+}
 
 /**
  * Plan 23-10's pirate scenarios, recorded for Phase 23.1's port (D-19). No
@@ -1066,8 +2354,6 @@ function pirateScenarios(): AiScenario[] {
       locations: LURK_LOCATIONS,
       ...more,
     });
-  const many = (n: number, value = 0.5): number[] =>
-    Array.from({ length: n }, () => value);
   /** A trader (trader AI) a pirate can rob: its hold is 20 t. */
   const victim = (id: number, overrides: Partial<ShipFacts> = {}): ShipFacts =>
     trader(id, {
@@ -1304,8 +2590,6 @@ function freighterAndInterceptorScenarios(): AiScenario[] {
     OFF_LANE[1] + dy,
     OFF_LANE[2] + dz,
   ];
-  const many = (n: number, value = 0.5): number[] =>
-    Array.from({ length: n }, () => value);
   const pirateWorld = (
     ships: ShipFacts[],
     more: Parameters<typeof world>[1] = {},
@@ -1385,11 +2669,6 @@ function freighterAndInterceptorScenarios(): AiScenario[] {
     [60000, 0, 0],
     [700000, 0, -100000],
   ];
-  /** The main station near the planet, so no patrol case sees it. */
-  const PLANET_STATION: StationFacts = {
-    ...MAIN_STATION,
-    position: [0, 0, 300000],
-  };
   /** System 7 with the raiders' home system 3 one jump away. */
   const RAID_SYSTEM: WorldFacts["system"] = {
     ...ROUTE_SYSTEM,
