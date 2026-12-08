@@ -776,7 +776,6 @@ Plans:
 **Plans:** 18 plans in 14 waves (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
 
 Plans:
-
 **Wave 1**
 - [ ] 25-01-PLAN.md — Kill credit (D11): symmetric claim, bounty at the kill, tally, "killed police" mark, Oolite's messages; mutual-kill todo closed
 - [ ] 25-02-PLAN.md — Measure setBounty's rounding and a calm station's launches in headless Oolite
