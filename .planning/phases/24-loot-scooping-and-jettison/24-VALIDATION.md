@@ -3,8 +3,8 @@ phase: "24"
 slug: "loot-scooping-and-jettison"
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
 status: draft
-nyquist_compliant: false
-wave_0_complete: false
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-12-06"
 ---
 
@@ -62,7 +62,9 @@ Filled in by the planner and the executors per task. Requirement-level map from 
 | D-07b | one markup source, one renderer (24-02, 24-09) | guard | `docker compose run --rm test npx vitest run tests/guards/status-panel-single-source.test.ts` | ✅ | ✅ green |
 | QUAL-12 | `spawnTestPods` places pods only under ?test=1, taints, returns a boolean (24-17) | unit | `docker compose run --rm test npx vitest run tests/sim/ai/test-spawn.test.ts tests/app/session/probe-publisher.test.ts tests/app/probe-shape-compare.test.ts` | ✅ | ✅ green |
 | QUAL-12 | anarchy draw calls with ten pods placed in view (24-17) | e2e (remote) | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/anarchy.spec.ts --project=chromium"` | ✅ | ✅ green |
-| QUAL-12 | 20-seed acceptance | acceptance (remote, by hand) | `npm run test:acceptance` in the container | ✅ | ⬜ pending |
+| QUAL-12 | 20-seed acceptance (24-18: 21 of 21 at `e7e865c0`) | acceptance (remote, by hand) | `docker compose run --rm test npm run test:acceptance` | ✅ | ✅ green |
+| CBT-11, LAW-06 | jettison, scoop and dock in one flight; the station's manifest shows the scooped pod (24-18) | e2e (remote) | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/loot-loop.spec.ts --project=chromium"` | ✅ | ✅ green |
+| SAVE-11 | rotated pods come back from the arrival save in order, without the test hook (24-18) | e2e (remote) | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/loot-loop.spec.ts --project=chromium"` | ✅ | ✅ green |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -93,11 +95,11 @@ Framework install: none (existing infrastructure).
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] Feedback latency < 120 s
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [x] Feedback latency < 120 s for a targeted Vitest run; the browser specs and the remote gates take longer
+- [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** pending
+**Approval:** validation strategy signed off by the plan 24-18 executor on 2026-12-08, on `verify-full` at `c49cc38d` (exit 0), the 20-seed run at `e7e865c0` (21 of 21) and the soak at `9ab468b3` (the rule did not fire). This is not an owner decision, and `validate-phase` has not run; it sets `status`.
