@@ -162,6 +162,8 @@ Shipped files:
 - `steps/bump-rotated.steps`: the Phase 23 slow-bump jam against a turned
   Python (see "Slow-bump jam against a turned ship (Phase 23)" below). It needs
   a probe OXP that is not in the repository.
+- `steps/law-probe.steps`: the Phase 25 law measurement (see "Law measurement
+  (Phase 25)" below). It needs a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -859,6 +861,124 @@ the player kept 3 m/s and went straight into the Python (centre 95.78 m to
 50.44 m ahead along its nose); the Python never moved. At that frame time the
 drift brake (`thrust` 32 m/s^2) removes 8 m/s per update, more than the bounce,
 so this is not what Oolite does at 60 frames per second.
+
+## Law measurement (Phase 25)
+
+**What and why.** Oolite lowers the legal status of a ship that helped the police
+with `whom.setBounty(whom.bounty*4/5,"assisting police")`
+(`oolite-priorityai.js:5321`), and 7 x 4 / 5 is 5.6. `setBounty` and the `bounty`
+setter both convert with `JS_ValueToInt32` (`OOJSShip.m:1340-1347`,
+`:2809-2832`). Whether that function rounds or truncates could not be read in the
+checkout, because the JavaScript engine's source is not there (assumption A1 of
+`25-RESEARCH.md`). Plan 25-02 measured it before any code depended on it.
+
+The same session answers a second question. By the source, the first hit on a
+calm main station launches no police, because `launchPolice` reads the primary
+target, which the station does not have yet (`StationEntity.m:1115-1160`,
+`:1311-1364`; K1 and assumption A7 of `25-RESEARCH.md`). The probe hits the
+station three times and counts.
+
+### The probe (not committed)
+
+`/tmp/oolite-probes/law/law.oxp/Config/script.js` is a world script
+(`wegolite-law` 0.0.3). Two seconds after the launch at Lave it spawns one trader
+300 km from the origin along unit(planet x sun), freezes it with
+`oolite-nullAI.js`, and for each value below calls `setBounty(value, "probe")`
+from a bounty of 0, reads `bounty` back, and does the same with
+`ship.bounty = value`. It then runs Oolite's own expression from a bounty of 7
+and of 64, and repeats all of it on the player's ship. It logs one `LAW-BOUNTY`
+line per value and `LAW-BOUNTY-DONE`, all inside one script call, so no ship
+reacts to a probe value.
+
+For the station part it sets the player's bounty to 0 and holds the player at
+rest 6 km from the main station's centre, on the side away from the dock. After
+2 s it logs every ship within 30 km of the station and then calls
+`player.ship.dealEnergyDamage(1, 6000)` on three consecutive frames. That damage
+names the player as the attacker, because the player's ship has no owner
+(`ShipEntity.m:7599-7650`), and it reaches only the station (the buoy is 16 km
+away). The three hits take 0.37 s, less than the 0.6 to 1.6 s until the station's
+own evaluation. One `LAW-STATION` line follows each hit and each later change,
+for 180 s. `queued` is the fall of `station.dockedPolice`, which is `max_police`
+minus `defenders_launched` (`StationEntity.m:250-253`), so it counts a ship when
+it enters the launch queue. `launched` counts `stationLaunchedShip` on the
+station's own script, with one `LAW-LAUNCH` line per ship. The probe refills the
+player's energy and shields every frame so that the police do not end the run.
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/law-probe.steps \
+  --addons /tmp/oolite-probes/law --out /tmp/oolite-law-probe --timeout 600
+```
+
+### Result: fractional bounties (Oolite 1.93.1-255, measured 2026-12-08)
+
+The trader and the player gave the same number, and so did `setBounty` and the
+setter.
+
+| In  | Stored |
+| --- | ------ |
+| 0.8 | 1      |
+| 1.6 | 2      |
+| 2.4 | 2      |
+| 4.5 | 5      |
+| 5.4 | 5      |
+| 5.5 | 6      |
+| 5.6 | 6      |
+| 12  | 12     |
+
+| `setBounty(bounty * 4 / 5)` from | Passed | Stored |
+| -------------------------------- | ------ | ------ |
+| 7                                | 5.6    | 6      |
+| 64                               | 51.2   | 51     |
+
+The line that decides it:
+
+```text
+[wegolite-law]: LAW-BOUNTY who=player via=x4/5 from=7 in=5.6 out=6
+```
+
+Outcome: NEAREST. The conversion is `Math.floor(x + 0.5)`: 7 becomes 6. 4.5 and
+5.5 both went up, so a half rounds up and not to the even number (measured for
+positive values only).
+
+### Result: three hits on a calm main station (Oolite 1.93.1-255, measured 2026-12-08)
+
+Lave's Coriolis, tech level 4, energy 25000. Besides the buoy no ship was within
+30 km of the station, so there was no police witness.
+
+| After hit | Expected                                     | Alert | Target | Bounty | Queued in all | By this hit |
+| --------- | -------------------------------------------- | ----- | ------ | ------ | ------------- | ----------- |
+| none      | alert 1, no target, bounty 0                 | 1     | none   | 0      | 0             | -           |
+| 1         | alert 3, bounty 64, no police                | 3     | player | 64     | 0             | 0           |
+| 2         | bounty 96, up to 4 police                    | 3     | player | 96     | 4             | 4           |
+| 3         | bounty 96, up to 8 in all with defence ships | 3     | player | 96     | 8             | 4           |
+
+```text
+LAW-STATION hit=0 frame=12 t=0 alert=1 target=none bounty=0 dockedPolice=8 dockedDefenders=3 queued=0 launched=0 out=0/0
+LAW-STATION hit=1 frame=12 t=0.000 alert=3 target=player bounty=64 dockedPolice=8 dockedDefenders=3 queued=0 launched=0 out=0/0 stationEnergy=24999
+LAW-STATION hit=2 frame=13 t=0.169 alert=3 target=player bounty=96 dockedPolice=4 dockedDefenders=0 queued=4 launched=0 out=0/0 stationEnergy=24999
+LAW-STATION hit=3 frame=14 t=0.369 alert=3 target=player bounty=96 dockedPolice=0 dockedDefenders=0 queued=8 launched=0 out=0/0 stationEnergy=24999
+```
+
+**K1 is confirmed:** the first hit queues nothing through `launchPolice`, the
+second and the third queue 4 each. An earlier session of the same probe (0.0.2,
+70 s) gave the same alert, target, bounty and queue after each hit.
+
+What happened next:
+
+- All eight launched ships had the primary role `police`, the hull `viper`, the
+  script `Oolite Defense Ship AI` and the player as target. No defence ship
+  (`defense_ship`) came in 180 s: the eight police had already used up the
+  counter that both kinds share.
+- The launches came 6.29, 16.62, 26.97, 37.20, 45.36, 55.79, 64.76 and 74.88 s
+  after the first hit, so six were out of the dock after 60 s and not all eight.
+  The gap was 8 to 10 s in this session and 10 to 17 s in the earlier one (five
+  launches in 70 s), not 6 s: 6 s is only the minimum, and the dock also waits,
+  in steps of 2 s, until no ship is in a cone within 2 km of the port
+  (`DockEntity.m:906-970`). The times are those of the frame before the launch,
+  up to 0.25 s early.
+- Two of the eight died of scrape damage against the station (at 20.83 s and
+  56.55 s). The player stood behind the station, so the police had to fly round
+  it. The counter did not fall when they died.
 
 ## Headless notes and troubleshooting
 
