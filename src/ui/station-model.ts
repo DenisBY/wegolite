@@ -328,15 +328,11 @@ export interface MarketFeedback {
 }
 
 /**
- * The one definition of a reachable market row: the catalogue must trade it,
- * and the hold must be able to buy it or already carry some of it.
+ * The one definition of a reachable market row: the station has stock of the
+ * good, or the hold carries some of it.
  */
-export function isMarketRowSelectable(
-  tradeable: boolean,
-  stock: number,
-  held: number,
-): boolean {
-  return tradeable && (stock > 0 || held > 0);
+export function isMarketRowSelectable(stock: number, held: number): boolean {
+  return stock > 0 || held > 0;
 }
 
 /**
@@ -424,8 +420,6 @@ export function tradeNoticeText(
         return `Station can only take 0 ${unit}`;
       case "nothingToSell":
         return "Nothing to sell";
-      case "notTradeable":
-        return "Not traded here";
       case "unknownCommodity":
         return "Not traded here";
       case "invalidPrice":
@@ -448,8 +442,6 @@ export function tradeNoticeText(
       return `Station can only take ${String(plan.amount)} ${unit}`;
     case "nothingToSell":
       return "Nothing to sell";
-    case "notTradeable":
-      return "Not traded here";
     case "unknownCommodity":
       return "Not traded here";
     case "invalidPrice":
@@ -495,8 +487,7 @@ export function buildMarketModel(
   const rows: MarketRow[] = ordered.map((good) => {
     const commodity = byKey.get(good.key);
     const unit: CommodityUnit = commodity?.unit ?? "t";
-    const tradeable = commodity?.tradeable === true;
-    const stockText = tradeable && good.stock > 0 ? String(good.stock) : "—";
+    const stockText = good.stock > 0 ? String(good.stock) : "—";
     const held = profile.cargo[good.key] ?? 0;
     return {
       key: good.key,
@@ -510,8 +501,8 @@ export function buildMarketModel(
         commodity?.legalityImport ?? 0,
         commodity?.legalityExport ?? 0,
       ),
-      selectable: isMarketRowSelectable(tradeable, good.stock, held),
-      dimmed: !tradeable || good.stock <= 0,
+      selectable: isMarketRowSelectable(good.stock, held),
+      dimmed: good.stock <= 0,
     };
   });
 
@@ -652,7 +643,7 @@ function clampPage(page: number): 1 | 2 {
  * Page 2 is Oolite's manifest (`PlayerEntityContracts.m:1058-1082` at the pin
  * 7437f22): the cargo line (pods used of the capacity, as the hold counts
  * them), the cabins line (Wegolite carries no passengers, so the current
- * count is 0 and the maximum is the berths), then one line per tradeable good
+ * count is 0 and the maximum is the berths), then one line per good
  * carried in `sortOrder` (`PlayerEntity.m:7390-7425` lists the hold in market
  * order), or "No cargo carried.".
  *
@@ -741,9 +732,7 @@ export function buildStatusModel(
   }
   const manifest: ManifestRow[] = [...commodities]
     .sort((left, right) => left.sortOrder - right.sortOrder)
-    .filter(
-      (commodity) => commodity.tradeable && (carried[commodity.key] ?? 0) > 0,
-    )
+    .filter((commodity) => (carried[commodity.key] ?? 0) > 0)
     .map((commodity) => {
       const pods = podsByGood.get(commodity.key) ?? 0;
       const podText =
@@ -1521,7 +1510,7 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
   }> = [];
 
   for (const commodity of commodities) {
-    if (!commodity.tradeable || commodity.unit !== "t") continue;
+    if (commodity.unit !== "t") continue;
     const quote = quoteByKey.get(commodity.key);
     if (quote === undefined || commodity.priceAverage <= 0) continue;
     const ratio =

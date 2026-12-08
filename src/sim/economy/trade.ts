@@ -32,16 +32,12 @@ export type TradeSide = "buy" | "sell";
 
 /**
  * Why a trade is refused or clamped; the UI maps each to fixed copy.
- *
- * `unknownCommodity` is retained from the wave-1 buy path: a market row that the
- * catalogue does not describe is a different fault from an untradeable good,
- * and the caller must be able to say so.
+ * `unknownCommodity` is a good that the market has no row for.
  */
 export type TradeRefusal =
   | "invalidPrice"
   | "zeroAmount"
   | "unknownCommodity"
-  | "notTradeable"
   | "nothingToSell"
   | "marketFull"
   | "noStock"
@@ -150,7 +146,6 @@ export function planBuy(request: BuyRequest): TradePlan {
 
   const good = marketGood(market, key);
   if (good === undefined) return refusalPlan("buy", key, "unknownCommodity");
-  if (!commodity.tradeable) return refusalPlan("buy", key, "notTradeable");
   if (!isPositiveSafeInteger(good.price)) {
     return refusalPlan("buy", key, "invalidPrice");
   }
@@ -236,7 +231,6 @@ export function planSell(request: SellRequest): TradePlan {
 
   const good = marketGood(market, key);
   if (good === undefined) return refusalPlan("sell", key, "unknownCommodity");
-  if (!commodity.tradeable) return refusalPlan("sell", key, "notTradeable");
   if (!isPositiveSafeInteger(good.price)) {
     return refusalPlan("sell", key, "invalidPrice");
   }

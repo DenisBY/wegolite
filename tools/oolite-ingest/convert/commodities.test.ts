@@ -8,7 +8,7 @@
  * container and copying the published values — never typed from memory. This
  * suite pins the parts a regenerated fixture could otherwise hide: the five
  * anchor rows, the unit tags, integer decicredit averages, authored-precision
- * trade ratios, and Alien Items being present but never tradeable.
+ * trade ratios, and Alien Items being present with no stock.
  */
 
 import { readFileSync } from "node:fs";
@@ -82,7 +82,6 @@ describe("commodity golden", () => {
     expect(require("platinum").priceAverage).toBe(718);
     expect(require("gem_stones").unit).toBe("g");
     expect(require("gem_stones").priceAverage).toBe(196);
-    expect(require("alien_items").tradeable).toBe(false);
   });
 
   it("resolves display names from descriptions.plist and keeps the key as identity", () => {
@@ -148,23 +147,11 @@ describe("commodity golden", () => {
     ]);
   });
 
-  it("keeps alien_items present with zero quantities and exactly one untradeable record", () => {
+  it("keeps alien_items present with zero quantities, so no market stocks it", () => {
     const alien = require("alien_items");
     expect(alien.quantityAverage).toBe(0);
     expect(alien.quantityEconomic).toBe(0);
     expect(alien.quantityRandom).toBe(0);
-    expect(alien.tradeable).toBe(false);
-
-    const tradeable = commodities
-      .filter((record) => record.tradeable)
-      .map((record) => record.key)
-      .sort();
-    const expected = commodities
-      .map((record) => record.key)
-      .filter((key) => key !== "alien_items")
-      .sort();
-    expect(tradeable).toEqual(expected);
-    expect(commodities.filter((record) => !record.tradeable)).toHaveLength(1);
   });
 
   it("validates every record with the strict schema and rejects unknown keys", () => {

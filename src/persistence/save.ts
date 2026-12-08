@@ -43,7 +43,7 @@
 
 import { z } from "zod";
 
-import type { CommodityUnit } from "../content/types.js";
+import type { Commodity, CommodityUnit } from "../content/types.js";
 import {
   FACINGS,
   LASER_KEYS,
@@ -138,11 +138,8 @@ export const MAX_SAVE_DAMAGED_EQUIPMENT = 16;
 export const MAX_SAVE_EQUIPMENT_KEY_CHARS = 64;
 
 /**
- * The schema ceiling for the cargo array: 17 entries.
- *
- * The allow-list caps valid cargo at the 16 tradeable commodities. Alien Items is
- * a market good only, so a 17th cargo entry is rejected by `validateSaveSemantics`
- * rather than by this bound.
+ * The schema ceiling for the cargo array: one entry for each of the 17
+ * commodities, because the hold can carry any of them.
  */
 export const MAX_SAVE_CARGO_ENTRIES = 17;
 
@@ -390,15 +387,9 @@ export interface SaveAllowLists {
   readonly damageableEquipment: ReadonlySet<string>;
   readonly systems: ReadonlySet<string>;
   readonly stations: ReadonlySet<string>;
-  /** Tradeable commodity key → unit; Alien Items is deliberately absent. */
+  /** Commodity key → unit, for the manifest and the held pods. */
   readonly commodities: ReadonlyMap<string, CommodityUnit>;
-  /**
-   * Every commodity key a market snapshot may carry (D-15, T-06-07).
-   *
-   * Deliberately separate from `commodities`: the market emits 17 goods
-   * including Alien Items, while cargo can only ever hold the 16 tradeable
-   * ones.
-   */
+  /** Every commodity key a market snapshot may carry (D-15, T-06-07). */
   readonly marketGoods: ReadonlySet<string>;
 }
 
@@ -509,6 +500,20 @@ export function equipmentAllowLists(
     damageableEquipment: new Set(
       [...keys].filter((key) => damageable.has(key)),
     ),
+  };
+}
+
+/**
+ * The two commodity allow-lists a boot builds from the catalogue: the hold and
+ * the market snapshot both take every good, Alien Items included. An NPC's pod
+ * can hold any of them, so whatever can be scooped can be saved.
+ */
+export function commodityAllowLists(
+  catalogue: readonly Pick<Commodity, "key" | "unit">[],
+): Pick<SaveAllowLists, "commodities" | "marketGoods"> {
+  return {
+    commodities: new Map(catalogue.map((item) => [item.key, item.unit])),
+    marketGoods: new Set(catalogue.map((item) => item.key)),
   };
 }
 
@@ -664,7 +669,7 @@ function maxSafeAmountFor(unit: CommodityUnit): number {
  *
  * Rejects unknown/duplicate equipment keys, the canonical-only exclusions and
  * the retired Phase 4 count keys, unknown/duplicate/zero cargo keys, a held pod
- * that is not a valid pod of a tradeable commodity, any held pod in a docked
+ * that is not a valid pod of a known commodity, any held pod in a docked
  * save, and a hold whose manifest pods plus held pods exceed its capacity. The
  * reader and the writer gate run it alike: since save v6 there is no read-only
  * leniency.
@@ -736,7 +741,7 @@ export function validateSaveSemantics(
   }
 
   // D-02: the held pods. A docked save holds none (docking merges them into the
-  // manifest); in flight each is a valid pod of a tradeable commodity, and the
+  // manifest); in flight each is a valid pod of a known commodity, and the
   // pods plus the manifest's pods fit the hold.
   if (save.mode === "docked" && save.pods.length > 0) return false;
   for (const pod of save.pods) {

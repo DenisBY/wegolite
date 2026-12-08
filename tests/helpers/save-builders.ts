@@ -52,7 +52,7 @@ const FRESH_COUNTER = 101;
 
 /**
  * The boot allow-lists a small test catalogue gives: the seven Phase 4
- * equipment keys, Lave and its Coriolis station, three tradeable commodities and
+ * equipment keys, Lave and its Coriolis station, three commodities and
  * the 17 market goods. A suite that needs more (a second system, another
  * equipment key) overrides the one field.
  */

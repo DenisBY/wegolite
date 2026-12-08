@@ -22,7 +22,6 @@
     "quantityEconomic": 0.52,
     "quantityRandom": 0.04,
     "sortOrder": 100,
-    "tradeable": true,
     "trumbleOpinion": 1,
     "unit": "t"
   },
@@ -49,7 +48,6 @@
     "quantityEconomic": 0.23,
     "quantityRandom": 0.1,
     "sortOrder": 200,
-    "tradeable": true,
     "trumbleOpinion": 0.25,
     "unit": "t"
   },
@@ -75,7 +73,6 @@
     "quantityEconomic": 0.66,
     "quantityRandom": 0.09,
     "sortOrder": 300,
-    "tradeable": true,
     "trumbleOpinion": 0.75,
     "unit": "t"
   },
@@ -103,7 +100,6 @@
     "quantityEconomic": 1.1,
     "quantityRandom": 1.59,
     "sortOrder": 400,
-    "tradeable": true,
     "trumbleOpinion": 0.01,
     "unit": "t"
   },
@@ -130,7 +126,6 @@
     "quantityEconomic": 0.88,
     "quantityRandom": 0.38,
     "sortOrder": 500,
-    "tradeable": true,
     "trumbleOpinion": 0.95,
     "unit": "t"
   },
@@ -156,7 +151,6 @@
     "quantityEconomic": 1.02,
     "quantityRandom": 0.05,
     "sortOrder": 600,
-    "tradeable": true,
     "trumbleOpinion": 1.25,
     "unit": "t"
   },
@@ -184,7 +178,6 @@
     "quantityEconomic": 0,
     "quantityRandom": 1,
     "sortOrder": 700,
-    "tradeable": true,
     "trumbleOpinion": 1.05,
     "unit": "t"
   },
@@ -211,7 +204,6 @@
     "quantityEconomic": 5.77,
     "quantityRandom": 0.17,
     "sortOrder": 800,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "t"
   },
@@ -238,7 +230,6 @@
     "quantityEconomic": 0.93,
     "quantityRandom": 0.16,
     "sortOrder": 900,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "t"
   },
@@ -266,7 +257,6 @@
     "quantityEconomic": 0.12,
     "quantityRandom": 0.53,
     "sortOrder": 1000,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "t"
   },
@@ -294,7 +284,6 @@
     "quantityEconomic": 32.5,
     "quantityRandom": 3.5,
     "sortOrder": 1100,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "t"
   },
@@ -322,7 +311,6 @@
     "quantityEconomic": 1.15,
     "quantityRandom": 1.15,
     "sortOrder": 1200,
-    "tradeable": true,
     "trumbleOpinion": 0.15,
     "unit": "t"
   },
@@ -349,7 +337,6 @@
     "quantityEconomic": 0.06,
     "quantityRandom": 0.03,
     "sortOrder": 1300,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "t"
   },
@@ -377,7 +364,6 @@
     "quantityEconomic": 0.39,
     "quantityRandom": 0.39,
     "sortOrder": 1400,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "kg"
   },
@@ -405,7 +391,6 @@
     "quantityEconomic": 0.52,
     "quantityRandom": 1.15,
     "sortOrder": 1500,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "kg"
   },
@@ -431,7 +416,6 @@
     "quantityEconomic": 0.26,
     "quantityRandom": 1.11,
     "sortOrder": 1600,
-    "tradeable": true,
     "trumbleOpinion": 0,
     "unit": "g"
   },
@@ -458,7 +442,6 @@
     "quantityEconomic": 0,
     "quantityRandom": 0,
     "sortOrder": 1700,
-    "tradeable": false,
     "trumbleOpinion": 0,
     "unit": "t"
   }

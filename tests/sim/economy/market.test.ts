@@ -297,7 +297,6 @@ describe("RANROT", () => {
       ...commodity("food"),
       key: "food-inserted",
       sortOrder: 150,
-      tradeable: false,
     };
     const shifted = generateMarket(
       lave,

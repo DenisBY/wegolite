@@ -156,16 +156,11 @@ describe("planBuy", () => {
     }
   });
 
-  it("refuses zero stock, an untradeable good and an unknown row", () => {
+  it("refuses zero stock and an unknown row", () => {
     const zero = marketWith([{ key: "food", price: 38, stock: 0 }]);
     expect(
       planBuy(buyRequest(zero, profileWith(1000), "food", 1)),
     ).toMatchObject({ ok: false, refusal: "noStock" });
-
-    const alien = marketWith([{ key: "alien_items", price: 522, stock: 10 }]);
-    expect(
-      planBuy(buyRequest(alien, profileWith(100_000), "alien_items", 1)),
-    ).toMatchObject({ ok: false, refusal: "notTradeable" });
 
     const missing = marketWith([]);
     expect(
@@ -403,12 +398,7 @@ describe("planSell", () => {
     }
   });
 
-  it("refuses an untradeable good and an unknown row", () => {
-    const alien = marketWith([{ key: "alien_items", price: 522, stock: 10 }]);
-    expect(
-      planSell(sellRequest(alien, profileWith(1000), "alien_items", 1)),
-    ).toMatchObject({ ok: false, refusal: "notTradeable" });
-
+  it("refuses an unknown row", () => {
     const missing = marketWith([]);
     expect(
       planSell(sellRequest(missing, profileWith(1000, { food: 1 }), "food", 1)),

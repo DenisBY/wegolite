@@ -32,7 +32,10 @@ import { createHyperspaceController } from "../../../src/app/session/hyperspace-
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { snapshotForSave } from "../../../src/persistence/autosave.js";
-import { encodeSave } from "../../../src/persistence/save.js";
+import {
+  commodityAllowLists,
+  encodeSave,
+} from "../../../src/persistence/save.js";
 import type { SaveInputs } from "../../../src/persistence/save.js";
 import type {
   SaveReadResult,
@@ -120,11 +123,7 @@ const ALLOW = saveAllowLists({
   equipment: new Set(["EQ_DOCK_COMP"]),
   systems: new Set([system.id]),
   stations: new Set(["coriolis-station"]),
-  commodities: new Map(
-    catalogue
-      .filter((commodity) => commodity.tradeable)
-      .map((commodity) => [commodity.key, commodity.unit]),
-  ),
+  ...commodityAllowLists(catalogue),
 });
 
 /**
@@ -1184,11 +1183,7 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
     equipment: new Set(["EQ_DOCK_COMP"]),
     systems: new Set(galaxy.map((entry) => entry.id)),
     stations: new Set(STATION_KINDS.map((kind) => stationSpecOf(kind).key)),
-    commodities: new Map(
-      catalogue
-        .filter((commodity) => commodity.tradeable)
-        .map((commodity) => [commodity.key, commodity.unit]),
-    ),
+    ...commodityAllowLists(catalogue),
   });
 
   interface RealHarness {

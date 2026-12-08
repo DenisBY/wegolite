@@ -15,9 +15,9 @@
  * five market ratios are asserted as authored reals — `.int()` on
  * `quantity_average` would quietly turn 13.5 into 13.
  *
- * `alien_items` is emitted, with all three quantity fields zero and
- * `tradeable: false`. It is present because Phase 5 shows it with no stock; it
- * is untradeable because D-13 says so.
+ * `alien_items` is emitted like every other good. Its three quantity fields are
+ * zero, so no market generates any stock of it; a pod can hold it, and it sells
+ * at the market's price (PROJECT.md Key Decisions, Phase 24 review F1).
  */
 
 import { canonicalJson } from "../canonical/json.js";
@@ -260,7 +260,6 @@ function project(entryKey: string, dict: PlistDict): Commodity {
       `${construct}.trumble_opinion`,
     ),
     sortOrder: readInteger(dict, "sort_order", `${construct}.sort_order`),
-    tradeable: entryKey !== "alien_items",
     comment: readComment(dict, `${construct}.comment`),
   };
 
@@ -476,7 +475,6 @@ export function emitCommodities(
     legalityImport: record.legalityImport,
     trumbleOpinion: record.trumbleOpinion,
     sortOrder: record.sortOrder,
-    tradeable: record.tradeable,
     comment: record.comment,
   }));
   return {

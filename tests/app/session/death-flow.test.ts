@@ -28,6 +28,7 @@ import {
 import type { DeathFlowDeps } from "../../../src/app/session/event-router.js";
 import { createSaveController } from "../../../src/app/session/save-controller.js";
 import type { SaveController } from "../../../src/app/session/save-controller.js";
+import { commodityAllowLists } from "../../../src/persistence/save.js";
 import type { TrafficContent } from "../../../src/app/session/traffic.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
@@ -221,11 +222,7 @@ function session(): Session {
     equipment: new Set(["EQ_DOCK_COMP"]),
     systems: new Set([system.id]),
     stations: new Set(["coriolis-station"]),
-    commodities: new Map(
-      catalogue
-        .filter((commodity) => commodity.tradeable)
-        .map((commodity) => [commodity.key, commodity.unit]),
-    ),
+    ...commodityAllowLists(catalogue),
   });
   const controller = createSaveController(ctx, {
     saveBoot: { store, status: "absent", allow },

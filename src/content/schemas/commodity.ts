@@ -47,7 +47,6 @@ export const CommoditySchema = z.strictObject({
   legalityImport: z.number().int(),
   trumbleOpinion: z.number(),
   sortOrder: z.number().int(),
-  tradeable: z.boolean(),
   comment: z.string().min(1),
 });
 

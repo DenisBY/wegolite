@@ -7,13 +7,15 @@
  * The router's station subscriber loads the hold into the combat state's pods
  * on `launched` (Oolite's `loadCargoPods`, `PlayerEntity.m:410-418`) and merges
  * them back on `docked` (`unloadCargoPods`, `:263-279`), before the station
- * opens and before the docking autosave.
+ * opens and before the docking autosave. Every good an NPC's pod can hold goes
+ * the whole way from a scoop to the sale.
  */
 
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { loadEquipment } from "../../../src/content/equipment.js";
 import type { StationSpec, System } from "../../../src/content/types.js";
 import type { InputContext } from "../../../src/input/actions.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
@@ -28,6 +30,17 @@ import {
   createStationFlow,
 } from "../../../src/app/session/event-router.js";
 import type { EventRouter } from "../../../src/app/session/event-router.js";
+import {
+  combatFromSave,
+  profileFromSave,
+  snapshotForSave,
+} from "../../../src/persistence/autosave.js";
+import {
+  commodityAllowLists,
+  encodeSave,
+  isEncodedSaveValid,
+  parseSave,
+} from "../../../src/persistence/save.js";
 import { setCargo } from "../../../src/sim/economy/cargo.js";
 import {
   generateMarket,
@@ -38,7 +51,9 @@ import {
   ScriptedLaunchController,
   flightView,
 } from "../../../src/sim/flight/controller.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
 import { clampFrameDelta } from "../../../src/sim/loop.js";
+import { vec } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import type { InputFrame } from "../../../src/sim/state.js";
 import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
@@ -49,15 +64,36 @@ import {
   createPlayerCombatState,
   serializeCombat,
 } from "../../../src/sim/combat/state.js";
+import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
+import { applySell, planSell } from "../../../src/sim/economy/trade.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import { createWorld } from "../../../src/sim/world/world.js";
+import {
+  buildMarketModel,
+  buildStatusModel,
+} from "../../../src/ui/station-model.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
+import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { saveAllowLists } from "../../helpers/save-builders.js";
+import {
+  playerInFlight,
+  scoopOptions,
+  spawnPiece,
+  stepScene,
+} from "../../helpers/scoop-scenario.js";
 import { dockGeometryOf, stationRecordsOf } from "../../helpers/stations.js";
 
 const lave = laveFixture();
+const CATALOGUE = commoditiesFixture();
+const LAVE_MARKET = generateMarket(
+  lave.system,
+  CATALOGUE,
+  marketSeedForSystem(lave.system.id),
+);
 
 /** A null-prototype hold, as the sim builds one. */
 function hold(entries: Record<string, number>): Cargo {
@@ -385,6 +421,96 @@ describe("the held pods through a witchspace jump (D-01)", () => {
     expect(safeBefore).toEqual({ gold: 499 });
   });
 });
+
+describe("every good of the catalogue through the hold (Phase 24 review, F1)", () => {
+  it.each(CATALOGUE.map(({ key, unit }) => ({ key, unit })))(
+    "should scoop, save, load, dock, save, load and sell $key",
+    async ({ key, unit }) => {
+      // Arrange: a player that scoops one pod of the good out of space.
+      const amount = unit === "t" ? 1 : 7;
+      const { ctx, router } = harness(hold({}));
+      const flying = playerInFlight(10);
+      const combat = createPlayerCombatState();
+      const world = createWorld(7);
+      spawnPiece(world, vec(0, -10, -60), { commodity: key, amount });
+      for (let tick = 0; tick < 600 && combat.hold.length === 0; tick += 1) {
+        stepScene(flying, world, combat, scoopOptions());
+      }
+      expect(combat.hold).toEqual([{ commodity: key, amount }]);
+      ctx.core.state = flying;
+
+      // Act and assert: the in-flight save takes the pod and gives it back.
+      const inFlight = savedAndLoaded(flying, ctx.core.profile, combat);
+      expect(inFlight.combat.hold).toEqual([{ commodity: key, amount }]);
+      ctx.core.profile = inFlight.profile;
+      ctx.core.combat = inFlight.combat;
+
+      // Docking puts it into the manifest, and the docked save keeps it there.
+      router.dispatch(DOCKED);
+      const docked = savedAndLoaded(
+        initFlightState(lave.layout),
+        ctx.core.profile,
+        ctx.core.combat,
+      );
+      expect({ ...docked.profile.cargo }).toEqual({ [key]: amount });
+
+      // F5 lists it, F8 can reach its row, and the whole amount is sold at the
+      // market's price.
+      const { profile } = docked;
+      const status = buildStatusModel(
+        profile,
+        lave.system,
+        labelsFixture(),
+        await loadEquipment(),
+        CATALOGUE,
+        2,
+      );
+      expect(status.manifest.map((row) => row.key)).toEqual([key]);
+      const row = buildMarketModel(LAVE_MARKET, profile, CATALOGUE, key, {
+        pending: null,
+        notice: "",
+      }).rows.find((entry) => entry.key === key);
+      expect(row?.selectable).toBe(true);
+      const commodity = CATALOGUE.find((entry) => entry.key === key);
+      if (commodity === undefined) throw new Error(`no commodity ${key}`);
+      const request = { market: LAVE_MARKET, profile, commodity, amount };
+      const sale = applySell(request, planSell(request));
+      const price = LAVE_MARKET.goods.find((good) => good.key === key)?.price;
+      expect(sale?.profile.credits).toBe(
+        profile.credits + amount * (price ?? Number.NaN),
+      );
+      expect({ ...sale?.profile.cargo }).toEqual({});
+    },
+  );
+});
+
+/** What the player gets back from a save of these facts, through the boot's own lists. */
+function savedAndLoaded(
+  state: FlightState,
+  profile: PlayerProfile,
+  combat: PlayerCombatState,
+): { readonly profile: PlayerProfile; readonly combat: PlayerCombatState } {
+  const allow = saveAllowLists(commodityAllowLists(CATALOGUE));
+  const encoded = encodeSave(
+    snapshotForSave(
+      state,
+      profile,
+      lave.system,
+      { key: lave.stationDef.key },
+      LAVE_MARKET,
+      CATALOGUE,
+      { epoch: 0, anchorNextEntityId: undefined },
+      combat,
+    ),
+  );
+  expect(isEncodedSaveValid(encoded, allow)).toBe(true);
+  const parsed = parseSave(encoded, allow);
+  if (!parsed.ok) throw new Error(`the save is ${parsed.reason}`);
+  return {
+    profile: profileFromSave(parsed.save),
+    combat: combatFromSave(parsed.save),
+  };
+}
 
 /** Recording-free doubles for the arrival's scene, messages and saves. */
 function arrivalDeps(systems: readonly System[]): HyperspaceControllerDeps {

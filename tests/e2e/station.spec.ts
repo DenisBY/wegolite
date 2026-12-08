@@ -226,7 +226,7 @@ test("F8 column headings sort the market and the keys follow the sorted order", 
   await price.click();
   await expect.poll(rowKeys).toEqual(ascending);
   const selectable = byPrice
-    .filter((good) => good.key !== "alien_items" && good.stock > 0)
+    .filter((good) => good.stock > 0)
     .map((good) => good.key);
   const before = (await getProbe(page)).station?.selectedKey ?? "";
   const at = selectable.indexOf(before);

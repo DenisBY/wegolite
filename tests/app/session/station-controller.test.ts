@@ -30,6 +30,7 @@ import {
   snapshotForSave,
 } from "../../../src/persistence/autosave.js";
 import {
+  commodityAllowLists,
   SAVE_VERSION,
   encodeSave,
   parseSave,
@@ -132,12 +133,9 @@ describe("the station nav state in the launch pre-roll (quick 261118-os8)", () =
   });
 });
 
-/** The first commodity a player can actually trade here, read from the fixtures. */
-function firstTradeable(market: Market) {
-  const good = market.goods.find((entry) => {
-    const commodity = catalogue.find((record) => record.key === entry.key);
-    return commodity?.tradeable === true && entry.stock > 0;
-  });
+/** The first commodity a player can buy here, read from the fixtures. */
+function firstInStock(market: Market) {
+  const good = market.goods.find((entry) => entry.stock > 0);
   if (good === undefined) throw new Error("the Lave market has no good to buy");
   return good;
 }
@@ -192,10 +190,10 @@ describe("commitProfile outside the station (Phase 19 review WR-01)", () => {
 });
 
 describe("selection", () => {
-  it("selects the first tradeable good with stock and moves with wrap-around", () => {
+  it("selects the first good with stock and moves with wrap-around", () => {
     const { ctx, controller, market } = harness();
     controller.ensureSelection();
-    const first = firstTradeable(market);
+    const first = firstInStock(market);
     expect(ctx.station.stationSelection).toBe(first.key);
 
     const keys = controller.selectableKeys();
@@ -248,7 +246,7 @@ describe("an accepted buy", () => {
   it("lowers credits by exactly the plan's cost and raises the hold by one unit", () => {
     const { ctx, controller, calls, profiles, market } = harness();
     controller.ensureSelection();
-    const good = firstTradeable(market);
+    const good = firstInStock(market);
     const creditsBefore = ctx.core.profile.credits;
     const profileBefore = ctx.core.profile;
 
@@ -1328,11 +1326,7 @@ const SAVE_ALLOW = saveAllowLists({
   equipment: new Set(["EQ_DOCK_COMP"]),
   systems: new Set(["g0-s7"]),
   stations: new Set(["coriolis-station"]),
-  commodities: new Map(
-    catalogue
-      .filter((commodity) => commodity.tradeable)
-      .map((commodity) => [commodity.key, commodity.unit]),
-  ),
+  ...commodityAllowLists(catalogue),
 });
 
 describe("laser purchase at F3", () => {

@@ -122,12 +122,25 @@ describe("F8 rows", () => {
     expect(computers.selectable).toBe(true);
   });
 
-  it("makes Alien Items dimmed and non-selectable", () => {
-    const alien = row(build(), "alien_items");
+  it("shows Alien Items as any good without stock: reachable only when held", () => {
+    const none = row(build(), "alien_items");
+    const held = row(
+      build({ ...newProfile(), cargo: { alien_items: 2 } }),
+      "alien_items",
+    );
 
-    expect(alien.dimmed).toBe(true);
-    expect(alien.selectable).toBe(false);
-    expect(alien.stockText).toBe("—");
+    expect(none).toMatchObject({
+      stockText: "—",
+      heldText: "—",
+      dimmed: true,
+      selectable: false,
+    });
+    expect(held).toMatchObject({
+      stockText: "—",
+      heldText: "2",
+      dimmed: true,
+      selectable: true,
+    });
   });
 
   it("prints No export (Oolite's Im) for the goods legal to import only", () => {
@@ -335,9 +348,9 @@ describe("tradeNoticeText", () => {
     expect(tradeNoticeText({ ...base, refusal: "nothingToSell" }, food)).toBe(
       "Nothing to sell",
     );
-    expect(tradeNoticeText({ ...base, refusal: "notTradeable" }, food)).toBe(
-      "Not traded here",
-    );
+    expect(
+      tradeNoticeText({ ...base, refusal: "unknownCommodity" }, food),
+    ).toBe("Not traded here");
     expect(tradeNoticeText({ ...base, refusal: "invalidPrice" }, food)).toBe(
       "Price unavailable",
     );

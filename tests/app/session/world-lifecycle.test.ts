@@ -49,6 +49,7 @@ import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { snapshotForSave } from "../../../src/persistence/autosave.js";
 import type { SaveWorldCounters } from "../../../src/persistence/autosave.js";
 import {
+  commodityAllowLists,
   MAX_SAVE_EPOCH,
   encodeSave,
   parseSave,
@@ -1567,12 +1568,7 @@ const SAVE_ALLOW: SaveAllowLists = {
   damageableEquipment: new Set(["EQ_DOCK_COMP"]),
   systems: new Set([lave.system.id]),
   stations: new Set(["coriolis-station"]),
-  commodities: new Map(
-    catalogue
-      .filter((commodity) => commodity.tradeable)
-      .map((commodity) => [commodity.key, commodity.unit]),
-  ),
-  marketGoods: new Set(catalogue.map((commodity) => commodity.key)),
+  ...commodityAllowLists(catalogue),
 };
 
 interface LoadHarness {

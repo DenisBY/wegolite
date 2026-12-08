@@ -37,6 +37,7 @@ import {
 import type { SaveWorldCounters } from "../../src/persistence/autosave.js";
 import { MemorySaveStore } from "../../src/persistence/memory-store.js";
 import {
+  commodityAllowLists,
   FRESH_WORLD_NEXT_ENTITY_ID,
   MAX_SAVE_CHARS,
   MAX_SAVE_EPOCH,
@@ -92,12 +93,7 @@ const ALLOW: SaveAllowLists = {
   damageableEquipment: new Set(["EQ_DOCK_COMP"]),
   systems: new Set(["g0-s7", "g0-s1"]),
   stations: new Set(["coriolis-station"]),
-  commodities: new Map(
-    catalogue
-      .filter((commodity) => commodity.tradeable)
-      .map((commodity) => [commodity.key, commodity.unit]),
-  ),
-  marketGoods: new Set(catalogue.map((commodity) => commodity.key)),
+  ...commodityAllowLists(catalogue),
 };
 
 /** A populator that spawns three ships: the leg anchor counter is 104. */

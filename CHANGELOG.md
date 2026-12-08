@@ -69,6 +69,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Oolite's words: "Witchspace jump aborted (too close to Sidewinder Scout
   Ship)." names the nearest blocking NPC ship by its name instead of "a ship",
   and the station and buoy lines use the same wording.
+- Alien Items are ordinary cargo, as in Oolite: you can carry them, sell them at
+  the market's price and find them on F5. No market has them in stock on its
+  own. They could not be traded before, and holding them would have blocked
+  every save.
 
 ### Fixed
 

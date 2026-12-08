@@ -32,7 +32,7 @@
  *
  * Two early returns of the C have no reachable counterpart here:
  * `if (!cargo_desc) return NO` (`PlayerEntity.m:6108-6109`), because every pod
- * the caller lists names a tradeable good; and the nil pick at `:6143-6146`,
+ * the caller lists names a commodity; and the nil pick at `:6143-6146`,
  * because the strict pick over a positive probability sum always finds an item.
  * The cosmetic branch (`:6179-6182`, the trade-in factor falling by one) is not
  * ported (D-05; see the todo `.planning/todos/pending/

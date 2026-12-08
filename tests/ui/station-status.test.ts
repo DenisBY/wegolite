@@ -371,17 +371,17 @@ describe("buildStatusModel page 2 manifest", () => {
     expect(model.cargoText).toBe("Cargo 3 t (20 t)");
   });
 
-  it("lists t, kg and g goods with their own units and never the untradeable Alien Items", () => {
+  it("lists t, kg and g goods with their own units, Alien Items included", () => {
     const model = page2({
       ...newProfile(),
       cargo: { food: 2, gold: 5, gem_stones: 7, alien_items: 1 },
     });
 
-    // Alien Items is `tradeable: false` in the catalogue, so it has no row.
     expect(model.manifest).toEqual([
       { key: "food", text: "2 t × Food" },
       { key: "gold", text: "5 kg × Gold" },
       { key: "gem_stones", text: "7 g × Gem-Stones" },
+      { key: "alien_items", text: "1 t × Alien Items" },
     ]);
     expect(model.emptyText).toBe("");
   });

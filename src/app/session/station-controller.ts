@@ -149,11 +149,7 @@ export function createStationController(
     if (catalogue === undefined) return false;
     const commodity = catalogue.find((entry) => entry.key === key);
     if (commodity === undefined) return false;
-    return isMarketRowSelectable(
-      commodity.tradeable,
-      stock,
-      ctx.core.profile.cargo[key] ?? 0,
-    );
+    return isMarketRowSelectable(stock, ctx.core.profile.cargo[key] ?? 0);
   }
 
   /**

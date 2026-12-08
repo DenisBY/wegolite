@@ -28,6 +28,7 @@ import {
   snapshotForSave,
 } from "../../src/persistence/autosave.js";
 import {
+  commodityAllowLists,
   MAX_SAVE_BERTHS,
   MAX_SAVE_CARGO_ENTRIES,
   MAX_SAVE_CARGO_QUANTITY,
@@ -88,12 +89,7 @@ const ALLOW: SaveAllowLists = {
   damageableEquipment: new Set(["EQ_DOCK_COMP", "EQ_ADVANCED_COMPASS"]),
   systems: new Set(["g0-s7", "g0-s1"]),
   stations: new Set(["coriolis-station"]),
-  commodities: new Map(
-    catalogue
-      .filter((commodity) => commodity.tradeable)
-      .map((commodity) => [commodity.key, commodity.unit]),
-  ),
-  marketGoods: new Set(catalogue.map((commodity) => commodity.key)),
+  ...commodityAllowLists(catalogue),
 };
 
 function snapshot(profile: PlayerProfile) {
@@ -378,10 +374,6 @@ describe("the held pods in a v6 save (D-02, T-24-01, T-24-03)", () => {
 
   it.each([
     ["an unknown commodity", { commodity: "spice", amount: 1 }],
-    [
-      "Alien Items, which cargo never holds",
-      { commodity: "alien_items", amount: 1 },
-    ],
     ["a zero amount", { commodity: "food", amount: 0 }],
     ["a ton pod of 2 t", { commodity: "food", amount: 2 }],
     ["a kilogram pod of 1,001 kg", { commodity: "gold", amount: 1001 }],
@@ -395,6 +387,7 @@ describe("the held pods in a v6 save (D-02, T-24-01, T-24-03)", () => {
 
   it.each([
     ["1 t of Alloys (a scooped plate)", { commodity: "alloys", amount: 1 }],
+    ["1 t of Alien Items", { commodity: "alien_items", amount: 1 }],
     ["1,000 kg of Gold", { commodity: "gold", amount: 1000 }],
     ["1 kg of Platinum", { commodity: "platinum", amount: 1 }],
     [
@@ -405,9 +398,9 @@ describe("the held pods in a v6 save (D-02, T-24-01, T-24-03)", () => {
     expectRead(inFlightBlob([pod]));
   });
 
-  it("encode, parse and encode give the same string for 0 to 35 held pods of any tradeable commodity", () => {
-    const tradeable = [...ALLOW.commodities.entries()];
-    const podArb = fc.constantFrom(...tradeable).chain(([commodity, unit]) =>
+  it("encode, parse and encode give the same string for 0 to 35 held pods of any commodity", () => {
+    const goods = [...ALLOW.commodities.entries()];
+    const podArb = fc.constantFrom(...goods).chain(([commodity, unit]) =>
       fc
         .integer({
           min: 1,

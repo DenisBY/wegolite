@@ -41,7 +41,11 @@ import { loadEquipment } from "./content/equipment.js";
 import { loadShipCatalogue } from "./content/ships.js";
 import { LAZY_GALAXY_COUNT, galaxy0 } from "./content/systems.js";
 import { createIndexedDbSaveStore } from "./persistence/idb-store.js";
-import { equipmentAllowLists, parseSave } from "./persistence/save.js";
+import {
+  commodityAllowLists,
+  equipmentAllowLists,
+  parseSave,
+} from "./persistence/save.js";
 import type { SaveAllowLists, SaveV6 } from "./persistence/save.js";
 import type { SaveStatus } from "./persistence/store.js";
 import { createAssetCache } from "./render/asset-cache.js";
@@ -205,17 +209,7 @@ if (!boot.ok) {
           )
           .map((entry) => entry.key),
       ),
-      // Only tradeable goods can be persisted; Alien Items is visible but
-      // never held, so it is deliberately absent from the cargo allow-list.
-      commodities: new Map(
-        commodities
-          .filter((item) => item.tradeable && item.key !== "alien_items")
-          .map((item) => [item.key, item.unit]),
-      ),
-      // D-15/Pitfall 3: the market snapshot carries all 17 goods including
-      // Alien Items. It must not be derived from the 16-key cargo map, or every
-      // v2 save would be rejected as corrupt on the next reload.
-      marketGoods: new Set(commodities.map((item) => item.key)),
+      ...commodityAllowLists(commodities),
     };
     const read = await saveStore.read();
     if (read.kind === "ok") {
