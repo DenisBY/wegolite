@@ -48,3 +48,8 @@ a compiled NPC record with missiles is given to an AI that would fire them, or
   answers either key with anything but `false`, or when `src/sim/ai/**` or
   the ship control names a missile or ECM action. Plan 23-37's one
   `maxMissiles` exemption is unchanged. This todo stays pending for v2.5 (D16).
+
+## Note from the Phase 24 fix review (2026-12-08)
+
+`canCollide` (`src/sim/world/entity.ts`) does not have Oolite's fuse clause: a missile cannot collide in the first 0.25 s
+after its launch (`ShipEntity.m:1858-1876`, `isMissile && [self shotTime] < 0.25`). Add it with the first missile entity.
