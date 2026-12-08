@@ -736,15 +736,10 @@ export function createHudMessages(
         if (event.holdFull) messages.enqueue("Cargo hold full.", 4.5);
         break;
       case "podEjected": {
-        // commodity-ejected, 3 s with forceDisplay (PlayerEntity.m:5938). The
-        // pod is read from the world at the event and its id never stored.
+        // commodity-ejected, 3 s with forceDisplay (PlayerEntity.m:5938).
         if (!isPlayerPodEjected(event)) break;
-        const pod = ctx.core.worldLifecycle?.world?.store.live.find(
-          ({ id }) => id === event.pod,
-        );
-        if (pod === undefined) break;
         messages.clearPrevious();
-        messages.enqueue(`${commodityName(ctx, pod.podCommodity)} ejected.`, 3);
+        messages.enqueue(`${commodityName(ctx, event.commodity)} ejected.`, 3);
         break;
       }
       case "jettisonRefused":

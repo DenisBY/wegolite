@@ -30,6 +30,8 @@ import {
   PlayerController,
   ScriptedLaunchController,
 } from "../../../src/sim/flight/controller.js";
+import type { SimEvent } from "../../../src/sim/events.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
@@ -51,6 +53,21 @@ describe("jettisoning with Shift+D", () => {
       "Press Shift+D again to jettison Food.",
       "Food ejected.",
     ]);
+  });
+
+  it("should name a pod that is gone by the end of its first tick", () => {
+    // The station can dock or destroy it in the tick that threw it out, and the
+    // app sees the event after the tick.
+    const flight = flightWith();
+
+    flight.dispatch({
+      kind: "podEjected",
+      pod: 999,
+      owner: PLAYER_ID,
+      commodity: "food",
+    });
+
+    expect(flight.hud()).toEqual(["Food ejected."]);
   });
 
   it("should ask again when a pod scooped between the presses is the next one", () => {
@@ -208,18 +225,19 @@ function flightWith(...commodities: string[]) {
 
   const messages = createMessageQueue();
   const none = (): void => undefined;
+  const router = createEventRouter(ctx, {
+    stationFlow: none,
+    damageFlow: none,
+    hudMessages: createHudMessages({ messages }, ctx),
+    dockFeedback: none,
+    hyperspaceFlow: none,
+  });
   const driver = createSimDriver(ctx, {
     pending: [],
     player: new PlayerController(),
     scripted: new ScriptedLaunchController(),
     launchSequence: createLaunchSequence(() => 0),
-    router: createEventRouter(ctx, {
-      stationFlow: none,
-      damageFlow: none,
-      hudMessages: createHudMessages({ messages }, ctx),
-      dockFeedback: none,
-      hyperspaceFlow: none,
-    }),
+    router,
     messages,
     equipmentSet: () => new Set<string>(),
     targetSystem: () => undefined,
@@ -228,6 +246,10 @@ function flightWith(...commodities: string[]) {
     markHookMutation: none,
   });
   return {
+    /** Hand the app an event of the sim. */
+    dispatch: (event: SimEvent): void => {
+      router.dispatch(event);
+    },
     /** Shift and the key down for two ticks, then up for two. */
     tap: (code: string): void => {
       input.keyDown(code, false, { shift: true });

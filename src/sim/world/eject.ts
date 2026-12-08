@@ -234,7 +234,12 @@ export function ejectPod(
   );
   if (spawned === undefined) return undefined;
   recoil(dumper, direction, source);
-  world.podEjections.push({ kind: "podEjected", pod: spawned.id, owner: id });
+  world.podEjections.push({
+    kind: "podEjected",
+    pod: spawned.id,
+    owner: id,
+    commodity: spawned.podCommodity,
+  });
   broadcastDump(world, getView(), id, spawned.id);
   return spawned;
 }

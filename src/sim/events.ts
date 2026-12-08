@@ -248,10 +248,17 @@ export type SimEvent =
     }
   /**
    * A ship threw a cargo pod out (Phase 24, D-03): `pod` is the spawned entity
-   * and `owner` the dumper, `PLAYER_ID` for the player. Queued by `ejectPod`
-   * (`./world/eject.ts`), once per pod that spawned.
+   * and `owner` the dumper, `PLAYER_ID` for the player. `commodity` is what the
+   * pod holds, "" for an anonymous one; the event carries it because the pod can
+   * be gone by the end of its first tick (docked, shot or crashed). Queued by
+   * `ejectPod` (`./world/eject.ts`), once per pod that spawned.
    */
-  | { kind: "podEjected"; pod: EntityId; owner: EntityId }
+  | {
+      kind: "podEjected";
+      pod: EntityId;
+      owner: EntityId;
+      commodity: string;
+    }
   /**
    * A jettison with a pod held was refused (Phase 24, D-03), once per tick of
    * the request: at `torus` speed, or because the world is too full for another

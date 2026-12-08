@@ -149,7 +149,12 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     amount: 1,
     holdFull: false,
   },
-  podEjected: { kind: "podEjected", pod: 101, owner: 100 },
+  podEjected: {
+    kind: "podEjected",
+    pod: 101,
+    owner: 100,
+    commodity: "food",
+  },
   jettisonRefused: { kind: "jettisonRefused", reason: "torus" },
   cargoRotated: { kind: "cargoRotated", commodity: "food" },
 };

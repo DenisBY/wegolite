@@ -80,7 +80,12 @@ describe("the player's jettison through stepSim", () => {
     // Assert
     const pod = onlyPod(scene.world);
     expect(ejected(events)).toEqual([
-      { kind: "podEjected", pod: pod.id, owner: PLAYER_ID },
+      {
+        kind: "podEjected",
+        pod: pod.id,
+        owner: PLAYER_ID,
+        commodity: "food",
+      },
     ]);
     expect(pod).toMatchObject({ podCommodity: "food", podAmount: 1 });
     // The nose points along -Z, so behind is +Z.
@@ -444,7 +449,12 @@ describe("ejectPod", () => {
     expectVelocity(pod, add3(vec(0, 0, -180), jitterOf(5, entity.id, 9)));
     expect(pod?.podCommodity).toBe("");
     expect(world.podEjections).toEqual([
-      { kind: "podEjected", pod: pod?.id, owner: entity.id },
+      {
+        kind: "podEjected",
+        pod: pod?.id,
+        owner: entity.id,
+        commodity: "",
+      },
     ]);
   });
 });
