@@ -2,7 +2,7 @@
 phase: "24"
 slug: "loot-scooping-and-jettison"
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
-status: draft
+status: validated
 nyquist_compliant: true
 wave_0_complete: true
 created: "2026-12-06"
@@ -42,7 +42,7 @@ Filled in by the planner and the executors per task. Requirement-level map from 
 
 | Requirement | Behavior | Test Type | Automated Command | File Exists | Status |
 |-------------|----------|-----------|-------------------|-------------|--------|
-| SAVE-11 | v6 schema accepts maxima, rejects v5, empty pods when docked, capacity in flight, no alias tolerance (24-01) | unit | `docker compose run --rm test npx vitest run tests/persistence/save-v6.test.ts` | ✅ | ✅ green |
+| SAVE-11 | v6 schema accepts maxima, rejects v5, empty pods when docked, capacity in flight, no alias tolerance (24-01); refuses a `__proto__` pod key, an extra pod key, 36 pods with the cargo bay and duplicate Fuel Scoops (validate-phase) | unit | `docker compose run --rm test npx vitest run tests/persistence/save-v6.test.ts` | ✅ | ✅ green |
 | SAVE-11 | in-flight save round-trips the ordered pod list and standing (24-01) | unit | `docker compose run --rm test npx vitest run tests/persistence/save-v6.test.ts` | ✅ | ✅ green |
 | CBT-11 | pods load and merge as Oolite; the merge never exceeds capacity (property; 24-04) | unit/property | `docker compose run --rm test npx vitest run tests/sim/economy/cargo-pods.test.ts` | ✅ | ✅ green |
 | CBT-11 | `canScoop` geometry, no scoop, damaged scoop, full hold (24-07) | unit | `docker compose run --rm test npx vitest run tests/sim/combat/scoop.test.ts` | ✅ | ✅ green |
@@ -60,6 +60,8 @@ Filled in by the planner and the executors per task. Requirement-level map from 
 | D-07 | F5 model with live condition and merged manifest (24-09) | unit | `docker compose run --rm test npx vitest run tests/ui/station-status.test.ts` | ✅ | ✅ green |
 | D-07b | both mounts render the same model identically; flight F5 opens and the world steps (24-09) | e2e | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/flight-status.spec.ts --project=chromium"` | ✅ | ✅ green |
 | D-07b | one markup source, one renderer (24-02, 24-09) | guard | `docker compose run --rm test npx vitest run tests/guards/status-panel-single-source.test.ts` | ✅ | ✅ green |
+| D-07b | no HTML write in `station.ts`, `status-panel.ts` or `flight-status.ts` (validate-phase) | guard | `docker compose run --rm test npx vitest run tests/guards/economy-purity.test.ts` | ✅ | ✅ green |
+| Review fixes F1 to F7 | every good through scoop, save, dock and sale (F1); a pod in tow is not shot, identified or an alert (F2); the confirmation names the commodity (F3); a tow without facts is released (F4); a departed ship drops its queue (F5); room up to 200 pods (F6); the HUD names a pod that is gone at once (F7) | unit | `docker compose run --rm test npx vitest run tests/app/session/hold-pods.test.ts tests/sim/combat/step.test.ts tests/sim/combat/ident.test.ts tests/sim/npc/proximity.test.ts tests/app/jettison-guard.test.ts tests/app/session/jettison-flow.test.ts tests/sim/npc/npc-scoop.test.ts tests/sim/world/npc-dump.test.ts tests/sim/world/npc-hold.test.ts` | ✅ | ✅ green |
 | QUAL-12 | `spawnTestPods` places pods only under ?test=1, taints, returns a boolean (24-17) | unit | `docker compose run --rm test npx vitest run tests/sim/ai/test-spawn.test.ts tests/app/session/probe-publisher.test.ts tests/app/probe-shape-compare.test.ts` | ✅ | ✅ green |
 | QUAL-12 | anarchy draw calls with ten pods placed in view (24-17) | e2e (remote) | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/anarchy.spec.ts --project=chromium"` | ✅ | ✅ green |
 | QUAL-12 | 20-seed acceptance (24-18: 21 of 21 at `e7e865c0`) | acceptance (remote, by hand) | `docker compose run --rm test npm run test:acceptance` | ✅ | ✅ green |
@@ -102,4 +104,25 @@ Framework install: none (existing infrastructure).
 - [x] Feedback latency < 120 s for a targeted Vitest run; the browser specs and the remote gates take longer
 - [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** validation strategy signed off by the plan 24-18 executor on 2026-12-08, on `verify-full` at `c49cc38d` (exit 0), the 20-seed run at `e7e865c0` (21 of 21) and the soak at `9ab468b3` (the rule did not fire). This is not an owner decision, and `validate-phase` has not run; it sets `status`.
+**Approval:** validation strategy signed off by the plan 24-18 executor on 2026-12-08, on `verify-full` at `c49cc38d` (exit 0), the 20-seed run at `e7e865c0` (21 of 21) and the soak at `9ab468b3` (the rule did not fire). This is not an owner decision. `validate-phase` ran afterwards, on 2026-12-08 (below).
+
+## Validation Audit 2026-12-08
+
+| Metric | Count |
+|---|---|
+| Gaps found | 2 |
+| Resolved | 2 |
+| Escalated | 0 |
+
+**Gaps:**
+
+- The guard against HTML writes read only `src/ui/station.ts`. It now reads the F5 renderer and the in-flight mount too, and a
+  second test shows that it sees each kind of write in each file.
+- Four hostile saves were refused by the code but pinned by no test. They are in `tests/persistence/save-v6.test.ts`, each next
+  to the same save without the defect, which is read. Each test fails when its check is removed. The 36 pods are refused by two
+  checks, so that test fails only when both are gone.
+
+**What was checked:** the success criteria, the locked decisions and the review fixes against their tests, with the test bodies
+read where a verdict depended on one. The must_haves of the 18 plans were not gone through one by one; `24-VERIFICATION.md` covers
+the four criteria. No single test lets a pod drift for a long time: that pods never expire rests on the absence of any lifetime code,
+a 60-tick check and the soak.
