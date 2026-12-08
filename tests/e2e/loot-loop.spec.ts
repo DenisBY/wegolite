@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The loot loop in the browser (Phase 24): one journey from the launch with a
+ * pod of cargo through the jettison and the scoop to the station's manifest
+ * (CBT-11, LAW-06, D-01, D-04, D-07).
+ *
+ * It boots with traffic on, because the pod model that a jettison and
+ * `spawnTestPods` need loads only then, and without `ai=1`, so no NPC collects
+ * the pods. The manual clock steps the flight, so nothing here waits on wall
+ * time. The hook taints the session and nothing is saved.
+ *
+ * The docked F5 panel stays in the DOM in flight, so a flight read is scoped to
+ * `#flight-status` and a docked one to `#docked`. The evidence is the DOM text
+ * and the probe, never a pixel (D-08).
+ */
+
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+import {
+  add,
+  axisAngle,
+  mul,
+  normalize,
+  normalizeVec,
+  quatFromUnitVectors,
+  scale,
+  sub,
+  vec,
+} from "../../src/sim/math.js";
+import { getProbe, press, waitForReady } from "./helpers/probe.js";
+import { dockedSaveAt } from "./helpers/save-fixtures.js";
+import { writeRaw } from "./helpers/save-store.js";
+
+const SCOOP_URL = "/?test=1&traffic=1&clock=manual";
+
+/** A correctness bound for a probe wait (the SwiftShader loop is slow). */
+const SLOW = 30_000;
+/** The launch handover is 240 ticks (two seconds); this is comfortably past it. */
+const LAUNCH_TICKS = 300;
+
+/**
+ * The ticks the throttle is held from rest: 0.25 s at 160 m/s^2 is 40 m/s, at
+ * which the scoop takes the pod 200 m ahead within about 5 s.
+ */
+const THROTTLE_TICKS = 30;
+/** Shorter than the 4.5 s (540 ticks) the scoop line stays on the HUD. */
+const SCOOP_CHUNK_TICKS = 120;
+/** A bound for the approach and the tow, never a time that is asserted. */
+const SCOOP_BOUND_TICKS = 2_400;
+
+/** The authored Coriolis dock subentity offset (`shipdata.plist`). */
+const DOCK_OFFSET = 500.2561;
+/** The committed Cobra's forward-most local Z (min.z). */
+const COBRA_NOSE_Z = -43.4655;
+/** How far outside the dock mouth the nose starts, and the speed it enters at. */
+const ENTRY_OUTSIDE = 15;
+const ENTRY_SPEED = 30;
+/** Ticks per entry step, before each of which the station's roll is zeroed. */
+const ENTRY_CHUNK_TICKS = 4;
+const ENTRY_BOUND_TICKS = 1_200;
+
+// The traffic dock of docking-traffic.spec.ts, which is most of this journey,
+// has the same budget for the CI runners.
+test.setTimeout(480_000);
+
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(String(error)));
+  return errors;
+}
+
+/** Wait until the session loop has run at least `count` more frames. */
+async function waitForFrames(page: Page, count: number): Promise<void> {
+  const start = await page.evaluate(() => window.__wegolite?.frames ?? 0);
+  await page.waitForFunction(
+    (target) => (window.__wegolite?.frames ?? 0) >= target,
+    start + count,
+    { timeout: SLOW },
+  );
+}
+
+/** Step `n` manual ticks, then let a frame publish the probe. */
+async function advance(page: Page, n: number): Promise<void> {
+  await page.evaluate(
+    (count) => window.__wegolite?.test?.advanceTicks(count),
+    n,
+  );
+  await waitForFrames(page, 2);
+}
+
+/** Continue `save` through the title screen into the station. */
+async function continueDocked(
+  page: Page,
+  url: string,
+  save: string,
+): Promise<void> {
+  await page.goto(url);
+  await waitForReady(page);
+  await writeRaw(page, save);
+  await page.reload();
+  await waitForReady(page);
+  await page.click("#title-continue");
+  await expect(page.locator("#docked")).toBeVisible();
+}
+
+/** The held pods in order, the next one to be jettisoned first. */
+async function heldPods(page: Page): Promise<unknown> {
+  return (await getProbe(page)).economy?.pods;
+}
+
+async function messageRows(page: Page): Promise<readonly string[]> {
+  return (await getProbe(page)).hud.messageRows;
+}
+
+/** The pods and plates on the scanner. */
+async function cargoContacts(page: Page): Promise<number> {
+  return (await getProbe(page)).hud.contacts.filter(
+    (contact) => contact === "cargo",
+  ).length;
+}
+
+/**
+ * Open F5 on its manifest page, check the goods it lists, and close it again
+ * with Escape: the cargo keys are bound in the flight context only.
+ */
+async function expectFlightManifest(
+  page: Page,
+  goods: readonly string[],
+): Promise<void> {
+  const overlay = page.locator("#flight-status");
+  await press(page, "F5");
+  await expect(overlay.locator('[data-status-page="1"]')).toBeVisible();
+  await press(page, "F5");
+  await expectManifest(overlay, goods);
+  await press(page, "Escape");
+  await expect(overlay).toBeHidden();
+}
+
+/** The manifest page in `mount` lists exactly `goods`. */
+async function expectManifest(
+  mount: Locator,
+  goods: readonly string[],
+): Promise<void> {
+  await expect(mount.locator('[data-status-page="2"]')).toBeVisible();
+  await expect(mount.locator("[data-manifest-rows] li")).toHaveText(goods);
+  await expect(mount.locator('[data-field="manifest-empty"]')).toHaveText(
+    goods.length === 0 ? "No cargo carried." : "",
+  );
+}
+
+/** One press of Shift+D, held for one tick and seen released on the next. */
+async function pressJettison(page: Page): Promise<void> {
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("KeyD");
+  await advance(page, 1);
+  await page.keyboard.up("KeyD");
+  await page.keyboard.up("Shift");
+  await advance(page, 1);
+}
+
+/**
+ * Place the ship outside the dock mouth, matched to the slot, and fly it in. The
+ * frame comes from the published station and planet, as in docking.spec.ts.
+ */
+async function flyIntoDock(page: Page): Promise<void> {
+  const { world } = await getProbe(page);
+  if (world === undefined) {
+    throw new Error("the probe has no station and planet positions");
+  }
+  const station = vec(...world.station);
+  const outward = normalizeVec(sub(vec(...world.planet), station));
+  const orientation = normalize(
+    mul(
+      quatFromUnitVectors(vec(0, 0, -1), outward),
+      normalize(axisAngle(1, 1, 0, Math.PI)),
+    ),
+  );
+  const position = add(
+    station,
+    scale(outward, DOCK_OFFSET - COBRA_NOSE_Z + ENTRY_OUTSIDE),
+  );
+  await page.evaluate(
+    ({ position: p, orientation: q, speed }) => {
+      const hook = window.__wegolite?.test;
+      if (hook === undefined) throw new Error("the ?test=1 hook is missing");
+      hook.setOrientation(q.w, q.x, q.y, q.z);
+      hook.setPosition(p.x, p.y, p.z);
+      hook.setSpeed(speed);
+    },
+    { position, orientation, speed: ENTRY_SPEED },
+  );
+  for (let ticks = 0; ticks < ENTRY_BOUND_TICKS; ticks += ENTRY_CHUNK_TICKS) {
+    await page.evaluate((count) => {
+      window.__wegolite?.test?.setStationAngle(0);
+      window.__wegolite?.test?.advanceTicks(count);
+    }, ENTRY_CHUNK_TICKS);
+    await waitForFrames(page, 2);
+    if ((await getProbe(page)).mode === "docked") return;
+  }
+  throw new Error(`no dock within ${String(ENTRY_BOUND_TICKS)} ticks`);
+}
+
+test("a pod is jettisoned, another is scooped, and the station's manifest shows it after docking", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  const food = { commodity: "food", amount: 1 };
+  await continueDocked(
+    page,
+    SCOOP_URL,
+    dockedSaveAt("Lave", {
+      equipment: ["EQ_FUEL_SCOOPS"],
+      cargo: [{ key: "food", quantity: 1 }],
+    }),
+  );
+
+  // Launch, and stop the ship so that the jettisoned pod drifts away from it.
+  await page.click('button[data-action="launch"]');
+  await waitForFrames(page, 1);
+  await advance(page, 1);
+  await advance(page, LAUNCH_TICKS);
+  expect((await getProbe(page)).mode).toBe("inFlight");
+  await page.evaluate(() => window.__wegolite?.test?.setSpeed(0));
+  expect(await heldPods(page)).toEqual([food]);
+  await expectFlightManifest(page, ["1 t × Food"]);
+
+  // The first Shift+D asks, the second throws the pod out (D-04).
+  const cargoBefore = await cargoContacts(page);
+  await pressJettison(page);
+  expect(await messageRows(page)).toContain(
+    "Press Shift+D again to jettison Food.",
+  );
+  expect(await heldPods(page)).toEqual([food]);
+  await pressJettison(page);
+  expect(await messageRows(page)).toContain("Food ejected.");
+  expect(await heldPods(page)).toEqual([]);
+  expect(await cargoContacts(page)).toBe(cargoBefore + 1);
+  await expectFlightManifest(page, []);
+
+  // Fly on to a pod ahead, and the scoop takes it.
+  expect(
+    await page.evaluate(() => window.__wegolite?.test?.spawnTestPods(1)),
+    "the hook placed the pod",
+  ).toBe(true);
+  await page.keyboard.down("KeyW");
+  await advance(page, THROTTLE_TICKS);
+  await page.keyboard.up("KeyW");
+  expect(await cargoContacts(page)).toBe(cargoBefore + 2);
+  for (
+    let ticks = 0;
+    ticks < SCOOP_BOUND_TICKS &&
+    !(await messageRows(page)).includes("1 ton Food");
+    ticks += SCOOP_CHUNK_TICKS
+  ) {
+    await advance(page, SCOOP_CHUNK_TICKS);
+  }
+  expect(await messageRows(page)).toContain("1 ton Food");
+  expect(await heldPods(page)).toEqual([food]);
+  // The scooped pod left space, the jettisoned one is still out there.
+  expect(await cargoContacts(page)).toBe(cargoBefore + 1);
+  await expectFlightManifest(page, ["1 t × Food"]);
+
+  // Docking merges the pod into the station's manifest (D-01).
+  await flyIntoDock(page);
+  const docked = page.locator('#docked [data-station-panel="status"]');
+  await press(page, "F5");
+  await expect(docked.locator('[data-status-page="1"]')).toBeVisible();
+  await press(page, "F5");
+  await expectManifest(docked, ["1 t × Food"]);
+  expect(await heldPods(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
