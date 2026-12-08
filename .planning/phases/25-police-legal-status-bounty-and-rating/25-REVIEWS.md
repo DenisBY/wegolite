@@ -196,3 +196,11 @@ Narrow review: deepseek (NON-BLOCKING), nemotron (BLOCKING, not upheld: both of 
 - **R5-1 MEDIUM, the scripted station's own group (25-06)** — deepseek. The host gives a group only to an entity with a ship fact. Fixed: an optional `group` in the station facts.
 - **R5-2 LOW, the start draw of the station is at `:1184` only (25-13)** — deepseek. Fixed.
 - **R5-3 LOW, two docs and the case of the station in the group (25-14)** — deepseek. Fixed.
+
+subq read 9357ab12, fable and opus e4c1a7b8, all NON-BLOCKING: no HIGH, and every finding would show itself in execution. step-5 is still reading.
+
+- **R5-4 MEDIUM, what a ship reads of a station in its group (25-04, 25-06, 25-07)** — opus. `group`, `maxSpeed`, the threat answer and `primaryRole`. Fixed; the `group` fact of R5-1 is in 25-04 now.
+- **R5-5 LOW, the help request in the responder's context (25-13)** — opus, fable. Fixed.
+- **R5-6 LOW, the second replay view (25-07)** — opus, fable. Fixed: `viewAt` falls through for a station.
+- **R5-7 LOW, the refused groups (25-04, 25-06)** — subq, fable. Every group with a station that does not lead it, and a scripted station without a group. Fixed, with the test file.
+- **R5-8 LOW, file lists and texts (25-01, 25-07, 25-12, 25-13)** — subq, fable. Fixed.
