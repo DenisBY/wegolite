@@ -61,6 +61,20 @@ describe("stepJettisonGuard", () => {
     expect(late.press(1000 + 2 * CONFIRM_WITHIN).forward).toBe(true);
   });
 
+  it("should ask again when the next pod is no longer the one the prompt named", () => {
+    const guard = guardWithFood();
+    guard.press(1000);
+
+    const changed = guard.press(1100, { commodity: "Computers" });
+
+    expect(changed.forward).toBe(false);
+    expect(changed.prompt).toBe("Press Shift+D again to jettison Computers.");
+    // That press asked for Computers and opened its own 3 s.
+    expect(
+      guard.press(1100 + CONFIRM_WITHIN, { commodity: "Computers" }).forward,
+    ).toBe(true);
+  });
+
   it("should jettison at once up to 10 s after the last jettison and ask again after that", () => {
     const soon = confirmedGuard(1000);
     expect(soon.press(1000 + STAYS_CONFIRMED).forward).toBe(true);

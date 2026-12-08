@@ -712,7 +712,7 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       const { ctx, router } = harness();
       ctx.core.jettisonGuard = {
         held: false,
-        armedAt: 10,
+        armed: { at: 10, commodity: "Food" },
         confirmedAt: 20,
       };
 

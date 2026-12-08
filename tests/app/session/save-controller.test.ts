@@ -963,7 +963,11 @@ describe("loadFromSave order", () => {
 
   it("a Load asks for a jettison confirmation again, whatever the replaced tick was (plan 24-11)", async () => {
     const h = harness();
-    h.ctx.core.jettisonGuard = { held: false, armedAt: 10, confirmedAt: 20 };
+    h.ctx.core.jettisonGuard = {
+      held: false,
+      armed: { at: 10, commodity: "Food" },
+      confirmedAt: 20,
+    };
     h.readResult.current = Promise.resolve({
       kind: "ok",
       raw: flyingBlob().raw,

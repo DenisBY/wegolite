@@ -24,6 +24,7 @@ import { bindAction, createBindingMap } from "../../../src/input/bindings.js";
 import { createInputState } from "../../../src/input/keyboard.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
+import { stowCaptures } from "../../../src/sim/combat/scoop.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import {
   PlayerController,
@@ -50,6 +51,36 @@ describe("jettisoning with Shift+D", () => {
       "Press Shift+D again to jettison Food.",
       "Food ejected.",
     ]);
+  });
+
+  it("should ask again when a pod scooped between the presses is the next one", () => {
+    const flight = flightWith("food");
+    flight.tap("KeyD");
+    flight.scoop("computers");
+
+    flight.tap("KeyD");
+    expect(flight.hold()).toEqual(["computers", "food"]);
+    expect(flight.hud()).toContain(
+      "Press Shift+D again to jettison Computers.",
+    );
+
+    flight.tap("KeyD");
+    expect(flight.hold()).toEqual(["food"]);
+  });
+
+  it("should ask again when Shift+R chose another commodity between the presses", () => {
+    const flight = flightWith("food", "computers");
+    flight.tap("KeyD");
+    flight.tap("KeyR");
+
+    flight.tap("KeyD");
+    expect(flight.hold()).toEqual(["computers", "food"]);
+    expect(flight.hud()).toContain(
+      "Press Shift+D again to jettison Computers.",
+    );
+
+    flight.tap("KeyD");
+    expect(flight.hold()).toEqual(["food"]);
   });
 
   it("should throw out a pod about every half second while the key is held", () => {
@@ -215,6 +246,10 @@ function flightWith(...commodities: string[]) {
     },
     wait: (ticks: number): void => {
       driver.advanceTicks(ticks);
+    },
+    /** The scoop takes a pod of `commodity` into the hold. */
+    scoop: (commodity: string): void => {
+      stowCaptures(combat, [{ pod: 101, commodity, amount: 1 }], 20);
     },
     /** Fly at `factor` times the top speed, above 1 as after the torus drive. */
     flyAt: (factor: number): void => {

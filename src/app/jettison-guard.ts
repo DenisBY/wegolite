@@ -5,7 +5,9 @@
  * The confirmation of a jettison (Phase 24, D-04). Oolite dumps on the first
  * Shift+D (`PlayerEntityControls.m:1466-1468`); here the first press only asks
  * for a second one, because an accidental dump can throw away cargo worth
- * thousands of credits (FIDELITY.md). Once confirmed, a press or a held key
+ * thousands of credits (FIDELITY.md). The second press confirms only what the
+ * prompt named: after a scooped pod or Shift+R put another commodity first, it
+ * asks again. Once confirmed, a press or a held key
  * jettisons as in Oolite while the jettisons are at most 10 s apart.
  *
  * The sim driver runs it once per rendered frame and hands the sim only the
@@ -22,11 +24,17 @@ const CONFIRM_TICKS = JETTISON_PROMPT_SECONDS * TICKS_PER_SECOND;
 /** How long after a jettison the next one needs no confirmation. */
 const CONFIRMED_TICKS = 10 * TICKS_PER_SECOND;
 
+interface ArmedJettison {
+  readonly at: number;
+  /** The commodity the prompt named. */
+  readonly commodity: string;
+}
+
 export interface JettisonGuardState {
   /** Whether the key was held on the last frame, to tell a press from a hold. */
   readonly held: boolean;
-  /** The tick of the press that asked for a confirmation, if one is open. */
-  readonly armedAt: number | undefined;
+  /** The press that asked for a confirmation, if one is open. */
+  readonly armed: ArmedJettison | undefined;
   /** The tick of the confirming press or of the last jettison after it. */
   readonly confirmedAt: number | undefined;
 }
@@ -55,7 +63,7 @@ export interface JettisonGuardResult {
 }
 
 export function createJettisonGuardState(): JettisonGuardState {
-  return { held: false, armedAt: undefined, confirmedAt: undefined };
+  return { held: false, armed: undefined, confirmedAt: undefined };
 }
 
 /** The guard after a pod of the player left the hold at `tick`. */
@@ -94,7 +102,7 @@ export function stepJettisonGuard(
   }
   if (torus) {
     return {
-      state: { ...next, armedAt: undefined },
+      state: { ...next, armed: undefined },
       forward: false,
       refused: true,
     };
@@ -103,15 +111,18 @@ export function stepJettisonGuard(
     return { state: next, forward: true, refused: false };
   }
   if (state.held) return { state: next, forward: false, refused: false };
-  if (within(state.armedAt, tick, CONFIRM_TICKS)) {
+  if (
+    state.armed?.commodity === commodity &&
+    within(state.armed.at, tick, CONFIRM_TICKS)
+  ) {
     return {
-      state: { held, armedAt: undefined, confirmedAt: tick },
+      state: { held, armed: undefined, confirmedAt: tick },
       forward: true,
       refused: false,
     };
   }
   return {
-    state: { ...next, armedAt: tick },
+    state: { ...next, armed: { at: tick, commodity } },
     forward: false,
     refused: false,
     prompt: `Press ${keyLabel} again to jettison ${commodity}.`,
