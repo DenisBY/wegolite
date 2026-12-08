@@ -23,9 +23,11 @@ import {
   ANARCHY_RING_AHEAD_M,
   ANARCHY_RING_RADIUS_M,
   FLYER_SCRIPT_RANGES,
+  MAX_TEST_PODS,
   spawnTestAnarchy,
   spawnTestAttacker,
   spawnTestFlyers,
+  spawnTestPods,
   spawnTestShooter,
   TEST_ATTACKER_DISTANCE,
   TEST_FLYER_DISTANCE,
@@ -56,6 +58,7 @@ import {
 } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
+import { DEBRIS_ENTITY_LIMIT } from "../../../src/sim/world/debris.js";
 import { CARGO_KINDS } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES, PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { isScanClass } from "../../../src/sim/world/populate.js";
@@ -78,6 +81,7 @@ import {
   INTERCEPT_SCRIPT_RANGE_M,
   STATION_SCRIPT_RANGE_M,
 } from "../../acceptance/thresholds.js";
+import { FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { flyerRecords } from "../../helpers/flyer-records.js";
 import { realHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -1255,6 +1259,126 @@ describe("spawnTestAnarchy", () => {
       ),
       { numRuns: 100 },
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// spawnTestPods (plan 24-17, CBT-11)
+// ---------------------------------------------------------------------------
+
+describe("spawnTestPods", () => {
+  /** A world holding `count` live ships. */
+  function worldWith(count: number): World {
+    const world = createWorld(7);
+    for (let i = 0; i < count; i += 1) {
+      const ship = spawnEntity(
+        world,
+        {
+          kind: "ship",
+          specKey: "viper",
+          scanClass: "CLASS_NEUTRAL",
+          position: vec(0, 0, 0),
+          orientation: identity(),
+          radius: 30,
+        },
+        0,
+      );
+      if (!ship.ok) throw new Error(`filler refused: ${ship.reason}`);
+    }
+    return world;
+  }
+
+  it("puts 1 t Food pods at rest in line with the scoop, from 200 m ahead and 20 m apart", () => {
+    const player = flyingPlayer();
+    const world = createWorld(7);
+
+    expect(spawnTestPods(world, player, FIXTURE_POD, player.tick, 3)).toBe(
+      true,
+    );
+
+    // The scoop is 5.5 m below and 25 m ahead of the centre; the nose is -Z.
+    expect(world.store.live.map((pod) => sub(pod.position, FAR))).toEqual([
+      vec(0, -5.5, -225),
+      vec(0, -5.5, -245),
+      vec(0, -5.5, -265),
+    ]);
+    for (const pod of world.store.live) {
+      expect(pod.specKey).toBe(FIXTURE_POD.key);
+      expect(pod.scanClass).toBe("CLASS_CARGO");
+      expect(pod.velocity).toEqual(vec(0, 0, 0));
+      expect(pod.speed).toBe(0);
+      expect(pod.podCommodity).toBe("food");
+      expect(pod.podAmount).toBe(1);
+    }
+  });
+
+  it("turns the line with the player and places one pod without a count", () => {
+    const player = flyingPlayer();
+    // A quarter turn about up takes the nose from -Z to -X.
+    player.orientation = axisAngle(0, 1, 0, Math.PI / 2);
+    const world = createWorld(7);
+
+    expect(spawnTestPods(world, player, FIXTURE_POD, player.tick)).toBe(true);
+
+    expect(world.store.live).toHaveLength(1);
+    const offset = sub(world.store.live[0]?.position ?? FAR, FAR);
+    expect(offset.x).toBeCloseTo(-225, 6);
+    expect(offset.y).toBeCloseTo(-5.5, 6);
+    expect(offset.z).toBeCloseTo(0, 6);
+  });
+
+  it("accepts 1 to 10 pods and refuses any other count with the world untouched", () => {
+    const player = flyingPlayer();
+    expect(MAX_TEST_PODS).toBe(10);
+    for (const count of [1, 10]) {
+      const world = createWorld(7);
+      expect(
+        spawnTestPods(world, player, FIXTURE_POD, player.tick, count),
+      ).toBe(true);
+      expect(world.store.live).toHaveLength(count);
+    }
+    for (const count of [0, -1, 11, 1.5, Number.NaN, Infinity]) {
+      const world = createWorld(7);
+      const before = snapshotWorld(world);
+      expect(
+        spawnTestPods(world, player, FIXTURE_POD, player.tick, count),
+        String(count),
+      ).toBe(false);
+      expect(snapshotWorld(world)).toEqual(before);
+    }
+  });
+
+  it("spawns every pod or none at the debris gate", () => {
+    const player = flyingPlayer();
+    // The gate admits a piece while fewer than 243.2 entities are live, so 244
+    // is the most a pod can bring the world to.
+    const most = Math.ceil(DEBRIS_ENTITY_LIMIT);
+    expect(most).toBe(244);
+
+    const exact = worldWith(most - 10);
+    expect(spawnTestPods(exact, player, FIXTURE_POD, player.tick, 10)).toBe(
+      true,
+    );
+    expect(liveEntityCount(exact)).toBe(most);
+
+    const short = worldWith(most - 9);
+    const before = snapshotWorld(short);
+    expect(spawnTestPods(short, player, FIXTURE_POD, player.tick, 10)).toBe(
+      false,
+    );
+    expect(snapshotWorld(short)).toEqual(before);
+  });
+
+  it("refuses a pose that is not finite and changes nothing", () => {
+    const player = flyingPlayer();
+    player.position = vec(Number.NaN, 0, 0);
+    const world = createWorld(7);
+    const before = snapshotWorld(world);
+
+    expect(spawnTestPods(world, player, FIXTURE_POD, player.tick, 2)).toBe(
+      false,
+    );
+    expect(snapshotWorld(world)).toEqual(before);
   });
 });
 

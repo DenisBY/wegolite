@@ -349,6 +349,12 @@ describe("scannerContactColor", () => {
     expect(HUD_SCANNER_POLICE_COLOR).toBe("#8000ff");
   });
 
+  it("draws cargo in Oolite's light grey on both flash phases (ShipEntity.m:5655-5657)", () => {
+    // ShipEntity.m:5580 cargo_color = {0.9, 0.9, 0.9}
+    expect(scannerContactColor("cargo", false)).toBe("#e6e6e6");
+    expect(scannerContactColor("cargo", true)).toBe("#e6e6e6");
+  });
+
   it("flashes buoys friendly green on the flash phase, as CLASS_BUOY (ShipEntity.m:5667-5671)", () => {
     expect(scannerContactColor("buoy", true)).toBe(HUD_COLOR);
     expect(scannerContactColor("beacon", true)).toBe(HUD_COLOR);

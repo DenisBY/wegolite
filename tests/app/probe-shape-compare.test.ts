@@ -238,13 +238,14 @@ describe("the recorded fixture after plan 13-14", () => {
     }
   });
 
-  it("pins the shooter, flyers, attacker, anarchy, calibration-card and render-frames hook members as functions beside the other hook members", () => {
+  it("pins the shooter, flyers, attacker, anarchy, pods, calibration-card and render-frames hook members as functions beside the other hook members", () => {
     for (const name of ["testHookDocked", "testHookManualDocked"]) {
       const hook = fixture[name]?.["test"] as Record<string, string>;
       expect(hook["spawnTestShooter"], name).toBe("function");
       expect(hook["spawnTestFlyers"], name).toBe("function");
       expect(hook["spawnTestAttacker"], name).toBe("function");
       expect(hook["spawnTestAnarchy"], name).toBe("function");
+      expect(hook["spawnTestPods"], name).toBe("function");
       expect(hook["showCalibrationCard"], name).toBe("function");
       expect(hook["renderFrames"], name).toBe("function");
       expect(hook["advanceTicks"], name).toBe("function");

@@ -74,6 +74,8 @@ export const HUD_SCANNER_NEUTRAL_COLOR = "#ffee33";
  * `{0.5, 0.0, 1.0}`, "purpley-blue"): the colour of a police ship's lollipop.
  */
 export const HUD_SCANNER_POLICE_COLOR = "#8000ff";
+/** Oolite's cargo scanner colour (`ShipEntity.m:5580`, `cargo_color` = 0.9 grey). */
+export const HUD_SCANNER_CARGO_COLOR = "#e6e6e6";
 /** `hud.plist` `message_gui` `text_color = "yellowColor"` (D-08). */
 export const HUD_MESSAGE_COLOR = "rgb(255, 255, 0)";
 /**
@@ -255,8 +257,8 @@ export const HUD_LAYOUT: Readonly<Record<HudElementId, HudRect>> = {
 export const HUD_MESSAGE_ROWS = MESSAGE_ROWS;
 
 export interface HudContact extends ScannerBlip {
-  readonly id: "station" | "navBuoy" | "witchpoint" | "ship";
-  readonly kind: "station" | "buoy" | "beacon" | "ship" | "police";
+  readonly id: "station" | "navBuoy" | "witchpoint" | "ship" | "cargo";
+  readonly kind: "station" | "buoy" | "beacon" | "ship" | "police" | "cargo";
 }
 
 export interface HudCompass extends CompassBlip {
@@ -433,6 +435,8 @@ export function scannerContactColor(
       return HUD_SCANNER_NEUTRAL_COLOR;
     case "police":
       return HUD_SCANNER_POLICE_COLOR;
+    case "cargo":
+      return HUD_SCANNER_CARGO_COLOR;
   }
 }
 

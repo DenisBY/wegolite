@@ -68,6 +68,7 @@ import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { debrisFixture, FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
@@ -1440,6 +1441,112 @@ describe("the spawnTestAnarchy hook (plan 21-16, QUAL-09 staged, T-21-30)", () =
     const h = anarchyHarness();
 
     const result = h.hook.spawnTestAnarchy();
+    h.publisher.updateProbe();
+
+    expect(typeof result).toBe("boolean");
+    expect(JSON.stringify(h.probe)).not.toMatch(/"(entityId|ids?)"\s*:/);
+  });
+});
+
+describe("the spawnTestPods hook (plan 24-17, CBT-11, T-24-28)", () => {
+  function podsHarness() {
+    const h = harness();
+    const state = flyingState();
+    const world = createWorld(7);
+    h.ctx.core.state = state;
+    h.ctx.core.worldLifecycle = lifecycleOf(world);
+    h.ctx.core.npcTraffic = { ...trafficContent([]), debris: debrisFixture() };
+    h.publisher.bindTestHook(state);
+    const hook = h.probe.test;
+    if (hook === undefined) throw new Error("no hook");
+    return { ...h, state, world, hook };
+  }
+
+  it("places the asked number of pods, one by default, and taints the session", () => {
+    const { ctx, world, hook } = podsHarness();
+    expect(ctx.runtime.testTainted).toBe(false);
+
+    expect(hook.spawnTestPods()).toBe(true);
+    expect(world.store.live).toHaveLength(1);
+    expect(ctx.runtime.testTainted).toBe(true);
+    expect(hook.tainted).toBe(true);
+
+    expect(hook.spawnTestPods(10)).toBe(true);
+    expect(world.store.live).toHaveLength(11);
+    for (const pod of world.store.live) {
+      expect(pod.specKey).toBe(FIXTURE_POD.key);
+    }
+  });
+
+  it("taints before it touches the world", () => {
+    const { ctx, world, hook } = podsHarness();
+    let taintedAtSpawn: boolean | undefined;
+    const original = world.store.live;
+    Object.defineProperty(world.store, "live", {
+      get() {
+        taintedAtSpawn ??= ctx.runtime.testTainted;
+        return original;
+      },
+    });
+
+    hook.spawnTestPods();
+
+    expect(taintedAtSpawn).toBe(true);
+  });
+
+  it("asks the redraw gate for a frame, as every other hook mutation does", () => {
+    const { gate, state, hook } = podsHarness();
+    const keys = [state];
+    while (gate.next(true, keys)) gate.drawn(keys);
+    expect(gate.next(true, keys)).toBe(false);
+
+    hook.spawnTestPods();
+
+    expect(gate.next(true, keys)).toBe(true);
+  });
+
+  it("refuses without touching anything outside flight, a session, a world, the pod model or while disposed", () => {
+    const refusals: [string, (h: ReturnType<typeof podsHarness>) => void][] = [
+      ["docked", (h) => void (h.state.mode = "docked")],
+      ["launching", (h) => void (h.state.mode = "launching")],
+      ["dead", (h) => void (h.state.mode = "dead")],
+      ["no state", (h) => void (h.ctx.core.state = undefined)],
+      ["no world", (h) => void (h.ctx.core.worldLifecycle = undefined)],
+      ["no traffic content", (h) => void (h.ctx.core.npcTraffic = undefined)],
+      [
+        "no pod model",
+        (h) => void (h.ctx.core.npcTraffic = trafficContent([])),
+      ],
+      ["disposed", (h) => void (h.ctx.runtime.disposed = true)],
+    ];
+    for (const [name, arrange] of refusals) {
+      const h = podsHarness();
+      arrange(h);
+
+      expect(h.hook.spawnTestPods(), name).toBe(false);
+
+      expect(h.ctx.runtime.testTainted, name).toBe(false);
+      expect(h.hook.tainted, name).toBe(false);
+      expect(h.world.store.live, name).toHaveLength(0);
+    }
+  });
+
+  it("spawns nothing for a count the page must not pass", () => {
+    for (const count of [0, 11, 1.5, "3", null, {}]) {
+      const { world, hook } = podsHarness();
+
+      expect(hook.spawnTestPods(count as number), JSON.stringify(count)).toBe(
+        false,
+      );
+
+      expect(world.store.live).toHaveLength(0);
+    }
+  });
+
+  it("publishes no entity id: the probe and the hook's return are values only", () => {
+    const h = podsHarness();
+
+    const result = h.hook.spawnTestPods(2);
     h.publisher.updateProbe();
 
     expect(typeof result).toBe("boolean");

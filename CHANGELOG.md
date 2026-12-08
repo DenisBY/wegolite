@@ -36,6 +36,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pirates with a cargo scoop now go after loose cargo pods and metal plates,
   including the ones you drop, and scoop them up. A ship gives up a pod as soon
   as another ship, or you, begins to pull it in, and so does your ident system.
+- Cargo pods and metal plates show on the scanner, in light grey as in Oolite.
 
 ### Changed
 

@@ -9,7 +9,8 @@
  * it is Node-testable: no canvas, no DOM, no state mutation.
  *
  * The scanner plots the Coriolis, the nav buoy and the witchpoint (D-07), and
- * since Phase 12 one contact per inert NPC ship (`NpcContact`, id-free). Since
+ * since Phase 12 one contact per NPC ship (`NpcContact`, id-free) and since
+ * plan 24-17 one per cargo pod and metal plate (`CargoContact`, CBT-11). Since
  * plan 18-08 a buoy is plotted where it is and a destroyed one not at all
  * (`HudModelOptions.buoys`). The
  * planet and sun are deliberately absent because a 41 km planet would fill the
@@ -41,7 +42,7 @@ import { COBRA_MAX_ENERGY } from "../sim/combat/constants.js";
 import { createPlayerCombatState } from "../sim/combat/state.js";
 import type { PlayerCombatState } from "../sim/combat/state.js";
 import { laserTempGauge } from "../sim/combat/weapons.js";
-import type { NpcContact } from "../sim/world/contacts.js";
+import type { CargoContact, NpcContact } from "../sim/world/contacts.js";
 import type { Body, SystemLayout } from "../sim/world/layout.js";
 import {
   COMPASS_SIZE,
@@ -149,6 +150,7 @@ function buildContacts(
   state: FlightState,
   layout: SystemLayout,
   npc: readonly NpcContact[],
+  cargo: readonly CargoContact[],
   buoys: HudBuoys | undefined,
 ): readonly HudContact[] {
   const statics = scannerTargets(layout, buoys).map((target): HudContact => {
@@ -178,7 +180,18 @@ function buildContacts(
       ...blip,
     };
   });
-  return [...statics, ...ships];
+  const pods = cargo.map((contact): HudContact => {
+    const blip = projectToScanner(
+      sub(contact.position, state.position),
+      state.orientation,
+      SCANNER_WIDTH,
+      SCANNER_HEIGHT,
+      layout.scannerRange,
+      contact.radius,
+    );
+    return { id: "cargo", kind: "cargo", ...blip };
+  });
+  return [...statics, ...ships, ...pods];
 }
 
 function buildCompass(
@@ -252,6 +265,11 @@ export interface HudModelOptions {
    * as both buoys alive at their layout positions.
    */
   readonly buoys?: HudBuoys | undefined;
+  /**
+   * The cargo pods and metal plates on the scanner (`cargoContacts`, CBT-11),
+   * plotted after the ships in the given order. Absent reads as none.
+   */
+  readonly cargo?: readonly CargoContact[] | undefined;
 }
 
 /**
@@ -435,7 +453,13 @@ export function buildHudModel(
     flashAlpha: clamp(flashAlpha, 0, 1),
     massLocked: state.torus.massLocked,
     scannerRange: layout.scannerRange,
-    contacts: buildContacts(state, layout, npc, options.buoys),
+    contacts: buildContacts(
+      state,
+      layout,
+      npc,
+      options.cargo ?? [],
+      options.buoys,
+    ),
     scannerFlash: scannerFlashAt(state.flightTime),
     compass: buildCompass(state, layout, options.buoys),
     aegis,
