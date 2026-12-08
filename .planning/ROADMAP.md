@@ -773,7 +773,55 @@ Plans:
 **Pitfalls to address**: C6 (the damage path's AI-visible side effects), C7 (legal status is a bit-flag score kept mostly in AI scripts), C8 (kill credit, bounty and tally are the first consumers of three tripwires), M4 (the player's role history), M9 (the HUD message FIFO), m1 (units and the reward formula), m2 (rating thresholds and display), m3 (halving only at a jump), m5 (fines and `markedForFines` are a separate feature)
 **Decisions to settle**: how much of `launchPolice` the station responder takes (D2's scope); the fine's rounding and the partial payment when credits are short; message wording where Oolite's text depends on the build; LAW-07 (contraband penalties) joins as the last plan (owner, 2026-11-28; the market's Restricted-column hover text, FIDELITY E-190, already promises the penalty); the autopilot disengage on a damaged docking computer (the Phase 19 note); a draw-call re-measure with police in the fight
 **Todos**: `2026-11-18-mutual-kill-credit-symmetry.md` (first plan; tripwire `kill-credit-consumers`); `2026-11-25-cargo-legality-penalties.md` (last plan, LAW-07)
-**Plans**: TBD
+**Plans:** 18 plans in 14 waves (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
+
+Plans:
+
+**Wave 1**
+- [ ] 25-01-PLAN.md — Kill credit (D11): symmetric claim, bounty at the kill, tally, "killed police" mark, Oolite's messages; mutual-kill todo closed
+- [ ] 25-02-PLAN.md — Measure setBounty's rounding and a calm station's launches in headless Oolite
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 25-03-PLAN.md — The law module: the player's live status in every AI view, closed mark writes, halving at arrival, the fines flag
+- [ ] 25-04-PLAN.md — Harness roles and recorded traces of Oolite's police, hunter and defence-ship scripts
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 25-05-PLAN.md — The status line on the HUD (D-03), word and number on F5 (D-04), the combat rating on F5 and at the game over
+- [ ] 25-06-PLAN.md — The main station as a scripted actor in the harness, with its traces
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 25-07-PLAN.md — The law conditions, behaviours and configurations, replayed; the lights and role writes
+- [ ] 25-08-PLAN.md — The docking fine and its report block on docked Home (D-05, D-06)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 25-09-PLAN.md — The completed AI responses: offence, attacked police, distress and help; the `& 7` precedence as Oolite evaluates it
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 25-10-PLAN.md — The five law trees replayed whole; the leader role and escort rules; group-leader todo closed
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 25-11-PLAN.md — The offence broadcast at a laser hit, delivered in the same tick to police in range
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 25-12-PLAN.md — The station's record fields, its patrol group and the threat of station and buoys; station-threat todo closed
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 25-13-PLAN.md — The station responder: alert, marks, targets, launch decisions (D-01, D-02); D2 and AI-14 texts corrected
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 25-14-PLAN.md — Police and defence ships launch through one queue; the launching status; two launch todos closed
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 25-15-PLAN.md — Police and light hunters switched on at the spawn; both acceptance runs and the soak
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 25-16-PLAN.md — The docking computer's refusals (D-08) and fine roll; hostile ships coloured on the scanner
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 25-17-PLAN.md — Police Viper flashers as one instanced draw; draw-call re-measure with police in the fight; flashers todo closed
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 25-18-PLAN.md — Contraband penalty and the launch question (LAW-07, D-07); phase gate: the law journey, verify-full, both acceptance runs
 **UI hint**: yes
 
 ### Phase 26: Repopulation and Milestone Acceptance
@@ -852,7 +900,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
-| 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/TBD | Not started | - |
+| 25. Police, Legal Status, Bounty and Rating | v2.4 | 0/18 | Not started | - |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
 
 ## Backlog
