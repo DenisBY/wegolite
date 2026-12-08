@@ -163,3 +163,15 @@ Both BLOCKING, without a HIGH: one MEDIUM each that execution would not have sho
 - **R3-13 LOW, the wording of the yellow row (RESEARCH Q2)** — fable. Fixed.
 
 Not taken from step-5: the way down from red (the plan already says what the finding asks for), the 63-point branch (25-09 has its row), the count of `checkScanner` files, the `ELSEWHERE` counts (the pinned key list already fails on drift), a case for a launch without a group record (unreachable), and the witness note in 25-02 (the placement covers it).
+
+# Round 4 (corrections at 6d08df42)
+
+Narrow review: nemotron, deepseek and subq, all NON-BLOCKING. fable and opus follow on the corrected version.
+
+- **R4-1 MEDIUM, the station's target is invisible to the AI (25-12)** — subq (as LOW; raised by the orchestrator, because no planned case would show it). `targetOf` reads `view.ship`, which a static does not have, so a ship would dock at the station that targets it and a patrol would not join its station's fight. Fixed with `stationTarget()` and two cases.
+- **R4-2 MEDIUM, `groupLeader(3)` (25-12)** — subq, deepseek. The behaviour asked for it, the action did not name it. Fixed.
+- **R4-3 LOW, the hit on the station (25-13)** — deepseek. The target is not set before the attacked event, and the target is lost once, without asking the port. Fixed.
+- **R4-4 LOW, one source of the station's accuracy (25-12, 25-13)** — deepseek. Fixed with `stationAccuracy(world)`.
+- **R4-5 LOW, texts** — deepseek, subq. The fixture count in the SUMMARY of 25-06, Q1 of RESEARCH, the docs of `postDistress`, of the group members and of `launched`. Fixed.
+
+Not taken: the explicit code for `groupMemberIdsOf` (nemotron; the action already names it), and the group record built every tick while the slot is occupied (subq; an occupied slot moves the launch block 2 s ahead, `departure.ts:958-959`).

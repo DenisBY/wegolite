@@ -302,7 +302,7 @@ This phase installs no external package, so the legitimacy gate was not run.
 Sequence for a hit by a ship that is not in the station's group:
 
 1. `b = 64`; if the attacker's bounty is already at least 64, `b *= 1.5` (96). `markAsOffender:b` ORs it in. A clean player becomes 64 at once, which is **Fugitive**. Cascade weapons (96) do not exist in Wegolite.
-2. `setPrimaryAggressor`, `setFoundTarget`, then `launchPolice`. With no primary target the loop's first pass finds no entity, calls `noteLostTarget` and returns an empty array. Nothing is launched.
+2. `setPrimaryAggressor`, `setFoundTarget`, then `launchPolice`. With no primary target the loop's first pass finds no entity, calls `noteLostTarget` and returns an empty array. Nothing is launched, but the `shipTargetLost` event asks for an evaluation 0.6 to 1.6 s later.
 3. If `amount < energy`, the ship damage path runs: the offence broadcast, then `shipBeingAttacked`, whose station handler raises the alert 1 to 2 to 3 and sets the target.
 4. The **second** hit finds a target and launches up to 4; the **third** launches up to 4 more, to the cap of 8.
 5. Without a second hit, the station's next evaluation (0.6 to 1.6 s after the hit: `reconsiderNow` waits 0.1 s plus a reaction time of (10 - accuracy) / 10 s, and a station's accuracy lies between -5 and 5; then every 5 s) launches **one** defence ship per evaluation while fewer than 3 are out and the target is aggressive.
