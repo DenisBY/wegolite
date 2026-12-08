@@ -79,7 +79,8 @@ export function mix32(a: number, b: number): number {
  *  - "pod" (code 6): the contents of a pod at release (plan 21-14), unused
  *    since plan 24-06 (a released pod's contents come from "hold"); the code
  *    stays taken;
- *  - "scoop" (code 7): the spawn-time roll for a scoop fitting (Phase 22);
+ *  - "scoop" (code 7): the roll for a scoop fitting (`npcHasScoop`,
+ *    `src/sim/npc/stats.ts`, plan 24-16), forked per read;
  *  - "repop" (code 8): the repopulation draws (Phase 26);
  *  - "inj" (code 9): the spawn-time roll for fuel injectors (Phase 22).
  *

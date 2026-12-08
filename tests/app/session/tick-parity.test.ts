@@ -701,7 +701,7 @@ const POPULATED_AI_PIN_TICK = 1804;
  * The world hash at N (printed once, then pinned). The browser row
  * (`tests/e2e/traffic.spec.ts`, `POPULATED_AI_HASH`) repeats it.
  */
-const POPULATED_AI_HASH = "d98c9c96";
+const POPULATED_AI_HASH = "b4773a16";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.

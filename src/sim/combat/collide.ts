@@ -954,7 +954,7 @@ export function resolveCollisions(
   const takeInTow = (hauler: Collider, pod: Collider): boolean => {
     if (pod.entity?.kind !== "cargo") return false;
     if (hauler.entity?.kind === "ship") {
-      const facts = npcScoopFacts(hauler.entity, kinds);
+      const facts = npcScoopFacts(world, hauler.entity, kinds);
       if (facts === undefined) return false;
       if (!canScoop(hauler.entity, pod.entity, facts)) return false;
     } else {

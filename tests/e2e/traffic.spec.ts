@@ -455,7 +455,7 @@ test("a launch populates the world, draws the ships within budget and matches th
 const TRAFFIC_AI_URL = "/?test=1&clock=manual&traffic=1&ai=1";
 const POPULATED_AI_ATTACK_TICK = 601;
 const POPULATED_AI_PIN_TICK = 1804;
-const POPULATED_AI_HASH = "d98c9c96";
+const POPULATED_AI_HASH = "b4773a16";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

@@ -49,7 +49,7 @@ import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, dot, length, rotate, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
-import { shipKindFor } from "../npc/stats.js";
+import { npcHasScoop, shipKindFor } from "../npc/stats.js";
 import type { AiShipKind, NpcFlightStats } from "../npc/stats.js";
 import { playerVelocity, shipVelocity } from "../world/drift.js";
 import type { Entity } from "../world/entity.js";
@@ -100,19 +100,20 @@ export interface ScoopFacts extends ScoopFitting {
 }
 
 /**
- * What the scoop tests read of the NPC `ship`: its kind's scoop and
- * `max_cargo`, and the pods it holds. No hold has more than `MAX_ENTITY_CARGO`
+ * What the scoop tests read of the NPC `ship`: its own scoop fitting
+ * (`npcHasScoop`), its kind's `max_cargo` and the pods it holds. No hold has more than `MAX_ENTITY_CARGO`
  * pods, which only the Anaconda's 250 exceeds. Undefined without its kind's
  * facts; such a ship scoops nothing.
  */
 export function npcScoopFacts(
+  world: World,
   ship: Entity,
   kinds: readonly AiShipKind[] | undefined,
 ): ScoopFacts | undefined {
   const kind = shipKindFor(kinds, ship.specKey);
   if (kind === undefined) return undefined;
   return {
-    working: kind.hasScoop,
+    working: npcHasScoop(world.worldSeed, ship.id, kind.hasScoop),
     capacityPods: Math.min(kind.maxCargo, MAX_ENTITY_CARGO),
     held: npcHoldCount(ship),
   };

@@ -488,7 +488,7 @@ function towPodToNpc(
   mass: number,
   dt: number,
 ): void {
-  const facts = npcScoopFacts(ship, kinds);
+  const facts = npcScoopFacts(world, ship, kinds);
   if (facts === undefined) return;
   const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {

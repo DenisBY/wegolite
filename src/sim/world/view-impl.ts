@@ -46,7 +46,7 @@ import { axisAngle, length, mul } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
-import { shipKindFor, statsFor } from "../npc/stats.js";
+import { npcHasScoop, shipKindFor, statsFor } from "../npc/stats.js";
 import { mountRange, npcWeaponType, weaponTypeOn } from "../npc/weapons.js";
 import type {
   AiShipKind,
@@ -969,8 +969,13 @@ export function createWorldView(
         case "EQ_FUEL_INJECTION":
           return entity.injector !== null;
         case "EQ_FUEL_SCOOPS":
-        case "EQ_CARGO_SCOOPS":
-          return shipKindOf(entity)?.hasScoop ?? false;
+        case "EQ_CARGO_SCOOPS": {
+          const kind = shipKindOf(entity);
+          return (
+            kind !== undefined &&
+            npcHasScoop(world.worldSeed, id, kind.hasScoop)
+          );
+        }
         case "EQ_ESCAPE_POD":
         case "EQ_ECM":
         case "EQ_MISSILE":
