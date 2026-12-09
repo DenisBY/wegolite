@@ -305,20 +305,64 @@ export interface World {
   populator: PopulatorClock;
 }
 
+/** The kinds of a queued station launch (plan 25-12): a police launch or a defence launch. */
+export const STATION_PENDING_KINDS = ["police", "defence"] as const;
+export type StationPendingKind = (typeof STATION_PENDING_KINDS)[number];
+
+/** The roles a queued station launch takes (plan 25-12). */
+export const STATION_PENDING_ROLES = ["police", "interceptor"] as const;
+export type StationPendingRole = (typeof STATION_PENDING_ROLES)[number];
+
+/**
+ * A distress call the station remembers (plan 25-12, Oolite's
+ * `oolite_priorityai` distress state): the aggressor, the ship that called and
+ * the tick of the call. All three or none.
+ */
+export interface StationDistress {
+  aggressor: EntityId;
+  sender: EntityId;
+  tick: number;
+}
+
+/** One queued launch (plan 25-12): its kind, the role it launches and its target. */
+export interface StationPending {
+  kind: StationPendingKind;
+  role: StationPendingRole;
+  target: EntityId;
+}
+
 /**
  * The main station's responder state (FOUND-20, owner decision D2).
  *
- * `alert` is Oolite's `ALERT_CONDITION_*` (`ShipEntity.h:169-172`): 0 docked, 1
- * green, 2 yellow, 3 red; pristine 1. `launched` counts the ships the station
- * launched, 0 to `MAX_STATION_LAUNCHED`. `marks` are the entity ids the station
- * marks as offenders, strictly ascending and unique, at most
- * `MAX_STATION_MARKS`. The per-ship `markedForFines` flag is a different
- * thing (a ship the police fine on its own), kept on the entity.
+ * `alert` is Oolite's raw station alert level (`alertLevel`,
+ * `StationEntity.h`; `ShipEntity.h:169-172` numbers): 0 docked, 1 green, 2
+ * yellow, 3 red; pristine 1. `launched` counts the ships the station launched,
+ * 0 to `MAX_STATION_LAUNCHED`. `marks` is the station's defence-target list
+ * (Oolite's `defenseTargets`): the offenders it marked and every ship it
+ * defends against, whatever its bounty, strictly ascending and unique, at most
+ * `MAX_STATION_MARKS` (Oolite's own cap of 24, `MAX_TARGETS`, belongs to the
+ * writer). The per-ship `markedForFines` flag is a different thing (a ship the
+ * police fine on its own), kept on the entity.
+ *
+ * The four optional fields of plan 25-12 carry the station's state of mind for
+ * 25-13's decisions; each is absent at rest, omitted from the hash and the
+ * snapshot exactly when absent, so a calm world hashes as before.
  */
 export interface StationRecord {
   alert: number;
   launched: number;
   marks: EntityId[];
+  /** Oolite's `primaryTarget` of the station: an entity id from the player's up. */
+  target?: EntityId;
+  /** The remembered distress call: aggressor, sender and tick, all three. */
+  distress?: StationDistress;
+  /** The tick of the station's next evaluation, a uint32. */
+  wakeAt?: number;
+  /**
+   * The launch queue, in launch order, at most `MAX_STATION_PENDING`
+   * entries; never empty (an empty queue is absent).
+   */
+  pending?: StationPending[];
   /**
    * The launch block (plan 23-18, the D-08 amendment inside v5): the first
    * tick at which the station may launch again, an unsigned tick equal to
@@ -380,7 +424,11 @@ export function isPristineStation(station: StationRecord): boolean {
     station.alert === STATION_ALERT_GREEN &&
     station.launched === 0 &&
     station.marks.length === 0 &&
-    station.launchBlockedUntil === undefined
+    station.launchBlockedUntil === undefined &&
+    station.target === undefined &&
+    station.distress === undefined &&
+    station.wakeAt === undefined &&
+    (station.pending === undefined || station.pending.length === 0)
   );
 }
 
