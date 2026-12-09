@@ -18,6 +18,10 @@
  *
  * The pirate fixtures wait for the pirate trees (Phase 23.1): their tree
  * constants are not ported yet.
+ *
+ * Plan 25-09 replays the police, hunter and defence fixtures the same way and
+ * compares the legal statuses a response wrote: the marked ship, the value and
+ * the path (the reason of `setBounty`, or the `bounty` property).
  */
 
 import { describe, expect, it } from "vitest";
@@ -52,13 +56,17 @@ import type {
   AiModule,
 } from "../../../../src/sim/ai/types.js";
 import { AI_EVENT_NAMES } from "../../../../src/sim/ai/types.js";
-import type { ShipControl } from "../../../../src/sim/world/control.js";
+import type {
+  ScriptOffence,
+  ShipControl,
+} from "../../../../src/sim/world/control.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
 import {
   decodeRecorded,
+  engineSideAt,
   loadFixtures,
   oolitePark,
   parametersOf,
@@ -88,6 +96,9 @@ const PREFIX = "responseComponent_";
 
 /** The families whose trees are ported (the pirate trees wait for Phase 23.1). */
 const FAMILIES = ["trader", "escort", "group", "core"] as const;
+
+/** The families of the three flying law scripts (plan 25-04). */
+const LAW_FAMILIES = ["police", "hunter", "defence"] as const;
 
 /** The replay's ids for Oolite's wormholes (`{ ref: "wormhole:N" }`): outside every fixture id. */
 const WORMHOLE_BASE = 0x7fffff00;
@@ -189,6 +200,10 @@ function responseEvals(fixture: AiFixture): ResponseEval[] {
 
 const ALL = loadFixtures(FAMILIES).flatMap((fixture) => responseEvals(fixture));
 
+const LAW = loadFixtures(LAW_FAMILIES).flatMap((fixture) =>
+  responseEvals(fixture),
+);
+
 // ---------------------------------------------------------------------------
 // The state before the eval
 
@@ -268,9 +283,15 @@ function commsClockAt(
   return { sent, heard };
 }
 
-/** The comms role the tree's role script sets (`oolite-traderAI.js:39-60`, `oolite-escortAI.js:34`). */
+/**
+ * The comms role the tree's role script sets (`oolite-traderAI.js:39-60`,
+ * `oolite-escortAI.js:34`, `oolite-policeAI.js:63`,
+ * `oolite-bountyHunterAI.js:40`, `oolite-defenseShipAI.js:34`).
+ */
 function commsRoleOf(tree: string): string {
-  if (tree === "escort") return "escort";
+  if (tree === "escort" || tree === "hunter") return tree;
+  if (tree === "defense-ship") return "defenseShip";
+  if (tree.startsWith("police")) return "police";
   if (
     (tree === "trader-smuggler" || tree === "trader-courier") &&
     communicationPersonalities(tree).length > 0
@@ -393,8 +414,14 @@ interface ResponseRun {
   readonly defenseBefore: readonly number[];
 }
 
+/** What a test changes of the recorded entry: the view the response reads, the component. */
+interface Changes {
+  readonly view?: (view: WorldView) => WorldView;
+  readonly ai?: (ai: AiComponent) => void;
+}
+
 /** Replay `r` through the module's event entry, on the recorded handler set. */
-function replayResponse(r: ResponseEval): ResponseRun {
+function replayResponse(r: ResponseEval, changes: Changes = {}): ResponseRun {
   const overlay = overlayFor(r);
   const module = loggingModule(overlay.log);
   let defenseBefore: readonly number[] = [];
@@ -409,7 +436,10 @@ function replayResponse(r: ResponseEval): ResponseRun {
       skip: ["oolite_witchspaceWormhole"],
       module,
       targetSets: true,
-      wrapView: overlay.wrapView,
+      wrapView: (view) =>
+        overlay.wrapView(
+          changes.view === undefined ? view : changes.view(view),
+        ),
       wrapControl: overlay.wrapControl,
       arrange: (ai) => {
         const wormhole =
@@ -421,6 +451,7 @@ function replayResponse(r: ResponseEval): ResponseRun {
           writeSlot(ai.params, "ws", ws);
         }
         arrange(ai);
+        changes.ai?.(ai);
         defenseBefore = [...(readSlot(ai.params, "def") ?? [])];
       },
     },
@@ -539,6 +570,52 @@ function recordedCalls(r: ResponseEval): string[] {
   return [...own, ...distractionsOf(r)];
 }
 
+/** Oolite's `bounty | bits` per offence, with the reason the script gives. */
+const OFFENCES: Readonly<
+  Record<ScriptOffence, { readonly by: string; readonly bits: number }>
+> = {
+  seenByPolice: { by: "seen by police", bits: 7 }, // :5169
+  attackedPolice: { by: "attacked police", bits: 15 }, // :5367
+  attackedInnocent: { by: "the bounty property", bits: 8 }, // :5053
+};
+
+/** The legal statuses the recorded response wrote, on any ship, rounded as the engine stores them (plan 25-02). */
+function recordedMarks(entry: EvalEntry): string[] {
+  const called = entry.calls.flatMap((c) =>
+    c.member === "setBounty"
+      ? [
+          `${String(c.ship)} ${String(c.args[1])}: ${String(Math.round(Number(c.args[0])))}`,
+        ]
+      : [],
+  );
+  const written = entry.sets.flatMap((s) =>
+    s.member === "bounty"
+      ? [`${String(s.ship)} the bounty property: ${String(s.value)}`]
+      : [],
+  );
+  return [...called, ...written];
+}
+
+/** The legal statuses the replay's control calls write, in the same notation. */
+function replayedMarks(
+  r: ResponseEval,
+  calls: readonly ReplayCall[],
+): string[] {
+  const sides = engineSideAt(r.fixture, r.at.index, r.at.entry.tick);
+  return calls.flatMap((c) => {
+    const target = Number(c.args[1]);
+    const before = sides.get(target)?.bounty ?? 0;
+    if (c.member === "reduceOffence") {
+      return [
+        `${String(target)} assisting police: ${String(Math.round((before * 4) / 5))}`,
+      ];
+    }
+    if (c.member !== "markOffender") return [];
+    const { by, bits } = OFFENCES[c.args[2] as ScriptOffence];
+    return [`${String(target)} ${by}: ${String(before | bits)}`];
+  });
+}
+
 /**
  * The end of the eval's span: the first entry after it at a later tick, a
  * wake, an injection or the next eval of the actor.
@@ -655,6 +732,7 @@ function differences(r: ResponseEval): string[] {
   );
   compare("sets", replayedSets(run.calls, self), recordedSets(entry));
   compare("calls", replayedCalls(run.calls, self), recordedCalls(r));
+  compare("marks", replayedMarks(r, run.calls), recordedMarks(entry));
   compare(
     "comms",
     replayedControlCalls(run.calls).filter((c) => c.startsWith("comms")),
@@ -1133,7 +1211,168 @@ describe("the standard responses no fixture records", () => {
   );
 });
 
+// ---------------------------------------------------------------------------
+// Plan 25-09: the law responses
+
+describe("standard_offenceCommittedNearby of the law scripts (:5123-5176)", () => {
+  const ID = "standard_offenceCommittedNearby";
+
+  it("should reproduce every recorded eval", () => {
+    // Arrange
+    const evals = LAW.filter((r) => r.id === ID);
+
+    // Act
+    const found = evals.flatMap((r) => differences(r));
+
+    // Assert
+    expect(found).toEqual([]);
+    expect(evals).toHaveLength(18);
+  });
+
+  it("should announce the offence, mark the attacker and only then reconsider", () => {
+    // Arrange: the message is sent here, 60 s into the flight.
+    const seen = lawEval("police/offence-player", ID);
+
+    // Act
+    const { log } = replayResponse(seen);
+
+    // Assert
+    expect(log).toEqual([
+      `response ${ID}`,
+      "commsMessage",
+      "markOffender",
+      "scheduleWake",
+    ]);
+  });
+
+  // Priority 4 is silent within 60 s of a message, priority 3 within 10 s
+  // (:344-362). `attacker.bounty & 7 != 7` is `attacker.bounty & false`, 0 for
+  // every status, where `(attacker.bounty & 7) != 7` would be true for 0 and 8.
+  it.each([
+    { nth: 0, bounty: 0, marked: 7 },
+    { nth: 1, bounty: 7, marked: 7 },
+    { nth: 2, bounty: 8, marked: 15 },
+  ])(
+    "should announce an attacker with a status of $bounty at priority 4 and mark it with $marked",
+    ({ nth, bounty, marked }) => {
+      // Arrange
+      const seen = lawEval("police/offence-comms-priority", ID, nth);
+      const attacker = seen.event.a ?? NO_ENTITY;
+      const now = 100 * TICKS_PER_SECOND;
+      const after = (seconds: number): ResponseRun =>
+        replayResponse(seen, {
+          view: (view) => ({ ...view, tick: now }),
+          ai: (ai) => {
+            setLastCommSent(ai, now - seconds * TICKS_PER_SECOND);
+            setLastCommHeard(ai, now - seconds * TICKS_PER_SECOND);
+          },
+        });
+
+      // Act
+      const early = after(59);
+      const late = after(60);
+
+      // Assert
+      expect(
+        engineSideAt(seen.fixture, seen.at.index, seen.at.entry.tick).get(
+          attacker,
+        )?.bounty,
+      ).toBe(bounty);
+      expect(commsOf(early)).toEqual([]);
+      expect(commsOf(late)).toEqual([
+        'commsMessage "[oolite-comms-offenceDetected]"',
+      ]);
+      const marks = [`${String(attacker)} seen by police: ${String(marked)}`];
+      expect(replayedMarks(seen, early.run.calls)).toEqual(marks);
+      expect(replayedMarks(seen, late.run.calls)).toEqual(marks);
+    },
+  );
+
+  it("should do nothing for an attacker that is gone", () => {
+    // Arrange
+    const seen = lawEval("police/offence-npc", ID, 3);
+
+    // Act
+    const { run } = replayResponse(seen, { view: without(seen.event.a) });
+
+    // Assert
+    expect(run.calls).toEqual([]);
+    expect(readSlot(run.ai.params, "def")).toEqual(
+      readSlot(replayResponse(seen).run.ai.params, "def")?.filter(
+        (id) => id !== seen.event.a,
+      ) ?? null,
+    );
+  });
+
+  // Oolite reads `undefined` from a ship that is gone (`OOJSShip.m:604-607`),
+  // so `victim.bounty == 0` fails and nothing is swapped.
+  it("should mark the attacker of a victim that is gone, without a swap", () => {
+    // Arrange: #2 hit #3, which the police would have taken as the offender.
+    const swapped = lawEval("police/offence-swapped", ID);
+
+    // Act
+    const alive = replayResponse(swapped);
+    const gone = replayResponse(swapped, { view: without(swapped.event.b) });
+
+    // Assert
+    expect(replayedMarks(swapped, alive.run.calls)).toEqual([
+      "3 seen by police: 7",
+    ]);
+    expect(replayedMarks(swapped, gone.run.calls)).toEqual([
+      "2 seen by police: 7",
+    ]);
+  });
+
+  it.each([
+    { tree: "police", calls: ["markOffender", "scheduleWake"], def: [3] },
+    { tree: "defense-ship", calls: ["markOffender", "scheduleWake"], def: [3] },
+    { tree: "trader", calls: [], def: null },
+    { tree: "escort", calls: [], def: null },
+    { tree: "pirate", calls: [], def: null },
+    { tree: "hunter", calls: [], def: null },
+  ])(
+    "should act on the offence only in a tree that marks: $tree",
+    ({ tree, calls, def }) => {
+      // Arrange: the pirate #3 hits the trader #2 beside #1.
+      const point = pointContext("police/offence-npc", 100, 1, tree);
+
+      // Act
+      respond(point, ID, [3, 2]);
+
+      // Assert
+      expect(point.calls.map((c) => c.member)).toEqual(calls);
+      expect(readSlot(point.ai.params, "def")).toEqual(def);
+    },
+  );
+});
+
 // Helpers
+
+/** The `nth` recorded eval of the response `id` in the law fixture `fixtureId`. */
+function lawEval(fixtureId: string, id: string, nth = 0): ResponseEval {
+  const found = LAW.filter(
+    (r) => r.fixture.scenario.id === fixtureId && r.id === id,
+  )[nth];
+  if (found === undefined) {
+    throw new Error(`${fixtureId}: no ${id} number ${String(nth)}`);
+  }
+  return found;
+}
+
+/** The comms messages of a run. */
+function commsOf({ run }: ResponseRun): string[] {
+  return replayedControlCalls(run.calls).filter((c) => c.startsWith("comms"));
+}
+
+/** A view in which the body `gone` no longer exists. */
+function without(gone: EntityId = NO_ENTITY): (view: WorldView) => WorldView {
+  return (view) => ({
+    ...view,
+    isValid: (id) => id !== gone && view.isValid(id),
+    body: (id) => (id === gone ? undefined : view.body(id)),
+    ship: (id) => (id === gone ? undefined : view.ship(id)),
+  });
+}
 
 /** The response evals of `id` in `fixture`, in trace order. */
 function responseEvalsOf(fixture: AiFixture, id: string): ResponseEval[] {

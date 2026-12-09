@@ -1002,6 +1002,10 @@ export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([
   "patrolStation",
 ]);
 
+/** The flags a tree sets although their branch is cut, with the FIDELITY row of the cut. */
+export const SET_BUT_CUT_FLAGS: Readonly<Partial<Record<TreeFlag, string>>> =
+  Object.freeze({});
+
 // ---------------------------------------------------------------------------
 // The table
 
