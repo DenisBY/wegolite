@@ -920,6 +920,9 @@ export function createWorldView(
     playerIdentTarget(): EntityId {
       return facts?.playerIdentTarget ?? NO_ENTITY;
     },
+    stationTarget(): EntityId {
+      return NO_ENTITY;
+    },
     systemInfo(): SystemInfoView | undefined {
       const system = facts?.system;
       if (system === undefined) return undefined;

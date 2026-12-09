@@ -36,10 +36,19 @@ export function behaviourFineCurrentTarget(ctx: AiContext): void {
   ctx.ctl.perform(ctx.self, "IDLE");
 }
 
+export function behaviourCommenceAttackOnCurrentTarget(ctx: AiContext): void {
+  void ctx;
+}
+export function behaviourRespondToDistressCall(ctx: AiContext): void {
+  void ctx;
+}
+
 /**
  * The law behaviours by Oolite name (the reachability guard reads the keys;
  * plan 25-10 uses them in the law trees), frozen.
  */
 export const LAW_BEHAVIOURS = Object.freeze({
+  behaviourCommenceAttackOnCurrentTarget,
   behaviourFineCurrentTarget,
+  behaviourRespondToDistressCall,
 } satisfies Record<string, Behaviour>);

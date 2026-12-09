@@ -31,6 +31,7 @@ import { LAW_BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours-law.j
 import { LAW_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-law.js";
 import { LAW_CONFIGURATIONS } from "../../../../src/sim/ai/priority/configurations-law.js";
 import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
+import { targetOf } from "../../../../src/sim/ai/priority/helpers.js";
 import {
   defenseTargets,
   readEntry,
@@ -44,11 +45,16 @@ import {
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
+import { vec } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import type { ShipControl } from "../../../../src/sim/world/control.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { ScanClass } from "../../../../src/sim/world/ids.js";
-import type { BodyView, WorldView } from "../../../../src/sim/world/view.js";
+import type {
+  BodyView,
+  ShipView,
+  WorldView,
+} from "../../../../src/sim/world/view.js";
 import type { AiFixture } from "../../../oracles/ai/schema.js";
 import {
   cacheWrites,
@@ -85,7 +91,7 @@ import {
   pirateState,
   restorePirateEntry,
 } from "./pirate-replay.js";
-import { refId } from "./replay.js";
+import { fakeView, refId } from "./replay.js";
 import type { ReplayCall } from "./replay.js";
 
 /** The fixture families of the three flying law scripts. */
@@ -105,15 +111,25 @@ interface Row {
 
 const CONDITION_ROWS: readonly Row[] = [
   { name: "conditionScannerContainsFineableOffender", atLeast: 50 },
+  { name: "conditionScannerContainsFugitive", atLeast: 81 },
+  { name: "conditionScannerContainsSeriousOffender", atLeast: 55 },
+  { name: "conditionScannerContainsHuntableOffender", atLeast: 19 },
+  { name: "conditionScannerContainsSuspiciousShip", atLeast: 2 },
+  { name: "conditionCoinFlip", atLeast: 28 },
+  { name: "conditionGroupLeaderIsStation", atLeast: 40 },
+  { name: "conditionHasReceivedDistressCall", atLeast: 89 },
 ];
 
 const BEHAVIOUR_ROWS: readonly Row[] = [
   { name: "behaviourFineCurrentTarget", atLeast: 8 },
+  { name: "behaviourCommenceAttackOnCurrentTarget", atLeast: 14 },
+  { name: "behaviourRespondToDistressCall", atLeast: 6 },
 ];
 
 const CONFIGURATION_ROWS: readonly Row[] = [
   { name: "configurationLightsOff", atLeast: 50 },
   { name: "configurationLightsOn", atLeast: 72 },
+  { name: "configurationSetDestinationToScannedTarget", atLeast: 1 },
 ];
 
 /** The ported functions by Oolite name. */
@@ -237,6 +253,318 @@ describe("behaviourFineCurrentTarget (:3146-3162)", () => {
   });
 });
 
+describe("the offender scans (:2198-2222)", () => {
+  const fugitive = LAW_CONDITIONS.conditionScannerContainsFugitive;
+  const serious = LAW_CONDITIONS.conditionScannerContainsSeriousOffender;
+  const huntable = LAW_CONDITIONS.conditionScannerContainsHuntableOffender;
+
+  // T = 50 - 6 x government: 50 in an anarchy, 32 at 3, 8 in a corporate state.
+  it.each([
+    { name: "fugitive", scan: fugitive, government: 7, bounty: 50, yes: false },
+    { name: "fugitive", scan: fugitive, government: 7, bounty: 51, yes: true },
+    { name: "serious", scan: serious, government: 3, bounty: 32, yes: false },
+    { name: "serious", scan: serious, government: 3, bounty: 33, yes: true },
+    { name: "serious", scan: serious, government: 7, bounty: 8, yes: false },
+    { name: "serious", scan: serious, government: 7, bounty: 9, yes: true },
+    { name: "huntable", scan: huntable, government: 0, bounty: 25, yes: false },
+    { name: "huntable", scan: huntable, government: 0, bounty: 26, yes: true },
+    { name: "huntable", scan: huntable, government: 3, bounty: 16, yes: false },
+    { name: "huntable", scan: huntable, government: 3, bounty: 17, yes: true },
+  ])(
+    "should answer $yes to $name for a bounty of $bounty under government $government",
+    ({ scan, government, bounty, yes }) => {
+      expect(scanFor(scan, { bounty }, government).found).toBe(yes);
+    },
+  );
+
+  it.each([
+    ["fugitive", fugitive],
+    ["serious", serious],
+    ["huntable", huntable],
+  ] as const)(
+    "should take the player but no cargo, rock or buoy as %s",
+    (_name, scan) => {
+      // Arrange
+      const found = (candidate: Omit<Candidate, "bounty">): boolean =>
+        scanFor(scan, { bounty: 100, ...candidate }, 3).found;
+
+      // Act / Assert
+      expect(found({ kind: "player", scanClass: "CLASS_PLAYER" })).toBe(true);
+      expect(found({ scanClass: "CLASS_POLICE" })).toBe(true);
+      expect(found({ scanClass: "CLASS_CARGO" })).toBe(false);
+      expect(found({ scanClass: "CLASS_ROCK" })).toBe(false);
+      expect(found({ scanClass: "CLASS_BUOY" })).toBe(false);
+    },
+  );
+});
+
+describe("conditionScannerContainsSuspiciousShip (:2404-2410)", () => {
+  const scan = LAW_CONDITIONS.conditionScannerContainsSuspiciousShip;
+
+  it.each<[string, Candidate, boolean]>([
+    [
+      "a ship in the police's disliked roles",
+      { bounty: 0, category: "oolite-police-dislike" },
+      true,
+    ],
+    [
+      "a ship in another category",
+      { bounty: 100, category: "oolite-trader" },
+      false,
+    ],
+    [
+      "a ship without a primary role",
+      { bounty: 0, category: "oolite-police-dislike", role: "" },
+      false,
+    ],
+  ])("should answer for %s as Oolite", (_name, candidate, suspicious) => {
+    expect(scanFor(scan, candidate, 3).found).toBe(suspicious);
+  });
+});
+
+describe("conditionCoinFlip (:2562-2565)", () => {
+  it.each([
+    { draw: 0, heads: true },
+    { draw: 0.4999999, heads: true },
+    { draw: 0.5, heads: false },
+    { draw: 0.9999999, heads: false },
+  ])("should answer $heads for the one draw $draw", ({ draw, heads }) => {
+    // Arrange
+    const fixture = fixtureNamed("police/suspicious-ship");
+    const at = firstEval(fixture, "conditionCoinFlip");
+    let draws = 0;
+
+    // Act
+    const run = replayLaw(fixture, at, (ctx) =>
+      LAW_CONDITIONS.conditionCoinFlip({
+        ...ctx,
+        random: () => {
+          draws += 1;
+          return draw;
+        },
+      }),
+    );
+
+    // Assert
+    expect(run.result).toBe(heads);
+    expect(draws).toBe(1);
+  });
+});
+
+describe("conditionHasReceivedDistressCall (:2592-2608)", () => {
+  const fixture = fixtureNamed("police/distress-near");
+  const at = firstEval(fixture, "conditionHasReceivedDistressCall");
+  const SENDER = 2;
+  const AGGRESSOR = 3;
+  const NOW = 10000;
+  const THIRTY_SECONDS = 30 * 120;
+
+  /** The answer and the remembered call for one `[sender, aggressor, tick]` at `NOW`. */
+  const received = (
+    call: readonly [number, number, number],
+    senderAway = 1000,
+  ): { readonly answer: boolean; readonly call: readonly number[] | null } => {
+    const run = replayLaw(
+      fixture,
+      at,
+      LAW_CONDITIONS.conditionHasReceivedDistressCall,
+      {
+        wrapView: (view) => {
+          const own = view.body(at.entry.ship);
+          if (own === undefined) throw new Error("no actor");
+          const { x, y, z } = own.position;
+          return {
+            ...withBody(view, SENDER, { position: vec(x + senderAway, y, z) }),
+            tick: NOW,
+          };
+        },
+        arrange: (ai) => {
+          writeSlot(ai.params, "dist", [...call]);
+        },
+      },
+    );
+    return { answer: run.result, call: readSlot(run.ai.params, "dist") };
+  };
+
+  it("should hold for 30 s after the call and not after", () => {
+    // Arrange
+    const oldest = [SENDER, AGGRESSOR, NOW - THIRTY_SECONDS] as const;
+
+    // Act / Assert
+    expect(received(oldest)).toEqual({ answer: true, call: oldest });
+    expect(received([SENDER, AGGRESSOR, NOW - THIRTY_SECONDS - 1])).toEqual({
+      answer: false,
+      call: null,
+    });
+  });
+
+  it("should forget the call of a sender beyond the scanner", () => {
+    // Arrange
+    const call = [SENDER, AGGRESSOR, NOW] as const;
+
+    // Act / Assert
+    expect(received(call, 25600)).toEqual({ answer: true, call });
+    expect(received(call, 25601)).toEqual({ answer: false, call: null });
+  });
+
+  it.each([
+    ["a sender that is gone", [99, AGGRESSOR, NOW]],
+    ["an aggressor that is gone", [SENDER, 99, NOW]],
+    ["no sender", [NO_ENTITY, AGGRESSOR, NOW]],
+  ] as const)("should forget the call of %s", (_name, call) => {
+    expect(received(call)).toEqual({ answer: false, call: null });
+  });
+});
+
+describe("behaviourRespondToDistressCall (:3559-3592)", () => {
+  const respond = LAW_BEHAVIOURS.behaviourRespondToDistressCall;
+  const fixture = fixtureNamed("police/distress-near");
+  const at = firstEval(fixture, "behaviourRespondToDistressCall");
+  const SENDER = 2;
+  const AGGRESSOR = 3;
+
+  it.each([
+    { sender: 10, aggressor: 10, attacked: AGGRESSOR },
+    { sender: 10, aggressor: 11, attacked: AGGRESSOR },
+    { sender: 11, aggressor: 10, attacked: SENDER },
+  ])(
+    "should attack #$attacked when the sender's bounty is $sender and the aggressor's $aggressor",
+    ({ sender, aggressor, attacked }) => {
+      // Act
+      const run = replayLaw(fixture, at, respond, {
+        wrapView: (view) =>
+          withBounty(withBounty(view, SENDER, sender), AGGRESSOR, aggressor),
+      });
+
+      // Assert
+      expect(replayedSets(run.calls)).toEqual([
+        `setTarget ${String(attacked)}`,
+      ]);
+      expect(replayedCalls(run.calls)).toEqual(["perform ATTACK_TARGET"]);
+    },
+  );
+
+  it("should fly to the sender at seven times its top speed while the aggressor is out of sight", () => {
+    // Arrange: the aggressor exactly at the scanner's edge, which is not inside it.
+    const own = fixture.facts.ships.find((s) => s.id === at.entry.ship);
+    const sender = fixture.facts.ships.find((s) => s.id === SENDER);
+    if (own === undefined || sender === undefined) throw new Error("no ships");
+
+    // Act
+    const run = replayLaw(fixture, at, respond, {
+      wrapView: (view) => {
+        const from = view.body(own.id)?.position;
+        if (from === undefined) throw new Error("no actor");
+        return withBody(view, AGGRESSOR, {
+          position: vec(from.x + 25600, from.y, from.z),
+        });
+      },
+    });
+
+    // Assert
+    expect(replayedSets(run.calls)).toEqual([
+      `setDestination ${JSON.stringify(sender.position)}`,
+      `setDesiredRange ${String(1000 + (sender.collisionRadius ?? NaN) + (own.collisionRadius ?? NaN))}`,
+      `setDesiredSpeed ${String(7 * own.maxSpeed)}`,
+    ]);
+    expect(replayedCalls(run.calls)).toEqual([
+      "perform FLY_RANGE_FROM_DESTINATION",
+    ]);
+  });
+
+  it("should apply the standard handlers last", () => {
+    // Arrange
+    const during: (string | null)[] = [];
+    let params: AiComponent["params"] | undefined;
+
+    // Act
+    const run = replayLaw(fixture, at, respond, {
+      arrange: (ai) => {
+        writeSlot(ai.params, "hs", "docking");
+        params = ai.params;
+      },
+      wrapControl: (ctl) => ({
+        ...ctl,
+        perform: (id, behaviour) => {
+          during.push(params === undefined ? null : readSlot(params, "hs"));
+          ctl.perform(id, behaviour);
+        },
+      }),
+    });
+
+    // Assert
+    expect(during).toEqual(["docking"]);
+    expect(readSlot(run.ai.params, "hs")).toBe("standard");
+  });
+
+  it("should only apply the standard handlers for a call whose aggressor is gone", () => {
+    // Act
+    const run = replayLaw(fixture, at, respond, {
+      arrange: (ai) => {
+        writeSlot(ai.params, "dist", [SENDER, 99, at.entry.tick]);
+      },
+    });
+
+    // Assert
+    expect(run.calls).toEqual([]);
+    expect(readSlot(run.ai.params, "hs")).toBe("standard");
+  });
+});
+
+describe("configurationSetDestinationToScannedTarget (:4612-4622)", () => {
+  it("should leave the course alone when the scanned ship is gone", () => {
+    // Arrange
+    const fixture = fixtureNamed("police/suspicious-ship");
+    const name = "configurationSetDestinationToScannedTarget";
+
+    // Act
+    const run = replayLaw(
+      fixture,
+      firstEval(fixture, name),
+      LAW_CONFIGURATIONS[name],
+      {
+        arrange: (ai) => {
+          writeEntry(ai, "scanResultSpecific", 99);
+        },
+      },
+    );
+
+    // Assert
+    expect(run.calls).toEqual([]);
+  });
+});
+
+describe("the main station as a ship", () => {
+  const fixture = fixtureNamed("defence/mothership-attacking");
+  const station = fixture.facts.stations.find((s) => s.isMainStation);
+  if (station === undefined) throw new Error("no main station");
+
+  it("should answer its target to the law functions", () => {
+    // Arrange
+    const at = firstEval(fixture, "conditionGroupLeaderIsStation");
+
+    // Act
+    const run = replayLaw(fixture, at, (ctx) => targetOf(ctx, station.id));
+
+    // Assert
+    expect(station.target).not.toBeNull();
+    expect(run.result).toBe(station.target);
+  });
+
+  it("should answer the recorded station facts in the replay's view", () => {
+    // Act
+    const view = fakeView(fixture, 0);
+
+    // Assert
+    expect(view.groupLeader(station.group ?? NO_ENTITY)).toBe(station.id);
+    expect(view.hasHostileTarget(station.id)).toBe(true);
+    expect(view.threatAssessment(station.id, true)).toBe(
+      station.engine?.threatAssessment?.full,
+    );
+    expect(view.sharedParam(station.id, "prole")).toBe("player-unknown");
+  });
+});
+
 // Helpers
 
 /** The ship a scan table puts on the scanner. */
@@ -252,6 +580,8 @@ interface Candidate {
   readonly scanClass?: ScanClass;
   readonly marked?: boolean;
   readonly role?: string;
+  /** The one role category the candidate is in. */
+  readonly category?: string;
 }
 
 /**
@@ -284,6 +614,8 @@ function scanFor(
           if (kind === "player") return undefined;
           return { ...ship, bounty, role: candidate.role ?? ship.role };
         },
+        shipInRoleCategory: (id, category) =>
+          id === CANDIDATE && category === candidate.category,
         markedForFines: (id) => id === CANDIDATE && candidate.marked === true,
         systemInfo: () => ({ systemId: 7, galaxy: 0, government, economy: 0 }),
       };
@@ -315,17 +647,29 @@ function withBody(
   };
 }
 
-/** `view` with the ship `id` aiming at `target`. */
-function withTarget(view: WorldView, id: number, target: number): WorldView {
+/** `view` with the ship `id` changed. */
+function withShip(
+  view: WorldView,
+  id: number,
+  change: Partial<Pick<ShipView, "targetId" | "bounty">>,
+): WorldView {
   return {
     ...view,
     ship: (other) => {
       const ship = view.ship(other);
-      return other === id && ship !== undefined
-        ? { ...ship, targetId: target }
-        : ship;
+      return other === id && ship !== undefined ? { ...ship, ...change } : ship;
     },
   };
+}
+
+/** `view` with the ship `id` aiming at `target`. */
+function withTarget(view: WorldView, id: number, target: number): WorldView {
+  return withShip(view, id, { targetId: target });
+}
+
+/** `view` with the ship `id` wanted for `bounty`. */
+function withBounty(view: WorldView, id: number, bounty: number): WorldView {
+  return withShip(view, id, { bounty });
 }
 
 function fixtureNamed(id: string): AiFixture {
@@ -392,7 +736,8 @@ function replayLaw<T>(
     ...options,
     module: makePriorityAi(PRIORITY_TABLES),
     nestedFromEval: true,
-    wrapControl: (ctl) => recordingReturns(ctl, returned),
+    wrapControl: (ctl) =>
+      recordingReturns(options.wrapControl?.(ctl) ?? ctl, returned),
     wrapView: (fake) => {
       const view = inWegoliteFrame(
         withRecordedLeaders(fake, leadersBefore(fixture, at.index)),

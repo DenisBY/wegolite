@@ -14,6 +14,12 @@
 import type { AiContext } from "../types.js";
 import type { Configuration } from "./configurations.js";
 
+export function configurationSetDestinationToScannedTarget(
+  ctx: AiContext,
+): void {
+  void ctx;
+}
+
 /** `configurationLightsOff` (`:4835-4838`): `ship.lightsActive = false`. */
 export function configurationLightsOff(ctx: AiContext): void {
   ctx.ctl.setLights(ctx.self, false);
@@ -31,4 +37,5 @@ export function configurationLightsOn(ctx: AiContext): void {
 export const LAW_CONFIGURATIONS = Object.freeze({
   configurationLightsOff,
   configurationLightsOn,
+  configurationSetDestinationToScannedTarget,
 } satisfies Record<string, Configuration>);

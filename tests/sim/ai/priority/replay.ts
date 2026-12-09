@@ -103,6 +103,7 @@ import type {
   ShipSystemsView,
   ShipView,
   StationAllegiance,
+  SharedParamValues,
   SystemInfoView,
   WorldView,
   WormholeView,
@@ -263,6 +264,11 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
   "thargoid",
 ];
 
+/** What another ship reads of a station's script (`ai-host.ts`, plan 25-04). */
+const STATION_SHARED: Partial<SharedParamValues> = {
+  prole: "player-unknown",
+};
+
 /**
  * A `WorldView` over the fixture's facts at `tick`. Ship and station ids are
  * the fixture's; the player, planet and sun get the `FAKE_*` ids.
@@ -325,7 +331,11 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * station's market entry.
  *
  * Plan 25-07: `markedForFines` is the ship's fact of that name, false when it
- * has none.
+ * has none, and a ship's `radius` its `collisionRadius`, 0 when it has none. A
+ * station, which is a ship to Oolite's AI, answers from its own facts as a
+ * group's leader, `stationTarget` (the main station's), `hasHostileTarget`,
+ * `threatAssessment` (its recorded answer) and `sharedParam` (the player role
+ * the recorder gives its script, `player-unknown`).
  */
 export function fakeView(
   fixture: AiFixture,
@@ -415,7 +425,7 @@ export function fakeView(
       orientation: identity(),
       speed: f.speed,
       totalSpeed: f.speed,
-      radius: 0,
+      radius: f.collisionRadius ?? 0,
       behaviour: behaviourOf(f.behaviour),
       targetId: f.target ?? NO_ENTITY,
       destination: vec3(f.position),
@@ -447,7 +457,7 @@ export function fakeView(
         orientation: identity(),
         speed: p.speed,
         totalSpeed: p.speed,
-        radius: 0,
+        radius: p.collisionRadius ?? 0,
       };
     }
     const st = station(id);
@@ -536,7 +546,7 @@ export function fakeView(
       id === FAKE_PLAYER_ID || id === playerId ? facts.player.ship : id;
     const f = shipId === undefined ? undefined : ship(shipId);
     if (f === undefined && station(id) === undefined) return 0;
-    const answer = f?.engine.threatAssessment;
+    const answer = (f ?? station(id))?.engine?.threatAssessment;
     if (answer === undefined) {
       throw new Error(
         `fakeView(${fixture.scenario.id}): no recorded threatAssessment for id ${String(id)}`,
@@ -622,7 +632,9 @@ export function fakeView(
         : foundsEscortGroup(groupId)
           ? groupId
           : NO_ENTITY;
-    return ship(leader) === undefined ? NO_ENTITY : leader;
+    return ship(leader) === undefined && station(leader) === undefined
+      ? NO_ENTITY
+      : leader;
   };
 
   /**
@@ -687,6 +699,8 @@ export function fakeView(
         (id) => !(ignoreUnpowered && isUnpowered(id)),
       ).slice(0, 32),
     playerIdentTarget: () => ship(playerId)?.target ?? NO_ENTITY,
+    stationTarget: () =>
+      facts.stations.find((s) => s.isMainStation)?.target ?? NO_ENTITY,
     systemInfo: (): SystemInfoView => ({
       systemId: facts.system.id,
       galaxy: 0,
@@ -757,7 +771,8 @@ export function fakeView(
     roleInCategory,
     safeCourse: (_self, destination) => ({ ...destination }),
     courseHazard: () => NO_ENTITY,
-    hasHostileTarget: (id) => ship(id)?.hasHostileTarget ?? false,
+    hasHostileTarget: (id) =>
+      (ship(id) ?? station(id))?.hasHostileTarget ?? false,
     alertCondition: (id) => ship(id)?.alertCondition ?? 0,
     playerScore: () => facts.player.score,
     threatAssessment,
@@ -769,7 +784,10 @@ export function fakeView(
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
     groupMembers: groupMemberIdsOf,
     escortsOf: escortIdsOf,
-    sharedParam: (target, key) => readSharedParam(components.get(target), key),
+    sharedParam: (target, key) =>
+      station(target) === undefined
+        ? readSharedParam(components.get(target), key)
+        : STATION_SHARED[key],
     playerRoleWeights: () => [...facts.player.roleWeights],
   };
   return view;
@@ -2558,9 +2576,14 @@ export function replayTimeline(
             (id) => shipFactsAt(fixture, id, tick)?.orientation,
           )
         : recorded;
+    const isStationBody = (id: EntityId): boolean =>
+      base.body(id)?.kind === "station";
     return {
       ...base,
-      sharedParam: (target, key) => readShared(components.get(target), key),
+      sharedParam: (target, key) =>
+        isStationBody(target)
+          ? base.sharedParam(target, key)
+          : readShared(components.get(target), key),
       wormhole: (id) => holes.get(id),
       ship: (id) => {
         const ship = base.ship(id);
@@ -2588,7 +2611,9 @@ export function replayTimeline(
         return [...members];
       },
       hasHostileTarget: (id) =>
-        targetOf(id, tick) === NO_ENTITY ? false : base.hasHostileTarget(id),
+        isStationBody(id) || targetOf(id, tick) !== NO_ENTITY
+          ? base.hasHostileTarget(id)
+          : false,
       courseHazard: (self, destination, range) =>
         self === actor
           ? (courses.shift() ?? NO_ENTITY)

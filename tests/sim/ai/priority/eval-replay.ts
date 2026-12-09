@@ -746,7 +746,7 @@ export function withRecordedLeaders(
     groupLeader: (group) => {
       const leader = leaders.get(group);
       if (leader === undefined) return view.groupLeader(group);
-      return view.ship(leader) === undefined ? NO_ENTITY : leader;
+      return view.isValid(leader) ? leader : NO_ENTITY;
     },
   };
 }

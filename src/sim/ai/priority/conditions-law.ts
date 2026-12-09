@@ -45,10 +45,52 @@ export function conditionScannerContainsFineableOffender(
   });
 }
 
+export function conditionScannerContainsFugitive(ctx: AiContext): boolean {
+  void ctx;
+  return false;
+}
+export function conditionScannerContainsHuntableOffender(
+  ctx: AiContext,
+): boolean {
+  void ctx;
+  return false;
+}
+export function conditionScannerContainsSeriousOffender(
+  ctx: AiContext,
+): boolean {
+  void ctx;
+  return false;
+}
+export function conditionScannerContainsSuspiciousShip(
+  ctx: AiContext,
+): boolean {
+  void ctx;
+  return false;
+}
+export function conditionCoinFlip(ctx: AiContext): boolean {
+  void ctx;
+  return false;
+}
+export function conditionGroupLeaderIsStation(ctx: AiContext): boolean {
+  void ctx;
+  return false;
+}
+export function conditionHasReceivedDistressCall(ctx: AiContext): boolean {
+  void ctx;
+  return false;
+}
+
 /**
  * The law conditions by Oolite name (the reachability guard reads the keys;
  * plan 25-10 uses them in the law trees), frozen.
  */
 export const LAW_CONDITIONS = Object.freeze({
+  conditionCoinFlip,
+  conditionGroupLeaderIsStation,
+  conditionHasReceivedDistressCall,
   conditionScannerContainsFineableOffender,
+  conditionScannerContainsFugitive,
+  conditionScannerContainsHuntableOffender,
+  conditionScannerContainsSeriousOffender,
+  conditionScannerContainsSuspiciousShip,
 });

@@ -490,6 +490,7 @@ function viewOf(c: Case): WorldView {
     },
     scanner: () => live([...ID_POOL]),
     playerIdentTarget: () => byId(c.playerId)?.targetId ?? NO_ENTITY,
+    stationTarget: () => NO_ENTITY,
     systemInfo: () =>
       c.government === null
         ? undefined

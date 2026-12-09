@@ -271,6 +271,7 @@ function fakeView(spec: FakeSpec): WorldView {
     groupLeader: () => NO_ENTITY,
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
+    stationTarget: () => NO_ENTITY,
     systemInfo: () => undefined,
     systemsInRange: () => [],
     distanceToSystem: () => -1,
