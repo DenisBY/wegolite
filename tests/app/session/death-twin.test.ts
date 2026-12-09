@@ -304,6 +304,7 @@ function continueSeed(): Twin {
     scripted: new ScriptedLaunchController(),
     launchSequence: createLaunchSequence(() => 0),
     onPreRollStart: () => undefined,
+    onLaunchWarning: () => undefined,
     router,
     messages,
     equipmentSet: () => new Set(ctx.core.profile.equipment),

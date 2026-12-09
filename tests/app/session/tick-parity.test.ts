@@ -389,6 +389,7 @@ function session(
     // The zero-length pre-roll: the manual-clock path (quick 261118-os8).
     launchSequence: createLaunchSequence(() => 0),
     onPreRollStart: () => undefined,
+    onLaunchWarning: () => undefined,
     router,
     messages,
     equipmentSet: () => new Set(ctx.core.profile.equipment),

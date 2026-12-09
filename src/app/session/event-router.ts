@@ -65,9 +65,11 @@ import {
   legalStatusLabel,
 } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import { manifestPenalty } from "../../sim/law/contraband.js";
+import type { ManifestCheck } from "../../sim/law/contraband.js";
 import { dockingFine } from "../../sim/law/fine.js";
 import type { DockingFine } from "../../sim/law/fine.js";
-import { legalStatusWord } from "../../sim/law/legal-status.js";
+import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
@@ -83,6 +85,7 @@ import {
   shouldEmitThrottledMessage,
 } from "../dock-feedback.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
+import { createLaunchGuardState } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import { buildGameOverLines, resolveCulpritName } from "../../ui/game-over.js";
 import type { StationShell } from "../../ui/station.js";
@@ -357,6 +360,23 @@ export function createStationFlow(
     commitProfile({ ...ctx.core.profile, cargo: merged });
   };
   /**
+   * LAW-07, the main station's check of the manifest (`StationEntity.m:150-164`):
+   * on launch the exported goods, before the hold becomes pods
+   * (`PlayerEntity.m:6409-6416`), on docking the imported ones, after the pods
+   * merge back and before the fine (`PlayerEntity.m:6333-6345`). The penalty
+   * is ORed in, so a repeated check adds nothing. Wegolite has only main
+   * stations, whose market is always monitored (`StationEntity.m:134-140`).
+   * The smuggler role Oolite adds is the recorded D8 cut.
+   */
+  const checkManifest = (check: ManifestCheck): void => {
+    const { combat, commodities } = ctx.core;
+    if (combat === undefined || commodities === undefined) return;
+    combat.standing.legalStatus = markOffender(
+      combat.standing.legalStatus,
+      manifestPenalty(ctx.core.profile.cargo, commodities, check),
+    );
+  };
+  /**
    * LAW-02, the fine of a player the police marked (`PlayerEntity.m:6363-6369`).
    * Status and clock follow only an accepted payment (T-25-21). The mark stays:
    * a hyperspace arrival alone clears it (K3). Home shows the report until the
@@ -380,6 +400,7 @@ export function createStationFlow(
     switch (event.kind) {
       case "launched":
         ctx.core.jettisonGuard = createJettisonGuardState();
+        ctx.core.launchGuard = createLaunchGuardState();
         ctx.core.dockReport = [];
         launchSequence.reset();
         ctx.station.stationScreen = "home";
@@ -399,8 +420,12 @@ export function createStationFlow(
           ctx.core.previousPose = poseOf(ctx.core.state);
         }
         messages.enqueue("Launching — stand by", MESSAGE_DURATION_SECONDS);
-        // D-01: the hold becomes pods. D-17: no write here. The pre-launch
-        // anchor was taken in `frame()` while the state was still docked.
+        // LAW-07: the export check reads the whole manifest, before the hold
+        // becomes pods (D-01). D-17: no write here. The pre-launch anchor was
+        // taken in `frame()` while the state was still docked, so the save
+        // holds the status without the penalty; the HUD names the new word
+        // when the launch completes (D-03).
+        checkManifest("export");
         loadHold();
         syncEconomyProbe();
         break;
@@ -424,8 +449,11 @@ export function createStationFlow(
         // D-01: the pods merge into the manifest first, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
+        // LAW-07: the import check, before the fine, as Oolite orders them.
+        checkManifest("import");
         payFine();
         ctx.core.jettisonGuard = createJettisonGuardState();
+        ctx.core.launchGuard = createLaunchGuardState();
         // A dock behind the chart (WORLD-11): the simulation keeps running
         // behind an open chart, so the dock can complete under it. Close the
         // chart first: it restores its saved input context, then the station

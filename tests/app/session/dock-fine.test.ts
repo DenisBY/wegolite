@@ -63,6 +63,8 @@ import { isScanClass } from "../../../src/sim/world/populate.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import type { StationView } from "../../../src/ui/station.js";
+import type { Cargo } from "../../../src/sim/economy/cargo.js";
+import type { Commodity } from "../../../src/content/types.js";
 import {
   commoditiesFixture,
   commodityUnits,
@@ -321,6 +323,78 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
   });
 });
 
+describe("the import check of a docking (LAW-07, plan 25-18)", () => {
+  it("should change nothing with the vendored data, where every import is legal", async () => {
+    const player = session({
+      legalStatus: 0,
+      credits: 10_000,
+      cargo: { slaves: 6, narcotics: 6, firearms: 6 },
+    });
+
+    const saved = await player.dock();
+
+    expect(player.legalStatus()).toBe(0);
+    expect(saved).toMatchObject({ legalStatus: 0 });
+  });
+
+  it("should mark 10 t of slaves that may not be imported, and save the result", async () => {
+    const player = session({
+      legalStatus: 0,
+      credits: 10_000,
+      cargo: { slaves: 10 },
+      commodities: SLAVES_BANNED_ON_IMPORT,
+    });
+
+    const saved = await player.dock();
+
+    expect(player.legalStatus()).toBe(10);
+    expect(saved).toMatchObject({ legalStatus: 10, credits: 10_000 });
+  });
+
+  it("should check the pods once they are back in the hold", async () => {
+    const player = session({
+      legalStatus: 0,
+      credits: 10_000,
+      pods: 10,
+      commodities: SLAVES_BANNED_ON_IMPORT,
+    });
+
+    await player.dock();
+
+    expect(player.legalStatus()).toBe(10);
+  });
+
+  it("should come before the fine: a marked player pays for the 10 points", async () => {
+    const player = session({
+      legalStatus: 0,
+      credits: 10_000,
+      cargo: { slaves: 10 },
+      commodities: SLAVES_BANNED_ON_IMPORT,
+    });
+    player.markForFines();
+
+    const saved = await player.dock();
+
+    expect(player.credits()).toBe(5000);
+    expect(player.legalStatus()).toBe(0);
+    expect(saved).toMatchObject({ credits: 5000, legalStatus: 0 });
+  });
+
+  it("should add nothing at a second docking with the same hold", async () => {
+    const player = session({
+      legalStatus: 0,
+      credits: 10_000,
+      cargo: { slaves: 10 },
+      commodities: SLAVES_BANNED_ON_IMPORT,
+    });
+    await player.dock();
+
+    await player.dock();
+
+    expect(player.legalStatus()).toBe(10);
+  });
+});
+
 describe("the law in a stepped session (plan 25-16)", () => {
   it(
     "should charge a patrol's mark at the next docking by hand, and save the paid state",
@@ -395,6 +469,11 @@ describe("the law in a stepped session (plan 25-16)", () => {
 
 const lave = laveFixture();
 const COMMODITIES = commoditiesFixture();
+
+/** Test data that no vendored record has: slaves may not be imported. */
+const SLAVES_BANNED_ON_IMPORT = COMMODITIES.map((commodity) =>
+  commodity.key === "slaves" ? { ...commodity, legalityImport: 1 } : commodity,
+);
 const EQUIPMENT = parseEquipment(
   JSON.parse(readFileSync("src/content/generated/equipment.json", "utf8")),
 );
@@ -412,6 +491,12 @@ interface SessionOptions {
   readonly refusePayment?: boolean;
   /** The generator that picks the sentence; the first one when absent. */
   readonly random?: () => number;
+  /** The manifest; empty when absent. */
+  readonly cargo?: Cargo;
+  /** Pods of slaves in the hold, one tonne each. */
+  readonly pods?: number;
+  /** The commodity records; the vendored ones when absent. */
+  readonly commodities?: readonly Commodity[];
 }
 
 /** A session at Lave's station, ready for the event of a docking. */
@@ -426,23 +511,32 @@ function session(options: SessionOptions) {
   });
   const combat = createPlayerCombatState();
   combat.standing.legalStatus = options.legalStatus;
+  combat.hold = Array.from({ length: options.pods ?? 0 }, () => ({
+    commodity: "slaves",
+    amount: 1,
+  }));
   const market = generateMarket(
     lave.system,
     COMMODITIES,
     marketSeedForSystem(lave.system.id),
   );
+  const profile = newProfile();
   Object.assign(ctx.core, {
     // A whole second, because a save floors the clock.
     state: { ...initFlightState(lave.layout), clockSeconds: CLOCK_START },
     combat,
-    profile: { ...newProfile(), credits: options.credits },
+    profile: {
+      ...profile,
+      credits: options.credits,
+      cargo: { ...profile.cargo, ...options.cargo },
+    },
     worldLifecycle: createWorldLifecycle({ traffic: false }),
     layout: lave.layout,
     config: lave.config,
     stationDef: lave.stationDef,
     stationKey: "coriolis-station",
     stationRecords: stationRecordsOf(),
-    commodities: COMMODITIES,
+    commodities: options.commodities ?? COMMODITIES,
     commodityUnits: commodityUnits(COMMODITIES),
     equipmentCatalogue: EQUIPMENT,
     market,
@@ -774,6 +868,7 @@ function flightSession(options: FlightSessionOptions) {
     targetSystem: () => undefined,
     autosave: none,
     onPreRollStart: none,
+    onLaunchWarning: none,
     markHookMutation: none,
   });
 

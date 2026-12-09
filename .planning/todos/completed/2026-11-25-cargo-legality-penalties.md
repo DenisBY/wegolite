@@ -30,3 +30,23 @@ dodecahedron and icosahedron main stations, `shipdata.plist`) calls
 Port the docking and launch checks when the legal status and police response
 are in scope. The tooltip text in `LEGALITY_TITLES` already describes the
 penalty, so it needs no change; check it against the port.
+
+## Closed
+
+Closed by plan 25-18 (LAW-07, D-07), folded into Phase 25.
+
+- **The checks:** `manifestPenalty` in `src/sim/law/contraband.ts` is Oolite's
+  `legalStatusOfManifest`. The router ORs the export penalty into the status in the `launched`
+  case before the hold becomes pods, and the import penalty in the `docked` case after the pods
+  merge back and before the fine (`src/app/session/event-router.ts`, `checkManifest`). Every
+  import legality in the vendored data is 0, so the docking check adds nothing today; the tests
+  prove it with other data.
+- **The question (D-07):** the first launch press with a hold that would raise the status names
+  the goods and the resulting status on docked Home; the second press launches
+  (`src/app/launch-guard.ts`).
+- **The tooltips:** the four `LEGALITY_TITLES` texts were checked against the port and stay as
+  they are; their doc comment no longer says the penalty is missing.
+- **FIDELITY:** E-382 (faithful, the checks), E-383 (divergence, the question), E-190 amended.
+- **Tests:** `tests/sim/law/contraband.test.ts`, `tests/app/launch-guard.test.ts`,
+  `tests/app/session/launch-guard-flow.test.ts`, `tests/app/session/dock-fine.test.ts`,
+  `tests/e2e/law-journey.spec.ts`.

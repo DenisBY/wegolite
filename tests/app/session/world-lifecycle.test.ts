@@ -182,6 +182,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
     // The zero-length pre-roll: the manual-clock path (quick 261118-os8).
     launchSequence: createLaunchSequence(() => 0),
     onPreRollStart: () => undefined,
+    onLaunchWarning: () => undefined,
     messages: createMessageQueue(),
     router: createEventRouter(ctx, {
       stationFlow: quiet,
@@ -1455,6 +1456,7 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
       // The zero-length pre-roll: the manual-clock path (quick 261118-os8).
       launchSequence: createLaunchSequence(() => 0),
       onPreRollStart: () => undefined,
+      onLaunchWarning: () => undefined,
       messages: createMessageQueue(),
       router: {
         dispatch: (event) => {

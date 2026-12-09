@@ -54,6 +54,8 @@ import type { StationRecords } from "./station-install.js";
 import type { TrafficContent } from "./traffic.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
 import type { JettisonGuardState } from "../jettison-guard.js";
+import { createLaunchGuardState } from "../launch-guard.js";
+import type { LaunchGuardState } from "../launch-guard.js";
 import type { WorldLifecycle } from "./world-lifecycle.js";
 import type { KeyboardInputSource } from "../../input/keyboard.js";
 import type { InputContext } from "../../input/actions.js";
@@ -205,6 +207,12 @@ export interface SessionCore {
    * replaced.
    */
   jettisonGuard: JettisonGuardState;
+  /**
+   * The question before a launch with restricted cargo (D-07). Session state:
+   * never saved or hashed; forgotten when the player leaves Home, at launch,
+   * at docking and on Load.
+   */
+  launchGuard: LaunchGuardState;
   /**
    * The legal status the player was last told (D-03): the HUD line shows only
    * when the live word differs. Session state, never saved or hashed.
@@ -490,6 +498,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       lastScrapeMessageTime: null,
       lastCombatMessageTimes: createCombatMessageTimes(),
       jettisonGuard: createJettisonGuardState(),
+      launchGuard: createLaunchGuardState(),
       announcedStatus: "clean",
       dockReport: [],
       dockFeedback: createDockFeedback(),

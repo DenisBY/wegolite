@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Smuggling costs a clean record, as in Oolite: launching from the main station
+  with slaves, narcotics or firearms aboard makes you an offender (1 point per
+  tonne of slaves or firearms, 2 per tonne of narcotics). Before such a launch
+  docked Home names the goods and the status you would have, for example
+  "Offender (10)", and only the second press launches. A hold that would not
+  raise your status launches at once; after a trade, another station screen
+  or a Load the next press asks again.
 - The docking computer refuses as Oolite's does: at red alert it shows "Red
   Alert! Cannot engage docking computer.", and a Fugitive within 25.6 km of the
   main station, or a player the station is fighting, reads "Station refuses to

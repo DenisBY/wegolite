@@ -62,6 +62,11 @@ import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import type { InputContext } from "../../../src/input/actions.js";
 import type { GameLoop } from "../../../src/app/game-loop.js";
 import { createJettisonGuardState } from "../../../src/app/jettison-guard.js";
+import {
+  createLaunchGuardState,
+  launchWarningText,
+  stepLaunchGuard,
+} from "../../../src/app/launch-guard.js";
 import type { WegoliteProbe } from "../../../src/app/probe.js";
 import type { SaveLoadScreen } from "../../../src/ui/save-load.js";
 import {
@@ -1047,6 +1052,25 @@ describe("loadFromSave order", () => {
     await h.controller.loadFromSave();
 
     expect(h.ctx.core.jettisonGuard).toEqual(createJettisonGuardState());
+  });
+
+  it("a docked Load forgets the question before a launch with restricted cargo (D-07)", async () => {
+    const h = harness();
+    h.ctx.core.launchGuard = stepLaunchGuard(createLaunchGuardState(), {
+      status: 0,
+      penalty: 10,
+      goods: [{ key: "slaves", name: "Slaves", quantity: 10, unit: "t" }],
+      formatStatus: String,
+    }).state;
+    expect(launchWarningText(h.ctx.core.launchGuard)).not.toBe("");
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: dockedBlob().raw,
+    });
+
+    await h.controller.loadFromSave();
+
+    expect(launchWarningText(h.ctx.core.launchGuard)).toBe("");
   });
 
   it("(h) a docked or in-flight Load resets the market column sort to the catalogue order (quick 261118-n7z)", async () => {

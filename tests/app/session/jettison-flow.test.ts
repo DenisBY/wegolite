@@ -243,6 +243,7 @@ function flightWith(...commodities: string[]) {
     targetSystem: () => undefined,
     autosave: none,
     onPreRollStart: none,
+    onLaunchWarning: none,
     markHookMutation: none,
   });
   return {

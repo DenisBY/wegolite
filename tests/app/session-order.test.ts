@@ -53,6 +53,12 @@ import type {
 } from "../../src/app/session/event-router.js";
 import type { DockFeedback } from "../../src/app/dock-feedback.js";
 import { createJettisonGuardState } from "../../src/app/jettison-guard.js";
+import {
+  createLaunchGuardState,
+  launchWarningText,
+  stepLaunchGuard,
+} from "../../src/app/launch-guard.js";
+import type { LaunchGuardState } from "../../src/app/launch-guard.js";
 import { trafficContent } from "../../src/app/session/traffic.js";
 import { NpcShipCatalogueSchema } from "../../src/content/schemas/ship-npc.js";
 import type { GameLoop } from "../../src/app/game-loop.js";
@@ -776,6 +782,19 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       router.dispatch(event);
 
       expect(ctx.core.jettisonGuard).toEqual(createJettisonGuardState());
+    },
+  );
+
+  it.each([EVENTS.launched, EVENTS.docked])(
+    "forgets the question before a launch with restricted cargo after $kind (D-07)",
+    (event) => {
+      const { ctx, router } = harness();
+      ctx.core.launchGuard = armedLaunchGuard();
+      expect(launchWarningText(ctx.core.launchGuard)).not.toBe("");
+
+      router.dispatch(event);
+
+      expect(launchWarningText(ctx.core.launchGuard)).toBe("");
     },
   );
 
@@ -1951,3 +1970,13 @@ describe("frame phase order", () => {
     });
   });
 });
+
+/** A launch question that 10 t of slaves left open on Home (D-07). */
+function armedLaunchGuard(): LaunchGuardState {
+  return stepLaunchGuard(createLaunchGuardState(), {
+    status: 0,
+    penalty: 10,
+    goods: [{ key: "slaves", name: "Slaves", quantity: 10, unit: "t" }],
+    formatStatus: String,
+  }).state;
+}

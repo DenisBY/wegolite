@@ -691,6 +691,12 @@ export function createProbePublisher(
             : model.contacts
                 .filter((contact) => contact.visible)
                 .map((contact) => contact.id),
+        contactKinds:
+          model === undefined
+            ? []
+            : model.contacts
+                .filter((contact) => contact.visible)
+                .map((contact) => contact.kind),
         compass:
           model === undefined
             ? { target: "planet", forward: false, blip: false }

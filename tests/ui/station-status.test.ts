@@ -583,6 +583,7 @@ describe("buildHomeModel", () => {
       commodities,
       market,
       report: [],
+      launchWarning: "",
     });
 
     expect(model.systemName).toBe("Lave");
@@ -611,6 +612,7 @@ describe("buildHomeModel", () => {
         commodities,
         market,
         report: [],
+        launchWarning: "",
       });
 
       expect(model.stationSubtitle).toBe(`${stationName} · Docked`);
@@ -656,6 +658,7 @@ describe("buildHomeModel", () => {
       commodities,
       market: customMarket,
       report: [],
+      launchWarning: "",
     });
 
     expect(model.fuelFull).toBe(false);
@@ -696,6 +699,7 @@ describe("buildHomeModel", () => {
       commodities,
       market,
       report: [],
+      launchWarning: "",
     });
     expect(lowFuelModel.jumpStatusText).toBe("LOW FUEL");
     expect(lowFuelModel.jumpStatusKind).toBe("warn");
@@ -710,6 +714,7 @@ describe("buildHomeModel", () => {
       commodities,
       market,
       report: [],
+      launchWarning: "",
     });
     expect(outOfRangeModel.jumpStatusText).toBe("OUT OF RANGE");
     expect(outOfRangeModel.jumpStatusKind).toBe("warn");

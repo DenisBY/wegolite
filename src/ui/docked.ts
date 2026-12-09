@@ -77,6 +77,8 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
 
   const reportBlock = optionalField(root, "home-report");
   let shownReport = "";
+  const launchWarning = optionalField(root, "home-launch-warning");
+  let shownLaunchWarning = "";
   const refuelButton = root.querySelector('button[data-action="refuel"]');
   const fuelFill = optionalField(root, "home-fuel-fill");
   const jumpTarget = optionalField(root, "home-jump-target");
@@ -136,6 +138,16 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
             return paragraph;
           }),
         );
+      }
+      // The question before a launch (D-07): an alert, so only a new text
+      // touches it.
+      if (
+        launchWarning !== null &&
+        model.launchWarning !== shownLaunchWarning
+      ) {
+        shownLaunchWarning = model.launchWarning;
+        launchWarning.textContent = model.launchWarning;
+        launchWarning.hidden = model.launchWarning === "";
       }
       if (fuelFill !== null) {
         fuelFill.style.width = `${String(model.fuelPercent)}%`;

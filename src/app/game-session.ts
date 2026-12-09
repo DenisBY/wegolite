@@ -553,6 +553,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       ctx.runtime.input?.setContext("flight");
       syncStationNav();
     },
+    // D-07: docked Home is not redrawn every frame; a held-back launch press
+    // redraws it to show the question.
+    onLaunchWarning: renderStation,
     // Late-bound so the construction order never matters (08-14).
     markHookMutation: () => {
       probePublisher.markHookMutation();

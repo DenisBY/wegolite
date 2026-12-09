@@ -107,6 +107,13 @@ export interface WegoliteHudProbe {
   lift: number;
   /** Visible scanner contacts (station, navBuoy, witchpoint, ship, cargo), never an entity id. */
   contacts: string[];
+  /**
+   * The scanner kind of each entry of `contacts`, in the same order: station,
+   * buoy, beacon, ship, hostile, police, policeHostile or cargo (the HUD's
+   * `HudContact.kind`), so a spec can tell a police ship from another ship
+   * (plan 25-18). Never an entity id.
+   */
+  contactKinds: string[];
   compass: WegoliteHudCompassProbe;
   aegis: AegisStatus;
   /** The newest message still shown (the bottom live row). */
@@ -826,6 +833,7 @@ export function publishFailure(reason: string): void {
       letterbox: [0, 0],
       lift: 0,
       contacts: [],
+      contactKinds: [],
       compass: { target: "planet", forward: false, blip: false },
       aegis: "none",
       message: "",
