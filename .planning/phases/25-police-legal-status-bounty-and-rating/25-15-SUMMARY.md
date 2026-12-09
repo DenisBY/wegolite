@@ -155,6 +155,7 @@ Riedquat (`g0-s46`), epochs 1 to 12, keeping the first light hunter pack and the
 
 - The station's launch churn against a light hunter (Arazaes) is worth a fidelity look. Hunter 189 attacked trader 123 (bounty 9, over half the corporate state's threshold of 14). The station queued police against the hunter up to its cap of 8. Each launched ship, after its launch pause, dropped its target and docked again, and five police Vipers died at the station mouth in shape. It is open whether Oolite's station defends an offender against a hunter in this way (the distress path, D-01).
 - The soak's wake check needs a launch exemption, or the launch pause needs a wake, before any soak can pass in a world where the station launches. That is a frozen-detector change for the consensus or the owner.
+- Update 2026-12-09 (quick task 261209-ode): done as a sanctioned soak header exemption (consensus 3:0, option A); the Arazaes reading rerun at `7afc8ab6` had no ship asleep (8 launched Vipers exempted for 376 ticks each, all released with a pending wake) and passed with exit 0.
 - The pre-queue `BACK_OFF` through the hull belongs with WORLD-13 (v2.5).
 
 ## Known Stubs
