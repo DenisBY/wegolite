@@ -77,7 +77,7 @@ export interface ShipView extends BodyView {
   readonly bounty: number;
   /** `Entity.role`: the resolved role, "" when unset; the AI and comms read it (Phases 22, 23). */
   readonly role: string;
-  /** `Entity.groupId`: the group's founding leader id, 0 for none; `groupLeader` resolves it (Phase 23). */
+  /** `Entity.groupId`: the group's founding leader id, 0 for none, 3 for the main station's group (plan 25-12); `groupLeader` resolves it (Phase 23). */
   readonly groupId: EntityId;
   /** `Entity.energy`: the ship's current energy (the hit-reaction stage reports it too). */
   readonly energy: number;
@@ -156,6 +156,11 @@ export interface WorldView {
    * leader reads as nil, which releases the escorts (plan 23-34, the escort
    * release Phase 17 left for this phase).
    *
+   * The main station's group (`STATION_GROUP_ID`, 3) answers the main
+   * station, a leader outside the store, with or without its record (plan
+   * 25-12): Oolite's `system.mainStation.group` leads the station patrol for
+   * the station's whole life (`oolite-populator.js:2090-2091`).
+   *
    * A leader that jumped out differs from Oolite: Wegolite's departure
    * stand-in retires it at once, so it reads `NO_ENTITY` like a docked one,
    * where Oolite keeps it readable in `STATUS_ENTERING_WITCHSPACE` and a
@@ -199,8 +204,9 @@ export interface WorldView {
   playerIdentTarget(): EntityId;
   /**
    * The main station's target (Oolite's `station.target`; a station is a ship
-   * to the AI, but `ship` answers for dynamic entities only). `NO_ENTITY` for
-   * none, and always until plan 25-12 gives the station record a target.
+   * to the AI, but `ship` answers for dynamic entities only): the station
+   * record's `target` while it is a valid body other than the station (plan
+   * 25-12; Oolite's weak `primaryTarget`), else `NO_ENTITY`.
    */
   stationTarget(): EntityId;
   /**
@@ -417,7 +423,10 @@ export interface WorldView {
    * `:6398-6427`; the behaviour it saved while it avoids a collision). For
    * the player, `PlayerEntity.m:10434-10438`: its ident-locked target (the
    * player's primary target, `NpcStepFacts.playerIdentTarget`) has a hostile
-   * target and targets the player. False for any other id.
+   * target and targets the player. For the main station,
+   * `StationEntity.m:1110-1113` (plan 25-12): it has a target
+   * (`stationTarget`) and its raw alert level is yellow or red. False for any
+   * other id.
    */
   hasHostileTarget(id: EntityId): boolean;
   /**
@@ -430,8 +439,12 @@ export interface WorldView {
    * hostile target or is the player (Wegolite has no weapons-offline switch,
    * so the player's weapons are always online); else 2 (YELLOW). An NPC is
    * never docked here (a docked ship is retired), so it never reads 0 or 1.
-   * The main station and a buoy not destroyed read 2 (no target, no defense
-   * targets, no group). The player reads its own flight alert, 0 docked, 1
+   * The main station reads its record's raw level, `World.station.alert` (0
+   * docked, 1 green, 2 yellow, 3 red; plan 25-12): the script's
+   * `station.alertCondition` is the station's `alertLevel`
+   * (`OOJSStation.m:250-251`), not the computed condition, which only the
+   * station's own raise and lowering ask (25-13). A buoy not destroyed reads 2
+   * (no target, no defense targets, no group). The player reads its own flight alert, 0 docked, 1
    * green, 2 yellow, 3 red (`PlayerEntity.m:5117-5137`), carried as
    * `NpcStepFacts.playerAlert` (1 without it). 0 for any other id: Oolite's
    * property belongs to ships only.
@@ -468,10 +481,12 @@ export interface WorldView {
    * fleeing when `NpcStepFacts.playerFleeing` says so (`OOJSShip.m:3904-3906`,
    * plan 23.1-06). 0 without the facts.
    *
+   * The main station and a buoy the view shows are assessed as Oolite assesses
+   * them, as ships from their shipdata (plan 25-12): `STATION_THREAT_HULL` and
+   * `BUOY_THREAT_HULL` with the body's setup accuracy (`staticAccuracy`,
+   * `./threat.ts`). A destroyed buoy answers 0.
+   *
    * 0 for any other id, the library's answer for a target that is not a ship.
-   * The main station and the buoys also answer 0, although Oolite assesses
-   * them from their shipdata: no station hull facts reach the AI before the
-   * station AI of Phase 25 (todo `2026-12-02-station-threat-assessment.md`).
    */
   threatAssessment(id: EntityId, full: boolean): number;
   /**
@@ -512,7 +527,9 @@ export interface WorldView {
    * The live defense targets of a priority ship (Oolite's `_defenseTargets`,
    * read by another ship's AI as `leader.defenseTargets`,
    * `oolite-priorityai.js:1700`, `:1752`, `:4068`), in the order they were
-   * added; a stored id that is no longer valid (`isValid`) is skipped. Empty
+   * added; a stored id that is no longer valid (`isValid`) is skipped. For
+   * the main station, its record's `marks` (plan 25-12), live ones only, in
+   * ascending id: every ship it defends against, whatever its bounty. Empty
    * for any other id.
    */
   defenseTargets(id: EntityId): readonly EntityId[];
@@ -525,6 +542,12 @@ export interface WorldView {
    */
   maxEscorts(id: EntityId): number;
   /**
+   * Whether the group `groupId` was added as a group (`GroupRecord.addedAsGroup`,
+   * plan 25-12), so its founder's escort group is apart from it; false for an
+   * unknown id. A replay view answers it from its recorded groups.
+   */
+  groupAddedAsGroup(groupId: EntityId): boolean;
+  /**
    * The live members of the group `groupId` (Oolite's `ship.group.ships`), in
    * Oolite's `OOShipGroup` member order (owner decision of 2026-12-05, plan
    * 23.1-23): a join appends, so a group reads in the order its members
@@ -532,7 +555,11 @@ export interface WorldView {
    * is replaced by the group's last member (`OOShipGroup.m:268-296`), applied
    * at the commit for the dead and at once for a group change
    * (`../world/group-members.ts`). A member dead but not yet committed is
-   * skipped, the rest kept in place. Empty for an id no group record has.
+   * skipped, the rest kept in place. Empty for an id no group record has,
+   * except the main station's group (3, plan 25-12): the station first, its
+   * leader and first member, then the ships of the record, and the station
+   * alone while the record is pruned (`groupMemberIdsOf`,
+   * `./escort-order.ts`).
    */
   groupMembers(groupId: EntityId): readonly EntityId[];
   /**
@@ -553,8 +580,13 @@ export interface WorldView {
    * comms role and personality. A fresh copy read at call time; `undefined`
    * unless `target` is a live ship whose AI is a started priority component
    * (Oolite's `oolite_intership` exists only after the constructor, `:52`).
-   * No group test: `:2302` reads a scanned ship outside the group. A key
-   * outside the set answers `undefined` at run time.
+   * The main station is the one target outside the store that answers (plan
+   * 25-12): its script has decided the player's role before a ship of its
+   * group asks (`:1179-1188`), so `prole` is `player-unknown`, the only role
+   * the weights hold; its other keys stay `undefined` (its comms role is
+   * `station`, which no ship of its group has). No group test: `:2302` reads
+   * a scanned ship outside the group. A key outside the set answers
+   * `undefined` at run time.
    */
   sharedParam<K extends SharedParamKey>(
     target: EntityId,
@@ -647,4 +679,112 @@ export interface MarketCommodityView {
 export interface ShipSystemsView {
   readonly home: number;
   readonly destination: number;
+}
+
+/**
+ * `NO_ENTITY` (`./ids.ts`) for the group rules below: this seam imports types
+ * only (`tests/guards/ai-zone.test.ts`), so the value is spelt here.
+ */
+const NO_ENTITY: EntityId = 0;
+
+/** The view questions the shared group rules below read (plan 25-12). */
+export type GroupRulesView = Pick<
+  WorldView,
+  "ship" | "groupAddedAsGroup" | "groupLeader" | "groupMembers" | "escortsOf"
+>;
+
+/**
+ * A ship's Oolite `group` (plan 25-12): none, the group of a record, or, for
+ * a wingman, the escort group of its owner, which Wegolite keeps as the owner
+ * and its escorts (`ShipEntity.m:11959-11963`: a ship accepted as an escort is
+ * set to the mother's escort group, and added to the mother's group again when
+ * that is another one).
+ */
+export type ShipGroup =
+  | { readonly kind: "none" }
+  | { readonly kind: "record"; readonly id: EntityId }
+  | { readonly kind: "escorts"; readonly owner: EntityId };
+
+const NO_SHIP_GROUP: ShipGroup = { kind: "none" };
+
+/**
+ * Whether `id`'s escort group is apart from its group (`[ship escortGroup] !=
+ * [ship group]`; plan 25-12): true for a ship that did not found its group
+ * (one with no group included), and for the founder of a group added as one
+ * (`groupAddedAsGroup`), whose escort group Oolite makes on first use
+ * (`ShipEntity.m:5991-5999`). False for any other founder, whose group is its
+ * escort group (`setUpEscorts`, an adopted escort group, a pirate pack: the
+ * merged model, FIDELITY E-206).
+ */
+export function escortGroupIsApart(
+  view: GroupRulesView,
+  id: EntityId,
+): boolean {
+  const groupId = view.ship(id)?.groupId ?? NO_ENTITY;
+  return groupId !== id || view.groupAddedAsGroup(groupId);
+}
+
+/**
+ * The owner of which `id` is a wingman, or `NO_ENTITY`: its live owner's
+ * escorts hold it and that owner's escort group is apart from the owner's
+ * group, so the ship is a member of both (plan 25-12). A stale or dead owner
+ * makes no wingman.
+ */
+export function wingmanOwner(view: GroupRulesView, id: EntityId): EntityId {
+  const owner = view.ship(id)?.ownerId ?? NO_ENTITY;
+  if (owner === NO_ENTITY || owner === id) return NO_ENTITY;
+  if (view.ship(owner) === undefined) return NO_ENTITY;
+  if (!view.escortsOf(owner).includes(id)) return NO_ENTITY;
+  return escortGroupIsApart(view, owner) ? owner : NO_ENTITY;
+}
+
+/** `ship.group` for `id` (see `ShipGroup`). */
+export function shipGroupOf(view: GroupRulesView, id: EntityId): ShipGroup {
+  const owner = wingmanOwner(view, id);
+  if (owner !== NO_ENTITY) return { kind: "escorts", owner };
+  const groupId = view.ship(id)?.groupId ?? NO_ENTITY;
+  return groupId === NO_ENTITY
+    ? NO_SHIP_GROUP
+    : { kind: "record", id: groupId };
+}
+
+/**
+ * `group.ships`, in the group's order: a record's members (`groupMembers`),
+ * or the owner and then its escorts (`escortsOf`) for an escort group; none
+ * for no group.
+ */
+export function shipGroupShips(
+  view: GroupRulesView,
+  group: ShipGroup,
+): readonly EntityId[] {
+  switch (group.kind) {
+    case "none":
+      return [];
+    case "record":
+      return view.groupMembers(group.id);
+    case "escorts":
+      return [group.owner, ...view.escortsOf(group.owner)];
+  }
+}
+
+/** `group.leader`: a record's leader (`groupLeader`), an escort group's owner, none for no group. */
+export function shipGroupLeader(
+  view: GroupRulesView,
+  group: ShipGroup,
+): EntityId {
+  switch (group.kind) {
+    case "none":
+      return NO_ENTITY;
+    case "record":
+      return view.groupLeader(group.id);
+    case "escorts":
+      return group.owner;
+  }
+}
+
+/** Whether two `ShipGroup`s are the same group (Oolite's `==` on two groups). */
+export function sameShipGroup(a: ShipGroup, b: ShipGroup): boolean {
+  if (a.kind === "record" && b.kind === "record") return a.id === b.id;
+  if (a.kind === "escorts" && b.kind === "escorts") return a.owner === b.owner;
+  return a.kind === "none" && b.kind === "none";
 }

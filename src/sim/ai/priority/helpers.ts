@@ -45,6 +45,13 @@ import type { Vec3 } from "../../math.js";
 import type { EntityId, ScanClass } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { StationAllegiance } from "../../world/view.js";
+import {
+  escortGroupIsApart,
+  sameShipGroup,
+  shipGroupLeader,
+  shipGroupOf,
+  shipGroupShips,
+} from "../../world/view.js";
 import type { AiContext } from "../types.js";
 import { communicate } from "./comms.js";
 import {
@@ -176,9 +183,24 @@ export function escortGroupShips(
   return [id, ...ctx.view.escortsOf(id)];
 }
 
-/** Whether `ship.escortGroup` is not `ship.group` (the ship did not found its group). */
+/**
+ * Whether `ship.escortGroup` is not `ship.group`: the ship did not found its
+ * group, or founded a group added as one (`escortGroupIsApart`, plan 25-12).
+ */
 export function hasSeparateEscortGroup(ctx: AiContext, id: EntityId): boolean {
-  return groupOf(ctx, id) !== id;
+  return escortGroupIsApart(ctx.view, id);
+}
+
+/**
+ * `ship.group.ships` with a wingman's group as Oolite has it: its owner's
+ * escort group (`shipGroupOf`, plan 25-12); the group's members for any other
+ * ship.
+ */
+export function shipGroupShipsOf(
+  ctx: AiContext,
+  id: EntityId,
+): readonly EntityId[] {
+  return shipGroupShips(ctx.view, shipGroupOf(ctx.view, id));
 }
 
 /** `ship.status` (see the module header). */
@@ -488,6 +510,11 @@ function theirThreat(
  * - `them`: the target, with the full assessment only in combat
  *   (`conditionInCombat`, `:1137`), and its group's and separate escort
  *   group's ships near the actor.
+ * - A group is Oolite's (`shipGroupOf`, plan 25-12): a wingman of a group
+ *   added as one has its leader's escort group as its group and the patrol as
+ *   its leader's group, and the leader of such a group has an escort group
+ *   apart from it, so a joined wingman counts twice on either side, as in
+ *   Oolite (FIDELITY E-301).
  */
 export function oddsAssessment(ctx: AiContext): number {
   const cached = cachedOdds(ctx.ai);
@@ -496,14 +523,16 @@ export function oddsAssessment(ctx: AiContext): number {
   const target = targetOf(ctx, self);
   if (target === NO_ENTITY) return 10;
   let us = threatAssessment(ctx, self, true);
-  const group = groupOf(ctx, self);
-  if (group !== NO_ENTITY) {
-    us += ourThreat(ctx, groupShips(ctx, group), target);
-    const leader = leaderOf(ctx, group);
-    if (leader !== NO_ENTITY && groupOf(ctx, leader) !== group) {
+  const view = ctx.view;
+  const group = shipGroupOf(view, self);
+  if (group.kind !== "none") {
+    us += ourThreat(ctx, shipGroupShips(view, group), target);
+    const leader = shipGroupLeader(view, group);
+    const leaderGroup = shipGroupOf(view, leader);
+    if (leader !== NO_ENTITY && !sameShipGroup(leaderGroup, group)) {
       // Oolite reads `group.leader.group.ships` (:1109); a leader without a
       // group would throw there, and adds nothing here.
-      us += ourThreat(ctx, groupShips(ctx, groupOf(ctx, leader)), target);
+      us += ourThreat(ctx, shipGroupShips(view, leaderGroup), target);
     }
   }
   if (hasSeparateEscortGroup(ctx, self)) {
@@ -511,10 +540,7 @@ export function oddsAssessment(ctx: AiContext): number {
   }
   const full = conditionInCombatOf(ctx);
   let them = threatAssessment(ctx, target, full);
-  const targetGroup = groupOf(ctx, target);
-  if (targetGroup !== NO_ENTITY) {
-    them += theirThreat(ctx, groupShips(ctx, targetGroup), target, full);
-  }
+  them += theirThreat(ctx, shipGroupShipsOf(ctx, target), target, full);
   if (hasSeparateEscortGroup(ctx, target)) {
     them += theirThreat(ctx, escortGroupShips(ctx, target), target, full);
   }
@@ -645,14 +671,12 @@ export function cruiseSpeed(ctx: AiContext): number {
   let cruise = max * 0.8;
   const ignore = max / 4;
   let grouped = false;
-  const group = groupOf(ctx, ctx.self);
-  if (group !== NO_ENTITY) {
-    const gs = groupShips(ctx, group);
-    if (gs.length > 1) grouped = true;
-    for (let i = gs.length - 1; i >= 0; i -= 1) {
-      const spd = maxSpeedOf(ctx, gs[i] ?? NO_ENTITY);
-      if (spd >= ignore && cruise > spd) cruise = spd * 0.95;
-    }
+  // A wingman's group is its leader's escort group (plan 25-12).
+  const gs = shipGroupShipsOf(ctx, ctx.self);
+  if (gs.length > 1) grouped = true;
+  for (let i = gs.length - 1; i >= 0; i -= 1) {
+    const spd = maxSpeedOf(ctx, gs[i] ?? NO_ENTITY);
+    if (spd >= ignore && cruise > spd) cruise = spd * 0.95;
   }
   const escorts = escortGroupShips(ctx, ctx.self);
   if (escorts.length > 1) grouped = true;

@@ -43,11 +43,12 @@ import { markOffender, mayBeMarkedAsOffender } from "../law/legal-status.js";
 import { targetBody } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
-import { addGroupMember } from "./group-members.js";
+import { addGroupMember, rejoinGroupAtEnd } from "./group-members.js";
 import type { EntityId } from "./ids.js";
 import { NO_ENTITY } from "./ids.js";
 import { MAX_ESCORT_SLOT, MAX_WORLD_GROUPS } from "./limits.js";
 import type { WorldView } from "./view.js";
+import { escortGroupIsApart, shipGroupOf, shipGroupShips } from "./view.js";
 import { postAiEvent } from "./world.js";
 import type { World } from "./world.js";
 
@@ -55,16 +56,19 @@ import type { World } from "./world.js";
  * Whether `ship`'s escort group is a group of its own, apart from its group
  * (`[ship escortGroup] != [ship group]` with more than one ship,
  * `ShipEntityAI.m:337`). Wegolite has no separate escort-group object: a
- * ship's escort group is the ship and the live ships it owns (`escortsOf`),
- * and every writer that gives a ship escorts makes it the founder of the
- * group they join (`setUpEscorts`, `src/sim/world/population/escorts.ts`, and
- * the escort offer's adoption, `offerEscort`), whose id is the ship's own. So
- * the escort group is the group exactly when the ship founded its group; a
- * ship with escorts in a group it did not found has a separate one. A patrol
- * leader is the exception the model does not know (see `offerEscort`).
+ * ship's escort group is the ship and the live ships it owns (`escortsOf`).
+ * The escort group is apart from the group by the shared rule
+ * `escortGroupIsApart` (`./view.ts`, plan 25-12): for a ship that did not
+ * found its group, and for the founder of a group added as one (a patrol
+ * leader); a founder of any other group has its escort group as its group
+ * (`setUpEscorts`, `src/sim/world/population/escorts.ts`, and the escort
+ * offer's adoption, `offerEscort`). The escort count clause stays: an escort
+ * group of the ship alone is never apart here (`count > 1`).
  */
 function hasSeparateEscortGroup(ship: Entity, view: WorldView): boolean {
-  return ship.groupId !== ship.id && view.escortsOf(ship.id).length > 0;
+  return (
+    escortGroupIsApart(view, ship.id) && view.escortsOf(ship.id).length > 0
+  );
 }
 
 /**
@@ -73,10 +77,13 @@ function hasSeparateEscortGroup(ship: Entity, view: WorldView): boolean {
  * (`primaryTarget`, `ShipEntity.m:8718-8735`; the rule of `targetBody`); a
  * requester without a group gets `helpRequestReceived(a = requester, b =
  * target)` itself (`:324-330`); a grouped one posts it to every live member of
- * its group in the group's order (ascending id, `groupMembers`), itself at its
- * own position, and after each member whose separate escort group holds more
- * than one ship, to that member's escorts, leader excluded, in escort order
- * (`:332-346`). The found target `:326`, `:333` and `:342` set is plan 23-11's
+ * its group in the group's order (`shipGroupShips` over `shipGroupOf`, plan
+ * 25-12: a wingman's group is its leader's escort group, any other ship's its
+ * record's members in Oolite's order), itself at its own position, and after
+ * each member whose separate escort group holds more than one ship, to that
+ * member's escorts, leader excluded, in escort order (`:332-346`). So from
+ * the leader of a patrol, or from one of its wingmen, each wingman gets it
+ * twice. The found target `:326`, `:333` and `:342` set is plan 23-11's
  * engine effect at the delivery of each event; the plist-only
  * `GROUP_ATTACK_TARGET` message has no consumer.
  *
@@ -102,8 +109,7 @@ export function postHelpRequest(
       b: target.id,
     });
   };
-  const members =
-    self.groupId === NO_ENTITY ? [] : view.groupMembers(self.groupId);
+  const members = shipGroupShips(view, shipGroupOf(view, requester));
   // `[self group] == nil`: the lone requester (`:324-330`). A ship whose group
   // record is gone is alone too.
   if (!members.includes(requester)) {
@@ -299,7 +305,8 @@ function freeEscortSlot(
  * `OOShipGroup.m:159-167`); in a reused record it is appended after the
  * members already there (Oolite's member order, plan 23.1-23).
  * When a record of that id already exists it is reused with the mother as its
- * leader, never inserted twice (the sanitiser keeps only the first record of
+ * leader and without an `addedAsGroup` mark (an adopted escort group is the
+ * mother's group, plan 25-12), never inserted twice (the sanitiser keeps only the first record of
  * an id, `./sanitize.ts`); only a group the mother founded and left while it
  * lives on can hold that id, which no Phase 23 writer makes. With
  * `MAX_WORLD_GROUPS` records and none of that id, no group is made and the
@@ -310,6 +317,7 @@ function adoptEscortGroup(world: World, mother: Entity): void {
   const existing = world.groups.find((record) => record.id === mother.id);
   if (existing !== undefined) {
     existing.leader = mother.id;
+    delete existing.addedAsGroup;
   } else if (world.groups.length < MAX_WORLD_GROUPS) {
     world.groups = [...world.groups, { id: mother.id, leader: mother.id }].sort(
       (a, b) => a.id - b.id,
@@ -348,7 +356,12 @@ function adoptEscortGroup(world: World, mother: Entity): void {
  *   takes the offerer out of its own group. A group change clears the
  *   offerer's owner (`removeShip:`, `OOShipGroup.m:289-290`), so the owner is
  *   written after it, as Oolite's `setOwner:mother` follows `setGroup:`:
- *   `ownerId` the mother, `steer.escortSlot` the lowest free slot. The mother's
+ *   `ownerId` the mother, `steer.escortSlot` the lowest free slot. An offerer
+ *   that is already a member of the group of a mother whose escort group is
+ *   apart (a patrol ship joining its leader, plan 25-12) is swapped out of
+ *   that group and appended again (`rejoinGroupAtEnd`): Oolite moves it to the
+ *   escort group and adds it to the mother's group anew (`:11959-11963`), so
+ *   it is a member of both. The mother's
  *   legal status is shared between the two (`shareLegalStatus`), as Oolite
  *   does it before `setOwner:` (`ShipEntityAI.m:650-659`). Then
  *   `shipAcceptedEscort(a = offerer)` to the mother (queued) and
@@ -357,13 +370,10 @@ function adoptEscortGroup(world: World, mother: Entity): void {
  *
  * Recorded, not ported: the mother's `cruiseSpeed` write (`:11965-11967`) has
  * no reader in the priority reach (the JS `cruiseSpeed()` computes its own,
- * `oolite-priorityai.js:729-760`); the two-group case (`:11962-11963`): the
- * group a patrol was added as is not its leader's escort group, so in Oolite a
- * wingman of it is a member of both. Wegolite has one group per ship, and the
- * offerer always takes the mother's `groupId`, so `oddsAssessment` counts such
- * a wingman once and not twice (todo
- * `2026-12-09-patrol-wingmen-in-two-groups.md`, with its tripwire: no populated
- * ship flies a police tree yet).
+ * `oolite-priorityai.js:729-760`). The two-group case (`:11962-11963`) is
+ * ported (plan 25-12): the offerer keeps one `groupId`, the mother's, and is
+ * read as a member of the mother's escort group too (`shipGroupOf`,
+ * `./view.ts`).
  */
 export function offerEscort(
   world: World,
@@ -387,8 +397,13 @@ export function offerEscort(
     }
     return false;
   }
+  const rejoin =
+    self.groupId !== NO_ENTITY &&
+    self.groupId === motherShip.groupId &&
+    escortGroupIsApart(view, mother);
   adoptEscortGroup(world, motherShip);
-  addGroupMember(world, motherShip.groupId, offerer);
+  if (rejoin) rejoinGroupAtEnd(world, motherShip.groupId, offerer);
+  else addGroupMember(world, motherShip.groupId, offerer);
   shareLegalStatus(motherShip, self);
   self.ownerId = mother;
   self.steer.escortSlot = slot;

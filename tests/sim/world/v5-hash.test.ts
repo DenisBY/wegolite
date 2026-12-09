@@ -865,4 +865,49 @@ describe("the groups line's member order field (plan 23.1-23)", () => {
       hashWorld(player, orderedGroupWorld()),
     );
   });
+
+  it.each([
+    ["no stored order", undefined, "groups:101,101,added"],
+    ["a stored order", [103, 102], "groups:101,101,103/102,added"],
+  ])(
+    "prints the addedAsGroup mark as a last field after %s (plan 25-12)",
+    (_name, memberOrder, line) => {
+      // Arrange
+      const world = orderedGroupWorld(memberOrder);
+      const base = `${serializeFlight(player)}\n${serializeWorldSection(world)}`;
+      world.groups = world.groups.map((group) => ({
+        ...group,
+        addedAsGroup: true,
+      }));
+
+      // Act
+      const hash = hashWorld(player, world);
+
+      // Assert
+      expect(hash).toBe(fnv1a32(`${base}\n${line}`));
+    },
+  );
+
+  it("hashes a marked record apart from the same record unmarked and from every member order", () => {
+    // Arrange
+    const marked = (memberOrder?: number[]): World => {
+      const world = orderedGroupWorld(memberOrder);
+      world.groups = world.groups.map((group) => ({
+        ...group,
+        addedAsGroup: true,
+      }));
+      return world;
+    };
+
+    // Act
+    const hashes = [
+      hashWorld(player, marked()),
+      hashWorld(player, marked([103, 102])),
+      hashWorld(player, orderedGroupWorld()),
+      hashWorld(player, orderedGroupWorld([103, 102])),
+    ];
+
+    // Assert
+    expect(new Set(hashes).size).toBe(hashes.length);
+  });
 });

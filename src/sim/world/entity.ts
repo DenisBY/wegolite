@@ -202,7 +202,8 @@ export interface Entity {
    * The founding leader's entity id of the ship's group, 0 for none (FOUND-20).
    * Membership is derived by scanning the live ships for the id; plan 21-06's
    * `World.groups` holds the leader record. A non-zero value is a dynamic id
-   * (101 and up). Hashed as the optional `;grp:` segment (0 omitted).
+   * (101 and up) or the main station's group, `STATION_GROUP_ID` (3, plan
+   * 25-12). Hashed as the optional `;grp:` segment (0 omitted).
    */
   groupId: EntityId;
   /**
@@ -368,7 +369,7 @@ export interface SpawnInit {
   bounty?: number;
   /** The resolved role (FOUND-20): `[a-z0-9-]`, at most `MAX_ROLE_LENGTH`. Defaults to "". */
   role?: string;
-  /** The group's founding leader id (FOUND-20): 0 or a dynamic id. Defaults to 0. */
+  /** The group's founding leader id (FOUND-20): 0, a dynamic id or the station's group 3. Defaults to 0. */
   groupId?: EntityId;
   /** An index into `CARGO_KINDS` (FOUND-20). Defaults to 0 (unset). */
   cargoKind?: number;

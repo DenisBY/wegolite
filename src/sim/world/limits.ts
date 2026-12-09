@@ -315,11 +315,21 @@ export const LAUNCH_DELAY_TICKS = 720;
 export const MAX_STATION_LAUNCHED = 255;
 
 /**
- * The most offender marks (`World.station.marks`, entity ids) the station holds.
- * Oolite's `STATION_MAX_POLICE` is 8 (`StationEntity.h:41`, the police cap); the
- * marks bound is a format bound for offenders seen nearby, four times that.
+ * The most defence targets (`World.station.marks`, entity ids) the station
+ * holds: the offenders it marked and every ship it defends against, whatever
+ * its bounty. A format bound: Oolite's `defenseTargets` holds at most 24
+ * (`MAX_TARGETS`), a cap that belongs to the writer, and its
+ * `STATION_MAX_POLICE` is 8 (`StationEntity.h:41`); this bound is four times
+ * the police cap.
  */
 export const MAX_STATION_MARKS = 32;
+
+/**
+ * The most queued launches (`World.station.pending`, plan 25-12): Oolite's
+ * `STATION_MAX_POLICE` (8, `StationEntity.h:41`), the cap on the ships the
+ * station launches at once. A format bound.
+ */
+export const MAX_STATION_PENDING = 8;
 
 /**
  * The most groups `World.groups` holds: 256, equal to `MAX_ENTITIES`

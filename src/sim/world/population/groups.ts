@@ -36,6 +36,7 @@
  */
 
 import type { CargoKindName, WeaponTypes } from "../entity.js";
+import type { STATION_GROUP_ID } from "../world.js";
 import { POPULATOR_ENTRIES } from "./table.js";
 import type { PopulatorEntry } from "./table.js";
 import { planCounts } from "./plan.js";
@@ -106,12 +107,13 @@ export interface PopulationRecord {
  * record's own type, `EQ_WEAPON_NONE` removes the mount. `accuracy` is the
  * float32 value, `fuel` tenths of a light year. `leaderIndex`, `ownerIndex`
  * index into the group's `ships`: a ship in an escort group names the group's
- * leader, an escort names its mother. `groupRecord` is whether Oolite created
- * an escort group for the ship (the leader of a set-up escort run, and every
- * escort in it).
+ * leader, an escort names its mother. `groupRecord` is whether Oolite put the
+ * ship in a ship group: an escort group it created (the leader of a set-up
+ * escort run, and every escort in it), an `addGroup` group, or the main
+ * station's group (`staticGroup`, plan 25-12).
  */
 export interface PlannedPopShip extends Readonly<
-  Pick<ShipDraft, "maxEscortCount" | "switchedAi">
+  Pick<ShipDraft, "maxEscortCount" | "switchedAi" | "staticGroup">
 > {
   readonly recordKey: string;
   /** The role the ship was added with (`addShips`'s role, or the escort role). */
@@ -197,6 +199,16 @@ export interface ShipDraft {
    * opportunist's switch stays a recorded cut (FIDELITY E-204).
    */
   switchedAi?: SwitchedAiFile;
+  /**
+   * The static group the ship joins, the main station's
+   * (`p.group = system.mainStation.group`, `oolite-populator.js:2090-2091`,
+   * plan 25-12): set by `buildStationPatrol` only, together with
+   * `groupRecord`, and without a leader ship in the plan; absent means the
+   * ship's group, if any, is one of the plan's own. The spawn gives the ship
+   * `STATION_GROUP_ID` and makes sure its record exists
+   * (`ensureStationGroup`).
+   */
+  staticGroup?: typeof STATION_GROUP_ID;
 }
 
 /** The AI files the ported `switchAI` writes give (`oolite-populator.js:1758`, `:1777`, `:1870`). */

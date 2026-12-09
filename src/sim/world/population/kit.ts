@@ -644,6 +644,9 @@ export function finishShips(
       ...(draft.switchedAi === undefined
         ? {}
         : { switchedAi: draft.switchedAi }),
+      ...(draft.staticGroup === undefined
+        ? {}
+        : { staticGroup: draft.staticGroup }),
     }),
   );
 }

@@ -43,7 +43,14 @@
  * - Oolite's escort group is an `OOShipGroup` too, the same one as the
  *   mother's group when the mother has no other group (`acceptAsEscort:`,
  *   `ShipEntity.m:11960-11961`); `escortsOf` (`./escort-order.ts`) reads the
- *   escorts in the mother's group order.
+ *   escorts in the mother's group order. A mother whose escort group is apart
+ *   from its group (a ship that did not found its group, or the founder of a
+ *   group added as one, `GroupRecord.addedAsGroup`, plan 25-12) has a second
+ *   group in Oolite: an escort it accepts is a member of both
+ *   (`:11959-11963`). Wegolite keeps one `groupId` per ship and reads the
+ *   escort group from `ownerId`, in join order (`escortsOf`); a member of the
+ *   mother's group that joins it moves to the end of that group
+ *   (`rejoinGroupAtEnd`).
  *
  * Wegolite stores the array as `GroupRecord.memberOrder` only while it is not
  * ascending id order (pristine-omit): every spawn and every join of a higher
@@ -70,8 +77,9 @@
  * Every function is total and never throws.
  */
 
-import { NO_ENTITY } from "./ids.js";
+import { NO_ENTITY, STATION_GROUP_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
+import { MAX_WORLD_GROUPS } from "./limits.js";
 import type { GroupRecord, World } from "./world.js";
 
 /** The record of `groupId`, or undefined for `NO_ENTITY` or an id no record has. */
@@ -226,6 +234,51 @@ export function addGroupMember(
   if (newRecord !== undefined && newOrder !== undefined) {
     storeOrder(newRecord, newOrder);
   }
+}
+
+/**
+ * `acceptAsEscort:`'s two moves for the live ship `id` that is already a
+ * member of the group `groupId` of a mother whose escort group is apart
+ * (plan 25-12, `ShipEntity.m:11959-11963`): `setGroup:escortGroup` swaps it
+ * out of that group (`OOShipGroup.m:285`) and `[[self group] addShip:]`
+ * appends it again (:247-266), so it comes last. The order is stored only when
+ * not ascending; the ship's `groupId` and `ownerId` are left to the caller.
+ * Nothing for an unknown record, or a ship that is not a member.
+ */
+export function rejoinGroupAtEnd(
+  world: World,
+  groupId: EntityId,
+  id: EntityId,
+): void {
+  const record = recordOf(world, groupId);
+  if (record === undefined) return;
+  if (world.store.get(id)?.groupId !== groupId) return;
+  const order = groupOrderOf(world, record);
+  swapRemove(order, id);
+  order.push(id);
+  storeOrder(record, order);
+}
+
+/**
+ * Make sure the main station's group record `{ id: 3, leader: 3 }` exists
+ * (plan 25-12, `oolite-populator.js:2090-2091`): Oolite's
+ * `system.mainStation.group` lives as long as the station, while Wegolite's
+ * record is pruned with the group's last ship (`pruneEmptyGroups`), so each
+ * writer that puts a ship into group 3 (the station patrol's spawn; the
+ * launches of plan 25-14) calls this first. True when the record exists
+ * afterwards; a missing record is inserted in front, where the ascending order
+ * puts id 3, as a fresh array. False only when it is missing and the world
+ * already holds `MAX_WORLD_GROUPS` records: then nothing is written. A record
+ * that exists is left as it is, array identity included.
+ */
+export function ensureStationGroup(world: World): boolean {
+  if (recordOf(world, STATION_GROUP_ID) !== undefined) return true;
+  if (world.groups.length >= MAX_WORLD_GROUPS) return false;
+  world.groups = [
+    { id: STATION_GROUP_ID, leader: STATION_GROUP_ID },
+    ...world.groups,
+  ];
+  return true;
 }
 
 /**

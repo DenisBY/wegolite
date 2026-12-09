@@ -302,6 +302,7 @@ function fakeView(spec: FakeSpec): WorldView {
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,
+    groupAddedAsGroup: () => false,
     groupMembers: () => [],
     escortsOf: () => [],
     sharedParam: () => undefined,

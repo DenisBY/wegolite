@@ -130,6 +130,7 @@ import {
   MAX_SYSTEM_INDEX,
   MAX_STATION_LAUNCHED,
   MAX_STATION_MARKS,
+  MAX_STATION_PENDING,
   MAX_UINT32,
   MAX_WEAPON_TEMPERATURE,
   MAX_WEAPON_TYPE_LENGTH,
@@ -148,12 +149,15 @@ import {
   WEAPON_TYPE_PATTERN,
 } from "./limits.js";
 import {
+  STATION_GROUP_ID,
+  STATION_PENDING_KINDS,
+  STATION_PENDING_ROLES,
   createBuoyStates,
   createPopulatorClock,
   createStaticHealth,
   createStationRecord,
 } from "./world.js";
-import type { GroupRecord, World } from "./world.js";
+import type { GroupRecord, StationRecord, World } from "./world.js";
 
 const FORBIDDEN_PARAM_KEYS: readonly string[] = [
   "__proto__",
@@ -233,9 +237,13 @@ function cleanBoundedInteger(v: number, max: number): Cleaned<number> {
     : { value: 0, repaired: true };
 }
 
-/** A group leader id: 0 or a dynamic id (101 up to `MAX_UINT32`), else 0 (a repair). */
+/**
+ * A ship's group id: 0, the main station's group `STATION_GROUP_ID` (plan
+ * 25-12) or a dynamic id (101 up to `MAX_UINT32`), else 0 (a repair).
+ */
 function cleanGroupId(v: number): Cleaned<number> {
   return v === 0 ||
+    v === STATION_GROUP_ID ||
     (Number.isSafeInteger(v) && v >= FIRST_DYNAMIC_ID && v <= MAX_UINT32)
     ? { value: noNegativeZero(v), repaired: false }
     : { value: 0, repaired: true };
@@ -1227,13 +1235,21 @@ function cleanIdList(
 
 /**
  * Repair `world.station` in place; returns the repaired field count (at most
- * 4: `alert`, `launched`, `marks`, `launchBlockedUntil`). A record that is not
- * an object is replaced by the pristine one (1). `alert` outside the integers
+ * 8: `alert`, `launched`, `marks`, `launchBlockedUntil` and plan 25-12's
+ * `target`, `distress`, `wakeAt`, `pending`). A record that is not an object
+ * is replaced by the pristine one (1). `alert` outside the integers
  * 0 to 3 becomes green; `launched` outside the integers 0 to
  * `MAX_STATION_LAUNCHED` becomes 0; `marks` is repaired by `cleanIdList` (ids
  * from `PLAYER_ID` up: the player and the dynamic ships are the offenders a
  * station can mark); a present `launchBlockedUntil` outside the uint32 ticks
- * is removed (absent, its pristine value). Never throws.
+ * is removed (absent, its pristine value). Plan 25-12's fields follow the same
+ * rule, each removed as a whole when malformed: a `target` that is no id from
+ * the player's up, a `distress` that is not exactly an aggressor and a sender
+ * (ids from the player's up) and a uint32 tick, a `wakeAt` outside the uint32
+ * ticks, a `pending` that is no list, holds more than `MAX_STATION_PENDING`
+ * entries or one that is not exactly a known kind, a known role and a target
+ * id. An empty `pending` is removed without a repair: it means absent. Never
+ * throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1282,14 +1298,85 @@ export function sanitizeStation(world: World): number {
       count += 1;
     }
   }
+  return count + sanitizeStationLaw(station);
+}
+
+/** Plan 25-12's optional station fields: each malformed one removed, one repair each. */
+function sanitizeStationLaw(station: StationRecord): number {
+  let count = 0;
+  if (
+    Object.hasOwn(station, "target") &&
+    !isIdAtLeast(station.target, PLAYER_ID)
+  ) {
+    delete station.target;
+    count += 1;
+  }
+  if (
+    Object.hasOwn(station, "distress") &&
+    !isStationDistress(station.distress)
+  ) {
+    delete station.distress;
+    count += 1;
+  }
+  if (Object.hasOwn(station, "wakeAt") && !isIdAtLeast(station.wakeAt, 0)) {
+    delete station.wakeAt;
+    count += 1;
+  }
+  if (Object.hasOwn(station, "pending")) {
+    const pending: unknown = station.pending;
+    if (Array.isArray(pending) && pending.length === 0) {
+      delete station.pending;
+    } else if (!isStationPending(pending)) {
+      delete station.pending;
+      count += 1;
+    }
+  }
   return count;
+}
+
+/** Whether `value` has exactly the keys `keys`, each its own. */
+function hasExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  const own = Object.keys(value);
+  return (
+    own.length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function isStationDistress(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    hasExactKeys(value, ["aggressor", "sender", "tick"]) &&
+    isIdAtLeast(value["aggressor"], PLAYER_ID) &&
+    isIdAtLeast(value["sender"], PLAYER_ID) &&
+    isIdAtLeast(value["tick"], 0)
+  );
+}
+
+function isStationPending(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_STATION_PENDING &&
+    (value as readonly unknown[]).every(
+      (entry) =>
+        isObject(entry) &&
+        hasExactKeys(entry, ["kind", "role", "target"]) &&
+        (STATION_PENDING_KINDS as readonly unknown[]).includes(entry["kind"]) &&
+        (STATION_PENDING_ROLES as readonly unknown[]).includes(entry["role"]) &&
+        isIdAtLeast(entry["target"], PLAYER_ID),
+    )
+  );
 }
 
 /**
  * Repair `world.groups` in place; returns 1 when the list changed, else 0. A
  * list that is not an array becomes empty. A record that is not an object, or
  * whose `id` or `leader` is not a dynamic entity id (101 up to `MAX_UINT32`;
- * a leader equal to its id is the founding leader and valid), is dropped; a
+ * a leader equal to its id is the founding leader and valid), is dropped,
+ * except the main station's group `{ id: 3, leader: 3 }` (plan 25-12; a
+ * record pairing 3 with another id is dropped); a
  * second record with an id already seen is dropped (the first is kept); the
  * rest is sorted ascending by id and cut to `MAX_WORLD_GROUPS` (the lowest ids
  * stay). Extra keys on a record are removed, except `memberOrder` (plan
@@ -1298,6 +1385,9 @@ export function sanitizeStation(world: World): number {
  * has, entities of another group and repeats dropped, missing members
  * appended in ascending id) and deleted when that comes out strictly
  * ascending. A maintained list changes nothing and keeps its array identity.
+ * `addedAsGroup` (plan 25-12) stays only as `true` on a dynamic group; any
+ * other value, and the mark on the main station's group, is removed (one
+ * repair for the whole list, as every other change).
  * The member map is built in one pass over `store.live`, only when some record
  * carries a list, so the per-tick repair stays cheap. Never throws.
  */
@@ -1309,18 +1399,24 @@ export function sanitizeGroups(world: World): number {
   }
   const source = current as readonly unknown[];
   const seen = new Set<number>();
-  const kept: { record: GroupRecord; order: unknown; hasOrder: boolean }[] = [];
+  const kept: {
+    record: GroupRecord;
+    order: unknown;
+    hasOrder: boolean;
+    mark: boolean;
+  }[] = [];
   for (const item of source) {
     if (!isObject(item)) continue;
-    const { id, leader } = item;
-    if (!isIdAtLeast(id, FIRST_DYNAMIC_ID)) continue;
-    if (!isIdAtLeast(leader, FIRST_DYNAMIC_ID)) continue;
+    const pair = groupRecordPair(item.id, item.leader);
+    if (pair === undefined) continue;
+    const { id, leader } = pair;
     if (seen.has(id)) continue;
     seen.add(id);
     kept.push({
       record: { id, leader },
       order: item.memberOrder,
       hasOrder: Object.hasOwn(item, "memberOrder"),
+      mark: item.addedAsGroup === true && id !== STATION_GROUP_ID,
     });
   }
   kept.sort((a, b) => a.record.id - b.record.id);
@@ -1335,21 +1431,49 @@ export function sanitizeGroups(world: World): number {
     if (isStrictlyAscending(order)) continue;
     entry.record.memberOrder = isSameIdList(list, order) ? list : order;
   }
+  for (const entry of kept) {
+    if (entry.mark) entry.record.addedAsGroup = true;
+  }
   const same =
     kept.length === source.length &&
     kept.every(({ record: group }, i) => {
       const record = source[i] as Record<string, unknown>;
-      const keys = group.memberOrder === undefined ? 2 : 3;
+      const keys =
+        2 +
+        (group.memberOrder === undefined ? 0 : 1) +
+        (group.addedAsGroup === undefined ? 0 : 1);
       return (
         Object.keys(record).length === keys &&
         Object.is(record.id, group.id) &&
         Object.is(record.leader, group.leader) &&
-        Object.is(record.memberOrder, group.memberOrder)
+        Object.is(record.memberOrder, group.memberOrder) &&
+        Object.is(record.addedAsGroup, group.addedAsGroup)
       );
     });
   if (same) return 0;
   world.groups = kept.map((entry) => entry.record);
   return 1;
+}
+
+/**
+ * `id` and `leader` as a group record's pair, or undefined when they make
+ * none: both must be dynamic ids, or both the main station's group id
+ * (`{ id: 3, leader: 3 }`, plan 25-12). The station leads no other group and
+ * group 3 has no other leader.
+ */
+function groupRecordPair(
+  id: unknown,
+  leader: unknown,
+): { id: EntityId; leader: EntityId } | undefined {
+  if (id === STATION_GROUP_ID || leader === STATION_GROUP_ID) {
+    return id === STATION_GROUP_ID && leader === STATION_GROUP_ID
+      ? { id, leader }
+      : undefined;
+  }
+  return isIdAtLeast(id, FIRST_DYNAMIC_ID) &&
+    isIdAtLeast(leader, FIRST_DYNAMIC_ID)
+    ? { id, leader }
+    : undefined;
 }
 
 /** Whether `value` is an array, typed as a list of unknown items. */

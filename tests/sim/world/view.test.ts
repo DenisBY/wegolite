@@ -57,6 +57,10 @@ import type {
   WorldView,
 } from "../../../src/sim/world/view.js";
 import { retireShip } from "../../../src/sim/world/retire.js";
+import {
+  staticAccuracy,
+  stationAccuracy,
+} from "../../../src/sim/world/threat.js";
 import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import {
@@ -126,6 +130,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   isFleeing: true,
   defenseTargets: true,
   maxEscorts: true,
+  groupAddedAsGroup: true,
   groupMembers: true,
   escortsOf: true,
   sharedParam: true,
@@ -1072,6 +1077,14 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
     expect(view.groupLeader(0)).toBe(NO_ENTITY);
   });
 
+  it("answers the main station for group 3 without a record, and its members as the station alone (plan 25-12)", () => {
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+    expect(view.groupLeader(3)).toBe(3);
+    expect(view.groupMembers(3)).toEqual([3]);
+    expect(view.groupLeader(4)).toBe(NO_ENTITY);
+    expect(view.groupMembers(4)).toEqual([]);
+  });
+
   it("groupLeader is total over arbitrary arguments and group lists", () => {
     fc.assert(
       fc.property(
@@ -1107,10 +1120,14 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
           for (const probe of probes) {
             const result = view.groupLeader(probe as EntityId);
             const match = world.groups.find((group) => group.id === probe);
+            // The main station leads group 3, with or without a record
+            // (plan 25-12, `oolite-populator.js:2090`).
             expect(result).toBe(
-              match === undefined || !live.has(match.leader)
-                ? NO_ENTITY
-                : match.leader,
+              probe === 3
+                ? 3
+                : match === undefined || !live.has(match.leader)
+                  ? NO_ENTITY
+                  : match.leader,
             );
           }
         },
@@ -1987,22 +2004,74 @@ describe("WorldView.roleInCategory (Ship.roleIsInCategory, plan 23-38)", () => {
   });
 });
 
-describe("WorldView.threatAssessment of the main station and the buoys (pinned divergence)", () => {
+describe("WorldView.threatAssessment of the main station and the buoys (plan 25-12)", () => {
   // Oolite assesses a station or a buoy from its shipdata (a Coriolis full
   // assessment is about 24.6 plus its drawn accuracy over 5); Wegolite answers
   // 0 until the station AI of Phase 25 brings station hull facts. Todo
   // `2026-12-02-station-threat-assessment.md`; plan 23-25 adds the FIDELITY
   // row. This test fails, as a tripwire, once a station or a buoy is assessed.
-  it("should answer 0, full and quick, for the main station and both buoys", () => {
+  it("should answer the main station's figure from its shipdata and its accuracy (plan 25-12)", () => {
     // Arrange
-    const view = factsView(createWorld(1));
+    const world = createWorld(1);
+    const view = factsView(world);
+    const f = Math.fround;
+    const accuracy = stationAccuracy(world);
+    // OOJSShip.m:3811-3836, each GLfloat step as Oolite takes it: 2.5, speed
+    // (0 - 300) / 1000 and (0 - 200) / 500, energy (25000 - 200) / 1000, no
+    // missile, no turret.
+    const hull = 2.5 + f(-0.3) + f(-0.4) + f(24.8) + 0 + 0;
+    // :3839-3881: accuracy / 5, no forward weapon (-1, then -1.5), the ECM.
+    const full = hull + f(f(accuracy) / 5) + -1 - 1.5 + 0.5;
+    // :3894-3897: more than one weapon facing.
+    const quick = hull + 0.5;
 
     // Act
-    const answers = [
-      MAIN_STATION_ID,
-      WITCHPOINT_BUOY_ID,
-      STATION_NAV_BUOY_ID,
-    ].map((id) => [
+    const fullAnswer = view.threatAssessment(MAIN_STATION_ID, true);
+    const quickAnswer = view.threatAssessment(MAIN_STATION_ID, false);
+
+    // Assert
+    expect(fullAnswer).toBe(full);
+    expect(quickAnswer).toBe(quick);
+    expect(quick).toBeCloseTo(27.1, 5);
+  });
+
+  it.each([
+    ["the witchpoint buoy", WITCHPOINT_BUOY_ID],
+    ["the navigation buoy", STATION_NAV_BUOY_ID],
+  ])(
+    "should answer %s's figure from the buoy's shipdata and its accuracy (plan 25-12)",
+    (_name, id) => {
+      // Arrange
+      const world = createWorld(1);
+      const view = factsView(world);
+      const f = Math.fround;
+      const accuracy = staticAccuracy(world, id);
+      // Energy (250 - 200) / 1000; no ECM.
+      const hull = 2.5 + f(-0.3) + f(-0.4) + f(0.05) + 0 + 0;
+      const raw = hull + f(f(accuracy) / 5) + -1 - 1.5;
+      // :3908-3911: never below 0.1.
+      const full = raw < 0.1 ? 0.1 : raw;
+      const quick = hull + 0.5;
+
+      // Act
+      const answers = [
+        view.threatAssessment(id, true),
+        view.threatAssessment(id, false),
+      ];
+
+      // Assert
+      expect(answers).toEqual([full, quick]);
+    },
+  );
+
+  it("should answer 0 for a destroyed buoy, the planet and the sun", () => {
+    // Arrange
+    const world = createWorld(1);
+    world.staticHealth.witchpoint = 0;
+    const view = factsView(world);
+
+    // Act
+    const answers = [WITCHPOINT_BUOY_ID, PLANET_ID, SUN_ID].map((id) => [
       view.threatAssessment(id, true),
       view.threatAssessment(id, false),
     ]);
@@ -2430,6 +2499,8 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
             expect(view.isValid(target)).toBe(true);
           }
           for (const member of view.groupMembers(id)) {
+            // The main station leads group 3 from outside the store (plan 25-12).
+            if (member === MAIN_STATION_ID && id === 3) continue;
             expect(view.ship(member)?.groupId).toBe(id);
           }
           for (const escort of view.escortsOf(id)) {
@@ -2437,7 +2508,8 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
           }
           for (const key of SHARED_PARAM_KEYS) {
             const value = view.sharedParam(id, key);
-            if (value !== undefined) {
+            // The main station answers its decided role (plan 25-12).
+            if (value !== undefined && id !== MAIN_STATION_ID) {
               expect(view.ship(id)).toBeDefined();
             }
           }
@@ -2485,7 +2557,7 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
 });
 
 describe("the plan 23-38 members over arbitrary worlds", () => {
-  it("should always answer a finite threat of at least 0.1 for a live ship and the player with facts, and 0 otherwise", () => {
+  it("should always answer a finite threat of at least 0.1 for a live ship, the main station, a live buoy and the player with facts, and 0 otherwise", () => {
     fc.assert(
       fc.property(
         rosterArb(),
@@ -2517,7 +2589,10 @@ describe("the plan 23-38 members over arbitrary worlds", () => {
           for (const id of probeIds(world)) {
             const assessed =
               world.store.get(id) !== undefined ||
-              (id === PLAYER_ID && facts.playerThreat !== undefined);
+              (id === PLAYER_ID && facts.playerThreat !== undefined) ||
+              id === MAIN_STATION_ID ||
+              ((id === WITCHPOINT_BUOY_ID || id === STATION_NAV_BUOY_ID) &&
+                view.isValid(id));
             for (const full of [true, false]) {
               const threat = view.threatAssessment(id, full);
               if (assessed) {

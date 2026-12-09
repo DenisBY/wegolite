@@ -75,6 +75,7 @@ import {
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STATION_LAUNCHED,
   MAX_STATION_MARKS,
+  MAX_STATION_PENDING,
   MAX_STEER_RATE,
   MAX_SYSTEM_INDEX,
   MAX_UINT32,
@@ -99,6 +100,9 @@ import {
 import { createEntityStore } from "./store.js";
 import {
   STATIC_ENTITIES,
+  STATION_GROUP_ID,
+  STATION_PENDING_KINDS,
+  STATION_PENDING_ROLES,
   createBuoyStates,
   createPopulatorClock,
   createStationRecord,
@@ -110,6 +114,8 @@ import {
 import type {
   GroupRecord,
   PopulatorClock,
+  StationPendingKind,
+  StationPendingRole,
   StationRecord,
   World,
 } from "./world.js";
@@ -334,6 +340,18 @@ export interface StationSnapshot {
    * the amendment parses as one with none.
    */
   launchBlockedUntil?: number;
+  /** The station's target (plan 25-12): an entity id from the player's up. */
+  target?: number;
+  /** The remembered distress call (plan 25-12): all three keys. */
+  distress?: { aggressor: number; sender: number; tick: number };
+  /** The next evaluation tick (plan 25-12), a uint32. */
+  wakeAt?: number;
+  /** The launch queue (plan 25-12): 1 to `MAX_STATION_PENDING` entries, in order. */
+  pending?: {
+    kind: StationPendingKind;
+    role: StationPendingRole;
+    target: number;
+  }[];
 }
 
 /** One group (`GroupRecord` in `./world.ts`). */
@@ -346,6 +364,11 @@ export interface GroupSnapshot {
    * D-08): absent means ascending id, as in the record.
    */
   memberOrder?: number[];
+  /**
+   * `GroupRecord.addedAsGroup` (plan 25-12, the same widen-only amendment):
+   * written only as `true`, never on the main station's group.
+   */
+  addedAsGroup?: true;
 }
 
 /** The repopulation clock (`PopulatorClock` in `./world.ts`). */
@@ -860,6 +883,8 @@ export function snapshotWorld(world: World): WorldSnapshot {
                     world.station.launchBlockedUntil,
                   ),
                 }),
+            // Plan 25-12's fields, each omitted exactly when absent.
+            ...snapshotStationLaw(world.station),
           },
         }),
     ...(isPristineGroups(world.groups)
@@ -871,6 +896,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
             ...(group.memberOrder === undefined
               ? {}
               : { memberOrder: group.memberOrder.map(noNegativeZero) }),
+            ...(group.addedAsGroup === true ? { addedAsGroup: true } : {}),
           })),
         }),
     ...(isPristinePopulator(world.populator)
@@ -1558,7 +1584,12 @@ function parseIdList(
 /**
  * `World.station` (FOUND-20, plan 21-06): alert 0 to 3, launched, ascending
  * marks; the optional launch block (plan 23-18, a widening of the v5 shape) a
- * uint32 tick, absent meaning none.
+ * uint32 tick, absent meaning none. Plan 25-12's optional fields widen it
+ * again, each absent meaning none: `target` an id from the player's up,
+ * `distress` all three of aggressor, sender (ids from the player's up) and a
+ * uint32 tick, `wakeAt` a uint32 tick, `pending` at most
+ * `MAX_STATION_PENDING` entries of a known kind, a known role and a target
+ * id; an empty `pending` reads as absent.
  */
 function parseStation(value: unknown, path: string): StationSnapshot {
   const o = asObject(value, path, [
@@ -1566,9 +1597,14 @@ function parseStation(value: unknown, path: string): StationSnapshot {
     "launched",
     "marks",
     "launchBlockedUntil",
+    "target",
+    "distress",
+    "wakeAt",
+    "pending",
   ]);
   const block = read(o, "launchBlockedUntil");
   return {
+    ...parseStationLaw(o, path),
     ...(block === undefined
       ? {}
       : {
@@ -1595,11 +1631,127 @@ function parseStation(value: unknown, path: string): StationSnapshot {
   };
 }
 
+/** Plan 25-12's optional station fields of the object `o` at `path`. */
+function parseStationLaw(
+  o: Record<string, unknown>,
+  path: string,
+): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
+  const target = read(o, "target");
+  const distress = read(o, "distress");
+  const wakeAt = read(o, "wakeAt");
+  const pending = read(o, "pending");
+  const queue =
+    pending === undefined
+      ? undefined
+      : parseStationPending(pending, `${path}.pending`);
+  return {
+    ...(target === undefined
+      ? {}
+      : {
+          target: integerIn(target, `${path}.target`, PLAYER_ID, MAX_UINT32),
+        }),
+    ...(distress === undefined
+      ? {}
+      : { distress: parseStationDistress(distress, `${path}.distress`) }),
+    ...(wakeAt === undefined
+      ? {}
+      : { wakeAt: integerIn(wakeAt, `${path}.wakeAt`, 0, MAX_UINT32) }),
+    ...(queue === undefined || queue.length === 0 ? {} : { pending: queue }),
+  };
+}
+
+function parseStationDistress(
+  value: unknown,
+  path: string,
+): NonNullable<StationSnapshot["distress"]> {
+  const o = asObject(value, path, ["aggressor", "sender", "tick"]);
+  return {
+    aggressor: integerIn(
+      read(o, "aggressor"),
+      `${path}.aggressor`,
+      PLAYER_ID,
+      MAX_UINT32,
+    ),
+    sender: integerIn(
+      read(o, "sender"),
+      `${path}.sender`,
+      PLAYER_ID,
+      MAX_UINT32,
+    ),
+    tick: integerIn(read(o, "tick"), `${path}.tick`, 0, MAX_UINT32),
+  };
+}
+
+function parseStationPending(
+  value: unknown,
+  path: string,
+): NonNullable<StationSnapshot["pending"]> {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_STATION_PENDING) {
+    fail("range", path, `more than ${String(MAX_STATION_PENDING)} launches`);
+  }
+  return source.map((item, i) => {
+    const at = `${path}[${String(i)}]`;
+    const o = asObject(item, at, ["kind", "role", "target"]);
+    return {
+      kind: vocabulary(
+        read(o, "kind"),
+        `${at}.kind`,
+        STATION_PENDING_KINDS,
+      ) as StationPendingKind,
+      role: vocabulary(
+        read(o, "role"),
+        `${at}.role`,
+        STATION_PENDING_ROLES,
+      ) as StationPendingRole,
+      target: integerIn(
+        read(o, "target"),
+        `${at}.target`,
+        PLAYER_ID,
+        MAX_UINT32,
+      ),
+    };
+  });
+}
+
+/** Plan 25-12's optional station fields for the snapshot, each omitted when absent. */
+function snapshotStationLaw(
+  station: StationRecord,
+): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
+  const { target, distress, wakeAt, pending } = station;
+  return {
+    ...(target === undefined ? {} : { target: noNegativeZero(target) }),
+    ...(distress === undefined
+      ? {}
+      : {
+          distress: {
+            aggressor: noNegativeZero(distress.aggressor),
+            sender: noNegativeZero(distress.sender),
+            tick: noNegativeZero(distress.tick),
+          },
+        }),
+    ...(wakeAt === undefined ? {} : { wakeAt: noNegativeZero(wakeAt) }),
+    ...(pending === undefined || pending.length === 0
+      ? {}
+      : {
+          pending: pending.map((entry) => ({
+            kind: entry.kind,
+            role: entry.role,
+            target: noNegativeZero(entry.target),
+          })),
+        }),
+  };
+}
+
 /**
  * `World.groups`: ascending unique group ids, each with a dynamic leader id
  * and an optional member order (plan 23.1-23, widen-only: a snapshot without
- * the key parses as before). A cross-reference disagreement between the order
- * and the entities is the sanitiser's repair, not a parse failure.
+ * the key parses as before). The main station's group (plan 25-12) is the one
+ * static id: `{ id: 3, leader: 3 }`, always first by the ascending rule; id 3
+ * with another leader, and a dynamic group led by 3, are refused. A
+ * cross-reference disagreement between the order and the entities is the
+ * sanitiser's repair, not a parse failure.
  */
 function parseGroups(value: unknown, path: string): GroupSnapshot[] {
   if (!Array.isArray(value)) return fail("type", path, "expected an array");
@@ -1608,38 +1760,60 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
     fail("range", path, `more than ${String(MAX_WORLD_GROUPS)} groups`);
   }
   const out: GroupSnapshot[] = [];
-  let previous = FIRST_DYNAMIC_ID - 1;
+  let previous = STATION_GROUP_ID - 1;
   for (let i = 0; i < source.length; i += 1) {
     const at = `${path}[${String(i)}]`;
-    const o = asObject(source[i], at, ["id", "leader", "memberOrder"]);
-    const id = integerIn(
-      read(o, "id"),
-      `${at}.id`,
-      FIRST_DYNAMIC_ID,
-      MAX_UINT32,
-    );
+    const o = asObject(source[i], at, [
+      "id",
+      "leader",
+      "memberOrder",
+      "addedAsGroup",
+    ]);
+    const id = groupRecordId(read(o, "id"), `${at}.id`);
     if (id <= previous) {
       fail("entity-order", `${at}.id`, "not strictly ascending");
     }
     previous = id;
-    const leader = integerIn(
-      read(o, "leader"),
-      `${at}.leader`,
-      FIRST_DYNAMIC_ID,
-      MAX_UINT32,
-    );
+    const leader = groupRecordId(read(o, "leader"), `${at}.leader`);
+    if ((id === STATION_GROUP_ID) !== (leader === STATION_GROUP_ID)) {
+      fail("range", `${at}.leader`, "the station leads exactly group 3");
+    }
     const order = read(o, "memberOrder");
-    out.push(
-      order === undefined
-        ? { id, leader }
-        : {
-            id,
-            leader,
-            memberOrder: parseMemberOrder(order, `${at}.memberOrder`),
-          },
+    const mark = parseAddedAsGroup(
+      read(o, "addedAsGroup"),
+      id,
+      `${at}.addedAsGroup`,
     );
+    out.push({
+      id,
+      leader,
+      ...(order === undefined
+        ? {}
+        : { memberOrder: parseMemberOrder(order, `${at}.memberOrder`) }),
+      ...(mark ? { addedAsGroup: true } : {}),
+    });
   }
   return out;
+}
+
+/**
+ * A group record's `addedAsGroup` mark (plan 25-12): absent, or `true` on a
+ * dynamic group. Any other value is refused as a type error; the mark on the
+ * main station's group, which `system.addGroup` never makes, as out of range.
+ */
+function parseAddedAsGroup(value: unknown, id: number, path: string): boolean {
+  if (value === undefined) return false;
+  if (value !== true) return fail("type", path, "expected true");
+  if (id === STATION_GROUP_ID) {
+    return fail("range", path, "the station's group is not added as a group");
+  }
+  return true;
+}
+
+/** A group record's id or leader: the station's group id 3 or a dynamic id. */
+function groupRecordId(value: unknown, path: string): number {
+  if (value === STATION_GROUP_ID) return STATION_GROUP_ID;
+  return integerIn(value, path, FIRST_DYNAMIC_ID, MAX_UINT32);
 }
 
 /**
@@ -1709,10 +1883,11 @@ function integerIn(
   return noNegativeZero(n);
 }
 
-/** The group's founding leader: 0 (none) or a dynamic entity id. */
+/** The group's founding leader: 0 (none), the station's group 3 or a dynamic entity id. */
 function parseGroupId(value: unknown, path: string): EntityId {
   const n = finiteNumber(value, path);
   if (n === 0) return 0;
+  if (n === STATION_GROUP_ID) return STATION_GROUP_ID;
   if (!Number.isSafeInteger(n) || n < FIRST_DYNAMIC_ID || n > MAX_UINT32) {
     return fail("entity-id", path, "not 0 or a dynamic entity id");
   }
@@ -2207,6 +2382,14 @@ function restoreStation(station: StationSnapshot): StationRecord {
     ...(station.launchBlockedUntil === undefined
       ? {}
       : { launchBlockedUntil: station.launchBlockedUntil }),
+    ...(station.target === undefined ? {} : { target: station.target }),
+    ...(station.distress === undefined
+      ? {}
+      : { distress: { ...station.distress } }),
+    ...(station.wakeAt === undefined ? {} : { wakeAt: station.wakeAt }),
+    ...(station.pending === undefined
+      ? {}
+      : { pending: station.pending.map((entry) => ({ ...entry })) }),
   };
 }
 
@@ -2217,6 +2400,7 @@ function restoreGroups(groups: readonly GroupSnapshot[]): GroupRecord[] {
     ...(group.memberOrder === undefined
       ? {}
       : { memberOrder: [...group.memberOrder] }),
+    ...(group.addedAsGroup === true ? { addedAsGroup: true as const } : {}),
   }));
 }
 

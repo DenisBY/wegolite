@@ -38,6 +38,13 @@ export const NO_ENTITY = 0;
 export const PLANET_ID = 1;
 export const SUN_ID = 2;
 export const MAIN_STATION_ID = 3;
+/**
+ * The main station's group (plan 25-12, FIDELITY E-209): Oolite's
+ * `system.mainStation.group`, which the station patrol joins
+ * (`oolite-populator.js:2090-2091`). Its id is the station's static id, the one
+ * static id that is a group id, and only with the station as its leader.
+ */
+export const STATION_GROUP_ID = MAIN_STATION_ID;
 export const WITCHPOINT_BUOY_ID = 4;
 export const STATION_NAV_BUOY_ID = 5;
 /**

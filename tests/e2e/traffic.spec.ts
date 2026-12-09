@@ -455,7 +455,10 @@ test("a launch populates the world, draws the ships within budget and matches th
 const TRAFFIC_AI_URL = "/?test=1&clock=manual&traffic=1&ai=1";
 const POPULATED_AI_ATTACK_TICK = 601;
 const POPULATED_AI_PIN_TICK = 1804;
-const POPULATED_AI_HASH = "b4773a16";
+// Follows the Node twin's re-pin in plan 25-12, from "b4773a16": the station
+// patrol's `;grp:3` and the group record `3,3` are the only differences.
+// Re-pinned in plan 25-12, Task 3, with its Node twin (cause there).
+const POPULATED_AI_HASH = "142c8d10";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

@@ -15,7 +15,12 @@ import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
 import { configurationAcquireCombatTarget } from "../../../src/sim/ai/priority/configurations.js";
-import { writeConstructorState } from "../../../src/sim/ai/priority/state.js";
+import { conditionGroupLeaderIsStation } from "../../../src/sim/ai/priority/conditions-law.js";
+import { playerRoleAssessment } from "../../../src/sim/ai/priority/helpers.js";
+import {
+  playerRole,
+  writeConstructorState,
+} from "../../../src/sim/ai/priority/state.js";
 import type { AiContext } from "../../../src/sim/ai/types.js";
 import {
   initFlightState,
@@ -25,8 +30,12 @@ import { fnv1a32 } from "../../../src/sim/hash.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
-import { addGroupMember } from "../../../src/sim/world/group-members.js";
+import {
+  addGroupMember,
+  ensureStationGroup,
+} from "../../../src/sim/world/group-members.js";
 import { NO_ENTITY } from "../../../src/sim/world/ids.js";
+import { MAX_WORLD_GROUPS } from "../../../src/sim/world/limits.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { retireShip } from "../../../src/sim/world/retire.js";
 import type { RetireReason } from "../../../src/sim/world/retire.js";
@@ -295,7 +304,205 @@ describe("escortsOf in the mother's group order", () => {
   });
 });
 
+describe("the main station's group (plan 25-12, oolite-populator.js:2090-2091)", () => {
+  it("should accept a ship spawned into group 3 and refuse every other static id", () => {
+    const world = createWorld(1);
+    expect(spawnEntity(world, shipInit(0, { groupId: 3 }), 3).ok).toBe(true);
+    for (let id = 1; id <= 100; id += 1) {
+      if (id === 3) continue;
+      const result = spawnEntity(world, shipInit(1, { groupId: id }), 3);
+      expect(result.ok, `group ${String(id)}`).toBe(false);
+      if (!result.ok) expect(result.reason).toBe("outOfDomain");
+    }
+  });
+
+  it("should put the record { 3, 3 } in front of the dynamic records and answer true", () => {
+    const world = createWorld(1);
+    const [founder] = spawnGroup(world, 2);
+
+    expect(ensureStationGroup(world)).toBe(true);
+
+    expect(world.groups).toEqual([
+      { id: 3, leader: 3 },
+      { id: founder, leader: founder },
+    ]);
+  });
+
+  it("should change nothing on a second call", () => {
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const groups = world.groups;
+    const record = world.groups[0];
+
+    expect(ensureStationGroup(world)).toBe(true);
+
+    expect(world.groups).toBe(groups);
+    expect(world.groups[0]).toBe(record);
+    expect(world.groups).toEqual([{ id: 3, leader: 3 }]);
+  });
+
+  it("should answer false and write nothing at MAX_WORLD_GROUPS records", () => {
+    const world = createWorld(1);
+    world.groups = Array.from({ length: MAX_WORLD_GROUPS }, (_, i) => ({
+      id: 1_000 + i,
+      leader: 1_000 + i,
+    }));
+    const groups = world.groups;
+
+    expect(ensureStationGroup(world)).toBe(false);
+
+    expect(world.groups).toBe(groups);
+    expect(world.groups).toHaveLength(MAX_WORLD_GROUPS);
+    expect(world.groups.some((record) => record.id === 3)).toBe(false);
+  });
+
+  it("should answer true at MAX_WORLD_GROUPS records when one of them is the station's", () => {
+    const world = createWorld(1);
+    world.groups = [
+      { id: 3, leader: 3 },
+      ...Array.from({ length: MAX_WORLD_GROUPS - 1 }, (_, i) => ({
+        id: 1_000 + i,
+        leader: 1_000 + i,
+      })),
+    ];
+    expect(ensureStationGroup(world)).toBe(true);
+    expect(world.groups).toHaveLength(MAX_WORLD_GROUPS);
+  });
+
+  it("should read the station as the leader and the first member, then its patrol", () => {
+    // Arrange
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const patrol = spawnShip(world, 0, { groupId: 3 });
+    const second = spawnShip(world, 1, { groupId: 3 });
+
+    // Act
+    const reader = view(world);
+
+    // Assert
+    expect(reader.groupLeader(3)).toBe(3);
+    expect(reader.groupMembers(3)).toEqual([3, patrol, second]);
+  });
+
+  it("should keep the station as leader and only member after the patrol died and the record was pruned", () => {
+    // Arrange
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const patrol = spawnShip(world, 0, { groupId: 3 });
+    killEntity(world, patrol);
+    commitWorld(world);
+
+    // Act
+    const reader = view(world);
+
+    // Assert
+    expect(world.groups.some((record) => record.id === 3)).toBe(false);
+    expect(reader.groupLeader(3)).toBe(3);
+    expect(reader.groupMembers(3)).toEqual([3]);
+  });
+
+  it("should let a new ship join after the prune and read the station as its leader", () => {
+    // Arrange
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const patrol = spawnShip(world, 0, { groupId: 3 });
+    killEntity(world, patrol);
+    commitWorld(world);
+    const launched = spawnShip(world, 1);
+
+    // Act
+    expect(ensureStationGroup(world)).toBe(true);
+    addGroupMember(world, 3, launched);
+
+    // Assert
+    expect(world.groups).toEqual([{ id: 3, leader: 3 }]);
+    expect(entityOf(world, launched).groupId).toBe(3);
+    expect(view(world).groupLeader(3)).toBe(3);
+    expect(view(world).groupMembers(3)).toEqual([3, launched]);
+  });
+
+  it("should never store the station in a member order", () => {
+    // Arrange: [p, q, r] minus p reads [r, q], a stored order.
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const p = spawnShip(world, 0, { groupId: 3 });
+    const q = spawnShip(world, 1, { groupId: 3 });
+    const r = spawnShip(world, 2, { groupId: 3 });
+    killEntity(world, p);
+    commitWorld(world);
+
+    // Assert
+    expect(recordOf(world, 3)?.memberOrder).toEqual([r, q]);
+    expect(view(world).groupMembers(3)).toEqual([3, r, q]);
+  });
+
+  it("should answer the station's decided player role and no other shared key", () => {
+    const reader = view(createWorld(1));
+    expect(reader.sharedParam(3, "prole")).toBe("player-unknown");
+    expect(reader.sharedParam(3, "crp")).toBeUndefined();
+    expect(reader.sharedParam(3, "cd")).toBeUndefined();
+  });
+
+  it("should let a ship of group 3 take its player role from the station without a draw", () => {
+    // Arrange
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const patrol = priorityShip(world, 0, { groupId: 3 });
+    let draws = 0;
+    const ctx: AiContext = {
+      ...aiContext(world, patrol),
+      ai: aiOf(world, patrol),
+      random: () => {
+        draws += 1;
+        return 0.5;
+      },
+    };
+
+    // Act
+    playerRoleAssessment(ctx);
+
+    // Assert
+    expect(draws).toBe(0);
+    expect(playerRole(ctx.ai)).toBe("player-unknown");
+  });
+
+  it("should draw the role for a ship of a group whose leader has not started", () => {
+    // The control: an interceptor wing founded by an inert ship.
+    const world = createWorld(1);
+    const [founder] = spawnGroup(world, 2);
+    const wingman = priorityShip(world, 2, { groupId: founder });
+    let draws = 0;
+    const ctx: AiContext = {
+      ...aiContext(world, wingman),
+      ai: aiOf(world, wingman),
+      random: () => {
+        draws += 1;
+        return 0.5;
+      },
+    };
+    playerRoleAssessment(ctx);
+    expect(draws).toBe(1);
+  });
+
+  it("should make conditionGroupLeaderIsStation true for the patrol and false for an interceptor wing", () => {
+    const world = createWorld(1);
+    ensureStationGroup(world);
+    const patrol = spawnShip(world, 0, { groupId: 3 });
+    const [, wingman] = spawnGroup(world, 3);
+    expect(conditionGroupLeaderIsStation(aiContext(world, patrol))).toBe(true);
+    expect(conditionGroupLeaderIsStation(aiContext(world, wingman))).toBe(
+      false,
+    );
+  });
+});
+
 // Helpers
+
+function aiOf(world: World, id: EntityId): AiContext["ai"] {
+  const ai = entityOf(world, id).ai;
+  if (ai === null) throw new Error(`ship ${String(id)} has no AI`);
+  return ai;
+}
 
 function shipInit(index: number, extra: Partial<SpawnInit> = {}): SpawnInit {
   return {

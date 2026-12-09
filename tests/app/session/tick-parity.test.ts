@@ -700,8 +700,21 @@ const POPULATED_AI_PIN_TICK = 1804;
 /**
  * The world hash at N (printed once, then pinned). The browser row
  * (`tests/e2e/traffic.spec.ts`, `POPULATED_AI_HASH`) repeats it.
+ *
+ * Re-pinned in plan 25-12 (the standing v2.4 approval) from "b4773a16". Cause,
+ * measured by diffing the world text at N against the plan's start commit: the
+ * station patrol joins the main station's group (FIDELITY E-209), so its entity
+ * gains `;grp:3` and the `groups:` line gains the record `3,3` in front; the
+ * patrol is inert (`ai:none`), so no draw, position or rng line moves. The
+ * browser row follows it.
+ *
+ * Re-pinned again in plan 25-12, Task 3 (the standing v2.4 approval) from
+ * "dd10b7ec". Cause, measured on its own by diffing the world text against the
+ * Task 2 code: six populated group records added by `system.addGroup` (a hunter
+ * group, a police patrol and four independent pirate groups) print the mark
+ * `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
  */
-const POPULATED_AI_HASH = "b4773a16";
+const POPULATED_AI_HASH = "142c8d10";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1159,7 +1172,18 @@ const ENTITIES_AT_KILL = 33;
 // rest (`kills` 1, and `legalStatus` 64 because the shooter is a police Viper).
 // With both put back to 0 the hash is "f91d0c80" again, so nothing else moved.
 // The browser twin (`TWIN_HASH_60_AFTER_KILL`) follows it.
-const HASH_60_AFTER_KILL = "230ee518";
+// Re-pinned in plan 25-12 (the standing v2.4 approval) from "230ee518". Cause,
+// measured by diffing the 60-tick world text against the plan's start commit:
+// the station patrol joins the main station's group, so its entity gains
+// `;grp:3` and the `groups:` line gains the record `3,3` in front; with the
+// patrol inert (`ai:none`) no draw, position or rng line moves.
+// The browser twin (`TWIN_HASH_60_AFTER_KILL`) follows it.
+// Re-pinned again in plan 25-12, Task 3 (the standing v2.4 approval) from
+// "abcb50e0". Cause, measured on its own by diffing the world text against the
+// Task 2 code: six populated group records added by `system.addGroup` (a hunter
+// group, a police patrol and four independent pirate groups) print the mark
+// `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
+const HASH_60_AFTER_KILL = "06cb1534";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1516,8 +1540,17 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
  * the same measured cause as `HASH_60_AFTER_KILL`: the player's `kills` is 1 and
  * its `legalStatus` 64 after the kill of the police Viper, and with both put
  * back to 0 the hash is "8cae0853" again. The browser twin follows it.
+ *
+ * Re-pinned in plan 25-12 (the standing v2.4 approval) from "d7cb5521", with
+ * the same measured cause as `HASH_60_AFTER_KILL`: the patrol's `;grp:3` and
+ * the record `3,3` are the only differences. The browser twin follows it.
  */
-const DAMAGE_HASH_60_AFTER_KILL = "d7cb5521";
+// Re-pinned again in plan 25-12, Task 3 (the standing v2.4 approval) from
+// "b3d01257". Cause, measured on its own by diffing the world text against the
+// Task 2 code: six populated group records added by `system.addGroup` (a hunter
+// group, a police patrol and four independent pirate groups) print the mark
+// `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
+const DAMAGE_HASH_60_AFTER_KILL = "f4bde9ab";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {

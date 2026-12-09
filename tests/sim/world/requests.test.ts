@@ -48,7 +48,11 @@ import type { AiContext, AiEvent } from "../../../src/sim/ai/types.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { createRngState, rngNext } from "../../../src/sim/rng.js";
-import { offerEscort, postDistress } from "../../../src/sim/world/requests.js";
+import {
+  offerEscort,
+  postDistress,
+  postHelpRequest,
+} from "../../../src/sim/world/requests.js";
 import type { WorldView } from "../../../src/sim/world/view.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
@@ -254,6 +258,66 @@ describe("requestHelpFromGroup (groupAttackTarget, ShipEntityAI.m:315-348)", () 
 
     // Assert
     expect(world.aiQueue).toEqual([]);
+  });
+});
+
+describe("a patrol added as one group (plan 25-12, ShipEntity.m:11959-11963, ShipEntityAI.m:315-348)", () => {
+  it("should move a patrol ship that joins its leader to the end of the patrol, as Oolite's setGroup: and addShip: do", () => {
+    // Arrange: s1, s2 and s3 join in that order.
+    const { world, patrol } = joinedPatrol(3);
+
+    // Act
+    const members = offerView(world).groupMembers(patrol[0]);
+
+    // Assert: [s0, s1, s2, s3] -> [s0, s3, s2, s1] -> [s0, s3, s1, s2] -> [s0, s2, s1, s3].
+    expect(members).toEqual(at(patrol, [0, 2, 1, 3]));
+  });
+
+  it("should post from the leader to the patrol in its order and, after the leader, to the wingmen again", () => {
+    // Arrange
+    const { world, patrol } = joinedPatrol(3);
+
+    // Act
+    const to = helpRequestsFrom(world, patrol[0]);
+
+    // Assert: each wingman twice, the leader once.
+    expect(to).toEqual(at(patrol, [0, 1, 2, 3, 2, 1, 3]));
+  });
+
+  it("should post from a wingman to the leader's escort group as the wingmen joined, then to the wingmen again", () => {
+    // Arrange
+    const { world, patrol } = joinedPatrol(3);
+
+    // Act
+    const to = helpRequestsFrom(world, patrol[2]);
+
+    // Assert
+    expect(to).toEqual(at(patrol, [0, 1, 2, 3, 1, 2, 3]));
+  });
+
+  it("should post nothing from a wingman to a patrol ship that has not joined", () => {
+    // Arrange: s3 has not joined.
+    const { world, patrol } = joinedPatrol(2);
+
+    // Act
+    const to = helpRequestsFrom(world, patrol[1]);
+
+    // Assert
+    expect(to).toEqual(at(patrol, [0, 1, 2, 1, 2]));
+  });
+
+  it("should post once to each ship of an ordinary escort group", () => {
+    // Arrange: a trader whose group is its escort group.
+    const { world, mother, offerer } = offerScene();
+    const second = ship(world, { role: "escort" });
+    offerEscort(world, offerView(world), offerer.id, mother.id, TICK);
+    offerEscort(world, offerView(world), second.id, mother.id, TICK);
+
+    // Act
+    const to = helpRequestsFrom(world, second.id);
+
+    // Assert
+    expect(to).toEqual([mother.id, offerer.id, second.id]);
   });
 });
 
@@ -1185,6 +1249,55 @@ function group(world: World, id: EntityId, members: readonly Entity[]): void {
   world.groups = [...world.groups, { id, leader: id }].sort(
     (a, b) => a.id - b.id,
   );
+}
+
+/**
+ * Four ships added as one group led by the first (`system.addGroup`, the
+ * record marked `addedAsGroup`), of which the next `joined` offered themselves
+ * to the leader in id order.
+ */
+function joinedPatrol(joined: number): {
+  world: World;
+  patrol: readonly [EntityId, EntityId, EntityId, EntityId];
+} {
+  const world = createWorld(1);
+  const leader = ship(world, { role: "trader" });
+  setMaxEscorts(aiOf(leader), 4);
+  const others = [0, 1, 2].map(() => ship(world, { role: "escort" }));
+  const patrol = [leader, ...others];
+  for (const member of patrol) member.groupId = leader.id;
+  world.groups = [{ id: leader.id, leader: leader.id, addedAsGroup: true }];
+  for (const member of others.slice(0, joined)) {
+    offerEscort(world, offerView(world), member.id, leader.id, TICK);
+  }
+  const [s0, s1, s2, s3] = patrol.map((member) => member.id) as [
+    EntityId,
+    EntityId,
+    EntityId,
+    EntityId,
+  ];
+  return { world, patrol: [s0, s1, s2, s3] };
+}
+
+/** The ids at `indices` of `ids`. */
+function at(ids: readonly EntityId[], indices: readonly number[]): EntityId[] {
+  return indices.map((i) => ids[i] as EntityId);
+}
+
+/**
+ * The recipients, in order, of the help request `requester` posts outside a
+ * think (every event queued) against a fresh target.
+ */
+function helpRequestsFrom(world: World, requester: EntityId): EntityId[] {
+  const target = ship(world);
+  const self = world.store.get(requester);
+  if (self === undefined) throw new Error("no requester");
+  self.nav.targetId = target.id;
+  world.aiQueue = [];
+  postHelpRequest(world, offerView(world), requester);
+  return world.aiQueue
+    .filter((event) => event.name === "helpRequestReceived")
+    .map((event) => event.to);
 }
 
 function aiOf(entity: Entity) {

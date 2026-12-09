@@ -19,7 +19,11 @@
  */
 
 import { NO_LASER } from "../combat/mounts.js";
+import { createRngState, forkSeed, rngNext } from "../rng.js";
 import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
+import { MAIN_STATION_ID } from "./ids.js";
+import type { EntityId } from "./ids.js";
+import type { World } from "./world.js";
 
 /**
  * `weapon_info.threat_assessment` of each mount key (`OOEquipmentType.m:680-683`
@@ -211,4 +215,84 @@ export function shipThreatAssessment(hull: ThreatHull, full: boolean): number {
     assessment = MIN_ASSESSMENT;
   }
   return assessment;
+}
+
+/** What `ShipThreatAssessment` reads of a static body: its hull without the pilot. */
+export type StaticThreatHull = Omit<ThreatHull, "pilot">;
+
+/** No laser on any facing. */
+const NO_LASERS: LaserMounts = Object.freeze({
+  fore: NO_LASER,
+  aft: NO_LASER,
+  port: NO_LASER,
+  starboard: NO_LASER,
+});
+
+/**
+ * The hull of the main station (plan 25-12): the three stock templates,
+ * `oolite_template_coriolis-station`, `-dodecahedron-station` and
+ * `-icosahedron-station` (`shipdata.plist`), share these facts: `max_energy`
+ * 25000, `max_flight_speed` 0, `missiles` 0 (so `max_missiles` 0,
+ * `ShipEntity.m:326`), `forward_weapon_type` `WEAPON_NONE`, `has_ecm` yes, no
+ * `weapon_facings` (all four, `:298`), no turret and no fuel injection.
+ */
+export const STATION_THREAT_HULL: StaticThreatHull = Object.freeze({
+  maxFlightSpeed: 0,
+  maxEnergy: 25_000,
+  missileCapacity: 0,
+  turretCount: 0,
+  weaponFacings: 15,
+  weapons: NO_LASERS,
+  hasEcm: true,
+  hasFuelInjection: false,
+  isThargoid: false,
+  isMothership: false,
+  isFleeing: false,
+});
+
+/**
+ * The hull of both buoys (plan 25-12): `oolite_template_buoy`, which the
+ * witchpoint and navigation buoys are like (`shipdata.plist`): `max_energy`
+ * 250, `max_flight_speed` 0, `missiles` 0, `forward_weapon_type`
+ * `WEAPON_NONE`, no ECM, no `weapon_facings`, no turret.
+ */
+export const BUOY_THREAT_HULL: StaticThreatHull = Object.freeze({
+  maxFlightSpeed: 0,
+  maxEnergy: 250,
+  missileCapacity: 0,
+  turretCount: 0,
+  weaponFacings: 15,
+  weapons: NO_LASERS,
+  hasEcm: false,
+  hasFuelInjection: false,
+  isThargoid: false,
+  isMothership: false,
+  isFleeing: false,
+});
+
+/**
+ * The setup accuracy of the static body `id`, the main station or a buoy
+ * (plan 25-12, `ShipEntity.m:665-672`): neither template has an `accuracy`
+ * key, so Oolite draws `randf() * 10.0 - 5.0` once at setup and keeps it as a
+ * `GLfloat`; neither is police or military, so the sign stays. Wegolite takes
+ * the first draw of a stateless fork of the world seed, the body's id and the
+ * purpose `station`: the same for the world's whole life, never stored, and no
+ * stream is drawn. -5 to 5 (the float32 rounding can reach 5 itself).
+ */
+export function staticAccuracy(
+  world: Pick<World, "worldSeed">,
+  id: EntityId,
+): number {
+  const draw = rngNext(
+    createRngState(forkSeed(world.worldSeed, id, "station")),
+  );
+  return Math.fround(draw * 10.0 - 5.0);
+}
+
+/**
+ * The main station's setup accuracy (`staticAccuracy` of `MAIN_STATION_ID`),
+ * the one value its threat and, from plan 25-13, its decisions read.
+ */
+export function stationAccuracy(world: Pick<World, "worldSeed">): number {
+  return staticAccuracy(world, MAIN_STATION_ID);
 }

@@ -94,9 +94,15 @@ import type {
   WorldView,
   WormholeView,
 } from "./view.js";
-import { shipThreatAssessment } from "./threat.js";
+import {
+  BUOY_THREAT_HULL,
+  STATION_THREAT_HULL,
+  shipThreatAssessment,
+  staticAccuracy,
+} from "./threat.js";
+import type { StaticThreatHull } from "./threat.js";
 import type { ThreatHull } from "./threat.js";
-import { staticEntity } from "./world.js";
+import { STATION_GROUP_ID, staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
 function copyVec(v: Vec3): Vec3 {
@@ -265,6 +271,23 @@ export function readSharedParam<K extends SharedParamKey>(
   if (ai === undefined || ai === null || !isStarted(ai)) return undefined;
   if (!Object.hasOwn(SHARED_READERS, key)) return undefined;
   return SHARED_READERS[key](ai);
+}
+
+/**
+ * The main station's shared AI state as its group reads it (plan 25-12): the
+ * station's script has decided the player's role by the time a ship of its
+ * group asks (`oolite-priorityai.js:1179-1188`, its own `playerRoleAssessment`
+ * at the start), and the role weights hold only `player-unknown`, so `prole`
+ * answers that role. Its comms role is `station`, which no ship of its group
+ * shares, and its cargo demand is never read: both stay undefined.
+ */
+function stationSharedParam<K extends SharedParamKey>(
+  key: K,
+): SharedParamValues[K] | undefined {
+  const shared: { readonly [P in SharedParamKey]?: SharedParamValues[P] } = {
+    prole: PLAYER_UNKNOWN_ROLE,
+  };
+  return Object.hasOwn(shared, key) ? shared[key] : undefined;
 }
 
 function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
@@ -619,6 +642,19 @@ export function createWorldView(
    * energy, injectors, accuracy and behaviour. No NPC carries ECM (E-194); an
    * unresolved accuracy reads 0.
    */
+  /**
+   * The hull of a static body that `ShipThreatAssessment` assesses: the main
+   * station, or a buoy the view still shows; undefined for any other id.
+   */
+  function staticThreatHull(id: EntityId): StaticThreatHull | undefined {
+    const kind =
+      locate(id) === undefined ? undefined : staticEntity(world, id)?.kind;
+    if (kind === "station" && id === MAIN_STATION_ID)
+      return STATION_THREAT_HULL;
+    if (kind === "buoy") return BUOY_THREAT_HULL;
+    return undefined;
+  }
+
   function entityThreatHull(entity: Entity): ThreatHull {
     const kind = shipKindOf(entity);
     const accuracy = entity.steer.accuracy;
@@ -723,6 +759,11 @@ export function createWorldView(
       // lock) must be a ship with a hostile target aimed at the player.
       const target = facts?.playerIdentTarget ?? NO_ENTITY;
       if (!isShipTarget(target, PLAYER_ID)) return false;
+      // The main station is a ship to Oolite: its own target and level
+      // (plan 25-12).
+      if (target === MAIN_STATION_ID) {
+        return stationHasHostileTarget() && stationTargetOf() === PLAYER_ID;
+      }
       const entity = world.store.get(target);
       return (
         entity !== undefined &&
@@ -730,8 +771,39 @@ export function createWorldView(
         entity.nav.targetId === PLAYER_ID
       );
     }
+    if (id === MAIN_STATION_ID) return stationHasHostileTarget();
     const entity = world.store.get(id);
     return entity !== undefined && entityHasHostileTarget(entity);
+  }
+
+  /**
+   * The main station's target (plan 25-12): the record's `target` while it is
+   * a valid body other than the station (Oolite's weak `primaryTarget`), else
+   * none.
+   */
+  function stationTargetOf(): EntityId {
+    const target = world.station.target;
+    return target !== undefined && isShipTarget(target, MAIN_STATION_ID)
+      ? target
+      : NO_ENTITY;
+  }
+
+  /**
+   * `[StationEntity hasHostileTarget]` (`StationEntity.m:1110-1113`): a target
+   * and a raw alert level of yellow or red (`super`'s test needs a hostile
+   * behaviour, which a station never has).
+   */
+  function stationHasHostileTarget(): boolean {
+    return (
+      stationTargetOf() !== NO_ENTITY &&
+      (world.station.alert === ALERT_YELLOW ||
+        world.station.alert === ALERT_RED)
+    );
+  }
+
+  /** The main station's live defence targets: the record's marks (plan 25-12). */
+  function stationDefenseTargets(): readonly EntityId[] {
+    return world.station.marks.filter((id) => locate(id) !== undefined);
   }
 
   /** The live defense targets of an entity's AI (the one liveness rule, `isValid`). */
@@ -867,6 +939,9 @@ export function createWorldView(
       return world.store.get(id)?.markedForFines ?? false;
     },
     groupLeader(groupId: EntityId): EntityId {
+      // The main station leads its group for its whole life, with or without
+      // the record, which is pruned with the group's last ship (plan 25-12).
+      if (groupId === STATION_GROUP_ID) return MAIN_STATION_ID;
       // A linear scan: a world holds at most `MAX_WORLD_GROUPS` records.
       for (const group of world.groups) {
         if (group.id !== groupId) continue;
@@ -921,7 +996,7 @@ export function createWorldView(
       return facts?.playerIdentTarget ?? NO_ENTITY;
     },
     stationTarget(): EntityId {
-      return NO_ENTITY;
+      return stationTargetOf();
     },
     systemInfo(): SystemInfoView | undefined {
       const system = facts?.system;
@@ -1148,8 +1223,11 @@ export function createWorldView(
       if (id === PLAYER_ID) return facts?.playerAlert ?? ALERT_GREEN;
       const entity = world.store.get(id);
       if (entity !== undefined) return entityAlertCondition(entity);
-      // The main station and a live buoy: no target, no defense targets and
-      // no group, so `realAlertCondition` is YELLOW.
+      // The main station's script reads its raw level (`OOJSStation.m:250-251`,
+      // plan 25-12).
+      if (id === MAIN_STATION_ID) return world.station.alert;
+      // A live buoy: no target, no defense targets and no group, so
+      // `realAlertCondition` is YELLOW.
       return scannerBody(id) === undefined ? ALERT_NONE : ALERT_YELLOW;
     },
     playerScore(): number {
@@ -1164,7 +1242,17 @@ export function createWorldView(
       if (entity !== undefined) {
         return shipThreatAssessment(entityThreatHull(entity), full);
       }
-      // The main station, the buoys and every other id: 0 (see
+      // The main station and a live buoy: their shipdata hull and setup
+      // accuracy (plan 25-12); a destroyed buoy is gone from the view.
+      const hull = staticThreatHull(id);
+      if (hull !== undefined) {
+        const accuracy = staticAccuracy(world, id);
+        return shipThreatAssessment(
+          { ...hull, pilot: { kind: "npc", accuracy } },
+          full,
+        );
+      }
+      // Every other id, the planet and the sun included: 0 (see
       // `WorldView.threatAssessment`).
       return 0;
     },
@@ -1184,12 +1272,18 @@ export function createWorldView(
       return entity !== undefined && isFleeingEntity(entity);
     },
     defenseTargets(id: EntityId): readonly EntityId[] {
+      if (id === MAIN_STATION_ID) return [...stationDefenseTargets()];
       const entity = world.store.get(id);
       return entity === undefined ? [] : [...defenseTargetsOf(entity)];
     },
     maxEscorts(id: EntityId): number {
       const ai = world.store.get(id)?.ai;
       return ai === undefined || ai === null ? 0 : packedMaxEscorts(ai);
+    },
+    groupAddedAsGroup(groupId: EntityId): boolean {
+      return world.groups.some(
+        (group) => group.id === groupId && group.addedAsGroup === true,
+      );
     },
     groupMembers(groupId: EntityId): readonly EntityId[] {
       return groupMemberIdsOf(world, groupId);
@@ -1201,6 +1295,7 @@ export function createWorldView(
       target: EntityId,
       key: K,
     ): SharedParamValues[K] | undefined {
+      if (target === MAIN_STATION_ID) return stationSharedParam(key);
       // A dead or missing target has no component, so it reads `undefined`.
       return readSharedParam(world.store.get(target)?.ai, key);
     },

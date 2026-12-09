@@ -115,13 +115,15 @@ export type RngPurpose =
   | "inj"
   | "pop"
   | "hold"
-  | "eject";
+  | "eject"
+  | "station";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
  * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop",
- * "hold" and "eject" are not listed: each is forked per spawn, per tick, per
- * event or per read and never stored.
+ * "hold", "eject" and "station" are not listed: each is forked per spawn, per
+ * tick, per event or per read and never stored ("station", plan 25-12: the
+ * setup accuracy of the main station and the buoys, read per call).
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -144,6 +146,7 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     pop: 10,
     hold: 11,
     eject: 12,
+    station: 13,
   });
 
 const MAX_UINT32 = 0xffffffff;

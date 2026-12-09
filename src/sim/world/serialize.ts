@@ -313,8 +313,11 @@ export function serializeBuoyStates(buoys: BuoyStates): string {
  * `memberOrder` (Oolite's member order while it is not ascending id, plan
  * 23.1-23, a widen-only amendment of the FOUND-20 field set inside version 5)
  * prints a third field, its ids in that order joined by `/`
- * (`groups:101,101,103/102`); every other record prints as before, so a world
- * with no stored order hashes as it did. `hashWorld` prints the line only
+ * (`groups:101,101,103/102`); a record marked `addedAsGroup` (plan 25-12, the
+ * same widen-only amendment) prints the word `added` as its last field
+ * (`groups:101,101,added`, `groups:101,101,103/102,added`), which no member
+ * order can spell; every other record prints as before, so a world with no
+ * stored order and no mark hashes as it did. `hashWorld` prints the line only
  * while the list is not empty, after the `buoys:` line.
  */
 export function serializeGroups(groups: readonly GroupRecord[]): string {
@@ -323,8 +326,12 @@ export function serializeGroups(groups: readonly GroupRecord[]): string {
 
 function serializeGroup(group: GroupRecord): string {
   const head = `${int(group.id)},${int(group.leader)}`;
-  if (group.memberOrder === undefined) return head;
-  return `${head},${group.memberOrder.map(int).join("/")}`;
+  const order =
+    group.memberOrder === undefined
+      ? ""
+      : `,${group.memberOrder.map(int).join("/")}`;
+  const mark = group.addedAsGroup === true ? ",added" : "";
+  return `${head}${order}${mark}`;
 }
 
 /**
@@ -342,16 +349,33 @@ export function serializePopulator(populator: PopulatorClock): string {
  * `/` (an empty list leaves the text ending at the comma, so `station:3,0,` is
  * the alert-only line and no list can forge another field). The launch block
  * (plan 23-18) follows the marks as `,N` only when it is present, so a record
- * without one prints exactly as before the amendment. `hashWorld` prints it
- * only while the record is not pristine, after the `repop:` line and before
- * the combat line.
+ * without one prints exactly as before the amendment. The four fields of plan
+ * 25-12 follow, each only when present, as one tagged segment: `;tgt:` the
+ * target, `;dis:` the aggressor, the sender and the tick, `;wake:` the next
+ * evaluation and `;pend:` the queued launches in order, each `kind.role.id`,
+ * joined by `/`. A tag names its field and no value holds a `;`, so no field
+ * can forge another. `hashWorld` prints it only while the record is not
+ * pristine, after the `repop:` line and before the combat line.
  */
 export function serializeStation(station: StationRecord): string {
   const block =
     station.launchBlockedUntil === undefined
       ? ""
       : `,${int(station.launchBlockedUntil)}`;
-  return `station:${int(station.alert)},${int(station.launched)},${station.marks.map(int).join("/")}${block}`;
+  let text = `station:${int(station.alert)},${int(station.launched)},${station.marks.map(int).join("/")}${block}`;
+  if (station.target !== undefined) text += `;tgt:${int(station.target)}`;
+  const distress = station.distress;
+  if (distress !== undefined) {
+    text += `;dis:${int(distress.aggressor)},${int(distress.sender)},${int(distress.tick)}`;
+  }
+  if (station.wakeAt !== undefined) text += `;wake:${int(station.wakeAt)}`;
+  const pending = station.pending;
+  if (pending !== undefined && pending.length > 0) {
+    text += `;pend:${pending
+      .map((entry) => `${entry.kind}.${entry.role}.${int(entry.target)}`)
+      .join("/")}`;
+  }
+  return text;
 }
 
 /**

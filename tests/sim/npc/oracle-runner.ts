@@ -408,6 +408,7 @@ export function createSyntheticView(
     isFleeing: () => false,
     defenseTargets: () => [],
     maxEscorts: () => 0,
+    groupAddedAsGroup: () => false,
     groupMembers: () => [],
     escortsOf: () => [],
     sharedParam: () => undefined,

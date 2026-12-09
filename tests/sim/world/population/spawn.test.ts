@@ -42,7 +42,10 @@ import {
   deriveSystemLayout,
   type SystemLayout,
 } from "../../../../src/sim/world/layout.js";
-import { MAX_ENTITIES } from "../../../../src/sim/world/ids.js";
+import {
+  MAX_ENTITIES,
+  STATION_GROUP_ID,
+} from "../../../../src/sim/world/ids.js";
 import {
   MAX_UINT32,
   MAX_WORLD_GROUPS,
@@ -135,12 +138,20 @@ function ooliteSpread(plan: GroupPlan, index: number): number {
   }
 }
 
-/** Group keys by the Oolite `ShipGroup` rule, written out independently. */
+/**
+ * Group keys by the Oolite `ShipGroup` rule, written out independently. The
+ * station patrol (the station's group) is checked by its role, not here.
+ */
 function expectedGroupKey(ships: readonly PlannedPopShip[], i: number): number {
   const ship = ships[i] as PlannedPopShip;
   if (!ship.groupRecord) return -1;
   if (ship.leaderIndex !== null) return ship.leaderIndex;
-  return ships.findIndex((s) => s.groupRecord && s.leaderIndex === null);
+  return ships.findIndex(
+    (s) =>
+      s.groupRecord &&
+      s.leaderIndex === null &&
+      s.primaryRole !== "police-station-patrol",
+  );
 }
 
 function inLane(
@@ -346,16 +357,17 @@ describe("populateSystemWorld: Lave end to end (tracer)", () => {
         plan.ships.forEach((ship, i) => {
           const entity = entities[base + i] as Entity;
           const key = expectedGroupKey(plan.ships, i);
-          if (key < 0) {
+          if (ship.primaryRole === "police-station-patrol") {
+            // `p.group = system.mainStation.group` (`oolite-populator.js:2090`).
+            stationPatrols += 1;
+            expect(entity.groupId).toBe(3);
+            if (!expectedRecords.includes(3)) expectedRecords.unshift(3);
+          } else if (key < 0) {
             expect(entity.groupId).toBe(0);
           } else {
             const leader = entities[base + key] as Entity;
             expect(entity.groupId).toBe(leader.id);
             if (key === i) expectedRecords.push(entity.id);
-          }
-          if (ship.primaryRole === "police-station-patrol") {
-            stationPatrols += 1;
-            expect(entity.groupId).toBe(0);
           }
         });
         base += plan.ships.length;
@@ -373,6 +385,40 @@ describe("populateSystemWorld: Lave end to end (tracer)", () => {
     }
     expect(recordsSeen).toBeGreaterThan(0);
     expect(stationPatrols).toBeGreaterThan(0);
+  });
+
+  it("marks the record of a group added with no leader link, and no other (plan 25-12)", () => {
+    let marked = 0;
+    for (let seed = 1; seed <= 40; seed += 1) {
+      // Arrange
+      const world = createWorld(seed);
+      const plans = planFor(seed, laveFacts);
+
+      // Act
+      populateSystemWorld(world, layout, laveFacts, records);
+
+      // Assert: a founder with no leader link was added by `system.addGroup`;
+      // a mother of `setUpEscorts` and a pack lead link to themselves.
+      const entities = dynamicEntities(world);
+      const expected: number[] = [];
+      let base = 0;
+      for (const plan of plans) {
+        plan.ships.forEach((ship, i) => {
+          if (ship.primaryRole === "police-station-patrol") return;
+          if (expectedGroupKey(plan.ships, i) !== i) return;
+          if (ship.leaderIndex === null) {
+            expected.push((entities[base + i] as Entity).id);
+          }
+        });
+        base += plan.ships.length;
+      }
+      const actual = world.groups
+        .filter((group) => group.addedAsGroup === true)
+        .map((group) => group.id);
+      expect(actual).toEqual(expected);
+      marked += actual.length;
+    }
+    expect(marked).toBeGreaterThan(0);
   });
 });
 
@@ -545,7 +591,13 @@ function projectShips(entities: readonly Entity[]): readonly unknown[] {
     accuracy: e.steer.accuracy,
     escortSlot: e.steer.escortSlot,
     owner: e.ownerId === 0 ? null : e.ownerId - first,
-    group: e.groupId === 0 ? null : e.groupId - first,
+    // The main station's group is absolute: no ship of the group leads it.
+    group:
+      e.groupId === 0
+        ? null
+        : e.groupId === STATION_GROUP_ID
+          ? "station"
+          : e.groupId - first,
   }));
 }
 
@@ -843,8 +895,10 @@ describe("a system with a station patrol only (Oresrati)", () => {
       const entities = dynamicEntities(world);
       expect(entities.length, `seed ${String(seed)}`).toBe(1);
       expect(entities[0]?.role).toBe("police-station-patrol");
-      expect(result.groupRecords).toBe(0);
-      expect(world.groups).toEqual([]);
+      // The patrol joins the main station's group (`oolite-populator.js:2090-2091`).
+      expect(entities[0]?.groupId).toBe(3);
+      expect(result.groupRecords).toBe(1);
+      expect(world.groups).toEqual([{ id: 3, leader: 3 }]);
     }
   });
 });
@@ -1038,7 +1092,10 @@ describe("populateSystemWorld totality (fast-check)", () => {
           for (const e of added) {
             if (e.groupId !== 0) {
               expect(ids.includes(e.groupId)).toBe(true);
-              expect(live.has(e.groupId)).toBe(true);
+              // The main station leads group 3 from outside the store.
+              if (e.groupId !== STATION_GROUP_ID) {
+                expect(live.has(e.groupId)).toBe(true);
+              }
             }
             if (e.ownerId !== 0) {
               expect(live.has(e.ownerId)).toBe(true);

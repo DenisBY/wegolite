@@ -51,3 +51,21 @@ the pin test "should answer 0, full and quick, for the main station and both buo
 Give the view the main station's and the buoys' hull facts (energy, speed, missiles, weapon facings and types,
 ECM) and a station accuracy drawn as Oolite draws it at setup, build their `ThreatHull`, and answer through
 `shipThreatAssessment`. Replace the pin with hand-written Coriolis and buoy cases, and close the FIDELITY row.
+
+## Resolution (2026-12-09, plan 25-12)
+
+Fixed as proposed; FIDELITY E-330 is now faithful.
+
+- `STATION_THREAT_HULL` and `BUOY_THREAT_HULL` (`src/sim/world/threat.ts`) hold the shipdata facts:
+  the three stock station templates share `max_energy` 25000, speed 0, no missile, `WEAPON_NONE`,
+  `has_ecm` yes, all four weapon facings, no turret; the buoy template `max_energy` 250, no ECM.
+  `tests/sim/world/threat.test.ts` compares both with the vendored `shipdata.plist`.
+- The setup accuracy (`ShipEntity.m:665-672`) is the first draw of a stateless fork of the world
+  seed, the body's id and the new purpose `station` (code 13): `staticAccuracy(world, id)`, and
+  `stationAccuracy(world)` for the main station, which plan 25-13 reads. Fixed for the world's life,
+  never stored, no stream drawn.
+- `WorldView.threatAssessment` answers the main station and a live buoy through
+  `shipThreatAssessment`; a destroyed buoy, the planet and the sun answer 0. A Coriolis station is
+  24.6 plus its accuracy over 5 (full) and 27.1 (quick); a buoy's full figure is floored at 0.1.
+- The pin "should answer 0, full and quick, for the main station and both buoys" is replaced by
+  hand-written cases in `tests/sim/world/view.test.ts`.

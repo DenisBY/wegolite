@@ -205,6 +205,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       pop: 10,
       hold: 11,
       eject: 12,
+      station: 13,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);

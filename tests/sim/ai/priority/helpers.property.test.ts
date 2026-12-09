@@ -561,6 +561,7 @@ function viewOf(c: Case): WorldView {
     isFleeing: (id) => byId(id)?.fleeing ?? false,
     defenseTargets: (id) => live(byId(id)?.defense ?? []),
     maxEscorts: (id) => (byId(id)?.bounty ?? 0) % 4,
+    groupAddedAsGroup: () => false,
     groupMembers: (groupId) =>
       groupId === NO_ENTITY
         ? []

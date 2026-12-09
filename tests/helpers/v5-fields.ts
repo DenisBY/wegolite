@@ -48,11 +48,14 @@ export const V5_SCALARS: readonly V5Scalar[] = [
   {
     key: "groupId",
     pristine: 0,
-    accepted: [0, 101, 4294967295],
+    // 3 is the main station's group (plan 25-12); no other static id is one.
+    accepted: [0, 3, 101, 4294967295],
     outOfBound: [
       -1,
       1.5,
       1,
+      2,
+      4,
       100,
       2 ** 32,
       Number.NaN,

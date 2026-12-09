@@ -2237,6 +2237,33 @@ describe("sanitizeGroups (FOUND-20, plan 21-06)", () => {
     ]);
   });
 
+  it("keeps the station's group { 3, 3 } in front and counts nothing (plan 25-12)", () => {
+    const world = worldWith([
+      { id: 3, leader: 3 },
+      { id: 101, leader: 101 },
+    ]);
+    const list = world.groups;
+    expect(sanitizeGroups(world)).toBe(0);
+    expect(world.groups).toBe(list);
+  });
+
+  it("drops a static group other than the station's, and every record pairing 3 with another id", () => {
+    const world = worldWith([
+      { id: 101, leader: 3 },
+      { id: 3, leader: 101 },
+      { id: 4, leader: 4 },
+      { id: 2, leader: 2 },
+      { id: 99, leader: 99 },
+      { id: 3, leader: 3 },
+      { id: 102, leader: 102 },
+    ]);
+    expect(sanitizeGroups(world)).toBe(1);
+    expect(world.groups).toEqual([
+      { id: 3, leader: 3 },
+      { id: 102, leader: 102 },
+    ]);
+  });
+
   it("removes an extra key from a record", () => {
     const world = worldWith([{ id: 101, leader: 101, extra: 1 }]);
     expect(sanitizeGroups(world)).toBe(1);
@@ -2337,6 +2364,69 @@ describe("sanitizeGroups on the member order (plan 23.1-23)", () => {
     const world = orderedWorld(memberOrder);
     expect(sanitizeGroups(world)).toBe(1);
     expect(Object.keys(world.groups[0] as object)).toEqual(["id", "leader"]);
+  });
+});
+
+describe("sanitizeGroups on the addedAsGroup mark (plan 25-12)", () => {
+  const markedWorld = (records: unknown): ReturnType<typeof createWorld> => {
+    const world = createWorld(5);
+    loose(world).groups = records;
+    return world;
+  };
+
+  it("should keep a true mark and count no repair", () => {
+    // Arrange
+    const world = markedWorld([{ id: 101, leader: 101, addedAsGroup: true }]);
+    const groups = world.groups;
+
+    // Act
+    const count = sanitizeGroups(world);
+
+    // Assert
+    expect(count).toBe(0);
+    expect(world.groups).toBe(groups);
+    expect(world.groups[0]?.addedAsGroup).toBe(true);
+  });
+
+  it.each([
+    ["false", false],
+    ["1", 1],
+    ["the string true", "true"],
+    ["null", null],
+  ])("should remove a mark of %s with one repair", (_name, value) => {
+    // Arrange
+    const world = markedWorld([
+      { id: 101, leader: 101, addedAsGroup: value },
+      { id: 102, leader: 102, addedAsGroup: true },
+    ]);
+
+    // Act
+    const count = sanitizeGroups(world);
+
+    // Assert
+    expect(count).toBe(1);
+    expect(world.groups).toEqual([
+      { id: 101, leader: 101 },
+      { id: 102, leader: 102, addedAsGroup: true },
+    ]);
+  });
+
+  it("should remove the mark from the main station's group with one repair", () => {
+    // Arrange
+    const world = markedWorld([
+      { id: 3, leader: 3, addedAsGroup: true },
+      { id: 101, leader: 101, addedAsGroup: true },
+    ]);
+
+    // Act
+    const count = sanitizeGroups(world);
+
+    // Assert
+    expect(count).toBe(1);
+    expect(world.groups).toEqual([
+      { id: 3, leader: 3 },
+      { id: 101, leader: 101, addedAsGroup: true },
+    ]);
   });
 });
 
