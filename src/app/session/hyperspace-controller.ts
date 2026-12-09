@@ -45,7 +45,7 @@ import type { SystemLayout } from "../../sim/world/layout.js";
 import type { SceneManager } from "../scene-manager.js";
 import type { SessionFaults } from "../game-session.js";
 import type { SessionState } from "./context.js";
-import { identName } from "./event-router.js";
+import { announceLegalStatus, identName } from "./event-router.js";
 import { prefetchStationFor, stationFor } from "./station-install.js";
 
 /** The blocking ship the sim names in a `hyperspaceRefused` event. */
@@ -355,6 +355,9 @@ export function createHyperspaceController(
       `Arrived at ${destination.name}`,
       MESSAGE_DURATION_SECONDS,
     );
+    // The arrival halved the status (D-03). The jump tick's own
+    // `legalStatusChanged` comes after this and finds the word already told.
+    announceLegalStatus(ctx, messages);
     // The destination's station hull (Phase 22.1, decision O3): the countdown
     // already asked for it, so this is a no-op when it has landed. When the
     // artifact is still loading, the swap above is complete without it and the

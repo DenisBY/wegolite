@@ -332,6 +332,7 @@ export function createStationFlow(
           "Arrows pitch and roll · W and S change speed",
           MESSAGE_DURATION_SECONDS,
         );
+        announceLegalStatus(ctx, messages);
         break;
       case "docked": {
         // D-01: the pods merge into the manifest first, so the market, the

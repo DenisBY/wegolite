@@ -43,6 +43,7 @@ import {
 } from "../../sim/economy/market.js";
 import { poseOf } from "../../sim/flight/state.js";
 import type { FlightState } from "../../sim/flight/state.js";
+import { legalStatusWord } from "../../sim/law/legal-status.js";
 import { deriveSystemLayout } from "../../sim/world/layout.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import type { StationShell } from "../../ui/station.js";
@@ -565,6 +566,8 @@ export function createSaveController(
       ctx.core.lastScrapeMessageTime = null;
       ctx.core.lastCombatMessageTimes = createCombatMessageTimes();
       ctx.core.jettisonGuard = createJettisonGuardState();
+      // The player knows the status of its own save: no line (D-03).
+      ctx.core.announcedStatus = legalStatusWord(saved.legalStatus);
       ctx.core.dockFeedback = createDockFeedback();
       if (ctx.runtime.testHookEnabled) bindTestHook(restored.state);
       ctx.core.previousPose = poseOf(restored.state);

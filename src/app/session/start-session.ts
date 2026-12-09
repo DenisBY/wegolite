@@ -60,6 +60,7 @@ import type { DockGeometry } from "../../sim/dock/geometry.js";
 import { deriveFlightConfig } from "../../sim/flight/config.js";
 import { initFlightState, poseOf } from "../../sim/flight/state.js";
 import type { FlightState } from "../../sim/flight/state.js";
+import { legalStatusWord } from "../../sim/law/legal-status.js";
 import { newProfile } from "../../sim/player/profile.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import {
@@ -714,6 +715,10 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
       restoring && restore !== undefined
         ? combatFromSave(restore)
         : createPlayerCombatState();
+    // The player knows the status it starts with: no line (D-03).
+    ctx.core.announcedStatus = legalStatusWord(
+      ctx.core.combat.standing.legalStatus,
+    );
     ctx.core.layout = systemLayout;
     ctx.core.config = flightConfig;
     ctx.core.scene = nextScene;
