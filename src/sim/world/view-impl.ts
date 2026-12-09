@@ -740,6 +740,11 @@ export function createWorldView(
       // lock) must be a ship with a hostile target aimed at the player.
       const target = facts?.playerIdentTarget ?? NO_ENTITY;
       if (!isShipTarget(target, PLAYER_ID)) return false;
+      // The main station is a ship to Oolite: its own target and level
+      // (plan 25-12).
+      if (target === MAIN_STATION_ID) {
+        return stationHasHostileTarget() && stationTargetOf() === PLAYER_ID;
+      }
       const entity = world.store.get(target);
       return (
         entity !== undefined &&
@@ -747,8 +752,39 @@ export function createWorldView(
         entity.nav.targetId === PLAYER_ID
       );
     }
+    if (id === MAIN_STATION_ID) return stationHasHostileTarget();
     const entity = world.store.get(id);
     return entity !== undefined && entityHasHostileTarget(entity);
+  }
+
+  /**
+   * The main station's target (plan 25-12): the record's `target` while it is
+   * a valid body other than the station (Oolite's weak `primaryTarget`), else
+   * none.
+   */
+  function stationTargetOf(): EntityId {
+    const target = world.station.target;
+    return target !== undefined && isShipTarget(target, MAIN_STATION_ID)
+      ? target
+      : NO_ENTITY;
+  }
+
+  /**
+   * `[StationEntity hasHostileTarget]` (`StationEntity.m:1110-1113`): a target
+   * and a raw alert level of yellow or red (`super`'s test needs a hostile
+   * behaviour, which a station never has).
+   */
+  function stationHasHostileTarget(): boolean {
+    return (
+      stationTargetOf() !== NO_ENTITY &&
+      (world.station.alert === ALERT_YELLOW ||
+        world.station.alert === ALERT_RED)
+    );
+  }
+
+  /** The main station's live defence targets: the record's marks (plan 25-12). */
+  function stationDefenseTargets(): readonly EntityId[] {
+    return world.station.marks.filter((id) => locate(id) !== undefined);
   }
 
   /** The live defense targets of an entity's AI (the one liveness rule, `isValid`). */
@@ -941,7 +977,7 @@ export function createWorldView(
       return facts?.playerIdentTarget ?? NO_ENTITY;
     },
     stationTarget(): EntityId {
-      return NO_ENTITY;
+      return stationTargetOf();
     },
     systemInfo(): SystemInfoView | undefined {
       const system = facts?.system;
@@ -1168,8 +1204,11 @@ export function createWorldView(
       if (id === PLAYER_ID) return facts?.playerAlert ?? ALERT_GREEN;
       const entity = world.store.get(id);
       if (entity !== undefined) return entityAlertCondition(entity);
-      // The main station and a live buoy: no target, no defense targets and
-      // no group, so `realAlertCondition` is YELLOW.
+      // The main station's script reads its raw level (`OOJSStation.m:250-251`,
+      // plan 25-12).
+      if (id === MAIN_STATION_ID) return world.station.alert;
+      // A live buoy: no target, no defense targets and no group, so
+      // `realAlertCondition` is YELLOW.
       return scannerBody(id) === undefined ? ALERT_NONE : ALERT_YELLOW;
     },
     playerScore(): number {
@@ -1204,6 +1243,7 @@ export function createWorldView(
       return entity !== undefined && isFleeingEntity(entity);
     },
     defenseTargets(id: EntityId): readonly EntityId[] {
+      if (id === MAIN_STATION_ID) return [...stationDefenseTargets()];
       const entity = world.store.get(id);
       return entity === undefined ? [] : [...defenseTargetsOf(entity)];
     },

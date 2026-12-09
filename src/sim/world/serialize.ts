@@ -342,16 +342,33 @@ export function serializePopulator(populator: PopulatorClock): string {
  * `/` (an empty list leaves the text ending at the comma, so `station:3,0,` is
  * the alert-only line and no list can forge another field). The launch block
  * (plan 23-18) follows the marks as `,N` only when it is present, so a record
- * without one prints exactly as before the amendment. `hashWorld` prints it
- * only while the record is not pristine, after the `repop:` line and before
- * the combat line.
+ * without one prints exactly as before the amendment. The four fields of plan
+ * 25-12 follow, each only when present, as one tagged segment: `;tgt:` the
+ * target, `;dis:` the aggressor, the sender and the tick, `;wake:` the next
+ * evaluation and `;pend:` the queued launches in order, each `kind.role.id`,
+ * joined by `/`. A tag names its field and no value holds a `;`, so no field
+ * can forge another. `hashWorld` prints it only while the record is not
+ * pristine, after the `repop:` line and before the combat line.
  */
 export function serializeStation(station: StationRecord): string {
   const block =
     station.launchBlockedUntil === undefined
       ? ""
       : `,${int(station.launchBlockedUntil)}`;
-  return `station:${int(station.alert)},${int(station.launched)},${station.marks.map(int).join("/")}${block}`;
+  let text = `station:${int(station.alert)},${int(station.launched)},${station.marks.map(int).join("/")}${block}`;
+  if (station.target !== undefined) text += `;tgt:${int(station.target)}`;
+  const distress = station.distress;
+  if (distress !== undefined) {
+    text += `;dis:${int(distress.aggressor)},${int(distress.sender)},${int(distress.tick)}`;
+  }
+  if (station.wakeAt !== undefined) text += `;wake:${int(station.wakeAt)}`;
+  const pending = station.pending;
+  if (pending !== undefined && pending.length > 0) {
+    text += `;pend:${pending
+      .map((entry) => `${entry.kind}.${entry.role}.${int(entry.target)}`)
+      .join("/")}`;
+  }
+  return text;
 }
 
 /**

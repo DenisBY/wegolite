@@ -130,6 +130,7 @@ import {
   MAX_SYSTEM_INDEX,
   MAX_STATION_LAUNCHED,
   MAX_STATION_MARKS,
+  MAX_STATION_PENDING,
   MAX_UINT32,
   MAX_WEAPON_TEMPERATURE,
   MAX_WEAPON_TYPE_LENGTH,
@@ -149,12 +150,14 @@ import {
 } from "./limits.js";
 import {
   STATION_GROUP_ID,
+  STATION_PENDING_KINDS,
+  STATION_PENDING_ROLES,
   createBuoyStates,
   createPopulatorClock,
   createStaticHealth,
   createStationRecord,
 } from "./world.js";
-import type { GroupRecord, World } from "./world.js";
+import type { GroupRecord, StationRecord, World } from "./world.js";
 
 const FORBIDDEN_PARAM_KEYS: readonly string[] = [
   "__proto__",
@@ -1232,13 +1235,21 @@ function cleanIdList(
 
 /**
  * Repair `world.station` in place; returns the repaired field count (at most
- * 4: `alert`, `launched`, `marks`, `launchBlockedUntil`). A record that is not
- * an object is replaced by the pristine one (1). `alert` outside the integers
+ * 8: `alert`, `launched`, `marks`, `launchBlockedUntil` and plan 25-12's
+ * `target`, `distress`, `wakeAt`, `pending`). A record that is not an object
+ * is replaced by the pristine one (1). `alert` outside the integers
  * 0 to 3 becomes green; `launched` outside the integers 0 to
  * `MAX_STATION_LAUNCHED` becomes 0; `marks` is repaired by `cleanIdList` (ids
  * from `PLAYER_ID` up: the player and the dynamic ships are the offenders a
  * station can mark); a present `launchBlockedUntil` outside the uint32 ticks
- * is removed (absent, its pristine value). Never throws.
+ * is removed (absent, its pristine value). Plan 25-12's fields follow the same
+ * rule, each removed as a whole when malformed: a `target` that is no id from
+ * the player's up, a `distress` that is not exactly an aggressor and a sender
+ * (ids from the player's up) and a uint32 tick, a `wakeAt` outside the uint32
+ * ticks, a `pending` that is no list, holds more than `MAX_STATION_PENDING`
+ * entries or one that is not exactly a known kind, a known role and a target
+ * id. An empty `pending` is removed without a repair: it means absent. Never
+ * throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1287,7 +1298,76 @@ export function sanitizeStation(world: World): number {
       count += 1;
     }
   }
+  return count + sanitizeStationLaw(station);
+}
+
+/** Plan 25-12's optional station fields: each malformed one removed, one repair each. */
+function sanitizeStationLaw(station: StationRecord): number {
+  let count = 0;
+  if (
+    Object.hasOwn(station, "target") &&
+    !isIdAtLeast(station.target, PLAYER_ID)
+  ) {
+    delete station.target;
+    count += 1;
+  }
+  if (
+    Object.hasOwn(station, "distress") &&
+    !isStationDistress(station.distress)
+  ) {
+    delete station.distress;
+    count += 1;
+  }
+  if (Object.hasOwn(station, "wakeAt") && !isIdAtLeast(station.wakeAt, 0)) {
+    delete station.wakeAt;
+    count += 1;
+  }
+  if (Object.hasOwn(station, "pending")) {
+    const pending: unknown = station.pending;
+    if (Array.isArray(pending) && pending.length === 0) {
+      delete station.pending;
+    } else if (!isStationPending(pending)) {
+      delete station.pending;
+      count += 1;
+    }
+  }
   return count;
+}
+
+/** Whether `value` has exactly the keys `keys`, each its own. */
+function hasExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  const own = Object.keys(value);
+  return (
+    own.length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function isStationDistress(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    hasExactKeys(value, ["aggressor", "sender", "tick"]) &&
+    isIdAtLeast(value["aggressor"], PLAYER_ID) &&
+    isIdAtLeast(value["sender"], PLAYER_ID) &&
+    isIdAtLeast(value["tick"], 0)
+  );
+}
+
+function isStationPending(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_STATION_PENDING &&
+    (value as readonly unknown[]).every(
+      (entry) =>
+        isObject(entry) &&
+        hasExactKeys(entry, ["kind", "role", "target"]) &&
+        (STATION_PENDING_KINDS as readonly unknown[]).includes(entry["kind"]) &&
+        (STATION_PENDING_ROLES as readonly unknown[]).includes(entry["role"]) &&
+        isIdAtLeast(entry["target"], PLAYER_ID),
+    )
+  );
 }
 
 /**

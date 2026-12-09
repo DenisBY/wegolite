@@ -75,6 +75,7 @@ import {
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STATION_LAUNCHED,
   MAX_STATION_MARKS,
+  MAX_STATION_PENDING,
   MAX_STEER_RATE,
   MAX_SYSTEM_INDEX,
   MAX_UINT32,
@@ -100,6 +101,8 @@ import { createEntityStore } from "./store.js";
 import {
   STATIC_ENTITIES,
   STATION_GROUP_ID,
+  STATION_PENDING_KINDS,
+  STATION_PENDING_ROLES,
   createBuoyStates,
   createPopulatorClock,
   createStationRecord,
@@ -111,6 +114,8 @@ import {
 import type {
   GroupRecord,
   PopulatorClock,
+  StationPendingKind,
+  StationPendingRole,
   StationRecord,
   World,
 } from "./world.js";
@@ -335,6 +340,18 @@ export interface StationSnapshot {
    * the amendment parses as one with none.
    */
   launchBlockedUntil?: number;
+  /** The station's target (plan 25-12): an entity id from the player's up. */
+  target?: number;
+  /** The remembered distress call (plan 25-12): all three keys. */
+  distress?: { aggressor: number; sender: number; tick: number };
+  /** The next evaluation tick (plan 25-12), a uint32. */
+  wakeAt?: number;
+  /** The launch queue (plan 25-12): 1 to `MAX_STATION_PENDING` entries, in order. */
+  pending?: {
+    kind: StationPendingKind;
+    role: StationPendingRole;
+    target: number;
+  }[];
 }
 
 /** One group (`GroupRecord` in `./world.ts`). */
@@ -861,6 +878,8 @@ export function snapshotWorld(world: World): WorldSnapshot {
                     world.station.launchBlockedUntil,
                   ),
                 }),
+            // Plan 25-12's fields, each omitted exactly when absent.
+            ...snapshotStationLaw(world.station),
           },
         }),
     ...(isPristineGroups(world.groups)
@@ -1559,7 +1578,12 @@ function parseIdList(
 /**
  * `World.station` (FOUND-20, plan 21-06): alert 0 to 3, launched, ascending
  * marks; the optional launch block (plan 23-18, a widening of the v5 shape) a
- * uint32 tick, absent meaning none.
+ * uint32 tick, absent meaning none. Plan 25-12's optional fields widen it
+ * again, each absent meaning none: `target` an id from the player's up,
+ * `distress` all three of aggressor, sender (ids from the player's up) and a
+ * uint32 tick, `wakeAt` a uint32 tick, `pending` at most
+ * `MAX_STATION_PENDING` entries of a known kind, a known role and a target
+ * id; an empty `pending` reads as absent.
  */
 function parseStation(value: unknown, path: string): StationSnapshot {
   const o = asObject(value, path, [
@@ -1567,9 +1591,14 @@ function parseStation(value: unknown, path: string): StationSnapshot {
     "launched",
     "marks",
     "launchBlockedUntil",
+    "target",
+    "distress",
+    "wakeAt",
+    "pending",
   ]);
   const block = read(o, "launchBlockedUntil");
   return {
+    ...parseStationLaw(o, path),
     ...(block === undefined
       ? {}
       : {
@@ -1593,6 +1622,119 @@ function parseStation(value: unknown, path: string): StationSnapshot {
       PLAYER_ID,
       MAX_STATION_MARKS,
     ),
+  };
+}
+
+/** Plan 25-12's optional station fields of the object `o` at `path`. */
+function parseStationLaw(
+  o: Record<string, unknown>,
+  path: string,
+): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
+  const target = read(o, "target");
+  const distress = read(o, "distress");
+  const wakeAt = read(o, "wakeAt");
+  const pending = read(o, "pending");
+  const queue =
+    pending === undefined
+      ? undefined
+      : parseStationPending(pending, `${path}.pending`);
+  return {
+    ...(target === undefined
+      ? {}
+      : {
+          target: integerIn(target, `${path}.target`, PLAYER_ID, MAX_UINT32),
+        }),
+    ...(distress === undefined
+      ? {}
+      : { distress: parseStationDistress(distress, `${path}.distress`) }),
+    ...(wakeAt === undefined
+      ? {}
+      : { wakeAt: integerIn(wakeAt, `${path}.wakeAt`, 0, MAX_UINT32) }),
+    ...(queue === undefined || queue.length === 0 ? {} : { pending: queue }),
+  };
+}
+
+function parseStationDistress(
+  value: unknown,
+  path: string,
+): NonNullable<StationSnapshot["distress"]> {
+  const o = asObject(value, path, ["aggressor", "sender", "tick"]);
+  return {
+    aggressor: integerIn(
+      read(o, "aggressor"),
+      `${path}.aggressor`,
+      PLAYER_ID,
+      MAX_UINT32,
+    ),
+    sender: integerIn(
+      read(o, "sender"),
+      `${path}.sender`,
+      PLAYER_ID,
+      MAX_UINT32,
+    ),
+    tick: integerIn(read(o, "tick"), `${path}.tick`, 0, MAX_UINT32),
+  };
+}
+
+function parseStationPending(
+  value: unknown,
+  path: string,
+): NonNullable<StationSnapshot["pending"]> {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_STATION_PENDING) {
+    fail("range", path, `more than ${String(MAX_STATION_PENDING)} launches`);
+  }
+  return source.map((item, i) => {
+    const at = `${path}[${String(i)}]`;
+    const o = asObject(item, at, ["kind", "role", "target"]);
+    return {
+      kind: vocabulary(
+        read(o, "kind"),
+        `${at}.kind`,
+        STATION_PENDING_KINDS,
+      ) as StationPendingKind,
+      role: vocabulary(
+        read(o, "role"),
+        `${at}.role`,
+        STATION_PENDING_ROLES,
+      ) as StationPendingRole,
+      target: integerIn(
+        read(o, "target"),
+        `${at}.target`,
+        PLAYER_ID,
+        MAX_UINT32,
+      ),
+    };
+  });
+}
+
+/** Plan 25-12's optional station fields for the snapshot, each omitted when absent. */
+function snapshotStationLaw(
+  station: StationRecord,
+): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
+  const { target, distress, wakeAt, pending } = station;
+  return {
+    ...(target === undefined ? {} : { target: noNegativeZero(target) }),
+    ...(distress === undefined
+      ? {}
+      : {
+          distress: {
+            aggressor: noNegativeZero(distress.aggressor),
+            sender: noNegativeZero(distress.sender),
+            tick: noNegativeZero(distress.tick),
+          },
+        }),
+    ...(wakeAt === undefined ? {} : { wakeAt: noNegativeZero(wakeAt) }),
+    ...(pending === undefined || pending.length === 0
+      ? {}
+      : {
+          pending: pending.map((entry) => ({
+            kind: entry.kind,
+            role: entry.role,
+            target: noNegativeZero(entry.target),
+          })),
+        }),
   };
 }
 
@@ -2211,6 +2353,14 @@ function restoreStation(station: StationSnapshot): StationRecord {
     ...(station.launchBlockedUntil === undefined
       ? {}
       : { launchBlockedUntil: station.launchBlockedUntil }),
+    ...(station.target === undefined ? {} : { target: station.target }),
+    ...(station.distress === undefined
+      ? {}
+      : { distress: { ...station.distress } }),
+    ...(station.wakeAt === undefined ? {} : { wakeAt: station.wakeAt }),
+    ...(station.pending === undefined
+      ? {}
+      : { pending: station.pending.map((entry) => ({ ...entry })) }),
   };
 }
 

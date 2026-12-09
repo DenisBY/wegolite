@@ -380,11 +380,38 @@ describe("the view of the main station", () => {
   });
 });
 
+describe("the player's hostile target in the station", () => {
+  it("should be true only while the station targets the player at yellow or red", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(1, 2, 3), fc.boolean(), (alert, atPlayer) => {
+        // Arrange
+        const world = createWorld(25_12);
+        const other = spawnShip(world, offset(1_000));
+        world.station.alert = alert;
+        world.station.target = atPlayer ? PLAYER_ID : other;
+        const player = initFlightState(layout);
+        player.mode = "inFlight";
+        const view = createWorldView(world, player, layout, 0, undefined, {
+          playerIdentTarget: MAIN_STATION_ID,
+        });
+
+        // Act
+        const hostile = view.hasHostileTarget(PLAYER_ID);
+
+        // Assert
+        expect(hostile).toBe(atPlayer && alert >= 2);
+      }),
+    );
+  });
+});
+
 describe("the alert of a ship in the station's group", () => {
   it("should read red while the station fights within the scanner range", () => {
     // Arrange
     const world = fightingStation(3);
-    const patrol = spawnShip(world, offset(1_000), { groupId: STATION_GROUP_ID });
+    const patrol = spawnShip(world, offset(1_000), {
+      groupId: STATION_GROUP_ID,
+    });
 
     // Act
     const alert = viewOf(world).alertCondition(patrol);

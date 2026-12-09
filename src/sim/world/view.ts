@@ -204,8 +204,9 @@ export interface WorldView {
   playerIdentTarget(): EntityId;
   /**
    * The main station's target (Oolite's `station.target`; a station is a ship
-   * to the AI, but `ship` answers for dynamic entities only). `NO_ENTITY` for
-   * none, and always until plan 25-12 gives the station record a target.
+   * to the AI, but `ship` answers for dynamic entities only): the station
+   * record's `target` while it is a valid body other than the station (plan
+   * 25-12; Oolite's weak `primaryTarget`), else `NO_ENTITY`.
    */
   stationTarget(): EntityId;
   /**
@@ -422,7 +423,10 @@ export interface WorldView {
    * `:6398-6427`; the behaviour it saved while it avoids a collision). For
    * the player, `PlayerEntity.m:10434-10438`: its ident-locked target (the
    * player's primary target, `NpcStepFacts.playerIdentTarget`) has a hostile
-   * target and targets the player. False for any other id.
+   * target and targets the player. For the main station,
+   * `StationEntity.m:1110-1113` (plan 25-12): it has a target
+   * (`stationTarget`) and its raw alert level is yellow or red. False for any
+   * other id.
    */
   hasHostileTarget(id: EntityId): boolean;
   /**
@@ -435,8 +439,12 @@ export interface WorldView {
    * hostile target or is the player (Wegolite has no weapons-offline switch,
    * so the player's weapons are always online); else 2 (YELLOW). An NPC is
    * never docked here (a docked ship is retired), so it never reads 0 or 1.
-   * The main station and a buoy not destroyed read 2 (no target, no defense
-   * targets, no group). The player reads its own flight alert, 0 docked, 1
+   * The main station reads its record's raw level, `World.station.alert` (0
+   * docked, 1 green, 2 yellow, 3 red; plan 25-12): the script's
+   * `station.alertCondition` is the station's `alertLevel`
+   * (`OOJSStation.m:250-251`), not the computed condition, which only the
+   * station's own raise and lowering ask (25-13). A buoy not destroyed reads 2
+   * (no target, no defense targets, no group). The player reads its own flight alert, 0 docked, 1
    * green, 2 yellow, 3 red (`PlayerEntity.m:5117-5137`), carried as
    * `NpcStepFacts.playerAlert` (1 without it). 0 for any other id: Oolite's
    * property belongs to ships only.
@@ -517,7 +525,9 @@ export interface WorldView {
    * The live defense targets of a priority ship (Oolite's `_defenseTargets`,
    * read by another ship's AI as `leader.defenseTargets`,
    * `oolite-priorityai.js:1700`, `:1752`, `:4068`), in the order they were
-   * added; a stored id that is no longer valid (`isValid`) is skipped. Empty
+   * added; a stored id that is no longer valid (`isValid`) is skipped. For
+   * the main station, its record's `marks` (plan 25-12), live ones only, in
+   * ascending id: every ship it defends against, whatever its bounty. Empty
    * for any other id.
    */
   defenseTargets(id: EntityId): readonly EntityId[];
