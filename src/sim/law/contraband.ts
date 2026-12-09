@@ -5,7 +5,7 @@
  * The legal status of a manifest (LAW-07): what the main station adds to the
  * player's status for restricted goods, on docking (import) and on launch
  * (export). Oolite's `legalStatusOfManifest:export:`
- * (`StationEntity.m:150-165`) sums the legality of every good of the station's
+ * (`StationEntity.m:150-164`) sums the legality of every good of the station's
  * market times its quantity in the manifest; `quantityForGood:` counts grams
  * and kilograms as units, as the manifest stores them. The caller ORs the sum
  * into the status with `markOffender` (`PlayerEntity.m:6024-6032`).

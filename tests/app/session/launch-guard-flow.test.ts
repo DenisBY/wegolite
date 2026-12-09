@@ -259,7 +259,7 @@ describe("when the question is forgotten", () => {
     expect(player.legalStatus()).toBe(10);
   });
 
-  it("should always name the goods and the number of the second press before a launch that raises the status", async () => {
+  it("should always name the goods and the number of the second press before a launch that raises the status", () => {
     const step = fc.oneof(
       fc.constant({ kind: "press" } as const),
       fc.constant({ kind: "visit" } as const),
@@ -269,7 +269,7 @@ describe("when the question is forgotten", () => {
         quantity: fc.nat({ max: 6 }),
       }),
     );
-    await fc.assert(
+    fc.assert(
       fc.property(
         fc.nat({ max: 70 }),
         fc.array(step, { minLength: 1 }),

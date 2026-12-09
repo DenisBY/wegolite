@@ -3,7 +3,7 @@
 
 /**
  * The legal status of a manifest (LAW-07): Oolite's `legalStatusOfManifest`
- * (`StationEntity.m:150-165`), with the vendored legalities (slaves 1,
+ * (`StationEntity.m:150-164`), with the vendored legalities (slaves 1,
  * firearms 1, narcotics 2 on export; every import 0).
  */
 

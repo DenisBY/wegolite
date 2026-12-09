@@ -85,6 +85,7 @@ import {
   shouldEmitThrottledMessage,
 } from "../dock-feedback.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
+import { createLaunchGuardState } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import { buildGameOverLines, resolveCulpritName } from "../../ui/game-over.js";
 import type { StationShell } from "../../ui/station.js";
@@ -359,7 +360,7 @@ export function createStationFlow(
     commitProfile({ ...ctx.core.profile, cargo: merged });
   };
   /**
-   * LAW-07, the main station's check of the manifest (`StationEntity.m:150-165`):
+   * LAW-07, the main station's check of the manifest (`StationEntity.m:150-164`):
    * on launch the exported goods, before the hold becomes pods
    * (`PlayerEntity.m:6409-6416`), on docking the imported ones, after the pods
    * merge back and before the fine (`PlayerEntity.m:6333-6345`). The penalty
@@ -399,6 +400,7 @@ export function createStationFlow(
     switch (event.kind) {
       case "launched":
         ctx.core.jettisonGuard = createJettisonGuardState();
+        ctx.core.launchGuard = createLaunchGuardState();
         ctx.core.dockReport = [];
         launchSequence.reset();
         ctx.station.stationScreen = "home";
@@ -447,8 +449,11 @@ export function createStationFlow(
         // D-01: the pods merge into the manifest first, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
+        // LAW-07: the import check, before the fine, as Oolite orders them.
+        checkManifest("import");
         payFine();
         ctx.core.jettisonGuard = createJettisonGuardState();
+        ctx.core.launchGuard = createLaunchGuardState();
         // A dock behind the chart (WORLD-11): the simulation keeps running
         // behind an open chart, so the dock can complete under it. Close the
         // chart first: it restores its saved input context, then the station

@@ -50,6 +50,7 @@ import type { StationShell } from "../../ui/station.js";
 import { createDockFeedback } from "../dock-feedback.js";
 import type { GameSessionSave } from "../game-session.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
+import { createLaunchGuardState } from "../launch-guard.js";
 import type { WegoliteProbe } from "../probe.js";
 import { createCombatMessageTimes } from "./context.js";
 import type { SessionState } from "./context.js";
@@ -566,6 +567,7 @@ export function createSaveController(
       ctx.core.lastScrapeMessageTime = null;
       ctx.core.lastCombatMessageTimes = createCombatMessageTimes();
       ctx.core.jettisonGuard = createJettisonGuardState();
+      ctx.core.launchGuard = createLaunchGuardState();
       ctx.core.dockReport = [];
       // The player knows the status of its own save: no line (D-03).
       ctx.core.announcedStatus = legalStatusWord(saved.legalStatus);

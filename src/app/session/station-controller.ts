@@ -80,7 +80,7 @@ import type {
 } from "../../ui/station-model.js";
 import { activeTabId, isTabEnabled, tabById } from "../../ui/station-tabs.js";
 import type { StationNavState, StationTabId } from "../../ui/station-tabs.js";
-import { launchWarningText } from "../launch-guard.js";
+import { createLaunchGuardState, launchWarningText } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import type {
   StationScreen,
@@ -721,6 +721,14 @@ export function createStationController(
     syncStationNav();
   }
 
+  /**
+   * Leaving Home forgets the question before a launch (D-07): the player may
+   * change the hold or the status elsewhere, and the next press asks again.
+   */
+  function forgetLaunchQuestion(): void {
+    ctx.core.launchGuard = createLaunchGuardState();
+  }
+
   function renderStation(): void {
     // The facing selection belongs to F3 alone.
     if (ctx.station.stationScreen !== "outfitting") {
@@ -885,6 +893,7 @@ export function createStationController(
     }
     if (screen === undefined) return;
 
+    forgetLaunchQuestion();
     ctx.station.stationScreen = screen;
     ctx.station.outfittingFacingFor = null;
     ctx.station.stationPending = null;
@@ -955,8 +964,10 @@ export function createStationController(
         openStationScreen(tab.action);
       }
     } else if (tab.kind === "chart") {
+      forgetLaunchQuestion();
       openChart();
     } else if (tab.kind === "saveLoad") {
+      forgetLaunchQuestion();
       openSaveScreen();
     }
     syncStationNav();
@@ -1062,6 +1073,7 @@ export function createStationController(
     if (ctx.chart.chartOpen) closeChart();
     if (ctx.save.saveScreenOpen) closeSaveScreen();
 
+    if (action === "chart" || action === "saveLoad") forgetLaunchQuestion();
     if (action === "chart") openChart();
     else if (action === "saveLoad") openSaveScreen();
     else openStationScreen(action);

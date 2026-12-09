@@ -134,8 +134,11 @@ export function legalityText(
  * penalty for breaking it (FIDELITY E-190). A main station checks the hold on
  * docking against the import rule and on launch against the export rule, and
  * adds the restricted tonnage to the commander's bounty
- * (`PlayerEntity.m:6340-6342`, `:6410-6413`). Wegolite does not apply the
- * penalty yet (.planning/todos/pending/2026-11-25-cargo-legality-penalties.md).
+ * (`PlayerEntity.m:6340-6342`, `:6410-6413`). Wegolite applies the same
+ * penalty at the same two moments (LAW-07, `manifestPenalty` in
+ * `src/sim/law/contraband.ts`); like Oolite's `markAsOffender:` it ORs the
+ * tonnage in, so a status that already holds those bits does not rise, and a
+ * launch that would raise it asks first (D-07).
  */
 export const LEGALITY_TITLES: Readonly<Record<string, string>> = {
   [LEGALITY_CLEAR]: "Legal to import and export.",
