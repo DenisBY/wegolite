@@ -182,16 +182,11 @@ describe("the release of the queue (DockEntity.m:1130-1145)", () => {
     );
     resolveHits(twin, [playerLaser(twin)]);
     resolveHits(twin, [playerLaser(twin)]);
-    const before = new Set(twin.world.store.live.map((entity) => entity.id));
 
-    // Act
-    stepTicks(twin, 2);
+    // Act: to the first launch, 6 s after the decision.
+    const ship = stepToLaunch(twin);
 
     // Assert
-    const [ship] = twin.world.store.live.filter(
-      (entity) => !before.has(entity.id),
-    );
-    if (ship === undefined) throw new Error("expected a launched ship");
     const view = stepView(
       twin.world,
       twin.state,
@@ -213,16 +208,12 @@ describe("the release of the queue (DockEntity.m:1130-1145)", () => {
     expect(pendingOf(twin.world)).toBe(4);
     killEntity(twin.world, attacker.id);
     commitWorld(twin.world);
-    const before = new Set(twin.world.store.live.map((entity) => entity.id));
 
     // Act
-    stepTicks(twin, 2);
+    const ship = stepToLaunch(twin);
 
     // Assert
-    const [ship] = twin.world.store.live.filter(
-      (entity) => !before.has(entity.id),
-    );
-    expect(ship?.nav.targetId).toBe(NO_ENTITY);
+    expect(ship.nav.targetId).toBe(NO_ENTITY);
   });
 });
 
@@ -260,20 +251,16 @@ describe("the defence-ship launch of an evaluation (launchDefenseShip, StationEn
     // Arrange
     const twin = stationTwin();
     resolveHits(twin, [playerLaser(twin)]);
-    const before = new Set(twin.world.store.live.map((entity) => entity.id));
 
     // Act
     stepThroughEvaluation(twin);
-    stepTicks(twin, 2);
+    const ship = stepToLaunch(twin);
 
     // Assert
-    const [ship] = twin.world.store.live.filter(
-      (entity) => !before.has(entity.id),
-    );
-    expect(ship?.role).toBe("defense_ship");
-    expect(ship?.ownerId).toBe(MAIN_STATION_ID);
-    expect(ship?.groupId).toBe(STATION_GROUP_ID);
-    expect(ship?.nav.targetId).toBe(PLAYER_ID);
+    expect(ship.role).toBe("defense_ship");
+    expect(ship.ownerId).toBe(MAIN_STATION_ID);
+    expect(ship.groupId).toBe(STATION_GROUP_ID);
+    expect(ship.nav.targetId).toBe(PLAYER_ID);
   });
 });
 
@@ -761,6 +748,22 @@ function pendingOf(world: World): number {
 /** Step the twin idle `ticks` times. */
 function stepTicks(twin: AiWorldTwin, ticks: number): void {
   for (let i = 0; i < ticks; i += 1) twin.step();
+}
+
+/**
+ * Step the twin idle until a ship appears, at most 30 s; the ship. Each
+ * queued defence ship moves the launch block 6 s ahead again
+ * (`abortAllDockings`), so the first launch can come well after the first
+ * decision.
+ */
+function stepToLaunch(twin: AiWorldTwin): Entity {
+  const before = new Set(twin.world.store.live.map((entity) => entity.id));
+  for (let i = 0; i < 30 * TICKS_PER_SECOND; i += 1) {
+    twin.step();
+    const ship = twin.world.store.live.find((entity) => !before.has(entity.id));
+    if (ship !== undefined) return ship;
+  }
+  throw new Error("no ship launched within 30 s");
 }
 
 /** Step the twin idle until the station's next evaluation has run. */

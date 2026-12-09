@@ -296,6 +296,8 @@ export function stepWorld(
       drainAiEvents(scope, from);
     },
     nearSurface,
+    roleInCategory: (role, category) =>
+      getView().roleInCategory(role, category),
   });
   // The dock's release of one queued station launch (plan 25-14,
   // `DockEntity.m:1130-1145`), after the departures and before the tracking

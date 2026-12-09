@@ -29,10 +29,15 @@
  * the queue position, so no existing stream moves and a snapshot replays the
  * same ships (T-25-39).
  */
+import { dockInstruction } from "../ai/priority/state.js";
 import type { StationLaunchFacts } from "../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
 import { createShipControl } from "./control-impl.js";
-import { deferLaunch, launchFromStation } from "./departure.js";
+import {
+  deferLaunch,
+  holdLaunchesAfterAbort,
+  launchFromStation,
+} from "./departure.js";
 import type { DockingPort, LaunchPlayer } from "./departure.js";
 import { ensureStationGroup } from "./group-members.js";
 import {
@@ -52,6 +57,7 @@ import type {
   StationLaunchPort,
 } from "./station-responder.js";
 import type { WorldView } from "./view.js";
+import { postAiEvent } from "./world.js";
 import type { StationPending, StationPendingRole, World } from "./world.js";
 
 /** Oolite's `max_defense_ships` default (`StationEntity.m:599`): `launchDefenseShip` returns at it. */
@@ -96,7 +102,8 @@ export function stationLaunchPort(
  * carries queues nothing (`newShipWithRole:` gives nil) and the loop goes on.
  * The responder calls this only with a live target below the cap (it handles
  * a lost one itself, `noteLostTarget`); at the cap the loop does not run.
- * Returns the number queued.
+ * The dockings are aborted after the loop, so also at the cap
+ * (`abortAllDockings`, `:1364`). Returns the number queued.
  */
 export function queuePolice(
   world: World,
@@ -117,6 +124,7 @@ export function queuePolice(
     if (!enqueue(world, { kind: "police", role, target })) break;
     queued += 1;
   }
+  abortAllDockings(world, tick);
   return queued;
 }
 
@@ -126,7 +134,8 @@ export function queuePolice(
  * while `STATION_MAX_DEFENSE_SHIPS` or more ships are out (police included,
  * the counter is shared); `targetLost` when `target` is not alive, so the
  * station runs `noteLostTarget`; refused when no record carries the role;
- * else one ship against `target`, counted and put in front of the queue.
+ * else one ship against `target`, counted and put in front of the queue, and
+ * the dockings are aborted (`:1458`), which no refusal does.
  */
 export function queueDefender(
   world: World,
@@ -141,9 +150,37 @@ export function queueDefender(
   if (world.station.launched >= STATION_MAX_DEFENSE_SHIPS) return "refused";
   if (target === NO_ENTITY || !view.isValid(target)) return "targetLost";
   if (!roleExists(facts.records, role)) return "refused";
-  return enqueue(world, { kind: "defence", role, target })
-    ? "queued"
-    : "refused";
+  if (!enqueue(world, { kind: "defence", role, target })) return "refused";
+  abortAllDockings(world, tick);
+  return "queued";
+}
+
+/**
+ * `abortAllDockings` (`DockEntity.m:89-127`) after a launch decision: every
+ * live ship that holds docking instructions (the stand-in's approach queue,
+ * E-265), in ascending id, is sent `stationWithdrewDockingClearance` (the
+ * legacy `DOCKING_ABORTED` message is a cut: no legacy AI), and the launch
+ * block moves to 6 s after `tick` (`last_launch_time = now`, `:126`), so the
+ * first queued ship leaves 6 s after the decision. The instructions
+ * themselves stay: Oolite's station forgets the ship (`shipsOnApproach`),
+ * which the stand-in does not keep, and the ship's response drops its
+ * docking station and reconsiders. `no_docking_while_launching` (`:93`), which
+ * answers `TRY_AGAIN_LATER` to a new request while ships wait to launch, is
+ * cut with the queue's other answers (E-265).
+ */
+function abortAllDockings(world: World, tick: number): void {
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.ai === null) continue;
+    if (dockInstruction(entity.ai) === null) continue;
+    postAiEvent(world, {
+      to: entity.id,
+      name: "stationWithdrewDockingClearance",
+    });
+  }
+  holdLaunchesAfterAbort(world, tick);
 }
 
 /**

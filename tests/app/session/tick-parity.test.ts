@@ -740,8 +740,16 @@ const POPULATED_AI_PIN_TICK = 1804;
  * police Viper hull owned by the station (`owner:3`), launched at tick 721 when
  * the player's launch block ends (`nextId` 130 to 131); no other entity line
  * moves. The browser row follows it.
+ *
+ * Re-pinned a third time in plan 25-14, Task 3, from "bef0508f". Cause,
+ * measured by diffing the world text at N against the same code with the
+ * station's `abortAllDockings` switched off (which gives "bef0508f" again):
+ * each queued defence ship moves the launch block 6 s ahead
+ * (`DockEntity.m:126`), so `e130` leaves at tick 1632, 6 s after the third
+ * decision, instead of 721, and the station line's block becomes 2352; no
+ * other entity line moves. The browser row follows it.
  */
-const POPULATED_AI_HASH = "bef0508f";
+const POPULATED_AI_HASH = "ddf9b300";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.

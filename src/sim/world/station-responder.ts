@@ -125,8 +125,8 @@ export type StationDefenseAnswer = "queued" | "refused" | "targetLost";
 
 /**
  * The station's two launch decisions, in Oolite's names (the world's
- * implementation, the launch queue and the counter are `./station-launch.ts`,
- * plan 25-14):
+ * implementation, the launch queue and the counter are `./station-launch.ts`:
+ * `stationLaunchPort` over `queuePolice` and `queueDefender`, plan 25-14):
  *
  * - `launchPolice(target)`: `launchPolice` asked to launch
  *   (`StationEntity.m:1300-1365`). Called with the station's live target

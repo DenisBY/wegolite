@@ -614,6 +614,11 @@ export interface LaunchEndHooks {
    * transition.
    */
   readonly nearSurface: ReadonlySet<EntityId>;
+  /**
+   * `Ship.roleIsInCategory(role, category)` as the step's view answers it
+   * (plan 25-14): the docking count reads a docking ship's role categories.
+   */
+  readonly roleInCategory: (role: string, category: string) => boolean;
 }
 
 /**
@@ -758,12 +763,47 @@ function captureDockingShips(
     // parked in the lane (review finding F1).
     if (!isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
+    countDockedShip(world, entity, hooks);
     // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,
     // `DockEntity.m:525-532`): "avoid clashes with outgoing ships". The
     // player never holds docking clearance in Wegolite, so the `:1027` guard
     // always lets the station write it.
     blockLaunches(world, hooks.tick, LAUNCH_DELAY_TICKS);
   }
+}
+
+/**
+ * `addShipToStationCount:` (`StationEntity.m:1068-1081`) for the launch
+ * counter (plan 25-14): a docking shuttle or trader is not counted against it
+ * (its own counts are cuts); a police ship by scan class (`isPolice`) that is
+ * no escort by role category, or a ship with the primary role `defense_ship`,
+ * lowers `World.station.launched` by one, never below 0. A ship that dies is
+ * never counted here, so a death does not lower it.
+ */
+function countDockedShip(
+  world: World,
+  entity: Entity,
+  hooks: LaunchEndHooks,
+): void {
+  const inCategory = (category: string): boolean =>
+    hooks.roleInCategory(entity.role, category);
+  if (inCategory("oolite-shuttle") || inCategory("oolite-trader")) return;
+  const police =
+    entity.scanClass === "CLASS_POLICE" && !inCategory("oolite-escort");
+  if (!police && entity.role !== "defense_ship") return;
+  const station = world.station;
+  if (station.launched > 0) station.launched -= 1;
+}
+
+/**
+ * The station's `abortAllDockings` write of the launch block (plan 25-14,
+ * `DockEntity.m:126`): `last_launch_time` becomes now, so no ship leaves in
+ * the next 6 s, through the one write of the block. The player never holds
+ * docking clearance in Wegolite, so its extra time (`:105-121`) is always 0.
+ */
+export function holdLaunchesAfterAbort(world: World, tick: number): void {
+  if (!isTick(tick)) return;
+  blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
 }
 
 function endLaunches(world: World, hooks: LaunchEndHooks): void {
