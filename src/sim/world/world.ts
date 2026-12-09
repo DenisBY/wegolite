@@ -338,8 +338,11 @@ export interface StationPending {
  *
  * `alert` is Oolite's raw station alert level (`alertLevel`,
  * `StationEntity.h`; `ShipEntity.h:169-172` numbers): 0 docked, 1 green, 2
- * yellow, 3 red; pristine 1. `launched` counts the ships the station launched,
- * 0 to `MAX_STATION_LAUNCHED`. `marks` is the station's defence-target list
+ * yellow, 3 red; pristine 1. `launched` is Oolite's `defenders_launched`
+ * (plan 25-14): the police and defence ships the station's launch rules have
+ * queued, counted at queueing and lowered only when such a ship docks, never
+ * by a death (`StationEntity.m:1066-1083`), 0 to `MAX_STATION_LAUNCHED`; the
+ * rules cap it at 8 and 3. `marks` is the station's defence-target list
  * (Oolite's `defenseTargets`): the offenders it marked and every ship it
  * defends against, whatever its bounty, strictly ascending and unique, at most
  * `MAX_STATION_MARKS` (Oolite's own cap of 24, `MAX_TARGETS`, belongs to the
@@ -671,7 +674,7 @@ function isLegalString(s: string): boolean {
   return s.length <= MAX_SNAPSHOT_STRING_LENGTH;
 }
 
-/** A role: at most `MAX_ROLE_LENGTH` characters of `[a-z0-9-]` (FOUND-20). */
+/** A role: at most `MAX_ROLE_LENGTH` characters of `ROLE_PATTERN` (`[a-z0-9_-]`, no leading `_`; FOUND-20). */
 function isLegalRole(s: string): boolean {
   return s.length <= MAX_ROLE_LENGTH && ROLE_PATTERN.test(s);
 }

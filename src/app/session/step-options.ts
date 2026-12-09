@@ -38,11 +38,13 @@ import type {
   AiShipKind,
   AiSystemFacts,
   NpcFlightStats,
+  StationLaunchFacts,
 } from "../../sim/npc/stats.js";
 import { providesCargoScoop } from "../../sim/player/outfitting.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
+import type { PopulationRecord } from "../../sim/world/population/groups.js";
 import type { ShipMass } from "../../sim/world/ship-field.js";
 
 /**
@@ -62,6 +64,13 @@ export interface AiStepContent {
   readonly roleCategories: readonly AiRoleCategory[];
   /** The kind facts of the compiled NPC records (`aiShipKindsFrom`). */
   readonly shipKinds: readonly AiShipKind[];
+  /**
+   * The populator records the main station launches from (plan 25-14): those
+   * with the role `police` or `interceptor` (`stationLaunchRecordsFrom`).
+   * Absent means the step carries no `stationLaunch`, and the station
+   * launches nothing.
+   */
+  readonly launchRecords?: readonly PopulationRecord[];
 }
 
 /** The facts one fixed step needs; every field is read live by the caller. */
@@ -297,6 +306,39 @@ export function aiSystemFactsFor(
   return facts;
 }
 
+/** The launch facts per records list and system (the `aiSystemBySystem` pattern). */
+const launchFactsByRecords = new WeakMap<
+  readonly PopulationRecord[],
+  Map<string, StationLaunchFacts>
+>();
+
+/**
+ * The main station's launch facts of `system` (plan 25-14): the content's
+ * launch records, the system's raw tech level (`techLevelRaw`, the plist
+ * `techlevel` that `setEquivalentTechLevel:` receives, `Universe.m:1600`)
+ * and its index. Frozen and cached per records list and system.
+ */
+export function stationLaunchFactsFor(
+  system: System,
+  records: readonly PopulationRecord[],
+): StationLaunchFacts {
+  let bySystem = launchFactsByRecords.get(records);
+  if (bySystem === undefined) {
+    bySystem = new Map();
+    launchFactsByRecords.set(records, bySystem);
+  }
+  const key = [system.id, system.systemIndex, system.techLevelRaw].join(":");
+  const cached = bySystem.get(key);
+  if (cached !== undefined) return cached;
+  const facts: StationLaunchFacts = Object.freeze({
+    records,
+    techlevel: system.techLevelRaw,
+    systemIndex: system.systemIndex,
+  });
+  bySystem.set(key, facts);
+  return facts;
+}
+
 /**
  * Build one step's options. `hyperspace.stationMass` is always the input's
  * `stationMass` and `hyperspace.buoyMass` is always `NAV_BUOY_MASS`.
@@ -309,7 +351,8 @@ export function aiSystemFactsFor(
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
- * 23-24, D-19).
+ * 23-24, D-19), and `stationLaunch` only with the AI content and its launch
+ * records (`stationLaunchFactsFor`, plan 25-14).
  */
 export function buildStepOptions(input: StepOptionsInput): StepOptions {
   const {
@@ -369,6 +412,9 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     combat,
     ...(npcFlight === undefined ? {} : { npcFlight }),
     ...(ai === undefined ? {} : { aiSystem: aiSystemFactsFor(system, ai) }),
+    ...(ai?.launchRecords === undefined
+      ? {}
+      : { stationLaunch: stationLaunchFactsFor(system, ai.launchRecords) }),
   };
   return dock === undefined ? base : { dock, ...base };
 }

@@ -139,12 +139,7 @@ import {
 } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
-import {
-  LAUNCH_DELAY_TICKS,
-  MAX_STATION_LAUNCHED,
-  MAX_UINT32,
-  STATION_ALERT_RED,
-} from "./limits.js";
+import { LAUNCH_DELAY_TICKS, MAX_UINT32, STATION_ALERT_RED } from "./limits.js";
 import { retireShip } from "./retire.js";
 import { precedesInSortedEntities } from "./ship-field.js";
 import {
@@ -884,6 +879,19 @@ export function notePlayerLaunch(world: World, tick: number): void {
   blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
 }
 
+/**
+ * A station launch the world could not take (plan 25-14): the spawn was
+ * refused at the entity cap, so the queue keeps its entry and the slot is
+ * blocked `LAUNCH_RETRY_TICKS` (2 s) ahead of `tick`, as a slot with a body in
+ * it is (`DockEntity.m:959`), through the one write of the block. The queue
+ * then tries again at that tick and not before. Oolite has no entity cap, so
+ * the launch rules' FIDELITY row names this retry.
+ */
+export function deferLaunch(world: World, tick: number): void {
+  if (!isTick(tick)) return;
+  blockLaunches(world, tick, LAUNCH_RETRY_TICKS);
+}
+
 /** What the occupancy test reads of the player: where it is and whether it is docked. */
 export type LaunchPlayer = Pick<FlightState, "position" | "mode">;
 
@@ -1104,9 +1112,10 @@ function pausedAi(ai: AiComponent): AiComponent {
  * the first tick after `(port_corridor + 2 x port_depth) / launchSpeed`
  * seconds (`:847-849`; compared strictly, `ShipEntity.m:2356`, so through
  * `wakeTickAfter`), stored in the AI's engine-side timers, which plan 23-08
- * lets act before the start. The station counts the launch (saturating at
- * `MAX_STATION_LAUNCHED`) and moves its launch block 6 s ahead (`:846`). A
- * launch draws from no stream. `stepWorld` flies the ship out
+ * lets act before the start. The station moves its launch block 6 s ahead
+ * (`:846`). The launch counts nothing: `World.station.launched` is Oolite's
+ * `defenders_launched`, which the launch rules count when they queue a ship
+ * (`./station-launch.ts`, plan 25-14). A launch draws from no stream. `stepWorld` flies the ship out
  * (`flyLaunching`) and ends the launch (`stepDepartures`).
  */
 export function launchFromStation(
@@ -1158,10 +1167,6 @@ export function launchFromStation(
   if (entity.ai !== null) {
     setLaunchEndTick(entity.ai, wakeTickAfter(tick, delay));
   }
-  world.station.launched = Math.min(
-    MAX_STATION_LAUNCHED,
-    world.station.launched + 1,
-  );
   blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
   return { kind: "launched", id: entity.id };
 }

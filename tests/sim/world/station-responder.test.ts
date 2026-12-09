@@ -1174,6 +1174,7 @@ function replayStation(fixture: AiFixture): StationReplay {
       },
       launchDefenseShip: () => {
         decisions.push("launchDefenseShip");
+        return "queued";
       },
     },
     observe: (event) => {
@@ -1549,6 +1550,7 @@ function recordingPort(): StationLaunchPort & {
     },
     launchDefenseShip: (target) => {
       calls.push(["defence", target]);
+      return "queued";
     },
   };
 }

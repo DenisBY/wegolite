@@ -728,8 +728,20 @@ const POPULATED_AI_PIN_TICK = 1804;
  * station's slot until its launch tick + 720 (`notePlayerLaunch`,
  * `PlayerEntity.m:6467`), so the station line gains `,<tick>`; no entity line
  * moves. The browser row follows it.
+ *
+ * Re-pinned again in plan 25-14, Task 2, from "0bdbb632". Cause, measured by
+ * diffing the world text at N against the same code with the station's launch
+ * port switched off (which gives "0bdbb632" again): the red station's
+ * defence rule queues three ships against ship 129 (`launchDefenseShips`), so
+ * the station line becomes
+ * `station:3,3,129,1921;tgt:129;wake:2033;pend:defence.police.129/defence.police.129`
+ * (three counted, two still queued, the block moved by the launch and the
+ * occupied-slot retries) and one new entity line, `e130`, a defence ship on a
+ * police Viper hull owned by the station (`owner:3`), launched at tick 721 when
+ * the player's launch block ends (`nextId` 130 to 131); no other entity line
+ * moves. The browser row follows it.
  */
-const POPULATED_AI_HASH = "0bdbb632";
+const POPULATED_AI_HASH = "bef0508f";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.

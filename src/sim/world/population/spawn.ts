@@ -76,7 +76,8 @@ import type { RngState } from "../../rng.js";
 import { escortCoordinates } from "../../npc/escort.js";
 import { CARGO_KINDS } from "../entity.js";
 import type { CargoKindName, SpawnInit } from "../entity.js";
-import { NO_ENTITY, MAX_ENTITIES } from "../ids.js";
+import { MAIN_STATION_ID, NO_ENTITY, MAX_ENTITIES } from "../ids.js";
+import type { EntityId } from "../ids.js";
 import type { SystemLayout } from "../layout.js";
 import {
   MAX_ENTITY_CARGO,
@@ -102,7 +103,7 @@ import type { World } from "../world.js";
 import { planSystemGroups } from "./groups.js";
 import type { GroupPlan, PlannedPopShip, PopulationRecord } from "./groups.js";
 import { ESCORT_PRIMARY_ROLE } from "./escorts.js";
-import { autoAiOf } from "./kit.js";
+import { autoAiOf, createPlannedShip } from "./kit.js";
 import {
   PIRATE_FIGHTER_AI_FILE,
   PIRATE_FREIGHTER_AI_FILE,
@@ -110,6 +111,7 @@ import {
   remotePackZ,
 } from "./pirates.js";
 import type { SystemFacts } from "./plan.js";
+import type { PopulationDraws } from "./streams.js";
 import { POPULATOR_ENTRIES } from "./table.js";
 import {
   countDrawSource,
@@ -721,4 +723,85 @@ export function populateSystemWorld(
       populationDraws(world.worldSeed, ordinal, groupIndex),
   });
   return spawnPlannedGroups(world, layout, plans, records, options);
+}
+
+// ---------------------------------------------------------------------------
+// The main station's launches (plan 25-14, D-01)
+
+/** What one queued station launch asks for: the rule that queued it and the role it draws its hull for. */
+export interface StationLaunchOrder {
+  readonly kind: "police" | "defence";
+  readonly role: string;
+}
+
+/** A station launch's spawn: the init `launchFromStation` takes and the accuracy written after it. */
+export interface StationLaunchSpawn {
+  readonly init: SpawnInit;
+  readonly accuracy: number;
+}
+
+/** The tree every ship the main station launches flies (`switchAITo:@"oolite-defenseShipAI.js"`). */
+const STATION_LAUNCH_TREE = "defense-ship";
+
+/**
+ * The ship of one station launch (`StationEntity.m:1311-1364` for a police
+ * launch, `:1367-1459` for a defence launch), built as `newShipWithRole:`
+ * builds it (`createPlannedShip`: the record of `order.role` picked from
+ * `records`, then its injector and accuracy draws, all from `draws`), with
+ * the defence-ship tree for both rules (`switchAITo:@"oolite-defenseShipAI.js"`;
+ * the tree's own constants, and no leader role, which that script never
+ * sets) and the writes of the rule:
+ *
+ * - police: the primary role `police`, bounty 0, no owner (`:1349-1357`);
+ * - defence: the primary role `defense_ship`, the record's bounty, owned by
+ *   the main station (`:1418-1435`).
+ *
+ * Both join `groupId`, the station's group 3 when its record exists
+ * (`setGroup:[self stationGroup]`). The target is the caller's: it is set
+ * after the launch, when it is still alive. The position and the pose are
+ * placeholders `launchFromStation` replaces; the AI starts at `tick` and is
+ * paused by the launch. Undefined when no record carries the role or its scan
+ * class is unknown. The crew, the heat insulation and the scan-class writes
+ * are cuts (the hulls the roles pick are police hulls).
+ */
+export function buildStationLaunchShip(
+  order: StationLaunchOrder,
+  records: readonly PopulationRecord[],
+  systemIndex: number,
+  draws: PopulationDraws,
+  tick: number,
+  groupId: EntityId,
+): StationLaunchSpawn | undefined {
+  const draft = createPlannedShip(order.role, records, systemIndex, draws);
+  if (draft === undefined || !isScanClass(draft.record.scanClass)) {
+    return undefined;
+  }
+  const { record } = draft;
+  const police = order.kind === "police";
+  const init: SpawnInit = {
+    kind: "ship",
+    specKey: record.key,
+    scanClass: record.scanClass as SpawnInit["scanClass"],
+    position: vec(0, 0, 0),
+    orientation: identity(),
+    radius: record.radius,
+    speed: 0,
+    ai: createPriorityAi(STATION_LAUNCH_TREE, tick, 0),
+    maxEnergy: record.maxEnergy,
+    energyRechargeRate: record.energyRechargeRate,
+    escortSlot: 0,
+    ownerId: police ? NO_ENTITY : MAIN_STATION_ID,
+    groupId,
+    bounty: police ? 0 : draft.bounty,
+    role: police ? "police" : "defense_ship",
+    // Cargo and its kind are named together in every init (the pod-kind guard).
+    cargo: 0,
+    cargoKind: CARGO_KINDS.indexOf("unset"),
+    fuel: draft.fuel,
+    homeSystem: draft.homeSystem,
+    destinationSystem: draft.destinationSystem,
+    injector: draft.injector ? { accumulator: 1 } : null,
+    weaponTypes: { ...draft.weaponTypes },
+  };
+  return { init, accuracy: draft.accuracy };
 }

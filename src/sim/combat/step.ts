@@ -105,6 +105,7 @@ import {
   worldStationContext,
 } from "../world/station-responder.js";
 import type { StationContext } from "../world/station-responder.js";
+import { stationLaunchPort } from "../world/station-launch.js";
 import {
   deliverAiEventNow,
   drainAiEventsNow,
@@ -1301,6 +1302,9 @@ export function resolveShots(
           getView(),
           npc?.playerLaw,
           random ?? stationRandomFor(world, player.tick),
+          // The world's launch port (plan 25-14): a hit's police launch
+          // queues ships; absent without the launch facts.
+          stationLaunchPort(world, getView(), npc?.launch, player.tick),
         )),
     };
     postCombatReactions(context, hitReactions.slice(firstReaction), nearMisses);

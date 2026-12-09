@@ -30,6 +30,7 @@ import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
 import type { Neighbourhood, NeighbourSystem } from "../world/neighbourhood.js";
+import type { PopulationRecord } from "../world/population/groups.js";
 import type { ShipMass } from "../world/ship-field.js";
 import {
   DEFAULT_MAX_FLIGHT_PITCH,
@@ -237,6 +238,21 @@ export interface AiShipKind {
  *   `equipment`) and the hull facts of the threat assessment (plan 23-37),
  *   built by `aiShipKindsFrom`.
  */
+/**
+ * What the main station's launches read (plan 25-14, D-01): the compiled
+ * records that carry the role `police` or `interceptor`, which
+ * `newShipWithRole:` picks from (`StationEntity.m:1342-1346`, `:1401-1407`),
+ * the system's raw plist `techlevel`, which `setEquivalentTechLevel:`
+ * receives (`Universe.m:1600`) and both role draws compare with, and the
+ * system index a new ship calls home. Read-only; absent with traffic or the AI
+ * off, and then the station decides and launches nothing.
+ */
+export interface StationLaunchFacts {
+  readonly records: readonly PopulationRecord[];
+  readonly techlevel: number;
+  readonly systemIndex: number;
+}
+
 export interface AiSystemFacts {
   readonly systemId: number;
   readonly galaxy: number;
@@ -483,6 +499,12 @@ export interface NpcStepFacts {
   readonly playerLaw?: PlayerLaw;
   /** The main station's port (plan 23-17); absent with no dock geometry. */
   readonly dock?: DockGeometry;
+  /**
+   * The main station's launch facts (plan 25-14, `StepOptions.stationLaunch`);
+   * absent with traffic or the AI off, and then the station queues, counts
+   * and launches nothing.
+   */
+  readonly launch?: StationLaunchFacts;
   /**
    * The NPC hulls by spec key with their compiled bounding box in Oolite model
    * axes (plan 23-17; `DebrisContent.hulls` satisfies it); absent with no

@@ -462,7 +462,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // red line for ship 129, the offender, is the only difference.
 // Follows the Node twin's re-pin in plan 25-14, from "1409bbda": the player's
 // launch block on the station line is the only difference.
-const POPULATED_AI_HASH = "0bdbb632";
+// Follows the Node twin's second re-pin in plan 25-14, from "0bdbb632": the
+// station's defence launches against ship 129 (the station line with its
+// queue and one launched defence ship, e130) are the only difference.
+const POPULATED_AI_HASH = "bef0508f";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,
