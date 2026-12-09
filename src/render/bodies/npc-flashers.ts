@@ -29,11 +29,18 @@
  * alone. No frustum culling: the lights move every frame and the geometry's
  * one bounding sphere would not follow them.
  *
+ * Each ship fades by its own distance, Oolite's fade of a light particle
+ * (`flasherDistanceFade`): a size-6 Viper light is gone past about 13.4 km,
+ * and a frame whose lights are all gone hides the mesh. The buffers hold
+ * `NPC_FLASHER_CAPACITY` lights; past it the farthest lit ships are dropped,
+ * never the near ones, and nothing throws.
+ *
  * The layer is index-addressed and id-free, like the NPC layer: it reads the
  * frame's contacts and holds no entity id. A model's list is read once per
  * ship key through `readFlasherList`, the boundary check of the extras; a hull
- * with no list draws no lights. The system scene owns and disposes the layer,
- * so a jump or a context loss rebuilds it.
+ * with no list draws no lights, and a malformed list is refused by name,
+ * logged once, and its hull drawn without lights (T-25-46). The system scene
+ * owns and disposes the layer, so a jump or a context loss rebuilds it.
  */
 
 import * as THREE from "three";
@@ -144,12 +151,32 @@ export function createNpcFlashers(): NpcFlasherLayer {
     const model = models.get(key);
     // Not arrived yet: nothing is remembered, so it is read once it loads.
     if (model === undefined) return null;
-    const lights = hasFlasherList(model, key)
-      ? readFlasherList(model, key, `${key} model`)
-      : null;
+    let lights: readonly FlasherLight[] | null = null;
+    if (hasFlasherList(model, key)) {
+      try {
+        lights = readFlasherList(model, key, `${key} model`);
+      } catch (error) {
+        // The boundary refuses a malformed list by name (T-25-46). It is
+        // logged once and the hull is drawn without lights; the frame goes on.
+        console.error(
+          `Wegolite: the flasher lights of "${key}" are refused; the ship is drawn without them`,
+          error,
+        );
+      }
+    }
     listByKey.set(key, lights);
     return lights;
   }
+
+  /** One lit ship of this frame, reused across frames: no allocation per ship. */
+  interface Candidate {
+    contact: NpcContact;
+    lights: readonly FlasherLight[];
+    distanceSquared: number;
+  }
+  const candidates: Candidate[] = [];
+  const byDistance = (left: Candidate, right: Candidate): number =>
+    left.distanceSquared - right.distanceSquared;
 
   return {
     mesh,
@@ -159,19 +186,43 @@ export function createNpcFlashers(): NpcFlasherLayer {
     update(contacts, cameraWorld, models, elapsedSeconds): void {
       if (disposed) return;
       const time = Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0;
-      let drawn = 0;
+      // The lit ships with a light list, nearest first: past the capacity the
+      // farthest are dropped, never the near ones.
+      let lit = 0;
       for (const contact of contacts) {
         if (contact.lights !== true) continue;
         const lights = lightsOf(contact.specKey, models);
         if (lights === null) continue;
-        if (drawn + lights.length > NPC_FLASHER_CAPACITY) break;
         // The float64 subtraction happens here, before any float32 write.
         const dx = contact.position.x - cameraWorld.x;
         const dy = contact.position.y - cameraWorld.y;
         const dz = contact.position.z - cameraWorld.z;
         const distanceSquared = dx * dx + dy * dy + dz * dz;
+        const slot = candidates[lit];
+        if (slot === undefined) {
+          candidates.push({ contact, lights, distanceSquared });
+        } else {
+          slot.contact = contact;
+          slot.lights = lights;
+          slot.distanceSquared = distanceSquared;
+        }
+        lit += 1;
+      }
+      candidates.length = lit;
+      candidates.sort(byDistance);
+
+      let drawn = 0;
+      for (const { contact, lights, distanceSquared } of candidates) {
+        if (drawn + lights.length > NPC_FLASHER_CAPACITY) break;
+        const dx = contact.position.x - cameraWorld.x;
+        const dy = contact.position.y - cameraWorld.y;
+        const dz = contact.position.z - cameraWorld.z;
         const { w, x: qx, y: qy, z: qz } = contact.orientation;
         for (const light of lights) {
+          // Oolite's fade by the squared distance to the light's owner
+          // (`OOLightParticleEntity.m`): none at and past the no-draw distance.
+          const fade = flasherDistanceFade(light.size, distanceSquared);
+          if (fade <= 0) continue;
           // v' = v + 2w (q x v) + 2 q x (q x v), the unit quaternion's turn.
           const [vx, vy, vz] = light.position;
           const cx = qy * vz - qz * vy;
@@ -185,8 +236,7 @@ export function createNpcFlashers(): NpcFlasherLayer {
           const colour =
             light.colors[flasherColourIndex(light, time, light.colors.length)];
           const gain =
-            Math.min(Math.max(flasherBrightness(light, time), 0), 1) *
-            flasherDistanceFade(light.size, distanceSquared);
+            Math.min(Math.max(flasherBrightness(light, time), 0), 1) * fade;
           tints.setXYZ(
             drawn,
             (colour?.[0] ?? 0) * gain,
