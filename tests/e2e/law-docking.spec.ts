@@ -17,7 +17,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { marketSeedForSystem } from "../../src/sim/economy/market.js";
+import {
+  dockFineDraw,
+  marksForFinesOnDocking,
+} from "../../src/sim/law/dock-check.js";
 import { add, scale } from "../../src/sim/math.js";
+import { worldSeedFor } from "../../src/sim/rng.js";
 import { deriveSystemLayout } from "../../src/sim/world/layout.js";
 import { stationSpecOf } from "../helpers/stations.js";
 import { systemByName } from "./helpers/chart.js";
@@ -33,12 +39,13 @@ const URL = "/?test=1&clock=manual";
 const SLOW = 30_000;
 
 /**
- * The non-launch budget of one test: no launch is played (each test starts in
+ * The non-launch budget of a test: no launch is played (each test starts in
  * flight from a seeded save), so the budget is its waits, each bounded by
  * `SLOW`: the first load, the reload with Continue, and the docking key with
- * its answer.
+ * its answer. The fined docking waits once more, for the docked Home.
  */
 const NON_LAUNCH_BUDGET_MS = 3 * SLOW;
+const FINED_DOCKING_BUDGET_MS = NON_LAUNCH_BUDGET_MS + SLOW;
 test.setTimeout(NON_LAUNCH_BUDGET_MS);
 
 /** The docking computer, which every seed carries. */
@@ -123,4 +130,72 @@ test("a fugitive's Shift+C 10 km from the station is refused, and the ship stays
 
   await waitForMessage(page, "Station refuses to issue docking instructions.");
   expect(await page.evaluate(() => window.__wegolite?.mode)).toBe("inFlight");
+});
+
+/** The fined docking's offender: still guided in (50 or less). */
+const OFFENDER = 50;
+
+/** Oolite's three sentences of a fine of 5000.0 ₢ (`oolite-fine-*`). */
+const FINE_SENTENCES = [
+  "You have been fined 5000.0 ₢, and made to pick up litter in the main hangar deck.",
+  "You have been fined 5000.0 ₢, and are forced to clean up after the batoids.",
+  "You have been fined 5000.0 ₢, and sent for “attitude adjustment”.",
+];
+
+test("an offender's Shift+C in a corporate state, on a tick whose roll marks, docks and is fined on Home", async ({
+  page,
+}) => {
+  test.setTimeout(FINED_DOCKING_BUDGET_MS);
+  // Leesti is a corporate state (government 7): a status of 50 is marked on
+  // a draw below 400 of 1024. The fine is (500 + 500) * 50 = 50,000
+  // decicredits, far over the fresh profile's 100.0 ₢.
+  const leesti = systemByName("Leesti");
+  expect(leesti.government).toBe(7);
+  await continueInFlight(page, "Leesti", 10_000, {
+    equipment: WITH_COMPUTER,
+    legalStatus: OFFENDER,
+  });
+
+  // The roll's seed is the one the save fixes: its market seed and epoch 0,
+  // as the in-flight Continue resumes the world (`worldSeedFor`).
+  const sim = await page.evaluate(() => window.__wegolite?.sim);
+  expect(sim?.epoch).toBe(0);
+  const seed = worldSeedFor(marketSeedForSystem(leesti.id), 0);
+  const start = sim?.tick ?? 0;
+  let marking = start;
+  while (
+    !marksForFinesOnDocking({
+      draw: dockFineDraw(seed, marking),
+      government: leesti.government,
+      legalStatus: OFFENDER,
+    })
+  ) {
+    marking += 1;
+  }
+  await page.evaluate(
+    (ticks) => window.__wegolite?.test?.advanceTicks(ticks),
+    marking - start,
+  );
+  expect(await page.evaluate(() => window.__wegolite?.sim?.tick)).toBe(marking);
+
+  await pressDockingComputer(page);
+
+  await page.waitForFunction(
+    () => window.__wegolite?.mode === "docked",
+    undefined,
+    {
+      timeout: SLOW,
+    },
+  );
+  const report = page.locator('[data-field="home-report"]');
+  await expect(report).toBeVisible({ timeout: SLOW });
+  const lines = await report.locator("p").allTextContents();
+  expect(lines).toHaveLength(2);
+  expect(FINE_SENTENCES).toContain(lines[0]);
+  expect(lines[1]).toBe(
+    "You could pay only 100.0 ₢. Your legal status is still Offender.",
+  );
+  expect(await page.evaluate(() => window.__wegolite?.economy?.credits)).toBe(
+    0,
+  );
 });

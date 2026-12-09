@@ -145,6 +145,14 @@ export interface StepOptions {
    * queues and launches nothing.
    */
   readonly stationLaunch?: StationLaunchFacts;
+  /**
+   * The current system's government, 0 to 7 (plan 25-16), supplied by the app
+   * each step from the system record, exactly as `hyperspace.origin` is. Never
+   * carried in a command. `stepFlight` ignores it; `stepSim` reads it for the
+   * fine roll of a docking by computer (`marksForFinesOnDocking`). Absent (the
+   * world-less unit flights and the frozen acceptance harness) means no roll.
+   */
+  readonly government?: number;
 }
 
 /**

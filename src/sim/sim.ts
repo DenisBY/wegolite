@@ -54,6 +54,7 @@ import type { FlightState } from "./flight/state.js";
 import { stepFlight } from "./flight/step.js";
 import type { FlightTickFacts, StepOptions } from "./flight/step.js";
 import { massLocked as bodyMassLocked } from "./flight/torus.js";
+import { dockFineDraw, marksForFinesOnDocking } from "./law/dock-check.js";
 import type { DockLawFacts } from "./law/dock-check.js";
 import { legalStatusWord } from "./law/legal-status.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
@@ -159,6 +160,7 @@ export function stepSim(
     commands.some((command) => command.kind === "dockingComputer")
       ? dockLawAtStart(combat, { player, layout, world })
       : undefined;
+  const tickAtStart = player.tick;
   const events = stepFlight(
     player,
     layout,
@@ -171,6 +173,15 @@ export function stepSim(
     dockLaw === undefined ? flightFacts : { ...flightFacts, dockLaw },
   );
   const flightEvents = [...events];
+  // The fine roll of a docking by computer (LAW-03, plan 25-16), before the
+  // tick's events leave, so the app's docked case finds the mark.
+  if (combat !== undefined && world !== undefined) {
+    rollDockingFine(combat, flightEvents, {
+      worldSeed: world.worldSeed,
+      tick: tickAtStart,
+      government: options?.government,
+    });
+  }
   // The slot's band damage (DOCK-09, D-05): one record per band tick, read
   // from the speed the band tick had, before any later stage can touch it.
   const stationScrapes = dockScrapeRecords(flightEvents, player, layout, dt);
@@ -349,6 +360,39 @@ function dockLawAtStart(
     stationHostile:
       inputs.world !== undefined && stationHostileToPlayer(inputs.world),
   };
+}
+
+/**
+ * Oolite's fine roll of a fast docking (`PlayerEntityControls.m:4725-4734`):
+ * on the tick a docking by computer completes, an offender may be marked for
+ * fines (`marksForFinesOnDocking`, the keyed draw `dockFineDraw` of the
+ * tick's start). An existing mark stays, as `markForFines` returns early; a
+ * clean player and a step without the government fact never roll.
+ */
+function rollDockingFine(
+  combat: PlayerCombatState,
+  flightEvents: readonly SimEvent[],
+  facts: {
+    readonly worldSeed: number;
+    readonly tick: number;
+    readonly government: number | undefined;
+  },
+): void {
+  const { worldSeed, tick, government } = facts;
+  if (government === undefined || combat.markedForFines === true) return;
+  const legalStatus = combat.standing.legalStatus;
+  if (legalStatus <= 0) return;
+  if (
+    !flightEvents.some(
+      (event) => event.kind === "docked" && event.via === "computer",
+    )
+  ) {
+    return;
+  }
+  const draw = dockFineDraw(worldSeed, tick);
+  if (marksForFinesOnDocking({ draw, government, legalStatus })) {
+    combat.markedForFines = true;
+  }
 }
 
 /** What the player's alert condition is read from besides the combat state. */

@@ -410,6 +410,8 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     equipment,
     hyperspace,
     combat,
+    // The system's government (plan 25-16): the docking computer's fine roll.
+    government: system.government,
     ...(npcFlight === undefined ? {} : { npcFlight }),
     ...(ai === undefined ? {} : { aiSystem: aiSystemFactsFor(system, ai) }),
     ...(ai?.launchRecords === undefined

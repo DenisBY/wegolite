@@ -13,6 +13,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   main station, or a player the station is fighting, reads "Station refuses to
   issue docking instructions." A Fugitive farther out finds no station. Docking
   by hand is never refused.
+- Docking by computer can cost an offender a fine, as in Oolite: the higher
+  your legal status and the more lawless the system, the likelier the station
+  marks you as it guides you in, and the fine then shows on docked Home.
 - Police patrol and hunt offenders, as in Oolite: the space-lane patrols, the
   station patrol and the interceptor wings at the witchpoint fly their own
   routes, form up as wingmen, fine small offenders, and light their flashers

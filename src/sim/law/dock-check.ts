@@ -25,12 +25,21 @@
  * with such a lock (`:4665-4667`), but the lock ends beyond the scanner, where the
  * search ends too.
  *
+ * A fast docking that goes through may mark an offender for fines
+ * (`:4725-4734`): a draw of 0 to 1023 (`ranrot_rand() & 0x3ff`), divided by
+ * one more than the system's government and truncated, marks when it is
+ * below the status (`markForFines`, `ShipEntity.m:12434-12440`, which leaves
+ * an existing mark alone). Oolite's interstellar case (government 2) never
+ * arises: Wegolite has no interstellar space.
+ *
  * Pure: plain values in, a verdict out. `stepSim` derives the facts at the
  * tick's start (T-25-43), never from a command.
  */
 
 import { SCANNER_MAX_RANGE } from "../combat/constants.js";
 import type { DockDeniedReason } from "../events.js";
+import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
+import { PLAYER_ID } from "../world/ids.js";
 
 /** The highest status the main station still guides in (`legalStatus <= 50`). */
 const DOCKING_STATUS_LIMIT = 50;
@@ -69,4 +78,36 @@ export function dockComputerVerdict(input: {
   if (!found) return "outsideAegis";
   if (!clean || law.stationHostile) return "denied";
   return "accepted";
+}
+
+/** How many draws Oolite's fine roll has: `ranrot_rand() & 0x3ff`, 0 to 1023. */
+export const DOCK_FINE_DRAWS = 1024;
+
+/**
+ * The fine roll's draw for a docking by computer on `tick` in the world of
+ * `worldSeed`: the keyed, stateless stream "dockfine" forked from the world
+ * seed and the player's id and mixed with the tick, as the station's draws
+ * are (`stationRandomFor`). No stored stream moves.
+ */
+export function dockFineDraw(worldSeed: number, tick: number): number {
+  const state = createRngState(
+    mix32(forkSeed(worldSeed, PLAYER_ID, "dockfine"), tick >>> 0),
+  );
+  return Math.floor(rngNext(state) * DOCK_FINE_DRAWS);
+}
+
+/**
+ * Whether the roll marks the player for fines (`fine_chance /= government;
+ * if (fine_chance < legalStatus)`, `PlayerEntityControls.m:4725-4734`): the
+ * `draw` divided by `1 + government` and truncated is below the status. A
+ * status of 0 never marks (`if (legalStatus > 0)`).
+ */
+export function marksForFinesOnDocking(input: {
+  readonly draw: number;
+  readonly government: number;
+  readonly legalStatus: number;
+}): boolean {
+  const { draw, government, legalStatus } = input;
+  if (legalStatus <= 0) return false;
+  return Math.trunc(draw / (1 + government)) < legalStatus;
 }

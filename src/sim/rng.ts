@@ -116,16 +116,20 @@ export type RngPurpose =
   | "pop"
   | "hold"
   | "eject"
-  | "station";
+  | "station"
+  | "dockfine";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
  * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop",
- * "hold", "eject" and "station" are not listed: each is forked per spawn, per
+ * "hold", "eject", "station" and "dockfine" are not listed: each is forked per spawn, per
  * tick, per event or per read and never stored ("station", plan 25-12: the
  * setup accuracy of the main station and the buoys, read per call; plan
  * 25-13: the main station's decisions, forked per tick and mixed with the
- * tick, `stationRandomFor` in `./world/station-responder.ts`).
+ * tick, `stationRandomFor` in `./world/station-responder.ts`). "dockfine"
+ * (code 14, plan 25-16) is the fine roll of a docking by computer, forked
+ * per docking from the world seed and the player's id and mixed with the
+ * tick (`dockFineDraw` in `./law/dock-check.ts`).
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -149,6 +153,7 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     hold: 11,
     eject: 12,
     station: 13,
+    dockfine: 14,
   });
 
 const MAX_UINT32 = 0xffffffff;
