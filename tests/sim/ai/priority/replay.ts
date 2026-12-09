@@ -3554,14 +3554,25 @@ export function pirateTreeOf(
 
 /**
  * The trees of a law fixture's ships (plan 25-10): a police ship's by its
- * primary role, every other ship's as in a pirate fixture.
+ * primary role, a hunter's and a defence ship's the one of its script, every
+ * other ship's as in a pirate fixture.
  */
 export function lawTreeOf(
   fixture: AiFixture,
 ): (ship: ShipFacts) => string | undefined {
   const others = pirateTreeOf(fixture);
-  return (ship) =>
-    ship.role === "police" ? policeTreeFor(ship.primaryRole) : others(ship);
+  return (ship) => {
+    switch (ship.role) {
+      case "police":
+        return policeTreeFor(ship.primaryRole);
+      case "hunter":
+        return "hunter";
+      case "defence":
+        return "defense-ship";
+      default:
+        return others(ship);
+    }
+  };
 }
 
 /** The first divergence on one line ("none" without one), so a failure names its tick, ship and site. */

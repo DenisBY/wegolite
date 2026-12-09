@@ -771,6 +771,29 @@ describe("each reachability rule fails on a synthetic input", () => {
     },
   );
 
+  it("leaves only the station's reach to a later plan of Phase 25 (plan 25-10)", () => {
+    // Arrange
+    const entries = [
+      ...Object.entries(REAL.manifest.functions),
+      ...Object.entries(REAL.manifest.drawSites),
+      ...Object.entries(REAL.manifest.engineCalls),
+    ];
+
+    // Act
+    const waiting = entries.filter(
+      ([, entry]) => entry.status === "deferred-25",
+    );
+    const flying = waiting.filter(([, entry]) =>
+      entry.roles.some((role) => role !== "station"),
+    );
+
+    // Assert
+    expect(flying.map(([name]) => name)).toEqual([]);
+    for (const [name, entry] of waiting) {
+      expect(entry, name).toMatchObject({ owner: "plan 25-13" });
+    }
+  });
+
   it("refuses a deferred-25 entry without the plan that owns it", () => {
     const deferred = Object.entries(REAL.manifest.functions).find(
       ([, entry]) => entry.status === "deferred-25",

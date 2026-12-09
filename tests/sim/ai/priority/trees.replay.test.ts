@@ -27,6 +27,7 @@ import {
   communicate,
   setCommunicationsRole,
 } from "../../../../src/sim/ai/priority/comms.js";
+import { LAW_BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours-law.js";
 import { BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours.js";
 import {
   reconsider,
@@ -47,6 +48,7 @@ import {
   PRIORITY_PARAM_KEYS,
   playerRole,
   playerRoleKnown,
+  readEntry,
   readSlot,
   readState,
   writeState,
@@ -77,7 +79,7 @@ import {
   MAX_UINT32,
 } from "../../../../src/sim/world/limits.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
-import type { AiFixture } from "../../../oracles/ai/schema.js";
+import type { AiFixture, ShipFacts } from "../../../oracles/ai/schema.js";
 import {
   fakeView,
   lawTreeOf,
@@ -100,7 +102,14 @@ import type {
 const FIXTURE_ROOT = join(process.cwd(), "tests/oracles/ai/fixtures");
 
 /** The fixture families this file replays whole. */
-const REPLAYED_FAMILIES = ["core", "trader", "pirate", "police"] as const;
+const REPLAYED_FAMILIES = [
+  "core",
+  "trader",
+  "pirate",
+  "police",
+  "hunter",
+  "defence",
+] as const;
 
 /** The families replayed elsewhere, with their owner. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
@@ -108,10 +117,6 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 23-33: escort.replay.test.ts (the escort tree and the escort replays) and d16.replay.test.ts (the D-16, D-21 and D-22 replays)",
   group:
     "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
-  hunter:
-    "plan 25-10: the hunter tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
-  defence:
-    "plan 25-10: the defence ship's tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
   station:
     "plan 25-13: the main station is a record with a responder, not a priority AI, and tests/sim/world/station-responder.test.ts replays the family (recorded by plan 25-06)",
 };
@@ -301,6 +306,8 @@ function optionsOf(fixture: AiFixture): TimelineOptions {
     case "pirate":
       return { ...base, treeOf: pirateTreeOf(fixture), frame: "wegolite" };
     case "police":
+    case "hunter":
+    case "defence":
       return { ...base, treeOf: lawTreeOf(fixture), frame: "wegolite" };
     default:
       return base;
@@ -412,7 +419,7 @@ describe("every fixture of the replayed families replays whole", () => {
 
     // Assert
     expect(IDS).toHaveLength(files.length);
-    expect(IDS.length).toBeGreaterThanOrEqual(75);
+    expect(IDS.length).toBeGreaterThanOrEqual(96);
   });
 
   it.each(IDS)(
@@ -563,17 +570,12 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
       [...REPLAYED_FAMILIES, ...Object.keys(ELSEWHERE)].sort(),
     );
     expect(Object.keys(ELSEWHERE).sort()).toEqual([
-      "defence",
       "escort",
       "group",
-      "hunter",
       "station",
     ]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
-    for (const family of ["hunter", "defence"]) {
-      expect(ELSEWHERE[family]).toMatch(/25-10/);
-    }
     expect(ELSEWHERE["station"]).toMatch(/25-13/);
   });
 });
@@ -760,6 +762,113 @@ describe("the police trees (plan 25-10)", () => {
   );
 });
 
+/** A rival a lone hunter does not dare to attack, and one it does (`hunter/*-odds`). */
+const STRONG = { full: 7, quick: 5.5 };
+const WEAK = { full: 3.3, quick: 2.7 };
+
+describe("the hunter tree (plan 25-10)", () => {
+  it("should start with the space-lane patrol and a hunter's voice", () => {
+    // Arrange
+    const fixture = loadAiFixture("hunter/empty-scanner");
+
+    // Act
+    const run = walkOf(fixture, 1, "hunter");
+
+    // Assert (oolite-bountyHunterAI.js:37, :40)
+    expect(readSlot(run.ai.params, "wpgen")).toBe("spacelanePatrol");
+    expect(commsRole(run.ai)).toBe("hunter");
+  });
+
+  // Government 3: a fugitive has more than 50, a huntable offender more than 16.
+  it.each([
+    { bounty: 51, rival: STRONG, attacks: true },
+    { bounty: 51, rival: WEAK, attacks: true },
+    { bounty: 17, rival: STRONG, attacks: false },
+    { bounty: 17, rival: WEAK, attacks: true },
+    { bounty: 16, rival: WEAK, attacks: false },
+  ])(
+    "should attack a ship with bounty $bounty and threat $rival.full: $attacks",
+    ({ bounty, rival, attacks }) => {
+      // Arrange: a lone hunter (threat 3.3) with one ship on its scanner.
+      const recorded = loadAiFixture("hunter/huntable-good-odds");
+      const fixture = withShip(recorded, 2, {
+        bounty,
+        engine: { threatAssessment: rival },
+      });
+
+      // Act
+      const run = walkOf(fixture, 1, "hunter");
+
+      // Assert
+      expect(
+        run.result?.behaviour ===
+          LAW_BEHAVIOURS.behaviourCommenceAttackOnCurrentTarget,
+      ).toBe(attacks);
+    },
+  );
+});
+
+describe("the defence ship's tree (plan 25-10)", () => {
+  it("should start with a defence ship's voice and no waypoint generator", () => {
+    // Arrange
+    const fixture = loadAiFixture("defence/home-dock");
+
+    // Act
+    const run = walkOf(fixture, 1, "defense-ship");
+
+    // Assert (oolite-defenseShipAI.js:34)
+    expect(readSlot(run.ai.params, "wpgen")).toBeNull();
+    expect(commsRole(run.ai)).toBe("defenseShip");
+  });
+
+  it("should dock with its home station when nothing is left to fight", () => {
+    // Arrange
+    const fixture = loadAiFixture("defence/home-dock");
+
+    // Act
+    const run = walkOf(fixture, 1, "defense-ship");
+
+    // Assert
+    expect(run.result?.behaviour).toBe(BEHAVIOURS.behaviourDockWithStation);
+    expect(readEntry(run.ai, "dockingStation")).toBe(100);
+  });
+
+  it.each([
+    { hull: "a Viper Interceptor", motor: true, jumps: true },
+    { hull: "a Viper", motor: false, jumps: false },
+  ])(
+    "should jump out of a system without stations in $hull: $jumps",
+    ({ motor, jumps }) => {
+      // Arrange: fuel for the one neighbour.
+      const recorded = withShip(loadAiFixture("defence/no-home-station"), 1, {
+        hasHyperspaceMotor: motor,
+        fuel: 7,
+      });
+      const fixture: AiFixture = {
+        ...recorded,
+        facts: {
+          ...recorded.facts,
+          stations: [],
+          system: {
+            ...recorded.facts.system,
+            neighbours: [{ id: 12, name: "Near", distance: 3, route: null }],
+          },
+        },
+      };
+
+      // Act
+      const run = walkOf(fixture, 1, "defense-ship");
+
+      // Assert
+      expect(run.result?.behaviour).toBe(
+        jumps
+          ? BEHAVIOURS.behaviourEnterWitchspace
+          : BEHAVIOURS.behaviourApproachDestination,
+      );
+    },
+  );
+});
+
 describe("traderTreeFor (Task 3)", () => {
   it("should give each role the trader script serves the tree its branch picks (oolite-traderAI.js:43-59)", () => {
     // Arrange: the roles the generated auto-AI map gives oolite-traderAI.js.
@@ -901,6 +1010,36 @@ describe("the trees' totality (Task 3, T-23-47; the escort tree, plan 23-33)", (
 });
 
 // Helpers
+
+/** `fixture` with the facts of ship `id` changed. */
+function withShip(
+  fixture: AiFixture,
+  id: number,
+  facts: Partial<ShipFacts>,
+): AiFixture {
+  return {
+    ...fixture,
+    facts: {
+      ...fixture.facts,
+      ships: fixture.facts.ships.map((s) =>
+        s.id === id ? { ...s, ...facts } : s,
+      ),
+    },
+  };
+}
+
+/** The first walk of ship `id` under `tree`, right after its start. */
+function walkOf(fixture: AiFixture, id: number, tree: string) {
+  return replayEval(
+    fixture,
+    { kind: "point", ship: id, tick: 61, params: { tree } },
+    (ctx) => {
+      startPriority(ctx, TREE_STARTS);
+      ctx.ai.wakeTick = 0;
+      return reconsider(ctx, TREES);
+    },
+  );
+}
 
 /** The roles `src/content/generated/auto-ai-map.json` gives the trader script. */
 function traderScriptRoles(): string[] {

@@ -209,12 +209,14 @@ describe("readsOdometer over the real ODOMETER_TREES (the interceptor and law pa
   it("should read exactly the patrolling trees, no other AI module and no missing AI", async () => {
     // Arrange: the unmocked module; the patrolling branches of both role
     // branches reach conditionPatrolIsOver (oolite-pirateInterceptorAI.js:123, :158),
-    // and so does every police tree (oolite-policeAI.js:133, :172).
+    // and so do every police tree (oolite-policeAI.js:133, :172) and the hunter's
+    // hunting mission (oolite-priorityai.js:6248).
     const real =
       await vi.importActual<
         typeof import("../../../src/sim/ai/priority/odometer.js")
       >(ODOMETER_MODULE);
     const patrols = [
+      "hunter",
       "pirate-aegis-raider-away",
       "pirate-aegis-raider-local",
       "pirate-interceptor-away",

@@ -15,7 +15,7 @@
  *     tree, branches included). A reader tree missing from the list would
  *     never count its distance; a listed tree that reads nothing would hash
  *     an odometer Oolite's AI never uses. Plan 23.1-15 added the interceptor
- *     trees to both sets, and plan 25-10 the police trees.
+ *     trees to both sets, and plan 25-10 the police and hunter trees.
  * (b) The priority `tree` slot is written only by `createPriorityAi`
  *     (`src/sim/ai/priority.ts`, AI creation) and by `setPriorities`
  *     (`src/sim/ai/priority/engine.ts`), found by a source scan of `src/sim`
@@ -65,10 +65,13 @@ const PLAN =
  * The trees that read the odometer, from the scripts (plans 23.1-15 and
  * 25-10): the interceptor's patrolling branches, `local` and `away`, of both
  * role branches, reach `conditionPatrolIsOver`
- * (`oolite-pirateInterceptorAI.js:123`, `:158`), and the police list does in
- * both of its patrols (`oolite-policeAI.js:133`, `:172`), whatever the role.
+ * (`oolite-pirateInterceptorAI.js:123`, `:158`), the police list does in both
+ * of its patrols (`oolite-policeAI.js:133`, `:172`), whatever the role, and the
+ * hunter's hunting mission does (`oolite-bountyHunterAI.js:113`,
+ * `oolite-priorityai.js:6248`).
  */
 const READERS = [
+  "hunter",
   "pirate-aegis-raider-away",
   "pirate-aegis-raider-local",
   "pirate-interceptor-away",
@@ -331,7 +334,7 @@ function replaced(source: string, from: string, to: string): string {
 // ---------------------------------------------------------------------------
 
 describe("(a) ODOMETER_TREES equals the trees that reach an odometer reader", () => {
-  it("should hold on the real trees, both sets the patrolling trees of the interceptor and police scripts", () => {
+  it("should hold on the real trees, both sets the patrolling trees of the interceptor, police and hunter scripts", () => {
     // Arrange: vacuity floor, the walk sees the real trees' functions.
     const trees = PRIORITY_TABLES.trees;
     expect(Object.keys(trees).length).toBeGreaterThanOrEqual(4);

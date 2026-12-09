@@ -105,6 +105,8 @@ describe("the leader role of a tree (configurationAppointGroupLeader, :4761-4765
     expect(RECORDED.get("trader")).toBeNull();
     expect(RECORDED.get("escort")).toBeNull();
     expect(RECORDED.get("pirate")).toBeNull();
+    expect(RECORDED.get("hunter")).toBeNull();
+    expect(RECORDED.get("defense-ship")).toBeNull();
   });
 
   it("should fail when a tree whose script sets the role has none (mutation)", () => {

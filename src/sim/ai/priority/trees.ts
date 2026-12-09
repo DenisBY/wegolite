@@ -273,7 +273,11 @@ export const POLICE_TREE_IDS = Object.freeze([
 export type PoliceTreeId = (typeof POLICE_TREE_IDS)[number];
 
 /** The law scripts' tree ids (plan 25-10). */
-export const LAW_TREE_IDS = Object.freeze([...POLICE_TREE_IDS] as const);
+export const LAW_TREE_IDS = Object.freeze([
+  ...POLICE_TREE_IDS,
+  "hunter",
+  "defense-ship",
+] as const);
 
 /**
  * Every tree id this module holds: the trader script's three, the escort
@@ -1145,6 +1149,9 @@ export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   police: POLICE_LIST,
   "police-station-patrol": POLICE_LIST,
   "police-witchpoint-patrol": POLICE_LIST,
+  // Stubs: the lists come with the port.
+  hunter: Object.freeze([]),
+  "defense-ship": Object.freeze([]),
 });
 
 /**
@@ -1318,6 +1325,16 @@ function policeStart(tree: PoliceTreeId): PriorityTreeStart {
   };
 }
 
+/** The hunter's start (stub: the list only). */
+const hunterStart: PriorityTreeStart = (ctx) => {
+  setPriorities(ctx, "hunter");
+};
+
+/** The defence ship's start (stub: the list only). */
+const defenseShipStart: PriorityTreeStart = (ctx) => {
+  setPriorities(ctx, "defense-ship");
+};
+
 /** The starts by tree id, frozen: the trader script's three, the escort's, the pirate scripts' and the law scripts'. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
@@ -1360,4 +1377,6 @@ export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
     police: policeStart("police"),
     "police-station-patrol": policeStart("police-station-patrol"),
     "police-witchpoint-patrol": policeStart("police-witchpoint-patrol"),
+    hunter: hunterStart,
+    "defense-ship": defenseShipStart,
   });
