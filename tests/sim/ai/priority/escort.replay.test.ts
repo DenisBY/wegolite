@@ -6,9 +6,12 @@
  * criterion 1, the escort half): the startup pair in both id orders and every
  * escort and group fixture replay through the priority module tick by tick
  * (`replayTimeline`, `./replay.ts`), think by think, under plan 23-23's
- * comparison unit. Every expected value comes from the fixtures, recorded by
- * running Oolite's `oolite-priorityai.js`, `oolite-traderAI.js` and
- * `oolite-escortAI.js` (pin 7437f22); none comes from running the port.
+ * comparison unit, with no think excluded: since quick task 261209-mow the
+ * docking mother of escort/escort-dock releases her escorts as Oolite's does
+ * (`dockEscorts`), so their later thinks are compared too. Every expected
+ * value comes from the fixtures, recorded by running Oolite's
+ * `oolite-priorityai.js`, `oolite-traderAI.js` and `oolite-escortAI.js` (pin
+ * 7437f22); none comes from running the port.
  */
 
 import { readdirSync } from "node:fs";
@@ -39,7 +42,7 @@ import {
   replayTimeline,
   residualProblems,
 } from "./replay.js";
-import type { TimelineExclusion, TimelineResult } from "./replay.js";
+import type { TimelineResult } from "./replay.js";
 import { RESIDUALS } from "./residuals.js";
 
 const FIXTURE_ROOT = join(process.cwd(), "tests/oracles/ai/fixtures");
@@ -54,28 +57,9 @@ const IDS: readonly string[] = FAMILIES.flatMap((family) =>
     .sort(),
 );
 
-/**
- * The one think the replay does not hold against the oracle: a recorded
- * divergence. The escorts' later thinks depend on it, so they stop with it.
- */
-const EXCLUSIONS: Readonly<Record<string, readonly TimelineExclusion[]>> = {
-  "escort/escort-dock": [
-    {
-      ship: 1,
-      tick: 273,
-      stops: [2, 3],
-      reason:
-        "the docking mother's clearance releases its escorts in Oolite (behaviourDockWithStation, :2995-3004; dockEscorts, ShipEntity.m:12104-12136, posts escortDock to each); the D-01 stand-in replaces escort release on clearance (FIDELITY 'NPC docking stand-in (D-01)'), so no escortDock reaches the escorts and they keep formation",
-    },
-  ],
-};
-
-/** Replay a fixture whole with the escorts' tree and the pinned exclusions. */
+/** Replay a fixture whole with the escorts' tree. */
 function replay(id: string): TimelineResult {
-  return replayTimeline(loadAiFixture(id), {
-    treeOf: escortTreeOf,
-    exclusions: EXCLUSIONS[id] ?? [],
-  });
+  return replayTimeline(loadAiFixture(id), { treeOf: escortTreeOf });
 }
 
 describe("the escort and its leader start in both id orders and fly formation (Task 1, tracer)", () => {
@@ -185,38 +169,32 @@ describe("every escort and group fixture replays whole (Task 2)", () => {
       expect(divergenceLine(result)).toBe("none");
       expect(residualProblems(id, result, RESIDUALS)).toEqual([]);
       expect(result.queuedSelf).toEqual([]);
-      expect(result.excluded.map((x) => x.exclusion)).toEqual(
-        EXCLUSIONS[id] ?? [],
-      );
+      expect(result.excluded).toEqual([]);
       expect(result.compared.length).toBeGreaterThan(0);
-      expect(
-        result.compared.length +
-          result.excluded.length +
-          result.unreplayed.length,
-      ).toBe(oracleThinks(fixture).length);
-      // Every ship with an AI is replayed: no oracle think is left out but
-      // the ones after an exclusion.
-      expect(
-        result.unreplayed.filter(
-          (t) => !(EXCLUSIONS[id] ?? []).some((x) => t.tick > x.tick),
-        ),
-      ).toEqual([]);
+      expect(result.compared.length + result.unreplayed.length).toBe(
+        oracleThinks(fixture).length,
+      );
+      // Every ship with an AI is replayed: no oracle think is left out.
+      expect(result.unreplayed).toEqual([]);
     },
   );
 
-  it("should still differ from the oracle at the excluded think of escort/escort-dock, at the escorts only", () => {
+  it("should compare every escort think of escort/escort-dock after the mother's clearance (dockEscorts, ShipEntity.m:12104-12136)", () => {
+    // Arrange: the escorts' thinks after the release at tick 273, as Oolite
+    // recorded them (each escortDock's reconsiderNow wakes them, :6081-6084).
+    const fixture = loadAiFixture("escort/escort-dock");
+    const after = oracleThinks(fixture)
+      .filter((t) => (t.ship === 2 || t.ship === 3) && t.tick > 273)
+      .map((t) => [t.ship, t.kind, t.tick]);
+
     // Act
     const result = replay("escort/escort-dock");
 
-    // Assert: the mother's own think matches; the first difference is an
-    // escort's wake, which Oolite's escortDock (released at 1.5 s) moved.
-    const [excluded] = result.excluded;
-    expect(result.excluded).toHaveLength(1);
-    expect(excluded?.difference).toMatchObject({
-      tick: 273,
-      ship: 2,
-      site: "wake",
-    });
+    // Assert
+    expect(after.length).toBeGreaterThan(0);
+    const compared = result.compared.map((t) => [t.ship, t.kind, t.tick]);
+    for (const think of after) expect(compared).toContainEqual(think);
+    expect(divergenceLine(result)).toBe("none");
   });
 
   it("should pin a residual only where the oracle nested an event to another ship", () => {

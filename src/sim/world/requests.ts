@@ -4,7 +4,8 @@
 /**
  * The group requests of Oolite's priority AI (Phase 23, plan 23-35): the help
  * call (`requestHelpFromGroup`), the distress call
- * (`broadcastDistressMessage`) and the escort offer (`offerToEscort`), as the
+ * (`broadcastDistressMessage`), the escort offer (`offerToEscort`) and the
+ * escort release at docking (`dockEscorts`, quick task 261209-mow), as the
  * engine runs them for a JS AI (pin 7437f22).
  *
  * Each recipient gets its event through `postAiEvent` alone, in Oolite's
@@ -18,7 +19,8 @@
  * The functions read the world through the actor's own `WorldView` (the
  * control passes the view `invoke` built), so the target validity, the group
  * and escort lists, the unpowered scan, the role categories and the escort
- * capacity are the answers the actor's think sees.
+ * capacity are the answers the actor's think sees. The escort release needs
+ * no view: it reads the mother's escorts from the store (`escortIdsOf`).
  *
  * Total: a missing, dead or retired id, a ship without the state a request
  * needs, or any other malformed input posts nothing and changes nothing; no
@@ -43,6 +45,7 @@ import { markOffender, mayBeMarkedAsOffender } from "../law/legal-status.js";
 import { targetBody } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
+import { escortIdsOf } from "./escort-order.js";
 import { addGroupMember, rejoinGroupAtEnd } from "./group-members.js";
 import type { EntityId } from "./ids.js";
 import { MAIN_STATION_ID, NO_ENTITY, STATION_GROUP_ID } from "./ids.js";
@@ -443,4 +446,40 @@ export function offerEscort(
   postAiEvent(world, { to: mother, name: "shipAcceptedEscort", a: offerer });
   postAiEvent(world, { to: offerer, name: "escortAccepted", a: mother });
   return true;
+}
+
+/**
+ * The engine's `dockEscorts` for the live ship `mother`
+ * (`ShipEntity.m:12104-12136`; quick task 261209-mow): her escorts are
+ * released to dock on their own.
+ *
+ * The escort ids are taken first, in `escortsOf` order: Oolite walks a copy
+ * (`escortArray`, "because escorts may be mutated", `:12113-12114`). For the
+ * escort at index `i`: one that is a member of the mother's group leaves it
+ * through `addGroupMember` (`[escort setGroup:nil]`, `:12119-12120`), an owner
+ * that still names the mother is cleared (`setOwner:escort`, `:12121-12122`),
+ * then `escortDock` is posted with `n` = `i * 3 + 1.5` as a float (`:12116`,
+ * `:12130`), the delay the JS handler ignores (`oolite-priorityai.js:6081-6084`).
+ * Nothing is written on the mother: her escorts are derived from `ownerId`, so
+ * she has none afterwards (`_escortGroup = nil`, `:12133-12135`). An escort's
+ * formation slot is left as it is (`offerEscort` writes it on a later join).
+ * A mother the store no longer holds changes nothing.
+ */
+export function dockEscortsFor(world: World, mother: EntityId): void {
+  const motherShip = world.store.get(mother);
+  if (motherShip === undefined) return;
+  const motherGroup = motherShip.groupId;
+  escortIdsOf(world, mother).forEach((id, i) => {
+    const escort = world.store.get(id);
+    if (escort === undefined) return;
+    if (escort.groupId !== NO_ENTITY && escort.groupId === motherGroup) {
+      addGroupMember(world, NO_ENTITY, id);
+    }
+    if (escort.ownerId === mother) escort.ownerId = NO_ENTITY;
+    postAiEvent(world, {
+      to: id,
+      name: "escortDock",
+      n: Math.fround(i * 3 + 1.5),
+    });
+  });
 }

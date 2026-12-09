@@ -193,6 +193,103 @@ describe("behaviourDockWithStation against the oracle (Task 1, tracer)", () => {
   });
 });
 
+describe("behaviourDockWithStation releases a cleared mother's escorts (oolite-priorityai.js:2995-3008)", () => {
+  /** The mother's (ship 1) clearance eval of escort/escort-dock at tick 273. */
+  function clearance(): BehaviourEval {
+    const [found, ...rest] = behaviourEvals(
+      "behaviourDockWithStation",
+      "escort/escort-dock",
+    ).filter((r) => r.at.entry.ship === 1 && r.at.entry.tick === 273);
+    if (found === undefined || rest.length > 0) {
+      throw new Error("escort/escort-dock has no single clearance eval");
+    }
+    return found;
+  }
+
+  const RELEASED = [
+    "requestDockingInstructions",
+    "dockEscorts",
+    "perform FLY_RANGE_FROM_DESTINATION",
+  ];
+  const KEPT = [
+    "requestDockingInstructions",
+    "perform FLY_RANGE_FROM_DESTINATION",
+  ];
+
+  it("should release the escorts, then fly to range, on the recorded APPROACH_COORDINATES at docking stage 2", () => {
+    // Arrange
+    const r = clearance();
+
+    // Act
+    const { returned } = replayBehaviour(r);
+
+    // Assert
+    expect(replayedCalls(returned, 1)).toEqual(RELEASED);
+    expect(differences(r)).toEqual([]);
+  });
+
+  it.each([
+    ["APPROACH_COORDINATES at docking stage 1", "APPROACH_COORDINATES", 1],
+    ["APPROACH", "APPROACH", -1],
+    ["BACK_OFF", "BACK_OFF", -1],
+  ] as const)(
+    "should release nothing and still fly to range on %s",
+    (_name, message, stage) => {
+      // Arrange
+      const r = clearance();
+
+      // Act
+      const { returned } = replayBehaviour(r, {
+        answer: stageAnswer(message, stage),
+      });
+
+      // Assert
+      expect(replayedCalls(returned, 1)).toEqual(KEPT);
+    },
+  );
+
+  it("should release nothing for a mother with no escorts (trader/calm-dock) on APPROACH_COORDINATES", () => {
+    // Arrange
+    const [calm] = behaviourEvals(
+      "behaviourDockWithStation",
+      "trader/calm-dock",
+    );
+    if (calm === undefined) throw new Error("no calm-dock eval");
+
+    // Act
+    const { returned } = replayBehaviour(calm, {
+      answer: stageAnswer("APPROACH_COORDINATES", 4),
+    });
+
+    // Assert
+    expect(replayedCalls(returned, calm.at.entry.ship)).toEqual(KEPT);
+  });
+
+  it("should release the one escort of a mother whose escort group is her and one escort", () => {
+    // Arrange: the recorded world with ship 3 no longer the mother's escort.
+    const r = clearance();
+    const facts = r.fixture.facts;
+    const narrowed: BehaviourEval = {
+      ...r,
+      fixture: {
+        ...r.fixture,
+        facts: {
+          ...facts,
+          ships: facts.ships.map((s) =>
+            s.id === 1 ? { ...s, escorts: [2] } : s,
+          ),
+        },
+      },
+    };
+
+    // Act
+    const { returned } = replayBehaviour(narrowed);
+
+    // Assert
+    expect(replayedCalls(returned, 1)).toEqual(RELEASED);
+  });
+});
+
 describe("a docking through the world step under the behaviour alone (D-01, WORLD-09)", () => {
   it("should dock a ship from 5 km out and retire it as docked with no shipDestroyed", () => {
     // Arrange
@@ -1149,10 +1246,9 @@ const PERFORMS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The engine calls compared elsewhere (the defense targets, the threat and
- * course reads, the comms) and the call Wegolite replaces by decision:
- * `dockEscorts`, escort release on clearance, which the D-01 stand-in
- * replaces (FIDELITY "NPC docking stand-in (D-01)").
+ * The engine calls compared elsewhere: the defense targets (as the state they
+ * leave), the threat and course reads (as view answers) and the comms (on
+ * their own line).
  */
 const NOT_CONTROL_CALLS = new Set([
   "addDefenseTarget",
@@ -1161,7 +1257,6 @@ const NOT_CONTROL_CALLS = new Set([
   "threatAssessment",
   "checkCourseToDestination",
   "commsMessage",
-  "dockEscorts",
 ]);
 
 /** The control calls the actor made in the eval, as the oracle recorded them. */
@@ -1184,6 +1279,7 @@ const REPLAYED_MEMBERS = new Set([
   "offerToEscort",
   "requestHelpFromGroup",
   "broadcastDistressMessage",
+  "dockEscorts",
 ]);
 
 /** The replay's control calls of the actor in the same notation. */
@@ -1288,6 +1384,24 @@ function answerWith(message: string): DockingInstructions | null {
     dockingStage: 0,
   };
   return answer as DockingInstructions;
+}
+
+/**
+ * A full station answer of `aiMessage` at `dockingStage`, at the recorded
+ * clearance's destination, speed and range (`escort/escort-dock`, tick 273).
+ */
+function stageAnswer(
+  aiMessage: DockingInstructions["aiMessage"],
+  dockingStage: number,
+): DockingInstructions {
+  return {
+    aiMessage,
+    destination: { x: 0, y: 0, z: 5000 },
+    speed: 100,
+    range: 500,
+    matchRotation: false,
+    dockingStage,
+  };
 }
 
 const TRADER = "cobra3-trader";

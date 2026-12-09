@@ -49,6 +49,24 @@ export const RESIDUALS: Readonly<Record<string, readonly KindedResidual[]>> =
         why: "as escort/mother-attacked: escort 3's behaviourRepelCurrentTarget asks its escort group for help (requestHelpFromGroup, ShipEntityAI.m:315-345); Oolite runs escort 2's handler, then escort 3's own, in group order; Wegolite runs 3's own inline at the call and 2's in the drain",
       },
     ],
+    "escort/escort-dock": [
+      {
+        tick: 273,
+        from: 1,
+        to: 2,
+        name: "escortDock",
+        kind: "fifo",
+        why: "the docking mother's clearance releases her escorts (behaviourDockWithStation, :2995-3008): dockEscorts posts escortDock to each escort inside her think (doScriptEvent, ShipEntity.m:12130); Wegolite runs escort 2's handler in the per-think FIFO drain after it (D-16)",
+      },
+      {
+        tick: 273,
+        from: 1,
+        to: 3,
+        name: "escortDock",
+        kind: "fifo",
+        why: "as escort 2: dockEscorts posts escortDock to the second escort inside the mother's think (ShipEntity.m:12130); Wegolite runs escort 3's handler in the per-think FIFO drain after it (D-16)",
+      },
+    ],
     "escort/mother-attacked": [
       {
         tick: 31,

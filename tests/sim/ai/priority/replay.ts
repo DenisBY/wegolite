@@ -1607,10 +1607,8 @@ const PERFORM_BEHAVIOURS: Readonly<Record<string, string>> = {
  * view reads (`findNearestStation`, `threatAssessment`, `checkScanner`,
  * `checkCourseToDestination`, and the pirate reach's `hasEquipmentProviding`
  * and `damageAssessment`, plan 23.1-15, answered by the view), the defense-target
- * writes (compared as the state they leave), and the two calls Wegolite leaves
- * out by recorded decision: `dockEscorts` (escort release on clearance, the
- * D-01 stand-in, FIDELITY "NPC docking stand-in (D-01)"), as plan 23-20's
- * sweep, and `patrolReportIn` (FIDELITY E-328).
+ * writes (compared as the state they leave), and `patrolReportIn`, the one
+ * engine call Wegolite leaves out by recorded decision (FIDELITY E-328).
  */
 const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
   "findNearestStation",
@@ -1622,7 +1620,6 @@ const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
   "addDefenseTarget",
   "removeDefenseTarget",
   "clearDefenseTargets",
-  "dockEscorts",
   "patrolReportIn",
 ]);
 
@@ -1645,6 +1642,7 @@ const RECORDED_CALL_EVENTS: Readonly<Record<string, readonly string[]>> = {
   commsMessage: ["commsMessageReceived"],
   enterWormhole: [],
   dumpCargo: ["cargoDumpedNearby"],
+  dockEscorts: ["escortDock"],
 };
 
 /** The ship-set members the oracle records, as the control names them. */
@@ -3016,6 +3014,15 @@ export function replayTimeline(
         const answer = recorded("offerToEscort") === true;
         log.calls.push("offerToEscort");
         return answer;
+      },
+      dockEscorts: (id) => {
+        if (id !== s.id) return;
+        // The release drops the escort group before the events
+        // (`ShipEntity.m:12104-12136`; `tools/ai-harness/ai-host.ts`): the
+        // view derives a founder's escorts' group and owner from it.
+        write({ tick, ship: s.id, escorts: [] });
+        recorded("dockEscorts");
+        log.calls.push("dockEscorts");
       },
       commsMessage: (id, key) => {
         if (id !== s.id) return;
