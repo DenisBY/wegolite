@@ -15,9 +15,25 @@ export interface DockingFine {
   readonly status: number;
 }
 
-/** Not implemented yet. */
-export const dockingFine: (
+/**
+ * The fine of a player with legal `status` and a balance of `credits`
+ * decicredits in a system of `government`: 50 credits per point, or 100 in the
+ * governments 0, 1, 6 and 7 (`getFined`, `PlayerEntity.m:10450-10474`). A fine
+ * the player cannot pay takes every credit and lowers the status in proportion,
+ * rounded down, so at least one point stays. Undefined for a status of 0.
+ */
+export function dockingFine(
   status: number,
   credits: number,
   government: number,
-) => DockingFine | undefined = () => undefined;
+): DockingFine | undefined {
+  if (status === 0) return undefined;
+  const perPoint = government < 2 || government > 5 ? 1000 : 500;
+  const fine = perPoint * status;
+  if (fine > credits) {
+    // Both factors are below the largest fine, so the product is exact.
+    const payback = Math.trunc((status * credits) / fine);
+    return { fine, paid: credits, credits: 0, status: status - payback };
+  }
+  return { fine, paid: fine, credits: credits - fine, status: 0 };
+}

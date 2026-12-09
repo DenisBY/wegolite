@@ -15,6 +15,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   count.
 - Your legal status is halved, rounded down, each time you arrive in another
   system by hyperspace, as in Oolite.
+- If the police have marked you for fines, docking at a station costs you 50
+  credits per point of your legal status, or 100 in Anarchies, Feudal systems,
+  Democracies and Corporate States, and a day of game time. If you cannot pay it
+  all, you lose all your credits and keep part of your legal status, as in
+  Oolite.
 - The HUD tells you when your legal status changes between Clean, Offender and
   Fugitive, for example "Legal status: Offender", and F5 shows it with its
   number, for example "Offender (7)".

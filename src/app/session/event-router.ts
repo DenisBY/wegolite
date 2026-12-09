@@ -64,11 +64,16 @@ import {
   legalStatusLabel,
 } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import { dockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
-import { formatDecicredits, grantCredits } from "../../sim/player/profile.js";
+import {
+  formatDecicredits,
+  grantCredits,
+  setCredits,
+} from "../../sim/player/profile.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import {
   shouldEmitScrapeMessage,
@@ -245,6 +250,9 @@ export interface StationFlowDeps {
   readonly closeFlightStatus: () => void;
 }
 
+/** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
+const FINE_SECONDS = 24 * 3600;
+
 /** launched, launchComplete and docked: the station and launch transitions. */
 export function createStationFlow(
   ctx: SessionState,
@@ -291,6 +299,24 @@ export function createStationFlow(
     const merged = unloadCargoPods(ctx.core.profile.cargo, combat.hold);
     combat.hold = [];
     commitProfile({ ...ctx.core.profile, cargo: merged });
+  };
+  /**
+   * LAW-02, the fine of a player the police marked (`PlayerEntity.m:6363-6369`).
+   * Status and clock follow only an accepted payment (T-25-21). The mark stays:
+   * a hyperspace arrival alone clears it (K3).
+   */
+  const payFine = (): void => {
+    const { combat, state, profile, system } = ctx.core;
+    if (state === undefined || combat?.markedForFines !== true) return;
+    const due = dockingFine(
+      combat.standing.legalStatus,
+      profile.credits,
+      system.government,
+    );
+    if (due === undefined) return;
+    if (!commitProfile(setCredits(profile, due.credits))) return;
+    combat.standing.legalStatus = due.status;
+    state.clockSeconds += FINE_SECONDS;
   };
   return (event) => {
     switch (event.kind) {
@@ -339,6 +365,7 @@ export function createStationFlow(
         // D-01: the pods merge into the manifest first, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
+        payFine();
         ctx.core.jettisonGuard = createJettisonGuardState();
         // A dock behind the chart (WORLD-11): the simulation keeps running
         // behind an open chart, so the dock can complete under it. Close the
