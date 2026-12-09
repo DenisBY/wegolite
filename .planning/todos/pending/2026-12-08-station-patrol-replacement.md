@@ -21,6 +21,15 @@ only on the scanner does not stop the launch
 8 defenders (`max_police`) are out. Phase 25 ports the station's police launches for an attack, an offence and a distress
 call (25-CONTEXT.md D-01), but not this one, so a killed patrol does not come back.
 
+The engine has a patrol launch too, apart from the script (found by plan 25-09): `StationEntity` starts with a patrol
+interval of 300 s and a report time one interval in the past (`StationEntity.m:642-643`), and launches a patrol when the
+last report is older than the interval (`:849-852`). `patrolReportIn` belongs to this second way: a patrol that reaches
+its waypoint (`oolite-priorityai.js:5226-5235`) writes `last_patrol_report_time` (`StationEntity.m:1778-1781`), which
+nothing else reads. But the engine's launch runs only for a station without a JS AI (`:825-827`, `hasNewAI`), and every
+main station of the base game has `oolite-stationAI.js`. Only the script's launch above is therefore to be ported, and
+the report has no effect on it. Wegolite clears the waypoint and makes no such call (FIDELITY E-328,
+`SET_BUT_CUT_FLAGS` in `src/sim/ai/priority/responses.ts`). Phase 26 confirms that cut when it adds the launch.
+
 ## Solution
 
 Add it in Phase 26 with the repopulation, under the same measured traffic ceiling: the patrol check on the station's

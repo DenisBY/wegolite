@@ -778,11 +778,12 @@
     },
     "patrolReportIn": {
       "count": 1,
+      "fidelity": "E-328",
       "functions": [
         "responseComponent_standard_shipAchievedDesiredRange"
       ],
-      "owner": "Phase 25 (police and station AI)",
-      "reason": "only behind oolite_flag_patrolStation (:5226-5235), which only the police AI sets; none of the six roles does (D-18)",
+      "owner": "Phase 26 (D-02)",
+      "reason": "patrolReportIn only writes the station's last_patrol_report_time (StationEntity.m:1778-1781), which only the engine's own patrol launch reads (:849-852), and that launch never runs for a station with a JS AI (:827), as every main station has",
       "resultUsed": false,
       "roles": [
         "trader",
@@ -795,7 +796,7 @@
         "hunter",
         "defence"
       ],
-      "status": "unreached"
+      "status": "cut"
     },
     "performAttack": {
       "count": 11,
@@ -1242,8 +1243,8 @@
         "responseComponent_standard_shipAchievedDesiredRange"
       ],
       "direction": "outbound",
-      "note": "an outbound engine call, not an event: only the police AI's oolite_flag_patrolStation reaches it (D-18)",
-      "owner": "Phase 25 (police and station AI)",
+      "note": "an outbound engine call, not an event: only the police AI's oolite_flag_patrolStation reaches it, and the call is cut (D-18, FIDELITY E-328)",
+      "owner": "Phase 26 (D-02)",
       "producer": "none",
       "roles": [
         "trader",

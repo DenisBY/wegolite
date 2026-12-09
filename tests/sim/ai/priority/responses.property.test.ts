@@ -12,15 +12,21 @@
  *   negative and huge numbers), every response never throws and addresses
  *   every control call to the actor, 200 cases per response.
  * - The recorded cuts do nothing at all, and each names its reason.
- * - The flags whose branches have no control in Phase 23 are set by no tree:
- *   the first tree that sets one fails here, where the branch must be ported.
+ * - A cut flag is set by no tree: the first tree that sets one fails here,
+ *   where the branch must be ported or its cut recorded. A flag that a tree
+ *   sets although its branch is cut names the FIDELITY row of the cut (plan
+ *   25-09).
+ * - A ship that is no police and whose tree marks nobody writes no legal
+ *   status (threat T-25-24).
  */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { TREE_CONSTANTS } from "../../../../src/sim/ai/priority/flags.js";
-import type { TreeFlag } from "../../../../src/sim/ai/priority/flags.js";
 import {
   HANDLER_SETS,
   RESPONSE_IDS,
@@ -33,12 +39,12 @@ import {
   CUT_FLAGS,
   RESPONSE_CUTS,
   RESPONSES,
+  SET_BUT_CUT_FLAGS,
 } from "../../../../src/sim/ai/priority/responses.js";
 import {
   PRIORITY_PARAM_KEYS,
   writeConstructorState,
 } from "../../../../src/sim/ai/priority/state.js";
-import { TREE_IDS } from "../../../../src/sim/ai/priority/trees.js";
 import type {
   AiComponent,
   AiContext,
@@ -112,28 +118,61 @@ describe("RESPONSE_CUTS", () => {
 });
 
 describe("the cut flags", () => {
-  // Plan 25-07 wrote the constants of the five law trees before the trees, so
-  // the rule holds for the trees a ship can run (`TREE_IDS`) until plan 25-09
-  // ports the branches behind the flags and rewrites this test.
-  it("should be set by no tree a ship can run", () => {
-    // Act
-    const set = TREE_IDS.flatMap((tree) =>
-      (TREE_CONSTANTS[tree]?.flags ?? [])
-        .filter((flag) => CUT_FLAGS.includes(flag))
-        .map((flag) => `${tree}: ${flag}`),
+  const flagsSet = new Set(
+    Object.values(TREE_CONSTANTS).flatMap((constants) => constants.flags),
+  );
+
+  it("should be set by no tree", () => {
+    expect(CUT_FLAGS.filter((flag) => flagsSet.has(flag))).toEqual([]);
+    expect(CUT_FLAGS).toEqual(["allowPlanetaryLanding"]);
+  });
+
+  it("should name an existing FIDELITY row for each flag a tree sets although its branch is cut", () => {
+    // Arrange
+    const rows = new Set(
+      [
+        ...readFileSync(join(process.cwd(), "FIDELITY.md"), "utf8").matchAll(
+          /\|\s*(E-\d+)\s*\|\s*$/gm,
+        ),
+      ].map((match) => match[1]),
     );
 
-    // Assert
-    expect(set).toEqual([]);
-    expect(CUT_FLAGS).toEqual(
-      expect.arrayContaining<TreeFlag>([
-        "markOffenders",
-        "allowPlanetaryLanding",
-        "selfDestructAbandonedShip",
-        "patrolStation",
-      ]),
-    );
+    // Act / Assert
+    expect(SET_BUT_CUT_FLAGS).toEqual({
+      selfDestructAbandonedShip: "E-320",
+      patrolStation: "E-328",
+    });
+    expect(Object.isFrozen(SET_BUT_CUT_FLAGS)).toBe(true);
+    for (const [flag, row] of Object.entries(SET_BUT_CUT_FLAGS)) {
+      expect(rows, flag).toContain(row);
+      expect([...flagsSet], flag).toContain(flag);
+    }
   });
+});
+
+describe("the legal status (T-25-24)", () => {
+  it.each(RESPONSE_IDS.map((id) => [id]))(
+    "should be written by no ship that is no police and marks nobody: %s",
+    (id) => {
+      fc.assert(
+        fc.property(caseArb, (c) => {
+          // Arrange
+          const { ctx, calls } = contextOf({
+            ...c,
+            police: false,
+            tree: MARKING_TREES.includes(c.tree) ? "hunter" : c.tree,
+          });
+
+          // Act
+          responseNamed(id)?.(ctx, c.args);
+
+          // Assert
+          expect(calls.filter((call) => isLawWrite(call))).toEqual([]);
+        }),
+        RUNS,
+      );
+    },
+  );
 });
 
 describe("every response's totality (T-23-45)", () => {
@@ -159,6 +198,17 @@ describe("every response's totality (T-23-45)", () => {
 
 // Helpers
 
+/** The trees whose script sets `oolite_flag_markOffenders`. */
+const MARKING_TREES: readonly string[] = [
+  "police",
+  "police-station-patrol",
+  "defense-ship",
+];
+
+function isLawWrite(call: ReplayCall): boolean {
+  return call.member === "markOffender" || call.member === "reduceOffence";
+}
+
 /** The table viewed by name, so a missing entry reads as undefined. */
 const TABLE: Readonly<Record<string, PriorityResponse | undefined>> = RESPONSES;
 
@@ -169,6 +219,8 @@ function responseNamed(id: string): PriorityResponse | undefined {
 /** One generated case over escort/formation's world (#1 the mother, #2 and #3 her escorts, #100 the main station). */
 interface Case {
   readonly self: EntityId;
+  /** Whether the actor is a police ship. */
+  readonly police: boolean;
   readonly target: EntityId;
   readonly hostile: boolean;
   readonly fleeing: boolean;
@@ -196,6 +248,7 @@ const argArb: fc.Arbitrary<ResponseArgument> = fc.oneof(
 
 const caseArb: fc.Arbitrary<Case> = fc.record({
   self: fc.constantFrom<EntityId>(1, 2, 3, 999),
+  police: fc.boolean(),
   target: idArb,
   hostile: fc.boolean(),
   fleeing: fc.boolean(),
@@ -208,6 +261,8 @@ const caseArb: fc.Arbitrary<Case> = fc.record({
     "trader-smuggler",
     "trader-courier",
     "escort",
+    "hunter",
+    ...MARKING_TREES,
     "replay",
   ),
   hs: fc.oneof(fc.constantFrom(...Object.keys(HANDLER_SETS)), fc.string()),
@@ -233,6 +288,12 @@ function viewOf(c: Case): WorldView {
   const view = fakeView(FORMATION, 61);
   return {
     ...view,
+    body: (id) => {
+      const body = view.body(id);
+      return body !== undefined && id === c.self && c.police
+        ? { ...body, scanClass: "CLASS_POLICE" }
+        : body;
+    },
     ship: (id) => {
       const s = view.ship(id);
       return s !== undefined && id === c.self

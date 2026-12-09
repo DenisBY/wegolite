@@ -596,16 +596,28 @@ function portedWith(
     : disposition;
 }
 
-/** Recorded cuts and unreached calls, by engine call. */
+/**
+ * The patrol's report (plan 25-09): the station patrol's tree sets the flag, so
+ * the call is reached, but no main station of the base game reads the report.
+ */
+const PATROL_REPORT: Cut = {
+  reason:
+    "patrolReportIn only writes the station's last_patrol_report_time (StationEntity.m:1778-1781), which only the engine's own patrol launch reads (:849-852), and that launch never runs for a station with a JS AI (:827), as every main station has",
+  owner: "Phase 26 (D-02)",
+  fidelity: "E-328",
+};
+
+/**
+ * Engine calls cut although the committed manifest records them `unreached`:
+ * their seeds replace the committed labels on a rerun.
+ */
+const NOW_CUT: ReadonlySet<string> = new Set(["patrolReportIn"]);
+
+/** Recorded cuts, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
   fireECM: { status: "cut", ...MISSILES },
   explode: { status: "cut", ...ESCAPE_PODS },
-  patrolReportIn: {
-    status: "unreached",
-    reason:
-      "only behind oolite_flag_patrolStation (:5226-5235), which only the police AI sets; none of the six roles does (D-18)",
-    owner: "Phase 25 (police and station AI)",
-  },
+  patrolReportIn: { status: "cut", ...PATROL_REPORT },
 };
 
 /** The value a used engine call returns (`OOJSShip.m`). */
@@ -715,8 +727,8 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
 const OUTBOUND_SEEDS: Readonly<Record<string, EventSeed>> = {
   patrolReportIn: {
     producer: "none",
-    owner: "Phase 25 (police and station AI)",
-    note: "an outbound engine call, not an event: only the police AI's oolite_flag_patrolStation reaches it (D-18)",
+    owner: PATROL_REPORT.owner,
+    note: "an outbound engine call, not an event: only the police AI's oolite_flag_patrolStation reaches it, and the call is cut (D-18, FIDELITY E-328)",
   },
 };
 
@@ -871,7 +883,7 @@ export function buildManifest(
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
       ...portedWith(
-        keep("engineCalls", member) ??
+        (NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
           seedDisposition(
             ENGINE_CALL_SEEDS[member] ?? inherited,
             c.roles,
@@ -887,7 +899,7 @@ export function buildManifest(
     seeds: Readonly<Record<string, EventSeed>>,
   ) => {
     const old = previous?.events[name];
-    if (old !== undefined) {
+    if (old !== undefined && !NOW_CUT.has(name)) {
       return {
         producer: old.producer,
         owner: old.owner,

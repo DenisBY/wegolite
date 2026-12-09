@@ -38,7 +38,7 @@
  *   `patrolReportIn(`), and `none` only while nothing does, so a producer
  *   that lands behind a `none` (`offenceCommittedNearby` until Phase 25,
  *   `shipLaunchedEscapePod` with no producer in v2.4, the police AI's
- *   `patrolReportIn`) fails here until its label is updated.
+ *   `patrolReportIn` until Phase 26) fails here until its label is updated.
  *
  * Each rule has a synthetic failing input; a vacuity floor keeps the real
  * check from passing over an emptied manifest or table.
@@ -1043,7 +1043,7 @@ describe("D-18: every event names its real producer", () => {
     };
 
     expect(producerViolations(noneOf("patrolReportIn"), [caller])).toEqual([
-      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 25 (police and station AI))",
+      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 26 (D-02))",
     ]);
   });
 
