@@ -263,7 +263,8 @@ test("a smuggler is asked before the launch, flies as an offender, and becomes a
   ).not.toBeNull();
   // The export's 10 and the station's hit mark 64 are both in the number.
   expect(Number(status?.[1]) & (10 | 64)).toBe(10 | 64);
-  expect(rows.get("Rating")).toBe("Harmless");
+  // No kill yet: the rating Harmless with its tally, as Oolite writes it.
+  expect(rows.get("Rating")).toBe("Harmless   (0)");
   await press(page, "Escape");
   await expect(flight).toBeHidden();
 
