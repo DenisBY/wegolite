@@ -11,6 +11,8 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { setDockInstruction } from "../../../src/sim/ai/priority/state.js";
 import { TICKS_PER_SECOND, wakeTickAfter } from "../../../src/sim/ai/time.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
@@ -26,7 +28,7 @@ import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import type { StationLaunchFacts } from "../../../src/sim/npc/stats.js";
 import { DT } from "../../../src/sim/time.js";
-import { dockingPortOf } from "../../../src/sim/world/departure.js";
+import { dockingPortOf, isCaptured } from "../../../src/sim/world/departure.js";
 import type { DockingPort } from "../../../src/sim/world/departure.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import {
@@ -56,6 +58,10 @@ import {
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../helpers/ai-world.js";
+import {
+  laveDockGeometry,
+  placeShipInPortFrame,
+} from "../../helpers/dock-pose.js";
 import type { AiWorldTwin } from "../../helpers/ai-world.js";
 
 /** Where the player waits to shoot: 4 km off the station on +X, clear of the slot. */
@@ -437,7 +443,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     while (twin.world.store.live.length < MAX_ENTITIES) addAttacker(twin);
     queuePolice(twin.world, PLAYER_ID, launchFacts(twin), 0);
     const pending = twin.world.station.pending?.length;
-    const tick = twin.state.tick;
+    const tick = releaseTick(twin);
 
     // Act
     releasePending(
@@ -476,8 +482,8 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     const facts = npcStepFactsFor(twin.options, twin.combat);
     const player = structuredClone(twin.state);
 
-    // Act
-    for (let i = 0; i < 4 * TICKS_PER_SECOND; i += 1) {
+    // Act: 8 s, past the decision's 6 s block, so a ship is out.
+    for (let i = 0; i < 8 * TICKS_PER_SECOND; i += 1) {
       player.tick += 1;
       stepWorld(twin.world, player, twin.layout, DT, undefined, facts);
       stepWorld(copy, player, twin.layout, DT, undefined, facts);
@@ -487,6 +493,202 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.store.live.length).toBeGreaterThan(0);
     expect(hashWorld(player, copy)).toBe(hashWorld(player, twin.world));
   });
+});
+
+describe("the counter at a docking (addShipToStationCount:, StationEntity.m:1066-1083)", () => {
+  it("should lower the counter by one when a police ship that is no escort docks", () => {
+    // Arrange
+    const twin = stationTwin();
+    twin.world.station.launched = 2;
+    const ship = addShipInSlot(twin, "viper", "CLASS_POLICE", "police");
+
+    // Act
+    twin.step();
+
+    // Assert
+    expect(twin.world.store.get(ship.id)).toBeUndefined();
+    expect(twin.world.station.launched).toBe(1);
+  });
+
+  it("should lower the counter by one when a defence ship docks, whatever its scan class", () => {
+    // Arrange
+    const twin = stationTwin();
+    twin.world.station.launched = 2;
+    const ship = addShipInSlot(
+      twin,
+      "cobra3-trader",
+      "CLASS_NEUTRAL",
+      "defense_ship",
+    );
+
+    // Act
+    twin.step();
+
+    // Assert
+    expect(twin.world.store.get(ship.id)).toBeUndefined();
+    expect(twin.world.station.launched).toBe(1);
+  });
+
+  it.each([
+    ["a police escort", "viper", "CLASS_POLICE", "escort"],
+    ["a trader", "cobra3-trader", "CLASS_NEUTRAL", "trader"],
+  ] as const)(
+    "should keep the counter when %s docks",
+    (_name, key, scanClass, role) => {
+      // Arrange
+      const twin = stationTwin();
+      twin.world.station.launched = 2;
+      const ship = addShipInSlot(twin, key, scanClass, role);
+
+      // Act
+      twin.step();
+
+      // Assert
+      expect(twin.world.store.get(ship.id)).toBeUndefined();
+      expect(twin.world.station.launched).toBe(2);
+    },
+  );
+
+  it("should never lower the counter below 0", () => {
+    // Arrange
+    const twin = stationTwin();
+    addShipInSlot(twin, "viper", "CLASS_POLICE", "police");
+
+    // Act
+    twin.step();
+
+    // Assert
+    expect(twin.world.station.launched).toBe(0);
+  });
+});
+
+describe("the dockings a launch decision aborts (abortAllDockings, DockEntity.m:89-127)", () => {
+  it("should withdraw the clearance of every ship holding docking instructions, once each, in ascending id", () => {
+    // Arrange: two ships hold instructions, one does not.
+    const twin = stationTwin();
+    const first = addDockingShip(twin, true);
+    addDockingShip(twin, false);
+    const second = addDockingShip(twin, true);
+
+    // Act
+    queuePolice(twin.world, PLAYER_ID, launchFacts(twin), twin.state.tick);
+
+    // Assert
+    expect(withdrawals(twin.world)).toEqual([first.id, second.id]);
+  });
+
+  it("should withdraw them at the police cap, with or without a target, though no ship is queued", () => {
+    // Arrange
+    const twin = stationTwin();
+    const ship = addDockingShip(twin, true);
+    twin.world.station.launched = 8;
+
+    // Act
+    queuePolice(twin.world, NO_ENTITY, launchFacts(twin), twin.state.tick);
+
+    // Assert
+    expect(twin.world.station.pending).toBeUndefined();
+    expect(withdrawals(twin.world)).toEqual([ship.id]);
+  });
+
+  it("should withdraw them when a defence ship is queued, and not when it is refused", () => {
+    // Arrange
+    const twin = stationTwin();
+    const ship = addDockingShip(twin, true);
+    twin.world.station.launched = 3;
+    const view = viewOf(twin);
+    const facts = launchFacts(twin);
+
+    // Act
+    const refused = queueDefender(twin.world, view, PLAYER_ID, facts, 0);
+    const afterRefusal = withdrawals(twin.world);
+    twin.world.station.launched = 0;
+    const queued = queueDefender(twin.world, view, PLAYER_ID, facts, 0);
+
+    // Assert
+    expect([refused, queued]).toEqual(["refused", "queued"]);
+    expect(afterRefusal).toEqual([]);
+    expect(withdrawals(twin.world)).toEqual([ship.id]);
+  });
+
+  it("should not withdraw them when the defence ship's target is lost", () => {
+    // Arrange
+    const twin = stationTwin();
+    addDockingShip(twin, true);
+
+    // Act
+    queueDefender(twin.world, viewOf(twin), 9_999, launchFacts(twin), 0);
+
+    // Assert
+    expect(withdrawals(twin.world)).toEqual([]);
+  });
+
+  it("should hold the first launch until 6 s after the decision (DockEntity.m:126)", () => {
+    // Arrange
+    const twin = stationTwin();
+    const tick = twin.state.tick;
+
+    // Act
+    queuePolice(twin.world, PLAYER_ID, launchFacts(twin), tick);
+
+    // Assert
+    expect(twin.world.station.launchBlockedUntil).toBe(
+      tick + LAUNCH_DELAY_TICKS,
+    );
+  });
+});
+
+describe("the counter over a fight (defenders_launched)", () => {
+  it(
+    "should equal the ships queued minus the ships docked at every tick of 10 minutes",
+    { timeout: 120_000 },
+    () => {
+      // Arrange: an attacker hits the station twice, so the police go after it.
+      const twin = stationTwin();
+      const attacker = addAttacker(twin);
+      resolveHits(twin, [laser(twin, attacker.id, MAIN_STATION_ID)]);
+      resolveHits(twin, [laser(twin, attacker.id, MAIN_STATION_ID)]);
+      const out = new Set<EntityId>();
+      let launched = 0;
+      let docked = 0;
+      const drift: string[] = [];
+
+      // Act: 10 minutes, every tick.
+      for (let i = 0; i < 600 * TICKS_PER_SECOND; i += 1) {
+        const events = twin.step();
+        const destroyed = new Set(
+          events.flatMap((event) =>
+            event.kind === "shipDestroyed" ? [event.id] : [],
+          ),
+        );
+        for (const id of [...out]) {
+          if (twin.world.store.get(id) !== undefined) continue;
+          out.delete(id);
+          if (!destroyed.has(id)) docked += 1;
+        }
+        for (const entity of twin.world.store.live) {
+          if (out.has(entity.id) || entity.spawnTick !== twin.state.tick) {
+            continue;
+          }
+          if (entity.role === "police" || entity.role === "defense_ship") {
+            out.add(entity.id);
+            launched += 1;
+          }
+        }
+        const queued = launched + pendingOf(twin.world);
+        if (twin.world.station.launched !== queued - docked) {
+          drift.push(
+            `tick ${String(twin.state.tick)}: ${String(twin.world.station.launched)} != ${String(queued)} - ${String(docked)}`,
+          );
+        }
+      }
+
+      // Assert
+      expect(drift.slice(0, 3)).toEqual([]);
+      expect(launched).toBeGreaterThan(0);
+      expect(docked).toBeGreaterThan(0);
+    },
+  );
 });
 
 // Helpers
@@ -533,7 +735,7 @@ function portOf(twin: AiWorldTwin): DockingPort {
   return port;
 }
 
-/** Release the queue's first ship at the twin's tick; the ship it launched. */
+/** Release the queue's first ship once the launch block allows it; the ship it launched. */
 function releaseOne(twin: AiWorldTwin): Entity | undefined {
   const before = new Set(twin.world.store.live.map((entity) => entity.id));
   releasePending(
@@ -541,9 +743,14 @@ function releaseOne(twin: AiWorldTwin): Entity | undefined {
     portOf(twin),
     twin.state,
     launchFacts(twin),
-    twin.state.tick,
+    releaseTick(twin),
   );
   return twin.world.store.live.find((entity) => !before.has(entity.id));
+}
+
+/** The first tick at or after the twin's at which the launch block lets a ship out. */
+function releaseTick(twin: AiWorldTwin): number {
+  return Math.max(twin.state.tick, twin.world.station.launchBlockedUntil ?? 0);
 }
 
 /** The number of queued launches. */
@@ -613,6 +820,79 @@ function addShipAt(twin: AiWorldTwin, offset: Vec3): Entity {
   ship.nav.targetId = NO_ENTITY;
   ship.nav.behaviour = "IDLE";
   return ship;
+}
+
+/** A ship of `key`, inert, 90 % or more inside the slot, so the step's pull-in takes it. */
+function addShipInSlot(
+  twin: AiWorldTwin,
+  key: string,
+  scanClass: ScanClass,
+  role: string,
+): Entity {
+  const record = twin.content.records.find((entry) => entry.key === key);
+  if (record === undefined) throw new Error(`no record ${key}`);
+  const result = spawnEntity(
+    twin.world,
+    {
+      kind: "ship",
+      specKey: record.key,
+      scanClass,
+      position: twin.layout.station.position,
+      orientation: identity(),
+      radius: record.radius,
+      speed: 0,
+      ai: null,
+      maxEnergy: record.maxEnergy,
+      energyRechargeRate: 0,
+      role,
+    },
+    twin.state.tick,
+  );
+  if (!result.ok) throw new Error(`the ship was refused: ${result.reason}`);
+  const ship = result.entity;
+  const port = portOf(twin);
+  for (let nose = 0; nose <= 400; nose += 5) {
+    const pose = placeShipInPortFrame(twin.layout, laveDockGeometry(), {
+      nosePastPlane: nose,
+      stationAngle: twin.state.stationAngle,
+    });
+    ship.position = pose.position;
+    ship.orientation = pose.orientation;
+    // Past the capture plane with a margin, so the station's turn in the
+    // step does not move the ship out of it.
+    if (isCaptured(port, ship) && nose >= 40) {
+      const deeper = placeShipInPortFrame(twin.layout, laveDockGeometry(), {
+        nosePastPlane: nose + 20,
+        stationAngle: twin.state.stationAngle,
+      });
+      ship.position = deeper.position;
+      ship.orientation = deeper.orientation;
+      return ship;
+    }
+  }
+  throw new Error(`no pose in the slot captures ${key}`);
+}
+
+/** A trader far out, with a priority AI, holding docking instructions when `holding`. */
+function addDockingShip(twin: AiWorldTwin, holding: boolean): Entity {
+  const ship = addShipAt(twin, vec(0, 8_000, 0));
+  ship.ai = createPriorityAi("trader", twin.state.tick);
+  if (holding) {
+    setDockInstruction(ship.ai, {
+      stage: 9,
+      matchRotation: 1,
+      speed: 96,
+      range: 24,
+    });
+  }
+  return ship;
+}
+
+/** The ships `stationWithdrewDockingClearance` is queued for, in queue order. */
+function withdrawals(world: World): EntityId[] {
+  return world.aiQueue
+    .filter((event) => event.name === "stationWithdrewDockingClearance")
+    .map((event) => event.to);
 }
 
 /** The player's laser on the station. */
