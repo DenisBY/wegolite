@@ -542,10 +542,10 @@ describe("the reachability manifest (plan 23-10)", () => {
     ]);
   });
 
-  it("D-18: each event names its producer and owner; the three without a producer say so", () => {
+  it("D-18: each event names its producer and owner; the two without a producer say so", () => {
     expect(MANIFEST.events.offenceCommittedNearby).toMatchObject({
       direction: "inbound",
-      producer: "none",
+      producer: ["src/sim/world/offence.ts"],
       owner: "Phase 25 (police and station AI)",
     });
     expect(MANIFEST.events.shipLaunchedEscapePod).toMatchObject({

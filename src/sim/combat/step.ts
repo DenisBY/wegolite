@@ -98,8 +98,9 @@ import type {
 } from "../world/debris.js";
 import { destroyBuoy, killShip } from "../world/kill.js";
 import type { SystemLayout } from "../world/layout.js";
-import { drainAiEventsNow } from "../world/step.js";
-import type { AiRegistry } from "../world/step.js";
+import { broadcastOffence } from "../world/offence.js";
+import { deliverAiEventNow, drainAiEventsNow } from "../world/step.js";
+import type { AiRegistry, ImmediateDelivery } from "../world/step.js";
 import type { WorldView } from "../world/view.js";
 import { stepView } from "../world/view-impl.js";
 import { commitWorld, postAiEvent } from "../world/world.js";
@@ -862,11 +863,15 @@ function nearMissOf(
  *   either. In Oolite the filter also skips the offence broadcast
  *   (`broadcastHitByLaserFrom:`, `:11478`), and a lethal hit by the owner
  *   skips `noteTargetDestroyed` (`:11560-11561`).
+ * - The offence broadcast (`broadcastOffence`, `../world/offence.ts`, plan
+ *   25-11): after the owner filter and before the energy test (`:11478`), so
+ *   a lethal hit is an offence too. It is delivered at once
+ *   (`deliverAiEventNow`), not queued: each police ship in range marks the
+ *   attacker before the next one hears, before this hit's own events and
+ *   before the tick's kills, whose rewards read the marks.
  * - The energy test (`if (energy > 0)`, `:11481`): only a hit the victim
  *   survives (energy above 0 after it) is answered, so a lethal hit posts
- *   nothing. The offence broadcast, when Phase 25 adds it, sits before this
- *   test (`:11478`): it is never skipped for a lethal hit, only for a hit by
- *   the victim's owner.
+ *   no `shipAttacked` and no `shipAttackedOther`.
  * - `shipAttacked` (Oolite's `shipBeingAttacked`) to the victim with the
  *   attacker as `a`, when the victim is a ship with an AI; then
  *   `shipAttackedOther` to the attacker with the victim as `a`, when the
@@ -877,10 +882,11 @@ function nearMissOf(
  * - No forgiveness draw: the friendly-fire branch of `respondToAttackFrom`
  *   runs only `if (![self hasNewAI])` (`ShipEntity.m:2655`), and every
  *   Wegolite AI module answers as a JavaScript AI does.
- * - The player as the victim (`PlayerEntity.m:5630-5632`): the player's
- *   `takeEnergyDamage` posts `shipAttackedOther` to a ship attacker before the
- *   damage, with no owner filter and no energy test, so a lethal hit on the
- *   player still tells its attacker. The player has no AI to tell.
+ * - The player as the victim (`PlayerEntity.m:5630-5644`): the player's
+ *   `takeEnergyDamage` posts `shipAttackedOther` to a ship attacker, then
+ *   broadcasts the offence, both before the damage, with no owner filter and
+ *   no energy test, so a lethal hit on the player still tells its attacker and
+ *   the police. The player has no AI to tell.
  *
  * A near miss posts `shipBeingAttackedUnsuccessfully` to its victim with the
  * shooter as `a` (`ShipEntity.m:10234`, `:10450`).
@@ -893,7 +899,7 @@ function nearMissOf(
  * tick is skipped at delivery (a dead entity gets no event).
  */
 function postCombatReactions(
-  world: World,
+  context: ImmediateDelivery,
   hits: readonly HitReaction[],
   misses: readonly NearMiss[],
 ): void {
@@ -902,12 +908,12 @@ function postCombatReactions(
     for (; next < misses.length; next += 1) {
       const miss = misses[next];
       if (miss === undefined || miss.aggressor >= shooter) return;
-      postNearMiss(world, miss);
+      postNearMiss(context.world, miss);
     }
   };
   for (const hit of hits) {
     postMissesBefore(hit.aggressor);
-    postHitReaction(world, hit);
+    postHitReaction(context, hit);
   }
   postMissesBefore(Number.POSITIVE_INFINITY);
 }
@@ -919,10 +925,11 @@ function hasAi(world: World, id: EntityId): boolean {
 }
 
 /** One hit's events; see `postCombatReactions`. */
-function postHitReaction(world: World, hit: HitReaction): void {
+function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
+  const { world } = context;
   const { victim, aggressor } = hit;
   if (victim === PLAYER_ID) {
-    // PlayerEntity.m:5630-5632: before the damage, no owner or energy test.
+    // PlayerEntity.m:5630-5644: before the damage, no owner or energy test.
     if (hasAi(world, aggressor)) {
       postAiEvent(world, {
         to: aggressor,
@@ -930,11 +937,14 @@ function postHitReaction(world: World, hit: HitReaction): void {
         a: victim,
       });
     }
+    broadcastOffenceNow(context, hit);
     return;
   }
   // The owner filter (ShipEntity.m:11454-11465).
   const owner = world.store.get(victim)?.ownerId ?? NO_ENTITY;
   if (owner !== NO_ENTITY && owner === aggressor) return;
+  // Firing on an innocent ship is an offence (ShipEntity.m:11477-11478).
+  broadcastOffenceNow(context, hit);
   // respondToAttackFrom only while energy > 0 after the damage (11481-11483).
   if (!(hit.energyRemaining > 0)) return;
   if (hasAi(world, victim)) {
@@ -943,6 +953,26 @@ function postHitReaction(world: World, hit: HitReaction): void {
   if (hasAi(world, aggressor)) {
     postAiEvent(world, { to: aggressor, name: "shipAttackedOther", a: victim });
   }
+}
+
+/** The hit's offence broadcast, each authority's event delivered at once. */
+function broadcastOffenceNow(
+  context: ImmediateDelivery,
+  hit: HitReaction,
+): void {
+  broadcastOffence(
+    hit.victim,
+    hit.aggressor,
+    {
+      world: context.world,
+      layout: context.layout,
+      playerPosition: context.player.position,
+      playerLaw: context.npc?.playerLaw,
+    },
+    (event) => {
+      deliverAiEventNow(context, event);
+    },
+  );
 }
 
 /** One near miss's event; see `postCombatReactions`. */
@@ -1194,7 +1224,19 @@ export function resolveShots(
   );
   if (world !== undefined && worldStepped) {
     // Hits before deaths, as in Oolite, where each hit answers at once.
-    postCombatReactions(world, hitReactions.slice(firstReaction), nearMisses);
+    let view: WorldView | undefined;
+    const context: ImmediateDelivery = {
+      world,
+      player,
+      layout,
+      tick: player.tick,
+      events,
+      registry,
+      npc,
+      view: () =>
+        (view ??= stepView(world, player, layout, npc?.playerLaw, npc)),
+    };
+    postCombatReactions(context, hitReactions.slice(firstReaction), nearMisses);
     const playerPush: BlastPush = { x: 0, y: 0, z: 0 };
     const debris = debrisContext(options, player, playerPush, layout);
     if (debris !== undefined && subentityBefore !== undefined) {
