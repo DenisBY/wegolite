@@ -45,11 +45,13 @@ import {
   bountyOf,
   isAggressive,
   isPlayer,
+  isShipBody,
+  isStation,
   scanClassOf,
   stationAllegiance,
   targetOf,
 } from "../ai/priority/helpers.js";
-import { wakeTickAfter } from "../ai/time.js";
+import { TICKS_PER_SECOND, wakeTickAfter } from "../ai/time.js";
 import type { AiEvent } from "../ai/types.js";
 import { markOffender, mayBeMarkedAsOffender } from "../law/legal-status.js";
 import type { PlayerLaw } from "../law/legal-status.js";
@@ -66,7 +68,7 @@ import { postHelpRequest } from "./requests.js";
 import { stationAccuracy } from "./threat.js";
 import type { WorldView } from "./view.js";
 import { shipGroupLeader, shipGroupOf, shipGroupShips } from "./view.js";
-import type { StationRecord, World } from "./world.js";
+import type { StationDistress, StationRecord, World } from "./world.js";
 
 /** Oolite's `STATION_MAX_POLICE` (`StationEntity.h:41`): the launch loop of `launchPolice` runs below it. */
 export const STATION_MAX_POLICE = 8;
@@ -80,8 +82,31 @@ export const STATION_SCANNER_RANGE = 25600;
 /** The fight entry's `reconsider` (`oolite-stationAI.js`), in seconds. */
 const FIGHT_RECONSIDER_SECONDS = 5;
 
+/** The distress entry's `reconsider` (`oolite-stationAI.js`), in seconds. */
+const DISTRESS_RECONSIDER_SECONDS = 20;
+
 /** The patrol entry's `reconsider`, the calm step's (`oolite-stationAI.js`), in seconds. */
 const CALM_RECONSIDER_SECONDS = 60;
+
+/** How long a distress call counts (`ts+30 < clock.adjustedSeconds`, `:2599`), in seconds. */
+const DISTRESS_SECONDS = 30;
+
+/** The script's marks: `bounty | 7` for an offence seen (`:6033`), `| 8` for an innocent attacked (`:5987`). */
+const OFFENCE_MARK = 7;
+const DISTRESS_MARK = 8;
+
+/**
+ * The player's role as the station's script reads it: `player-unknown`, the
+ * role its group decides at its start (D8, `WorldView.playerRoleWeights`).
+ */
+const STATION_PLAYER_ROLE = "player-unknown";
+
+/** The role categories of the offence handler's swap and friendly-fire tests (`:6003-6025`). */
+const POLICE_DISLIKE = "oolite-police-dislike";
+const POLICE_LIKE = "oolite-police-like";
+
+/** Which entry of the station's priority list an evaluation ran. */
+export type StationEntry = "fight" | "distress" | "calm";
 
 /**
  * The engine's mark on a hit (`StationEntity.m:1132-1137`): 64, or 96 on a
@@ -230,9 +255,11 @@ export function hitMainStation(
 
 /**
  * One event to the station's handlers (`responsesAddStation`,
- * `oolite-priorityai.js:5819-6042`). Events without a station handler, and
- * the handlers that only send comms (`shipAttackedOther`, `shipKilledOther`,
- * `shipFiredMissile`), change nothing.
+ * `oolite-priorityai.js:5819-6042`). Events without a station handler, the
+ * handlers that only send comms (`shipAttackedOther`, `shipKilledOther`,
+ * `shipFiredMissile`), and the cut missile and cascade handlers
+ * (`shipAttackedWithMissile`, `cascadeWeaponDetected`: no missiles and no
+ * cascade weapons, FIDELITY E-373) change nothing.
  */
 export function deliverStationEvent(
   record: StationRecord,
@@ -248,8 +275,29 @@ export function deliverStationEvent(
       onBeingAttacked(record, ctx, station, event.a ?? NO_ENTITY);
       return;
     case "shipTargetLost":
-      // responseComponent_station_shipTargetLost (:5966-5969).
+      // responseComponent_station_shipTargetLost (:5949-5952).
       reconsiderNow(record, ctx);
+      return;
+    case "helpRequestReceived":
+      onHelpRequest(record, ctx, station, event.b ?? NO_ENTITY);
+      return;
+    case "distressMessageReceived":
+      onDistress(
+        record,
+        ctx,
+        station,
+        event.a ?? NO_ENTITY,
+        event.b ?? NO_ENTITY,
+      );
+      return;
+    case "offenceCommittedNearby":
+      onOffence(
+        record,
+        ctx,
+        station,
+        event.a ?? NO_ENTITY,
+        event.b ?? NO_ENTITY,
+      );
       return;
     default:
       return;
@@ -265,24 +313,40 @@ export function deliverStationEvent(
  *   (`configurationStationValidateTarget`, `:4868-4878`), then, at red, the
  *   5 s reconsideration and `behaviourStationLaunchDefenseShips`
  *   (`:3795-3818`).
+ * - Distress: a remembered call that still counts
+ *   (`conditionHasReceivedDistressCall`, `:2593-2608`, which forgets one that
+ *   does not), the 20 s reconsideration and
+ *   `behaviourStationRespondToDistressCall` (`:3909-3944`).
  * - Otherwise the calm step: the salvager entry is cut (AI-14), and the patrol
  *   entry always runs, because its condition is defined nowhere: the 60 s
  *   reconsideration and the lowering of `behaviourStationLaunchPatrol`
  *   (`:3851-3860`), without its patrol launch (D-02).
+ *
+ * Returns the entry that ran, or undefined when the view has no station.
  */
-export function thinkStation(record: StationRecord, ctx: StationContext): void {
+export function thinkStation(
+  record: StationRecord,
+  ctx: StationContext,
+): StationEntry | undefined {
   delete record.wakeAt;
   const station = ctx.view.mainStation();
-  if (station === NO_ENTITY) return;
+  if (station === NO_ENTITY) return undefined;
   forgetStaleIds(record, ctx.view);
   validateTarget(record, ctx, station);
   if (record.alert === STATION_ALERT_RED) {
     resetReconsideration(record, ctx, FIGHT_RECONSIDER_SECONDS);
     launchDefenseShips(record, ctx);
-    return;
+    return "fight";
+  }
+  const call = distressCall(record, ctx, station);
+  if (call !== undefined) {
+    resetReconsideration(record, ctx, DISTRESS_RECONSIDER_SECONDS);
+    respondToDistressCall(record, ctx, station, call);
+    return "distress";
   }
   resetReconsideration(record, ctx, CALM_RECONSIDER_SECONDS);
   if (record.alert > STATION_ALERT_GREEN) lowerAlert(record);
+  return "calm";
 }
 
 // ---------------------------------------------------------------------------
@@ -325,7 +389,7 @@ function onBeingAttacked(
     addDefenseTarget(record, ctx, station, whom);
     reconsiderNow(record, ctx);
   }
-  // The `else` branch (`:5866-5874`) asks for a quarter of the energy, which
+  // The `else` branch (`:5867-5876`) asks for a quarter of the energy, which
   // the main station never loses (the ledger never lowers it): unreachable.
   if (hasHostileTarget(record, ctx)) {
     const target = liveTarget(record, ctx.view);
@@ -354,6 +418,125 @@ function ignorePlayerFriendlyFire(): boolean {
   return false;
 }
 
+/**
+ * `responseComponent_station_helpRequestReceived(ally, enemy)` (`:5955-5970`):
+ * the enemy becomes a defence target and the target. The missile clause
+ * (`fireECM` at a `CLASS_MISSILE` enemy) is cut with the missiles (AI-14).
+ * The test before the last line is Oolite's `!this.ship.alertCondition ==
+ * 3`, which compares the negated level with 3 and is never true, so the
+ * target is set without a reconsideration whatever the alert (ported as
+ * written, FIDELITY).
+ */
+function onHelpRequest(
+  record: StationRecord,
+  ctx: StationContext,
+  station: EntityId,
+  enemy: EntityId,
+): void {
+  addDefenseTarget(record, ctx, station, enemy);
+  if (enemy === NO_ENTITY || !ctx.view.isValid(enemy)) return;
+  setTarget(record, station, enemy);
+}
+
+/**
+ * `responseComponent_station_distressMessageReceived(aggressor, sender)`
+ * (`:5973-5994`): a call against police, or against a GalCop station, is
+ * ignored; otherwise the station, a GalCop one, marks the aggressor with 8
+ * when it is in range, remembers the call with the clock, and asks for an
+ * evaluation.
+ */
+function onDistress(
+  record: StationRecord,
+  ctx: StationContext,
+  station: EntityId,
+  aggressor: EntityId,
+  sender: EntityId,
+): void {
+  const { view } = ctx;
+  if (!view.isValid(aggressor) || !view.isValid(sender)) return;
+  const vc: ViewContext = { view };
+  if (scanClassOf(vc, aggressor) === "CLASS_POLICE") return;
+  if (
+    isStation(vc, aggressor) &&
+    stationAllegiance(vc, aggressor) === "galcop"
+  ) {
+    return;
+  }
+  if (
+    stationAllegiance(vc, station) === "galcop" &&
+    distance(view, station, aggressor) < STATION_SCANNER_RANGE
+  ) {
+    ctx.mark(aggressor, DISTRESS_MARK, "script");
+  }
+  record.distress = { aggressor, sender, tick: view.tick };
+  reconsiderNow(record, ctx);
+}
+
+/**
+ * `responseComponent_station_offenceCommittedNearby(attacker, victim)`
+ * (`:5997-6042`), for a station that marks offenders: nothing for a hit on
+ * the station itself or by a ship beyond the scanner; two clean ships swap
+ * when the victim is the likelier aggressor and fights; a clean ship that
+ * hit the victim while aiming at a pirate is forgiven, and that pirate
+ * becomes a defence target; else the attacker is marked with 7, becomes a
+ * defence target and, below red, the target, and the station raises its
+ * alert and asks for an evaluation. The police return and the `& 7` line of
+ * the ships' handler are not the station's.
+ */
+function onOffence(
+  record: StationRecord,
+  ctx: StationContext,
+  station: EntityId,
+  attackerIn: EntityId,
+  victimIn: EntityId,
+): void {
+  const { view } = ctx;
+  if (victimIn === station) return;
+  if (!view.isValid(attackerIn) || !view.isValid(victimIn)) return;
+  if (distance(view, station, attackerIn) > STATION_SCANNER_RANGE) return;
+  const vc: ViewContext = { view };
+  let attacker = attackerIn;
+  let victim = victimIn;
+  if (bountyOf(vc, attacker) === 0 && bountyOf(vc, victim) === 0) {
+    const inRole = (id: EntityId, category: string): boolean =>
+      roleInCategory(view, id, category);
+    if (
+      (inRole(victim, POLICE_DISLIKE) && !inRole(attacker, POLICE_DISLIKE)) ||
+      (inRole(attacker, POLICE_LIKE) && !inRole(victim, POLICE_LIKE))
+    ) {
+      if (view.hasHostileTarget(victim)) {
+        // they're both fighting; it's likely that the attacker is fighting
+        // in self-defence; so swap them
+        [attacker, victim] = [victim, attacker];
+      }
+    }
+  }
+  if (!isPlayer(vc, attacker) && targetOf(vc, attacker) !== victim) {
+    // ignore friendly fire if they were aiming at a pirate/assassin
+    const aimedAt = targetOf(vc, attacker);
+    if (
+      bountyOf(vc, attacker) === 0 &&
+      aimedAt !== NO_ENTITY &&
+      isShipBody(vc, aimedAt) &&
+      roleInCategory(view, aimedAt, POLICE_DISLIKE)
+    ) {
+      // but we might go after the pirate/assassin ourselves in a bit
+      addDefenseTarget(record, ctx, station, aimedAt);
+      return;
+    }
+  } else if (isPlayer(vc, attacker) && ignorePlayerFriendlyFire()) {
+    return;
+  }
+  ctx.mark(attacker, OFFENCE_MARK, "script");
+  addDefenseTarget(record, ctx, station, attacker);
+  if (record.alert < STATION_ALERT_RED) {
+    if (record.alert === STATION_ALERT_GREEN) raiseAlert(record, ctx);
+    raiseAlert(record, ctx);
+    setTarget(record, station, attacker);
+  }
+  reconsiderNow(record, ctx);
+}
+
 /** The station's allegiance makes a police ship's stray hit friendly fire (`:5838-5843`). */
 function isLenientToPolice(vc: ViewContext, station: EntityId): boolean {
   const allegiance = stationAllegiance(vc, station);
@@ -377,6 +560,57 @@ function launchDefenseShips(record: StationRecord, ctx: StationContext): void {
   } else if (record.alert > STATION_ALERT_GREEN) {
     lowerAlert(record);
   }
+}
+
+/**
+ * `conditionHasReceivedDistressCall` (`:2593-2608`): the remembered call while
+ * both ships are in space, the sender within the scanner range and the call
+ * not older than 30 s (`ts+30 < clock`, in float seconds); otherwise the call
+ * is forgotten and there is none.
+ */
+function distressCall(
+  record: StationRecord,
+  ctx: StationContext,
+  station: EntityId,
+): StationDistress | undefined {
+  const call = record.distress;
+  if (call === undefined) return undefined;
+  const { view } = ctx;
+  if (
+    !view.isValid(call.aggressor) ||
+    !view.isValid(call.sender) ||
+    distance(view, station, call.sender) > STATION_SCANNER_RANGE ||
+    call.tick / TICKS_PER_SECOND + DISTRESS_SECONDS <
+      view.tick / TICKS_PER_SECOND
+  ) {
+    delete record.distress;
+    return undefined;
+  }
+  return call;
+}
+
+/**
+ * `behaviourStationRespondToDistressCall` (`:3909-3944`): the two swap when
+ * the sender has the larger bounty; an aggressor within the scanner range
+ * becomes the target, the alert goes up, one defence ship is decided and the
+ * group is asked for help. The answer to a far one is a comms message only.
+ */
+function respondToDistressCall(
+  record: StationRecord,
+  ctx: StationContext,
+  station: EntityId,
+  call: StationDistress,
+): void {
+  const vc: ViewContext = { view: ctx.view };
+  const aggressor =
+    bountyOf(vc, call.sender) > bountyOf(vc, call.aggressor)
+      ? call.sender
+      : call.aggressor;
+  if (distance(ctx.view, station, aggressor) >= STATION_SCANNER_RANGE) return;
+  setTarget(record, station, aggressor);
+  raiseAlertTwice(record, ctx);
+  ctx.port?.launchDefenseShip(liveTarget(record, ctx.view));
+  ctx.askGroupForHelp();
 }
 
 /** `configurationStationValidateTarget` (`:4868-4878`): a target beyond the scanner is dropped. */
@@ -570,6 +804,21 @@ function isStationFriend(
     shipGroupLeader(view, group) === station ||
     shipGroupShips(view, group).includes(station)
   );
+}
+
+/**
+ * `this.shipInRoleCategory(ship, category)` of the station's script
+ * (`:1313-1329`): the player's role is the station's view of it,
+ * `player-unknown`; an NPC's is its primary role.
+ */
+function roleInCategory(
+  view: WorldView,
+  id: EntityId,
+  category: string,
+): boolean {
+  return id === view.playerId
+    ? view.roleInCategory(STATION_PLAYER_ROLE, category)
+    : view.shipInRoleCategory(id, category);
 }
 
 /** The distance between two bodies (`this.distance(other)` of a station, which never moves). */

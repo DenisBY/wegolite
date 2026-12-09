@@ -82,7 +82,11 @@ export function createFlightStatusController(
           state,
           layout,
           combat,
-          hostilesNearPlayer(ctx.core.worldLifecycle?.world, state.position),
+          hostilesNearPlayer(
+            ctx.core.worldLifecycle?.world,
+            state.position,
+            layout,
+          ),
         ),
         heldPods: combat.hold,
       },

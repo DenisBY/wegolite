@@ -32,6 +32,7 @@ import { PLAYER_ID } from "../world/ids.js";
 import type { BehaviourId } from "../world/ids.js";
 import type { Entity } from "../world/entity.js";
 import type { SystemLayout } from "../world/layout.js";
+import { STATION_ALERT_RED, STATION_ALERT_YELLOW } from "../world/limits.js";
 import type { World } from "../world/world.js";
 import { SCANNER_MAX_RANGE } from "./constants.js";
 
@@ -180,16 +181,37 @@ function hasHostileTarget(entity: Entity): boolean {
 
 const SCANNER_MAX_RANGE2 = SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
 
+/** The main station as a hostile of the flag: see `hostilesNearPlayer`. */
+function stationTargetsPlayer(
+  world: World,
+  playerPosition: Vec3,
+  layout: { readonly station: { readonly position: Vec3 } },
+): boolean {
+  const { alert, target } = world.station;
+  if (target !== PLAYER_ID) return false;
+  if (alert !== STATION_ALERT_YELLOW && alert !== STATION_ALERT_RED) {
+    return false;
+  }
+  const d = sub(layout.station.position, playerPosition);
+  return d.x * d.x + d.y * d.y + d.z * d.z < SCANNER_MAX_RANGE2;
+}
+
 /**
  * The hostiles flag (`PlayerEntity.m:2935-2950`): a live entity within
  * scanner range, not `CLASS_NO_DRAW`, that is a Thargoid, or that has a
  * hostile target and targets the player. False with no world.
+ *
+ * The main station is one of those ships (plan 25-13): its record's target
+ * is the player and its raw alert is yellow or red (its `hasHostileTarget`,
+ * `StationEntity.m:1110-1113`), within scanner range of `layout.station`.
  */
 export function hostilesNearPlayer(
   world: World | undefined,
   playerPosition: Vec3,
+  layout: { readonly station: { readonly position: Vec3 } },
 ): boolean {
   if (world === undefined) return false;
+  if (stationTargetsPlayer(world, playerPosition, layout)) return true;
   for (const entity of world.store.live) {
     if (entity.dead) continue;
     const d = sub(entity.position, playerPosition);

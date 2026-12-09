@@ -926,8 +926,8 @@ describe("the way down from red (thinkStation)", () => {
 });
 
 describe("the station's record under any sequence of events", () => {
-  it("should keep the alert 1 to 3, never raise yellow with a target to red, keep its marks unique, live and at most 24, and restore to the same hash", async () => {
-    await fc.assert(
+  it("should keep the alert 1 to 3, never raise yellow with a target to red, keep its marks unique, live and at most 24, and restore to the same hash", () => {
+    fc.assert(
       fc.property(
         fc.array(stationStepArbitrary(), { size: "medium" }),
         (steps) => {
@@ -1231,7 +1231,7 @@ function replayStation(fixture: AiFixture): StationReplay {
       case "call":
         if (entry.member === "setBounty") {
           expectedDecisions.push(
-            `setBounty ${String(entry.ship)} ${String(entry.args[0])}`,
+            `setBounty ${String(entry.ship)} ${JSON.stringify(entry.args[0])}`,
           );
         } else if (DECISION_CALLS.includes(entry.member)) {
           expectedDecisions.push(entry.member);

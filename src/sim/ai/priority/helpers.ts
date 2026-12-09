@@ -592,7 +592,7 @@ function writeCacheFlag(
 }
 
 /** Oolite's `isShip`: a body other than the planet and the sun. */
-function isShipBody(ctx: ViewContext, id: EntityId): boolean {
+export function isShipBody(ctx: ViewContext, id: EntityId): boolean {
   const kind = ctx.view.body(id)?.kind;
   return kind !== undefined && kind !== "planet" && kind !== "sun";
 }

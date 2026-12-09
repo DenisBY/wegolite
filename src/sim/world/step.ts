@@ -254,13 +254,19 @@ export function stepWorld(
   // queued before the watermark wait for the drain after the thinks. Every
   // drain shares the tick's budget. The main station's evaluation, when its
   // wake is due, comes first (plan 25-13): its record is not an entity, and
-  // it has the lowest id of the bodies that think.
+  // it has the lowest id of the bodies that think. Oolite delivers the help
+  // request of that evaluation inside it (`requestHelpFromGroup`), so the
+  // events it posted are drained from its watermark right after it, as for a
+  // module that declares `drainAfterThink`: the station hears its own
+  // request, and a ship of its group that thinks in this tick has heard it.
   drainAiEvents(scope);
   const stationWake = world.station.wakeAt;
   if (stationWake !== undefined && stationWake > 0 && tick >= stationWake) {
+    const watermark = world.aiQueue.length;
     runStation(scope, "think", (ctx) => {
       thinkStation(world.station, ctx);
     });
+    drainAiEvents(scope, watermark);
   }
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];

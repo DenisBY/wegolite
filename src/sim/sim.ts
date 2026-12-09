@@ -358,7 +358,7 @@ function playerAlertCondition(
     maxEnergy: COBRA_MAX_ENERGY,
     heatLevel: cabinTempGauge(combat),
     altitudeDial: dialAltitude(player.position, layout),
-    hostiles: hostilesNearPlayer(world, player.position),
+    hostiles: hostilesNearPlayer(world, player.position, layout),
   });
   return ALERT_CONDITION[flightAlertCondition(flags)];
 }

@@ -18,6 +18,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   nearby add their own mark. The station goes to red alert, takes you as its
   target and decides to send ships after you; the ships themselves do not
   launch yet.
+- The main station also watches its space, as in Oolite: firing on another
+  ship within its scanner range marks you as an offender (7) and puts the
+  station on alert with you as its target, and a ship's distress call marks
+  its attacker (8) and sets the station after it for up to 30 seconds. A
+  station on yellow or red alert that has you as its target turns your
+  condition light red.
 - Your legal status is halved, rounded down, each time you arrive in another
   system by hyperspace, as in Oolite.
 - If the police have marked you for fines, docking at a station costs you 50
