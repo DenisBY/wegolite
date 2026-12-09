@@ -52,6 +52,7 @@ import {
   nextBehaviourEval,
   parametersOf,
   recordedCache,
+  treeForEntry,
 } from "./eval-replay.js";
 import type {
   EvalEntry,
@@ -397,6 +398,60 @@ describe("configurationAppointGroupLeader (:4747-4767)", () => {
     // Assert: ships[0] first, then the jump-capable member.
     expect(replayedLeaders(run.calls)).toEqual(["9=3", "9=2"]);
   });
+
+  // Plan 25-10: only the police script sets a leader role (:4761-4765).
+  it.each([
+    { id: "police/lost-leader", roles: ["2 police"] },
+    { id: "police/lost-escort-leader", roles: ["3 police"] },
+    { id: "hunter/lost-leader", roles: [] },
+    { id: "pirate/fighter-leader-dies", roles: [] },
+  ])(
+    "should write the role $roles on the leader appointed in $id, as Oolite did",
+    ({ id, roles }) => {
+      // Arrange: the one eval that appoints a leader.
+      const lost = loadAiFixture(id);
+      const appointing = evalsOf(lost, "configurationAppointGroupLeader").find(
+        (e) => e.entry.sets.some((s) => s.member === "leader"),
+      );
+      if (appointing === undefined) throw new Error("no appointment");
+
+      // Act
+      const run = replay(
+        lost,
+        appointing,
+        pirate.configurationAppointGroupLeader,
+        {
+          arrange: (ai) => {
+            writeSlot(ai.params, "tree", treeForEntry(appointing.entry));
+          },
+        },
+      );
+
+      // Assert
+      expect(recordedRoles(appointing.entry)).toEqual(roles);
+      expect(replayedRoles(run.calls)).toEqual(roles);
+    },
+  );
+
+  it.each([
+    { tree: "police", role: "police" },
+    { tree: "police-station-patrol", role: "police-station-patrol" },
+    { tree: "police-witchpoint-patrol", role: "police-witchpoint-patrol" },
+  ])("should give the new leader of a $tree ship the role $role", (c) => {
+    // Arrange: the pirates' lost leader, under a police tree.
+    if (at === undefined) throw new Error("no eval");
+
+    // Act
+    const run = replay(fixture, at, pirate.configurationAppointGroupLeader, {
+      arrange: (ai) => {
+        writeSlot(ai.params, "tree", c.tree);
+      },
+    });
+
+    // Assert: once, on the ship that stayed leader.
+    expect(replayedLeaders(run.calls)).toEqual(["9=3"]);
+    expect(replayedRoles(run.calls)).toEqual([`3 ${c.role}`]);
+  });
 });
 
 describe("configurationSetWaypoint (:4693-4701)", () => {
@@ -562,6 +617,22 @@ function replayedLeaders(calls: readonly ReplayCall[]): string[] {
   return calls
     .filter((c) => c.member === "appointGroupLeader")
     .map((c) => `${String(c.args[1])}=${String(c.args[2])}`);
+}
+
+/** The primary roles the oracle wrote: `ship role`. */
+function recordedRoles(entry: EvalEntry): string[] {
+  return entry.sets.flatMap((s) =>
+    s.member === "primaryRole" && typeof s.value === "string"
+      ? [`${String(s.ship)} ${s.value}`]
+      : [],
+  );
+}
+
+/** The replay's `setPrimaryRole` calls in the same notation. */
+function replayedRoles(calls: readonly ReplayCall[]): string[] {
+  return calls
+    .filter((c) => c.member === "setPrimaryRole")
+    .map((c) => `${String(c.args[1])} ${String(c.args[2])}`);
 }
 
 /** The engine calls a configuration may make; any other recorded call is unported. */

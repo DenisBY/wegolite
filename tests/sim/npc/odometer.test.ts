@@ -205,10 +205,11 @@ describe("two readers in one tick (concurrency edge of AI-04)", () => {
   });
 });
 
-describe("readsOdometer over the real ODOMETER_TREES (the interceptor patrols, plan 23.1-15)", () => {
-  it("should read exactly the interceptor's patrolling trees, no other AI module and no missing AI", async () => {
+describe("readsOdometer over the real ODOMETER_TREES (the interceptor and law patrols, plans 23.1-15 and 25-10)", () => {
+  it("should read exactly the patrolling trees, no other AI module and no missing AI", async () => {
     // Arrange: the unmocked module; the patrolling branches of both role
-    // branches reach conditionPatrolIsOver (oolite-pirateInterceptorAI.js:123, :158).
+    // branches reach conditionPatrolIsOver (oolite-pirateInterceptorAI.js:123, :158),
+    // and so does every police tree (oolite-policeAI.js:133, :172).
     const real =
       await vi.importActual<
         typeof import("../../../src/sim/ai/priority/odometer.js")
@@ -218,6 +219,9 @@ describe("readsOdometer over the real ODOMETER_TREES (the interceptor patrols, p
       "pirate-aegis-raider-local",
       "pirate-interceptor-away",
       "pirate-interceptor-local",
+      "police",
+      "police-station-patrol",
+      "police-witchpoint-patrol",
     ];
 
     // Act

@@ -121,6 +121,8 @@ const CONDITION_ROWS: readonly Row[] = [
   { name: "conditionScannerContainsSeriousOffender", atLeast: 55 },
   { name: "conditionScannerContainsHuntableOffender", atLeast: 19 },
   { name: "conditionScannerContainsSuspiciousShip", atLeast: 2 },
+  // A recorded cut, always false (FIDELITY E-368), as Oolite's is for a police hull.
+  { name: "conditionScannerContainsEscapePods", atLeast: 42 },
   { name: "conditionCoinFlip", atLeast: 28 },
   { name: "conditionGroupLeaderIsStation", atLeast: 40 },
   { name: "conditionHasReceivedDistressCall", atLeast: 89 },

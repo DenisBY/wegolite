@@ -63,6 +63,7 @@ import {
   type ParamValue,
 } from "../../../../src/sim/ai/types.js";
 import { BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours.js";
+import { LAW_BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours-law.js";
 import { PIRATE_BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours-pirate.js";
 import {
   makePriorityAi,
@@ -83,6 +84,7 @@ import {
   pirateFreighterTreeFor,
   pirateInterceptorTreeFor,
   pirateStartBranch,
+  policeTreeFor,
   traderTreeFor,
 } from "../../../../src/sim/ai/priority/trees.js";
 import type { PirateStartBranch } from "../../../../src/sim/ai/priority/trees.js";
@@ -91,8 +93,17 @@ import {
   PRIORITY_TABLES,
 } from "../../../../src/sim/ai/priority.js";
 import { MAX_AI_TICK, wakeTickAfter } from "../../../../src/sim/ai/time.js";
+import {
+  assistedPolice,
+  markOffender,
+  mayRaiseBountyProperty,
+  OFFENCE_ATTACKED_INNOCENT,
+  OFFENCE_ATTACKED_POLICE,
+  OFFENCE_SEEN_BY_POLICE,
+} from "../../../../src/sim/law/legal-status.js";
 import type {
   DockingInstructions,
+  ScriptOffence,
   ShipControl,
 } from "../../../../src/sim/world/control.js";
 import { MAX_AI_INLINE_DEPTH } from "../../../../src/sim/world/limits.js";
@@ -1548,6 +1559,7 @@ const PERFORM_BEHAVIOURS: Readonly<Record<string, string>> = {
   performIdle: "IDLE",
   performLandOnPlanet: "LAND_ON_PLANET",
   performTumble: "TUMBLE",
+  performCollect: "COLLECT_TARGET",
 };
 
 /**
@@ -1555,10 +1567,10 @@ const PERFORM_BEHAVIOURS: Readonly<Record<string, string>> = {
  * view reads (`findNearestStation`, `threatAssessment`, `checkScanner`,
  * `checkCourseToDestination`, and the pirate reach's `hasEquipmentProviding`
  * and `damageAssessment`, plan 23.1-15, answered by the view), the defense-target
- * writes (compared as the state they leave), and the one call Wegolite
- * replaces by recorded decision: `dockEscorts` (escort release on clearance,
- * the D-01 stand-in, FIDELITY "NPC docking stand-in (D-01)"), as plan 23-20's
- * sweep.
+ * writes (compared as the state they leave), and the two calls Wegolite leaves
+ * out by recorded decision: `dockEscorts` (escort release on clearance, the
+ * D-01 stand-in, FIDELITY "NPC docking stand-in (D-01)"), as plan 23-20's
+ * sweep, and `patrolReportIn` (FIDELITY E-328).
  */
 const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
   "findNearestStation",
@@ -1571,6 +1583,7 @@ const UNCOMPARED_CALLS: ReadonlySet<string> = new Set([
   "removeDefenseTarget",
   "clearDefenseTargets",
   "dockEscorts",
+  "patrolReportIn",
 ]);
 
 /**
@@ -1978,6 +1991,10 @@ const DECODED_PARAMETERS: Readonly<
   oolite_selectedPlanet: decodeValue,
   oolite_waypoint: decodeValue,
   oolite_waypointRange: decodeValue,
+  // The distress call a ship heard (plan 25-10), its time in seconds.
+  oolite_distressAggressor: decodeValue,
+  oolite_distressSender: decodeValue,
+  oolite_distressTimestamp: decodeValue,
 };
 
 /** The `oolite_intership` fields the compared state decodes. */
@@ -2007,6 +2024,8 @@ function decodedState(
   const ws = readSlot(ai.params, "ws") ?? [-1, -1, 0];
   const entry = ws[0] ?? -1;
   const destination = ws[1] ?? -1;
+  const [sender = 0, aggressor = 0, distressTick] =
+    readSlot(ai.params, "dist") ?? [];
   const state: Record<string, TimelineValue> = {
     oolite_lastFleeing: ref(readEntry(ai, "lastFleeing")),
     oolite_lastAssist: ref(readEntry(ai, "lastAssist")),
@@ -2027,6 +2046,12 @@ function decodedState(
     oolite_selectedPlanet: ref(readSlot(ai.params, "pln") ?? 0),
     oolite_waypoint: waypoint === null ? null : position(waypoint),
     oolite_waypointRange: waypoint === null ? null : (waypoint[3] ?? null),
+    oolite_distressAggressor: ref(aggressor),
+    oolite_distressSender: ref(sender),
+    oolite_distressTimestamp:
+      distressTick === undefined
+        ? null
+        : distressTick / ORACLE_TICKS_PER_SECOND,
   };
   for (const field of INTERSHIP_FIELDS) {
     const packed = cargoDemand(ai, field);
@@ -2239,6 +2264,29 @@ function packedField(value: AiValue): number {
   return -1;
 }
 
+/**
+ * The script offences (`ScriptOffence`) as Oolite writes them: the reason the
+ * script function `setBounty` gets, or the `bounty` property, and the bits.
+ */
+const SCRIPT_MARKS: Readonly<
+  Record<ScriptOffence, { readonly by: string; readonly bits: number }>
+> = {
+  seenByPolice: { by: "seen by police", bits: OFFENCE_SEEN_BY_POLICE }, // :5169
+  attackedPolice: { by: "attacked police", bits: OFFENCE_ATTACKED_POLICE }, // :5367
+  attackedInnocent: {
+    by: "the bounty property", // :5052
+    bits: OFFENCE_ATTACKED_INNOCENT,
+  },
+};
+
+/** Whether `entry` writes a legal status; its `ship` is the marked one. */
+function isMark(entry: TraceEntry): boolean {
+  return (
+    (entry.type === "call" && entry.member === "setBounty") ||
+    (entry.type === "set" && entry.member === "bounty")
+  );
+}
+
 /** Who each entry of an oracle think belongs to: the thinker, or the ship whose nested handler ran it. */
 function spanOwners(
   fixture: AiFixture,
@@ -2263,6 +2311,13 @@ function spanOwners(
       out.push({ owner: handler, entry });
       continue;
     }
+    // Plan 25-10: a mark names the marked ship, so inside another ship's
+    // handler its author is unknown here. No fixture records one.
+    if (handler !== null && writer !== think.ship && isMark(entry)) {
+      throw new Error(
+        `spanOwners: ${fixture.scenario.id} marks a ship inside the nested handler of ship ${String(handler)}`,
+      );
+    }
     handler = null;
     out.push({ owner: think.ship, entry });
   }
@@ -2270,8 +2325,9 @@ function spanOwners(
 }
 
 /**
- * The flags, friendly roles and `oolite_personalityMatchesLeader` a start
- * recorded against the tree's constants; null when equal.
+ * The flags, friendly roles, `oolite_personalityMatchesLeader`,
+ * `oolite_escortRole` and `oolite_leaderRole` a start recorded against the
+ * tree's constants; null when equal.
  */
 function treeConstantsDifference(
   fixture: AiFixture,
@@ -2281,6 +2337,8 @@ function treeConstantsDifference(
   const flags: string[] = [];
   let friendly: readonly string[] | null = null;
   let personality: number | null = null;
+  let escortRole: string | null = null;
+  let leaderRole: string | null = null;
   for (const e of fixture.trace.slice(think.from, think.to)) {
     if (e.type !== "param" || e.ship !== think.ship) continue;
     if (e.key.startsWith("oolite_flag_") && e.value === true) {
@@ -2292,6 +2350,10 @@ function treeConstantsDifference(
       typeof e.value === "number"
     ) {
       personality = e.value;
+    } else if (e.key === "oolite_escortRole" && typeof e.value === "string") {
+      escortRole = e.value;
+    } else if (e.key === "oolite_leaderRole" && typeof e.value === "string") {
+      leaderRole = e.value;
     }
   }
   const constants = Object.hasOwn(TREE_CONSTANTS, tree)
@@ -2301,11 +2363,15 @@ function treeConstantsDifference(
     flags: [...(constants?.flags ?? [])].sort(),
     friendlyRoles: constants?.friendlyRoles ?? null,
     personalityMatchesLeader: constants?.personalityMatchesLeader ?? null,
+    escortRole: constants?.escortRole ?? null,
+    leaderRole: constants?.leaderRole ?? null,
   };
   const want = {
     flags: flags.sort(),
     friendlyRoles: friendly,
     personalityMatchesLeader: personality,
+    escortRole,
+    leaderRole,
   };
   return JSON.stringify(got) === JSON.stringify(want) ? null : { got, want };
 }
@@ -2317,8 +2383,22 @@ function idsOf(value: TimelineValue | undefined): number[] {
   return [...ids];
 }
 
+/**
+ * The Wegolite group of a recorded group object: a facts group by its id, a
+ * ship's escort group (`escort:N`) by the group of that ship, because the two
+ * are one group in Wegolite (`adoptEscortGroup`, `src/sim/world/requests.ts`).
+ */
+function groupIdOfObject(fixture: AiFixture, on: string): number | null {
+  const match = /^(group|escort):(\d+)$/.exec(on);
+  if (match === null) return null;
+  const id = Number(match[2]);
+  if (match[1] === "group") return id;
+  return fixture.facts.ships.find((s) => s.id === id)?.group ?? id;
+}
+
 /** The oracle's ship sets of a think in the control's notation. */
 function recordedSetsOf(
+  fixture: AiFixture,
   entries: readonly TraceEntry[],
   ship: number,
 ): string[] {
@@ -2326,10 +2406,10 @@ function recordedSetsOf(
     // Plan 23.1-15: `this.ship.group.leader = ...` (`:4749-4757`), the
     // control's `appointGroupLeader`.
     if (e.type === "set" && e.ship === ship && e.member === "leader") {
-      const group = /^group:(\d+)$/.exec(e.on ?? "");
+      const group = groupIdOfObject(fixture, e.on ?? "");
       return group === null
         ? []
-        : [`appointGroupLeader ${group[1] ?? ""} ${String(refId(e.value))}`];
+        : [`appointGroupLeader ${String(group)} ${String(refId(e.value))}`];
     }
     if (e.type !== "set" || e.ship !== ship || e.on !== undefined) return [];
     // Plan 23.1-14: `this.ship.group = target.group` (`:3382`), the
@@ -2377,6 +2457,30 @@ function recordedCrossShipOf(
   ship: number,
 ): string[] {
   return entries.flatMap((e) => {
+    // Plan 25-10: a legal status the script wrote on another ship, rounded as
+    // the engine stores it (plan 25-02).
+    if (e.type === "call" && e.ship !== ship && e.member === "setBounty") {
+      const [status, reason] = e.args;
+      return [
+        `${String(e.ship)} ${typeof reason === "string" ? reason : JSON.stringify(reason)}: ${String(Math.round(Number(status)))}`,
+      ];
+    }
+    if (e.type === "set" && e.ship !== ship && e.member === "bounty") {
+      return [
+        `${String(e.ship)} the bounty property: ${String(Number(e.value))}`,
+      ];
+    }
+    // Plan 25-10: the role a new group leader gets (`:4764`).
+    if (
+      e.type === "set" &&
+      e.ship !== ship &&
+      e.on === undefined &&
+      e.member === "primaryRole"
+    ) {
+      return [
+        `${String(e.ship)}.setPrimaryRole ${String(decodeValue(e.value))}`,
+      ];
+    }
     if (e.type === "call" && e.ship !== ship && e.on === undefined) {
       return e.member === "removeDefenseTarget"
         ? [`${String(e.ship)}.removeDefenseTarget ${String(refId(e.args[0]))}`]
@@ -2427,10 +2531,22 @@ export function replayTimeline(
   const toOolite = (v: Vec3): Vec3 => (frame === "wegolite" ? mirror(v) : v);
   const all = oracleThinks(fixture);
   const names = new Map<PriorityStep, string>(
-    [...Object.entries(BEHAVIOURS), ...Object.entries(PIRATE_BEHAVIOURS)].map(
-      ([name, fn]) => [fn, name],
-    ),
+    [
+      ...Object.entries(BEHAVIOURS),
+      ...Object.entries(PIRATE_BEHAVIOURS),
+      ...Object.entries(LAW_BEHAVIOURS),
+    ].map(([name, fn]) => [fn, name]),
   );
+  // Plan 25-10: what the replayed scripts write on the recorded world (a
+  // legal status, a fines mark, a primary role, an accepted escort) joins its
+  // changes, so every later read sees it, in the same think too.
+  const changes = [...fixture.changes];
+  const world: AiFixture = { ...fixture, changes };
+  /** Add `change` after every change up to its tick and before the later ones. */
+  const write = (change: AiFixture["changes"][number]): void => {
+    const later = changes.findIndex((c) => c.tick > change.tick);
+    changes.splice(later < 0 ? changes.length : later, 0, change);
+  };
 
   // The replayed ships.
   const ships = new Map<number, Replayed>();
@@ -2539,7 +2655,7 @@ export function replayTimeline(
     const own = targets.get(id);
     if (own !== undefined) return own;
     if (ships.has(id) || current === undefined) {
-      return shipFactsAt(fixture, id, tick)?.target ?? NO_ENTITY;
+      return shipFactsAt(world, id, tick)?.target ?? NO_ENTITY;
     }
     return oracleTargetAt(fixture, current.from, tick, id);
   };
@@ -2570,12 +2686,12 @@ export function replayTimeline(
     courses: number[],
     scans: number[][] = [],
   ): WorldView => {
-    const recorded = fakeView(fixture, tick, components);
+    const recorded = fakeView(world, tick, components);
     const base =
       frame === "wegolite"
         ? timelineView(
             recorded,
-            (id) => shipFactsAt(fixture, id, tick)?.orientation,
+            (id) => shipFactsAt(world, id, tick)?.orientation,
           )
         : recorded;
     const isStationBody = (id: EntityId): boolean =>
@@ -2844,6 +2960,19 @@ export function replayTimeline(
       },
       offerToEscort: (id) => {
         if (id !== s.id) return false;
+        // An accepted offer puts the ship in the mother's escort group before
+        // the events (`ShipEntity.m:11959-11972`).
+        const offer = own.find(
+          ({ index, entry }) =>
+            !consumed.has(index) && entry.member === "offerToEscort",
+        )?.entry;
+        if (offer?.returned === true) {
+          const mother = refId(offer.args[0]);
+          const escorts = shipFactsAt(world, mother, tick)?.escorts ?? [];
+          if (!escorts.includes(s.id)) {
+            write({ tick, ship: mother, escorts: [...escorts, s.id] });
+          }
+        }
         const answer = recorded("offerToEscort") === true;
         log.calls.push("offerToEscort");
         return answer;
@@ -2896,18 +3025,36 @@ export function replayTimeline(
         recorded("dumpCargo");
         log.calls.push(`dumpCargo ${String(count)}`);
       },
-      // Plan 25-03: recorded, not applied; the fixture's facts hold the status.
+      // Plan 25-10: the status Oolite's script would write, in the notation of
+      // `recordedCrossShipOf`; the world takes it (`control-impl.ts`).
       markOffender: (id, target, offence) => {
-        if (id !== s.id) return;
-        log.crossShip.push(`${String(target)}.markOffender ${offence}`);
+        const marked = shipFactsAt(world, target, tick);
+        if (id !== s.id || marked === undefined) return;
+        const { by, bits } = SCRIPT_MARKS[offence];
+        const bounty = markOffender(marked.bounty, bits);
+        log.crossShip.push(`${String(target)} ${by}: ${String(bounty)}`);
+        if (
+          offence !== "attackedInnocent" ||
+          mayRaiseBountyProperty(scanClassOf(marked.scanClass))
+        ) {
+          write({ tick, ship: target, bounty });
+        }
       },
       reduceOffence: (id, target) => {
-        if (id !== s.id) return;
-        log.crossShip.push(`${String(target)}.reduceOffence`);
+        const helper = shipFactsAt(world, target, tick);
+        if (id !== s.id || helper === undefined) return;
+        const bounty = assistedPolice(helper.bounty);
+        log.crossShip.push(
+          `${String(target)} assisting police: ${String(bounty)}`,
+        );
+        write({ tick, ship: target, bounty });
       },
       markTargetForFines: (id) => {
         if (id !== s.id) return false;
         const answer = recorded("markTargetForFines") === true;
+        if (answer) {
+          write({ tick, ship: targetOf(s.id, tick), markedForFines: true });
+        }
         log.calls.push("markTargetForFines");
         return answer;
       },
@@ -2916,9 +3063,10 @@ export function replayTimeline(
         if (id === s.id) log.sets.push(`setLights ${String(on)}`);
       },
       // Plan 25-07: `this.ship.primaryRole = role` (`:4783`, `:4787`), the
-      // leader's as a cross-ship effect (`:4764`); recorded, not applied.
+      // leader's as a cross-ship effect (`:4764`).
       setPrimaryRole: (id, target, role) => {
         if (id !== s.id) return;
+        write({ tick, ship: target, primaryRole: role });
         if (target === s.id) log.sets.push(`setPrimaryRole ${role}`);
         else log.crossShip.push(`${String(target)}.setPrimaryRole ${role}`);
       },
@@ -3029,14 +3177,14 @@ export function replayTimeline(
 
   /** The engine-side facts a replayed ship keeps on its component, at the first tick or a change. */
   const seedEngineSide = (s: Replayed, tick: number): void => {
-    const facts = shipFactsAt(fixture, s.id, tick);
+    const facts = shipFactsAt(world, s.id, tick);
     if (facts === undefined) return;
     const changed = fixture.changes.filter(
       (c) => c.ship === s.id && c.tick === tick,
     );
     const first = tick === fixture.ticks.first;
     if (first || changed.some((c) => c.defenseTargets !== undefined)) {
-      const view = fakeView(fixture, tick);
+      const view = fakeView(world, tick);
       clearDefenseTargets(s.ai);
       for (const id of facts.defenseTargets) {
         addDefenseTarget(s.ai, id, (other) => view.isValid(other));
@@ -3060,7 +3208,9 @@ export function replayTimeline(
         if (
           e.key.startsWith("oolite_flag_") ||
           e.key === "oolite_friendlyRoles" ||
-          e.key === "oolite_personalityMatchesLeader"
+          e.key === "oolite_personalityMatchesLeader" ||
+          e.key === "oolite_escortRole" ||
+          e.key === "oolite_leaderRole"
         ) {
           // Tree constants, held against the tree at its start.
           continue;
@@ -3094,6 +3244,19 @@ export function replayTimeline(
         } else if (e.member === "clearDefenseTargets") {
           p.expected["defenseTargets"] = [];
         }
+      } else if (
+        e.type === "set" &&
+        e.member === "target" &&
+        e.on === undefined &&
+        refId(e.value) === NO_ENTITY
+      ) {
+        // Plan 25-10: a cleared target leaves the defense targets too
+        // (`noteLostTarget`), which Oolite does without a recorded call.
+        const at = fixture.trace.indexOf(e);
+        const lost = oracleTargetAt(fixture, at, tick, p.id);
+        p.expected["defenseTargets"] = idsOf(
+          p.expected["defenseTargets"],
+        ).filter((d) => d !== lost);
       } else if (e.type === "handlers") {
         p.expectedHandlers = recordedHandlerNames(e.names);
       } else if (
@@ -3168,7 +3331,7 @@ export function replayTimeline(
               ),
             )
           : null,
-        at("sets", log.sets, recordedSetsOf(mine, id)),
+        at("sets", log.sets, recordedSetsOf(fixture, mine, id)),
         at("calls", log.calls, recordedCallsOf(mine, id)),
         at("cross-ship effects", log.crossShip, recordedCrossShipOf(mine, id)),
       ];
@@ -3292,6 +3455,9 @@ export function replayTimeline(
   const order = [...ships.values()];
   for (let tick = fixture.ticks.first; tick <= fixture.ticks.last; tick += 1) {
     for (const s of order) {
+      // Plan 25-10: a ship that died or docked has left the universe.
+      const status = shipFactsAt(world, s.id, tick)?.status ?? "";
+      if (GONE_STATUSES.includes(status)) s.departed = true;
       if (!s.stopped && !s.departed) seedEngineSide(s, tick);
     }
     const live = order.filter((s) => !s.stopped && !s.departed);
@@ -3384,6 +3550,18 @@ export function pirateTreeOf(
         return undefined;
     }
   };
+}
+
+/**
+ * The trees of a law fixture's ships (plan 25-10): a police ship's by its
+ * primary role, every other ship's as in a pirate fixture.
+ */
+export function lawTreeOf(
+  fixture: AiFixture,
+): (ship: ShipFacts) => string | undefined {
+  const others = pirateTreeOf(fixture);
+  return (ship) =>
+    ship.role === "police" ? policeTreeFor(ship.primaryRole) : others(ship);
 }
 
 /** The first divergence on one line ("none" without one), so a failure names its tick, ship and site. */

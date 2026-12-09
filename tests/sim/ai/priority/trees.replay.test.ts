@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader tree against the oracle, whole (Phase 23 plan 23-23; AI-02
- * criterion 1, the trader half): every core and trader fixture replays
+ * The trader, pirate and law trees against the oracle, whole (Phase 23 plan
+ * 23-23, AI-02 criterion 1; the pirate trees, plan 23.1-15; the law trees, plan
+ * 25-10): every fixture of `REPLAYED_FAMILIES` replays
  * through the priority module tick by tick (`replayTimeline`, `./replay.ts`),
  * think by think, under the comparison unit of review round 1: the walk and
  * behaviour, the draws, the ship sets and calls, the decoded parameters, the
@@ -13,9 +14,7 @@
  * from running the port. The scenarios' synthetic functions are
  * re-implemented here exactly as `scenario.synthetic` defines them.
  *
- * The escort and group fixtures are plan 23-33's (the escort tree and the
- * D-16, D-21 and D-22 replays); the pirate fixtures wait for Phase 23.1, whose
- * trees they need (D-19).
+ * `ELSEWHERE` names the families that another file replays.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -34,6 +33,7 @@ import {
   setPriorities,
   startPriority,
 } from "../../../../src/sim/ai/priority/engine.js";
+import { configurationAppointGroupLeader } from "../../../../src/sim/ai/priority/configurations-pirate.js";
 import { treeFlag } from "../../../../src/sim/ai/priority/flags.js";
 import type { TreeFlag } from "../../../../src/sim/ai/priority/flags.js";
 import { applyHandlers } from "../../../../src/sim/ai/priority/handlers.js";
@@ -54,6 +54,7 @@ import {
 import {
   PIRATE_INTERCEPTOR_TREE_IDS,
   pirateStartBranch,
+  policeTreeFor,
   TRADER_TREE_IDS,
   TREE_IDS,
   TREE_STARTS,
@@ -79,6 +80,7 @@ import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture } from "../../../oracles/ai/schema.js";
 import {
   fakeView,
+  lawTreeOf,
   loadAiFixture,
   oracleThinks,
   pirateTreeOf,
@@ -97,8 +99,8 @@ import type {
 
 const FIXTURE_ROOT = join(process.cwd(), "tests/oracles/ai/fixtures");
 
-/** The fixture families this file replays whole (the pirate family since plan 23.1-15). */
-const REPLAYED_FAMILIES = ["core", "trader", "pirate"] as const;
+/** The fixture families this file replays whole. */
+const REPLAYED_FAMILIES = ["core", "trader", "pirate", "police"] as const;
 
 /** The families replayed elsewhere, with their owner. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
@@ -106,8 +108,6 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 23-33: escort.replay.test.ts (the escort tree and the escort replays) and d16.replay.test.ts (the D-16, D-21 and D-22 replays)",
   group:
     "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
-  police:
-    "plan 25-10: the police trees are written there, and this file replays the family from then on (recorded by plan 25-04)",
   hunter:
     "plan 25-10: the hunter tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
   defence:
@@ -130,6 +130,10 @@ const IDS: readonly string[] = REPLAYED_FAMILIES.flatMap((f) => idsOf(f));
 interface PinnedResidual extends Residual {
   readonly why: string;
 }
+
+/** Why the leader of a police patrol hears of its new wingman after the wingman's think. */
+const WINGMAN_ACCEPTED =
+  "configurationEscortGroupLeader offers the ship to its leader (oolite-priorityai.js:4784), and Oolite runs the leader's shipAcceptedEscort handler inside the offer (ShipEntity.m:11971); Wegolite queues it for the per-think drain (plan 25-10)";
 
 /**
  * The residuals by fixture: the oracle delivered each nested (depth 1) inside
@@ -160,6 +164,47 @@ const RESIDUALS: Readonly<Record<string, readonly PinnedResidual[]>> = {
       to: 1,
       name: "commsMessageReceived",
       why: "behaviourRobTarget's pirate demand (oolite-priorityai.js:3680-3690) reaches the trader through commsMessage, whose commsMessageReceived Oolite runs inside the pirate's think; Wegolite's communicate queues it for the per-think drain (plan 23.1-15)",
+    },
+  ],
+  "police/wingman-accepted": [
+    {
+      tick: 61,
+      from: 2,
+      to: 1,
+      name: "shipAcceptedEscort",
+      why: WINGMAN_ACCEPTED,
+    },
+  ],
+  "police/lost-leader": [
+    {
+      tick: 61,
+      from: 3,
+      to: 2,
+      name: "shipAcceptedEscort",
+      why: WINGMAN_ACCEPTED,
+    },
+  ],
+  "police/lost-escort-leader": [
+    {
+      tick: 61,
+      from: 2,
+      to: 1,
+      name: "shipAcceptedEscort",
+      why: WINGMAN_ACCEPTED,
+    },
+    {
+      tick: 61,
+      from: 3,
+      to: 1,
+      name: "shipAcceptedEscort",
+      why: WINGMAN_ACCEPTED,
+    },
+    {
+      tick: 3662,
+      from: 2,
+      to: 3,
+      name: "shipAcceptedEscort",
+      why: WINGMAN_ACCEPTED,
     },
   ],
 };
@@ -243,17 +288,23 @@ function countOf(scratch: SyntheticScratch, key: string): number {
 
 /**
  * The replay options of a fixture: the scenario's functions and the pinned
- * exclusions; a pirate fixture also its ships' trees and Wegolite's frame
- * (the pirate reach does not turn over with the mirror, `TimelineOptions.frame`).
+ * exclusions; a pirate or law fixture also its ships' trees and Wegolite's
+ * frame (their patrols do not turn over with the mirror, `TimelineOptions.frame`).
  */
 function optionsOf(fixture: AiFixture): TimelineOptions {
   const base = {
     synthetic: SYNTHETIC,
     exclusions: EXCLUSIONS[fixture.scenario.id] ?? [],
   };
-  return fixture.scenario.id.startsWith("pirate/")
-    ? { ...base, treeOf: pirateTreeOf(fixture), frame: "wegolite" }
-    : base;
+  const [family = ""] = fixture.scenario.id.split("/");
+  switch (family) {
+    case "pirate":
+      return { ...base, treeOf: pirateTreeOf(fixture), frame: "wegolite" };
+    case "police":
+      return { ...base, treeOf: lawTreeOf(fixture), frame: "wegolite" };
+    default:
+      return base;
+  }
 }
 
 /** Replay a fixture whole with its options (`optionsOf`). */
@@ -350,8 +401,8 @@ describe("the trader starts and flies the calm-dock trace tick by tick (Task 1, 
   });
 });
 
-describe("every core, trader and pirate fixture replays whole (Task 2; the pirate family, plan 23.1-15)", () => {
-  it("should have one case per fixture file under core/, trader/ and pirate/", () => {
+describe("every fixture of the replayed families replays whole", () => {
+  it("should have one case per fixture file of each family", () => {
     // Arrange
     const files = REPLAYED_FAMILIES.flatMap((family) =>
       readdirSync(join(FIXTURE_ROOT, family)).filter((n) =>
@@ -361,7 +412,7 @@ describe("every core, trader and pirate fixture replays whole (Task 2; the pirat
 
     // Assert
     expect(IDS).toHaveLength(files.length);
-    expect(IDS.length).toBeGreaterThanOrEqual(46);
+    expect(IDS.length).toBeGreaterThanOrEqual(75);
   });
 
   it.each(IDS)(
@@ -500,7 +551,7 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     },
   );
 
-  it("should replay the pirate fixtures here and name the escort and group fixtures as plan 23-33's and the police, hunter and defence fixtures as plan 25-10's", () => {
+  it("should replay each family here or name the plan that replays it", () => {
     // Arrange
     const families = readdirSync(FIXTURE_ROOT, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -511,18 +562,16 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
     expect(families).toEqual(
       [...REPLAYED_FAMILIES, ...Object.keys(ELSEWHERE)].sort(),
     );
-    expect(REPLAYED_FAMILIES).toContain("pirate");
     expect(Object.keys(ELSEWHERE).sort()).toEqual([
       "defence",
       "escort",
       "group",
       "hunter",
-      "police",
       "station",
     ]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
-    for (const family of ["police", "hunter", "defence"]) {
+    for (const family of ["hunter", "defence"]) {
       expect(ELSEWHERE[family]).toMatch(/25-10/);
     }
     expect(ELSEWHERE["station"]).toMatch(/25-13/);
@@ -634,6 +683,81 @@ describe("the pirate start branches (plan 23.1-15)", () => {
       { numRuns: 20 },
     );
   });
+});
+
+describe("the police trees (plan 25-10)", () => {
+  it.each([
+    ["police", "police"],
+    ["interceptor", "police"],
+    ["wingman", "police"],
+    ["", "police"],
+    ["police-station-patrol", "police-station-patrol"],
+    ["police-witchpoint-patrol", "police-witchpoint-patrol"],
+  ])("should give the role '%s' the tree %s", (role, tree) => {
+    // Act / Assert (oolite-policeAI.js:39-56)
+    expect(policeTreeFor(role)).toBe(tree);
+  });
+
+  it.each([
+    ["police", "spacelanePatrol"],
+    ["police-station-patrol", "stationPatrol"],
+    ["police-witchpoint-patrol", "witchpointPatrol"],
+  ] as const)(
+    "should start %s with the waypoint generator %s and a police voice",
+    (tree, generator) => {
+      fc.assert(
+        fc.property(caseArb, (c) => {
+          // Arrange
+          const { ctx } = contextOf({ ...c, started: false }, tree);
+
+          // Act
+          startPriority(ctx, TREE_STARTS);
+
+          // Assert (oolite-policeAI.js:42, :48, :55, :63)
+          expect(getWaypointGenerator(ctx)).toBe(generator);
+          expect(commsRole(ctx.ai)).toBe("police");
+        }),
+        { numRuns: 20 },
+      );
+    },
+  );
+
+  it.each([
+    ["police/lost-leader", "setPrimaryRole police"],
+    ["police/lost-escort-leader", "3.setPrimaryRole police"],
+  ])(
+    "should fail %s when the new leader keeps its role (mutation)",
+    (id, write) => {
+      // Arrange
+      const fixture = loadAiFixture(id);
+      const police = TREES.police.map((entry) =>
+        entry.preconfiguration === configurationAppointGroupLeader
+          ? {
+              ...entry,
+              preconfiguration: (ctx: AiContext) => {
+                configurationAppointGroupLeader({
+                  ...ctx,
+                  ctl: { ...ctx.ctl, setPrimaryRole: () => undefined },
+                });
+              },
+            }
+          : entry,
+      );
+
+      // Act
+      const result = replayTimeline(fixture, {
+        ...optionsOf(fixture),
+        tables: {
+          ...PRIORITY_TABLES,
+          trees: { ...PRIORITY_TABLES.trees, police },
+        },
+      });
+
+      // Assert
+      expect(result.divergence?.ship).toBe(2);
+      expect(result.divergence?.want).toContain(write);
+    },
+  );
 });
 
 describe("traderTreeFor (Task 3)", () => {

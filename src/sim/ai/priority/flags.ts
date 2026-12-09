@@ -66,6 +66,8 @@ export interface TreeConstants {
    * `oolite-priorityai.js:4769-4792`); null when the script sets none.
    */
   readonly escortRole: string | null;
+  /** `oolite_leaderRole` (stub: no tree has one yet). */
+  readonly leaderRole: string | null;
 }
 
 /** The trader script's flags (`oolite-traderAI.js:33-35`). */
@@ -100,6 +102,7 @@ const FREIGHTER: TreeConstants = Object.freeze({
   friendlyRoles: PIRATE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.95,
   escortRole: null,
+  leaderRole: null,
 });
 
 /** The interceptor script's constants (`oolite-pirateInterceptorAI.js:36-63`), one for its eight branch trees. */
@@ -108,6 +111,7 @@ const INTERCEPTOR: TreeConstants = Object.freeze({
   friendlyRoles: PIRATE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.95,
   escortRole: null,
+  leaderRole: null,
 });
 
 /** The police script's flags (`oolite-policeAI.js:34-37`). */
@@ -132,6 +136,7 @@ const POLICE: TreeConstants = Object.freeze({
   friendlyRoles: POLICE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.5,
   escortRole: "wingman",
+  leaderRole: null,
 });
 
 /**
@@ -163,12 +168,14 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: TRADER_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     "trader-smuggler": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([...TRADER_FLAGS, "fleesPreemptively"]),
       friendlyRoles: TRADER_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     "trader-courier": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([
@@ -178,24 +185,28 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: TRADER_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     escort: Object.freeze({
       flags: Object.freeze<TreeFlag[]>(["scanIgnoresUnpowered"]),
       friendlyRoles: null,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     pirate: Object.freeze({
       flags: PIRATE_FLAGS,
       friendlyRoles: PIRATE_FRIENDLY_ROLES,
       personalityMatchesLeader: 0.9,
       escortRole: null,
+      leaderRole: null,
     }),
     "pirate-fighter": Object.freeze({
       flags: PIRATE_FLAGS,
       friendlyRoles: PIRATE_FRIENDLY_ROLES,
       personalityMatchesLeader: 0.95,
       escortRole: null,
+      leaderRole: null,
     }),
     "pirate-freighter-local": FREIGHTER,
     "pirate-freighter-outbound": FREIGHTER,
@@ -220,6 +231,7 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: Object.freeze(["oolite-bounty-hunter"]),
       personalityMatchesLeader: 0.9,
       escortRole: null,
+      leaderRole: null,
     }),
     "defense-ship": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([
@@ -229,6 +241,7 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: POLICE_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
   });
 

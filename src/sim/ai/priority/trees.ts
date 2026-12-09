@@ -239,7 +239,15 @@ export const TREE_IDS = Object.freeze([
   ...TRADER_TREE_IDS,
   "escort",
   ...PIRATE_TREE_IDS,
+  "police",
+  "police-station-patrol",
+  "police-witchpoint-patrol",
 ] as const);
+
+/** The tree of a police ship (stub). */
+export function policeTreeFor(_primaryRole: string): TreeId {
+  return "police";
+}
 
 export type TreeId = (typeof TREE_IDS)[number];
 
@@ -933,6 +941,10 @@ export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   "pirate-aegis-raider-outbound": AEGIS_RAIDER_TREES.outbound,
   "pirate-aegis-raider-home": AEGIS_RAIDER_TREES.home,
   "pirate-aegis-raider-away": AEGIS_RAIDER_TREES.away,
+  // Stubs: the lists come with the port.
+  police: Object.freeze([]),
+  "police-station-patrol": Object.freeze([]),
+  "police-witchpoint-patrol": Object.freeze([]),
 });
 
 /**
@@ -1079,6 +1091,13 @@ function pirateInterceptorStart(
   };
 }
 
+/** The police start (stub: the list only). */
+function policeStart(tree: TreeId): PriorityTreeStart {
+  return (ctx) => {
+    setPriorities(ctx, tree);
+  };
+}
+
 /** The starts by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
@@ -1118,4 +1137,7 @@ export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
     "pirate-aegis-raider-away": pirateInterceptorStart(
       "pirate-aegis-raider-away",
     ),
+    police: policeStart("police"),
+    "police-station-patrol": policeStart("police-station-patrol"),
+    "police-witchpoint-patrol": policeStart("police-witchpoint-patrol"),
   });
