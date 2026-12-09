@@ -2406,13 +2406,39 @@ function defenceScenarios(): AiScenario[] {
  * Plan 25-06's scenarios of the main station (`Resources/AIs/oolite-stationAI.js`,
  * AI-05), recorded for the responder of plan 25-13. The script has no handler
  * before its first evaluation, so each scenario injects its events after tick 61.
+ *
+ * Line numbers without a file are `oolite-priorityai.js`. A hit on the station
+ * carries the engine's mark of 64 (`StationEntity.m:1135-1143`), which the
+ * attacker has before the script hears of the hit, as a fact change.
  */
 function stationScenarios(): AiScenario[] {
   /** #100's draws: the player's role (:1184), the first wake (:578), then 0.5. */
   const stationDraws = (...values: number[]): AiScenario["draws"] => [
     { ship: 100, values: [0.25, 0.5, ...values, ...many(12)] },
   ];
-  return [
+  /** A clean trader on the station's scanner, the usual victim. */
+  const victim = (overrides: Partial<ShipFacts> = {}): ShipFacts =>
+    hull(2, { position: [2000, 1000, 5000], ...overrides });
+  const hitBy = (tick: number, id: number): Injection =>
+    engineEvent(tick, 100, "shipBeingAttacked", id);
+  const markOfHit = (tick: number, id: number): FactChange => ({
+    tick,
+    ship: id,
+    bounty: 64,
+  });
+  const policeHull = (
+    id: number,
+    position: [number, number, number],
+    overrides: Partial<ShipFacts> = {},
+  ): ShipFacts =>
+    hull(id, {
+      primaryRole: "police",
+      scanClass: "CLASS_POLICE",
+      position,
+      ...overrides,
+    });
+
+  const offences: AiScenario[] = [
     scenario({
       id: "station/offence-player",
       role: "station",
@@ -2420,12 +2446,559 @@ function stationScenarios(): AiScenario[] {
         'A green station with a clean trader (#2) and the clean player (#3) on its scanner. Its first evaluation is calm. At tick 120 the player hits the trader: offenceCommittedNearby (:5999-6042) does not excuse the player, marks it with 7 through setBounty ("seen by police"), takes it as a defence target, raises the alert twice, from green to red, takes it as its target and reconsiders. The next evaluation, 0.6 s later, is the fight entry (:3792-3816): one launchDefenseShip and a help request, and the same again after 5 s.',
       ticks: { first: 0, last: 800 },
       facts: stationWorld([
-        hull(2, { position: [2000, 1000, 5000] }),
+        victim(),
         playerShip(3, { position: [-2000, 500, 7000], target: 2 }),
       ]),
       injections: [engineEvent(120, 100, "offenceCommittedNearby", 3, 2)],
       draws: stationDraws(),
     }),
+    scenario({
+      id: "station/offence-at-red",
+      role: "station",
+      description:
+        "The station is red and fights a pirate (#3) that aims at it. At tick 120 a second pirate (#4) hits the trader (#2): the handler marks #4 with 20 | 7 = 23 and takes it as a defence target, but keeps its own target, because it takes a new one only below red (:6035-6040).",
+      ticks: { first: 0, last: 300 },
+      facts: stationWorld(
+        [
+          victim(),
+          outlaw(3, 64, [-2000, 500, 7000], { target: 100 }),
+          outlaw(4, 20, [3000, 500, 8000], { target: 2 }),
+        ],
+        { alertLevel: 3, target: 3, defenseTargets: [3] },
+      ),
+      injections: [engineEvent(120, 100, "offenceCommittedNearby", 4, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/offence-beyond-scanner",
+      role: "station",
+      description:
+        "A pirate (#3) 26 km away hits a trader (#2) on the scanner: the handler asks for the distance of the attacker only (:6001) and does nothing.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim(),
+        outlaw(3, 20, [0, 25000, 7200], { target: 2 }),
+      ]),
+      injections: [engineEvent(120, 100, "offenceCommittedNearby", 3, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/offence-swapped",
+      role: "station",
+      description:
+        "Attacker and victim are clean (:6004-6020). A trader (#2) hits a ship with a pirate's role (#3) that fights: the handler swaps them, marks #3 with 7 and takes it as its target.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim({ target: 3 }),
+        outlaw(3, 0, [-2000, 500, 7000], { target: 2 }),
+      ]),
+      injections: [engineEvent(120, 100, "offenceCommittedNearby", 2, 3)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/offence-npc-friendly-fire",
+      role: "station",
+      description:
+        "A clean hunter (#4) that aims at a pirate (#3) hits the trader (#2): friendly fire (:6021-6030). Nobody is marked, the pirate becomes a defence target, and neither the alert nor the next evaluation changes.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim(),
+        outlaw(3, 20, [-2000, 500, 7000], { target: 4 }),
+        hull(4, {
+          primaryRole: "hunter",
+          position: [3000, 500, 8000],
+          hasHostileTarget: true,
+          target: 3,
+        }),
+      ]),
+      injections: [engineEvent(120, 100, "offenceCommittedNearby", 4, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/offence-by-police",
+      role: "station",
+      description:
+        "A police ship (#3) hits a trader with a bounty (#2) it aims at. The patrols' handler ignores police (:5125-5128), the station's does not: the police ship is marked with 7, becomes a defence target and the target, and a defence ship is launched at it.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim({ bounty: 12 }),
+        policeHull(3, [-2000, 500, 7000], {
+          hasHostileTarget: true,
+          target: 2,
+        }),
+      ]),
+      injections: [engineEvent(120, 100, "offenceCommittedNearby", 3, 2)],
+      draws: stationDraws(),
+    }),
+  ];
+
+  /** Red, against a pirate (#3) that aims at the trader (#2); #4 hits the station. */
+  const switchAtRed = (
+    id: string,
+    description: string,
+    draws: AiScenario["draws"],
+    changes: FactChange[] = [],
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "station",
+      description,
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld(
+        [
+          victim(),
+          outlaw(3, 64, [-2000, 500, 7000], { target: 2 }),
+          outlaw(4, 64, [3000, 500, 8000], { target: 100 }),
+        ],
+        { alertLevel: 3, target: 3, defenseTargets: [3] },
+      ),
+      changes,
+      injections: [hitBy(120, 4)],
+      draws,
+    });
+  /** A trader (#2) that aims at a pirate (#3) hits the green station. */
+  const accident = (
+    id: string,
+    description: string,
+    value: number,
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "station",
+      description,
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim({ target: 3, hasHostileTarget: true }),
+        outlaw(3, 20, [-2000, 500, 7000], { target: 2 }),
+      ]),
+      changes: [markOfHit(120, 2)],
+      injections: [hitBy(120, 2)],
+      draws: stationDraws(0.5, value),
+    });
+  const hits: AiScenario[] = [
+    scenario({
+      id: "station/attacked-by-player",
+      role: "station",
+      description:
+        "The player (#3) aims at the green station without a target and hits it (:5819-5898): the alert goes to red in two steps, the player becomes a defence target and, because there is no hostile target yet, the target; a defence ship is launched 0.6 s later.",
+      ticks: { first: 0, last: 300 },
+      facts: stationWorld([
+        playerShip(3, { position: [-2000, 500, 7000], target: 100 }),
+      ]),
+      changes: [markOfHit(120, 3)],
+      injections: [hitBy(120, 3)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/attacked-again",
+      role: "station",
+      description:
+        "The player (#3), the target and a known defence target of the red station, hits it twice. With full energy the handler changes nothing: no reconsideration (:5868-5876), no switch, because the target aims at the station (:5884), and no draw.",
+      ticks: { first: 0, last: 300 },
+      facts: stationWorld(
+        [
+          playerShip(3, {
+            position: [-2000, 500, 7000],
+            bounty: 64,
+            target: 100,
+          }),
+        ],
+        { alertLevel: 3, target: 3, defenseTargets: [3] },
+      ),
+      injections: [hitBy(120, 3), hitBy(150, 3)],
+      draws: stationDraws(),
+    }),
+    accident(
+      "station/attacked-accident-ignored",
+      "A trader (#2) in a fight with a pirate hits the green station without aiming at it. The draw 0.11 is above 0.1 (:5844): the hit is ignored.",
+      0.11,
+    ),
+    accident(
+      "station/attacked-accident-taken",
+      "The same hit with the draw 0.09 (:5844): the station takes it for an attack, goes to red and takes the trader as its target.",
+      0.09,
+    ),
+    scenario({
+      id: "station/attacked-by-ally",
+      role: "station",
+      description:
+        "A police ship (#3) that aims at a pirate (#4) hits the station: the main station is allied with the police (:647-655), so the hit is ignored before the draw.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        policeHull(3, [-2000, 500, 7000], {
+          hasHostileTarget: true,
+          target: 4,
+        }),
+        outlaw(4, 20, [3000, 500, 8000], { target: 3 }),
+      ]),
+      changes: [markOfHit(120, 3)],
+      injections: [hitBy(120, 3)],
+      draws: stationDraws(),
+    }),
+    switchAtRed(
+      "station/switch-kept",
+      "The red station fights a pirate (#3) that aims at a trader; a second pirate (#4) hits the station. The target is aggressive and does not aim at the station, so the handler draws (:5887): 0.21 keeps the target.",
+      stationDraws(0.21),
+    ),
+    switchAtRed(
+      "station/switch-taken",
+      "The same hit with the draw 0.19 (:5887): the second pirate becomes the target.",
+      stationDraws(0.19),
+    ),
+    switchAtRed(
+      "station/switch-fleeing",
+      "The same hit while the target runs away: the handler switches without a draw (:5879-5883).",
+      stationDraws(),
+      [{ tick: 110, ship: 3, isFleeing: true }],
+    ),
+    scenario({
+      id: "station/attacked-player-unaimed",
+      role: "station",
+      description:
+        "The friendly-fire test of a hit by the player (:5848, :988-1028) in the case that favours the player most: the alert is yellow without a target (a red start, one step down at the first evaluation), the player (#3) aims at nothing and is clean, as the station is. It is in none of the station's four friendly categories with its role player-unknown, so the hit counts: red, defence target, target.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([playerShip(3, { position: [-2000, 500, 7000] })], {
+        alertLevel: 3,
+      }),
+      injections: [hitBy(120, 3)],
+      draws: stationDraws(),
+    }),
+  ];
+
+  /** Green with the old target #3, which aims at the trader (#2). */
+  const oldTarget = (
+    id: string,
+    description: string,
+    offender: ShipFacts,
+    injections: Injection[],
+    draws: AiScenario["draws"],
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "station",
+      description,
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld(
+        [victim(), outlaw(3, 28, [-2000, 500, 7000], { target: 2 }), offender],
+        { target: 3, defenseTargets: [3] },
+      ),
+      injections,
+      draws,
+    });
+  const old: AiScenario[] = [
+    oldTarget(
+      "station/old-target-offence",
+      "Green with the target a distress call left behind (#3). A second pirate (#4) hits the trader (#2): the first step goes to yellow, where a target makes the computed condition red, so the second step does nothing (OOJSStation.m:539). #4 is marked and becomes the target without a draw; the next evaluation is calm and lowers the alert to green.",
+      outlaw(4, 20, [3000, 500, 8000], { target: 2 }),
+      [engineEvent(120, 100, "offenceCommittedNearby", 4, 2)],
+      stationDraws(),
+    ),
+    oldTarget(
+      "station/old-target-hit-kept",
+      "Green with the old target #3. A second pirate (#4) that aims at the station hits it: the alert stops at yellow, #4 becomes a defence target, and the draw 0.21 (:5887) keeps the old target.",
+      outlaw(4, 64, [3000, 500, 8000], { target: 100 }),
+      [hitBy(120, 4)],
+      stationDraws(0.5, 0.21),
+    ),
+    oldTarget(
+      "station/old-target-hit-switched",
+      "The same hit with the draw 0.19 (:5887): yellow again, and #4 becomes the target.",
+      outlaw(4, 64, [3000, 500, 8000], { target: 100 }),
+      [hitBy(120, 4)],
+      stationDraws(0.5, 0.19),
+    ),
+  ];
+
+  /** A call for help of `sender` against `aggressor`. */
+  const callForHelp = (
+    tick: number,
+    aggressor: number,
+    sender: number,
+  ): Injection =>
+    engineEvent(tick, 100, "distressMessageReceived", aggressor, sender);
+  /** The trader (#2) calls against the pirate (#3), then something of #4. */
+  const duringDistress = (
+    id: string,
+    description: string,
+    offender: ShipFacts,
+    injection: Injection,
+    draws: AiScenario["draws"],
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "station",
+      description,
+      ticks: { first: 0, last: 720 },
+      facts: stationWorld([
+        victim(),
+        outlaw(3, 20, [-2000, 500, 7000], { target: 2 }),
+        offender,
+      ]),
+      injections: [callForHelp(120, 3, 2), injection],
+      draws,
+    });
+  const distress: AiScenario[] = [
+    scenario({
+      id: "station/distress",
+      role: "station",
+      description:
+        "A trader (#2) on the scanner calls for help against a pirate (#3), followed for 45 s from green. The call marks the pirate with 20 | 8 = 28. The evaluation 0.6 s later takes the pirate as the target first and raises the alert then, so it stops at yellow (:3925-3930); it launches a defence ship and asks its group for help, which reaches the station itself and makes the pirate a defence target. The same 20 s later. At 40 s the call is older than 30 s (:2600): a calm evaluation lowers the alert to green and leaves the target.",
+      ticks: { first: 0, last: 5520 },
+      facts: stationWorld([
+        victim(),
+        outlaw(3, 20, [-2000, 500, 7000], { target: 2 }),
+      ]),
+      injections: [callForHelp(120, 3, 2)],
+      draws: stationDraws(),
+    }),
+    duringDistress(
+      "station/distress-then-offence",
+      "The yellow part of station/distress: 5 s after the call a second pirate (#4) hits the trader. The alert stays yellow, #4 is marked and becomes the target; the evaluation it asks for answers the call again and turns back to #3. No fight entry runs.",
+      outlaw(4, 20, [3000, 500, 8000], { target: 2 }),
+      engineEvent(600, 100, "offenceCommittedNearby", 4, 2),
+      stationDraws(),
+    ),
+    duringDistress(
+      "station/distress-then-hit",
+      "The yellow part of station/distress: 5 s after the call a second pirate (#4) that aims at the station hits it. The alert stays yellow, and the handler goes through its target switch (:5877-5892), where the draw 0.19 takes #4; the evaluation it asks for answers the call again and turns back to #3. No fight entry runs.",
+      outlaw(4, 64, [3000, 500, 8000], { target: 100 }),
+      hitBy(600, 4),
+      stationDraws(0.5, 0.19),
+    ),
+    scenario({
+      id: "station/distress-beyond-scanner",
+      role: "station",
+      description:
+        "The caller (#2) is on the scanner, the pirate (#3) 26 km away: no mark, and the answer goes to the caller (:3934-3937) without a launch, a target or an alert.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim(),
+        outlaw(3, 20, [0, 25000, 7200], { target: 2 }),
+      ]),
+      injections: [callForHelp(120, 3, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/distress-sender-beyond-scanner",
+      role: "station",
+      description:
+        "The pirate (#3) is on the scanner, the caller (#2) 26 km away: the pirate is marked with 28, and the next evaluation drops the call (:2600) and is calm.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim({ position: [0, 25000, 7200] }),
+        outlaw(3, 20, [-2000, 500, 7000], { target: 2 }),
+      ]),
+      injections: [callForHelp(120, 3, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/distress-swapped",
+      role: "station",
+      description:
+        "A pirate with a bounty of 50 (#3) calls for help against a clean hunter (#2). The hunter is marked with 8, which is less than 50, so the answer swaps them (:3918-3923): the caller becomes the target and the defence ship is launched at it.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        victim({ primaryRole: "hunter", target: 3, hasHostileTarget: true }),
+        outlaw(3, 50, [-2000, 500, 7000], { target: 2 }),
+      ]),
+      injections: [callForHelp(120, 2, 3)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/distress-expired",
+      role: "station",
+      description:
+        "The red station fights a pirate (#4) that aims at it when a trader (#2) calls for help against another (#3): the fight entry comes first at every evaluation. After 33 s the target dies. The station is yellow one evaluation later, and at the next one, more than 30 s after the call, the call is dropped (:2600) without an answer.",
+      ticks: { first: 0, last: 5100 },
+      facts: stationWorld(
+        [
+          victim(),
+          outlaw(3, 20, [-2000, 500, 7000], { target: 2 }),
+          outlaw(4, 64, [3000, 500, 8000], { target: 100 }),
+        ],
+        { alertLevel: 3, target: 4, defenseTargets: [4] },
+      ),
+      changes: [{ tick: 4000, ship: 4, status: "STATUS_DEAD" }],
+      injections: [callForHelp(120, 3, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/distress-police-aggressor",
+      role: "station",
+      description:
+        "A pirate (#2) calls for help against a police ship (#3): the handler ignores police (:5979-5982), so there is no mark, no call to answer and no evaluation.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld([
+        outlaw(2, 20, [2000, 1000, 5000], { target: 3 }),
+        policeHull(3, [-2000, 500, 7000], {
+          hasHostileTarget: true,
+          target: 2,
+        }),
+      ]),
+      injections: [callForHelp(120, 3, 2)],
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/help-request",
+      role: "station",
+      description:
+        "A defence ship of the station's group (#4) asks for help against a pirate (#3). `!this.ship.alertCondition == 3` (:5963) is false at every level, so the green station takes the pirate as a defence target and as its target and reconsiders nothing.",
+      ticks: { first: 0, last: 240 },
+      facts: stationWorld(
+        [
+          outlaw(3, 20, [-2000, 500, 7000], { target: 4 }),
+          policeHull(4, [3000, 500, 8000], {
+            primaryRole: "defense_ship",
+            group: 9,
+            hasHostileTarget: true,
+            target: 3,
+          }),
+        ],
+        { members: [4] },
+      ),
+      injections: [engineEvent(120, 100, "helpRequestReceived", 4, 3)],
+      draws: stationDraws(),
+    }),
+  ];
+
+  /** The red station fights #3 until `changes` end it; the first evaluation launches. */
+  const standDown = (
+    id: string,
+    description: string,
+    change: Omit<FactChange, "tick" | "ship">,
+    accuracy: number,
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "station",
+      description,
+      ticks: { first: 0, last: 1500 },
+      facts: stationWorld(
+        [outlaw(3, 64, [-2000, 500, 7000], { target: 100 })],
+        { alertLevel: 3, target: 3, defenseTargets: [3], accuracy },
+      ),
+      changes: [{ tick: 120, ship: 3, ...change }],
+      draws: stationDraws(),
+    });
+  const down: AiScenario[] = [
+    standDown(
+      "station/stand-down-out-of-range",
+      "The target flies beyond the scanner. The next evaluation drops it (:4868-4878), which also takes it from the defence targets (ShipEntity.m:8774-8797) and sends shipTargetLost, whose handler asks for another evaluation; the same evaluation lowers the alert to yellow, and the one it asked for, 1.1 s later with the accuracy 0, to green.",
+      { position: [-2000, 26000, 7000] },
+      0,
+    ),
+    standDown(
+      "station/stand-down-target-gone",
+      "The target is gone without an event, so the station is red without a target: the fight entry lowers the alert to yellow (:3811-3814), and the calm evaluation 5 s later to green.",
+      { status: "STATUS_DEAD" },
+      5,
+    ),
+    standDown(
+      "station/stand-down-target-calm",
+      "The target stays on the scanner and fights no longer: the same steps to yellow and, 5 s later, to green, and the station keeps the target.",
+      { hasHostileTarget: false, target: null },
+      5,
+    ),
+  ];
+
+  const calm: AiScenario[] = [
+    scenario({
+      id: "station/calm-empty",
+      role: "station",
+      description:
+        "Nothing on the scanner (the trader #2 is 31 km away): one scan, one draw for its offset (:705), and the patrol entry, whose condition conditionScannerContainsPatrol no file of Oolite defines, so the entry has none (:118-128): launchPatrol, then 60 s of rest.",
+      ticks: { first: 0, last: 7300 },
+      facts: stationWorld([hull(2, { position: [0, 30000, 7000] })]),
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/calm-foreign-patrol",
+      role: "station",
+      description:
+        "A station patrol (#3) on the scanner that is not in the station's group: the patrol entry asks the group, not the scanner, and launches another.",
+      ticks: { first: 0, last: 120 },
+      facts: stationWorld([
+        policeHull(3, [-2000, 500, 7000], {
+          primaryRole: "police-station-patrol",
+        }),
+      ]),
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/calm-own-patrol",
+      role: "station",
+      description:
+        "A station patrol (#3) in the station's group: the patrol entry runs and launches nothing (:3863-3873).",
+      ticks: { first: 0, last: 120 },
+      facts: stationWorld(
+        [
+          policeHull(3, [-2000, 500, 7000], {
+            primaryRole: "police-station-patrol",
+            group: 9,
+          }),
+        ],
+        { members: [3] },
+      ),
+      draws: stationDraws(),
+    }),
+    scenario({
+      id: "station/calm-salvage",
+      role: "station",
+      description:
+        "A cargo container with food (#3) on the scanner: conditionScannerContainsSalvage (:2331) is true and the salvager entry calls launchScavenger.",
+      ticks: { first: 0, last: 120 },
+      facts: stationWorld([
+        hull(3, {
+          primaryRole: "cargopod",
+          name: "Cargo container",
+          scanClass: "CLASS_CARGO",
+          position: [-2000, 500, 7000],
+          maxSpeed: 0,
+          commodity: "food",
+        }),
+      ]),
+      draws: stationDraws(),
+    }),
+  ];
+
+  /** Two pirates hit the trader (#2), `first` before `second`; `first` dies. */
+  const twoOffenders = (
+    id: string,
+    first: number,
+    second: number,
+  ): AiScenario =>
+    scenario({
+      id,
+      role: "station",
+      description: `Two pirates hit the trader (#2), #${String(first)} first: it becomes the target, #${String(second)} only a defence target. #${String(first)} dies and the engine reports the lost target (shipTargetLost): nothing in the script or the engine (ShipEntity.m:8774-8797) takes #${String(second)} in its place, and the alert falls to yellow and to green with #${String(second)} still a defence target.`,
+      ticks: { first: 0, last: 1200 },
+      facts: stationWorld([
+        victim(),
+        outlaw(3, 20, [-2000, 500, 7000], { target: 2 }),
+        outlaw(4, 20, [3000, 500, 8000], { target: 2 }),
+      ]),
+      changes: [{ tick: 300, ship: first, status: "STATUS_DEAD" }],
+      injections: [
+        engineEvent(120, 100, "offenceCommittedNearby", first, 2),
+        engineEvent(130, 100, "offenceCommittedNearby", second, 2),
+        {
+          tick: 300,
+          ship: 100,
+          op: { kind: "event", name: "shipTargetLost", args: [null] },
+        },
+      ],
+      draws: stationDraws(),
+    });
+
+  return [
+    ...offences,
+    ...hits,
+    ...old,
+    ...distress,
+    ...down,
+    ...calm,
+    twoOffenders("station/two-offenders-low-first", 3, 4),
+    twoOffenders("station/two-offenders-high-first", 4, 3),
   ];
 }
 
