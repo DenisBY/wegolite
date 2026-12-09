@@ -41,6 +41,7 @@ import {
 } from "./configurations.js";
 import type { Configuration } from "./configurations.js";
 import { distance, getParameter, setParameter } from "./engine.js";
+import { leaderRole } from "./flags.js";
 import {
   SCANNER_RANGE,
   cruiseSpeed,
@@ -303,24 +304,27 @@ export function configurationSetWaypoint(ctx: AiContext): void {
  * gets its first ship (`group.ships[0]`, Oolite's member order), then the
  * first ship with a hyperspace motor when there is one (the bias towards
  * jump-capable ships), each through `appointGroupLeader`, as Oolite assigns
- * `group.leader` twice. The leader role (`oolite_leaderRole`, `:4761-4765`)
- * is not ported: only the police script sets it (`oolite-policeAI.js`,
- * Phase 25), so no pirate ship has one.
+ * `group.leader` twice. The ship that stays leader then takes the script's
+ * leader role (`leaderRole`, `:4761-4765`); only the police script has one, so
+ * the leader of a pirate or hunter group keeps its own.
  */
 export function configurationAppointGroupLeader(ctx: AiContext): void {
   const group = groupOf(ctx, ctx.self);
   if (group === NO_ENTITY || leaderOf(ctx, group) !== NO_ENTITY) return;
   const ships = groupShips(ctx, group);
-  const first = ships[0];
-  if (first === undefined) return;
-  ctx.ctl.appointGroupLeader(ctx.self, group, first);
+  let leader = ships[0];
+  if (leader === undefined) return;
+  ctx.ctl.appointGroupLeader(ctx.self, group, leader);
   for (const ship of ships) {
     if (ctx.view.hyperspaceMotor(ship)) {
       // bias towards jump-capable ships
       ctx.ctl.appointGroupLeader(ctx.self, group, ship);
+      leader = ship;
       break;
     }
   }
+  const role = leaderRole(ctx);
+  if (role !== null) ctx.ctl.setPrimaryRole(ctx.self, leader, role);
 }
 
 // ---------------------------------------------------------------------------

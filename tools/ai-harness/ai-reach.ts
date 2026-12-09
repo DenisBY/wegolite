@@ -490,6 +490,13 @@ const ESCAPE_PODS: Cut = {
     "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
   owner: "AI-10 (deferred)",
 };
+/** The police script's capsule scan (plan 25-10). */
+const CAPSULE_SCAN: Cut = {
+  reason:
+    "no escape capsules in v2.4: the scan is always false, and no police hull of the base game can scoop, so Oolite's is false for them before its draw",
+  owner: "AI-10 (deferred)",
+  fidelity: "E-368",
+};
 const SUNSKIM: Cut = {
   reason:
     "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
@@ -526,6 +533,7 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   responseComponent_standard_shipAttackedWithMissile: MISSILES,
   responseComponent_standard_shipFiredMissile: MISSILES,
   responseComponent_standard_shipLaunchedEscapePod: ESCAPE_PODS,
+  conditionScannerContainsEscapePods: CAPSULE_SCAN,
   conditionSunskimPossible: SUNSKIM,
   conditionReadyToSunskim: SUNSKIM,
   behaviourSunskim: SUNSKIM,
@@ -608,10 +616,14 @@ const PATROL_REPORT: Cut = {
 };
 
 /**
- * Engine calls cut although the committed manifest records them `unreached`:
- * their seeds replace the committed labels on a rerun.
+ * Functions and engine calls cut although the committed manifest recorded them
+ * `deferred-25` or `unreached`: their cuts replace the committed labels on a
+ * rerun.
  */
-const NOW_CUT: ReadonlySet<string> = new Set(["patrolReportIn"]);
+const NOW_CUT: ReadonlySet<string> = new Set([
+  "conditionScannerContainsEscapePods",
+  "patrolReportIn",
+]);
 
 /** Recorded cuts, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
@@ -732,13 +744,6 @@ const OUTBOUND_SEEDS: Readonly<Record<string, EventSeed>> = {
   },
 };
 
-/**
- * The plan of Phase 25 that ports or cuts a function only the law roles reach,
- * where it is neither {@link LAW_PORT_OWNER} nor {@link STATION_PORT_OWNER}.
- */
-const LAW_OWNERS: Readonly<Record<string, string>> = {
-  conditionScannerContainsEscapePods: "plan 25-10",
-};
 /** Plan 25-07 ports the law conditions, behaviours, configurations and generators. */
 const LAW_PORT_OWNER = "plan 25-07";
 /** Plan 25-13 ports or cuts what only the main station's script reaches. */
@@ -747,13 +752,11 @@ const STATION_PORT_OWNER = "plan 25-13";
 /**
  * The status rule for an entry without a committed status: its recorded cut
  * (`seed`), else `deferred-25` when only the law roles reach it, with the plan
- * that owns the function it belongs to (`from`, the first of them), else
- * `port`.
+ * that owns it, else `port`.
  */
 function seedDisposition(
   seed: ManifestDisposition | undefined,
   roles: readonly AiRole[],
-  from: readonly string[],
 ): ManifestDisposition {
   if (seed !== undefined) {
     return seed;
@@ -761,11 +764,9 @@ function seedDisposition(
   if (!roles.every((role) => AI_LAW_ROLES.includes(role))) {
     return { status: "port" };
   }
-  const owner =
-    from.map((name) => LAW_OWNERS[name])[0] ??
-    (roles.every((role) => role === "station")
-      ? STATION_PORT_OWNER
-      : LAW_PORT_OWNER);
+  const owner = roles.every((role) => role === "station")
+    ? STATION_PORT_OWNER
+    : LAW_PORT_OWNER;
   return { status: "deferred-25", owner };
 }
 
@@ -841,8 +842,8 @@ export function buildManifest(
       engineCalls: f.engineCalls,
       ...(NOW_PORTED.has(name)
         ? { status: "port" as const }
-        : (keep("functions", name) ??
-          seedDisposition(cutOf(FUNCTION_CUTS[name]), f.roles, [name]))),
+        : ((NOW_CUT.has(name) ? undefined : keep("functions", name)) ??
+          seedDisposition(cutOf(FUNCTION_CUTS[name]), f.roles))),
     };
   }
   const drawSites: AiManifest["drawSites"] = {};
@@ -857,7 +858,6 @@ export function buildManifest(
               ? cutOf(FUNCTION_CUTS[d.function])
               : undefined,
             d.roles,
-            [d.function],
           ),
         [d.function],
       ),
@@ -884,11 +884,7 @@ export function buildManifest(
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
       ...portedWith(
         (NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
-          seedDisposition(
-            ENGINE_CALL_SEEDS[member] ?? inherited,
-            c.roles,
-            c.functions,
-          ),
+          seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited, c.roles),
         c.functions,
       ),
     };

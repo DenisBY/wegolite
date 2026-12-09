@@ -66,7 +66,11 @@ export interface TreeConstants {
    * `oolite-priorityai.js:4769-4792`); null when the script sets none.
    */
   readonly escortRole: string | null;
-  /** `oolite_leaderRole` (stub: no tree has one yet). */
+  /**
+   * `oolite_leaderRole`, the primary role a ship gives the leader it appoints
+   * for its group (`configurationAppointGroupLeader`,
+   * `oolite-priorityai.js:4761-4765`); null when the script sets none.
+   */
   readonly leaderRole: string | null;
 }
 
@@ -130,13 +134,13 @@ const POLICE_FRIENDLY_ROLES: readonly string[] = Object.freeze([
   "oolite-shuttle",
 ]);
 
-/** The police script's constants (`oolite-policeAI.js:34-62`), but for a station patrol. */
+/** The police script's constants (`oolite-policeAI.js:34-62`) for its space-lane branch. */
 const POLICE: TreeConstants = Object.freeze({
   flags: POLICE_FLAGS,
   friendlyRoles: POLICE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.5,
   escortRole: "wingman",
-  leaderRole: null,
+  leaderRole: "police",
 });
 
 /**
@@ -153,8 +157,8 @@ const POLICE: TreeConstants = Object.freeze({
  *
  * The law scripts (plan 25-07, before their trees, because the replay of a
  * recorded function finds its constants here): the police script's one set for
- * its three primary roles, where a station patrol adds `patrolStation`
- * (`oolite-policeAI.js:34-62`); the hunter script
+ * its three primary roles, where each has its own leader role and a station
+ * patrol adds `patrolStation` (`oolite-policeAI.js:34-62`); the hunter script
  * (`oolite-bountyHunterAI.js:35-42`); the defence-ship script, whose
  * constants only a `CLASS_POLICE` ship gets (`oolite-defenseShipAI.js:34-39`).
  *
@@ -224,8 +228,12 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
     "police-station-patrol": Object.freeze({
       ...POLICE,
       flags: Object.freeze<TreeFlag[]>([...POLICE_FLAGS, "patrolStation"]),
+      leaderRole: "police-station-patrol",
     }),
-    "police-witchpoint-patrol": POLICE,
+    "police-witchpoint-patrol": Object.freeze({
+      ...POLICE,
+      leaderRole: "police-witchpoint-patrol",
+    }),
     hunter: Object.freeze({
       flags: Object.freeze<TreeFlag[]>(["listenForDistressCall"]),
       friendlyRoles: Object.freeze(["oolite-bounty-hunter"]),
@@ -265,4 +273,9 @@ export function friendlyRoles(ctx: AiContext): readonly string[] | null {
 /** `getParameter("oolite_escortRole")`: the tree's escort role, null for none. */
 export function escortRole(ctx: AiContext): string | null {
   return treeConstants(ctx)?.escortRole ?? null;
+}
+
+/** `getParameter("oolite_leaderRole")`: the role the tree gives a new group leader, null for none. */
+export function leaderRole(ctx: AiContext): string | null {
+  return treeConstants(ctx)?.leaderRole ?? null;
 }

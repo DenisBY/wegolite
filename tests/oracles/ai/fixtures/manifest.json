@@ -3130,17 +3130,19 @@
     },
     "conditionScannerContainsEscapePods": {
       "engineCalls": [],
+      "fidelity": "E-368",
       "kind": "condition",
       "lines": [
         2177,
         2186
       ],
-      "owner": "plan 25-10",
+      "owner": "AI-10 (deferred)",
       "place": "prototype",
+      "reason": "no escape capsules in v2.4: the scan is always false, and no police hull of the base game can scoop, so Oolite's is false for them before its draw",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "conditionScannerContainsFineableOffender": {
       "engineCalls": [],

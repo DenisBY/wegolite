@@ -25,10 +25,13 @@
  * from 0 where Oolite's odometer already counts its whole flight).
  *
  * The readers are the interceptor trees whose start branch patrols (plan
- * 23.1-15): the `local` and `away` branches of both role branches reach
- * `conditionPatrolIsOver` (`oolite-pirateInterceptorAI.js:123`, `:158`); the
- * `outbound` and `home` branches and every other tree reach no reader. The
- * guard asserts this list equals the set of trees that reach a reader.
+ * 23.1-15) and the patrolling law trees (plan 25-10). The interceptor's `local`
+ * and `away` branches of both role branches reach `conditionPatrolIsOver`
+ * (`oolite-pirateInterceptorAI.js:123`, `:158`); its `outbound` and `home`
+ * branches do not. The police list has it in both patrol branches
+ * (`oolite-policeAI.js:133`, `:172`), so all three police trees read. Every
+ * other tree reaches no reader. The guard asserts this list equals the set of
+ * trees that reach a reader.
  */
 
 import type { AiComponent } from "../types.js";
@@ -41,6 +44,9 @@ export const ODOMETER_TREES: readonly TreeId[] = Object.freeze([
   "pirate-interceptor-away",
   "pirate-aegis-raider-local",
   "pirate-aegis-raider-away",
+  "police",
+  "police-station-patrol",
+  "police-witchpoint-patrol",
 ]);
 
 /**
