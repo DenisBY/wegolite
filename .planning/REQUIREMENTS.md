@@ -50,9 +50,9 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 
 ### Law and reward
 
-- [ ] **LAW-01**: Attacking or killing ships in sight of police or the main station raises the player's legal status by Oolite's bit-flag rules (including the `bounty & 7 != 7` precedence as Oolite evaluates it); F5 shows Clean, Offender or Fugitive.
-- [ ] **LAW-02**: Offenders are fined at the main station on docking; legal status halves on each hyperspace arrival.
-- [ ] **LAW-03**: The main station refuses docking instructions and the docking computer to fugitives; manual docking is never refused.
+- [x] **LAW-01**: Attacking or killing ships in sight of police or the main station raises the player's legal status by Oolite's bit-flag rules (including the `bounty & 7 != 7` precedence as Oolite evaluates it); F5 shows Clean, Offender or Fugitive.
+- [x] **LAW-02**: Offenders are fined at the main station on docking; legal status halves on each hyperspace arrival.
+- [x] **LAW-03**: The main station refuses docking instructions and the docking computer to fugitives; manual docking is never refused.
 - [x] **LAW-04**: Killing a ship with a bounty pays 10 x bounty at the moment of the kill with Oolite's message; the credit goes to the ship whose damage zeroed the target's energy, independent of entity order, and the player is paid only if alive.
 - [x] **LAW-08**: Kills that count toward Oolite's combat rating increment the kill tally; F5 shows the rating (Harmless to Elite), and the tally and legal status survive save and load.
 - [ ] **LAW-07**: Contraband penalties on docking and launch, as Oolite applies them (todo `2026-11-25-cargo-legality-penalties`; moved from Future Requirements by the owner 2026-11-28)
@@ -128,9 +128,9 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | SAVE-11 | Phase 24 | Complete |
 | AI-05 | Phase 25 | Pending |
 | AI-04 | Phase 25 | Complete |
-| LAW-01 | Phase 25 | Pending |
-| LAW-02 | Phase 25 | Pending |
-| LAW-03 | Phase 25 | Pending |
+| LAW-01 | Phase 25 | Complete |
+| LAW-02 | Phase 25 | Complete |
+| LAW-03 | Phase 25 | Complete |
 | LAW-04 | Phase 25 | Complete |
 | LAW-08 | Phase 25 | Complete |
 | LAW-07 | Phase 25 | Pending |
