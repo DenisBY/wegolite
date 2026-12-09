@@ -13,12 +13,25 @@
  * round-2 R2-M7).
  */
 
+import type { EntityId } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
+import { behaviourDestroyCurrentTarget, isShipEntity } from "./behaviours.js";
 import type { Behaviour } from "./behaviours.js";
 import { communicate } from "./comms.js";
+import { distance, getParameter, reconsiderNow } from "./engine.js";
 import { applyHandlers } from "./handlers.js";
-import { scanClassOf, targetOf } from "./helpers.js";
+import { SCANNER_RANGE, bountyOf, scanClassOf, targetOf } from "./helpers.js";
+
+/**
+ * `behaviourCommenceAttackOnCurrentTarget` (`:2892-2896`): the opening words
+ * (`oolite_beginningFight`, priority 3), then the attack of
+ * `behaviourDestroyCurrentTarget`.
+ */
+export function behaviourCommenceAttackOnCurrentTarget(ctx: AiContext): void {
+  communicate(ctx, "oolite_beginningFight", targetOf(ctx, ctx.self), 3);
+  behaviourDestroyCurrentTarget(ctx);
+}
 
 /**
  * `behaviourFineCurrentTarget` (`:3146-3162`): the standard set; a police ship
@@ -36,11 +49,44 @@ export function behaviourFineCurrentTarget(ctx: AiContext): void {
   ctx.ctl.perform(ctx.self, "IDLE");
 }
 
-export function behaviourCommenceAttackOnCurrentTarget(ctx: AiContext): void {
-  void ctx;
-}
+/**
+ * `behaviourRespondToDistressCall` (`:3559-3592`): between the two ships of
+ * the remembered call, the one with the higher bounty is the aggressor. On the
+ * scanner it is attacked; else the ship flies to the sender at seven times its
+ * top speed, with its injectors when it has them. The standard set is applied
+ * last, and even for a call without its ships.
+ */
 export function behaviourRespondToDistressCall(ctx: AiContext): void {
-  void ctx;
+  const self = ctx.self;
+  let [sender = NO_ENTITY, aggressor = NO_ENTITY] =
+    getParameter(ctx, "dist") ?? [];
+  if (isShipEntity(ctx, aggressor) && isShipEntity(ctx, sender)) {
+    if (bountyOf(ctx, sender) > bountyOf(ctx, aggressor)) {
+      [sender, aggressor] = [aggressor, sender];
+    }
+    if (distance(ctx, aggressor) < SCANNER_RANGE) {
+      ctx.ctl.setTarget(self, aggressor);
+      ctx.ctl.perform(self, "ATTACK_TARGET");
+      reconsiderNow(ctx);
+      communicate(ctx, "oolite_distressResponseAggressor", aggressor, 2);
+    } else {
+      flyTo(ctx, sender);
+      communicate(ctx, "oolite_distressResponseSender", sender, 2);
+    }
+  }
+  applyHandlers(ctx, "standard");
+}
+
+/** Fly to within 1000 m of `sender`'s hull at seven times the top speed (`:3582-3585`). */
+function flyTo(ctx: AiContext, sender: EntityId): void {
+  const self = ctx.self;
+  const to = ctx.view.body(sender);
+  const own = ctx.view.ship(self);
+  if (to === undefined || own === undefined) return;
+  ctx.ctl.setDestination(self, to.position);
+  ctx.ctl.setDesiredRange(self, 1000 + to.radius + own.radius);
+  ctx.ctl.setDesiredSpeed(self, 7 * own.maxSpeed);
+  ctx.ctl.perform(self, "FLY_RANGE_FROM_DESTINATION");
 }
 
 /**

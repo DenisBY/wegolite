@@ -10,17 +10,28 @@
  *
  * - **Reads.** Every fact is read through `ctx.view` at the call (D-16, D-22).
  *   Oolite's `isInSpace` holds for every body the view answers.
- * - **Draws.** `checkScannerWithPredicate`'s scan offset (`:705`) through
- *   `ctx.random()` at the JS site.
+ * - **Draws.** `checkScannerWithPredicate`'s scan offset (`:705`) and the coin
+ *   flip (`:2564`), through `ctx.random()` at the JS site.
+ * - **Writes.** The distress call and the caches go to their existing slots
+ *   (D-24, no new key).
  */
 
+import { TICKS_PER_SECOND } from "../time.js";
+import type { EntityId, ScanClass } from "../../world/ids.js";
+import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
+import { distance, getParameter, setParameter } from "./engine.js";
 import {
+  SCANNER_RANGE,
   bountyOf,
   checkScannerWithPredicate,
   fineThreshold,
+  groupOf,
   isDerelict,
   isPlayer,
+  isStation,
+  leaderOf,
+  primaryRoleIn,
   scanClassOf,
 } from "./helpers.js";
 
@@ -45,39 +56,95 @@ export function conditionScannerContainsFineableOffender(
   });
 }
 
-export function conditionScannerContainsFugitive(ctx: AiContext): boolean {
-  void ctx;
-  return false;
+/** The scan classes no offender scan takes (`:2201`, `:2209`, `:2218`). */
+const NEVER_OFFENDERS = Object.freeze<(ScanClass | undefined)[]>([
+  "CLASS_CARGO",
+  "CLASS_ROCK",
+  "CLASS_BUOY",
+]);
+
+/** The offender predicate: wanted for more than `limit`, and a ship. */
+function isWantedOver(ctx: AiContext, id: EntityId, limit: number): boolean {
+  return (
+    bountyOf(ctx, id) > limit && !NEVER_OFFENDERS.includes(scanClassOf(ctx, id))
+  );
 }
+
+/**
+ * `conditionScannerContainsFugitive` (`:2198-2203`): an offender over 50, the
+ * limit in every system.
+ */
+export function conditionScannerContainsFugitive(ctx: AiContext): boolean {
+  return checkScannerWithPredicate(ctx, (c, s) => isWantedOver(c, s, 50));
+}
+
+/**
+ * `conditionScannerContainsHuntableOffender` (`:2205-2211`): an offender over
+ * half the fine threshold.
+ */
 export function conditionScannerContainsHuntableOffender(
   ctx: AiContext,
 ): boolean {
-  void ctx;
-  return false;
+  return checkScannerWithPredicate(ctx, (c, s) =>
+    isWantedOver(c, s, fineThreshold(c) / 2),
+  );
 }
+
+/**
+ * `conditionScannerContainsSeriousOffender` (`:2214-2220`): an offender over
+ * the fine threshold, who is attacked and not fined.
+ */
 export function conditionScannerContainsSeriousOffender(
   ctx: AiContext,
 ): boolean {
-  void ctx;
-  return false;
+  return checkScannerWithPredicate(ctx, (c, s) =>
+    isWantedOver(c, s, fineThreshold(c)),
+  );
 }
+
+/**
+ * `conditionScannerContainsSuspiciousShip` (`:2404-2409`): a ship whose primary
+ * role the police dislike (the player's by its assessed role).
+ */
 export function conditionScannerContainsSuspiciousShip(
   ctx: AiContext,
 ): boolean {
-  void ctx;
-  return false;
+  return checkScannerWithPredicate(ctx, (c, s) =>
+    primaryRoleIn(c, s, "oolite-police-dislike"),
+  );
 }
+
+/** `conditionCoinFlip` (`:2562-2565`): one draw, true below 0.5. */
 export function conditionCoinFlip(ctx: AiContext): boolean {
-  void ctx;
-  return false;
+  return ctx.random() < 0.5;
 }
+
+/** `conditionGroupLeaderIsStation` (`:2569-2572`). */
 export function conditionGroupLeaderIsStation(ctx: AiContext): boolean {
-  void ctx;
-  return false;
+  return isStation(ctx, leaderOf(ctx, groupOf(ctx, ctx.self)));
 }
+
+/** How long a distress call is worth an answer (`ts+30`, `:2598`), in ticks. */
+const DISTRESS_TICKS = 30 * TICKS_PER_SECOND;
+
+/**
+ * `conditionHasReceivedDistressCall` (`:2592-2608`): the remembered call while
+ * both ships are in space, the sender is on the scanner and the call is at
+ * most 30 s old; any other call is forgotten.
+ */
 export function conditionHasReceivedDistressCall(ctx: AiContext): boolean {
-  void ctx;
-  return false;
+  const [sender = NO_ENTITY, aggressor = NO_ENTITY, at = 0] =
+    getParameter(ctx, "dist") ?? [];
+  if (
+    !ctx.view.isValid(aggressor) ||
+    !ctx.view.isValid(sender) ||
+    distance(ctx, sender) > SCANNER_RANGE ||
+    at + DISTRESS_TICKS < ctx.view.tick
+  ) {
+    setParameter(ctx, "dist", null);
+    return false;
+  }
+  return true;
 }
 
 /**

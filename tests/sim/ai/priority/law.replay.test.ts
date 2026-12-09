@@ -483,13 +483,15 @@ describe("behaviourRespondToDistressCall (:3559-3592)", () => {
         writeSlot(ai.params, "hs", "docking");
         params = ai.params;
       },
-      wrapControl: (ctl) => ({
-        ...ctl,
-        perform: (id, behaviour) => {
-          during.push(params === undefined ? null : readSlot(params, "hs"));
-          ctl.perform(id, behaviour);
-        },
-      }),
+      wrapControl: (ctl) =>
+        new Proxy(ctl, {
+          get(target, member) {
+            if (member === "perform" && params !== undefined) {
+              during.push(readSlot(params, "hs"));
+            }
+            return Reflect.get(target, member) as unknown;
+          },
+        }),
     });
 
     // Assert
@@ -541,7 +543,10 @@ describe("the main station as a ship", () => {
 
   it("should answer its target to the law functions", () => {
     // Arrange
-    const at = firstEval(fixture, "conditionGroupLeaderIsStation");
+    const at = firstEval(
+      fixture,
+      "conditionMothershipIsAttackingHostileTarget",
+    );
 
     // Act
     const run = replayLaw(fixture, at, (ctx) => targetOf(ctx, station.id));
@@ -905,7 +910,9 @@ function differences(
     handlerNames(readSlot(run.ai.params, "hs")),
     handlersAfter(fixture, at),
   );
-  const later = nextBehaviourEval(fixture, at);
+  // A behaviour ends the walk: the next one recorded is nested in it.
+  const later =
+    entry.kind === "behaviour" ? undefined : nextBehaviourEval(fixture, at);
   if (later !== undefined) {
     const writes = cacheWrites(run.lawBefore, after);
     compare("cache", writes, recordedCache(later, Object.keys(writes)));

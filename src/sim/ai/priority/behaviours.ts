@@ -110,7 +110,7 @@ function maxSpeed(ctx: AiContext): number {
 }
 
 /** Oolite's `entity.isShip`: any body but the planet and the sun. */
-function isShipEntity(ctx: AiContext, id: EntityId): boolean {
+export function isShipEntity(ctx: AiContext, id: EntityId): boolean {
   const kind = ctx.view.body(id)?.kind;
   return kind !== undefined && kind !== "planet" && kind !== "sun";
 }

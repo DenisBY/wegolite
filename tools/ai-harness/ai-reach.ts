@@ -557,10 +557,20 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
 const NOW_PORTED: ReadonlySet<string> = new Set([
   "getWaypointGenerator",
   "setWaypointGenerator",
+  "behaviourCommenceAttackOnCurrentTarget",
   "behaviourFineCurrentTarget",
+  "behaviourRespondToDistressCall",
+  "conditionCoinFlip",
+  "conditionGroupLeaderIsStation",
+  "conditionHasReceivedDistressCall",
   "conditionScannerContainsFineableOffender",
+  "conditionScannerContainsFugitive",
+  "conditionScannerContainsHuntableOffender",
+  "conditionScannerContainsSeriousOffender",
+  "conditionScannerContainsSuspiciousShip",
   "configurationLightsOff",
   "configurationLightsOn",
+  "configurationSetDestinationToScannedTarget",
 ]);
 
 /**

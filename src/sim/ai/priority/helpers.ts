@@ -121,13 +121,21 @@ export function bountyOf(ctx: AiContext, id: EntityId): number {
 /**
  * `ship.target`, Oolite's weak `primaryTarget`: the ship's target while it is
  * a valid body other than itself, the player's ident-locked target for the
- * player (`PlayerEntity.m:3739-3746`), none for anything else.
+ * player (`PlayerEntity.m:3739-3746`), the main station's own target for it
+ * (`WorldView.stationTarget`), none for anything else.
  */
 export function targetOf(ctx: AiContext, id: EntityId): EntityId {
-  const target = isPlayer(ctx, id)
-    ? ctx.view.playerIdentTarget()
-    : (ctx.view.ship(id)?.targetId ?? NO_ENTITY);
+  const target = storedTarget(ctx, id);
   return target !== id && exists(ctx, target) ? target : NO_ENTITY;
+}
+
+/** The target the view holds for `id`, valid or not. */
+function storedTarget(ctx: AiContext, id: EntityId): EntityId {
+  if (isPlayer(ctx, id)) return ctx.view.playerIdentTarget();
+  if (id !== NO_ENTITY && id === ctx.view.mainStation()) {
+    return ctx.view.stationTarget();
+  }
+  return ctx.view.ship(id)?.targetId ?? NO_ENTITY;
 }
 
 /**

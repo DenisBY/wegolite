@@ -505,7 +505,7 @@ export function configurationSelectRandomTradeStation(ctx: AiContext): void {
 }
 
 /** Head for `at` within `range` at cruise speed (`destination`, `desiredRange`, `desiredSpeed`). */
-function headFor(ctx: AiContext, at: Vec3, range: number): void {
+export function headFor(ctx: AiContext, at: Vec3, range: number): void {
   ctx.ctl.setDestination(ctx.self, at);
   ctx.ctl.setDesiredRange(ctx.self, range);
   ctx.ctl.setDesiredSpeed(ctx.self, cruiseSpeed(ctx));

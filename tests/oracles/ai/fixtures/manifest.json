@@ -34,11 +34,10 @@
     },
     "Resources/Scripts/oolite-priorityai.js:2564:15": {
       "function": "conditionCoinFlip",
-      "owner": "plan 25-07",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:3354:37": {
       "function": "behaviourFollowGroupLeader",
@@ -1815,13 +1814,12 @@
         2892,
         2896
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police",
         "hunter"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "behaviourDestroyCurrentTarget": {
       "engineCalls": [
@@ -2135,13 +2133,12 @@
         3559,
         3591
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police",
         "hunter"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "behaviourRobTarget": {
       "engineCalls": [
@@ -2552,12 +2549,11 @@
         2562,
         2565
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionCombatOddsBad": {
       "engineCalls": [],
@@ -2723,12 +2719,11 @@
         2569,
         2572
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionGroupSuppliesLow": {
       "engineCalls": [
@@ -2767,14 +2762,13 @@
         2593,
         2608
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police",
         "hunter",
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionHasSelectedPlanet": {
       "engineCalls": [],
@@ -3170,13 +3164,12 @@
         2198,
         2203
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police",
         "hunter"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionScannerContainsHuntableOffender": {
       "engineCalls": [],
@@ -3185,12 +3178,11 @@
         2205,
         2211
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "hunter"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionScannerContainsHunters": {
       "engineCalls": [],
@@ -3286,12 +3278,11 @@
         2214,
         2220
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionScannerContainsShipAttackingPirate": {
       "engineCalls": [],
@@ -3326,12 +3317,11 @@
         2404,
         2409
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionScannerContainsTraderEnemy": {
       "engineCalls": [],
@@ -3862,12 +3852,11 @@
         4612,
         4621
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "configurationSetDestinationToSelectedPlanet": {
       "engineCalls": [],

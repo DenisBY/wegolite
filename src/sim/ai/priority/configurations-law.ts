@@ -12,12 +12,21 @@
  */
 
 import type { AiContext } from "../types.js";
+import { isShipEntity } from "./behaviours.js";
+import { headFor } from "./configurations.js";
 import type { Configuration } from "./configurations.js";
+import { readEntry } from "./state.js";
 
+/**
+ * `configurationSetDestinationToScannedTarget` (`:4612-4621`): to within 4000 m
+ * of the ship the last scan remembered, at cruise speed.
+ */
 export function configurationSetDestinationToScannedTarget(
   ctx: AiContext,
 ): void {
-  void ctx;
+  const ship = readEntry(ctx.ai, "scanResultSpecific");
+  const at = ctx.view.body(ship)?.position;
+  if (at !== undefined && isShipEntity(ctx, ship)) headFor(ctx, at, 4000);
 }
 
 /** `configurationLightsOff` (`:4835-4838`): `ship.lightsActive = false`. */
