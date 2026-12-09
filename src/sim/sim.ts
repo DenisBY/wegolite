@@ -425,6 +425,9 @@ function playerAlertCondition(
  *   (`StepOptions.dock`), the NPC hull boxes and the whole debris content
  *   (`options.combat.debris`), whose pod, plate and wreck masses the launch
  *   occupancy test weighs.
+ * - `launch` (plan 25-14): the main station's launch facts
+ *   (`StepOptions.stationLaunch`), which the launch rules and the release of
+ *   the queue read; omitted without them, and then nothing is launched.
  */
 export function npcStepFactsFor(
   options: StepOptions | undefined,
@@ -442,6 +445,7 @@ export function npcStepFactsFor(
       ? 0
       : mountRange((options?.combat?.mounts ?? NO_MOUNTS)[combat.view]);
   const dock = options?.dock;
+  const launch = options?.stationLaunch;
   const debris = options?.combat?.debris;
   const hold = options?.combat?.internalDamage;
   const scoop = options?.combat?.scoop;
@@ -472,6 +476,7 @@ export function npcStepFactsFor(
       ? {}
       : { playerScoop: { ...scoop, held: combat.hold.length } }),
     ...(dock === undefined ? {} : { dock }),
+    ...(launch === undefined ? {} : { launch }),
     ...(hulls === undefined ? {} : { hulls }),
     ...(debris === undefined ? {} : { debris }),
   };

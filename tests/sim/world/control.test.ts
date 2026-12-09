@@ -2682,7 +2682,7 @@ describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)",
 
   it.each([
     ["upper case", "Wingman"],
-    ["an underscore", "defense_ship"],
+    ["a leading underscore", "_wingman"],
     ["a role too long", "w".repeat(33)],
     ["no string", 7 as never],
   ])("should refuse a role with %s", (_name, role) => {
@@ -2691,6 +2691,14 @@ describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)",
     ctl.setPrimaryRole(self.id, self.id, role);
 
     expect(self.role).toBe("police");
+  });
+
+  it("should accept Oolite's defense_ship, a role with an underscore (StationEntity.m:1418)", () => {
+    const { self, ctl } = patrol();
+
+    ctl.setPrimaryRole(self.id, self.id, "defense_ship");
+
+    expect(self.role).toBe("defense_ship");
   });
 });
 

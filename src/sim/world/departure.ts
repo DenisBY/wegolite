@@ -139,12 +139,7 @@ import {
 } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
-import {
-  LAUNCH_DELAY_TICKS,
-  MAX_STATION_LAUNCHED,
-  MAX_UINT32,
-  STATION_ALERT_RED,
-} from "./limits.js";
+import { LAUNCH_DELAY_TICKS, MAX_UINT32, STATION_ALERT_RED } from "./limits.js";
 import { retireShip } from "./retire.js";
 import { precedesInSortedEntities } from "./ship-field.js";
 import {
@@ -619,6 +614,11 @@ export interface LaunchEndHooks {
    * transition.
    */
   readonly nearSurface: ReadonlySet<EntityId>;
+  /**
+   * `Ship.roleIsInCategory(role, category)` as the step's view answers it
+   * (plan 25-14): the docking count reads a docking ship's role categories.
+   */
+  readonly roleInCategory: (role: string, category: string) => boolean;
 }
 
 /**
@@ -763,12 +763,47 @@ function captureDockingShips(
     // parked in the lane (review finding F1).
     if (!isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
+    countDockedShip(world, entity, hooks);
     // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,
     // `DockEntity.m:525-532`): "avoid clashes with outgoing ships". The
     // player never holds docking clearance in Wegolite, so the `:1027` guard
     // always lets the station write it.
     blockLaunches(world, hooks.tick, LAUNCH_DELAY_TICKS);
   }
+}
+
+/**
+ * `addShipToStationCount:` (`StationEntity.m:1068-1081`) for the launch
+ * counter (plan 25-14): a docking shuttle or trader is not counted against it
+ * (its own counts are cuts); a police ship by scan class (`isPolice`) that is
+ * no escort by role category, or a ship with the primary role `defense_ship`,
+ * lowers `World.station.launched` by one, never below 0. A ship that dies is
+ * never counted here, so a death does not lower it.
+ */
+function countDockedShip(
+  world: World,
+  entity: Entity,
+  hooks: LaunchEndHooks,
+): void {
+  const inCategory = (category: string): boolean =>
+    hooks.roleInCategory(entity.role, category);
+  if (inCategory("oolite-shuttle") || inCategory("oolite-trader")) return;
+  const police =
+    entity.scanClass === "CLASS_POLICE" && !inCategory("oolite-escort");
+  if (!police && entity.role !== "defense_ship") return;
+  const station = world.station;
+  if (station.launched > 0) station.launched -= 1;
+}
+
+/**
+ * The station's `abortAllDockings` write of the launch block (plan 25-14,
+ * `DockEntity.m:126`): `last_launch_time` becomes now, so no ship leaves in
+ * the next 6 s, through the one write of the block. The player never holds
+ * docking clearance in Wegolite, so its extra time (`:105-121`) is always 0.
+ */
+export function holdLaunchesAfterAbort(world: World, tick: number): void {
+  if (!isTick(tick)) return;
+  blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
 }
 
 function endLaunches(world: World, hooks: LaunchEndHooks): void {
@@ -866,6 +901,35 @@ const OCCUPANT_CONE_COS = 0.86;
  */
 function blockLaunches(world: World, tick: number, delayTicks: number): void {
   world.station.launchBlockedUntil = Math.min(MAX_UINT32, tick + delayTicks);
+}
+
+/**
+ * The player's own launch from the main station (plan 25-14; todo
+ * `2026-12-02-player-launch-and-dock-block-npc-launches`): `leaveDock:` calls
+ * `[station launchShip:self]` (`PlayerEntity.m:6467`), which sets
+ * `last_launch_time` (`DockEntity.m:846`), so the slot is blocked 6 s ahead of
+ * `tick`, the tick of the launch step, through the one write of the block. The
+ * session calls it right after the launch creates the world, and only with
+ * traffic on, so a world without traffic hashes as before. The player's
+ * docking needs no write: the `docked` event ends the world, and the next
+ * launch makes a new one whose own block is later.
+ */
+export function notePlayerLaunch(world: World, tick: number): void {
+  if (!isTick(tick)) return;
+  blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
+}
+
+/**
+ * A station launch the world could not take (plan 25-14): the spawn was
+ * refused at the entity cap, so the queue keeps its entry and the slot is
+ * blocked `LAUNCH_RETRY_TICKS` (2 s) ahead of `tick`, as a slot with a body in
+ * it is (`DockEntity.m:959`), through the one write of the block. The queue
+ * then tries again at that tick and not before. Oolite has no entity cap, so
+ * the launch rules' FIDELITY row names this retry.
+ */
+export function deferLaunch(world: World, tick: number): void {
+  if (!isTick(tick)) return;
+  blockLaunches(world, tick, LAUNCH_RETRY_TICKS);
 }
 
 /** What the occupancy test reads of the player: where it is and whether it is docked. */
@@ -1088,9 +1152,10 @@ function pausedAi(ai: AiComponent): AiComponent {
  * the first tick after `(port_corridor + 2 x port_depth) / launchSpeed`
  * seconds (`:847-849`; compared strictly, `ShipEntity.m:2356`, so through
  * `wakeTickAfter`), stored in the AI's engine-side timers, which plan 23-08
- * lets act before the start. The station counts the launch (saturating at
- * `MAX_STATION_LAUNCHED`) and moves its launch block 6 s ahead (`:846`). A
- * launch draws from no stream. `stepWorld` flies the ship out
+ * lets act before the start. The station moves its launch block 6 s ahead
+ * (`:846`). The launch counts nothing: `World.station.launched` is Oolite's
+ * `defenders_launched`, which the launch rules count when they queue a ship
+ * (`./station-launch.ts`, plan 25-14). A launch draws from no stream. `stepWorld` flies the ship out
  * (`flyLaunching`) and ends the launch (`stepDepartures`).
  */
 export function launchFromStation(
@@ -1142,10 +1207,6 @@ export function launchFromStation(
   if (entity.ai !== null) {
     setLaunchEndTick(entity.ai, wakeTickAfter(tick, delay));
   }
-  world.station.launched = Math.min(
-    MAX_STATION_LAUNCHED,
-    world.station.launched + 1,
-  );
   blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
   return { kind: "launched", id: entity.id };
 }

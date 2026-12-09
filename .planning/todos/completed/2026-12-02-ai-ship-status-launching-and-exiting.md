@@ -40,3 +40,16 @@ Also any change that spawns ships arriving through witchspace with an exit windo
 Give the view a ship's status as the AI needs it (launching while its launch end is ahead, exiting witchspace
 while its arrival window runs), read it in `statusOf`, drop the exclusion and replay
 `trader/jump-waits-for-escorts` whole. Plan 23-25 lists the divergence in FIDELITY.md until then.
+
+## Resolution (2026-12-09, plan 25-14)
+
+- `WorldView.shipStatus(id)` answers `STATUS_LAUNCHING` while a ship's launch end lies ahead (the engine
+  timer `launchFromStation` writes), `STATUS_ACTIVE` for the main station, `STATUS_DEAD` for a ship that is
+  gone, else `STATUS_IN_FLIGHT`; `statusOf` in `src/sim/ai/priority/helpers.ts` reads it, so
+  `conditionAllEscortsInFlight` waits for a launching escort and the scan skips by the status as Oolite does.
+- The `trader/jump-waits-for-escorts` tick 61 exclusions are dropped from the conditions, behaviours and
+  trees replay sweeps, which now replay that eval whole.
+- No ship arrives with a witchspace-exit window yet, so `STATUS_EXITING_WITCHSPACE` is never answered; the
+  status tripwire in `tests/sim/ai/priority/conditions-combat.replay.test.ts` now allows only
+  `src/sim/world/station-launch.ts` as the caller of `launchFromStation` and names Phase 26 for the next one
+  (repopulation's launches and arrivals).

@@ -94,7 +94,6 @@ import type {
   Residual,
   SyntheticFunctions,
   SyntheticScratch,
-  TimelineExclusion,
   TimelineOptions,
   TimelineResult,
 } from "./replay.js";
@@ -214,22 +213,6 @@ const RESIDUALS: Readonly<Record<string, readonly PinnedResidual[]>> = {
   ],
 };
 
-/**
- * The one think the replay does not hold against the oracle (plans 23-12 and
- * 23-20): its later thinks depend on it, so the trader is not compared past
- * it.
- */
-const EXCLUSIONS: Readonly<Record<string, readonly TimelineExclusion[]>> = {
-  "trader/jump-waits-for-escorts": [
-    {
-      ship: 1,
-      tick: 61,
-      reason:
-        "the escorts are STATUS_LAUNCHING until tick 600, so Oolite's conditionAllEscortsInFlight is false and the trader flies 300 km ahead without the countdown; no AI-visible launch status exists before Phase 25 (todo 2026-12-02-ai-ship-status-launching-and-exiting.md)",
-    },
-  ],
-};
-
 /** The ships of a fixture this plan does not replay, by fixture, with the owner. */
 const NOT_REPLAYED: Readonly<Record<string, readonly number[]>> = {
   // The trader's two escorts run oolite-escortAI.js; d16.replay.test.ts replays
@@ -292,14 +275,12 @@ function countOf(scratch: SyntheticScratch, key: string): number {
 }
 
 /**
- * The replay options of a fixture: the scenario's functions and the pinned
- * exclusions; a pirate or law fixture also its ships' trees and Wegolite's
+ * The replay options of a fixture: the scenario's functions; a pirate or law fixture also its ships' trees and Wegolite's
  * frame (their patrols do not turn over with the mirror, `TimelineOptions.frame`).
  */
 function optionsOf(fixture: AiFixture): TimelineOptions {
   const base = {
     synthetic: SYNTHETIC,
-    exclusions: EXCLUSIONS[fixture.scenario.id] ?? [],
   };
   const [family = ""] = fixture.scenario.id.split("/");
   switch (family) {
@@ -440,15 +421,9 @@ describe("every fixture of the replayed families replays whole", () => {
           result.excluded.length +
           result.unreplayed.length,
       ).toBe(oracleThinks(fixture).length);
-      expect([
-        ...new Set(
-          result.unreplayed
-            .filter(
-              (t) => !(EXCLUSIONS[id] ?? []).some((x) => x.ship === t.ship),
-            )
-            .map((t) => t.ship),
-        ),
-      ]).toEqual(NOT_REPLAYED[id] ?? []);
+      expect([...new Set(result.unreplayed.map((t) => t.ship))]).toEqual(
+        NOT_REPLAYED[id] ?? [],
+      );
     },
   );
 
@@ -536,28 +511,7 @@ describe("every fixture of the replayed families replays whole", () => {
   );
 });
 
-describe("the explicit exclusion and the families replayed elsewhere", () => {
-  it.each(Object.entries(EXCLUSIONS))(
-    "should still differ from the oracle at the excluded think of %s",
-    (id, exclusions) => {
-      // Arrange
-      const fixture = loadAiFixture(id);
-
-      // Act
-      const result = replay(fixture);
-
-      // Assert
-      expect(result.excluded.map((x) => x.exclusion)).toEqual(exclusions);
-      for (const x of result.excluded) {
-        expect(x.difference, x.exclusion.reason).not.toBeNull();
-        expect(x.difference).toMatchObject({
-          tick: x.exclusion.tick,
-          ship: x.exclusion.ship,
-        });
-      }
-    },
-  );
-
+describe("the families replayed elsewhere", () => {
   it("should replay each family here or name the plan that replays it", () => {
     // Arrange
     const families = readdirSync(FIXTURE_ROOT, { withFileTypes: true })

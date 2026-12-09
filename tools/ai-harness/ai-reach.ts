@@ -758,7 +758,10 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
     owner:
       "AI-10 (deferred): no escape pods in v2.4; the handler body is a recorded cut",
   },
-  shipLaunchedFromStation: { producer: "none", owner: PLAN("18") },
+  shipLaunchedFromStation: {
+    producer: ["src/sim/world/departure.ts"],
+    owner: PLAN("18"),
+  },
   shipScoopedFuel: { producer: "none", owner: `cut: ${SUNSKIM.reason}` },
   shipScoopedOther: {
     producer: "none",
@@ -771,9 +774,9 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
   shipWillEnterWormhole: { producer: "none", owner: PLAN("19") },
   shipWitchspaceBlocked: { producer: "none", owner: PLAN("19") },
   stationWithdrewDockingClearance: {
-    producer: "none",
+    producer: ["src/sim/world/station-launch.ts"],
     owner:
-      "D-01 docking stand-in (plan 23-17): Oolite's station withdraws clearance from its queue, which the stand-in replaces",
+      "plan 25-14 (Phase 25): the station's launch decisions abort the dockings (abortAllDockings) of every ship holding docking instructions, the D-01 stand-in's approach queue",
   },
   wormholeSuggested: { producer: "none", owner: PLAN("19") },
 };

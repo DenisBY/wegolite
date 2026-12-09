@@ -17,6 +17,7 @@ import {
   setCargoDemand,
   setCommsPersonality,
   setCommsRole,
+  setLaunchEndTick,
   setPlayerRole,
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
@@ -102,6 +103,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   scanner: true,
   playerIdentTarget: true,
   stationTarget: true,
+  shipStatus: true,
   systemInfo: true,
   systemsInRange: true,
   distanceToSystem: true,
@@ -973,6 +975,68 @@ describe("the buoys in the view (Phase 18, PD-06)", () => {
     expect(view.body(STATION_NAV_BUOY_ID)?.position).toEqual(
       layout.navBuoy.position,
     );
+  });
+});
+
+describe("WorldView.shipStatus, Oolite's ship.status (todo 2026-12-02-ai-ship-status-launching-and-exiting)", () => {
+  it("should read a ship as launching while its launch end lies ahead, and in flight once it has none", () => {
+    // Arrange: `DockEntity.launchShip:` leaves the ship `STATUS_LAUNCHING`
+    // until `launch_time + launch_delay` (`ShipEntity.m:2355-2363`), which
+    // Wegolite keeps as the launch end in the AI's engine slots.
+    const world = createWorld(1);
+    const ship = spawnOk(world, { ai: createPriorityAi("test", 0) });
+    const ai = ship.ai;
+    if (ai === null) throw new Error("expected an AI");
+    setLaunchEndTick(ai, 900);
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act
+    const launching = view.shipStatus(ship.id);
+    setLaunchEndTick(ai, 0);
+    const inFlightAfter = view.shipStatus(ship.id);
+
+    // Assert
+    expect(launching).toBe("STATUS_LAUNCHING");
+    expect(inFlightAfter).toBe("STATUS_IN_FLIGHT");
+  });
+
+  it("should read the main station as active (Universe.m:1602), the player, a buoy and a ship without AI in flight", () => {
+    // Arrange
+    const world = createWorld(1);
+    const inert = spawnOk(world, { ai: null });
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act
+    const statuses = [
+      MAIN_STATION_ID,
+      PLAYER_ID,
+      WITCHPOINT_BUOY_ID,
+      inert.id,
+    ].map((id) => view.shipStatus(id));
+
+    // Assert
+    expect(statuses).toEqual([
+      "STATUS_ACTIVE",
+      "STATUS_IN_FLIGHT",
+      "STATUS_IN_FLIGHT",
+      "STATUS_IN_FLIGHT",
+    ]);
+  });
+
+  it("should read a dead ship, an unknown id and no entity as dead", () => {
+    // Arrange
+    const world = createWorld(1);
+    const ship = spawnOk(world);
+    killEntity(world, ship.id);
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Act
+    const statuses = [ship.id, 9_999, NO_ENTITY].map((id) =>
+      view.shipStatus(id),
+    );
+
+    // Assert
+    expect(statuses).toEqual(["STATUS_DEAD", "STATUS_DEAD", "STATUS_DEAD"]);
   });
 });
 

@@ -193,7 +193,7 @@ export interface Entity {
   bounty: number;
   /**
    * The ship's resolved role (FOUND-20): 0 to `MAX_ROLE_LENGTH` characters of
-   * `[a-z0-9-]`, "" when unset. Oolite's per-ship role (`primaryRole`); set by
+   * `[a-z0-9_-]` (`ROLE_PATTERN`: no leading underscore), "" when unset. Oolite's per-ship role (`primaryRole`); set by
    * Phase 22's populator and read by the AI and the comms tables. Hashed as the
    * optional `;role:` segment ("" omitted).
    */
@@ -367,7 +367,7 @@ export interface SpawnInit {
    * Phase 22's populator sets it.
    */
   bounty?: number;
-  /** The resolved role (FOUND-20): `[a-z0-9-]`, at most `MAX_ROLE_LENGTH`. Defaults to "". */
+  /** The resolved role (FOUND-20): `ROLE_PATTERN` (`[a-z0-9_-]`, no leading `_`), at most `MAX_ROLE_LENGTH`. Defaults to "". */
   role?: string;
   /** The group's founding leader id (FOUND-20): 0, a dynamic id or the station's group 3. Defaults to 0. */
   groupId?: EntityId;

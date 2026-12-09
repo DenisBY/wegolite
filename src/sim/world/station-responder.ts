@@ -116,8 +116,17 @@ const HIT_MARK = 64;
 const HARDENED_HIT_MARK = 96;
 
 /**
- * The station's two launch decisions, in Oolite's names (plan 25-14 owns the
- * world's implementation, the launch queue and the counter):
+ * The answer of a defence-ship decision (`launchDefenseShip`): `queued`, or
+ * `refused` (three or more ships out, or no ship for the role), or
+ * `targetLost` when the target is no longer alive, below the cap, so the
+ * station runs `noteLostTarget` (`StationEntity.m:1400-1403`).
+ */
+export type StationDefenseAnswer = "queued" | "refused" | "targetLost";
+
+/**
+ * The station's two launch decisions, in Oolite's names (the world's
+ * implementation, the launch queue and the counter are `./station-launch.ts`:
+ * `stationLaunchPort` over `queuePolice` and `queueDefender`, plan 25-14):
  *
  * - `launchPolice(target)`: `launchPolice` asked to launch
  *   (`StationEntity.m:1300-1365`). Called with the station's live target
@@ -127,11 +136,13 @@ const HARDENED_HIT_MARK = 96;
  *   the cap is the responder's (`noteLostTarget`), never the port's.
  * - `launchDefenseShip(target)`: `launchDefenseShip`
  *   (`StationEntity.m:1367-1440`) with the station's live target; the port
- *   applies its own refusals (three out, the shared counter).
+ *   applies its own refusals (three out, the shared counter) and answers
+ *   `targetLost` for a target that is gone, after which the responder runs
+ *   `noteLostTarget`.
  */
 export interface StationLaunchPort {
   launchPolice(target: EntityId): void;
-  launchDefenseShip(target: EntityId): void;
+  launchDefenseShip(target: EntityId): StationDefenseAnswer;
 }
 
 /** The mark rules: the engine's `markAsOffender:`, or the script's `setBounty`. */
@@ -186,15 +197,18 @@ export function stationRandomFor(
  * The station's context on the world (`stepWorld`, `resolveShots`): the
  * step's view, the marks written into the live player law and the store's
  * ships, the help request through `postHelpRequest`, the station's
- * accuracy, and no launch port (plan 25-14 adds the world's).
+ * accuracy, and `port`, the world's launch port (`stationLaunchPort`, plan
+ * 25-14), absent without the launch facts.
  */
 export function worldStationContext(
   world: World,
   view: WorldView,
   playerLaw: PlayerLaw | undefined,
   random: () => number,
+  port?: StationLaunchPort,
 ): StationContext {
   return {
+    ...(port === undefined ? {} : { port }),
     view,
     mark: (target, bits, rule) => {
       if (target === PLAYER_ID) {
@@ -555,7 +569,9 @@ function launchDefenseShips(record: StationRecord, ctx: StationContext): void {
   const target = liveTarget(record, ctx.view);
   if (target !== NO_ENTITY && isAggressive({ view: ctx.view }, target)) {
     raiseAlertTwice(record, ctx);
-    ctx.port?.launchDefenseShip(target);
+    if (ctx.port?.launchDefenseShip(target) === "targetLost") {
+      noteLostTarget(record, ctx, ctx.view.mainStation());
+    }
     ctx.askGroupForHelp();
   } else if (record.alert > STATION_ALERT_GREEN) {
     lowerAlert(record);
@@ -609,7 +625,11 @@ function respondToDistressCall(
   if (distance(ctx.view, station, aggressor) >= STATION_SCANNER_RANGE) return;
   setTarget(record, station, aggressor);
   raiseAlertTwice(record, ctx);
-  ctx.port?.launchDefenseShip(liveTarget(record, ctx.view));
+  if (
+    ctx.port?.launchDefenseShip(liveTarget(record, ctx.view)) === "targetLost"
+  ) {
+    noteLostTarget(record, ctx, station);
+  }
   ctx.askGroupForHelp();
 }
 
@@ -638,14 +658,27 @@ function launchPolice(
     return;
   }
   if (target === NO_ENTITY) {
-    delete record.target;
-    deliverStationEvent(record, ctx, {
-      to: station,
-      name: "shipTargetLost",
-    });
+    noteLostTarget(record, ctx, station);
     return;
   }
   ctx.port?.launchPolice(target);
+}
+
+/**
+ * `noteLostTarget` with the primary target already nil (`StationEntity.m:1331-1334`,
+ * `:1400-1403`; `ShipEntity.m:8777-8789` is skipped): the stale target goes
+ * and the station hears `shipTargetLost` with none.
+ */
+function noteLostTarget(
+  record: StationRecord,
+  ctx: StationContext,
+  station: EntityId,
+): void {
+  delete record.target;
+  deliverStationEvent(record, ctx, {
+    to: station,
+    name: "shipTargetLost",
+  });
 }
 
 /**

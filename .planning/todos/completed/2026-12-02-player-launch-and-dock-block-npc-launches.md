@@ -42,3 +42,17 @@ holds both the flight state and the world): on the player's launch set `launchBl
 on the player's docking the same, through the one write helper in `departure.ts`. Then update the tripwire to allow
 the new caller, add a test that an NPC launch within 6 s of the player's launch or docking waits, and amend the
 launch FIDELITY row.
+
+## Resolution (2026-12-09, plan 25-14)
+
+- The player's launch moves the block: the world lifecycle's launch flow (and the Node tick script) calls
+  `notePlayerLaunch(world, tick)` in `src/sim/world/departure.ts` when traffic is on, which writes
+  `launchBlockedUntil = tick + 720` through the one write helper, so no NPC launches in the 6 s after the
+  player's (`PlayerEntity.m:6467` into `DockEntity.m:846`). A test in `tests/sim/world/launch.test.ts` pins an
+  NPC launch at 719 ticks after it waiting and at 720 launching.
+- The player's docking needs no write: the `docked` event ends the world, and the next launch makes a new one
+  whose own block is later than any docking block could be ("drops the world on the docked event",
+  `tests/app/session/world-lifecycle.test.ts`). E-264 records both.
+- The first production caller, `src/sim/world/station-launch.ts` (the station's police and defence launches),
+  is the only one the launch caller tripwire in `tests/sim/world/launch.test.ts` allows; a second fails and
+  names Phase 26.

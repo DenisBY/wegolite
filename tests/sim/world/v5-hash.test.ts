@@ -457,7 +457,7 @@ describe("CARGO_KINDS (FOUND-20)", () => {
 });
 
 describe("a fast-check property over random v5 entities", () => {
-  const roleArb = fc.stringMatching(/^[a-z0-9-]{0,32}$/);
+  const roleArb = fc.stringMatching(/^(?:[a-z0-9-][a-z0-9_-]{0,31})?$/);
   const keyArb = fc
     .stringMatching(/^[a-z0-9_]{0,64}$/)
     .filter((key) => key !== "__proto__");

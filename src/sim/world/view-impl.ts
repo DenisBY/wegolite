@@ -32,6 +32,7 @@ import {
   defenseTargets,
   heldWormhole,
   isStarted,
+  launchEndTick,
   maxEscorts as packedMaxEscorts,
   playerRole,
 } from "../ai/priority/state.js";
@@ -85,6 +86,7 @@ import type {
   HoldCommodityView,
   MarketCommodityView,
   ScanFilter,
+  ShipStatus,
   ShipSystemsView,
   SharedParamValues,
   ShipView,
@@ -997,6 +999,15 @@ export function createWorldView(
     },
     stationTarget(): EntityId {
       return stationTargetOf();
+    },
+    shipStatus(id: EntityId): ShipStatus {
+      const body = locate(id);
+      if (body === undefined) return "STATUS_DEAD";
+      if (id === MAIN_STATION_ID) return "STATUS_ACTIVE";
+      const ai = world.store.get(id)?.ai ?? null;
+      return ai !== null && launchEndTick(ai) !== 0
+        ? "STATUS_LAUNCHING"
+        : "STATUS_IN_FLIGHT";
     },
     systemInfo(): SystemInfoView | undefined {
       const system = facts?.system;

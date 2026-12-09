@@ -70,6 +70,7 @@ import { legalStatusWord } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { notePlayerLaunch } from "../../sim/world/departure.js";
 import {
   formatDecicredits,
   grantCredits,
@@ -1214,12 +1215,26 @@ export interface EventRouter {
  * The world lifecycle subscriber (plan 08-15; D-02): `launched` begins a world
  * from the live market seed, `docked` ends it. It tests the kind with `if`, not
  * a `case` label, and reads the lifecycle and the seed from `ctx` at call time.
+ *
+ * With traffic on, the player's launch then blocks the new world's slot for
+ * 6 s from the launch step's tick (`notePlayerLaunch`, plan 25-14;
+ * `PlayerEntity.m:6467`), so no NPC leaves the station right behind the
+ * player. A world without traffic is left as it was.
  */
 export function createWorldLifecycleFlow(ctx: SessionState): EventSubscriber {
   return (event) => {
     if (event.kind === "launched") {
       const seed = ctx.core.marketSeed;
       if (seed !== undefined) ctx.core.worldLifecycle?.begin(seed);
+      const world = ctx.core.worldLifecycle?.world;
+      const tick = ctx.core.state?.tick;
+      if (
+        ctx.runtime.testFlags.traffic &&
+        world !== undefined &&
+        tick !== undefined
+      ) {
+        notePlayerLaunch(world, tick);
+      }
     } else if (event.kind === "docked") {
       ctx.core.worldLifecycle?.end();
     }

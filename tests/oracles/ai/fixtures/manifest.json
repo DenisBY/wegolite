@@ -1659,8 +1659,10 @@
       "handlers": [
         "responseComponent_docking_stationWithdrewDockingClearance"
       ],
-      "owner": "D-01 docking stand-in (plan 23-17): Oolite's station withdraws clearance from its queue, which the stand-in replaces",
-      "producer": "none",
+      "owner": "plan 25-14 (Phase 25): the station's launch decisions abort the dockings (abortAllDockings) of every ship holding docking instructions, the D-01 stand-in's approach queue",
+      "producer": [
+        "src/sim/world/station-launch.ts"
+      ],
       "roles": [
         "trader",
         "escort",

@@ -210,6 +210,24 @@ export interface WorldView {
    */
   stationTarget(): EntityId;
   /**
+   * Oolite's `ship.status` for any body the AI can name (plan 25-14):
+   *
+   * - `STATUS_LAUNCHING` for a ship whose AI holds a launch end (Oolite's
+   *   status from `DockEntity.launchShip:` until `launch_time +
+   *   launch_delay`, `ShipEntity.m:2355-2363`; the launch end lives in the
+   *   AI's engine slots and is cleared by `stepDepartures`);
+   * - `STATUS_ACTIVE` for the main station (`[a_station
+   *   setStatus:STATUS_ACTIVE]`, `Universe.m:1602`);
+   * - `STATUS_IN_FLIGHT` for every other body the view sees: the player in
+   *   flight, a buoy, a ship without a launch end, a pod or a wreck;
+   * - `STATUS_DEAD` for an id the view does not see (dead, retired, unknown,
+   *   `NO_ENTITY`).
+   *
+   * `STATUS_EXITING_WITCHSPACE` is in the type and never answered: no ship
+   * arrives through witchspace before Phase 26's repopulation.
+   */
+  shipStatus(id: EntityId): ShipStatus;
+  /**
    * The current system as the AI reads `system` and `system.info` (Phase 23,
    * plan 23-04), from `NpcStepFacts.system`; undefined without the facts.
    */
@@ -634,6 +652,14 @@ export interface SystemInfoView {
   readonly government: number;
   readonly economy: number;
 }
+
+/** Oolite's `ship.status` as the AI reads it (`WorldView.shipStatus`, plan 25-14). */
+export type ShipStatus =
+  | "STATUS_ACTIVE"
+  | "STATUS_IN_FLIGHT"
+  | "STATUS_LAUNCHING"
+  | "STATUS_EXITING_WITCHSPACE"
+  | "STATUS_DEAD";
 
 /** The allegiances the priority AI derives for a station (`oolite-priorityai.js:1332-1378`). */
 export type StationAllegiance =

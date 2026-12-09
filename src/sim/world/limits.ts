@@ -215,12 +215,19 @@ export const MAX_BOUNTY = 65535;
 /**
  * The longest `Entity.role`, a resolved Oolite role such as `trader` or
  * `police-witchpoint-patrol` (24 characters, the longest in-scope role).
- * Roles are lower-case letters, digits and hyphens (`ROLE_PATTERN`).
+ * Roles are lower-case letters, digits, hyphens and underscores
+ * (`ROLE_PATTERN`).
  */
 export const MAX_ROLE_LENGTH = 32;
 
-/** What a role string may hold: lower-case letters, digits and hyphens. */
-export const ROLE_PATTERN = /^[a-z0-9-]*$/;
+/**
+ * What a role string may hold: lower-case letters, digits, hyphens and
+ * underscores, the first character not an underscore. The underscore is
+ * Oolite's `defense_ship` (`StationEntity.m:1418`, plan 25-14); a leading
+ * one is refused, so no role reads as `__proto__`. Every role that matched
+ * before still matches.
+ */
+export const ROLE_PATTERN = /^(?:[a-z0-9-][a-z0-9_-]*)?$/;
 
 /**
  * The longest commodity key in `Entity.podCommodity`: the generated commodity

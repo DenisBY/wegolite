@@ -374,6 +374,8 @@ export function createSyntheticView(
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
     stationTarget: () => NO_ENTITY,
+    shipStatus: (id) =>
+      bodyOf(id) === undefined ? "STATUS_DEAD" : "STATUS_IN_FLIGHT",
     systemInfo: () => undefined,
     systemsInRange: () => [],
     distanceToSystem: () => -1,

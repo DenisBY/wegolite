@@ -460,7 +460,15 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Re-pinned in plan 25-12, Task 3, with its Node twin (cause there).
 // Follows the Node twin's re-pin in plan 25-13, from "142c8d10": the station's
 // red line for ship 129, the offender, is the only difference.
-const POPULATED_AI_HASH = "1409bbda";
+// Follows the Node twin's re-pin in plan 25-14, from "1409bbda": the player's
+// launch block on the station line is the only difference.
+// Follows the Node twin's second re-pin in plan 25-14, from "0bdbb632": the
+// station's defence launches against ship 129 (the station line with its
+// queue and one launched defence ship, e130) are the only difference.
+// Follows the Node twin's third re-pin in plan 25-14, from "bef0508f": the
+// decisions' 6 s launch block (abortAllDockings) moves e130's launch and the
+// station line's block, the only difference.
+const POPULATED_AI_HASH = "ddf9b300";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

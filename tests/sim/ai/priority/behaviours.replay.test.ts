@@ -273,35 +273,6 @@ describe("the route, flight and help behaviours against the oracle (Task 2)", ()
   });
 });
 
-describe("the sweep's exclusions", () => {
-  it.each(EXCLUSIONS)(
-    "should still differ from the oracle where $fixture $fn ship $ship tick $tick is excluded",
-    (x) => {
-      // Arrange
-      const fixture = FIXTURES.find((f) => f.scenario.id === x.fixture);
-      const at = fixture?.trace
-        .flatMap((entry, index) =>
-          entry.type === "eval" &&
-          entry.fn === x.fn &&
-          entry.ship === x.ship &&
-          entry.tick === x.tick
-            ? [{ index, entry }]
-            : [],
-        )
-        .at(0);
-      if (fixture === undefined || at === undefined) {
-        throw new Error(`no excluded eval ${x.fixture} ${x.fn}`);
-      }
-
-      // Act
-      const found = differences({ fixture, at, fn: behaviourNamed(x.fn) });
-
-      // Assert
-      expect(found).not.toEqual([]);
-    },
-  );
-});
-
 describe("behaviourEnterWitchspace's engine calls (D-02, D-21)", () => {
   it("should deliver shipWitchspaceBlocked to its handler before a blocked exitSystem returns false (trader/jump-blocked)", () => {
     // Arrange
@@ -664,41 +635,7 @@ function behaviourNamed(name: string): Behaviour {
   return found;
 }
 
-/** One recorded eval the sweep does not compare, with the reason. */
-interface Exclusion {
-  readonly fixture: string;
-  readonly fn: string;
-  readonly ship: number;
-  readonly tick: number;
-  readonly reason: string;
-}
-
-/**
- * The evals the sweep does not compare. Each names why; plan 23-25 lists them
- * in its manifest.
- */
-const EXCLUSIONS: readonly Exclusion[] = [
-  {
-    fixture: "trader/jump-waits-for-escorts",
-    fn: "behaviourEnterWitchspace",
-    ship: 1,
-    tick: 61,
-    reason:
-      "the escorts are STATUS_LAUNCHING until tick 600, so Oolite's conditionAllEscortsInFlight is false and the trader flies 300 km ahead; no AI-visible launch status exists before Phase 25 (todo 2026-12-02-ai-ship-status-launching-and-exiting.md, the same exclusion as conditions-combat.replay.test.ts)",
-  },
-];
-
-function isExcluded(fixture: AiFixture, at: IndexedEval): boolean {
-  return EXCLUSIONS.some(
-    (x) =>
-      x.fixture === fixture.scenario.id &&
-      x.fn === at.entry.fn &&
-      x.ship === at.entry.ship &&
-      x.tick === at.entry.tick,
-  );
-}
-
-/** The recorded evals of the behaviour `name` (every family, or one fixture), the exclusions left out. */
+/** The recorded evals of the behaviour `name` (every family, or one fixture). */
 function behaviourEvals(name: string, fixtureId?: string): BehaviourEval[] {
   const fn = behaviourNamed(name);
   return FIXTURES.filter(
@@ -706,7 +643,6 @@ function behaviourEvals(name: string, fixtureId?: string): BehaviourEval[] {
   ).flatMap((fixture) =>
     evalsOf(fixture, name)
       .filter((at) => at.entry.kind === "behaviour")
-      .filter((at) => !isExcluded(fixture, at))
       .map((at) => ({ fixture, at, fn })),
   );
 }

@@ -69,6 +69,7 @@ import type {
 import type { SystemLayout } from "../../sim/world/layout.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { PopulationRecord } from "../../sim/world/population/groups.js";
+import { roleExists } from "../../sim/world/population/kit.js";
 import { systemFactsFrom } from "../../sim/world/population/plan.js";
 import type { SystemFactsSource } from "../../sim/world/population/plan.js";
 import { populateSystemWorld } from "../../sim/world/population/spawn.js";
@@ -93,6 +94,29 @@ export interface TrafficAi {
    * 23-37's hull facts included): `AiSystemFacts.shipKinds`.
    */
   readonly shipKinds: readonly AiShipKind[];
+  /**
+   * The populator records the main station launches from (plan 25-14,
+   * `stationLaunchRecordsFrom`): `AiStepContent.launchRecords`.
+   */
+  readonly launchRecords: readonly PopulationRecord[];
+}
+
+/** The roles the main station launches (`StationEntity.m:1342-1346`, `:1401-1407`). */
+const STATION_LAUNCH_ROLES = ["police", "interceptor"] as const;
+
+/**
+ * The records of `records` that carry the role `police` or `interceptor`
+ * with a positive weight, in the given order (the order the weighted pick
+ * walks, so a pick over them is the pick over the whole catalogue). Frozen.
+ */
+export function stationLaunchRecordsFrom(
+  records: readonly PopulationRecord[],
+): readonly PopulationRecord[] {
+  return Object.freeze(
+    records.filter((record) =>
+      STATION_LAUNCH_ROLES.some((role) => roleExists([record], role)),
+    ),
+  );
 }
 
 /** The loaded NPC catalogue as the session uses it. Static content, no entity id. */
@@ -174,8 +198,8 @@ export interface TrafficExtras {
 /**
  * The priority AI's static content from the catalogue and the two compiled
  * tables (plan 23-24): the role-to-AI map in table order, the role categories
- * as compiled, and the kind facts of every record through the one builder
- * `aiShipKindsFrom`. Frozen.
+ * as compiled, the kind facts of every record through the one builder
+ * `aiShipKindsFrom`, and the main station's launch records. Frozen.
  */
 export function trafficAiFrom(
   catalogue: readonly NpcShip[],
@@ -195,6 +219,7 @@ export function trafficAiFrom(
       ),
     ),
     shipKinds: aiShipKindsFrom(catalogue),
+    launchRecords: stationLaunchRecordsFrom(populationRecordsFrom(catalogue)),
   });
 }
 

@@ -19,7 +19,11 @@
 import type { Command } from "../commands.js";
 import type { CombatOptions } from "../combat/step.js";
 import type { SimEvent } from "../events.js";
-import type { AiSystemFacts, NpcFlightStats } from "../npc/stats.js";
+import type {
+  AiSystemFacts,
+  NpcFlightStats,
+  StationLaunchFacts,
+} from "../npc/stats.js";
 import { nextCompassMode, resolveCompassTarget } from "../world/aegis.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
@@ -132,6 +136,14 @@ export interface StepOptions {
    * system facts answer their documented empty values.
    */
   readonly aiSystem?: AiSystemFacts;
+  /**
+   * The main station's launch facts (plan 25-14): the police and interceptor
+   * records, the raw tech level and the system index, supplied by the app
+   * with traffic and the AI on, as `aiSystem` is. `stepSim` hands them to the
+   * world and combat steps as `NpcStepFacts.launch`; absent, the station
+   * queues and launches nothing.
+   */
+  readonly stationLaunch?: StationLaunchFacts;
 }
 
 /**

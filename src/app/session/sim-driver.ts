@@ -203,6 +203,9 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
           commodities,
           roleCategories: ai.roleCategories,
           shipKinds: ai.shipKinds,
+          // The main station's launch records (plan 25-14): with the AI
+          // content only, so traffic or the AI off launch nothing.
+          launchRecords: ai.launchRecords,
         }),
       };
     }

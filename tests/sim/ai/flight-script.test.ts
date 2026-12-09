@@ -174,6 +174,7 @@ function view(options: {
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
     stationTarget: () => NO_ENTITY,
+    shipStatus: (id) => (bodies.has(id) ? "STATUS_IN_FLIGHT" : "STATUS_DEAD"),
     systemInfo: () => undefined,
     systemsInRange: () => [],
     distanceToSystem: () => -1,

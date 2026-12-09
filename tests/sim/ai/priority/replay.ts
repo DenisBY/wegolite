@@ -111,6 +111,7 @@ import { readSharedParam } from "../../../../src/sim/world/view-impl.js";
 import type {
   BodyView,
   CargoSpaceView,
+  ShipStatus,
   ShipSystemsView,
   ShipView,
   StationAllegiance,
@@ -181,6 +182,13 @@ const SCANNER_MAX_RANGE = 25600;
  * (Phase 23 gate test consensus Q2, 3 to 2).
  */
 const GONE_STATUSES: readonly string[] = ["STATUS_DEAD", "STATUS_DOCKED"];
+
+/** The recorded statuses a live ship of the view can carry (`WorldView.shipStatus`, plan 25-14). */
+const LIVE_STATUSES: readonly ShipStatus[] = [
+  "STATUS_IN_FLIGHT",
+  "STATUS_LAUNCHING",
+  "STATUS_EXITING_WITCHSPACE",
+];
 
 /**
  * The two kinds of member list the recording harness keeps as an
@@ -735,6 +743,15 @@ export function fakeView(
     playerIdentTarget: () => ship(playerId)?.target ?? NO_ENTITY,
     stationTarget: () =>
       facts.stations.find((s) => s.isMainStation)?.target ?? NO_ENTITY,
+    // Plan 25-14: a ship's recorded status at the view's tick (the changes
+    // move a launching escort to STATUS_IN_FLIGHT), the main station active
+    // (`Universe.m:1602`), any other body the view sees in flight.
+    shipStatus: (id): ShipStatus => {
+      if (body(id) === undefined) return "STATUS_DEAD";
+      if (station(id)?.isMainStation === true) return "STATUS_ACTIVE";
+      const recorded = ship(id)?.status;
+      return LIVE_STATUSES.find((s) => s === recorded) ?? "STATUS_IN_FLIGHT";
+    },
     systemInfo: (): SystemInfoView => ({
       systemId: facts.system.id,
       galaxy: 0,

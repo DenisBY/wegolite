@@ -25,12 +25,19 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { setPriorities } from "../../../src/sim/ai/priority/engine.js";
+import { conditionAllEscortsInFlight } from "../../../src/sim/ai/priority/conditions-combat.js";
+import {
+  setParameter,
+  setPriorities,
+} from "../../../src/sim/ai/priority/engine.js";
 import { makePriorityAi } from "../../../src/sim/ai/priority/engine.js";
+import { checkScannerWithPredicate } from "../../../src/sim/ai/priority/helpers.js";
 import {
   isStarted,
   primaryAggressor,
   setDockInstruction,
+  setLaunchEndTick,
+  writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
 import type {
@@ -65,6 +72,7 @@ import {
   dockingCorridorIsEmpty,
   dockingPortOf,
   launchFromStation,
+  notePlayerLaunch,
 } from "../../../src/sim/world/departure.js";
 import type {
   DockingPort,
@@ -72,14 +80,20 @@ import type {
   LaunchResult,
 } from "../../../src/sim/world/departure.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { createShipControl } from "../../../src/sim/world/control-impl.js";
+import { ensureStationGroup } from "../../../src/sim/world/group-members.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
-import { MAIN_STATION_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  STATION_GROUP_ID,
+} from "../../../src/sim/world/ids.js";
 import {
   MAX_UINT32,
   STATION_ALERT_RED,
 } from "../../../src/sim/world/limits.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
   createStationRecord,
   createWorld,
@@ -127,7 +141,9 @@ describe("launchFromStation", () => {
     expect(dot(forwardOf(ship), frame.k)).toBeCloseTo(1, 12);
     expect(ship.speed).toBe(LAUNCH_SPEED);
     expect(ship.nav.desiredSpeed).toBe(LAUNCH_SPEED);
-    expect(world.station.launched).toBe(1);
+    // `launched` is Oolite's `defenders_launched`, counted when the station
+    // queues a police or defence ship (plan 25-14), never by the launch.
+    expect(world.station.launched).toBe(0);
   });
 
   it("should start the ship inside the slot, its tail in the tunnel and its hull in the lane", () => {
@@ -719,7 +735,7 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
     // Assert
     expect(second).toEqual({ kind: "wait", retryTick: 820 });
     expect(world.store.live).toHaveLength(1);
-    expect(world.station.launched).toBe(1);
+    expect(world.station.launched).toBe(0);
   });
 
   it("should wait while a ship sits in the cone, retry 2 s later and launch once the slot is clear", () => {
@@ -778,6 +794,33 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
     expect(world.station.launchBlockedUntil).toBe(MAX_UINT32);
   });
 
+  it("should make an NPC launch wait for 720 ticks after the player's launch, and go at 720", () => {
+    // Arrange: `leaveDock:` into `launchShip:` (`PlayerEntity.m:6467`,
+    // `DockEntity.m:846`).
+    const world = createWorld(25_14);
+    notePlayerLaunch(world, 500);
+
+    // Act
+    const early = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      500 + 719,
+    );
+    const onTime = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      500 + 720,
+    );
+
+    // Assert
+    expect(early).toEqual({ kind: "wait", retryTick: 500 + 720 });
+    expect(onTime.kind).toBe("launched");
+  });
+
   it("should move the block 6 s ahead when the docking stand-in pulls a ship in", () => {
     // Arrange
     const world = createWorld(23_18);
@@ -807,17 +850,88 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
 });
 
 /**
- * Tripwire (round-2 R2-M3, round-3 LOW): Oolite's player launch
- * (`PlayerEntity.m:6467` into `DockEntity.m:846`) and player docking
- * (`PlayerEntity.m:6292` into `StationEntity.m:1022-1038`) move the dock's
- * launch time too. Wegolite's player launch and dock run outside the world
- * step, and nothing launches an NPC in Phase 23, so that wiring waits for the
- * first production caller of `launchFromStation`. In comment-stripped `src/**`
- * the only occurrence of `launchFromStation(` is its definition in
- * `src/sim/world/departure.ts`: a call anywhere, that file included, fails.
+ * A launch under way as the other AIs read it (todo
+ * 2026-12-02-ai-ship-status-launching-and-exiting): Oolite's
+ * `conditionAllEscortsInFlight` (`oolite-priorityai.js:2452-2482`) is false
+ * while any ship of the escort group or the group is not `STATUS_IN_FLIGHT`,
+ * and `checkScannerWithPredicate` (`:706-724`) skips only a ship that is
+ * `STATUS_EXITING_WITCHSPACE`.
  */
-describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and-dock-block-npc-launches)", () => {
-  it("should find no caller of launchFromStation in src, and see its one definition", () => {
+describe("a launching ship as the other AIs read it (D-01)", () => {
+  it("should hold a mother back while its escort is still launching, and let it go once the launch ended", () => {
+    // Arrange
+    const world = createWorld(25_14);
+    const mother = spawnShipAt(world, offAxis(20_000, 0));
+    const escort = launched(
+      world,
+      launchFromStation(
+        world,
+        lavePort(0),
+        dockedPlayer(),
+        { ...traderInit(), ownerId: mother.id },
+        0,
+      ),
+    );
+
+    // Act
+    const whileLaunching = conditionAllEscortsInFlight(
+      aiContextOf(world, mother),
+    );
+    if (escort.ai !== null) setLaunchEndTick(escort.ai, 0);
+    const afterLaunch = conditionAllEscortsInFlight(aiContextOf(world, mother));
+
+    // Assert
+    expect(whileLaunching).toBe(false);
+    expect(afterLaunch).toBe(true);
+  });
+
+  it("should read the main station of group 3 as active, so a ship of that group never finds all its group in flight", () => {
+    // Arrange: `[a_station setStatus:STATUS_ACTIVE]` (`Universe.m:1602`).
+    const world = createWorld(25_14);
+    ensureStationGroup(world);
+    const ship = spawnShipAt(world, offAxis(20_000, 0));
+    ship.groupId = STATION_GROUP_ID;
+
+    // Act
+    const answer = conditionAllEscortsInFlight(aiContextOf(world, ship));
+
+    // Assert
+    expect(answer).toBe(false);
+  });
+
+  it("should find a launching ship and the main station in a scan", () => {
+    // Arrange
+    const world = createWorld(25_14);
+    const scanner = spawnShipAt(world, offAxis(20_000, 0));
+    const launching = launched(
+      world,
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
+    );
+    const ctx = aiContextOf(world, scanner);
+
+    // Act
+    const found = [launching.id, MAIN_STATION_ID].map((wanted) => {
+      setParameter(ctx, "scan", [wanted]);
+      return checkScannerWithPredicate(ctx, (_, ship) => ship === wanted);
+    });
+
+    // Assert
+    expect(found).toEqual([true, true]);
+  });
+});
+
+/**
+ * Tripwire (round-2 R2-M3, round-3 LOW; narrowed by plan 25-14): the main
+ * station's queue (`src/sim/world/station-launch.ts`) is the one production
+ * caller of `launchFromStation`, and the player's own launch blocks the slot
+ * (`notePlayerLaunch`, `PlayerEntity.m:6467`). A second caller (Phase 26's
+ * repopulation, the patrol replacement, a launch of traders) must check that
+ * it goes through the same block and queue rules first. In comment-stripped
+ * `src/**` the occurrences of `launchFromStation(` are its definition in
+ * `src/sim/world/departure.ts` and one call in the queue's file.
+ */
+describe("the launch caller tripwire (plan 25-14)", () => {
+  it("should find the station's queue as the one caller of launchFromStation in src, and see its one definition", () => {
     // Arrange
     const files = listFilesUnder("src")
       .filter((path) => path.endsWith(".ts"))
@@ -831,7 +945,8 @@ describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and
 
     // Assert
     expect(scan.definitions).toEqual([LAUNCH_DEFINITION_FILE]);
-    expect(scan.callers, LAUNCH_TRIPWIRE_RULE).toEqual([]);
+    expect(scan.callers, LAUNCH_TRIPWIRE_RULE).toEqual([LAUNCH_CALLER_FILE]);
+    expect(scan.calls, LAUNCH_TRIPWIRE_RULE).toBe(1);
   });
 
   it("should fail on a call inside the stand-in's own file", () => {
@@ -881,8 +996,11 @@ describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and
 
 const LAUNCH_DEFINITION_FILE = "src/sim/world/departure.ts";
 
+/** The one production caller of `launchFromStation` (plan 25-14). */
+const LAUNCH_CALLER_FILE = "src/sim/world/station-launch.ts";
+
 const LAUNCH_TRIPWIRE_RULE =
-  "the first production caller of launchFromStation wires the player's own launch (PlayerEntity.m:6467) and docking (PlayerEntity.m:6292) into StationRecord.launchBlockedUntil and closes .planning/todos/pending/2026-12-02-player-launch-and-dock-block-npc-launches.md; then update this tripwire";
+  "a second production caller of launchFromStation (Phase 26: the repopulation, the patrol replacement, NPC traffic leaving the station) must go through the station's launch block and queue rules (station-launch.ts, notePlayerLaunch); check that, then update this tripwire";
 
 /**
  * The files of `files` that call `launchFromStation(` on a non-comment line,
@@ -892,9 +1010,14 @@ const LAUNCH_TRIPWIRE_RULE =
  */
 function scanLaunchCallers(
   files: readonly { readonly path: string; readonly source: string }[],
-): { readonly callers: string[]; readonly definitions: string[] } {
+): {
+  readonly callers: string[];
+  readonly definitions: string[];
+  readonly calls: number;
+} {
   const callers: string[] = [];
   const definitions: string[] = [];
+  let calls = 0;
   for (const { path, source } of files) {
     const code = withoutComments(source);
     const occurrences = code.match(/\blaunchFromStation\s*\(/g)?.length ?? 0;
@@ -905,8 +1028,24 @@ function scanLaunchCallers(
         : 0;
     if (defined > 0) definitions.push(path);
     if (occurrences > Math.min(defined, 1)) callers.push(path);
+    calls += occurrences - Math.min(defined, 1);
   }
-  return { callers, definitions };
+  return { callers, definitions, calls };
+}
+
+/** A started AI context for `entity` over a real view of `world`. */
+function aiContextOf(world: World, entity: Entity): AiContext {
+  const ai = entity.ai;
+  if (ai === null) throw new Error("the ship has no AI");
+  if (!isStarted(ai)) writeConstructorState(ai, 7_200);
+  const player = initFlightState(layout);
+  return {
+    self: entity.id,
+    view: createWorldView(world, player, layout),
+    ctl: createShipControl(world, entity.id, player.tick),
+    ai,
+    random: () => 0.5,
+  };
 }
 
 function dockedPlayer(): LaunchPlayer {

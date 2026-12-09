@@ -119,6 +119,7 @@ import type { InputFrame } from "../../src/sim/state.js";
 import { spawnTestFlyers } from "../../src/sim/ai/test-spawn.js";
 import { stepSim } from "../../src/sim/sim.js";
 import { DT } from "../../src/sim/time.js";
+import { notePlayerLaunch } from "../../src/sim/world/departure.js";
 import { hashWorld } from "../../src/sim/world/serialize.js";
 import type { HullTable } from "../../src/sim/combat/hit.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
@@ -335,8 +336,15 @@ export function runTickScript(
         combat,
       );
       for (const event of events) {
-        if (event.kind === "launched") lifecycle.begin(marketSeed);
-        else if (event.kind === "docked") lifecycle.end();
+        if (event.kind === "launched") {
+          lifecycle.begin(marketSeed);
+          // The player's launch blocks the slot with traffic on, at the same
+          // place as the session's lifecycle flow (plan 25-14).
+          const world = lifecycle.world;
+          if (traffic && world !== undefined) {
+            notePlayerLaunch(world, state.tick);
+          }
+        } else if (event.kind === "docked") lifecycle.end();
       }
       if (options.trace === true)
         trace.push(hashWorld(state, lifecycle.world, combat));

@@ -272,6 +272,8 @@ function fakeView(spec: FakeSpec): WorldView {
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
     stationTarget: () => NO_ENTITY,
+    shipStatus: (id) =>
+      spec.valid.has(id) ? "STATUS_IN_FLIGHT" : "STATUS_DEAD",
     systemInfo: () => undefined,
     systemsInRange: () => [],
     distanceToSystem: () => -1,

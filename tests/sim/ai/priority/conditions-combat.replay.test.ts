@@ -50,15 +50,6 @@ import { loadAiFixture } from "./replay.js";
 /** A condition under test, as the replay runs it. */
 type Condition = (ctx: AiContext) => boolean;
 
-/** One eval the replay does not compare, with the reason. */
-export interface Exclusion {
-  readonly fixture: string;
-  readonly fn: string;
-  readonly ship: number;
-  readonly tick: number;
-  readonly reason: string;
-}
-
 /** What differs between one replayed eval and the oracle's record, one line per difference. */
 function differences(
   fixture: AiFixture,
@@ -97,24 +88,15 @@ function differences(
   return out;
 }
 
-/** Every difference over the recorded evals of `fn` in `fixture`, exclusions skipped. */
+/** Every difference over the recorded evals of `fn` in `fixture`. */
 function replayAll(
   fixture: AiFixture,
   fn: string,
   condition: Condition,
-  exclusions: readonly Exclusion[] = [],
 ): { readonly compared: number; readonly differences: string[] } {
   let compared = 0;
   const found: string[] = [];
   for (const at of evalsOf(fixture, fn)) {
-    const excluded = exclusions.some(
-      (x) =>
-        x.fixture === fixture.scenario.id &&
-        x.fn === fn &&
-        x.ship === at.entry.ship &&
-        x.tick === at.entry.tick,
-    );
-    if (excluded) continue;
     compared += 1;
     found.push(...differences(fixture, at, condition));
   }
@@ -246,21 +228,6 @@ describe("threatAssessment's player term (core/player-threat, :1380-1394, round-
 const FAMILIES = ["core", "trader", "escort", "group"] as const;
 
 /**
- * The evals the sweep does not compare. Each names why; plan 23-25 lists them
- * in its manifest.
- */
-const EXCLUSIONS: readonly Exclusion[] = [
-  {
-    fixture: "trader/jump-waits-for-escorts",
-    fn: "conditionAllEscortsInFlight",
-    ship: 1,
-    tick: 61,
-    reason:
-      "the escorts are STATUS_LAUNCHING until tick 600; no AI-visible launch status exists before Phase 25 (todo 2026-12-02-ai-ship-status-launching-and-exiting.md)",
-  },
-];
-
-/**
  * The conditions no fixture of the four families records an eval of, with
  * the reason (plan 23-25's manifest status). The sweep checks they stay
  * unreached, so a new fixture that reaches one must replay it.
@@ -308,7 +275,7 @@ describe("every combat and escort condition over the trader, escort, group and c
       let compared = 0;
       const found: string[] = [];
       for (const fixture of fixtures) {
-        const run = replayAll(fixture, name, condition, EXCLUSIONS);
+        const run = replayAll(fixture, name, condition);
         compared += run.compared;
         found.push(...run.differences);
       }
@@ -372,12 +339,16 @@ describe("conditionMothershipUnderAttack (escort/mother-attacked, :1743-1764)", 
   });
 });
 
+/**
+ * Tripwire (plan 25-14): the view answers `STATUS_LAUNCHING` from the launch
+ * end that `launchFromStation` writes, and never `STATUS_EXITING_WITCHSPACE`,
+ * because no ship arrives through witchspace yet. The one production launch is
+ * the station's queue; a second launcher, or Phase 26's arrivals through
+ * witchspace, must give its ships the status Oolite gives them.
+ */
 describe("the launching and exiting status tripwire", () => {
-  it("should find no production launch of an NPC, so every live ship the AI sees is in flight", () => {
-    // Arrange: the helpers read every live ship as STATUS_IN_FLIGHT (todo
-    // 2026-12-02-ai-ship-status-launching-and-exiting.md). The first launch
-    // consumer calls `launchFromStation(` (plan 23-18) from src; then the AI
-    // needs the launch status (AllEscortsInFlight, :2452-2482).
+  it("should find the station's queue as the one production launch of an NPC", () => {
+    // Arrange
     const callers = listFilesUnder("src")
       .filter((path) => path.endsWith(".ts"))
       .filter((path) => {
@@ -391,6 +362,9 @@ describe("the launching and exiting status tripwire", () => {
       });
 
     // Assert
-    expect(callers).toEqual([]);
+    expect(
+      callers,
+      "a second launcher of NPCs (Phase 26) must give its ships STATUS_LAUNCHING through the launch end, and an arrival through witchspace STATUS_EXITING_WITCHSPACE (WorldView.shipStatus)",
+    ).toEqual(["src/sim/world/station-launch.ts"]);
   });
 });

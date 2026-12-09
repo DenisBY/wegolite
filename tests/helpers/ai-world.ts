@@ -145,6 +145,7 @@ function aiStepContent(content: TrafficContent): AiStepContent {
     commodities: commodities(),
     roleCategories: ai.roleCategories,
     shipKinds: ai.shipKinds,
+    launchRecords: ai.launchRecords,
   };
 }
 

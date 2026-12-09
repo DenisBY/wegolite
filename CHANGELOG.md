@@ -16,8 +16,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Firing on the main station makes you a Fugitive at once, as in Oolite: each
   hit adds 64 to your legal status, or 96 once it is 64 or more, and police
   nearby add their own mark. The station goes to red alert, takes you as its
-  target and decides to send ships after you; the ships themselves do not
-  launch yet.
+  target and decides to send ships after you.
+- The main station launches its police and defence ships, as in Oolite. Attack
+  it and up to eight police or interceptor Vipers come out after you, one at a
+  time and at least 6 seconds apart; a station on alert against an aggressor
+  also sends up to three defence ships, and so does a ship's distress call.
+  Your own launch keeps the station's slot closed to NPC launches for 6
+  seconds.
 - The main station also watches its space, as in Oolite: firing on another
   ship within its scanner range marks you as an offender (7) and puts the
   station on alert with you as its target, and a ship's distress call marks

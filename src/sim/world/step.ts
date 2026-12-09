@@ -89,6 +89,7 @@ import {
   worldStationContext,
 } from "./station-responder.js";
 import type { StationContext } from "./station-responder.js";
+import { releasePending, stationLaunchPort } from "./station-launch.js";
 import { stepView } from "./view-impl.js";
 import type { WorldView } from "./view.js";
 import {
@@ -295,7 +296,14 @@ export function stepWorld(
       drainAiEvents(scope, from);
     },
     nearSurface,
+    roleInCategory: (role, category) =>
+      getView().roleInCategory(role, category),
   });
+  // The dock's release of one queued station launch (plan 25-14,
+  // `DockEntity.m:1130-1145`), after the departures and before the tracking
+  // curves start, so a ship launched now with a target starts its curve in
+  // this tick, as one that took a target in a think does.
+  releasePending(world, port, player, npc?.launch, tick);
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
   // is set (ShipEntity.m:8659-8665). `setTarget` leaves the start pending, and
   // it runs here, after the final drain and before anything moves, so it samples
@@ -398,6 +406,8 @@ function drainScope(
         getView(),
         npc?.playerLaw,
         stationRandom,
+        // The world's launch port (plan 25-14), absent without the launch facts.
+        stationLaunchPort(world, getView(), npc?.launch, tick),
       )),
   };
 }
