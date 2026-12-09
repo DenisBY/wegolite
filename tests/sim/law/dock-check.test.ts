@@ -5,13 +5,20 @@
  * The docking computer's law checks (LAW-03, D-08), as Oolite's
  * `handleAutopilotOn:` makes them for a fast docking
  * (`PlayerEntityControls.m:4653-4711`): red alert first, then the search for a
- * station, then the refusal of a fugitive or of a hostile station.
+ * station, then the refusal of a fugitive or of a hostile station. And the
+ * roll of a fast docking that may mark an offender for fines
+ * (`PlayerEntityControls.m:4725-4734`).
  */
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { dockComputerVerdict } from "../../../src/sim/law/dock-check.js";
+import {
+  DOCK_FINE_DRAWS,
+  dockComputerVerdict,
+  dockFineDraw,
+  marksForFinesOnDocking,
+} from "../../../src/sim/law/dock-check.js";
 import type { DockLawFacts } from "../../../src/sim/law/dock-check.js";
 
 /** Oolite's `SCANNER_MAX_RANGE`: the station search ends here, inclusive. */
@@ -113,5 +120,91 @@ describe("dockComputerVerdict", () => {
       ),
       { seed: 2516, numRuns: 500 },
     );
+  });
+});
+
+describe("marksForFinesOnDocking", () => {
+  it.each([
+    { government: 0, legalStatus: 50, draw: 0, marks: true },
+    { government: 0, legalStatus: 50, draw: 49, marks: true },
+    { government: 0, legalStatus: 50, draw: 50, marks: false },
+    { government: 7, legalStatus: 50, draw: 0, marks: true },
+    { government: 7, legalStatus: 50, draw: 399, marks: true },
+    { government: 7, legalStatus: 50, draw: 400, marks: false },
+    { government: 7, legalStatus: 50, draw: 1023, marks: false },
+    { government: 3, legalStatus: 7, draw: 27, marks: true },
+    { government: 3, legalStatus: 7, draw: 28, marks: false },
+  ])(
+    "should give $marks for a draw of $draw, government $government and status $legalStatus",
+    ({ government, legalStatus, draw, marks }) => {
+      expect(marksForFinesOnDocking({ draw, government, legalStatus })).toBe(
+        marks,
+      );
+    },
+  );
+
+  it("should never mark a clean player, whatever the draw", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: DOCK_FINE_DRAWS - 1 }),
+        fc.integer({ min: 0, max: 7 }),
+        (draw, government) => {
+          expect(
+            marksForFinesOnDocking({ draw, government, legalStatus: 0 }),
+          ).toBe(false);
+        },
+      ),
+      { seed: 2516, numRuns: 500 },
+    );
+  });
+
+  it("should mark a higher status whenever it marks a lower one", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: DOCK_FINE_DRAWS - 1 }),
+        fc.integer({ min: 0, max: 7 }),
+        fc.integer({ min: 1, max: 255 }),
+        fc.integer({ min: 0, max: 255 }),
+        (draw, government, legalStatus, more) => {
+          const facts = { draw, government };
+          if (marksForFinesOnDocking({ ...facts, legalStatus })) {
+            expect(
+              marksForFinesOnDocking({
+                ...facts,
+                legalStatus: legalStatus + more,
+              }),
+            ).toBe(true);
+          }
+        },
+      ),
+      { seed: 2516, numRuns: 500 },
+    );
+  });
+});
+
+describe("dockFineDraw", () => {
+  it("should give one of Oolite's 1,024 draws, the same for the same seed and tick", () => {
+    fc.assert(
+      fc.property(fc.nat(), fc.nat(), (seed, tick) => {
+        const draw = dockFineDraw(seed, tick);
+        expect(Number.isInteger(draw)).toBe(true);
+        expect(draw).toBeGreaterThanOrEqual(0);
+        expect(draw).toBeLessThan(DOCK_FINE_DRAWS);
+        expect(dockFineDraw(seed, tick)).toBe(draw);
+      }),
+      { seed: 2516, numRuns: 500 },
+    );
+  });
+
+  it("should mark a status of 50 in a corporate state on about 400 of 1,024 ticks", () => {
+    const ticks = 10_000;
+    let marked = 0;
+    for (let tick = 0; tick < ticks; tick += 1) {
+      const draw = dockFineDraw(2516, tick);
+      if (marksForFinesOnDocking({ draw, government: 7, legalStatus: 50 })) {
+        marked += 1;
+      }
+    }
+    expect(Math.abs(marked / ticks - 400 / 1024)).toBeLessThan(0.03);
   });
 });

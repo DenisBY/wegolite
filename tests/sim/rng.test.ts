@@ -206,6 +206,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       hold: 11,
       eject: 12,
       station: 13,
+      dockfine: 14,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);
@@ -257,6 +258,18 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
     }
     // "damage" is forked per player-damage tick and never stored: not an entity purpose.
     expect([...ENTITY_RNG_PURPOSES]).not.toContain("damage");
+  });
+
+  it("forks the stateless dockfine purpose (code 14) apart from every other stream (plan 25-16)", () => {
+    expect(RNG_PURPOSE_CODES.dockfine).toBe(14);
+    const world = worldSeedFor(LAVE_MARKET_SEED, 1);
+    const roll = forkSeed(world, 100, "dockfine");
+    expect(roll).toBe(mix32(mix32(world, 100), 14));
+    for (const other of ["ai", "combat", "damage", "station"] as const) {
+      expect(roll).not.toBe(forkSeed(world, 100, other));
+    }
+    // "dockfine" is forked per docking tick and never stored.
+    expect([...ENTITY_RNG_PURPOSES]).not.toContain("dockfine");
   });
 
   it("forks the stateless cargo purpose (code 4) apart from the stored streams (plan 15-03)", () => {

@@ -4,8 +4,11 @@
 /**
  * The fine of a docking (LAW-02, D-05, D-06, plan 25-08), from the police's
  * mark to the docking save: the real event router, station controller and save
- * controller over an in-memory store. The test sets the mark that police set
- * in flight.
+ * controller over an in-memory store. The first blocks set the mark that police
+ * set in flight. The stepped session of plan 25-16 sets nothing: a patrol's
+ * tree marks the player, a seen shot makes an offender, and the docking
+ * computer's roll marks, each through the real keyboard state, sim driver, sim,
+ * priority AI, router, message queue and save (LAW-01, LAW-02, LAW-03).
  */
 
 import { readFileSync } from "node:fs";
@@ -14,13 +17,17 @@ import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGameLoop } from "../../../src/app/game-loop.js";
+import { createLaunchSequence } from "../../../src/app/launch-sequence.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import {
   createEventRouter,
+  createHudMessages,
   createStationFlow,
 } from "../../../src/app/session/event-router.js";
 import { createSaveController } from "../../../src/app/session/save-controller.js";
+import { createSimDriver } from "../../../src/app/session/sim-driver.js";
 import { createStationController } from "../../../src/app/session/station-controller.js";
+import { parseTestFlags } from "../../../src/app/session/test-flags.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import { parseComms } from "../../../src/content/comms.js";
 import { parseEquipment } from "../../../src/content/equipment.js";
@@ -28,19 +35,44 @@ import { createBindingMap } from "../../../src/input/bindings.js";
 import { createInputState } from "../../../src/input/keyboard.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { commodityAllowLists } from "../../../src/persistence/save.js";
+import { createMessageQueue } from "../../../src/render/hud/messages.js";
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import { DOCK_COMPUTER_KEY } from "../../../src/sim/dock/computer.js";
 import {
   generateMarket,
   marketSeedForSystem,
 } from "../../../src/sim/economy/market.js";
+import {
+  PlayerController,
+  ScriptedLaunchController,
+} from "../../../src/sim/flight/controller.js";
 import { CLOCK_START, initFlightState } from "../../../src/sim/flight/state.js";
+import {
+  dockFineDraw,
+  marksForFinesOnDocking,
+} from "../../../src/sim/law/dock-check.js";
+import { add, identity, scale, vec } from "../../../src/sim/math.js";
+import type { Vec3 } from "../../../src/sim/math.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
+import type { Entity } from "../../../src/sim/world/entity.js";
+import { NO_ENTITY } from "../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../src/sim/world/ids.js";
+import { isScanClass } from "../../../src/sim/world/populate.js";
+import { spawnEntity } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
 import type { StationView } from "../../../src/ui/station.js";
 import {
   commoditiesFixture,
   commodityUnits,
 } from "../../helpers/commodities.js";
-import { laveDockGeometry } from "../../helpers/dock-pose.js";
+import { committedAiTrafficContent } from "../../helpers/ai-world.js";
+import {
+  laveDockGeometry,
+  placeShipInPortFrame,
+} from "../../helpers/dock-pose.js";
+import { fullHullTable } from "../../helpers/hull-table.js";
 import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
@@ -289,6 +321,76 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
   });
 });
 
+describe("the law in a stepped session (plan 25-16)", () => {
+  it(
+    "should charge a patrol's mark at the next docking by hand, and save the paid state",
+    async () => {
+      // Arrange: an offender with 1000.0 credits and a patrol in sight.
+      const flight = flightSession({ legalStatus: 7, credits: 10_000 });
+      flight.addPatrol(vec(0, NEAR_METRES, 0));
+
+      // Act: the patrol's tree marks the player; nothing here sets the mark.
+      flight.runUntil(() => flight.isMarkedForFines(), PATROL_BOUND_TICKS);
+      const saved = await flight.dockByHand();
+
+      // Assert
+      expect(flight.credits()).toBe(6500);
+      expect(flight.legalStatus()).toBe(0);
+      expect(saved).toMatchObject({
+        mode: "docked",
+        credits: 6500,
+        legalStatus: 0,
+      });
+    },
+    SESSION_TIMEOUT_MS,
+  );
+
+  it(
+    "should make a clean player who fires at a clean trader in sight of a patrol an offender, said once on the HUD",
+    () => {
+      // Arrange: an inert clean trader in front of the laser, a patrol above.
+      const flight = flightSession({ legalStatus: 0, credits: 10_000 });
+      flight.addTrader(vec(0, 0, -1_500));
+      flight.addPatrol(vec(0, 20_000, 0));
+      flight.wait(SETTLE_TICKS);
+
+      // Act: the fire key for one tick.
+      flight.fire();
+
+      // Assert
+      expect(flight.legalStatus()).toBe(7);
+      expect(
+        flight.hud().filter((line) => line === "Legal status: Offender"),
+      ).toHaveLength(1);
+    },
+    SESSION_TIMEOUT_MS,
+  );
+
+  it.each([
+    { marks: true, credits: 5_000, legalStatus: 0 },
+    { marks: false, credits: 30_000, legalStatus: 50 },
+  ])(
+    "should save the fine of a docking by computer on a tick whose roll marks ($marks)",
+    async ({ marks, credits, legalStatus }) => {
+      // Lave is a multi-government (3): a status of 50 is marked on a draw
+      // below 200; its fine is 25,000 decicredits.
+      const flight = flightSession({
+        legalStatus: 50,
+        credits: 30_000,
+        near: "station",
+      });
+      flight.waitForRoll(marks);
+
+      const saved = await flight.dockByComputer();
+
+      expect(flight.credits()).toBe(credits);
+      expect(flight.legalStatus()).toBe(legalStatus);
+      expect(saved).toMatchObject({ mode: "docked", credits, legalStatus });
+    },
+    SESSION_TIMEOUT_MS,
+  );
+});
+
 // Helpers
 
 const lave = laveFixture();
@@ -486,5 +588,347 @@ function session(options: SessionOptions) {
       if (view?.home === undefined) throw new Error("no Home screen");
       return view.home.report;
     },
+  };
+}
+
+/** Lave's system index. */
+const LAVE_INDEX = 7;
+
+/** Empty space on the lane from the witchpoint, far from every body and buoy. */
+const ON_THE_LANE = vec(0, 0, -150_000);
+
+/** Inside the scanner range of 25.6 km. */
+const NEAR_METRES = 7_000;
+
+/** Two simulated seconds: a spawned police ship has thought and can hear. */
+const SETTLE_TICKS = 2 * TICKS_PER_SECOND;
+
+/** Two simulated minutes: the bound of a patrol's first evaluations. */
+const PATROL_BOUND_TICKS = 2 * 60 * TICKS_PER_SECOND;
+
+const SESSION_TIMEOUT_MS = 120_000;
+
+interface FlightSessionOptions {
+  readonly legalStatus: number;
+  /** In decicredits. */
+  readonly credits: number;
+  /**
+   * Where the player rests: on the lane, far from every body (the default),
+   * or 10 km out from the main station, in the aegis.
+   */
+  readonly near?: "lane" | "station";
+}
+
+/**
+ * A session in flight at Lave with the real keyboard state, sim driver, sim,
+ * priority AI, router, message queue, station flow and save controller on the
+ * manual clock (the `jettison-flow.test.ts` build, with the AI on), over an
+ * empty live world. The player owns a docking computer.
+ */
+function flightSession(options: FlightSessionOptions) {
+  const content = committedAiTrafficContent();
+  const ctx = createSessionState({
+    system: lave.system,
+    saveStatus: "valid",
+    saveSkipReason: "",
+  });
+  const state = initFlightState(lave.layout);
+  state.mode = "inFlight";
+  state.clockSeconds = CLOCK_START;
+  state.position =
+    options.near === "station"
+      ? add(
+          lave.layout.station.position,
+          scale(lave.layout.stationToPlanet, -10_000),
+        )
+      : ON_THE_LANE;
+  state.orientation = identity();
+  state.speed = 0;
+  state.dockArmed = true;
+  const combat = createPlayerCombatState();
+  combat.standing.legalStatus = options.legalStatus;
+  const market = generateMarket(
+    lave.system,
+    COMMODITIES,
+    marketSeedForSystem(lave.system.id),
+  );
+  const worldLifecycle = createWorldLifecycle({ traffic: false });
+  worldLifecycle.begin(market.seed);
+  Object.assign(ctx.core, {
+    state,
+    combat,
+    profile: {
+      ...newProfile(),
+      credits: options.credits,
+      equipment: [DOCK_COMPUTER_KEY],
+    },
+    worldLifecycle,
+    layout: lave.layout,
+    config: lave.config,
+    stationDef: lave.stationDef,
+    stationKey: "coriolis-station",
+    stationRecords: stationRecordsOf(),
+    commodities: COMMODITIES,
+    commodityUnits: commodityUnits(COMMODITIES),
+    equipmentCatalogue: EQUIPMENT,
+    market,
+    marketSeed: market.seed,
+    labels: labelsFixture(),
+    comms: COMMS,
+    dockGeometry: laveDockGeometry(),
+    hulls: fullHullTable(),
+    npcTraffic: content,
+  } satisfies Partial<typeof ctx.core>);
+  ctx.runtime.testFlags = parseTestFlags("?test=1&clock=manual&ai=1");
+  ctx.runtime.loop = createGameLoop();
+  const bindings = createBindingMap();
+  ctx.runtime.bindings = bindings;
+  const input = createInputState(bindings);
+  ctx.runtime.input = input as KeyboardInputSource;
+
+  const none = (): void => undefined;
+  let stored = "";
+  const messages = createMessageQueue();
+  const station = createStationController(ctx, {
+    docked: { setFuel: none, render: none },
+    pending: [],
+    onProfileChanged: none,
+    targetSystem: () => undefined,
+    canOverwrite: () => true,
+    syncEconomyProbe: none,
+    autosave: none,
+    openChart: none,
+    closeChart: none,
+    openFlightStatusFromChart: none,
+    openSaveScreen: none,
+    closeSaveScreen: none,
+    launchSequence: { preRolling: false },
+  });
+  const save = createSaveController(ctx, {
+    saveBoot: {
+      store: {
+        read: () => Promise.resolve({ kind: "ok", raw: stored }),
+        write: (json, revision) => {
+          stored = json;
+          return Promise.resolve({ committed: true, revision });
+        },
+        clear: (revision) => Promise.resolve({ committed: true, revision }),
+        backupCorrupt: () => Promise.resolve(),
+        dispose: none,
+      },
+      status: "valid",
+      allow: saveAllowLists({
+        equipment: new Set(EQUIPMENT.map(({ key }) => key)),
+        systems: new Set([lave.system.id]),
+        stations: new Set(["coriolis-station"]),
+        ...commodityAllowLists(COMMODITIES),
+      }),
+    },
+    galaxyById: new Map([[lave.system.id, lave.system]]),
+    docked: { show: none, hide: none },
+    hudCanvas: { hidden: true },
+    probe: {},
+    messages,
+    enterSystemById: () => lave.layout,
+    syncStatusOverlay: none,
+    renderFrame: none,
+    renderStation: station.renderStation,
+    syncStationNav: none,
+    ensureSelection: none,
+    updateProbe: none,
+    syncSaveProbe: none,
+    syncEconomyProbe: none,
+    bindTestHook: none,
+  });
+  const launchSequence = createLaunchSequence(() => 0);
+  const router = createEventRouter(ctx, {
+    stationFlow: createStationFlow(ctx, {
+      launchSequence,
+      docked: { show: none, hide: none },
+      hudCanvas: { hidden: true },
+      messages,
+      syncStationNav: none,
+      syncEconomyProbe: none,
+      commitProfile: station.commitProfile,
+      persistSettings: none,
+      ensureSelection: none,
+      renderStation: station.renderStation,
+      autosave: save.autosave,
+      closeChart: none,
+      closeFlightStatus: none,
+      commsRandom: () => 0,
+    }),
+    damageFlow: none,
+    hudMessages: createHudMessages({ messages }, ctx),
+    dockFeedback: none,
+    hyperspaceFlow: none,
+  });
+  const driver = createSimDriver(ctx, {
+    pending: [],
+    player: new PlayerController(),
+    scripted: new ScriptedLaunchController(),
+    launchSequence,
+    router,
+    messages,
+    equipmentSet: () => new Set([DOCK_COMPUTER_KEY]),
+    targetSystem: () => undefined,
+    autosave: none,
+    onPreRollStart: none,
+    markHookMutation: none,
+  });
+
+  const world = (): World => {
+    const live = ctx.core.worldLifecycle?.world;
+    if (live === undefined) throw new Error("no live world");
+    return live;
+  };
+  const law = () => {
+    if (ctx.core.combat === undefined) throw new Error("no combat state");
+    return ctx.core.combat;
+  };
+  /** Spawn a ship of the committed record `key` at `offset` from the player. */
+  const addShip = (
+    key: string,
+    offset: Vec3,
+    facts: { role: string; groupId?: EntityId; police?: boolean },
+  ): Entity => {
+    const record = content.records.find((entry) => entry.key === key);
+    if (record === undefined || !isScanClass(record.scanClass)) {
+      throw new Error(`no record ${key} with a known scan class`);
+    }
+    const result = spawnEntity(
+      world(),
+      {
+        kind: "ship",
+        specKey: record.key,
+        scanClass: record.scanClass,
+        position: add(state.position, offset),
+        orientation: identity(),
+        radius: record.radius,
+        speed: 0,
+        ai:
+          facts.police === true ? createPriorityAi("police", state.tick) : null,
+        maxEnergy: record.maxEnergy,
+        energyRechargeRate: record.energyRechargeRate,
+        role: facts.role,
+        bounty: 0,
+        groupId: facts.groupId ?? NO_ENTITY,
+        fuel: 70,
+        homeSystem: LAVE_INDEX,
+        destinationSystem: LAVE_INDEX,
+      },
+      state.tick,
+    );
+    if (!result.ok) throw new Error(`the ship was refused: ${result.reason}`);
+    return result.entity;
+  };
+  /** Wait for the docking save, and return its record. */
+  const savedRecord = async (): Promise<unknown> => {
+    await vi.waitFor(() => {
+      expect(stored).not.toBe("");
+    });
+    return JSON.parse(stored) as unknown;
+  };
+  /** One tick with Shift and `code` down, then the key up. */
+  const pressWithShift = (code: string): void => {
+    input.keyDown(code, false, { shift: true });
+    driver.advanceTicks(1);
+    input.keyUp(code);
+  };
+
+  return {
+    credits: () => ctx.core.profile.credits,
+    legalStatus: () => law().standing.legalStatus,
+    isMarkedForFines: () => law().markedForFines === true,
+    /**
+     * Two police Vipers of one group with the police tree, 2 km apart, the
+     * first the leader at `offset` from the player: the shape
+     * `_addPolicePatrol` gives a patrol (the 25-10 scenario's `policePatrol`).
+     */
+    addPatrol: (offset: Vec3): void => {
+      const live = world();
+      const id = live.store.nextId;
+      live.groups = [...live.groups, { id, leader: id }];
+      for (const index of [0, 1]) {
+        addShip("viper", add(offset, vec(index * 2_000, 0, 0)), {
+          role: "police",
+          groupId: id,
+          police: true,
+        });
+      }
+    },
+    /** An inert clean trader at `offset` from the player. */
+    addTrader: (offset: Vec3): void => {
+      addShip("cobra3-trader", offset, { role: "trader" });
+    },
+    wait: (ticks: number): void => {
+      driver.advanceTicks(ticks);
+    },
+    /** Step a second at a time until `done`, at most `bound` ticks. */
+    runUntil: (done: () => boolean, bound: number): void => {
+      for (let tick = 0; tick < bound && !done(); tick += TICKS_PER_SECOND) {
+        driver.advanceTicks(TICKS_PER_SECOND);
+      }
+      if (!done()) throw new Error(`not reached within ${bound} ticks`);
+    },
+    /** The fire key down for one tick. */
+    fire: (): void => {
+      input.keyDown("KeyA", false);
+      driver.advanceTicks(1);
+      input.keyUp("KeyA");
+    },
+    /**
+     * Step idle to the first tick whose docking roll marks (`marks`) or not
+     * the player, as the sim draws it for the live world and the system.
+     */
+    waitForRoll: (marks: boolean): void => {
+      const { worldSeed } = world();
+      const legalStatus = law().standing.legalStatus;
+      const government = lave.system.government;
+      let tick = state.tick;
+      while (
+        marksForFinesOnDocking({
+          draw: dockFineDraw(worldSeed, tick),
+          government,
+          legalStatus,
+        }) !== marks
+      ) {
+        tick += 1;
+      }
+      driver.advanceTicks(tick - state.tick);
+      expect(state.tick).toBe(tick);
+    },
+    /** Shift+C on this tick; returns the record the docking saved. */
+    dockByComputer: async (): Promise<unknown> => {
+      stored = "";
+      pressWithShift("KeyC");
+      expect(state.mode).toBe("docked");
+      return savedRecord();
+    },
+    /** Into the slot by hand; returns the record the docking saved. */
+    dockByHand: async (): Promise<unknown> => {
+      const geometry = laveDockGeometry();
+      const slot = placeShipInPortFrame(lave.layout, geometry, {
+        nosePastPlane: 90,
+        rollFromMatched: 0,
+        stationAngle: state.stationAngle,
+      });
+      state.position = slot.position;
+      state.orientation = slot.orientation;
+      state.speed = 0;
+      state.dockArmed = true;
+      stored = "";
+      for (let tick = 0; tick < 10 && state.mode === "inFlight"; tick += 1) {
+        driver.advanceTicks(1);
+      }
+      expect(state.mode).toBe("docked");
+      return savedRecord();
+    },
+    /** The HUD's live message rows, oldest first. */
+    hud: (): string[] =>
+      messages
+        .rows(state.flightTime, 10)
+        .map(({ text }) => text)
+        .filter((text) => text !== ""),
   };
 }
