@@ -35,6 +35,10 @@ import {
   MAX_ENTITIES,
   PLAYER_ID,
 } from "../../../src/sim/world/ids.js";
+import {
+  addGroupMember,
+  ensureStationGroup,
+} from "../../../src/sim/world/group-members.js";
 import { MAX_WORLD_GROUPS } from "../../../src/sim/world/limits.js";
 import { retireShip } from "../../../src/sim/world/retire.js";
 import { sanitizeGroups } from "../../../src/sim/world/sanitize.js";
@@ -56,7 +60,7 @@ import {
 import type { WorldView } from "../../../src/sim/world/view.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
-import { identity, vec } from "../../../src/sim/math.js";
+import { add, identity, sub, vec } from "../../../src/sim/math.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
@@ -258,6 +262,141 @@ describe("requestHelpFromGroup (groupAttackTarget, ShipEntityAI.m:315-348)", () 
 
     // Assert
     expect(world.aiQueue).toEqual([]);
+  });
+});
+
+describe("requestHelpFromGroup of the main station (plan 25-13, ShipEntityAI.m:315-348)", () => {
+  it("should post to the station first and then to the ships of its group, with its record's target", () => {
+    // Arrange: two ships in the station's group 3, a pirate as its target.
+    const world = createWorld(1);
+    const pirate = ship(world);
+    const patrol = [ship(world), ship(world)];
+    expect(ensureStationGroup(world)).toBe(true);
+    for (const member of patrol)
+      addGroupMember(world, MAIN_STATION_ID, member.id);
+    world.station.target = pirate.id;
+
+    // Act
+    postHelpRequest(world, offerView(world), MAIN_STATION_ID);
+
+    // Assert
+    expect(world.aiQueue).toEqual(
+      [MAIN_STATION_ID, ...patrol.map((p) => p.id)].map((to) => ({
+        to,
+        name: "helpRequestReceived",
+        a: MAIN_STATION_ID,
+        b: pirate.id,
+      })),
+    );
+  });
+
+  it("should post to the station alone when its group has no ship", () => {
+    // Arrange
+    const world = createWorld(1);
+    const pirate = ship(world);
+    world.station.target = pirate.id;
+
+    // Act
+    postHelpRequest(world, offerView(world), MAIN_STATION_ID);
+
+    // Assert
+    expect(world.aiQueue).toEqual([
+      {
+        to: MAIN_STATION_ID,
+        name: "helpRequestReceived",
+        a: MAIN_STATION_ID,
+        b: pirate.id,
+      },
+    ]);
+  });
+
+  it("should post nothing without a live target", () => {
+    // Arrange: no target, then a dead one.
+    const world = createWorld(1);
+    const gone = ship(world);
+    gone.dead = true;
+
+    // Act
+    postHelpRequest(world, offerView(world), MAIN_STATION_ID);
+    world.station.target = gone.id;
+    postHelpRequest(world, offerView(world), MAIN_STATION_ID);
+
+    // Assert
+    expect(world.aiQueue).toEqual([]);
+  });
+});
+
+describe("the main station's help request in the world step (plan 25-13)", () => {
+  it("should reach a ship of the station's group before that ship thinks in the same tick", () => {
+    // Arrange: a red station with the player as its target, due at tick 1,
+    // and a ship of group 3 whose think is due at tick 1 too.
+    const world = createWorld(1);
+    const member = ship(world);
+    expect(ensureStationGroup(world)).toBe(true);
+    addGroupMember(world, MAIN_STATION_ID, member.id);
+    world.station.alert = 3;
+    world.station.target = PLAYER_ID;
+    world.station.wakeAt = 1;
+    const player = initFlightState(layout);
+    player.mode = "inFlight";
+    player.tick = 1;
+    player.position = add(layout.station.position, vec(0, 0, 4_000));
+    const order: string[] = [];
+    const registry: AiRegistry = {
+      priority: {
+        think: (ctx) => {
+          order.push(`${String(ctx.self)}:think`);
+        },
+        onEvent: (ctx, event) => {
+          order.push(describeEvent(event));
+          priorityAi.onEvent?.(ctx, event);
+        },
+        drainAfterThink: true,
+      },
+    };
+
+    // Act
+    stepWorld(world, player, layout, 1 / 120, registry);
+
+    // Assert
+    expect(order).toEqual([
+      `${String(member.id)}:helpRequestReceived(${String(MAIN_STATION_ID)},${String(PLAYER_ID)})`,
+      `${String(member.id)}:think`,
+    ]);
+    expect(world.station.marks).toEqual([PLAYER_ID]);
+  });
+});
+
+describe("broadcastDistressMessage near the main station (plan 25-13, StationEntity.m:645-646)", () => {
+  it("should post the call to the main station, which has a crew, in its scan position", () => {
+    // Arrange: the distress scene moved next to the station.
+    const { world, player, sender, aggressor } = distressScene();
+    const station = layout.station.position;
+    const offset = sub(station, sender.position);
+    for (const entity of world.store.live) {
+      entity.position = add(entity.position, offset);
+    }
+    player.position = add(player.position, offset);
+    sender.position = add(station, vec(0, 0, 3_000));
+    const view = viewOf(world, player);
+
+    // Act
+    postDistress(world, view, sender.id, TICK);
+
+    // Assert
+    const scanned = view.scanner(sender.id, true);
+    expect(scanned).toContain(MAIN_STATION_ID);
+    expect(world.aiQueue.map((event) => event.to)).toEqual(
+      scanned.filter(
+        (id) => id === MAIN_STATION_ID || world.store.get(id)?.kind === "ship",
+      ),
+    );
+    expect(world.aiQueue).toContainEqual({
+      to: MAIN_STATION_ID,
+      name: "distressMessageReceived",
+      a: aggressor.id,
+      b: sender.id,
+    });
   });
 });
 
