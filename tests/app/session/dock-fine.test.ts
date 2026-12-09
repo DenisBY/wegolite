@@ -774,6 +774,7 @@ function flightSession(options: FlightSessionOptions) {
     targetSystem: () => undefined,
     autosave: none,
     onPreRollStart: none,
+    onLaunchWarning: none,
     markHookMutation: none,
   });
 

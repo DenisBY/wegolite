@@ -80,6 +80,7 @@ import type {
 } from "../../ui/station-model.js";
 import { activeTabId, isTabEnabled, tabById } from "../../ui/station-tabs.js";
 import type { StationNavState, StationTabId } from "../../ui/station-tabs.js";
+import { launchWarningText } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import type {
   StationScreen,
@@ -780,6 +781,7 @@ export function createStationController(
             commodities: catalogue,
             market: currentMarket,
             report: ctx.core.dockReport,
+            launchWarning: launchWarningText(ctx.core.launchGuard),
           });
     let confirmText = "";
     let noticeText = ctx.station.stationNotice;

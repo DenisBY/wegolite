@@ -110,8 +110,18 @@ describe("a launch with 10 t of slaves on the manual clock", () => {
 
   it.each([
     { legalStatus: 1, cargo: { slaves: 4 }, word: "Offender (5)", after: 5 },
-    { legalStatus: 45, cargo: { slaves: 10 }, word: "Offender (47)", after: 47 },
-    { legalStatus: 45, cargo: { slaves: 18 }, word: "Fugitive (63)", after: 63 },
+    {
+      legalStatus: 45,
+      cargo: { slaves: 10 },
+      word: "Offender (47)",
+      after: 47,
+    },
+    {
+      legalStatus: 45,
+      cargo: { slaves: 18 },
+      word: "Fugitive (63)",
+      after: 63,
+    },
   ])(
     "should name $word for a status of $legalStatus and launch at it",
     ({ legalStatus, cargo, word, after }) => {
@@ -144,7 +154,7 @@ describe("a launch with 10 t of slaves on the real-time clock", () => {
 
     // A third press while the pre-roll runs asks nothing and launches nothing more.
     player.pressLaunch();
-    expect(player.homeWarning()).toBe("");
+    expect(player.currentWarning()).toBe("");
     expect(player.warningsShown()).toBe(1);
 
     player.frames(PRE_ROLL_FRAMES);
@@ -357,6 +367,12 @@ function session(options: SessionOptions) {
     saveAttempts: () => ctx.save.saveAttempts,
     /** The warning as Home last showed it, without a new render. */
     homeWarning: (): string => {
+      if (view?.home === undefined) throw new Error("no Home screen");
+      return view.home.launchWarning;
+    },
+    /** The warning Home would show if it were drawn now. */
+    currentWarning: (): string => {
+      station.renderStation();
       if (view?.home === undefined) throw new Error("no Home screen");
       return view.home.launchWarning;
     },

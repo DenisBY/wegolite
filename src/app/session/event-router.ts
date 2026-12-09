@@ -65,9 +65,11 @@ import {
   legalStatusLabel,
 } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import { manifestPenalty } from "../../sim/law/contraband.js";
+import type { ManifestCheck } from "../../sim/law/contraband.js";
 import { dockingFine } from "../../sim/law/fine.js";
 import type { DockingFine } from "../../sim/law/fine.js";
-import { legalStatusWord } from "../../sim/law/legal-status.js";
+import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
@@ -357,6 +359,23 @@ export function createStationFlow(
     commitProfile({ ...ctx.core.profile, cargo: merged });
   };
   /**
+   * LAW-07, the main station's check of the manifest (`StationEntity.m:150-165`):
+   * on launch the exported goods, before the hold becomes pods
+   * (`PlayerEntity.m:6409-6416`), on docking the imported ones, after the pods
+   * merge back and before the fine (`PlayerEntity.m:6333-6345`). The penalty
+   * is ORed in, so a repeated check adds nothing. Wegolite has only main
+   * stations, whose market is always monitored (`StationEntity.m:134-140`).
+   * The smuggler role Oolite adds is the recorded D8 cut.
+   */
+  const checkManifest = (check: ManifestCheck): void => {
+    const { combat, commodities } = ctx.core;
+    if (combat === undefined || commodities === undefined) return;
+    combat.standing.legalStatus = markOffender(
+      combat.standing.legalStatus,
+      manifestPenalty(ctx.core.profile.cargo, commodities, check),
+    );
+  };
+  /**
    * LAW-02, the fine of a player the police marked (`PlayerEntity.m:6363-6369`).
    * Status and clock follow only an accepted payment (T-25-21). The mark stays:
    * a hyperspace arrival alone clears it (K3). Home shows the report until the
@@ -399,8 +418,12 @@ export function createStationFlow(
           ctx.core.previousPose = poseOf(ctx.core.state);
         }
         messages.enqueue("Launching — stand by", MESSAGE_DURATION_SECONDS);
-        // D-01: the hold becomes pods. D-17: no write here. The pre-launch
-        // anchor was taken in `frame()` while the state was still docked.
+        // LAW-07: the export check reads the whole manifest, before the hold
+        // becomes pods (D-01). D-17: no write here. The pre-launch anchor was
+        // taken in `frame()` while the state was still docked, so the save
+        // holds the status without the penalty; the HUD names the new word
+        // when the launch completes (D-03).
+        checkManifest("export");
         loadHold();
         syncEconomyProbe();
         break;

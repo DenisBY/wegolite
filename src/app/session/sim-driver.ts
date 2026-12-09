@@ -5,7 +5,8 @@
  * The sim driver (Phase 8, D-12 step 8, D-14, ARCHITECTURE.md section 4.2).
  *
  * Everything between "the keyboard was drained" and "a fixed step ran" for one
- * rendered frame: the command drain, the launch filter, the launch pre-roll,
+ * rendered frame: the command drain, the launch filter, the question before a
+ * launch with restricted cargo (D-07), the launch pre-roll,
  * the pre-launch autosave, the hyperspace edge mapping, one input frame shared
  * by every step, the game loop's accumulator and the single place a flight
  * step is taken.
@@ -50,6 +51,8 @@ import { flightView } from "../../sim/flight/controller.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import { poseOf } from "../../sim/flight/state.js";
 import type { InputFrame } from "../../sim/state.js";
+import { formatLegalStatus } from "../../ui/station-model.js";
+import { manifestPenalty, restrictedGoods } from "../../sim/law/contraband.js";
 import { stepSim } from "../../sim/sim.js";
 import { DT } from "../../sim/time.js";
 import { mapHyperspaceBeginEdges } from "../hyperspace-commands.js";
@@ -58,6 +61,7 @@ import {
   recordJettison,
   stepJettisonGuard,
 } from "../jettison-guard.js";
+import { stepLaunchGuard } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import type { SessionState } from "./context.js";
 import { commodityName } from "./event-router.js";
@@ -101,6 +105,12 @@ export interface SimDriverDeps {
    * "launched" handler does for the sim launch. Called once per pre-roll.
    */
   readonly onPreRollStart: () => void;
+  /**
+   * A launch press was held back by the question before a launch with
+   * restricted cargo (D-07). Docked Home is not redrawn every frame, so the
+   * session redraws it to show the question.
+   */
+  readonly onLaunchWarning: () => void;
   /**
    * Record a `?test=1` live-state mutation (the probe publisher's taint
    * callback): `advanceTicks` calls it before its first step so every autosave
@@ -154,6 +164,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     targetSystem,
     autosave,
     onPreRollStart,
+    onLaunchWarning,
     markHookMutation,
   } = deps;
 
@@ -430,6 +441,30 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
   }
 
   /**
+   * Whether a launch press from Home goes on (D-07): the question before a
+   * launch that raises the legal status through the exported goods. A press
+   * that it holds back asks the question on Home. Without the combat state or
+   * the catalogue no penalty can be known, and the router charges none either.
+   */
+  function confirmLaunch(): boolean {
+    const { combat, commodities, labels } = ctx.core;
+    if (combat === undefined || commodities === undefined) return true;
+    const { cargo } = ctx.core.profile;
+    const { state, forward, warning } = stepLaunchGuard(ctx.core.launchGuard, {
+      status: combat.standing.legalStatus,
+      penalty: manifestPenalty(cargo, commodities, "export"),
+      goods: restrictedGoods(cargo, commodities, "export"),
+      formatStatus: (status) =>
+        labels === undefined
+          ? String(status)
+          : formatLegalStatus(labels, status),
+    });
+    ctx.core.launchGuard = state;
+    if (warning !== undefined) onLaunchWarning();
+    return forward;
+  }
+
+  /**
    * The drain both entry points share (Pitfall 3): the keyboard commands plus
    * `pending`, the launch filter, the launch pre-roll start or the pre-launch
    * autosave, the hyperspace edge mapping and one input frame stored in
@@ -450,11 +485,16 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
           ctx.station.stationScreen === "home"),
     );
     pending.length = 0;
-    if (
+    const launchPressed =
       currentState.mode === "docked" &&
       ctx.station.stationScreen === "home" &&
-      drained.some((command) => command.kind === "launch")
-    ) {
+      drained.some((command) => command.kind === "launch");
+    if (launchPressed && !launchSequence.preRolling && !confirmLaunch()) {
+      // D-07: the press only asked. Neither the pre-roll nor the pre-launch
+      // anchor happens; a press while the pre-roll runs is never asked, and
+      // neither is the launch that `stepFixed` injects at its end.
+      drained = drained.filter((command) => command.kind !== "launch");
+    } else if (launchPressed) {
       // Quick 261118-os8: in a real-time session a launch starts the pre-roll
       // and reaches the sim only on the step that ends it (`stepFixed`), where
       // the D-17 anchor is taken. A press while one runs changes nothing.

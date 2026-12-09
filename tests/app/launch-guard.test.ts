@@ -51,13 +51,15 @@ describe("stepLaunchGuard", () => {
   it("should launch at once with a hold of legal goods", () => {
     const result = press(createLaunchGuardState(), 0, { food: 20 });
 
-    expect(result).toMatchObject({ forward: true, warning: undefined });
+    expect(result.forward).toBe(true);
+    expect(result.warning).toBeUndefined();
   });
 
   it("should launch at once when the status would not rise: 10 with 1 t of narcotics", () => {
     const result = press(createLaunchGuardState(), 10, { narcotics: 1 });
 
-    expect(result).toMatchObject({ forward: true, warning: undefined });
+    expect(result.forward).toBe(true);
+    expect(result.warning).toBeUndefined();
   });
 
   it.each([
@@ -88,7 +90,9 @@ describe("stepLaunchGuard", () => {
       slaves: 5,
     });
 
-    expect(warning).toMatch(/^Restricted cargo: Slaves \(5 t\), Firearms \(5 t\)\. /u);
+    expect(warning).toMatch(
+      /^Restricted cargo: Slaves \(5 t\), Firearms \(5 t\)\. /u,
+    );
   });
 
   it("should ask again when the goods changed between the presses, though the number did not", () => {

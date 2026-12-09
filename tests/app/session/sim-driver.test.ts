@@ -260,6 +260,9 @@ function harness(
     onPreRollStart: () => {
       log.push("onPreRollStart");
     },
+    onLaunchWarning: () => {
+      log.push("onLaunchWarning");
+    },
     markHookMutation: () => {
       log.push("markHookMutation");
       ctx.runtime.testTainted = true;

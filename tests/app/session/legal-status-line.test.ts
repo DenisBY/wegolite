@@ -504,6 +504,7 @@ function createSession() {
     targetSystem: () => galaxyById.get(ctx.core.hyperspaceTargetId ?? ""),
     autosave: saveController.autosave,
     onPreRollStart: none,
+    onLaunchWarning: none,
     markHookMutation: none,
   });
 

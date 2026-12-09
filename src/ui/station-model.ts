@@ -1387,6 +1387,11 @@ export interface HomeMarketHighlight {
 export interface HomeModel {
   /** The lines of the block above the dashboard; empty hides it (D-05). */
   readonly report: readonly string[];
+  /**
+   * The question before a launch with restricted cargo, near the Launch
+   * button (D-07); empty hides it.
+   */
+  readonly launchWarning: string;
   readonly systemName: string;
   readonly stationSubtitle: string;
   readonly economy: string;
@@ -1430,6 +1435,8 @@ export interface BuildHomeModelInput {
   readonly market: Market;
   /** What the docking cost the player, one paragraph per line. */
   readonly report: readonly string[];
+  /** The open question before a launch (D-07); empty when none is open. */
+  readonly launchWarning: string;
 }
 
 /**
@@ -1593,6 +1600,7 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
 
   return {
     report: input.report,
+    launchWarning: input.launchWarning,
     systemName: system.name,
     stationSubtitle: `${stationName} · ${DOCKED_CONDITION}`,
     economy: sysData.fields[0]?.value ?? "",

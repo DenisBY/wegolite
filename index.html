@@ -657,6 +657,14 @@
         margin: 0;
       }
 
+      /* The question before a launch with restricted cargo (D-07). */
+      .home-launch-warning {
+        margin: 0.6rem 0 0;
+        font-size: 14px;
+        line-height: 1.45;
+        color: #ffd966;
+      }
+
       .home-card-header {
         display: flex;
         justify-content: space-between;
@@ -1757,6 +1765,12 @@
                     Launch
                   </button>
                 </div>
+                <p
+                  class="home-launch-warning"
+                  data-field="home-launch-warning"
+                  role="alert"
+                  hidden
+                ></p>
               </div>
 
               <div class="home-card">
