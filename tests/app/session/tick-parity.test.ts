@@ -707,8 +707,14 @@ const POPULATED_AI_PIN_TICK = 1804;
  * gains `;grp:3` and the `groups:` line gains the record `3,3` in front; the
  * patrol is inert (`ai:none`), so no draw, position or rng line moves. The
  * browser row follows it.
+ *
+ * Re-pinned again in plan 25-12, Task 3 (the standing v2.4 approval) from
+ * "dd10b7ec". Cause, measured on its own by diffing the world text against the
+ * Task 2 code: six populated group records added by `system.addGroup` (a hunter
+ * group, a police patrol and four independent pirate groups) print the mark
+ * `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
  */
-const POPULATED_AI_HASH = "dd10b7ec";
+const POPULATED_AI_HASH = "142c8d10";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1172,7 +1178,12 @@ const ENTITIES_AT_KILL = 33;
 // `;grp:3` and the `groups:` line gains the record `3,3` in front; with the
 // patrol inert (`ai:none`) no draw, position or rng line moves.
 // The browser twin (`TWIN_HASH_60_AFTER_KILL`) follows it.
-const HASH_60_AFTER_KILL = "abcb50e0";
+// Re-pinned again in plan 25-12, Task 3 (the standing v2.4 approval) from
+// "abcb50e0". Cause, measured on its own by diffing the world text against the
+// Task 2 code: six populated group records added by `system.addGroup` (a hunter
+// group, a police patrol and four independent pirate groups) print the mark
+// `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
+const HASH_60_AFTER_KILL = "06cb1534";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1534,7 +1545,12 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
  * the same measured cause as `HASH_60_AFTER_KILL`: the patrol's `;grp:3` and
  * the record `3,3` are the only differences. The browser twin follows it.
  */
-const DAMAGE_HASH_60_AFTER_KILL = "b3d01257";
+// Re-pinned again in plan 25-12, Task 3 (the standing v2.4 approval) from
+// "b3d01257". Cause, measured on its own by diffing the world text against the
+// Task 2 code: six populated group records added by `system.addGroup` (a hunter
+// group, a police patrol and four independent pirate groups) print the mark
+// `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
+const DAMAGE_HASH_60_AFTER_KILL = "f4bde9ab";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {

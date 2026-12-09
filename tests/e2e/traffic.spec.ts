@@ -457,7 +457,8 @@ const POPULATED_AI_ATTACK_TICK = 601;
 const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 25-12, from "b4773a16": the station
 // patrol's `;grp:3` and the group record `3,3` are the only differences.
-const POPULATED_AI_HASH = "dd10b7ec";
+// Re-pinned in plan 25-12, Task 3, with its Node twin (cause there).
+const POPULATED_AI_HASH = "142c8d10";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

@@ -46,3 +46,24 @@ Recommendation: 1, because the odds decide when the police flee.
 
 `tests/guards/patrol-wingmen-tripwire.test.ts` fails as soon as a populated police ship flies a
 tree. Remove it with this todo.
+
+## Resolution (2026-12-09, plan 25-12)
+
+Option 1, ported (Key Decisions row "Patrol wingmen in two groups (Phase 25, plan 25-12)"; FIDELITY
+E-301 point 3 closed for the patrols).
+
+- Measured first in the real Oolite 1.93.1 (pin 7437f22, the reference container): four interceptors
+  added with `system.addGroup`, after the three wingmen joined, the leader's `group` and `escortGroup`
+  hold 4 ships each and are two objects; each wingman's `group` is the leader's `escortGroup`.
+- `GroupRecord.addedAsGroup?: true` marks a group added as one; the populator writes it for the
+  record of a leaderless group (`addGroupShips`), never for group 3, `setUpEscorts`, a pirate pack or
+  an adopted escort group. Hashed (`,added`) and snapshotted, pristine-omit, no version bump.
+- One shared rule in `src/sim/world/view.ts` (`escortGroupIsApart`, `wingmanOwner`, `shipGroupOf`,
+  `shipGroupShips`, `shipGroupLeader`), read by `oddsAssessment`, `cruiseSpeed`, both
+  `hasSeparateEscortGroup` functions and `postHelpRequest`. A leader or a wingman of four equal ships
+  counts 7 T, a wingman as a target 4 T, a trader's crew 4 T (`tests/sim/ai/priority/patrol-odds.test.ts`).
+- A patrol ship that joins its leader moves to the end of the patrol's order (`rejoinGroupAtEnd`), and
+  an apart escort group reads its escorts by slot (join order).
+- A pirate pack stays E-206's recorded merge. `joinFight` and `conditionAllEscortsInFlight` still read
+  a wingman's group as the whole patrol (E-301 point 3, residual).
+- The tripwire `tests/guards/patrol-wingmen-tripwire.test.ts` is removed with this todo.

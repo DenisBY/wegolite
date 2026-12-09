@@ -40,7 +40,11 @@ import type { World } from "./world.js";
  * The live escorts of `mother`: those whose id `groupMemberIdsOf(world,
  * mother.groupId)` lists, in that group order, then the rest by escort slot,
  * ties by ascending id; none for no mother. A mother dead but not yet
- * committed is still read for its group.
+ * committed is still read for its group. A mother whose escort group is
+ * apart from its group (it did not found its group, or founded a group added
+ * as one, plan 25-12) has its escorts in an array of their own in Oolite,
+ * appended as they joined (`ShipEntity.m:11959`): they are read by escort
+ * slot, the lowest free one at each join, ties by ascending id.
  */
 export function escortsOf(world: World, mother: EntityId): Entity[] {
   if (mother === NO_ENTITY) return [];
@@ -57,7 +61,14 @@ export function escortsOf(world: World, mother: EntityId): Entity[] {
     }
   }
   const index = new Map<EntityId, number>();
-  groupMemberIdsOf(world, motherGroup).forEach((id, i) => index.set(id, i));
+  const apart =
+    motherGroup !== mother ||
+    world.groups.some(
+      (group) => group.id === motherGroup && group.addedAsGroup === true,
+    );
+  if (!apart) {
+    groupMemberIdsOf(world, motherGroup).forEach((id, i) => index.set(id, i));
+  }
   escorts.sort((a, b) => {
     const ia = index.get(a.id);
     const ib = index.get(b.id);

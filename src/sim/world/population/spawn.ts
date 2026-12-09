@@ -372,6 +372,11 @@ interface GroupSpawn {
   readonly recordLeaders: readonly number[];
   /** Whether a ship joins the main station's group (`staticGroup`, plan 25-12). */
   readonly stationGroup: boolean;
+  /**
+   * The offset of the group's leaderless founder, whose record is marked
+   * `addedAsGroup` (plan 25-12: `system.addGroup`, `addGroupShips`), or -1.
+   */
+  readonly addedRecord: number;
   readonly fallbacks: number;
 }
 
@@ -561,7 +566,10 @@ function buildGroupSpawn(
     };
     spawns.push({ init, accuracy: ship.accuracy });
   }
-  return { ships: spawns, recordLeaders, stationGroup, fallbacks };
+  const addedRecord = recordLeaders.includes(firstLeaderless)
+    ? firstLeaderless
+    : -1;
+  return { ships: spawns, recordLeaders, stationGroup, addedRecord, fallbacks };
 }
 
 /** Whether `world` takes every init of the group (the scratch world's own rules). */
@@ -573,11 +581,23 @@ function trialSpawns(spawns: readonly ShipSpawn[], tick: number): boolean {
   return true;
 }
 
-/** Insert a group record keeping `world.groups` strictly ascending by id. */
-function insertGroupRecord(world: World, id: number, leader: number): void {
+/**
+ * Insert a group record keeping `world.groups` strictly ascending by id,
+ * marked `addedAsGroup` when `added` (plan 25-12).
+ */
+function insertGroupRecord(
+  world: World,
+  id: number,
+  leader: number,
+  added: boolean,
+): void {
   let at = world.groups.length;
   while (at > 0 && (world.groups[at - 1]?.id ?? 0) > id) at -= 1;
-  world.groups.splice(at, 0, { id, leader });
+  world.groups.splice(
+    at,
+    0,
+    added ? { id, leader, addedAsGroup: true } : { id, leader },
+  );
 }
 
 /**
@@ -662,7 +682,8 @@ export function spawnPlannedGroups(
       continue;
     }
     for (const offset of built.recordLeaders) {
-      insertGroupRecord(world, firstId + offset, firstId + offset);
+      const id = firstId + offset;
+      insertGroupRecord(world, id, id, offset === built.addedRecord);
     }
     // The group bound was checked above, so the record is made here.
     if (stationRecord > 0) ensureStationGroup(world);

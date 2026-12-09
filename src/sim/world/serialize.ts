@@ -313,8 +313,11 @@ export function serializeBuoyStates(buoys: BuoyStates): string {
  * `memberOrder` (Oolite's member order while it is not ascending id, plan
  * 23.1-23, a widen-only amendment of the FOUND-20 field set inside version 5)
  * prints a third field, its ids in that order joined by `/`
- * (`groups:101,101,103/102`); every other record prints as before, so a world
- * with no stored order hashes as it did. `hashWorld` prints the line only
+ * (`groups:101,101,103/102`); a record marked `addedAsGroup` (plan 25-12, the
+ * same widen-only amendment) prints the word `added` as its last field
+ * (`groups:101,101,added`, `groups:101,101,103/102,added`), which no member
+ * order can spell; every other record prints as before, so a world with no
+ * stored order and no mark hashes as it did. `hashWorld` prints the line only
  * while the list is not empty, after the `buoys:` line.
  */
 export function serializeGroups(groups: readonly GroupRecord[]): string {
@@ -323,8 +326,12 @@ export function serializeGroups(groups: readonly GroupRecord[]): string {
 
 function serializeGroup(group: GroupRecord): string {
   const head = `${int(group.id)},${int(group.leader)}`;
-  if (group.memberOrder === undefined) return head;
-  return `${head},${group.memberOrder.map(int).join("/")}`;
+  const order =
+    group.memberOrder === undefined
+      ? ""
+      : `,${group.memberOrder.map(int).join("/")}`;
+  const mark = group.addedAsGroup === true ? ",added" : "";
+  return `${head}${order}${mark}`;
 }
 
 /**

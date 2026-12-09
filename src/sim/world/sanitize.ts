@@ -1385,6 +1385,9 @@ function isStationPending(value: unknown): boolean {
  * has, entities of another group and repeats dropped, missing members
  * appended in ascending id) and deleted when that comes out strictly
  * ascending. A maintained list changes nothing and keeps its array identity.
+ * `addedAsGroup` (plan 25-12) stays only as `true` on a dynamic group; any
+ * other value, and the mark on the main station's group, is removed (one
+ * repair for the whole list, as every other change).
  * The member map is built in one pass over `store.live`, only when some record
  * carries a list, so the per-tick repair stays cheap. Never throws.
  */
@@ -1396,7 +1399,12 @@ export function sanitizeGroups(world: World): number {
   }
   const source = current as readonly unknown[];
   const seen = new Set<number>();
-  const kept: { record: GroupRecord; order: unknown; hasOrder: boolean }[] = [];
+  const kept: {
+    record: GroupRecord;
+    order: unknown;
+    hasOrder: boolean;
+    mark: boolean;
+  }[] = [];
   for (const item of source) {
     if (!isObject(item)) continue;
     const pair = groupRecordPair(item.id, item.leader);
@@ -1408,6 +1416,7 @@ export function sanitizeGroups(world: World): number {
       record: { id, leader },
       order: item.memberOrder,
       hasOrder: Object.hasOwn(item, "memberOrder"),
+      mark: item.addedAsGroup === true && id !== STATION_GROUP_ID,
     });
   }
   kept.sort((a, b) => a.record.id - b.record.id);
@@ -1422,16 +1431,23 @@ export function sanitizeGroups(world: World): number {
     if (isStrictlyAscending(order)) continue;
     entry.record.memberOrder = isSameIdList(list, order) ? list : order;
   }
+  for (const entry of kept) {
+    if (entry.mark) entry.record.addedAsGroup = true;
+  }
   const same =
     kept.length === source.length &&
     kept.every(({ record: group }, i) => {
       const record = source[i] as Record<string, unknown>;
-      const keys = group.memberOrder === undefined ? 2 : 3;
+      const keys =
+        2 +
+        (group.memberOrder === undefined ? 0 : 1) +
+        (group.addedAsGroup === undefined ? 0 : 1);
       return (
         Object.keys(record).length === keys &&
         Object.is(record.id, group.id) &&
         Object.is(record.leader, group.leader) &&
-        Object.is(record.memberOrder, group.memberOrder)
+        Object.is(record.memberOrder, group.memberOrder) &&
+        Object.is(record.addedAsGroup, group.addedAsGroup)
       );
     });
   if (same) return 0;

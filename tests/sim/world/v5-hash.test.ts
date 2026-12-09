@@ -890,15 +890,21 @@ describe("the groups line's member order field (plan 23.1-23)", () => {
 
   it("hashes a marked record apart from the same record unmarked and from every member order", () => {
     // Arrange
-    const marked = orderedGroupWorld();
-    marked.groups = [{ id: 101, leader: 101, addedAsGroup: true }];
+    const marked = (memberOrder?: number[]): World => {
+      const world = orderedGroupWorld(memberOrder);
+      world.groups = world.groups.map((group) => ({
+        ...group,
+        addedAsGroup: true,
+      }));
+      return world;
+    };
 
     // Act
     const hashes = [
-      hashWorld(player, marked),
+      hashWorld(player, marked()),
+      hashWorld(player, marked([103, 102])),
       hashWorld(player, orderedGroupWorld()),
       hashWorld(player, orderedGroupWorld([103, 102])),
-      hashWorld(player, orderedGroupWorld([102, 103])),
     ];
 
     // Assert

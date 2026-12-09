@@ -678,3 +678,111 @@ export interface ShipSystemsView {
   readonly home: number;
   readonly destination: number;
 }
+
+/**
+ * `NO_ENTITY` (`./ids.ts`) for the group rules below: this seam imports types
+ * only (`tests/guards/ai-zone.test.ts`), so the value is spelt here.
+ */
+const NO_ENTITY: EntityId = 0;
+
+/** The view questions the shared group rules below read (plan 25-12). */
+export type GroupRulesView = Pick<
+  WorldView,
+  "ship" | "groupAddedAsGroup" | "groupLeader" | "groupMembers" | "escortsOf"
+>;
+
+/**
+ * A ship's Oolite `group` (plan 25-12): none, the group of a record, or, for
+ * a wingman, the escort group of its owner, which Wegolite keeps as the owner
+ * and its escorts (`ShipEntity.m:11959-11963`: a ship accepted as an escort is
+ * set to the mother's escort group, and added to the mother's group again when
+ * that is another one).
+ */
+export type ShipGroup =
+  | { readonly kind: "none" }
+  | { readonly kind: "record"; readonly id: EntityId }
+  | { readonly kind: "escorts"; readonly owner: EntityId };
+
+const NO_SHIP_GROUP: ShipGroup = { kind: "none" };
+
+/**
+ * Whether `id`'s escort group is apart from its group (`[ship escortGroup] !=
+ * [ship group]`; plan 25-12): true for a ship that did not found its group
+ * (one with no group included), and for the founder of a group added as one
+ * (`groupAddedAsGroup`), whose escort group Oolite makes on first use
+ * (`ShipEntity.m:5991-5999`). False for any other founder, whose group is its
+ * escort group (`setUpEscorts`, an adopted escort group, a pirate pack: the
+ * merged model, FIDELITY E-206).
+ */
+export function escortGroupIsApart(
+  view: GroupRulesView,
+  id: EntityId,
+): boolean {
+  const groupId = view.ship(id)?.groupId ?? NO_ENTITY;
+  return groupId !== id || view.groupAddedAsGroup(groupId);
+}
+
+/**
+ * The owner of which `id` is a wingman, or `NO_ENTITY`: its live owner's
+ * escorts hold it and that owner's escort group is apart from the owner's
+ * group, so the ship is a member of both (plan 25-12). A stale or dead owner
+ * makes no wingman.
+ */
+export function wingmanOwner(view: GroupRulesView, id: EntityId): EntityId {
+  const owner = view.ship(id)?.ownerId ?? NO_ENTITY;
+  if (owner === NO_ENTITY || owner === id) return NO_ENTITY;
+  if (view.ship(owner) === undefined) return NO_ENTITY;
+  if (!view.escortsOf(owner).includes(id)) return NO_ENTITY;
+  return escortGroupIsApart(view, owner) ? owner : NO_ENTITY;
+}
+
+/** `ship.group` for `id` (see `ShipGroup`). */
+export function shipGroupOf(view: GroupRulesView, id: EntityId): ShipGroup {
+  const owner = wingmanOwner(view, id);
+  if (owner !== NO_ENTITY) return { kind: "escorts", owner };
+  const groupId = view.ship(id)?.groupId ?? NO_ENTITY;
+  return groupId === NO_ENTITY
+    ? NO_SHIP_GROUP
+    : { kind: "record", id: groupId };
+}
+
+/**
+ * `group.ships`, in the group's order: a record's members (`groupMembers`),
+ * or the owner and then its escorts (`escortsOf`) for an escort group; none
+ * for no group.
+ */
+export function shipGroupShips(
+  view: GroupRulesView,
+  group: ShipGroup,
+): readonly EntityId[] {
+  switch (group.kind) {
+    case "none":
+      return [];
+    case "record":
+      return view.groupMembers(group.id);
+    case "escorts":
+      return [group.owner, ...view.escortsOf(group.owner)];
+  }
+}
+
+/** `group.leader`: a record's leader (`groupLeader`), an escort group's owner, none for no group. */
+export function shipGroupLeader(
+  view: GroupRulesView,
+  group: ShipGroup,
+): EntityId {
+  switch (group.kind) {
+    case "none":
+      return NO_ENTITY;
+    case "record":
+      return view.groupLeader(group.id);
+    case "escorts":
+      return group.owner;
+  }
+}
+
+/** Whether two `ShipGroup`s are the same group (Oolite's `==` on two groups). */
+export function sameShipGroup(a: ShipGroup, b: ShipGroup): boolean {
+  if (a.kind === "record" && b.kind === "record") return a.id === b.id;
+  if (a.kind === "escorts" && b.kind === "escorts") return a.owner === b.owner;
+  return a.kind === "none" && b.kind === "none";
+}

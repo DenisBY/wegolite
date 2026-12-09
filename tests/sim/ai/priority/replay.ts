@@ -686,6 +686,26 @@ export function fakeView(
           ),
         );
 
+  /**
+   * Whether the facts group `groupId` was added as a group (plan 25-12): its
+   * leader founds an escort group whose ships are not the group's ships, so
+   * the recording shows two groups. The facts carry no group identity beyond
+   * the two lists, so a group whose ships are its leader's escort group reads
+   * as one group, the merged form (FIDELITY E-206); no recorded fixture holds
+   * a grouped ship with escorts of its own, so every recording answers false.
+   */
+  const addedAsGroupOf = (groupId: EntityId): boolean => {
+    const record = facts.groups.find((g) => g.id === groupId);
+    const leader = record?.leader ?? NO_ENTITY;
+    if (leader === NO_ENTITY || !foundsEscortGroup(leader)) return false;
+    const members = new Set(groupMemberIdsOf(groupId));
+    const escortGroup = [leader, ...escortIdsOf(leader)];
+    return (
+      escortGroup.length !== members.size ||
+      escortGroup.some((id) => !members.has(id))
+    );
+  };
+
   const view: WorldView = {
     tick,
     playerId,
@@ -796,7 +816,7 @@ export function fakeView(
     isFleeing: (id) => ship(id)?.isFleeing ?? false,
     defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
-    groupAddedAsGroup: () => false,
+    groupAddedAsGroup: addedAsGroupOf,
     groupMembers: groupMemberIdsOf,
     escortsOf: escortIdsOf,
     sharedParam: (target, key) =>

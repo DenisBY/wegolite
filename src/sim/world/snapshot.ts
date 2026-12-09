@@ -364,6 +364,11 @@ export interface GroupSnapshot {
    * D-08): absent means ascending id, as in the record.
    */
   memberOrder?: number[];
+  /**
+   * `GroupRecord.addedAsGroup` (plan 25-12, the same widen-only amendment):
+   * written only as `true`, never on the main station's group.
+   */
+  addedAsGroup?: true;
 }
 
 /** The repopulation clock (`PopulatorClock` in `./world.ts`). */
@@ -891,6 +896,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
             ...(group.memberOrder === undefined
               ? {}
               : { memberOrder: group.memberOrder.map(noNegativeZero) }),
+            ...(group.addedAsGroup === true ? { addedAsGroup: true } : {}),
           })),
         }),
     ...(isPristinePopulator(world.populator)
@@ -1757,7 +1763,12 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
   let previous = STATION_GROUP_ID - 1;
   for (let i = 0; i < source.length; i += 1) {
     const at = `${path}[${String(i)}]`;
-    const o = asObject(source[i], at, ["id", "leader", "memberOrder"]);
+    const o = asObject(source[i], at, [
+      "id",
+      "leader",
+      "memberOrder",
+      "addedAsGroup",
+    ]);
     const id = groupRecordId(read(o, "id"), `${at}.id`);
     if (id <= previous) {
       fail("entity-order", `${at}.id`, "not strictly ascending");
@@ -1768,17 +1779,35 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
       fail("range", `${at}.leader`, "the station leads exactly group 3");
     }
     const order = read(o, "memberOrder");
-    out.push(
-      order === undefined
-        ? { id, leader }
-        : {
-            id,
-            leader,
-            memberOrder: parseMemberOrder(order, `${at}.memberOrder`),
-          },
+    const mark = parseAddedAsGroup(
+      read(o, "addedAsGroup"),
+      id,
+      `${at}.addedAsGroup`,
     );
+    out.push({
+      id,
+      leader,
+      ...(order === undefined
+        ? {}
+        : { memberOrder: parseMemberOrder(order, `${at}.memberOrder`) }),
+      ...(mark ? { addedAsGroup: true } : {}),
+    });
   }
   return out;
+}
+
+/**
+ * A group record's `addedAsGroup` mark (plan 25-12): absent, or `true` on a
+ * dynamic group. Any other value is refused as a type error; the mark on the
+ * main station's group, which `system.addGroup` never makes, as out of range.
+ */
+function parseAddedAsGroup(value: unknown, id: number, path: string): boolean {
+  if (value === undefined) return false;
+  if (value !== true) return fail("type", path, "expected true");
+  if (id === STATION_GROUP_ID) {
+    return fail("range", path, "the station's group is not added as a group");
+  }
+  return true;
 }
 
 /** A group record's id or leader: the station's group id 3 or a dynamic id. */
@@ -2371,6 +2400,7 @@ function restoreGroups(groups: readonly GroupSnapshot[]): GroupRecord[] {
     ...(group.memberOrder === undefined
       ? {}
       : { memberOrder: [...group.memberOrder] }),
+    ...(group.addedAsGroup === true ? { addedAsGroup: true as const } : {}),
   }));
 }
 

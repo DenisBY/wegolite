@@ -129,7 +129,8 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // Follows the Node twin's re-pin in plan 25-12, from "230ee518": the station
 // patrol joins the main station's group, so its `;grp:3` and the group record
 // `3,3` are the only differences; the browser equals Node.
-const TWIN_HASH_60_AFTER_KILL = "abcb50e0";
+// Re-pinned in plan 25-12, Task 3, with its Node twin (cause there).
+const TWIN_HASH_60_AFTER_KILL = "06cb1534";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**
@@ -158,7 +159,8 @@ const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
 // `TWIN_HASH_60_AFTER_KILL`; the browser equals Node.
 // Follows it again in plan 25-12, from "d7cb5521": the station patrol's group
 // 3, as `TWIN_HASH_60_AFTER_KILL`; the browser equals Node.
-const TWIN_DAMAGE_HASH_60_AFTER_KILL = "b3d01257";
+// Re-pinned in plan 25-12, Task 3, with its Node twin (cause there).
+const TWIN_DAMAGE_HASH_60_AFTER_KILL = "f4bde9ab";
 /** The four F3 items the CBT-08 fight grants through the hook while docked. */
 const DAMAGE_ITEMS = [
   "EQ_DOCK_COMP",
