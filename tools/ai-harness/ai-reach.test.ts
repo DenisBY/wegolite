@@ -106,6 +106,11 @@ const LIBRARY = [
   "{", // 53
   "\treturn false;", // 54
   "}", // 55
+  "PriorityAIController.prototype.behaviourStationOnly = function()", // 56
+  "{", // 57
+  "\tif (this.ship.alertCondition == 1) this.ship.launchDefenseShip();", // 58
+  "\treturn Math.random() < 0.1;", // 59
+  "}", // 60
   "",
 ].join("\n");
 
@@ -116,6 +121,8 @@ const ROLE_SOURCES: Readonly<Record<string, string>> = {
     "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ behaviour: ai.behaviourRob }]); };\n",
   [AI_ROLE_FILES.police]:
     "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ condition: ai.conditionLawOnly, behaviour: ai.behaviourRob, notcondition: ai.conditionScannerContainsEscapePods }]); };\n",
+  [AI_ROLE_FILES.station]:
+    "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ condition: ai.conditionLawOnly, behaviour: ai.behaviourStationOnly }]); };\n",
 };
 
 function pinned(file: string, source: string): PinnedScript {
@@ -151,7 +158,8 @@ describe("the reachability walk (synthetic library)", () => {
     expect(
       m.functions.responseComponent_standard_shipBeingAttacked?.roles,
     ).toEqual(["pirate", "police"]);
-    expect(m.functions.conditionLawOnly?.roles).toEqual(["police"]);
+    expect(m.functions.conditionLawOnly?.roles).toEqual(["police", "station"]);
+    expect(m.functions.behaviourStationOnly?.roles).toEqual(["station"]);
     // Every role runs the constructor, so its members and what they reach.
     for (const name of [
       "PriorityAIController",
@@ -164,7 +172,8 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.totals.functions.trader).toBe(7);
     expect(m.totals.functions.escort).toBe(4);
     expect(m.totals.functions.police).toBe(8);
-    expect(m.totals.union).toBe(11);
+    expect(m.totals.functions.station).toBe(6);
+    expect(m.totals.union).toBe(12);
     expect(m.functions.setPriorities?.place).toBe("member");
     expect(m.functions.PriorityAIController?.lines).toEqual([2, 13]);
   });
@@ -188,11 +197,12 @@ describe("the reachability walk (synthetic library)", () => {
       `${AI_LIBRARY_FILE}:31:24`,
       `${AI_LIBRARY_FILE}:31:40`,
       `${AI_LIBRARY_FILE}:50:14`,
+      `${AI_LIBRARY_FILE}:59:14`,
     ]);
     expect(m.drawSites[`${AI_LIBRARY_FILE}:7:20`]?.function).toBe(
       "setPriorities",
     );
-    expect(m.totals.drawSites).toEqual({ reachable: 5, all: 6 });
+    expect(m.totals.drawSites).toEqual({ reachable: 6, all: 7 });
   });
 
   it("statuses follow the rule: any role's reach is port, a recorded cut is cut, pirate-only reach included (plan 23.1-15)", () => {
@@ -216,6 +226,15 @@ describe("the reachability walk (synthetic library)", () => {
     });
     expect(m.functions.behaviourRob?.status).toBe("port");
     expect(m.functions.setPriorities?.status).toBe("port");
+  });
+
+  it("what only the station's script reaches waits for plan 25-13, what it shares with the police does not (plan 25-06)", () => {
+    const m = syntheticManifest();
+    const open = { status: "deferred-25", owner: "plan 25-13" };
+    expect(m.functions.behaviourStationOnly).toMatchObject(open);
+    expect(m.drawSites[`${AI_LIBRARY_FILE}:59:14`]).toMatchObject(open);
+    expect(m.engineCalls.launchDefenseShip).toMatchObject(open);
+    expect(m.functions.conditionLawOnly).toMatchObject({ owner: "plan 25-07" });
   });
 
   it("a rerun keeps the label a later plan wrote over deferred-25", () => {
@@ -282,6 +301,11 @@ describe("the reachability walk (synthetic library)", () => {
       resultUsed: false,
     });
     expect(m.engineCalls.performIdle?.returns).toBeUndefined();
+    // A statement behind an `if (...)` on the same line (`:3805` and others).
+    expect(m.engineCalls.launchDefenseShip).toMatchObject({
+      functions: ["behaviourStationOnly"],
+      resultUsed: false,
+    });
   });
 
   it("a used engine call without a known return type stops the walk", () => {

@@ -250,10 +250,11 @@ function engineCallsOn(
       continue;
     }
     // A statement start before the call (nothing, or `{`, `;`, `}` just
-    // before it) discards the result; anything else (`=`, `if (`,
-    // `return`, `!`, `&&`, an argument) uses it.
+    // before it, or the `)` of an `if (...)` on the same line) discards the
+    // result; anything else (`=`, `if (`, `return`, `!`, `&&`, an argument)
+    // uses it.
     const before = line.slice(0, match.index).trim();
-    calls.push({ member, resultUsed: !/(^|[{};])$/.test(before) });
+    calls.push({ member, resultUsed: !/(^|[{};)])$/.test(before) });
   }
   return calls;
 }
@@ -366,6 +367,7 @@ export function analyseReach(
     police: total("police"),
     hunter: total("hunter"),
     defence: total("defence"),
+    station: total("station"),
   };
 
   const functions = new Map<string, FunctionFact>();
@@ -681,13 +683,15 @@ const OUTBOUND_SEEDS: Readonly<Record<string, EventSeed>> = {
 
 /**
  * The plan of Phase 25 that ports or cuts a function only the law roles reach,
- * where it is not {@link LAW_PORT_OWNER}.
+ * where it is neither {@link LAW_PORT_OWNER} nor {@link STATION_PORT_OWNER}.
  */
 const LAW_OWNERS: Readonly<Record<string, string>> = {
   conditionScannerContainsEscapePods: "plan 25-10",
 };
 /** Plan 25-07 ports the law conditions, behaviours, configurations and generators. */
 const LAW_PORT_OWNER = "plan 25-07";
+/** Plan 25-13 ports or cuts what only the main station's script reaches. */
+const STATION_PORT_OWNER = "plan 25-13";
 
 /**
  * The status rule for an entry without a committed status: its recorded cut
@@ -706,7 +710,11 @@ function seedDisposition(
   if (!roles.every((role) => AI_LAW_ROLES.includes(role))) {
     return { status: "port" };
   }
-  const owner = from.map((name) => LAW_OWNERS[name])[0] ?? LAW_PORT_OWNER;
+  const owner =
+    from.map((name) => LAW_OWNERS[name])[0] ??
+    (roles.every((role) => role === "station")
+      ? STATION_PORT_OWNER
+      : LAW_PORT_OWNER);
   return { status: "deferred-25", owner };
 }
 

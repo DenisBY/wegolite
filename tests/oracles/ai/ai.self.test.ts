@@ -167,6 +167,7 @@ const REQUIRED = [
     "home-approach",
     "no-home-station",
   ].map((name) => `defence/${name}`),
+  ...["offence-player"].map((name) => `station/${name}`),
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -217,10 +218,12 @@ const PIRATE_ROLES: readonly AiRole[] = [
  * the uncovered sites, so a forgotten site fails and so does one that is drawn
  * by now. Plan 25-06 removes the record.
  *
- * It is empty: the police script adds one site to the 25 of Phase 23, the coin
- * flip (:2564), and the first police fixture draws it.
+ * The station's script adds two sites, both in its handler for a hit.
  */
-const OPEN_DRAW_SITES: Readonly<Record<string, string>> = {};
+const OPEN_DRAW_SITES: Readonly<Record<string, string>> = {
+  [`${AI_LIBRARY_FILE}:5844:13`]: "25-06 Task 2",
+  [`${AI_LIBRARY_FILE}:5887:13`]: "25-06 Task 2",
+};
 
 /**
  * The differences between `open` and the sites `uncovered`, both ways: a site
@@ -399,7 +402,7 @@ describe("priority-AI oracle fixtures", () => {
         ),
       ),
     ).toEqual([]);
-    // Every one of the 26 is recorded: none needs an unreached reason.
+    // Every one of the 28 is recorded: none needs an unreached reason.
     expect(
       Object.values(MANIFEST.drawSites).filter((d) => d.status === "unreached"),
     ).toEqual([]);
@@ -420,7 +423,10 @@ describe("priority-AI oracle fixtures", () => {
         (e) => !(e.type === "draw" && e.site === site),
       ),
     }));
-    expect(uncoveredDrawSites(MANIFEST, without)).toEqual([site]);
+    expect(uncoveredDrawSites(MANIFEST, without)).toEqual([
+      ...Object.keys(OPEN_DRAW_SITES),
+      site,
+    ]);
     const entry = MANIFEST.drawSites[site];
     if (entry === undefined) {
       throw new Error(`the manifest lacks ${site}`);
@@ -437,7 +443,9 @@ describe("priority-AI oracle fixtures", () => {
         },
       },
     };
-    expect(uncoveredDrawSites(explained, without)).toEqual([]);
+    expect(uncoveredDrawSites(explained, without)).toEqual(
+      Object.keys(OPEN_DRAW_SITES),
+    );
   });
 
   it("the open-site check fails for a forgotten site and for a site that is already drawn", () => {
@@ -448,7 +456,9 @@ describe("priority-AI oracle fixtures", () => {
         (e) => !(e.type === "draw" && e.site === flip),
       ),
     }));
-    const uncovered = uncoveredDrawSites(MANIFEST, undrawn);
+    const uncovered = uncoveredDrawSites(MANIFEST, undrawn).filter(
+      (site) => !Object.hasOwn(OPEN_DRAW_SITES, site),
+    );
 
     expect(uncovered).toEqual([flip]);
     expect(openSiteProblems({}, uncovered)).toEqual([
@@ -497,12 +507,13 @@ describe("the reachability manifest (plan 23-10)", () => {
         police: 128,
         hunter: 122,
         defence: 95,
+        station: 49,
       },
-      union: 210,
-      drawSites: { reachable: 26, all: 36 },
+      union: 230,
+      drawSites: { reachable: 28, all: 36 },
     });
-    expect(Object.keys(MANIFEST.functions)).toHaveLength(210);
-    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(26);
+    expect(Object.keys(MANIFEST.functions)).toHaveLength(230);
+    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(28);
   });
 
   it("has its own entry for `allied`, which every role reaches, and ends the constructor at its brace (:590)", () => {

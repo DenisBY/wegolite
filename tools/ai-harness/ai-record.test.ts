@@ -883,6 +883,189 @@ describe("ai-host: a station that leads a group (plan 25-04)", () => {
   });
 });
 
+describe("ai-host: a station that runs its script (plan 25-06)", () => {
+  type ScriptFacts = NonNullable<StationFacts["script"]>;
+  const station = (
+    script: Partial<ScriptFacts> = {},
+    overrides: Partial<StationFacts> = {},
+  ): StationFacts => ({
+    id: 100,
+    name: "Coriolis Station",
+    allegiance: "galcop",
+    isMainStation: true,
+    scanClass: "CLASS_STATION",
+    position: [0, 0, 0],
+    orientation: [1, 0, 0, 0],
+    port: [0, 0, 500],
+    portUp: [0, 1, 0],
+    collisionRadius: 1000,
+    bounty: 0,
+    hasHostileTarget: false,
+    target: null,
+    market: {},
+    group: 9,
+    script: {
+      role: "station",
+      alertLevel: 1,
+      primaryRole: "station",
+      energy: 25000,
+      maxEnergy: 25000,
+      accuracy: 5,
+      scannerRange: 25600,
+      equipment: ["EQ_ECM"],
+      defenseTargets: [],
+      launches: {},
+      ...script,
+    },
+    ...overrides,
+  });
+  const GROUP = [
+    { id: 9, name: "station group", leader: 100, ships: [100] },
+  ] satisfies WorldFacts["groups"];
+  const bystander = (id: number): ShipFacts => ship(id, { role: "none" });
+  /** The host, the station, its calls, and the events its script receives. */
+  const actor = (
+    facts: StationFacts,
+    ships: ShipFacts[] = [bystander(2), bystander(3)],
+  ): {
+    host: AiHost;
+    post: Record<string, unknown>;
+    call: (member: string, ...args: unknown[]) => unknown;
+    events: unknown[][];
+  } => {
+    const host = hostOf(ships, GROUP, { stations: [facts] });
+    const events: unknown[][] = [];
+    host.bind(100, {
+      global: { alertConditionChanged: () => undefined },
+      start: () => undefined,
+      wake: () => undefined,
+      invoke: (name, args) => {
+        events.push([name, ...args]);
+      },
+    });
+    const post = host.entity(100);
+    const call = (member: string, ...args: unknown[]): unknown =>
+      host.withShip(100, () =>
+        (post[member] as (...a: unknown[]) => unknown)(...args),
+      );
+    return { host, post, call, events };
+  };
+
+  it("is an actor beside the ships, and a passive station is none", () => {
+    expect(
+      hostOf([ship(1), bystander(2)], GROUP, {
+        stations: [station()],
+      }).aiShipIds(),
+    ).toEqual([1, 100]);
+    const passive = station();
+    delete passive.script;
+    expect(
+      hostOf([ship(1)], GROUP, { stations: [passive] }).aiShipIds(),
+    ).toEqual([1]);
+  });
+
+  it("without a target it goes up and down one level at a time, between green and red", () => {
+    const { host, post, call, events } = actor(station());
+    const levels = [
+      "increaseAlertLevel",
+      "increaseAlertLevel",
+      "increaseAlertLevel",
+      "decreaseAlertLevel",
+      "decreaseAlertLevel",
+      "decreaseAlertLevel",
+    ].map((member) => {
+      call(member);
+      return post.alertCondition;
+    });
+    expect(levels).toEqual([2, 3, 3, 2, 1, 1]);
+    expect(events).toEqual([
+      ["alertConditionChanged", 2, 1],
+      ["alertConditionChanged", 3, 2],
+      ["alertConditionChanged", 2, 3],
+      ["alertConditionChanged", 1, 2],
+    ]);
+    expect([...host.missing]).toEqual([]);
+  });
+
+  it("with a target the second step up does nothing: its computed condition is red at yellow already", () => {
+    const { post, call } = actor(station({}, { target: 2 }));
+    expect(post.hasHostileTarget).toBe(false);
+    call("increaseAlertLevel");
+    expect([post.alertCondition, post.hasHostileTarget]).toEqual([2, true]);
+    call("increaseAlertLevel");
+    expect(post.alertCondition).toBe(2);
+  });
+
+  it("below a quarter of its energy it does not go up", () => {
+    const { post, call } = actor(station({ energy: 6249 }));
+    call("increaseAlertLevel");
+    expect(post.alertCondition).toBe(1);
+  });
+
+  it("keeps each defence target once and at most 24 of them", () => {
+    const ships = Array.from({ length: 25 }, (_, i) => bystander(i + 1));
+    const { host, post, call } = actor(station(), ships);
+    for (const { id } of [...ships.slice(0, 2), ...ships]) {
+      call("addDefenseTarget", host.entity(id));
+    }
+    expect(post.defenseTargets).toEqual(
+      ships.slice(0, 24).map(({ id }) => host.entity(id)),
+    );
+  });
+
+  it("answers a launch from the facts and nothing without one", () => {
+    const { host, call } = actor(
+      station(
+        {
+          alertLevel: 3,
+          launches: { launchDefenseShip: "launched", launchPatrol: "refused" },
+        },
+        { target: 2, hasHostileTarget: true },
+      ),
+    );
+    expect(call("launchDefenseShip")).toEqual(expect.anything());
+    expect(call("launchPatrol")).toBeNull();
+    expect([...host.missing]).toEqual([]);
+    call("launchScavenger");
+    expect([...host.missing]).toEqual([
+      "station.launchScavenger (no launch answer)",
+    ]);
+  });
+
+  it("reports what the stub does not model: a defence ship without a target, an unknown read and an unknown write", () => {
+    const { host, post, call } = actor(
+      station({ launches: { launchDefenseShip: "launched" } }),
+    );
+    call("launchDefenseShip");
+    host.withShip(100, () => {
+      void post.entityPersonality;
+      post.reactToAIMessage = 1;
+    });
+    expect([...host.missing]).toEqual([
+      "station.launchDefenseShip (no target)",
+      "station.entityPersonality",
+      "station.reactToAIMessage (write)",
+    ]);
+  });
+
+  it("refuses a station without a group and a hasHostileTarget that its target and level do not give", () => {
+    const alone = station();
+    delete alone.group;
+    expect(() => hostOf([], [], { stations: [alone] })).toThrow(
+      /it runs a script and leads no group/,
+    );
+    for (const wrong of [
+      station({ alertLevel: 1 }, { target: 2, hasHostileTarget: true }),
+      station({ alertLevel: 2 }, { target: 2, hasHostileTarget: false }),
+      station({ alertLevel: 3 }, { hasHostileTarget: true }),
+    ]) {
+      expect(() =>
+        hostOf([bystander(2)], GROUP, { stations: [wrong] }),
+      ).toThrow(/hasHostileTarget is not what its target and alert level give/);
+    }
+  });
+});
+
 describe("ai-host: owner and commodity (plan 25-04)", () => {
   it("answer the facts, a null included, and are a miss without one", () => {
     const host = hostOf([

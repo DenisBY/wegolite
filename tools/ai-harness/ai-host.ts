@@ -60,23 +60,33 @@
  *   `ShipEntity.m:12429-12440`. The engine's own update, which cleans a marked
  *   police ship (`:2141-2150`), is not run.
  * - A station in a group (plan 25-04) is its leader and its first ship; any
- *   other shape is refused when the host is made. The station itself stays
- *   passive: it receives no event, and its script answers only the role it
- *   takes the player for and that it paid no pirate.
+ *   other shape is refused when the host is made. A station whose facts name no
+ *   script is passive: it receives no event, and its script answers only the
+ *   role it takes the player for and that it paid no pirate.
+ * - A station whose facts name a script runs it (plan 25-06). It must lead a
+ *   group, as every station does (`StationEntity.m:649-651`). Oolite has two
+ *   alert values: the script reads the raw level (`OOJSStation.m:250-251`), and
+ *   only `increaseAlertLevel` and `decreaseAlertLevel` ask the computed
+ *   condition (`:531-564`, `ShipEntity.m:12868-12877`). The three launch calls
+ *   are recorded and answered from the facts; no ship appears. The hit on a main
+ *   station itself (mark, police launch, `StationEntity.m:1116-1157`) is engine
+ *   code and is not run: a scenario injects the events that follow from it.
  * - `messageTime` (`ShipEntity.m:12391-12395`, `:2224-2228`): 6 s after a
  *   broadcast in range of the player, read by the distress call's gate.
  */
 
-import type {
-  AiValue,
-  EvalKind,
-  FactChange,
-  GroupFacts,
-  InjectionOp,
-  ShipFacts,
-  StationFacts,
-  TraceEntry,
-  WorldFacts,
+import {
+  MAX_DEFENSE_TARGETS,
+  type AiValue,
+  type EvalKind,
+  type FactChange,
+  type GroupFacts,
+  type InjectionOp,
+  type ShipFacts,
+  type StationFacts,
+  type StationScriptFacts,
+  type TraceEntry,
+  type WorldFacts,
 } from "../../tests/oracles/ai/schema.js";
 import { AI_HARNESS_SENTINEL, StubVector3D } from "./host.js";
 
@@ -185,6 +195,8 @@ interface EntityState {
   heardAt: number | null;
   /** `_lightsActive` (`ShipEntity.m:258`): on for every new ship. */
   lightsActive: boolean;
+  /** A scripted station's raw `alertLevel`, 1 to 3; unused for any other entity. */
+  alertLevel: number;
   controller: object | null;
   readonly parameters: Map<string, unknown>;
 }
@@ -207,6 +219,10 @@ const IN_SPACE_STATUSES = new Set([
   "STATUS_EFFECT",
   "STATUS_ACTIVE",
 ]);
+
+/** `STATION_ALERT_LEVEL_GREEN` and `_RED` (`StationEntity.h:35-39`). */
+const ALERT_GREEN = 1;
+const ALERT_RED = 3;
 
 /** `MAX_ESCORTS` (`ShipEntity.h:76`). */
 const MAX_ESCORTS = 16;
@@ -307,7 +323,7 @@ export interface AiHost {
   readonly draw: () => number;
   /** The ship or station Proxy of `id`. */
   entity(id: number): Record<string, unknown>;
-  /** Ids of the ships that run a role AI, ascending. */
+  /** Ids of the ships and stations that run a role AI, ascending. */
   aiShipIds(): number[];
   bind(id: number, binding: ScriptBinding): void;
   setTick(tick: number): void;
@@ -479,6 +495,29 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /**
+   * Enter `state`'s script. A scripted station's state is recorded when the
+   * outermost entry into it ends, not for an event inside its own evaluation.
+   */
+  function enterScript<T>(state: EntityState, fn: () => T): T {
+    const result = withShip(state.id, fn);
+    if (state.station?.script !== undefined && !stack.includes(state.id)) {
+      const target = state.target;
+      trace.push({
+        type: "stationState",
+        ship: state.id,
+        tick,
+        alertLevel: state.alertLevel,
+        target: target !== null && isValidTarget(target) ? target.id : null,
+        defenseTargets: defenseTargetsOf(state)
+          .map((t) => t.id)
+          .sort((a, b) => a - b),
+        wakeTime: state.wakeTime,
+      });
+    }
+    return result;
+  }
+
   function nextDraw(
     sequences: ReadonlyMap<number, readonly number[]>,
     counts: Map<number, number>,
@@ -539,7 +578,7 @@ export function createAiHost(input: AiHostInput): AiHost {
       args: args.map((arg) => describe(arg)),
       depth: stack.length,
     });
-    withShip(to.id, () => {
+    enterScript(to, () => {
       binding.invoke(name, args);
     });
   }
@@ -560,6 +599,28 @@ export function createAiHost(input: AiHostInput): AiHost {
       state.target = null;
     }
     return state.target;
+  }
+
+  /**
+   * `_defenseTargets`, an `OOWeakSet`: a ship that left the universe is not in
+   * it (`compact`, `OOWeakSet.m:129-142, 214-231`). It is a set, so the order in which a
+   * script sees it means nothing; here it is the order of the additions.
+   */
+  function defenseTargetsOf(state: EntityState): EntityState[] {
+    state.defenseTargets = state.defenseTargets.filter((t) => !t.removed);
+    return state.defenseTargets;
+  }
+
+  /** `addDefenseTarget:` (`ShipEntity.m:9669-9685`): a ship, once, at most 24. */
+  function addDefenseTarget(state: EntityState, value: unknown): void {
+    const target = isRecord(value) ? byProxy.get(value) : undefined;
+    if (target === undefined || target.wormhole !== null) {
+      return;
+    }
+    const known = defenseTargetsOf(state);
+    if (known.length < MAX_DEFENSE_TARGETS && !known.includes(target)) {
+      known.push(target);
+    }
   }
 
   function addTarget(state: EntityState, target: EntityState): void {
@@ -820,13 +881,13 @@ export function createAiHost(input: AiHostInput): AiHost {
    * need the z-list's insertion order, which the stub does not hold.
    */
   function scan(state: EntityState, ignoreUnpowered: boolean): EntityState[] {
-    const f = state.ship;
-    if (f === null) {
+    const range =
+      state.ship?.scannerRange ?? state.station?.script?.scannerRange;
+    if (range === undefined) {
       miss("station.checkScanner");
       return [];
     }
     const here = positionOf(state);
-    const range = f.scannerRange;
     const range2 = Math.fround(Math.fround(range) * Math.fround(range));
     const ships = liveEntities().filter((s) => {
       if (s === state || (s.ship === null && s.station === null)) {
@@ -1415,16 +1476,143 @@ export function createAiHost(input: AiHostInput): AiHost {
     return full ? answer.full : answer.quick;
   }
 
+  // --- the station as an actor (plan 25-06) ---------------------------------
+
+  /**
+   * `StationEntity hasHostileTarget` (`StationEntity.m:1111-1114`): a target at
+   * yellow or red. A passive station keeps its fact.
+   */
+  function stationHasHostileTarget(
+    state: EntityState,
+    station: StationFacts,
+  ): boolean {
+    return station.script === undefined
+      ? station.hasHostileTarget
+      : primaryTarget(state) !== null && state.alertLevel > ALERT_GREEN;
+  }
+
+  /**
+   * `ShipEntity alertCondition` (`ShipEntity.m:12868-12877`) of a station in
+   * space: never green, and not what the script reads as `alertCondition`.
+   */
+  function computedCondition(
+    state: EntityState,
+    station: StationFacts,
+    script: StationScriptFacts,
+  ): 2 | 3 {
+    return stationHasHostileTarget(state, station) ||
+      script.energy < script.maxEnergy / 4
+      ? 3
+      : 2;
+  }
+
+  /** `setAlertLevel:signallingScript:YES` (`StationEntity.m:1195-1222`). */
+  function setAlertLevel(state: EntityState, level: number): void {
+    const next = Math.min(ALERT_RED, Math.max(ALERT_GREEN, level));
+    const old = state.alertLevel;
+    if (next !== old) {
+      state.alertLevel = next;
+      deliverTo("engine", state, "alertConditionChanged", [next, old]);
+    }
+  }
+
+  /** A ship in the launch queue, which the stub does not model. */
+  function launchedShip(member: string): Record<string, unknown> {
+    const label = `launched:${member}`;
+    const proxy = passive(label, {});
+    bodies.set(proxy, label);
+    return proxy;
+  }
+
+  /** What `oolite-stationAI.js` calls on its station. */
+  function scriptedStationMethods(
+    state: EntityState,
+    station: StationFacts,
+    script: StationScriptFacts,
+  ): Record<string, Fn> {
+    const launch = (member: keyof StationScriptFacts["launches"]): unknown => {
+      const answer = script.launches[member];
+      if (answer === undefined) {
+        return miss(`station.${member} (no launch answer)`);
+      }
+      return answer === "launched" ? launchedShip(member) : null;
+    };
+    return {
+      findNearestStation: () => nearestStation(state)?.proxy ?? null,
+      checkScanner: (onlyPowered) =>
+        scan(state, Boolean(onlyPowered)).map((s) => s.proxy),
+      addDefenseTarget: (value) => {
+        addDefenseTarget(state, value);
+      },
+      requestHelpFromGroup: () => {
+        requestHelpFromGroup(state);
+      },
+      hasEquipmentProviding: (key) =>
+        typeof key === "string" && script.equipment.includes(key),
+      // `OOJSStation.m:531-564`: both ask the computed condition, not the raw
+      // level that they change.
+      increaseAlertLevel: () => {
+        if (computedCondition(state, station, script) < 3) {
+          setAlertLevel(state, state.alertLevel + 1);
+        }
+      },
+      decreaseAlertLevel: () => {
+        if (computedCondition(state, station, script) > 1) {
+          setAlertLevel(state, state.alertLevel - 1);
+        }
+      },
+      // `StationEntity.m:1400-1403`: without a target it runs `noteLostTarget`
+      // and launches nothing; the script only launches with one.
+      launchDefenseShip: () =>
+        primaryTarget(state) === null
+          ? miss("station.launchDefenseShip (no target)")
+          : launch("launchDefenseShip"),
+      launchPatrol: () => launch("launchPatrol"),
+      launchScavenger: () => launch("launchScavenger"),
+    };
+  }
+
+  /** What only a scripted station answers. */
+  function scriptedStationRead(
+    state: EntityState,
+    script: StationScriptFacts,
+    key: string,
+  ): unknown {
+    switch (key) {
+      case "alertCondition":
+        return state.alertLevel;
+      case "energy":
+      case "maxEnergy":
+      case "accuracy":
+      case "scannerRange":
+      case "primaryRole":
+        return script[key];
+      case "defenseTargets":
+        return defenseTargetsOf(state).map((t) => t.proxy);
+      case "AIScriptWakeTime":
+        return state.wakeTime;
+      default:
+        return miss(`station.${key}`);
+    }
+  }
+
+  function stationMethods(
+    state: EntityState,
+    station: StationFacts,
+  ): Record<string, Fn> {
+    return {
+      threatAssessment: (full) =>
+        threatAssessment(station.engine?.threatAssessment, full),
+      ...(station.script === undefined
+        ? {}
+        : scriptedStationMethods(state, station, station.script)),
+    };
+  }
+
   function shipMethods(state: EntityState): Record<string, Fn> {
     const facts = state.ship;
     if (facts === null) {
-      const station = state.station;
-      return station === null
-        ? {}
-        : {
-            threatAssessment: (full) =>
-              threatAssessment(station.engine?.threatAssessment, full),
-          };
+      return state.station === null ? {} : stationMethods(state, state.station);
     }
     const entity = (value: unknown): EntityState | null =>
       isRecord(value) ? (byProxy.get(value) ?? null) : null;
@@ -1435,10 +1623,7 @@ export function createAiHost(input: AiHostInput): AiHost {
         requestHelpFromGroup(state);
       },
       addDefenseTarget: (value) => {
-        const target = entity(value);
-        if (target !== null && !state.defenseTargets.includes(target)) {
-          state.defenseTargets.push(target);
-        }
+        addDefenseTarget(state, value);
       },
       removeDefenseTarget: (value) => {
         const target = entity(value);
@@ -1657,7 +1842,7 @@ export function createAiHost(input: AiHostInput): AiHost {
    * The script of a station that runs no AI here (plan 25-04). Oolite's has
    * started and has decided what it takes the player for, so a patrol copies
    * the role without a draw (`oolite-priorityai.js:1179-1188`); every other
-   * member is unmodelled until the station's own script runs (plan 25-06).
+   * member is unmodelled: a scenario that needs one runs the station's script.
    */
   const PASSIVE_STATION_SCRIPT = passive("station.AIScript", {
     oolite_intership: passive("station.AIScript.oolite_intership", {
@@ -1723,8 +1908,9 @@ export function createAiHost(input: AiHostInput): AiHost {
       case "scanClass":
       case "collisionRadius":
       case "bounty":
-      case "hasHostileTarget":
         return f[key];
+      case "hasHostileTarget":
+        return stationHasHostileTarget(state, f);
       case "status":
         return "STATUS_ACTIVE";
       case "position":
@@ -1755,9 +1941,13 @@ export function createAiHost(input: AiHostInput): AiHost {
       case "maxSpeed":
         return 0;
       case "AIScript":
-        return PASSIVE_STATION_SCRIPT;
+        return f.script === undefined
+          ? PASSIVE_STATION_SCRIPT
+          : (state.script ?? miss("station.AIScript (not bound)"));
       default:
-        return miss(`station.${key}`);
+        return f.script === undefined
+          ? miss(`station.${key}`)
+          : scriptedStationRead(state, f.script, key);
     }
   }
 
@@ -1864,7 +2054,7 @@ export function createAiHost(input: AiHostInput): AiHost {
               args: args.map((arg) => describe(arg)),
               depth: stack.length,
             });
-            return withShip(owner.id, () => Reflect.apply(value, target, args));
+            return enterScript(owner, () => Reflect.apply(value, target, args));
           };
         }
         return value;
@@ -1987,7 +2177,11 @@ export function createAiHost(input: AiHostInput): AiHost {
               break;
             }
             default:
-              state.extra.set(key, value);
+              if (state.station?.script !== undefined) {
+                miss(`station.${key} (write)`);
+              } else {
+                state.extra.set(key, value);
+              }
           }
           return true;
         },
@@ -2147,6 +2341,7 @@ export function createAiHost(input: AiHostInput): AiHost {
       commsSent: 0,
       heardAt: null,
       lightsActive: true,
+      alertLevel: station?.script?.alertLevel ?? ALERT_GREEN,
       controller: null,
       parameters: new Map(),
     };
@@ -2231,6 +2426,24 @@ export function createAiHost(input: AiHostInput): AiHost {
     }
   }
 
+  /**
+   * Refuse a scripted station without its group, which every station has
+   * (`StationEntity.m:649-651`) and its script reads, and one whose fact
+   * `hasHostileTarget` is not what its target and level give.
+   */
+  function checkStationScript(state: EntityState, station: StationFacts): void {
+    if (state.group === null) {
+      throw new Error(
+        `station #${String(state.id)}: it runs a script and leads no group`,
+      );
+    }
+    if (station.hasHostileTarget !== stationHasHostileTarget(state, station)) {
+      throw new Error(
+        `station #${String(state.id)}: hasHostileTarget is not what its target and alert level give`,
+      );
+    }
+  }
+
   function applyFacts(): void {
     const groups = new Map<number, GroupState>();
     for (const g of facts.groups as readonly GroupFacts[]) {
@@ -2266,6 +2479,11 @@ export function createAiHost(input: AiHostInput): AiHost {
           state.ship.aggressor === null
             ? null
             : entityById(state.ship.aggressor);
+      }
+      if (state.station?.script !== undefined) {
+        state.defenseTargets =
+          state.station.script.defenseTargets.map(entityById);
+        checkStationScript(state, state.station);
       }
     }
     for (const state of entities.values()) {
@@ -2764,7 +2982,11 @@ export function createAiHost(input: AiHostInput): AiHost {
     entity: (id) => entityById(id).proxy,
     aiShipIds: () =>
       [...entities.values()]
-        .filter((s) => s.ship !== null && s.ship.role !== "none")
+        .filter(
+          (s) =>
+            (s.ship !== null && s.ship.role !== "none") ||
+            s.station?.script !== undefined,
+        )
         .map((s) => s.id)
         .sort((a, b) => a - b),
     bind(id, scriptBinding): void {
@@ -2778,7 +3000,7 @@ export function createAiHost(input: AiHostInput): AiHost {
     start(id): void {
       const state = entityById(id);
       trace.push({ type: "start", ship: id, tick });
-      withShip(id, () => {
+      enterScript(state, () => {
         binding(state).start();
       });
     },
@@ -2793,7 +3015,7 @@ export function createAiHost(input: AiHostInput): AiHost {
       state.wakeTime = 0;
       trace.push({ type: "wake", ship: id, tick, wakeTimeWritten: wake });
       if (isFn(binding(state).global.aiAwoken)) {
-        withShip(id, () => {
+        enterScript(state, () => {
           binding(state).wake();
         });
       }

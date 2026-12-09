@@ -51,6 +51,7 @@ import {
   type Injection,
   type ShipFacts,
   type StationFacts,
+  type StationScriptFacts,
   type TraceEntry,
   type WorldFacts,
 } from "../../tests/oracles/ai/schema.js";
@@ -293,6 +294,18 @@ const TRADER_DRAWS: readonly number[] = [0.25, 0.5, 0.375];
 
 const NO_SYNTHETIC: Readonly<Record<string, SyntheticFunction>> = {};
 
+/** The ships and stations of `facts` that run a role AI, with their role. */
+function scriptedActors(facts: WorldFacts): { id: number; role: AiRole }[] {
+  return [
+    ...facts.ships.flatMap(({ id, role }) =>
+      role === "none" ? [] : [{ id, role }],
+    ),
+    ...facts.stations.flatMap(({ id, script }) =>
+      script === undefined ? [] : [{ id, role: script.role }],
+    ),
+  ];
+}
+
 function scenario(
   fields: Omit<
     AiScenario,
@@ -315,14 +328,17 @@ function scenario(
       >
     >,
 ): AiScenario {
-  const aiShips = fields.facts.ships.filter((s) => s.role !== "none");
+  const actors = scriptedActors(fields.facts);
   return {
     changes: [],
     injections: [],
     engineDraws: [],
     synthetic: NO_SYNTHETIC,
-    startTicks: aiShips.map((s) => ({ ship: s.id, tick: fields.ticks.first })),
-    draws: aiShips.map((s) => ({ ship: s.id, values: TRADER_DRAWS })),
+    startTicks: actors.map(({ id }) => ({
+      ship: id,
+      tick: fields.ticks.first,
+    })),
+    draws: actors.map(({ id }) => ({ ship: id, values: TRADER_DRAWS })),
     ...fields,
   };
 }
@@ -757,6 +773,66 @@ const PLANET_STATION: StationFacts = {
   ...MAIN_STATION,
   position: [0, 0, 300000],
 };
+
+/** What a scenario may say about the scripted main station. */
+interface StationCase {
+  readonly alertLevel?: StationScriptFacts["alertLevel"];
+  readonly target?: number;
+  readonly defenseTargets?: number[];
+  readonly accuracy?: number;
+  /** The ships of its group after the station itself. */
+  readonly members?: readonly number[];
+}
+
+/**
+ * The main station #100 as the actor of its own script (plan 25-06), the leader
+ * of group 9, as in {@link STATION_GROUP}. A Coriolis (`shipdata.plist`): 25000
+ * energy, always full here, because Wegolite's station only absorbs; ECM; the
+ * default scanner range (`ShipEntity.m:553`). Its accuracy is drawn in Oolite
+ * (`:665-671`); 5 gives `reconsiderNow` 0.6 s.
+ */
+function stationWorld(
+  ships: ShipFacts[],
+  {
+    alertLevel = 1,
+    target,
+    defenseTargets = [],
+    accuracy = 5,
+    members = [],
+  }: StationCase = {},
+): WorldFacts {
+  const player = ships.find((s) => s.scanClass === "CLASS_PLAYER");
+  return lawWorld(ships, {
+    stations: [
+      {
+        ...MAIN_STATION,
+        group: 9,
+        target: target ?? null,
+        hasHostileTarget: target !== undefined && alertLevel > 1,
+        script: {
+          role: "station",
+          alertLevel,
+          primaryRole: "station",
+          energy: 25000,
+          maxEnergy: 25000,
+          accuracy,
+          scannerRange: 25600,
+          equipment: ["EQ_ECM"],
+          defenseTargets,
+          launches: {
+            launchDefenseShip: "launched",
+            launchPatrol: "launched",
+            launchScavenger: "launched",
+          },
+        },
+      },
+    ],
+    groups: [
+      { id: 9, name: "station group", leader: 100, ships: [100, ...members] },
+    ],
+    ...(player === undefined ? {} : { playerShip: player.id }),
+  });
+}
 
 /** An injected engine event whose arguments are the entities `ids`. */
 function engineEvent(
@@ -1274,6 +1350,7 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   ...policeScenarios(),
   ...hunterScenarios(),
   ...defenceScenarios(),
+  ...stationScenarios(),
 ];
 
 /**
@@ -2321,6 +2398,33 @@ function defenceScenarios(): AiScenario[] {
         defence(2, { position: [0, 0, 60000] }),
       ]),
       draws: [1, 2].map((ship) => ({ ship, values: many(24) })),
+    }),
+  ];
+}
+
+/**
+ * Plan 25-06's scenarios of the main station (`Resources/AIs/oolite-stationAI.js`,
+ * AI-05), recorded for the responder of plan 25-13. The script has no handler
+ * before its first evaluation, so each scenario injects its events after tick 61.
+ */
+function stationScenarios(): AiScenario[] {
+  /** #100's draws: the player's role (:1184), the first wake (:578), then 0.5. */
+  const stationDraws = (...values: number[]): AiScenario["draws"] => [
+    { ship: 100, values: [0.25, 0.5, ...values, ...many(12)] },
+  ];
+  return [
+    scenario({
+      id: "station/offence-player",
+      role: "station",
+      description:
+        'A green station with a clean trader (#2) and the clean player (#3) on its scanner. Its first evaluation is calm. At tick 120 the player hits the trader: offenceCommittedNearby (:5999-6042) does not excuse the player, marks it with 7 through setBounty ("seen by police"), takes it as a defence target, raises the alert twice, from green to red, takes it as its target and reconsiders. The next evaluation, 0.6 s later, is the fight entry (:3792-3816): one launchDefenseShip and a help request, and the same again after 5 s.',
+      ticks: { first: 0, last: 800 },
+      facts: stationWorld([
+        hull(2, { position: [2000, 1000, 5000] }),
+        playerShip(3, { position: [-2000, 500, 7000], target: 2 }),
+      ]),
+      injections: [engineEvent(120, 100, "offenceCommittedNearby", 3, 2)],
+      draws: stationDraws(),
     }),
   ];
 }
@@ -3725,18 +3829,15 @@ export function runAiScenario(
   host.installLibrary(library.global, synthetic);
 
   const roles = new Map<number, AiContext>();
-  for (const ship of definition.facts.ships) {
-    if (ship.role === "none") {
-      continue;
-    }
+  for (const { id, role } of scriptedActors(definition.facts)) {
     const context = createAiContext(
-      `ship-${String(ship.id)}`,
-      { ...host.globals, ship: host.entity(ship.id) },
+      `ship-${String(id)}`,
+      { ...host.globals, ship: host.entity(id) },
       host.draw,
     );
-    runPinnedScript(context, pinned(AI_ROLE_FILES[ship.role]));
-    roles.set(ship.id, context);
-    host.bind(ship.id, {
+    runPinnedScript(context, pinned(AI_ROLE_FILES[role]));
+    roles.set(id, context);
+    host.bind(id, {
       global: context.global,
       start: () => {
         callInContext(context, "this.aiStarted()");

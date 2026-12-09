@@ -4,12 +4,13 @@
 /**
  * Self-test of the fixtures that a plan records before the port they are for
  * (Pitfall 2: a reachable function no fixture evaluates replays vacuously):
- * the three pirate fixtures of plan 23.1-02 and the law fixtures of plan 25-04.
+ * the three pirate fixtures of plan 23.1-02, the law fixtures of plan 25-04 and
+ * the station fixtures of plan 25-06.
  * Each fixture must evaluate the functions the later plans port (for the
  * pirates 23.1-08 PatrolIsOver, 23.1-09 InCombatWithHostiles, 23.1-11
  * AcquireHostileCombatTarget and ForgetCargoDemand, 23.1-14 JoinTargetGroup;
- * for the law roles 25-07, 25-09 and 25-10) with the result named here, and
- * reach the branch its scenario was written for. Every value is read from the
+ * for the law roles 25-07, 25-09 and 25-10; for the station 25-13) with the
+ * result named here, and reach the branch its scenario was written for. Every value is read from the
  * recorded trace and facts, recorded by `tools/ai-harness/ai-record.ts` from
  * Oolite's scripts at pin 7437f22; nothing here reads Wegolite code.
  */
@@ -825,6 +826,28 @@ describe("the defence-ship fixtures (plan 25-04)", () => {
   });
 });
 
+describe("the station fixtures (plan 25-06): an offence near the station", () => {
+  it("station/offence-player marks the clean player with 7, goes from green to red and launches a defence ship at the next evaluation", () => {
+    const fixture = load("station/offence-player");
+    expect(facts(fixture, 3).bounty).toBe(0);
+    expect(marks(fixture)).toEqual([[3, 7, "seen by police"]]);
+    expect(states(fixture)).toEqual([
+      { tick: 0, level: 1, target: null, defenseTargets: [] },
+      { tick: 61, level: 1, target: null, defenseTargets: [] },
+      { tick: 120, level: 3, target: 3, defenseTargets: [3] },
+      { tick: 193, level: 3, target: 3, defenseTargets: [3] },
+      { tick: 794, level: 3, target: 3, defenseTargets: [3] },
+    ]);
+    expect(stationCalls(fixture, /AlertLevel$|^launch/)).toEqual([
+      [61, "launchPatrol"],
+      [120, "increaseAlertLevel"],
+      [120, "increaseAlertLevel"],
+      [193, "launchDefenseShip"],
+      [794, "launchDefenseShip"],
+    ]);
+  });
+});
+
 describe("the hunter and defence scripts' own functions", () => {
   it.each([
     ["hunter", "conditionScannerContainsHuntableOffender"],
@@ -1046,6 +1069,36 @@ function waypoints(fixture: AiFixture, ship: number): number[][] {
     }
     return [e.value.v.map((x) => Math.round(x) + 0)];
   });
+}
+
+/** What the station #100 is left with after each entry into its script. */
+function states(fixture: AiFixture): {
+  tick: number;
+  level: number;
+  target: number | null;
+  defenseTargets: number[];
+}[] {
+  return fixture.trace.flatMap((e) =>
+    e.type === "stationState"
+      ? [
+          {
+            tick: e.tick,
+            level: e.alertLevel,
+            target: e.target,
+            defenseTargets: e.defenseTargets,
+          },
+        ]
+      : [],
+  );
+}
+
+/** The tick and name of each call of the station #100 that `members` matches. */
+function stationCalls(fixture: AiFixture, members: RegExp): [number, string][] {
+  return fixture.trace.flatMap((e): [number, string][] =>
+    e.type === "call" && e.ship === 100 && members.test(e.member)
+      ? [[e.tick, e.member]]
+      : [],
+  );
 }
 
 function refOf(value: unknown): string {
