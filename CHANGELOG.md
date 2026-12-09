@@ -19,7 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   credits per point of your legal status, or 100 in Anarchies, Feudal systems,
   Democracies and Corporate States, and a day of game time. If you cannot pay it
   all, you lose all your credits and keep part of your legal status, as in
-  Oolite.
+  Oolite. The station's Home screen tells you about the fine until you launch,
+  and also what you paid and which legal status is left when your credits were
+  too few.
 - The HUD tells you when your legal status changes between Clean, Offender and
   Fugitive, for example "Legal status: Offender", and F5 shows it with its
   number, for example "Offender (7)".

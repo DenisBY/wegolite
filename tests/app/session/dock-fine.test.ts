@@ -185,11 +185,12 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
   it("should never leave a token in the sentence", async () => {
     const draw = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true });
     await fc.assert(
-      fc.asyncProperty(fc.infiniteStream(draw), async (draws) => {
+      fc.asyncProperty(fc.array(draw, { minLength: 1 }), async (draws) => {
+        let at = 0;
         const player = session({
           legalStatus: 7,
           credits: 10_000,
-          random: () => draws.next().value,
+          random: () => draws[at++ % draws.length] ?? 0,
         });
         player.markForFines();
 

@@ -9,7 +9,8 @@
  * key they reach through `[name]` references (`beg-for-mercy`,
  * `distress-call`, `police-attack-warning`, `describe-pirate`, ...), and the
  * two HUD texts of a kill's reward (`bounty-awarded`, `right-on-commander`,
- * plan 25-01). Oolite's text is kept verbatim, a string or the authored list of alternatives.
+ * plan 25-01) and the sentence of a fine (`fined-@-credits`, plan 25-08).
+ * Oolite's text is kept verbatim, a string or the authored list of alternatives.
  * Expansion (choosing an alternative, substituting a variable) happens in the
  * UI and never in the sim, and never draws from a sim stream (PITFALLS C4
  * point 6). `variables` lists the bracketed names (`[oolite_entityName]`) and
@@ -38,7 +39,7 @@
 
 import { z } from "zod";
 
-/** The most entries the subset may hold; the stock closure has 17. */
+/** The most entries the subset may hold; the stock closure has 18. */
 export const MAX_COMMS_ENTRIES = 64;
 
 /** The most alternatives one entry may list; the stock maximum is 8. */
@@ -59,8 +60,12 @@ export const MAX_COMMS_VARIABLES = 64;
  */
 export const MAX_COMMS_DESCRIPTION_INDEX = 35;
 
-/** A description key: letters, digits, `_` and `-`, starting alphanumeric. */
-export const COMMS_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/**
+ * A description key: letters, digits, `_`, `-` and `@` (`fined-@-credits`),
+ * starting alphanumeric. An NPC's message cannot name a key with `@`
+ * (`src/sim/world/comms.ts`).
+ */
+export const COMMS_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_@-]*$/;
 
 /**
  * The longest `digrams` string accepted. The stock table has 88 characters

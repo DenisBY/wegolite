@@ -65,6 +65,7 @@ import {
 } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
 import { dockingFine } from "../../sim/law/fine.js";
+import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
@@ -255,6 +256,42 @@ export interface StationFlowDeps {
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
 const FINE_SECONDS = 24 * 3600;
 
+/**
+ * The report of a paid fine (D-05): one of Oolite's three sentences with the
+ * full fine (`PlayerEntity.m:10469-10471`). When the money was short, a second
+ * line of Wegolite's own says what was paid and which status is left (D-06;
+ * FIDELITY "Sentence after a fine paid in part").
+ */
+function fineReport(
+  ctx: SessionState,
+  due: DockingFine,
+  random: () => number,
+): readonly string[] {
+  const { comms, labels, system } = ctx.core;
+  if (comms === undefined || labels === undefined) return [];
+  const sentence = expandComms(
+    "fined-@-credits",
+    {},
+    {
+      strings: comms,
+      systemDescription: labels.systemDescription,
+      systemName: system.name,
+      random,
+    },
+  );
+  const lines: string[] = [];
+  if (sentence !== undefined) {
+    lines.push(sentence.replace("%@", () => formatDecicredits(due.fine)));
+  }
+  if (due.paid < due.fine) {
+    const word = legalStatusLabel(labels, legalStatusWord(due.status));
+    lines.push(
+      `You could pay only ${formatDecicredits(due.paid)}. Your legal status is still ${word}.`,
+    );
+  }
+  return lines;
+}
+
 /** launched, launchComplete and docked: the station and launch transitions. */
 export function createStationFlow(
   ctx: SessionState,
@@ -275,6 +312,7 @@ export function createStationFlow(
     closeChart,
     closeFlightStatus,
   } = deps;
+  const commsRandom = deps.commsRandom ?? Math.random;
   /**
    * D-01, Oolite's `loadCargoPods` at launch (`PlayerEntity.m:410-418`): the
    * whole hold becomes the ordered pod list of the combat state, and the
@@ -305,7 +343,8 @@ export function createStationFlow(
   /**
    * LAW-02, the fine of a player the police marked (`PlayerEntity.m:6363-6369`).
    * Status and clock follow only an accepted payment (T-25-21). The mark stays:
-   * a hyperspace arrival alone clears it (K3).
+   * a hyperspace arrival alone clears it (K3). Home shows the report until the
+   * launch (D-05).
    */
   const payFine = (): void => {
     const { combat, state, profile, system } = ctx.core;
@@ -319,11 +358,13 @@ export function createStationFlow(
     if (!commitProfile(setCredits(profile, due.credits))) return;
     combat.standing.legalStatus = due.status;
     state.clockSeconds += FINE_SECONDS;
+    ctx.core.dockReport = fineReport(ctx, due, commsRandom);
   };
   return (event) => {
     switch (event.kind) {
       case "launched":
         ctx.core.jettisonGuard = createJettisonGuardState();
+        ctx.core.dockReport = [];
         launchSequence.reset();
         ctx.station.stationScreen = "home";
         ctx.station.stationPending = null;
