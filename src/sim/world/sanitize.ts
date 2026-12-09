@@ -55,7 +55,7 @@
  * past `MAX_ENTITY_CARGO` held in all (no array becomes empty). Of the dump
  * schedule (plan 24-12), `dumpDue` becomes empty unless it is an ascending array
  * of at most `MAX_NPC_DUMP_QUEUE` uint32 ticks, and a `lastDumpTick` that is no
- * uint32 is unset. A bad `injector.accumulator` becomes 1, the
+ * uint32 is unset. A `lightsActive` that is no boolean is unset (plan 25-07). A bad `injector.accumulator` becomes 1, the
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
@@ -855,6 +855,13 @@ function cleanV5Fields(entity: Entity): boolean {
 
   mark(cleanHoldDeltas(entity));
   mark(cleanDumpSchedule(entity));
+
+  // The lamps (plan 25-07): a boolean or absent, else absent.
+  const lights: unknown = entity.lightsActive;
+  if (lights !== undefined && typeof lights !== "boolean") {
+    delete entity.lightsActive;
+    repaired = true;
+  }
   return repaired;
 }
 

@@ -53,6 +53,7 @@ import { describe, expect, it } from "vitest";
 // (`tests/sim/ai/priority/import-order.test.ts`).
 import { PRIORITY_TABLES } from "../../src/sim/ai/priority.js";
 import { BEHAVIOURS } from "../../src/sim/ai/priority/behaviours.js";
+import { LAW_BEHAVIOURS } from "../../src/sim/ai/priority/behaviours-law.js";
 import { PIRATE_BEHAVIOURS } from "../../src/sim/ai/priority/behaviours-pirate.js";
 import {
   broadcastAttackMessage,
@@ -63,6 +64,7 @@ import {
   setCommunicationsRole,
 } from "../../src/sim/ai/priority/comms.js";
 import { COMBAT_CONDITIONS } from "../../src/sim/ai/priority/conditions-combat.js";
+import { LAW_CONDITIONS } from "../../src/sim/ai/priority/conditions-law.js";
 import { PIRATE_CONDITIONS } from "../../src/sim/ai/priority/conditions-pirate.js";
 import { ROUTE_CONDITIONS } from "../../src/sim/ai/priority/conditions-route.js";
 import { SUPPLIES_CONDITIONS } from "../../src/sim/ai/priority/conditions-supplies.js";
@@ -70,6 +72,7 @@ import {
   CONFIGURATIONS,
   setWitchspaceRouteTo,
 } from "../../src/sim/ai/priority/configurations.js";
+import { LAW_CONFIGURATIONS } from "../../src/sim/ai/priority/configurations-law.js";
 import { PIRATE_CONFIGURATIONS } from "../../src/sim/ai/priority/configurations-pirate.js";
 import {
   distance,
@@ -167,6 +170,7 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
   findNearestStation: "nearestStation(",
   getSafeCourseToDestination: "ctx.view.safeCourse(",
   hasEquipmentProviding: "ctx.view.equipment(",
+  markTargetForFines: "ctx.ctl.markTargetForFines(",
   notifyGroupOfWormhole: "ctx.ctl.notifyGroupOfWormhole(",
   offerToEscort: "ctx.ctl.offerToEscort(",
   removeDefenseTarget: "removeDefenseTarget(",
@@ -552,15 +556,18 @@ function realTables(): PortTables {
       ...Object.keys(COMBAT_CONDITIONS),
       ...Object.keys(ROUTE_CONDITIONS),
       ...Object.keys(PIRATE_CONDITIONS),
+      ...Object.keys(LAW_CONDITIONS),
       ...Object.keys(SUPPLIES_CONDITIONS),
     ]),
     configurations: new Set([
       ...Object.keys(CONFIGURATIONS),
       ...Object.keys(PIRATE_CONFIGURATIONS),
+      ...Object.keys(LAW_CONFIGURATIONS),
     ]),
     behaviours: new Set([
       ...Object.keys(BEHAVIOURS),
       ...Object.keys(PIRATE_BEHAVIOURS),
+      ...Object.keys(LAW_BEHAVIOURS),
     ]),
     responses: keys(RESPONSES),
     handlerSets: keys(HANDLER_SETS),
@@ -576,11 +583,14 @@ function realFunctionNames(): Map<unknown, string> {
     COMBAT_CONDITIONS,
     ROUTE_CONDITIONS,
     PIRATE_CONDITIONS,
+    LAW_CONDITIONS,
     SUPPLIES_CONDITIONS,
     CONFIGURATIONS,
     PIRATE_CONFIGURATIONS,
+    LAW_CONFIGURATIONS,
     BEHAVIOURS,
     PIRATE_BEHAVIOURS,
+    LAW_BEHAVIOURS,
   ]) {
     for (const [name, fn] of Object.entries(table)) names.set(fn, name);
   }

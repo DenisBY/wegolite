@@ -737,12 +737,11 @@
       "functions": [
         "behaviourFineCurrentTarget"
       ],
-      "owner": "plan 25-07",
       "resultUsed": false,
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "notifyGroupOfWormhole": {
       "count": 2,
@@ -1926,12 +1925,11 @@
         3146,
         3160
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "behaviourFleeCombat": {
       "engineCalls": [
@@ -3159,12 +3157,11 @@
         2189,
         2195
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionScannerContainsFugitive": {
       "engineCalls": [],
@@ -3645,12 +3642,11 @@
         4835,
         4838
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "configurationLightsOn": {
       "engineCalls": [],
@@ -3659,12 +3655,11 @@
         4841,
         4844
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "configurationSelectPlanet": {
       "engineCalls": [],

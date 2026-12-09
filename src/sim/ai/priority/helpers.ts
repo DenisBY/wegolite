@@ -727,7 +727,7 @@ export function ignorePlayerFriendlyFire(ctx: AiContext): boolean {
 }
 
 /** Oolite's `isDerelict`: a wreck. */
-function isDerelict(ctx: AiContext, id: EntityId): boolean {
+export function isDerelict(ctx: AiContext, id: EntityId): boolean {
   return ctx.view.body(id)?.kind === "wreckage";
 }
 

@@ -649,8 +649,10 @@ export function createShipControl(
       return ship.markedForFines;
     },
     setLights(id: EntityId, on: boolean): void {
-      void id;
-      void on;
+      const self = actor(id);
+      if (self === undefined || typeof on !== "boolean") return;
+      if (on) self.lightsActive = true;
+      else delete self.lightsActive;
     },
   };
 }
