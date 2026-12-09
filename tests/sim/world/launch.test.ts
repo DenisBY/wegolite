@@ -141,7 +141,9 @@ describe("launchFromStation", () => {
     expect(dot(forwardOf(ship), frame.k)).toBeCloseTo(1, 12);
     expect(ship.speed).toBe(LAUNCH_SPEED);
     expect(ship.nav.desiredSpeed).toBe(LAUNCH_SPEED);
-    expect(world.station.launched).toBe(1);
+    // `launched` is Oolite's `defenders_launched`, counted when the station
+    // queues a police or defence ship (plan 25-14), never by the launch.
+    expect(world.station.launched).toBe(0);
   });
 
   it("should start the ship inside the slot, its tail in the tunnel and its hull in the lane", () => {
@@ -733,7 +735,7 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
     // Assert
     expect(second).toEqual({ kind: "wait", retryTick: 820 });
     expect(world.store.live).toHaveLength(1);
-    expect(world.station.launched).toBe(1);
+    expect(world.station.launched).toBe(0);
   });
 
   it("should wait while a ship sits in the cone, retry 2 s later and launch once the slot is clear", () => {
@@ -919,17 +921,17 @@ describe("a launching ship as the other AIs read it (D-01)", () => {
 });
 
 /**
- * Tripwire (round-2 R2-M3, round-3 LOW): Oolite's player launch
- * (`PlayerEntity.m:6467` into `DockEntity.m:846`) and player docking
- * (`PlayerEntity.m:6292` into `StationEntity.m:1022-1038`) move the dock's
- * launch time too. Wegolite's player launch and dock run outside the world
- * step, and nothing launches an NPC in Phase 23, so that wiring waits for the
- * first production caller of `launchFromStation`. In comment-stripped `src/**`
- * the only occurrence of `launchFromStation(` is its definition in
- * `src/sim/world/departure.ts`: a call anywhere, that file included, fails.
+ * Tripwire (round-2 R2-M3, round-3 LOW; narrowed by plan 25-14): the main
+ * station's queue (`src/sim/world/station-launch.ts`) is the one production
+ * caller of `launchFromStation`, and the player's own launch blocks the slot
+ * (`notePlayerLaunch`, `PlayerEntity.m:6467`). A second caller (Phase 26's
+ * repopulation, the patrol replacement, a launch of traders) must check that
+ * it goes through the same block and queue rules first. In comment-stripped
+ * `src/**` the occurrences of `launchFromStation(` are its definition in
+ * `src/sim/world/departure.ts` and one call in the queue's file.
  */
-describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and-dock-block-npc-launches)", () => {
-  it("should find no caller of launchFromStation in src, and see its one definition", () => {
+describe("the launch caller tripwire (plan 25-14)", () => {
+  it("should find the station's queue as the one caller of launchFromStation in src, and see its one definition", () => {
     // Arrange
     const files = listFilesUnder("src")
       .filter((path) => path.endsWith(".ts"))
@@ -943,7 +945,8 @@ describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and
 
     // Assert
     expect(scan.definitions).toEqual([LAUNCH_DEFINITION_FILE]);
-    expect(scan.callers, LAUNCH_TRIPWIRE_RULE).toEqual([]);
+    expect(scan.callers, LAUNCH_TRIPWIRE_RULE).toEqual([LAUNCH_CALLER_FILE]);
+    expect(scan.calls, LAUNCH_TRIPWIRE_RULE).toBe(1);
   });
 
   it("should fail on a call inside the stand-in's own file", () => {
@@ -993,8 +996,11 @@ describe("the player launch-and-dock tripwire (todo 2026-12-02-player-launch-and
 
 const LAUNCH_DEFINITION_FILE = "src/sim/world/departure.ts";
 
+/** The one production caller of `launchFromStation` (plan 25-14). */
+const LAUNCH_CALLER_FILE = "src/sim/world/station-launch.ts";
+
 const LAUNCH_TRIPWIRE_RULE =
-  "the first production caller of launchFromStation wires the player's own launch (PlayerEntity.m:6467) and docking (PlayerEntity.m:6292) into StationRecord.launchBlockedUntil and closes .planning/todos/pending/2026-12-02-player-launch-and-dock-block-npc-launches.md; then update this tripwire";
+  "a second production caller of launchFromStation (Phase 26: the repopulation, the patrol replacement, NPC traffic leaving the station) must go through the station's launch block and queue rules (station-launch.ts, notePlayerLaunch); check that, then update this tripwire";
 
 /**
  * The files of `files` that call `launchFromStation(` on a non-comment line,
@@ -1004,9 +1010,14 @@ const LAUNCH_TRIPWIRE_RULE =
  */
 function scanLaunchCallers(
   files: readonly { readonly path: string; readonly source: string }[],
-): { readonly callers: string[]; readonly definitions: string[] } {
+): {
+  readonly callers: string[];
+  readonly definitions: string[];
+  readonly calls: number;
+} {
   const callers: string[] = [];
   const definitions: string[] = [];
+  let calls = 0;
   for (const { path, source } of files) {
     const code = withoutComments(source);
     const occurrences = code.match(/\blaunchFromStation\s*\(/g)?.length ?? 0;
@@ -1017,8 +1028,9 @@ function scanLaunchCallers(
         : 0;
     if (defined > 0) definitions.push(path);
     if (occurrences > Math.min(defined, 1)) callers.push(path);
+    calls += occurrences - Math.min(defined, 1);
   }
-  return { callers, definitions };
+  return { callers, definitions, calls };
 }
 
 /** A started AI context for `entity` over a real view of `world`. */

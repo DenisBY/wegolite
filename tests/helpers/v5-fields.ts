@@ -41,8 +41,18 @@ export const V5_SCALARS: readonly V5Scalar[] = [
   {
     key: "role",
     pristine: "",
-    accepted: ["", "trader", "police-witchpoint-patrol", "a-9", "x".repeat(32)],
-    outOfBound: ["x".repeat(33), "Trader", "a b", "a_b", "__proto__", "café"],
+    // An underscore inside a role is Oolite's `defense_ship`
+    // (`StationEntity.m:1418`, plan 25-14); a leading one is refused.
+    accepted: [
+      "",
+      "trader",
+      "police-witchpoint-patrol",
+      "a-9",
+      "defense_ship",
+      "a_b",
+      "x".repeat(32),
+    ],
+    outOfBound: ["x".repeat(33), "Trader", "a b", "_a", "__proto__", "café"],
     wrongType: STRING_WRONG_TYPE,
   },
   {

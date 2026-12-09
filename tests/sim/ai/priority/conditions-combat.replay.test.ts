@@ -339,12 +339,16 @@ describe("conditionMothershipUnderAttack (escort/mother-attacked, :1743-1764)", 
   });
 });
 
+/**
+ * Tripwire (plan 25-14): the view answers `STATUS_LAUNCHING` from the launch
+ * end that `launchFromStation` writes, and never `STATUS_EXITING_WITCHSPACE`,
+ * because no ship arrives through witchspace yet. The one production launch is
+ * the station's queue; a second launcher, or Phase 26's arrivals through
+ * witchspace, must give its ships the status Oolite gives them.
+ */
 describe("the launching and exiting status tripwire", () => {
-  it("should find no production launch of an NPC, so every live ship the AI sees is in flight", () => {
-    // Arrange: the helpers read every live ship as STATUS_IN_FLIGHT (todo
-    // 2026-12-02-ai-ship-status-launching-and-exiting.md). The first launch
-    // consumer calls `launchFromStation(` (plan 23-18) from src; then the AI
-    // needs the launch status (AllEscortsInFlight, :2452-2482).
+  it("should find the station's queue as the one production launch of an NPC", () => {
+    // Arrange
     const callers = listFilesUnder("src")
       .filter((path) => path.endsWith(".ts"))
       .filter((path) => {
@@ -358,6 +362,9 @@ describe("the launching and exiting status tripwire", () => {
       });
 
     // Assert
-    expect(callers).toEqual([]);
+    expect(
+      callers,
+      "a second launcher of NPCs (Phase 26) must give its ships STATUS_LAUNCHING through the launch end, and an arrival through witchspace STATUS_EXITING_WITCHSPACE (WorldView.shipStatus)",
+    ).toEqual(["src/sim/world/station-launch.ts"]);
   });
 });
