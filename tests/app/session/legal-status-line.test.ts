@@ -255,11 +255,22 @@ function inFlight({ legalStatus = 0 }: { legalStatus?: number } = {}) {
     ai: { aiKey: "test-pilot", params: {}, wakeTick: 0, nextThinkTick: 0 },
   });
 
-  /** One tick in which the patrol thinks `think`; returns the tick's events. */
+  /** The message rows as a frame draws them now, oldest first. */
+  const hud = (): string[] =>
+    messages
+      .rows(state.flightTime, 10)
+      .map(({ text }) => text)
+      .filter((text) => text !== "");
+
+  /**
+   * One tick in which the patrol thinks `think`, and its frame; returns the
+   * tick's events. A message's time starts with the first frame that draws it.
+   */
   const patrolDoes = (think: Think): SimEvent[] => {
     const before = seen.length;
     patrol.think = think;
     driver.advanceTicks(1);
+    hud();
     patrol.think = none;
     return seen.slice(before);
   };
@@ -304,11 +315,6 @@ function inFlight({ legalStatus = 0 }: { legalStatus?: number } = {}) {
           ? [{ from: event.from, to: event.to }]
           : [],
       ),
-    /** The HUD's live message rows, oldest first. */
-    hud: (): string[] =>
-      messages
-        .rows(state.flightTime, 10)
-        .map(({ text }) => text)
-        .filter((text) => text !== ""),
+    hud,
   };
 }

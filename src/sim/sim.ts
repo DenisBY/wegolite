@@ -53,6 +53,7 @@ import type { FlightState } from "./flight/state.js";
 import { stepFlight } from "./flight/step.js";
 import type { StepOptions } from "./flight/step.js";
 import { massLocked as bodyMassLocked } from "./flight/torus.js";
+import { legalStatusWord } from "./law/legal-status.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
 import { MAX_MISSILES } from "./player/outfitting.js";
@@ -102,6 +103,10 @@ import type { World } from "./world/world.js";
  * when the world was stepped this tick, and then whether or not `combat` was
  * passed: the NPC shots, the ledger, the kills, the immediate AI drain and the
  * second `commitWorld` never depend on the player's combat state.
+ *
+ * Legal status (LAW-01, D-03): with a combat state, a tick after which the word
+ * for the player's status differs from the word before it ends with one
+ * `legalStatusChanged`, its last event.
  */
 export function stepSim(
   player: FlightState,
@@ -116,6 +121,7 @@ export function stepSim(
 ): SimEvent[] {
   // A dead player freezes the simulation (D-01): no field, tick or hash moves.
   if (player.mode === "dead") return [];
+  const wordBefore = combat && legalStatusWord(combat.standing.legalStatus);
   // The ship field weighs NPC ships by their compiled masses and pods, plates
   // and wrecks by the debris models (D-06, D-06a).
   const debris = options?.combat?.debris;
@@ -254,6 +260,12 @@ export function stepSim(
       facts,
     ),
   );
+  if (combat !== undefined && wordBefore !== undefined) {
+    const word = legalStatusWord(combat.standing.legalStatus);
+    if (word !== wordBefore) {
+      events.push({ kind: "legalStatusChanged", from: wordBefore, to: word });
+    }
+  }
   return events;
 }
 

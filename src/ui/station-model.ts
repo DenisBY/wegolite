@@ -32,7 +32,10 @@ import type { TradePlan } from "../sim/economy/trade.js";
 import type { FlightAlertCondition } from "../sim/combat/alert.js";
 import { FACINGS, NO_LASER } from "../sim/combat/mounts.js";
 import type { Facing } from "../sim/combat/mounts.js";
+import type { PlayerStanding } from "../sim/combat/state.js";
+import type { LegalStatus } from "../sim/events.js";
 import { jumpBetween } from "../sim/hyperspace/jump.js";
+import { legalStatusWord } from "../sim/law/legal-status.js";
 import {
   FUEL_CAPACITY,
   LASER_FIT_KEYS,
@@ -613,6 +616,33 @@ export function formatRating(rating: string, kills: number): string {
   const count = Number.isSafeInteger(kills) && kills > 0 ? kills : 0;
   return `${rating}   (${String(count)})`;
 }
+
+/** Where `labels.legalStatus` keeps each word's label. */
+const LEGAL_STATUS_INDEX: Readonly<Record<LegalStatus, number>> = Object.freeze(
+  { clean: 0, offender: 1, fugitive: 2 },
+);
+
+/** The display label of a legal status word. */
+export function legalStatusLabel(
+  labels: Pick<Labels, "legalStatus">,
+  word: LegalStatus,
+): string {
+  return labels.legalStatus[LEGAL_STATUS_INDEX[word]] ?? "";
+}
+
+/**
+ * The legal status with its number (D-04; FIDELITY "Legal status number on
+ * F5"): "Clean" at 0, else "Offender (7)". Oolite's F5 shows the word alone
+ * (`PlayerEntity.m:7061-7062`).
+ */
+export function formatLegalStatus(
+  labels: Pick<Labels, "legalStatus">,
+  status: number,
+): string {
+  const label = legalStatusLabel(labels, legalStatusWord(status));
+  return status === 0 ? label : `${label} (${String(status)})`;
+}
+
 const DOCKED_CONDITION = "Docked";
 /** Oolite's `condition` names after "Docked" (`descriptions.plist:87-93`). */
 const ALERT_CONDITIONS: Readonly<Record<FlightAlertCondition, string>> =
@@ -647,6 +677,8 @@ function clampPage(page: number): 1 | 2 {
  * carried in `sortOrder` (`PlayerEntity.m:7390-7425` lists the hold in market
  * order), or "No cargo carried.".
  *
+ * `standing` is the player's live standing with the law, docked and in flight.
+ *
  * `flight` is given only in flight (Phase 24, D-07): the condition is the live
  * alert, each line merges the safe with the held pods, and the cargo line adds
  * one per held pod, as `cargoQuantityOnBoard` does (`PlayerEntity.m:9508-9545`).
@@ -660,6 +692,7 @@ export function buildStatusModel(
   equipmentCatalogue: readonly Equipment[],
   commodities: readonly Commodity[],
   page: number,
+  standing: PlayerStanding,
   targetSystemName?: string,
   flight?: StatusFlightFacts,
 ): StatusModel {
@@ -684,7 +717,10 @@ export function buildStatusModel(
     },
     { label: "Fuel", value: `${(profile.fuel / 10).toFixed(1)} Light Years` },
     { label: "Cash", value: formatDecicredits(profile.credits) },
-    { label: "Legal Status", value: labels.legalStatus[0] ?? "" },
+    {
+      label: "Legal Status",
+      value: formatLegalStatus(labels, standing.legalStatus),
+    },
     // The profile keeps no kill count yet: the combat rating is in the LAW
     // backlog (REQUIREMENTS.md LAW-01..LAW-07), and a new commander's
     // `ship_kills` is 0.
