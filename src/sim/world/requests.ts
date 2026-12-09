@@ -36,8 +36,10 @@ import {
   messageExpiryTick,
   primaryAggressor,
   setFoundTarget,
+  setMaxEscorts,
 } from "../ai/priority/state.js";
 import { TICKS_PER_SECOND } from "../ai/time.js";
+import { markOffender, mayBeMarkedAsOffender } from "../law/legal-status.js";
 import { targetBody } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
@@ -58,7 +60,8 @@ import type { World } from "./world.js";
  * group they join (`setUpEscorts`, `src/sim/world/population/escorts.ts`, and
  * the escort offer's adoption, `offerEscort`), whose id is the ship's own. So
  * the escort group is the group exactly when the ship founded its group; a
- * ship with escorts in a group it did not found has a separate one.
+ * ship with escorts in a group it did not found has a separate one. A patrol
+ * leader is the exception the model does not know (see `offerEscort`).
  */
 function hasSeparateEscortGroup(ship: Entity, view: WorldView): boolean {
   return ship.groupId !== ship.id && view.escortsOf(ship.id).length > 0;
@@ -193,10 +196,37 @@ function canAcceptEscort(
   return view.shipInRoleCategory(offerer.id, ESCORT_CATEGORY);
 }
 
+/** `MAX_ESCORTS` (`ShipEntity.h:76`): Wegolite's 16 formation slots. */
+const MAX_ESCORTS = MAX_ESCORT_SLOT + 1;
+
 /**
- * The answer of `acceptAsEscort:` (`ShipEntity.m:11926-11983`) before any
- * write: "refused", "member" (already in the mother's escort group,
- * `:11946-11947`) or "accept".
+ * The primary roles whose ship takes a full set of escorts though its record
+ * gives it none, "the system's patrols" of `acceptAsEscort:`
+ * (`ShipEntity.m:11949-11953`). Its third one, a Thargoid mothership, is in no
+ * system here.
+ */
+const PATROL_LEADER_ROLES: readonly string[] = ["police", "hunter"];
+
+/**
+ * The number of escorts `mother` takes (`_maxEscortCount`,
+ * `ShipEntity.m:11949-11954`). A patrol leader with none is given `MAX_ESCORTS`
+ * at its first offer and keeps it whatever role it takes later, so the count is
+ * written to its AI component, as Oolite writes the ship's.
+ */
+function escortCapacity(view: WorldView, mother: Entity): number {
+  const count = view.maxEscorts(mother.id);
+  if (count === 0 && PATROL_LEADER_ROLES.includes(mother.role)) {
+    if (mother.ai !== null) setMaxEscorts(mother.ai, MAX_ESCORTS);
+    return MAX_ESCORTS;
+  }
+  return Math.min(count, MAX_ESCORTS);
+}
+
+/**
+ * The answer of `acceptAsEscort:` (`ShipEntity.m:11926-11983`) before the
+ * offerer joins: "refused", "member" (already in the mother's escort group,
+ * `:11946-11947`) or "accept". Its one write is the count of a patrol leader
+ * (`escortCapacity`).
  */
 function acceptance(
   world: World,
@@ -216,11 +246,28 @@ function acceptance(
   if (!canAcceptEscort(view, mother, offerer)) return "refused";
   const escorts = view.escortsOf(motherId);
   if (escorts.includes(offerer.id)) return "member";
-  // `_maxEscortCount`, never above `MAX_ESCORTS` (`:11954`): Wegolite's 16
-  // formation slots. The police and hunter rule (`:11951-11953`) waits for
-  // Phase 25.
-  const capacity = Math.min(view.maxEscorts(motherId), MAX_ESCORT_SLOT + 1);
-  return escorts.length < capacity ? "accept" : "refused";
+  return escorts.length < escortCapacity(view, mother) ? "accept" : "refused";
+}
+
+/**
+ * "copy legal status across" (`suggestEscortTo:`, `ShipEntityAI.m:650-657`): a
+ * clean escort of an offender is marked by `1 | (ranrot_rand() & 15)`, an odd
+ * value from 1 to 15, through `markAsOffender:`, which refuses a police ship
+ * after the draw (`mayBeMarkedAsOffender`). A clean mother or an offerer with a
+ * status of its own takes no draw.
+ *
+ * The draw is the engine's, so it comes from the offerer's own combat stream:
+ * the offer runs inside the offerer's think, whose `invoke` writes the "ai"
+ * stream back afterwards.
+ */
+function shareLegalStatus(mother: Entity, offerer: Entity): void {
+  if (mother.bounty <= 0 || offerer.bounty > 0) return;
+  const stream = createRngState(offerer.rng.combat);
+  const extra = 1 | Math.floor(rngNext(stream) * 16);
+  offerer.rng.combat = stream.s;
+  if (mayBeMarkedAsOffender(offerer.scanClass)) {
+    offerer.bounty = markOffender(offerer.bounty, extra);
+  }
 }
 
 /**
@@ -287,8 +334,9 @@ function adoptEscortGroup(world: World, mother: Entity): void {
  *   kept (a recorded difference, out of reach in Phase 23). No
  *   `escortRejected` is posted (`:673`): no priority-AI response listens
  *   (`oolite-priorityai.js:4895-4898`).
- * - Already in the escort group: true, with no write and no event
- *   (`:11946-11947`), before the capacity test.
+ * - Already in the escort group: true with no event (`:11946-11947`), before
+ *   the capacity test. The mother's status is shared here too, because
+ *   `suggestEscortTo:` goes on from every YES (`shareLegalStatus`).
  * - Accepted: first, before any event, the three fields that make the
  *   offerer the mother's escort in Wegolite's model (round-3 R3-M3; Oolite
  *   adds it to the escort group before the events, `:11959`, and sets the
@@ -300,17 +348,22 @@ function adoptEscortGroup(world: World, mother: Entity): void {
  *   takes the offerer out of its own group. A group change clears the
  *   offerer's owner (`removeShip:`, `OOShipGroup.m:289-290`), so the owner is
  *   written after it, as Oolite's `setOwner:mother` follows `setGroup:`:
- *   `ownerId` the mother, `steer.escortSlot` the lowest free slot. Then `shipAcceptedEscort(a = offerer)` to the mother (queued) and
+ *   `ownerId` the mother, `steer.escortSlot` the lowest free slot. The mother's
+ *   legal status is shared between the two (`shareLegalStatus`), as Oolite
+ *   does it before `setOwner:` (`ShipEntityAI.m:650-659`). Then
+ *   `shipAcceptedEscort(a = offerer)` to the mother (queued) and
  *   `escortAccepted(a = mother)` to the offerer, delivered at the call when
  *   its module drains after its think (D-21, `:11971-11972`); true.
  *
  * Recorded, not ported: the mother's `cruiseSpeed` write (`:11965-11967`) has
  * no reader in the priority reach (the JS `cruiseSpeed()` computes its own,
- * `oolite-priorityai.js:729-760`); the legal-status copy with its
- * `ranrot_rand` draw (`ShipEntityAI.m:651-657`) is a recorded cut until
- * Phase 25; the two-group case (`:11962-11963`, a mother whose group is not
- * its escort group) is out of reach in Phase 23, where every mother leads its
- * own group, so the offerer always takes the mother's `groupId`.
+ * `oolite-priorityai.js:729-760`); the two-group case (`:11962-11963`): the
+ * group a patrol was added as is not its leader's escort group, so in Oolite a
+ * wingman of it is a member of both. Wegolite has one group per ship, and the
+ * offerer always takes the mother's `groupId`, so `oddsAssessment` counts such
+ * a wingman once and not twice (todo
+ * `2026-12-09-patrol-wingmen-in-two-groups.md`, with its tripwire: no populated
+ * ship flies a police tree yet).
  */
 export function offerEscort(
   world: World,
@@ -322,8 +375,11 @@ export function offerEscort(
   const self = world.store.get(offerer);
   if (self === undefined) return false;
   const answer = acceptance(world, view, self, mother, tick);
-  if (answer === "member") return true;
   const motherShip = world.store.get(mother);
+  if (answer === "member") {
+    if (motherShip !== undefined) shareLegalStatus(motherShip, self);
+    return true;
+  }
   const slot = freeEscortSlot(world, view, mother);
   if (answer === "refused" || motherShip === undefined || slot < 0) {
     if (world.store.get(self.ownerId)?.kind !== "ship") {
@@ -333,6 +389,7 @@ export function offerEscort(
   }
   adoptEscortGroup(world, motherShip);
   addGroupMember(world, motherShip.groupId, offerer);
+  shareLegalStatus(motherShip, self);
   self.ownerId = mother;
   self.steer.escortSlot = slot;
   postAiEvent(world, { to: mother, name: "shipAcceptedEscort", a: offerer });
