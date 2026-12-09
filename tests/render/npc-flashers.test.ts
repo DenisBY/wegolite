@@ -137,7 +137,12 @@ describe("createNpcFlashers (plan 25-17)", () => {
     const layer = createNpcFlashers();
     const position = { x: 500, y: -200, z: 1_000 };
     const camera = { x: 100, y: 50, z: -300 };
-    layer.update([contact(position, { orientation: QUARTER_Y })], camera, MODELS, 0);
+    layer.update(
+      [contact(position, { orientation: QUARTER_Y })],
+      camera,
+      MODELS,
+      0,
+    );
 
     expect(layer.count).toBe(8);
     expect(layer.mesh.visible).toBe(true);
@@ -218,10 +223,9 @@ describe("createNpcFlashers (plan 25-17)", () => {
         position.y * position.y +
         position.z * position.z;
       VIPER_LIGHTS.forEach((light, index) => {
-        const colour =
-          light.colors[
-            flasherColourIndex(light, seconds, light.colors.length)
-          ] ?? [0, 0, 0];
+        const colour = light.colors[
+          flasherColourIndex(light, seconds, light.colors.length)
+        ] ?? [0, 0, 0];
         const gain =
           Math.min(Math.max(flasherBrightness(light, seconds), 0), 1) *
           flasherDistanceFade(light.size, distanceSquared);

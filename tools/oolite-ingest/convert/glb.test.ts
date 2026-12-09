@@ -1543,7 +1543,9 @@ function withoutLights(bytes: Uint8Array): { json: unknown; bin: string } {
   const scenes = json.scenes.map((scene) => {
     const { extras, ...plain } = scene;
     if (extras === undefined) return plain;
-    const { oolite: _lights, ...others } = extras;
+    const others = Object.fromEntries(
+      Object.entries(extras).filter(([key]) => key !== "oolite"),
+    );
     return Object.keys(others).length === 0
       ? plain
       : { ...plain, extras: others };
@@ -1588,58 +1590,50 @@ describe("the police Viper flashers (plan 25-17)", () => {
     }
   });
 
-  it(
-    "changes only the scene extras of the three Vipers: their mesh and textures equal a build without lights",
-    async () => {
-      const { emitted, outcomes, models, entries } = await rebuildAll();
-      const dark: Record<string, ShipEntry> = { ...entries };
-      for (const [, shipKey] of VIPER_FILES) {
-        const entry = entries[shipKey];
-        if (entry === undefined) throw new Error(`no entry ${shipKey}`);
-        dark[shipKey] = withoutFlashers(entry);
+  it("changes only the scene extras of the three Vipers: their mesh and textures equal a build without lights", async () => {
+    const { emitted, outcomes, models, entries } = await rebuildAll();
+    const dark: Record<string, ShipEntry> = { ...entries };
+    for (const [, shipKey] of VIPER_FILES) {
+      const entry = entries[shipKey];
+      if (entry === undefined) throw new Error(`no entry ${shipKey}`);
+      dark[shipKey] = withoutFlashers(entry);
+    }
+    const darkBuild = new Map(
+      emitModels(models, dark, outcomes).map((model) => [
+        model.path.replace("public/models/", ""),
+        model.bytes,
+      ]),
+    );
+    for (const [file] of VIPER_FILES) {
+      const lit = emitted.get(file);
+      const unlit = darkBuild.get(file);
+      if (lit === undefined || unlit === undefined) {
+        throw new Error(`${file} was not emitted`);
       }
-      const darkBuild = new Map(
-        emitModels(models, dark, outcomes).map((model) => [
-          model.path.replace("public/models/", ""),
-          model.bytes,
-        ]),
-      );
-      for (const [file] of VIPER_FILES) {
-        const lit = emitted.get(file);
-        const unlit = darkBuild.get(file);
-        if (lit === undefined || unlit === undefined) {
-          throw new Error(`${file} was not emitted`);
-        }
-        expect(committedFlashers(file), file).toBeDefined();
-        expect(sha256Hex(lit), file).not.toBe(sha256Hex(unlit));
-        expect(withoutLights(lit), file).toEqual(withoutLights(unlit));
-      }
-    },
-    300_000,
-  );
+      expect(committedFlashers(file), file).toBeDefined();
+      expect(sha256Hex(lit), file).not.toBe(sha256Hex(unlit));
+      expect(withoutLights(lit), file).toEqual(withoutLights(unlit));
+    }
+  }, 300_000);
 
-  it(
-    "keeps a refused Viper hull's refusal record beside its lights",
-    async () => {
-      const { outcomes, models, entries } = await rebuildAll();
-      const refused = new Map(outcomes);
-      refused.set("viper.glb", {
-        kind: "refused",
-        refusal: { condition: "a", detail: "test refusal" },
-      });
-      const model = emitModels(models, entries, refused).find(
-        (item) => item.path === "public/models/viper.glb",
-      );
-      if (model === undefined) throw new Error("viper.glb was not emitted");
-      const extras: unknown = readChunks(model.bytes).json.scenes[0]?.extras;
-      expect(extras).toMatchObject({
-        wegolite: { mergeRefusal: { condition: "a", detail: "test refusal" } },
-      });
-      const raw = field(field(field(extras, "oolite"), "flashers"), "viper");
-      expect(Array.isArray(raw) ? raw : []).toHaveLength(8);
-    },
-    300_000,
-  );
+  it("keeps a refused Viper hull's refusal record beside its lights", async () => {
+    const { outcomes, models, entries } = await rebuildAll();
+    const refused = new Map(outcomes);
+    refused.set("viper.glb", {
+      kind: "refused",
+      refusal: { condition: "a", detail: "test refusal" },
+    });
+    const model = emitModels(models, entries, refused).find(
+      (item) => item.path === "public/models/viper.glb",
+    );
+    if (model === undefined) throw new Error("viper.glb was not emitted");
+    const extras: unknown = readChunks(model.bytes).json.scenes[0]?.extras;
+    expect(extras).toMatchObject({
+      wegolite: { mergeRefusal: { condition: "a", detail: "test refusal" } },
+    });
+    const raw = field(field(field(extras, "oolite"), "flashers"), "viper");
+    expect(Array.isArray(raw) ? raw : []).toHaveLength(8);
+  }, 300_000);
 });
 
 describe("the winding repair runs once per build (TOOLS-WR-02)", () => {

@@ -44,6 +44,7 @@ import { createExplosionLayer } from "../../src/render/bodies/explosions.js";
 import type { ExplosionLayer } from "../../src/render/bodies/explosions.js";
 import { createLaserShotLayer } from "../../src/render/bodies/laser-shots.js";
 import type { LaserShotLayer } from "../../src/render/bodies/laser-shots.js";
+import { createNpcFlashers } from "../../src/render/bodies/npc-flashers.js";
 import { createNpcLayer } from "../../src/render/bodies/npc-ships.js";
 import type { NpcLayer } from "../../src/render/bodies/npc-ships.js";
 import { createPlanet } from "../../src/render/bodies/planet.js";
@@ -609,6 +610,7 @@ describe("SystemScene owns only what it created", () => {
         witchpoint,
         dust,
         npcs,
+        npcFlashers: createNpcFlashers(),
         debris,
         shots,
         explosions,

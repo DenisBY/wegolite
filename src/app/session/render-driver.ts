@@ -704,6 +704,15 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // ship whose model has not arrived still shows on the scanner.
     npcModels.request(contacts.map((contact) => contact.specKey));
     currentScene.npcs.update(contacts, cameraWorld, npcModels.loaded());
+    // Plan 25-17: the police Vipers' flashers, for the contacts whose lamps
+    // are lit, from the same contacts, camera and models, on the station's
+    // flasher clock (they keep flashing in the dead view, as Oolite's do).
+    currentScene.npcFlashers.update(
+      contacts,
+      cameraWorld,
+      npcModels.loaded(),
+      flasherTime,
+    );
     // WORLD-17: the pods, plates and wrecks, as id-free debris contacts read
     // at this frame and not kept. Their models ride the same per-session
     // loader and its first-in-flight-frame latch (DATA-13), so a cold start

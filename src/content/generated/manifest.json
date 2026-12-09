@@ -166,19 +166,19 @@
       "sha256": "dec2fc8a2be425f42e18bbf4771a4d67b67491148dd66f1e2e85a355d32a4dcd"
     },
     {
-      "bytes": 84464,
+      "bytes": 85508,
       "path": "public/models/viper-interceptor.glb",
-      "sha256": "1a06e361ec8b3d119973e52aa7b21399a789a3cc430b3c94622109d1850cbcd3"
+      "sha256": "b15b34f002eaedfa682e2671635b5f00542ef6ecbe812a4fc9dc207084745a8f"
     },
     {
-      "bytes": 78100,
+      "bytes": 79140,
       "path": "public/models/viper-pursuit.glb",
-      "sha256": "c23cfc764f45e6ebe74b516e465f0b1b0b7de914133271d4478b257e9d38d287"
+      "sha256": "a2be4fe3aed6bd1b931da5443ae9a3204c14e83e5a314a749e3a204b41300069"
     },
     {
-      "bytes": 78044,
+      "bytes": 79076,
       "path": "public/models/viper.glb",
-      "sha256": "f78249f07916fb5c8285de880923160099d094fb3526ef9ecb717a301f8f4412"
+      "sha256": "ed3df9c7ef980228d356182b9dd3c608f9a784e9f0034ea3ac9f696e436336b0"
     },
     {
       "bytes": 3216,
