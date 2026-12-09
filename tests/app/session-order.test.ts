@@ -58,6 +58,7 @@ import { NpcShipCatalogueSchema } from "../../src/content/schemas/ship-npc.js";
 import type { GameLoop } from "../../src/app/game-loop.js";
 import type { ActionId } from "../../src/input/actions.js";
 import type { KeyboardInputSource } from "../../src/input/keyboard.js";
+import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { Command } from "../../src/sim/commands.js";
 import type { SettingsV1 } from "../../src/settings/schema.js";
 import type { SystemScene } from "../../src/render/system-scene.js";
@@ -382,7 +383,9 @@ function harness(): Harness {
         log.push("syncEconomyProbe");
       },
       commitProfile: (next) => {
-        log.push("commitProfile");
+        log.push(
+          `commitProfile food=${String(next.cargo.food ?? 0)} credits=${String(next.credits)}`,
+        );
         if (next === ctx.core.profile) return false;
         ctx.core.profile = next;
         return true;
@@ -527,6 +530,22 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       "autosave poseSet=true clockDelta=1200",
     ]);
     expect(ctx.station.stationMessage).toBe("Docking computers engaged");
+  });
+
+  it("docked with a pod and a fine due: the hold is unloaded, the fine charged, the station rendered, the autosave last (LAW-02)", () => {
+    const { ctx, log, router } = harness();
+    const combat = createPlayerCombatState();
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    combat.standing.legalStatus = 7;
+    combat.markedForFines = true;
+    ctx.core.combat = combat;
+    ctx.core.profile = { ...ctx.core.profile, credits: 10_000 };
+    router.dispatch(EVENTS.docked);
+    expect(log).toEqual([
+      "commitProfile food=1 credits=10000",
+      "commitProfile food=1 credits=6500",
+      ...DOCKED_MANUAL,
+    ]);
   });
 
   it("docked behind an open chart: the chart closes first, so the final input context is dockHome (WORLD-11)", () => {
