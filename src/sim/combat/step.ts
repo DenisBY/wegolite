@@ -72,7 +72,7 @@ import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
 import { canCollide } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
-import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
+import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import {
   BUOY_ENERGY_RECHARGE_RATE,
@@ -99,7 +99,17 @@ import type {
 import { destroyBuoy, killShip } from "../world/kill.js";
 import type { SystemLayout } from "../world/layout.js";
 import { broadcastOffence } from "../world/offence.js";
-import { deliverAiEventNow, drainAiEventsNow } from "../world/step.js";
+import {
+  hitMainStation,
+  stationRandomFor,
+  worldStationContext,
+} from "../world/station-responder.js";
+import type { StationContext } from "../world/station-responder.js";
+import {
+  deliverAiEventNow,
+  drainAiEventsNow,
+  runStation,
+} from "../world/step.js";
 import type { AiRegistry, ImmediateDelivery } from "../world/step.js";
 import type { WorldView } from "../world/view.js";
 import { stepView } from "../world/view-impl.js";
@@ -876,9 +886,15 @@ function nearMissOf(
  *   attacker as `a`, when the victim is a ship with an AI; then
  *   `shipAttackedOther` to the attacker with the victim as `a`, when the
  *   attacker is a live ship with an AI (`:2692-2694`). The victim may be a
- *   station, buoy or buoy part (each a ship in Oolite, `StationEntity.m:1150-1153`
- *   hands the main station's damage to the ship's path): only the attacker
- *   hears of those.
+ *   buoy or buoy part (each a ship in Oolite): only the attacker hears of
+ *   those.
+ * - The main station as the victim (`StationEntity.m:1117-1155`, plan
+ *   25-13): first `hitMainStation` (the friend test, the engine's mark and
+ *   the police-launch decision); a shooter of the station's own group is a
+ *   friend and nothing further happens. Otherwise the ship's path
+ *   (`:1150-1153`): the offence broadcast, then the station's
+ *   `shipAttacked` delivered at once (`respondToAttackFrom:` runs its script
+ *   event inside the hit), then `shipAttackedOther` to the attacker.
  * - No forgiveness draw: the friendly-fire branch of `respondToAttackFrom`
  *   runs only `if (![self hasNewAI])` (`ShipEntity.m:2655`), and every
  *   Wegolite AI module answers as a JavaScript AI does.
@@ -940,6 +956,10 @@ function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
     broadcastOffenceNow(context, hit);
     return;
   }
+  if (victim === MAIN_STATION_ID) {
+    postStationHitReaction(context, hit);
+    return;
+  }
   // The owner filter (ShipEntity.m:11454-11465).
   const owner = world.store.get(victim)?.ownerId ?? NO_ENTITY;
   if (owner !== NO_ENTITY && owner === aggressor) return;
@@ -952,6 +972,37 @@ function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
   }
   if (hasAi(world, aggressor)) {
     postAiEvent(world, { to: aggressor, name: "shipAttackedOther", a: victim });
+  }
+}
+
+/**
+ * A hit on the main station (`StationEntity.m:1117-1155`); see
+ * `postCombatReactions`. The station has no owner, so no owner filter, and
+ * its energy is never lowered, so the energy test always passes.
+ */
+function postStationHitReaction(
+  context: ImmediateDelivery,
+  hit: HitReaction,
+): void {
+  const { world } = context;
+  let friend = false;
+  runStation(context, "event", (ctx) => {
+    friend = hitMainStation(world.station, ctx, hit.aggressor);
+  });
+  if (friend) return;
+  broadcastOffenceNow(context, hit);
+  if (!(hit.energyRemaining > 0)) return;
+  deliverAiEventNow(context, {
+    to: MAIN_STATION_ID,
+    name: "shipAttacked",
+    a: hit.aggressor,
+  });
+  if (hasAi(world, hit.aggressor)) {
+    postAiEvent(world, {
+      to: hit.aggressor,
+      name: "shipAttackedOther",
+      a: MAIN_STATION_ID,
+    });
   }
 }
 
@@ -1166,6 +1217,7 @@ export function resolveShots(
   reactions?: HitReaction[],
   stationScrapes: readonly HitRecord[] = [],
   npc?: NpcStepFacts,
+  stationRandom?: () => number,
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -1210,6 +1262,12 @@ export function resolveShots(
   const rewards: SimEvent[] = [];
   const hitReactions: HitReaction[] = reactions ?? [];
   const firstReaction = hitReactions.length;
+  // The main station's random source of the tick (plan 25-13): the one
+  // `stepSim` passes, else the same fork, shared by the hits and the drain.
+  const random =
+    world === undefined
+      ? undefined
+      : (stationRandom ?? stationRandomFor(world, player.tick));
   const lethal = applyLedger(
     world,
     worldStepped,
@@ -1225,6 +1283,9 @@ export function resolveShots(
   if (world !== undefined && worldStepped) {
     // Hits before deaths, as in Oolite, where each hit answers at once.
     let view: WorldView | undefined;
+    let station: StationContext | undefined;
+    const getView = (): WorldView =>
+      (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
     const context: ImmediateDelivery = {
       world,
       player,
@@ -1233,8 +1294,14 @@ export function resolveShots(
       events,
       registry,
       npc,
-      view: () =>
-        (view ??= stepView(world, player, layout, npc?.playerLaw, npc)),
+      view: getView,
+      station: () =>
+        (station ??= worldStationContext(
+          world,
+          getView(),
+          npc?.playerLaw,
+          random ?? stationRandomFor(world, player.tick),
+        )),
     };
     postCombatReactions(context, hitReactions.slice(firstReaction), nearMisses);
     const playerPush: BlastPush = { x: 0, y: 0, z: 0 };
@@ -1280,7 +1347,16 @@ export function resolveShots(
     killPlayer(player, combat, outcome.playerDeath, events);
   }
   if (world !== undefined && worldStepped) {
-    drainAiEventsNow(world, player, layout, player.tick, events, registry, npc);
+    drainAiEventsNow(
+      world,
+      player,
+      layout,
+      player.tick,
+      events,
+      registry,
+      npc,
+      random,
+    );
     for (const id of commitWorld(world))
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)

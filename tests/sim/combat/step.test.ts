@@ -78,6 +78,7 @@ import {
 import { snapshotWorld } from "../../../src/sim/world/snapshot.js";
 import {
   createStaticHealth,
+  createStationRecord,
   createWorld,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
@@ -1779,6 +1780,10 @@ describe("the buoy's frangible subentity (tracer, PD-01, plan 18-15)", () => {
       HULL_TOLERANCE,
     );
     expect(world.staticHealth).toEqual(createStaticHealth());
+    // The hit is answered by the station's responder (plan 25-13), which
+    // writes its record; apart from that record the hit changes nothing.
+    expect(world.station.alert).toBe(3);
+    world.station = createStationRecord();
     expect(hashWorld(shooter, world)).toBe(hashWorld(shooter, createWorld(7)));
   });
 

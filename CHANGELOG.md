@@ -13,6 +13,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   you destroy counts towards your kills, and every 256th earns you a "Right On,
   Commander!". Shooting a cargo pod or metal plate pays 0.1 credits and does not
   count.
+- Firing on the main station makes you a Fugitive at once, as in Oolite: each
+  hit adds 64 to your legal status, or 96 once it is 64 or more, and police
+  nearby add their own mark. The station goes to red alert, takes you as its
+  target and decides to send ships after you; the ships themselves do not
+  launch yet.
 - Your legal status is halved, rounded down, each time you arrive in another
   system by hyperspace, as in Oolite.
 - If the police have marked you for fines, docking at a station costs you 50

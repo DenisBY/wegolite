@@ -1591,12 +1591,13 @@
         "responseComponent_standard_shipTargetLost",
         "responseComponent_station_shipTargetLost"
       ],
-      "owner": "plans 23-05, 23-06 and 23-35 (Phase 23)",
+      "owner": "plans 23-05, 23-06 and 23-35 (Phase 23); the main station's, plan 25-13",
       "producer": [
         "src/sim/npc/target.ts",
         "src/sim/world/control-impl.ts",
         "src/sim/world/kill.ts",
-        "src/sim/world/lost-target.ts"
+        "src/sim/world/lost-target.ts",
+        "src/sim/world/station-responder.ts"
       ],
       "roles": [
         "trader",

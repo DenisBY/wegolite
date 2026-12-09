@@ -67,7 +67,7 @@ import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
 import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
-import { NO_ENTITY, PLAYER_ID } from "./ids.js";
+import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "./ids.js";
 import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
@@ -82,6 +82,13 @@ import {
   sanitizeStaticHealth,
   sanitizeStation,
 } from "./sanitize.js";
+import {
+  deliverStationEvent,
+  stationRandomFor,
+  thinkStation,
+  worldStationContext,
+} from "./station-responder.js";
+import type { StationContext } from "./station-responder.js";
 import { stepView } from "./view-impl.js";
 import type { WorldView } from "./view.js";
 import {
@@ -131,6 +138,12 @@ function aiModuleFor(registry: AiRegistry, key: string): AiModule | undefined {
  * (`stepSim`, `stowCaptures`). Without it, or without the player's scoop facts
  * or the debris content, no pod in tow by the player is pulled or captured: it
  * keeps its `TRACTORED` behaviour, so nothing is lost.
+ *
+ * `stationRandom` is the main station's random source for this tick
+ * (`stationRandomFor`, plan 25-13): `stepSim` hands the same one to this step
+ * and to `resolveShots`, so the station's draws of one tick continue over its
+ * evaluation, events and hits. Without it the step forks the same stream for
+ * the world's seed and the tick.
  */
 export function stepWorld(
   world: World,
@@ -141,6 +154,7 @@ export function stepWorld(
   npc?: NpcStepFacts,
   playerPush?: BlastPush,
   playerCaptures?: PlayerCapture[],
+  stationRandom?: () => number,
 ): SimEvent[] {
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new RangeError(
@@ -180,6 +194,17 @@ export function stepWorld(
   // port or ship boxes, and then nothing docks.
   const port = dockingPortOf(layout, player.stationAngle, npc);
   const exit = exitFactsOf(layout, player, npc);
+  const scope = drainScope(
+    world,
+    registry,
+    tick,
+    getView,
+    events,
+    port,
+    exit,
+    npc,
+    stationRandom ?? stationRandomFor(world, tick),
+  );
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead) continue;
@@ -227,8 +252,16 @@ export function stepWorld(
   // handlers post, in FIFO passes: a higher-id recipient hears them before it
   // thinks in this tick, a lower-id one right after the sender's think. Events
   // queued before the watermark wait for the drain after the thinks. Every
-  // drain shares the tick's budget.
-  drainAiEvents(world, registry, tick, getView, events, port, exit);
+  // drain shares the tick's budget. The main station's evaluation, when its
+  // wake is due, comes first (plan 25-13): its record is not an entity, and
+  // it has the lowest id of the bodies that think.
+  drainAiEvents(scope);
+  const stationWake = world.station.wakeAt;
+  if (stationWake !== undefined && stationWake > 0 && tick >= stationWake) {
+    runStation(scope, "think", (ctx) => {
+      thinkStation(world.station, ctx);
+    });
+  }
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead || entity.ai === null) continue;
@@ -237,9 +270,9 @@ export function stepWorld(
     const thinkDue = tick >= ai.nextThinkTick;
     if (!wakeDue && !thinkDue) continue;
     if (wakeDue) ai.wakeTick = 0;
-    thinkNow(world, registry, entity, tick, getView, events, port, exit);
+    thinkNow(scope, entity);
   }
-  drainAiEvents(world, registry, tick, getView, events, port, exit);
+  drainAiEvents(scope);
   // The departures (plans 23-17 and 23-18, D-01, D-04), after the final drain
   // and before the proximity pass. A launch end runs the ship's
   // initialisation think through the think path above (`invoke` and the
@@ -250,10 +283,10 @@ export function stepWorld(
   stepDepartures(world, exit, port, {
     tick,
     think: (entity) => {
-      thinkNow(world, registry, entity, tick, getView, events, port, exit);
+      thinkNow(scope, entity);
     },
     drain: (from) => {
-      drainAiEvents(world, registry, tick, getView, events, port, exit, from);
+      drainAiEvents(scope, from);
     },
     nearSurface,
   });
@@ -293,16 +326,8 @@ export function stepWorld(
  * events that think posted, from the queue length before it on (D-16). An
  * entity with no AI, or whose key names no module, does nothing.
  */
-function thinkNow(
-  world: World,
-  registry: AiRegistry,
-  entity: Entity,
-  tick: number,
-  getView: () => WorldView,
-  events: SimEvent[],
-  port: DockingPort | undefined,
-  exit: ExitFacts | undefined,
-): void {
+function thinkNow(scope: DrainScope, entity: Entity): void {
+  const { world, registry, tick, getView, events, port, exit } = scope;
   if (entity.ai === null) return;
   const module = aiModuleFor(registry, entity.ai.aiKey);
   if (module === undefined) return;
@@ -320,16 +345,77 @@ function thinkNow(
     (ctx) => module.think(ctx),
   );
   if (module.drainAfterThink === true) {
-    drainAiEvents(
-      world,
-      registry,
-      tick,
-      getView,
-      events,
-      port,
-      exit,
-      watermark,
-    );
+    drainAiEvents(scope, watermark);
+  }
+}
+
+/**
+ * What a drain, a think and a delivery read: the step's world, registry,
+ * tick, view, events, port and exit facts, and the main station's context,
+ * built at most once per scope (plan 25-13).
+ */
+interface DrainScope {
+  readonly world: World;
+  readonly registry: AiRegistry;
+  readonly tick: number;
+  readonly getView: () => WorldView;
+  readonly events: SimEvent[];
+  readonly port: DockingPort | undefined;
+  readonly exit: ExitFacts | undefined;
+  readonly station: () => StationContext;
+}
+
+/** A `DrainScope` whose station context is built on first use. */
+function drainScope(
+  world: World,
+  registry: AiRegistry,
+  tick: number,
+  getView: () => WorldView,
+  events: SimEvent[],
+  port: DockingPort | undefined,
+  exit: ExitFacts | undefined,
+  npc: NpcStepFacts | undefined,
+  stationRandom: () => number,
+): DrainScope {
+  let station: StationContext | undefined;
+  return {
+    world,
+    registry,
+    tick,
+    getView,
+    events,
+    port,
+    exit,
+    station: () =>
+      (station ??= worldStationContext(
+        world,
+        getView(),
+        npc?.playerLaw,
+        stationRandom,
+      )),
+  };
+}
+
+/**
+ * Run one of the main station's entry points with its context, contained as
+ * an entity's module call is (`invoke`): a throw clears the station's target
+ * and wake, pushes one `aiFaulted` with `MAIN_STATION_ID` and `site`, and the
+ * tick goes on. The record's other fields keep what the call wrote, as an
+ * entity keeps the draws its module made; `sanitizeStation` repairs any
+ * out-of-domain value at the next step.
+ */
+export function runStation(
+  scope: Pick<DrainScope, "world" | "events" | "station">,
+  site: AiFaultSite,
+  call: (ctx: StationContext) => void,
+): void {
+  const ctx = scope.station();
+  try {
+    call(ctx);
+  } catch {
+    delete scope.world.station.target;
+    delete scope.world.station.wakeAt;
+    scope.events.push({ kind: "aiFaulted", id: MAIN_STATION_ID, site });
   }
 }
 
@@ -799,16 +885,8 @@ function invoke(
  * `world.aiDropped`, so a fan-out handler costs bounded work. Events before
  * `from` are left in place for a later drain.
  */
-function drainAiEvents(
-  world: World,
-  registry: AiRegistry,
-  tick: number,
-  getView: () => WorldView,
-  events: SimEvent[],
-  port: DockingPort | undefined,
-  exit: ExitFacts | undefined,
-  from = 0,
-): void {
+function drainAiEvents(scope: DrainScope, from = 0): void {
+  const { world } = scope;
   let passes = 0;
   let dequeued = 0;
   while (world.aiQueue.length > from) {
@@ -825,8 +903,7 @@ function drainAiEvents(
     const batch = world.aiQueue.splice(from, budget);
     dequeued += batch.length;
     world.aiTickBudget -= batch.length;
-    for (const event of batch)
-      deliverAiEvent(world, registry, tick, getView, events, port, exit, event);
+    for (const event of batch) deliverAiEvent(scope, event);
   }
 }
 
@@ -878,6 +955,7 @@ export function drainAiEventsNow(
   events: SimEvent[],
   registry: AiRegistry = AI_REGISTRY,
   npc?: NpcStepFacts,
+  stationRandom?: () => number,
 ): void {
   if (world.aiQueue.length === 0) {
     flushPlayerComms(world, events);
@@ -891,7 +969,19 @@ export function drainAiEventsNow(
   const fireLength = world.fireQueue.length;
   const port = dockingPortOf(layout, player.stationAngle, npc);
   const exit = exitFactsOf(layout, player, npc);
-  drainAiEvents(world, registry, tick, getView, events, port, exit);
+  drainAiEvents(
+    drainScope(
+      world,
+      registry,
+      tick,
+      getView,
+      events,
+      port,
+      exit,
+      npc,
+      stationRandom ?? stationRandomFor(world, tick),
+    ),
+  );
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
   // A handler here may have sent comms the player received (plan 23-15),
   // jumped out (D-12) or dumped a pod (Phase 24, D-03).
@@ -918,6 +1008,8 @@ export interface ImmediateDelivery {
   readonly registry: AiRegistry;
   readonly npc: NpcStepFacts | undefined;
   readonly view: () => WorldView;
+  /** The main station's context for the tick (plan 25-13), built at most once. */
+  readonly station: () => StationContext;
 }
 
 /**
@@ -950,13 +1042,16 @@ export function deliverAiEventNow(
   world.aiTickBudget -= 1;
   const fireLength = world.fireQueue.length;
   deliverAiEvent(
-    world,
-    delivery.registry,
-    delivery.tick,
-    delivery.view,
-    delivery.events,
-    dockingPortOf(layout, player.stationAngle, npc),
-    exitFactsOf(layout, player, npc),
+    {
+      world,
+      registry: delivery.registry,
+      tick: delivery.tick,
+      getView: delivery.view,
+      events: delivery.events,
+      port: dockingPortOf(layout, player.stationAngle, npc),
+      exit: exitFactsOf(layout, player, npc),
+      station: delivery.station,
+    },
     event,
   );
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
@@ -966,17 +1061,19 @@ export function deliverAiEventNow(
   }
 }
 
-/** Deliver one event to a live entity with an AI whose module handles events. */
-function deliverAiEvent(
-  world: World,
-  registry: AiRegistry,
-  tick: number,
-  getView: () => WorldView,
-  events: SimEvent[],
-  port: DockingPort | undefined,
-  exit: ExitFacts | undefined,
-  event: AiEvent,
-): void {
+/**
+ * Deliver one event to a live entity with an AI whose module handles events,
+ * or to the main station's handlers (`deliverStationEvent`, plan 25-13),
+ * contained as an entity's are (`runStation`).
+ */
+function deliverAiEvent(scope: DrainScope, event: AiEvent): void {
+  const { world, registry, tick, getView, events, port, exit } = scope;
+  if (event.to === MAIN_STATION_ID) {
+    runStation(scope, "event", (ctx) => {
+      deliverStationEvent(world.station, ctx, event);
+    });
+    return;
+  }
   const target = world.store.get(event.to);
   if (target === undefined || target.ai === null) return;
   const module = aiModuleFor(registry, target.ai.aiKey);
