@@ -132,6 +132,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the market's price and find them on F5. No market has them in stock on its
   own. They could not be traded before, and holding them would have blocked
   every save.
+- Escorts leave their mother and dock on their own as soon as the station
+  clears her approach, as in Oolite, instead of waiting near the station until
+  she has docked.
 
 ### Fixed
 

@@ -32,12 +32,13 @@
  *   branch, :3028-3029; `behaviourBecomeInactiveThargon`, :2860) removes it at
  *   once. Wegolite's `addGroupMember` does both, the leave with `NO_ENTITY`,
  *   and a spawn into a group that stores an order appends through
- *   `appendToGroupOrder`. The leave half's one caller today is `offerEscort`
- *   at the `MAX_WORLD_GROUPS` edge. A live ship's own leave from the AI
- *   (`configurationLeaveEscortGroup` is unreachable, JS `group.removeShip` has
- *   no port) and the engine leaves (`dockEscorts`,
- *   `ShipEntity.m:12105-12135`, each escort `setGroup:nil` and its owner
- *   reset; `abandonShip`, :11606; the scan-class check of an escort group,
+ *   `appendToGroupOrder`. The leave half has two callers: `offerEscort` at
+ *   the `MAX_WORLD_GROUPS` edge, and `dockEscortsFor` (`./requests.ts`, the
+ *   engine's `dockEscorts`, `ShipEntity.m:12105-12135`, each escort
+ *   `setGroup:nil` and its owner reset; quick task 261209-mow). A live ship's
+ *   own leave from the AI (`configurationLeaveEscortGroup` is unreachable, JS
+ *   `group.removeShip` has no port) and the other engine leaves
+ *   (`abandonShip`, :11606; the scan-class check of an escort group,
  *   :2438-2443) have no caller today: a future one goes through
  *   `addGroupMember` (`tests/guards/group-membership.test.ts`).
  * - Oolite's escort group is an `OOShipGroup` too, the same one as the
