@@ -121,6 +121,27 @@ describe("buildStatusModel page 1", () => {
     },
   );
 
+  it.each([
+    { kills: 7, text: "Harmless   (7)" },
+    { kills: 8, text: "Mostly Harmless   (8)" },
+    { kills: 4_294_967_295, text: "---- E L I T E ----   (4294967295)" },
+  ])(
+    "shows the rating of $kills kills as $text (LAW-08)",
+    ({ kills, text }) => {
+      const model = buildStatusModel(
+        newProfile(),
+        system,
+        labels,
+        catalogue,
+        commodities,
+        1,
+        { legalStatus: 0, kills },
+      );
+
+      expect(value(model, "Rating")).toBe(text);
+    },
+  );
+
   it("lists a new game's three missiles and its forward pulse laser even with no equipment keys", () => {
     const model = buildStatusModel(
       newProfile(),

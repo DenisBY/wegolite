@@ -680,6 +680,20 @@ describe("the game-over overlay is shown by the death flow (DEATH-01, D-02, D-03
     expect(latchedAtShow).toEqual([true]);
   });
 
+  it("the score names the rating and the tally of the player's kills (LAW-08)", () => {
+    const { ctx, router, shows } = flowSession({ overlay: true });
+    liveTables(ctx);
+    const combat = createPlayerCombatState();
+    combat.standing.kills = 6400;
+    ctx.core.combat = combat;
+
+    router.dispatch(PLAYER_DIED);
+
+    expect(shows.map((lines) => lines.score)).toEqual([
+      "Score: ---- E L I T E ----   (6400), 100.0\u00A0₢",
+    ]);
+  });
+
   it("a second playerDestroyed shows nothing more", () => {
     const { ctx, router, shows } = flowSession({ overlay: true });
     liveTables(ctx);

@@ -47,19 +47,34 @@ export interface FixturePose {
 
 /**
  * What a docked fixture may carry beyond the fresh starting profile (Phase 19,
- * SAVE-09): the installed equipment, the damaged equipment, in damage order, and
- * the cargo, one commodity key and quantity per good (Phase 24). All go through the production `encodeSave`, so a fixture is never a blob the
- * writer could not have written.
+ * SAVE-09): the installed equipment, the damaged equipment, in damage order,
+ * the cargo, one commodity key and quantity per good (Phase 24), and the legal
+ * status and the kill tally (Phase 25). All go through the production
+ * `encodeSave`, so a fixture is never a blob the writer could not have written.
  */
 export interface DockedSaveOptions {
   readonly equipment?: readonly string[];
   readonly damagedEquipment?: readonly string[];
   readonly cargo?: SaveInputs["cargo"];
+  readonly legalStatus?: number;
+  readonly kills?: number;
+}
+
+/** The standing `options` set (Phase 25); a fixture without it keeps its bytes. */
+function standingOf(
+  options: Pick<DockedSaveOptions, "legalStatus" | "kills">,
+): Partial<SaveInputs> {
+  return {
+    ...(options.legalStatus === undefined
+      ? {}
+      : { legalStatus: options.legalStatus }),
+    ...(options.kills === undefined ? {} : { kills: options.kills }),
+  };
 }
 
 /**
  * A docked save at the named galaxy-0 system, with a fresh starting profile
- * unless `options` fits or damages equipment or loads cargo.
+ * unless `options` fits or damages equipment, loads cargo or sets the standing.
  */
 export function dockedSaveAt(
   systemName: string,
@@ -75,6 +90,7 @@ export function dockedSaveAt(
         ? {}
         : { damagedEquipment: options.damagedEquipment }),
       ...(options.cargo === undefined ? {} : { cargo: options.cargo }),
+      ...standingOf(options),
       marketSeed: marketSeedForSystem(system.id),
       systemId: system.id,
       stationKey: stationKeyOf(system),
@@ -85,18 +101,18 @@ export function dockedSaveAt(
 /**
  * What an in-flight fixture may carry beyond the fresh starting profile (Phase
  * 20): the two equipment lists a docked fixture takes, so a save written in
- * flight can hold an installed and a damaged item. Both go through the
- * production `encodeSave`. It takes no `cargo`: `inFlightSaveAt` writes none, and
- * in flight the hold is pods beside the safe (save format 6), so a cargo list
- * would be dropped silently.
+ * flight can hold an installed and a damaged item, and the standing. All go
+ * through the production `encodeSave`. It takes no `cargo`: `inFlightSaveAt`
+ * writes none, and in flight the hold is pods beside the safe (save format 6),
+ * so a cargo list would be dropped silently.
  */
 export type InFlightSaveOptions = Omit<DockedSaveOptions, "cargo">;
 
 /**
  * An in-flight save at the named galaxy-0 system. The flight has no rotation
  * rates and no torus, and an optional committed hyperspace target. `options`
- * fits or damages equipment the way `dockedSaveAt` does; a caller that passes
- * none gets the same bytes as before the options existed.
+ * fits or damages equipment or sets the standing the way `dockedSaveAt` does; a
+ * caller that passes none gets the same bytes as before the options existed.
  */
 export function inFlightSaveAt(
   systemName: string,
@@ -121,6 +137,7 @@ export function inFlightSaveAt(
       ...(options.damagedEquipment === undefined
         ? {}
         : { damagedEquipment: options.damagedEquipment }),
+      ...standingOf(options),
       mode: "inFlight",
       ...(targetName === undefined
         ? {}
