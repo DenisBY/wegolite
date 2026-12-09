@@ -47,7 +47,16 @@ import {
   writeEntry,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
+import { SCANNER_RANGE } from "../../../../src/sim/ai/priority/helpers.js";
+import {
+  assistedPolice,
+  markOffender,
+  OFFENCE_ATTACKED_INNOCENT,
+  OFFENCE_ATTACKED_POLICE,
+  OFFENCE_SEEN_BY_POLICE,
+} from "../../../../src/sim/law/legal-status.js";
 import type { Quat } from "../../../../src/sim/math.js";
+import { vec } from "../../../../src/sim/math.js";
 import type {
   AiComponent,
   AiContext,
@@ -62,7 +71,7 @@ import type {
 } from "../../../../src/sim/world/control.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
-import type { WorldView } from "../../../../src/sim/world/view.js";
+import type { ShipView, WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
 import {
   decodeRecorded,
@@ -320,6 +329,29 @@ function arrangeFor(r: ResponseEval): (ai: AiComponent) => void {
     if (typeof entry === "number") ws[0] = Math.round(entry * 120);
     if ((ws[2] ?? 0) > 0) ws[2] = WORMHOLE_BASE + (ws[2] ?? 0);
     writeSlot(ai.params, "ws", ws);
+    const { oolite_waypoint: waypoint, oolite_waypointRange: range } =
+      recordedWaypoint(at.entry);
+    writeSlot(
+      ai.params,
+      "wpcur",
+      Array.isArray(waypoint) && typeof range === "number"
+        ? [...waypoint, range]
+        : null,
+    );
+  };
+}
+
+/** The patrol point and its range at the entry of the eval; null when unset. */
+function recordedWaypoint(
+  entry: EvalEntry,
+): Record<"oolite_waypoint" | "oolite_waypointRange", OoliteValue> {
+  const decoded = (value: AiValue | undefined): OoliteValue =>
+    value === undefined ? null : decodeRecorded(value);
+  return {
+    oolite_waypoint: decoded(entry.entry.parameters["oolite_waypoint"]),
+    oolite_waypointRange: decoded(
+      entry.entry.parameters["oolite_waypointRange"],
+    ),
   };
 }
 
@@ -462,8 +494,9 @@ function replayResponse(r: ResponseEval, changes: Changes = {}): ResponseRun {
 // ---------------------------------------------------------------------------
 // The comparison
 
-/** The decoded state with the witchspace entry (set or not) and the held wormhole's index. */
+/** The decoded state with the witchspace entry (set or not), the held wormhole's index and the patrol point. */
 function park(ai: AiComponent): OoliteState {
+  const waypoint = readSlot(ai.params, "wpcur");
   const ws = readSlot(ai.params, "ws") ?? [-1, -1, 0];
   const hole = ws[2] ?? 0;
   return {
@@ -471,6 +504,8 @@ function park(ai: AiComponent): OoliteState {
     oolite_witchspaceEntry: (ws[0] ?? -1) === -1 ? null : 1,
     oolite_witchspaceWormhole:
       hole === 0 ? null : hole >= WORMHOLE_BASE ? hole - WORMHOLE_BASE : hole,
+    oolite_waypoint: waypoint === null ? null : waypoint.slice(0, 3),
+    oolite_waypointRange: waypoint === null ? null : (waypoint[3] ?? null),
   };
 }
 
@@ -558,25 +593,35 @@ const STATE_CALLS = new Set([
   "threatAssessment",
 ]);
 
+/**
+ * The engine calls that Wegolite does not make, with their FIDELITY row:
+ * the patrol's report only delays a launch of the engine's own station traffic.
+ */
+const CUT_CALLS: Readonly<Record<string, string>> = { patrolReportIn: "E-328" };
+
 /** The control calls the actor's response made, as the oracle recorded them. */
 function recordedCalls(r: ResponseEval): string[] {
   const { entry } = r.at;
   const own = entry.calls.flatMap((c) => {
     if (c.ship !== entry.ship || STATE_CALLS.has(c.member)) return [];
     if (c.member === "commsMessage") return [];
+    if (Object.hasOwn(CUT_CALLS, c.member)) return [];
     const perform = PERFORMS[c.member];
     return [perform === undefined ? c.member : `perform ${perform}`];
   });
   return [...own, ...distractionsOf(r)];
 }
 
-/** Oolite's `bounty | bits` per offence, with the reason the script gives. */
+/** The offences of the control, with the way the script writes them. */
 const OFFENCES: Readonly<
-  Record<ScriptOffence, { readonly by: string; readonly bits: number }>
+  Record<ScriptOffence, { readonly by: string; readonly offence: number }>
 > = {
-  seenByPolice: { by: "seen by police", bits: 7 }, // :5169
-  attackedPolice: { by: "attacked police", bits: 15 }, // :5367
-  attackedInnocent: { by: "the bounty property", bits: 8 }, // :5053
+  seenByPolice: { by: "seen by police", offence: OFFENCE_SEEN_BY_POLICE }, // :5169
+  attackedPolice: { by: "attacked police", offence: OFFENCE_ATTACKED_POLICE }, // :5367
+  attackedInnocent: {
+    by: "the bounty property", // :5052
+    offence: OFFENCE_ATTACKED_INNOCENT,
+  },
 };
 
 /** The legal statuses the recorded response wrote, on any ship, rounded as the engine stores them (plan 25-02). */
@@ -607,12 +652,14 @@ function replayedMarks(
     const before = sides.get(target)?.bounty ?? 0;
     if (c.member === "reduceOffence") {
       return [
-        `${String(target)} assisting police: ${String(Math.round((before * 4) / 5))}`,
+        `${String(target)} assisting police: ${String(assistedPolice(before))}`,
       ];
     }
     if (c.member !== "markOffender") return [];
-    const { by, bits } = OFFENCES[c.args[2] as ScriptOffence];
-    return [`${String(target)} ${by}: ${String(before | bits)}`];
+    const { by, offence } = OFFENCES[c.args[2] as ScriptOffence];
+    return [
+      `${String(target)} ${by}: ${String(markOffender(before, offence))}`,
+    ];
   });
 }
 
@@ -674,12 +721,22 @@ function replayedCalls(calls: readonly ReplayCall[], self: number): string[] {
   return [...own, ...distractions];
 }
 
-/** `before` with the actor's recorded defense-target writes applied in order. */
+/**
+ * `before` with the actor's recorded defense-target writes applied in order. A
+ * recorded target clear comes before them, and the engine takes the lost target
+ * out of the defense targets there (`noteLostTarget`, `ShipEntity.m:8774-8781`).
+ */
 function expectedDefense(
   before: readonly number[],
-  entry: EvalEntry,
+  { fixture, at: { entry, index } }: ResponseEval,
 ): number[] {
-  let def = [...before];
+  const clears = entry.sets.some(
+    (s) => s.ship === entry.ship && s.member === "target" && s.value === null,
+  );
+  const lost = clears
+    ? engineSideAt(fixture, index, entry.tick).get(entry.ship)?.target
+    : undefined;
+  let def = before.filter((id) => id !== lost);
   for (const call of entry.calls) {
     if (call.ship !== entry.ship) continue;
     const id = refId(call.args[0]);
@@ -744,7 +801,7 @@ function differences(r: ResponseEval): string[] {
   compare(
     "defense targets",
     [...(readSlot(run.ai.params, "def") ?? [])],
-    expectedDefense(defenseBefore, entry),
+    expectedDefense(defenseBefore, r),
   );
   compare("threat reads", run.threatReads, recordedThreatReads(entry));
   compare("wake", run.ai.wakeTick, expectedWake(r));
@@ -764,7 +821,7 @@ function differences(r: ResponseEval): string[] {
   return out;
 }
 
-/** The witchspace parameters of the entry state as `park` decodes them. */
+/** The witchspace parameters and the patrol point of the entry state as `park` decodes them. */
 function beforeExtras(r: ResponseEval): OoliteState {
   const parameters = r.at.entry.entry.parameters;
   const entry = parameters["oolite_witchspaceEntry"];
@@ -773,6 +830,7 @@ function beforeExtras(r: ResponseEval): OoliteState {
     oolite_witchspaceWormhole: wormholeIndex(
       parameters["oolite_witchspaceWormhole"],
     ),
+    ...recordedWaypoint(r.at.entry),
   };
 }
 
@@ -1351,7 +1409,195 @@ describe("standard_offenceCommittedNearby of the law scripts (:5123-5176)", () =
   );
 });
 
+describe("the other responses of the law scripts", () => {
+  const COUNTS: Readonly<Record<string, number>> = {
+    standard_distressMessageReceived: 5,
+    standard_escortAccepted: 1,
+    standard_helpRequestReceived: 22,
+    standard_shipAcceptedEscort: 5,
+    standard_shipAchievedDesiredRange: 7,
+    standard_shipAttackerDistracted: 8,
+    standard_shipBeingAttacked: 5,
+    standard_shipKilledOther: 1,
+    standard_shipTargetLost: 3,
+  };
+
+  it.each(Object.entries(COUNTS))(
+    "should reproduce every recorded eval of %s",
+    (id, count) => {
+      // Arrange
+      const evals = LAW.filter((r) => r.id === id);
+
+      // Act
+      const found = evals.flatMap((r) => differences(r));
+
+      // Assert
+      expect(found).toEqual([]);
+      expect(evals).toHaveLength(count);
+    },
+  );
+
+  it("should leave out no response that the fixtures record", () => {
+    expect([...new Set(LAW.map((r) => r.id))].sort()).toEqual(
+      [...Object.keys(COUNTS), "standard_offenceCommittedNearby"].sort(),
+    );
+  });
+});
+
+describe("standard_shipBeingAttacked of a police ship (:5363-5373)", () => {
+  /** The marks that #1 makes when #2 hits it. */
+  function marksWhenHit(
+    tree: string,
+    overrides: PointOverrides = {},
+  ): readonly (readonly unknown[])[] {
+    const point = pointContext("police/attacked", 100, 1, tree, overrides);
+    respond(point, "standard_shipBeingAttacked", [2]);
+    return lawWritesOf(point);
+  }
+
+  it("should mark the attacker before it clears its own target", () => {
+    // Arrange
+    const hit = lawEval("police/attacked", "standard_shipBeingAttacked");
+
+    // Act
+    const { log } = replayResponse(hit);
+
+    // Assert: the oracle's order
+    expect(log.slice(0, 3)).toEqual([
+      "response standard_shipBeingAttacked",
+      "markOffender",
+      "setTarget 0",
+    ]);
+  });
+
+  it.each(["CLASS_NEUTRAL", "CLASS_POLICE", "CLASS_THARGOID"] as const)(
+    "should mark an attacker of %s",
+    (scanClass) => {
+      expect(
+        marksWhenHit("police", { ships: { 2: { scanClass } }, random: 0.5 }),
+      ).toEqual([["markOffender", 2, "attackedPolice"]]);
+    },
+  );
+
+  it("should mark nobody for a stray hit that it forgives", () => {
+    // Arrange: #2 aims at nobody; one hit in ten is not forgiven (:5349).
+    const ships = { 2: { targetId: NO_ENTITY } };
+
+    // Act
+    const forgiven = marksWhenHit("police", { ships, random: 0.5 });
+    const held = marksWhenHit("police", { ships, random: 0.05 });
+
+    // Assert
+    expect(forgiven).toEqual([]);
+    expect(held).toEqual([["markOffender", 2, "attackedPolice"]]);
+  });
+
+  it("should mark nobody without the flag or without the police scan class", () => {
+    expect(marksWhenHit("trader", { random: 0.5 })).toEqual([]);
+    expect(
+      marksWhenHit("police", {
+        ships: { 1: { scanClass: "CLASS_NEUTRAL" } },
+        random: 0.5,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("standard_shipAttackerDistracted of a police ship (:5316-5322)", () => {
+  /** The status writes of #1 when the trader #2, with a status of 7, helps it. */
+  function writesForHelp(
+    ships: PointOverrides["ships"],
+    tree = "police",
+  ): readonly (readonly unknown[])[] {
+    const point = pointContext("police/assisted", 65, 1, tree, {
+      ...(ships === undefined ? {} : { ships }),
+    });
+    respond(point, "standard_shipAttackerDistracted", [2]);
+    return lawWritesOf(point);
+  }
+
+  it("should reduce the status of a helper whatever the tree, as the script asks only the scan class", () => {
+    expect(writesForHelp({})).toEqual([["reduceOffence", 2]]);
+    expect(writesForHelp({}, "trader")).toEqual([["reduceOffence", 2]]);
+  });
+
+  it.each([
+    { why: "a police helper", ships: { 2: { scanClass: "CLASS_POLICE" } } },
+    {
+      // #1 already fights a Thargoid (#4), so it does not turn on the helper.
+      why: "a Thargoid helper",
+      ships: {
+        1: { targetId: 4 },
+        2: { scanClass: "CLASS_THARGOID" },
+        4: { scanClass: "CLASS_THARGOID" },
+      },
+    },
+    { why: "a clean helper", ships: { 2: { bounty: 0 } } },
+    {
+      why: "a helped ship that is no police",
+      ships: { 1: { scanClass: "CLASS_NEUTRAL" } },
+    },
+  ] as const)("should reduce nothing for $why", ({ ships }) => {
+    expect(writesForHelp(ships)).toEqual([]);
+  });
+});
+
+describe("standard_distressMessageReceived of a police ship (:5049-5055)", () => {
+  it.each([
+    {
+      away: SCANNER_RANGE - 1,
+      marks: [["markOffender", 3, "attackedInnocent"]],
+    },
+    { away: SCANNER_RANGE, marks: [] },
+  ])(
+    "should remember the call and mark an aggressor only inside the scanner: $away m",
+    ({ away, marks }) => {
+      // Arrange: #1 is at (10000, 0, 100000).
+      const point = pointContext("police/distress-near", 1400, 1, "police", {
+        ships: { 3: { position: vec(10000 + away, 0, 100000) } },
+      });
+
+      // Act
+      respond(point, "standard_distressMessageReceived", [3, 2]);
+
+      // Assert
+      expect(lawWritesOf(point)).toEqual(marks);
+      expect(readSlot(point.ai.params, "dist")).toEqual([2, 3, 1400]);
+    },
+  );
+});
+
+describe("standard_shipAchievedDesiredRange of a station patrol (:5226-5235)", () => {
+  it("should clear the waypoint and make no engine call for the report", () => {
+    // Arrange
+    const reached = lawEval(
+      "police/station-patrol",
+      "standard_shipAchievedDesiredRange",
+    );
+
+    // Act
+    const { run, log } = replayResponse(reached);
+
+    // Assert
+    expect(reached.at.entry.calls.map((c) => c.member)).toEqual([
+      "patrolReportIn",
+    ]);
+    expect(log).toEqual([
+      "response standard_shipAchievedDesiredRange",
+      "scheduleWake",
+    ]);
+    expect(readSlot(run.ai.params, "wpcur")).toBeNull();
+  });
+});
+
 // Helpers
+
+/** The status writes of a point, each as its control call without the actor. */
+function lawWritesOf(point: Point): readonly (readonly unknown[])[] {
+  return point.calls
+    .filter((c) => c.member === "markOffender" || c.member === "reduceOffence")
+    .map((c) => [c.member, ...c.args.slice(1)]);
+}
 
 /** The `nth` recorded eval of the response `id` in the law fixture `fixtureId`. */
 function lawEval(fixtureId: string, id: string, nth = 0): ResponseEval {
@@ -1391,20 +1637,38 @@ interface Point {
   readonly calls: readonly ReplayCall[];
 }
 
+/** What a point changes of the recorded world. */
+interface PointOverrides {
+  readonly targetId?: number;
+  readonly stationOrientation?: Quat;
+  /** The changed fields of a ship, by id. */
+  readonly ships?: Readonly<Partial<Record<number, Partial<ShipView>>>>;
+  /** Every draw; a point without it draws nothing. */
+  readonly random?: number;
+}
+
 function pointContext(
   fixtureId: string,
   tick: number,
   self: number,
   tree: string,
-  overrides: {
-    readonly targetId?: number;
-    readonly stationOrientation?: Quat;
-  } = {},
+  overrides: PointOverrides = {},
 ): Point {
   const fixture = loadAiFixture(fixtureId);
   const ai = startedComponent(tree, tick);
   const control = recordingControl(fixture, { ship: self, tick, ai });
-  const view = fakeView(fixture, tick);
+  const recorded = fakeView(fixture, tick);
+  const view: WorldView = {
+    ...recorded,
+    ship: (id) => {
+      const ship = recorded.ship(id);
+      return ship === undefined ? ship : { ...ship, ...overrides.ships?.[id] };
+    },
+    body: (id) => {
+      const body = recorded.body(id);
+      return body === undefined ? body : { ...body, ...overrides.ships?.[id] };
+    },
+  };
   const ctx: AiContext = {
     self,
     view: {
@@ -1428,6 +1692,7 @@ function pointContext(
     ctl: control.ctl,
     ai,
     random: () => {
+      if (overrides.random !== undefined) return overrides.random;
       throw new Error("these responses draw nothing");
     },
   };

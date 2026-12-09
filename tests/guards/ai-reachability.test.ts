@@ -1043,7 +1043,7 @@ describe("D-18: every event names its real producer", () => {
     };
 
     expect(producerViolations(noneOf("patrolReportIn"), [caller])).toEqual([
-      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 25 (police and station AI))",
+      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 26 (D-02))",
     ]);
   });
 

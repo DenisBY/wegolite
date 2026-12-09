@@ -556,9 +556,13 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(MANIFEST.events.patrolReportIn).toMatchObject({
       direction: "outbound",
       producer: "none",
-      owner: "Phase 25 (police and station AI)",
+      owner: "Phase 26 (D-02)",
     });
-    expect(MANIFEST.engineCalls.patrolReportIn?.status).toBe("unreached");
+    expect(MANIFEST.engineCalls.patrolReportIn).toMatchObject({
+      status: "cut",
+      owner: "Phase 26 (D-02)",
+      fidelity: "E-328",
+    });
     // Oolite's shipBeingAttacked is Wegolite's shipAttacked.
     expect(
       MANIFEST.events.shipBeingAttacked?.direction === "inbound" &&
