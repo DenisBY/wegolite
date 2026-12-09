@@ -25,12 +25,19 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { setPriorities } from "../../../src/sim/ai/priority/engine.js";
+import { conditionAllEscortsInFlight } from "../../../src/sim/ai/priority/conditions-combat.js";
+import {
+  setParameter,
+  setPriorities,
+} from "../../../src/sim/ai/priority/engine.js";
 import { makePriorityAi } from "../../../src/sim/ai/priority/engine.js";
+import { checkScannerWithPredicate } from "../../../src/sim/ai/priority/helpers.js";
 import {
   isStarted,
   primaryAggressor,
   setDockInstruction,
+  setLaunchEndTick,
+  writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
 import type {
@@ -72,14 +79,20 @@ import type {
   LaunchResult,
 } from "../../../src/sim/world/departure.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { createShipControl } from "../../../src/sim/world/control-impl.js";
+import { ensureStationGroup } from "../../../src/sim/world/group-members.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
-import { MAIN_STATION_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  STATION_GROUP_ID,
+} from "../../../src/sim/world/ids.js";
 import {
   MAX_UINT32,
   STATION_ALERT_RED,
 } from "../../../src/sim/world/limits.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
   createStationRecord,
   createWorld,
@@ -807,6 +820,77 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
 });
 
 /**
+ * A launch under way as the other AIs read it (todo
+ * 2026-12-02-ai-ship-status-launching-and-exiting): Oolite's
+ * `conditionAllEscortsInFlight` (`oolite-priorityai.js:2452-2482`) is false
+ * while any ship of the escort group or the group is not `STATUS_IN_FLIGHT`,
+ * and `checkScannerWithPredicate` (`:706-724`) skips only a ship that is
+ * `STATUS_EXITING_WITCHSPACE`.
+ */
+describe("a launching ship as the other AIs read it (D-01)", () => {
+  it("should hold a mother back while its escort is still launching, and let it go once the launch ended", () => {
+    // Arrange
+    const world = createWorld(25_14);
+    const mother = spawnShipAt(world, offAxis(20_000, 0));
+    const escort = launched(
+      world,
+      launchFromStation(
+        world,
+        lavePort(0),
+        dockedPlayer(),
+        { ...traderInit(), ownerId: mother.id },
+        0,
+      ),
+    );
+
+    // Act
+    const whileLaunching = conditionAllEscortsInFlight(
+      aiContextOf(world, mother),
+    );
+    if (escort.ai !== null) setLaunchEndTick(escort.ai, 0);
+    const afterLaunch = conditionAllEscortsInFlight(aiContextOf(world, mother));
+
+    // Assert
+    expect(whileLaunching).toBe(false);
+    expect(afterLaunch).toBe(true);
+  });
+
+  it("should read the main station of group 3 as active, so a ship of that group never finds all its group in flight", () => {
+    // Arrange: `[a_station setStatus:STATUS_ACTIVE]` (`Universe.m:1602`).
+    const world = createWorld(25_14);
+    ensureStationGroup(world);
+    const ship = spawnShipAt(world, offAxis(20_000, 0));
+    ship.groupId = STATION_GROUP_ID;
+
+    // Act
+    const answer = conditionAllEscortsInFlight(aiContextOf(world, ship));
+
+    // Assert
+    expect(answer).toBe(false);
+  });
+
+  it("should find a launching ship and the main station in a scan", () => {
+    // Arrange
+    const world = createWorld(25_14);
+    const scanner = spawnShipAt(world, offAxis(20_000, 0));
+    const launching = launched(
+      world,
+      launchFromStation(world, lavePort(0), dockedPlayer(), traderInit(), 0),
+    );
+    const ctx = aiContextOf(world, scanner);
+
+    // Act
+    const found = [launching.id, MAIN_STATION_ID].map((wanted) => {
+      setParameter(ctx, "scan", [wanted]);
+      return checkScannerWithPredicate(ctx, (_, ship) => ship === wanted);
+    });
+
+    // Assert
+    expect(found).toEqual([true, true]);
+  });
+});
+
+/**
  * Tripwire (round-2 R2-M3, round-3 LOW): Oolite's player launch
  * (`PlayerEntity.m:6467` into `DockEntity.m:846`) and player docking
  * (`PlayerEntity.m:6292` into `StationEntity.m:1022-1038`) move the dock's
@@ -907,6 +991,21 @@ function scanLaunchCallers(
     if (occurrences > Math.min(defined, 1)) callers.push(path);
   }
   return { callers, definitions };
+}
+
+/** A started AI context for `entity` over a real view of `world`. */
+function aiContextOf(world: World, entity: Entity): AiContext {
+  const ai = entity.ai;
+  if (ai === null) throw new Error("the ship has no AI");
+  if (!isStarted(ai)) writeConstructorState(ai, 7_200);
+  const player = initFlightState(layout);
+  return {
+    self: entity.id,
+    view: createWorldView(world, player, layout),
+    ctl: createShipControl(world, entity.id, player.tick),
+    ai,
+    random: () => 0.5,
+  };
 }
 
 function dockedPlayer(): LaunchPlayer {

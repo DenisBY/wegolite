@@ -141,6 +141,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
   ctx.core.layout = lave.layout;
   ctx.core.config = lave.config;
   ctx.core.marketSeed = MARKET_SEED;
+  ctx.runtime.testFlags.traffic = traffic;
   // Traffic on wires the real inert populate over the committed NPC records,
   // as start-up does; traffic off keeps the default populator.
   if (traffic) {
@@ -262,6 +263,46 @@ describe("the launched event populates the world with traffic on (plan 12-08, tr
       throw new Error("expected worlds after launch");
     }
     expect(snapshotWorld(second)).toEqual(snapshotWorld(first));
+  });
+});
+
+/**
+ * The player's own launch moves the station's launch block (todo
+ * 2026-12-02-player-launch-and-dock-block-npc-launches): `leaveDock:` calls
+ * `[station launchShip:self]` (`PlayerEntity.m:6467`), which sets
+ * `last_launch_time` (`DockEntity.m:846`), so no NPC leaves the slot in the
+ * next 6 s (720 ticks).
+ */
+describe("the player's launch blocks the station's slot (D-01)", () => {
+  it("should block the new world's slot until 720 ticks after the launch tick with traffic on", () => {
+    // Arrange
+    const { ctx, lifecycle, queue, step } = tracer({ traffic: true });
+    queue.push(launch);
+
+    // Act
+    step();
+
+    // Assert
+    const launchTick = ctx.core.state?.tick;
+    expect(launchTick).toBeDefined();
+    expect(lifecycle.world?.station.launchBlockedUntil).toBe(
+      (launchTick ?? 0) + 720,
+    );
+  });
+
+  it("should leave the slot of a world without traffic unblocked, so its hash is the flight hash", () => {
+    // Arrange
+    const { ctx, lifecycle, queue, step } = tracer();
+    queue.push(launch);
+
+    // Act
+    step();
+
+    // Assert
+    const state = ctx.core.state;
+    if (state === undefined) throw new Error("expected a state");
+    expect(lifecycle.world?.station.launchBlockedUntil).toBeUndefined();
+    expect(hashWorld(state, lifecycle.world)).toBe(hashFlight(state));
   });
 });
 
