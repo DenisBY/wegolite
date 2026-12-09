@@ -16,6 +16,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Docking by computer can cost an offender a fine, as in Oolite: the higher
   your legal status and the more lawless the system, the likelier the station
   marks you as it guides you in, and the fine then shows on docked Home.
+- The scanner shows who is after you, as in Oolite: a ship that attacks you or
+  flees from you is drawn red-orange, and police who do flash between their
+  purple and a purple-red. A ship fighting someone else keeps its colour, and
+  the station stays green.
 - Police patrol and hunt offenders, as in Oolite: the space-lane patrols, the
   station patrol and the interceptor wings at the witchpoint fly their own
   routes, form up as wingmen, fine small offenders, and light their flashers

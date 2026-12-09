@@ -166,9 +166,11 @@ export function dialAltitude(position: Vec3, layout: SystemLayout): number {
  * Oolite's `hasHostileTarget` (`ShipEntity.m:6430-6444`) for a target already
  * known to be the player: a missile always is; a ship avoiding a collision
  * uses the behaviour it saved before (`steer.saved`, Oolite's
- * `previousCondition`); any other entity uses its own behaviour.
+ * `previousCondition`); any other entity uses its own behaviour. The player's
+ * alert condition reads it, and so does the scanner's hostile flag
+ * (`npcContacts`, `HeadUpDisplay.m:1212-1215`, plan 25-16).
  */
-function hasHostileTarget(entity: Entity): boolean {
+export function hasHostileTarget(entity: Entity): boolean {
   if (entity.kind === "missile" || entity.scanClass === "CLASS_MISSILE") {
     return true;
   }
