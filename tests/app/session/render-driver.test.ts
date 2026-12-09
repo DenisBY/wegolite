@@ -398,6 +398,7 @@ function flyableScene(
 ): SystemScene {
   return {
     npcs: { update: npcUpdate },
+    npcFlashers: { update: () => undefined, count: 0 },
     debris: { update: debrisUpdate },
     shots: { update: () => undefined },
     explosions: { update: explosionUpdate },
@@ -598,6 +599,32 @@ describe("renderFrame NPC contacts (WORLD-15)", () => {
       "navBuoy",
       "witchpoint",
     ]);
+  });
+
+  it("hands the police lights the NPC layer's contacts, camera and loaded models, and the flasher clock (plan 25-17)", () => {
+    const npcCalls: unknown[][] = [];
+    const lightCalls: unknown[][] = [];
+    const { h } = flying(true, {}, (...args) => npcCalls.push(args));
+    const scene = h.ctx.core.scene;
+    if (scene === undefined) throw new Error("no scene");
+    Object.assign(scene, {
+      npcFlashers: {
+        update: (...args: unknown[]) => lightCalls.push(args),
+        count: 0,
+      },
+    });
+    const clocks = recordFlasherClocks(scene);
+    h.driver.renderFrame(0);
+
+    expect(lightCalls).toHaveLength(1);
+    const [contacts, cameraWorld, models] = npcCalls[0] ?? [];
+    const [lightContacts, lightCamera, lightModels, seconds] =
+      lightCalls[0] ?? [];
+    expect(Array.isArray(contacts) ? contacts.length : 0).toBe(12);
+    expect(lightContacts).toBe(contacts);
+    expect(lightCamera).toBe(cameraWorld);
+    expect(lightModels).toBe(models);
+    expect(seconds).toBe(clocks.station[0]);
   });
 
   it("shows exactly the three contacts for a lifecycle whose world has ended", () => {
@@ -1840,6 +1867,17 @@ describe("renderFrame dead scene (D-01)", () => {
   it("keeps the station and buoy lights flashing while the world stands still (code review IN-05)", () => {
     const { h, scene } = dying();
     const clocks = recordFlasherClocks(scene);
+    // The police lights (plan 25-17) run on the same clock.
+    const lights: number[] = [];
+    Object.assign(scene, {
+      npcFlashers: {
+        update: (...args: unknown[]) => {
+          const seconds = args[3];
+          if (typeof seconds === "number") lights.push(seconds);
+        },
+        count: 0,
+      },
+    });
     for (const seconds of [0, 2.5, 30]) {
       h.ctx.runtime.gameOverSeconds = seconds;
       h.driver.renderFrame(0);
@@ -1848,6 +1886,7 @@ describe("renderFrame dead scene (D-01)", () => {
     // lights run on with the seconds since the death, while the buoys' tumble
     // (the frozen world's hit-test pose) stays at the death tick.
     expect(clocks.station).toEqual([42.5, 45, 72.5]);
+    expect(lights).toEqual(clocks.station);
     expect(clocks.buoys).toEqual([
       { tumble: 42.5, flashers: 42.5 },
       { tumble: 42.5, flashers: 45 },

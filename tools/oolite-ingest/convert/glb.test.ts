@@ -1225,6 +1225,8 @@ function soleElement(list: readonly string[] | undefined): string {
 interface Rebuilt {
   readonly emitted: ReadonlyMap<string, Uint8Array>;
   readonly outcomes: ReadonlyMap<string, MergeOutcome>;
+  readonly models: Readonly<Record<string, ParsedMesh>>;
+  readonly entries: Readonly<Record<string, ShipEntry>>;
 }
 
 let rebuiltOnce: Promise<Rebuilt> | undefined;
@@ -1258,7 +1260,7 @@ function rebuildAll(): Promise<Rebuilt> {
     for (const model of emitModels(models, entries, outcomes)) {
       emitted.set(model.path.replace("public/models/", ""), model.bytes);
     }
-    return { emitted, outcomes };
+    return { emitted, outcomes, models, entries };
   })();
   return rebuiltOnce;
 }
@@ -1287,9 +1289,27 @@ async function assertSingleMeshGlb(
   const rebuilt = emitted.get(file);
   if (rebuilt === undefined) throw new Error(`${file} was not emitted`);
   expect(sha256Hex(committed)).toBe(sha256Hex(rebuilt));
-  // A hull the merge refused is still built from its own primitives.
+  // A hull the merge refused is still built from its own primitives. Its
+  // scene extras hold the owner's flasher lights (the police Vipers, plan
+  // 25-17) beside the refusal record.
   const outcome = outcomes.get(file);
   if (outcome?.kind !== "merged") {
+    const lights = flasherLights(entry);
+    const extras = {
+      ...(lights.length === 0
+        ? {}
+        : { oolite: { flashers: { [owner]: lights } } }),
+      ...(outcome?.kind === "refused"
+        ? {
+            wegolite: {
+              mergeRefusal: {
+                condition: outcome.refusal.condition,
+                detail: outcome.refusal.detail,
+              },
+            },
+          }
+        : {}),
+    };
     expect(sha256Hex(committed)).toBe(
       sha256Hex(
         buildShipGlb(
@@ -1297,16 +1317,7 @@ async function assertSingleMeshGlb(
           stem(source, ".dat"),
           loadMesh(source),
           entry,
-          outcome?.kind === "refused"
-            ? {
-                wegolite: {
-                  mergeRefusal: {
-                    condition: outcome.refusal.condition,
-                    detail: outcome.refusal.detail,
-                  },
-                },
-              }
-            : undefined,
+          Object.keys(extras).length === 0 ? undefined : extras,
         ),
       ),
     );
@@ -1434,6 +1445,199 @@ describe("NPC ship GLBs", () => {
     },
     // The first case plans the merge of every NPC hull (the vendored maps are
     // decoded and the atlases built); the others reuse it.
+    300_000,
+  );
+});
+
+/** HSB(hue, 0.75, 1) as Oolite's `setUpColors` builds it, worked by hand. */
+const HUE_260 = [0.5, 0.25, 1] as const;
+const HUE_310 = [1, 0.25, 0.875] as const;
+
+interface ViperLight {
+  readonly position: readonly [number, number, number];
+  readonly size: number;
+  readonly frequency: number;
+  readonly phase: number;
+  readonly brightFraction: number;
+  readonly colors: readonly (readonly [number, number, number])[];
+}
+
+/**
+ * One police Viper light: every one sets `size = 6` and `bright_fraction =
+ * 0.3` and no frequency, so it blinks at the registry's 2.0.
+ */
+function viperLight(
+  position: readonly [number, number, number],
+  phase: number,
+  colour: readonly [number, number, number],
+): ViperLight {
+  return {
+    position,
+    size: 6,
+    frequency: 2,
+    phase,
+    brightFraction: 0.3,
+    colors: [colour],
+  };
+}
+
+/**
+ * The eight flashers of `oolite_template_viper`, transcribed by hand from
+ * `third_party/oolite/Config/shipdata.plist` lines 3889-3961 (the interceptor
+ * lists the same eight at 4028-4100, and `oolite_template_viper-pursuit` is
+ * `like_ship` of the Viper), z negated: four at negative x with hue 260, four
+ * at positive x with hue 310 (todo `2026-11-29-police-viper-flashers`).
+ */
+const VIPER_FLASHERS: readonly ViperLight[] = [
+  viperLight([-21.88, 0, 20.63], 0.6, HUE_260),
+  viperLight([-18.75, 0, 13.75], 0.7, HUE_260),
+  viperLight([-15.63, 0, 6.88], 0.8, HUE_260),
+  viperLight([-12.5, 0, 0], 0.9, HUE_260),
+  viperLight([21.88, 0, 20.63], 0.6, HUE_310),
+  viperLight([18.75, 0, 13.75], 0.7, HUE_310),
+  viperLight([15.63, 0, 6.88], 0.8, HUE_310),
+  viperLight([12.5, 0, 0], 0.9, HUE_310),
+];
+
+const VIPER_FILES = [
+  ["viper.glb", "viper"],
+  ["viper-interceptor.glb", "viper-interceptor"],
+  ["viper-pursuit.glb", "viper-pursuit"],
+] as const;
+
+/** The committed GLB's scene flasher map, if any. */
+function committedFlashers(file: string): Record<string, unknown> | undefined {
+  const { json } = readChunks(readRepoBytes(`public/models/${file}`));
+  return json.scenes[0]?.extras?.oolite?.flashers;
+}
+
+/** `light` equals `expected`, the colour components to 12 decimals. */
+function expectViperLight(
+  light: unknown,
+  expected: ViperLight,
+  label: string,
+): void {
+  const { colors, ...rest } = expected;
+  expect(light, label).toMatchObject(rest);
+  const actual: unknown =
+    typeof light === "object" && light !== null
+      ? Reflect.get(light, "colors")
+      : undefined;
+  const list: readonly unknown[] = Array.isArray(actual) ? actual : [];
+  expect(list, label).toHaveLength(colors.length);
+  colors.forEach((colour, index) => {
+    const read: unknown = list[index];
+    colour.forEach((component, axis) => {
+      const value: unknown = Array.isArray(read) ? read[axis] : undefined;
+      expect(
+        typeof value === "number" ? value : Number.NaN,
+        `${label} colour ${String(index)}.${String(axis)}`,
+      ).toBeCloseTo(component, 12);
+    });
+  });
+}
+
+/** The GLB's JSON with `extras.oolite` dropped from its scenes, and its BIN hash. */
+function withoutLights(bytes: Uint8Array): { json: unknown; bin: string } {
+  const { json, bin } = readChunks(bytes);
+  const scenes = json.scenes.map((scene) => {
+    const { extras, ...plain } = scene;
+    if (extras === undefined) return plain;
+    const { oolite: _lights, ...others } = extras;
+    return Object.keys(others).length === 0
+      ? plain
+      : { ...plain, extras: others };
+  });
+  return { json: { ...json, scenes }, bin: sha256Hex(bin) };
+}
+
+/** `record[key]` when `record` is an object, else undefined. */
+function field(record: unknown, key: string): unknown {
+  return typeof record === "object" && record !== null
+    ? Reflect.get(record, key)
+    : undefined;
+}
+
+describe("the police Viper flashers (plan 25-17)", () => {
+  it.each(VIPER_FILES)(
+    "the committed %s carries the Viper template's eight lights under %s, light by light",
+    (file, shipKey) => {
+      const flashers = committedFlashers(file);
+      expect(Object.keys(flashers ?? {})).toEqual([shipKey]);
+      const raw = flashers?.[shipKey];
+      const list: readonly unknown[] = Array.isArray(raw) ? raw : [];
+      expect(list).toHaveLength(8);
+      VIPER_FLASHERS.forEach((light, index) => {
+        expectViperLight(
+          list[index],
+          light,
+          `${file} flasher ${String(index)}`,
+        );
+      });
+    },
+  );
+
+  it("leaves every other NPC ship and debris GLB without a flasher list", () => {
+    const vipers = new Set<string>(VIPER_FILES.map(([file]) => file));
+    const others = [...NPC_SHIP_GLBS, ...DEBRIS_GLBS].filter(
+      (file) => !vipers.has(file),
+    );
+    expect(others.length).toBeGreaterThanOrEqual(20);
+    for (const file of others) {
+      expect(committedFlashers(file), file).toBeUndefined();
+    }
+  });
+
+  it(
+    "changes only the scene extras of the three Vipers: their mesh and textures equal a build without lights",
+    async () => {
+      const { emitted, outcomes, models, entries } = await rebuildAll();
+      const dark: Record<string, ShipEntry> = { ...entries };
+      for (const [, shipKey] of VIPER_FILES) {
+        const entry = entries[shipKey];
+        if (entry === undefined) throw new Error(`no entry ${shipKey}`);
+        dark[shipKey] = withoutFlashers(entry);
+      }
+      const darkBuild = new Map(
+        emitModels(models, dark, outcomes).map((model) => [
+          model.path.replace("public/models/", ""),
+          model.bytes,
+        ]),
+      );
+      for (const [file] of VIPER_FILES) {
+        const lit = emitted.get(file);
+        const unlit = darkBuild.get(file);
+        if (lit === undefined || unlit === undefined) {
+          throw new Error(`${file} was not emitted`);
+        }
+        expect(committedFlashers(file), file).toBeDefined();
+        expect(sha256Hex(lit), file).not.toBe(sha256Hex(unlit));
+        expect(withoutLights(lit), file).toEqual(withoutLights(unlit));
+      }
+    },
+    300_000,
+  );
+
+  it(
+    "keeps a refused Viper hull's refusal record beside its lights",
+    async () => {
+      const { outcomes, models, entries } = await rebuildAll();
+      const refused = new Map(outcomes);
+      refused.set("viper.glb", {
+        kind: "refused",
+        refusal: { condition: "a", detail: "test refusal" },
+      });
+      const model = emitModels(models, entries, refused).find(
+        (item) => item.path === "public/models/viper.glb",
+      );
+      if (model === undefined) throw new Error("viper.glb was not emitted");
+      const extras: unknown = readChunks(model.bytes).json.scenes[0]?.extras;
+      expect(extras).toMatchObject({
+        wegolite: { mergeRefusal: { condition: "a", detail: "test refusal" } },
+      });
+      const raw = field(field(field(extras, "oolite"), "flashers"), "viper");
+      expect(Array.isArray(raw) ? raw : []).toHaveLength(8);
+    },
     300_000,
   );
 });
