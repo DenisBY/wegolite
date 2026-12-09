@@ -36,7 +36,6 @@ import type { ExplosionAddOptions } from "../../../src/render/bodies/explosions.
 import type { SystemScene } from "../../../src/render/system-scene.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
-import type { Labels } from "../../../src/content/schemas/labels.js";
 import type {
   GameOverLines,
   GameOverOverlay,
@@ -68,6 +67,7 @@ import type { World } from "../../../src/sim/world/world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { realHullTable } from "../../helpers/hull-table.js";
 import { listSrcFiles } from "../../guards/source-scan.js";
+import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { stationRecordsOf } from "../../helpers/stations.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
@@ -630,25 +630,10 @@ describe("the player's explosion (D-01 as amended, D-01a, D-01b)", () => {
 /** Oolite's U+00A0 before the credit sign (`gameoverscreen-score-@`). */
 const SCORE_AT_1000 = "Score: Harmless   (0), 100.0 ₢";
 
-/** Rating labels as the compiled record carries them (the first is the start rating). */
-const LABELS = {
-  rating: [
-    "Harmless",
-    "Mostly Harmless",
-    "Poor",
-    "Average",
-    "Above Average",
-    "Competent",
-    "Dangerous",
-    "Deadly",
-    "---- E L I T E ----",
-  ],
-} as unknown as Labels;
-
 /** The live tables the cause line resolves through (D-03). */
 function liveTables(ctx: SessionState): void {
   ctx.core.profile = { ...ctx.core.profile, credits: 1000 };
-  ctx.core.labels = LABELS;
+  ctx.core.labels = labelsFixture();
   ctx.core.npcTraffic = {
     catalogue: [{ key: "krait", name: "Krait" }],
   } as unknown as TrafficContent;
@@ -690,7 +675,7 @@ describe("the game-over overlay is shown by the death flow (DEATH-01, D-02, D-03
     router.dispatch(PLAYER_DIED);
 
     expect(shows.map((lines) => lines.score)).toEqual([
-      "Score: ---- E L I T E ----   (6400), 100.0\u00A0₢",
+      "Score: ★★★ E L I T E ★★★   (6400), 100.0\u00A0₢",
     ]);
   });
 

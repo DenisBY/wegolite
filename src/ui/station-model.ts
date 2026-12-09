@@ -36,6 +36,7 @@ import type { PlayerStanding } from "../sim/combat/state.js";
 import type { LegalStatus } from "../sim/events.js";
 import { jumpBetween } from "../sim/hyperspace/jump.js";
 import { legalStatusWord } from "../sim/law/legal-status.js";
+import { ratingIndex } from "../sim/law/rating.js";
 import {
   FUEL_CAPACITY,
   LASER_FIT_KEYS,
@@ -721,10 +722,13 @@ export function buildStatusModel(
       label: "Legal Status",
       value: formatLegalStatus(labels, standing.legalStatus),
     },
-    // The profile keeps no kill count yet: the combat rating is in the LAW
-    // backlog (REQUIREMENTS.md LAW-01..LAW-07), and a new commander's
-    // `ship_kills` is 0.
-    { label: "Rating", value: formatRating(labels.rating[0] ?? "", 0) },
+    {
+      label: "Rating",
+      value: formatRating(
+        labels.rating[ratingIndex(standing.kills)] ?? "",
+        standing.kills,
+      ),
+    },
   ];
 
   // Damaged items come first, as in Oolite (`PlayerEntity.m:7238-7240`, its

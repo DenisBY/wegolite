@@ -65,6 +65,7 @@ import {
 } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
 import { legalStatusWord } from "../../sim/law/legal-status.js";
+import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import { formatDecicredits, grantCredits } from "../../sim/player/profile.js";
@@ -1261,6 +1262,7 @@ export function createDeathFlow(
     // DEATH-01, D-02, D-03, D-05: the four lines in the dispatch that latched.
     // The culprit's name comes from compiled content only (never the key); a
     // harness without the DOM has no overlay and shows nothing.
+    const kills = ctx.core.combat?.standing.kills ?? 0;
     ctx.runtime.gameOverOverlay?.show(
       buildGameOverLines(
         event.cause,
@@ -1270,7 +1272,8 @@ export function createDeathFlow(
           ctx.core.targetNames,
         ),
         ctx.core.profile.credits,
-        ctx.core.labels?.rating[0] ?? "",
+        ctx.core.labels?.rating[ratingIndex(kills)] ?? "",
+        kills,
       ),
     );
     // Read the live scene at call time (G-8); with no scene nothing is drawn.

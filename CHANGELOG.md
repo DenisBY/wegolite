@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The HUD tells you when your legal status changes between Clean, Offender and
   Fugitive, for example "Legal status: Offender", and F5 shows it with its
   number, for example "Offender (7)".
+- Your combat rating now follows your kills, from Harmless to Elite at Oolite's
+  numbers. F5 and the game-over score show it with the number of kills.
 - NPCs now fight in ordinary play: pirates hunt and rob traders, traders and
   their escorts fight back, and these ships fire their fore and aft lasers by
   Oolite's rules, at each other and at you.
