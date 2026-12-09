@@ -99,6 +99,7 @@ import {
 import { createEntityStore } from "./store.js";
 import {
   STATIC_ENTITIES,
+  STATION_GROUP_ID,
   createBuoyStates,
   createPopulatorClock,
   createStationRecord,
@@ -1598,8 +1599,11 @@ function parseStation(value: unknown, path: string): StationSnapshot {
 /**
  * `World.groups`: ascending unique group ids, each with a dynamic leader id
  * and an optional member order (plan 23.1-23, widen-only: a snapshot without
- * the key parses as before). A cross-reference disagreement between the order
- * and the entities is the sanitiser's repair, not a parse failure.
+ * the key parses as before). The main station's group (plan 25-12) is the one
+ * static id: `{ id: 3, leader: 3 }`, always first by the ascending rule; id 3
+ * with another leader, and a dynamic group led by 3, are refused. A
+ * cross-reference disagreement between the order and the entities is the
+ * sanitiser's repair, not a parse failure.
  */
 function parseGroups(value: unknown, path: string): GroupSnapshot[] {
   if (!Array.isArray(value)) return fail("type", path, "expected an array");
@@ -1608,26 +1612,19 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
     fail("range", path, `more than ${String(MAX_WORLD_GROUPS)} groups`);
   }
   const out: GroupSnapshot[] = [];
-  let previous = FIRST_DYNAMIC_ID - 1;
+  let previous = STATION_GROUP_ID - 1;
   for (let i = 0; i < source.length; i += 1) {
     const at = `${path}[${String(i)}]`;
     const o = asObject(source[i], at, ["id", "leader", "memberOrder"]);
-    const id = integerIn(
-      read(o, "id"),
-      `${at}.id`,
-      FIRST_DYNAMIC_ID,
-      MAX_UINT32,
-    );
+    const id = groupRecordId(read(o, "id"), `${at}.id`);
     if (id <= previous) {
       fail("entity-order", `${at}.id`, "not strictly ascending");
     }
     previous = id;
-    const leader = integerIn(
-      read(o, "leader"),
-      `${at}.leader`,
-      FIRST_DYNAMIC_ID,
-      MAX_UINT32,
-    );
+    const leader = groupRecordId(read(o, "leader"), `${at}.leader`);
+    if ((id === STATION_GROUP_ID) !== (leader === STATION_GROUP_ID)) {
+      fail("range", `${at}.leader`, "the station leads exactly group 3");
+    }
     const order = read(o, "memberOrder");
     out.push(
       order === undefined
@@ -1640,6 +1637,12 @@ function parseGroups(value: unknown, path: string): GroupSnapshot[] {
     );
   }
   return out;
+}
+
+/** A group record's id or leader: the station's group id 3 or a dynamic id. */
+function groupRecordId(value: unknown, path: string): number {
+  if (value === STATION_GROUP_ID) return STATION_GROUP_ID;
+  return integerIn(value, path, FIRST_DYNAMIC_ID, MAX_UINT32);
 }
 
 /**
@@ -1709,10 +1712,11 @@ function integerIn(
   return noNegativeZero(n);
 }
 
-/** The group's founding leader: 0 (none) or a dynamic entity id. */
+/** The group's founding leader: 0 (none), the station's group 3 or a dynamic entity id. */
 function parseGroupId(value: unknown, path: string): EntityId {
   const n = finiteNumber(value, path);
   if (n === 0) return 0;
+  if (n === STATION_GROUP_ID) return STATION_GROUP_ID;
   if (!Number.isSafeInteger(n) || n < FIRST_DYNAMIC_ID || n > MAX_UINT32) {
     return fail("entity-id", path, "not 0 or a dynamic entity id");
   }

@@ -148,6 +148,7 @@ import {
   WEAPON_TYPE_PATTERN,
 } from "./limits.js";
 import {
+  STATION_GROUP_ID,
   createBuoyStates,
   createPopulatorClock,
   createStaticHealth,
@@ -233,9 +234,13 @@ function cleanBoundedInteger(v: number, max: number): Cleaned<number> {
     : { value: 0, repaired: true };
 }
 
-/** A group leader id: 0 or a dynamic id (101 up to `MAX_UINT32`), else 0 (a repair). */
+/**
+ * A ship's group id: 0, the main station's group `STATION_GROUP_ID` (plan
+ * 25-12) or a dynamic id (101 up to `MAX_UINT32`), else 0 (a repair).
+ */
 function cleanGroupId(v: number): Cleaned<number> {
   return v === 0 ||
+    v === STATION_GROUP_ID ||
     (Number.isSafeInteger(v) && v >= FIRST_DYNAMIC_ID && v <= MAX_UINT32)
     ? { value: noNegativeZero(v), repaired: false }
     : { value: 0, repaired: true };
@@ -1289,7 +1294,9 @@ export function sanitizeStation(world: World): number {
  * Repair `world.groups` in place; returns 1 when the list changed, else 0. A
  * list that is not an array becomes empty. A record that is not an object, or
  * whose `id` or `leader` is not a dynamic entity id (101 up to `MAX_UINT32`;
- * a leader equal to its id is the founding leader and valid), is dropped; a
+ * a leader equal to its id is the founding leader and valid), is dropped,
+ * except the main station's group `{ id: 3, leader: 3 }` (plan 25-12; a
+ * record pairing 3 with another id is dropped); a
  * second record with an id already seen is dropped (the first is kept); the
  * rest is sorted ascending by id and cut to `MAX_WORLD_GROUPS` (the lowest ids
  * stay). Extra keys on a record are removed, except `memberOrder` (plan
@@ -1312,9 +1319,9 @@ export function sanitizeGroups(world: World): number {
   const kept: { record: GroupRecord; order: unknown; hasOrder: boolean }[] = [];
   for (const item of source) {
     if (!isObject(item)) continue;
-    const { id, leader } = item;
-    if (!isIdAtLeast(id, FIRST_DYNAMIC_ID)) continue;
-    if (!isIdAtLeast(leader, FIRST_DYNAMIC_ID)) continue;
+    const pair = groupRecordPair(item.id, item.leader);
+    if (pair === undefined) continue;
+    const { id, leader } = pair;
     if (seen.has(id)) continue;
     seen.add(id);
     kept.push({
@@ -1350,6 +1357,27 @@ export function sanitizeGroups(world: World): number {
   if (same) return 0;
   world.groups = kept.map((entry) => entry.record);
   return 1;
+}
+
+/**
+ * `id` and `leader` as a group record's pair, or undefined when they make
+ * none: both must be dynamic ids, or both the main station's group id
+ * (`{ id: 3, leader: 3 }`, plan 25-12). The station leads no other group and
+ * group 3 has no other leader.
+ */
+function groupRecordPair(
+  id: unknown,
+  leader: unknown,
+): { id: EntityId; leader: EntityId } | undefined {
+  if (id === STATION_GROUP_ID || leader === STATION_GROUP_ID) {
+    return id === STATION_GROUP_ID && leader === STATION_GROUP_ID
+      ? { id, leader }
+      : undefined;
+  }
+  return isIdAtLeast(id, FIRST_DYNAMIC_ID) &&
+    isIdAtLeast(leader, FIRST_DYNAMIC_ID)
+    ? { id, leader }
+    : undefined;
 }
 
 /** Whether `value` is an array, typed as a list of unknown items. */

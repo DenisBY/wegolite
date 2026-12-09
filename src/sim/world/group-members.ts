@@ -70,8 +70,9 @@
  * Every function is total and never throws.
  */
 
-import { NO_ENTITY } from "./ids.js";
+import { NO_ENTITY, STATION_GROUP_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
+import { MAX_WORLD_GROUPS } from "./limits.js";
 import type { GroupRecord, World } from "./world.js";
 
 /** The record of `groupId`, or undefined for `NO_ENTITY` or an id no record has. */
@@ -228,9 +229,26 @@ export function addGroupMember(
   }
 }
 
-/** Stub (plan 25-12 RED). */
+/**
+ * Make sure the main station's group record `{ id: 3, leader: 3 }` exists
+ * (plan 25-12, `oolite-populator.js:2090-2091`): Oolite's
+ * `system.mainStation.group` lives as long as the station, while Wegolite's
+ * record is pruned with the group's last ship (`pruneEmptyGroups`), so each
+ * writer that puts a ship into group 3 (the station patrol's spawn; the
+ * launches of plan 25-14) calls this first. True when the record exists
+ * afterwards; a missing record is inserted in front, where the ascending order
+ * puts id 3, as a fresh array. False only when it is missing and the world
+ * already holds `MAX_WORLD_GROUPS` records: then nothing is written. A record
+ * that exists is left as it is, array identity included.
+ */
 export function ensureStationGroup(world: World): boolean {
-  return world.groups.length < 0;
+  if (recordOf(world, STATION_GROUP_ID) !== undefined) return true;
+  if (world.groups.length >= MAX_WORLD_GROUPS) return false;
+  world.groups = [
+    { id: STATION_GROUP_ID, leader: STATION_GROUP_ID },
+    ...world.groups,
+  ];
+  return true;
 }
 
 /**

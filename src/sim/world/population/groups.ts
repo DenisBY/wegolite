@@ -107,9 +107,10 @@ export interface PopulationRecord {
  * record's own type, `EQ_WEAPON_NONE` removes the mount. `accuracy` is the
  * float32 value, `fuel` tenths of a light year. `leaderIndex`, `ownerIndex`
  * index into the group's `ships`: a ship in an escort group names the group's
- * leader, an escort names its mother. `groupRecord` is whether Oolite created
- * an escort group for the ship (the leader of a set-up escort run, and every
- * escort in it).
+ * leader, an escort names its mother. `groupRecord` is whether Oolite put the
+ * ship in a ship group: an escort group it created (the leader of a set-up
+ * escort run, and every escort in it), an `addGroup` group, or the main
+ * station's group (`staticGroup`, plan 25-12).
  */
 export interface PlannedPopShip extends Readonly<
   Pick<ShipDraft, "maxEscortCount" | "switchedAi" | "staticGroup">

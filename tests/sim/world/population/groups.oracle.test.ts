@@ -1021,7 +1021,9 @@ describe("planSystemGroups: g7-s162 (the empty system)", () => {
       expect(["police", "interceptor"]).toContain(ships[0]?.role);
       expect(ships[0]?.primaryRole).toBe("police-station-patrol");
       expect(ships[0]?.bounty).toBe(0);
-      expect(ships[0]?.groupRecord).toBe(false);
+      // It joins the main station's group (plan 25-12, :2090-2091).
+      expect(ships[0]?.groupRecord).toBe(true);
+      expect(ships[0]?.staticGroup).toBe(3);
     }
   });
 });

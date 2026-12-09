@@ -29,6 +29,7 @@ import {
   setWeapons,
   systemIndexOf,
 } from "./kit.js";
+import { STATION_GROUP_ID } from "../world.js";
 import type { SystemFacts } from "./plan.js";
 import type { PopulationDraws } from "./streams.js";
 
@@ -143,10 +144,11 @@ export function buildPolicePatrol(
 /**
  * `_addPoliceStationPatrol` (`oolite-populator.js:2079-2100`): one police ship
  * (or interceptor, `policeRole`) with the primary role `police-station-patrol`
- * and bounty 0, in every system (D-09). In Oolite it joins the main station's
- * group (`:2090-2091`); Wegolite's station is a static with no entity id, so the
- * patrol holds no group record (a FIDELITY divergence, D-11; Phase 25's station
- * responder revisits it). `maxEscorts` and the tech level 14 missiles are cuts.
+ * and bounty 0, in every system (D-09). It joins the main station's group
+ * (`p.group = system.mainStation.group`, `:2090-2091`): the plan puts it in a
+ * group without a leader ship, the static group `STATION_GROUP_ID`, whose
+ * record the spawn makes sure of (plan 25-12, FIDELITY E-209). The write takes
+ * no draw. `maxEscorts` and the tech level 14 missiles are cuts.
  */
 export function buildStationPatrol(
   facts: SystemFacts,
@@ -160,6 +162,8 @@ export function buildStationPatrol(
     return [];
   }
   patrol.primaryRole = STATION_PATROL_ROLE;
+  patrol.groupRecord = true;
+  patrol.staticGroup = STATION_GROUP_ID;
   patrol.bounty = 0;
   return finishShips([patrol]);
 }

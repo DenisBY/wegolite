@@ -96,7 +96,7 @@ import type {
 } from "./view.js";
 import { shipThreatAssessment } from "./threat.js";
 import type { ThreatHull } from "./threat.js";
-import { staticEntity } from "./world.js";
+import { STATION_GROUP_ID, staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
 function copyVec(v: Vec3): Vec3 {
@@ -265,6 +265,23 @@ export function readSharedParam<K extends SharedParamKey>(
   if (ai === undefined || ai === null || !isStarted(ai)) return undefined;
   if (!Object.hasOwn(SHARED_READERS, key)) return undefined;
   return SHARED_READERS[key](ai);
+}
+
+/**
+ * The main station's shared AI state as its group reads it (plan 25-12): the
+ * station's script has decided the player's role by the time a ship of its
+ * group asks (`oolite-priorityai.js:1179-1188`, its own `playerRoleAssessment`
+ * at the start), and the role weights hold only `player-unknown`, so `prole`
+ * answers that role. Its comms role is `station`, which no ship of its group
+ * shares, and its cargo demand is never read: both stay undefined.
+ */
+function stationSharedParam<K extends SharedParamKey>(
+  key: K,
+): SharedParamValues[K] | undefined {
+  const shared: { readonly [P in SharedParamKey]?: SharedParamValues[P] } = {
+    prole: PLAYER_UNKNOWN_ROLE,
+  };
+  return Object.hasOwn(shared, key) ? shared[key] : undefined;
 }
 
 function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
@@ -867,6 +884,9 @@ export function createWorldView(
       return world.store.get(id)?.markedForFines ?? false;
     },
     groupLeader(groupId: EntityId): EntityId {
+      // The main station leads its group for its whole life, with or without
+      // the record, which is pruned with the group's last ship (plan 25-12).
+      if (groupId === STATION_GROUP_ID) return MAIN_STATION_ID;
       // A linear scan: a world holds at most `MAX_WORLD_GROUPS` records.
       for (const group of world.groups) {
         if (group.id !== groupId) continue;
@@ -1201,6 +1221,7 @@ export function createWorldView(
       target: EntityId,
       key: K,
     ): SharedParamValues[K] | undefined {
+      if (target === MAIN_STATION_ID) return stationSharedParam(key);
       // A dead or missing target has no component, so it reads `undefined`.
       return readSharedParam(world.store.get(target)?.ai, key);
     },

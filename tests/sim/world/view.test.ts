@@ -2442,6 +2442,8 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
             expect(view.isValid(target)).toBe(true);
           }
           for (const member of view.groupMembers(id)) {
+            // The main station leads group 3 from outside the store (plan 25-12).
+            if (member === MAIN_STATION_ID && id === 3) continue;
             expect(view.ship(member)?.groupId).toBe(id);
           }
           for (const escort of view.escortsOf(id)) {
@@ -2449,7 +2451,8 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
           }
           for (const key of SHARED_PARAM_KEYS) {
             const value = view.sharedParam(id, key);
-            if (value !== undefined) {
+            // The main station answers its decided role (plan 25-12).
+            if (value !== undefined && id !== MAIN_STATION_ID) {
               expect(view.ship(id)).toBeDefined();
             }
           }

@@ -23,14 +23,16 @@
  *   23.1-23): a join appends, a member that leaves is replaced by the group's
  *   last member (`OOShipGroup.m:268-296`); the order is kept by
  *   `./group-members.ts`. A member dead but not yet committed is skipped in
- *   place. None without a group record.
+ *   place. None without a group record, except the main station's group
+ *   (plan 25-12): the station, its leader, stands first, also while the
+ *   record is pruned, though it is never stored in a member order.
  *
  * Pure: reads the store and the group records, writes nothing.
  */
 
 import type { Entity } from "./entity.js";
 import { groupOrderOf } from "./group-members.js";
-import { NO_ENTITY } from "./ids.js";
+import { MAIN_STATION_ID, NO_ENTITY, STATION_GROUP_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { World } from "./world.js";
 
@@ -77,12 +79,24 @@ export function escortIdsOf(world: World, mother: EntityId): EntityId[] {
  * (`groupOrderOf`), a member dead but not yet committed skipped with the rest
  * kept in place (Oolite lists a removed ship until its release, so a same-tick
  * walk sees the others where they stood); none without a group record.
+ *
+ * The main station's group (`STATION_GROUP_ID`, plan 25-12) lists the station
+ * first: Oolite's `system.mainStation.group` holds the station as its leader
+ * and first member (`setLeader:` adds it, `OOShipGroup.m:159-167`) for the
+ * station's whole life, so it stands there with or without the record, which
+ * Wegolite prunes with the group's last ship. The station is never stored:
+ * it is in no member order and not in the store, so this is the one place
+ * that adds it.
  */
 export function groupMemberIdsOf(world: World, groupId: EntityId): EntityId[] {
   if (groupId === NO_ENTITY) return [];
+  const station = groupId === STATION_GROUP_ID ? [MAIN_STATION_ID] : [];
   const record = world.groups.find((group) => group.id === groupId);
-  if (record === undefined) return [];
-  return groupOrderOf(world, record).filter(
-    (id) => world.store.get(id) !== undefined,
-  );
+  if (record === undefined) return station;
+  return [
+    ...station,
+    ...groupOrderOf(world, record).filter(
+      (id) => world.store.get(id) !== undefined,
+    ),
+  ];
 }

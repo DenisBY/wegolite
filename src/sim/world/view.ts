@@ -77,7 +77,7 @@ export interface ShipView extends BodyView {
   readonly bounty: number;
   /** `Entity.role`: the resolved role, "" when unset; the AI and comms read it (Phases 22, 23). */
   readonly role: string;
-  /** `Entity.groupId`: the group's founding leader id, 0 for none; `groupLeader` resolves it (Phase 23). */
+  /** `Entity.groupId`: the group's founding leader id, 0 for none, 3 for the main station's group (plan 25-12); `groupLeader` resolves it (Phase 23). */
   readonly groupId: EntityId;
   /** `Entity.energy`: the ship's current energy (the hit-reaction stage reports it too). */
   readonly energy: number;
@@ -155,6 +155,11 @@ export interface WorldView {
    * leader through a weak reference (`OOShipGroup.m:146-156`), so a dead
    * leader reads as nil, which releases the escorts (plan 23-34, the escort
    * release Phase 17 left for this phase).
+   *
+   * The main station's group (`STATION_GROUP_ID`, 3) answers the main
+   * station, a leader outside the store, with or without its record (plan
+   * 25-12): Oolite's `system.mainStation.group` leads the station patrol for
+   * the station's whole life (`oolite-populator.js:2090-2091`).
    *
    * A leader that jumped out differs from Oolite: Wegolite's departure
    * stand-in retires it at once, so it reads `NO_ENTITY` like a docked one,
@@ -532,7 +537,11 @@ export interface WorldView {
    * is replaced by the group's last member (`OOShipGroup.m:268-296`), applied
    * at the commit for the dead and at once for a group change
    * (`../world/group-members.ts`). A member dead but not yet committed is
-   * skipped, the rest kept in place. Empty for an id no group record has.
+   * skipped, the rest kept in place. Empty for an id no group record has,
+   * except the main station's group (3, plan 25-12): the station first, its
+   * leader and first member, then the ships of the record, and the station
+   * alone while the record is pruned (`groupMemberIdsOf`,
+   * `./escort-order.ts`).
    */
   groupMembers(groupId: EntityId): readonly EntityId[];
   /**
@@ -553,8 +562,13 @@ export interface WorldView {
    * comms role and personality. A fresh copy read at call time; `undefined`
    * unless `target` is a live ship whose AI is a started priority component
    * (Oolite's `oolite_intership` exists only after the constructor, `:52`).
-   * No group test: `:2302` reads a scanned ship outside the group. A key
-   * outside the set answers `undefined` at run time.
+   * The main station is the one target outside the store that answers (plan
+   * 25-12): its script has decided the player's role before a ship of its
+   * group asks (`:1179-1188`), so `prole` is `player-unknown`, the only role
+   * the weights hold; its other keys stay `undefined` (its comms role is
+   * `station`, which no ship of its group has). No group test: `:2302` reads
+   * a scanned ship outside the group. A key outside the set answers
+   * `undefined` at run time.
    */
   sharedParam<K extends SharedParamKey>(
     target: EntityId,

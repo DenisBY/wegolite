@@ -42,7 +42,11 @@
  * (hunters, independent pirates, police, interceptors) takes its first ship, the
  * founding member, as both id and leader. Followers and escorts carry
  * `groupId` = that id; an escort carries `ownerId` = its mother's id and its
- * slot. The records stay strictly ascending.
+ * slot. The station patrol joins the main station's group
+ * (`PlannedPopShip.staticGroup`, plan 25-12): it carries `STATION_GROUP_ID`,
+ * and the spawn makes sure of the record `{ 3, 3 }` (`ensureStationGroup`),
+ * which counts against `MAX_WORLD_GROUPS` when it is new. The records stay
+ * strictly ascending.
  *
  * A ship is inert (`ai: null`) unless the caller passes the role-to-AI table
  * (`PopulateOptions.ai`, plan 23-24, D-19): then the traders, the pirates (plan
@@ -87,7 +91,13 @@ import {
 } from "../placement.js";
 import type { LocationCode } from "../placement.js";
 import { isScanClass } from "../populate.js";
-import { createWorld, liveEntityCount, spawnEntity } from "../world.js";
+import { ensureStationGroup } from "../group-members.js";
+import {
+  STATION_GROUP_ID,
+  createWorld,
+  liveEntityCount,
+  spawnEntity,
+} from "../world.js";
 import type { World } from "../world.js";
 import { planSystemGroups } from "./groups.js";
 import type { GroupPlan, PlannedPopShip, PopulationRecord } from "./groups.js";
@@ -360,6 +370,8 @@ interface GroupSpawn {
   readonly ships: readonly ShipSpawn[];
   /** Offsets from the first ship's id of each new group record's leader, ascending. */
   readonly recordLeaders: readonly number[];
+  /** Whether a ship joins the main station's group (`staticGroup`, plan 25-12). */
+  readonly stationGroup: boolean;
   readonly fallbacks: number;
 }
 
@@ -375,7 +387,10 @@ function isPlaceable(code: string): code is LocationCode {
   );
 }
 
-/** The ship index whose id is the group id of ship `index`, or -1 for no group. */
+/**
+ * The ship index whose id is the group id of ship `index`, or -1 for no group
+ * of the plan's own (none, or the main station's group, `staticGroup`).
+ */
 function groupKeyOf(
   ships: readonly PlannedPopShip[],
   index: number,
@@ -383,6 +398,7 @@ function groupKeyOf(
 ): number {
   const ship = ships[index];
   if (ship === undefined || !ship.groupRecord) return -1;
+  if (ship.staticGroup !== undefined) return -1;
   const link = ship.leaderIndex;
   if (link === null) return firstLeaderless;
   if (!Number.isInteger(link) || link < 0 || link > index) return -1;
@@ -439,10 +455,14 @@ function buildGroupSpawn(
     : sample.position;
 
   let firstLeaderless = -1;
+  let stationGroup = false;
   for (let i = 0; i < ships.length; i += 1) {
-    if (ships[i]?.groupRecord === true && ships[i]?.leaderIndex === null) {
+    const ship = ships[i];
+    if (ship?.groupRecord !== true) continue;
+    if (ship.staticGroup !== undefined) {
+      stationGroup = true;
+    } else if (firstLeaderless < 0 && ship.leaderIndex === null) {
       firstLeaderless = i;
-      break;
     }
   }
 
@@ -520,7 +540,12 @@ function buildGroupSpawn(
       energyRechargeRate: record.energyRechargeRate,
       escortSlot: ship.escortSlot ?? 0,
       ownerId: mother >= 0 ? firstId + mother : NO_ENTITY,
-      groupId: key >= 0 ? firstId + key : NO_ENTITY,
+      groupId:
+        ship.groupRecord && ship.staticGroup !== undefined
+          ? ship.staticGroup
+          : key >= 0
+            ? firstId + key
+            : NO_ENTITY,
       bounty: ship.bounty,
       role: ship.primaryRole,
       cargo,
@@ -536,7 +561,7 @@ function buildGroupSpawn(
     };
     spawns.push({ init, accuracy: ship.accuracy });
   }
-  return { ships: spawns, recordLeaders, fallbacks };
+  return { ships: spawns, recordLeaders, stationGroup, fallbacks };
 }
 
 /** Whether `world` takes every init of the group (the scratch world's own rules). */
@@ -601,9 +626,15 @@ export function spawnPlannedGroups(
           options.ai,
         )
       : undefined;
+    const stationRecord =
+      built?.stationGroup === true &&
+      !world.groups.some((group) => group.id === STATION_GROUP_ID)
+        ? 1
+        : 0;
     if (
       built === undefined ||
-      world.groups.length + built.recordLeaders.length > MAX_WORLD_GROUPS ||
+      world.groups.length + built.recordLeaders.length + stationRecord >
+        MAX_WORLD_GROUPS ||
       built.recordLeaders.some((offset) =>
         world.groups.some((group) => group.id === firstId + offset),
       ) ||
@@ -633,9 +664,11 @@ export function spawnPlannedGroups(
     for (const offset of built.recordLeaders) {
       insertGroupRecord(world, firstId + offset, firstId + offset);
     }
+    // The group bound was checked above, so the record is made here.
+    if (stationRecord > 0) ensureStationGroup(world);
     spawnedGroups += 1;
     entities += size;
-    groupRecords += built.recordLeaders.length;
+    groupRecords += built.recordLeaders.length + stationRecord;
     fallbacks += built.fallbacks;
   }
   return Object.freeze({

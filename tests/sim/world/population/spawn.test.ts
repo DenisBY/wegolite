@@ -42,7 +42,10 @@ import {
   deriveSystemLayout,
   type SystemLayout,
 } from "../../../../src/sim/world/layout.js";
-import { MAX_ENTITIES } from "../../../../src/sim/world/ids.js";
+import {
+  MAX_ENTITIES,
+  STATION_GROUP_ID,
+} from "../../../../src/sim/world/ids.js";
 import {
   MAX_UINT32,
   MAX_WORLD_GROUPS,
@@ -554,7 +557,13 @@ function projectShips(entities: readonly Entity[]): readonly unknown[] {
     accuracy: e.steer.accuracy,
     escortSlot: e.steer.escortSlot,
     owner: e.ownerId === 0 ? null : e.ownerId - first,
-    group: e.groupId === 0 ? null : e.groupId - first,
+    // The main station's group is absolute: no ship of the group leads it.
+    group:
+      e.groupId === 0
+        ? null
+        : e.groupId === STATION_GROUP_ID
+          ? "station"
+          : e.groupId - first,
   }));
 }
 
@@ -1049,7 +1058,10 @@ describe("populateSystemWorld totality (fast-check)", () => {
           for (const e of added) {
             if (e.groupId !== 0) {
               expect(ids.includes(e.groupId)).toBe(true);
-              expect(live.has(e.groupId)).toBe(true);
+              // The main station leads group 3 from outside the store.
+              if (e.groupId !== STATION_GROUP_ID) {
+                expect(live.has(e.groupId)).toBe(true);
+              }
             }
             if (e.ownerId !== 0) {
               expect(live.has(e.ownerId)).toBe(true);

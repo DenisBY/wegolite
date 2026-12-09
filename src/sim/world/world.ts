@@ -42,6 +42,7 @@ import {
   NO_ENTITY,
   PLANET_ID,
   SCAN_CLASSES,
+  STATION_GROUP_ID,
   STATION_NAV_BUOY_ID,
   SUN_ID,
   WITCHPOINT_BUOY_ID,
@@ -341,12 +342,10 @@ export interface StationRecord {
 }
 
 /**
- * The main station's group (plan 25-12, FIDELITY E-209): Oolite's
- * `system.mainStation.group`, which the station patrol joins
- * (`oolite-populator.js:2090-2091`). Its id is the station's static id, the one
- * static id that is a group id, and only with the station as its leader.
+ * The main station's group id (plan 25-12, FIDELITY E-209), defined in
+ * `./ids.ts` so the group modules this module imports can read it too.
  */
-export const STATION_GROUP_ID = MAIN_STATION_ID;
+export { STATION_GROUP_ID };
 
 /** One group: its id is the founding leader's entity id (a leader equal to its id is valid). */
 export interface GroupRecord {
@@ -832,6 +831,7 @@ function domainRefusal(
   if (
     init.groupId !== undefined &&
     init.groupId !== 0 &&
+    init.groupId !== STATION_GROUP_ID &&
     !isIntegerIn(init.groupId, FIRST_DYNAMIC_ID, MAX_UINT32)
   ) {
     return "outOfDomain";
