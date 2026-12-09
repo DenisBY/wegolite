@@ -739,7 +739,7 @@ describe("configurationEscortGroupLeader (:4769-4792)", () => {
     expect(offerIn("police/wingman-refused")).toEqual([
       "setPrimaryRole wingman",
       "offerToEscort",
-      "setPrimaryRole police",
+      "setPrimaryRole police-witchpoint-patrol",
     ]);
   });
 

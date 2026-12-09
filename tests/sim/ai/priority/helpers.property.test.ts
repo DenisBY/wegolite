@@ -192,6 +192,21 @@ describe("the helpers' and conditions' totality", () => {
     );
   });
 
+  it("should answer a station the view knows or none, twice the same, and never throw: homeStation", () => {
+    // Arrange / Act / Assert
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        const ctx = contextOf(c);
+        const home = HELPERS.homeStation(ctx);
+        expect(home === NO_ENTITY || ctx.view.body(home) !== undefined).toBe(
+          true,
+        );
+        expect(HELPERS.homeStation(ctx)).toBe(home);
+      }),
+      RUNS,
+    );
+  });
+
   it("should cover every helper of HELPERS", () => {
     // Assert
     expect(
@@ -199,6 +214,7 @@ describe("the helpers' and conditions' totality", () => {
         ...BOOLEAN_HELPERS,
         "cruiseSpeed",
         "fineThreshold",
+        "homeStation",
         "threatAssessment",
         "oddsAssessment",
         "stationAllegiance",

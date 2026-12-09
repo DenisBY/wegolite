@@ -11,11 +11,24 @@
  * held across a `ctx.ctl` call (R2-M7).
  */
 
+import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
 import { isShipEntity } from "./behaviours.js";
-import { headFor } from "./configurations.js";
+import { STATION_RANGE, headFor, stayPut } from "./configurations.js";
 import type { Configuration } from "./configurations.js";
-import { readEntry } from "./state.js";
+import { escortRole } from "./flags.js";
+import { escortGroupShips, groupOf, homeStation, leaderOf } from "./helpers.js";
+import { readEntry, writeEntry } from "./state.js";
+
+/**
+ * `configurationSetDestinationToHomeStation` (`:4401-4414`): to within 15 km of
+ * the home station at cruise speed; without one the ship stays where it is.
+ */
+export function configurationSetDestinationToHomeStation(ctx: AiContext): void {
+  const at = ctx.view.body(homeStation(ctx))?.position;
+  if (at === undefined) stayPut(ctx);
+  else headFor(ctx, at, STATION_RANGE);
+}
 
 /**
  * `configurationSetDestinationToScannedTarget` (`:4612-4621`): to within 4000 m
@@ -29,14 +42,33 @@ export function configurationSetDestinationToScannedTarget(
   if (at !== undefined && isShipEntity(ctx, ship)) headFor(ctx, at, 4000);
 }
 
-export function configurationSetDestinationToHomeStation(ctx: AiContext): void {
-  void ctx;
-}
+/**
+ * `configurationSetHomeStationForDocking` (`:4727-4734`): the home station
+ * becomes the docking station; without one the old one stays.
+ */
 export function configurationSetHomeStationForDocking(ctx: AiContext): void {
-  void ctx;
+  const home = homeStation(ctx);
+  if (home !== NO_ENTITY) writeEntry(ctx.ai, "dockingStation", home);
 }
+
+/**
+ * `configurationEscortGroupLeader` (`:4769-4790`): a ship that is not in its
+ * group leader's escort group yet takes the script's escort role
+ * (`escortRole`) and offers itself (`ShipControl.offerToEscort`); refused, it
+ * takes its old role back.
+ */
 export function configurationEscortGroupLeader(ctx: AiContext): void {
-  void ctx;
+  const self = ctx.self;
+  const leader = leaderOf(ctx, groupOf(ctx, self));
+  if (leader === NO_ENTITY || leader === self) return;
+  if (escortGroupShips(ctx, leader).includes(self)) return;
+  const role = escortRole(ctx);
+  if (role === null) return;
+  const oldRole = ctx.view.ship(self)?.role ?? "";
+  ctx.ctl.setPrimaryRole(self, self, role);
+  if (!ctx.ctl.offerToEscort(self, leader)) {
+    ctx.ctl.setPrimaryRole(self, self, oldRole);
+  }
 }
 
 /** `configurationLightsOff` (`:4835-4838`): `ship.lightsActive = false`. */

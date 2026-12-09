@@ -125,7 +125,7 @@ function isCargoCount(value: SharedValue): value is number {
   return typeof value === "number" && isNonNegativeBounded(value);
 }
 
-/** A player role: a non-empty `ROLE_PATTERN` string of at most `MAX_ROLE_LENGTH`. */
+/** A role: a non-empty `ROLE_PATTERN` string of at most `MAX_ROLE_LENGTH`. */
 function isRole(value: SharedValue): value is string {
   return (
     typeof value === "string" &&
@@ -655,9 +655,14 @@ export function createShipControl(
       else delete self.lightsActive;
     },
     setPrimaryRole(id: EntityId, target: EntityId, role: string): void {
-      void id;
-      void target;
-      void role;
+      const self = actor(id);
+      // An empty role is a ship's own (`spawnEntity` takes one): a refused
+      // escort must get it back.
+      if (self === undefined || (role !== "" && !isRole(role))) return;
+      const own = world.groups.find((group) => group.id === self.groupId);
+      if (target !== self.id && target !== own?.leader) return;
+      const ship = world.store.get(target);
+      if (ship !== undefined) ship.role = role;
     },
   };
 }

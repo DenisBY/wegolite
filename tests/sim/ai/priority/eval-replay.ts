@@ -721,7 +721,9 @@ export function replayedControlCalls(calls: readonly ReplayCall[]): string[] {
 /**
  * The group leaders the trace appointed before `index` (`group.leader = ...`,
  * the oracle's `set` entries on `group:N`), last one wins: the facts hold
- * only the leader at the start.
+ * only the leader at the start. Plan 25-07: an entry on `escort:N`, the escort
+ * group of the ship N, names N's group in Wegolite, where the two are one
+ * (FIDELITY E-206).
  */
 export function leadersBefore(
   fixture: AiFixture,
@@ -730,9 +732,12 @@ export function leadersBefore(
   const leaders = new Map<EntityId, EntityId>();
   for (const entry of fixture.trace.slice(0, index)) {
     if (entry.type !== "set" || entry.member !== "leader") continue;
-    const match = /^group:(\d+)$/.exec(entry.on ?? "");
-    if (match?.[1] === undefined) continue;
-    leaders.set(Number(match[1]), refId(entry.value));
+    const match = /^(group|escort):(\d+)$/.exec(entry.on ?? "");
+    if (match === null) continue;
+    const id = Number(match[2]);
+    const mother = fixture.facts.ships.find((s) => s.id === id);
+    const group = match[1] === "escort" ? (mother?.group ?? id) : id;
+    leaders.set(group, refId(entry.value));
   }
   return leaders;
 }

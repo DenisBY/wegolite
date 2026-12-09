@@ -27,13 +27,36 @@ import {
   checkScannerWithPredicate,
   fineThreshold,
   groupOf,
+  homeStation,
+  isAggressive,
   isDerelict,
+  isFighting,
   isPlayer,
   isStation,
   leaderOf,
   primaryRoleIn,
   scanClassOf,
+  targetOf,
 } from "./helpers.js";
+
+/**
+ * `conditionMothershipIsAttackingHostileTarget` (`:1729-1741`):
+ * `conditionMothershipIsAttacking` whose target is itself aggressive. For a
+ * defence ship the mothership is the station that leads its group.
+ */
+export function conditionMothershipIsAttackingHostileTarget(
+  ctx: AiContext,
+): boolean {
+  const leader = leaderOf(ctx, groupOf(ctx, ctx.self));
+  if (leader === NO_ENTITY || leader === ctx.self) return false;
+  const target = targetOf(ctx, leader);
+  return (
+    target !== NO_ENTITY &&
+    isFighting(ctx, leader) &&
+    isAggressive(ctx, target) &&
+    distance(ctx, target) < SCANNER_RANGE
+  );
+}
 
 /**
  * `conditionScannerContainsFineableOffender` (`:2186-2196`): an offender from
@@ -147,19 +170,15 @@ export function conditionHasReceivedDistressCall(ctx: AiContext): boolean {
   return true;
 }
 
-export function conditionMothershipIsAttackingHostileTarget(
-  ctx: AiContext,
-): boolean {
-  void ctx;
-  return false;
-}
+/** `conditionHomeStationExists` (`:1892-1895`). */
 export function conditionHomeStationExists(ctx: AiContext): boolean {
-  void ctx;
-  return false;
+  return homeStation(ctx) !== NO_ENTITY;
 }
+
+/** `conditionHomeStationNearby` (`:1898-1906`): the home station is on the scanner. */
 export function conditionHomeStationNearby(ctx: AiContext): boolean {
-  void ctx;
-  return false;
+  const home = homeStation(ctx);
+  return home !== NO_ENTITY && distance(ctx, home) < SCANNER_RANGE;
 }
 
 /**

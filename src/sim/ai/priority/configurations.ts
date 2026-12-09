@@ -512,14 +512,14 @@ export function headFor(ctx: AiContext, at: Vec3, range: number): void {
 }
 
 /** Stay where the ship is: its position as the destination, range 0. */
-function stayPut(ctx: AiContext): void {
+export function stayPut(ctx: AiContext): void {
   const here = ctx.view.body(ctx.self)?.position;
   if (here !== undefined) ctx.ctl.setDestination(ctx.self, here);
   ctx.ctl.setDesiredRange(ctx.self, 0);
 }
 
-/** The station approach range (`:4479`, `:4522`, `:4642`). */
-const STATION_RANGE = 15000;
+/** The station approach range (`:4407`, `:4479`, `:4522`, `:4642`). */
+export const STATION_RANGE = 15000;
 
 /** `system.mainPlanet.radius * 3` (`:4438`). */
 const PLANET_APPROACH_RADII = 3;

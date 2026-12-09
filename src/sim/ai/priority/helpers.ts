@@ -734,9 +734,31 @@ export function ignorePlayerFriendlyFire(ctx: AiContext): boolean {
   return false;
 }
 
+/**
+ * `homeStation()` (`:901-935`): the ship's owner when that is a friendly
+ * station, else the last friendly station in its group's order; `NO_ENTITY`
+ * for none. The answer is kept in `__ltcache`, none as 0 (Oolite's null), and
+ * a kept station that is gone is looked up again.
+ */
 export function homeStation(ctx: AiContext): EntityId {
-  void ctx;
-  return NO_ENTITY;
+  const cached = ltcacheEntry(ctx.ai, "homeStation");
+  if (cached === NO_ENTITY || (cached !== -1 && exists(ctx, cached))) {
+    return cached;
+  }
+  const home = findHomeStation(ctx);
+  setLtcacheEntry(ctx.ai, "homeStation", home);
+  return home;
+}
+
+/** The lookup of `homeStation` (`:914-933`). */
+function findHomeStation(ctx: AiContext): EntityId {
+  const self = ctx.self;
+  const isHome = (id: EntityId): boolean =>
+    id !== self && isStation(ctx, id) && friendlyStation(ctx, id);
+  const owner = ctx.view.ship(self)?.ownerId ?? NO_ENTITY;
+  if (isHome(owner)) return owner;
+  const ships = [...groupShips(ctx, groupOf(ctx, self))].reverse();
+  return ships.find(isHome) ?? NO_ENTITY;
 }
 
 /** Oolite's `isDerelict`: a wreck. */

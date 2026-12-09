@@ -563,14 +563,23 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
   "conditionCoinFlip",
   "conditionGroupLeaderIsStation",
   "conditionHasReceivedDistressCall",
+  "conditionHomeStationExists",
+  "conditionHomeStationNearby",
+  "conditionMothershipIsAttackingHostileTarget",
   "conditionScannerContainsFineableOffender",
   "conditionScannerContainsFugitive",
   "conditionScannerContainsHuntableOffender",
   "conditionScannerContainsSeriousOffender",
   "conditionScannerContainsSuspiciousShip",
+  "configurationEscortGroupLeader",
   "configurationLightsOff",
   "configurationLightsOn",
+  "configurationSetDestinationToHomeStation",
   "configurationSetDestinationToScannedTarget",
+  "configurationSetHomeStationForDocking",
+  "homeStation",
+  "templateLeadHuntingMission",
+  "waypointsWitchpointPatrol",
 ]);
 
 /**

@@ -104,6 +104,7 @@ import {
   setWaypointGenerator,
   waypointsSpacelanePatrol,
   waypointsStationPatrol,
+  waypointsWitchpointPatrol,
 } from "../../src/sim/ai/priority/waypoints.js";
 import { BEHAVIOUR_ROUTES } from "../../src/sim/npc/dispatch.js";
 import {
@@ -184,8 +185,9 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
  * `clearHandlers` is the first step of `setPriorities` (`:570`), its
  * `communicationsRole` and `communicationsPersonality` getters are the
  * state's comms slots, and the constructor is the module itself. The
- * waypoint generator's accessors and the two generators the pirate
- * interceptor uses are `waypoints.ts`'s (plan 23.1-11).
+ * waypoint generator's accessors and the three generators the pirate
+ * interceptor and the police use are `waypoints.ts`'s (plans 23.1-11 and
+ * 25-07).
  */
 const CORE_PORTS: Readonly<Record<string, unknown>> = {
   PriorityAIController: makePriorityAi,
@@ -211,6 +213,7 @@ const CORE_PORTS: Readonly<Record<string, unknown>> = {
   setWaypointGenerator,
   waypointsSpacelanePatrol,
   waypointsStationPatrol,
+  waypointsWitchpointPatrol,
 };
 
 /**

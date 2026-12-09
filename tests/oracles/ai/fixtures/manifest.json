@@ -2823,12 +2823,11 @@
         1892,
         1895
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "defence"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionHomeStationNearby": {
       "engineCalls": [],
@@ -2837,12 +2836,11 @@
         1898,
         1906
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "defence"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionHostileStationNearby": {
       "engineCalls": [],
@@ -3035,12 +3033,11 @@
         1730,
         1741
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "defence"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "conditionMothershipUnderAttack": {
       "engineCalls": [],
@@ -3590,12 +3587,11 @@
         4769,
         4791
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "configurationForgetCargoDemand": {
       "engineCalls": [],
@@ -3753,12 +3749,11 @@
         4401,
         4415
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "defence"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "configurationSetDestinationToMainPlanet": {
       "engineCalls": [],
@@ -3967,12 +3962,11 @@
         4727,
         4735
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "defence"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "configurationSetNearbyFriendlyStationForDocking": {
       "engineCalls": [],
@@ -4238,12 +4232,11 @@
         901,
         935
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "defence"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "hostileStation": {
       "engineCalls": [],
@@ -5694,12 +5687,11 @@
         6203,
         6261
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "hunter"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "templateLeadPirateMission": {
       "engineCalls": [],
@@ -5849,12 +5841,11 @@
         6637,
         6666
       ],
-      "owner": "plan 25-07",
       "place": "prototype",
       "roles": [
         "police"
       ],
-      "status": "deferred-25"
+      "status": "port"
     }
   },
   "header": {
