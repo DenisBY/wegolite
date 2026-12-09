@@ -4,7 +4,8 @@
 /**
  * AI-03's escorts on a populated world with the AI on (Phase 23, plan 23-30,
  * D-19, D-01): a trader's escorts keep formation on their mother, defend her
- * when she is attacked, and dock themselves once she has docked.
+ * when she is attacked, and are released to dock themselves once she is
+ * cleared to approach.
  *
  * The world is the Node twin of a `?test=1&ai=1` Lave session
  * (`tests/helpers/ai-world.ts`); nothing here commands an escort. The
@@ -17,9 +18,12 @@
  *   and attacked, take her attacker as their target and repel it
  *   (`oolite-escortAI.js:44-53`, `configurationAcquireDefensiveEscortTarget`,
  *   `behaviourRepelCurrentTarget`);
- * - an escort whose mother has docked has no mother left and docks at the
- *   nearby friendly station itself (`oolite-escortAI.js:81-86`), leaving
- *   through the stand-in without a kill, debris or credit (WORLD-09).
+ * - a mother cleared to approach releases her escorts
+ *   (`oolite-priorityai.js:2995-3008`, `dockEscorts`,
+ *   `ShipEntity.m:12104-12136`; quick task 261209-mow): with no mother left,
+ *   each docks at the nearby friendly station itself
+ *   (`oolite-escortAI.js:81-86`), leaving through the stand-in without a
+ *   kill, debris or credit (WORLD-09).
  *
  * No world hash is pinned (D-19).
  */
@@ -78,6 +82,15 @@ const ATTACKER_METRES = 3_000;
 
 /** Six simulated minutes: the escorted docking's bound. */
 const DOCKING_BOUND_TICKS = 6 * 60 * TICKS_PER_SECOND;
+
+/**
+ * Oolite's `BACK_OFF` ring: a ship inside `1000 + station radius + ship
+ * radius` of the dock is sent back out (`DockEntity.m:278`).
+ */
+const BACK_OFF_MARGIN_METRES = 1_000;
+
+/** No released escort waits in formation this close to the station centre. */
+const STATION_MOUTH_METRES = 2_000;
 
 /** A scenario of this file runs many thousand world steps. */
 const SCENARIO_TIMEOUT_MS = 120_000;
@@ -148,7 +161,7 @@ describe("a trader's escorts on a populated world with the AI on (AI-03)", () =>
   );
 
   it(
-    "should dock itself after its mother has docked, leaving without a kill, debris or credit",
+    "should be released while its mother is cleared to approach outside the BACK_OFF ring, then dock itself without a kill, debris or credit",
     () => {
       // Arrange: the pirates go before the first step (plan 23.1-20): with
       // NPC fire on, the epoch's pirate packs rob and kill two traders far
@@ -164,20 +177,66 @@ describe("a trader's escorts on a populated world with the AI on (AI-03)", () =>
       const escorts = escortsOf(twin.world, mother);
       const debrisBefore = debrisCount(twin.world);
       const killsBefore = twin.combat.standing.kills;
+      let release:
+        | {
+            readonly tick: number;
+            readonly motherLive: boolean;
+            readonly distance: number;
+          }
+        | undefined;
+      const formingAtMouth: string[] = [];
 
-      // Act
-      const log = runTwin(twin, DOCKING_BOUND_TICKS, (run) =>
-        [mother, ...escorts].every((ship) => run.removedAt.has(ship.id)),
-      );
+      // Act: watch every tick until the mother and her escorts have left.
+      const log = runTwin(twin, DOCKING_BOUND_TICKS, (run) => {
+        const live = (id: number) => twin.world.store.get(id);
+        if (
+          release === undefined &&
+          escorts.every((escort) => {
+            const ship = live(escort.id);
+            return (
+              ship === undefined ||
+              (ship.ownerId === NO_ENTITY && ship.groupId !== mother.groupId)
+            );
+          })
+        ) {
+          const boa = live(mother.id);
+          release = {
+            tick: twin.state.tick,
+            motherLive: boa !== undefined,
+            distance:
+              boa === undefined
+                ? 0
+                : distanceBetween(boa.position, station.position),
+          };
+        }
+        if (run.removedAt.has(mother.id)) {
+          for (const escort of escorts) {
+            const ship = live(escort.id);
+            if (
+              ship !== undefined &&
+              ship.nav.behaviour === "FORMATION_FORM_UP" &&
+              distanceBetween(ship.position, station.position) <
+                STATION_MOUTH_METRES
+            ) {
+              formingAtMouth.push(
+                `escort ${String(ship.id)} at tick ${String(twin.state.tick)}`,
+              );
+            }
+          }
+        }
+        return [mother, ...escorts].every((ship) => run.removedAt.has(ship.id));
+      });
 
-      // Assert: the mother docked first, then each escort inside the station.
+      // Assert: released while the mother was live and outside the ring.
       expect(escorts.length).toBeGreaterThan(0);
-      const motherLeft = log.removedAt.get(mother.id);
-      expect(motherLeft).toBeDefined();
+      expect(release?.motherLive).toBe(true);
+      expect(release?.distance ?? 0).toBeGreaterThan(
+        BACK_OFF_MARGIN_METRES + 2 * station.radius + mother.radius,
+      );
+      expect(log.removedAt.get(mother.id)).toBeDefined();
+      expect(formingAtMouth).toEqual([]);
       for (const escort of escorts) {
-        const left = log.removedAt.get(escort.id);
-        expect(left).toBeDefined();
-        expect(left ?? 0).toBeGreaterThan(motherLeft ?? Infinity);
+        expect(log.removedAt.get(escort.id)).toBeDefined();
         const last = log.lastPosition.get(escort.id) ?? escort.position;
         expect(distanceBetween(last, station.position)).toBeLessThan(
           station.radius,

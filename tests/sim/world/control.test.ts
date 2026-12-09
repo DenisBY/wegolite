@@ -54,7 +54,9 @@ import {
   isValidInWorld,
 } from "../../../src/sim/world/control-impl.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { escortIdsOf } from "../../../src/sim/world/escort-order.js";
 import { groupOrderOf } from "../../../src/sim/world/group-members.js";
+import { dockEscortsFor } from "../../../src/sim/world/requests.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
@@ -119,6 +121,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   markTargetForFines: true,
   setLights: true,
   setPrimaryRole: true,
+  dockEscorts: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2699,6 +2702,160 @@ describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)",
     ctl.setPrimaryRole(self.id, self.id, "defense_ship");
 
     expect(self.role).toBe("defense_ship");
+  });
+});
+
+describe("dockEscorts (ShipEntity.m:12104-12136; oolite-priorityai.js:2995-3008)", () => {
+  /**
+   * A mother that founded her group (its id is hers, so `escortsOf` lists her
+   * escorts in group order), spawned with her group in id order: mother, E1
+   * (her escort, slot 1), X and Y (plain members), E2 (her escort, slot 0).
+   * The group order is [mother, E1, X, Y, E2]; slot order differs from it.
+   */
+  function founder() {
+    const world = createWorld(1);
+    const groupId = world.store.nextId;
+    const mother = priorityShip(world, { groupId });
+    const e1 = priorityShip(world, {
+      groupId,
+      ownerId: mother.id,
+      escortSlot: 1,
+    });
+    const x = priorityShip(world, { groupId });
+    const y = priorityShip(world, { groupId });
+    const e2 = priorityShip(world, {
+      groupId,
+      ownerId: mother.id,
+      escortSlot: 0,
+    });
+    world.groups = [{ id: groupId, leader: mother.id }];
+    return { world, groupId, mother, e1, x, y, e2 };
+  }
+
+  /** The record of `id`. */
+  function recordOf(world: World, id: number) {
+    const record = world.groups.find((group) => group.id === id);
+    if (record === undefined) throw new Error(`no group ${String(id)}`);
+    return record;
+  }
+
+  /** What the release may write: every group, every ship's group and owner, the AI queue. */
+  function released(world: World) {
+    return structuredClone({
+      groups: world.groups,
+      ships: world.store.live.map((e) => [e.id, e.groupId, e.ownerId]),
+      queue: world.aiQueue,
+    });
+  }
+
+  it("should release every escort of a founder in group order, swap each out of her group and post escortDock with Oolite's delays", () => {
+    const { world, groupId, mother, e1, x, y, e2 } = founder();
+
+    createShipControl(world, mother.id, 0).dockEscorts(mother.id);
+
+    for (const escort of [e1, e2]) {
+      expect([escort.groupId, escort.ownerId]).toEqual([NO_ENTITY, NO_ENTITY]);
+    }
+    // `setGroup:nil` is `removeShip:`, which moves the last member into the
+    // gap (`OOShipGroup.m:285`): E1 out gives [mother, E2, X, Y], then E2 out
+    // gives [mother, Y, X].
+    expect(groupOrderOf(world, recordOf(world, groupId))).toEqual([
+      mother.id,
+      y.id,
+      x.id,
+    ]);
+    expect(escortIdsOf(world, mother.id)).toEqual([]);
+    // Wegolite's escorts are the ships the mother owns (`escort-order.ts`):
+    // Oolite's walk covers her whole escort group, which for a founder is her
+    // group, so it would release X and Y too (the E-206 merge residual).
+    for (const member of [x, y]) {
+      expect([member.groupId, member.ownerId]).toEqual([groupId, NO_ENTITY]);
+    }
+    // `delay = i++ * 3.0 + 1.5` in the walk's order (`ShipEntity.m:12116`).
+    expect(world.aiQueue).toEqual([
+      { to: e1.id, name: "escortDock", n: 1.5 },
+      { to: e2.id, name: "escortDock", n: 4.5 },
+    ]);
+  });
+
+  it("should release an escort in another group and one with no group: owner cleared, group kept, the index continued by slot", () => {
+    const world = createWorld(1);
+    const groupId = world.store.nextId;
+    const mother = priorityShip(world, { groupId });
+    const listed = priorityShip(world, {
+      groupId,
+      ownerId: mother.id,
+      escortSlot: 2,
+    });
+    const otherGroup = world.store.nextId;
+    const otherLeader = priorityShip(world, { groupId: otherGroup });
+    const apart = priorityShip(world, {
+      groupId: otherGroup,
+      ownerId: mother.id,
+      escortSlot: 0,
+    });
+    const loose = priorityShip(world, { ownerId: mother.id, escortSlot: 1 });
+    world.groups = [
+      { id: groupId, leader: mother.id },
+      { id: otherGroup, leader: otherLeader.id },
+    ];
+
+    createShipControl(world, mother.id, 0).dockEscorts(mother.id);
+
+    expect([listed.groupId, listed.ownerId]).toEqual([NO_ENTITY, NO_ENTITY]);
+    // `[escort group] == escortGroup` is false: only the owner goes.
+    expect([apart.groupId, apart.ownerId]).toEqual([otherGroup, NO_ENTITY]);
+    expect(groupOrderOf(world, recordOf(world, otherGroup))).toEqual([
+      otherLeader.id,
+      apart.id,
+    ]);
+    expect([loose.groupId, loose.ownerId]).toEqual([NO_ENTITY, NO_ENTITY]);
+    // The escorts her group lists first, then the rest by slot.
+    expect(world.aiQueue).toEqual([
+      { to: listed.id, name: "escortDock", n: 1.5 },
+      { to: apart.id, name: "escortDock", n: 4.5 },
+      { to: loose.id, name: "escortDock", n: 7.5 },
+    ]);
+  });
+
+  it("should release the one escort of a single-escort mother (escortGroup.count > 1 counts the mother)", () => {
+    const world = createWorld(1);
+    const groupId = world.store.nextId;
+    const mother = priorityShip(world, { groupId });
+    const escort = priorityShip(world, {
+      groupId,
+      ownerId: mother.id,
+      escortSlot: 0,
+    });
+    world.groups = [{ id: groupId, leader: mother.id }];
+
+    createShipControl(world, mother.id, 0).dockEscorts(mother.id);
+
+    expect(world.aiQueue).toEqual([
+      { to: escort.id, name: "escortDock", n: 1.5 },
+    ]);
+    expect([escort.groupId, escort.ownerId]).toEqual([NO_ENTITY, NO_ENTITY]);
+    expect(groupOrderOf(world, recordOf(world, groupId))).toEqual([mother.id]);
+  });
+
+  it("should change nothing for a mother with no escorts, a call not from the live actor, a malformed id or a mother the store no longer holds", () => {
+    const { world, mother, e1, x } = founder();
+    const alone = priorityShip(world);
+    const before = released(world);
+
+    createShipControl(world, alone.id, 0).dockEscorts(alone.id);
+    // Another live ship's control, and the mother's control for another id.
+    createShipControl(world, e1.id, 0).dockEscorts(mother.id);
+    createShipControl(world, x.id, 0).dockEscorts(x.id);
+    const asMother = createShipControl(world, mother.id, 0);
+    for (const id of [e1.id, NO_ENTITY, PLAYER_ID, 9999, -1, 1.5, Number.NaN]) {
+      asMother.dockEscorts(id);
+    }
+    killEntity(world, mother.id);
+    asMother.dockEscorts(mother.id);
+    dockEscortsFor(world, mother.id);
+
+    expect(released(world)).toEqual(before);
   });
 });
 
