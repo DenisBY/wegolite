@@ -13,14 +13,19 @@
  * budget, the destruction classes, their pass rules and the expected D-28
  * outcome) was committed before the first run and does not change after a
  * result (plan 23.1-18, R2-L4). `git log -p` of this file shows every later
- * edit. Two header edits are sanctioned, each in a header-only commit that
+ * edit. Three header edits are sanctioned, each in a header-only commit that
  * records its evidence in its message. The bias rule's: a biased reading run
  * raises `FAR_POINT_SCANNER_RANGES` by one, the commit recording the biased
  * run's numbers. The landing-wake rule's (quick task 261206-ft3, test-decision
  * consensus 3:0, 2026-12-06; PROJECT.md Key Decisions "Soak wake check and
  * landing ships (quick task 261206-ft3)"): the pending-wake check below exempts
  * a ship landing with its wake cancelled, as Oolite cancels it, and judges that
- * ship at the end of the run instead.
+ * ship at the end of the run instead. The launch-wake rule's (quick task
+ * 261209-ode, test-decision consensus 3:0, 2026-12-09; PROJECT.md Key Decisions
+ * "Soak wake check and station launches (quick task 261209-ode)"): the
+ * pending-wake check below exempts a ship the main station launched while it is
+ * still in its launch pause, as Oolite runs no AI for a launching ship, and
+ * judges it by the ordinary rule from its launch end on.
  *
  * The world. The largest anarchy: galaxy-0 system 166 at lifecycle epoch 2
  * (`g0-s166`, government 0, the census peak of 134 ships), the Node twin of a
@@ -98,7 +103,7 @@
  *   or its reconsider wake when set and earlier, lies in `tick..MAX_AI_TICK`
  *   exclusive of `MAX_AI_TICK` (a priority AI sets `nextThinkTick` to
  *   `MAX_AI_TICK` after each think and lives on its `wakeTick`; one with no
- *   wake is asleep forever). The one exemption (the sanctioned landing-wake
+ *   wake is asleep forever). The first exemption (the sanctioned landing-wake
  *   edit above): a landing ship, in the native `LAND_ON_PLANET` behaviour or
  *   in `AVOID_COLLISION` with `LAND_ON_PLANET` as its saved behaviour (a
  *   lander's collision avoidance, which `resumePostProximityAlert` returns to
@@ -121,7 +126,41 @@
  *   landing near the sun backs towards the main planet, as in Oolite, and
  *   can still be live at the end; and the listener run's death excuse can
  *   hide a stuck lander there, which the reading runs still catch. Read the
- *   landing record before calling such a report a defect;
+ *   landing record before calling such a report a defect. The second exemption
+ *   (the sanctioned launch-wake edit above): a ship the main station launched
+ *   that is still in its launch pause, its AI's launch end (`launchEndTick`,
+ *   src/sim/ai/priority/state.ts; the port of Oolite's `STATUS_LAUNCHING` and
+ *   `launch_delay`, DockEntity.m:844-849) set and later than the step's tick,
+ *   and its wake cancelled (`wakeTick` 0 and `nextThinkTick` `MAX_AI_TICK`, as
+ *   `pausedAi` in src/sim/world/departure.ts leaves it), is not asleep while it
+ *   stays so, because Oolite runs no AI for a launching ship: it withholds
+ *   `aiStarted` while the ship launches (ShipEntity.m:2347-2350), and the
+ *   launching branch of the update returns (:2355-2389) before the
+ *   `aiScriptWakeTime` check (:2479-2482). Every exempted ship is recorded,
+ *   uncapped, with its spec key, its launch tick (`spawnTick`), its launch end,
+ *   its first and last exempted tick and its tick count, and reported as a
+ *   reading. The exemption ends with the pause: on the step its launch end is
+ *   reached, `endLaunches` (src/sim/world/departure.ts) clears the launch end,
+ *   runs the start think and posts `shipLaunchedFromStation`, as Oolite's
+ *   launch end sets the ship in flight, fires `aiStarted`, then
+ *   `shipLaunchedFromStation` (ShipEntity.m:2356-2363); on that step the ship
+ *   must hold a pending wake in `tick..MAX_AI_TICK`, else it is an ordinary
+ *   violation, and so is a ship whose launch end is reached but not cleared. A
+ *   ship that leaves the world in its pause is judged by the removal accounting
+ *   and the destruction classes as usual. No independent numeric bound applies:
+ *   the launch end the launch recorded is the bound (376 ticks for the defence
+ *   Viper 287 in the Arazaes reading, `g0-s92` at epoch 5,
+ *   docs/PERFORMANCE.md). Known blind spots, so a later report is not misread:
+ *   a ship launched in the last few hundred ticks of a run is still in its
+ *   pause at the end, its launch end beyond the last step, and is reported, not
+ *   judged; the listener run's early `playerDestroyed` excuses a ship still in
+ *   its pause, as it excuses a lander; a ship in its pause answers no AI event,
+ *   as in Oolite (no handler set before its start, `priorityOnEvent` in
+ *   src/sim/ai/priority/engine.ts), so an attack on it draws no answer until
+ *   its launch end; and a no-fight station kill of a ship in its pause is a
+ *   class-4 kill outside 23.1-03's shape (it holds no docking stage) and goes
+ *   to its own diagnosis. Read the launch record before calling such a report a
+ *   defect;
  * - every AI ship that leaves the world is accounted for: its `entityRemoved`
  *   comes with its `shipDestroyed` in that step or with a `retireShip` call
  *   that removed it in that step (its reason recorded through a wrapper of
