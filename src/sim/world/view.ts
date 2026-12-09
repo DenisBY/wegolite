@@ -540,6 +540,12 @@ export interface WorldView {
    */
   maxEscorts(id: EntityId): number;
   /**
+   * Whether the group `groupId` was added as a group (`GroupRecord.addedAsGroup`,
+   * plan 25-12), so its founder's escort group is apart from it; false for an
+   * unknown id. A replay view answers it from its recorded groups.
+   */
+  groupAddedAsGroup(groupId: EntityId): boolean;
+  /**
    * The live members of the group `groupId` (Oolite's `ship.group.ships`), in
    * Oolite's `OOShipGroup` member order (owner decision of 2026-12-05, plan
    * 23.1-23): a join appends, so a group reads in the order its members

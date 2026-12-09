@@ -126,6 +126,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   isFleeing: true,
   defenseTargets: true,
   maxEscorts: true,
+  groupAddedAsGroup: true,
   groupMembers: true,
   escortsOf: true,
   sharedParam: true,

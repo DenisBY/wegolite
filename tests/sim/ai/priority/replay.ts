@@ -796,6 +796,7 @@ export function fakeView(
     isFleeing: (id) => ship(id)?.isFleeing ?? false,
     defenseTargets: (id) => known(ship(id)?.defenseTargets ?? []),
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
+    groupAddedAsGroup: () => false,
     groupMembers: groupMemberIdsOf,
     escortsOf: escortIdsOf,
     sharedParam: (target, key) =>

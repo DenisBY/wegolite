@@ -386,6 +386,40 @@ describe("populateSystemWorld: Lave end to end (tracer)", () => {
     expect(recordsSeen).toBeGreaterThan(0);
     expect(stationPatrols).toBeGreaterThan(0);
   });
+
+  it("marks the record of a group added with no leader link, and no other (plan 25-12)", () => {
+    let marked = 0;
+    for (let seed = 1; seed <= 40; seed += 1) {
+      // Arrange
+      const world = createWorld(seed);
+      const plans = planFor(seed, laveFacts);
+
+      // Act
+      populateSystemWorld(world, layout, laveFacts, records);
+
+      // Assert: a founder with no leader link was added by `system.addGroup`;
+      // a mother of `setUpEscorts` and a pack lead link to themselves.
+      const entities = dynamicEntities(world);
+      const expected: number[] = [];
+      let base = 0;
+      for (const plan of plans) {
+        plan.ships.forEach((ship, i) => {
+          if (ship.primaryRole === "police-station-patrol") return;
+          if (expectedGroupKey(plan.ships, i) !== i) return;
+          if (ship.leaderIndex === null) {
+            expected.push((entities[base + i] as Entity).id);
+          }
+        });
+        base += plan.ships.length;
+      }
+      const actual = world.groups
+        .filter((group) => group.addedAsGroup === true)
+        .map((group) => group.id);
+      expect(actual).toEqual(expected);
+      marked += actual.length;
+    }
+    expect(marked).toBeGreaterThan(0);
+  });
 });
 
 describe("placement regions (D-01, WORLD-08 adjacency)", () => {

@@ -405,6 +405,16 @@ export interface GroupRecord {
    * higher id produces. It is never stored ascending (pristine-omit).
    */
   memberOrder?: EntityId[];
+  /**
+   * The group was made by `system.addGroup` (plan 25-12): in Oolite its
+   * founder's escort group is another `OOShipGroup`, made on first use
+   * (`ShipEntity.m:5991-5999`), so a ship that offers itself to the founder
+   * becomes a member of both (`:11959-11963`). Only the populator writes it,
+   * for the record of a leaderless group; absent (never `false`) for every
+   * other record, and never on the main station's group. Hashed and
+   * snapshotted only when present.
+   */
+  addedAsGroup?: true;
 }
 
 /** The populator's clock: the next repopulation tick and the rolls made so far, each a uint32. */

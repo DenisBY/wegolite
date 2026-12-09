@@ -4315,3 +4315,67 @@ describe("the v5 world records in the snapshot (FOUND-20, plan 21-06)", () => {
     expect(Object.is(snapshotWorld(third).station?.launched, 0)).toBe(true);
   });
 });
+
+describe("the group record's addedAsGroup mark (plan 25-12)", () => {
+  it("should keep the mark through a snapshot round trip", () => {
+    // Arrange
+    const world = recordWorld();
+    world.groups = [
+      { id: 101, leader: 101, addedAsGroup: true },
+      { id: 102, leader: 101 },
+    ];
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect(restored.groups).toEqual(world.groups);
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write no key for a record without the mark", () => {
+    // Arrange
+    const world = recordWorld();
+
+    // Act
+    const groups = snapshotWorld(world).groups ?? [];
+
+    // Assert
+    expect(groups.map((group) => Object.keys(group))).toEqual([
+      ["id", "leader"],
+      ["id", "leader"],
+    ]);
+  });
+
+  it.each([
+    ["false", false],
+    ["1", 1],
+    ["the string true", "true"],
+    ["null", null],
+  ])("should refuse a mark of %s, naming its path", (_name, value) => {
+    // Arrange
+    const snapshot = jsonOf(recordWorld());
+    setAt(snapshot, "groups", [{ id: 101, leader: 101, addedAsGroup: value }]);
+
+    // Act
+    const parse = () => parseWorldSnapshot(snapshot);
+
+    // Assert
+    expect(parse).toThrow("snapshot.groups[0].addedAsGroup");
+  });
+
+  it("should refuse the mark on the main station's group", () => {
+    // Arrange
+    const snapshot = jsonOf(recordWorld());
+    setAt(snapshot, "groups", [{ id: 3, leader: 3, addedAsGroup: true }]);
+
+    // Act
+    const parse = () => parseWorldSnapshot(snapshot);
+
+    // Assert
+    expect(parse).toThrow("snapshot.groups[0].addedAsGroup");
+  });
+});

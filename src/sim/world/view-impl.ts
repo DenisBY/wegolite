@@ -1251,6 +1251,9 @@ export function createWorldView(
       const ai = world.store.get(id)?.ai;
       return ai === undefined || ai === null ? 0 : packedMaxEscorts(ai);
     },
+    groupAddedAsGroup(): boolean {
+      return false;
+    },
     groupMembers(groupId: EntityId): readonly EntityId[] {
       return groupMemberIdsOf(world, groupId);
     },
