@@ -30,7 +30,7 @@ function verdict(
 ) {
   return dockComputerVerdict({
     law: { ...CALM, ...law },
-    stationDistance,
+    stationDistanceSquared: stationDistance * stationDistance,
     inStationAegis,
   });
 }
@@ -67,8 +67,18 @@ describe("dockComputerVerdict", () => {
 
   it.each([
     { name: "a clean player", law: {}, distance: 1000, aegis: true },
-    { name: "a fugitive", law: { legalStatus: 64 }, distance: 10_000, aegis: true },
-    { name: "a player outside the aegis", law: {}, distance: 90_000, aegis: false },
+    {
+      name: "a fugitive",
+      law: { legalStatus: 64 },
+      distance: 10_000,
+      aegis: true,
+    },
+    {
+      name: "a player outside the aegis",
+      law: {},
+      distance: 90_000,
+      aegis: false,
+    },
   ])("should answer red alert first for $name", ({ law, distance, aegis }) => {
     expect(verdict({ ...law, redAlert: true }, distance, aegis)).toBe(
       "redAlert",
@@ -89,10 +99,14 @@ describe("dockComputerVerdict", () => {
         (facts, stationDistance, inStationAegis) => {
           const answer = dockComputerVerdict({
             law: facts,
-            stationDistance,
+            stationDistanceSquared: stationDistance * stationDistance,
             inStationAegis,
           });
-          if (facts.legalStatus > 50 || facts.redAlert || facts.stationHostile) {
+          if (
+            facts.legalStatus > 50 ||
+            facts.redAlert ||
+            facts.stationHostile
+          ) {
             expect(answer).not.toBe("accepted");
           }
         },

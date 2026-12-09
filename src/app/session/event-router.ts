@@ -49,6 +49,7 @@ import type { ExplosionSettings } from "../../render/bodies/explosions.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import type {
+  DockDeniedReason,
   HyperspaceRefusal,
   PlayerDeathCause,
   SimEvent,
@@ -253,6 +254,20 @@ export interface StationFlowDeps {
   /** The UI-side generator in [0, 1) that picks the fine's sentence; `Math.random` by default. */
   readonly commsRandom?: () => number;
 }
+
+/**
+ * The text of each docking computer refusal, exhaustive over the reasons, so a
+ * new reason fails to compile until it has a text. The two law texts are
+ * Oolite's (`descriptions.plist:495-501`): `autopilot-denied` as it is, and
+ * `autopilot-red-alert` with the device's name, "docking computer" (D-08, the
+ * owner's naming rule of 2026-11-27).
+ */
+const DOCK_DENIED_TEXT: Readonly<Record<DockDeniedReason, string>> = {
+  notInstalled: "No docking computer fitted",
+  outsideAegis: "Too far from the station to engage docking computer",
+  redAlert: "Red Alert! Cannot engage docking computer.",
+  denied: "Station refuses to issue docking instructions.",
+};
 
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
 const FINE_SECONDS = 24 * 3600;
@@ -679,14 +694,9 @@ export function createHudMessages(
   return (event) => {
     switch (event.kind) {
       case "dockDenied":
-        // D-11: fixed app-owned copy, for Oolite's 4.5 s of a docking
-        // computer message (PlayerEntityControls.m:4754).
-        messages.enqueue(
-          event.reason === "notInstalled"
-            ? "No docking computer fitted"
-            : "Too far from the station to engage docking computer",
-          4.5,
-        );
+        // D-11: fixed copy, for Oolite's 4.5 s of a docking computer
+        // message (PlayerEntityControls.m:4754).
+        messages.enqueue(DOCK_DENIED_TEXT[event.reason], 4.5);
         break;
       case "torusEngaged":
         messages.enqueue(

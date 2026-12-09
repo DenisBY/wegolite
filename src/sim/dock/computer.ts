@@ -19,10 +19,12 @@
  * `StepOptions.equipment`; a stray command is a no-op the sim can explain.
  */
 
-import { vec } from "../math.js";
+import { lengthSquared, sub, vec } from "../math.js";
 import type { SimEvent } from "../events.js";
 import { clearHyperspaceAttempt, dockMouthPosition } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
+import { dockComputerVerdict } from "../law/dock-check.js";
+import type { DockLawFacts } from "../law/dock-check.js";
 import { aegisStatus } from "../world/aegis.js";
 import type { SystemLayout } from "../world/layout.js";
 
@@ -33,7 +35,13 @@ export const DOCK_COMPUTER_KEY = "EQ_DOCK_COMP";
 export const DOCK_COMPUTER_CLOCK_DELTA = 1200;
 
 /**
- * Dock instantly when the computer is fitted and the station is in range.
+ * Dock instantly when the computer is fitted, the station is in range and the
+ * law allows it.
+ *
+ * `law` is what `stepSim` read at the tick's start (LAW-03, D-08): with it the
+ * order is Oolite's (`./law/dock-check.ts`): no computer, red alert, no
+ * station found, the refusal. Without it (a step without a combat state) only
+ * the station aegis decides, and nothing is refused for the law.
  *
  * @returns exactly one event: `docked` on success, otherwise `dockDenied`
  * naming the reason. A command outside `inFlight` is ignored silently, so a
@@ -43,13 +51,27 @@ export function dockWithComputer(
   state: FlightState,
   layout: SystemLayout,
   hasComputer: boolean,
+  law?: DockLawFacts,
 ): SimEvent[] {
   if (state.mode !== "inFlight") return [];
   if (!hasComputer) {
     return [{ kind: "dockDenied", reason: "notInstalled" }];
   }
-  if (aegisStatus(state.position, layout) !== "dockingRange") {
-    return [{ kind: "dockDenied", reason: "outsideAegis" }];
+  const inStationAegis = aegisStatus(state.position, layout) === "dockingRange";
+  const verdict =
+    law === undefined
+      ? inStationAegis
+        ? "accepted"
+        : "outsideAegis"
+      : dockComputerVerdict({
+          law,
+          stationDistanceSquared: lengthSquared(
+            sub(state.position, layout.station.position),
+          ),
+          inStationAegis,
+        });
+  if (verdict !== "accepted") {
+    return [{ kind: "dockDenied", reason: verdict }];
   }
 
   state.mode = "docked";

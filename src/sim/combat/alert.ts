@@ -181,17 +181,28 @@ function hasHostileTarget(entity: Entity): boolean {
 
 const SCANNER_MAX_RANGE2 = SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
 
+/**
+ * The main station's `isHostileTo:` the player (`ShipEntity.m:6446`): its
+ * target is the player and its raw alert is yellow or red (its
+ * `hasHostileTarget`, `StationEntity.m:1110-1113`). The player is always a
+ * valid target while it is in flight, so no validity check is needed. The
+ * docking computer reads it (LAW-03, K2), whatever the distance.
+ */
+export function stationHostileToPlayer(world: World): boolean {
+  const { alert, target } = world.station;
+  return (
+    target === PLAYER_ID &&
+    (alert === STATION_ALERT_YELLOW || alert === STATION_ALERT_RED)
+  );
+}
+
 /** The main station as a hostile of the flag: see `hostilesNearPlayer`. */
 function stationTargetsPlayer(
   world: World,
   playerPosition: Vec3,
   layout: { readonly station: { readonly position: Vec3 } },
 ): boolean {
-  const { alert, target } = world.station;
-  if (target !== PLAYER_ID) return false;
-  if (alert !== STATION_ALERT_YELLOW && alert !== STATION_ALERT_RED) {
-    return false;
-  }
+  if (!stationHostileToPlayer(world)) return false;
   const d = sub(layout.station.position, playerPosition);
   return d.x * d.x + d.y * d.y + d.z * d.z < SCANNER_MAX_RANGE2;
 }

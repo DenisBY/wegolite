@@ -25,6 +25,7 @@ import {
   dialAltitude,
   flightAlertCondition,
   hostilesNearPlayer,
+  stationHostileToPlayer,
 } from "./combat/alert.js";
 import type { FlightAlertCondition } from "./combat/alert.js";
 import { stationContactByOctree } from "./combat/collide.js";
@@ -51,8 +52,9 @@ import type { FlightConfig } from "./flight/config.js";
 import type { ControlIntent } from "./flight/controller.js";
 import type { FlightState } from "./flight/state.js";
 import { stepFlight } from "./flight/step.js";
-import type { StepOptions } from "./flight/step.js";
+import type { FlightTickFacts, StepOptions } from "./flight/step.js";
 import { massLocked as bodyMassLocked } from "./flight/torus.js";
+import type { DockLawFacts } from "./law/dock-check.js";
 import { legalStatusWord } from "./law/legal-status.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
@@ -148,6 +150,15 @@ export function stepSim(
     world !== undefined &&
     combat !== undefined &&
     stationContactByOctree(options, layout);
+  const flightFacts: FlightTickFacts = { stationOctree };
+  // The docking computer's law (LAW-03, D-08), read at the tick's start as
+  // Oolite's `handleAutopilotOn:` reads the alert its update already set; only
+  // on a tick that asks the computer, and only with a combat state.
+  const dockLaw =
+    combat !== undefined &&
+    commands.some((command) => command.kind === "dockingComputer")
+      ? dockLawAtStart(combat, { player, layout, world })
+      : undefined;
   const events = stepFlight(
     player,
     layout,
@@ -157,7 +168,7 @@ export function stepSim(
     dt,
     options,
     ships,
-    { stationOctree },
+    dockLaw === undefined ? flightFacts : { ...flightFacts, dockLaw },
   );
   const flightEvents = [...events];
   // The slot's band damage (DOCK-09, D-05): one record per band tick, read
@@ -321,6 +332,23 @@ function stepPlayerFleeing(
   return isPlayerFleeing(combat.fleeing)
     ? { ...facts, playerFleeing: true }
     : facts;
+}
+
+/**
+ * What the docking computer reads of the law (`DockLawFacts`): the player's
+ * alert condition (red is `ALERT_CONDITION_RED`), the legal status and the
+ * main station's hostility to the player, all before this tick's flight step.
+ */
+function dockLawAtStart(
+  combat: PlayerCombatState,
+  inputs: PlayerAlertInputs,
+): DockLawFacts {
+  return {
+    redAlert: playerAlertCondition(combat, inputs) === ALERT_CONDITION.red,
+    legalStatus: combat.standing.legalStatus,
+    stationHostile:
+      inputs.world !== undefined && stationHostileToPlayer(inputs.world),
+  };
 }
 
 /** What the player's alert condition is read from besides the combat state. */

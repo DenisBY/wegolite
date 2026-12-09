@@ -8,6 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The docking computer refuses as Oolite's does: at red alert it shows "Red
+  Alert! Cannot engage docking computer.", and a Fugitive within 25.6 km of the
+  main station, or a player the station is fighting, reads "Station refuses to
+  issue docking instructions." A Fugitive farther out finds no station. Docking
+  by hand is never refused.
 - Police patrol and hunt offenders, as in Oolite: the space-lane patrols, the
   station patrol and the interceptor wings at the witchpoint fly their own
   routes, form up as wingmen, fine small offenders, and light their flashers
