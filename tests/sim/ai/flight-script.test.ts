@@ -91,6 +91,7 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       calls.push(["markTargetForFines", ...args]);
       return false;
     },
+    setLights: (...args) => void calls.push(["setLights", ...args]),
   };
   return { ctl, calls };
 }

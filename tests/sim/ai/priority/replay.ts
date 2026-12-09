@@ -323,6 +323,9 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * Plan 23-14 (D-15): `holdComposition` is the ship's `cargoList` fact (the
  * oracle takes the hold as a scenario fact) and `marketCommodity` the main
  * station's market entry.
+ *
+ * Plan 25-07: `markedForFines` is the ship's fact of that name, false when it
+ * has none.
  */
 export function fakeView(
   fixture: AiFixture,
@@ -668,7 +671,7 @@ export function fakeView(
       facts.stations.find((s) => s.isMainStation)?.id ?? NO_ENTITY,
     mainPlanet: () => (facts.planet === null ? NO_ENTITY : FAKE_PLANET_ID),
     sun: () => (facts.sun === null ? NO_ENTITY : FAKE_SUN_ID),
-    markedForFines: () => false,
+    markedForFines: (id) => ship(id)?.markedForFines ?? false,
     playerStanding: () => ({
       legalStatus: ship(playerId)?.bounty ?? 0,
       kills: facts.player.score,
@@ -1153,8 +1156,8 @@ function vectorOf(name: string, value: AiValue): Vec3 {
 /**
  * Pack a recorded eval entry's state (`parameters`, `__cache`, `__ltcache`,
  * `playerRole`) into `ai`, which must be started. The `oolite_flag_*`
- * parameters and `oolite_friendlyRoles` are tree constants, never state, and
- * are skipped, as are the names in `skip` (a scenario's synthetic
+ * parameters, `oolite_friendlyRoles`, `oolite_escortRole` and
+ * `oolite_leaderRole` are tree constants, never state, and are skipped, as are the names in `skip` (a scenario's synthetic
  * parameters); any other name the harness cannot pack throws, so a replay
  * never runs on silently dropped state.
  */
@@ -1169,6 +1172,8 @@ export function restoreEntryState(
       name.startsWith("oolite_flag_") ||
       name === "oolite_friendlyRoles" ||
       name === "oolite_personalityMatchesLeader" ||
+      name === "oolite_escortRole" ||
+      name === "oolite_leaderRole" ||
       skip.includes(name)
     ) {
       continue;
@@ -1210,6 +1215,22 @@ export function restoreEntryState(
         ws[2] = wormholeRef(value);
       }
       writeSlot(params, "ws", ws);
+      continue;
+    }
+    // Plan 25-07: the distress trio, packed into `dist` ([sender, aggressor,
+    // tick]); the script sets and unsets the three together (`:2602-2604`,
+    // `:5055-5057`).
+    if (
+      name === "oolite_distressSender" ||
+      name === "oolite_distressAggressor" ||
+      name === "oolite_distressTimestamp"
+    ) {
+      if (value === null) continue;
+      const dist = [...(readSlot(params, "dist") ?? [0, 0, 0])];
+      if (name === "oolite_distressSender") dist[0] = refId(value);
+      else if (name === "oolite_distressAggressor") dist[1] = refId(value);
+      else dist[2] = Math.round(packedNumber(value, 0) * 120);
+      writeSlot(params, "dist", dist);
       continue;
     }
     if (name === "oolite_playerFriendlyFireAlready") {
@@ -1560,6 +1581,7 @@ const SET_MEMBER_NAMES: Readonly<Record<string, string>> = {
   destination: "setDestination",
   desiredRange: "setDesiredRange",
   desiredSpeed: "setDesiredSpeed",
+  lightsActive: "setLights",
 };
 
 /** A decoded value of the compared state. */
@@ -2861,6 +2883,10 @@ export function replayTimeline(
         const answer = recorded("markTargetForFines") === true;
         log.calls.push("markTargetForFines");
         return answer;
+      },
+      // Plan 25-07: `this.ship.lightsActive = on` (`:4837`, `:4843`).
+      setLights: (id, on) => {
+        if (id === s.id) log.sets.push(`setLights ${String(on)}`);
       },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };

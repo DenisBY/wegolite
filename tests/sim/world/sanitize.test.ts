@@ -1395,6 +1395,28 @@ describe("sanitizeEntity table", () => {
   }
 });
 
+describe("sanitizeEntity on the lamps (plan 25-07, T-25-17)", () => {
+  it.each([1, 0, null, "true", Number.NaN, {}])(
+    "should put out lamps that are %s and count one repair",
+    (value) => {
+      const entity = fresh();
+      (entity as { lightsActive: unknown }).lightsActive = value;
+
+      expect(sanitizeEntity(entity)).toBe(true);
+      expect(entity).not.toHaveProperty("lightsActive");
+      expect(sanitizeEntity(entity)).toBe(false);
+    },
+  );
+
+  it("should leave lit lamps alone", () => {
+    const entity = fresh();
+    entity.lightsActive = true;
+
+    expect(sanitizeEntity(entity)).toBe(false);
+    expect(entity.lightsActive).toBe(true);
+  });
+});
+
 describe("sanitizeEntity counting", () => {
   it("leaves a clean entity bit-identical and returns false", () => {
     const entity = fresh();

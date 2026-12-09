@@ -52,7 +52,7 @@ import { laveInertWorld } from "../../helpers/traffic-fixture.js";
 
 const { layout } = laveFixture();
 
-/** The fixed order of the v5 segments, after `cargo:` (FOUND-20). */
+/** The fixed order of the v5 segments, after `cargo:` (FOUND-20; the lamps plan 25-07). */
 const V5_ORDER = [
   "bty",
   "role",
@@ -65,6 +65,7 @@ const V5_ORDER = [
   "wpf",
   "wty",
   "fine",
+  "lights",
 ] as const;
 
 type SegmentLabel = (typeof V5_ORDER)[number];
@@ -270,6 +271,14 @@ const FIELD_CASES: readonly FieldCase[] = [
       e.markedForFines = true;
     },
     segment: "fine:1",
+  },
+  {
+    name: "lightsActive",
+    label: "lights",
+    apply: (e) => {
+      e.lightsActive = true;
+    },
+    segment: "lights:1",
   },
 ];
 
@@ -543,6 +552,7 @@ describe("a fast-check property over random v5 entities", () => {
             fc.constant(null),
           ),
           markedForFines: fc.oneof(fc.boolean(), fc.constant(1)),
+          lightsActive: fc.oneof(fc.boolean(), fc.constant(1)),
         }),
         (junk) => {
           const world = createWorld(7);

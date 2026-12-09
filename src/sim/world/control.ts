@@ -317,4 +317,11 @@ export interface ShipControl {
    * is read here.
    */
   markTargetForFines(id: EntityId): boolean;
+  /**
+   * Light or put out the actor's lamps (the JS `ship.lightsActive = on`,
+   * `OOJSShip.m:1728-1734`, `oolite-priorityai.js:4835-4844`; plan 25-07),
+   * `Entity.lightsActive`. A call by anyone but the live actor, or with a value
+   * that is no boolean, writes nothing.
+   */
+  setLights(id: EntityId, on: boolean): void;
 }

@@ -350,6 +350,7 @@ function recordingControl(calls: Call[]): ShipControl {
       calls.push(["markTargetForFines", ...args]);
       return false;
     },
+    setLights: (...args) => void calls.push(["setLights", ...args]),
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
   };

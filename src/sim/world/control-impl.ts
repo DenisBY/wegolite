@@ -648,5 +648,9 @@ export function createShipControl(
       ship.markedForFines = ship.bounty > 0;
       return ship.markedForFines;
     },
+    setLights(id: EntityId, on: boolean): void {
+      void id;
+      void on;
+    },
   };
 }

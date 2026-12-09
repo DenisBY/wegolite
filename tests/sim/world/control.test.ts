@@ -117,6 +117,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   markOffender: true,
   reduceOffence: true,
   markTargetForFines: true,
+  setLights: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2585,6 +2586,37 @@ describe("markTargetForFines (OOJSShip.m:3351-3368, ShipEntity.m:12434-12440)", 
 
     expect(ctl.markTargetForFines(self.id)).toBe(false);
     expect(combat).not.toHaveProperty("markedForFines");
+  });
+});
+
+describe("setLights (OOJSShip.m:1728-1734, oolite-priorityai.js:4835-4844)", () => {
+  it("should light the actor's lamps, and leave a dark ship as it spawned", () => {
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    const ctl = createShipControl(world, self.id, 0);
+
+    ctl.setLights(self.id, true);
+    expect(self.lightsActive).toBe(true);
+
+    ctl.setLights(self.id, false);
+    expect(self).not.toHaveProperty("lightsActive");
+  });
+
+  it("should write nothing for anyone but the live actor, or for a non-boolean", () => {
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    const other = spawnOk(world);
+    const ctl = createShipControl(world, self.id, 0);
+
+    for (const id of [other.id, PLAYER_ID, MAIN_STATION_ID, NO_ENTITY, 9999]) {
+      ctl.setLights(id, true);
+    }
+    ctl.setLights(self.id, 1 as never);
+    killEntity(world, self.id);
+    ctl.setLights(self.id, true);
+
+    expect(self).not.toHaveProperty("lightsActive");
+    expect(other).not.toHaveProperty("lightsActive");
   });
 });
 
