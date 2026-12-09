@@ -59,6 +59,13 @@ export interface WegoliteWorldProbe {
    */
   stationFlashers: number;
   /**
+   * The number of police lights the last frame drew (`NpcFlasherLayer.count`,
+   * plan 25-17): the lights of every NPC ship whose lamps are lit, within its
+   * no-draw distance; 0 with none lit. The render's fact, like
+   * `stationFlashers`.
+   */
+  npcFlashers: number;
+  /**
    * The sun glare overlay's current alpha (`SunBody.glareAlpha`, Phase 22.3
    * plan 16): Oolite's direct-vision glare alpha as the next drawn frame uses
    * it, 0 while hidden. The render's own fact, like `stationFlashers`; not a

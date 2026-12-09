@@ -24,7 +24,8 @@
  * `../combat/alert.ts`, which reads the saved behaviour while the ship avoids
  * a collision). Oolite has no scanner colour for a legal status: it colours a
  * ship by whether it fights the player. The flag is presentation only; reading
- * it changes nothing in the world. Cargo pods and metal plates are debris
+ * it changes nothing in the world. `lights` copies the ship's lamp switch for
+ * the police flashers (plan 25-17), likewise presentation only. Cargo pods and metal plates are debris
  * contacts; `cargoContacts` picks the ones the scanner shows (CBT-11).
  */
 
@@ -48,6 +49,13 @@ export interface NpcContact {
    * scanner `isHostile`); absent otherwise.
    */
   readonly hostile?: true;
+  /**
+   * Present, and true, exactly when the ship's lamps are lit
+   * (`Entity.lightsActive`, Oolite's `_lightsActive`): the police script's
+   * `configurationLightsOn` while the ship fights (plan 25-17). The render
+   * draws the ship's flashers only then; absent otherwise.
+   */
+  readonly lights?: true;
 }
 
 /**
@@ -77,6 +85,7 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
       ...(entity.nav.targetId === PLAYER_ID && hasHostileTarget(entity)
         ? { hostile: true as const }
         : {}),
+      ...(entity.lightsActive === true ? { lights: true as const } : {}),
     });
   }
   return contacts;

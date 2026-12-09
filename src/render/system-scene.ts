@@ -42,6 +42,8 @@ import { createNebulae } from "./bodies/nebulae.js";
 import type { NebulaBody } from "./bodies/nebulae.js";
 import { createLaserShotLayer } from "./bodies/laser-shots.js";
 import type { LaserShotLayer } from "./bodies/laser-shots.js";
+import { createNpcFlashers } from "./bodies/npc-flashers.js";
+import type { NpcFlasherLayer } from "./bodies/npc-flashers.js";
 import { createNpcLayer } from "./bodies/npc-ships.js";
 import type { NpcLayer } from "./bodies/npc-ships.js";
 import type { Dust } from "./bodies/dust.js";
@@ -152,6 +154,13 @@ export interface SystemScene {
    */
   npcs: NpcLayer;
   /**
+   * The police Vipers' flashers (plan 25-17): one instanced mesh for the
+   * lights of every NPC ship whose lamps are lit, fed the NPC layer's contacts
+   * and the flasher clock each frame. Owned and disposed by this scene, like
+   * `npcs`.
+   */
+  npcFlashers: NpcFlasherLayer;
+  /**
    * The drawn debris (WORLD-17): pods, plates and wrecks as an instanced layer
    * the render driver feeds id-free debris contacts each frame. Owned and
    * disposed by this scene, like `npcs`, so a jump or a Load clears it.
@@ -185,6 +194,7 @@ export interface SystemSceneParts {
   witchpoint: BuoyBody;
   dust: Dust;
   npcs: NpcLayer;
+  npcFlashers: NpcFlasherLayer;
   debris: DebrisLayer;
   shots: LaserShotLayer;
   explosions: ExplosionLayer;
@@ -218,6 +228,7 @@ export interface SystemSceneFactories {
   buoy(gltf: GLTF, role: BuoyRole): BuoyBody;
   dust(): Dust;
   npcs(): NpcLayer;
+  npcFlashers(): NpcFlasherLayer;
   debris(): DebrisLayer;
   shots(): LaserShotLayer;
   explosions(): ExplosionLayer;
@@ -233,6 +244,7 @@ const REAL_FACTORIES: SystemSceneFactories = {
   buoy: createBuoy,
   dust: () => createDust(),
   npcs: () => createNpcLayer(),
+  npcFlashers: () => createNpcFlashers(),
   debris: () => createDebrisLayer(),
   shots: () => createLaserShotLayer(),
   explosions: () => createExplosionLayer(),
@@ -341,6 +353,7 @@ export function assembleSystemScene(
     parts.witchpoint.root,
     parts.dust.object,
     parts.npcs.root,
+    parts.npcFlashers.mesh,
     parts.debris.root,
     parts.shots.root,
     parts.explosions.root,
@@ -358,6 +371,8 @@ export function assembleSystemScene(
     parts.dust,
     // Only the instance buffers: the cached NPC geometry and materials stay.
     parts.npcs,
+    // The light layer owns its geometry and material outright.
+    parts.npcFlashers,
     // Only the instance buffers: the cached debris geometry and materials stay.
     parts.debris,
     // The shot layer owns its geometry and material outright.
@@ -383,6 +398,7 @@ export function assembleSystemScene(
     ship: parts.ship,
     dust: parts.dust,
     npcs: parts.npcs,
+    npcFlashers: parts.npcFlashers,
     debris: parts.debris,
     shots: parts.shots,
     explosions: parts.explosions,
@@ -460,6 +476,8 @@ export function createSystemScene(
     built.add(dust);
     const npcs = f.npcs();
     built.add(npcs);
+    const npcFlashers = f.npcFlashers();
+    built.add(npcFlashers);
     const debris = f.debris();
     built.add(debris);
     const shots = f.shots();
@@ -495,6 +513,7 @@ export function createSystemScene(
         witchpoint,
         dust,
         npcs,
+        npcFlashers,
         debris,
         shots,
         explosions,

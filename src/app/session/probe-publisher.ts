@@ -660,6 +660,8 @@ export function createProbePublisher(
         // session's: the browser proof of "the model is drawn" waits on it.
         stationModel: currentScene.station.modelKind ?? null,
         stationFlashers: currentScene.station.flasherCount,
+        // The police lights of the last drawn frame (plan 25-17).
+        npcFlashers: currentScene.npcFlashers.count,
         // The overlay's current alpha (plan 22.3-16): the render's own fact.
         sunGlare: currentScene.sun.glareAlpha,
         stationOrientation: [

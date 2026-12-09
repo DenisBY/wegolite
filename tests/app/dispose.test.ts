@@ -44,6 +44,8 @@ import { createExplosionLayer } from "../../src/render/bodies/explosions.js";
 import type { ExplosionLayer } from "../../src/render/bodies/explosions.js";
 import { createLaserShotLayer } from "../../src/render/bodies/laser-shots.js";
 import type { LaserShotLayer } from "../../src/render/bodies/laser-shots.js";
+import { createNpcFlashers } from "../../src/render/bodies/npc-flashers.js";
+import type { NpcFlasherLayer } from "../../src/render/bodies/npc-flashers.js";
 import { createNpcLayer } from "../../src/render/bodies/npc-ships.js";
 import type { NpcLayer } from "../../src/render/bodies/npc-ships.js";
 import { createPlanet } from "../../src/render/bodies/planet.js";
@@ -596,6 +598,10 @@ describe("SystemScene owns only what it created", () => {
       throw new Error("the station has no flasher batch");
     }
     sceneOwned.stationFlashersGeometry = countDisposals(flashers.geometry);
+    // The police light layer (plan 25-17) owns its geometry and material.
+    const npcFlashers = createNpcFlashers();
+    sceneOwned.npcFlashersGeometry = countDisposals(npcFlashers.mesh.geometry);
+    sceneOwned.npcFlashersMaterial = countDisposals(npcFlashers.mesh.material);
     countCloneMaterials("shipClone", ship);
 
     return {
@@ -609,6 +615,7 @@ describe("SystemScene owns only what it created", () => {
         witchpoint,
         dust,
         npcs,
+        npcFlashers,
         debris,
         shots,
         explosions,
@@ -965,6 +972,62 @@ describe("SystemScene owns only what it created", () => {
       }),
     ).toThrow("buoy failed");
     expect(disposals).toBe(1);
+  });
+
+  it("owns the police light layer: exposes it, adds its mesh and disposes it, also when half built (plan 25-17)", () => {
+    let disposals = 0;
+    const real = createNpcFlashers();
+    const layer: NpcFlasherLayer = {
+      mesh: real.mesh,
+      get count(): number {
+        return real.count;
+      },
+      update: () => undefined,
+      dispose: () => {
+        disposals += 1;
+        real.dispose();
+      },
+    };
+    const common: Partial<SystemSceneFactories> = {
+      sun: () => fakeSun().body,
+      npcFlashers: () => layer,
+    };
+    const cache = guardCache(
+      syntheticCobra().gltf,
+      syntheticCoriolis().gltf,
+      syntheticBuoy().gltf,
+    );
+
+    const scene = createSystemScene(layout, cache, system, common);
+    expect(scene.npcFlashers).toBe(layer);
+    expect(scene.scene.children).toContain(real.mesh);
+    scene.dispose();
+    expect(disposals).toBe(1);
+    scene.dispose();
+    expect(disposals).toBe(1);
+
+    // A body built after the layer throws: the layer is still disposed once.
+    disposals = 0;
+    expect(() =>
+      createSystemScene(layout, cache, system, {
+        ...common,
+        buoy: () => {
+          throw new Error("buoy failed");
+        },
+      }),
+    ).toThrow("buoy failed");
+    expect(disposals).toBe(1);
+
+    // A new system scene (a jump, a context loss) builds a fresh layer.
+    const first = createSystemScene(layout, cache, system, {
+      sun: () => fakeSun().body,
+    });
+    const second = createSystemScene(layout, cache, system, {
+      sun: () => fakeSun().body,
+    });
+    expect(second.npcFlashers).not.toBe(first.npcFlashers);
+    first.dispose();
+    second.dispose();
   });
 
   it("owns the debris layer: exposes it, adds its root and disposes it, also when half built (WORLD-17)", () => {

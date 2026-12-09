@@ -1789,6 +1789,28 @@ function refusalExtras(refusal: MergeRefusal): Record<string, unknown> {
 }
 
 /**
+ * The scene `extras` of a single-mesh hull, or none: the owner's flasher
+ * lights under its ship key, as the stations and the buoy carry theirs, and the
+ * merge refusal of a refused hull beside them. Only the three police Vipers
+ * declare flashers among the NPC ships (`shipdata.plist:3889-3961`,
+ * `4028-4100`, and `like_ship` for the Viper Pursuit at `4109-4111`); the
+ * client draws them while the ship's lamps are lit (plan 25-17).
+ */
+function singleMeshExtras(
+  entry: ShipEntry,
+  refusal: MergeRefusal | undefined,
+): Record<string, unknown> | undefined {
+  const flashers = flasherLights(entry);
+  const extras: Record<string, unknown> = {
+    ...(flashers.length === 0
+      ? {}
+      : { oolite: { flashers: { [entry.key]: flashers } } }),
+    ...(refusal === undefined ? {} : refusalExtras(refusal)),
+  };
+  return Object.keys(extras).length === 0 ? undefined : extras;
+}
+
+/**
  * The texture file names (`../textures/` stripped) that `emitted` GLBs
  * reference: the set the texture emitters write, in both directions.
  */
@@ -1863,6 +1885,10 @@ function emitSingleMeshGlbs(
     const nodeName = file.slice(0, -".glb".length);
     const meshName = source.slice(0, -".dat".length);
     const outcome = merges?.get(file);
+    const extras = singleMeshExtras(
+      entry,
+      outcome?.kind === "refused" ? outcome.refusal : undefined,
+    );
     emitted.push({
       path: `${EMITTED_MODELS_DIR}/${file}`,
       bytes:
@@ -1875,15 +1901,14 @@ function emitSingleMeshGlbs(
                 },
               ],
               materials: [outcome.material],
+              ...(extras === undefined ? {} : { extras }),
             })
           : buildShipGlb(
               nodeName,
               meshName,
               requireModel(models, source),
               entry,
-              outcome?.kind === "refused"
-                ? refusalExtras(outcome.refusal)
-                : undefined,
+              extras,
             ),
     });
   }

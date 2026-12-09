@@ -318,6 +318,43 @@ function policeFight(): AiWorldTwin {
   return twin;
 }
 
+describe("npcContacts lights (plan 25-17)", () => {
+  it("should report lights exactly for a ship whose lamps are lit, and leave the key off otherwise", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    spawnShip(world, "viper", "CLASS_POLICE", 100);
+    spawnShip(world, "viper", "CLASS_POLICE", 200);
+    spawnShip(world, "adder", "CLASS_NEUTRAL", 300);
+    const [lit, dark] = world.store.live;
+    if (lit === undefined || dark === undefined) throw new Error("no ships");
+    lit.lightsActive = true;
+    dark.lightsActive = false;
+
+    const contacts = npcContacts(world);
+    expect(contacts[0]?.lights).toBe(true);
+    expect(contacts.map((contact) => contact.lights)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+    expect(contacts[1]).not.toHaveProperty("lights");
+    expect(contacts[2]).not.toHaveProperty("lights");
+  });
+
+  it(
+    "should show the lights of a police Viper that fights a fugitive",
+    () => {
+      const twin = policeFight();
+      const seen: (boolean | undefined)[] = [];
+      for (let tick = 0; tick < FIGHT_TICKS; tick += 1) {
+        twin.step();
+        seen.push(...npcContacts(twin.world).map((contact) => contact.lights));
+      }
+      expect(seen).toContain(true);
+    },
+    FIGHT_TIMEOUT_MS,
+  );
+});
+
 function spawnDebris(
   world: World,
   kind: "cargo" | "wreckage",

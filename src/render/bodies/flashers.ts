@@ -229,7 +229,14 @@ function glslFloat(value: number): string {
   return Number.isInteger(value) ? value.toFixed(1) : String(value);
 }
 
-const FLASHER_VERTEX_SHADER = /* glsl */ `
+/**
+ * The flasher quad's vertex shader: `aOffset` is the light's centre in the
+ * mesh's frame (a body's frame for a batch, the camera-relative world for the
+ * NPC layer), drawn as a camera-facing billboard of half-extent `aSize`, moved
+ * Oolite's view offset towards the viewer. Shared by `createFlasherBatch` and
+ * `createNpcFlashers` (`npc-flashers.ts`).
+ */
+export const FLASHER_VERTEX_SHADER = /* glsl */ `
 #define FLASHER_VIEW_OFFSET_FACTOR ${glslFloat(FLASHER_VIEW_OFFSET_FACTOR)}
 #include <common>
 #include <logdepthbuf_pars_vertex>
@@ -257,7 +264,12 @@ void main() {
 }
 `;
 
-const FLASHER_FRAGMENT_SHADER = /* glsl */ `
+/**
+ * The flasher quad's fragment shader: the buoy blob's falloff times the tint,
+ * alpha 1 under additive blending, through both output chunks (rule P of
+ * `exposure.ts`). Shared like `FLASHER_VERTEX_SHADER`.
+ */
+export const FLASHER_FRAGMENT_SHADER = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
 

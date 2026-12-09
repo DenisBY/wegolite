@@ -180,6 +180,7 @@ describe("launch pre-roll fields (quick 261118-os8)", () => {
 function sceneWithStationModel(
   modelKind: "coriolis" | "dodecahedron" | "icosahedron" | undefined,
   glareAlpha = 0,
+  npcLights = 0,
 ): SessionState["core"]["scene"] {
   const named = (name: string): { name: string; visible: boolean } => ({
     name,
@@ -197,6 +198,8 @@ function sceneWithStationModel(
     // The overlay's current alpha (plan 22.3-16), read back by the probe.
     sun: { sun: named("sun"), glareAlpha },
     starfield: named("starfield"),
+    // The police lights the last frame drew (plan 25-17).
+    npcFlashers: { count: npcLights },
     // A body with a model carries its 14 flashers; a meshless one none.
     station: {
       root: named("station"),
@@ -240,6 +243,20 @@ describe("probe.world station facts (plan 22.1-12)", () => {
     ctx.core.scene = sceneWithStationModel("coriolis", 0);
     publisher.updateProbe();
     expect(probe.world?.sunGlare).toBe(0);
+  });
+
+  it("publishes the number of police lights the last frame drew as world.npcFlashers, 0 with none lit (plan 25-17)", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 0, 0);
+    publisher.updateProbe();
+    expect(probe.world?.npcFlashers).toBe(0);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 0, 16);
+    publisher.updateProbe();
+    expect(probe.world?.npcFlashers).toBe(16);
   });
 
   it("reads the model from the scene, not the layout: another kind's model is reported as that kind", () => {
