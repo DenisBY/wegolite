@@ -1,5 +1,6 @@
 {
   "descriptionIndexes": [
+    6,
     7
   ],
   "digrams": "ABOUSEITILETSTONLONUTHNOALLEXEGEZACEBISOUSESARMAINDIREA’ERATENBERALAVETIEDORQUANTEISRION",
@@ -52,6 +53,14 @@
         "Help! They’re firing on us!",
         "Mayday! Please assist. Mayday! Please assist.",
         "S.O.S. … S.O.S. … S.O.S. …"
+      ]
+    },
+    {
+      "key": "fined-@-credits",
+      "value": [
+        "You have been fined %@, and made to pick up litter in the main hangar deck.",
+        "You have been fined %@, and are forced to clean up after the [6]oids.",
+        "You have been fined %@, and sent for “attitude adjustment”."
       ]
     },
     {

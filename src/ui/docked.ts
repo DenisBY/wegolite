@@ -75,6 +75,8 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
   const messageField = requireField(root, "message");
   const launch = requireButton(root, "launch");
 
+  const reportBlock = optionalField(root, "home-report");
+  let shownReport = "";
   const refuelButton = root.querySelector('button[data-action="refuel"]');
   const fuelFill = optionalField(root, "home-fuel-fill");
   const jumpTarget = optionalField(root, "home-jump-target");
@@ -121,6 +123,20 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
       fuelField.textContent = text;
     },
     setHome(model: HomeModel): void {
+      // Only a new report touches the block: it is a live region, and Home is
+      // rendered several times per docking.
+      const report = model.report.join("\n");
+      if (reportBlock !== null && report !== shownReport) {
+        shownReport = report;
+        reportBlock.hidden = model.report.length === 0;
+        reportBlock.replaceChildren(
+          ...model.report.map((line) => {
+            const paragraph = document.createElement("p");
+            paragraph.textContent = line;
+            return paragraph;
+          }),
+        );
+      }
       if (fuelFill !== null) {
         fuelFill.style.width = `${String(model.fuelPercent)}%`;
       }

@@ -5,10 +5,10 @@
  * The legal status as Oolite keeps it: a score whose offences are bit flags,
  * the player's `legalStatus` and an NPC's `bounty` alike (LAW-01).
  *
- * This module owns every rule by which a status changes. An offence is ORed in
- * and never clears a bit. A status falls in exactly three ways: the halving at
- * a hyperspace arrival (`halveOnArrival`), the reduction for helping the police
- * (`assistedPolice`) and the paid fine.
+ * This module and `fine.ts` own every rule by which a status changes. An
+ * offence is ORed in and never clears a bit. A status falls in exactly three
+ * ways: the halving at a hyperspace arrival (`halveOnArrival`), the reduction
+ * for helping the police (`assistedPolice`) and the paid fine (`dockingFine`).
  */
 
 import type { PlayerStanding } from "../combat/state.js";

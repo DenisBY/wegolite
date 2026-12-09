@@ -210,6 +210,11 @@ export interface SessionCore {
    * when the live word differs. Session state, never saved or hashed.
    */
   announcedStatus: LegalStatus;
+  /**
+   * What the last docking cost, as the lines of the block on docked Home (D-05).
+   * Session state, never saved: empty after a launch and on Load.
+   */
+  dockReport: readonly string[];
   /** Replaced, not cleared, on Load: a fresh instance drops both envelopes. */
   dockFeedback: DockFeedback;
   lastModel: HudModel | undefined;
@@ -486,6 +491,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       lastCombatMessageTimes: createCombatMessageTimes(),
       jettisonGuard: createJettisonGuardState(),
       announcedStatus: "clean",
+      dockReport: [],
       dockFeedback: createDockFeedback(),
       lastModel: undefined,
       worldLifecycle: undefined,

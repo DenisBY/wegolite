@@ -64,11 +64,17 @@ import {
   legalStatusLabel,
 } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import { dockingFine } from "../../sim/law/fine.js";
+import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
-import { formatDecicredits, grantCredits } from "../../sim/player/profile.js";
+import {
+  formatDecicredits,
+  grantCredits,
+  setCredits,
+} from "../../sim/player/profile.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import {
   shouldEmitScrapeMessage,
@@ -243,6 +249,47 @@ export interface StationFlowDeps {
   readonly closeChart: () => void;
   /** Close the in-flight status overlay; it restores its saved context. */
   readonly closeFlightStatus: () => void;
+  /** The UI-side generator in [0, 1) that picks the fine's sentence; `Math.random` by default. */
+  readonly commsRandom?: () => number;
+}
+
+/** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
+const FINE_SECONDS = 24 * 3600;
+
+/**
+ * The report of a paid fine (D-05): one of Oolite's three sentences with the
+ * full fine (`PlayerEntity.m:10469-10471`). When the money was short, a second
+ * line of Wegolite's own says what was paid and which status is left (D-06;
+ * FIDELITY "Sentence after a fine paid in part").
+ */
+function fineReport(
+  ctx: SessionState,
+  due: DockingFine,
+  random: () => number,
+): readonly string[] {
+  const { comms, labels, system } = ctx.core;
+  if (comms === undefined || labels === undefined) return [];
+  const sentence = expandComms(
+    "fined-@-credits",
+    {},
+    {
+      strings: comms,
+      systemDescription: labels.systemDescription,
+      systemName: system.name,
+      random,
+    },
+  );
+  const lines: string[] = [];
+  if (sentence !== undefined) {
+    lines.push(sentence.replace("%@", () => formatDecicredits(due.fine)));
+  }
+  if (due.paid < due.fine) {
+    const word = legalStatusLabel(labels, legalStatusWord(due.status));
+    lines.push(
+      `You could pay only ${formatDecicredits(due.paid)}. Your legal status is still ${word}.`,
+    );
+  }
+  return lines;
 }
 
 /** launched, launchComplete and docked: the station and launch transitions. */
@@ -265,6 +312,7 @@ export function createStationFlow(
     closeChart,
     closeFlightStatus,
   } = deps;
+  const commsRandom = deps.commsRandom ?? Math.random;
   /**
    * D-01, Oolite's `loadCargoPods` at launch (`PlayerEntity.m:410-418`): the
    * whole hold becomes the ordered pod list of the combat state, and the
@@ -292,10 +340,31 @@ export function createStationFlow(
     combat.hold = [];
     commitProfile({ ...ctx.core.profile, cargo: merged });
   };
+  /**
+   * LAW-02, the fine of a player the police marked (`PlayerEntity.m:6363-6369`).
+   * Status and clock follow only an accepted payment (T-25-21). The mark stays:
+   * a hyperspace arrival alone clears it (K3). Home shows the report until the
+   * launch (D-05).
+   */
+  const payFine = (): void => {
+    const { combat, state, profile, system } = ctx.core;
+    if (state === undefined || combat?.markedForFines !== true) return;
+    const due = dockingFine(
+      combat.standing.legalStatus,
+      profile.credits,
+      system.government,
+    );
+    if (due === undefined) return;
+    if (!commitProfile(setCredits(profile, due.credits))) return;
+    combat.standing.legalStatus = due.status;
+    state.clockSeconds += FINE_SECONDS;
+    ctx.core.dockReport = fineReport(ctx, due, commsRandom);
+  };
   return (event) => {
     switch (event.kind) {
       case "launched":
         ctx.core.jettisonGuard = createJettisonGuardState();
+        ctx.core.dockReport = [];
         launchSequence.reset();
         ctx.station.stationScreen = "home";
         ctx.station.stationPending = null;
@@ -339,6 +408,7 @@ export function createStationFlow(
         // D-01: the pods merge into the manifest first, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
+        payFine();
         ctx.core.jettisonGuard = createJettisonGuardState();
         // A dock behind the chart (WORLD-11): the simulation keeps running
         // behind an open chart, so the dock can complete under it. Close the

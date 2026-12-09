@@ -645,6 +645,18 @@
         border-right: 2px solid #33ff66;
       }
 
+      /* What a docking cost the player, above the dashboard (D-05). */
+      .home-report {
+        margin-bottom: 0.9rem;
+        font-size: 14px;
+        line-height: 1.45;
+        color: #ffd966;
+      }
+
+      .home-report p {
+        margin: 0;
+      }
+
       .home-card-header {
         display: flex;
         justify-content: space-between;
@@ -1695,6 +1707,12 @@
       ></nav>
       <section id="station-screen" data-screen="home" tabindex="-1">
         <div data-station-panel="home">
+          <div
+            class="home-card home-report"
+            data-field="home-report"
+            role="status"
+            hidden
+          ></div>
           <div class="home-1b-grid">
             <!-- Left column: Ship Berth, Fuel, Jump Target, Cargo Hold -->
             <div class="home-col">

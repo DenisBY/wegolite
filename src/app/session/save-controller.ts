@@ -566,6 +566,7 @@ export function createSaveController(
       ctx.core.lastScrapeMessageTime = null;
       ctx.core.lastCombatMessageTimes = createCombatMessageTimes();
       ctx.core.jettisonGuard = createJettisonGuardState();
+      ctx.core.dockReport = [];
       // The player knows the status of its own save: no line (D-03).
       ctx.core.announcedStatus = legalStatusWord(saved.legalStatus);
       ctx.core.dockFeedback = createDockFeedback();
