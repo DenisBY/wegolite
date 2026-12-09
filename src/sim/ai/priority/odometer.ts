@@ -29,9 +29,10 @@
  * and `away` branches of both role branches reach `conditionPatrolIsOver`
  * (`oolite-pirateInterceptorAI.js:123`, `:158`); its `outbound` and `home`
  * branches do not. The police list has it in both patrol branches
- * (`oolite-policeAI.js:133`, `:172`), so all three police trees read. Every
- * other tree reaches no reader. The guard asserts this list equals the set of
- * trees that reach a reader.
+ * (`oolite-policeAI.js:133`, `:172`), so all three police trees read, and the
+ * hunter reads it in its hunting mission (`oolite-bountyHunterAI.js:113`,
+ * `oolite-priorityai.js:6248`). Every other tree reaches no reader. The guard
+ * asserts this list equals the set of trees that reach a reader.
  */
 
 import type { AiComponent } from "../types.js";
@@ -47,6 +48,7 @@ export const ODOMETER_TREES: readonly TreeId[] = Object.freeze([
   "police",
   "police-station-patrol",
   "police-witchpoint-patrol",
+  "hunter",
 ]);
 
 /**

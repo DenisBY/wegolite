@@ -241,6 +241,14 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       escortRole: null,
       leaderRole: null,
     }),
+    // Oolite gives these constants to a CLASS_POLICE ship only
+    // (`oolite-defenseShipAI.js:35-40`), and every ship of this tree is one: a
+    // station launches the roles `police` and `interceptor`
+    // (`StationEntity.m:1338-1342`, `:1389-1392`), both Vipers of CLASS_POLICE.
+    // The other ship with this script is a rock hermit's `hermit-ship`
+    // (`:1394-1395`, `:1422-1424`), a CLASS_NEUTRAL hull, which needs a tree id
+    // of its own without them when a system gets a rock hermit. No station of
+    // the content names a `defense_ship` or a `defense_ship_role`.
     "defense-ship": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([
         "selfDestructAbandonedShip",

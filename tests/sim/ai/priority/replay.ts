@@ -453,6 +453,8 @@ export function fakeView(
       escortSlot: 0,
       ownerId: f.owner ?? motherOf(id),
       maxSpeed: f.maxSpeed,
+      // Plan 25-10: what a pod holds; an empty pod has no commodity.
+      ...(typeof f.commodity === "string" ? { commodity: f.commodity } : {}),
     };
   };
 

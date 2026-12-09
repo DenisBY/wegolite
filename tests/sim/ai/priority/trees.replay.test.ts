@@ -789,9 +789,11 @@ describe("the hunter tree (plan 25-10)", () => {
   ])(
     "should attack a ship with bounty $bounty and threat $rival.full: $attacks",
     ({ bounty, rival, attacks }) => {
-      // Arrange: a lone hunter (threat 3.3) with one ship on its scanner.
+      // Arrange: a lone hunter (threat 3.3) with one ship on its scanner, and
+      // in its sights already (a one-off replay has the target the facts give).
       const recorded = loadAiFixture("hunter/huntable-good-odds");
-      const fixture = withShip(recorded, 2, {
+      const aiming = withShip(recorded, 1, { target: 2 });
+      const fixture = withShip(aiming, 2, {
         bounty,
         engine: { threatAssessment: rival },
       });
