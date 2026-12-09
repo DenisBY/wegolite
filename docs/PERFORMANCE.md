@@ -173,19 +173,22 @@ The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-
 
 Measured on 2026-11-30 on the remote test machine by plan 22.3-13, in one session, back to back: `budget.spec.ts`, `traffic.spec.ts`, `npc-flight.spec.ts`, `combat.spec.ts`, `anarchy.spec.ts`, `population-anarchy.spec.ts` and `stations.spec.ts` (`--project=chromium`, browser-test bundle, SwiftShader counts, JSON report) at the phase's base `05ff6601` (before any commit of the phase) and at the gated head `23922710`. Both runs passed 16 of 16. The eight scenes of the "Sun glare (Phase 22.3)" table read the same counts as there. Every other scene is its base count plus one call and one triangle, the output pass of plan 22.3-15; no scene of these specs had the station's flasher batch in view or any sun glare.
 
-| Scene (annotation)                                         | Calls base | Calls head | Triangles base | Triangles head |
-| ---------------------------------------------------------- | ---------- | ---------- | -------------- | -------------- |
-| Traffic on, models held (`traffic-calls-models-held`)      | 9          | 10         | 39192          | 39193          |
-| Traffic on, models loaded (`traffic-calls-models-loaded`)  | 22         | 23         | 63847          | 63848          |
-| NPC flight, flyers loaded (`npc-flight-calls`)             | 23         | 24         | n/a            | n/a            |
-| Combat, before the kill (`combat-before-kill`)             | 24         | 25         | 66368          | 66369          |
-| Combat, after the kill (`combat-after-kill`)               | 26         | 27         | 66331          | 66332          |
-| Full anarchy, worst case (`anarchy-worst-case`)            | 39         | 40         | 92686          | 92687          |
-| Full anarchy, after the kill (`anarchy-after-kill`)        | 41         | 42         | 93174          | 93175          |
-| Qudira, before the kill (`population-anarchy-before-kill`) | 32         | 33         | 132468         | 132469         |
-| Qudira, after the kill (`population-anarchy-after-kill`)   | 35         | 36         | 132976         | 132977         |
+| Scene (annotation)                                         | Calls base | Calls head | Triangles base | Triangles head | Calls 25-17 |
+| ---------------------------------------------------------- | ---------- | ---------- | -------------- | -------------- | ----------- |
+| Traffic on, models held (`traffic-calls-models-held`)      | 9          | 10         | 39192          | 39193          | not re-run  |
+| Traffic on, models loaded (`traffic-calls-models-loaded`)  | 22         | 23         | 63847          | 63848          | not re-run  |
+| NPC flight, flyers loaded (`npc-flight-calls`)             | 23         | 24         | n/a            | n/a            | not re-run  |
+| Combat, before the kill (`combat-before-kill`)             | 24         | 25         | 66368          | 66369          | not re-run  |
+| Combat, after the kill (`combat-after-kill`)               | 26         | 27         | 66331          | 66332          | not re-run  |
+| Full anarchy, worst case (`anarchy-worst-case`)            | 39         | 40         | 92686          | 92687          | 40          |
+| Full anarchy, after the kill (`anarchy-after-kill`)        | 41         | 42         | 93174          | 93175          | 42          |
+| Qudira, before the kill (`population-anarchy-before-kill`) | 32         | 33         | 132468         | 132469         | 33          |
+| Qudira, after the kill (`population-anarchy-after-kill`)   | 35         | 36         | 132976         | 132977         | 36          |
+| Leesti police fight, lamps lit (`police-flashers`)         | n/a        | n/a        | n/a            | n/a            | 26          |
 
 The largest measured count is 42 calls (the full anarchy after its kill), 38 under the 80-call budget, and the largest triangle count 132 977 (Qudira after its kill), 53 % of the 250 000 budget. The combat rows at the base are already above the Phase 16 after-a-kill row of "Container measurements" (21 calls, 51 423 triangles, 2026-11-17): that difference predates this phase, which added only the output pass to them.
+
+**Police lights (plan 25-17).** Measured on 2026-12-09 on the remote test machine at `f322a9e5` (browser-test bundle, SwiftShader counts), in one session with `police-flashers.spec.ts`, `anarchy.spec.ts`, `population-anarchy.spec.ts` and `probe-shape.spec.ts`: the column "Calls 25-17" holds the scenes that run re-read; the rows marked "not re-run" were not part of it. The anarchy specs fly no police with lamps lit, so their counts are the 22.3 head's. The police row is the fight of `tests/e2e/police-flashers.spec.ts`: Leesti (`g0-s55`) at epoch 0, a fugitive (status 64) at rest 4 km from the first police Viper of the populated world, under `?test=1&clock=manual&traffic=1&ai=1`; after 240 ticks the probe reported 24 lights (three Vipers), and the settled frame, with all 13 realised hull keys loaded, drew 26 calls and 69 602 triangles. Every lit ship's lights are one instanced mesh, so the lights add one call however many police ships are lit; 26 is 54 under the 80-call budget.
 
 ### Collision stage at the entity cap (informational)
 

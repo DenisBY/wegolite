@@ -24,6 +24,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   station patrol and the interceptor wings at the witchpoint fly their own
   routes, form up as wingmen, fine small offenders, and light their flashers
   and attack a fugitive, the player included. A clean ship is left alone.
+- Police ships flash their lights in a fight, as in Oolite: each Viper's eight
+  purple and magenta lights blink while it fights, answers a distress call or
+  hunts a fugitive, and go out again on patrol.
 - Light bounty hunters work the space lanes, as in Oolite, the lawless systems
   included: they attack ships with a large enough bounty, the player included,
   and collect the cargo of a ship they destroy. Medium and heavy hunter packs are not in
