@@ -853,6 +853,7 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
           hostiles: hostilesNearPlayer(
             ctx.core.worldLifecycle?.world,
             hudState.position,
+            currentLayout,
           ),
         },
       );

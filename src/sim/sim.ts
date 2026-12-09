@@ -61,6 +61,7 @@ import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
 import type { BlastPush } from "./world/debris.js";
 import { createShipField } from "./world/ship-field.js";
+import { stationRandomFor } from "./world/station-responder.js";
 import { stepWorld } from "./world/step.js";
 import type { World } from "./world/world.js";
 
@@ -180,6 +181,11 @@ export function stepSim(
 
   let worldStepped = false;
   let facts: NpcStepFacts | undefined;
+  // The main station's random source of this tick (plan 25-13): one stream,
+  // handed to the world step and the shot resolution, so the station's draws
+  // continue over its evaluation, its events and the hits on it.
+  const stationRandom =
+    world === undefined ? undefined : stationRandomFor(world, player.tick);
   if (
     world !== undefined &&
     (player.mode === "launching" || player.mode === "inFlight") &&
@@ -227,6 +233,7 @@ export function stepSim(
         facts,
         heatDeathPush,
         captures,
+        stationRandom,
       ),
     );
     applyPlayerPush(player, heatDeathPush);
@@ -258,6 +265,7 @@ export function stepSim(
       undefined,
       stationScrapes,
       facts,
+      stationRandom,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {
@@ -350,7 +358,7 @@ function playerAlertCondition(
     maxEnergy: COBRA_MAX_ENERGY,
     heatLevel: cabinTempGauge(combat),
     altitudeDial: dialAltitude(player.position, layout),
-    hostiles: hostilesNearPlayer(world, player.position),
+    hostiles: hostilesNearPlayer(world, player.position, layout),
   });
   return ALERT_CONDITION[flightAlertCondition(flags)];
 }

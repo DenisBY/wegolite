@@ -26,14 +26,18 @@
  *   no scan class (Oolite leaves a subentity at `CLASS_NOT_SET`,
  *   `ShipEntity.m:2122-2129`).
  * - The authorities are the police ships (`CLASS_POLICE`) strictly nearer the
- *   victim than the scanner range, 25600 m (`AuthorityPredicate`). The main
- *   station, Oolite's other authority for a victim inside its aegis, is plan
- *   25-13's. A police ship without an AI has no handler and hears nothing; the
- *   victim itself, when it is a police ship, hears its own case and its handler
- *   ignores it (`oolite-priorityai.js:5125`).
+ *   victim than the scanner range, 25600 m, and the main station when the
+ *   victim is inside its aegis (`AuthorityPredicate`, `ShipEntity.m:12261-12276`;
+ *   `withinStationAegis`, the docking-range status of `aegisStatus`, plan
+ *   25-13). The station's event goes through `deliver` like a police ship's,
+ *   to its responder (`./station-responder.ts`), whose handler ignores a case
+ *   in which it is the victim. A police ship without an AI has no handler and
+ *   hears nothing; the victim itself, when it is a police ship, hears its own
+ *   case and its handler ignores it (`oolite-priorityai.js:5125`).
  * - They hear in the order of Oolite's `sortedEntities` walk
  *   (`findShipsMatchingPredicate:`, `Universe.m:5932`): nearest to the player
- *   first, ties to the lower id (`precedesInSortedEntities`, exact where
+ *   first, ties to the lower id, so the station, id 3, before any ship
+ *   (`precedesInSortedEntities`, exact where
  *   Oolite's list is only approximately sorted; FIDELITY.md, the witch-blocked
  *   row). The order is fixed before the first one hears, so a handler that
  *   moves or kills nothing cannot change who hears next.
@@ -49,7 +53,8 @@ import type { PlayerLaw } from "../law/legal-status.js";
 import { lengthSquared, sub } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { Entity } from "./entity.js";
-import { PLAYER_ID } from "./ids.js";
+import { aegisStatus } from "./aegis.js";
+import { MAIN_STATION_ID, PLAYER_ID } from "./ids.js";
 import type { EntityId, ScanClass } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { precedesInSortedEntities } from "./ship-field.js";
@@ -170,14 +175,23 @@ function isOfficer(entity: Entity): boolean {
 }
 
 /**
- * The police ships strictly within the scanner range of `position`, nearest to
- * the player first and ties to the lower id.
+ * The main station when `position` is inside its aegis, and the police ships
+ * strictly within the scanner range of `position`, nearest to the player
+ * first and ties to the lower id.
  */
 function authoritiesNear(
   position: Vec3,
   scene: OffenceScene,
 ): readonly EntityId[] {
   const found: { readonly id: EntityId; readonly order: number }[] = [];
+  if (aegisStatus(position, scene.layout) === "dockingRange") {
+    found.push({
+      id: MAIN_STATION_ID,
+      order: lengthSquared(
+        sub(scene.layout.station.position, scene.playerPosition),
+      ),
+    });
+  }
   for (const entity of scene.world.store.live) {
     if (!isOfficer(entity)) continue;
     if (

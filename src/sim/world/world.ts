@@ -279,11 +279,13 @@ export interface World {
    */
   buoys: BuoyStates;
   /**
-   * The main station's minimal responder state (FOUND-20, owner decision D2):
-   * its alert level, a launch counter and the offenders it has marked. At rest
-   * until Phase 25 (the station responder and the law); the Coriolis itself
-   * stays a static, not an entity. Hashed (`station:`) and snapshotted
-   * (`station`) only when not pristine.
+   * The main station's responder state (FOUND-20, owner decision D2): its
+   * alert level, a launch counter, its defence targets, its target, a
+   * remembered distress call, its next evaluation and the launch queue.
+   * The responder (`./station-responder.ts`, plan 25-13) is its one writer
+   * apart from the launch path: a hit, a station event and the evaluation at
+   * `wakeAt` change it. The Coriolis itself stays a static, not an entity.
+   * Hashed (`station:`) and snapshotted (`station`) only when not pristine.
    */
   station: StationRecord;
   /**

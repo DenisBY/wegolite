@@ -123,7 +123,9 @@ export type RngPurpose =
  * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop",
  * "hold", "eject" and "station" are not listed: each is forked per spawn, per
  * tick, per event or per read and never stored ("station", plan 25-12: the
- * setup accuracy of the main station and the buoys, read per call).
+ * setup accuracy of the main station and the buoys, read per call; plan
+ * 25-13: the main station's decisions, forked per tick and mixed with the
+ * tick, `stationRandomFor` in `./world/station-responder.ts`).
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 

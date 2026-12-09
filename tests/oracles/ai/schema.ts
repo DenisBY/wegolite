@@ -72,8 +72,8 @@ export const AI_ROLES = [...AI_SHIP_ROLES, "station"] as const;
 export type AiRole = (typeof AI_ROLES)[number];
 
 /**
- * The roles of Phase 25 (police, hunters, defence ships, the main station). Only
- * an entry that no other role reaches may have the manifest status `deferred-25`.
+ * The roles of Phase 25 (police, hunters, defence ships, the main station),
+ * whose reach plans 25-07 and 25-13 ported or cut.
  */
 export const AI_LAW_ROLES: readonly AiRole[] = [
   "police",
@@ -745,16 +745,12 @@ export type ManifestFunctionKind = (typeof MANIFEST_FUNCTION_KINDS)[number];
  * - `unreached`: the text walk reaches it but Oolite never runs it for these
  *   roles (a flag no role sets, a site no scenario can reach), with the
  *   reason;
- * - `deferred-25`: reached only by the law roles and not yet ported or cut,
- *   with the plan of Phase 25 that does it (plan 25-04; plan 25-13 removes the
- *   status). Phase 23's `deferred-23.1` did the same for the pirate reach.
+ *
+ * Every role is ported, so no status defers: Phase 23's `deferred-23.1` held
+ * the pirate reach until plan 23.1-15, and `deferred-25` the law reach until
+ * plan 25-13.
  */
-export const MANIFEST_STATUSES = [
-  "port",
-  "cut",
-  "unreached",
-  "deferred-25",
-] as const;
+export const MANIFEST_STATUSES = ["port", "cut", "unreached"] as const;
 export type ManifestStatus = (typeof MANIFEST_STATUSES)[number];
 
 const ManifestRoles = z.array(z.enum(AI_ROLES)).min(1);
@@ -775,18 +771,12 @@ const DISPOSITION_SHAPES = {
     reason: Prose,
     owner: Prose.optional(),
   },
-  deferred: {
-    status: z.literal("deferred-25"),
-    /** The plan that ports or cuts the entry. */
-    owner: z.string().regex(/^plan 25-\d{2}$/),
-  },
 } as const;
 
 export const ManifestDispositionSchema = z.discriminatedUnion("status", [
   z.object(DISPOSITION_SHAPES.port).strict(),
   z.object(DISPOSITION_SHAPES.cut).strict(),
   z.object(DISPOSITION_SHAPES.unreached).strict(),
-  z.object(DISPOSITION_SHAPES.deferred).strict(),
 ]);
 export type ManifestDisposition = z.infer<typeof ManifestDispositionSchema>;
 
@@ -796,7 +786,6 @@ function withDisposition<T extends z.ZodRawShape>(shape: T) {
     z.object({ ...shape, ...DISPOSITION_SHAPES.port }).strict(),
     z.object({ ...shape, ...DISPOSITION_SHAPES.cut }).strict(),
     z.object({ ...shape, ...DISPOSITION_SHAPES.unreached }).strict(),
-    z.object({ ...shape, ...DISPOSITION_SHAPES.deferred }).strict(),
   ]);
 }
 

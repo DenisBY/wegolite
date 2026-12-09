@@ -713,8 +713,16 @@ const POPULATED_AI_PIN_TICK = 1804;
  * Task 2 code: six populated group records added by `system.addGroup` (a hunter
  * group, a police patrol and four independent pirate groups) print the mark
  * `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
+ *
+ * Re-pinned in plan 25-13 (the standing v2.4 approval) from "142c8d10". Cause,
+ * measured by diffing the world text at N against the same code with the
+ * station's offence handler switched off (which gives "142c8d10" again): the
+ * offence that ship 129 commits inside the main station's aegis reaches the
+ * station, which goes red with 129 as its target and defence target, the one new line `station:3,0,129;tgt:129;wake:2033`
+ * (`offenceCommittedNearby`, plan 25-13); no entity line moves, and the station
+ * launches nothing until plan 25-14. The browser row follows it.
  */
-const POPULATED_AI_HASH = "142c8d10";
+const POPULATED_AI_HASH = "1409bbda";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1183,7 +1191,15 @@ const ENTITIES_AT_KILL = 33;
 // Task 2 code: six populated group records added by `system.addGroup` (a hunter
 // group, a police patrol and four independent pirate groups) print the mark
 // `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
-const HASH_60_AFTER_KILL = "06cb1534";
+// Re-pinned in plan 25-13 (the standing v2.4 approval) from "06cb1534". Cause,
+// measured by diffing the 60-tick world text against the same code with the
+// station's offence handler switched off (which gives "06cb1534" again): the
+// player's fire on the police Viper is an offence inside the main station's
+// aegis, so the station marks the player 7 (`std:64` becomes `std:71`) and goes red
+// with the player as its target and defence target (the new line
+// `station:3,0,100;tgt:100;wake:...`, `offenceCommittedNearby`,
+// FIDELITY E-370); no entity line moves. The browser twin follows it.
+const HASH_60_AFTER_KILL = "09be344f";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1550,7 +1566,11 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
 // Task 2 code: six populated group records added by `system.addGroup` (a hunter
 // group, a police patrol and four independent pirate groups) print the mark
 // `,added` (`GroupRecord.addedAsGroup`); no entity line moves.
-const DAMAGE_HASH_60_AFTER_KILL = "f4bde9ab";
+// Re-pinned in plan 25-13 (the standing v2.4 approval) from "f4bde9ab", with
+// the same measured cause as `HASH_60_AFTER_KILL`: the station's mark 7 on the
+// player (`std:71`) and its red line `station:3,0,100;tgt:100;wake:...` are the
+// only differences. The browser twin follows it.
+const DAMAGE_HASH_60_AFTER_KILL = "f1d3b87e";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {

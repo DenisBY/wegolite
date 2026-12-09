@@ -147,6 +147,8 @@ describe("dialAltitude", () => {
 });
 
 const PLAYER = vec(0, 0, 0);
+/** The main station 10 km ahead of the player, within the scanner range. */
+const STATION = { station: { position: vec(0, 0, -10_000) } };
 
 function spawn(world: World, extra: Partial<SpawnInit> = {}): Entity {
   const result = spawnEntity(
@@ -187,38 +189,38 @@ describe("hostilesNearPlayer", () => {
     ] as const) {
       const world = createWorld(7);
       attacker(world, behaviour, { position: vec(0, 0, -25_000) });
-      expect(hostilesNearPlayer(world, PLAYER)).toBe(true);
+      expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(true);
     }
   });
 
   it("is false beyond the range, for another target and for mining", () => {
     const far = createWorld(7);
     attacker(far, "ATTACK_TARGET", { position: vec(0, 0, -25_601) });
-    expect(hostilesNearPlayer(far, PLAYER)).toBe(false);
+    expect(hostilesNearPlayer(far, PLAYER, STATION)).toBe(false);
 
     const other = createWorld(7);
     const ship = attacker(other, "ATTACK_TARGET");
     ship.nav.targetId = PLAYER_ID + 1;
-    expect(hostilesNearPlayer(other, PLAYER)).toBe(false);
+    expect(hostilesNearPlayer(other, PLAYER, STATION)).toBe(false);
 
     const mining = createWorld(7);
     attacker(mining, "ATTACK_MINING_TARGET");
     expect(isBehaviourHostile("ATTACK_MINING_TARGET")).toBe(false);
-    expect(hostilesNearPlayer(mining, PLAYER)).toBe(false);
+    expect(hostilesNearPlayer(mining, PLAYER, STATION)).toBe(false);
   });
 
   it("skips a dead entity and an undefined world", () => {
     const world = createWorld(7);
     const ship = attacker(world, "ATTACK_TARGET");
     ship.dead = true;
-    expect(hostilesNearPlayer(world, PLAYER)).toBe(false);
-    expect(hostilesNearPlayer(undefined, PLAYER)).toBe(false);
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(false);
+    expect(hostilesNearPlayer(undefined, PLAYER, STATION)).toBe(false);
   });
 
   it("reads the saved behaviour of a ship avoiding a collision", () => {
     const world = createWorld(7);
     const ship = attacker(world, "AVOID_COLLISION");
-    expect(hostilesNearPlayer(world, PLAYER)).toBe(false);
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(false);
     ship.steer.saved = {
       behaviour: "ATTACK_TARGET",
       targetId: PLAYER_ID,
@@ -226,18 +228,65 @@ describe("hostilesNearPlayer", () => {
       desiredRange: 0,
       desiredSpeed: 0,
     };
-    expect(hostilesNearPlayer(world, PLAYER)).toBe(true);
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(true);
   });
 
   it("is true for a Thargoid in range whatever it does", () => {
     const world = createWorld(7);
     spawn(world, { scanClass: "CLASS_THARGOID" });
-    expect(hostilesNearPlayer(world, PLAYER)).toBe(true);
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(true);
   });
 
   it("is false for a calm ship", () => {
     const world = createWorld(7);
     spawn(world);
-    expect(hostilesNearPlayer(world, PLAYER)).toBe(false);
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(false);
+  });
+});
+
+describe("hostilesNearPlayer and the main station (K8, plan 25-13)", () => {
+  // StationEntity.m:1110-1113: the station has a hostile target when it has
+  // one and its raw alert is yellow or red; PlayerEntity.m:2946-2948 counts
+  // it when that target is the player and it is within the scanner range.
+  it.each([
+    [2, "yellow"],
+    [3, "red"],
+  ])(
+    "should count a station at alert %i (%s) targeting the player in range",
+    (alert) => {
+      const world = createWorld(7);
+      world.station.alert = alert;
+      world.station.target = PLAYER_ID;
+
+      expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(true);
+    },
+  );
+
+  it("should not count a green station targeting the player", () => {
+    const world = createWorld(7);
+    world.station.target = PLAYER_ID;
+
+    expect(world.station.alert).toBe(1);
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(false);
+  });
+
+  it("should not count a red station with another target", () => {
+    const world = createWorld(7);
+    const ship = spawn(world);
+    world.station.alert = 3;
+    world.station.target = ship.id;
+
+    expect(hostilesNearPlayer(world, PLAYER, STATION)).toBe(false);
+  });
+
+  it("should not count a red station exactly 25,600 m away", () => {
+    const world = createWorld(7);
+    world.station.alert = 3;
+    world.station.target = PLAYER_ID;
+    const edge = { station: { position: vec(0, 0, -25_600) } };
+    const inside = { station: { position: vec(0, 0, -25_599) } };
+
+    expect(hostilesNearPlayer(world, PLAYER, edge)).toBe(false);
+    expect(hostilesNearPlayer(world, PLAYER, inside)).toBe(true);
   });
 });

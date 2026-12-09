@@ -45,7 +45,7 @@ import { createRngState, rngNext } from "../rng.js";
 import type { Entity } from "./entity.js";
 import { addGroupMember, rejoinGroupAtEnd } from "./group-members.js";
 import type { EntityId } from "./ids.js";
-import { NO_ENTITY } from "./ids.js";
+import { MAIN_STATION_ID, NO_ENTITY, STATION_GROUP_ID } from "./ids.js";
 import { MAX_ESCORT_SLOT, MAX_WORLD_GROUPS } from "./limits.js";
 import type { WorldView } from "./view.js";
 import { escortGroupIsApart, shipGroupOf, shipGroupShips } from "./view.js";
@@ -90,26 +90,34 @@ function hasSeparateEscortGroup(ship: Entity, view: WorldView): boolean {
  * The member list is read once, before the first post, as Oolite's
  * `mutationSafeEnumerator` copies the group; a ship that is dead by the time
  * its position comes gets nothing.
+ *
+ * The main station (plan 25-13) is known on both sides. As a recipient it
+ * gets the event like any member (its group, `STATION_GROUP_ID`, lists it
+ * first, `groupMemberIdsOf`). As the requester, outside the store, its
+ * primary target is its record's live target (`World.station.target`), and
+ * its group is group 3, so the request goes to every member of that group,
+ * the station included, and to the station alone when the group has no ship.
  */
 export function postHelpRequest(
   world: World,
   view: WorldView,
   requester: EntityId,
 ): void {
-  const self = world.store.get(requester);
-  if (self === undefined) return;
-  const target = targetBody(self, view);
-  if (target === undefined) return;
+  const targetId = requestTarget(world, view, requester);
+  if (targetId === NO_ENTITY) return;
   const post = (to: EntityId): void => {
-    if (world.store.get(to) === undefined) return;
+    if (to !== MAIN_STATION_ID && world.store.get(to) === undefined) return;
     postAiEvent(world, {
       to,
       name: "helpRequestReceived",
       a: requester,
-      b: target.id,
+      b: targetId,
     });
   };
-  const members = shipGroupShips(view, shipGroupOf(view, requester));
+  const members =
+    requester === MAIN_STATION_ID
+      ? view.groupMembers(STATION_GROUP_ID)
+      : shipGroupShips(view, shipGroupOf(view, requester));
   // `[self group] == nil`: the lone requester (`:324-330`). A ship whose group
   // record is gone is alone too.
   if (!members.includes(requester)) {
@@ -122,6 +130,27 @@ export function postHelpRequest(
     if (ship === undefined || !hasSeparateEscortGroup(ship, view)) continue;
     for (const escort of view.escortsOf(member)) post(escort);
   }
+}
+
+/**
+ * The requester's valid primary target (`primaryTarget`,
+ * `ShipEntity.m:8718-8735`): a stored ship's by `targetBody`, the main
+ * station's from its record while the view sees it; `NO_ENTITY` otherwise.
+ */
+function requestTarget(
+  world: World,
+  view: WorldView,
+  requester: EntityId,
+): EntityId {
+  if (requester === MAIN_STATION_ID) {
+    const target = world.station.target;
+    return target !== undefined && target !== requester && view.isValid(target)
+      ? target
+      : NO_ENTITY;
+  }
+  const self = world.store.get(requester);
+  if (self === undefined) return NO_ENTITY;
+  return targetBody(self, view)?.id ?? NO_ENTITY;
 }
 
 /**
@@ -143,7 +172,9 @@ export function postHelpRequest(
  *   the other one), and a ship with crew gets `distressMessageReceived(a =
  *   aggressor, b = sender)` when the sender's bounty is 0 (`:728-730`). Crew
  *   is Oolite's piloted hull: every NPC ship has one, a pod is skipped by the
- *   unpowered scan, and a wreck, a missile and the statics have none.
+ *   unpowered scan, and a wreck and a missile have none. Of the statics, the
+ *   main station has a crew (`StationEntity.m:645-646`) and hears the call
+ *   (plan 25-13); the buoys have none.
  *
  * JS passes `NO`, so no cargo is ever dumped (`:703-707`), and the
  * plist-only `acceptDistressMessageFrom:` (`:737-744`) never runs.
@@ -169,7 +200,9 @@ export function postDistress(
   if (messageTime > 2 * randf) return;
   for (const id of scanned) {
     if (self.bounty !== 0) continue;
-    if (world.store.get(id)?.kind !== "ship") continue;
+    if (id !== MAIN_STATION_ID && world.store.get(id)?.kind !== "ship") {
+      continue;
+    }
     postAiEvent(world, {
       to: id,
       name: "distressMessageReceived",

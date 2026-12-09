@@ -116,7 +116,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 | # | Decision | Recorded and consumed in |
 |---|----------|--------------------------|
 | D1 | The bounty is paid at the kill, as in Oolite; docking pays only fines | Phase 25 |
-| D2 | A minimal main-station responder: one hashed `World.station` record (alert level, offender marks, police launch through the D3 stand-in); no defence ships, no full `oolite-stationAI.js`, and the main station stays a static, not a dynamic entity. *Amended 2026-11-26 (owner, Phase 22.1): the main station is the system's own type (Coriolis, Dodecahedron or Icosahedron), still static* | Phase 21 (record shape), Phase 22.1 (station type), Phase 25 |
+| D2 | A main-station responder: one hashed `World.station` record (alert level, defence targets, offender marks and launches); the station launches police when it is hit and defence ships when it fights or answers a distress call, by the rules of `oolite-stationAI.js` without its salvager and patrol entries, and it stays a static, not a dynamic entity. *Amended 2026-11-26 (owner, Phase 22.1): the main station is the system's own type (Coriolis, Dodecahedron or Icosahedron), still static.* *Amended 2026-12-08 (owner, Phase 25, D-01): police and defence launches are in* | Phase 21 (record shape), Phase 22.1 (station type), Phase 25 |
 | D3 | A simplified NPC departure and station-launch stand-in, with one seam for a later faithful port | Phase 23 |
 | D4 | Repopulation is in | Phase 26 |
 | D5 | The catalogue grows to about 28 records, aft weapons included | Phase 21 (data), Phase 23 (aft fire) |
@@ -762,7 +762,7 @@ Plans:
   4. Kills that count toward Oolite's combat rating raise the kill tally, and the F5 status screen shows the rating from Harmless to Elite. An offender whom police have marked for fines is fined on docking at the main station by Oolite's rule, and the tally and legal status survive save and load.
   5. The main station refuses docking instructions and the docking computer to a fugitive with Oolite's messages, while manual docking is never refused.
 
-**Scope note**: the player's role stays static (`player-unknown`, D8), so a first laser hit on a clean ship is an offence with no forgiveness. There are no station defence ships and no full station AI (AI-14), and the station stays a static, not a dynamic entity (D2). No escape capsules, so no capsule rewards (LAW-05), and no contraband penalties (LAW-07).
+**Scope note**: the player's role stays static (`player-unknown`, D8), so a first laser hit on a clean ship is an offence with no forgiveness. The main station's salvager, its miner and its patrol replacement are out (AI-14; the patrol replacement waits for Phase 26, D-02), and the station stays a static, not a dynamic entity (D2). No escape capsules, so no capsule rewards (LAW-05). Contraband penalties (LAW-07) are the phase's last plan.
 **Implied work** (flagged at roadmap creation; no requirement text changed):
   - The police and light-hunter trees with their recorded traces; the offence marks as AI handlers and engine marks (`| 7`, `| 15`, `| 63`, `| 8`, `| 64`); the station responder; the police launch through the Phase 23 stand-in.
   - Scanner kinds for police and offenders, the fine and refusal messages, and HUD message priority (M9).

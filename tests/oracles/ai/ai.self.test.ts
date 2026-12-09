@@ -250,10 +250,22 @@ const PIRATE_ROLES: readonly AiRole[] = [
 ];
 
 /**
+ * The two functions of the main station's traffic entry (plan 25-13): the
+ * patrol entry in front of it always runs, so no evaluation reaches them. They
+ * are the only entries outside the trader and escort reach that may be
+ * `unreached`, and they must be.
+ */
+export const STATION_UNREACHED: readonly string[] = [
+  "behaviourStationManageTraffic",
+  "configurationStationReduceAlertLevel",
+];
+
+/**
  * The status-rule violations of `manifest` once every role is ported (plan
- * 23.1-15 closes D-19): an entry only the pirate roles reach is `port`, or a
- * recorded `cut` that names its FIDELITY row; it is never `unreached` or a
- * cut with no row.
+ * 23.1-15 closes D-19 for the pirates, plan 25-13 the law reach): an entry
+ * only the pirate and law roles reach is `port`, or a recorded `cut` that
+ * names its FIDELITY row; it is never `unreached` or a cut with no row, except
+ * the station's traffic entry (`STATION_UNREACHED`), which is `unreached`.
  */
 export function statusProblems(manifest: AiManifest): string[] {
   const problems: string[] = [];
@@ -277,7 +289,15 @@ export function statusProblems(manifest: AiManifest): string[] {
     ...rows("engineCalls", manifest.engineCalls),
   ]) {
     if (roles.some((r) => PHASE_23_ROLES.includes(r))) continue;
-    if (entry.status === "unreached") {
+    const listed = STATION_UNREACHED.some(
+      (name) => key === `functions.${name}`,
+    );
+    if (listed && entry.status !== "unreached") {
+      problems.push(
+        `${key}: ${entry.status} but listed unreached (the station's traffic entry)`,
+      );
+    }
+    if (!listed && entry.status === "unreached") {
       problems.push(
         `${key}: unreached but reached only by ${roles.join(", ")}, whose trees are ported`,
       );
@@ -539,6 +559,50 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(statusProblems(broken)).toEqual([
       "functions.behaviourRobTarget: unreached but reached only by pirate, pirateFreighter, whose trees are ported",
       "functions.conditionInNovaSpace: cut with no FIDELITY row but reached only by pirate, pirateFreighter, hunter",
+    ]);
+  });
+
+  it("the status check holds the station's traffic entry unreached and no other station function (plan 25-13)", () => {
+    // Arrange
+    const traffic = MANIFEST.functions.behaviourStationManageTraffic;
+    const distress = MANIFEST.functions.behaviourStationRespondToDistressCall;
+    if (traffic?.status !== "unreached" || distress === undefined) {
+      throw new Error(
+        "the manifest lacks the station's traffic or distress entry",
+      );
+    }
+    const { kind, lines, place, roles, engineCalls } = traffic;
+    const broken: AiManifest = {
+      ...MANIFEST,
+      functions: {
+        ...MANIFEST.functions,
+        behaviourStationManageTraffic: {
+          kind,
+          lines,
+          place,
+          roles,
+          engineCalls,
+          status: "port",
+        },
+        behaviourStationRespondToDistressCall: {
+          ...distress,
+          status: "unreached",
+          reason: "a synthetic mutation",
+        },
+      },
+    };
+
+    // Act
+    const problems = statusProblems(broken);
+
+    // Assert
+    expect(STATION_UNREACHED).toEqual([
+      "behaviourStationManageTraffic",
+      "configurationStationReduceAlertLevel",
+    ]);
+    expect(problems).toEqual([
+      "functions.behaviourStationManageTraffic: port but listed unreached (the station's traffic entry)",
+      "functions.behaviourStationRespondToDistressCall: unreached but reached only by station, whose trees are ported",
     ]);
   });
 

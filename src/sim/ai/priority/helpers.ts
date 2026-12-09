@@ -82,6 +82,14 @@ import {
 /** Oolite's `ship.scannerRange` (`SCANNER_MAX_RANGE`, `ShipEntity.h`): 25600 m. */
 export const SCANNER_RANGE = 25600;
 
+/**
+ * The part of an `AiContext` that the pure readers below need: the view only.
+ * Every `AiContext` is one, and the main station's responder
+ * (`src/sim/world/station-responder.ts`, plan 25-13), which has a view but no
+ * AI component, reads the same rules through it.
+ */
+export type ViewContext = Pick<AiContext, "view">;
+
 /** A scan predicate (`checkScannerWithPredicate`'s `predicate.call(this, s)`). */
 export type ScanPredicate = (ctx: AiContext, ship: EntityId) => boolean;
 
@@ -92,35 +100,35 @@ export type ShipStatus = "STATUS_IN_FLIGHT" | "STATUS_DEAD";
 // Facts of one ship, as Oolite's `ship.X` reads them
 
 /** `ship.isPlayer`. */
-export function isPlayer(ctx: AiContext, id: EntityId): boolean {
+export function isPlayer(ctx: ViewContext, id: EntityId): boolean {
   return id !== NO_ENTITY && id === ctx.view.playerId;
 }
 
 /** JS truthiness of a body: `id` names a body the view can see. */
-function exists(ctx: AiContext, id: EntityId): boolean {
+function exists(ctx: ViewContext, id: EntityId): boolean {
   return id !== NO_ENTITY && ctx.view.isValid(id);
 }
 
 /** `ship.isStation`. */
-export function isStation(ctx: AiContext, id: EntityId): boolean {
+export function isStation(ctx: ViewContext, id: EntityId): boolean {
   return ctx.view.body(id)?.kind === "station";
 }
 
 /** `ship.scanClass`; undefined for no body. */
 export function scanClassOf(
-  ctx: AiContext,
+  ctx: ViewContext,
   id: EntityId,
 ): ScanClass | undefined {
   return ctx.view.body(id)?.scanClass;
 }
 
 /** `ship.position`; undefined for no body. */
-function positionOf(ctx: AiContext, id: EntityId): Vec3 | undefined {
+function positionOf(ctx: ViewContext, id: EntityId): Vec3 | undefined {
   return ctx.view.body(id)?.position;
 }
 
 /** `ship.bounty` (the player's legal status, `PlayerEntity.m`); 0 for anything else. */
-export function bountyOf(ctx: AiContext, id: EntityId): number {
+export function bountyOf(ctx: ViewContext, id: EntityId): number {
   if (isPlayer(ctx, id)) return ctx.view.playerStanding().legalStatus;
   return ctx.view.ship(id)?.bounty ?? 0;
 }
@@ -131,13 +139,13 @@ export function bountyOf(ctx: AiContext, id: EntityId): number {
  * player (`PlayerEntity.m:3739-3746`), the main station's own target for it
  * (`WorldView.stationTarget`), none for anything else.
  */
-export function targetOf(ctx: AiContext, id: EntityId): EntityId {
+export function targetOf(ctx: ViewContext, id: EntityId): EntityId {
   const target = storedTarget(ctx, id);
   return target !== id && exists(ctx, target) ? target : NO_ENTITY;
 }
 
 /** The target the view holds for `id`, valid or not. */
-function storedTarget(ctx: AiContext, id: EntityId): EntityId {
+function storedTarget(ctx: ViewContext, id: EntityId): EntityId {
   if (isPlayer(ctx, id)) return ctx.view.playerIdentTarget();
   if (id !== NO_ENTITY && id === ctx.view.mainStation()) {
     return ctx.view.stationTarget();
@@ -158,18 +166,18 @@ export function targetIsWormhole(ctx: AiContext): boolean {
 }
 
 /** `ship.group`: the group id, 0 for none (the player never has one). */
-export function groupOf(ctx: AiContext, id: EntityId): EntityId {
+export function groupOf(ctx: ViewContext, id: EntityId): EntityId {
   return ctx.view.ship(id)?.groupId ?? NO_ENTITY;
 }
 
 /** `group.leader`: none for no group or a dead leader. */
-export function leaderOf(ctx: AiContext, group: EntityId): EntityId {
+export function leaderOf(ctx: ViewContext, group: EntityId): EntityId {
   return group === NO_ENTITY ? NO_ENTITY : ctx.view.groupLeader(group);
 }
 
 /** `group.ships`, in the group's order. */
 export function groupShips(
-  ctx: AiContext,
+  ctx: ViewContext,
   group: EntityId,
 ): readonly EntityId[] {
   return group === NO_ENTITY ? [] : ctx.view.groupMembers(group);
@@ -289,7 +297,7 @@ export function fineThreshold(ctx: AiContext): number {
  * nothing for. Only stations reach it in the trader and escort trees.
  */
 export function stationAllegiance(
-  ctx: AiContext,
+  ctx: ViewContext,
   station: EntityId,
 ): StationAllegiance {
   return ctx.view.stationAllegiance(station) ?? "neutral";
@@ -584,18 +592,18 @@ function writeCacheFlag(
 }
 
 /** Oolite's `isShip`: a body other than the planet and the sun. */
-function isShipBody(ctx: AiContext, id: EntityId): boolean {
+export function isShipBody(ctx: ViewContext, id: EntityId): boolean {
   const kind = ctx.view.body(id)?.kind;
   return kind !== undefined && kind !== "planet" && kind !== "sun";
 }
 
 /** Whether `ship` is one of `group`'s ships (`group.containsShip`). */
-function inGroup(ctx: AiContext, group: EntityId, ship: EntityId): boolean {
+function inGroup(ctx: ViewContext, group: EntityId, ship: EntityId): boolean {
   return group !== NO_ENTITY && groupShips(ctx, group).includes(ship);
 }
 
 /** A station that sides with the police: GalCop or the main station (`:647-654`). */
-function sidesWithPolice(ctx: AiContext, id: EntityId): boolean {
+function sidesWithPolice(ctx: ViewContext, id: EntityId): boolean {
   return (
     isStation(ctx, id) &&
     (stationAllegiance(ctx, id) === "galcop" || id === ctx.view.mainStation())
@@ -611,7 +619,7 @@ function sidesWithPolice(ctx: AiContext, id: EntityId): boolean {
  * derived allegiance gives the same answer for the stations of v2.4.
  */
 export function allied(
-  ctx: AiContext,
+  ctx: ViewContext,
   ship1: EntityId,
   ship2: EntityId,
 ): boolean {
@@ -786,7 +794,7 @@ function findHomeStation(ctx: AiContext): EntityId {
 }
 
 /** Oolite's `isDerelict`: a wreck. */
-export function isDerelict(ctx: AiContext, id: EntityId): boolean {
+export function isDerelict(ctx: ViewContext, id: EntityId): boolean {
   return ctx.view.body(id)?.kind === "wreckage";
 }
 
@@ -794,7 +802,7 @@ export function isDerelict(ctx: AiContext, id: EntityId): boolean {
  * `isAggressive(ship)` (`:1030-1037`): the player while it is not fleeing;
  * any other ship with a hostile target that is neither fleeing nor a wreck.
  */
-export function isAggressive(ctx: AiContext, ship: EntityId): boolean {
+export function isAggressive(ctx: ViewContext, ship: EntityId): boolean {
   if (isPlayer(ctx, ship)) return !ctx.view.isFleeing(ship);
   return (
     exists(ctx, ship) &&

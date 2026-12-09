@@ -214,23 +214,23 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.drawSites[`${AI_LIBRARY_FILE}:25:15`]?.status).toBe("port");
   });
 
-  it("what only a law role reaches waits for Phase 25 with its plan, and what it shares does not (plan 25-04)", () => {
+  it("what only a law role reaches is ported like any other reach, since plan 25-13 closed the law reach", () => {
     const m = syntheticManifest();
-    const open = { status: "deferred-25", owner: "plan 25-07" };
-    expect(m.functions.conditionLawOnly).toMatchObject(open);
-    expect(m.drawSites[`${AI_LIBRARY_FILE}:50:14`]).toMatchObject(open);
-    expect(m.engineCalls.markTargetForFines).toMatchObject(open);
-    expect(m.functions.behaviourRob?.status).toBe("port");
-    expect(m.functions.setPriorities?.status).toBe("port");
+    const port = { status: "port" };
+    expect(m.functions.conditionLawOnly).toStrictEqual(
+      expect.objectContaining(port),
+    );
+    expect(m.functions.conditionLawOnly).not.toHaveProperty("owner");
+    expect(m.drawSites[`${AI_LIBRARY_FILE}:50:14`]).toMatchObject(port);
+    expect(m.engineCalls.markTargetForFines).toMatchObject(port);
   });
 
-  it("what only the station's script reaches waits for plan 25-13, what it shares with the police does not (plan 25-06)", () => {
+  it("what only the station's script reaches is ported too (plan 25-13)", () => {
     const m = syntheticManifest();
-    const open = { status: "deferred-25", owner: "plan 25-13" };
-    expect(m.functions.behaviourStationOnly).toMatchObject(open);
-    expect(m.drawSites[`${AI_LIBRARY_FILE}:59:14`]).toMatchObject(open);
-    expect(m.engineCalls.launchDefenseShip).toMatchObject(open);
-    expect(m.functions.conditionLawOnly).toMatchObject({ owner: "plan 25-07" });
+    const port = { status: "port" };
+    expect(m.functions.behaviourStationOnly).toMatchObject(port);
+    expect(m.drawSites[`${AI_LIBRARY_FILE}:59:14`]).toMatchObject(port);
+    expect(m.engineCalls.launchDefenseShip).toMatchObject(port);
   });
 
   it("the capsule scan is cut with its FIDELITY row, and a rerun writes the cut over the label it had (plan 25-10)", () => {
@@ -252,8 +252,8 @@ describe("the reachability walk (synthetic library)", () => {
           place,
           roles,
           engineCalls,
-          status: "deferred-25",
-          owner: "plan 25-10",
+          status: "unreached",
+          reason: "a synthetic label",
         },
       },
     });
@@ -263,28 +263,20 @@ describe("the reachability walk (synthetic library)", () => {
     expect(again.functions.conditionScannerContainsEscapePods).toEqual(scan);
   });
 
-  it("a rerun keeps the label a later plan wrote over deferred-25", () => {
+  it("a rerun keeps a committed label over the status rule", () => {
     const first = syntheticManifest();
     const law = first.functions.conditionLawOnly;
-    if (law?.status !== "deferred-25") {
-      throw new Error("conditionLawOnly is not deferred");
-    }
+    if (law === undefined) throw new Error("no conditionLawOnly");
     const { kind, lines, place, roles, engineCalls } = law;
+    const label = { status: "unreached", reason: "a synthetic label" } as const;
     const again = syntheticManifest({
       ...first,
       functions: {
         ...first.functions,
-        conditionLawOnly: {
-          kind,
-          lines,
-          place,
-          roles,
-          engineCalls,
-          status: "port",
-        },
+        conditionLawOnly: { kind, lines, place, roles, engineCalls, ...label },
       },
     });
-    expect(again.functions.conditionLawOnly?.status).toBe("port");
+    expect(again.functions.conditionLawOnly).toMatchObject(label);
   });
 
   it("reads the labels of a manifest whose header and totals are older than the pinned scripts and roles", () => {

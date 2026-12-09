@@ -19,9 +19,9 @@
  * The manifest holds Oolite's facts (functions with their kind, line span,
  * roles and engine calls; `Math.random()` sites as `file:line:column`, the
  * column V8's stack reports for `random`; the engine calls; the events the
- * reached handler sets listen to) and, per entry, a status (`port`, `cut`,
- * `unreached`, and `deferred-25` for what only the law roles reach and Phase 25
- * has not ported or cut yet). Statuses, producers and owners are curated:
+ * reached handler sets listen to) and, per entry, a status (`port`, `cut` or
+ * `unreached`; no status defers since plan 25-13 closed the law reach).
+ * Statuses, producers and owners are curated:
  * a rerun keeps them from the committed file and derives them by rule only for
  * a new entry, so the rerun test checks Oolite's facts byte for byte.
  *
@@ -41,7 +41,6 @@ import { z } from "zod";
 
 import { AI_EVENT_NAMES } from "../../src/sim/ai/types.js";
 import {
-  AI_LAW_ROLES,
   AI_LIBRARY_FILE,
   AI_ORACLE_PIN,
   AI_ROLE_FILES,
@@ -526,9 +525,41 @@ const NOVA: Cut = {
   owner: "after v2.4",
   fidelity: "E-323",
 };
+/** The main station's salvager entry (plan 25-13, AI-14). */
+const STATION_SALVAGER: Cut = {
+  reason:
+    "the main station launches no salvager: its scan for salvage and its launchScavenger entry are not ported, and an evaluation that would reach them runs the calm step instead (AI-14)",
+  owner: "AI-14 (deferred)",
+  fidelity: "E-374",
+};
+/** The main station's patrol entry (plan 25-13, D-02). */
+const STATION_PATROL: Cut = {
+  reason:
+    "the main station does not replace a lost police patrol: the entry's alert step and its 60 s reconsideration are the calm step, its launchPatrol is not made (D-02)",
+  owner: "Phase 26 (D-02, todo 2026-12-08-station-patrol-replacement)",
+  fidelity: "E-375",
+};
+/** The main station's missile and cascade handlers (plan 25-13). */
+const STATION_MISSILES: Cut = {
+  reason:
+    "no NPC carries a missile in v2.4, so no station hears shipAttackedWithMissile",
+  owner: "after v2.4 (CBT-09)",
+  fidelity: "E-373",
+};
+const STATION_CASCADE: Cut = {
+  reason:
+    "no cascade weapons (Q-mines) in v2.4, so no station hears cascadeWeaponDetected",
+  owner: "after v2.4",
+  fidelity: "E-373",
+};
 
 /** Recorded cuts (23-RESEARCH "Engine Port Inventory"), by function. */
 const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
+  behaviourStationLaunchSalvager: STATION_SALVAGER,
+  conditionScannerContainsSalvage: STATION_SALVAGER,
+  behaviourStationLaunchPatrol: STATION_PATROL,
+  responseComponent_station_shipAttackedWithMissile: STATION_MISSILES,
+  responseComponent_station_cascadeWeaponDetected: STATION_CASCADE,
   fireECM: MISSILES,
   responseComponent_standard_shipAttackedWithMissile: MISSILES,
   responseComponent_standard_shipFiredMissile: MISSILES,
@@ -552,9 +583,35 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   responseComponent_trackPlayer_playerWillEnterWitchspace: PURSUIT,
 };
 
+/** An `unreached` disposition's reason and owner. */
+interface Unreached {
+  readonly reason: string;
+  readonly owner?: string;
+}
+
+/**
+ * The main station's traffic entry (plan 25-13): the static walk lists it, but
+ * no evaluation of the main station reaches it, because the patrol entry in
+ * front of it has no working condition (`notcondition:
+ * ai.conditionScannerContainsPatrol`, defined nowhere, `oolite-stationAI.js`)
+ * and so always runs.
+ */
+const STATION_TRAFFIC: Unreached = {
+  reason:
+    "the patrol entry in front of the traffic entry has no working condition (conditionScannerContainsPatrol is defined nowhere), so it always runs and no evaluation of the main station reaches the traffic entry",
+  owner: "plan 25-13",
+};
+
+/** Recorded `unreached` functions that a new manifest seeds, by function. */
+const FUNCTION_UNREACHED: Readonly<Record<string, Unreached>> = {
+  behaviourStationManageTraffic: STATION_TRAFFIC,
+  configurationStationReduceAlertLevel: STATION_TRAFFIC,
+};
+
 /**
  * Functions ported although the committed manifest records them `unreached`
- * or `deferred-25`: a committed disposition is kept on a rerun, so a function
+ * (or recorded them `deferred-25`, a status plan 25-13 removed): a committed
+ * disposition is kept on a rerun, so a function
  * that becomes reachable (plan 23.1-15) or ported is listed here. The interceptor script sets its
  * generator at its start (`oolite-pirateInterceptorAI.js:49`, `:57`) and
  * `configurationSetWaypoint` reads it (`oolite-priorityai.js:4695`); both
@@ -591,20 +648,6 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The disposition of a draw site or engine call of the functions `from`: one
- * that waits for Phase 25 is ported with the first of them that is.
- */
-function portedWith(
-  disposition: ManifestDisposition,
-  from: readonly string[],
-): ManifestDisposition {
-  return disposition.status === "deferred-25" &&
-    from.some((name) => NOW_PORTED.has(name))
-    ? { status: "port" }
-    : disposition;
-}
-
-/**
  * The patrol's report (plan 25-09): the station patrol's tree sets the flag, so
  * the call is reached, but no main station of the base game reads the report.
  */
@@ -617,8 +660,8 @@ const PATROL_REPORT: Cut = {
 
 /**
  * Functions and engine calls cut although the committed manifest recorded them
- * `deferred-25` or `unreached`: their cuts replace the committed labels on a
- * rerun.
+ * `unreached` (or `deferred-25`, before plan 25-13): their cuts replace the
+ * committed labels on a rerun.
  */
 const NOW_CUT: ReadonlySet<string> = new Set([
   "conditionScannerContainsEscapePods",
@@ -744,34 +787,27 @@ const OUTBOUND_SEEDS: Readonly<Record<string, EventSeed>> = {
   },
 };
 
-/** Plan 25-07 ports the law conditions, behaviours, configurations and generators. */
-const LAW_PORT_OWNER = "plan 25-07";
-/** Plan 25-13 ports or cuts what only the main station's script reaches. */
-const STATION_PORT_OWNER = "plan 25-13";
-
 /**
  * The status rule for an entry without a committed status: its recorded cut
- * (`seed`), else `deferred-25` when only the law roles reach it, with the plan
- * that owns it, else `port`.
+ * or `unreached` (`seed`), else `port`. Every role is ported since plan 25-13,
+ * so the rule never defers (Phase 23.1 closed the pirate reach the same way).
  */
 function seedDisposition(
   seed: ManifestDisposition | undefined,
-  roles: readonly AiRole[],
 ): ManifestDisposition {
-  if (seed !== undefined) {
-    return seed;
-  }
-  if (!roles.every((role) => AI_LAW_ROLES.includes(role))) {
-    return { status: "port" };
-  }
-  const owner = roles.every((role) => role === "station")
-    ? STATION_PORT_OWNER
-    : LAW_PORT_OWNER;
-  return { status: "deferred-25", owner };
+  return seed ?? { status: "port" };
 }
 
 function cutOf(cut: Cut | undefined): ManifestDisposition | undefined {
   return cut === undefined ? undefined : { status: "cut", ...cut };
+}
+
+function unreachedOf(
+  unreached: Unreached | undefined,
+): ManifestDisposition | undefined {
+  return unreached === undefined
+    ? undefined
+    : { status: "unreached", ...unreached };
 }
 
 /** The curated fields of a committed entry: its disposition. */
@@ -801,8 +837,6 @@ function dispositionOf(
         reason: entry.reason,
         ...(entry.owner === undefined ? {} : { owner: entry.owner }),
       };
-    case "deferred-25":
-      return { status: entry.status, owner: entry.owner };
     default: {
       const exhaustive: never = entry;
       return exhaustive;
@@ -843,7 +877,9 @@ export function buildManifest(
       ...(NOW_PORTED.has(name)
         ? { status: "port" as const }
         : ((NOW_CUT.has(name) ? undefined : keep("functions", name)) ??
-          seedDisposition(cutOf(FUNCTION_CUTS[name]), f.roles))),
+          seedDisposition(
+            cutOf(FUNCTION_CUTS[name]) ?? unreachedOf(FUNCTION_UNREACHED[name]),
+          ))),
     };
   }
   const drawSites: AiManifest["drawSites"] = {};
@@ -851,16 +887,12 @@ export function buildManifest(
     drawSites[site] = {
       function: d.function,
       roles: d.roles,
-      ...portedWith(
-        keep("drawSites", site) ??
-          seedDisposition(
-            functions[d.function]?.status === "cut"
-              ? cutOf(FUNCTION_CUTS[d.function])
-              : undefined,
-            d.roles,
-          ),
-        [d.function],
-      ),
+      ...(keep("drawSites", site) ??
+        seedDisposition(
+          functions[d.function]?.status === "cut"
+            ? cutOf(FUNCTION_CUTS[d.function])
+            : undefined,
+        )),
     };
   }
   const engineCalls: AiManifest["engineCalls"] = {};
@@ -882,11 +914,8 @@ export function buildManifest(
       roles: c.roles,
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
-      ...portedWith(
-        (NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
-          seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited, c.roles),
-        c.functions,
-      ),
+      ...((NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
+        seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited)),
     };
   }
   const events: AiManifest["events"] = {};
