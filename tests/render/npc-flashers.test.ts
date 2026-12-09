@@ -18,7 +18,8 @@ import { readFileSync } from "node:fs";
 
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { describe, expect, it } from "vitest";
+import fc from "fast-check";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   flasherBrightness,
@@ -27,7 +28,10 @@ import {
   readFlasherList,
 } from "../../src/render/bodies/flashers.js";
 import type { FlasherLight } from "../../src/render/bodies/flashers.js";
-import { createNpcFlashers } from "../../src/render/bodies/npc-flashers.js";
+import {
+  createNpcFlashers,
+  NPC_FLASHER_CAPACITY,
+} from "../../src/render/bodies/npc-flashers.js";
 import type { Vec3 } from "../../src/sim/math.js";
 import type { NpcContact } from "../../src/sim/world/contacts.js";
 
@@ -253,3 +257,216 @@ describe("createNpcFlashers (plan 25-17)", () => {
     expect(layer.mesh.geometry.instanceCount).toBe(16);
   });
 });
+
+describe("createNpcFlashers at scale and distance (plan 25-17)", () => {
+  it("should draw twenty lit Vipers as 160 lights of the one mesh", () => {
+    // Arrange
+    const layer = createNpcFlashers();
+    const mesh = layer.mesh;
+    const fleet = Array.from({ length: 20 }, (_, index) =>
+      contact({ x: 100 * (index + 1), y: 0, z: 0 }),
+    );
+
+    // Act
+    layer.update(fleet, ORIGIN, MODELS, 0);
+
+    // Assert
+    expect(layer.mesh).toBe(mesh);
+    expect(layer.count).toBe(160);
+    expect(mesh.geometry.instanceCount).toBe(160);
+  });
+
+  it("should cap the lights at the capacity and drop the farthest ships, never throwing", () => {
+    // Arrange: 300 lit Vipers listed farthest first, 10 m apart.
+    const layer = createNpcFlashers();
+    const fleet = Array.from({ length: 300 }, (_, index) =>
+      contact({ x: 10 * (300 - index), y: 0, z: 0 }),
+    );
+
+    // Act
+    layer.update(fleet, ORIGIN, MODELS, 0);
+
+    // Assert: the 256 nearest ships, 2,048 lights, and no light of the 44
+    // farthest (from 2,570 m out, whose lamps reach at most 2,548 m).
+    expect(NPC_FLASHER_CAPACITY).toBe(256 * 8);
+    expect(layer.count).toBe(NPC_FLASHER_CAPACITY);
+    const offsets = layer.mesh.geometry.getAttribute("aOffset");
+    let farthest = 0;
+    for (let index = 0; index < layer.count; index += 1) {
+      farthest = Math.max(farthest, offsets.getX(index));
+    }
+    expect(farthest).toBeLessThan(2_560 + 25);
+    expect(farthest).toBeGreaterThan(2_560 - 25);
+  });
+
+  it("should keep every light within a millimetre of its place on the hull 1,000 km from the origin", () => {
+    fc.assert(
+      fc.property(
+        unitVector(),
+        unitVector(),
+        fc.double({ min: 20, max: 100, noNaN: true }),
+        unitQuaternion(),
+        fc.double({ min: 0, max: 100, noNaN: true }),
+        (direction, away, gap, orientation, seconds) => {
+          // Arrange: the ship 1,000 km out, the camera up to 100 m from it.
+          const layer = createNpcFlashers();
+          const position = {
+            x: direction.x * 1_000_000,
+            y: direction.y * 1_000_000,
+            z: direction.z * 1_000_000,
+          };
+          const camera = {
+            x: position.x + away.x * gap,
+            y: position.y + away.y * gap,
+            z: position.z + away.z * gap,
+          };
+
+          // Act
+          layer.update(
+            [contact(position, { orientation })],
+            camera,
+            MODELS,
+            seconds,
+          );
+
+          // Assert
+          const offsets = layer.mesh.geometry.getAttribute("aOffset");
+          VIPER_LIGHTS.forEach((light, index) => {
+            const centre = expectedCentre(light, position, orientation, camera);
+            const drawn = triple(offsets, index);
+            const error = Math.hypot(
+              drawn[0] - centre[0],
+              drawn[1] - centre[1],
+              drawn[2] - centre[2],
+            );
+            expect(error).toBeLessThan(0.001);
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it("should put out a size-6 light 13.5 km away and hide the mesh when no light is left", () => {
+    // Arrange
+    const layer = createNpcFlashers();
+    const far = contact({ x: 13_500, y: 0, z: 0 });
+
+    // Act
+    layer.update([far], ORIGIN, MODELS, 0);
+
+    // Assert
+    expect(flasherDistanceFade(6, 13_500 * 13_500)).toBe(0);
+    expect(layer.count).toBe(0);
+    expect(layer.mesh.visible).toBe(false);
+  });
+
+  it("should fade each ship by its own distance", () => {
+    // Arrange
+    const layer = createNpcFlashers();
+    const near = { x: 0, y: 0, z: 2_000 };
+
+    // Act
+    layer.update(
+      [contact({ x: 13_500, y: 0, z: 0 }), contact(near)],
+      ORIGIN,
+      MODELS,
+      0,
+    );
+
+    // Assert: only the near Viper's eight, faded by its own 2 km.
+    expect(layer.count).toBe(8);
+    const offsets = layer.mesh.geometry.getAttribute("aOffset");
+    for (let index = 0; index < 8; index += 1) {
+      expect(offsets.getZ(index)).toBeGreaterThan(1_900);
+    }
+    const tint = layer.mesh.geometry.getAttribute("aTint");
+    const light = VIPER_LIGHTS[0];
+    if (light === undefined) throw new Error("no light");
+    const gain =
+      Math.min(Math.max(flasherBrightness(light, 0), 0), 1) *
+      flasherDistanceFade(6, 2_000 * 2_000);
+    expect(tint.getX(0)).toBeCloseTo((light.colors[0]?.[0] ?? 0) * gain, 6);
+  });
+
+  it("should refuse a malformed light list by name once and draw that hull without lights", () => {
+    // Arrange
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {
+      // The refusal is the subject; keep the run's output clean.
+    });
+    const broken = gltfWithExtras({
+      oolite: { flashers: { viper: [{ position: [0, 0, 0], size: -1 }] } },
+    });
+    const layer = createNpcFlashers();
+    const models = new Map([["viper", broken]]);
+
+    try {
+      // Act
+      layer.update([contact({ x: 100, y: 0, z: 0 })], ORIGIN, models, 0);
+      layer.update([contact({ x: 100, y: 0, z: 0 })], ORIGIN, models, 0.1);
+
+      // Assert
+      expect(layer.count).toBe(0);
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(String(errors.mock.calls[0]?.[1])).toMatch(/"viper"/);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("should free its geometry and material once, and draw nothing after", () => {
+    // Arrange
+    const layer = createNpcFlashers();
+    let geometries = 0;
+    let materials = 0;
+    layer.mesh.geometry.addEventListener("dispose", () => {
+      geometries += 1;
+    });
+    layer.mesh.material.addEventListener("dispose", () => {
+      materials += 1;
+    });
+
+    // Act
+    layer.dispose();
+    layer.dispose();
+    layer.update([contact({ x: 100, y: 0, z: 0 })], ORIGIN, MODELS, 0);
+
+    // Assert
+    expect(geometries).toBe(1);
+    expect(materials).toBe(1);
+    expect(layer.count).toBe(0);
+  });
+});
+
+// Helpers
+
+/** A unit vector, from three normal-ish components. */
+function unitVector(): fc.Arbitrary<Vec3> {
+  return fc
+    .tuple(
+      fc.double({ min: -1, max: 1, noNaN: true }),
+      fc.double({ min: -1, max: 1, noNaN: true }),
+      fc.double({ min: -1, max: 1, noNaN: true }),
+    )
+    .filter(([x, y, z]) => Math.hypot(x, y, z) > 0.1)
+    .map(([x, y, z]) => {
+      const length = Math.hypot(x, y, z);
+      return { x: x / length, y: y / length, z: z / length };
+    });
+}
+
+/** A unit quaternion. */
+function unitQuaternion(): fc.Arbitrary<NpcContact["orientation"]> {
+  return fc
+    .tuple(
+      fc.double({ min: -1, max: 1, noNaN: true }),
+      fc.double({ min: -1, max: 1, noNaN: true }),
+      fc.double({ min: -1, max: 1, noNaN: true }),
+      fc.double({ min: -1, max: 1, noNaN: true }),
+    )
+    .filter(([w, x, y, z]) => Math.hypot(w, x, y, z) > 0.1)
+    .map(([w, x, y, z]) => {
+      const length = Math.hypot(w, x, y, z);
+      return { w: w / length, x: x / length, y: y / length, z: z / length };
+    });
+}
