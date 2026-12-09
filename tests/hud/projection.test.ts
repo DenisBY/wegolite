@@ -22,8 +22,10 @@ import {
   HUD_COLOR,
   HUD_LAYOUT,
   HUD_SCANNER_GRID_COLOR,
+  HUD_SCANNER_HOSTILE_COLOR,
   HUD_SCANNER_NEUTRAL_COLOR,
   HUD_SCANNER_POLICE_COLOR,
+  HUD_SCANNER_POLICE_HOSTILE_COLOR,
   drawHud,
   scannerContactColor,
 } from "../../src/render/hud/draw.js";
@@ -362,6 +364,28 @@ describe("scannerContactColor", () => {
     expect(scannerContactColor("station", true)).toBe(HUD_COLOR);
     expect(scannerContactColor("ship", true)).toBe(HUD_SCANNER_NEUTRAL_COLOR);
     expect(scannerContactColor("police", true)).toBe(HUD_SCANNER_POLICE_COLOR);
+  });
+
+  it("draws a ship that fights the player in Oolite's hostile colour on both flash phases (ShipEntity.m:5683-5685)", () => {
+    // ShipEntity.m:5581 hostile_color = {1.0, 0.25, 0.0}
+    expect(HUD_SCANNER_HOSTILE_COLOR).toBe("#ff4000");
+    expect(scannerContactColor("hostile", false)).toBe(
+      HUD_SCANNER_HOSTILE_COLOR,
+    );
+    expect(scannerContactColor("hostile", true)).toBe(
+      HUD_SCANNER_HOSTILE_COLOR,
+    );
+  });
+
+  it("flashes a hostile police ship between police_color2 and police_color1 (ShipEntity.m:5672-5677)", () => {
+    // ShipEntity.m:5586 police_color2 = {1.0, 0.0, 0.5}
+    expect(HUD_SCANNER_POLICE_HOSTILE_COLOR).toBe("#ff0080");
+    expect(scannerContactColor("policeHostile", true)).toBe(
+      HUD_SCANNER_POLICE_HOSTILE_COLOR,
+    );
+    expect(scannerContactColor("policeHostile", false)).toBe(
+      HUD_SCANNER_POLICE_COLOR,
+    );
   });
 });
 

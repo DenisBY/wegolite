@@ -146,6 +146,18 @@ function scannerTargets(
   return targets;
 }
 
+/**
+ * The HUD kind of a ship contact: police or not, and whether it fights the
+ * player (Oolite's scanner `isHostile`, `HeadUpDisplay.m:1212-1215`). The id
+ * stays `ship` for all four, so the probe's list does not change.
+ */
+function shipContactKind(contact: NpcContact): HudContact["kind"] {
+  if (contact.kind === "police") {
+    return contact.hostile === true ? "policeHostile" : "police";
+  }
+  return contact.hostile === true ? "hostile" : "ship";
+}
+
 function buildContacts(
   state: FlightState,
   layout: SystemLayout,
@@ -174,11 +186,7 @@ function buildContacts(
       layout.scannerRange,
       contact.radius,
     );
-    return {
-      id: "ship",
-      kind: contact.kind === "police" ? "police" : "ship",
-      ...blip,
-    };
+    return { id: "ship", kind: shipContactKind(contact), ...blip };
   });
   const pods = cargo.map((contact): HudContact => {
     const blip = projectToScanner(

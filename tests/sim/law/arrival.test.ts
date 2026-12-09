@@ -88,17 +88,18 @@ describe("every other tick", () => {
   });
 
   it("should leave the status and the mark when the ship docks", () => {
-    // Arrange: at the dock's mouth, inside the docking computer's range.
+    // Arrange: at the dock's mouth, inside the docking computer's range, with
+    // the highest status the main station still guides in (LAW-03).
     const player = initFlightState(layout);
     player.mode = "inFlight";
-    const combat = markedWith(64);
+    const combat = markedWith(50);
 
     // Act
     const events = step(player, combat, [{ kind: "dockingComputer" }]);
 
     // Assert
     expect(kindsOf(events)).toContain("docked");
-    expectUntouched(combat, 64);
+    expectUntouched(combat, 50);
   });
 
   it("should leave the status and the mark at a launch, which clears the dump latch", () => {

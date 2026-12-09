@@ -1647,6 +1647,7 @@ describe("buildStepOptions", () => {
         stationMass: expect.any(Number) as number,
         buoyMass: NAV_BUOY_MASS,
       },
+      government: lave.system.government,
     });
     expect(options.hyperspace).not.toHaveProperty("target");
   });
@@ -1746,6 +1747,7 @@ describe("buildStepOptions", () => {
     expect(Object.keys(options).sort()).toEqual([
       "combat",
       "equipment",
+      "government",
       "hyperspace",
     ]);
     expect(options).not.toHaveProperty("dock");

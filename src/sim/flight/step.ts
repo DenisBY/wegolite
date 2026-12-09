@@ -29,6 +29,7 @@ import { NO_ENTITY } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import type { ShipField, ShipMass } from "../world/ship-field.js";
 import { DOCK_COMPUTER_KEY, dockWithComputer } from "../dock/computer.js";
+import type { DockLawFacts } from "../law/dock-check.js";
 import { stepDocking } from "../dock/step.js";
 import type { DockGeometry } from "../dock/geometry.js";
 import {
@@ -144,6 +145,14 @@ export interface StepOptions {
    * queues and launches nothing.
    */
   readonly stationLaunch?: StationLaunchFacts;
+  /**
+   * The current system's government, 0 to 7 (plan 25-16), supplied by the app
+   * each step from the system record, exactly as `hyperspace.origin` is. Never
+   * carried in a command. `stepFlight` ignores it; `stepSim` reads it for the
+   * fine roll of a docking by computer (`marksForFinesOnDocking`). Absent (the
+   * world-less unit flights and the frozen acceptance harness) means no roll.
+   */
+  readonly government?: number;
 }
 
 /**
@@ -157,6 +166,14 @@ export interface FlightTickFacts {
    * (Phase 22.2, D-04, D-05, D-05a). Absent means false.
    */
   readonly stationOctree?: boolean;
+  /**
+   * What the docking computer reads of the law at the tick's start (LAW-03,
+   * D-08): the red alert, the legal status and the main station's hostility to
+   * the player. `stepSim` derives it from the combat state and the world;
+   * absent (a step without a combat state) the computer refuses nothing for
+   * the law.
+   */
+  readonly dockLaw?: DockLawFacts;
 }
 
 /**
@@ -240,7 +257,9 @@ export function stepFlight(
       case "dockingComputer": {
         if (modeAtStart !== "inFlight") break;
         const hasComputer = options?.equipment?.has(DOCK_COMPUTER_KEY) === true;
-        events.push(...dockWithComputer(state, layout, hasComputer));
+        events.push(
+          ...dockWithComputer(state, layout, hasComputer, facts.dockLaw),
+        );
         if (state.mode === "docked") terminalTransition = true;
         break;
       }

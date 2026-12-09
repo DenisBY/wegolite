@@ -265,6 +265,44 @@ describe("buildHudModel NPC contacts (WORLD-15)", () => {
     );
   });
 
+  it("gives a ship that fights the player the hostile kind and a police ship the hostile police kind, ids unchanged (plan 25-16)", () => {
+    const fixture = laveFixture();
+    const state = initFlightState(fixture.layout);
+
+    const model = buildHudModel(
+      state,
+      fixture.layout,
+      fixture.config,
+      "",
+      70,
+      0,
+      "",
+      [
+        { ...contactAt(state.position, 10_000, "neutral"), hostile: true },
+        { ...contactAt(state.position, 11_000, "police"), hostile: true },
+        contactAt(state.position, 12_000, "neutral"),
+        contactAt(state.position, 13_000, "police"),
+      ],
+    );
+
+    expect(model.contacts.map((contact) => contact.id)).toEqual([
+      ...STATIC_CONTACT_IDS,
+      "ship",
+      "ship",
+      "ship",
+      "ship",
+    ]);
+    expect(model.contacts.map((contact) => contact.kind)).toEqual([
+      "station",
+      "buoy",
+      "beacon",
+      "hostile",
+      "policeHostile",
+      "ship",
+      "police",
+    ]);
+  });
+
   it("keeps a ship beyond the scanner range and its radius in the list, not visible", () => {
     const fixture = laveFixture();
     const state = initFlightState(fixture.layout);

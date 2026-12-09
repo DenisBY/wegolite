@@ -16,14 +16,21 @@
  * in ascending id order, so the order of the contacts is the order of spawning.
  * It allocates one small array per rendered frame, outside the fixed step.
  *
- * The kind is the scanner colour class only: Oolite draws a police ship in
- * `police_color1` and every other non-hostile ship in `neutral_color`
- * (`ShipEntity.m` lines 5582-5586). Hostility and the other classes come with
- * the phases that give them meaning. Cargo pods and metal plates are debris
+ * The kind is the scanner colour class: Oolite draws a police ship in
+ * `police_color1` and every other ship in `neutral_color`
+ * (`ShipEntity.m:5654-5687`). Beside it, `hostile` is Oolite's `isHostile` of
+ * the scanner (`HeadUpDisplay.m:1212-1215`, plan 25-16): the ship's target is
+ * the player and its behaviour is hostile (`hasHostileTarget` in
+ * `../combat/alert.ts`, which reads the saved behaviour while the ship avoids
+ * a collision). Oolite has no scanner colour for a legal status: it colours a
+ * ship by whether it fights the player. The flag is presentation only; reading
+ * it changes nothing in the world. Cargo pods and metal plates are debris
  * contacts; `cargoContacts` picks the ones the scanner shows (CBT-11).
  */
 
+import { hasHostileTarget } from "../combat/alert.js";
 import type { Quat, Vec3 } from "../math.js";
+import { PLAYER_ID } from "./ids.js";
 import type { World } from "./world.js";
 
 /** The scanner colour class of a ship contact. */
@@ -36,6 +43,11 @@ export interface NpcContact {
   readonly radius: number;
   readonly specKey: string;
   readonly kind: NpcContactKind;
+  /**
+   * Present, and true, exactly when the ship fights the player (Oolite's
+   * scanner `isHostile`); absent otherwise.
+   */
+  readonly hostile?: true;
 }
 
 /**
@@ -62,6 +74,9 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
       radius: entity.radius,
       specKey: entity.specKey,
       kind: entity.scanClass === "CLASS_POLICE" ? "police" : "neutral",
+      ...(entity.nav.targetId === PLAYER_ID && hasHostileTarget(entity)
+        ? { hostile: true as const }
+        : {}),
     });
   }
   return contacts;

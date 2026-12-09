@@ -602,6 +602,26 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
     ]);
   });
 
+  it.each([
+    {
+      reason: "redAlert",
+      // Oolite's autopilot-red-alert with the device's name (D-08).
+      text: "Red Alert! Cannot engage docking computer.",
+    },
+    {
+      reason: "denied",
+      // Oolite's autopilot-denied (descriptions.plist:499).
+      text: "Station refuses to issue docking instructions.",
+    },
+  ] as const)(
+    "dockDenied $reason: the law's text, for Oolite's 4.5 s (LAW-03, D-08)",
+    ({ reason, text }) => {
+      const { log, router } = harness();
+      router.dispatch({ kind: "dockDenied", reason });
+      expect(log).toEqual([`messages.enqueue ${text} for 4.5`]);
+    },
+  );
+
   it("bounce: triggers the feedback envelope at the flight time, then the message", () => {
     const { log, router } = harness();
     router.dispatch(EVENTS.bounce);

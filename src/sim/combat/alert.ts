@@ -166,9 +166,11 @@ export function dialAltitude(position: Vec3, layout: SystemLayout): number {
  * Oolite's `hasHostileTarget` (`ShipEntity.m:6430-6444`) for a target already
  * known to be the player: a missile always is; a ship avoiding a collision
  * uses the behaviour it saved before (`steer.saved`, Oolite's
- * `previousCondition`); any other entity uses its own behaviour.
+ * `previousCondition`); any other entity uses its own behaviour. The player's
+ * alert condition reads it, and so does the scanner's hostile flag
+ * (`npcContacts`, `HeadUpDisplay.m:1212-1215`, plan 25-16).
  */
-function hasHostileTarget(entity: Entity): boolean {
+export function hasHostileTarget(entity: Entity): boolean {
   if (entity.kind === "missile" || entity.scanClass === "CLASS_MISSILE") {
     return true;
   }
@@ -181,17 +183,28 @@ function hasHostileTarget(entity: Entity): boolean {
 
 const SCANNER_MAX_RANGE2 = SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
 
+/**
+ * The main station's `isHostileTo:` the player (`ShipEntity.m:6446`): its
+ * target is the player and its raw alert is yellow or red (its
+ * `hasHostileTarget`, `StationEntity.m:1110-1113`). The player is always a
+ * valid target while it is in flight, so no validity check is needed. The
+ * docking computer reads it (LAW-03, K2), whatever the distance.
+ */
+export function stationHostileToPlayer(world: World): boolean {
+  const { alert, target } = world.station;
+  return (
+    target === PLAYER_ID &&
+    (alert === STATION_ALERT_YELLOW || alert === STATION_ALERT_RED)
+  );
+}
+
 /** The main station as a hostile of the flag: see `hostilesNearPlayer`. */
 function stationTargetsPlayer(
   world: World,
   playerPosition: Vec3,
   layout: { readonly station: { readonly position: Vec3 } },
 ): boolean {
-  const { alert, target } = world.station;
-  if (target !== PLAYER_ID) return false;
-  if (alert !== STATION_ALERT_YELLOW && alert !== STATION_ALERT_RED) {
-    return false;
-  }
+  if (!stationHostileToPlayer(world)) return false;
   const d = sub(layout.station.position, playerPosition);
   return d.x * d.x + d.y * d.y + d.z * d.z < SCANNER_MAX_RANGE2;
 }

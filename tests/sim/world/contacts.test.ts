@@ -8,11 +8,15 @@
  * the id-scope rule (no field carries an entity id), the copy rule (mutating a
  * contact never changes an entity) and Oolite's scanner colour classes (police
  * apart from every other ship). Pods and plates are Oolite's `CLASS_CARGO` and
- * show on the scanner within its range (CBT-11).
+ * show on the scanner within its range (CBT-11). A ship that fights the player
+ * carries the hostile flag, Oolite's `isHostile` of the scanner
+ * (`HeadUpDisplay.m:1212-1215`; plan 25-16), which is presentation only.
  */
 
 import { describe, expect, it } from "vitest";
 
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { vec } from "../../../src/sim/math.js";
 import {
@@ -20,9 +24,16 @@ import {
   debrisContacts,
   npcContacts,
 } from "../../../src/sim/world/contacts.js";
-import type { ScanClass } from "../../../src/sim/world/ids.js";
-import { PLAYER_ID } from "../../../src/sim/world/ids.js";
+import type { Entity } from "../../../src/sim/world/entity.js";
+import type {
+  BehaviourId,
+  EntityId,
+  ScanClass,
+} from "../../../src/sim/world/ids.js";
+import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { killShip } from "../../../src/sim/world/kill.js";
+import { STATION_ALERT_RED } from "../../../src/sim/world/limits.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { createWorld } from "../../../src/sim/world/world.js";
@@ -32,6 +43,8 @@ import {
   FIXTURE_POD,
   FIXTURE_WRECKS,
 } from "../../helpers/debris-fixture.js";
+import { aiWorldTwin } from "../../helpers/ai-world.js";
+import type { AiWorldTwin } from "../../helpers/ai-world.js";
 import { LAVE_EPOCH1_WORLD_SEED } from "../../helpers/inert-world.js";
 import {
   playerInFlight,
@@ -163,6 +176,147 @@ describe("npcContacts", () => {
     expect(npcContacts(world)[0]?.position).toEqual({ x: 100, y: 200, z: 300 });
   });
 });
+
+describe("npcContacts hostility (plan 25-16)", () => {
+  /** A ship of `scanClass` flying `behaviour` at `targetId`. */
+  function fighter(
+    world: World,
+    scanClass: ScanClass,
+    behaviour: BehaviourId,
+    targetId: EntityId,
+  ): Entity {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "ship",
+        specKey: "viper",
+        scanClass,
+        position: { x: 1_000, y: 0, z: 0 },
+        orientation: IDENTITY,
+        radius: 40,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    result.entity.nav.behaviour = behaviour;
+    result.entity.nav.targetId = targetId;
+    return result.entity;
+  }
+
+  function hostility(world: World): (boolean | undefined)[] {
+    return npcContacts(world).map((contact) => contact.hostile);
+  }
+
+  it.each(["ATTACK_TARGET", "ATTACK_FLY_FROM_TARGET", "FLEE_TARGET"] as const)(
+    "should mark a ship flying %s at the player hostile",
+    (behaviour) => {
+      const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+      fighter(world, "CLASS_NEUTRAL", behaviour, PLAYER_ID);
+      fighter(world, "CLASS_POLICE", behaviour, PLAYER_ID);
+      expect(hostility(world)).toEqual([true, true]);
+    },
+  );
+
+  it("should leave the key off for a pirate attacking a trader and a patrol that only watches the player", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    const trader = fighter(world, "CLASS_NEUTRAL", "IDLE", NO_ENTITY);
+    fighter(world, "CLASS_NEUTRAL", "ATTACK_TARGET", trader.id);
+    fighter(world, "CLASS_POLICE", "TRACK_TARGET", PLAYER_ID);
+    expect(hostility(world)).toEqual([undefined, undefined, undefined]);
+    for (const contact of npcContacts(world)) {
+      expect(contact).not.toHaveProperty("hostile");
+    }
+  });
+
+  it("should read the saved behaviour while the ship avoids a collision", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    for (const saved of ["ATTACK_TARGET", "FLY_TO_DESTINATION"] as const) {
+      const ship = fighter(
+        world,
+        "CLASS_NEUTRAL",
+        "AVOID_COLLISION",
+        PLAYER_ID,
+      );
+      ship.steer.saved = {
+        behaviour: saved,
+        targetId: PLAYER_ID,
+        desiredRange: 0,
+        desiredSpeed: 0,
+        destination: vec(0, 0, 0),
+      };
+    }
+    expect(hostility(world)).toEqual([true, undefined]);
+  });
+
+  it("should leave the main station out while it fights the player", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    world.station.alert = STATION_ALERT_RED;
+    world.station.target = PLAYER_ID;
+    expect(npcContacts(world)).toEqual([]);
+  });
+
+  it(
+    "should change no hash: a fight stepped while reading the contacts hashes as one stepped without",
+    () => {
+      const read = policeFight();
+      const unread = policeFight();
+      const seen: (boolean | undefined)[] = [];
+      for (let tick = 0; tick < FIGHT_TICKS; tick += 1) {
+        read.step();
+        seen.push(...hostility(read.world));
+        unread.step();
+      }
+
+      expect(seen).toContain(true);
+      expect(hashWorld(read.state, read.world, read.combat)).toBe(
+        hashWorld(unread.state, unread.world, unread.combat),
+      );
+    },
+    FIGHT_TIMEOUT_MS,
+  );
+});
+
+/** Twenty simulated seconds: a police ship sees a fugitive and attacks. */
+const FIGHT_TICKS = 20 * TICKS_PER_SECOND;
+const FIGHT_TIMEOUT_MS = 120_000;
+
+/**
+ * A Lave twin without its populated ships, with a fugitive player at rest and
+ * a police Viper with the police tree 5 km away.
+ */
+function policeFight(): AiWorldTwin {
+  const twin = aiWorldTwin({
+    arrange: (world) => {
+      for (const entity of [...world.store.live]) killEntity(world, entity.id);
+    },
+  });
+  twin.state.position = vec(0, 0, -150_000);
+  twin.state.orientation = IDENTITY;
+  twin.state.speed = 0;
+  twin.state.dockArmed = true;
+  twin.combat.standing.legalStatus = 64;
+  const record = twin.content.records.find((entry) => entry.key === "viper");
+  if (record === undefined) throw new Error("no viper record");
+  const result = spawnEntity(
+    twin.world,
+    {
+      kind: "ship",
+      specKey: record.key,
+      scanClass: "CLASS_POLICE",
+      position: vec(0, 5_000, -150_000),
+      orientation: IDENTITY,
+      radius: record.radius,
+      speed: 0,
+      ai: createPriorityAi("police", twin.state.tick),
+      maxEnergy: record.maxEnergy,
+      energyRechargeRate: record.energyRechargeRate,
+      role: "police",
+    },
+    twin.state.tick,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return twin;
+}
 
 function spawnDebris(
   world: World,

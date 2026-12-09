@@ -74,6 +74,17 @@ export const HUD_SCANNER_NEUTRAL_COLOR = "#ffee33";
  * `{0.5, 0.0, 1.0}`, "purpley-blue"): the colour of a police ship's lollipop.
  */
 export const HUD_SCANNER_POLICE_COLOR = "#8000ff";
+/**
+ * Oolite's hostile scanner colour (`ShipEntity.m:5581`, `hostile_color` =
+ * `{1.0, 0.25, 0.0}`, "red/orange"): a ship that fights the player.
+ */
+export const HUD_SCANNER_HOSTILE_COLOR = "#ff4000";
+/**
+ * Oolite's second police colour (`ShipEntity.m:5586`, `police_color2` =
+ * `{1.0, 0.0, 0.5}`, "purpley-red"): a police ship that fights the player, on
+ * the flash phase.
+ */
+export const HUD_SCANNER_POLICE_HOSTILE_COLOR = "#ff0080";
 /** Oolite's cargo scanner colour (`ShipEntity.m:5580`, `cargo_color` = 0.9 grey). */
 export const HUD_SCANNER_CARGO_COLOR = "#e6e6e6";
 /** `hud.plist` `message_gui` `text_color = "yellowColor"` (D-08). */
@@ -258,7 +269,15 @@ export const HUD_MESSAGE_ROWS = MESSAGE_ROWS;
 
 export interface HudContact extends ScannerBlip {
   readonly id: "station" | "navBuoy" | "witchpoint" | "ship" | "cargo";
-  readonly kind: "station" | "buoy" | "beacon" | "ship" | "police" | "cargo";
+  readonly kind:
+    | "station"
+    | "buoy"
+    | "beacon"
+    | "ship"
+    | "hostile"
+    | "police"
+    | "policeHostile"
+    | "cargo";
 }
 
 export interface HudCompass extends CompassBlip {
@@ -416,10 +435,15 @@ function drawIdentFrame(
 }
 
 /**
- * The lollipop colour of a contact kind: Oolite's per-class scanner colours.
- * The nav buoy and the witchpoint buoy are both Oolite's `CLASS_BUOY`, which
- * alternates the friendly and neutral colours on the scanner flash
- * (`ShipEntity.m:5667-5671`, D-08); the other kinds ignore `flash`.
+ * The lollipop colour of a contact kind: Oolite's per-class scanner colours
+ * (`scannerDisplayColorForShip:`, `ShipEntity.m:5654-5687`). The nav buoy and
+ * the witchpoint buoy are both Oolite's `CLASS_BUOY`, which alternates the
+ * friendly and neutral colours on the scanner flash (`:5667-5671`, D-08). A
+ * ship that fights the player is `hostile_color` on both phases (`:5683-5685`),
+ * and a police ship that does alternates `police_color2` on the flash phase
+ * with `police_color1` (`:5672-5677`). The main station stays friendly green
+ * while it fights the player (`CLASS_STATION`, `:5665-5666`). The other kinds
+ * ignore `flash`.
  */
 export function scannerContactColor(
   kind: HudContact["kind"],
@@ -433,8 +457,14 @@ export function scannerContactColor(
       return flash ? HUD_COLOR : HUD_SCANNER_NEUTRAL_COLOR;
     case "ship":
       return HUD_SCANNER_NEUTRAL_COLOR;
+    case "hostile":
+      return HUD_SCANNER_HOSTILE_COLOR;
     case "police":
       return HUD_SCANNER_POLICE_COLOR;
+    case "policeHostile":
+      return flash
+        ? HUD_SCANNER_POLICE_HOSTILE_COLOR
+        : HUD_SCANNER_POLICE_COLOR;
     case "cargo":
       return HUD_SCANNER_CARGO_COLOR;
   }

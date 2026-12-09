@@ -26,8 +26,13 @@ export type BounceCause = "hull" | "straddle";
 /** The port-frame axis a bounce normal is most aligned with. */
 export type BounceAxis = "x" | "y" | "z";
 
-/** Why a Shift+C docking request was refused (D-11/D-12). */
-export type DockDeniedReason = "notInstalled" | "outsideAegis";
+/**
+ * Why a Shift+C docking request was refused (D-11/D-12): no computer, no
+ * station found, red alert (D-08), or the station refuses a fugitive or a
+ * player it fights (LAW-03, K2; `./law/dock-check.ts`).
+ */
+export type DockDeniedReason =
+  "notInstalled" | "outsideAegis" | "redAlert" | "denied";
 
 /** Oolite's five laser weapon types (ShipEntity.h:152-162); the Thargoid laser is NPC-only. */
 export type LaserKind = "pulse" | "beam" | "military" | "mining" | "thargoid";
