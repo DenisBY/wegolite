@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
 /**
  * The main station's launches (plan 25-14, D-01): the two launch rules of
  * Oolite's station, their shared counter and the launch queue.
