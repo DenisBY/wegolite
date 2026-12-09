@@ -748,8 +748,19 @@ const POPULATED_AI_PIN_TICK = 1804;
  * (`DockEntity.m:126`), so `e130` leaves at tick 1632, 6 s after the third
  * decision, instead of 721, and the station line's block becomes 2352; no
  * other entity line moves. The browser row follows it.
+ *
+ * Re-pinned in plan 25-15, Task 2, from "ddf9b300" to "d12b7c97". Cause,
+ * measured by diffing the world text at N against the same code with the
+ * spawn's two new tree arms (`POLICE_AI_FILE`, `HUNTER_AI_FILE` in
+ * `treeOfAiFile`) switched off (which gives "ddf9b300" again, all 32 tests of
+ * this file green on the old pins): the light hunters `e108` and `e109`, the
+ * space-lane patrol `e124`..`e127` and the station patrol `e128` fly their
+ * trees (`ai:priority`, new positions and navigation), and the patrol's wingmen
+ * join their leader, so the group record `124,124,added` becomes
+ * `124,124,124/127/125/126,added`; no other line moves. The browser row follows
+ * it.
  */
-const POPULATED_AI_HASH = "ddf9b300";
+const POPULATED_AI_HASH = "d12b7c97";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.

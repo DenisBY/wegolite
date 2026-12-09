@@ -468,7 +468,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's third re-pin in plan 25-14, from "bef0508f": the
 // decisions' 6 s launch block (abortAllDockings) moves e130's launch and the
 // station line's block, the only difference.
-const POPULATED_AI_HASH = "ddf9b300";
+// Follows the Node twin's re-pin in plan 25-15, from "ddf9b300": the light
+// hunters e108-e109 and the police e124-e128 fly their trees and the patrol's
+// wingmen join group 124, the only difference.
+const POPULATED_AI_HASH = "d12b7c97";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

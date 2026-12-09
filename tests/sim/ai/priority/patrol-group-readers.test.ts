@@ -142,7 +142,12 @@ function patrolScene(): { world: World; patrol: Patrol; enemy: EntityId } {
   const first = world.store.nextId;
   const ids = [0, 1, 2, 3].map((i) => ship(world, i, { groupId: first }));
   const [a, b, c, d] = ids;
-  if (a === undefined || b === undefined || c === undefined || d === undefined) {
+  if (
+    a === undefined ||
+    b === undefined ||
+    c === undefined ||
+    d === undefined
+  ) {
     throw new Error("the patrol was not spawned");
   }
   world.groups = [{ id: first, leader: first, addedAsGroup: true }];

@@ -32,6 +32,12 @@
  * fight must log a pirate-role shot and a pirate hit on a trader-role ship,
  * then hash and log the same at 30, 60 and 144 Hz.
  *
+ * The populated police fight (Phase 25, plan 25-15, AI-04): the Lave world of
+ * lifecycle epoch 1, whose police fly their trees since plan 25-15. The
+ * player rests 15 km from the space-lane patrol's leader with a legal status
+ * over 50, as the same undying listener; the fight must log a police shot,
+ * keep a status above 0, then hash and log the same at 30, 60 and 144 Hz.
+ *
  * The cadences are compared with each other and the restored world with the
  * live one; no hash literal is pinned (D-19). The populated fight pins none
  * either (R2-H1): the restore is a Node-only state write the browser hook
@@ -61,6 +67,7 @@ import {
   aiWorldTwin,
   escortsOf,
   parkingIntent,
+  placePlayerNear,
   spawnAttacker,
   treeOf,
 } from "../../helpers/ai-world.js";
@@ -108,6 +115,21 @@ const FIGHT_EPOCH = 19;
  * 997; 3000 steps hold all three with margin.
  */
 const FIGHT_STEPS = 3_000;
+
+/**
+ * The Lave world of lifecycle epoch 1: a space-lane patrol of four Vipers
+ * (ids 124 to 127, leader 124) and the station patrol (128).
+ */
+const POLICE_EPOCH = 1;
+
+/** The player's distance from the patrol's leader: inside its scanner. */
+const PATROL_METRES = 15_000;
+
+/** The player's legal status: a fugitive (over 50). */
+const WANTED_STATUS = 64;
+
+/** Steps of the populated police fight, from the world's start. */
+const POLICE_STEPS = 3_600;
 
 /** What one cadence run records, compared across cadences. */
 interface CadenceLog {
@@ -158,6 +180,30 @@ describe("a populated fight with pirates firing on traders across frame cadences
         expect(log.pirateHitsOnTraders).toBeGreaterThan(0);
       }
       expect(at60.samples.size).toBe(FIGHT_STEPS / SAMPLE_EVERY);
+      expect([...at30.samples]).toEqual([...at60.samples]);
+      expect([...at144.samples]).toEqual([...at60.samples]);
+      expect([...at30.events]).toEqual([...at60.events]);
+      expect([...at144.events]).toEqual([...at60.events]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a populated police patrol firing on a wanted player across frame cadences (AI-04, plan 25-15)", () => {
+  it(
+    "should log police shots, keep the status, and hash and log the same at 30, 60 and 144 Hz",
+    () => {
+      // Act
+      const at30 = runAtCadence(30, () => new PoliceScenario());
+      const at60 = runAtCadence(60, () => new PoliceScenario());
+      const at144 = runAtCadence(144, () => new PoliceScenario());
+
+      // Assert: a police fight on every cadence, then every cadence agrees.
+      for (const log of [at30, at60, at144]) {
+        expect(log.policeShots).toBeGreaterThan(0);
+        expect(log.status).toBeGreaterThan(0);
+      }
+      expect(at60.samples.size).toBe(POLICE_STEPS / SAMPLE_EVERY);
       expect([...at30.samples]).toEqual([...at60.samples]);
       expect([...at144.samples]).toEqual([...at60.samples]);
       expect([...at30.events]).toEqual([...at60.events]);
@@ -333,6 +379,89 @@ class FightScenario {
 
   private isPirate(id: number): boolean {
     return (this.roles.get(id) ?? "").startsWith("pirate");
+  }
+}
+
+/** What one populated police-fight run records, compared across cadences. */
+interface PoliceLog {
+  /** `hashWorld` by tick, every `SAMPLE_EVERY` steps and at the end. */
+  readonly samples: Map<number, string>;
+  /** The kinds of each tick's events, by tick, for every tick with events. */
+  readonly events: Map<number, string>;
+  /** `laserFired` with `playerShot: false` from a police ship. */
+  policeShots: number;
+  /** The player's legal status at the end. */
+  status: number;
+}
+
+/**
+ * The populated police fight: the wanted player rests beside the space-lane
+ * patrol and is restored before every step; no input.
+ */
+class PoliceScenario {
+  readonly twin: AiWorldTwin = aiWorldTwin({ epoch: POLICE_EPOCH });
+  readonly log: PoliceLog = {
+    samples: new Map(),
+    events: new Map(),
+    policeShots: 0,
+    status: 0,
+  };
+  stepIndex = 0;
+  /** The scan class of every ship seen live, by id (ids are never reused). */
+  private readonly classes = new Map<number, string>();
+
+  constructor() {
+    const world = this.twin.world;
+    const leader = world.store.live.find(
+      (ship) =>
+        ship.scanClass === "CLASS_POLICE" &&
+        ship.groupId === ship.id &&
+        world.store.live.some(
+          (other) => other.id !== ship.id && other.groupId === ship.id,
+        ),
+    );
+    if (leader === undefined) throw new Error("no space-lane patrol");
+    placePlayerNear(this.twin, leader.position, PATROL_METRES);
+    this.twin.combat.standing.legalStatus = WANTED_STATUS;
+  }
+
+  get done(): boolean {
+    return this.stepIndex >= POLICE_STEPS;
+  }
+
+  step(): void {
+    // The undying listener (plan 23.1-18, R1-M2): a Node-only state write.
+    this.twin.combat.energy = COBRA_MAX_ENERGY;
+    this.twin.combat.fwdShield = BASELINE_SHIELD_LEVEL;
+    this.twin.combat.aftShield = BASELINE_SHIELD_LEVEL;
+    for (const entity of this.twin.world.store.live) {
+      if (!this.classes.has(entity.id)) {
+        this.classes.set(entity.id, entity.scanClass);
+      }
+    }
+    const events = this.twin.step(ZERO_INTENT);
+    this.stepIndex += 1;
+    if (this.twin.state.mode === "dead") throw new Error("the listener died");
+    const tick = this.twin.state.tick;
+    if (events.length > 0) {
+      this.log.events.set(tick, events.map((event) => event.kind).join(","));
+    }
+    for (const event of events) {
+      if (
+        event.kind === "laserFired" &&
+        !event.playerShot &&
+        this.classes.get(event.shooter) === "CLASS_POLICE"
+      ) {
+        this.log.policeShots += 1;
+      }
+    }
+    if (this.stepIndex % SAMPLE_EVERY === 0 || this.done) {
+      this.log.samples.set(
+        tick,
+        hashWorld(this.twin.state, this.twin.world, this.twin.combat),
+      );
+    }
+    if (this.done) this.log.status = this.twin.combat.standing.legalStatus;
   }
 }
 

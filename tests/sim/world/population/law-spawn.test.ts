@@ -148,7 +148,11 @@ describe("law ships get their trees at spawn (plan 25-15, AI-04, AI-05)", () => 
       if (draft === undefined) throw new Error(`no record for ${role}`);
 
       // Act
-      const [spawned] = spawnGroup("lightHunter", finishShips([draft]), autoAi());
+      const [spawned] = spawnGroup(
+        "lightHunter",
+        finishShips([draft]),
+        autoAi(),
+      );
 
       // Assert
       expect(spawned?.ai).toBeNull();

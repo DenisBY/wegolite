@@ -39,6 +39,7 @@ import { AutoAiMapSchema } from "../../../src/content/schemas/auto-ai-map.js";
 import { RoleCategoriesSchema } from "../../../src/content/schemas/role-categories.js";
 import {
   PIRATE_TREE_IDS,
+  policeTreeFor,
   traderTreeFor,
 } from "../../../src/sim/ai/priority/trees.js";
 import type { Command } from "../../../src/sim/commands.js";
@@ -909,13 +910,15 @@ describe("the AI flag at populate (plan 23-24, D-19)", () => {
     expect(hashWorld(player, on)).toBe(hashWorld(player, populated(plain)));
   });
 
-  it("should fly every trader, every pirate and every escort of a flown mother, and leave every other ship inert, with the flag on", () => {
+  it("should fly every trader, pirate, police ship, light hunter and escort of a flown mother, and leave every other ship inert, with the flag on", () => {
     // Act
     const on = populated(withAi, () => true);
 
     // Assert: since plan 23.1-17 a pirate flies a pirate tree (its exact tree
     // by role, switched AI and start branch is pinned in spawn-ai.test.ts),
-    // and an escort flies `escort` whenever its mother flies a tree.
+    // and an escort flies `escort` whenever its mother flies a tree; since plan
+    // 25-15 a police ship flies the police tree of its primary role and a light
+    // hunter the hunter tree (law-spawn.test.ts pins each builder).
     const byId = new Map(on.store.live.map((ship) => [ship.id, ship]));
     const flown = on.store.live.filter((ship) => ship.ai !== null);
     expect(flown.length).toBeGreaterThan(0);
@@ -929,7 +932,11 @@ describe("the AI flag at populate (plan 23-24, D-19)", () => {
           ? "escort"
           : ship.role.startsWith("pirate") && PIRATE_TREES.has(tree)
             ? tree
-            : null;
+            : ship.scanClass === "CLASS_POLICE"
+              ? policeTreeFor(ship.role)
+              : ship.role === "hunter"
+                ? "hunter"
+                : null;
       expect({ id: ship.id, role: ship.role, tree }).toEqual({
         id: ship.id,
         role: ship.role,

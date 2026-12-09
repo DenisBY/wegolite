@@ -10,8 +10,9 @@
  * multi-government system (3), so the fine threshold is `50 - 3 * 6 = 32`
  * (`oolite-priorityai.js`, `fineThreshold`). The scenarios of plan 25-10 empty
  * the world and add their ships, the law ships through the AI builder; nothing
- * here commands one. Since plan 25-15 the populated police fly their trees too,
- * and the last block meets them as ordinary play spawns them. The legal
+ * here commands one. Since plan 25-15 the populated police and light hunters
+ * fly their trees too: the last two blocks meet them as ordinary play spawns
+ * them, in Lave and in Riedquat (`g0-s46`, an anarchy, threshold 50). The legal
  * statuses are set before the first step, because nothing broadcasts an offence
  * before plan 25-11. The expected outcomes are Oolite's rules, not a run of
  * this port:
@@ -28,7 +29,11 @@
  * - a hunter attacks an offender only over half the threshold
  *   (`conditionScannerContainsHuntableOffender`) and fines nobody;
  * - with nothing on the scanner a patrol flies from waypoint to waypoint
- *   (`oolite-policeAI.js:165-187`).
+ *   (`oolite-policeAI.js:165-187`);
+ * - a hunter that kills a pirate collects its cargo
+ *   (`oolite-bountyHunterAI.js:106-108`, `behaviourCollectSalvage`), and
+ *   an NPC's kill pays the player nothing (`collectBountyFor:` runs on the
+ *   killer, `ShipEntity.m:8338-8344`).
  *
  * No world hash is pinned (D-19).
  */
@@ -48,6 +53,7 @@ import { buildPolicePatrol } from "../../../../src/sim/world/population/police.j
 import { spawnPlannedGroups } from "../../../../src/sim/world/population/spawn.js";
 import { POPULATOR_ENTRIES } from "../../../../src/sim/world/population/table.js";
 import { isScanClass } from "../../../../src/sim/world/populate.js";
+import { npcHoldCount } from "../../../../src/sim/world/npc-hold.js";
 import { killEntity, spawnEntity } from "../../../../src/sim/world/world.js";
 import type { World } from "../../../../src/sim/world/world.js";
 import {
@@ -112,6 +118,29 @@ const WANTED_PLAYER = 64;
 
 /** The committed population records, as the populator reads them. */
 const POPULATION_RECORDS = committedPopulationRecords();
+
+/** Riedquat, an anarchy: the fine threshold is `50 - 0 * 6 = 50`. */
+const RIEDQUAT = "g0-s46";
+
+/**
+ * The Riedquat epoch of the hunter scenarios. Seed search (scratch run, plan
+ * 25-15): epochs 1 to 12, keeping the first light hunter pack and the pirate
+ * of the largest cargo with a bounty over 25; epochs 6, 8 and 10 end in a kill
+ * by a hunter and a pod in a hunter's hold within two minutes, epoch 10 the
+ * soonest (the python-blackdog 160, bounty 66, dies at tick 2895 and its pod
+ * is in hunter 108's or 109's hold at tick 4079); epochs 1, 4 and 12 have no
+ * kill in 12 minutes, epoch 2 one after 6 minutes and epoch 3 no such pirate.
+ */
+const ANARCHY_EPOCH = 10;
+
+/** The window of the kill and the collection. */
+const ANARCHY_TICKS = 2 * MINUTE_TICKS;
+
+/** The bounty a kept pirate must exceed: over half the anarchy threshold. */
+const PIRATE_BOUNTY = 25;
+
+/** A player a hunter hunts in an anarchy: over 25, half the threshold. */
+const HUNTABLE_IN_ANARCHY = 40;
 
 describe("a police patrol in a stepped world (AI-04)", () => {
   it(
@@ -394,9 +423,7 @@ describe("police in a populated system (plan 25-15, AI-05)", () => {
         POPULATION_RECORDS,
         { ai: table, tick: twin.state.tick },
       );
-      const patrol = twin.world.store.live.filter(
-        (ship) => ship.id >= firstId,
-      );
+      const patrol = twin.world.store.live.filter((ship) => ship.id >= firstId);
       const [leader, ...wingmen] = patrol;
       if (leader === undefined) throw new Error("no patrol spawned");
       placePlayerNear(twin, leader.position, FAR_METRES);
@@ -423,9 +450,157 @@ describe("police in a populated system (plan 25-15, AI-05)", () => {
     },
     SCENARIO_TIMEOUT_MS,
   );
+
+  it(
+    "should keep every police ship's accuracy from 0 to 5 through its first evaluations",
+    () => {
+      // Arrange
+      const twin = aiWorldTwin();
+      const police = twin.world.store.live.filter(
+        (ship) => ship.scanClass === "CLASS_POLICE",
+      );
+      placePlayerNear(twin, police[0]?.position ?? ON_THE_LANE, FAR_METRES);
+
+      // Act
+      const log = runTwin(twin, WATCH_TICKS, () => false);
+
+      // Assert: police draws fold to 0..5 (`ShipEntity.m:665-672`) and the
+      // spawn writes them (Phase 22), so the threat's pilot term reads a drawn
+      // value, not the stand-in mean, before and after the trees run.
+      expect(police.length).toBeGreaterThan(0);
+      expect(
+        police.filter(
+          (ship) => !(ship.steer.accuracy >= 0 && ship.steer.accuracy <= 5),
+        ),
+      ).toEqual([]);
+      expect(faults(log)).toEqual([]);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
+describe("light hunters in a populated anarchy (plan 25-15, AI-05)", () => {
+  it(
+    "should kill a pirate with a bounty and scoop a pod of it, with no credit for the player",
+    () => {
+      // Arrange: Riedquat's first hunter pack and its richest pirate, alone.
+      const scene = anarchyScene(true);
+      const { twin, hunters, pirate } = scene;
+      if (pirate === undefined) throw new Error("no pirate kept");
+      placePlayerNear(twin, scene.leader.position, FAR_METRES);
+      const held = hunters.map((ship) => npcHoldCount(ship));
+
+      // Act
+      let killer: EntityId = NO_ENTITY;
+      let podsBeforeTheKill = -1;
+      const log = runTwin(twin, ANARCHY_TICKS, (run) => {
+        for (const event of run.events) {
+          if (event.kind === "shipDestroyed" && event.id === pirate.id) {
+            killer = event.killer;
+          }
+        }
+        if (killer === NO_ENTITY) podsBeforeTheKill = podCount(twin.world);
+        return (
+          killer !== NO_ENTITY &&
+          hunters.some((ship, i) => npcHoldCount(ship) > (held[i] ?? 0))
+        );
+      });
+
+      // Assert
+      expect(hunters.map(treeOf)).toEqual(hunters.map(() => "hunter"));
+      expect(pirate.bounty).toBeGreaterThan(0);
+      expect(hunters.map((ship) => ship.id)).toContain(killer);
+      expect(podsBeforeTheKill).toBe(0);
+      expect(log.ticks).toBeLessThan(ANARCHY_TICKS);
+      expect(log.events.filter((e) => e.kind === "killRewarded")).toEqual([]);
+      expect(twin.combat.standing.kills).toBe(0);
+      expect(faults(log)).toEqual([]);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it.each<{ status: number; attacked: boolean }>([
+    { status: HUNTABLE_IN_ANARCHY, attacked: true },
+    { status: 0, attacked: false },
+  ])(
+    "should attack a player of status $status: $attacked",
+    ({ status, attacked }) => {
+      // Arrange: the hunter pack alone, the player resting beside it.
+      const { twin, hunters, leader } = anarchyScene(false);
+      placePlayerNear(twin, leader.position, PATROL_METRES);
+      twin.combat.standing.legalStatus = status;
+      const targeted = targetsOf(hunters);
+
+      // Act
+      const log = runTwin(twin, BOUND_TICKS, () => {
+        targeted.note();
+        return targeted.attacked().has(PLAYER_ID);
+      });
+
+      // Assert
+      expect(targeted.attacked().has(PLAYER_ID)).toBe(attacked);
+      expect(faults(log)).toEqual([]);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
 });
 
 // Helpers
+
+/**
+ * Riedquat (`g0-s46`, an anarchy) at lifecycle epoch `ANARCHY_EPOCH` with only
+ * its first light hunter pack, and with `keepPirate` also its pirate of the
+ * largest cargo whose bounty is over 25, 7 km above the pack's leader; every
+ * other ship is removed without debris before the first step.
+ */
+function anarchyScene(keepPirate: boolean): {
+  twin: AiWorldTwin;
+  leader: Entity;
+  hunters: Entity[];
+  pirate: Entity | undefined;
+} {
+  let pirate: Entity | undefined;
+  const twin = aiWorldTwin({
+    systemId: RIEDQUAT,
+    epoch: ANARCHY_EPOCH,
+    arrange: (world) => {
+      const leader = world.store.live.find(
+        (ship) => ship.role === "hunter" && ship.groupId === ship.id,
+      );
+      if (leader === undefined) throw new Error("no light hunter pack");
+      pirate = keepPirate
+        ? world.store.live
+            .filter(
+              (ship) =>
+                ship.role.startsWith("pirate") &&
+                ship.bounty > PIRATE_BOUNTY &&
+                ship.cargo > 0,
+            )
+            .sort((a, b) => b.cargo - a.cargo)[0]
+        : undefined;
+      if (keepPirate && pirate === undefined) throw new Error("no pirate");
+      for (const ship of [...world.store.live]) {
+        if (ship.groupId === leader.groupId || ship === pirate) continue;
+        killEntity(world, ship.id);
+      }
+      if (pirate !== undefined) {
+        pirate.position = add(leader.position, vec(0, NEAR_METRES, 0));
+      }
+    },
+  });
+  const hunters = twin.world.store.live.filter(
+    (ship) => ship.role === "hunter",
+  );
+  const [leader] = hunters;
+  if (leader === undefined) throw new Error("no hunter kept");
+  return { twin, leader, hunters, pirate };
+}
+
+/** The cargo pods floating in `world`. */
+function podCount(world: World): number {
+  return world.store.live.filter((ship) => ship.scanClass === "CLASS_CARGO")
+    .length;
+}
 
 /**
  * The space-lane patrol of a populated world: the ships of the lowest-id
@@ -445,7 +620,6 @@ function spaceLanePatrol(world: World): [Entity, ...Entity[]] {
   }
   throw new Error("the populated world has no space-lane patrol");
 }
-
 
 /** The Lave twin after the launch, with every populated ship gone. */
 function emptyTwin(): AiWorldTwin {
