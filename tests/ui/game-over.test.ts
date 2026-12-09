@@ -302,6 +302,7 @@ describe("buildGameOverLines", () => {
       "Krait",
       1000,
       "Harmless",
+      0,
     );
     expect(lines.title).toBe(GAME_OVER_TITLE);
     expect(lines.cause).toBe("Destroyed by Krait");
@@ -315,6 +316,7 @@ describe("buildGameOverLines", () => {
       "Krait",
       1000,
       "Harmless",
+      0,
     );
     expect(score.endsWith("₢")).toBe(true);
     expect(score.codePointAt(score.length - 2)).toBe(0xa0);
@@ -322,8 +324,13 @@ describe("buildGameOverLines", () => {
 
   it("names the static a ram hit", () => {
     expect(
-      buildGameOverLines({ damage: "scrape" }, "Navigation Buoy", 0, "Harmless")
-        .cause,
+      buildGameOverLines(
+        { damage: "scrape" },
+        "Navigation Buoy",
+        0,
+        "Harmless",
+        0,
+      ).cause,
     ).toBe("Collided with Navigation Buoy");
     expect(
       buildGameOverLines(
@@ -331,6 +338,7 @@ describe("buildGameOverLines", () => {
         "Witchpoint Beacon",
         0,
         "Harmless",
+        0,
       ).cause,
     ).toBe("Collided with Witchpoint Beacon");
   });
@@ -356,12 +364,14 @@ describe("buildGameOverLines", () => {
       resolveCulpritName(cause.culprit, undefined, targetNames),
       0,
       "Harmless",
+      0,
     );
     const unnamed = buildGameOverLines(
       cause,
       resolveCulpritName(cause.culprit, undefined, new Map()),
       0,
       "Harmless",
+      0,
     );
 
     expect(named.cause).toBe("Collided with Coriolis Station");
@@ -370,19 +380,21 @@ describe("buildGameOverLines", () => {
 
   it("uses the name-free wording when no name resolves", () => {
     expect(
-      buildGameOverLines({ damage: "laser" }, undefined, 0, "Harmless").cause,
+      buildGameOverLines({ damage: "laser" }, undefined, 0, "Harmless", 0)
+        .cause,
     ).toBe("Destroyed");
     expect(
-      buildGameOverLines({ damage: "scrape" }, undefined, 0, "Harmless").cause,
+      buildGameOverLines({ damage: "scrape" }, undefined, 0, "Harmless", 0)
+        .cause,
     ).toBe("Destroyed in a collision");
     expect(
-      buildGameOverLines({ damage: "laser" }, "", 0, "Harmless").cause,
+      buildGameOverLines({ damage: "laser" }, "", 0, "Harmless", 0).cause,
     ).toBe("Destroyed");
   });
 
   it("writes a name verbatim, even one with replacement patterns", () => {
     expect(
-      buildGameOverLines({ damage: "laser" }, "A$&B%@", 0, "Harmless").cause,
+      buildGameOverLines({ damage: "laser" }, "A$&B%@", 0, "Harmless", 0).cause,
     ).toBe("Destroyed by A$&B%@");
   });
 
@@ -392,9 +404,10 @@ describe("buildGameOverLines", () => {
       "Krait",
       123456789,
       "Dangerous",
+      512,
     );
     const grouped = formatDecicredits(123456789).replace(/ ₢$/, "");
-    expect(score).toBe(`Score: Dangerous   (0), ${grouped}\u00A0₢`);
+    expect(score).toBe(`Score: Dangerous   (512), ${grouped}\u00A0₢`);
     expect(score.split("₢")).toHaveLength(2);
     expect(score).toContain("12\u00A0345\u00A0678.9");
   });

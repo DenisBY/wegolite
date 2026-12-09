@@ -750,7 +750,9 @@ export function createStationController(
             ctx.station.outfittingFacingFor,
           );
     const statusModel =
-      ctx.core.labels === undefined || equipment === undefined
+      ctx.core.labels === undefined ||
+      equipment === undefined ||
+      ctx.core.combat === undefined
         ? undefined
         : buildStatusModel(
             ctx.core.profile,
@@ -759,6 +761,7 @@ export function createStationController(
             equipment,
             catalogue,
             ctx.station.stationPage,
+            ctx.core.combat.standing,
             targetSystem()?.name,
           );
     const stationDef = ctx.core.stationDef;

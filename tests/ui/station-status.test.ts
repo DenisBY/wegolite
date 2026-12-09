@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseEquipment } from "../../src/content/equipment.js";
 import type { Equipment, System } from "../../src/content/types.js";
+import type { PlayerStanding } from "../../src/sim/combat/state.js";
 import {
   generateMarket,
   marketSeedForSystem,
@@ -53,6 +54,9 @@ const labels = labelsFixture();
 const system = laveFixture().system;
 const commodities = commoditiesFixture();
 
+/** A new commander's standing. */
+const CLEAN: PlayerStanding = { legalStatus: 0, kills: 0 };
+
 function value(model: ReturnType<typeof buildStatusModel>, label: string) {
   return model.fields.find((field) => field.label === label)?.value;
 }
@@ -66,6 +70,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.page).toBe(1);
@@ -82,6 +87,61 @@ describe("buildStatusModel page 1", () => {
     expect(value(model, "Rating")).toBe("Harmless   (0)");
   });
 
+  it.each([
+    { legalStatus: 0, text: "Clean" },
+    { legalStatus: 1, text: "Offender (1)" },
+    { legalStatus: 50, text: "Offender (50)" },
+    { legalStatus: 51, text: "Fugitive (51)" },
+  ])(
+    "shows the legal status $legalStatus as $text, docked and in flight (D-04)",
+    ({ legalStatus, text }) => {
+      const standing = { legalStatus, kills: 0 };
+      const docked = [
+        newProfile(),
+        system,
+        labels,
+        catalogue,
+        commodities,
+        1,
+        standing,
+      ] as const;
+
+      const models = [
+        buildStatusModel(...docked),
+        buildStatusModel(...docked, undefined, {
+          condition: "green",
+          heldPods: [],
+        }),
+      ];
+
+      expect(models.map((model) => value(model, "Legal Status"))).toEqual([
+        text,
+        text,
+      ]);
+    },
+  );
+
+  it.each([
+    { kills: 7, text: "Harmless   (7)" },
+    { kills: 8, text: "Mostly Harmless   (8)" },
+    { kills: 4_294_967_295, text: "★★★ E L I T E ★★★   (4294967295)" },
+  ])(
+    "shows the rating of $kills kills as $text (LAW-08)",
+    ({ kills, text }) => {
+      const model = buildStatusModel(
+        newProfile(),
+        system,
+        labels,
+        catalogue,
+        commodities,
+        1,
+        { legalStatus: 0, kills },
+      );
+
+      expect(value(model, "Rating")).toBe(text);
+    },
+  );
+
   it("lists a new game's three missiles and its forward pulse laser even with no equipment keys", () => {
     const model = buildStatusModel(
       newProfile(),
@@ -90,6 +150,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.equipment).toEqual(["Missile ×3", "Forward Pulse Laser"]);
@@ -115,6 +176,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.equipment).toEqual([
@@ -145,6 +207,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.equipment).toEqual([
@@ -169,6 +232,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.equipment).toEqual([
@@ -193,6 +257,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.equipment).toEqual([
@@ -211,6 +276,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
     expect(reversed.equipment.slice(0, 2)).toEqual([
       "Docking Computers (damaged)",
@@ -226,6 +292,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
     expect(model.equipment[0]).toBe("EQ_NOT_IN_CATALOGUE (damaged)");
   });
@@ -250,6 +317,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
     const first = model.equipment[0] ?? "";
     // The F5 text differs from Oolite's rendering of the same item, and never
@@ -279,6 +347,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.equipment).toEqual([]);
@@ -292,6 +361,7 @@ describe("buildStatusModel page 1", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
 
     expect(model.fields.map((field) => field.label)).not.toContain(
@@ -309,6 +379,7 @@ describe("buildStatusModel hyperspace target", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
       "Diso",
     );
     expect(value(withTarget, "Hyperspace System")).toBe("Diso");
@@ -320,6 +391,7 @@ describe("buildStatusModel hyperspace target", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
     );
     expect(value(withoutTarget, "Hyperspace System")).toBe("(Unknown)");
 
@@ -330,6 +402,7 @@ describe("buildStatusModel hyperspace target", () => {
       catalogue,
       commodities,
       1,
+      CLEAN,
       undefined,
     );
     expect(value(explicitlyUndefined, "Hyperspace System")).toBe("(Unknown)");
@@ -345,7 +418,7 @@ describe("buildStatusModel hyperspace target", () => {
  */
 describe("buildStatusModel page 2 manifest", () => {
   const page2 = (profile = newProfile()) =>
-    buildStatusModel(profile, system, labels, catalogue, commodities, 2);
+    buildStatusModel(profile, system, labels, catalogue, commodities, 2, CLEAN);
 
   it("prints Oolite's cargo, cabins and empty lines for a new commander", () => {
     const model = page2();
@@ -414,12 +487,26 @@ describe("buildStatusModel page 2 manifest", () => {
 describe("page clamping", () => {
   it("clamps a page outside 1..2", () => {
     expect(
-      buildStatusModel(newProfile(), system, labels, catalogue, commodities, 0)
-        .pageText,
+      buildStatusModel(
+        newProfile(),
+        system,
+        labels,
+        catalogue,
+        commodities,
+        0,
+        CLEAN,
+      ).pageText,
     ).toBe("Page 1/2");
     expect(
-      buildStatusModel(newProfile(), system, labels, catalogue, commodities, 3)
-        .pageText,
+      buildStatusModel(
+        newProfile(),
+        system,
+        labels,
+        catalogue,
+        commodities,
+        3,
+        CLEAN,
+      ).pageText,
     ).toBe("Page 2/2");
   });
 });
@@ -627,7 +714,7 @@ describe("buildHomeModel", () => {
 describe("buildStatusModel in flight (Phase 24, D-07)", () => {
   function inFlight(
     cargo: Record<string, number>,
-    flight: NonNullable<Parameters<typeof buildStatusModel>[7]>,
+    flight: NonNullable<Parameters<typeof buildStatusModel>[8]>,
   ) {
     return buildStatusModel(
       { ...newProfile(), cargo },
@@ -636,6 +723,7 @@ describe("buildStatusModel in flight (Phase 24, D-07)", () => {
       catalogue,
       commodities,
       2,
+      CLEAN,
       undefined,
       flight,
     );

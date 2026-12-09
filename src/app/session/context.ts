@@ -69,7 +69,11 @@ import type { HullTable } from "../../sim/combat/hit.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
 import type { PlayerCombatState } from "../../sim/combat/state.js";
 import type { Command } from "../../sim/commands.js";
-import type { HyperspaceRefusal, PlayerDeathCause } from "../../sim/events.js";
+import type {
+  HyperspaceRefusal,
+  LegalStatus,
+  PlayerDeathCause,
+} from "../../sim/events.js";
 import type { Market } from "../../sim/economy/market.js";
 import type { DockGeometry } from "../../sim/dock/geometry.js";
 import type { FlightConfig } from "../../sim/flight/config.js";
@@ -201,6 +205,11 @@ export interface SessionCore {
    * replaced.
    */
   jettisonGuard: JettisonGuardState;
+  /**
+   * The legal status the player was last told (D-03): the HUD line shows only
+   * when the live word differs. Session state, never saved or hashed.
+   */
+  announcedStatus: LegalStatus;
   /** Replaced, not cleared, on Load: a fresh instance drops both envelopes. */
   dockFeedback: DockFeedback;
   lastModel: HudModel | undefined;
@@ -476,6 +485,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       lastScrapeMessageTime: null,
       lastCombatMessageTimes: createCombatMessageTimes(),
       jettisonGuard: createJettisonGuardState(),
+      announcedStatus: "clean",
       dockFeedback: createDockFeedback(),
       lastModel: undefined,
       worldLifecycle: undefined,

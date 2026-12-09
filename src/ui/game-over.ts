@@ -123,16 +123,16 @@ function causeLine(
 }
 
 /**
- * The four lines for a death. The score is Oolite's template with the rating
- * (`formatRating(rating, 0)`, the kill tally stays deferred, D-05) and the
- * credits number. `formatDecicredits` ends with U+0020 and the sign; both are
- * cut so the template supplies Oolite's U+00A0 and the sign, once.
+ * The four lines for a death. The score is Oolite's template with the rating,
+ * the kill tally and the credits number. `formatDecicredits` ends with U+0020
+ * and the sign; both are cut, as the template brings U+00A0 and the sign.
  */
 export function buildGameOverLines(
   cause: PlayerDeathCause,
   culpritName: string | undefined,
   creditsDecicredits: number,
   ratingLabel: string,
+  kills: number,
 ): GameOverLines {
   const credits = formatDecicredits(creditsDecicredits);
   if (!credits.endsWith(CREDIT_SUFFIX)) {
@@ -141,7 +141,7 @@ export function buildGameOverLines(
     );
   }
   const number = credits.slice(0, credits.length - CREDIT_SUFFIX.length);
-  const rating = formatRating(ratingLabel, 0);
+  const rating = formatRating(ratingLabel, kills);
   const score = GAME_OVER_SCORE_TEMPLATE.replace("%@", () => rating).replace(
     "[credits_number]",
     () => number,

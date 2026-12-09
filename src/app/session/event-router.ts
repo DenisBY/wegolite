@@ -34,7 +34,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 31 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 32 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -58,8 +58,14 @@ import { isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import { poseOf } from "../../sim/flight/state.js";
 import { PLAYER_COMMS_REF } from "../../sim/ai/priority/comms.js";
 import { expandComms } from "../../ui/comms-text.js";
-import { COMMANDER_NAME, SHIP_NAME } from "../../ui/station-model.js";
+import {
+  COMMANDER_NAME,
+  SHIP_NAME,
+  legalStatusLabel,
+} from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import { legalStatusWord } from "../../sim/law/legal-status.js";
+import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import { formatDecicredits, grantCredits } from "../../sim/player/profile.js";
@@ -141,6 +147,8 @@ export const ROUTED_EVENT_KINDS = [
   "cargoRotated",
   // Plan 25-01 (D1): the player's reward for a kill, paid by `damageFlow`.
   "killRewarded",
+  // Plan 25-05 (D-03): the HUD line that names the player's new legal status.
+  "legalStatusChanged",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -184,6 +192,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   jettisonRefused: ["hudMessages"],
   cargoRotated: ["hudMessages"],
   killRewarded: ["damageFlow"],
+  legalStatusChanged: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -324,6 +333,7 @@ export function createStationFlow(
           "Arrows pitch and roll · W and S change speed",
           MESSAGE_DURATION_SECONDS,
         );
+        announceLegalStatus(ctx, messages);
         break;
       case "docked": {
         // D-01: the pods merge into the manifest first, so the market, the
@@ -766,8 +776,33 @@ export function createHudMessages(
           3,
         );
         break;
+      case "legalStatusChanged":
+        announceLegalStatus(ctx, messages);
+        break;
     }
   };
+}
+
+/**
+ * Tell the player their legal status when its word is not the one they were
+ * last told (D-03; FIDELITY "Legal status line"): "Legal status: Offender".
+ * Only in flight: a change on any other screen waits, with the word still
+ * unannounced, for the next call in flight.
+ */
+export function announceLegalStatus(
+  ctx: SessionState,
+  messages: Pick<MessageQueue, "enqueue">,
+): void {
+  const { state, combat, labels } = ctx.core;
+  const inFlight = state?.mode === "inFlight";
+  if (!inFlight || combat === undefined || labels === undefined) return;
+  const word = legalStatusWord(combat.standing.legalStatus);
+  if (word === ctx.core.announcedStatus) return;
+  messages.enqueue(
+    `Legal status: ${legalStatusLabel(labels, word)}`,
+    MESSAGE_DURATION_SECONDS,
+  );
+  ctx.core.announcedStatus = word;
 }
 
 /** A commodity's display name; its key until the catalogue is loaded. */
@@ -1227,6 +1262,7 @@ export function createDeathFlow(
     // DEATH-01, D-02, D-03, D-05: the four lines in the dispatch that latched.
     // The culprit's name comes from compiled content only (never the key); a
     // harness without the DOM has no overlay and shows nothing.
+    const kills = ctx.core.combat?.standing.kills ?? 0;
     ctx.runtime.gameOverOverlay?.show(
       buildGameOverLines(
         event.cause,
@@ -1236,7 +1272,8 @@ export function createDeathFlow(
           ctx.core.targetNames,
         ),
         ctx.core.profile.credits,
-        ctx.core.labels?.rating[0] ?? "",
+        ctx.core.labels?.rating[ratingIndex(kills)] ?? "",
+        kills,
       ),
     );
     // Read the live scene at call time (G-8); with no scene nothing is drawn.

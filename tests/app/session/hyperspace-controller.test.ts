@@ -47,6 +47,7 @@ import type { StationKind } from "../../../src/content/stations.js";
 import type { InputContext } from "../../../src/input/actions.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import { MAX_SAVE_EPOCH } from "../../../src/persistence/save.js";
@@ -71,6 +72,7 @@ import {
   debrisFixture,
 } from "../../helpers/debris-fixture.js";
 import { cutsOf, throughHud } from "../../helpers/hud-message-path.js";
+import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
 import {
   dockGeometryOf,
@@ -318,6 +320,21 @@ describe("handleHyperspaceJumped, a committed arrival", () => {
     expect(ctx.core.lastJump).toEqual(jumped);
     expect(ctx.station.stationScreen).toBe("home");
     expect(ctx.runtime.paused).toBe(false);
+  });
+
+  it("names a legal status the halving changed after the arrival and before the autosave (D-03)", () => {
+    const { ctx, controller, calls } = harness();
+    ctx.core.labels = labelsFixture();
+    ctx.core.combat = createPlayerCombatState();
+    ctx.core.announcedStatus = "offender";
+
+    controller.handleHyperspaceJumped(jumped);
+
+    expect(calls.slice(1, 4)).toEqual([
+      `enqueue Arrived at ${destination?.name ?? ""} for 4`,
+      "enqueue Legal status: Clean for 4",
+      "autosave",
+    ]);
   });
 });
 

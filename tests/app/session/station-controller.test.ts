@@ -52,6 +52,7 @@ import {
   commodityUnits,
 } from "../../helpers/commodities.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
 
@@ -315,6 +316,22 @@ describe("Node safety and guards", () => {
     expect(calls).toEqual(["setFuel", "render", "syncEconomyProbe"]);
     expect(views[0]?.creditsText).toBe("100.0 ₢");
     expect(views[0]?.systemName).toBe(ctx.core.system.name);
+  });
+
+  it("shows the live legal status on the docked F5 (D-04)", () => {
+    const { controller, views, ctx } = harness();
+    const combat = createPlayerCombatState();
+    combat.standing.legalStatus = 64;
+    ctx.core.combat = combat;
+    ctx.core.labels = labelsFixture();
+    ctx.core.equipmentCatalogue = equipmentCatalogue;
+
+    controller.renderStation();
+
+    expect(views[0]?.status?.fields).toContainEqual({
+      label: "Legal Status",
+      value: "Fugitive (64)",
+    });
   });
 
   it("applyStationAction does nothing while the session is not docked", () => {

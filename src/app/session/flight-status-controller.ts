@@ -75,6 +75,7 @@ export function createFlightStatusController(
       equipmentCatalogue,
       commodities,
       ctx.flightStatus.page,
+      combat.standing,
       targetSystem()?.name,
       {
         condition: conditionOf(

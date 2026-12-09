@@ -198,6 +198,25 @@ test("F5 in flight shows one status panel over a running world, and Escape remov
   expect(errors).toEqual([]);
 });
 
+test("F5 shows the legal status with its number and the combat rating of the save", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await continueDocked(
+    page,
+    dockedSaveAt("Lave", { legalStatus: 7, kills: 8 }),
+  );
+
+  await press(page, "F5");
+
+  const docked = page.locator('#docked [data-station-panel="status"]');
+  await expect(docked.locator('[data-status-page="1"]')).toBeVisible();
+  const rows = await rowsOf(docked);
+  expect(rows).toContainEqual(["Legal Status", "Offender (7)"]);
+  expect(rows).toContainEqual(["Rating", "Mostly Harmless   (8)"]);
+  expect(errors).toEqual([]);
+});
+
 test("the flight mount shows the docked F5: the same rows, buttons and styles, live and paged", async ({
   page,
 }) => {
@@ -210,6 +229,8 @@ test("the flight mount shows the docked F5: the same rows, buttons and styles, l
         { key: "food", quantity: 2 },
         { key: "gold", quantity: 600 },
       ],
+      legalStatus: 64,
+      kills: 16,
     }),
   );
 
@@ -233,6 +254,17 @@ test("the flight mount shows the docked F5: the same rows, buttons and styles, l
 
   await press(page, "Escape");
   await launchToFlight(page);
+  // The frame that shows the flight hint would show a status line too: the
+  // status of the player's own save is no news.
+  const hintFrame = await page.waitForFunction(
+    () => {
+      const text = (window.__wegolite?.hud.messageRows ?? []).join("\n");
+      return text.includes("Arrows pitch") ? text : null;
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  expect(await hintFrame.jsonValue()).not.toContain("Legal status");
   await press(page, "F5");
   const flight = page.locator("#flight-status");
   await expect(flight).toBeVisible();
