@@ -605,19 +605,83 @@ function standardShipAcceptedEscort(ctx: AiContext, args: Args): void {
 }
 
 /**
+ * The swap of `standard_offenceCommittedNearby` (`:5130-5144`): between two
+ * clean ships of which the police prefer the attacker, a victim that is
+ * fighting too counts as the offender, because the attacker probably defends
+ * itself. A victim that is gone has no bounty to compare (`OOJSShip.m:604-607`
+ * answers undefined), so nothing is swapped.
+ */
+function victimIsOffender(
+  ctx: AiContext,
+  attacker: EntityId,
+  victim: EntityId,
+): boolean {
+  if (!exists(ctx, victim)) return false;
+  if (bountyOf(ctx, attacker) !== 0 || bountyOf(ctx, victim) !== 0) {
+    return false;
+  }
+  const inCategory = (id: EntityId, category: string): boolean =>
+    shipInRoleCategory(ctx, id, category);
+  return (
+    ((inCategory(victim, "oolite-police-dislike") &&
+      !inCategory(attacker, "oolite-police-dislike")) ||
+      (inCategory(attacker, "oolite-police-like") &&
+        !inCategory(victim, "oolite-police-like"))) &&
+    ctx.view.hasHostileTarget(victim)
+  );
+}
+
+/**
  * `responseComponent_standard_offenceCommittedNearby(attacker, victim)`
  * (`:5123-5176`): the victim's own handlers take its case; an offence beyond
- * the scanner or by the police is ignored. Everything after is under
- * `oolite_flag_markOffenders`, which only the police and station AIs set and
- * which needs the bounty control (a cut flag, `CUT_FLAGS`).
+ * the scanner or by the police is ignored, and so is one whose attacker is
+ * gone (Oolite calls the handler while both ships live). Only a tree with
+ * `oolite_flag_markOffenders` goes on, in this order:
+ *
+ * - the two ships may change places (`victimIsOffender`);
+ * - an NPC's stray shot at a ship the police dislike is forgiven: that ship
+ *   becomes a defense target, and nothing is reconsidered (`:5145-5154`);
+ * - the player's friendly fire is answered and forgiven (`:5155-5159`);
+ * - the offence is announced, the attacker marked with 7 ("seen by police")
+ *   and made a defense target, and the ship reconsiders.
  */
 function standardOffenceCommittedNearby(ctx: AiContext, args: Args): void {
-  const attacker = entityArg(args, 0);
-  const victim = entityArg(args, 1);
+  let attacker = entityArg(args, 0);
+  let victim = entityArg(args, 1);
   if (ctx.self === victim) return; // other handlers can get this one
+  if (!exists(ctx, attacker)) return;
   if (distance(ctx, attacker) > SCANNER_RANGE) return; // can't mark what you can't see
   if (scanClassOf(ctx, attacker) === "CLASS_POLICE") return; // ignored
-  // `oolite_flag_markOffenders` (:5131-5175): a cut flag.
+  if (!treeFlag(ctx, "markOffenders")) return;
+  if (victimIsOffender(ctx, attacker, victim)) {
+    [attacker, victim] = [victim, attacker];
+  }
+  if (isPlayer(ctx, attacker)) {
+    if (ignorePlayerFriendlyFire(ctx)) {
+      communicate(ctx, "oolite_friendlyFire", attacker, 3);
+      return;
+    }
+  } else {
+    const aimedAt = targetOf(ctx, attacker);
+    if (
+      aimedAt !== victim &&
+      bountyOf(ctx, attacker) === 0 &&
+      isShip(ctx, aimedAt) &&
+      shipInRoleCategory(ctx, aimedAt, "oolite-police-dislike")
+    ) {
+      // but we might go after the pirate/assassin ourselves in a bit
+      addOwnDefenseTarget(ctx, aimedAt);
+      return;
+    }
+  }
+  // `if (attacker.bounty & 7 != 7)` (:5161) chooses priority 3, else 4. In JS
+  // `!=` binds tighter than `&`: `7 != 7` is false, and `bounty & false` is 0
+  // for every status. Oolite therefore always takes priority 4. This is not
+  // to be repaired (FIDELITY E-366).
+  communicate(ctx, "oolite_offenceDetected", attacker, 4);
+  ctx.ctl.markOffender(ctx.self, attacker, "seenByPolice");
+  if (isShip(ctx, attacker)) addOwnDefenseTarget(ctx, attacker);
+  reconsiderNow(ctx);
 }
 
 /**
@@ -658,8 +722,8 @@ function standardCargoDumpedNearby(ctx: AiContext): void {
 /**
  * `responseComponent_standard_shipLaunchedEscapePod()` (`:5579-5589`):
  * `oolite_eject` at priority 1. The self-destruct timer of an abandoned ship
- * (`oolite_flag_selfDestructAbandonedShip`) is a cut flag (`CUT_FLAGS`): no
- * Phase 23 tree sets it and no control explodes a ship on a timer.
+ * (`oolite_flag_selfDestructAbandonedShip`) is cut although the police trees
+ * set the flag (`SET_BUT_CUT_FLAGS`): no NPC launches an escape capsule.
  */
 function standardShipLaunchedEscapePod(ctx: AiContext): void {
   communicate(ctx, "oolite_eject", {}, 1);
@@ -706,8 +770,8 @@ function standardShipScoopedOther(ctx: AiContext, args: Args): void {
  * the last waypoint of `oolite_waypoints` is popped (the list unset when it
  * empties); without a list, a reached patrol point (`oolite_waypoint` within
  * 1 km plus its range of the destination) is announced and forgotten (the
- * station report-in under `oolite_flag_patrolStation` is a cut flag,
- * `CUT_FLAGS`); then `reconsiderNow`. The waypoints are flat triples in `wp`.
+ * station report-in under `oolite_flag_patrolStation` is cut,
+ * `SET_BUT_CUT_FLAGS`); then `reconsiderNow`. The waypoints are flat triples in `wp`.
  */
 function standardShipAchievedDesiredRange(ctx: AiContext): void {
   const waypoints = getParameter(ctx, "wp");
@@ -725,7 +789,7 @@ function standardShipAchievedDesiredRange(ctx: AiContext): void {
         // finished patrol to waypoint: clear route
         communicate(ctx, "oolite_waypointReached", {}, 3);
         setParameter(ctx, "wpcur", null);
-        // `oolite_flag_patrolStation` (:5225-5237): a cut flag.
+        // `oolite_flag_patrolStation` (:5226-5237): cut, see `SET_BUT_CUT_FLAGS`.
       }
     }
   }
@@ -990,21 +1054,23 @@ export const RESPONSE_CUTS = Object.freeze({
 } satisfies Readonly<Partial<Record<ResponseId, string>>>);
 
 /**
- * The tree flags whose response branches are cut or unverified in Phase 23
- * (no control for the bounty, the timed explosion, the station report-in;
- * the native landing arrives with plan 23-19). No tree sets them; the first
- * tree that does fails `tests/sim/ai/priority/responses.property.test.ts`.
+ * The tree flags whose response branches are cut or unverified, and that no
+ * tree sets (the native landing is plan 23-19's). The first tree that sets one
+ * fails `tests/sim/ai/priority/responses.property.test.ts`.
  */
 export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([
-  "markOffenders",
   "allowPlanetaryLanding",
-  "selfDestructAbandonedShip",
-  "patrolStation",
 ]);
 
-/** The flags a tree sets although their branch is cut, with the FIDELITY row of the cut. */
-export const SET_BUT_CUT_FLAGS: Readonly<Partial<Record<TreeFlag, string>>> =
-  Object.freeze({});
+/**
+ * The tree flags that a tree sets although their response branch is cut, with
+ * the FIDELITY row that records the cut (`oolite-policeAI.js:37`, `:43`,
+ * `oolite-defenseShipAI.js:38`): the timed explosion of an abandoned ship, and the patrol's report to its station.
+ */
+export const SET_BUT_CUT_FLAGS = Object.freeze({
+  selfDestructAbandonedShip: "E-320",
+  patrolStation: "E-328",
+} satisfies Readonly<Partial<Record<TreeFlag, string>>>);
 
 // ---------------------------------------------------------------------------
 // The table

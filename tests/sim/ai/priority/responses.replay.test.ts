@@ -1289,19 +1289,24 @@ describe("standard_offenceCommittedNearby of the law scripts (:5123-5176)", () =
   );
 
   it("should do nothing for an attacker that is gone", () => {
-    // Arrange
-    const seen = lawEval("police/offence-npc", ID, 3);
+    // Arrange: the recorded offence of "police/offence-npc" that is marked.
+    const seen = LAW.find(
+      (r) =>
+        r.id === ID &&
+        r.fixture.scenario.id === "police/offence-npc" &&
+        recordedMarks(r.at.entry).length > 0,
+    );
+    if (seen === undefined) throw new Error("no recorded mark");
 
     // Act
-    const { run } = replayResponse(seen, { view: without(seen.event.a) });
+    const alive = replayResponse(seen);
+    const gone = replayResponse(seen, { view: without(seen.event.a) });
 
     // Assert
-    expect(run.calls).toEqual([]);
-    expect(readSlot(run.ai.params, "def")).toEqual(
-      readSlot(replayResponse(seen).run.ai.params, "def")?.filter(
-        (id) => id !== seen.event.a,
-      ) ?? null,
-    );
+    expect(alive.run.calls).not.toEqual([]);
+    expect(gone.run.calls).toEqual([]);
+    expect(readSlot(alive.run.ai.params, "def")).toEqual([seen.event.a]);
+    expect(readSlot(gone.run.ai.params, "def")).toBeNull();
   });
 
   // Oolite reads `undefined` from a ship that is gone (`OOJSShip.m:604-607`),
