@@ -1063,9 +1063,9 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
       "escortSlot",
       "groupRecord",
       // Plan 23-24 (round-2 R2-M5): the engine's `_maxEscortCount` from the
-      // `setUpMixedEscorts` loop, not a script write. The script's own
-      // `maxEscorts` write (police, `oolite-populator.js:2094`, `:2111`) stays
-      // a cut (`POPULATOR_CUTS`).
+      // `setUpMixedEscorts` loop. Since plan 25-15 it also carries the
+      // script's own `maxEscorts` write (police, `oolite-populator.js:2094`,
+      // `:2111`), see the next case.
       "maxEscortCount",
       // Plan 23.1-17: the pirate pack's three `switchAI` writes are ported;
       // the opportunist's stays a cut (E-204), see the next case.
@@ -1083,6 +1083,34 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
         }
       }
     }
+  });
+
+  it("plans every recorded maxEscorts write as the ship's escort capacity (plan 25-15)", () => {
+    let written = 0;
+    for (const loaded of FIXTURES) {
+      const { plans } = replaySystem(loaded);
+      for (const [g, group] of loaded.fixture.groups.entries()) {
+        for (const [at, recorded] of group.ships.entries()) {
+          const value = recorded.writes
+            .filter((write) => write.member === "maxEscorts")
+            .at(-1)?.value;
+          const planned = plans[g]?.ships[at];
+          const where = `${loaded.id} ${String(g)}/${String(at)}`;
+          expect(planned, where).toBeDefined();
+          const patrol =
+            planned?.primaryRole === "police-station-patrol" ||
+            planned?.primaryRole === "police-witchpoint-patrol";
+          // Only the two patrol builders write it, and always 16.
+          expect(value, where).toBe(patrol ? 16 : undefined);
+          if (value !== undefined) {
+            expect(planned?.maxEscortCount, where).toBe(value);
+            written += 1;
+          }
+        }
+      }
+    }
+    // Not vacuous: the sample holds station patrols and witchpoint wings.
+    expect(written).toBeGreaterThan(FIXTURES.length);
   });
 
   it("plans every recorded pirate switchAI write and no opportunist one (plan 23.1-17, E-204)", () => {

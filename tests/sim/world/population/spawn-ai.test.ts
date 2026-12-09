@@ -17,9 +17,11 @@
  * `:1870`), the freighter's and interceptor's on the start branch `aiStarted`
  * takes (`oolite-pirateFreighterAI.js:113-157`,
  * `oolite-pirateInterceptorAI.js:112-168`); the escorts of a pirate freighter
- * fly the escort tree. Without the table every ship is inert, as before plan
- * 23-24. Each expected value below is written from the Oolite source named
- * beside it.
+ * fly the escort tree. Since plan 25-15 a police ship and a light hunter fly
+ * their law trees (`tests/sim/world/population/law-spawn.test.ts` covers each
+ * builder); a medium or heavy hunter stays inert (D9). Without the table every
+ * ship is inert, as before plan 23-24. Each expected value below is written
+ * from the Oolite source named beside it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -102,9 +104,26 @@ describe("priority AI at spawn (plan 23-24, AI-03)", () => {
     expect(treeOf(spawned)).toBe(tree);
   });
 
-  it("should leave a ship added as police inert", () => {
+  it.each([
+    ["police", "police"],
+    ["hunter", "hunter"],
+  ])(
+    "should give a ship added as %s the %s tree (plan 25-15, autoAImap.plist)",
+    (role, tree) => {
+      // Arrange
+      const ship = plannedShip(role, RECORDS);
+
+      // Act
+      const [spawned] = spawnGroup([ship], { ai: AUTO_AI });
+
+      // Assert
+      expect(spawned?.ai?.params.tree ?? null).toBe(tree);
+    },
+  );
+
+  it("should leave a ship added as hunter-medium inert (D9: no leader AI)", () => {
     // Arrange
-    const ship = plannedShip("police", RECORDS);
+    const ship = plannedShip("hunter-medium", RECORDS);
 
     // Act
     const [spawned] = spawnGroup([ship], { ai: AUTO_AI });
