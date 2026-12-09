@@ -6,10 +6,10 @@ current_phase: 25
 current_phase_name: Police, Legal Status, Bounty and Rating
 status: executing
 stopped_at: Phase 25 context gathered
-last_updated: "2026-12-09T20:07:15.889Z"
+last_updated: "2026-12-09T21:05:51.375Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 25 execution started
-state_head: f622e9dfb7b7a078d2f968c366e1e27027853a10
+state_head: ba57efd139b63258fc3058f1843cd30e45f3e17c
 progress:
   total_phases: 10
   completed_phases: 7
@@ -763,6 +763,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 261201-jk3 | Close Phase 22.3 UAT gaps: one-pixel dust (G-22.3-1) and capture-patch notes (G-22.3-2) | 2026-12-01 | 9f88159f | [261201-jk3-close-phase-22-3-uat-gaps-one-pixel-dust](./quick/261201-jk3-close-phase-22-3-uat-gaps-one-pixel-dust/) |
 | 261206-ft3 | Landing NPCs stopped nose at the planet turn and land (FIDELITY E-273 divergence); soak wake check exempts cancelled-wake landers (consensus 3:0) | 2026-12-06 | b158bf87 | [261206-ft3-fix-landing-nose-down-quirk](./quick/261206-ft3-fix-landing-nose-down-quirk/) |
 | 261209-ode | Soak: exempt a station-launched ship in its launch pause from the pending-wake check (test-decision consensus 3:0) | 2026-12-09 | f622e9df | [261209-ode-soak-exempt-a-station-launched-ship-in-i](./quick/261209-ode-soak-exempt-a-station-launched-ship-in-i/) |
+| 261209-mow | Port Oolite's escort release at docking (dockEscorts on APPROACH_COORDINATES at docking stage >= 2), restoring the E-265 cut | 2026-12-09 | ba57efd1 | [261209-mow-port-oolite-s-escort-release-at-docking-](./quick/261209-mow-port-oolite-s-escort-release-at-docking-/) |
 
 ### Roadmap Evolution
 
