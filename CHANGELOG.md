@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Police patrol and hunt offenders, as in Oolite: the space-lane patrols, the
+  station patrol and the interceptor wings at the witchpoint fly their own
+  routes, form up as wingmen, fine small offenders, and light their flashers
+  and attack a fugitive, the player included. A clean ship is left alone.
+- Light bounty hunters work the space lanes, as in Oolite, the lawless systems
+  included: they attack ships with a large enough bounty, the player included,
+  and collect the cargo of a ship they destroy. Medium and heavy hunter packs are not in
+  the game yet.
 - Destroying a ship with a price on its head pays you its bounty at once, as in
   Oolite. The HUD shows the bounty and your new balance for 6 seconds. Every ship
   you destroy counts towards your kills, and every 256th earns you a "Right On,

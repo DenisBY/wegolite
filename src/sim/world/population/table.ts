@@ -222,7 +222,6 @@ export const POPULATOR_CUTS: readonly PopulatorCut[] = Object.freeze([
   ),
   cutRecord("write", "EQ_SHIELD_BOOSTER", "no equipment model for it"),
   cutRecord("write", "heatInsulation", "no entity field"),
-  cutRecord("write", "maxEscorts", "no entity field"),
   cutRecord(
     "rate",
     "pirateAegisRaiders",
