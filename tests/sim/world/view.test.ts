@@ -2557,7 +2557,7 @@ describe("the plan 23-34 members over arbitrary worlds", () => {
 });
 
 describe("the plan 23-38 members over arbitrary worlds", () => {
-  it("should always answer a finite threat of at least 0.1 for a live ship and the player with facts, and 0 otherwise", () => {
+  it("should always answer a finite threat of at least 0.1 for a live ship, the main station, a live buoy and the player with facts, and 0 otherwise", () => {
     fc.assert(
       fc.property(
         rosterArb(),
@@ -2589,7 +2589,10 @@ describe("the plan 23-38 members over arbitrary worlds", () => {
           for (const id of probeIds(world)) {
             const assessed =
               world.store.get(id) !== undefined ||
-              (id === PLAYER_ID && facts.playerThreat !== undefined);
+              (id === PLAYER_ID && facts.playerThreat !== undefined) ||
+              id === MAIN_STATION_ID ||
+              ((id === WITCHPOINT_BUOY_ID || id === STATION_NAV_BUOY_ID) &&
+                view.isValid(id));
             for (const full of [true, false]) {
               const threat = view.threatAssessment(id, full);
               if (assessed) {

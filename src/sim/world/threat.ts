@@ -19,6 +19,7 @@
  */
 
 import { NO_LASER } from "../combat/mounts.js";
+import { createRngState, forkSeed, rngNext } from "../rng.js";
 import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
 import { MAIN_STATION_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
@@ -269,12 +270,29 @@ export const BUOY_THREAT_HULL: StaticThreatHull = Object.freeze({
   isFleeing: false,
 });
 
-/** The accuracy of the static body `id` (RED stub). */
-export function staticAccuracy(world: World, id: EntityId): number {
-  return world.worldSeed * 0 * id;
+/**
+ * The setup accuracy of the static body `id`, the main station or a buoy
+ * (plan 25-12, `ShipEntity.m:665-672`): neither template has an `accuracy`
+ * key, so Oolite draws `randf() * 10.0 - 5.0` once at setup and keeps it as a
+ * `GLfloat`; neither is police or military, so the sign stays. Wegolite takes
+ * the first draw of a stateless fork of the world seed, the body's id and the
+ * purpose `station`: the same for the world's whole life, never stored, and no
+ * stream is drawn. -5 to 5 (the float32 rounding can reach 5 itself).
+ */
+export function staticAccuracy(
+  world: Pick<World, "worldSeed">,
+  id: EntityId,
+): number {
+  const draw = rngNext(
+    createRngState(forkSeed(world.worldSeed, id, "station")),
+  );
+  return Math.fround(draw * 10.0 - 5.0);
 }
 
-/** The main station's accuracy (`staticAccuracy` of `MAIN_STATION_ID`). */
-export function stationAccuracy(world: World): number {
+/**
+ * The main station's setup accuracy (`staticAccuracy` of `MAIN_STATION_ID`),
+ * the one value its threat and, from plan 25-13, its decisions read.
+ */
+export function stationAccuracy(world: Pick<World, "worldSeed">): number {
   return staticAccuracy(world, MAIN_STATION_ID);
 }

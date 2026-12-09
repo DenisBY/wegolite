@@ -641,7 +641,8 @@ describe("the hulls and the accuracy of the main station and the buoys (plan 25-
 
         // Assert
         expect(first).toBeGreaterThanOrEqual(-5);
-        expect(first).toBeLessThan(5);
+        // A float32 of r * 10 - 5 can round up to 5 itself.
+        expect(first).toBeLessThanOrEqual(5);
         expect(again).toBe(first);
         expect(first).toBe(Math.fround(first));
         expect(world.rng).toBe(rng);

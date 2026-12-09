@@ -481,10 +481,12 @@ export interface WorldView {
    * fleeing when `NpcStepFacts.playerFleeing` says so (`OOJSShip.m:3904-3906`,
    * plan 23.1-06). 0 without the facts.
    *
+   * The main station and a buoy the view shows are assessed as Oolite assesses
+   * them, as ships from their shipdata (plan 25-12): `STATION_THREAT_HULL` and
+   * `BUOY_THREAT_HULL` with the body's setup accuracy (`staticAccuracy`,
+   * `./threat.ts`). A destroyed buoy answers 0.
+   *
    * 0 for any other id, the library's answer for a target that is not a ship.
-   * The main station and the buoys also answer 0, although Oolite assesses
-   * them from their shipdata: no station hull facts reach the AI before the
-   * station AI of Phase 25 (todo `2026-12-02-station-threat-assessment.md`).
    */
   threatAssessment(id: EntityId, full: boolean): number;
   /**

@@ -94,7 +94,13 @@ import type {
   WorldView,
   WormholeView,
 } from "./view.js";
-import { shipThreatAssessment } from "./threat.js";
+import {
+  BUOY_THREAT_HULL,
+  STATION_THREAT_HULL,
+  shipThreatAssessment,
+  staticAccuracy,
+} from "./threat.js";
+import type { StaticThreatHull } from "./threat.js";
 import type { ThreatHull } from "./threat.js";
 import { STATION_GROUP_ID, staticEntity } from "./world.js";
 import type { World } from "./world.js";
@@ -636,6 +642,19 @@ export function createWorldView(
    * energy, injectors, accuracy and behaviour. No NPC carries ECM (E-194); an
    * unresolved accuracy reads 0.
    */
+  /**
+   * The hull of a static body that `ShipThreatAssessment` assesses: the main
+   * station, or a buoy the view still shows; undefined for any other id.
+   */
+  function staticThreatHull(id: EntityId): StaticThreatHull | undefined {
+    const kind =
+      locate(id) === undefined ? undefined : staticEntity(world, id)?.kind;
+    if (kind === "station" && id === MAIN_STATION_ID)
+      return STATION_THREAT_HULL;
+    if (kind === "buoy") return BUOY_THREAT_HULL;
+    return undefined;
+  }
+
   function entityThreatHull(entity: Entity): ThreatHull {
     const kind = shipKindOf(entity);
     const accuracy = entity.steer.accuracy;
@@ -1223,7 +1242,17 @@ export function createWorldView(
       if (entity !== undefined) {
         return shipThreatAssessment(entityThreatHull(entity), full);
       }
-      // The main station, the buoys and every other id: 0 (see
+      // The main station and a live buoy: their shipdata hull and setup
+      // accuracy (plan 25-12); a destroyed buoy is gone from the view.
+      const hull = staticThreatHull(id);
+      if (hull !== undefined) {
+        const accuracy = staticAccuracy(world, id);
+        return shipThreatAssessment(
+          { ...hull, pilot: { kind: "npc", accuracy } },
+          full,
+        );
+      }
+      // Every other id, the planet and the sun included: 0 (see
       // `WorldView.threatAssessment`).
       return 0;
     },
