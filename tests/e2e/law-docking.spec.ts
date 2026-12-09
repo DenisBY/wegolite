@@ -135,12 +135,13 @@ test("a fugitive's Shift+C 10 km from the station is refused, and the ship stays
 /** The fined docking's offender: still guided in (50 or less). */
 const OFFENDER = 50;
 
-/** Oolite's three sentences of a fine of 5000.0 ₢ (`oolite-fine-*`). */
-const FINE_SENTENCES = [
-  "You have been fined 5000.0 ₢, and made to pick up litter in the main hangar deck.",
-  "You have been fined 5000.0 ₢, and are forced to clean up after the batoids.",
-  "You have been fined 5000.0 ₢, and sent for “attitude adjustment”.",
-];
+/**
+ * Oolite's three sentences of a fine of 5000.0 ₢ (`oolite-fine-*` in
+ * `comms.json`); the second names a creature from Oolite's description list
+ * 6, which differs from system to system.
+ */
+const FINE_SENTENCE =
+  /^You have been fined 5000\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the \S+oids|sent for “attitude adjustment”)\.$/u;
 
 test("an offender's Shift+C in a corporate state, on a tick whose roll marks, docks and is fined on Home", async ({
   page,
@@ -191,7 +192,7 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
   await expect(report).toBeVisible({ timeout: SLOW });
   const lines = await report.locator("p").allTextContents();
   expect(lines).toHaveLength(2);
-  expect(FINE_SENTENCES).toContain(lines[0]);
+  expect(lines[0]).toMatch(FINE_SENTENCE);
   expect(lines[1]).toBe(
     "You could pay only 100.0 ₢. Your legal status is still Offender.",
   );
