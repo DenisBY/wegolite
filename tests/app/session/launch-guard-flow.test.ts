@@ -10,6 +10,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGameLoop } from "../../../src/app/game-loop.js";
@@ -20,7 +21,10 @@ import {
   createStationFlow,
 } from "../../../src/app/session/event-router.js";
 import { createSaveController } from "../../../src/app/session/save-controller.js";
-import { createSimDriver } from "../../../src/app/session/sim-driver.js";
+import {
+  MAX_ADVANCE_TICKS,
+  createSimDriver,
+} from "../../../src/app/session/sim-driver.js";
 import { createStationController } from "../../../src/app/session/station-controller.js";
 import { parseTestFlags } from "../../../src/app/session/test-flags.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
@@ -43,7 +47,15 @@ import {
   ScriptedLaunchController,
 } from "../../../src/sim/flight/controller.js";
 import { CLOCK_START, initFlightState } from "../../../src/sim/flight/state.js";
+import {
+  manifestPenalty,
+  restrictedGoods,
+} from "../../../src/sim/law/contraband.js";
+import { markOffender } from "../../../src/sim/law/legal-status.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
+import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
+import type { ActionId } from "../../../src/input/actions.js";
+import { formatLegalStatus } from "../../../src/ui/station-model.js";
 import type { StationView } from "../../../src/ui/station.js";
 import {
   commoditiesFixture,
@@ -60,6 +72,9 @@ const SLAVES_WARNING =
 
 /** Past the launch pre-roll of 1.5 s, at 60 frames a second. */
 const PRE_ROLL_FRAMES = 120;
+
+/** An hour of fixed steps. */
+const HOUR_TICKS = 3600 * TICKS_PER_SECOND;
 
 describe("a launch with 10 t of slaves on the manual clock", () => {
   it("should ask on the first press, write no save and stay docked", () => {
@@ -167,10 +182,144 @@ describe("a launch with 10 t of slaves on the real-time clock", () => {
   });
 });
 
+describe("when the question is forgotten", () => {
+  it.each(["stationMarket", "stationOutfitting", "stationStatus"] as const)(
+    "should ask again after a visit to the %s screen",
+    (screen) => {
+      const player = session({ cargo: { slaves: 10 } });
+      player.pressLaunch();
+
+      player.visit(screen);
+      player.pressLaunch();
+
+      expect(player.mode()).toBe("docked");
+      expect(player.warningsShown()).toBe(2);
+      expect(player.homeWarning()).toBe(SLAVES_WARNING);
+    },
+  );
+
+  it.each(["chart", "saveLoad"] as const)(
+    "should ask again after the %s screen was opened from Home",
+    (action) => {
+      const player = session({ cargo: { slaves: 10 } });
+      player.pressLaunch();
+
+      player.openOverlay(action);
+      player.pressLaunch();
+
+      expect(player.mode()).toBe("docked");
+      expect(player.warningsShown()).toBe(2);
+    },
+  );
+
+  it("should name the goods that are left after a sale", () => {
+    const player = session({ cargo: { slaves: 10 } });
+    player.pressLaunch();
+
+    player.trade({ slaves: 4 });
+    player.pressLaunch();
+
+    expect(player.mode()).toBe("docked");
+    expect(player.homeWarning()).toBe(
+      "Restricted cargo: Slaves (4 t). Launching will make your legal status Offender (4). Press again to launch.",
+    );
+  });
+
+  it("should launch at once after the restricted goods were sold", () => {
+    const player = session({ cargo: { slaves: 10 } });
+    player.pressLaunch();
+
+    player.trade({ slaves: 0, food: 10 });
+    player.pressLaunch();
+
+    expect(player.launches()).toBe(1);
+    expect(player.legalStatus()).toBe(0);
+  });
+
+  it("should ask again after a Load", async () => {
+    const player = session({ cargo: { slaves: 10 } });
+    await player.saveNow();
+    player.pressLaunch();
+
+    await player.loadSave();
+    player.pressLaunch();
+
+    expect(player.mode()).toBe("docked");
+    expect(player.warningsShown()).toBe(2);
+  });
+
+  it("should still launch on the second press after an hour on Home", () => {
+    const player = session({ cargo: { slaves: 10 } });
+    player.pressLaunch();
+
+    player.waitOnHome(HOUR_TICKS);
+    player.pressLaunch();
+
+    expect(player.launches()).toBe(1);
+    expect(player.legalStatus()).toBe(10);
+  });
+
+  it("should always name the goods and the number of the second press before a launch that raises the status", async () => {
+    const step = fc.oneof(
+      fc.constant({ kind: "press" } as const),
+      fc.constant({ kind: "visit" } as const),
+      fc.record({
+        kind: fc.constant("trade" as const),
+        key: fc.constantFrom("slaves", "narcotics", "firearms", "food"),
+        quantity: fc.nat({ max: 6 }),
+      }),
+    );
+    await fc.assert(
+      fc.property(
+        fc.nat({ max: 70 }),
+        fc.array(step, { minLength: 1 }),
+        (legalStatus, steps) => {
+          // Arrange
+          const player = session({ cargo: { slaves: 2 }, legalStatus });
+
+          for (const action of steps) {
+            // Act
+            if (action.kind === "visit") {
+              player.visit("stationMarket");
+              continue;
+            }
+            if (action.kind === "trade") {
+              player.trade({ [action.key]: action.quantity });
+              continue;
+            }
+            const status = player.legalStatus();
+            const cargo = player.cargo();
+            const shownBefore = player.warningsShown();
+            player.pressLaunch();
+            if (player.launches() === 0) continue;
+
+            // Assert
+            const goods = restrictedGoods(cargo, COMMODITIES, "export");
+            const resulting = markOffender(
+              status,
+              manifestPenalty(cargo, COMMODITIES, "export"),
+            );
+            expect(player.legalStatus()).toBe(resulting);
+            if (resulting > status) {
+              expect(player.warningsShown()).toBe(shownBefore);
+              expect(player.lastWarning()).toBe(
+                `Restricted cargo: ${goods.map(({ name, quantity, unit }) => `${name} (${String(quantity)} ${unit})`).join(", ")}. Launching will make your legal status ${formatLegalStatus(LABELS, resulting)}. Press again to launch.`,
+              );
+            }
+            return;
+          }
+        },
+      ),
+      { seed: 2518, numRuns: 60 },
+    );
+  });
+});
+
 // Helpers
 
 const lave = laveFixture();
 const COMMODITIES = commoditiesFixture();
+const LABELS = labelsFixture();
 const EQUIPMENT = parseEquipment(
   JSON.parse(readFileSync("src/content/generated/equipment.json", "utf8")),
 );
@@ -216,7 +365,7 @@ function session(options: SessionOptions) {
     equipmentCatalogue: EQUIPMENT,
     market,
     marketSeed: market.seed,
-    labels: labelsFixture(),
+    labels: LABELS,
     comms: COMMS,
     dockGeometry: laveDockGeometry(),
   } satisfies Partial<typeof ctx.core>);
@@ -234,6 +383,7 @@ function session(options: SessionOptions) {
   let view: StationView | undefined;
   let launches = 0;
   let warningsShown = 0;
+  let lastWarning = "";
   const pending: Command[] = [];
   const messages = createMessageQueue();
   const station = createStationController(ctx, {
@@ -336,6 +486,7 @@ function session(options: SessionOptions) {
     onLaunchWarning: () => {
       warningsShown += 1;
       station.renderStation();
+      lastWarning = view?.home?.launchWarning ?? "";
     },
     markHookMutation: none,
   });
@@ -358,6 +509,47 @@ function session(options: SessionOptions) {
       else driver.advanceTicks(1);
     },
     frames,
+    /** Open a station screen from Home and come back. */
+    visit: (screen: ActionId): void => {
+      station.openStationScreen(screen);
+      station.backToHome();
+    },
+    /** Open the chart or the Save/Load screen from Home with its key. */
+    openOverlay: (action: ActionId): void => {
+      station.navigateByKey(action);
+    },
+    /** A trade on the market: the hold changes by `change`, then Home again. */
+    trade: (change: Cargo): void => {
+      station.openStationScreen("stationMarket");
+      station.commitProfile({
+        ...ctx.core.profile,
+        cargo: { ...ctx.core.profile.cargo, ...change },
+      });
+      station.backToHome();
+    },
+    /** Stay on Home for `ticks` fixed steps. */
+    waitOnHome: (ticks: number): void => {
+      for (let left = ticks; left > 0; left -= MAX_ADVANCE_TICKS) {
+        driver.advanceTicks(Math.min(left, MAX_ADVANCE_TICKS));
+      }
+    },
+    /** Write the docked state as the autosave, and wait for it. */
+    saveNow: async (): Promise<void> => {
+      const before = stored.length;
+      save.autosave();
+      await vi.waitFor(() => {
+        expect(stored.length).toBe(before + 1);
+      });
+    },
+    /** Load the last save from the F2 screen. */
+    loadSave: async (): Promise<void> => {
+      ctx.save.saveScreenOpen = true;
+      await save.loadFromSave();
+      if (ctx.save.saveScreenOpen) throw new Error("the Load was refused");
+    },
+    cargo: (): Cargo => ctx.core.profile.cargo,
+    /** The question as Home showed it when it was last asked. */
+    lastWarning: () => lastWarning,
     mode: () => ctx.core.state?.mode,
     preRolling: () => launchSequence.preRolling,
     launches: () => launches,
