@@ -7,8 +7,12 @@
  *
  * The first is on the manual clock with the hook, traffic and the priority AI:
  * a docked save with 10 t of slaves, the question on Home, the launch at the
- * second press, and the status it costs on the HUD and on F5. The hook taints
- * the session, so nothing in it is saved.
+ * second press, and the status it costs on the HUD and on F5. Then the phase in
+ * one flight (ROADMAP Phase 25, criteria 1, 2, 4 and 5): the player turns on the
+ * station and fires three pulses into its hull; the HUD announces Fugitive, F5
+ * shows the word with its number and the rating Harmless, the station launches
+ * police against the player within its launch delay, and Shift+C is refused at
+ * red alert. The hook taints the session, so nothing in it is saved.
  *
  * The second uses no test hook, so the game really saves (the second journey
  * of `loot-loop.spec.ts` is the model): the first press writes nothing, the
@@ -27,6 +31,17 @@ import {
   press,
   waitForReady,
 } from "./helpers/probe.js";
+import {
+  add,
+  normalizeVec,
+  quat,
+  quatFromUnitVectors,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../src/sim/math.js";
+import { LAUNCH_DELAY_TICKS } from "../../src/sim/world/limits.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
@@ -43,6 +58,37 @@ const LAUNCH_TICKS = 300;
  * and its waits on the DOM and the probe, each bounded by `SLOW`.
  */
 const NON_LAUNCH_BUDGET_MS = 6 * SLOW;
+/**
+ * The first journey's flight after the launch adds six waits, each bounded by
+ * `SLOW`: the turn, the three pulses with the HUD line, F5, the police delay,
+ * the police read and Shift+C with its answer.
+ */
+const STATION_ATTACK_BUDGET_MS = 6 * SLOW;
+
+/**
+ * The pulse laser's period, 61 ticks (`tests/e2e/combat.spec.ts`): a cold
+ * laser held for two periods and one tick fires three pulses.
+ */
+const PULSE_PERIOD_TICKS = 61;
+const THREE_PULSES_TICKS = 2 * PULSE_PERIOD_TICKS + 1;
+
+/**
+ * How far from the station's centre the player turns on it, along the
+ * station's local X: across the slot axis, so the beam meets the hull and not
+ * the slot, and well inside the scanner.
+ */
+const SIDE_DISTANCE_M = 3_000;
+
+/**
+ * The bound on the police launch, from the last pulse: each hit that queues
+ * police blocks the slot `LAUNCH_DELAY_TICKS` (6 s, `abortAllDockings`), the
+ * queue releases one ship per tick after it, and one more delay covers a launch
+ * the slot refused and retried. A bound, never a measured time.
+ */
+const POLICE_BOUND_TICKS = 2 * LAUNCH_DELAY_TICKS;
+
+/** The scanner kinds of a police ship, at peace or fighting the player. */
+const POLICE_KINDS: readonly string[] = ["police", "policeHostile"];
 
 const SLAVES_WARNING =
   "Restricted cargo: Slaves (10 t). Launching will make your legal status Offender (10). Press again to launch.";
@@ -50,6 +96,12 @@ const SLAVES_WARNING =
 /** A docked save at Lave with 10 t of slaves and a clean record. */
 const SMUGGLER = dockedSaveAt("Lave", {
   cargo: [{ key: "slaves", quantity: 10 }],
+});
+
+/** The same, with a docking computer, so Shift+C has a device to refuse. */
+const SMUGGLER_WITH_COMPUTER = dockedSaveAt("Lave", {
+  cargo: [{ key: "slaves", quantity: 10 }],
+  equipment: ["EQ_DOCK_COMP"],
 });
 
 function collectErrors(page: Page): string[] {
@@ -115,12 +167,58 @@ async function statusRows(
 const warning = (page: Page): Locator =>
   page.locator('[data-field="home-launch-warning"]');
 
-test("a smuggler is asked before the launch, launches on the second press and flies as an offender", async ({
+/** Wait until the HUD shows `text` on one of its message rows. */
+async function waitForMessage(page: Page, text: string): Promise<void> {
+  await page.waitForFunction(
+    (line) => (window.__wegolite?.hud.messageRows ?? []).includes(line),
+    text,
+    { timeout: SLOW },
+  );
+}
+
+/** The police ships on the scanner, read from the probe's contact kinds. */
+async function policeContacts(page: Page): Promise<number> {
+  const kinds = (await getProbe(page)).hud.contactKinds;
+  return kinds.filter((kind) => POLICE_KINDS.includes(kind)).length;
+}
+
+/**
+ * Put the ship at rest `SIDE_DISTANCE_M` from the station's centre along the
+ * station's local X, its nose (local -Z) on the centre.
+ */
+async function faceStationHull(page: Page): Promise<void> {
+  const world = (await getProbe(page)).world;
+  if (world === undefined) throw new Error("the probe has no world");
+  const [w, x, y, z] = world.stationOrientation;
+  const station = vec(...world.station);
+  const side = rotate(quat(w, x, y, z), vec(1, 0, 0));
+  const position = add(station, scale(side, SIDE_DISTANCE_M));
+  const nose = normalizeVec(sub(station, position));
+  const orientation = quatFromUnitVectors(vec(0, 0, -1), nose);
+  await page.evaluate(
+    (pose) => {
+      const hook = window.__wegolite?.test;
+      if (hook === undefined) throw new Error("the ?test=1 hook is missing");
+      hook.setOrientation(pose.q[0], pose.q[1], pose.q[2], pose.q[3]);
+      hook.setPosition(pose.p[0], pose.p[1], pose.p[2]);
+      hook.setSpeed(0);
+    },
+    {
+      q: [orientation.w, orientation.x, orientation.y, orientation.z] as const,
+      p: [position.x, position.y, position.z] as const,
+    },
+  );
+  await waitForFrames(page, 2);
+}
+
+test("a smuggler is asked before the launch, flies as an offender, and becomes a fugitive by firing on the station", async ({
   page,
 }) => {
-  test.setTimeout(NON_LAUNCH_BUDGET_MS + FIRST_LAUNCH_WAIT_MS);
+  test.setTimeout(
+    NON_LAUNCH_BUDGET_MS + STATION_ATTACK_BUDGET_MS + FIRST_LAUNCH_WAIT_MS,
+  );
   const errors = collectErrors(page);
-  await continueDocked(page, JOURNEY_URL, SMUGGLER);
+  await continueDocked(page, JOURNEY_URL, SMUGGLER_WITH_COMPUTER);
   await expect(warning(page)).toBeHidden();
 
   // The first press only asks (D-07).
@@ -146,6 +244,40 @@ test("a smuggler is asked before the launch, launches on the second press and fl
   expect((await statusRows(flight)).get("Legal Status")).toBe("Offender (10)");
   await press(page, "Escape");
   await expect(flight).toBeHidden();
+
+  // Three pulses into the station's hull (LAW-01, LAW-03): the station marks
+  // the player 64, so the status passes 50 and the word becomes Fugitive.
+  await faceStationHull(page);
+  const policeBefore = await policeContacts(page);
+  await page.keyboard.down("KeyA");
+  await advance(page, THREE_PULSES_TICKS);
+  await page.keyboard.up("KeyA");
+  await waitForMessage(page, "Legal status: Fugitive");
+
+  await press(page, "F5");
+  const rows = await statusRows(flight);
+  const status = /^Fugitive \((\d+)\)$/.exec(rows.get("Legal Status") ?? "");
+  expect(
+    status,
+    `F5 Legal Status "${rows.get("Legal Status")}"`,
+  ).not.toBeNull();
+  // The export's 10 and the station's hit mark 64 are both in the number.
+  expect(Number(status?.[1]) & (10 | 64)).toBe(10 | 64);
+  expect(rows.get("Rating")).toBe("Harmless");
+  await press(page, "Escape");
+  await expect(flight).toBeHidden();
+
+  // The station launches police against the player within its delay (D-01).
+  await advance(page, POLICE_BOUND_TICKS);
+  expect((await getProbe(page)).mode).toBe("inFlight");
+  expect(await policeContacts(page)).toBeGreaterThan(policeBefore);
+
+  // The station still fights the player: Shift+C is refused at red alert (D-08).
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("KeyC");
+  await page.keyboard.up("Shift");
+  await advance(page, 1);
+  await waitForMessage(page, "Red Alert! Cannot engage docking computer.");
   expect(errors).toEqual([]);
 });
 

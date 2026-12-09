@@ -25,6 +25,9 @@
         "forward": "boolean",
         "target": "string"
       },
+      "contactKinds": {
+        "[]": []
+      },
       "contacts": {
         "[]": []
       },
@@ -195,6 +198,9 @@
         "blip": "boolean",
         "forward": "boolean",
         "target": "string"
+      },
+      "contactKinds": {
+        "[]": []
       },
       "contacts": {
         "[]": []
@@ -427,6 +433,9 @@
         "forward": "boolean",
         "target": "string"
       },
+      "contactKinds": {
+        "[]": []
+      },
       "contacts": {
         "[]": []
       },
@@ -657,6 +666,9 @@
         "blip": "boolean",
         "forward": "boolean",
         "target": "string"
+      },
+      "contactKinds": {
+        "[]": []
       },
       "contacts": {
         "[]": []
@@ -889,6 +901,9 @@
         "forward": "boolean",
         "target": "string"
       },
+      "contactKinds": {
+        "[]": ["string"]
+      },
       "contacts": {
         "[]": ["string"]
       },
@@ -1119,6 +1134,9 @@
         "blip": "boolean",
         "forward": "boolean",
         "target": "string"
+      },
+      "contactKinds": {
+        "[]": []
       },
       "contacts": {
         "[]": []
@@ -1370,6 +1388,9 @@
         "blip": "boolean",
         "forward": "boolean",
         "target": "string"
+      },
+      "contactKinds": {
+        "[]": []
       },
       "contacts": {
         "[]": []
