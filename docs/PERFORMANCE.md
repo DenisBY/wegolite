@@ -244,6 +244,24 @@ Two reading runs put the player at rest at a far point before the first step, 10
 
 The run took 557, 569 and 604 s of wall time. The 30/60/144 Hz cadence check is not part of the soak; it lives in the short gated fight twin (`tests/sim/ai/scenarios/fight-twin.scenario.test.ts`).
 
+### Phase 25 populated soak with the law
+
+The populated soak of plan 25-15, after the switch-on that gives every populated police ship its police tree and every light bounty hunter the hunter tree from the spawn. Recorded on 2026-12-09 on the remote test machine (13th Gen Intel Core i5-13400F, the `test` container, commit `a3cfb840`), with `tests/measure/soak.measure.ts` unchanged: the same world (galaxy-0 system 166 at lifecycle epoch 2, an anarchy), the same run modes and the same rules as the Phase 23.1 reading above. Two extra runs came from throwaway variants on the remote copy, with only the reading case (`-t 'reading run 1'`): a control with the two new tree arms of `treeOfAiFile` switched off (the world as it was before the switch-on), and the most populated world with a government of 4 or more that the twin can build, Arazaes (`g0-s92`, a corporate state) at epoch 5 with 131 ships (the census's Timabi, `g3-s239`, 132 ships, is in galaxy 3, which the twin does not build).
+
+| Run               | Steps   | Peak live entities | Mean `stepSim` ms  | p99 `stepSim` ms   | Ships destroyed | Class 4 (outside the D-28 shape) | Final hash |
+| ----------------- | ------- | ------------------ | ------------------ | ------------------ | --------------- | -------------------------------- | ---------- |
+| Reading 1         | 432 000 | 167                | 1.941              | 2.881              | 13              | 8 (1)                            | `af9249c5` |
+| Reading 2         | 432 000 | 167                | 1.887              | 2.707              | 13              | 8 (1)                            | `af9249c5` |
+| Listener          | 433 890 | 164 (not judged)   | 1.859 (not judged) | 2.852 (not judged) | 14              | 6 (1)                            | `db51b3af` |
+| Control, arms off | 432 000 | 167                | 1.503              | 2.239              | 13              | 7 (0)                            | `80d07674` |
+| Arazaes, epoch 5  | 432 000 | 163                | 2.048              | 3.098              | 29              | 19 (0)                           | `9b785a10` |
+
+- **D-05 entity cap and A5 cost.** Every peak is below the raise rule's 200 and every p99 well inside the 8.3 ms budget. The law adds about 0.4 ms to the mean step and 0.6 ms to the p99 against the control; the peak does not move (167, as at the end of Phase 24).
+- **Class 4.** Phase 23.1 had 4 station deaths with no fight, all inside the D-28 shape (docking stage 8 or 9). This reading has 8, the listener 6. One kill in each run is outside the shape, so the soak's frozen check `d28OutsideShape = 0` fails in all three runs: in the readings a sidewinder escort that the station's pre-queue `BACK_OFF` answer (stage -4) sends away from the dock point while it lies on the station's far side, so it flies through the hull (1 092 m to 613 m from the centre in 290 ticks; no police, hunter or launch nearby); in the listener a trader on stage 7. The control passes with 7 class-4 kills, all inside the shape: the new trees change who is where, not the docking stand-in that kills (WORLD-13, v2.5). The verdict on these kills is the consensus's (the header's rule for a class-4 kill outside the shape).
+- **Arazaes.** 19 class-4 kills, all inside the shape, 5 of them police Vipers the station launched and that docked again. The run fails the wake check: the defence ship 287, launched at tick 196815, holds the launch pause (`wakeTick` 0, `nextThinkTick` at `MAX_AI_TICK`, `launchEndTick` 197191) for 376 ticks, the Phase 23 launch rule, which the check predates. Its first think drops its target, light hunter 189, and asks to dock. The station had queued police against the hunter, which was attacking a trader with bounty 9 (over half the corporate state's threshold of 14), up to its launch cap of 8.
+- **Correctness otherwise.** No AI fault, no dropped AI event, no repair, no non-finite value and no departure without a kill or a retire reason in any run. Departures (docked, jumped, landed): readings 37, 4, 9; listener 39, 3, 7; control 36, 4, 6; Arazaes 55, 3, 6.
+- **D-09 comms.** The listener heard 1 message in the hour (the pirate demand), with at most 1 in any 4.5 s window. No flood.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
