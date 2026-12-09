@@ -264,6 +264,7 @@ import { SCANNER_RANGE } from "../../src/sim/ai/priority/helpers.js";
 import {
   defenseTargets,
   dockInstruction,
+  launchEndTick,
 } from "../../src/sim/ai/priority/state.js";
 import { MAX_AI_TICK, TICKS_PER_SECOND } from "../../src/sim/ai/time.js";
 import {
@@ -423,6 +424,130 @@ describe("the AI-on populated soak with fights (D-05, D-09, D-28, A5)", () => {
     console.log(
       `SOAK-FLOOD ${comms.maxInWindow > FLOOD_MESSAGES ? "FLOOD" : "no flood"}: at most ${String(comms.maxInWindow)} messages within ${String(FLOOD_WINDOW_TICKS)} ticks (threshold more than ${String(FLOOD_MESSAGES)})`,
     );
+  });
+});
+
+// The pending-wake check against the header's rule, on the ticks the 25-15
+// Arazaes measurement recorded for the defence Viper 287 (docs/PERFORMANCE.md).
+describe("the pending-wake check (header): its two exemptions", () => {
+  /** The station launched ship 287 at this tick. */
+  const LAUNCH_TICK = 196_815;
+  /** Ship 287's launch end. */
+  const LAUNCH_END = 197_191;
+  /** The wake ship 287's start think set on its launch-end step. */
+  const START_WAKE = 197_205;
+
+  it("should exempt a ship in its launch pause with its wake cancelled", () => {
+    // Arrange: launched, the launch end ahead, the wake cancelled
+    const paused: WakeFacts = {
+      wakeTick: 0,
+      nextThinkTick: MAX_AI_TICK,
+      launchEnd: LAUNCH_END,
+      landing: false,
+    };
+
+    // Act
+    const atLaunch = wakeVerdict(paused, LAUNCH_TICK);
+    const lastPausedStep = wakeVerdict(paused, LAUNCH_END - 1);
+
+    // Assert
+    expect(atLaunch).toBe("launchPause");
+    expect(lastPausedStep).toBe("launchPause");
+  });
+
+  it("should pass a ship whose start think set a wake on its launch-end step", () => {
+    // Arrange: the launch end cleared, the start think's wake set
+    const started: WakeFacts = {
+      wakeTick: START_WAKE,
+      nextThinkTick: MAX_AI_TICK,
+      launchEnd: 0,
+      landing: false,
+    };
+
+    // Act
+    const verdict = wakeVerdict(started, LAUNCH_END);
+
+    // Assert
+    expect(verdict).toBe("pending");
+  });
+
+  it("should report asleep a ship with no wake or an uncleared launch end on its launch-end step", () => {
+    // Arrange: cleared with no wake; reached but not cleared
+    const noWake: WakeFacts = {
+      wakeTick: 0,
+      nextThinkTick: MAX_AI_TICK,
+      launchEnd: 0,
+      landing: false,
+    };
+    const notCleared: WakeFacts = { ...noWake, launchEnd: LAUNCH_END };
+
+    // Act
+    const noWakeVerdict = wakeVerdict(noWake, LAUNCH_END);
+    const notClearedVerdict = wakeVerdict(notCleared, LAUNCH_END);
+
+    // Assert
+    expect(noWakeVerdict).toBe("asleep");
+    expect(notClearedVerdict).toBe("asleep");
+  });
+
+  it("should not let a launch end ahead excuse a stale think", () => {
+    // Arrange: the launch end ahead, no wake, a next think already past
+    const stale: WakeFacts = {
+      wakeTick: 0,
+      nextThinkTick: 196_000,
+      launchEnd: LAUNCH_END,
+      landing: false,
+    };
+
+    // Act
+    const verdict = wakeVerdict(stale, LAUNCH_TICK);
+
+    // Assert
+    expect(verdict).toBe("asleep");
+  });
+
+  it("should keep the landing exemption as before", () => {
+    // Arrange: a cancelled wake and no launch end, landing or not
+    const lander: WakeFacts = {
+      wakeTick: 0,
+      nextThinkTick: MAX_AI_TICK,
+      launchEnd: 0,
+      landing: true,
+    };
+    const notLanding: WakeFacts = { ...lander, landing: false };
+
+    // Act
+    const landerVerdict = wakeVerdict(lander, LAUNCH_TICK);
+    const notLandingVerdict = wakeVerdict(notLanding, LAUNCH_TICK);
+
+    // Assert
+    expect(landerVerdict).toBe("landing");
+    expect(notLandingVerdict).toBe("asleep");
+  });
+
+  it("should keep a pending wake in the launch pause and test the landing first", () => {
+    // Arrange: a pending wake while the launch end is ahead; a lander whose
+    // launch end is also ahead
+    const waking: WakeFacts = {
+      wakeTick: 197_000,
+      nextThinkTick: MAX_AI_TICK,
+      launchEnd: LAUNCH_END,
+      landing: false,
+    };
+    const landingInPause: WakeFacts = {
+      wakeTick: 0,
+      nextThinkTick: MAX_AI_TICK,
+      launchEnd: LAUNCH_END,
+      landing: true,
+    };
+
+    // Act
+    const wakingVerdict = wakeVerdict(waking, LAUNCH_TICK);
+    const landingVerdict = wakeVerdict(landingInPause, LAUNCH_TICK);
+
+    // Assert
+    expect(wakingVerdict).toBe("pending");
+    expect(landingVerdict).toBe("landing");
   });
 });
 
@@ -605,6 +730,8 @@ interface RunReport {
   readonly asleep: readonly string[];
   /** Every ship the landing-wake exemption covered (uncapped), a reading. */
   readonly landing: readonly LandingRecord[];
+  /** Every ship the launch-wake exemption covered (uncapped), a reading. */
+  readonly launches: readonly LaunchRecord[];
   readonly unaccounted: readonly string[];
   readonly retireReasons: Readonly<Record<string, number>>;
   readonly jumpedOut: number;
@@ -630,6 +757,73 @@ interface LandingRecord {
   last: number;
   ticks: number;
   outcome: "landed" | "destroyed" | null;
+}
+
+/**
+ * A ship the launch-wake exemption covered: in its launch pause with its wake
+ * cancelled. `outcome` is how its pause ended (the ordinary rule took it back,
+ * or it left the world in its pause), or `null` while in its pause.
+ */
+interface LaunchRecord {
+  readonly id: EntityId;
+  readonly specKey: string;
+  /** The launch tick (`entity.spawnTick`). */
+  readonly launchTick: number;
+  /** The AI's launch end when first exempted. */
+  readonly launchEnd: number;
+  readonly first: number;
+  last: number;
+  ticks: number;
+  outcome:
+    | {
+        readonly kind: "released";
+        readonly tick: number;
+        readonly wakeTick: number;
+        readonly nextThinkTick: number;
+      }
+    | { readonly kind: "left"; readonly tick: number }
+    | null;
+}
+
+/**
+ * What the pending-wake check (header, the pending-wake bullet) reads of one
+ * live AI ship after a step.
+ */
+interface WakeFacts {
+  readonly wakeTick: number;
+  readonly nextThinkTick: number;
+  /** The AI's launch end (`launchEndTick`), 0 for none. */
+  readonly launchEnd: number;
+  /** In `LAND_ON_PLANET`, or in `AVOID_COLLISION` saved from it. */
+  readonly landing: boolean;
+}
+
+/**
+ * The pending-wake check's verdict (header, the pending-wake bullet): a
+ * pending wake, one of its two exemptions (the landing-wake and the
+ * launch-wake rules), or asleep.
+ */
+type WakeVerdict = "pending" | "landing" | "launchPause" | "asleep";
+
+/**
+ * The pending-wake check of one ship at `tick` (header, the pending-wake
+ * bullet): a cancelled wake (`wakeTick` 0 and `nextThinkTick` `MAX_AI_TICK`)
+ * is exempt while the ship lands, and while its launch end lies after `tick`
+ * (its launch pause); otherwise its next think tick, or its reconsider wake
+ * when set and earlier, must lie in `tick..MAX_AI_TICK` exclusive of
+ * `MAX_AI_TICK`.
+ */
+function wakeVerdict(facts: WakeFacts, tick: number): WakeVerdict {
+  const cancelled = facts.wakeTick === 0 && facts.nextThinkTick === MAX_AI_TICK;
+  if (cancelled && facts.landing) return "landing";
+  if (cancelled && facts.launchEnd !== 0 && facts.launchEnd > tick) {
+    return "launchPause";
+  }
+  const pending =
+    facts.wakeTick > 0
+      ? Math.min(facts.wakeTick, facts.nextThinkTick)
+      : facts.nextThinkTick;
+  return pending >= tick && pending < MAX_AI_TICK ? "pending" : "asleep";
 }
 
 /** A ring of the last `ENERGY_SAMPLES` energy samples. */
@@ -659,6 +853,7 @@ class SoakMonitor {
   private readonly nonFinite: string[] = [];
   private readonly asleep: string[] = [];
   private readonly landing = new Map<EntityId, LandingRecord>();
+  private readonly launches = new Map<EntityId, LaunchRecord>();
   private readonly unaccounted: string[] = [];
   private readonly retireReasons: Record<string, number> = {};
   private jumpedOut = 0;
@@ -834,6 +1029,10 @@ class SoakMonitor {
           `tick ${String(tick)}: AI ship ${String(id)} (${seen.specKey}) left with no kill and no retire reason`,
         );
       }
+      const launch = this.launches.get(id);
+      if (launch !== undefined && launch.outcome === null) {
+        launch.outcome = { kind: "left", tick };
+      }
       this.forget(id);
     }
 
@@ -860,15 +1059,49 @@ class SoakMonitor {
       if (entity.kind !== "ship") continue;
       const ai = entity.ai;
       if (ai !== null) {
-        const pending =
-          ai.wakeTick > 0
-            ? Math.min(ai.wakeTick, ai.nextThinkTick)
-            : ai.nextThinkTick;
         const landing =
           entity.nav.behaviour === "LAND_ON_PLANET" ||
           (entity.nav.behaviour === "AVOID_COLLISION" &&
             entity.steer.saved?.behaviour === "LAND_ON_PLANET");
-        if (landing && ai.wakeTick === 0 && ai.nextThinkTick === MAX_AI_TICK) {
+        const launchEnd = launchEndTick(ai);
+        const verdict = wakeVerdict(
+          {
+            wakeTick: ai.wakeTick,
+            nextThinkTick: ai.nextThinkTick,
+            launchEnd,
+            landing,
+          },
+          tick,
+        );
+        const launch = this.launches.get(entity.id);
+        if (verdict === "launchPause") {
+          // The launch-wake exemption (header): Oolite runs no AI for a
+          // launching ship; the ordinary rule judges it from its launch end.
+          if (launch === undefined) {
+            this.launches.set(entity.id, {
+              id: entity.id,
+              specKey: entity.specKey,
+              launchTick: entity.spawnTick,
+              launchEnd,
+              first: tick,
+              last: tick,
+              ticks: 1,
+              outcome: null,
+            });
+          } else {
+            launch.last = tick;
+            launch.ticks += 1;
+          }
+        } else if (launch !== undefined && launch.outcome === null) {
+          // The pause is over: this step's ordinary verdict decides.
+          launch.outcome = {
+            kind: "released",
+            tick,
+            wakeTick: ai.wakeTick,
+            nextThinkTick: ai.nextThinkTick,
+          };
+        }
+        if (verdict === "landing") {
           // The landing-wake exemption (header): Oolite's landing cancels
           // the wake; the end of the run judges the ship. A lander's
           // collision avoidance returns it to the landing.
@@ -886,10 +1119,10 @@ class SoakMonitor {
             record.last = tick;
             record.ticks += 1;
           }
-        } else if (!(pending >= tick && pending < MAX_AI_TICK)) {
+        } else if (verdict === "asleep") {
           this.violation(
             this.asleep,
-            `tick ${String(tick)}: ${String(entity.id)} (${entity.specKey}) next ${String(ai.nextThinkTick)} wake ${String(ai.wakeTick)}`,
+            `tick ${String(tick)}: ${String(entity.id)} (${entity.specKey}) next ${String(ai.nextThinkTick)} wake ${String(ai.wakeTick)}${launchEnd !== 0 ? ` launch end ${String(launchEnd)}` : ""}`,
           );
         }
       }
@@ -1120,6 +1353,7 @@ class SoakMonitor {
     const ticksFlown = twin.state.tick - this.startTick;
     this.judgeLandings();
     const landing = [...this.landing.values()];
+    const launches = [...this.launches.values()];
     const report: RunReport = {
       label: this.label,
       listener: this.listener,
@@ -1136,6 +1370,7 @@ class SoakMonitor {
       nonFinite: this.nonFinite,
       asleep: this.asleep,
       landing,
+      launches,
       unaccounted: this.unaccounted,
       retireReasons: this.retireReasons,
       jumpedOut: this.jumpedOut,
@@ -1152,6 +1387,9 @@ class SoakMonitor {
     console.log(`SOAK-REPORT ${JSON.stringify(report)}`);
     console.log(
       `SOAK-LANDING ${this.label}: ${String(landing.length)} exempted, ${landing.map((l) => `${String(l.id)} (${l.specKey}) ${String(l.first)}-${String(l.last)} ${String(l.ticks)} ticks ${l.outcome ?? "still landing"}`).join("; ")}`,
+    );
+    console.log(
+      `SOAK-LAUNCH ${this.label}: ${String(launches.length)} exempted, ${launches.map((l) => `${String(l.id)} (${l.specKey}) launched ${String(l.launchTick)} end ${String(l.launchEnd)} exempt ${String(l.first)}-${String(l.last)} ${String(l.ticks)} ticks ${launchOutcome(l.outcome)}`).join("; ")}`,
     );
     console.log(
       `SOAK-SUMMARY ${this.label}: ticks ${String(ticksFlown)}, peak ${String(report.peakLive)} live (raise rule >= ${String(RAISE_PEAK_ENTITIES)}), stepSim mean ${report.stepMeanMs.toFixed(3)} ms p99 ${report.stepP99Ms.toFixed(3)} ms (budget ${String(STEP_P99_BUDGET_MS)}), destroyed ${String(report.destroyed)} ${JSON.stringify(report.classes)}, hash ${report.finalHash}`,
@@ -1214,6 +1452,23 @@ function assertReading(report: RunReport): void {
 }
 
 // Helpers
+
+/** How a launch pause ended, for the SOAK-LAUNCH reading (no judgement). */
+function launchOutcome(outcome: LaunchRecord["outcome"]): string {
+  if (outcome === null) {
+    return "still in its launch pause at the end (reported, not judged)";
+  }
+  switch (outcome.kind) {
+    case "released":
+      return `released ${String(outcome.tick)} wake ${String(outcome.wakeTick)} next ${String(outcome.nextThinkTick)}`;
+    case "left":
+      return `left the world at ${String(outcome.tick)}`;
+    default: {
+      const _exhaustive: never = outcome;
+      return _exhaustive;
+    }
+  }
+}
 
 function finite(v: Vec3): boolean {
   return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
