@@ -97,6 +97,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   groupLeader: true,
   scanner: true,
   playerIdentTarget: true,
+  stationTarget: true,
   systemInfo: true,
   systemsInRange: true,
   distanceToSystem: true,
@@ -233,6 +234,8 @@ describe("the seam end to end (tracer)", () => {
     expect(self?.orientation).toEqual(player.orientation);
     expect(self?.speed).toBe(123);
     expect(view.mainStation()).toBe(MAIN_STATION_ID);
+    // The station aims at nothing until plan 25-12 gives its record a target.
+    expect(view.stationTarget()).toBe(NO_ENTITY);
     expect(view.mainPlanet()).toBe(PLANET_ID);
     expect(view.sun()).toBe(SUN_ID);
   });

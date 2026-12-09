@@ -121,13 +121,21 @@ export function bountyOf(ctx: AiContext, id: EntityId): number {
 /**
  * `ship.target`, Oolite's weak `primaryTarget`: the ship's target while it is
  * a valid body other than itself, the player's ident-locked target for the
- * player (`PlayerEntity.m:3739-3746`), none for anything else.
+ * player (`PlayerEntity.m:3739-3746`), the main station's own target for it
+ * (`WorldView.stationTarget`), none for anything else.
  */
 export function targetOf(ctx: AiContext, id: EntityId): EntityId {
-  const target = isPlayer(ctx, id)
-    ? ctx.view.playerIdentTarget()
-    : (ctx.view.ship(id)?.targetId ?? NO_ENTITY);
+  const target = storedTarget(ctx, id);
   return target !== id && exists(ctx, target) ? target : NO_ENTITY;
+}
+
+/** The target the view holds for `id`, valid or not. */
+function storedTarget(ctx: AiContext, id: EntityId): EntityId {
+  if (isPlayer(ctx, id)) return ctx.view.playerIdentTarget();
+  if (id !== NO_ENTITY && id === ctx.view.mainStation()) {
+    return ctx.view.stationTarget();
+  }
+  return ctx.view.ship(id)?.targetId ?? NO_ENTITY;
 }
 
 /**
@@ -726,8 +734,35 @@ export function ignorePlayerFriendlyFire(ctx: AiContext): boolean {
   return false;
 }
 
+/**
+ * `homeStation()` (`:901-935`): the ship's owner when that is a friendly
+ * station, else the last friendly station in its group's order; `NO_ENTITY`
+ * for none. The answer is kept in `__ltcache`, none as 0 (Oolite's null), and
+ * a kept station that is gone is looked up again.
+ */
+export function homeStation(ctx: AiContext): EntityId {
+  const cached = ltcacheEntry(ctx.ai, "homeStation");
+  if (cached === NO_ENTITY || (cached !== -1 && exists(ctx, cached))) {
+    return cached;
+  }
+  const home = findHomeStation(ctx);
+  setLtcacheEntry(ctx.ai, "homeStation", home);
+  return home;
+}
+
+/** The lookup of `homeStation` (`:914-933`). */
+function findHomeStation(ctx: AiContext): EntityId {
+  const self = ctx.self;
+  const isHome = (id: EntityId): boolean =>
+    id !== self && isStation(ctx, id) && friendlyStation(ctx, id);
+  const owner = ctx.view.ship(self)?.ownerId ?? NO_ENTITY;
+  if (isHome(owner)) return owner;
+  const ships = [...groupShips(ctx, groupOf(ctx, self))].reverse();
+  return ships.find(isHome) ?? NO_ENTITY;
+}
+
 /** Oolite's `isDerelict`: a wreck. */
-function isDerelict(ctx: AiContext, id: EntityId): boolean {
+export function isDerelict(ctx: AiContext, id: EntityId): boolean {
   return ctx.view.body(id)?.kind === "wreckage";
 }
 
@@ -871,6 +906,7 @@ export const HELPERS = Object.freeze({
   cruiseSpeed,
   fineThreshold,
   friendlyStation,
+  homeStation,
   hostileStation,
   ignorePlayerFriendlyFire,
   isAggressive,

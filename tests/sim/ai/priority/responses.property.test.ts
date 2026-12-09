@@ -38,6 +38,7 @@ import {
   PRIORITY_PARAM_KEYS,
   writeConstructorState,
 } from "../../../../src/sim/ai/priority/state.js";
+import { TREE_IDS } from "../../../../src/sim/ai/priority/trees.js";
 import type {
   AiComponent,
   AiContext,
@@ -111,10 +112,13 @@ describe("RESPONSE_CUTS", () => {
 });
 
 describe("the cut flags", () => {
-  it("should be set by no tree of Phase 23", () => {
+  // Plan 25-07 wrote the constants of the five law trees before the trees, so
+  // the rule holds for the trees a ship can run (`TREE_IDS`) until plan 25-09
+  // ports the branches behind the flags and rewrites this test.
+  it("should be set by no tree a ship can run", () => {
     // Act
-    const set = Object.entries(TREE_CONSTANTS).flatMap(([tree, constants]) =>
-      constants.flags
+    const set = TREE_IDS.flatMap((tree) =>
+      (TREE_CONSTANTS[tree]?.flags ?? [])
         .filter((flag) => CUT_FLAGS.includes(flag))
         .map((flag) => `${tree}: ${flag}`),
     );

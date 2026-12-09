@@ -288,6 +288,11 @@ export interface EntitySnapshot {
    */
   dumpDue?: number[];
   lastDumpTick?: number;
+  /**
+   * The lamps (plan 25-07, a D-08 widen-only amendment inside version 5):
+   * written only when lit; absent or false reads as dark.
+   */
+  lightsActive?: boolean;
 }
 
 /** One scooped pod: a commodity key and 1 to `MAX_POD_AMOUNT` units. */
@@ -720,6 +725,8 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     ...(entity.lastDumpTick === undefined
       ? {}
       : { lastDumpTick: noNegativeZero(entity.lastDumpTick) }),
+    // Pristine-omit (plan 25-07): written only when lit.
+    ...(entity.lightsActive === true ? { lightsActive: true } : {}),
   };
 }
 
@@ -1798,6 +1805,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "holdDumped",
     "dumpDue",
     "lastDumpTick",
+    "lightsActive",
   ]);
   const id = read(o, "id");
   if (
@@ -1938,6 +1946,11 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     lastDumpValue === undefined
       ? undefined
       : uint32(lastDumpValue, `${path}.lastDumpTick`, "counter");
+  // The lamps (plan 25-07, a D-08 widen-only amendment inside version 5):
+  // optional, absent meaning dark, else a boolean (T-25-17).
+  const lightsValue = read(o, "lightsActive");
+  const lightsActive =
+    lightsValue !== undefined && flag(lightsValue, `${path}.lightsActive`);
   return {
     id,
     kind,
@@ -1977,6 +1990,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     ...(holdDumped === 0 ? {} : { holdDumped }),
     ...(dumpDue.length === 0 ? {} : { dumpDue }),
     ...(lastDumpTick === undefined ? {} : { lastDumpTick }),
+    ...(lightsActive ? { lightsActive } : {}),
   };
 }
 
@@ -2152,6 +2166,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     holdDumped: e.holdDumped ?? 0,
     dumpDue: e.dumpDue ?? [],
     ...(e.lastDumpTick === undefined ? {} : { lastDumpTick: e.lastDumpTick }),
+    ...(e.lightsActive === true ? { lightsActive: true } : {}),
   }));
   return {
     worldSeed: parsed.worldSeed,

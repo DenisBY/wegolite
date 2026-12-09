@@ -546,16 +546,55 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
 
 /**
  * Functions ported although the committed manifest records them `unreached`
- * (plan 23.1-15): a committed disposition is kept on a rerun, so a function
- * that becomes reachable is listed here. The interceptor script sets its
+ * or `deferred-25`: a committed disposition is kept on a rerun, so a function
+ * that becomes reachable (plan 23.1-15) or ported is listed here. The interceptor script sets its
  * generator at its start (`oolite-pirateInterceptorAI.js:49`, `:57`) and
  * `configurationSetWaypoint` reads it (`oolite-priorityai.js:4695`); both
- * are ported in `src/sim/ai/priority/waypoints.ts` (plan 23.1-11).
+ * are ported in `src/sim/ai/priority/waypoints.ts` (plan 23.1-11). The law
+ * functions are plan 25-07's (`conditions-law.ts`, `behaviours-law.ts`,
+ * `configurations-law.ts` and the shared modules there).
  */
 const NOW_PORTED: ReadonlySet<string> = new Set([
   "getWaypointGenerator",
   "setWaypointGenerator",
+  "behaviourCommenceAttackOnCurrentTarget",
+  "behaviourFineCurrentTarget",
+  "behaviourRespondToDistressCall",
+  "conditionCoinFlip",
+  "conditionGroupLeaderIsStation",
+  "conditionHasReceivedDistressCall",
+  "conditionHomeStationExists",
+  "conditionHomeStationNearby",
+  "conditionMothershipIsAttackingHostileTarget",
+  "conditionScannerContainsFineableOffender",
+  "conditionScannerContainsFugitive",
+  "conditionScannerContainsHuntableOffender",
+  "conditionScannerContainsSeriousOffender",
+  "conditionScannerContainsSuspiciousShip",
+  "configurationEscortGroupLeader",
+  "configurationLightsOff",
+  "configurationLightsOn",
+  "configurationSetDestinationToHomeStation",
+  "configurationSetDestinationToScannedTarget",
+  "configurationSetHomeStationForDocking",
+  "homeStation",
+  "templateLeadHuntingMission",
+  "waypointsWitchpointPatrol",
 ]);
+
+/**
+ * The disposition of a draw site or engine call of the functions `from`: one
+ * that waits for Phase 25 is ported with the first of them that is.
+ */
+function portedWith(
+  disposition: ManifestDisposition,
+  from: readonly string[],
+): ManifestDisposition {
+  return disposition.status === "deferred-25" &&
+    from.some((name) => NOW_PORTED.has(name))
+    ? { status: "port" }
+    : disposition;
+}
 
 /** Recorded cuts and unreached calls, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
@@ -799,14 +838,17 @@ export function buildManifest(
     drawSites[site] = {
       function: d.function,
       roles: d.roles,
-      ...(keep("drawSites", site) ??
-        seedDisposition(
-          functions[d.function]?.status === "cut"
-            ? cutOf(FUNCTION_CUTS[d.function])
-            : undefined,
-          d.roles,
-          [d.function],
-        )),
+      ...portedWith(
+        keep("drawSites", site) ??
+          seedDisposition(
+            functions[d.function]?.status === "cut"
+              ? cutOf(FUNCTION_CUTS[d.function])
+              : undefined,
+            d.roles,
+            [d.function],
+          ),
+        [d.function],
+      ),
     };
   }
   const engineCalls: AiManifest["engineCalls"] = {};
@@ -828,12 +870,15 @@ export function buildManifest(
       roles: c.roles,
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
-      ...(keep("engineCalls", member) ??
-        seedDisposition(
-          ENGINE_CALL_SEEDS[member] ?? inherited,
-          c.roles,
-          c.functions,
-        )),
+      ...portedWith(
+        keep("engineCalls", member) ??
+          seedDisposition(
+            ENGINE_CALL_SEEDS[member] ?? inherited,
+            c.roles,
+            c.functions,
+          ),
+        c.functions,
+      ),
     };
   }
   const events: AiManifest["events"] = {};

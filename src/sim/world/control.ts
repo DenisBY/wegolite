@@ -317,4 +317,20 @@ export interface ShipControl {
    * is read here.
    */
   markTargetForFines(id: EntityId): boolean;
+  /**
+   * Light or put out the actor's lamps (the JS `ship.lightsActive = on`,
+   * `OOJSShip.m:1728-1734`, `oolite-priorityai.js:4835-4844`; plan 25-07),
+   * `Entity.lightsActive`. A call by anyone but the live actor, or with a value
+   * that is no boolean, writes nothing.
+   */
+  setLights(id: EntityId, on: boolean): void;
+  /**
+   * Give `target` the primary role `role` (the JS `ship.primaryRole = role`,
+   * `OOJSShip.m:1249-1256`; plan 25-07), `Entity.role`: the actor itself, which
+   * takes its escort role to offer itself and gets its old one back when it is
+   * refused (`oolite-priorityai.js:4782-4788`), or the leader of the actor's
+   * group (`:4761-4765`, plan 25-10). Any other target, and a role outside
+   * `ROLE_PATTERN` or longer than `MAX_ROLE_LENGTH`, is ignored (T-25-18).
+   */
+  setPrimaryRole(id: EntityId, target: EntityId, role: string): void;
 }

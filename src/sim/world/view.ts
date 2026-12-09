@@ -198,6 +198,12 @@ export interface WorldView {
    */
   playerIdentTarget(): EntityId;
   /**
+   * The main station's target (Oolite's `station.target`; a station is a ship
+   * to the AI, but `ship` answers for dynamic entities only). `NO_ENTITY` for
+   * none, and always until plan 25-12 gives the station record a target.
+   */
+  stationTarget(): EntityId;
+  /**
    * The current system as the AI reads `system` and `system.info` (Phase 23,
    * plan 23-04), from `NpcStepFacts.system`; undefined without the facts.
    */

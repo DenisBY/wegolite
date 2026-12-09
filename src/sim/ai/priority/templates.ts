@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The priority-list templates the trader and pirate trees use (AI-02, AI-04;
- * Phase 23 plan 23-23, Phase 23.1 plan 23.1-14): Oolite's
- * `templateLeadPirateMission`, `templateReturnToBase`,
- * `templateReturnToBaseOrPlanet`, `templateWitchspaceJumpAnywhere`,
- * `templateWitchspaceJumpInbound` and `templateWitchspaceJumpOutbound`
- * (`oolite-priorityai.js:6263-6466`, pin 7437f22) as frozen priority lists.
+ * The priority-list templates the trader, pirate and law trees use (AI-02,
+ * AI-04, AI-05; Phase 23 plan 23-23, Phase 23.1 plan 23.1-14, Phase 25 plan
+ * 25-07): Oolite's `templateLeadHuntingMission`, `templateLeadPirateMission`,
+ * `templateReturnToBase`, `templateReturnToBaseOrPlanet`,
+ * `templateWitchspaceJumpAnywhere`, `templateWitchspaceJumpInbound` and
+ * `templateWitchspaceJumpOutbound`
+ * (`oolite-priorityai.js:6203-6466`, pin 7437f22) as frozen priority lists.
  *
  * Oolite's templates are functions that build a fresh array on each call;
  * every entry references the controller's own functions and nothing else, so
@@ -34,6 +35,7 @@ import {
 import {
   conditionCombatOddsGood,
   conditionHasSelectedPlanet,
+  conditionHasWaypoint,
   conditionInNovaSpace,
   conditionNearDestination,
   conditionScannerContainsPirateVictims,
@@ -52,6 +54,7 @@ import {
   conditionSunskimPossible,
   conditionWormholeNearby,
 } from "./conditions-route.js";
+import { conditionPatrolIsOver } from "./conditions-supplies.js";
 import {
   configurationAcquireScannedTarget,
   configurationSelectRandomTradeStation,
@@ -73,6 +76,8 @@ import {
   configurationSelectWitchspaceDestinationInbound,
   configurationSetDestinationToPirateLurk,
   configurationSetDestinationToSelectedPlanet,
+  configurationSetDestinationToWaypoint,
+  configurationSetWaypoint,
 } from "./configurations-pirate.js";
 import type { PriorityList } from "./engine.js";
 
@@ -230,6 +235,68 @@ const LEAD_PIRATE_MISSION: PriorityList = Object.freeze([
   }),
 ]);
 
+/**
+ * `templateLeadHuntingMission()` (`:6203-6261`): fly to the waypoint; with a
+ * station selected, dock there; at the main planet with the patrol over,
+ * select one; else set the next waypoint.
+ */
+const LEAD_HUNTING_MISSION: PriorityList = Object.freeze([
+  Object.freeze({
+    condition: conditionInInterstellarSpace,
+    truebranch: WITCHSPACE_JUMP_ANYWHERE,
+  }),
+  Object.freeze({
+    condition: conditionHasWaypoint,
+    configuration: configurationSetDestinationToWaypoint,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+  Object.freeze({
+    condition: conditionHasSelectedStation,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionSelectedStationNearby,
+        configuration: configurationSetSelectedStationForDocking,
+        behaviour: behaviourDockWithStation,
+        reconsider: 30,
+      }),
+      Object.freeze({
+        condition: conditionSelectedStationNearMainPlanet,
+        truebranch: Object.freeze([
+          Object.freeze({
+            notcondition: conditionMainPlanetNearby,
+            configuration: configurationSetDestinationToMainPlanet,
+            behaviour: behaviourApproachDestination,
+            reconsider: 30,
+          }),
+        ]),
+      }),
+      // either the station isn't near the planet, or we are
+      Object.freeze({
+        configuration: configurationSetDestinationToSelectedStation,
+        behaviour: behaviourApproachDestination,
+        reconsider: 30,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    condition: conditionMainPlanetNearby,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionPatrolIsOver,
+        configuration: configurationSelectRandomTradeStation,
+        behaviour: behaviourReconsider,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    /* No patrol route set up. Make one */
+    configuration: configurationSetWaypoint,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+]);
+
 /** `templateWitchspaceJumpInbound()` (`:6417-6437`): jump on the inbound route, else sun-skim. */
 const WITCHSPACE_JUMP_INBOUND: PriorityList = Object.freeze([
   Object.freeze({
@@ -278,10 +345,12 @@ const WITCHSPACE_JUMP_OUTBOUND: PriorityList = Object.freeze([
 
 /**
  * The templates by Oolite name (the reachability guard of plan 23-25 reads
- * the keys), frozen: the trader tree's and the pirate trees' (plan 23.1-15
- * builds the pirate trees from them).
+ * the keys), frozen: the trader tree's, the pirate trees' (plan 23.1-15
+ * builds them) and the hunting mission of the police and hunter trees (plan
+ * 25-10).
  */
 export const TEMPLATES = Object.freeze({
+  templateLeadHuntingMission: LEAD_HUNTING_MISSION,
   templateLeadPirateMission: LEAD_PIRATE_MISSION,
   templateReturnToBase: RETURN_TO_BASE,
   templateReturnToBaseOrPlanet: RETURN_TO_BASE_OR_PLANET,

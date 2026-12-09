@@ -262,13 +262,16 @@ export function serializeEntity(entity: Entity): string {
     segments.push(`hold:${int(entity.holdDumped)}${scooped.join("")}`);
   }
   // The dump schedule (plan 24-12, a D-08 amendment inside version 5): the last
-  // segment, the last dump's tick (`-` for none) and then every due tick, only
-  // when the ship dumped or has a call queued.
+  // dump's tick (`-` for none) and then every due tick, only when the ship
+  // dumped or has a call queued.
   const { dumpDue, lastDumpTick } = entity;
   if (lastDumpTick !== undefined || dumpDue.length > 0) {
     const last = lastDumpTick === undefined ? "-" : int(lastDumpTick);
     segments.push(`dump:${[last, ...dumpDue.map(int)].join()}`);
   }
+  // The lamps (plan 25-07, a D-08 amendment inside version 5): the last segment,
+  // only when lit.
+  if (entity.lightsActive === true) segments.push("lights:1");
   return segments.join(";");
 }
 

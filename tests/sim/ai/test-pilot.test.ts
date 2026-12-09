@@ -271,6 +271,7 @@ function fakeView(spec: FakeSpec): WorldView {
     groupLeader: () => NO_ENTITY,
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
+    stationTarget: () => NO_ENTITY,
     systemInfo: () => undefined,
     systemsInRange: () => [],
     distanceToSystem: () => -1,
@@ -350,6 +351,8 @@ function recordingControl(calls: Call[]): ShipControl {
       calls.push(["markTargetForFines", ...args]);
       return false;
     },
+    setLights: (...args) => void calls.push(["setLights", ...args]),
+    setPrimaryRole: (...args) => void calls.push(["setPrimaryRole", ...args]),
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
   };

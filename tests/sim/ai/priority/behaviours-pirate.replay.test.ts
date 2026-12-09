@@ -32,7 +32,6 @@ import { describe, expect, it } from "vitest";
 import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
 import * as pirate from "../../../../src/sim/ai/priority/behaviours-pirate.js";
 import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
-import type { PriorityList } from "../../../../src/sim/ai/priority/engine.js";
 import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
 import {
   cargoDemand,
@@ -52,18 +51,28 @@ import type { Vec3 } from "../../../../src/sim/math.js";
 import type { ShipControl } from "../../../../src/sim/world/control.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
-import type { WorldView } from "../../../../src/sim/world/view.js";
 import type { AiFixture, AiValue } from "../../../oracles/ai/schema.js";
 import {
+  commsClockAt,
   evalsOf,
+  expectedDefense,
+  expectedWake,
+  handlerNames,
+  handlerSetAt,
+  handlersAfter,
+  leadersBefore,
   loadFixtures,
   recordedControlCalls,
   replayedControlCalls,
+  shapeOf,
+  spanEnd,
+  wakeTickBefore,
+  withRecordedLeaders,
 } from "./eval-replay.js";
 import type { EvalEntry, IndexedEval, ReplayOptions } from "./eval-replay.js";
 import { mirror, replayPirate } from "./pirate-replay.js";
 import type { PirateReplay } from "./pirate-replay.js";
-import { groupRefId, refId, wakeTickOfSeconds } from "./replay.js";
+import { groupRefId, refId } from "./replay.js";
 import type { ReplayCall } from "./replay.js";
 
 /** A behaviour under test, as the replay runs it. */
@@ -450,19 +459,6 @@ describe("the pirate templates (:6263-6437)", () => {
   });
 });
 
-/** A priority list as plain data: every function by its name, the fields in Oolite's names. */
-function shapeOf(list: PriorityList): unknown[] {
-  return list.map((entry) => {
-    const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(entry) as [string, unknown][]) {
-      if (typeof value === "function") out[key] = value.name;
-      else if (Array.isArray(value)) out[key] = shapeOf(value as PriorityList);
-      else out[key] = value;
-    }
-    return out;
-  });
-}
-
 /** The loaded pirate fixture `id`. */
 function fixtureNamed(id: string): AiFixture {
   const found = FIXTURES.find((f) => f.scenario.id === id);
@@ -595,40 +591,6 @@ function replay(
   };
 }
 
-/**
- * The group leaders the trace appointed before `index` (`group.leader = ...`,
- * the oracle's `set` entries on `group:N`), last one wins: the facts hold
- * only the leader at the start.
- */
-function leadersBefore(
-  fixture: AiFixture,
-  index: number,
-): ReadonlyMap<EntityId, EntityId> {
-  const leaders = new Map<EntityId, EntityId>();
-  for (const entry of fixture.trace.slice(0, index)) {
-    if (entry.type !== "set" || entry.member !== "leader") continue;
-    const match = /^group:(\d+)$/.exec(entry.on ?? "");
-    if (match?.[1] === undefined) continue;
-    leaders.set(Number(match[1]), refId(entry.value));
-  }
-  return leaders;
-}
-
-/** `view` with the recorded leaders (weak, as the facts view: a dead one reads none). */
-function withRecordedLeaders(
-  view: WorldView,
-  leaders: ReadonlyMap<EntityId, EntityId>,
-): WorldView {
-  return {
-    ...view,
-    groupLeader: (group) => {
-      const leader = leaders.get(group);
-      if (leader === undefined) return view.groupLeader(group);
-      return view.ship(leader) === undefined ? NO_ENTITY : leader;
-    },
-  };
-}
-
 /** The registered pirate behaviour `name`; throws when it is not registered. */
 function registered(name: string): Behaviour {
   const found = Object.entries(pirate.PIRATE_BEHAVIOURS).find(
@@ -654,138 +616,6 @@ function evalAt(
     );
   }
   return at;
-}
-
-// ---------------------------------------------------------------------------
-// The trace before and after the eval
-
-/** `params.hs` as the oracle's last `handlers` entry of the ship before `index` left it. */
-function handlerSetAt(
-  fixture: AiFixture,
-  index: number,
-  ship: number,
-): string | null {
-  let names: string[] | null = null;
-  for (const entry of fixture.trace.slice(0, index)) {
-    if (entry.type === "handlers" && entry.ship === ship) names = entry.names;
-  }
-  if (names === null) return null;
-  const wanted = handlerKeys(names);
-  if (wanted.length === 0) return null;
-  for (const [id, set] of Object.entries(HANDLER_SETS)) {
-    if (JSON.stringify(Object.keys(set).sort()) === JSON.stringify(wanted)) {
-      return id;
-    }
-  }
-  throw new Error(`no handler set has the names ${wanted.join(",")}`);
-}
-
-/** Oolite's handler names as the keys of a Wegolite handler set, sorted. */
-function handlerKeys(names: readonly string[]): string[] {
-  return names
-    .filter(
-      (n) => n !== "aiAwoken" && n !== "shipDied" && n !== "shipKilledOther",
-    )
-    .map((n) => (n === "shipBeingAttacked" ? "shipAttacked" : n))
-    .sort();
-}
-
-/** The event names the handler set `id` handles; none for no set. */
-function handlerNames(id: string | null): string[] {
-  const set =
-    id === null
-      ? undefined
-      : Object.entries(HANDLER_SETS).find(([k]) => k === id)?.[1];
-  return set === undefined ? [] : Object.keys(set).sort();
-}
-
-/** The handler names the oracle's last `handlers` entry of the ship in the eval's span holds. */
-function handlersAfter(fixture: AiFixture, at: IndexedEval): string[] {
-  let names: string[] | null = null;
-  for (const entry of fixture.trace.slice(0, spanEnd(fixture, at))) {
-    if (entry.type === "handlers" && entry.ship === at.entry.ship) {
-      names = entry.names;
-    }
-  }
-  return names === null ? [] : handlerKeys(names);
-}
-
-/** The ship's wake tick before `index`: its last `AIScriptWakeTime` write, 0 after a wake. */
-function wakeTickBefore(
-  fixture: AiFixture,
-  index: number,
-  ship: number,
-): number {
-  let wake = 0;
-  for (const entry of fixture.trace.slice(0, index)) {
-    if (entry.type === "wake" && entry.ship === ship) wake = 0;
-    if (
-      entry.type === "set" &&
-      entry.ship === ship &&
-      entry.on === undefined &&
-      entry.member === "AIScriptWakeTime" &&
-      typeof entry.value === "number"
-    ) {
-      wake = wakeTickOfSeconds(entry.value);
-    }
-  }
-  return wake;
-}
-
-/** The wake the eval left: its last own `AIScriptWakeTime` write, else the wake before it. */
-function expectedWake(fixture: AiFixture, at: IndexedEval): number {
-  const writes = at.entry.sets.filter(
-    (s) => s.ship === at.entry.ship && s.member === "AIScriptWakeTime",
-  );
-  const last = writes.at(-1)?.value;
-  return typeof last === "number"
-    ? wakeTickOfSeconds(last)
-    : wakeTickBefore(fixture, at.index, at.entry.ship);
-}
-
-/** The ship's comms clock before `index`: its last sent message and its last heard one. */
-function commsClockAt(
-  fixture: AiFixture,
-  index: number,
-  ship: number,
-): { sent: number; heard: number } {
-  let tick = 0;
-  let sent = 0;
-  let heard = 0;
-  for (const entry of fixture.trace.slice(0, index)) {
-    if ("tick" in entry) tick = entry.tick;
-    if (entry.type === "comms" && entry.ship === ship && entry.sent) {
-      sent = tick;
-    }
-    if (
-      entry.type === "eval" &&
-      entry.ship === ship &&
-      entry.fn === "responseComponent_standard_commsMessageReceived"
-    ) {
-      heard = tick;
-    }
-  }
-  return { sent, heard };
-}
-
-/**
- * The end of the eval's span: the first entry at a later tick, a wake, an
- * injection or a walk (the next think of any ship).
- */
-function spanEnd(fixture: AiFixture, at: IndexedEval): number {
-  for (let i = at.index + 1; i < fixture.trace.length; i += 1) {
-    const entry = fixture.trace[i];
-    if (entry === undefined) break;
-    if ("tick" in entry && entry.tick > at.entry.tick) return i;
-    if (
-      entry.type === "wake" ||
-      entry.type === "inject" ||
-      entry.type === "walk"
-    ) {
-      return i;
-    }
-  }
-  return fixture.trace.length;
 }
 
 /** The actor's `oolite_intership` writes the oracle recorded in the eval's span, by owner. */
@@ -967,26 +797,6 @@ function controlLog(calls: readonly ReplayCall[], self: number): string[] {
     if (c.member === "joinGroup") return [`joinGroup ${String(c.args[1])}`];
     return [c.member];
   });
-}
-
-/** `before` with the actor's recorded defense-target writes applied in order. */
-function expectedDefense(
-  before: readonly number[],
-  entry: EvalEntry,
-): number[] {
-  let def = [...before];
-  for (const call of entry.calls) {
-    if (call.ship !== entry.ship) continue;
-    const id = refId(call.args[0]);
-    if (call.member === "addDefenseTarget" && !def.includes(id) && id !== 0) {
-      def.push(id);
-    } else if (call.member === "removeDefenseTarget") {
-      def = def.filter((d) => d !== id);
-    } else if (call.member === "clearDefenseTargets") {
-      def = [];
-    }
-  }
-  return def;
 }
 
 /** What differs between one replayed behaviour and the oracle's record, one line per difference. */

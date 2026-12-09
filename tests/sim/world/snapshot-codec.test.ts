@@ -805,6 +805,10 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
     ["lastDumpTick -1", set(`${E0}.lastDumpTick`, -1), "counter"],
     ["lastDumpTick NaN", set(`${E0}.lastDumpTick`, Number.NaN), "counter"],
     ["lastDumpTick as a string", set(`${E0}.lastDumpTick`, "9"), "counter"],
+    // The lamps (plan 25-07, T-25-17): optional, a boolean.
+    ["lightsActive 1", set(`${E0}.lightsActive`, 1), "type"],
+    ["lightsActive null", set(`${E0}.lightsActive`, null), "type"],
+    ["lightsActive as a string", set(`${E0}.lightsActive`, "true"), "type"],
     [
       "weapon.temperature over MAX_WEAPON_TEMPERATURE",
       set(`${WPN}.temperature`, MAX_WEAPON_TEMPERATURE + 1),
@@ -1711,6 +1715,56 @@ describe("the hold deltas in the hash and the snapshot (plan 24-06, D-08 amendme
     // Act / Assert
     expect(() => snapshotWorld(count)).toThrow(SnapshotError);
     expect(() => snapshotWorld(amount)).toThrow(SnapshotError);
+  });
+});
+
+describe("the lamps in the hash and the snapshot (plan 25-07, D-08 amendment)", () => {
+  it.each([undefined, false])(
+    "should leave a ship whose lamps are %s without a segment or key",
+    (dark) => {
+      // Arrange
+      const world = richWorld();
+      const before = JSON.stringify(snapshotWorld(world));
+      const hashes = entityHashes(world);
+      if (dark !== undefined) {
+        (world.store.live[0] as Entity).lightsActive = dark;
+      }
+
+      // Act / Assert
+      expect(before).not.toContain("lightsActive");
+      expect(JSON.stringify(snapshotWorld(world))).toBe(before);
+      expect(entityHashes(world)).toEqual(hashes);
+    },
+  );
+
+  it("should append lit lamps as one segment after the dump schedule", () => {
+    // Arrange
+    const target = richWorld().store.live[0] as Entity;
+    target.lastDumpTick = 0;
+    const before = serializeEntity(target);
+
+    // Act
+    target.lightsActive = true;
+
+    // Assert
+    expect(serializeEntity(target)).toBe(`${before};lights:1`);
+  });
+
+  it("should restore lit lamps through JSON, and read an explicit false as dark", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).lightsActive = true;
+    const explicit = jsonOf(richWorld());
+    setAt(explicit, `${E0}.lightsActive`, false);
+
+    // Act
+    const lit = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+    const dark = restoreWorld(parseWorldSnapshot(explicit));
+
+    // Assert
+    expect(lit.store.live[0]?.lightsActive).toBe(true);
+    expect(entityHashes(lit)).toEqual(entityHashes(world));
+    expect(dark.store.live[0]).not.toHaveProperty("lightsActive");
   });
 });
 
@@ -3106,6 +3160,15 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "dumped on tick 0",
       apply: (e) => {
         e.lastDumpTick = 0;
+      },
+    },
+  ],
+  // The lamps (plan 25-07).
+  lightsActive: [
+    {
+      name: "lit",
+      apply: (e) => {
+        e.lightsActive = true;
       },
     },
   ],

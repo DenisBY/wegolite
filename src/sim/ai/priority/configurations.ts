@@ -505,21 +505,21 @@ export function configurationSelectRandomTradeStation(ctx: AiContext): void {
 }
 
 /** Head for `at` within `range` at cruise speed (`destination`, `desiredRange`, `desiredSpeed`). */
-function headFor(ctx: AiContext, at: Vec3, range: number): void {
+export function headFor(ctx: AiContext, at: Vec3, range: number): void {
   ctx.ctl.setDestination(ctx.self, at);
   ctx.ctl.setDesiredRange(ctx.self, range);
   ctx.ctl.setDesiredSpeed(ctx.self, cruiseSpeed(ctx));
 }
 
 /** Stay where the ship is: its position as the destination, range 0. */
-function stayPut(ctx: AiContext): void {
+export function stayPut(ctx: AiContext): void {
   const here = ctx.view.body(ctx.self)?.position;
   if (here !== undefined) ctx.ctl.setDestination(ctx.self, here);
   ctx.ctl.setDesiredRange(ctx.self, 0);
 }
 
-/** The station approach range (`:4479`, `:4522`, `:4642`). */
-const STATION_RANGE = 15000;
+/** The station approach range (`:4407`, `:4479`, `:4522`, `:4642`). */
+export const STATION_RANGE = 15000;
 
 /** `system.mainPlanet.radius * 3` (`:4438`). */
 const PLANET_APPROACH_RADII = 3;

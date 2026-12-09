@@ -302,6 +302,16 @@ export interface Entity {
    * (`ShipEntity.m:10987`); absent while it has dumped nothing.
    */
   lastDumpTick?: number;
+  /**
+   * Oolite's `_lightsActive` (`ShipEntity.h:271`), whether the ship's flashers
+   * are lit: true or absent. Only the police script writes it through
+   * `ShipControl.setLights` (`oolite-priorityai.js:4835-4844`, plan 25-07).
+   * Oolite starts the flag at YES (`ShipEntity.m:258`), but the police hulls'
+   * flashers are off until a script lights them (`initially_on = no`,
+   * `shipdata.plist:3893`), so an absent field is a ship with dark lamps. Hashed as the optional
+   * `;lights:` segment and snapshotted only when true.
+   */
+  lightsActive?: boolean;
 }
 
 /**

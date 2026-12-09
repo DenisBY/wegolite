@@ -103,6 +103,7 @@ import type {
   ShipSystemsView,
   ShipView,
   StationAllegiance,
+  SharedParamValues,
   SystemInfoView,
   WorldView,
   WormholeView,
@@ -263,6 +264,11 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
   "thargoid",
 ];
 
+/** What another ship reads of a station's script (`ai-host.ts`, plan 25-04). */
+const STATION_SHARED: Partial<SharedParamValues> = {
+  prole: "player-unknown",
+};
+
 /**
  * A `WorldView` over the fixture's facts at `tick`. Ship and station ids are
  * the fixture's; the player, planet and sun get the `FAKE_*` ids.
@@ -323,6 +329,14 @@ const ALLEGIANCES: readonly StationAllegiance[] = [
  * Plan 23-14 (D-15): `holdComposition` is the ship's `cargoList` fact (the
  * oracle takes the hold as a scenario fact) and `marketCommodity` the main
  * station's market entry.
+ *
+ * Plan 25-07: `markedForFines` is the ship's fact of that name, false when it
+ * has none, a ship's `radius` its `collisionRadius`, 0 when it has none, and
+ * its `ownerId` its `owner`, else the mother it escorts. A
+ * station, which is a ship to Oolite's AI, answers from its own facts as a
+ * group's leader, `stationTarget` (the main station's), `hasHostileTarget`,
+ * `threatAssessment` (its recorded answer) and `sharedParam` (the player role
+ * the recorder gives its script, `player-unknown`).
  */
 export function fakeView(
   fixture: AiFixture,
@@ -412,7 +426,7 @@ export function fakeView(
       orientation: identity(),
       speed: f.speed,
       totalSpeed: f.speed,
-      radius: 0,
+      radius: f.collisionRadius ?? 0,
       behaviour: behaviourOf(f.behaviour),
       targetId: f.target ?? NO_ENTITY,
       destination: vec3(f.position),
@@ -426,7 +440,7 @@ export function fakeView(
       cargo: f.cargoSpaceUsed,
       accuracy: f.accuracy,
       escortSlot: 0,
-      ownerId: motherOf(id),
+      ownerId: f.owner ?? motherOf(id),
       maxSpeed: f.maxSpeed,
     };
   };
@@ -444,7 +458,7 @@ export function fakeView(
         orientation: identity(),
         speed: p.speed,
         totalSpeed: p.speed,
-        radius: 0,
+        radius: p.collisionRadius ?? 0,
       };
     }
     const st = station(id);
@@ -533,7 +547,7 @@ export function fakeView(
       id === FAKE_PLAYER_ID || id === playerId ? facts.player.ship : id;
     const f = shipId === undefined ? undefined : ship(shipId);
     if (f === undefined && station(id) === undefined) return 0;
-    const answer = f?.engine.threatAssessment;
+    const answer = (f ?? station(id))?.engine?.threatAssessment;
     if (answer === undefined) {
       throw new Error(
         `fakeView(${fixture.scenario.id}): no recorded threatAssessment for id ${String(id)}`,
@@ -619,7 +633,9 @@ export function fakeView(
         : foundsEscortGroup(groupId)
           ? groupId
           : NO_ENTITY;
-    return ship(leader) === undefined ? NO_ENTITY : leader;
+    return ship(leader) === undefined && station(leader) === undefined
+      ? NO_ENTITY
+      : leader;
   };
 
   /**
@@ -668,7 +684,7 @@ export function fakeView(
       facts.stations.find((s) => s.isMainStation)?.id ?? NO_ENTITY,
     mainPlanet: () => (facts.planet === null ? NO_ENTITY : FAKE_PLANET_ID),
     sun: () => (facts.sun === null ? NO_ENTITY : FAKE_SUN_ID),
-    markedForFines: () => false,
+    markedForFines: (id) => ship(id)?.markedForFines ?? false,
     playerStanding: () => ({
       legalStatus: ship(playerId)?.bounty ?? 0,
       kills: facts.player.score,
@@ -684,6 +700,8 @@ export function fakeView(
         (id) => !(ignoreUnpowered && isUnpowered(id)),
       ).slice(0, 32),
     playerIdentTarget: () => ship(playerId)?.target ?? NO_ENTITY,
+    stationTarget: () =>
+      facts.stations.find((s) => s.isMainStation)?.target ?? NO_ENTITY,
     systemInfo: (): SystemInfoView => ({
       systemId: facts.system.id,
       galaxy: 0,
@@ -754,7 +772,8 @@ export function fakeView(
     roleInCategory,
     safeCourse: (_self, destination) => ({ ...destination }),
     courseHazard: () => NO_ENTITY,
-    hasHostileTarget: (id) => ship(id)?.hasHostileTarget ?? false,
+    hasHostileTarget: (id) =>
+      (ship(id) ?? station(id))?.hasHostileTarget ?? false,
     alertCondition: (id) => ship(id)?.alertCondition ?? 0,
     playerScore: () => facts.player.score,
     threatAssessment,
@@ -766,7 +785,10 @@ export function fakeView(
     maxEscorts: (id) => ship(id)?.maxEscorts ?? 0,
     groupMembers: groupMemberIdsOf,
     escortsOf: escortIdsOf,
-    sharedParam: (target, key) => readSharedParam(components.get(target), key),
+    sharedParam: (target, key) =>
+      station(target) === undefined
+        ? readSharedParam(components.get(target), key)
+        : STATION_SHARED[key],
     playerRoleWeights: () => [...facts.player.roleWeights],
   };
   return view;
@@ -1153,8 +1175,8 @@ function vectorOf(name: string, value: AiValue): Vec3 {
 /**
  * Pack a recorded eval entry's state (`parameters`, `__cache`, `__ltcache`,
  * `playerRole`) into `ai`, which must be started. The `oolite_flag_*`
- * parameters and `oolite_friendlyRoles` are tree constants, never state, and
- * are skipped, as are the names in `skip` (a scenario's synthetic
+ * parameters, `oolite_friendlyRoles`, `oolite_escortRole` and
+ * `oolite_leaderRole` are tree constants, never state, and are skipped, as are the names in `skip` (a scenario's synthetic
  * parameters); any other name the harness cannot pack throws, so a replay
  * never runs on silently dropped state.
  */
@@ -1169,6 +1191,8 @@ export function restoreEntryState(
       name.startsWith("oolite_flag_") ||
       name === "oolite_friendlyRoles" ||
       name === "oolite_personalityMatchesLeader" ||
+      name === "oolite_escortRole" ||
+      name === "oolite_leaderRole" ||
       skip.includes(name)
     ) {
       continue;
@@ -1210,6 +1234,22 @@ export function restoreEntryState(
         ws[2] = wormholeRef(value);
       }
       writeSlot(params, "ws", ws);
+      continue;
+    }
+    // Plan 25-07: the distress trio, packed into `dist` ([sender, aggressor,
+    // tick]); the script sets and unsets the three together (`:2602-2604`,
+    // `:5055-5057`).
+    if (
+      name === "oolite_distressSender" ||
+      name === "oolite_distressAggressor" ||
+      name === "oolite_distressTimestamp"
+    ) {
+      if (value === null) continue;
+      const dist = [...(readSlot(params, "dist") ?? [0, 0, 0])];
+      if (name === "oolite_distressSender") dist[0] = refId(value);
+      else if (name === "oolite_distressAggressor") dist[1] = refId(value);
+      else dist[2] = Math.round(packedNumber(value, 0) * 120);
+      writeSlot(params, "dist", dist);
       continue;
     }
     if (name === "oolite_playerFriendlyFireAlready") {
@@ -1560,6 +1600,8 @@ const SET_MEMBER_NAMES: Readonly<Record<string, string>> = {
   destination: "setDestination",
   desiredRange: "setDesiredRange",
   desiredSpeed: "setDesiredSpeed",
+  lightsActive: "setLights",
+  primaryRole: "setPrimaryRole",
 };
 
 /** A decoded value of the compared state. */
@@ -2536,9 +2578,14 @@ export function replayTimeline(
             (id) => shipFactsAt(fixture, id, tick)?.orientation,
           )
         : recorded;
+    const isStationBody = (id: EntityId): boolean =>
+      base.body(id)?.kind === "station";
     return {
       ...base,
-      sharedParam: (target, key) => readShared(components.get(target), key),
+      sharedParam: (target, key) =>
+        isStationBody(target)
+          ? base.sharedParam(target, key)
+          : readShared(components.get(target), key),
       wormhole: (id) => holes.get(id),
       ship: (id) => {
         const ship = base.ship(id);
@@ -2566,7 +2613,9 @@ export function replayTimeline(
         return [...members];
       },
       hasHostileTarget: (id) =>
-        targetOf(id, tick) === NO_ENTITY ? false : base.hasHostileTarget(id),
+        isStationBody(id) || targetOf(id, tick) !== NO_ENTITY
+          ? base.hasHostileTarget(id)
+          : false,
       courseHazard: (self, destination, range) =>
         self === actor
           ? (courses.shift() ?? NO_ENTITY)
@@ -2861,6 +2910,17 @@ export function replayTimeline(
         const answer = recorded("markTargetForFines") === true;
         log.calls.push("markTargetForFines");
         return answer;
+      },
+      // Plan 25-07: `this.ship.lightsActive = on` (`:4837`, `:4843`).
+      setLights: (id, on) => {
+        if (id === s.id) log.sets.push(`setLights ${String(on)}`);
+      },
+      // Plan 25-07: `this.ship.primaryRole = role` (`:4783`, `:4787`), the
+      // leader's as a cross-ship effect (`:4764`); recorded, not applied.
+      setPrimaryRole: (id, target, role) => {
+        if (id !== s.id) return;
+        if (target === s.id) log.sets.push(`setPrimaryRole ${role}`);
+        else log.crossShip.push(`${String(target)}.setPrimaryRole ${role}`);
       },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };

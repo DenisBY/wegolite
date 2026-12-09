@@ -25,7 +25,9 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import type { PriorityList } from "../../../../src/sim/ai/priority/engine.js";
 import { TREE_CONSTANTS } from "../../../../src/sim/ai/priority/flags.js";
+import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
 import {
   addDefenseTarget,
   cacheEntry,
@@ -46,6 +48,7 @@ import type {
   AiModule,
 } from "../../../../src/sim/ai/types.js";
 import type { ShipControl } from "../../../../src/sim/world/control.js";
+import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
 import type {
@@ -59,6 +62,7 @@ import {
   refId,
   replayEval,
   startedComponent,
+  wakeTickOfSeconds,
 } from "./replay.js";
 import type { ReplayCall } from "./replay.js";
 
@@ -198,11 +202,17 @@ export function applyIntership(
   }
 }
 
-/** A ship's engine-side target, defense targets and escorts as the trace left them. */
+/**
+ * A ship's engine-side target, defense targets and escorts as the trace left
+ * them, and (plan 25-07) its legal status, fine mark and primary role.
+ */
 interface EngineSide {
   target: number | null;
   defenseTargets: number[];
   escorts: number[];
+  bounty: number;
+  markedForFines: boolean;
+  primaryRole: string;
 }
 
 /**
@@ -214,6 +224,11 @@ interface EngineSide {
  * `removeDefenseTarget`, `clearDefenseTargets`; `dockEscorts`, which leaves
  * the ship with no escorts, `ShipEntity.m:12104-12136`), as the oracle's stub
  * engine applies them (`tools/ai-harness/ai-host.ts`).
+ *
+ * Plan 25-07, the law's writes: `setBounty` and the `bounty` property (whose
+ * `ship` is the marked one; the property leaves a police ship as it is), the
+ * `markTargetForFines` that answered true (the caller's target is marked) and
+ * the `primaryRole` property.
  */
 export function engineSideAt(
   fixture: AiFixture,
@@ -226,8 +241,13 @@ export function engineSideAt(
       target: s.target,
       defenseTargets: [...s.defenseTargets],
       escorts: [...s.escorts],
+      bounty: s.bounty,
+      markedForFines: s.markedForFines ?? false,
+      primaryRole: s.primaryRole,
     });
   }
+  const scanClassOf = (id: number): string | undefined =>
+    fixture.facts.ships.find((s) => s.id === id)?.scanClass;
   const changes = [...fixture.changes].sort((a, b) => a.tick - b.tick);
   let next = 0;
   const applyChangesTo = (until: number): void => {
@@ -244,6 +264,13 @@ export function engineSideAt(
         side.defenseTargets = [...change.defenseTargets];
       }
       if (change.escorts !== undefined) side.escorts = [...change.escorts];
+      if (change.bounty !== undefined) side.bounty = change.bounty;
+      if (change.markedForFines !== undefined) {
+        side.markedForFines = change.markedForFines;
+      }
+      if (change.primaryRole !== undefined) {
+        side.primaryRole = change.primaryRole;
+      }
     }
   };
   for (const e of fixture.trace.slice(0, index)) {
@@ -260,10 +287,20 @@ export function engineSideAt(
         side.target = target;
       }
     }
+    if (e.type === "set" && e.on === undefined) {
+      const side = sides.get(e.ship);
+      if (side !== undefined) applyLawSet(side, e, scanClassOf(e.ship));
+    }
     if (e.type === "call" && e.on === undefined) {
       const side = sides.get(e.ship);
       if (side === undefined) continue;
       const arg = refId(e.args[0]);
+      if (e.member === "setBounty" && typeof e.args[0] === "number") {
+        side.bounty = Math.round(e.args[0]);
+      } else if (e.member === "markTargetForFines" && e.returned === true) {
+        const marked = sides.get(side.target ?? NO_ENTITY);
+        if (marked !== undefined) marked.markedForFines = true;
+      }
       if (e.member === "addDefenseTarget" && arg !== 0) {
         if (!side.defenseTargets.includes(arg)) side.defenseTargets.push(arg);
       } else if (e.member === "removeDefenseTarget") {
@@ -285,6 +322,20 @@ export function engineSideAt(
   return sides;
 }
 
+/** Apply a recorded `bounty` or `primaryRole` property write to the ship it names. */
+function applyLawSet(
+  side: EngineSide,
+  set: Extract<TraceEntry, { type: "set" }>,
+  scanClass: string | undefined,
+): void {
+  if (set.member === "primaryRole" && typeof set.value === "string") {
+    side.primaryRole = set.value;
+  }
+  if (set.member !== "bounty" || typeof set.value !== "number") return;
+  const next = Math.max(0, Math.round(set.value));
+  if (scanClass !== "CLASS_POLICE" || next === 0) side.bounty = next;
+}
+
 /** `fixture` with every ship's engine side at `index` appended as a fact change at `tick`. */
 function withEngineSide(
   fixture: AiFixture,
@@ -298,6 +349,9 @@ function withEngineSide(
     target: side.target,
     defenseTargets: [...side.defenseTargets],
     escorts: [...side.escorts],
+    bounty: side.bounty,
+    markedForFines: side.markedForFines,
+    primaryRole: side.primaryRole,
   }));
   return { ...fixture, changes: [...fixture.changes, ...extra] };
 }
@@ -478,6 +532,9 @@ export function oolitePark(ai: AiComponent): OoliteState {
   const ff = readSlot(ai.params, "ff");
   const scan = readSlot(ai.params, "scan");
   const cscd = readSlot(ai.params, "cscd");
+  // Plan 25-07: the distress trio, its time back in seconds.
+  const [sender = 0, aggressor = 0, distressTick] =
+    readSlot(ai.params, "dist") ?? [];
   // Plan 23-16: the witchspace destination (`ws` index 1; review finding F3
   // keeps Oolite's null and its explicit -1 apart).
   const wsDestination = witchspaceDestinationOf(
@@ -493,6 +550,10 @@ export function oolitePark(ai: AiComponent): OoliteState {
     oolite_playerFriendlyFireAlready: ff,
     oolite_scanResults: scan,
     oolite_cascadeDetected: cscd,
+    oolite_distressSender: ref(sender),
+    oolite_distressAggressor: ref(aggressor),
+    oolite_distressTimestamp:
+      distressTick === undefined ? null : distressTick / 120,
     "__cache.oolite_conditionInCombat": flagOrNull(
       cacheEntry(ai, "conditionInCombat"),
     ),
@@ -650,5 +711,210 @@ export function replayedControlCalls(calls: readonly ReplayCall[]): string[] {
     }
     if (c.member === "setTarget") return [`setTarget ${String(c.args[1])}`];
     return [];
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The trace before and after an eval (from the pirate behaviour replay, plan
+// 23.1-14; shared with the law replay, plan 25-07)
+
+/**
+ * The group leaders the trace appointed before `index` (`group.leader = ...`,
+ * the oracle's `set` entries on `group:N`), last one wins: the facts hold
+ * only the leader at the start. Plan 25-07: an entry on `escort:N`, the escort
+ * group of the ship N, names N's group in Wegolite, where the two are one
+ * (FIDELITY E-206).
+ */
+export function leadersBefore(
+  fixture: AiFixture,
+  index: number,
+): ReadonlyMap<EntityId, EntityId> {
+  const leaders = new Map<EntityId, EntityId>();
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (entry.type !== "set" || entry.member !== "leader") continue;
+    const match = /^(group|escort):(\d+)$/.exec(entry.on ?? "");
+    if (match === null) continue;
+    const id = Number(match[2]);
+    const mother = fixture.facts.ships.find((s) => s.id === id);
+    const group = match[1] === "escort" ? (mother?.group ?? id) : id;
+    leaders.set(group, refId(entry.value));
+  }
+  return leaders;
+}
+
+/** `view` with the recorded leaders (weak, as the facts view: a dead one reads none). */
+export function withRecordedLeaders(
+  view: WorldView,
+  leaders: ReadonlyMap<EntityId, EntityId>,
+): WorldView {
+  return {
+    ...view,
+    groupLeader: (group) => {
+      const leader = leaders.get(group);
+      if (leader === undefined) return view.groupLeader(group);
+      return view.isValid(leader) ? leader : NO_ENTITY;
+    },
+  };
+}
+
+/** `params.hs` as the oracle's last `handlers` entry of the ship before `index` left it. */
+export function handlerSetAt(
+  fixture: AiFixture,
+  index: number,
+  ship: number,
+): string | null {
+  let names: string[] | null = null;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (entry.type === "handlers" && entry.ship === ship) names = entry.names;
+  }
+  if (names === null) return null;
+  const wanted = handlerKeys(names);
+  if (wanted.length === 0) return null;
+  for (const [id, set] of Object.entries(HANDLER_SETS)) {
+    if (JSON.stringify(Object.keys(set).sort()) === JSON.stringify(wanted)) {
+      return id;
+    }
+  }
+  throw new Error(`no handler set has the names ${wanted.join(",")}`);
+}
+
+/** Oolite's handler names as the keys of a Wegolite handler set, sorted. */
+function handlerKeys(names: readonly string[]): string[] {
+  return names
+    .filter(
+      (n) => n !== "aiAwoken" && n !== "shipDied" && n !== "shipKilledOther",
+    )
+    .map((n) => (n === "shipBeingAttacked" ? "shipAttacked" : n))
+    .sort();
+}
+
+/** The event names the handler set `id` handles; none for no set. */
+export function handlerNames(id: string | null): string[] {
+  const set =
+    id === null
+      ? undefined
+      : Object.entries(HANDLER_SETS).find(([k]) => k === id)?.[1];
+  return set === undefined ? [] : Object.keys(set).sort();
+}
+
+/** The handler names the oracle's last `handlers` entry of the ship in the eval's span holds. */
+export function handlersAfter(fixture: AiFixture, at: IndexedEval): string[] {
+  let names: string[] | null = null;
+  for (const entry of fixture.trace.slice(0, spanEnd(fixture, at))) {
+    if (entry.type === "handlers" && entry.ship === at.entry.ship) {
+      names = entry.names;
+    }
+  }
+  return names === null ? [] : handlerKeys(names);
+}
+
+/** The ship's wake tick before `index`: its last `AIScriptWakeTime` write, 0 after a wake. */
+export function wakeTickBefore(
+  fixture: AiFixture,
+  index: number,
+  ship: number,
+): number {
+  let wake = 0;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if (entry.type === "wake" && entry.ship === ship) wake = 0;
+    if (
+      entry.type === "set" &&
+      entry.ship === ship &&
+      entry.on === undefined &&
+      entry.member === "AIScriptWakeTime" &&
+      typeof entry.value === "number"
+    ) {
+      wake = wakeTickOfSeconds(entry.value);
+    }
+  }
+  return wake;
+}
+
+/** The wake the eval left: its last own `AIScriptWakeTime` write, else the wake before it. */
+export function expectedWake(fixture: AiFixture, at: IndexedEval): number {
+  const writes = at.entry.sets.filter(
+    (s) => s.ship === at.entry.ship && s.member === "AIScriptWakeTime",
+  );
+  const last = writes.at(-1)?.value;
+  return typeof last === "number"
+    ? wakeTickOfSeconds(last)
+    : wakeTickBefore(fixture, at.index, at.entry.ship);
+}
+
+/** The ship's comms clock before `index`: its last sent message and its last heard one. */
+export function commsClockAt(
+  fixture: AiFixture,
+  index: number,
+  ship: number,
+): { sent: number; heard: number } {
+  let tick = 0;
+  let sent = 0;
+  let heard = 0;
+  for (const entry of fixture.trace.slice(0, index)) {
+    if ("tick" in entry) tick = entry.tick;
+    if (entry.type === "comms" && entry.ship === ship && entry.sent) {
+      sent = tick;
+    }
+    if (
+      entry.type === "eval" &&
+      entry.ship === ship &&
+      entry.fn === "responseComponent_standard_commsMessageReceived"
+    ) {
+      heard = tick;
+    }
+  }
+  return { sent, heard };
+}
+
+/**
+ * The end of the eval's span: the first entry at a later tick, a wake, an
+ * injection or a walk (the next think of any ship).
+ */
+export function spanEnd(fixture: AiFixture, at: IndexedEval): number {
+  for (let i = at.index + 1; i < fixture.trace.length; i += 1) {
+    const entry = fixture.trace[i];
+    if (entry === undefined) break;
+    if ("tick" in entry && entry.tick > at.entry.tick) return i;
+    if (
+      entry.type === "wake" ||
+      entry.type === "inject" ||
+      entry.type === "walk"
+    ) {
+      return i;
+    }
+  }
+  return fixture.trace.length;
+}
+
+/** `before` with the actor's recorded defense-target writes applied in order. */
+export function expectedDefense(
+  before: readonly number[],
+  entry: EvalEntry,
+): number[] {
+  let def = [...before];
+  for (const call of entry.calls) {
+    if (call.ship !== entry.ship) continue;
+    const id = refId(call.args[0]);
+    if (call.member === "addDefenseTarget" && !def.includes(id) && id !== 0) {
+      def.push(id);
+    } else if (call.member === "removeDefenseTarget") {
+      def = def.filter((d) => d !== id);
+    } else if (call.member === "clearDefenseTargets") {
+      def = [];
+    }
+  }
+  return def;
+}
+
+/** A priority list as plain data: every function by its name, the fields in Oolite's names. */
+export function shapeOf(list: PriorityList): unknown[] {
+  return list.map((entry) => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entry) as [string, unknown][]) {
+      if (typeof value === "function") out[key] = value.name;
+      else if (Array.isArray(value)) out[key] = shapeOf(value as PriorityList);
+      else out[key] = value;
+    }
+    return out;
   });
 }

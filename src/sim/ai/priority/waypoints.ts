@@ -3,11 +3,13 @@
 
 /**
  * The patrol waypoint generators of the priority AI (AI-04; Phase 23.1 plan
- * 23.1-11): `waypointsSpacelanePatrol` and `waypointsStationPatrol`
- * (`oolite-priorityai.js`, pin 7437f22, `:6477-6635`), the two the pirate
- * interceptor's script sets (`oolite-pirateInterceptorAI.js`: the station
- * patrol for a `pirate-aegis-raider`, else the spacelane patrol), and the
- * generator setter and getter (`:584-587`, `:446-449`).
+ * 23.1-11, Phase 25 plan 25-07): `waypointsSpacelanePatrol`,
+ * `waypointsStationPatrol` and `waypointsWitchpointPatrol`
+ * (`oolite-priorityai.js`, pin 7437f22, `:6477-6668`), and the generator setter
+ * and getter (`:584-587`, `:446-449`). The pirate interceptor's script sets the
+ * station patrol for a `pirate-aegis-raider`, else the spacelane patrol
+ * (`oolite-pirateInterceptorAI.js`); the police script one of the three by the
+ * ship's role (`oolite-policeAI.js:39-56`).
  *
  * - **The slot.** Oolite stores the generator function in the controller's
  *   closure (`waypointgenerator`); Wegolite stores its name in `wpgen`, a
@@ -15,12 +17,14 @@
  *   in `wpcur` (`[x, y, z, range]`, `oolite_waypoint` and
  *   `oolite_waypointRange`; D-24, no new key).
  * - **Draws.** `ctx.random()` at the JS sites only (`:6492`, `:6505`,
- *   `:6518`, `:6531`, `:6543`, `:6555`); the station patrol draws nothing.
+ *   `:6518`, `:6531`, `:6543`, `:6555`); the station and witchpoint patrols
+ *   draw nothing.
  * - **The frame.** Wegolite's world is Oolite's with z negated
  *   (`src/sim/world/layout.ts`). Distances and dot products are the same in
  *   both; the spacelane patrol's lane-1 test reads Oolite's z, and the station
  *   patrol builds its square in Oolite's frame (a cross product turns over in
- *   the mirror) and mirrors the axes back.
+ *   the mirror) and mirrors the axes back. The witchpoint patrol mirrors its
+ *   four points once and compares the odometer with Oolite's z of the planet.
  */
 
 import {
@@ -181,12 +185,22 @@ export function waypointsStationPatrol(ctx: AiContext): void {
   const x = mirrored(cross(z, tmp));
   const y = mirrored(cross(z, cross(z, tmp)));
   // x and y now consistent vectors relative to a rotating station
-  const waypoints = [
+  patrolSquare(ctx, [
     add(station.position, scale(x, 25000)),
     add(station.position, scale(y, 25000)),
     add(station.position, scale(x, -25000)),
     add(station.position, scale(y, -25000)),
-  ] as const;
+  ]);
+}
+
+/**
+ * The next of four patrol points, 100 m (`:6620-6633`, `:6653-6664`): the
+ * first, or the one after the first point within 500 m of the ship.
+ */
+function patrolSquare(
+  ctx: AiContext,
+  waypoints: readonly [Vec3, Vec3, Vec3, Vec3],
+): void {
   let waypoint = waypoints[0];
   for (let i = 0; i <= 3; i += 1) {
     if (distanceToPoint(ctx, waypoints[i] ?? waypoint) < 500) {
@@ -197,14 +211,48 @@ export function waypointsStationPatrol(ctx: AiContext): void {
   setWaypoint(ctx, waypoint, 100);
 }
 
+/** How far past the planet's z a witchpoint patrol flies before it goes home (`:6639`). */
+const WITCHPOINT_PATROL_LENGTH = 200000;
+
+/** The four points around the witchpoint, in Oolite's frame (`:6646-6651`). */
+const WITCHPOINT_SQUARE = Object.freeze([
+  Object.freeze(vec(15000, 0, 5000)),
+  Object.freeze(vec(0, 15000, -5000)),
+  Object.freeze(vec(-15000, 0, 5000)),
+  Object.freeze(vec(0, -15000, -5000)),
+] as const);
+
+/**
+ * `waypointsWitchpointPatrol` (`:6637-6668`). A ship that flew more metres than
+ * Oolite's z of the main planet plus 200 km goes to the main station, 10 km.
+ * Else the four points around the witchpoint in order, as the station patrol
+ * takes its own: the first, or the point after the first one within 500 m, at
+ * a range of 100 m. No draw.
+ */
+export function waypointsWitchpointPatrol(ctx: AiContext): void {
+  const planet = ctx.view.body(ctx.view.mainPlanet());
+  const station = ctx.view.body(ctx.view.mainStation());
+  if (
+    planet !== undefined &&
+    station !== undefined &&
+    ctx.view.distanceTravelled(ctx.self) >
+      ooliteZ(planet.position) + WITCHPOINT_PATROL_LENGTH
+  ) {
+    setWaypoint(ctx, station.position, 10000);
+    return;
+  }
+  const [a, b, c, d] = WITCHPOINT_SQUARE;
+  patrolSquare(ctx, [mirrored(a), mirrored(b), mirrored(c), mirrored(d)]);
+}
+
 /**
  * The waypoint generators by stored name, frozen: the closed set `wpgen`
- * holds (Oolite's `waypointsWitchpointPatrol`, `:6637`, belongs to the police
- * and assassin trees and is not in it).
+ * holds.
  */
 export const WAYPOINT_GENERATORS = Object.freeze({
   spacelanePatrol: waypointsSpacelanePatrol,
   stationPatrol: waypointsStationPatrol,
+  witchpointPatrol: waypointsWitchpointPatrol,
 });
 
 /** A name of `WAYPOINT_GENERATORS`. */

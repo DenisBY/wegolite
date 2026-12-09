@@ -117,6 +117,8 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   markOffender: true,
   reduceOffence: true,
   markTargetForFines: true,
+  setLights: true,
+  setPrimaryRole: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2585,6 +2587,110 @@ describe("markTargetForFines (OOJSShip.m:3351-3368, ShipEntity.m:12434-12440)", 
 
     expect(ctl.markTargetForFines(self.id)).toBe(false);
     expect(combat).not.toHaveProperty("markedForFines");
+  });
+});
+
+describe("setLights (OOJSShip.m:1728-1734, oolite-priorityai.js:4835-4844)", () => {
+  it("should light the actor's lamps, and leave a dark ship as it spawned", () => {
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    const ctl = createShipControl(world, self.id, 0);
+
+    ctl.setLights(self.id, true);
+    expect(self.lightsActive).toBe(true);
+
+    ctl.setLights(self.id, false);
+    expect(self).not.toHaveProperty("lightsActive");
+  });
+
+  it("should write nothing for anyone but the live actor, or for a non-boolean", () => {
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    const other = spawnOk(world);
+    const ctl = createShipControl(world, self.id, 0);
+
+    for (const id of [other.id, PLAYER_ID, MAIN_STATION_ID, NO_ENTITY, 9999]) {
+      ctl.setLights(id, true);
+    }
+    ctl.setLights(self.id, 1 as never);
+    killEntity(world, self.id);
+    ctl.setLights(self.id, true);
+
+    expect(self).not.toHaveProperty("lightsActive");
+    expect(other).not.toHaveProperty("lightsActive");
+  });
+});
+
+describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)", () => {
+  /** A wingman in a group led by `leader`, with another member and an outsider. */
+  function patrol() {
+    const world = createWorld(1);
+    const groupId = world.store.nextId;
+    const leader = spawnOk(world, { role: "police", groupId });
+    const self = spawnOk(world, { role: "police", groupId });
+    const member = spawnOk(world, { role: "police", groupId });
+    const outsider = spawnOk(world, { role: "trader" });
+    world.groups = [{ id: groupId, leader: leader.id }];
+    const ctl = createShipControl(world, self.id, 0);
+    return { world, leader, self, member, outsider, ctl };
+  }
+
+  it("should give the actor a role and its old one back, an empty one included", () => {
+    const { self, ctl } = patrol();
+
+    for (const role of ["wingman", "police", ""]) {
+      ctl.setPrimaryRole(self.id, self.id, role);
+      expect(self.role).toBe(role);
+    }
+  });
+
+  it("should give the leader of the actor's group a role", () => {
+    const { self, leader, ctl } = patrol();
+
+    ctl.setPrimaryRole(self.id, leader.id, "police-station-patrol");
+
+    expect(leader.role).toBe("police-station-patrol");
+    expect(self.role).toBe("police");
+  });
+
+  it("should leave every other ship as it is", () => {
+    const { world, self, leader, member, outsider, ctl } = patrol();
+
+    for (const target of [member.id, outsider.id, PLAYER_ID, NO_ENTITY, 9999]) {
+      ctl.setPrimaryRole(self.id, target, "wingman");
+    }
+    ctl.setPrimaryRole(member.id, member.id, "wingman");
+    killEntity(world, leader.id);
+    ctl.setPrimaryRole(self.id, leader.id, "wingman");
+
+    expect([leader, self, member, outsider].map((s) => s.role)).toEqual([
+      "police",
+      "police",
+      "police",
+      "trader",
+    ]);
+  });
+
+  it("should name no leader for a ship without a group", () => {
+    const { world, leader, outsider } = patrol();
+    const ctl = createShipControl(world, outsider.id, 0);
+
+    ctl.setPrimaryRole(outsider.id, leader.id, "wingman");
+
+    expect(leader.role).toBe("police");
+  });
+
+  it.each([
+    ["upper case", "Wingman"],
+    ["an underscore", "defense_ship"],
+    ["a role too long", "w".repeat(33)],
+    ["no string", 7 as never],
+  ])("should refuse a role with %s", (_name, role) => {
+    const { self, ctl } = patrol();
+
+    ctl.setPrimaryRole(self.id, self.id, role);
+
+    expect(self.role).toBe("police");
   });
 });
 
