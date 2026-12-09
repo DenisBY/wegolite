@@ -29,6 +29,16 @@ export function configurationSetDestinationToScannedTarget(
   if (at !== undefined && isShipEntity(ctx, ship)) headFor(ctx, at, 4000);
 }
 
+export function configurationSetDestinationToHomeStation(ctx: AiContext): void {
+  void ctx;
+}
+export function configurationSetHomeStationForDocking(ctx: AiContext): void {
+  void ctx;
+}
+export function configurationEscortGroupLeader(ctx: AiContext): void {
+  void ctx;
+}
+
 /** `configurationLightsOff` (`:4835-4838`): `ship.lightsActive = false`. */
 export function configurationLightsOff(ctx: AiContext): void {
   ctx.ctl.setLights(ctx.self, false);
@@ -44,7 +54,10 @@ export function configurationLightsOn(ctx: AiContext): void {
  * keys; plan 25-10 uses them in the law trees), frozen.
  */
 export const LAW_CONFIGURATIONS = Object.freeze({
+  configurationEscortGroupLeader,
   configurationLightsOff,
   configurationLightsOn,
+  configurationSetDestinationToHomeStation,
   configurationSetDestinationToScannedTarget,
+  configurationSetHomeStationForDocking,
 } satisfies Record<string, Configuration>);

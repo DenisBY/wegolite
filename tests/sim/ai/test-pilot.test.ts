@@ -352,6 +352,7 @@ function recordingControl(calls: Call[]): ShipControl {
       return false;
     },
     setLights: (...args) => void calls.push(["setLights", ...args]),
+    setPrimaryRole: (...args) => void calls.push(["setPrimaryRole", ...args]),
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
   };

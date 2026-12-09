@@ -331,7 +331,8 @@ const STATION_SHARED: Partial<SharedParamValues> = {
  * station's market entry.
  *
  * Plan 25-07: `markedForFines` is the ship's fact of that name, false when it
- * has none, and a ship's `radius` its `collisionRadius`, 0 when it has none. A
+ * has none, a ship's `radius` its `collisionRadius`, 0 when it has none, and
+ * its `ownerId` its `owner`, else the mother it escorts. A
  * station, which is a ship to Oolite's AI, answers from its own facts as a
  * group's leader, `stationTarget` (the main station's), `hasHostileTarget`,
  * `threatAssessment` (its recorded answer) and `sharedParam` (the player role
@@ -439,7 +440,7 @@ export function fakeView(
       cargo: f.cargoSpaceUsed,
       accuracy: f.accuracy,
       escortSlot: 0,
-      ownerId: motherOf(id),
+      ownerId: f.owner ?? motherOf(id),
       maxSpeed: f.maxSpeed,
     };
   };
@@ -1600,6 +1601,7 @@ const SET_MEMBER_NAMES: Readonly<Record<string, string>> = {
   desiredRange: "setDesiredRange",
   desiredSpeed: "setDesiredSpeed",
   lightsActive: "setLights",
+  primaryRole: "setPrimaryRole",
 };
 
 /** A decoded value of the compared state. */
@@ -2912,6 +2914,13 @@ export function replayTimeline(
       // Plan 25-07: `this.ship.lightsActive = on` (`:4837`, `:4843`).
       setLights: (id, on) => {
         if (id === s.id) log.sets.push(`setLights ${String(on)}`);
+      },
+      // Plan 25-07: `this.ship.primaryRole = role` (`:4783`, `:4787`), the
+      // leader's as a cross-ship effect (`:4764`); recorded, not applied.
+      setPrimaryRole: (id, target, role) => {
+        if (id !== s.id) return;
+        if (target === s.id) log.sets.push(`setPrimaryRole ${role}`);
+        else log.crossShip.push(`${String(target)}.setPrimaryRole ${role}`);
       },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };

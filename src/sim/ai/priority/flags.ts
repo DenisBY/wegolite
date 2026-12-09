@@ -248,3 +248,8 @@ export function treeFlag(ctx: AiContext, flag: TreeFlag): boolean {
 export function friendlyRoles(ctx: AiContext): readonly string[] | null {
   return treeConstants(ctx)?.friendlyRoles ?? null;
 }
+
+/** `getParameter("oolite_escortRole")`: the tree's escort role, null for none. */
+export function escortRole(ctx: AiContext): string | null {
+  return treeConstants(ctx)?.escortRole ?? null;
+}

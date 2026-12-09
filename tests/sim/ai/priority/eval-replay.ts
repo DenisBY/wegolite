@@ -25,6 +25,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import type { PriorityList } from "../../../../src/sim/ai/priority/engine.js";
 import { TREE_CONSTANTS } from "../../../../src/sim/ai/priority/flags.js";
 import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
 import {
@@ -898,4 +899,17 @@ export function expectedDefense(
     }
   }
   return def;
+}
+
+/** A priority list as plain data: every function by its name, the fields in Oolite's names. */
+export function shapeOf(list: PriorityList): unknown[] {
+  return list.map((entry) => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entry) as [string, unknown][]) {
+      if (typeof value === "function") out[key] = value.name;
+      else if (Array.isArray(value)) out[key] = shapeOf(value as PriorityList);
+      else out[key] = value;
+    }
+    return out;
+  });
 }

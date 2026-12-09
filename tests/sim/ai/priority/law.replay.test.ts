@@ -31,9 +31,13 @@ import { LAW_BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours-law.j
 import { LAW_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-law.js";
 import { LAW_CONFIGURATIONS } from "../../../../src/sim/ai/priority/configurations-law.js";
 import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
-import { targetOf } from "../../../../src/sim/ai/priority/helpers.js";
+import {
+  homeStation,
+  targetOf,
+} from "../../../../src/sim/ai/priority/helpers.js";
 import {
   defenseTargets,
+  ltcacheEntry,
   readEntry,
   readSlot,
   setCommsPersonality,
@@ -44,6 +48,7 @@ import {
   writeEntry,
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
+import { TEMPLATES } from "../../../../src/sim/ai/priority/templates.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
 import { vec } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
@@ -75,6 +80,7 @@ import {
   recordedControlCalls,
   replayRecorded,
   replayedControlCalls,
+  shapeOf,
   wakeTickBefore,
   withRecordedLeaders,
 } from "./eval-replay.js";
@@ -118,6 +124,9 @@ const CONDITION_ROWS: readonly Row[] = [
   { name: "conditionCoinFlip", atLeast: 28 },
   { name: "conditionGroupLeaderIsStation", atLeast: 40 },
   { name: "conditionHasReceivedDistressCall", atLeast: 89 },
+  { name: "conditionMothershipIsAttackingHostileTarget", atLeast: 7 },
+  { name: "conditionHomeStationExists", atLeast: 3 },
+  { name: "conditionHomeStationNearby", atLeast: 6 },
 ];
 
 const BEHAVIOUR_ROWS: readonly Row[] = [
@@ -130,6 +139,9 @@ const CONFIGURATION_ROWS: readonly Row[] = [
   { name: "configurationLightsOff", atLeast: 50 },
   { name: "configurationLightsOn", atLeast: 72 },
   { name: "configurationSetDestinationToScannedTarget", atLeast: 1 },
+  { name: "configurationSetDestinationToHomeStation", atLeast: 1 },
+  { name: "configurationSetHomeStationForDocking", atLeast: 3 },
+  { name: "configurationEscortGroupLeader", atLeast: 7 },
 ];
 
 /** The ported functions by Oolite name. */
@@ -536,6 +548,287 @@ describe("configurationSetDestinationToScannedTarget (:4612-4622)", () => {
   });
 });
 
+describe("conditionMothershipIsAttackingHostileTarget (:1729-1741)", () => {
+  it("should not follow a leader whose target is no threat", () => {
+    // Arrange
+    const fixture = fixtureNamed("defence/mothership-attacking");
+    const name = "conditionMothershipIsAttackingHostileTarget";
+    const at = firstEval(fixture, name);
+    const target = fixture.facts.stations[0]?.target ?? NO_ENTITY;
+    const attack = (wrapView: (view: WorldView) => WorldView): boolean =>
+      replayLaw(fixture, at, LAW_CONDITIONS[name], { wrapView }).result;
+
+    // Act / Assert
+    expect(attack((view) => view)).toBe(true);
+    expect(
+      attack((view) => ({
+        ...view,
+        hasHostileTarget: (id) => id !== target && view.hasHostileTarget(id),
+      })),
+    ).toBe(false);
+  });
+});
+
+describe("homeStation (:901-935)", () => {
+  const fixture = fixtureNamed("defence/home-approach");
+  const at = firstEval(fixture, "conditionHomeStationExists");
+  const STATION = 100;
+  const OTHER_STATION = 101;
+  const GROUP = 9;
+
+  /**
+   * The home of a ship with the given owner and group, from the cache entry
+   * `cached` (-1: none yet), and the cache entry after it.
+   */
+  const homeOf = (
+    ship: { readonly owner?: number; readonly group?: readonly number[] },
+    cached = -1,
+    friendly = true,
+  ): { readonly home: number; readonly cached: number } => {
+    const run = replayLaw(fixture, at, homeStation, {
+      wrapView: (view) => {
+        const twoStations = withOtherStation(view, STATION, OTHER_STATION);
+        return {
+          ...withShip(twoStations, at.entry.ship, {
+            ownerId: ship.owner ?? NO_ENTITY,
+            groupId: ship.group === undefined ? NO_ENTITY : GROUP,
+          }),
+          groupMembers: () => ship.group ?? [],
+          stationAllegiance: () => (friendly ? "galcop" : "pirate"),
+        };
+      },
+      arrange: (ai) => {
+        setLtcacheEntry(ai, "homeStation", cached);
+      },
+    });
+    return { home: run.result, cached: ltcacheEntry(run.ai, "homeStation") };
+  };
+
+  it("should be the owner when that is a friendly station, whatever the group holds", () => {
+    const group = [OTHER_STATION, at.entry.ship];
+    expect(homeOf({ owner: STATION, group })).toEqual({
+      home: STATION,
+      cached: STATION,
+    });
+  });
+
+  it("should be the last station of the group without an owner", () => {
+    const group = [STATION, OTHER_STATION, at.entry.ship];
+    expect(homeOf({ group })).toEqual({
+      home: OTHER_STATION,
+      cached: OTHER_STATION,
+    });
+  });
+
+  it("should remember that there is none", () => {
+    // Arrange
+    const none = { home: NO_ENTITY, cached: 0 };
+
+    // Act / Assert
+    expect(homeOf({})).toEqual(none);
+    expect(homeOf({ owner: STATION }, 0)).toEqual(none);
+  });
+
+  it("should be no station that is not friendly", () => {
+    expect(homeOf({ owner: STATION, group: [STATION] }, -1, false)).toEqual({
+      home: NO_ENTITY,
+      cached: 0,
+    });
+  });
+
+  it("should keep a cached station that exists and look again for one that is gone", () => {
+    expect(homeOf({ owner: STATION }, OTHER_STATION).home).toBe(OTHER_STATION);
+    expect(homeOf({ owner: STATION }, 99)).toEqual({
+      home: STATION,
+      cached: STATION,
+    });
+  });
+});
+
+describe("conditionHomeStationNearby (:1898-1907)", () => {
+  it.each([
+    { away: 25599, nearby: true },
+    { away: 25600, nearby: false },
+  ])("should answer $nearby for a home $away m away", ({ away, nearby }) => {
+    // Arrange
+    const fixture = fixtureNamed("defence/home-dock");
+    const name = "conditionHomeStationNearby";
+    const at = firstEval(fixture, name);
+
+    // Act
+    const run = replayLaw(fixture, at, LAW_CONDITIONS[name], {
+      wrapView: (view) => {
+        const from = view.body(at.entry.ship)?.position;
+        if (from === undefined) throw new Error("no actor");
+        return withBody(view, 100, {
+          position: vec(from.x + away, from.y, from.z),
+        });
+      },
+    });
+
+    // Assert
+    expect(run.result).toBe(nearby);
+  });
+});
+
+describe("the home station's configurations without a home", () => {
+  const fixture = fixtureNamed("defence/home-approach");
+  const noHome = (ai: AiComponent): void => {
+    setLtcacheEntry(ai, "homeStation", 0);
+    writeEntry(ai, "dockingStation", EARLIER);
+  };
+
+  it("should stay where the ship is (:4410-4414)", () => {
+    // Arrange
+    const name = "configurationSetDestinationToHomeStation";
+    const at = firstEval(fixture, name);
+    const own = fixture.facts.ships.find((s) => s.id === at.entry.ship);
+
+    // Act
+    const run = replayLaw(fixture, at, LAW_CONFIGURATIONS[name], {
+      arrange: noHome,
+    });
+
+    // Assert
+    expect(replayedSets(run.calls)).toEqual([
+      `setDestination ${JSON.stringify(own?.position)}`,
+      "setDesiredRange 0",
+    ]);
+  });
+
+  it("should keep the docking station (:4727-4735)", () => {
+    // Arrange
+    const at = firstEval(fixture, "conditionHomeStationExists");
+
+    // Act
+    const run = replayLaw(
+      fixture,
+      at,
+      LAW_CONFIGURATIONS.configurationSetHomeStationForDocking,
+      { arrange: noHome },
+    );
+
+    // Assert
+    expect(readEntry(run.ai, "dockingStation")).toBe(EARLIER);
+  });
+});
+
+describe("configurationEscortGroupLeader (:4769-4792)", () => {
+  const offer = LAW_CONFIGURATIONS.configurationEscortGroupLeader;
+  const WINGMAN = firstEval(
+    fixtureNamed("police/wingman-refused"),
+    "configurationEscortGroupLeader",
+  ).entry.ship;
+
+  /** What a wingman's first offer in the fixture `id` did, in order. */
+  const offerIn = (id: string, options: ReplayOptions = {}): string[] => {
+    const fixture = fixtureNamed(id);
+    const at = firstEval(fixture, "configurationEscortGroupLeader");
+    const run = replayLaw(fixture, at, offer, options);
+    return run.calls.map((c) => [c.member, ...c.args.slice(2)].join(" "));
+  };
+
+  it("should take the escort role, offer itself and keep the role when it is accepted", () => {
+    expect(offerIn("police/wingman-accepted")).toEqual([
+      "setPrimaryRole wingman",
+      "offerToEscort",
+    ]);
+  });
+
+  it("should get its old role back when it is refused", () => {
+    expect(offerIn("police/wingman-refused")).toEqual([
+      "setPrimaryRole wingman",
+      "offerToEscort",
+      "setPrimaryRole police",
+    ]);
+  });
+
+  it.each<[string, ReplayOptions]>([
+    [
+      "leads the group",
+      {
+        wrapView: (view) => ({ ...view, groupLeader: () => WINGMAN }),
+      },
+    ],
+    [
+      "has no leader",
+      { wrapView: (view) => ({ ...view, groupLeader: () => NO_ENTITY }) },
+    ],
+    [
+      "has no group",
+      {
+        wrapView: (view) => withShip(view, WINGMAN, { groupId: NO_ENTITY }),
+      },
+    ],
+    [
+      "is already in the leader's escort group",
+      { wrapView: (view) => ({ ...view, escortsOf: () => [WINGMAN] }) },
+    ],
+    ["has no escort role", { tree: "hunter" }],
+  ])("should make no offer when the ship %s", (_name, options) => {
+    expect(offerIn("police/wingman-refused", options)).toEqual([]);
+  });
+});
+
+describe("templateLeadHuntingMission (:6203-6261)", () => {
+  it("should expand to Oolite's priority list", () => {
+    // Arrange
+    const approach = {
+      behaviour: "behaviourApproachDestination",
+      reconsider: 30,
+    };
+
+    // Act / Assert
+    expect(shapeOf(TEMPLATES.templateLeadHuntingMission)).toEqual([
+      {
+        condition: "conditionInInterstellarSpace",
+        truebranch: shapeOf(TEMPLATES.templateWitchspaceJumpAnywhere),
+      },
+      {
+        condition: "conditionHasWaypoint",
+        configuration: "configurationSetDestinationToWaypoint",
+        ...approach,
+      },
+      {
+        condition: "conditionHasSelectedStation",
+        truebranch: [
+          {
+            condition: "conditionSelectedStationNearby",
+            configuration: "configurationSetSelectedStationForDocking",
+            behaviour: "behaviourDockWithStation",
+            reconsider: 30,
+          },
+          {
+            condition: "conditionSelectedStationNearMainPlanet",
+            truebranch: [
+              {
+                notcondition: "conditionMainPlanetNearby",
+                configuration: "configurationSetDestinationToMainPlanet",
+                ...approach,
+              },
+            ],
+          },
+          {
+            configuration: "configurationSetDestinationToSelectedStation",
+            ...approach,
+          },
+        ],
+      },
+      {
+        condition: "conditionMainPlanetNearby",
+        truebranch: [
+          {
+            condition: "conditionPatrolIsOver",
+            configuration: "configurationSelectRandomTradeStation",
+            behaviour: "behaviourReconsider",
+          },
+        ],
+      },
+      { configuration: "configurationSetWaypoint", ...approach },
+    ]);
+  });
+});
+
 describe("the main station as a ship", () => {
   const fixture = fixtureNamed("defence/mothership-attacking");
   const station = fixture.facts.stations.find((s) => s.isMainStation);
@@ -656,13 +949,32 @@ function withBody(
 function withShip(
   view: WorldView,
   id: number,
-  change: Partial<Pick<ShipView, "targetId" | "bounty">>,
+  change: Partial<
+    Pick<ShipView, "targetId" | "bounty" | "ownerId" | "groupId">
+  >,
 ): WorldView {
   return {
     ...view,
     ship: (other) => {
       const ship = view.ship(other);
       return other === id && ship !== undefined ? { ...ship, ...change } : ship;
+    },
+  };
+}
+
+/** `view` with a second station `copy`, in all a copy of `station`. */
+function withOtherStation(
+  view: WorldView,
+  station: number,
+  copy: number,
+): WorldView {
+  return {
+    ...view,
+    isValid: (id) => id === copy || view.isValid(id),
+    body: (id) => {
+      if (id !== copy) return view.body(id);
+      const body = view.body(station);
+      return body === undefined ? undefined : { ...body, id: copy };
     },
   };
 }
@@ -791,6 +1103,7 @@ const SET_MEMBERS: Readonly<Record<string, string>> = {
   desiredRange: "setDesiredRange",
   desiredSpeed: "setDesiredSpeed",
   lightsActive: "setLights",
+  primaryRole: "setPrimaryRole",
 };
 
 /** The recorded ship sets of the actor, in order (the wake excluded). */
@@ -812,6 +1125,11 @@ function replayedSets(calls: readonly ReplayCall[]): string[] {
     if (c.member === "setDestination") {
       const v = mirror(value as Vec3);
       return [`setDestination ${JSON.stringify([v.x, v.y, v.z])}`];
+    }
+    if (c.member === "setPrimaryRole") {
+      const [id, target, role] = c.args;
+      const whose = target === id ? "" : `of ${String(target)} `;
+      return [`setPrimaryRole ${whose}${JSON.stringify(role)}`];
     }
     return Object.values(SET_MEMBERS).includes(c.member)
       ? [`${c.member} ${JSON.stringify(value)}`]

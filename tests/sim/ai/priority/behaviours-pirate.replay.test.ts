@@ -32,7 +32,6 @@ import { describe, expect, it } from "vitest";
 import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
 import * as pirate from "../../../../src/sim/ai/priority/behaviours-pirate.js";
 import { makePriorityAi } from "../../../../src/sim/ai/priority/engine.js";
-import type { PriorityList } from "../../../../src/sim/ai/priority/engine.js";
 import { HANDLER_SETS } from "../../../../src/sim/ai/priority/handlers.js";
 import {
   cargoDemand,
@@ -65,6 +64,7 @@ import {
   loadFixtures,
   recordedControlCalls,
   replayedControlCalls,
+  shapeOf,
   spanEnd,
   wakeTickBefore,
   withRecordedLeaders,
@@ -458,19 +458,6 @@ describe("the pirate templates (:6263-6437)", () => {
     ]);
   });
 });
-
-/** A priority list as plain data: every function by its name, the fields in Oolite's names. */
-function shapeOf(list: PriorityList): unknown[] {
-  return list.map((entry) => {
-    const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(entry) as [string, unknown][]) {
-      if (typeof value === "function") out[key] = value.name;
-      else if (Array.isArray(value)) out[key] = shapeOf(value as PriorityList);
-      else out[key] = value;
-    }
-    return out;
-  });
-}
 
 /** The loaded pirate fixture `id`. */
 function fixtureNamed(id: string): AiFixture {

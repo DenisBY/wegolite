@@ -282,6 +282,7 @@ const WITCHSPACE_JUMP_OUTBOUND: PriorityList = Object.freeze([
  * builds the pirate trees from them).
  */
 export const TEMPLATES = Object.freeze({
+  templateLeadHuntingMission: Object.freeze([]),
   templateLeadPirateMission: LEAD_PIRATE_MISSION,
   templateReturnToBase: RETURN_TO_BASE,
   templateReturnToBaseOrPlanet: RETURN_TO_BASE_OR_PLANET,

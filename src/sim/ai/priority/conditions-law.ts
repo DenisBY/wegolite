@@ -147,6 +147,21 @@ export function conditionHasReceivedDistressCall(ctx: AiContext): boolean {
   return true;
 }
 
+export function conditionMothershipIsAttackingHostileTarget(
+  ctx: AiContext,
+): boolean {
+  void ctx;
+  return false;
+}
+export function conditionHomeStationExists(ctx: AiContext): boolean {
+  void ctx;
+  return false;
+}
+export function conditionHomeStationNearby(ctx: AiContext): boolean {
+  void ctx;
+  return false;
+}
+
 /**
  * The law conditions by Oolite name (the reachability guard reads the keys;
  * plan 25-10 uses them in the law trees), frozen.
@@ -155,6 +170,9 @@ export const LAW_CONDITIONS = Object.freeze({
   conditionCoinFlip,
   conditionGroupLeaderIsStation,
   conditionHasReceivedDistressCall,
+  conditionHomeStationExists,
+  conditionHomeStationNearby,
+  conditionMothershipIsAttackingHostileTarget,
   conditionScannerContainsFineableOffender,
   conditionScannerContainsFugitive,
   conditionScannerContainsHuntableOffender,

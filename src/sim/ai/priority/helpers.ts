@@ -734,6 +734,11 @@ export function ignorePlayerFriendlyFire(ctx: AiContext): boolean {
   return false;
 }
 
+export function homeStation(ctx: AiContext): EntityId {
+  void ctx;
+  return NO_ENTITY;
+}
+
 /** Oolite's `isDerelict`: a wreck. */
 export function isDerelict(ctx: AiContext, id: EntityId): boolean {
   return ctx.view.body(id)?.kind === "wreckage";
@@ -879,6 +884,7 @@ export const HELPERS = Object.freeze({
   cruiseSpeed,
   fineThreshold,
   friendlyStation,
+  homeStation,
   hostileStation,
   ignorePlayerFriendlyFire,
   isAggressive,

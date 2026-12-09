@@ -654,5 +654,10 @@ export function createShipControl(
       if (on) self.lightsActive = true;
       else delete self.lightsActive;
     },
+    setPrimaryRole(id: EntityId, target: EntityId, role: string): void {
+      void id;
+      void target;
+      void role;
+    },
   };
 }

@@ -92,6 +92,7 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
       return false;
     },
     setLights: (...args) => void calls.push(["setLights", ...args]),
+    setPrimaryRole: (...args) => void calls.push(["setPrimaryRole", ...args]),
   };
   return { ctl, calls };
 }

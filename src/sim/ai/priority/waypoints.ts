@@ -197,6 +197,10 @@ export function waypointsStationPatrol(ctx: AiContext): void {
   setWaypoint(ctx, waypoint, 100);
 }
 
+export function waypointsWitchpointPatrol(ctx: AiContext): void {
+  void ctx;
+}
+
 /**
  * The waypoint generators by stored name, frozen: the closed set `wpgen`
  * holds (Oolite's `waypointsWitchpointPatrol`, `:6637`, belongs to the police
@@ -205,6 +209,7 @@ export function waypointsStationPatrol(ctx: AiContext): void {
 export const WAYPOINT_GENERATORS = Object.freeze({
   spacelanePatrol: waypointsSpacelanePatrol,
   stationPatrol: waypointsStationPatrol,
+  witchpointPatrol: waypointsWitchpointPatrol,
 });
 
 /** A name of `WAYPOINT_GENERATORS`. */
