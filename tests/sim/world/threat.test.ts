@@ -22,6 +22,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -46,7 +47,21 @@ import {
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { npcStepFactsFor, stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/step.js";
-import { PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  PLAYER_ID,
+  STATION_NAV_BUOY_ID,
+  WITCHPOINT_BUOY_ID,
+} from "../../../src/sim/world/ids.js";
+import {
+  BUOY_THREAT_HULL,
+  STATION_THREAT_HULL,
+  staticAccuracy,
+  stationAccuracy,
+} from "../../../src/sim/world/threat.js";
+import { dictToMap } from "../../../tools/oolite-ingest/openstep/plist-value.js";
+import type { PlistValue } from "../../../tools/oolite-ingest/openstep/plist-value.js";
+import { parseOpenStep } from "../../../tools/oolite-ingest/openstep/parser.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import {
@@ -584,4 +599,145 @@ function readInThink(world: World, id: EntityId, facts: NpcStepFacts): Seen {
     throw new Error(`expected one think, saw ${String(seen.length)}`);
   }
   return first;
+}
+
+describe("the hulls and the accuracy of the main station and the buoys (plan 25-12)", () => {
+  it.each([
+    "oolite_template_coriolis-station",
+    "oolite_template_dodecahedron-station",
+    "oolite_template_icosahedron-station",
+  ])("should hold the shipdata facts of %s", (key) => {
+    // Arrange
+    const entry = shipdataEntry(key);
+
+    // Act
+    const hull = hullOfShipdata(entry);
+
+    // Assert
+    expect(hull).toEqual(STATION_THREAT_HULL);
+  });
+
+  it("should hold the shipdata facts of the buoy template", () => {
+    // Arrange
+    const entry = shipdataEntry("oolite_template_buoy");
+
+    // Act
+    const hull = hullOfShipdata(entry);
+
+    // Assert
+    expect(hull).toEqual(BUOY_THREAT_HULL);
+  });
+
+  it("should draw the station's accuracy in -5 to 5, once for a world's life, without touching its stream", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 0xffffffff }), (seed) => {
+        // Arrange
+        const world = createWorld(seed);
+        const rng = world.rng;
+
+        // Act
+        const first = stationAccuracy(world);
+        const again = stationAccuracy(world);
+
+        // Assert
+        expect(first).toBeGreaterThanOrEqual(-5);
+        expect(first).toBeLessThan(5);
+        expect(again).toBe(first);
+        expect(first).toBe(Math.fround(first));
+        expect(world.rng).toBe(rng);
+      }),
+    );
+  });
+
+  it("should give different worlds different station accuracies", () => {
+    // Arrange
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+
+    // Act
+    const values = seeds.map((seed) => stationAccuracy(createWorld(seed)));
+
+    // Assert
+    expect(new Set(values).size).toBe(seeds.length);
+  });
+
+  it("should give the station and each buoy an accuracy of its own", () => {
+    // Arrange
+    const world = createWorld(25_12);
+
+    // Act
+    const values = [
+      MAIN_STATION_ID,
+      WITCHPOINT_BUOY_ID,
+      STATION_NAV_BUOY_ID,
+    ].map((id) => staticAccuracy(world, id));
+
+    // Assert
+    expect(new Set(values).size).toBe(3);
+  });
+});
+
+/** One entry of the vendored `shipdata.plist`, by key. */
+function shipdataEntry(key: string): ReadonlyMap<string, PlistValue> {
+  const source = "third_party/oolite/Config/shipdata.plist";
+  const plist = parseOpenStep(readFileSync(source, "utf8"), source);
+  if (plist.kind !== "dict") throw new Error("shipdata is not a dictionary");
+  const entry = dictToMap(plist).get(key);
+  if (entry?.kind !== "dict") throw new Error(`no entry ${key}`);
+  return dictToMap(entry);
+}
+
+/** The text or number of a plist value, undefined when absent. */
+function scalar(value: PlistValue | undefined): string | number | undefined {
+  if (value === undefined) return undefined;
+  if (value.kind === "integer" || value.kind === "real") return value.value;
+  if (value.kind === "string") return value.value;
+  if (value.kind === "bool") return value.value ? "yes" : "no";
+  throw new Error(`not a scalar: ${value.kind}`);
+}
+
+/**
+ * The `ThreatHull` facts an entry gives, with Oolite's defaults for absent
+ * keys (`ShipEntity.m:298`, `:326`); a key that would change the answer and
+ * that the projection does not read fails the test.
+ */
+function hullOfShipdata(entry: ReadonlyMap<string, PlistValue>) {
+  for (const key of [
+    "max_missiles",
+    "aft_weapon_type",
+    "port_weapon_type",
+    "starboard_weapon_type",
+    "has_fuel_injection",
+    "weapon_facings",
+  ]) {
+    expect(entry.has(key), key).toBe(false);
+  }
+  const subentities = entry.get("subentities");
+  const turrets =
+    subentities?.kind === "array"
+      ? subentities.values.filter(
+          (item: PlistValue) =>
+            item.kind === "dict" &&
+            scalar(dictToMap(item).get("type")) === "ball_turret",
+        ).length
+      : 0;
+  const ecm = scalar(entry.get("has_ecm"));
+  expect(scalar(entry.get("forward_weapon_type"))).toBe("WEAPON_NONE");
+  return {
+    maxFlightSpeed: Number(scalar(entry.get("max_flight_speed")) ?? 0),
+    maxEnergy: Number(scalar(entry.get("max_energy"))),
+    missileCapacity: Number(scalar(entry.get("missiles")) ?? 0),
+    turretCount: turrets,
+    weaponFacings: 15,
+    weapons: {
+      fore: NO_LASER,
+      aft: NO_LASER,
+      port: NO_LASER,
+      starboard: NO_LASER,
+    },
+    hasEcm: ecm === "yes" || ecm === "true" || ecm === 1,
+    hasFuelInjection: false,
+    isThargoid: false,
+    isMothership: false,
+    isFleeing: false,
+  };
 }

@@ -20,6 +20,9 @@
 
 import { NO_LASER } from "../combat/mounts.js";
 import type { Facing, LaserMounts, MountKey } from "../combat/mounts.js";
+import { MAIN_STATION_ID } from "./ids.js";
+import type { EntityId } from "./ids.js";
+import type { World } from "./world.js";
 
 /**
  * `weapon_info.threat_assessment` of each mount key (`OOEquipmentType.m:680-683`
@@ -211,4 +214,67 @@ export function shipThreatAssessment(hull: ThreatHull, full: boolean): number {
     assessment = MIN_ASSESSMENT;
   }
   return assessment;
+}
+
+/** What `ShipThreatAssessment` reads of a static body: its hull without the pilot. */
+export type StaticThreatHull = Omit<ThreatHull, "pilot">;
+
+/** No laser on any facing. */
+const NO_LASERS: LaserMounts = Object.freeze({
+  fore: NO_LASER,
+  aft: NO_LASER,
+  port: NO_LASER,
+  starboard: NO_LASER,
+});
+
+/**
+ * The hull of the main station (plan 25-12): the three stock templates,
+ * `oolite_template_coriolis-station`, `-dodecahedron-station` and
+ * `-icosahedron-station` (`shipdata.plist`), share these facts: `max_energy`
+ * 25000, `max_flight_speed` 0, `missiles` 0 (so `max_missiles` 0,
+ * `ShipEntity.m:326`), `forward_weapon_type` `WEAPON_NONE`, `has_ecm` yes, no
+ * `weapon_facings` (all four, `:298`), no turret and no fuel injection.
+ */
+export const STATION_THREAT_HULL: StaticThreatHull = Object.freeze({
+  maxFlightSpeed: 0,
+  maxEnergy: 25_000,
+  missileCapacity: 0,
+  turretCount: 0,
+  weaponFacings: 15,
+  weapons: NO_LASERS,
+  hasEcm: true,
+  hasFuelInjection: false,
+  isThargoid: false,
+  isMothership: false,
+  isFleeing: false,
+});
+
+/**
+ * The hull of both buoys (plan 25-12): `oolite_template_buoy`, which the
+ * witchpoint and navigation buoys are like (`shipdata.plist`): `max_energy`
+ * 250, `max_flight_speed` 0, `missiles` 0, `forward_weapon_type`
+ * `WEAPON_NONE`, no ECM, no `weapon_facings`, no turret.
+ */
+export const BUOY_THREAT_HULL: StaticThreatHull = Object.freeze({
+  maxFlightSpeed: 0,
+  maxEnergy: 250,
+  missileCapacity: 0,
+  turretCount: 0,
+  weaponFacings: 15,
+  weapons: NO_LASERS,
+  hasEcm: false,
+  hasFuelInjection: false,
+  isThargoid: false,
+  isMothership: false,
+  isFleeing: false,
+});
+
+/** The accuracy of the static body `id` (RED stub). */
+export function staticAccuracy(world: World, id: EntityId): number {
+  return world.worldSeed * 0 * id;
+}
+
+/** The main station's accuracy (`staticAccuracy` of `MAIN_STATION_ID`). */
+export function stationAccuracy(world: World): number {
+  return staticAccuracy(world, MAIN_STATION_ID);
 }
