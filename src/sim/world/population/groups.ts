@@ -21,8 +21,8 @@
  * primary role, bounty, cargo kind, fore and aft weapons, accuracy (float32),
  * fuel (tenths of a light year), home and destination system, fuel injector,
  * group links and escort slot. A builder that writes a path the port cuts
- * (missiles, AI switches, equipment other than the injector, heat insulation,
- * escort capacity: {@link POPULATOR_CUTS}) writes nothing for it and takes none
+ * (missiles, the opportunist's AI switch, equipment other than the injector,
+ * heat insulation: {@link POPULATOR_CUTS}) writes nothing for it and takes none
  * of its draws; `PopulationRecord` has no missile member, so no builder can
  * read a missile count (T-22-12).
  *
@@ -183,9 +183,11 @@ export interface ShipDraft {
   /**
    * Oolite's `_maxEscortCount` of a mother whose `setUpMixedEscorts` loop ran
    * (`ShipEntity.m:1644-1678`): every slot the loop processed, placed escorts
-   * and empty-role spare slots alike. Set by `setUpEscorts` only; absent means
-   * 0 (no loop ran: no `escort_roles`, or the escorts were removed before
-   * set-up), so no other draft changes. The planned ship carries it
+   * and empty-role spare slots alike, set by `setUpEscorts`; or the
+   * populator's own `maxEscorts = 16` of the station patrol and the witchpoint
+   * wing (`oolite-populator.js:2094`, `:2111`, plan 25-15). Absent means 0 (no
+   * loop ran: no `escort_roles`, or the escorts were removed before set-up,
+   * and no populator write), so no other draft changes. The planned ship carries it
    * (`PlannedPopShip`), and the spawn gives it to the priority AI as the
    * ship's escort capacity (plan 23-24, round-2 R2-M5).
    */

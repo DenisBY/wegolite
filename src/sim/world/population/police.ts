@@ -13,8 +13,12 @@
  * `addGroup` accepts (`OOJSSystem.m`, Pitfall 8; T-22-13).
  *
  * Cut writes live only in `POPULATOR_CUTS`: the missile awards of tech level 14
- * and over, `AIScript.oolite_intership.initial_group` and `maxEscorts` are not
- * planned, and `PlannedPopShip` has no member for them (T-22-14).
+ * and over and `AIScript.oolite_intership.initial_group` (no script of the
+ * pinned Oolite reads it) are not planned, and `PlannedPopShip` has no member
+ * for them (T-22-14). The `maxEscorts = 16` write of the station patrol and the
+ * witchpoint wing is planned as the ship's escort capacity
+ * (`PlannedPopShip.maxEscortCount`, plan 25-15): it takes no draw, and the
+ * spawn gives it to the ship's priority AI.
  */
 
 import type { PlannedPopShip, PopulationRecord } from "./groups.js";
@@ -93,6 +97,9 @@ export const STATION_PATROL_ROLE = "police-station-patrol";
 /** The primary role of an interceptor of a witchpoint wing (`:2110`). */
 export const WITCHPOINT_PATROL_ROLE = "police-witchpoint-patrol";
 
+/** `p.maxEscorts = 16` of the station patrol and each interceptor of a wing (`:2094`, `:2111`). */
+const PATROL_MAX_ESCORTS = 16;
+
 /** `_setSkill(h.ships[i], 1)` of an interceptor (`:2116`). */
 const INTERCEPTOR_SKILL = 1;
 
@@ -148,7 +155,8 @@ export function buildPolicePatrol(
  * (`p.group = system.mainStation.group`, `:2090-2091`): the plan puts it in a
  * group without a leader ship, the static group `STATION_GROUP_ID`, whose
  * record the spawn makes sure of (plan 25-12, FIDELITY E-209). The write takes
- * no draw. `maxEscorts` and the tech level 14 missiles are cuts.
+ * no draw, nor does `maxEscorts = 16` (plan 25-15). The tech level 14 missiles
+ * are a cut.
  */
 export function buildStationPatrol(
   facts: SystemFacts,
@@ -165,15 +173,17 @@ export function buildStationPatrol(
   patrol.groupRecord = true;
   patrol.staticGroup = STATION_GROUP_ID;
   patrol.bounty = 0;
+  patrol.maxEscortCount = PATROL_MAX_ESCORTS;
   return finishShips([patrol]);
 }
 
 /**
  * `_addInterceptors` (`oolite-populator.js:2103-2123`): `floor(r * 2) +
  * floor(r * 2) + 1 + ceil(techlevel / 6)` interceptors, added as one group, each
- * with bounty 0, the primary role `police-witchpoint-patrol`, home and
- * destination this system and `_setSkill(1)`. `maxEscorts` and the missiles of
- * tech level 14 and over are cuts. The size is clamped to `1..64` before any
+ * with bounty 0, the primary role `police-witchpoint-patrol`, 16 escorts
+ * (`maxEscorts`, plan 25-15), home and destination this system and
+ * `_setSkill(1)`. The missiles of tech level 14 and over are a cut. The size
+ * is clamped to `1..64` before any
  * loop, so a huge tech level cannot make the wing long (T-22-13).
  */
 export function buildInterceptors(
@@ -200,6 +210,7 @@ export function buildInterceptors(
   for (const ship of ships) {
     ship.bounty = 0;
     ship.primaryRole = WITCHPOINT_PATROL_ROLE;
+    ship.maxEscortCount = PATROL_MAX_ESCORTS;
     ship.homeSystem = systemIndex;
     ship.destinationSystem = systemIndex;
     // only +1 as core already gives police ships better AI

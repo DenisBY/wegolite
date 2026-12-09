@@ -30,11 +30,11 @@ import {
   fineThreshold,
   friendlyStation,
   groupOf,
-  groupShips,
   isAggressive,
   isFighting,
   isLiveBody,
   leaderOf,
+  shipGroupShipsOf,
   targetIsWormhole,
   targetOf,
 } from "./helpers.js";
@@ -330,7 +330,10 @@ function joinFight(ctx: AiContext, ships: readonly EntityId[]): boolean {
  *   in Wegolite);
  * - else the target of a fighting ship of the group, then of the escort
  *   group (the ship and its escorts; Oolite's `escortGroup` always exists),
- *   each walked from the last.
+ *   each walked from the last. A wingman's group is its leader's escort group
+ *   (`shipGroupShipsOf`, plan 25-15, FIDELITY E-301 point 3), so a patrol ship
+ *   that has not joined yet draws no wingman into its fight; a ship in no group
+ *   reads an empty list, as Oolite skips `this.ship.group` when it is null.
  */
 export function configurationAcquireCombatTarget(ctx: AiContext): void {
   const target = heldTarget(ctx);
@@ -357,8 +360,7 @@ export function configurationAcquireCombatTarget(ctx: AiContext): void {
     }
     removeDefenseTarget(ctx.ai, dt, isLive(ctx));
   }
-  const group = groupOf(ctx, ctx.self);
-  if (group !== NO_ENTITY && joinFight(ctx, groupShips(ctx, group))) return;
+  if (joinFight(ctx, shipGroupShipsOf(ctx, ctx.self))) return;
   joinFight(ctx, escortGroupShips(ctx, ctx.self));
 }
 

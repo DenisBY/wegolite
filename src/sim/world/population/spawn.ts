@@ -3,7 +3,8 @@
 
 /**
  * The spawn half of the initial populator (Phase 22, WORLD-08): turn the planned
- * groups of one system into inert ships in a world.
+ * groups of one system into ships in a world, inert unless the AI table is
+ * given.
  *
  * {@link populateSystemWorld} plans the system (`planSystemGroups` with the
  * production draws, `populationDraws` and `countDrawSource` of `streams.ts`) and
@@ -50,7 +51,9 @@
  *
  * A ship is inert (`ai: null`) unless the caller passes the role-to-AI table
  * (`PopulateOptions.ai`, plan 23-24, D-19): then the traders, the pirates (plan
- * 23.1-17) and the escorts of either get the priority AI (`priorityTreeOf`). Every ship carries its kit:
+ * 23.1-17), the escorts of either, the police and the light bounty hunters
+ * (plan 25-15) get the priority AI (`priorityTreeOf`); a medium or heavy
+ * hunter stays inert (D9). Every ship carries its kit:
  * bounty, primary role,
  * cargo count and kind together (the folded pod-kind todo, spawn half), fuel,
  * home and destination system, injector, weapon types and, written after
@@ -66,6 +69,7 @@ import {
   pirateFreighterTreeFor,
   pirateInterceptorTreeFor,
   pirateStartBranch,
+  policeTreeFor,
   traderTreeFor,
 } from "../../ai/priority/trees.js";
 import type { PirateStartBranch, TreeId } from "../../ai/priority/trees.js";
@@ -177,6 +181,15 @@ function escortDefaultRole(mother: PopulationRecord): string {
   return mother.scanClass === "CLASS_POLICE" ? "wingman" : ESCORT_PRIMARY_ROLE;
 }
 
+/** The AI file of `police`, `interceptor` and `wingman` (`autoAImap.plist`). */
+export const POLICE_AI_FILE = "oolite-policeAI.js";
+
+/**
+ * The AI file of `hunter`, the light bounty hunter (`autoAImap.plist`). The
+ * medium and heavy hunters' `oolite-bountyHunterLeaderAI.js` has no tree (D9).
+ */
+export const HUNTER_AI_FILE = "oolite-bountyHunterAI.js";
+
 /**
  * The AI file `autoAImap.plist` gives `pirate` and the pirate fighter roles;
  * a pack's fighters are switched to `PIRATE_FIGHTER_AI_FILE`.
@@ -185,7 +198,7 @@ export const PIRATE_AI_FILE = "oolite-pirateAI.js";
 
 /**
  * The tree the AI file `file` gives ship `ship` of a group planned in
- * `system`, or null for a file with no tree (police, hunters):
+ * `system`, or null for a file with no tree (the hunter leaders' script, D9):
  *
  * - `oolite-traderAI.js`: the trader tree its primary role selects
  *   (`traderTreeFor`, `oolite-traderAI.js:43-59`);
@@ -197,7 +210,20 @@ export const PIRATE_AI_FILE = "oolite-pirateAI.js";
  *   `oolite-pirateFreighterAI.js:113-157`,
  *   `oolite-pirateInterceptorAI.js:42-58`, `:112-168`). `aiStarted` runs on the
  *   ship's first update (`ShipEntity.m:2347-2351`), after every populator
- *   write, so the planned ship's final facts are the ones it reads.
+ *   write, so the planned ship's final facts are the ones it reads;
+ * - `oolite-policeAI.js`: the police tree of the planned primary role
+ *   (`policeTreeFor`, `oolite-policeAI.js:39-56`), read in `aiStarted` after
+ *   the populator's writes: the station patrol's and the witchpoint wing's
+ *   own, every other police ship (an interceptor is `police` from
+ *   `newShipWithRole:`, `Universe.m:3652-3655`) the space-lane tree;
+ * - `oolite-bountyHunterAI.js`: `hunter` (plan 25-15, AI-04).
+ *
+ * A police group needs no leader-role write here: Oolite's first evaluation
+ * appoints the first ship (`configurationAppointGroupLeader`,
+ * `oolite-priorityai.js:4747-4767`; no police hull of a group differs in
+ * having a hyperspace motor) and gives it the script's leader role, which is
+ * the role every ship of the group already has. The spawn's founder is that
+ * leader.
  */
 function treeOfAiFile(
   file: string | undefined,
@@ -222,6 +248,10 @@ function treeOfAiFile(
       return pirateFreighterTreeFor(branch());
     case PIRATE_INTERCEPTOR_AI_FILE:
       return pirateInterceptorTreeFor(ship.primaryRole, branch());
+    case POLICE_AI_FILE:
+      return policeTreeFor(ship.primaryRole);
+    case HUNTER_AI_FILE:
+      return "hunter";
     default:
       return null;
   }
@@ -243,9 +273,10 @@ function treeOfAiFile(
  *   `table[defaultRole]`, else `table["escort"]`, with `auto_ai`. When that is
  *   `oolite-escortAI.js` it flies the `escort` tree, but only when its mother
  *   flies a tree: a trader's and a pirate freighter's escorts fly it, the
- *   escorts of a mother with no tree stay inert with her.
- * - Every other AI file (police, hunters) has no tree yet, so the ship stays
- *   inert.
+ *   escorts of a mother with no tree stay inert with her. No police or hunter
+ *   record of the catalogue has escorts, so no escort takes `wingman`'s file.
+ * - The hunter leaders' file (`hunter-medium`, `hunter-heavy`) has no tree
+ *   (D9), so such a ship stays inert.
  */
 export function priorityTreeOf(
   ships: readonly PlannedPopShip[],

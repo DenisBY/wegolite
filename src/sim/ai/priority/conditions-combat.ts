@@ -26,7 +26,6 @@ import {
   escortGroupShips,
   forgetCascade,
   groupOf,
-  groupShips,
   hostileStation,
   isFighting,
   isLiveBody,
@@ -37,6 +36,7 @@ import {
   rememberedRef,
   scanClassOf,
   setRememberedRef,
+  shipGroupShipsOf,
   statusOf,
   targetOf,
 } from "./helpers.js";
@@ -290,16 +290,17 @@ export function conditionIsEscorting(ctx: AiContext): boolean {
  * plan 25-14). An escort still launching from the station holds its mother
  * back, and a ship of the main station's group 3 never passes, because the
  * station leads that group and is `STATUS_ACTIVE` (`Universe.m:1602`), as in
- * Oolite. Oolite walks each list from its end; the answer is the same.
+ * Oolite. Oolite walks each list from its end; the answer is the same. A
+ * wingman's group is its leader's escort group (`shipGroupShipsOf`, plan
+ * 25-15, FIDELITY E-301 point 3), so a patrol ship that has not joined yet
+ * holds no wingman back; a ship in no group passes (an empty list).
  */
 export function conditionAllEscortsInFlight(ctx: AiContext): boolean {
   const inFlight = (ships: readonly EntityId[]): boolean =>
     ships.every((ship) => statusOf(ctx, ship) === "STATUS_IN_FLIGHT");
   if (!inFlight(escortGroupShips(ctx, ctx.self))) return false;
-  const group = groupOf(ctx, ctx.self);
   // if just exited witchspace, escorts might not have rejoined escort group yet
-  if (group === NO_ENTITY) return true;
-  return inFlight(groupShips(ctx, group));
+  return inFlight(shipGroupShipsOf(ctx, ctx.self));
 }
 
 /**
