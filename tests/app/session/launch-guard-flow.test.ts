@@ -310,7 +310,7 @@ describe("when the question is forgotten", () => {
           }
         },
       ),
-      { seed: 2518, numRuns: 60 },
+      { seed: 2518, numRuns: 1000 },
     );
   });
 });
