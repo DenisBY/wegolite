@@ -1,6 +1,6 @@
 ---
 created: 2026-12-09T16:30:00.000Z
-title: Draw buoy, station and police lights with Oolite's own light mask (oolite-particle-blur.png)
+title: Choose the light mask for buoy, station and police lights by how it looks (Oolite's oolite-particle-blur.png, the current blob, or our own)
 source: Phase 25 execution, plan 25-17 (FIDELITY E-225); owner, 2026-12-09
 area: render
 severity: minor
@@ -34,12 +34,23 @@ first cause to check.
 
 ## Proposal
 
-Owner, 2026-12-09: do it in the next phase with rendering work, or as a separate small task; not in Phase 25.
+Owner, 2026-12-09: not in Phase 25. Decide by how the lights look, not by fidelity alone: Oolite's texture, the current
+procedural blob, or a light drawn for Wegolite are all open. Do it in the next phase with rendering work, or as a
+separate small task.
 
-- Vendor `oolite-particle-blur.png` from the pinned checkout into `third_party/oolite/` through the sanctioned vendor
-  script, with its `CHECKSUMS.sha256`, `ASSETS.md` and `NOTICE` rows (CC BY-NC-SA 3.0, as the other Oolite textures).
-- Use it in place of the procedural blob for the buoy lights, the station flashers and the police flashers; keep the
-  first-load bytes within the budget (it loads only with the scenes that draw lights).
-- Re-measure the station light against the 22.3-11 capture, and close or narrow E-214 and E-225 (the `MAX_FLASHERS`
-  safety cap stays recorded).
+- Build the candidates without committing an asset first: Oolite's `oolite-particle-blur.png` from the pinned checkout
+  (read in place for the comparison), the current `(1 - r)^2` blob, and, if worth it, one or two drawn variants (a
+  different falloff, a soft core with a halo).
+- Capture the same scenes with each on the GPU browser of the remote test machine: a Coriolis station's flashers from
+  in front of the dock, a nav buoy, and police Vipers with their lamps lit, at near and far range; put them side by side,
+  with the 22.3-11 reference capture of real Oolite next to them.
+- The owner picks. Then:
+  - Oolite's texture: vendor it through `third_party/oolite/vendor-oolite.sh` with its `CHECKSUMS.sha256`, `ASSETS.md`
+    and `NOTICE` rows (CC BY-NC-SA 3.0, as the other Oolite textures), use it in the three places, re-measure the
+    station light against the 22.3-11 capture, and close or narrow E-214 and E-225 (the `MAX_FLASHERS` safety cap stays
+    recorded).
+  - The current blob or a drawn light: keep or replace the procedural texture, and record the owner's visual choice as
+    the reason in E-214, E-225 and their PROJECT.md row (the fidelity rule allows a divergence that is clearly better,
+    with the reason recorded); a drawn light made for Wegolite is project art under GPL-2.0-or-later with its own
+    `ASSETS.md` row if it is a file rather than code.
 - Load the `render-skills-pointer` skill and the three.js skills it names before planning the render change.
