@@ -32,6 +32,27 @@ The owner kept the divergence on 2026-12-05 and placed the faithful station laun
 NPC docking (WORLD-13) in milestone v2.5. Plan 23.1-18 writes FIDELITY E-343 and its Key Decisions
 row, and the soak counts these deaths as class 4, explained by keep-divergence.
 
+## Update 2026-12-09: escort release at docking (quick task 261209-mow)
+
+Quick task 261209-mow ported Oolite's escort release (`dockEscorts` on an `APPROACH_COORDINATES`
+answer at docking stage 2 or more). Released escorts now fly the docking corridor on their own,
+beside their mother, and with no `id_lock` nothing keeps them apart there. The populated soak
+(g0-s166 reading 1) moved, against the 25-15 baseline at `a3cfb840`:
+
+| Measure | 25-15 | 261209-mow (`9d8b1564`) |
+| --- | --- | --- |
+| Ships destroyed | 13 | 18 |
+| Class-4 station-mouth deaths | 8 | 12, all inside the D-28 shape |
+| Docked departures | 37 | 33 |
+| `d28OutsideShape` | 1 (escort 124) | 0 |
+
+One new kind of kill: escort 111 (gecko) collided with its just-released mother, boa 108, at stage
+4, about 2.8 km from the station, at 903 m/s (tick 133530, counted as class 1b). Oolite's queue
+holds a ship whose next stages are locked, so this collision and the extra mouth deaths are the
+missing queue's cost, not a defect of the release. When WORLD-13 lands, compare the soak against
+these numbers: the class-4 deaths and the corridor collisions should both fall (details in
+`.planning/quick/261209-mow-port-oolite-s-escort-release-at-docking-/261209-mow-SUMMARY.md`).
+
 ## Solution
 
 When WORLD-13 ports the queue, remove in the same change:
