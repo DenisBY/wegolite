@@ -335,7 +335,7 @@ function arrangeFor(r: ResponseEval): (ai: AiComponent) => void {
       ai.params,
       "wpcur",
       Array.isArray(waypoint) && typeof range === "number"
-        ? [...waypoint, range]
+        ? [...waypoint.map((v) => Number(v)), range]
         : null,
     );
   };
@@ -595,7 +595,7 @@ const STATE_CALLS = new Set([
 
 /**
  * The engine calls that Wegolite does not make, with their FIDELITY row:
- * the patrol's report only delays a launch of the engine's own station traffic.
+ * no main station reads the patrol's report.
  */
 const CUT_CALLS: Readonly<Record<string, string>> = { patrolReportIn: "E-328" };
 
@@ -624,18 +624,23 @@ const OFFENCES: Readonly<
   },
 };
 
+/** A recorded string argument; a value that is no string is shown as JSON. */
+function textOf(value: AiValue | undefined): string {
+  return typeof value === "string" ? value : JSON.stringify(value ?? null);
+}
+
 /** The legal statuses the recorded response wrote, on any ship, rounded as the engine stores them (plan 25-02). */
 function recordedMarks(entry: EvalEntry): string[] {
   const called = entry.calls.flatMap((c) =>
     c.member === "setBounty"
       ? [
-          `${String(c.ship)} ${String(c.args[1])}: ${String(Math.round(Number(c.args[0])))}`,
+          `${String(c.ship)} ${textOf(c.args[1])}: ${String(Math.round(Number(c.args[0])))}`,
         ]
       : [],
   );
   const written = entry.sets.flatMap((s) =>
     s.member === "bounty"
-      ? [`${String(s.ship)} the bounty property: ${String(s.value)}`]
+      ? [`${String(s.ship)} the bounty property: ${String(Number(s.value))}`]
       : [],
   );
   return [...called, ...written];

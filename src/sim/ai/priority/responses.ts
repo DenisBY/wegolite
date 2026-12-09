@@ -185,10 +185,9 @@ function thargoidArrives(ctx: AiContext, whom: EntityId): boolean {
  *   stray NPC hit is ignored unless the draw at `:5349` is at most 0.1; the
  *   player's stray hit is forgiven in combat when `ignorePlayerFriendlyFire`
  *   says so.
- * - `oolite_flag_markOffenders` (`:5363-5373`) is set only by the police and
- *   station AIs; no tree of Phase 23 sets it, and the bounty write it makes
- *   has no control (`tests/sim/ai/priority/responses.property.test.ts` fails
- *   when a tree sets it).
+ * - With `oolite_flag_markOffenders` (`:5363-5373`) a police ship marks an
+ *   attacker of any class with 15 ("attacked police"), before it looks at its
+ *   own target.
  * - A non-hostile target that is not the aggressor (the station a docking
  *   ship holds) is cleared through `ctl.setTarget(self, NO_ENTITY)`
  *   (`:5374-5378`, round-2 R2-H3), whose own `shipTargetLost` runs at the
@@ -233,7 +232,13 @@ function standardShipBeingAttacked(ctx: AiContext, args: Args): void {
       return;
     }
   }
-  // `oolite_flag_markOffenders` (:5363-5373): no Phase 23 tree sets it.
+  if (treeFlag(ctx, "markOffenders")) {
+    // The other branch (:5369-5372), 63 for an attack on the main station, is
+    // out of reach and left out: the station has its own responses (E-367).
+    if (scanClassOf(ctx, self) === "CLASS_POLICE") {
+      ctx.ctl.markOffender(self, whom, "attackedPolice");
+    }
+  }
   if (
     hasTarget(ctx) &&
     !ctx.view.hasHostileTarget(self) &&
@@ -348,9 +353,9 @@ function switchToMoreSeriousAttacker(ctx: AiContext, whom: EntityId): void {
  * the attacker this ship was fighting turned to `whom`. A Thargoid takes
  * priority (`respondToThargoids`); otherwise a new helper is thanked
  * (priority 1 for the player, else 3) and remembered as
- * `oolite_lastAssist`, then `reconsiderNow`. The police's bounty reduction
- * for the helper (`:5316-5322`) needs a bounty control and only a police ship
- * makes it; no Phase 23 tree is the police.
+ * `oolite_lastAssist`, then `reconsiderNow`. A police ship also reduces the
+ * status of such a helper by a fifth (`:5316-5322`), unless it is clean, the
+ * police or a Thargoid; the script asks the scan class and no flag.
  */
 function standardShipAttackerDistracted(ctx: AiContext, args: Args): void {
   const whom = entityArg(args, 0);
@@ -363,6 +368,14 @@ function standardShipAttackerDistracted(ctx: AiContext, args: Args): void {
   }
   if (rememberedRef(ctx, "lastAssist") !== whom) {
     communicate(ctx, "oolite_thanksForHelp", whom, isPlayer(ctx, whom) ? 1 : 3);
+    if (
+      scanClassOf(ctx, ctx.self) === "CLASS_POLICE" &&
+      scanClassOf(ctx, whom) !== "CLASS_POLICE" &&
+      scanClassOf(ctx, whom) !== THARGOID &&
+      bountyOf(ctx, whom) > 0
+    ) {
+      ctx.ctl.reduceOffence(ctx.self, whom);
+    }
     setRememberedRef(ctx, "lastAssist", whom);
   }
   reconsiderNow(ctx);
@@ -572,11 +585,12 @@ function standardCommsMessageReceived(ctx: AiContext, args: Args): void {
 
 /**
  * `responseComponent_standard_distressMessageReceived(aggressor, sender)`
- * (`:5038-5059`): only for a tree that listens for distress calls (none in
- * Phase 23); a police or GalCop aggressor is ignored; the police's bounty
- * mark on a visible aggressor (`:5049-5055`) has no bounty control (no
- * police ship flies here); the distress trio is remembered (the time as a
- * tick, as the comms clock) and the ship reconsiders.
+ * (`:5038-5059`): only for a tree that listens for distress calls (the police
+ * and the hunter); a police or GalCop aggressor is ignored; a police ship marks
+ * an aggressor inside its scanner with 8 through the `bounty` property
+ * (`:5048-5054`; a GalCop station would too, but it has its own responses); the
+ * distress trio is remembered (the time as a tick, as the comms clock) and the
+ * ship reconsiders.
  */
 function standardDistressMessageReceived(ctx: AiContext, args: Args): void {
   if (!treeFlag(ctx, "listenForDistressCall")) return;
@@ -589,6 +603,12 @@ function standardDistressMessageReceived(ctx: AiContext, args: Args): void {
       ctx.view.stationAllegiance(aggressor) === "galcop")
   ) {
     return;
+  }
+  if (
+    scanClassOf(ctx, ctx.self) === "CLASS_POLICE" &&
+    distance(ctx, aggressor) < SCANNER_RANGE
+  ) {
+    ctx.ctl.markOffender(ctx.self, aggressor, "attackedInnocent");
   }
   setParameter(ctx, "dist", [sender, aggressor, ctx.view.tick]);
   reconsiderNow(ctx);
@@ -769,9 +789,9 @@ function standardShipScoopedOther(ctx: AiContext, args: Args): void {
  * `responseComponent_standard_shipAchievedDesiredRange()` (`:5201-5241`):
  * the last waypoint of `oolite_waypoints` is popped (the list unset when it
  * empties); without a list, a reached patrol point (`oolite_waypoint` within
- * 1 km plus its range of the destination) is announced and forgotten (the
- * station report-in under `oolite_flag_patrolStation` is cut,
- * `SET_BUT_CUT_FLAGS`); then `reconsiderNow`. The waypoints are flat triples in `wp`.
+ * 1 km plus its range of the destination) is announced and forgotten, and a
+ * station patrol reports in to the station that leads its group (the engine
+ * call is cut, `SET_BUT_CUT_FLAGS`); then `reconsiderNow`. `wp` is flat triples.
  */
 function standardShipAchievedDesiredRange(ctx: AiContext): void {
   const waypoints = getParameter(ctx, "wp");
@@ -789,7 +809,14 @@ function standardShipAchievedDesiredRange(ctx: AiContext): void {
         // finished patrol to waypoint: clear route
         communicate(ctx, "oolite_waypointReached", {}, 3);
         setParameter(ctx, "wpcur", null);
-        // `oolite_flag_patrolStation` (:5226-5237): cut, see `SET_BUT_CUT_FLAGS`.
+        if (treeFlag(ctx, "patrolStation")) {
+          const station = leaderOf(ctx, groupOf(ctx, ctx.self));
+          if (isStation(ctx, station)) {
+            communicate(ctx, "oolite_patrolReportIn", station, 4);
+            // `this.ship.patrolReportIn(station)` (:5234) is cut (E-328):
+            // no main station reads the report.
+          }
+        }
       }
     }
   }
