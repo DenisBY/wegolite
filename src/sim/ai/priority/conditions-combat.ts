@@ -286,11 +286,11 @@ export function conditionIsEscorting(ctx: AiContext): boolean {
 
 /**
  * `conditionAllEscortsInFlight` (`:2452-2482`): every ship of the escort
- * group, then of the group, is in flight. Every live ship the AI sees is in
- * flight in Phase 23 (`statusOf`; todo
- * `2026-12-02-ai-ship-status-launching-and-exiting.md`), and the group and
- * escort lists hold live ships only, so this is true until a launch status
- * reaches the AI.
+ * group, then of the group, is in flight (`statusOf`, the view's status,
+ * plan 25-14). An escort still launching from the station holds its mother
+ * back, and a ship of the main station's group 3 never passes, because the
+ * station leads that group and is `STATUS_ACTIVE` (`Universe.m:1602`), as in
+ * Oolite. Oolite walks each list from its end; the answer is the same.
  */
 export function conditionAllEscortsInFlight(ctx: AiContext): boolean {
   const inFlight = (ships: readonly EntityId[]): boolean =>

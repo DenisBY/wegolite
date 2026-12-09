@@ -24,13 +24,13 @@
  *   leader and member): the ship, then its escorts (`escortsOf`). It is the
  *   same group as `ship.group` exactly when the ship founded its group
  *   (`groupId` is its own id), the rule of `src/sim/world/requests.ts`.
- * - **Status.** Oolite's `ship.status` is `STATUS_IN_FLIGHT` for every live
- *   ship the AI can see in Phase 23: a docked, dead or jumped ship is retired,
- *   no production code launches an NPC before Phase 25 (plan 23-18's launch
- *   has only a Vitest consumer) and no ship arrives through witchspace with an
- *   exit status. `STATUS_LAUNCHING` and `STATUS_EXITING_WITCHSPACE` are
- *   therefore never read here (todo
- *   `2026-12-02-ai-ship-status-launching-and-exiting.md`, with its tripwire).
+ * - **Status.** Oolite's `ship.status` is the view's `shipStatus` (plan
+ *   25-14): a ship still launching from the main station reads
+ *   `STATUS_LAUNCHING` until its launch end, the main station
+ *   `STATUS_ACTIVE`, every other live body `STATUS_IN_FLIGHT` and a body the
+ *   view does not see `STATUS_DEAD` (a docked, dead or jumped ship is
+ *   retired). No ship arrives through witchspace before Phase 26, so
+ *   `STATUS_EXITING_WITCHSPACE` is never answered yet.
  * - **The write-through rule** (round-2 R2-M7, `state.ts`): no decoded state
  *   or slot value is held across a `ctx.ctl` call; slots are read where they
  *   are used and written at once.
@@ -44,7 +44,7 @@ import { length, sub } from "../../math.js";
 import type { Vec3 } from "../../math.js";
 import type { EntityId, ScanClass } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
-import type { StationAllegiance } from "../../world/view.js";
+import type { ShipStatus, StationAllegiance } from "../../world/view.js";
 import {
   escortGroupIsApart,
   sameShipGroup,
@@ -94,7 +94,7 @@ export type ViewContext = Pick<AiContext, "view">;
 export type ScanPredicate = (ctx: AiContext, ship: EntityId) => boolean;
 
 /** Oolite's `ship.status` as the AI reads it (see the module header). */
-export type ShipStatus = "STATUS_IN_FLIGHT" | "STATUS_DEAD";
+export type { ShipStatus };
 
 // ---------------------------------------------------------------------------
 // Facts of one ship, as Oolite's `ship.X` reads them
@@ -211,9 +211,9 @@ export function shipGroupShipsOf(
   return shipGroupShips(ctx.view, shipGroupOf(ctx.view, id));
 }
 
-/** `ship.status` (see the module header). */
-export function statusOf(ctx: AiContext, id: EntityId): ShipStatus {
-  return exists(ctx, id) ? "STATUS_IN_FLIGHT" : "STATUS_DEAD";
+/** `ship.status` (see the module header): the view's `shipStatus`. */
+export function statusOf(ctx: ViewContext, id: EntityId): ShipStatus {
+  return ctx.view.shipStatus(id);
 }
 
 /** The distance between two bodies' live positions (`a.position.distanceTo(b)`); Infinity without both. */
@@ -247,8 +247,10 @@ function packedTruthy(value: number): boolean {
  * - else one draw for the offset (`:705`, taken even for an empty scan) and
  *   the scan walked from it; the first match is kept in
  *   `oolite_scanResultSpecific` (`:713-716`). A dead id never matches (its
- *   view facts are gone). Oolite's `STATUS_EXITING_WITCHSPACE` skip
- *   (`:710-722`) never applies (see the module header).
+ *   view facts are gone). A match that is `STATUS_EXITING_WITCHSPACE` is
+ *   skipped with a reconsideration in 5 s (`:710-722`); every other status
+ *   matches, so a ship still launching and the main station (active) are
+ *   found (see the module header).
  */
 export function checkScannerWithPredicate(
   ctx: AiContext,
@@ -267,7 +269,7 @@ export function checkScannerWithPredicate(
     const io = (i + offset) % sl;
     const ship = scan[io] ?? NO_ENTITY;
     if (!exists(ctx, ship) || !predicate(ctx, ship)) continue;
-    if (statusOf(ctx, ship) === "STATUS_IN_FLIGHT") {
+    if (statusOf(ctx, ship) !== "STATUS_EXITING_WITCHSPACE") {
       writeEntry(ctx.ai, "scanResultSpecific", ship);
       return true;
     }

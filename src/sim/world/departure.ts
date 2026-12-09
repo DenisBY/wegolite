@@ -868,6 +868,22 @@ function blockLaunches(world: World, tick: number, delayTicks: number): void {
   world.station.launchBlockedUntil = Math.min(MAX_UINT32, tick + delayTicks);
 }
 
+/**
+ * The player's own launch from the main station (plan 25-14; todo
+ * `2026-12-02-player-launch-and-dock-block-npc-launches`): `leaveDock:` calls
+ * `[station launchShip:self]` (`PlayerEntity.m:6467`), which sets
+ * `last_launch_time` (`DockEntity.m:846`), so the slot is blocked 6 s ahead of
+ * `tick`, the tick of the launch step, through the one write of the block. The
+ * session calls it right after the launch creates the world, and only with
+ * traffic on, so a world without traffic hashes as before. The player's
+ * docking needs no write: the `docked` event ends the world, and the next
+ * launch makes a new one whose own block is later.
+ */
+export function notePlayerLaunch(world: World, tick: number): void {
+  if (!isTick(tick)) return;
+  blockLaunches(world, tick, LAUNCH_DELAY_TICKS);
+}
+
 /** What the occupancy test reads of the player: where it is and whether it is docked. */
 export type LaunchPlayer = Pick<FlightState, "position" | "mode">;
 

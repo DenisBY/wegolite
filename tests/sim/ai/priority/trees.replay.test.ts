@@ -421,12 +421,9 @@ describe("every fixture of the replayed families replays whole", () => {
           result.excluded.length +
           result.unreplayed.length,
       ).toBe(oracleThinks(fixture).length);
-      expect([
-        ...new Set(
-          result.unreplayed
-            .map((t) => t.ship),
-        ),
-      ]).toEqual(NOT_REPLAYED[id] ?? []);
+      expect([...new Set(result.unreplayed.map((t) => t.ship))]).toEqual(
+        NOT_REPLAYED[id] ?? [],
+      );
     },
   );
 

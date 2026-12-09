@@ -141,7 +141,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
   ctx.core.layout = lave.layout;
   ctx.core.config = lave.config;
   ctx.core.marketSeed = MARKET_SEED;
-  ctx.runtime.testFlags.traffic = traffic;
+  ctx.runtime.testFlags = { ...ctx.runtime.testFlags, traffic };
   // Traffic on wires the real inert populate over the committed NPC records,
   // as start-up does; traffic off keeps the default populator.
   if (traffic) {
@@ -1212,6 +1212,19 @@ describe("arrival", () => {
     expect(hashWorld(state, world)).toBe(hashFlight(state));
   });
 
+  it("with traffic on an arrival leaves the new world's slot unblocked, because the player did not launch (plan 25-14)", () => {
+    // Arrange
+    const { controller, lifecycle } = arrivalHarness(false, true);
+
+    // Act
+    controller.handleHyperspaceJumped(jumped);
+
+    // Assert
+    const world = lifecycle.world;
+    if (world === undefined) throw new Error("expected an arrival world");
+    expect(world.station.launchBlockedUntil).toBeUndefined();
+  });
+
   it("static bodies keep fixed ids and no second buoy is added (Pitfall 17)", () => {
     const { controller, lifecycle } = arrivalHarness(false, true);
     controller.handleHyperspaceJumped(jumped);
@@ -1770,6 +1783,17 @@ describe("load", () => {
     );
     return cold;
   }
+
+  it("a cold Continue in flight leaves the slot unblocked, because the player did not launch (plan 25-14)", () => {
+    // Arrange
+    const raw = laveBlob("inFlight", arrivalAtEpoch5());
+
+    // Act
+    const cold = coldContinue(raw);
+
+    // Assert
+    expect(cold.world?.station.launchBlockedUntil).toBeUndefined();
+  });
 
   it("an in-flight Load of a save written at epoch 5 restores the fresh arrival's world: seed, snapshot, hash and counter", async () => {
     const arrival = arrivalAtEpoch5();

@@ -72,6 +72,7 @@ import {
   dockingCorridorIsEmpty,
   dockingPortOf,
   launchFromStation,
+  notePlayerLaunch,
 } from "../../../src/sim/world/departure.js";
 import type {
   DockingPort,
@@ -789,6 +790,33 @@ describe("the launch block and the occupancy wait (D-04, D-08)", () => {
 
     // Assert
     expect(world.station.launchBlockedUntil).toBe(MAX_UINT32);
+  });
+
+  it("should make an NPC launch wait for 720 ticks after the player's launch, and go at 720", () => {
+    // Arrange: `leaveDock:` into `launchShip:` (`PlayerEntity.m:6467`,
+    // `DockEntity.m:846`).
+    const world = createWorld(25_14);
+    notePlayerLaunch(world, 500);
+
+    // Act
+    const early = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      500 + 719,
+    );
+    const onTime = launchFromStation(
+      world,
+      lavePort(0),
+      dockedPlayer(),
+      traderInit(),
+      500 + 720,
+    );
+
+    // Assert
+    expect(early).toEqual({ kind: "wait", retryTick: 500 + 720 });
+    expect(onTime.kind).toBe("launched");
   });
 
   it("should move the block 6 s ahead when the docking stand-in pulls a ship in", () => {

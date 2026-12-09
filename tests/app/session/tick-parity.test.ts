@@ -721,8 +721,15 @@ const POPULATED_AI_PIN_TICK = 1804;
  * station, which goes red with 129 as its target and defence target, the one new line `station:3,0,129;tgt:129;wake:2033`
  * (`offenceCommittedNearby`, plan 25-13); no entity line moves, and the station
  * launches nothing until plan 25-14. The browser row follows it.
+ *
+ * Re-pinned in plan 25-14 (the standing v2.4 approval) from "1409bbda". Cause,
+ * measured by dropping only the station line's block suffix from the world text
+ * (which gives "1409bbda" again): the player's launch with traffic on blocks the
+ * station's slot until its launch tick + 720 (`notePlayerLaunch`,
+ * `PlayerEntity.m:6467`), so the station line gains `,<tick>`; no entity line
+ * moves. The browser row follows it.
  */
-const POPULATED_AI_HASH = "1409bbda";
+const POPULATED_AI_HASH = "0bdbb632";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1199,7 +1206,13 @@ const ENTITIES_AT_KILL = 33;
 // with the player as its target and defence target (the new line
 // `station:3,0,100;tgt:100;wake:...`, `offenceCommittedNearby`,
 // FIDELITY E-370); no entity line moves. The browser twin follows it.
-const HASH_60_AFTER_KILL = "09be344f";
+// Re-pinned in plan 25-14 (the standing v2.4 approval) from "09be344f". Cause,
+// measured by dropping only the station line's block suffix from the world
+// text (which gives "09be344f" again): the player's launch with traffic on
+// blocks the station's slot until its launch tick + 720 (`notePlayerLaunch`,
+// `PlayerEntity.m:6467`), so the station line gains `,<tick>`; no entity line
+// moves. The browser twin follows it.
+const HASH_60_AFTER_KILL = "e37407d7";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1570,7 +1583,11 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
 // the same measured cause as `HASH_60_AFTER_KILL`: the station's mark 7 on the
 // player (`std:71`) and its red line `station:3,0,100;tgt:100;wake:...` are the
 // only differences. The browser twin follows it.
-const DAMAGE_HASH_60_AFTER_KILL = "f1d3b87e";
+// Re-pinned in plan 25-14 (the standing v2.4 approval) from "f1d3b87e", with
+// the same measured cause as `HASH_60_AFTER_KILL`: the player's launch block,
+// the station line's `,<tick>`, is the only difference. The browser twin
+// follows it.
+const DAMAGE_HASH_60_AFTER_KILL = "ee442d26";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {

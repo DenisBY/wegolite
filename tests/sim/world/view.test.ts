@@ -984,8 +984,9 @@ describe("WorldView.shipStatus, Oolite's ship.status (todo 2026-12-02-ai-ship-st
     // until `launch_time + launch_delay` (`ShipEntity.m:2355-2363`), which
     // Wegolite keeps as the launch end in the AI's engine slots.
     const world = createWorld(1);
-    const ai = createPriorityAi("test", 0);
-    const ship = spawnOk(world, { ai });
+    const ship = spawnOk(world, { ai: createPriorityAi("test", 0) });
+    const ai = ship.ai;
+    if (ai === null) throw new Error("expected an AI");
     setLaunchEndTick(ai, 900);
     const view = createWorldView(world, inFlight(), layout);
 
