@@ -1072,6 +1072,14 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
     expect(view.groupLeader(0)).toBe(NO_ENTITY);
   });
 
+  it("answers the main station for group 3 without a record, and its members as the station alone (plan 25-12)", () => {
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+    expect(view.groupLeader(3)).toBe(3);
+    expect(view.groupMembers(3)).toEqual([3]);
+    expect(view.groupLeader(4)).toBe(NO_ENTITY);
+    expect(view.groupMembers(4)).toEqual([]);
+  });
+
   it("groupLeader is total over arbitrary arguments and group lists", () => {
     fc.assert(
       fc.property(
@@ -1107,10 +1115,14 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
           for (const probe of probes) {
             const result = view.groupLeader(probe as EntityId);
             const match = world.groups.find((group) => group.id === probe);
+            // The main station leads group 3, with or without a record
+            // (plan 25-12, `oolite-populator.js:2090`).
             expect(result).toBe(
-              match === undefined || !live.has(match.leader)
-                ? NO_ENTITY
-                : match.leader,
+              probe === 3
+                ? 3
+                : match === undefined || !live.has(match.leader)
+                  ? NO_ENTITY
+                  : match.leader,
             );
           }
         },

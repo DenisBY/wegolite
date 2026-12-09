@@ -228,6 +228,11 @@ export function addGroupMember(
   }
 }
 
+/** Stub (plan 25-12 RED). */
+export function ensureStationGroup(world: World): boolean {
+  return world.groups.length < 0;
+}
+
 /**
  * A spawn's join (`addShip:` at the spawn): the new entity `id` is appended to
  * the stored order of the group `groupId`, so the full-list invariant of

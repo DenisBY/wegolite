@@ -181,14 +181,12 @@ function plannedOrder(plans: readonly GroupPlan[]): readonly string[] {
 }
 
 /**
- * The recorded ships of a group as the port projects them. The one decision:
- * a ship in the main station's group (the police station patrol, D-11) has no
- * group record in the port.
+ * The recorded ships of a group as the port projects them. Since plan 25-12
+ * a ship in the main station's group (the police station patrol) is in a
+ * group in the port too, so the projection is the recording's.
  */
 function expectedShips(group: PopulationGroup): ShipProjection[] {
-  return recordedShips(group).map((ship, at) =>
-    group.ships[at]?.group === "station" ? { ...ship, inGroup: false } : ship,
-  );
+  return recordedShips(group);
 }
 
 describe("planSystemGroups: tracer (light hunters, one whole system)", () => {
@@ -834,7 +832,7 @@ describe("police and hunters: every recorded group", () => {
     expect(roles).toEqual(new Set(["police", "interceptor"]));
   });
 
-  it("plans one station patrol in every recorded system, with no group record", () => {
+  it("plans one station patrol in every recorded system, in the main station's group", () => {
     for (const loaded of FIXTURES) {
       const patrols = replaySystem(loaded).plans.filter(
         (plan) => builderOf(plan.ordinal) === "stationPatrol",
@@ -845,9 +843,10 @@ describe("police and hunters: every recorded group", () => {
       const patrol = ships[0];
       expect(patrol?.primaryRole).toBe("police-station-patrol");
       expect(patrol?.bounty).toBe(0);
-      // Oolite joins the main station's group; the port's station is a static
-      // with no entity id (D-11, FIDELITY).
-      expect(patrol?.groupRecord).toBe(false);
+      // Oolite joins the main station's group (`:2090-2091`); the port plans
+      // it into group 3 without a leader ship (plan 25-12, FIDELITY E-209).
+      expect(patrol?.groupRecord).toBe(true);
+      expect(patrol?.staticGroup).toBe(3);
       expect(patrol?.leaderIndex).toBeNull();
       expect(patrol?.ownerIndex).toBeNull();
     }
@@ -1069,6 +1068,9 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
       // Plan 23.1-17: the pirate pack's three `switchAI` writes are ported;
       // the opportunist's stays a cut (E-204), see the next case.
       "switchedAi",
+      // Plan 25-12: the station patrol's `p.group = system.mainStation.group`
+      // (`oolite-populator.js:2090-2091`), a ported write.
+      "staticGroup",
     ]);
     for (const loaded of FIXTURES) {
       for (const plan of replaySystem(loaded).plans) {

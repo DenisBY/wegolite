@@ -3734,6 +3734,12 @@ function recordWorld(): World {
   return world;
 }
 
+/** `world` with `groups` as its group records. */
+function withGroups(world: World, groups: World["groups"]): World {
+  world.groups = groups;
+  return world;
+}
+
 /** `count` ascending ids from `first`. */
 const idRun = (first: number, count: number): number[] =>
   Array.from({ length: count }, (_, i) => first + i);
@@ -3886,6 +3892,52 @@ const RECORD_REJECTIONS: readonly (readonly [
     "type",
   ],
   ["groups not an array", "groups", set("groups", {}), "type"],
+  // The main station's group (plan 25-12): id 3 only with leader 3, first.
+  ...[1, 2, 4, 50, 99].map(
+    (id) =>
+      [
+        `the static group id ${String(id)}`,
+        "groups[0].id",
+        set("groups", [{ id, leader: id }]),
+        "range",
+      ] as const,
+  ),
+  [
+    "the station's group with another leader",
+    "groups[0].leader",
+    set("groups", [{ id: 3, leader: 101 }]),
+    "range",
+  ],
+  [
+    "a dynamic group led by the station",
+    "groups[0].leader",
+    set("groups", [{ id: 101, leader: 3 }]),
+    "range",
+  ],
+  [
+    "the station's group after a dynamic group",
+    "groups[1].id",
+    set("groups", [
+      { id: 101, leader: 101 },
+      { id: 3, leader: 3 },
+    ]),
+    "entity-order",
+  ],
+  [
+    "the station's group twice",
+    "groups[1].id",
+    set("groups", [
+      { id: 3, leader: 3 },
+      { id: 3, leader: 3 },
+    ]),
+    "entity-order",
+  ],
+  [
+    "the station in a member order",
+    "groups[0].memberOrder[0]",
+    set("groups", [{ id: 3, leader: 3, memberOrder: [3, 101] }]),
+    "entity-id",
+  ],
   [
     "a group with an extra key",
     "groups[0]",
@@ -4013,6 +4065,17 @@ describe("the v5 world records at the snapshot boundary (FOUND-20, plan 21-06)",
     expect(reasonOf(snapshot)).toBe("accepted");
   });
 
+  it("accepts the station's group in front of the dynamic groups (plan 25-12)", () => {
+    const snapshot = jsonOf(recordWorld());
+    setAt(snapshot, "groups", [
+      { id: 3, leader: 3 },
+      { id: 101, leader: 101 },
+    ]);
+    expect(reasonOf(snapshot)).toBe("accepted");
+    setAt(snapshot, "groups", [{ id: 3, leader: 3 }]);
+    expect(reasonOf(snapshot)).toBe("accepted");
+  });
+
   it("accepts a group whose leader equals its id (the founding leader)", () => {
     const snapshot = jsonOf(recordWorld());
     setAt(snapshot, "groups", [{ id: 150, leader: 150 }]);
@@ -4113,6 +4176,44 @@ describe("the v5 world records in the snapshot (FOUND-20, plan 21-06)", () => {
 
     // Act and assert
     expect(() => snapshotWorld(world)).toThrow(SnapshotError);
+  });
+
+  it("round-trips the station's group, alone and in front of a dynamic group, with its ships (plan 25-12)", () => {
+    // Arrange: 101 in the station's group, 102 and 103 in group 102.
+    const player = initFlightState(layout);
+    const world = richWorld();
+    const [patrol, leader, wingman] = world.store.live;
+    if (patrol === undefined || leader === undefined || wingman === undefined)
+      throw new Error("three entities");
+    patrol.groupId = 3;
+    const alone = JSON.stringify(
+      snapshotWorld(withGroups(world, [{ id: 3, leader: 3 }])),
+    );
+    leader.groupId = 102;
+    wingman.groupId = 102;
+    withGroups(world, [
+      { id: 3, leader: 3 },
+      { id: 102, leader: 102 },
+    ]);
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+    const restoredAlone = restoreWorld(
+      parseWorldSnapshot(JSON.parse(alone) as unknown),
+    );
+
+    // Assert
+    expect(restoredAlone.groups).toEqual([{ id: 3, leader: 3 }]);
+    expect(restored.groups).toEqual([
+      { id: 3, leader: 3 },
+      { id: 102, leader: 102 },
+    ]);
+    expect(restored.store.live.map((e) => e.groupId)).toEqual([3, 102, 102]);
+    expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
   });
 
   it("round-trips every record to an equal hash, an equal text and no shared reference", () => {
