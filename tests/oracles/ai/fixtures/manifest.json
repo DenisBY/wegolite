@@ -482,12 +482,9 @@
     },
     "dockEscorts": {
       "count": 1,
-      "fidelity": "E-265",
       "functions": [
         "behaviourDockWithStation"
       ],
-      "owner": "D-01 docking stand-in (plans 23-17 and 23-20)",
-      "reason": "the D-01 docking stand-in replaces escort release on docking clearance: behaviourDockWithStation's dockEscorts call is not made, and escorts keep formation until their mother is retired, then dock themselves (escortCheckMother, plan 23-20)",
       "resultUsed": false,
       "roles": [
         "trader",
@@ -500,7 +497,7 @@
         "hunter",
         "defence"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "dumpCargo": {
       "count": 1,
@@ -1180,9 +1177,11 @@
       "handlers": [
         "responseComponent_escort_escortDock"
       ],
-      "note": "Oolite posts escortDock to each escort when its mother is cleared to dock (dockEscorts, ShipEntity.m:12130); Wegolite's escorts keep formation until the mother is retired, then dock themselves (escortCheckMother, plan 23-20); the handler is ported and reached only by injection",
-      "owner": "none in v2.4: the D-01 docking stand-in replaces escort release on docking clearance (the dockEscorts call is cut, FIDELITY E-265)",
-      "producer": "none",
+      "note": "Oolite posts escortDock to each escort when its mother is cleared to dock (dockEscorts, ShipEntity.m:12130); Wegolite's dockEscortsFor posts it at the mother's first on-axis docking answer",
+      "owner": "quick task 261209-mow (owner decision 2026-12-09)",
+      "producer": [
+        "src/sim/world/requests.ts"
+      ],
       "roles": [
         "escort",
         "police"

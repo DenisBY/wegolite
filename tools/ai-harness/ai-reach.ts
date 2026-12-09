@@ -714,9 +714,9 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
   distressMessageReceived: { producer: "none", owner: PLAN("35") },
   escortAccepted: { producer: "none", owner: PLAN("35") },
   escortDock: {
-    producer: "none",
-    owner:
-      "none in v2.4: the D-01 docking stand-in replaces escort release on docking clearance (the dockEscorts call is cut, FIDELITY E-265)",
+    producer: ["src/sim/world/requests.ts"],
+    owner: "quick task 261209-mow (owner decision 2026-12-09)",
+    note: "Oolite posts escortDock to each escort when its mother is cleared to dock (dockEscorts, ShipEntity.m:12130); Wegolite's dockEscortsFor posts it at the mother's first on-axis docking answer",
   },
   helpRequestReceived: { producer: "none", owner: PLAN("35") },
   offenceCommittedNearby: {

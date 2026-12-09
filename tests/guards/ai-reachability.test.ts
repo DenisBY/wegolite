@@ -166,6 +166,7 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
   clearDefenseTargets: "clearDefenseTargets(",
   commsMessage: "ctx.ctl.commsMessage(",
   damageAssessment: "ctx.view.damageAssessment(",
+  dockEscorts: "ctx.ctl.dockEscorts(",
   dumpCargo: "ctx.ctl.dumpCargo(",
   exitSystem: "ctx.ctl.exitSystem(",
   findNearestStation: "nearestStation(",

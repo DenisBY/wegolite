@@ -27,7 +27,9 @@
  * its next think, and each refuses, without clamping or throwing, anything
  * outside its closed contract. The law writes of Phase 25 (`markOffender`,
  * `reduceOffence`, `markTargetForFines`) follow the same rules and can reach the
- * player too; there is no general write of a bounty.
+ * player too; there is no general write of a bounty. The escort release
+ * (`dockEscorts`, quick task 261209-mow) follows them too: it writes the group
+ * and owner of the actor's escorts.
  */
 
 import type { Vec3 } from "../math.js";
@@ -333,4 +335,17 @@ export interface ShipControl {
    * `ROLE_PATTERN` or longer than `MAX_ROLE_LENGTH`, is ignored (T-25-18).
    */
   setPrimaryRole(id: EntityId, target: EntityId, role: string): void;
+  /**
+   * Release the actor's escorts to dock on their own (Oolite's `dockEscorts`,
+   * `ShipEntity.m:12104-12136`, called from `oolite-priorityai.js:3002-3003`;
+   * quick task 261209-mow): the actor's live escorts in `escortsOf` order,
+   * copied before any write; each that is a member of the actor's group
+   * leaves it through `addGroupMember`, an owner that still names the actor
+   * is cleared, then `escortDock` is posted with `n` = `i * 3 + 1.5`,
+   * Oolite's float delay, which the JS handler ignores (`:6081-6084`),
+   * delivered as any posted event (no timer, no field). `setTargetStation:`
+   * has no counterpart: no script reads it (`tools/ai-harness/ai-host.ts`).
+   * A call by anyone but the live actor writes nothing.
+   */
+  dockEscorts(id: EntityId): void;
 }

@@ -161,11 +161,14 @@ function dockingMessage(instructions: DockingInstructions): string {
  *   draw that has no seam yet: the stand-in never answers TRY_AGAIN_LATER,
  *   so without a kept point the ship keeps its destination (a station port
  *   that answers it adds the draw).
- * - `APPROACH_COORDINATES`, `APPROACH`, `BACK_OFF`: fly to range. Oolite
- *   first releases the escorts of a cleared mother (`:2997-3005`,
- *   `oolite_dockEscorts` and `dockEscorts`); D-01 has the stand-in replace
- *   escort release on clearance (FIDELITY "NPC docking stand-in (D-01)"),
- *   so neither the announcement nor the release happens here.
+ * - `APPROACH_COORDINATES`, `APPROACH`, `BACK_OFF`: fly to range. On
+ *   `APPROACH_COORDINATES` at docking stage 2 or more, a mother whose escort
+ *   group holds more than herself first releases her escorts
+ *   (`:2997-3005`, the `oolite_dockEscorts` announcement, which has no
+ *   template and sends nothing, then `dockEscorts`; quick task 261209-mow).
+ *   The stand-in's first `APPROACH_COORDINATES` is stage 4, so the release
+ *   comes earlier and farther out than at Oolite's stage-2 answer (FIDELITY
+ *   "NPC docking stand-in (D-01)").
  *
  * The docking handler set (`docking`: standard, then docking) is applied
  * last (`:3012`), so an event delivered inline during the request reaches
@@ -181,7 +184,8 @@ export function behaviourDockWithStation(ctx: AiContext): void {
     reconsiderNow(ctx);
     return;
   }
-  switch (dockingMessage(instructions)) {
+  const message = dockingMessage(instructions);
+  switch (message) {
     case "TOO_BIG_TO_DOCK":
     case "DOCKING_REFUSED":
       writeEntry(ctx.ai, "dockingStation", NO_ENTITY);
@@ -207,7 +211,15 @@ export function behaviourDockWithStation(ctx: AiContext): void {
     case "APPROACH_COORDINATES":
     case "APPROACH":
     case "BACK_OFF":
-      // Escort release on clearance (:2997-3005) is the D-01 stand-in's.
+      // Docking clearance has been granted: release the escorts (:2997-3005).
+      if (
+        message === "APPROACH_COORDINATES" &&
+        escortGroupShips(ctx, self).length > 1 &&
+        instructions.dockingStage >= 2
+      ) {
+        communicate(ctx, "oolite_dockEscorts", {}, 3);
+        ctx.ctl.dockEscorts(self);
+      }
       ctx.ctl.perform(self, "FLY_RANGE_FROM_DESTINATION");
       break;
     default:

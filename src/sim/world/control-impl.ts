@@ -78,7 +78,12 @@ import {
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
 import { scheduleNpcDump } from "./npc-dump.js";
-import { offerEscort, postDistress, postHelpRequest } from "./requests.js";
+import {
+  dockEscortsFor,
+  offerEscort,
+  postDistress,
+  postHelpRequest,
+} from "./requests.js";
 import { isBuoyDestroyed } from "./statics.js";
 import type { WorldView } from "./view.js";
 import {
@@ -663,6 +668,10 @@ export function createShipControl(
       if (target !== self.id && target !== own?.leader) return;
       const ship = world.store.get(target);
       if (ship !== undefined) ship.role = role;
+    },
+    dockEscorts(id: EntityId): void {
+      if (actor(id) === undefined) return;
+      dockEscortsFor(world, id);
     },
   };
 }
