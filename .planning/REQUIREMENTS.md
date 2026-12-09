@@ -41,7 +41,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [x] **AI-02**: Oolite's priority-AI framework (conditions, configurations, behaviours, reconsider timing, event handlers, groups, escorts, comms) is hand-ported to TypeScript as plain hashable data, and ported decisions, draws and wake times match traces recorded from the original JavaScript through the dev-only harness.
 - [x] **AI-03**: Traders and escorts behave per Oolite's role AIs: fly their route, flee when losing, call for help, dock or jump out.
 - [ ] **AI-04**: Pirates (all four in-scope variants) pick victims by Oolite's odds rule, attack, demand cargo, collect loot and break off per Oolite's role AIs; light bounty hunters hunt offenders.
-- [ ] **AI-05**: Police attack offenders and fugitives by legal status and government; the main station acts as an authority (alert level, marks offenders seen nearby and ships that hit it, launches police). *(Narrowed: station defence ships and the full `oolite-stationAI.js` deferred.)*
+- [ ] **AI-05**: Police attack offenders and fugitives by legal status and government; the main station acts as an authority (alert level, marks offenders seen nearby and ships that hit it, launches police). *(Narrowed: the salvager, the miner and the patrol replacement of `oolite-stationAI.js` deferred.)*
 - [x] **CBT-19**: NPC ships fire their lasers (fore and aft) at the player and at each other under their own AI in ordinary play. *(Lasers only: missiles are forced to zero at spawn behind a tripwire guard, todo `2026-11-25-missiles-and-ecm`.)*
 - [x] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
 - [ ] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
@@ -77,7 +77,7 @@ Deferred, tracked but not in this roadmap.
 - **AI-06**: Missiles home on their target per Oolite's missile AI
 - **AI-10**: NPC escape capsules; **LAW-05**: scooping capsules for a reward
 - **LAW-09**: Dynamic player roles (pirate victim choice, police forgiveness)
-- **AI-14**: Station defence ships and the full `oolite-stationAI.js`
+- **AI-14**: The salvager, the miner and the patrol replacement of `oolite-stationAI.js`
 - **WORLD-13**: Faithful port of Oolite's station launch/dock queue and NPC docking. *Placed in the next milestone (v2.5) by the owner, 2026-12-05 (ROADMAP D18): until it lands, the stand-in's missing approach queue lets docking traders dodge each other into a congested station (Phase 23.1 D-28, FIDELITY E-343).*
 - **WORLD-08b**: Scavengers, shuttles, medium and heavy hunter packs, assassins, trader opportunists
 - **CBT-21**: Player fuel injectors

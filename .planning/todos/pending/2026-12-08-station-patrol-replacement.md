@@ -38,5 +38,6 @@ close the FIDELITY row that Phase 25 writes for the cut.
 
 ## Tripwire
 
-None yet. Phase 25's station plan adds one with the FIDELITY row, for example on the first repopulation launch from the
-station.
+`tests/guards/station-patrol-tripwire.test.ts` (plan 25-13, FIDELITY E-375): it fails, naming this todo, on the first
+writer of `populator.nextTick` or `populator.rolls` under `src/sim/` outside the sanitiser, the codec and the creation
+code, or on a station launch of the role `police-station-patrol`; and it fails once this todo is no longer pending.

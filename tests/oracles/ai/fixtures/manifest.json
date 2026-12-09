@@ -218,19 +218,17 @@
     },
     "Resources/Scripts/oolite-priorityai.js:5844:13": {
       "function": "responseComponent_station_shipBeingAttacked",
-      "owner": "plan 25-13",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:5887:13": {
       "function": "responseComponent_station_shipBeingAttacked",
-      "owner": "plan 25-13",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "Resources/Scripts/oolite-priorityai.js:6492:12": {
       "function": "waypointsSpacelanePatrol",
@@ -476,12 +474,11 @@
         "behaviourStationLaunchSalvager",
         "configurationStationReduceAlertLevel"
       ],
-      "owner": "plan 25-13",
       "resultUsed": false,
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "dockEscorts": {
       "count": 1,
@@ -687,12 +684,11 @@
         "responseComponent_station_shipAttackedWithMissile",
         "responseComponent_station_shipBeingAttacked"
       ],
-      "owner": "plan 25-13",
       "resultUsed": false,
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "launchDefenseShip": {
       "count": 2,
@@ -700,36 +696,39 @@
         "behaviourStationLaunchDefenseShips",
         "behaviourStationRespondToDistressCall"
       ],
-      "owner": "plan 25-13",
       "resultUsed": false,
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "launchPatrol": {
       "count": 1,
+      "fidelity": "E-375",
       "functions": [
         "behaviourStationLaunchPatrol"
       ],
-      "owner": "plan 25-13",
+      "owner": "Phase 26 (D-02, todo 2026-12-08-station-patrol-replacement)",
+      "reason": "the main station does not replace a lost police patrol: the entry's alert step and its 60 s reconsideration are the calm step, its launchPatrol is not made (D-02)",
       "resultUsed": false,
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "launchScavenger": {
       "count": 1,
+      "fidelity": "E-374",
       "functions": [
         "behaviourStationLaunchSalvager"
       ],
-      "owner": "plan 25-13",
+      "owner": "AI-14 (deferred)",
+      "reason": "the main station launches no salvager: its scan for salvage and its launchScavenger entry are not ported, and an evaluation that would reach them runs the calm step instead (AI-14)",
       "resultUsed": false,
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "markTargetForFines": {
       "count": 1,
@@ -2174,46 +2173,49 @@
         3795,
         3819
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "behaviourStationLaunchPatrol": {
       "engineCalls": [
         "decreaseAlertLevel",
         "launchPatrol"
       ],
+      "fidelity": "E-375",
       "kind": "behaviour",
       "lines": [
         3851,
         3878
       ],
-      "owner": "plan 25-13",
+      "owner": "Phase 26 (D-02, todo 2026-12-08-station-patrol-replacement)",
       "place": "prototype",
+      "reason": "the main station does not replace a lost police patrol: the entry's alert step and its 60 s reconsideration are the calm step, its launchPatrol is not made (D-02)",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "behaviourStationLaunchSalvager": {
       "engineCalls": [
         "decreaseAlertLevel",
         "launchScavenger"
       ],
+      "fidelity": "E-374",
       "kind": "behaviour",
       "lines": [
         3881,
         3897
       ],
-      "owner": "plan 25-13",
+      "owner": "AI-14 (deferred)",
       "place": "prototype",
+      "reason": "the main station launches no salvager: its scan for salvage and its launchScavenger entry are not ported, and an evaluation that would reach them runs the calm step instead (AI-14)",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "behaviourStationManageTraffic": {
       "engineCalls": [],
@@ -2224,10 +2226,11 @@
       ],
       "owner": "plan 25-13",
       "place": "prototype",
+      "reason": "the patrol entry in front of the traffic entry has no working condition (conditionScannerContainsPatrol is defined nowhere), so it always runs and no evaluation of the main station reaches the traffic entry",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "unreached"
     },
     "behaviourStationRespondToDistressCall": {
       "engineCalls": [
@@ -2240,12 +2243,11 @@
         3909,
         3943
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "behaviourSunskim": {
       "engineCalls": [
@@ -3232,17 +3234,19 @@
     },
     "conditionScannerContainsSalvage": {
       "engineCalls": [],
+      "fidelity": "E-374",
       "kind": "condition",
       "lines": [
         2331,
         2336
       ],
-      "owner": "plan 25-13",
+      "owner": "AI-14 (deferred)",
       "place": "prototype",
+      "reason": "the main station launches no salvager: its scan for salvage and its launchScavenger entry are not ported, and an evaluation that would reach them runs the calm step instead (AI-14)",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "conditionScannerContainsSalvageForGroup": {
       "engineCalls": [],
@@ -4034,10 +4038,11 @@
       ],
       "owner": "plan 25-13",
       "place": "prototype",
+      "reason": "the patrol entry in front of the traffic entry has no working condition (conditionScannerContainsPatrol is defined nowhere), so it always runs and no evaluation of the main station reaches the traffic entry",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "unreached"
     },
     "configurationStationValidateTarget": {
       "engineCalls": [],
@@ -4046,12 +4051,11 @@
         4868,
         4878
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "cruiseSpeed": {
       "engineCalls": [],
@@ -5237,17 +5241,19 @@
       "engineCalls": [
         "increaseAlertLevel"
       ],
+      "fidelity": "E-373",
       "kind": "response",
       "lines": [
         5781,
         5789
       ],
-      "owner": "plan 25-13",
+      "owner": "after v2.4",
       "place": "prototype",
+      "reason": "no cascade weapons (Q-mines) in v2.4, so no station hears cascadeWeaponDetected",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "responseComponent_station_commsMessageReceived": {
       "engineCalls": [],
@@ -5256,12 +5262,11 @@
         5775,
         5778
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_distressMessageReceived": {
       "engineCalls": [],
@@ -5270,12 +5275,11 @@
         5973,
         5994
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_helpRequestReceived": {
       "engineCalls": [
@@ -5287,12 +5291,11 @@
         5955,
         5970
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_offenceCommittedNearby": {
       "engineCalls": [
@@ -5304,12 +5307,11 @@
         5997,
         6043
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_shipAttackedOther": {
       "engineCalls": [],
@@ -5318,12 +5320,11 @@
         5901,
         5904
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_shipAttackedWithMissile": {
       "engineCalls": [
@@ -5332,17 +5333,19 @@
         "increaseAlertLevel",
         "requestHelpFromGroup"
       ],
+      "fidelity": "E-373",
       "kind": "response",
       "lines": [
         5792,
         5816
       ],
-      "owner": "plan 25-13",
+      "owner": "after v2.4 (CBT-09)",
       "place": "prototype",
+      "reason": "no NPC carries a missile in v2.4, so no station hears shipAttackedWithMissile",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "cut"
     },
     "responseComponent_station_shipBeingAttacked": {
       "engineCalls": [
@@ -5355,12 +5358,11 @@
         5819,
         5898
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_shipFiredMissile": {
       "engineCalls": [],
@@ -5369,12 +5371,11 @@
         5907,
         5910
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_shipKilledOther": {
       "engineCalls": [],
@@ -5383,12 +5384,11 @@
         5913,
         5946
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_station_shipTargetLost": {
       "engineCalls": [],
@@ -5397,12 +5397,11 @@
         5949,
         5952
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "responseComponent_trackPlayer_playerWillEnterWitchspace": {
       "engineCalls": [
@@ -5511,12 +5510,11 @@
         4949,
         4962
       ],
-      "owner": "plan 25-13",
       "place": "prototype",
       "roles": [
         "station"
       ],
-      "status": "deferred-25"
+      "status": "port"
     },
     "setCommunicationsPersonality": {
       "engineCalls": [],
