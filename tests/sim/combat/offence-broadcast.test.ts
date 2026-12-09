@@ -225,9 +225,11 @@ describe("whose hit is an offence (resolveShots)", () => {
   );
 
   it.each([
-    { name: "the witchpoint buoy", id: WITCHPOINT_BUOY_ID },
-    { name: "the main station", id: MAIN_STATION_ID },
-  ])("should give the attacker of $name a bounty of 7", ({ id }) => {
+    { name: "the witchpoint buoy", id: WITCHPOINT_BUOY_ID, marked: SEEN },
+    // The station's own 64 comes first (`StationEntity.m:1132-1137`, plan
+    // 25-13), then the police ship's 7.
+    { name: "the main station", id: MAIN_STATION_ID, marked: 64 | SEEN },
+  ])("should give the attacker of $name a bounty of $marked", ({ id, marked }) => {
     const { twin, officers } = lawScene(1);
     const at =
       id === MAIN_STATION_ID
@@ -238,7 +240,7 @@ describe("whose hit is an offence (resolveShots)", () => {
 
     resolveHits(twin, [laser(twin, attacker.id, id)]);
 
-    expect(attacker.bounty).toBe(SEEN);
+    expect(attacker.bounty).toBe(marked);
   });
 
   it("should commit nothing when a mother hits her own escort", () => {
