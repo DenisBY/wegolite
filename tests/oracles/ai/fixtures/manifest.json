@@ -11,7 +11,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -26,7 +27,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -133,7 +135,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -163,7 +166,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -208,9 +212,26 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
+    },
+    "Resources/Scripts/oolite-priorityai.js:5844:13": {
+      "function": "responseComponent_station_shipBeingAttacked",
+      "owner": "plan 25-13",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "Resources/Scripts/oolite-priorityai.js:5887:13": {
+      "function": "responseComponent_station_shipBeingAttacked",
+      "owner": "plan 25-13",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
     },
     "Resources/Scripts/oolite-priorityai.js:6492:12": {
       "function": "waypointsSpacelanePatrol",
@@ -276,7 +297,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "police",
-        "hunter"
+        "hunter",
+        "station"
       ],
       "status": "port"
     },
@@ -291,14 +313,15 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     }
   },
   "engineCalls": {
     "addDefenseTarget": {
-      "count": 13,
+      "count": 21,
       "functions": [
         "configurationAcquireOffensiveEscortTarget",
         "responseComponent_escort_helpRequestReceived",
@@ -307,7 +330,11 @@
         "responseComponent_standard_offenceCommittedNearby",
         "responseComponent_standard_shipAttackedWithMissile",
         "responseComponent_standard_shipBeingAttacked",
-        "responseComponent_standard_shipBeingAttackedUnsuccessfully"
+        "responseComponent_standard_shipBeingAttackedUnsuccessfully",
+        "responseComponent_station_helpRequestReceived",
+        "responseComponent_station_offenceCommittedNearby",
+        "responseComponent_station_shipAttackedWithMissile",
+        "responseComponent_station_shipBeingAttacked"
       ],
       "resultUsed": false,
       "roles": [
@@ -319,7 +346,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -378,7 +406,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "police",
-        "hunter"
+        "hunter",
+        "station"
       ],
       "status": "port"
     },
@@ -417,7 +446,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -438,6 +468,21 @@
         "hunter"
       ],
       "status": "port"
+    },
+    "decreaseAlertLevel": {
+      "count": 4,
+      "functions": [
+        "behaviourStationLaunchDefenseShips",
+        "behaviourStationLaunchPatrol",
+        "behaviourStationLaunchSalvager",
+        "configurationStationReduceAlertLevel"
+      ],
+      "owner": "plan 25-13",
+      "resultUsed": false,
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
     },
     "dockEscorts": {
       "count": 1,
@@ -554,7 +599,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -576,7 +622,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "cut"
     },
@@ -602,7 +649,7 @@
       "status": "port"
     },
     "hasEquipmentProviding": {
-      "count": 9,
+      "count": 11,
       "functions": [
         "behaviourRobTarget",
         "conditionCanScoopCargo",
@@ -611,7 +658,9 @@
         "conditionSunskimPossible",
         "responseComponent_escort_helpRequestReceived",
         "responseComponent_standard_helpRequestReceived",
-        "responseComponent_standard_shipAttackedWithMissile"
+        "responseComponent_standard_shipAttackedWithMissile",
+        "responseComponent_station_helpRequestReceived",
+        "responseComponent_station_shipAttackedWithMissile"
       ],
       "resultUsed": true,
       "returns": "boolean",
@@ -624,9 +673,64 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
+    },
+    "increaseAlertLevel": {
+      "count": 12,
+      "functions": [
+        "behaviourStationLaunchDefenseShips",
+        "behaviourStationRespondToDistressCall",
+        "responseComponent_station_cascadeWeaponDetected",
+        "responseComponent_station_offenceCommittedNearby",
+        "responseComponent_station_shipAttackedWithMissile",
+        "responseComponent_station_shipBeingAttacked"
+      ],
+      "owner": "plan 25-13",
+      "resultUsed": false,
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "launchDefenseShip": {
+      "count": 2,
+      "functions": [
+        "behaviourStationLaunchDefenseShips",
+        "behaviourStationRespondToDistressCall"
+      ],
+      "owner": "plan 25-13",
+      "resultUsed": false,
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "launchPatrol": {
+      "count": 1,
+      "functions": [
+        "behaviourStationLaunchPatrol"
+      ],
+      "owner": "plan 25-13",
+      "resultUsed": false,
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "launchScavenger": {
+      "count": 1,
+      "functions": [
+        "behaviourStationLaunchSalvager"
+      ],
+      "owner": "plan 25-13",
+      "resultUsed": false,
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
     },
     "markTargetForFines": {
       "count": 1,
@@ -906,15 +1010,19 @@
       "status": "port"
     },
     "requestHelpFromGroup": {
-      "count": 10,
+      "count": 14,
       "functions": [
         "behaviourDestroyCurrentTarget",
         "behaviourRepelCurrentTarget",
         "behaviourRobTarget",
+        "behaviourStationLaunchDefenseShips",
+        "behaviourStationRespondToDistressCall",
         "respondToThargoids",
         "responseComponent_standard_shipAttackedWithMissile",
         "responseComponent_standard_shipBeingAttacked",
-        "responseComponent_standard_shipBeingAttackedUnsuccessfully"
+        "responseComponent_standard_shipBeingAttackedUnsuccessfully",
+        "responseComponent_station_shipAttackedWithMissile",
+        "responseComponent_station_shipBeingAttacked"
       ],
       "resultUsed": false,
       "roles": [
@@ -926,7 +1034,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     }
@@ -979,7 +1088,8 @@
     "cascadeWeaponDetected": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_cascadeWeaponDetected"
+        "responseComponent_standard_cascadeWeaponDetected",
+        "responseComponent_station_cascadeWeaponDetected"
       ],
       "owner": "cut: no cascade weapons (Q-mines) in v2.4",
       "producer": "none",
@@ -992,14 +1102,16 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "cascadeWeaponDetected"
     },
     "commsMessageReceived": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_commsMessageReceived"
+        "responseComponent_standard_commsMessageReceived",
+        "responseComponent_station_commsMessageReceived"
       ],
       "owner": "plan 23-15 (Phase 23)",
       "producer": [
@@ -1014,14 +1126,16 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "commsMessageReceived"
     },
     "distressMessageReceived": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_distressMessageReceived"
+        "responseComponent_standard_distressMessageReceived",
+        "responseComponent_station_distressMessageReceived"
       ],
       "owner": "plan 23-35 (Phase 23)",
       "producer": [
@@ -1036,7 +1150,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "distressMessageReceived"
     },
@@ -1080,7 +1195,8 @@
       "direction": "inbound",
       "handlers": [
         "responseComponent_escort_helpRequestReceived",
-        "responseComponent_standard_helpRequestReceived"
+        "responseComponent_standard_helpRequestReceived",
+        "responseComponent_station_helpRequestReceived"
       ],
       "owner": "plan 23-35 (Phase 23)",
       "producer": [
@@ -1095,14 +1211,16 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "helpRequestReceived"
     },
     "offenceCommittedNearby": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_offenceCommittedNearby"
+        "responseComponent_standard_offenceCommittedNearby",
+        "responseComponent_station_offenceCommittedNearby"
       ],
       "note": "no recipient until Phase 25 (Oolite's broadcastHitByLaserFrom, ShipEntity.m:12280-12305); the handler is ported with one direct-injection fixture (D-18)",
       "owner": "Phase 25 (police and station AI)",
@@ -1116,7 +1234,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "offenceCommittedNearby"
     },
@@ -1233,7 +1352,8 @@
     "shipAttackedOther": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_shipAttackedOther"
+        "responseComponent_standard_shipAttackedOther",
+        "responseComponent_station_shipAttackedOther"
       ],
       "owner": "plan 23-21 (Phase 23)",
       "producer": [
@@ -1248,14 +1368,16 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "shipAttackedOther"
     },
     "shipAttackedWithMissile": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_shipAttackedWithMissile"
+        "responseComponent_standard_shipAttackedWithMissile",
+        "responseComponent_station_shipAttackedWithMissile"
       ],
       "owner": "cut: NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
       "producer": "none",
@@ -1268,7 +1390,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "shipAttackedWithMissile"
     },
@@ -1297,7 +1420,8 @@
     "shipBeingAttacked": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_shipBeingAttacked"
+        "responseComponent_standard_shipBeingAttacked",
+        "responseComponent_station_shipBeingAttacked"
       ],
       "owner": "plan 23-21 (Phase 23)",
       "producer": [
@@ -1312,7 +1436,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "shipAttacked"
     },
@@ -1341,7 +1466,8 @@
     "shipFiredMissile": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_shipFiredMissile"
+        "responseComponent_standard_shipFiredMissile",
+        "responseComponent_station_shipFiredMissile"
       ],
       "owner": "cut: NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
       "producer": "none",
@@ -1354,14 +1480,16 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "shipFiredMissile"
     },
     "shipKilledOther": {
       "direction": "inbound",
       "handlers": [
-        "responseComponent_standard_shipKilledOther"
+        "responseComponent_standard_shipKilledOther",
+        "responseComponent_station_shipKilledOther"
       ],
       "owner": "Phase 15 (kill credit; D-13 narrowing in plan 23-05)",
       "producer": [
@@ -1376,7 +1504,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "shipKilledOther"
     },
@@ -1458,7 +1587,8 @@
       "direction": "inbound",
       "handlers": [
         "responseComponent_expectWitchspace_shipTargetLost",
-        "responseComponent_standard_shipTargetLost"
+        "responseComponent_standard_shipTargetLost",
+        "responseComponent_station_shipTargetLost"
       ],
       "owner": "plans 23-05, 23-06 and 23-35 (Phase 23)",
       "producer": [
@@ -1476,7 +1606,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "wegoliteName": "shipTargetLost"
     },
@@ -1585,7 +1716,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -1606,7 +1738,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -1627,7 +1760,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -2029,6 +2163,91 @@
       ],
       "status": "port"
     },
+    "behaviourStationLaunchDefenseShips": {
+      "engineCalls": [
+        "decreaseAlertLevel",
+        "increaseAlertLevel",
+        "launchDefenseShip",
+        "requestHelpFromGroup"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3795,
+        3819
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "behaviourStationLaunchPatrol": {
+      "engineCalls": [
+        "decreaseAlertLevel",
+        "launchPatrol"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3851,
+        3878
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "behaviourStationLaunchSalvager": {
+      "engineCalls": [
+        "decreaseAlertLevel",
+        "launchScavenger"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3881,
+        3897
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "behaviourStationManageTraffic": {
+      "engineCalls": [],
+      "kind": "behaviour",
+      "lines": [
+        3900,
+        3906
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "behaviourStationRespondToDistressCall": {
+      "engineCalls": [
+        "increaseAlertLevel",
+        "launchDefenseShip",
+        "requestHelpFromGroup"
+      ],
+      "kind": "behaviour",
+      "lines": [
+        3909,
+        3943
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
     "behaviourSunskim": {
       "engineCalls": [
         "performFlyToRangeFromDestination"
@@ -2109,7 +2328,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "police",
-        "hunter"
+        "hunter",
+        "station"
       ],
       "status": "port"
     },
@@ -2130,7 +2350,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -2151,7 +2372,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -2174,7 +2396,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -2195,7 +2418,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -2216,7 +2440,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -2548,7 +2773,8 @@
       "place": "prototype",
       "roles": [
         "police",
-        "hunter"
+        "hunter",
+        "station"
       ],
       "status": "deferred-25"
     },
@@ -2658,7 +2884,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -3011,6 +3238,20 @@
       ],
       "status": "port"
     },
+    "conditionScannerContainsSalvage": {
+      "engineCalls": [],
+      "kind": "condition",
+      "lines": [
+        2331,
+        2336
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
     "conditionScannerContainsSalvageForGroup": {
       "engineCalls": [],
       "kind": "condition",
@@ -3348,7 +3589,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "police",
-        "hunter"
+        "hunter",
+        "station"
       ],
       "status": "port"
     },
@@ -3797,6 +4039,36 @@
       ],
       "status": "port"
     },
+    "configurationStationReduceAlertLevel": {
+      "engineCalls": [
+        "decreaseAlertLevel"
+      ],
+      "kind": "configuration",
+      "lines": [
+        4860,
+        4866
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "configurationStationValidateTarget": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4868,
+        4878
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
     "cruiseSpeed": {
       "engineCalls": [],
       "kind": "helper",
@@ -3835,7 +4107,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -3856,7 +4129,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -3903,7 +4177,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "cut"
     },
@@ -3945,7 +4220,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -3966,7 +4242,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4022,7 +4299,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4043,7 +4321,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4104,7 +4383,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4167,7 +4447,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4188,7 +4469,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4209,7 +4491,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -4967,6 +5250,177 @@
       ],
       "status": "port"
     },
+    "responseComponent_station_cascadeWeaponDetected": {
+      "engineCalls": [
+        "increaseAlertLevel"
+      ],
+      "kind": "response",
+      "lines": [
+        5781,
+        5789
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_commsMessageReceived": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5775,
+        5778
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_distressMessageReceived": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5973,
+        5994
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_helpRequestReceived": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "hasEquipmentProviding"
+      ],
+      "kind": "response",
+      "lines": [
+        5955,
+        5970
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_offenceCommittedNearby": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "increaseAlertLevel"
+      ],
+      "kind": "response",
+      "lines": [
+        5997,
+        6043
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_shipAttackedOther": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5901,
+        5904
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_shipAttackedWithMissile": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "hasEquipmentProviding",
+        "increaseAlertLevel",
+        "requestHelpFromGroup"
+      ],
+      "kind": "response",
+      "lines": [
+        5792,
+        5816
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_shipBeingAttacked": {
+      "engineCalls": [
+        "addDefenseTarget",
+        "increaseAlertLevel",
+        "requestHelpFromGroup"
+      ],
+      "kind": "response",
+      "lines": [
+        5819,
+        5898
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_shipFiredMissile": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5907,
+        5910
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_shipKilledOther": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5913,
+        5946
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
+    "responseComponent_station_shipTargetLost": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        5949,
+        5952
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
     "responseComponent_trackPlayer_playerWillEnterWitchspace": {
       "engineCalls": [
         "enterWormhole"
@@ -5067,6 +5521,20 @@
       ],
       "status": "port"
     },
+    "responsesAddStation": {
+      "engineCalls": [],
+      "kind": "response",
+      "lines": [
+        4949,
+        4962
+      ],
+      "owner": "plan 25-13",
+      "place": "prototype",
+      "roles": [
+        "station"
+      ],
+      "status": "deferred-25"
+    },
     "setCommunicationsPersonality": {
       "engineCalls": [],
       "kind": "helper",
@@ -5084,7 +5552,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -5105,7 +5574,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -5126,7 +5596,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -5147,7 +5618,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -5168,7 +5640,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -5204,7 +5677,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "station"
       ],
       "status": "port"
     },
@@ -5463,7 +5937,7 @@
   "totals": {
     "drawSites": {
       "all": 36,
-      "reachable": 26
+      "reachable": 28
     },
     "functions": {
       "defence": 95,
@@ -5474,8 +5948,9 @@
       "pirateFreighter": 139,
       "pirateInterceptor": 122,
       "police": 128,
+      "station": 49,
       "trader": 124
     },
-    "union": 210
+    "union": 230
   }
 }

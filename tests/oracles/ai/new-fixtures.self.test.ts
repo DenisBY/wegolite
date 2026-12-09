@@ -4,12 +4,13 @@
 /**
  * Self-test of the fixtures that a plan records before the port they are for
  * (Pitfall 2: a reachable function no fixture evaluates replays vacuously):
- * the three pirate fixtures of plan 23.1-02 and the law fixtures of plan 25-04.
+ * the three pirate fixtures of plan 23.1-02, the law fixtures of plan 25-04 and
+ * the station fixtures of plan 25-06.
  * Each fixture must evaluate the functions the later plans port (for the
  * pirates 23.1-08 PatrolIsOver, 23.1-09 InCombatWithHostiles, 23.1-11
  * AcquireHostileCombatTarget and ForgetCargoDemand, 23.1-14 JoinTargetGroup;
- * for the law roles 25-07, 25-09 and 25-10) with the result named here, and
- * reach the branch its scenario was written for. Every value is read from the
+ * for the law roles 25-07, 25-09 and 25-10; for the station 25-13) with the
+ * result named here, and reach the branch its scenario was written for. Every value is read from the
  * recorded trace and facts, recorded by `tools/ai-harness/ai-record.ts` from
  * Oolite's scripts at pin 7437f22; nothing here reads Wegolite code.
  */
@@ -825,6 +826,348 @@ describe("the defence-ship fixtures (plan 25-04)", () => {
   });
 });
 
+const PATROL = "behaviourStationLaunchPatrol";
+const FIGHT = "behaviourStationLaunchDefenseShips";
+const ANSWER_CALL = "behaviourStationRespondToDistressCall";
+/** The draws of the station's attacked handler: an accident, a target switch. */
+const ACCIDENT_DRAW = "5844:13";
+const SWITCH_DRAW = "5887:13";
+
+describe("the station fixtures (plan 25-06): an offence near the station", () => {
+  it("station/offence-player marks the clean player with 7, goes from green to red and launches a defence ship at the next evaluation", () => {
+    const fixture = load("station/offence-player");
+    expect(facts(fixture, 3).bounty).toBe(0);
+    expect(marks(fixture)).toEqual([[3, 7, "seen by police"]]);
+    expect(states(fixture)).toEqual([
+      [0, 1, null, []],
+      [61, 1, null, []],
+      [120, 3, 3, [3]],
+      [193, 3, 3, [3]],
+      [794, 3, 3, [3]],
+    ]);
+    expect(stationCalls(fixture, /AlertLevel$|^launch/)).toEqual([
+      [61, "launchPatrol"],
+      [120, "increaseAlertLevel"],
+      [120, "increaseAlertLevel"],
+      [193, "launchDefenseShip"],
+      [794, "launchDefenseShip"],
+    ]);
+  });
+
+  it("station/offence-at-red marks the second offender and keeps the target", () => {
+    const fixture = load("station/offence-at-red");
+    expect(marks(fixture)).toEqual([[4, 23, "seen by police"]]);
+    expect(stateAt(fixture, 120)).toEqual([120, 3, 3, [3, 4]]);
+    expect(wakeTicks(fixture)).toEqual([61, 193]);
+  });
+
+  it("station/offence-beyond-scanner is ignored", () => {
+    const fixture = load("station/offence-beyond-scanner");
+    expect(distance([0, 0, 0], facts(fixture, 3).position)).toBeGreaterThan(
+      25600,
+    );
+    expectIgnored(fixture);
+  });
+
+  it("station/offence-swapped marks the fighting pirate that was hit, not the trader", () => {
+    const fixture = load("station/offence-swapped");
+    expect(marks(fixture)).toEqual([[3, 7, "seen by police"]]);
+    expect(stateAt(fixture, 120)).toEqual([120, 3, 3, [3]]);
+  });
+
+  it("station/offence-npc-friendly-fire takes the pirate as a defence target, marks nobody and stays calm", () => {
+    const fixture = load("station/offence-npc-friendly-fire");
+    expect(marks(fixture)).toEqual([]);
+    expect(stateAt(fixture, 120)).toEqual([120, 1, null, [3]]);
+    expect(wakeTicks(fixture)).toEqual([61]);
+  });
+
+  it("station/offence-by-police marks a police ship as any other", () => {
+    const fixture = load("station/offence-by-police");
+    expect(facts(fixture, 3).scanClass).toBe("CLASS_POLICE");
+    expect(marks(fixture)).toEqual([[3, 7, "seen by police"]]);
+    expect(stateAt(fixture, 120)).toEqual([120, 3, 3, [3]]);
+  });
+});
+
+describe("the station fixtures (plan 25-06): a hit on the station", () => {
+  it("station/attacked-by-player goes from green to red, takes the player and reconsiders", () => {
+    const fixture = load("station/attacked-by-player");
+    expect(states(fixture)).toEqual([
+      [0, 1, null, []],
+      [61, 1, null, []],
+      [120, 3, 3, [3]],
+      [193, 3, 3, [3]],
+    ]);
+    expect(stationWalks(fixture)).toEqual([PATROL, FIGHT]);
+  });
+
+  it("station/attacked-again changes nothing for a known attacker that is the target", () => {
+    const fixture = load("station/attacked-again");
+    expect(
+      evals(fixture, 100, "responseComponent_station_shipBeingAttacked"),
+    ).toHaveLength(2);
+    expect(stateAt(fixture, 150)).toEqual([150, 3, 3, [3]]);
+    expect(wakeTicks(fixture)).toEqual([61]);
+    expect(draws(fixture, 100, SWITCH_DRAW)).toEqual([]);
+  });
+
+  it("station/attacked-accident-ignored draws above 0.1 and ignores the hit", () => {
+    const fixture = load("station/attacked-accident-ignored");
+    expect(draws(fixture, 100, ACCIDENT_DRAW)).toEqual([0.11]);
+    expectIgnored(fixture);
+  });
+
+  it("station/attacked-accident-taken draws below 0.1 and attacks the trader", () => {
+    const fixture = load("station/attacked-accident-taken");
+    expect(draws(fixture, 100, ACCIDENT_DRAW)).toEqual([0.09]);
+    expect(stateAt(fixture, 120)).toEqual([120, 3, 2, [2]]);
+  });
+
+  it("station/attacked-by-ally ignores a police ship's stray shot before the draw", () => {
+    const fixture = load("station/attacked-by-ally");
+    expect(draws(fixture, 100, ACCIDENT_DRAW)).toEqual([]);
+    expect(comms(fixture, 100, "oolite_friendlyFire")).toEqual([[4, false]]);
+    expectIgnored(fixture);
+  });
+
+  it.each([
+    ["station/switch-kept", [0.21], 3],
+    ["station/switch-taken", [0.19], 4],
+    ["station/switch-fleeing", [], 4],
+  ] as const)(
+    "%s at red draws %j at :5887 and is left with the target #%i",
+    (id, values, target) => {
+      const fixture = load(id);
+      expect(draws(fixture, 100, SWITCH_DRAW)).toEqual(values);
+      expect(stateAt(fixture, 61)).toEqual([61, 3, 3, [3]]);
+      expect(stateAt(fixture, 120)).toEqual([120, 3, target, [3, 4]]);
+    },
+  );
+
+  it("station/attacked-player-unaimed does not take the clean player's hit at yellow for friendly fire", () => {
+    const fixture = load("station/attacked-player-unaimed");
+    expect(facts(fixture, 3)).toMatchObject({ bounty: 0, target: null });
+    expect(stateAt(fixture, 61)).toEqual([61, 2, null, []]);
+    expect(stateAt(fixture, 120)).toEqual([120, 3, 3, [3]]);
+    expect(comms(fixture, 100, "oolite_friendlyFire")).toEqual([]);
+  });
+});
+
+describe("the station fixtures (plan 25-06): green with an old target", () => {
+  it.each([
+    ["station/old-target-offence", [], 4],
+    ["station/old-target-hit-kept", [0.21], 3],
+    ["station/old-target-hit-switched", [0.19], 4],
+  ] as const)(
+    "%s stops at yellow, draws %j at :5887 and is left with the target #%i",
+    (id, values, target) => {
+      const fixture = load(id);
+      expect(draws(fixture, 100, SWITCH_DRAW)).toEqual(values);
+      expect(states(fixture)).toEqual([
+        [0, 1, 3, [3]],
+        [61, 1, 3, [3]],
+        [120, 2, target, [3, 4]],
+        [193, 1, target, [3, 4]],
+      ]);
+      // Two steps asked for, one taken.
+      expect(
+        stationCalls(fixture, /^increaseAlertLevel$/).map(([tick]) => tick),
+      ).toEqual([120, 120]);
+      expect(stationWalks(fixture)).toEqual([PATROL, PATROL]);
+    },
+  );
+});
+
+describe("the station fixtures (plan 25-06): calls for help", () => {
+  it("station/distress stays yellow, launches twice in 20 s and is green at 40 s with the target still set", () => {
+    const fixture = load("station/distress");
+    expect(marks(fixture)).toEqual([[3, 28, "attacked innocent"]]);
+    expect(states(fixture)).toEqual([
+      [0, 1, null, []],
+      [61, 1, null, []],
+      [120, 1, null, []],
+      [193, 2, 3, [3]],
+      [2594, 2, 3, [3]],
+      [4995, 1, 3, [3]],
+    ]);
+    expect(stationCalls(fixture, /^launchDefenseShip$/)).toEqual([
+      [193, "launchDefenseShip"],
+      [2594, "launchDefenseShip"],
+    ]);
+    expect(stationWalks(fixture)).toEqual([
+      PATROL,
+      ANSWER_CALL,
+      ANSWER_CALL,
+      PATROL,
+    ]);
+    expect(fixture.ticks.last / TICKS_PER_SECOND).toBeGreaterThanOrEqual(45);
+  });
+
+  it("station/distress makes the aggressor a defence target through the station's own help request", () => {
+    const fixture = load("station/distress");
+    const [answer] = evals(fixture, 100, ANSWER_CALL);
+    const [help] = evals(
+      fixture,
+      100,
+      "responseComponent_station_helpRequestReceived",
+    );
+    expect(help?.args).toEqual([{ ref: "#100" }, { ref: "#3" }]);
+    expect(help?.calls.map((c) => c.member)).toContain("addDefenseTarget");
+    expect(answer?.calls.map((c) => c.member)).toContain(
+      "requestHelpFromGroup",
+    );
+  });
+
+  it("station/distress-then-offence stays yellow, takes the new offender and no fight entry runs", () => {
+    const fixture = load("station/distress-then-offence");
+    expect(marks(fixture)[1]).toEqual([4, 23, "seen by police"]);
+    expect(stateAt(fixture, 600)).toEqual([600, 2, 4, [3, 4]]);
+    expect(stateAt(fixture, 673)).toEqual([673, 2, 3, [3, 4]]);
+    expect(stationWalks(fixture)).toEqual([PATROL, ANSWER_CALL, ANSWER_CALL]);
+  });
+
+  it("station/distress-then-hit stays yellow, goes through the target switch (oolite-priorityai.js:5877-5892) and no fight entry runs", () => {
+    const fixture = load("station/distress-then-hit");
+    expect(draws(fixture, 100, SWITCH_DRAW)).toEqual([0.19]);
+    expect(stateAt(fixture, 600)).toEqual([600, 2, 4, [3, 4]]);
+    expect(stateAt(fixture, 673)).toEqual([673, 2, 3, [3, 4]]);
+    expect(stationWalks(fixture)).toEqual([PATROL, ANSWER_CALL, ANSWER_CALL]);
+  });
+
+  it("station/distress-beyond-scanner answers the caller and launches nothing", () => {
+    const fixture = load("station/distress-beyond-scanner");
+    expect(marks(fixture)).toEqual([]);
+    expect(comms(fixture, 100, "oolite_distressResponseSender")).toEqual([
+      [3, false],
+    ]);
+    expect(stateAt(fixture, 193)).toEqual([193, 1, null, []]);
+    expect(stationWalks(fixture)).toEqual([PATROL, ANSWER_CALL]);
+    expect(stationCalls(fixture, /^launchDefenseShip$/)).toEqual([]);
+  });
+
+  it("station/distress-sender-beyond-scanner marks the aggressor and drops the call", () => {
+    const fixture = load("station/distress-sender-beyond-scanner");
+    expect(marks(fixture)).toEqual([[3, 28, "attacked innocent"]]);
+    expect(stationWalks(fixture)).toEqual([PATROL, PATROL]);
+  });
+
+  it("station/distress-swapped attacks the caller, the worse offender of the two", () => {
+    const fixture = load("station/distress-swapped");
+    expect(marks(fixture)).toEqual([[2, 8, "attacked innocent"]]);
+    expect(stateAt(fixture, 193)).toEqual([193, 2, 3, [3]]);
+  });
+
+  it("station/distress-expired drops a call that the fight held back for more than 30 s", () => {
+    const fixture = load("station/distress-expired");
+    expect(stationWalks(fixture)).not.toContain(ANSWER_CALL);
+    expect(results(fixture, 100, "conditionHasReceivedDistressCall")).toEqual([
+      false,
+    ]);
+    expect(states(fixture).slice(-2)).toEqual([
+      [4400, 2, null, []],
+      [5001, 1, null, []],
+    ]);
+  });
+
+  it("station/distress-police-aggressor is ignored", () => {
+    expectIgnored(load("station/distress-police-aggressor"));
+  });
+
+  it("station/help-request takes the target of a group member and reconsiders nothing", () => {
+    const fixture = load("station/help-request");
+    expect(stateAt(fixture, 120)).toEqual([120, 1, 3, [3]]);
+    expect(wakeTicks(fixture)).toEqual([61]);
+  });
+});
+
+describe("the station fixtures (plan 25-06): the way down from red", () => {
+  it.each([
+    ["station/stand-down-out-of-range", 794, null, []],
+    ["station/stand-down-target-gone", 1262, null, []],
+    ["station/stand-down-target-calm", 1262, 3, [3]],
+  ] as const)(
+    "%s is yellow at tick 661 and green at tick %i, with the target %j and no defence ship",
+    (id, green, target, defenseTargets) => {
+      const fixture = load(id);
+      expect(states(fixture)).toEqual([
+        [0, 3, 3, [3]],
+        [61, 3, 3, [3]],
+        [661, 2, target, defenseTargets],
+        [green, 1, target, defenseTargets],
+      ]);
+      expect(stationWalks(fixture)).toEqual([FIGHT, FIGHT, PATROL]);
+      // The launch of the fight itself, before the target goes at tick 120.
+      expect(stationCalls(fixture, /^launchDefenseShip$/)).toEqual([
+        [61, "launchDefenseShip"],
+      ]);
+    },
+  );
+});
+
+describe("the station fixtures (plan 25-06): the calm entries", () => {
+  it("station/calm-empty scans nothing with one draw, launches a patrol and rests 60 s", () => {
+    const fixture = load("station/calm-empty");
+    expect(scans(fixture, 100)).toEqual([[], []]);
+    expect(draws(fixture, 100, "705:31")).toEqual([0.5, 0.5]);
+    expect(stationCalls(fixture, /^launch/)).toEqual([
+      [61, "launchPatrol"],
+      [7262, "launchPatrol"],
+    ]);
+  });
+
+  it("station/calm-foreign-patrol sees a patrol outside its group and launches another", () => {
+    const fixture = load("station/calm-foreign-patrol");
+    expect(scans(fixture, 100)).toEqual([["#3"]]);
+    expect(facts(fixture, 3).primaryRole).toBe("police-station-patrol");
+    expect(stationCalls(fixture, /^launch/)).toEqual([[61, "launchPatrol"]]);
+  });
+
+  it("station/calm-own-patrol runs the patrol entry and launches nothing", () => {
+    const fixture = load("station/calm-own-patrol");
+    expect(fixture.facts.groups[0]?.ships).toEqual([100, 3]);
+    expect(stationWalks(fixture)).toEqual([PATROL]);
+    expect(stationCalls(fixture, /^launch/)).toEqual([]);
+  });
+
+  it("station/calm-salvage launches a scavenger for the container", () => {
+    const fixture = load("station/calm-salvage");
+    expect(stationWalks(fixture)).toEqual(["behaviourStationLaunchSalvager"]);
+    expect(stationCalls(fixture, /^launch/)).toEqual([[61, "launchScavenger"]]);
+  });
+
+  it("no station/ fixture reaches behaviourStationManageTraffic: the patrol entry before it has no condition", () => {
+    expect(familyEvals("station", "behaviourStationManageTraffic")).toEqual([]);
+    expect(familyEvals("station", PATROL).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the station fixtures (plan 25-06): the order of two offenders", () => {
+  it.each([
+    ["station/two-offenders-low-first", 3, 4],
+    ["station/two-offenders-high-first", 4, 3],
+  ] as const)(
+    "%s: after the loss of #%i the other defence target #%i is not picked",
+    (id, lost, other) => {
+      const fixture = load(id);
+      expect(states(fixture)).toEqual([
+        [0, 1, null, []],
+        [61, 1, null, []],
+        [120, 3, lost, [lost]],
+        [130, 3, lost, [3, 4]],
+        [193, 3, lost, [3, 4]],
+        [300, 3, null, [other]],
+        [373, 2, null, [other]],
+        [974, 1, null, [other]],
+      ]);
+      expect(targets(fixture, 100)).not.toContain(`#${String(other)}`);
+      expect(stationCalls(fixture, /^launchDefenseShip$/)).toEqual([
+        [193, "launchDefenseShip"],
+      ]);
+    },
+  );
+});
+
 describe("the hunter and defence scripts' own functions", () => {
   it.each([
     ["hunter", "conditionScannerContainsHuntableOffender"],
@@ -1046,6 +1389,50 @@ function waypoints(fixture: AiFixture, ship: number): number[][] {
     }
     return [e.value.v.map((x) => Math.round(x) + 0)];
   });
+}
+
+/** Tick, raw alert level, target and defence targets, in this order. */
+type StationRow = [number, number, number | null, number[]];
+
+/** What the station #100 is left with after each entry into its script. */
+function states(fixture: AiFixture): StationRow[] {
+  return fixture.trace.flatMap((e): StationRow[] =>
+    e.type === "stationState"
+      ? [[e.tick, e.alertLevel, e.target, e.defenseTargets]]
+      : [],
+  );
+}
+
+function stateAt(fixture: AiFixture, tick: number): StationRow | undefined {
+  return states(fixture).find((row) => row[0] === tick);
+}
+
+/** The behaviour of each evaluation of the station #100. */
+function stationWalks(fixture: AiFixture): (string | null)[] {
+  return walks(fixture, 100).map((w) => w.behaviour);
+}
+
+/** The ticks at which the station #100 evaluates its entries. */
+function wakeTicks(fixture: AiFixture): number[] {
+  return fixture.trace.flatMap((e) =>
+    e.type === "wake" && e.ship === 100 ? [e.tick] : [],
+  );
+}
+
+/** The event at tick 120 reached the calm, green station and left no trace. */
+function expectIgnored(fixture: AiFixture): void {
+  expect(marks(fixture)).toEqual([]);
+  expect(stateAt(fixture, 120)).toEqual([120, 1, null, []]);
+  expect(wakeTicks(fixture)).toEqual([61]);
+}
+
+/** The tick and name of each call of the station #100 that `members` matches. */
+function stationCalls(fixture: AiFixture, members: RegExp): [number, string][] {
+  return fixture.trace.flatMap((e): [number, string][] =>
+    e.type === "call" && e.ship === 100 && members.test(e.member)
+      ? [[e.tick, e.member]]
+      : [],
+  );
 }
 
 function refOf(value: unknown): string {

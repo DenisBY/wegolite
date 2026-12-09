@@ -24,8 +24,9 @@
  *   script calls in order, then wakes every due ship (ascending id).
  * - Values crossing the host boundary are encoded as {@link AiValue}: JSON
  *   scalars, arrays, `{v}` vectors, `{ref}` entities (`#<id>` for ships and
- *   stations, `planet`, `sun`, `player`, `group:<id>` for a facts group and
- *   `escort:<id>` for a ship's escort group), `{fn}` functions by name, `{o}`
+ *   stations, `planet`, `sun`, `player`, `group:<id>` for a facts group,
+ *   `escort:<id>` for a ship's escort group and `launched:<call>` for a ship a
+ *   station launched, which the stub does not model), `{fn}` functions by name, `{o}`
  *   plain objects with sorted keys, `{u: true}` for `undefined` and `{num}` for
  *   the numbers JSON cannot hold (`Infinity`, `-Infinity`, `NaN`, `-0`).
  * - `Math.random()` draws come from the current ship's scripted `draws`
@@ -38,6 +39,8 @@
  * - `event` entries are recorded only when the recipient has a handler of that
  *   name (what the script can observe); `depth` is the number of script
  *   entries (starts, wakes, handlers, injections) active when it was delivered.
+ * - `stationState` entries hold what a scripted station is left with after each
+ *   start, wake and event (plan 25-06), because the alert calls return nothing.
  */
 
 import { z } from "zod";
@@ -48,11 +51,8 @@ export const AI_ORACLE_PIN = "7437f22";
 /** The library every priority AI runs on. */
 export const AI_LIBRARY_FILE = "Resources/Scripts/oolite-priorityai.js";
 
-/**
- * The recorded role AIs: the six of Phase 23 (D-19) and, since plan 25-04, the
- * law roles of {@link AI_LAW_ROLES}.
- */
-export const AI_ROLES = [
+/** The role AIs a ship can run; the station's is none of them. */
+export const AI_SHIP_ROLES = [
   "trader",
   "escort",
   "pirate",
@@ -63,13 +63,24 @@ export const AI_ROLES = [
   "hunter",
   "defence",
 ] as const;
+
+/**
+ * The recorded role AIs: the six of Phase 23 (D-19) and the law roles of
+ * {@link AI_LAW_ROLES} (plans 25-04 and 25-06).
+ */
+export const AI_ROLES = [...AI_SHIP_ROLES, "station"] as const;
 export type AiRole = (typeof AI_ROLES)[number];
 
 /**
- * The roles of Phase 25 (police, hunters, defence ships). Only an entry that no
- * other role reaches may have the manifest status `deferred-25`.
+ * The roles of Phase 25 (police, hunters, defence ships, the main station). Only
+ * an entry that no other role reaches may have the manifest status `deferred-25`.
  */
-export const AI_LAW_ROLES: readonly AiRole[] = ["police", "hunter", "defence"];
+export const AI_LAW_ROLES: readonly AiRole[] = [
+  "police",
+  "hunter",
+  "defence",
+  "station",
+];
 
 /** The role file of each role, relative to the Oolite tree. */
 export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
@@ -82,6 +93,7 @@ export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
   police: "Resources/AIs/oolite-policeAI.js",
   hunter: "Resources/AIs/oolite-bountyHunterAI.js",
   defence: "Resources/AIs/oolite-defenseShipAI.js",
+  station: "Resources/AIs/oolite-stationAI.js",
 };
 
 /**
@@ -214,7 +226,7 @@ export const EngineAnswersSchema = z
 export const ShipFactsSchema = z
   .object({
     id: ShipId,
-    role: z.enum([...AI_ROLES, "none"]),
+    role: z.enum([...AI_SHIP_ROLES, "none"]),
     primaryRole: z.string().min(1),
     name: z.string().min(1),
     scanClass: z.string().min(1),
@@ -285,6 +297,47 @@ export const ShipFactsSchema = z
   .strict();
 export type ShipFacts = z.infer<typeof ShipFactsSchema>;
 
+/** `MAX_TARGETS` (`ShipEntity.h:38`): the most defence targets a ship keeps. */
+export const MAX_DEFENSE_TARGETS = 24;
+
+/**
+ * What the engine answers a launch call with: the ship it queued, or null
+ * because the station launches no more (`StationEntity.m:1369, 1464, 1665`). The ship
+ * itself is not modelled.
+ */
+const LaunchAnswer = z.enum(["launched", "refused"]);
+
+/**
+ * The station as the actor of its own script, the role `station` (plan 25-06).
+ * `alertLevel` is the raw level at the start, 1 green to 3 red, which is
+ * what the script reads as `alertCondition` (`OOJSStation.m:250-251`). With it
+ * `hasHostileTarget` is computed (`StationEntity.m:1111-1114`); the station's
+ * fact of that name must agree with the start.
+ */
+export const StationScriptFactsSchema = z
+  .object({
+    role: z.literal("station"),
+    alertLevel: z.number().int().min(1).max(3),
+    primaryRole: z.string().min(1),
+    energy: z.number().nonnegative(),
+    maxEnergy: z.number().positive(),
+    /** Sets the 0.1 to 1.6 s of `reconsiderNow` (`oolite-priorityai.js:459-466`). */
+    accuracy: z.number().min(-5).max(10),
+    scannerRange: z.number().positive(),
+    equipment: z.array(z.string().min(1)),
+    defenseTargets: z.array(ShipId).max(MAX_DEFENSE_TARGETS),
+    /** The answer of each launch call the scenario reaches (absent: unmodelled). */
+    launches: z
+      .object({
+        launchDefenseShip: LaunchAnswer.optional(),
+        launchPatrol: LaunchAnswer.optional(),
+        launchScavenger: LaunchAnswer.optional(),
+      })
+      .strict(),
+  })
+  .strict();
+export type StationScriptFacts = z.infer<typeof StationScriptFactsSchema>;
+
 /** A station: a ship to the AI (`isShip`), with a dock and a market. */
 export const StationFactsSchema = z
   .object({
@@ -329,6 +382,8 @@ export const StationFactsSchema = z
     engine: EngineAnswersSchema.pick({ threatAssessment: true })
       .strict()
       .optional(),
+    /** The station's own script; absent: a passive station, which runs none. */
+    script: StationScriptFactsSchema.optional(),
   })
   .strict();
 export type StationFacts = z.infer<typeof StationFactsSchema>;
@@ -599,6 +654,20 @@ export const TraceEntrySchema = z.discriminatedUnion("type", [
       ship: ShipId,
       tick: Tick,
       op: InjectionOpSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("stationState"),
+      ship: ShipId,
+      tick: Tick,
+      /** The raw level, 1 to 3. */
+      alertLevel: z.number().int().min(1).max(3),
+      target: ShipId.nullable(),
+      /** A set in Oolite (`OOWeakSet`): listed by ascending id. */
+      defenseTargets: z.array(ShipId),
+      /** `AIScriptWakeTime`, the clock of the next evaluation. */
+      wakeTime: z.number(),
     })
     .strict(),
 ]);

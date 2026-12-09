@@ -167,6 +167,44 @@ const REQUIRED = [
     "home-approach",
     "no-home-station",
   ].map((name) => `defence/${name}`),
+  ...[
+    "offence-player",
+    "offence-at-red",
+    "offence-beyond-scanner",
+    "offence-swapped",
+    "offence-npc-friendly-fire",
+    "offence-by-police",
+    "attacked-by-player",
+    "attacked-again",
+    "attacked-accident-ignored",
+    "attacked-accident-taken",
+    "attacked-by-ally",
+    "switch-kept",
+    "switch-taken",
+    "switch-fleeing",
+    "attacked-player-unaimed",
+    "old-target-offence",
+    "old-target-hit-kept",
+    "old-target-hit-switched",
+    "distress",
+    "distress-then-offence",
+    "distress-then-hit",
+    "distress-beyond-scanner",
+    "distress-sender-beyond-scanner",
+    "distress-swapped",
+    "distress-expired",
+    "distress-police-aggressor",
+    "help-request",
+    "stand-down-out-of-range",
+    "stand-down-target-gone",
+    "stand-down-target-calm",
+    "calm-empty",
+    "calm-foreign-patrol",
+    "calm-own-patrol",
+    "calm-salvage",
+    "two-offenders-low-first",
+    "two-offenders-high-first",
+  ].map((name) => `station/${name}`),
 ];
 
 const TICKS_PER_SECOND = 120;
@@ -210,38 +248,6 @@ const PIRATE_ROLES: readonly AiRole[] = [
   "pirateFreighter",
   "pirateInterceptor",
 ];
-
-/**
- * The reachable draw sites that no fixture draws yet, each with the plan and
- * task that records it (plan 25-04). The test below wants its keys to be exactly
- * the uncovered sites, so a forgotten site fails and so does one that is drawn
- * by now. Plan 25-06 removes the record.
- *
- * It is empty: the police script adds one site to the 25 of Phase 23, the coin
- * flip (:2564), and the first police fixture draws it.
- */
-const OPEN_DRAW_SITES: Readonly<Record<string, string>> = {};
-
-/**
- * The differences between `open` and the sites `uncovered`, both ways: a site
- * nothing draws and `open` does not name, and one that `open` names although it
- * is drawn (or not reachable at all).
- */
-export function openSiteProblems(
-  open: Readonly<Record<string, string>>,
-  uncovered: readonly string[],
-): string[] {
-  return [
-    ...uncovered
-      .filter((site) => !Object.hasOwn(open, site))
-      .map(
-        (site) => `${site}: no fixture draws it and no task is named for it`,
-      ),
-    ...Object.entries(open)
-      .filter(([site]) => !uncovered.includes(site))
-      .map(([site, task]) => `${site}: open for ${task}, but it is covered`),
-  ];
-}
 
 /**
  * The status-rule violations of `manifest` once every role is ported (plan
@@ -389,17 +395,14 @@ describe("priority-AI oracle fixtures", () => {
     expect(drawSiteProblems(FIXTURES.map((f) => f.fixture))).toEqual([]);
   });
 
-  it("every reachable draw site of the manifest is drawn in a fixture, named as open or marked unreached with a reason", () => {
+  it("every reachable draw site of the manifest is drawn in a fixture or marked unreached with a reason", () => {
     expect(
-      openSiteProblems(
-        OPEN_DRAW_SITES,
-        uncoveredDrawSites(
-          MANIFEST,
-          FIXTURES.map((f) => f.fixture),
-        ),
+      uncoveredDrawSites(
+        MANIFEST,
+        FIXTURES.map((f) => f.fixture),
       ),
     ).toEqual([]);
-    // Every one of the 26 is recorded: none needs an unreached reason.
+    // Every one of the 28 is recorded: none needs an unreached reason.
     expect(
       Object.values(MANIFEST.drawSites).filter((d) => d.status === "unreached"),
     ).toEqual([]);
@@ -440,26 +443,6 @@ describe("priority-AI oracle fixtures", () => {
     expect(uncoveredDrawSites(explained, without)).toEqual([]);
   });
 
-  it("the open-site check fails for a forgotten site and for a site that is already drawn", () => {
-    const flip = `${AI_LIBRARY_FILE}:2564:15`;
-    const undrawn = FIXTURES.map((f) => ({
-      ...f.fixture,
-      trace: f.fixture.trace.filter(
-        (e) => !(e.type === "draw" && e.site === flip),
-      ),
-    }));
-    const uncovered = uncoveredDrawSites(MANIFEST, undrawn);
-
-    expect(uncovered).toEqual([flip]);
-    expect(openSiteProblems({}, uncovered)).toEqual([
-      `${flip}: no fixture draws it and no task is named for it`,
-    ]);
-    expect(openSiteProblems({ [flip]: "25-04 Task 2" }, uncovered)).toEqual([]);
-    expect(openSiteProblems({ [flip]: "25-04 Task 2" }, [])).toEqual([
-      `${flip}: open for 25-04 Task 2, but it is covered`,
-    ]);
-  });
-
   it("the draw-site check refuses a malformed or out-of-file site", () => {
     const calm = fixture("trader/calm-dock");
     const withSite = (site: string): AiFixture => ({
@@ -497,12 +480,13 @@ describe("the reachability manifest (plan 23-10)", () => {
         police: 128,
         hunter: 122,
         defence: 95,
+        station: 49,
       },
-      union: 210,
-      drawSites: { reachable: 26, all: 36 },
+      union: 230,
+      drawSites: { reachable: 28, all: 36 },
     });
-    expect(Object.keys(MANIFEST.functions)).toHaveLength(210);
-    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(26);
+    expect(Object.keys(MANIFEST.functions)).toHaveLength(230);
+    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(28);
   });
 
   it("has its own entry for `allied`, which every role reaches, and ends the constructor at its brace (:590)", () => {

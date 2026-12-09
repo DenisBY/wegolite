@@ -112,6 +112,8 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 25-10: the hunter tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
   defence:
     "plan 25-10: the defence ship's tree is written there, and this file replays the family from then on (recorded by plan 25-04)",
+  station:
+    "plan 25-13: the main station is a record with a responder, not a priority AI, and tests/sim/world/station-responder.test.ts replays the family (recorded by plan 25-06)",
 };
 
 /** The fixture ids of a family, from the directory. */
@@ -516,12 +518,14 @@ describe("the explicit exclusion and the families replayed elsewhere", () => {
       "group",
       "hunter",
       "police",
+      "station",
     ]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
     for (const family of ["police", "hunter", "defence"]) {
       expect(ELSEWHERE[family]).toMatch(/25-10/);
     }
+    expect(ELSEWHERE["station"]).toMatch(/25-13/);
   });
 });
 
