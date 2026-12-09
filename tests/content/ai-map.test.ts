@@ -293,7 +293,7 @@ describe("comms.json", () => {
     expect(generated).toEqual(JSON.parse(readText(GOLDEN)));
   });
 
-  it("holds the ten oolite-comms keys and the two reward texts, each verbatim from the vendored plist", () => {
+  it("holds the ten oolite-comms keys, the two reward texts and the fine, each verbatim from the vendored plist", () => {
     const plist = parseOpenStep(readText(SOURCE), SOURCE);
     if (plist.kind !== "dict") throw new Error("not a dictionary");
     const dictionary = dictToMap(plist);
@@ -364,7 +364,7 @@ describe("comms.json", () => {
     const labels = JSON.parse(
       readText("src/content/generated/labels.json"),
     ) as { systemDescription: string[][] };
-    expect(comms.descriptionIndexes).toEqual([7]);
+    expect(comms.descriptionIndexes).toEqual([6, 7]);
     for (const index of comms.descriptionIndexes) {
       expect(labels.systemDescription[index]?.length, String(index)).toBe(5);
     }

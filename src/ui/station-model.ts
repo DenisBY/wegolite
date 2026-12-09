@@ -1385,6 +1385,8 @@ export interface HomeMarketHighlight {
 }
 
 export interface HomeModel {
+  /** The lines of the block above the dashboard; empty hides it (D-05). */
+  readonly report: readonly string[];
   readonly systemName: string;
   readonly stationSubtitle: string;
   readonly economy: string;
@@ -1426,6 +1428,8 @@ export interface BuildHomeModelInput {
   readonly equipment: readonly Equipment[];
   readonly commodities: readonly Commodity[];
   readonly market: Market;
+  /** What the docking cost the player, one paragraph per line. */
+  readonly report: readonly string[];
 }
 
 /**
@@ -1588,6 +1592,7 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
     .map((entry) => entry.item);
 
   return {
+    report: input.report,
     systemName: system.name,
     stationSubtitle: `${stationName} · ${DOCKED_CONDITION}`,
     economy: sysData.fields[0]?.value ?? "",

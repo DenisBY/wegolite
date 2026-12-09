@@ -779,6 +779,7 @@ export function createStationController(
             equipment,
             commodities: catalogue,
             market: currentMarket,
+            report: ctx.core.dockReport,
           });
     let confirmText = "";
     let noticeText = ctx.station.stationNotice;

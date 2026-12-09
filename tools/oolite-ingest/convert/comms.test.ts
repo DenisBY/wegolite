@@ -86,9 +86,9 @@ function closureKeys(plist: PlistValue): Set<string> {
 }
 
 describe("COMMS_ROOT_KEYS", () => {
-  it("lists the two reward texts and the ten oolite-comms keys in the plist's order", () => {
-    expect(COMMS_ROOT_KEYS).toHaveLength(12);
-    expect(new Set(COMMS_ROOT_KEYS).size).toBe(12);
+  it("lists the two reward texts, the ten oolite-comms keys and the fine in the plist's order", () => {
+    expect(COMMS_ROOT_KEYS).toHaveLength(13);
+    expect(new Set(COMMS_ROOT_KEYS).size).toBe(13);
     if (vendored.kind !== "dict") throw new Error("not a dictionary");
     const inPlist = vendored.entries
       .map((entry) => entry.key)
@@ -96,6 +96,7 @@ describe("COMMS_ROOT_KEYS", () => {
         (key) =>
           key === "bounty-awarded" ||
           key === "right-on-commander" ||
+          key === "fined-@-credits" ||
           key.startsWith("oolite-comms-"),
       );
     expect(inPlist).toEqual([...COMMS_ROOT_KEYS]);
@@ -103,7 +104,7 @@ describe("COMMS_ROOT_KEYS", () => {
 });
 
 describe("compileComms", () => {
-  it("holds the twelve roots and every key they reach, and nothing else", () => {
+  it("holds the thirteen roots and every key they reach, and nothing else", () => {
     const comms = compileComms(vendored);
     const keys = comms.entries.map((entry) => entry.key);
 
@@ -118,7 +119,7 @@ describe("compileComms", () => {
     ]) {
       expect(keys, key).toContain(key);
     }
-    expect(keys).toHaveLength(17);
+    expect(keys).toHaveLength(18);
     expect(keys).toEqual([...keys].sort());
   });
 
@@ -185,10 +186,12 @@ describe("compileComms", () => {
     expect(keys).not.toContain("7");
   });
 
-  it("lists the digit key [7] as a system_description index, not a variable (TOOLS-WR-03)", () => {
+  it("lists the digit keys [6] and [7] as system_description indexes, not variables (TOOLS-WR-03)", () => {
     const comms = compileComms(vendored);
+    // fined-@-credits: "... are forced to clean up after the [6]oids."
     // distress-call: "We are [7] by [describe-pirate]s! Please help!"
-    expect(comms.descriptionIndexes).toEqual([7]);
+    expect(comms.descriptionIndexes).toEqual([6, 7]);
+    expect(comms.variables).not.toContain("[6]");
     expect(comms.variables).not.toContain("[7]");
     if (vendored.kind !== "dict") throw new Error("not a dictionary");
     const rows = dictToMap(vendored).get("system_description");

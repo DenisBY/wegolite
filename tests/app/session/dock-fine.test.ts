@@ -10,6 +10,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGameLoop } from "../../../src/app/game-loop.js";
@@ -21,6 +22,7 @@ import {
 import { createSaveController } from "../../../src/app/session/save-controller.js";
 import { createStationController } from "../../../src/app/session/station-controller.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import { parseComms } from "../../../src/content/comms.js";
 import { parseEquipment } from "../../../src/content/equipment.js";
 import { createBindingMap } from "../../../src/input/bindings.js";
 import { createInputState } from "../../../src/input/keyboard.js";
@@ -33,6 +35,7 @@ import {
 } from "../../../src/sim/economy/market.js";
 import { CLOCK_START, initFlightState } from "../../../src/sim/flight/state.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
+import type { StationView } from "../../../src/ui/station.js";
 import {
   commoditiesFixture,
   commodityUnits,
@@ -149,12 +152,152 @@ describe("the fine of a docking", () => {
   });
 });
 
+describe("the report of a fine on docked Home (D-05, D-06)", () => {
+  it.each([
+    {
+      draw: 0,
+      sentence:
+        "You have been fined 350.0 ₢, and made to pick up litter in the main hangar deck.",
+    },
+    {
+      draw: 0.4,
+      sentence:
+        "You have been fined 350.0 ₢, and are forced to clean up after the batoids.",
+    },
+    {
+      draw: 0.7,
+      sentence:
+        "You have been fined 350.0 ₢, and sent for “attitude adjustment”.",
+    },
+  ])("should be Oolite's sentence for a draw of $draw", async (example) => {
+    const player = session({
+      legalStatus: 7,
+      credits: 10_000,
+      random: () => example.draw,
+    });
+    player.markForFines();
+
+    await player.dock();
+
+    expect(player.report()).toEqual([example.sentence]);
+  });
+
+  it("should never leave a token in the sentence", async () => {
+    const draw = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true });
+    await fc.assert(
+      fc.asyncProperty(fc.infiniteStream(draw), async (draws) => {
+        const player = session({
+          legalStatus: 7,
+          credits: 10_000,
+          random: () => draws.next().value,
+        });
+        player.markForFines();
+
+        await player.dock();
+
+        expect(player.report()).toHaveLength(1);
+        expect(player.report()[0]).toMatch(
+          /^You have been fined 350\.0 ₢, and [^%[\]]+\.$/u,
+        );
+      }),
+      { seed: 2508, numRuns: 50 },
+    );
+  });
+
+  it.each([
+    {
+      before: 7,
+      credits: 1000,
+      fine: "350.0 ₢",
+      paid: "100.0 ₢",
+      word: "Offender",
+    },
+    { before: 7, credits: 0, fine: "350.0 ₢", paid: "0.0 ₢", word: "Offender" },
+    {
+      before: 64,
+      credits: 1000,
+      fine: "3200.0 ₢",
+      paid: "100.0 ₢",
+      word: "Fugitive",
+    },
+    // 64 points fall to 44, below the fugitive's 51.
+    {
+      before: 64,
+      credits: 10_000,
+      fine: "3200.0 ₢",
+      paid: "1000.0 ₢",
+      word: "Offender",
+    },
+  ])(
+    "should add what $credits decicredits paid of a status of $before and the word that is left",
+    async ({ before, credits, fine, paid, word }) => {
+      const player = session({ legalStatus: before, credits });
+      player.markForFines();
+
+      await player.dock();
+
+      expect(player.report()).toEqual([
+        `You have been fined ${fine}, and made to pick up litter in the main hangar deck.`,
+        `You could pay only ${paid}. Your legal status is still ${word}.`,
+      ]);
+    },
+  );
+
+  it("should be empty for a new game and after a docking without a fine", async () => {
+    const player = session({ legalStatus: 7, credits: 10_000 });
+    expect(player.report()).toEqual([]);
+
+    await player.dock();
+
+    expect(player.report()).toEqual([]);
+  });
+
+  it("should stay while the player visits another station screen", async () => {
+    const player = session({ legalStatus: 7, credits: 10_000 });
+    player.markForFines();
+    await player.dock();
+    const report = player.report();
+
+    player.visitMarket();
+
+    expect(report).toHaveLength(1);
+    expect(player.report()).toEqual(report);
+  });
+
+  it("should be gone after the launch", async () => {
+    const player = session({ legalStatus: 7, credits: 10_000 });
+    player.markForFines();
+    await player.dock();
+    expect(player.report()).toHaveLength(1);
+
+    player.launch();
+
+    expect(player.report()).toEqual([]);
+  });
+
+  it("should not come back with a Load of the docking save", async () => {
+    const player = session({ legalStatus: 7, credits: 10_000 });
+    player.markForFines();
+    await player.dock();
+    expect(player.report()).toHaveLength(1);
+
+    await player.loadSave();
+
+    expect(player.credits()).toBe(6500);
+    expect(player.report()).toEqual([]);
+  });
+});
+
 // Helpers
 
 const lave = laveFixture();
 const COMMODITIES = commoditiesFixture();
 const EQUIPMENT = parseEquipment(
   JSON.parse(readFileSync("src/content/generated/equipment.json", "utf8")),
+);
+
+const COMMS = parseComms(
+  JSON.parse(readFileSync("src/content/generated/comms.json", "utf8")),
 );
 
 interface SessionOptions {
@@ -164,6 +307,8 @@ interface SessionOptions {
   /** Lave's own government, 3, when absent. */
   readonly government?: number;
   readonly refusePayment?: boolean;
+  /** The generator that picks the sentence; the first one when absent. */
+  readonly random?: () => number;
 }
 
 /** A session at Lave's station, ready for the event of a docking. */
@@ -200,6 +345,7 @@ function session(options: SessionOptions) {
     market,
     marketSeed: market.seed,
     labels: labelsFixture(),
+    comms: COMMS,
     dockGeometry: laveDockGeometry(),
   } satisfies Partial<typeof ctx.core>);
   ctx.runtime.loop = createGameLoop();
@@ -209,9 +355,15 @@ function session(options: SessionOptions) {
 
   const none = (): void => undefined;
   let stored = "";
+  let view: StationView | undefined;
   const messages = { enqueue: none, clear: none };
   const station = createStationController(ctx, {
-    docked: { setFuel: none, render: none },
+    docked: {
+      setFuel: none,
+      render: (next) => {
+        view = next;
+      },
+    },
     pending: [],
     onProfileChanged: none,
     targetSystem: () => undefined,
@@ -277,6 +429,7 @@ function session(options: SessionOptions) {
       autosave: save.autosave,
       closeChart: none,
       closeFlightStatus: none,
+      commsRandom: options.random ?? (() => 0),
     }),
     damageFlow: none,
     hudMessages: none,
@@ -312,6 +465,25 @@ function session(options: SessionOptions) {
         expect(stored).not.toBe("");
       });
       return JSON.parse(stored) as unknown;
+    },
+    launch: (): void => {
+      router.dispatch({ kind: "launched" });
+    },
+    /** Load the last save from the F2 screen. */
+    loadSave: async (): Promise<void> => {
+      ctx.save.saveScreenOpen = true;
+      await save.loadFromSave();
+      if (ctx.save.saveScreenOpen) throw new Error("the Load was refused");
+    },
+    visitMarket: (): void => {
+      station.openStationScreen("stationMarket");
+      station.backToHome();
+    },
+    /** The report as the Home screen shows it now. */
+    report: (): readonly string[] => {
+      station.renderStation();
+      if (view?.home === undefined) throw new Error("no Home screen");
+      return view.home.report;
     },
   };
 }

@@ -248,6 +248,8 @@ export interface StationFlowDeps {
   readonly closeChart: () => void;
   /** Close the in-flight status overlay; it restores its saved context. */
   readonly closeFlightStatus: () => void;
+  /** The UI-side generator in [0, 1) that picks the fine's sentence; `Math.random` by default. */
+  readonly commsRandom?: () => number;
 }
 
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
