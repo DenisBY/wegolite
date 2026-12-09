@@ -788,6 +788,247 @@ describe("offerToEscort (suggestEscortTo:, acceptAsEscort:, canAcceptEscort:; Sh
     });
   });
 
+  describe("the capacity of a patrol leader (ShipEntity.m:11949-11958)", () => {
+    it.each(["police", "hunter"])(
+      "should let a %s with an escort count of 0 take 16 escorts and refuse the 17th",
+      (role) => {
+        // Arrange
+        const { world, mother } = offerScene();
+        mother.role = role;
+        setMaxEscorts(aiOf(mother), 0);
+        const offerers = Array.from({ length: 17 }, () =>
+          ship(world, { role: "escort" }),
+        );
+
+        // Act
+        const answers = offerers.map((s) =>
+          offerEscort(world, offerView(world), s.id, mother.id, TICK),
+        );
+
+        // Assert: every accepted escort in a slot of its own.
+        expect(answers).toEqual([...Array<boolean>(16).fill(true), false]);
+        expect(
+          offerers.slice(0, 16).map((s) => [s.ownerId, s.steer.escortSlot]),
+        ).toEqual(Array.from({ length: 16 }, (_, slot) => [mother.id, slot]));
+        expect(offerers[16]?.ownerId).toBe(0);
+      },
+    );
+
+    it.each(["trader", "police-station-patrol", "police-witchpoint-patrol"])(
+      "should let a %s with an escort count of 0 take none",
+      (role) => {
+        // Arrange
+        const { world, mother, offerer } = offerScene();
+        mother.role = role;
+        setMaxEscorts(aiOf(mother), 0);
+
+        // Act
+        const accepted = offerEscort(
+          world,
+          offerView(world),
+          offerer.id,
+          mother.id,
+          TICK,
+        );
+
+        // Assert
+        expect(accepted).toBe(false);
+      },
+    );
+
+    it("should keep the count a police ship was given", () => {
+      // Arrange: a count of 1, held by one escort.
+      const { world, mother, offerer } = offerScene();
+      mother.role = "police";
+      setMaxEscorts(aiOf(mother), 1);
+      escortIn(world, mother, 0);
+
+      // Act
+      const accepted = offerEscort(
+        world,
+        offerView(world),
+        offerer.id,
+        mother.id,
+        TICK,
+      );
+
+      // Assert
+      expect(accepted).toBe(false);
+    });
+
+    it("should leave the mother with the count of 16 the first offer gave her, whatever role she takes later", () => {
+      // Arrange
+      const { world, mother, offerer } = offerScene();
+      mother.role = "police";
+      setMaxEscorts(aiOf(mother), 0);
+
+      // Act
+      offerEscort(world, offerView(world), offerer.id, mother.id, TICK);
+      mother.role = "police-station-patrol";
+
+      // Assert (`_maxEscortCount = MAX_ESCORTS`, :11952)
+      expect(offerView(world).maxEscorts(mother.id)).toBe(16);
+    });
+  });
+
+  describe("the legal status an offender's escort shares (ShipEntityAI.m:650-657)", () => {
+    it("should give a clean escort of an offender an odd status from 1 to 15 by one draw of its combat stream", () => {
+      const given = new Set<number>();
+      for (let seed = 1; seed <= 400; seed += 1) {
+        // Arrange
+        const { world, mother, offerer } = offerScene();
+        mother.bounty = 40;
+        offerer.rng.combat = seed;
+        const reference = createRngState(seed);
+        const drawn = Math.floor(rngNext(reference) * 16);
+
+        // Act
+        const accepted = offerEscort(
+          world,
+          offerView(world),
+          offerer.id,
+          mother.id,
+          TICK,
+        );
+
+        // Assert: `1 | (ranrot_rand() & 15)`.
+        expect(accepted).toBe(true);
+        expect(offerer.bounty).toBe(1 | drawn);
+        expect(offerer.rng.combat).toBe(reference.s);
+        expect(mother.bounty).toBe(40);
+        given.add(offerer.bounty);
+      }
+      expect([...given].sort((a, b) => a - b)).toEqual([
+        1, 3, 5, 7, 9, 11, 13, 15,
+      ]);
+    });
+
+    it.each([
+      { name: "a clean mother", mother: 0, offerer: 0 },
+      { name: "an offerer with a status of its own", mother: 40, offerer: 4 },
+    ])("should draw nothing and change nothing for $name", (status) => {
+      // Arrange
+      const scene = offerScene();
+      scene.mother.bounty = status.mother;
+      scene.offerer.bounty = status.offerer;
+      const before = scene.offerer.rng.combat;
+
+      // Act
+      const accepted = offerEscort(
+        scene.world,
+        offerView(scene.world),
+        scene.offerer.id,
+        scene.mother.id,
+        TICK,
+      );
+
+      // Assert
+      expect(accepted).toBe(true);
+      expect(scene.offerer.bounty).toBe(status.offerer);
+      expect(scene.offerer.rng.combat).toBe(before);
+    });
+
+    it("should draw for a police escort and leave it clean (markAsOffender:, ShipEntity.m:11834-11841)", () => {
+      // Arrange
+      const { world, mother, offerer } = offerScene();
+      mother.scanClass = "CLASS_POLICE";
+      mother.bounty = 40;
+      offerer.scanClass = "CLASS_POLICE";
+      const reference = createRngState(offerer.rng.combat);
+      rngNext(reference);
+
+      // Act
+      const accepted = offerEscort(
+        world,
+        offerView(world),
+        offerer.id,
+        mother.id,
+        TICK,
+      );
+
+      // Assert
+      expect(accepted).toBe(true);
+      expect(offerer.bounty).toBe(0);
+      expect(offerer.rng.combat).toBe(reference.s);
+    });
+
+    it("should share the status with a ship already in the escort group too, which acceptAsEscort: also answers YES for (:11946-11947)", () => {
+      // Arrange
+      const { world, mother, offerer } = offerScene();
+      mother.bounty = 40;
+      offerer.ownerId = mother.id;
+
+      // Act
+      offerEscort(world, offerView(world), offerer.id, mother.id, TICK);
+
+      // Assert
+      expect(offerer.bounty & 1).toBe(1);
+      expect(world.aiQueue).toEqual([]);
+    });
+
+    it("should draw nothing for a refused offer", () => {
+      // Arrange: full.
+      const { world, mother, offerer } = offerScene();
+      mother.bounty = 40;
+      setMaxEscorts(aiOf(mother), 0);
+      const before = offerer.rng.combat;
+
+      // Act
+      const accepted = offerEscort(
+        world,
+        offerView(world),
+        offerer.id,
+        mother.id,
+        TICK,
+      );
+
+      // Assert
+      expect(accepted).toBe(false);
+      expect([offerer.bounty, offerer.rng.combat]).toEqual([0, before]);
+    });
+
+    it("should move the stored combat stream by one draw and leave the think's own stream alone in a stepped world", () => {
+      // Arrange: the same offer to an offender and to a clean mother, in a
+      // think that draws before and after it.
+      const offer = (bounty: number) => {
+        const scene = offerScene();
+        scene.mother.bounty = bounty;
+        const aiBefore = scene.offerer.rng.ai;
+
+        // Act
+        runTick(
+          scene.world,
+          new Map([
+            [
+              scene.offerer.id,
+              (ctx: AiContext) => {
+                ctx.random();
+                ctx.ctl.offerToEscort(ctx.self, scene.mother.id);
+                ctx.random();
+              },
+            ],
+          ]),
+          deliveries(),
+          escortFacts(),
+        );
+        return { ...scene, aiBefore };
+      };
+      const offender = offer(40);
+      const clean = offer(0);
+      // The clean run's stream is where the copy's draw starts: the step has
+      // a combat draw of its own before the think.
+      const reference = createRngState(clean.offerer.rng.combat);
+      const drawn = Math.floor(rngNext(reference) * 16);
+
+      // Assert
+      expect(clean.offerer.bounty).toBe(0);
+      expect(offender.offerer.bounty).toBe(1 | drawn);
+      expect(offender.offerer.rng.combat).toBe(reference.s);
+      expect(offender.offerer.rng.ai).toBe(clean.offerer.rng.ai);
+      expect(offender.offerer.rng.ai).not.toBe(offender.aiBefore);
+    });
+  });
+
   it("should keep a live owner on refusal and clear a dead one (setOwner:self, ShipEntityAI.m:671)", () => {
     // Arrange: two refused offerers, one owned by a live ship, one by a dead one.
     const { world, mother } = offerScene();

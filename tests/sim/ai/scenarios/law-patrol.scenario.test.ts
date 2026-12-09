@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Police and hunters fly their trees in a stepped world (Phase 25, plan 25-10,
+ * AI-04, AI-05).
+ *
+ * The world is the Node twin of a Lave session (`tests/helpers/ai-world.ts`),
+ * stepped through `stepSim` with the options the sim driver passes. Lave is a
+ * multi-government system (3), so the fine threshold is `50 - 3 * 6 = 32`
+ * (`oolite-priorityai.js`, `fineThreshold`). No populated ship flies a law tree
+ * yet (plan 25-15), so each scenario empties the world and adds its ships, the
+ * law ships through the AI builder; nothing here commands one. The legal
+ * statuses are set before the first step, because nothing broadcasts an offence
+ * before plan 25-11. The expected outcomes are Oolite's rules, not a run of
+ * this port:
+ *
+ * - a police ship that does not lead its group offers itself to the leader as
+ *   an escort, and a leader of the role `police` takes it though its record
+ *   gives it no escorts (`oolite-policeAI.js:188-201`,
+ *   `configurationEscortGroupLeader`; `ShipEntity.m:11949-11958`);
+ * - an offender from 1 to the threshold is marked for fines and not attacked,
+ *   the player like any other (`oolite-policeAI.js:96-102`,
+ *   `conditionScannerContainsFineableOffender`, `behaviourFineCurrentTarget`);
+ * - a ship over 50 is attacked by police and hunters alike
+ *   (`conditionScannerContainsFugitive`);
+ * - a hunter attacks an offender only over half the threshold
+ *   (`conditionScannerContainsHuntableOffender`) and fines nobody;
+ * - with nothing on the scanner a patrol flies from waypoint to waypoint
+ *   (`oolite-policeAI.js:165-187`).
+ *
+ * No world hash is pinned (D-19).
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { createPriorityAi } from "../../../../src/sim/ai/priority.js";
+import { readSlot } from "../../../../src/sim/ai/priority/state.js";
+import type { TreeId } from "../../../../src/sim/ai/priority/trees.js";
+import { TICKS_PER_SECOND } from "../../../../src/sim/ai/time.js";
+import { add, identity, vec } from "../../../../src/sim/math.js";
+import type { Vec3 } from "../../../../src/sim/math.js";
+import type { Entity } from "../../../../src/sim/world/entity.js";
+import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../../src/sim/world/ids.js";
+import { isScanClass } from "../../../../src/sim/world/populate.js";
+import { killEntity, spawnEntity } from "../../../../src/sim/world/world.js";
+import type { World } from "../../../../src/sim/world/world.js";
+import {
+  aiWorldTwin,
+  distanceBetween,
+  placePlayerNear,
+  runTwin,
+} from "../../../helpers/ai-world.js";
+import type { AiWorldTwin, RunLog } from "../../../helpers/ai-world.js";
+
+/** Lave's system index. */
+const LAVE = 7;
+
+/** Empty space on the lane from the witchpoint, far from every body and buoy. */
+const ON_THE_LANE = vec(0, 0, -150_000);
+
+/** A ship the police of Lave fine, and one at half the threshold of 32. */
+const SMALL_OFFENCE = 12;
+const HALF_THRESHOLD = 16;
+
+/** A ship wanted in every system (over 50). */
+const FUGITIVE = 60;
+
+/** The player's status: an offence the police saw (`bounty | 7`). */
+const PLAYER_STATUS = 7;
+
+/** Where the others wait until a scenario brings them in: beyond every scanner. */
+const FAR_METRES = 90_000;
+
+/** Inside the scanner range of 25.6 km. */
+const NEAR_METRES = 7_000;
+
+/** The farthest an escort in formation may be from its leader (`escort.scenario`). */
+const FORMATION_REACH_METRES = 1_500;
+
+/** Two simulated minutes: the bound of every wait here. */
+const BOUND_TICKS = 2 * 60 * TICKS_PER_SECOND;
+
+/** How long a hunter has to leave an offender alone. */
+const WATCH_TICKS = 60 * TICKS_PER_SECOND;
+
+/** The empty-scanner patrol: ten simulated minutes, one at a time. */
+const MINUTE_TICKS = 60 * TICKS_PER_SECOND;
+const PATROL_MINUTES = 10;
+
+/** A patrolling Viper covers at least this much of each minute's 19 km. */
+const MINUTE_METRES = 5_000;
+
+const SCENARIO_TIMEOUT_MS = 120_000;
+
+describe("a police patrol in a stepped world (AI-04)", () => {
+  it(
+    "should form up on its leader, fine small offenders and the player, then attack a fugitive",
+    () => {
+      // Arrange: a leader with three wingmen, an offender and the player in
+      // range, and a fugitive far away.
+      const twin = emptyTwin();
+      const patrol = policePatrol(twin, "police", "police", 4);
+      const [leader, ...wingmen] = patrol;
+      const offender = addShip(twin, "cobra3-trader", {
+        position: add(leader.position, vec(0, NEAR_METRES, 0)),
+        role: "trader",
+        bounty: SMALL_OFFENCE,
+      });
+      const fugitive = addShip(twin, "cobra3-trader", {
+        position: add(leader.position, vec(0, FAR_METRES, 0)),
+        role: "pirate",
+        bounty: FUGITIVE,
+      });
+      placePlayerNear(twin, leader.position, NEAR_METRES);
+      twin.combat.standing.legalStatus = PLAYER_STATUS;
+      const targeted = targetsOf(patrol);
+
+      // Act: the police see the two small offenders, and form up.
+      const calm = runTwin(twin, BOUND_TICKS, () => {
+        targeted.note();
+        return (
+          offender.markedForFines &&
+          twin.combat.markedForFines === true &&
+          wingmen.every((ship) => inFormation(ship, leader))
+        );
+      });
+      const formedUp = wingmen.map((ship) => ({
+        leader: ship.ownerId,
+        role: ship.role,
+        near: inFormation(ship, leader),
+      }));
+      const attackedBefore = [...targeted.attacked()];
+
+      // Act: the fugitive comes into range.
+      fugitive.position = add(leader.position, vec(0, 0, NEAR_METRES));
+      const hunt = runTwin(twin, BOUND_TICKS, () => {
+        targeted.note();
+        return targeted.attacked().has(fugitive.id);
+      });
+
+      // Assert
+      expect(wingmen).toHaveLength(3);
+      expect(formedUp).toEqual(
+        wingmen.map(() => ({ leader: leader.id, role: "wingman", near: true })),
+      );
+      expect(new Set(wingmen.map((ship) => ship.steer.escortSlot)).size).toBe(
+        3,
+      );
+      expect(offender.markedForFines).toBe(true);
+      expect(twin.combat.markedForFines).toBe(true);
+      expect(attackedBefore).toEqual([]);
+      expect([...targeted.attacked()]).toEqual([fugitive.id]);
+      // Nothing here raises a status, and the mark does not either.
+      expect(twin.combat.standing.legalStatus).toBe(PLAYER_STATUS);
+      expect(offender.bounty).toBe(SMALL_OFFENCE);
+      expect(faults(calm, hunt)).toEqual([]);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  // The space lane's next stop is the planet or the witchpoint, farther than ten
+  // minutes fly; the witchpoint square has a point every 22 km.
+  it.each<{
+    tree: TreeId;
+    role: string;
+    ships: number;
+    at: Vec3;
+    stops: number;
+  }>([
+    { tree: "police", role: "police", ships: 4, at: ON_THE_LANE, stops: 1 },
+    {
+      tree: "police-witchpoint-patrol",
+      role: "police-witchpoint-patrol",
+      ships: 3,
+      at: vec(0, 8_000, 0),
+      stops: 4,
+    },
+  ])(
+    "should keep the $tree patrol on its waypoints for ten minutes with an empty scanner",
+    ({ tree, role, ships, at, stops }) => {
+      // Arrange
+      const twin = emptyTwin();
+      const patrol = policePatrol(twin, tree, role, ships, at);
+      const [leader] = patrol;
+      placePlayerNear(twin, leader.position, FAR_METRES);
+      const logs: RunLog[] = [];
+      const flown: number[] = [];
+      const destinations = new Set<string>();
+
+      // Act
+      for (let minute = 0; minute < PATROL_MINUTES; minute += 1) {
+        let metres = 0;
+        let last = leader.position;
+        logs.push(
+          runTwin(twin, MINUTE_TICKS, () => {
+            metres += distanceBetween(leader.position, last);
+            last = leader.position;
+            const waypoint = readSlot(aiOf(leader).params, "wpcur");
+            if (waypoint !== null) destinations.add(JSON.stringify(waypoint));
+            return false;
+          }),
+        );
+        flown.push(metres);
+      }
+
+      // Assert
+      expect(faults(...logs)).toEqual([]);
+      expect(flown).toHaveLength(PATROL_MINUTES);
+      expect(Math.min(...flown)).toBeGreaterThan(MINUTE_METRES);
+      expect(destinations.size).toBeGreaterThanOrEqual(stops);
+      for (const ship of patrol) {
+        expect(ship.dead).toBe(false);
+        expect(ship.ai).not.toBeNull();
+        expect(ship.nav.targetId).toBe(NO_ENTITY);
+        expect(distanceBetween(ship.position, leader.position)).toBeLessThan(
+          25_600,
+        );
+      }
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
+describe("a lone hunter in a stepped world (AI-05)", () => {
+  it(
+    "should leave an offender at half the threshold alone and attack a fugitive",
+    () => {
+      // Arrange
+      const twin = emptyTwin();
+      const hunter = addShip(twin, "gecko", {
+        position: ON_THE_LANE,
+        role: "hunter",
+        tree: "hunter",
+      });
+      const offender = addShip(twin, "cobra3-trader", {
+        position: add(hunter.position, vec(0, NEAR_METRES, 0)),
+        role: "trader",
+        bounty: HALF_THRESHOLD,
+      });
+      const fugitive = addShip(twin, "cobra3-trader", {
+        position: add(hunter.position, vec(0, FAR_METRES, 0)),
+        role: "pirate",
+        bounty: FUGITIVE,
+      });
+      placePlayerNear(twin, hunter.position, FAR_METRES);
+      const targeted = targetsOf([hunter]);
+
+      // Act: a minute with the offender beside it, wherever the hunter flies.
+      const watch = runTwin(twin, WATCH_TICKS, () => {
+        targeted.note();
+        offender.position = add(hunter.position, vec(0, NEAR_METRES, 0));
+        return false;
+      });
+      const beforeTheFugitive = [...targeted.seen()];
+
+      // Act: the fugitive comes into range.
+      fugitive.position = add(hunter.position, vec(NEAR_METRES, 0, 0));
+      const hunt = runTwin(twin, BOUND_TICKS, () => {
+        targeted.note();
+        return targeted.attacked().has(fugitive.id);
+      });
+
+      // Assert
+      expect(beforeTheFugitive).toEqual([]);
+      expect([...targeted.attacked()]).toEqual([fugitive.id]);
+      expect(offender.markedForFines).toBe(false);
+      expect(faults(watch, hunt)).toEqual([]);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
+// Helpers
+
+/** The Lave twin after the launch, with every populated ship gone. */
+function emptyTwin(): AiWorldTwin {
+  return aiWorldTwin({
+    arrange: (world: World) => {
+      for (const entity of [...world.store.live]) killEntity(world, entity.id);
+    },
+  });
+}
+
+interface ShipFacts {
+  readonly position: Vec3;
+  readonly role: string;
+  readonly bounty?: number;
+  /** The priority tree; without one the ship is inert. */
+  readonly tree?: TreeId;
+  readonly groupId?: EntityId;
+}
+
+/** Spawn a ship of the committed record `key`, as the populator does. */
+function addShip(twin: AiWorldTwin, key: string, facts: ShipFacts): Entity {
+  const record = twin.content.records.find((entry) => entry.key === key);
+  if (record === undefined || !isScanClass(record.scanClass)) {
+    throw new Error(`no record ${key} with a known scan class`);
+  }
+  const result = spawnEntity(
+    twin.world,
+    {
+      kind: "ship",
+      specKey: record.key,
+      scanClass: record.scanClass,
+      position: facts.position,
+      orientation: identity(),
+      radius: record.radius,
+      speed: 0,
+      ai:
+        facts.tree === undefined
+          ? null
+          : createPriorityAi(facts.tree, twin.state.tick),
+      maxEnergy: record.maxEnergy,
+      energyRechargeRate: record.energyRechargeRate,
+      role: facts.role,
+      bounty: facts.bounty ?? 0,
+      groupId: facts.groupId ?? NO_ENTITY,
+      fuel: 70,
+      homeSystem: LAVE,
+      destinationSystem: LAVE,
+    },
+    twin.state.tick,
+  );
+  if (!result.ok) throw new Error(`the ship was refused: ${result.reason}`);
+  return result.entity;
+}
+
+/**
+ * `count` Vipers of one group, 2 km apart, the first its leader: the shape
+ * `_addPolicePatrol` and `_addInterceptors` give a patrol, none an escort yet.
+ */
+function policePatrol(
+  twin: AiWorldTwin,
+  tree: TreeId,
+  role: string,
+  count: number,
+  at: Vec3 = ON_THE_LANE,
+): [Entity, ...Entity[]] {
+  const { world } = twin;
+  const id = world.store.nextId;
+  world.groups = [...world.groups, { id, leader: id }];
+  const member = (index: number): Entity =>
+    addShip(twin, "viper", {
+      position: add(at, vec(index * 2_000, 0, 0)),
+      role,
+      tree,
+      groupId: id,
+    });
+  const leader = member(0);
+  return [
+    leader,
+    ...Array.from({ length: count - 1 }, (_, index) => member(index + 1)),
+  ];
+}
+
+/** The AI component of `ship`. */
+function aiOf(ship: Entity) {
+  if (ship.ai === null) throw new Error("the ship has lost its AI");
+  return ship.ai;
+}
+
+/** Whether `ship` is `leader`'s escort and holds its place beside it. */
+function inFormation(ship: Entity, leader: Entity): boolean {
+  return (
+    ship.ownerId === leader.id &&
+    distanceBetween(ship.position, leader.position) < FORMATION_REACH_METRES
+  );
+}
+
+/** The ships `hunters` had as a target, and the ones they flew an attack at. */
+function targetsOf(hunters: readonly Entity[]) {
+  const seen = new Set<EntityId>();
+  const attacked = new Set<EntityId>();
+  return {
+    note(): void {
+      for (const { nav } of hunters) {
+        if (nav.targetId === NO_ENTITY) continue;
+        seen.add(nav.targetId);
+        if (nav.behaviour.startsWith("ATTACK")) attacked.add(nav.targetId);
+      }
+    },
+    seen: (): ReadonlySet<EntityId> => seen,
+    attacked: (): ReadonlySet<EntityId> => attacked,
+  };
+}
+
+/** The AI faults of the runs. */
+function faults(...logs: readonly RunLog[]) {
+  return logs.flatMap((log) =>
+    log.events.filter((event) => event.kind === "aiFaulted"),
+  );
+}
