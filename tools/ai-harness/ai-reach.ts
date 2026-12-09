@@ -677,9 +677,9 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
   },
   helpRequestReceived: { producer: "none", owner: PLAN("35") },
   offenceCommittedNearby: {
-    producer: "none",
+    producer: ["src/sim/world/offence.ts"],
     owner: "Phase 25 (police and station AI)",
-    note: "no recipient until Phase 25 (Oolite's broadcastHitByLaserFrom, ShipEntity.m:12280-12305); the handler is ported with one direct-injection fixture (D-18)",
+    note: "the police in range hear it inside the laser hit since plan 25-11 (Oolite's broadcastHitByLaserFrom, ShipEntity.m:12280-12305); the main station's share is plan 25-13 (D-18)",
   },
   playerWillEnterWitchspace: {
     producer: "none",

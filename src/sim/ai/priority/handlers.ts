@@ -338,6 +338,8 @@ export type EngineEffect =
  *   (`ShipEntityAI.m:326`, `:333`, `:342`).
  * - `shipWitchspaceBlocked(a)`: the found target becomes `a`
  *   (`ShipEntityAI.m:2423`).
+ * - `offenceCommittedNearby(a, b)`: the found target becomes the attacker `a`
+ *   (`broadcastHitByLaserFrom:`, `ShipEntity.m:12299`; plan 25-11).
  * - `shipTargetLost` with `b`: `noteLostTarget` (`ShipEntity.m:8777-8788`)
  *   removes `b` from the defense targets and clears the primary aggressor when
  *   it is `b`; without `b` (no target was held) it writes nothing.
@@ -349,6 +351,7 @@ export const ENGINE_EFFECTS: Readonly<
   shipBeingAttackedUnsuccessfully: "aggressorAndFoundTargetFromA",
   helpRequestReceived: "foundTargetFromB",
   shipWitchspaceBlocked: "foundTargetFromA",
+  offenceCommittedNearby: "foundTargetFromA",
   shipTargetLost: "noteLostTarget",
 });
 

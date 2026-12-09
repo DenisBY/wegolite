@@ -22,10 +22,17 @@ import type { Vec3 } from "../../../src/sim/math.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
+import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import { isScanClass } from "../../../src/sim/world/populate.js";
 import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../helpers/ai-world.js";
 import type { AiWorldTwin } from "../../helpers/ai-world.js";
+
+/**
+ * Two simulated seconds: a police ship spawned now has thought once, chosen its
+ * handlers and can hear an offence.
+ */
+const SETTLE_TICKS = 2 * TICKS_PER_SECOND;
 
 /** Empty space on the lane from the witchpoint, far from every body and buoy. */
 const HERE = vec(0, 0, -150_000);
@@ -36,7 +43,7 @@ describe("the player's shot at a clean ship in stepSim", () => {
     const twin = emptyTwin();
     const trader = addTrader(twin);
     const police = addPolice(twin, vec(0, 20_000, 0));
-    twin.step();
+    settle(twin);
 
     // Act
     const events = twin.step({ ...ZERO_INTENT, fire: true });
@@ -58,7 +65,7 @@ describe("the player's shot at a clean ship in stepSim", () => {
     const twin = emptyTwin();
     const trader = addTrader(twin, { energy: 1 });
     addPolice(twin, vec(0, 20_000, 0));
-    twin.step();
+    settle(twin);
 
     const events = twin.step({ ...ZERO_INTENT, fire: true });
 
@@ -75,7 +82,7 @@ describe("the player's shot at a clean ship in stepSim", () => {
     const twin = emptyTwin();
     const trader = addTrader(twin, { bounty });
     addPolice(twin, vec(0, police, 0));
-    twin.step();
+    settle(twin);
 
     const events = twin.step({ ...ZERO_INTENT, fire: true });
 
@@ -154,6 +161,11 @@ function addTrader(
     role: "trader",
     ...facts,
   });
+}
+
+/** Step the twin idle until its new ships have thought (`SETTLE_TICKS`). */
+function settle(twin: AiWorldTwin): void {
+  for (let i = 0; i < SETTLE_TICKS; i += 1) twin.step();
 }
 
 /** A lone Viper with the police tree; its handlers work after its first think. */

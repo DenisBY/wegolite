@@ -36,9 +36,11 @@
  * - D-18: every event names the `src/` files that post it (an inbound
  *   `name: "<event>"`, comments excluded) or make the call (the outbound
  *   `patrolReportIn(`), and `none` only while nothing does, so a producer
- *   that lands behind a `none` (`offenceCommittedNearby` until Phase 25,
- *   `shipLaunchedEscapePod` with no producer in v2.4, the police AI's
- *   `patrolReportIn` until Phase 26) fails here until its label is updated.
+ *   that lands behind a `none` (`shipLaunchedEscapePod` with no producer in
+ *   v2.4, the police AI's `patrolReportIn` until Phase 26) fails here until
+ *   its label is updated. An event delivered at once (`deliver({ to, name:
+ *   "<event>" })`, the offence broadcast of plan 25-11) is produced by the
+ *   file that builds it, as a posted one is.
  *
  * Each rule has a synthetic failing input; a vacuity floor keeps the real
  * check from passing over an emptied manifest or table.
@@ -1067,6 +1069,21 @@ describe("D-18: every event names its real producer", () => {
 
     expect(producerViolations(noneOf("patrolReportIn"), [caller])).toEqual([
       "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 26 (D-02))",
+    ]);
+  });
+
+  it("counts an event built for an immediate delivery as produced", () => {
+    const delivery: SourceFile = {
+      path: "src/sim/world/synthetic.ts",
+      source: withoutComments(
+        'deliver({\n  to: officer,\n  name: "offenceCommittedNearby",\n  a: attacker,\n});\n',
+      ),
+    };
+
+    expect(
+      producerViolations(noneOf("offenceCommittedNearby"), [delivery]),
+    ).toEqual([
+      "events.offenceCommittedNearby: produced by src/sim/world/synthetic.ts while the manifest says none (owner: Phase 25 (police and station AI))",
     ]);
   });
 

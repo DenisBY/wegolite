@@ -904,6 +904,68 @@ export function drainAiEventsNow(
   }
 }
 
+/**
+ * What an immediate delivery reads: the tick's world, player, layout, events,
+ * registry and `NpcStepFacts`, and the view its handlers read, built at most
+ * once per context (`resolveShots` builds one context per tick's reactions).
+ */
+export interface ImmediateDelivery {
+  readonly world: World;
+  readonly player: FlightState;
+  readonly layout: SystemLayout;
+  readonly tick: number;
+  readonly events: SimEvent[];
+  readonly registry: AiRegistry;
+  readonly npc: NpcStepFacts | undefined;
+  readonly view: () => WorldView;
+}
+
+/**
+ * Deliver one event now, inside its caller, as Oolite runs a script event at
+ * the site that raises it (plan 25-11: the offence broadcast of a laser hit,
+ * `ShipEntity.m:12298-12302`). It follows the drain's rules for one event:
+ *
+ * - it spends one unit of the tick's budget (`world.aiTickBudget`); with the
+ *   budget spent, the event is dropped and counted in `world.aiDropped`;
+ * - the recipient must be a live entity with an AI whose module handles
+ *   events, and runs in the same contained `invoke` (a throw faults that
+ *   entity with one `aiFaulted` and nothing else);
+ * - a fire request the handler makes is discarded (`world.fireQueue` is cut
+ *   back to its length on entry): fire is a think-time action;
+ * - every live entity is sanitised after it, as after `drainAiEventsNow`,
+ *   because the drain that follows skips that pass when its queue is empty.
+ *
+ * Events the handler posts stay queued for the drain that follows
+ * (`drainAiEventsNow`), and so do its comms, jump-outs and pod ejections.
+ */
+export function deliverAiEventNow(
+  delivery: ImmediateDelivery,
+  event: AiEvent,
+): void {
+  const { world, player, layout, npc } = delivery;
+  if (!(world.aiTickBudget > 0)) {
+    countAiDropped(world, 1);
+    return;
+  }
+  world.aiTickBudget -= 1;
+  const fireLength = world.fireQueue.length;
+  deliverAiEvent(
+    world,
+    delivery.registry,
+    delivery.tick,
+    delivery.view,
+    delivery.events,
+    dockingPortOf(layout, player.stationAngle, npc),
+    exitFactsOf(layout, player, npc),
+    event,
+  );
+  world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
+  for (let i = 0; i < world.store.live.length; i += 1) {
+    const entity = world.store.live[i];
+    if (entity !== undefined && !entity.dead) sanitizeEntity(entity);
+  }
+}
+
 /** Deliver one event to a live entity with an AI whose module handles events. */
 function deliverAiEvent(
   world: World,
