@@ -120,8 +120,8 @@ export function evalsOf(fixture: AiFixture, fn: string): IndexedEval[] {
 }
 
 /**
- * The tree id whose constants equal the entry's recorded flags and friendly
- * roles; "replay" (no constants) when it records none. Throws for a set no
+ * The tree id whose constants equal the entry's recorded flags, friendly roles
+ * and leader role; "replay" (no constants) when it records none. Throws for a set no
  * tree has, so a replay never runs on flags it cannot read.
  */
 export function treeForEntry(entry: EvalEntry): string {
@@ -135,14 +135,16 @@ export function treeForEntry(entry: EvalEntry): string {
   const roles = parameters["oolite_friendlyRoles"];
   const friendly = Array.isArray(roles) ? roles.map(String) : null;
   if (flags.length === 0 && friendly === null) return "replay";
+  const leaderRole = parameters["oolite_leaderRole"] ?? null;
   for (const [tree, constants] of Object.entries(TREE_CONSTANTS)) {
     const same =
       JSON.stringify([...constants.flags].sort()) === JSON.stringify(flags) &&
-      JSON.stringify(constants.friendlyRoles) === JSON.stringify(friendly);
+      JSON.stringify(constants.friendlyRoles) === JSON.stringify(friendly) &&
+      constants.leaderRole === leaderRole;
     if (same) return tree;
   }
   throw new Error(
-    `treeForEntry: no tree has the flags ${flags.join(",")} and friendly roles ${JSON.stringify(friendly)}`,
+    `treeForEntry: no tree has the flags ${flags.join(",")} and friendly roles ${JSON.stringify(friendly)} and leader role ${JSON.stringify(leaderRole)}`,
   );
 }
 

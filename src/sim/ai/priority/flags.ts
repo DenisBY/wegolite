@@ -66,6 +66,12 @@ export interface TreeConstants {
    * `oolite-priorityai.js:4769-4792`); null when the script sets none.
    */
   readonly escortRole: string | null;
+  /**
+   * `oolite_leaderRole`, the primary role a ship gives the leader it appoints
+   * for its group (`configurationAppointGroupLeader`,
+   * `oolite-priorityai.js:4761-4765`); null when the script sets none.
+   */
+  readonly leaderRole: string | null;
 }
 
 /** The trader script's flags (`oolite-traderAI.js:33-35`). */
@@ -100,6 +106,7 @@ const FREIGHTER: TreeConstants = Object.freeze({
   friendlyRoles: PIRATE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.95,
   escortRole: null,
+  leaderRole: null,
 });
 
 /** The interceptor script's constants (`oolite-pirateInterceptorAI.js:36-63`), one for its eight branch trees. */
@@ -108,6 +115,7 @@ const INTERCEPTOR: TreeConstants = Object.freeze({
   friendlyRoles: PIRATE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.95,
   escortRole: null,
+  leaderRole: null,
 });
 
 /** The police script's flags (`oolite-policeAI.js:34-37`). */
@@ -126,12 +134,13 @@ const POLICE_FRIENDLY_ROLES: readonly string[] = Object.freeze([
   "oolite-shuttle",
 ]);
 
-/** The police script's constants (`oolite-policeAI.js:34-62`), but for a station patrol. */
+/** The police script's constants (`oolite-policeAI.js:34-62`) for its space-lane branch. */
 const POLICE: TreeConstants = Object.freeze({
   flags: POLICE_FLAGS,
   friendlyRoles: POLICE_FRIENDLY_ROLES,
   personalityMatchesLeader: 0.5,
   escortRole: "wingman",
+  leaderRole: "police",
 });
 
 /**
@@ -148,8 +157,8 @@ const POLICE: TreeConstants = Object.freeze({
  *
  * The law scripts (plan 25-07, before their trees, because the replay of a
  * recorded function finds its constants here): the police script's one set for
- * its three primary roles, where a station patrol adds `patrolStation`
- * (`oolite-policeAI.js:34-62`); the hunter script
+ * its three primary roles, where each has its own leader role and a station
+ * patrol adds `patrolStation` (`oolite-policeAI.js:34-62`); the hunter script
  * (`oolite-bountyHunterAI.js:35-42`); the defence-ship script, whose
  * constants only a `CLASS_POLICE` ship gets (`oolite-defenseShipAI.js:34-39`).
  *
@@ -163,12 +172,14 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: TRADER_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     "trader-smuggler": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([...TRADER_FLAGS, "fleesPreemptively"]),
       friendlyRoles: TRADER_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     "trader-courier": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([
@@ -178,24 +189,28 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: TRADER_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     escort: Object.freeze({
       flags: Object.freeze<TreeFlag[]>(["scanIgnoresUnpowered"]),
       friendlyRoles: null,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
     pirate: Object.freeze({
       flags: PIRATE_FLAGS,
       friendlyRoles: PIRATE_FRIENDLY_ROLES,
       personalityMatchesLeader: 0.9,
       escortRole: null,
+      leaderRole: null,
     }),
     "pirate-fighter": Object.freeze({
       flags: PIRATE_FLAGS,
       friendlyRoles: PIRATE_FRIENDLY_ROLES,
       personalityMatchesLeader: 0.95,
       escortRole: null,
+      leaderRole: null,
     }),
     "pirate-freighter-local": FREIGHTER,
     "pirate-freighter-outbound": FREIGHTER,
@@ -213,14 +228,27 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
     "police-station-patrol": Object.freeze({
       ...POLICE,
       flags: Object.freeze<TreeFlag[]>([...POLICE_FLAGS, "patrolStation"]),
+      leaderRole: "police-station-patrol",
     }),
-    "police-witchpoint-patrol": POLICE,
+    "police-witchpoint-patrol": Object.freeze({
+      ...POLICE,
+      leaderRole: "police-witchpoint-patrol",
+    }),
     hunter: Object.freeze({
       flags: Object.freeze<TreeFlag[]>(["listenForDistressCall"]),
       friendlyRoles: Object.freeze(["oolite-bounty-hunter"]),
       personalityMatchesLeader: 0.9,
       escortRole: null,
+      leaderRole: null,
     }),
+    // Oolite gives these constants to a CLASS_POLICE ship only
+    // (`oolite-defenseShipAI.js:35-40`), and every ship of this tree is one: a
+    // station launches the roles `police` and `interceptor`
+    // (`StationEntity.m:1338-1342`, `:1389-1392`), both Vipers of CLASS_POLICE.
+    // The other ship with this script is a rock hermit's `hermit-ship`
+    // (`:1394-1395`, `:1422-1424`), a CLASS_NEUTRAL hull, which needs a tree id
+    // of its own without them when a system gets a rock hermit. No station of
+    // the content names a `defense_ship` or a `defense_ship_role`.
     "defense-ship": Object.freeze({
       flags: Object.freeze<TreeFlag[]>([
         "selfDestructAbandonedShip",
@@ -229,6 +257,7 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
       friendlyRoles: POLICE_FRIENDLY_ROLES,
       personalityMatchesLeader: null,
       escortRole: null,
+      leaderRole: null,
     }),
   });
 
@@ -252,4 +281,9 @@ export function friendlyRoles(ctx: AiContext): readonly string[] | null {
 /** `getParameter("oolite_escortRole")`: the tree's escort role, null for none. */
 export function escortRole(ctx: AiContext): string | null {
   return treeConstants(ctx)?.escortRole ?? null;
+}
+
+/** `getParameter("oolite_leaderRole")`: the role the tree gives a new group leader, null for none. */
+export function leaderRole(ctx: AiContext): string | null {
+  return treeConstants(ctx)?.leaderRole ?? null;
 }

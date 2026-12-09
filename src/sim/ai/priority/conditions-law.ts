@@ -59,6 +59,16 @@ export function conditionMothershipIsAttackingHostileTarget(
 }
 
 /**
+ * `conditionScannerContainsEscapePods` (`:2177-2186`): always false, as no ship
+ * leaves an escape capsule (FIDELITY E-368, AI-10). No police hull can scoop
+ * either, so Oolite's answer for one is false before its scan (`:2179-2182`)
+ * and draws nothing.
+ */
+export function conditionScannerContainsEscapePods(): boolean {
+  return false;
+}
+
+/**
  * `conditionScannerContainsFineableOffender` (`:2186-2196`): an offender from
  * 1 to the fine threshold that no police ship has marked yet, a neutral ship or
  * the player, and no derelict.
@@ -192,6 +202,7 @@ export const LAW_CONDITIONS = Object.freeze({
   conditionHomeStationExists,
   conditionHomeStationNearby,
   conditionMothershipIsAttackingHostileTarget,
+  conditionScannerContainsEscapePods,
   conditionScannerContainsFineableOffender,
   conditionScannerContainsFugitive,
   conditionScannerContainsHuntableOffender,

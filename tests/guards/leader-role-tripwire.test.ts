@@ -2,87 +2,144 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Tripwire: `configurationAppointGroupLeader` leaves out the leader role term
- * (`oolite_leaderRole`, `oolite-priorityai.js:4761-4765`, pin 7437f22)
- * until a script that sets it is ported. Only `oolite-policeAI.js` sets it
- * (`:41`, `:47`, `:54`), so with the trader, escort and pirate trees of
- * Phase 23.1 the cut changes nothing (todo
- * `2026-12-06-group-leader-role-parameter.md`, Phase 25).
+ * The leader role of every tree is the one its Oolite script sets (plan 25-10).
  *
- * The guard fails, naming the todo:
+ * `configurationAppointGroupLeader` gives a new group leader the role in
+ * `oolite_leaderRole` (`oolite-priorityai.js:4761-4765`, pin 7437f22). The port
+ * keeps it as `leaderRole` in `TREE_CONSTANTS`. The expected roles come from
+ * the recorded fixtures: an evaluation records the script's parameters, so a
+ * ship whose script sets the parameter shows it there.
  *
- * - when `TREE_IDS` gains a tree outside the set frozen here (a new role
- *   script that may set the parameter);
- * - when the literal `oolite_leaderRole` appears in code under `src/sim`, with
- *   comments stripped (the parameter is being ported).
- *
- * It keys on tree ids and tokens, so it is a tripwire, not a proof.
+ * The guard fails when a tree whose script sets the parameter has no
+ * `leaderRole`, has another one, or has one that its script does not set. It
+ * judges only the trees that a fixture records.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { listSrcFiles, withoutComments } from "./source-scan.js";
-import { TREE_IDS } from "../../src/sim/ai/priority/trees.js";
+// The composition root first: it imports every leaf table in its order.
+import { PRIORITY_TABLES } from "../../src/sim/ai/priority.js";
+import { TREE_CONSTANTS } from "../../src/sim/ai/priority/flags.js";
+import type { AiFixture, AiValue } from "../oracles/ai/schema.js";
+import { loadFixtures } from "../sim/ai/priority/eval-replay.js";
+import { escortTreeOf, lawTreeOf } from "../sim/ai/priority/replay.js";
 
-const REPO_ROOT = process.cwd();
+const PARAMETER = "oolite_leaderRole";
 
-const TODO =
-  ".planning/todos/pending/2026-12-06-group-leader-role-parameter.md";
+/** The leader role of a tree: null for none. */
+type LeaderRoles = ReadonlyMap<string, string | null>;
 
-/** The trees of Phase 23.1, none of whose scripts sets `oolite_leaderRole`. */
-const TREES_WITHOUT_LEADER_ROLE: readonly string[] = [
-  "trader",
-  "trader-courier",
-  "trader-smuggler",
-  "escort",
-  "pirate",
-  "pirate-fighter",
-  "pirate-freighter-local",
-  "pirate-freighter-outbound",
-  "pirate-freighter-home",
-  "pirate-freighter-away",
-  "pirate-interceptor-local",
-  "pirate-interceptor-outbound",
-  "pirate-interceptor-home",
-  "pirate-interceptor-away",
-  "pirate-aegis-raider-local",
-  "pirate-aegis-raider-outbound",
-  "pirate-aegis-raider-home",
-  "pirate-aegis-raider-away",
-];
+/** A recorded parameter as a role; an absent one is none. */
+function roleOf(value: AiValue | undefined): string | null {
+  return typeof value === "string" ? value : null;
+}
 
-describe("leader role tripwire (configurationAppointGroupLeader, :4761-4765)", () => {
-  it("should hold only trees whose scripts never set oolite_leaderRole", () => {
-    // Act
-    const added = TREE_IDS.filter(
-      (id) => !TREES_WITHOUT_LEADER_ROLE.includes(id),
-    );
+/** The leader role the recorded scripts set, by the tree of the port. */
+function recordedLeaderRoles(fixtures: readonly AiFixture[]): LeaderRoles {
+  const roles = new Map<string, string | null>();
+  for (const fixture of fixtures) {
+    const lawTree = lawTreeOf(fixture);
+    for (const ship of fixture.facts.ships) {
+      const tree = escortTreeOf(ship) ?? lawTree(ship);
+      if (tree === undefined || !Object.hasOwn(PRIORITY_TABLES.trees, tree)) {
+        continue;
+      }
+      for (const entry of fixture.trace) {
+        if (entry.type !== "wake" || entry.ship !== ship.id) continue;
+        const after = fixture.trace.slice(fixture.trace.indexOf(entry));
+        const first = after.find(
+          (e) => e.type === "eval" && e.ship === ship.id,
+        );
+        if (first?.type !== "eval") continue;
+        roles.set(tree, roleOf(first.entry.parameters[PARAMETER]));
+        break;
+      }
+    }
+  }
+  return roles;
+}
 
-    // Assert
-    expect(
-      added,
-      `new tree(s) ${added.join(", ")}: check whether their Oolite script sets ` +
-        `oolite_leaderRole; if it does, port the role term first (${TODO})`,
-    ).toEqual([]);
+/** What differs between the recorded leader roles and the port's, one line each. */
+function leaderRoleViolations(
+  recorded: LeaderRoles,
+  constants: typeof TREE_CONSTANTS,
+): string[] {
+  return [...recorded].flatMap(([tree, want]) => {
+    const got = constants[tree]?.leaderRole ?? null;
+    return got === want
+      ? []
+      : [
+          `tree ${tree}: leaderRole ${String(got)}, but its script sets ${PARAMETER} to ${String(want)}`,
+        ];
+  });
+}
+
+const FIXTURES = loadFixtures(
+  readdirSync(join(process.cwd(), "tests/oracles/ai/fixtures"), {
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isDirectory() && entry.name !== "station")
+    .map((entry) => entry.name),
+);
+
+const RECORDED = recordedLeaderRoles(FIXTURES);
+
+describe("the leader role of a tree (configurationAppointGroupLeader, :4761-4765)", () => {
+  it("should be the one the tree's script sets, over every recorded tree", () => {
+    // Act / Assert
+    expect(leaderRoleViolations(RECORDED, TREE_CONSTANTS)).toEqual([]);
   });
 
-  it("should find no oolite_leaderRole in sim code until the term is ported", () => {
+  it("should be recorded for the police trees and for trees whose script sets none", () => {
     // Act
-    const hits = listSrcFiles()
-      .filter((path) => path.startsWith("src/sim/"))
-      .filter((path) =>
-        withoutComments(readFileSync(join(REPO_ROOT, path), "utf8")).includes(
-          "oolite_leaderRole",
-        ),
-      );
+    const set = [...RECORDED].filter(([, role]) => role !== null);
+
+    // Assert: `oolite-policeAI.js:41`, `:47`, `:54` is the only script.
+    expect(Object.fromEntries(set)).toEqual({
+      police: "police",
+      "police-station-patrol": "police-station-patrol",
+      "police-witchpoint-patrol": "police-witchpoint-patrol",
+    });
+    expect(RECORDED.get("trader")).toBeNull();
+    expect(RECORDED.get("escort")).toBeNull();
+    expect(RECORDED.get("pirate")).toBeNull();
+    expect(RECORDED.get("hunter")).toBeNull();
+    expect(RECORDED.get("defense-ship")).toBeNull();
+  });
+
+  it("should fail when a tree whose script sets the role has none (mutation)", () => {
+    // Arrange
+    const police = TREE_CONSTANTS["police"];
+    if (police === undefined) throw new Error("no police constants");
+
+    // Act
+    const found = leaderRoleViolations(RECORDED, {
+      ...TREE_CONSTANTS,
+      police: { ...police, leaderRole: null },
+    });
 
     // Assert
-    expect(
-      hits,
-      `oolite_leaderRole is being ported: finish configurationAppointGroupLeader's ` +
-        `role term and close ${TODO}`,
-    ).toEqual([]);
+    expect(found).toEqual([
+      "tree police: leaderRole null, but its script sets oolite_leaderRole to police",
+    ]);
+  });
+
+  it("should fail when a tree has a role its script does not set (mutation)", () => {
+    // Arrange
+    const pirate = TREE_CONSTANTS["pirate"];
+    if (pirate === undefined) throw new Error("no pirate constants");
+
+    // Act
+    const found = leaderRoleViolations(RECORDED, {
+      ...TREE_CONSTANTS,
+      pirate: { ...pirate, leaderRole: "pirate" },
+    });
+
+    // Assert
+    expect(found).toEqual([
+      "tree pirate: leaderRole pirate, but its script sets oolite_leaderRole to null",
+    ]);
   });
 });

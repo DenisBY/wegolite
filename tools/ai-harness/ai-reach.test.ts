@@ -220,10 +220,6 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.functions.conditionLawOnly).toMatchObject(open);
     expect(m.drawSites[`${AI_LIBRARY_FILE}:50:14`]).toMatchObject(open);
     expect(m.engineCalls.markTargetForFines).toMatchObject(open);
-    expect(m.functions.conditionScannerContainsEscapePods).toMatchObject({
-      status: "deferred-25",
-      owner: "plan 25-10",
-    });
     expect(m.functions.behaviourRob?.status).toBe("port");
     expect(m.functions.setPriorities?.status).toBe("port");
   });
@@ -235,6 +231,36 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.drawSites[`${AI_LIBRARY_FILE}:59:14`]).toMatchObject(open);
     expect(m.engineCalls.launchDefenseShip).toMatchObject(open);
     expect(m.functions.conditionLawOnly).toMatchObject({ owner: "plan 25-07" });
+  });
+
+  it("the capsule scan is cut with its FIDELITY row, and a rerun writes the cut over the label it had (plan 25-10)", () => {
+    // Arrange
+    const first = syntheticManifest();
+    const scan = first.functions.conditionScannerContainsEscapePods;
+    if (scan === undefined) throw new Error("no capsule scan");
+    const { kind, lines, place, roles, engineCalls } = scan;
+    const cut = { status: "cut", owner: "AI-10 (deferred)", fidelity: "E-368" };
+
+    // Act
+    const again = syntheticManifest({
+      ...first,
+      functions: {
+        ...first.functions,
+        conditionScannerContainsEscapePods: {
+          kind,
+          lines,
+          place,
+          roles,
+          engineCalls,
+          status: "deferred-25",
+          owner: "plan 25-10",
+        },
+      },
+    });
+
+    // Assert
+    expect(scan).toMatchObject(cut);
+    expect(again.functions.conditionScannerContainsEscapePods).toEqual(scan);
   });
 
   it("a rerun keeps the label a later plan wrote over deferred-25", () => {

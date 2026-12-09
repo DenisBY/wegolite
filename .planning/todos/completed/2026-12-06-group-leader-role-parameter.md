@@ -41,3 +41,12 @@ Then remove the tripwire's frozen tree list, or extend it with the new tree once
 
 - `TREE_IDS` gains a tree outside the trader, escort and pirate set frozen at 23.1;
 - the literal `oolite_leaderRole` appears in code under `src/sim` (comments stripped).
+
+## Closed
+
+Closed by plan 25-10 (Phase 25, 2026-12-09), with the police trees. The parameter is a constant of the tree: `leaderRole`
+in `TREE_CONSTANTS` (`src/sim/ai/priority/flags.ts`), set for the three police trees and null for every other, so
+`PRIORITY_PARAM_KEYS` took no new key. `configurationAppointGroupLeader` writes the role through
+`ShipControl.setPrimaryRole`. `police/lost-leader` and `police/lost-escort-leader` replay whole, and a mutation without
+the role fails both. `tests/guards/leader-role-tripwire.test.ts` no longer holds a frozen list of trees: it reads the
+parameter from the recorded fixtures and fails when a tree's `leaderRole` is not the one its script sets.

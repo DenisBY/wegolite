@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader, escort and pirate trees and their starts (AI-02, AI-03, AI-04;
- * Phase 23 plans 23-23 and 23-33, Phase 23.1 plan 23.1-15): Oolite's
- * `oolite-traderAI.js`, `oolite-escortAI.js`, `oolite-pirateAI.js`,
- * `oolite-pirateFighterAI.js`, `oolite-pirateFreighterAI.js` and
- * `oolite-pirateInterceptorAI.js` (pin 7437f22) as frozen data.
+ * The trader, escort, pirate and law trees and their starts (AI-02, AI-03,
+ * AI-04, AI-05; Phase 23 plans 23-23 and 23-33, Phase 23.1 plan 23.1-15, Phase
+ * 25 plan 25-10): Oolite's `oolite-traderAI.js`, `oolite-escortAI.js`,
+ * `oolite-pirateAI.js`, `oolite-pirateFighterAI.js`,
+ * `oolite-pirateFreighterAI.js`, `oolite-pirateInterceptorAI.js`,
+ * `oolite-policeAI.js`, `oolite-bountyHunterAI.js` and
+ * `oolite-defenseShipAI.js` (pin 7437f22) as frozen data.
  *
  * ## The pirate start branches
  *
@@ -75,6 +77,22 @@
  * (`:1200`): `playerRoleAssessment` reads the leader through `sharedParam`,
  * which answers only for a started priority ship (D-23).
  *
+ * ## The police trees (plan 25-10)
+ *
+ * `oolite-policeAI.js` sets its leader role, its waypoint generator and one
+ * flag by the ship's primary role (`:39-56`); its list is the same for all
+ * (`:65-206`). Each branch is a tree id (`police-station-patrol`,
+ * `police-witchpoint-patrol`, and `police` for every other role), chosen at
+ * spawn by `policeTreeFor`. Oolite reads the role once, in `aiStarted`, so a
+ * ship that takes another role later keeps its tree.
+ *
+ * ## The hunter and defence-ship trees (plan 25-10)
+ *
+ * `oolite-bountyHunterAI.js` (`hunter`) and `oolite-defenseShipAI.js`
+ * (`defense-ship`) build one list each, whatever the ship's role. The defence
+ * script sets its friendly roles and two flags for a `CLASS_POLICE` ship only
+ * (`:35-40`); `TREE_CONSTANTS` says why every ship here is one.
+ *
  * The top level reads only the imported port functions and `TEMPLATES`, from
  * modules that never import this one (round-3 R3-M2); the composition root
  * `src/sim/ai/priority.ts` hands `TREES` and `TREE_STARTS` to the engine.
@@ -95,12 +113,18 @@ import {
   behaviourRepelCurrentTarget,
 } from "./behaviours.js";
 import {
+  behaviourCommenceAttackOnCurrentTarget,
+  behaviourFineCurrentTarget,
+  behaviourRespondToDistressCall,
+} from "./behaviours-law.js";
+import {
   behaviourCollectSalvage,
   behaviourFollowGroupLeader,
   behaviourJoinTargetGroup,
 } from "./behaviours-pirate.js";
 import { communicationPersonalities, setCommunicationsRole } from "./comms.js";
 import {
+  conditionCombatOddsBad,
   conditionInCombat,
   conditionIsEscorting,
   conditionLosingCombat,
@@ -113,6 +137,20 @@ import {
   conditionScannerContainsTraderSmugglerEnemy,
 } from "./conditions-combat.js";
 import {
+  conditionCoinFlip,
+  conditionGroupLeaderIsStation,
+  conditionHasReceivedDistressCall,
+  conditionHomeStationExists,
+  conditionHomeStationNearby,
+  conditionMothershipIsAttackingHostileTarget,
+  conditionScannerContainsEscapePods,
+  conditionScannerContainsFineableOffender,
+  conditionScannerContainsFugitive,
+  conditionScannerContainsHuntableOffender,
+  conditionScannerContainsSeriousOffender,
+  conditionScannerContainsSuspiciousShip,
+} from "./conditions-law.js";
+import {
   conditionCargoDemandsMet,
   conditionCombatOddsExcellent,
   conditionGroupAttritionReached,
@@ -121,6 +159,7 @@ import {
   conditionHasMothership,
   conditionHasWaypoint,
   conditionInCombatWithHostiles,
+  conditionInNovaSpace,
   conditionIsGroupLeader,
   conditionScannerContainsCleanShip,
   conditionScannerContainsHunters,
@@ -136,6 +175,7 @@ import {
   conditionFriendlyStationNearby,
   conditionHostileStationNearby,
   conditionInInterstellarSpace,
+  conditionMainPlanetNearby,
   conditionWitchspaceEntryRequested,
 } from "./conditions-route.js";
 import {
@@ -154,6 +194,14 @@ import {
   configurationSetDestinationToWitchpoint,
   configurationSetNearbyFriendlyStationForDocking,
 } from "./configurations.js";
+import {
+  configurationEscortGroupLeader,
+  configurationLightsOff,
+  configurationLightsOn,
+  configurationSetDestinationToHomeStation,
+  configurationSetDestinationToScannedTarget,
+  configurationSetHomeStationForDocking,
+} from "./configurations-law.js";
 import {
   configurationAcquireHostileCombatTarget,
   configurationAppointGroupLeader,
@@ -231,14 +279,32 @@ export const PIRATE_TREE_IDS = Object.freeze([
 
 export type PirateTreeId = (typeof PIRATE_TREE_IDS)[number];
 
+/** The police script's tree ids, one per role branch (`oolite-policeAI.js:39-56`). */
+export const POLICE_TREE_IDS = Object.freeze([
+  "police",
+  "police-station-patrol",
+  "police-witchpoint-patrol",
+] as const);
+
+export type PoliceTreeId = (typeof POLICE_TREE_IDS)[number];
+
+/** The law scripts' tree ids (plan 25-10). */
+export const LAW_TREE_IDS = Object.freeze([
+  ...POLICE_TREE_IDS,
+  "hunter",
+  "defense-ship",
+] as const);
+
 /**
  * Every tree id this module holds: the trader script's three, the escort
- * script's (plan 23-33) and the pirate scripts' (plan 23.1-15).
+ * script's (plan 23-33), the pirate scripts' (plan 23.1-15) and the law
+ * scripts' (plan 25-10).
  */
 export const TREE_IDS = Object.freeze([
   ...TRADER_TREE_IDS,
   "escort",
   ...PIRATE_TREE_IDS,
+  ...LAW_TREE_IDS,
 ] as const);
 
 export type TreeId = (typeof TREE_IDS)[number];
@@ -253,6 +319,19 @@ export function traderTreeFor(primaryRole: string): TraderTreeId {
   if (primaryRole === "trader-smuggler") return "trader-smuggler";
   if (primaryRole === "trader-courier") return "trader-courier";
   return "trader";
+}
+
+/**
+ * The tree the police script gives a ship of primary role `primaryRole`
+ * (`oolite-policeAI.js:39-56`): the two patrol roles their own, every other
+ * role the space-lane tree `police`, `interceptor` and `wingman` included.
+ */
+export function policeTreeFor(primaryRole: string): PoliceTreeId {
+  if (primaryRole === "police-station-patrol") return "police-station-patrol";
+  if (primaryRole === "police-witchpoint-patrol") {
+    return "police-witchpoint-patrol";
+  }
+  return "police";
 }
 
 /** What the freighter's and interceptor's start branch reads of the ship (fuel in tenths of a light year, `WorldView.fuel`). */
@@ -913,7 +992,297 @@ const INTERCEPTOR_TREES = interceptorTrees(conditionScannerContainsHunters);
 /** The aegis raider's search (`:48`). */
 const AEGIS_RAIDER_TREES = interceptorTrees(conditionScannerContainsCleanShip);
 
-/** The trees by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
+/**
+ * The police priority list (`oolite-policeAI.js:65-206`), one for the three
+ * role branches: the fight with the lamps lit, the distress call, the
+ * offenders, the capsules (a recorded cut, FIDELITY E-368: the condition is
+ * always false), regrouping, then the patrol of a station's ship or of a group
+ * with a flying leader, whose other ships escort or follow it.
+ */
+const POLICE_LIST: PriorityList = Object.freeze([
+  /* Fight */
+  Object.freeze({
+    preconfiguration: configurationLightsOn,
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    condition: conditionInCombat,
+    configuration: configurationAcquireCombatTarget,
+    behaviour: behaviourDestroyCurrentTarget,
+    reconsider: 5,
+  }),
+  /* Check for distress calls */
+  Object.freeze({
+    condition: conditionHasReceivedDistressCall,
+    behaviour: behaviourRespondToDistressCall,
+    reconsider: 20,
+  }),
+  /* Check for offenders */
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsFugitive,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourCommenceAttackOnCurrentTarget,
+    reconsider: 1,
+  }),
+  Object.freeze({
+    condition: conditionScannerContainsSeriousOffender,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourCommenceAttackOnCurrentTarget,
+    reconsider: 1,
+  }),
+  Object.freeze({
+    preconfiguration: configurationLightsOff,
+    condition: conditionScannerContainsFineableOffender,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourFineCurrentTarget,
+    reconsider: 10,
+  }),
+  /* What about escape pods? */
+  Object.freeze({
+    condition: conditionScannerContainsEscapePods,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourCollectSalvage,
+    reconsider: 20,
+  }),
+  /* Regroup if necessary */
+  Object.freeze({
+    preconfiguration: configurationAppointGroupLeader,
+    condition: conditionGroupIsSeparated,
+    configuration: configurationSetDestinationToGroupLeader,
+    behaviour: behaviourApproachDestination,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    condition: conditionGroupLeaderIsStation,
+    /* Group leader is the station: a short-range patrol or
+     * defense ship */
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionHasWaypoint,
+        configuration: configurationSetDestinationToWaypoint,
+        behaviour: behaviourApproachDestination,
+        reconsider: 30,
+      }),
+      Object.freeze({
+        condition: conditionPatrolIsOver,
+        truebranch: TEMPLATES.templateReturnToBase,
+      }),
+      /* No patrol route set up. Make one */
+      Object.freeze({
+        configuration: configurationSetWaypoint,
+        behaviour: behaviourApproachDestination,
+        reconsider: 30,
+      }),
+    ]),
+    /* Group leader is not station: i.e. this is a long-range
+     * patrol unit */
+    falsebranch: Object.freeze([
+      Object.freeze({
+        /* The group leader leads the patrol */
+        condition: conditionIsGroupLeader,
+        truebranch: Object.freeze([
+          Object.freeze({
+            /* Sometimes follow, sometimes not */
+            label: "Consider following suspicious?",
+            condition: conditionCoinFlip,
+            truebranch: Object.freeze([
+              /* Suspicious characters */
+              Object.freeze({
+                condition: conditionScannerContainsSuspiciousShip,
+                configuration: configurationSetDestinationToScannedTarget,
+                behaviour: behaviourApproachDestination,
+                reconsider: 20,
+              }),
+            ]),
+          }),
+          /* Nothing interesting here. Patrol for a bit */
+          Object.freeze({
+            condition: conditionHasWaypoint,
+            configuration: configurationSetDestinationToWaypoint,
+            behaviour: behaviourApproachDestination,
+            reconsider: 30,
+          }),
+          Object.freeze({
+            condition: conditionPatrolIsOver,
+            truebranch: Object.freeze([
+              Object.freeze({
+                condition: conditionMainPlanetNearby,
+                truebranch: TEMPLATES.templateReturnToBase,
+              }),
+            ]),
+          }),
+          /* No patrol route set up. Make one */
+          Object.freeze({
+            configuration: configurationSetWaypoint,
+            behaviour: behaviourApproachDestination,
+            reconsider: 30,
+          }),
+        ]),
+        /* Other ships in the group will set themselves up
+         * as escorts if possible, or looser followers if
+         * not */
+        falsebranch: Object.freeze([
+          Object.freeze({
+            preconfiguration: configurationEscortGroupLeader,
+            condition: conditionIsEscorting,
+            behaviour: behaviourEscortMothership,
+            reconsider: 30,
+          }),
+          /* if we can't set up as an escort */
+          Object.freeze({
+            behaviour: behaviourFollowGroupLeader,
+            reconsider: 15,
+          }),
+        ]),
+      }),
+    ]),
+  }),
+]);
+
+/**
+ * The hunter's priority list (`oolite-bountyHunterAI.js:44-122`): the fight,
+ * the leader's jump, the nova (a recorded cut: `conditionInNovaSpace` is
+ * always false), the distress call, regrouping, the profitable targets and
+ * their loot, then the hunt, which the group leader leads and the others
+ * follow. `templateWitchspaceJumpAnywhere()` is concatenated (`:122`).
+ */
+const HUNTER_LIST: PriorityList = Object.freeze([
+  /* Fight */
+  Object.freeze({
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    condition: conditionInCombat,
+    configuration: configurationAcquireCombatTarget,
+    behaviour: behaviourDestroyCurrentTarget,
+    reconsider: 5,
+  }),
+  /* Follow leader to witchspace */
+  Object.freeze({
+    condition: conditionWitchspaceEntryRequested,
+    behaviour: behaviourEnterWitchspace,
+    reconsider: 15,
+  }),
+  Object.freeze({
+    condition: conditionInNovaSpace,
+    truebranch: TEMPLATES.templateWitchspaceJumpAnywhere,
+  }),
+  /* Check for distress calls */
+  Object.freeze({
+    condition: conditionHasReceivedDistressCall,
+    behaviour: behaviourRespondToDistressCall,
+    reconsider: 20,
+  }),
+  /* Regroup if necessary, but act relatively independently. Bounty
+   * hunters are not like police patrols. */
+  Object.freeze({
+    preconfiguration: configurationAppointGroupLeader,
+    condition: conditionGroupIsSeparated,
+    configuration: configurationSetDestinationToGroupLeader,
+    behaviour: behaviourApproachDestination,
+    reconsider: 15,
+  }),
+  /* Check for profitable targets */
+  Object.freeze({
+    preconfiguration: configurationCheckScanner,
+    condition: conditionScannerContainsFugitive,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourCommenceAttackOnCurrentTarget,
+    reconsider: 1,
+  }),
+  Object.freeze({
+    condition: conditionScannerContainsHuntableOffender,
+    configuration: configurationAcquireScannedTarget,
+    truebranch: Object.freeze([
+      /* if we require bounty hunters to have actual *good* odds they'll
+       * never shoot anything */
+      Object.freeze({
+        notcondition: conditionCombatOddsBad,
+        behaviour: behaviourCommenceAttackOnCurrentTarget,
+        reconsider: 1,
+      }),
+    ]),
+  }),
+  /* What about loot? */
+  Object.freeze({
+    condition: conditionScannerContainsSalvageForMe,
+    configuration: configurationAcquireScannedTarget,
+    behaviour: behaviourCollectSalvage,
+    reconsider: 20,
+  }),
+  Object.freeze({
+    condition: conditionIsGroupLeader,
+    truebranch: TEMPLATES.templateLeadHuntingMission,
+    /* then follow the group leader */
+    falsebranch: Object.freeze([
+      Object.freeze({
+        behaviour: behaviourFollowGroupLeader,
+        reconsider: 15,
+      }),
+    ]),
+  }),
+  ...TEMPLATES.templateWitchspaceJumpAnywhere,
+]);
+
+/**
+ * The defence ship's priority list (`oolite-defenseShipAI.js:42-87`): its own
+ * fight, its station's fight, then home, or to the nearest friendly station.
+ * `templateWitchspaceJumpAnywhere()` is concatenated (`:87`).
+ */
+const DEFENSE_SHIP_LIST: PriorityList = Object.freeze([
+  /* Fight */
+  Object.freeze({
+    condition: conditionLosingCombat,
+    behaviour: behaviourFleeCombat,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    condition: conditionInCombat,
+    configuration: configurationAcquireCombatTarget,
+    behaviour: behaviourRepelCurrentTarget,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    condition: conditionMothershipIsAttackingHostileTarget,
+    configuration: configurationAcquireCombatTarget,
+    behaviour: behaviourRepelCurrentTarget,
+    reconsider: 5,
+  }),
+  /* Battle is over; return to base */
+  Object.freeze({
+    condition: conditionHomeStationNearby,
+    configuration: configurationSetHomeStationForDocking,
+    behaviour: behaviourDockWithStation,
+    reconsider: 30,
+  }),
+  Object.freeze({
+    condition: conditionHomeStationExists,
+    configuration: configurationSetDestinationToHomeStation,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+  /* Or at least return to somewhere */
+  Object.freeze({
+    condition: conditionFriendlyStationNearby,
+    configuration: configurationSetNearbyFriendlyStationForDocking,
+    behaviour: behaviourDockWithStation,
+    reconsider: 30,
+  }),
+  Object.freeze({
+    condition: conditionFriendlyStationExists,
+    configuration: configurationSetDestinationToNearestFriendlyStation,
+    behaviour: behaviourApproachDestination,
+    reconsider: 30,
+  }),
+  ...TEMPLATES.templateWitchspaceJumpAnywhere,
+]);
+
+/** The trees by tree id, frozen: the trader script's three, the escort's, the pirate scripts' and the law scripts'. */
 export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   trader: PLAIN_TRADER_LIST,
   "trader-courier": PLAIN_TRADER_LIST,
@@ -933,6 +1302,11 @@ export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   "pirate-aegis-raider-outbound": AEGIS_RAIDER_TREES.outbound,
   "pirate-aegis-raider-home": AEGIS_RAIDER_TREES.home,
   "pirate-aegis-raider-away": AEGIS_RAIDER_TREES.away,
+  police: POLICE_LIST,
+  "police-station-patrol": POLICE_LIST,
+  "police-witchpoint-patrol": POLICE_LIST,
+  hunter: HUNTER_LIST,
+  "defense-ship": DEFENSE_SHIP_LIST,
 });
 
 /**
@@ -974,7 +1348,7 @@ const escortStart: PriorityTreeStart = (ctx) => {
 };
 
 /** `oolite_personalityMatchesLeader` of the tree `tree` (a `TREE_CONSTANTS` entry). */
-function personalityMatchesLeaderOf(tree: PirateTreeId): number | null {
+function personalityMatchesLeaderOf(tree: TreeId): number | null {
   return TREE_CONSTANTS[tree]?.personalityMatchesLeader ?? null;
 }
 
@@ -1079,7 +1453,64 @@ function pirateInterceptorStart(
   };
 }
 
-/** The starts by tree id, frozen: the trader script's three, the escort's and the pirate scripts'. */
+/** The waypoint generator a police tree's start sets (`oolite-policeAI.js:42`, `:48`, `:55`). */
+const POLICE_WAYPOINTS: Readonly<Record<PoliceTreeId, WaypointGeneratorName>> =
+  Object.freeze({
+    police: "spacelanePatrol",
+    "police-station-patrol": "stationPatrol",
+    "police-witchpoint-patrol": "witchpointPatrol",
+  });
+
+/**
+ * The police script's `aiStarted` after the constructor
+ * (`oolite-policeAI.js:31-65`) for the tree `tree`: the constructor's
+ * assessment (`oolite-priorityai.js:63`), the flags and the leader role
+ * (`:34-54`, tree constants), the role branch's waypoint generator, the escort
+ * role, the friendly roles and `oolite_personalityMatchesLeader` (`:58-62`,
+ * tree constants), the last read by the comms role `police` (`:63`), then the
+ * list (`:65`).
+ */
+function policeStart(tree: PoliceTreeId): PriorityTreeStart {
+  return (ctx) => {
+    playerRoleAssessment(ctx);
+    setPlayerRoleKnown(ctx.ai, false);
+    setWaypointGenerator(ctx, POLICE_WAYPOINTS[tree]);
+    setCommunicationsRole(ctx, "police", personalityMatchesLeaderOf(tree));
+    setPriorities(ctx, tree);
+  };
+}
+
+/**
+ * The hunter script's `aiStarted` after the constructor
+ * (`oolite-bountyHunterAI.js:33-44`): the constructor's assessment
+ * (`oolite-priorityai.js:63`), the flag (`:35`, a tree constant), the
+ * space-lane patrol (`:37`), `oolite_personalityMatchesLeader` (`:39`, a tree
+ * constant) read by the comms role `hunter` (`:40`), the friendly roles
+ * (`:42`, a tree constant), then the list (`:44`).
+ */
+const hunterStart: PriorityTreeStart = (ctx) => {
+  playerRoleAssessment(ctx);
+  setPlayerRoleKnown(ctx.ai, false);
+  setWaypointGenerator(ctx, "spacelanePatrol");
+  setCommunicationsRole(ctx, "hunter", personalityMatchesLeaderOf("hunter"));
+  setPriorities(ctx, "hunter");
+};
+
+/**
+ * The defence ship script's `aiStarted` after the constructor
+ * (`oolite-defenseShipAI.js:32-42`): the constructor's assessment
+ * (`oolite-priorityai.js:63`), the comms role `defenseShip` (`:34`), with no
+ * `oolite_personalityMatchesLeader` and no waypoint generator, the constants
+ * of a `CLASS_POLICE` ship (`:35-40`, tree constants), then the list (`:42`).
+ */
+const defenseShipStart: PriorityTreeStart = (ctx) => {
+  playerRoleAssessment(ctx);
+  setPlayerRoleKnown(ctx.ai, false);
+  setCommunicationsRole(ctx, "defenseShip", null);
+  setPriorities(ctx, "defense-ship");
+};
+
+/** The starts by tree id, frozen: the trader script's three, the escort's, the pirate scripts' and the law scripts'. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
     trader: traderStart("trader"),
@@ -1118,4 +1549,9 @@ export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
     "pirate-aegis-raider-away": pirateInterceptorStart(
       "pirate-aegis-raider-away",
     ),
+    police: policeStart("police"),
+    "police-station-patrol": policeStart("police-station-patrol"),
+    "police-witchpoint-patrol": policeStart("police-witchpoint-patrol"),
+    hunter: hunterStart,
+    "defense-ship": defenseShipStart,
   });
