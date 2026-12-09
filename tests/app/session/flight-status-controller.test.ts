@@ -304,6 +304,18 @@ describe("the live data behind the overlay (D-07)", () => {
     expect(lastField(mountCalls, "Condition")).toBe("Red");
   });
 
+  it("follows the live legal status while it is open (D-04)", () => {
+    const { ctx, controller, mountCalls, press } = harness();
+    if (ctx.core.combat === undefined) throw new Error("no combat state");
+    ctx.core.combat.standing.legalStatus = 7;
+    press("F5");
+    expect(lastField(mountCalls, "Legal Status")).toBe("Offender (7)");
+
+    ctx.core.combat.standing.legalStatus = 64;
+    controller.refreshFlightStatus();
+    expect(lastField(mountCalls, "Legal Status")).toBe("Fugitive (64)");
+  });
+
   it("merges the pods of the hold into the manifest", () => {
     const { ctx, mountCalls, press } = harness();
     if (ctx.core.combat === undefined) throw new Error("no combat state");

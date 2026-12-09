@@ -163,6 +163,11 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     counted: true,
     kills: 1,
   },
+  legalStatusChanged: {
+    kind: "legalStatusChanged",
+    from: "clean",
+    to: "offender",
+  },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -178,7 +183,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 31 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 32 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -211,8 +216,9 @@ describe("the pinned subscriber order and routing table", () => {
       jettisonRefused: ["hudMessages"],
       cargoRotated: ["hudMessages"],
       killRewarded: ["damageFlow"],
+      legalStatusChanged: ["hudMessages"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(31);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(32);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
@@ -1312,11 +1318,6 @@ describe("an unrouted kind", () => {
         position: { x: 0, y: 0, z: 0 },
       },
       shipSpawned: { kind: "shipSpawned", id: 101, specKey: "x" },
-      legalStatusChanged: {
-        kind: "legalStatusChanged",
-        from: "clean",
-        to: "offender",
-      },
       playerDestroyed: {
         kind: "playerDestroyed",
         velocity: { x: 0, y: 0, z: 0 },

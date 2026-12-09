@@ -464,6 +464,7 @@ describe("every good of the catalogue through the hold (Phase 24 review, F1)", (
         await loadEquipment(),
         CATALOGUE,
         2,
+        docked.combat.standing,
       );
       expect(status.manifest.map((row) => row.key)).toEqual([key]);
       const row = buildMarketModel(LAVE_MARKET, profile, CATALOGUE, key, {
