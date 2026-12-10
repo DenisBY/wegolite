@@ -275,8 +275,11 @@ function pendingLength(world: World): number {
 /**
  * Put `entry` in front of the queue and count it (saturating at
  * `MAX_STATION_LAUNCHED`). False, with nothing written, when the queue holds
- * `MAX_STATION_PENDING` entries already (only a crafted snapshot gets there:
- * the caps keep the counter, and so the queue, at 8 or below).
+ * `MAX_STATION_PENDING` entries already. Play gets there too: a docking
+ * police ship (patrol police included) or defence ship lowers the counter
+ * (`countDockedShip`) while queued launches still wait, so the counter's
+ * caps do not bound the queue. The launch is then dropped, where Oolite's
+ * queue has no cap (FIDELITY E-384).
  */
 function enqueue(world: World, entry: StationPending): boolean {
   const station = world.station;
