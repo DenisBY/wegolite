@@ -486,6 +486,7 @@ function viewOf(c: Case): WorldView {
         : false;
   return {
     tick: 3600,
+    commsClockStart: 0,
     playerId: c.playerId,
     isValid: (id) => body(id) !== undefined,
     body,

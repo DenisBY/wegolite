@@ -327,6 +327,7 @@ export function createSyntheticView(
   }
   return {
     tick,
+    commsClockStart: 0,
     playerId: PLAYER_ID,
     isValid: (id) => bodyOf(id) !== undefined,
     body: bodyOf,

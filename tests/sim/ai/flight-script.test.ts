@@ -161,6 +161,7 @@ function view(options: {
   bodies.set(SELF, ship);
   return {
     tick: options.tick ?? 100,
+    commsClockStart: 0,
     playerId: PLAYER_ID,
     isValid: (id) => bodies.has(id),
     body: (id) => bodies.get(id),

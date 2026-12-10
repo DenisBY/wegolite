@@ -12,10 +12,17 @@
  * short strings; the app expands it (plan 23-13). The control broadcasts it
  * (`ShipControl.commsMessage`, `src/sim/world/comms.ts`).
  *
- * Times: `lastCommSent` and `lastCommHeard` are ticks (plan 23-08's `comm`
- * entries 0 and 1, written one entry at a time; entry 2, `playerRoleKnown`, is
- * never written here). The windows compare seconds as the JS does with
- * `clock.adjustedSeconds`, here `tick / TICKS_PER_SECOND`.
+ * Times: `lastCommSent` and `lastCommHeard` are comms-clock ticks (plan
+ * 23-08's `comm` entries 0 and 1, written one entry at a time; entry 2,
+ * `playerRoleKnown`, is never written here). The comms clock is the view's
+ * tick plus its `commsClockStart` (plan 25-19, G-25-2). The windows compare
+ * seconds as the JS does with `clock.adjustedSeconds`, here the comms clock
+ * over `TICKS_PER_SECOND`. Both times start at 0, as the constructor's
+ * (`oolite-priorityai.js:58-59`), and a production view's comms clock starts
+ * 60 s in, so a fresh AI is never held back at the start of a world, as in
+ * Oolite, whose game clock is far past every window. A reading outside the
+ * uint32 `comm` domain is never stored: `writeEntry` refuses it and leaves the
+ * entry as it was (src/sim/ai/priority/state.ts:665-669).
  *
  * `$commsAllowed` (`:6680`, `:6725-6733`) is false only while the player is in
  * the witchspace tunnel; Wegolite steps no world then (`stepSim`'s jump-step
@@ -206,9 +213,14 @@ function isShipBody(ctx: AiContext, entity: EntityId): boolean {
   return kind !== undefined && kind !== "planet" && kind !== "sun";
 }
 
-/** The seconds from `then` (a tick) to the view's tick. */
+/** The comms clock in ticks: the view's tick plus its `commsClockStart`. */
+function commsClock(ctx: AiContext): number {
+  return ctx.view.tick + ctx.view.commsClockStart;
+}
+
+/** The seconds from `then` (a comms-clock tick) to the comms clock's now. */
 function secondsSince(ctx: AiContext, then: number): number {
-  return (ctx.view.tick - then) / TICKS_PER_SECOND;
+  return (commsClock(ctx) - then) / TICKS_PER_SECOND;
 }
 
 /**
@@ -224,9 +236,10 @@ function secondsSince(ctx: AiContext, then: number): number {
  *   ship, else no params, as `expandDescription` gets a non-ship) or a
  *   params record.
  * - Otherwise the message goes out (`ctl.commsMessage`, `:392`) and
- *   `lastCommSent` becomes now (`:393`). Every compiled template expands to a
- *   non-empty string (`comms.json` holds no empty string), so Oolite's
- *   `message != ""` test (`:390`) always passes.
+ *   `lastCommSent` becomes the comms clock's now (`:393`), stored as it is.
+ *   Every compiled template expands to a non-empty string (`comms.json`
+ *   holds no empty string), so Oolite's `message != ""` test (`:390`) always
+ *   passes.
  */
 export function communicate(
   ctx: AiContext,
@@ -262,15 +275,16 @@ export function communicate(
     values = params;
   }
   ctx.ctl.commsMessage(ctx.self, template, values);
-  setLastCommSent(ctx.ai, ctx.view.tick);
+  setLastCommSent(ctx.ai, commsClock(ctx));
 }
 
 /**
- * `noteCommsHeard` (`:452-455`): `lastCommHeard` becomes now. The comms
- * responses call it (`:5034`, `:5665`, `:5777`; plan 23-22).
+ * `noteCommsHeard` (`:452-455`): `lastCommHeard` becomes the comms clock's
+ * now, stored as it is. The comms responses call it (`:5034`, `:5665`,
+ * `:5777`; plan 23-22).
  */
 export function noteCommsHeard(ctx: AiContext): void {
-  setLastCommHeard(ctx.ai, ctx.view.tick);
+  setLastCommHeard(ctx.ai, commsClock(ctx));
 }
 
 /** JS truthiness of the match chance: null, 0 and NaN mean none. */

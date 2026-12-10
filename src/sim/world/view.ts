@@ -119,6 +119,16 @@ export interface ScanFilter {
 export interface WorldView {
   /** The simulation tick the view was created at. */
   readonly tick: number;
+  /**
+   * The AI comms clock's reading at this view's tick 0, in ticks: `communicate`
+   * and `noteCommsHeard` read the comms clock as `tick + commsClockStart`.
+   * Oolite compares the comms windows with `clock.adjustedSeconds`, a game
+   * clock far past every window in play, while a controller's `lastCommSent`
+   * and `lastCommHeard` start at 0 (`oolite-priorityai.js:58-59`, `:346-365`).
+   * The world tick restarts at 0 at each launch, arrival and in-flight
+   * Continue, so a start of 0 would hold a fresh AI's messages back.
+   */
+  readonly commsClockStart: number;
   readonly playerId: EntityId;
   /** True exactly when `body(id)` is defined. */
   isValid(id: EntityId): boolean;

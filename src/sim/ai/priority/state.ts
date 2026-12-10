@@ -279,7 +279,7 @@ export const PRIORITY_PARAM_SOURCES = Object.freeze({
     side: "script",
     length: 3,
     oolite:
-      "the constructor's controller scalars (:58-63): [lastCommSent, lastCommHeard (:393, :454) in ticks, playerRoleKnown (0 after the constructor, whose `this.playerRole = this.playerRoleAssessment()` stores undefined; 1 once `playerRoleAssessment` ran outside it, :1316-1322)]",
+      "the constructor's controller scalars (:58-63): [lastCommSent, lastCommHeard (:393, :454) in comms-clock ticks (the world tick plus the view's `commsClockStart`), playerRoleKnown (0 after the constructor, whose `this.playerRole = this.playerRoleAssessment()` stores undefined; 1 once `playerRoleAssessment` ran outside it, :1316-1322)]",
   },
   crp: {
     shape: "strings",
@@ -957,7 +957,10 @@ export function clearDefenseTargets(ai: AiComponent): void {
 // ---------------------------------------------------------------------------
 // Script-side and shared accessors (a started component only)
 
-/** `lastCommSent` (:58, :393), a tick, 0 for never. */
+/**
+ * `lastCommSent` (:58, :393), a comms-clock reading (the world tick plus the
+ * view's `commsClockStart`), 0 for never.
+ */
 export function lastCommSent(ai: AiComponent): number {
   return readEntry(ai, "lastCommSent");
 }
@@ -965,7 +968,10 @@ export function setLastCommSent(ai: AiComponent, tick: number): void {
   writeEntry(ai, "lastCommSent", tick);
 }
 
-/** `lastCommHeard` (:59, `noteCommsHeard` :454), a tick, 0 for never. */
+/**
+ * `lastCommHeard` (:59, `noteCommsHeard` :454), a comms-clock reading (the
+ * world tick plus the view's `commsClockStart`), 0 for never.
+ */
 export function lastCommHeard(ai: AiComponent): number {
   return readEntry(ai, "lastCommHeard");
 }

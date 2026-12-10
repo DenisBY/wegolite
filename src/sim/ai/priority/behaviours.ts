@@ -89,7 +89,11 @@ const LOCAL_FORWARD = vec(0, 0, -1);
 /** Wegolite's local right axis (+X), Oolite's `vectorRight` under the same mapping. */
 const LOCAL_RIGHT = vec(1, 0, 0);
 
-/** The clock in seconds (`clock.seconds`, `clock.adjustedSeconds`): `tick / 120`. */
+/**
+ * The clock in seconds (`clock.seconds`, `clock.adjustedSeconds`): `tick / 120`,
+ * the world-tick clock, for the wormhole expiry. It never meets a comms stamp,
+ * which is on the comms clock of src/sim/ai/priority/comms.ts.
+ */
 function clockSeconds(ctx: AiContext): number {
   return ctx.view.tick / TICKS_PER_SECOND;
 }

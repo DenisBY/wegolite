@@ -716,6 +716,9 @@ export function fakeView(
 
   const view: WorldView = {
     tick,
+    // The oracle harness's clock starts at 0, as in the recordings, so the
+    // replays keep their recorded comms windows.
+    commsClockStart: 0,
     playerId,
     isValid: (id) => body(id) !== undefined,
     body,

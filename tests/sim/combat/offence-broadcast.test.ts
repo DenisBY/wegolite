@@ -66,12 +66,6 @@ const SCENE = add(HERE, vec(0, 0, -5_000));
 /** `markAsOffender:` with "seen by police" (`oolite-priorityai.js:5172`). */
 const SEEN = 7;
 
-/** The police ship's `oolite_offenceDetected` line (`oolite-priorityai.js:5166`). */
-const OFFENCE_LINE = "oolite-comms-offenceDetected";
-
-/** The trader's `oolite_makeDistressCall` line (`oolite-priorityai.js:684`). */
-const DISTRESS_LINE = "oolite-comms-makeDistressCall";
-
 describe("the player's shot at a clean ship in stepSim", () => {
   it("should make the player an offender in the tick of the hit, and a target of the police ship that saw it", () => {
     // Arrange
@@ -185,11 +179,12 @@ describe("the player's shot at a clean ship in stepSim", () => {
     // Act
     const events = twin.step({ ...ZERO_INTENT, fire: true });
 
-    // Assert: the player is within 25.6 km of the police ship, so its line
-    // reaches the radio (`ShipEntity.m:12388-12397`).
+    // Assert: the player is within 25.6 km of the police ship, so its
+    // `oolite_offenceDetected` line (`oolite-priorityai.js:5166`) reaches the
+    // radio (`ShipEntity.m:12388-12397`).
     expect(commsLines(events)).toContainEqual({
       from: police.id,
-      key: OFFENCE_LINE,
+      key: "oolite-comms-offenceDetected",
     });
   });
 
@@ -215,11 +210,21 @@ describe("the player's shot at a clean ship in stepSim", () => {
     // adds 8 (`:5038-5059`).
     const events = twin.step({ ...ZERO_INTENT, fire: true });
 
-    // Assert: 7 | 8 (25-RESEARCH.md:425), and both lines in the hit tick.
+    // Assert: 7 | 8 (25-RESEARCH.md:425), and both lines in the hit tick: the
+    // police ship's `oolite_offenceDetected` (`:5166`) and the trader's
+    // `oolite_makeDistressCall` (`:684`). The hit tick, because Oolite runs
+    // both handlers inside the hit's own update (the debug session measured
+    // both status writes in that tick).
     expect(twin.combat.standing.legalStatus).toBe(SEEN | 8);
     const lines = commsLines(events);
-    expect(lines).toContainEqual({ from: police.id, key: OFFENCE_LINE });
-    expect(lines).toContainEqual({ from: caller.id, key: DISTRESS_LINE });
+    expect(lines).toContainEqual({
+      from: police.id,
+      key: "oolite-comms-offenceDetected",
+    });
+    expect(lines).toContainEqual({
+      from: caller.id,
+      key: "oolite-comms-makeDistressCall",
+    });
   });
 });
 

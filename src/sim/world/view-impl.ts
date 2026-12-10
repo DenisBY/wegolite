@@ -115,6 +115,8 @@ import type { World } from "./world.js";
  * (`oolite-priorityai.js:58-59`), so with this start the constructor's 0 is
  * never inside a window at a world's tick 0 and a fresh AI speaks at once, as
  * in Oolite, whose `clock.adjustedSeconds` is far past every window in play.
+ * Every view `createWorldView` returns carries it as `commsClockStart`; it is
+ * exported for the tests that seed a stored comms time.
  */
 export const COMMS_CLOCK_START_TICKS = 60 * TICKS_PER_SECOND;
 
@@ -892,6 +894,7 @@ export function createWorldView(
 
   return {
     tick: player.tick,
+    commsClockStart: COMMS_CLOCK_START_TICKS,
     playerId: PLAYER_ID,
     isValid(id: EntityId): boolean {
       return locate(id) !== undefined;

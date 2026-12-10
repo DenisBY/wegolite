@@ -232,6 +232,7 @@ function fakeView(spec: FakeSpec): WorldView {
     get tick() {
       return spec.tick;
     },
+    commsClockStart: 0,
     playerId: 100,
     isValid: (id) => spec.valid.has(id),
     body: (id) => {
