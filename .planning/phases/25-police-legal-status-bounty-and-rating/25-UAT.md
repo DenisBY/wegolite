@@ -3,7 +3,7 @@ status: complete
 phase: 25-police-legal-status-bounty-and-rating
 source: [25-VERIFICATION.md]
 started: 2026-12-10T07:24:43Z
-updated: 2026-12-10T09:35:30.287Z
+updated: 2026-12-10T10:02:40.786Z
 ---
 
 ## Current Test
@@ -28,7 +28,9 @@ result: pass
 
 ### 4. Dock as an offender the police marked for fines
 expected: A noticeable fined block at the top of docked Home with one of Oolite's three fine texts (and the short-money sentence when credits are short) until launch
-result: pass
+result: issue
+reported: "Could it be written in red so it is easier to see? Or in a red frame, or highlighted some other way." (owner, translated from Russian; clarified that this means the fine block "You have been fined 5000.0 ₢, and …" on docked Home)
+severity: cosmetic
 
 ### 5. p95 frame time with the flashers on, in a 30 s police fight on the remote GPU
 expected: p95 at or below 16.7 ms; settled draw calls within the 80-call budget
@@ -38,9 +40,7 @@ note: Paced 60 Hz p95 16.70 and 16.80 ms (the frame interval); unpaced p95 3.5 m
 
 ### 6. HUD status line legibility
 expected: "Legal status: Offender" and "Legal status: Fugitive" are readable and do not hide the bounty or police lines
-result: issue
-reported: "Could it be written in red so it is easier to see? Or in a red frame, or highlighted some other way." (owner, translated from Russian)
-severity: cosmetic
+result: pass
 
 ## Summary
 
@@ -54,19 +54,29 @@ blocked: 0
 ## Gaps
 
 - gap_id: G-25-2
-  truth: "Firing on a clean trader in sight of police makes the player an Offender with status 7 (seen by police); F5 shows Offender (7)"
+  truth: "Firing on a clean trader in sight of police makes the player an Offender, and the police announce the offence on the comms"
   status: failed
   reason: "User reported: Offender (15)"
   severity: major
   test: 2
-  artifacts: []
-  missing: []
+  root_cause: "Two findings. (1) Offender (15) is faithful, not a defect: 7 from the police who saw the hit (offenceCommittedNearby, oolite-priorityai.js:5123-5176) OR 8 from the police answering the trader's distress call (oolite-traderAI.js:34 sendsDistressCalls; standard_distressMessageReceived, oolite-priorityai.js:5036-5059, aggressor.bounty |= 8). 25-RESEARCH.md:425 gives the same worked value (7 | 8 = 15); the UAT expectation 'Offender (7)' was wrong. Measured in a Node twin of the exact UAT save: two writes in the hit tick, 0 -> 7 (seenByPolice) and 7 -> 15 (attackedInnocent). (2) The police comms line is missing because of FIDELITY E-303: Wegolite's comms throttle counts ticks from 0 at each launch, arrival and in-flight Continue, so no priority-4 message (police oolite_offenceDetected) is sent in a world's first 60 s and no priority-2/3 one (the trader's distress call) in its first 10 s; Oolite compares with the game clock, so a fresh AI is never held back. A/B in the twin: start tick 0 gives no comms, start tick 10000 gives three offenceDetected lines and the distress call, status 15 in both."
+  artifacts:
+    - path: "src/sim/ai/priority/comms.ts"
+      issue: "communicate's windows compare with lastCommSent/lastCommHeard that start at tick 0, so the first 10 s / 60 s of every world are silent (E-303)"
+    - path: "src/sim/ai/priority/state.ts"
+      issue: "lastCommSent and lastCommHeard start at 0, meaning 'just now' rather than 'never'"
+    - path: "FIDELITY.md"
+      issue: "E-303 records the start-of-world silence as a divergence"
+  missing:
+    - "Decide with the owner whether a fresh AI's comms are never held back, as in Oolite (a 'never' start value or a game-clock comparison), and re-measure the comms rate and the oracle replays that start at clock 0 (trader/comms-windows, group/distress)"
+    - "Correct the test 2 expectation to Offender (15) (seen by police 7 | distress call 8)"
+  debug_session: .planning/debug/player-offence-marked-15-not-7.md
 
-- gap_id: G-25-6
-  truth: "The D-03 HUD status line stands out from the other HUD messages, so an Offender or Fugitive change is noticed at once"
+- gap_id: G-25-4
+  truth: "The D-05 fine block on docked Home stands out, so a fine is noticed at once"
   status: failed
-  reason: "User reported: could it be written in red so it is easier to see, or in a red frame, or highlighted some other way (translated from Russian)"
+  reason: "User reported: could it be written in red so it is easier to see, or in a red frame, or highlighted some other way (translated from Russian; meant the fine block on docked Home)"
   severity: cosmetic
-  test: 6
+  test: 4
   artifacts: []
   missing: []
