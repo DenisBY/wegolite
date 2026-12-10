@@ -278,9 +278,10 @@ const FINE_SECONDS = 24 * 3600;
 
 /**
  * The report of a paid fine (D-05): one of Oolite's three sentences with the
- * full fine (`PlayerEntity.m:10469-10471`). When the money was short, a second
- * line of Wegolite's own says what was paid and which status is left (D-06;
- * FIDELITY "Sentence after a fine paid in part"). The report also carries that
+ * full fine (`PlayerEntity.m:10469-10471`). A second line of Wegolite's own
+ * gives the status after the fine: when the money was short, what was paid and
+ * which status is left; when the fine was paid in full, the status it is now
+ * (D-06; FIDELITY "Sentence after a fine paid in part"). The report also carries that
  * status word for the tag of the block (G-25-4), so tag and sentence read the
  * same value. Null without comms or labels.
  */
@@ -306,12 +307,12 @@ function fineReport(
   if (sentence !== undefined) {
     lines.push(sentence.replace("%@", () => formatDecicredits(due.fine)));
   }
-  if (due.paid < due.fine) {
-    const word = legalStatusLabel(labels, status);
-    lines.push(
-      `You could pay only ${formatDecicredits(due.paid)}. Your legal status is still ${word}.`,
-    );
-  }
+  const word = legalStatusLabel(labels, status);
+  lines.push(
+    due.paid < due.fine
+      ? `You could pay only ${formatDecicredits(due.paid)}. Your legal status is still ${word}.`
+      : `Your legal status is now ${word}.`,
+  );
   return { lines, status };
 }
 

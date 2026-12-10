@@ -144,7 +144,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   she has docked.
 - The fine report on docked Home now stands out, with a red frame and a
   "GalCop Fine" header whose tag shows your legal status after the fine: a green
-  CLEAN when you paid in full, a red OFFENDER or FUGITIVE when you could not.
+  LEGAL STATUS: CLEAN when you paid in full, a red LEGAL STATUS: OFFENDER or
+  FUGITIVE when you could not. A fine paid in full also says so in a sentence,
+  "Your legal status is now Clean."
 
 ### Fixed
 

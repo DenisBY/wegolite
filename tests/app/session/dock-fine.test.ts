@@ -214,11 +214,12 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
     await player.dock();
 
-    // Paid in full: the status after the fine is clean, and so is the tag.
+    // Paid in full: the status after the fine is clean, said in a second line
+    // and in the tag.
     expect(player.report()).toEqual({
-      lines: [example.sentence],
+      lines: [example.sentence, "Your legal status is now Clean."],
       status: "clean",
-      tagText: "CLEAN",
+      tagText: "LEGAL STATUS: CLEAN",
     });
   });
 
@@ -236,7 +237,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
         await player.dock();
 
-        expect(player.report()?.lines).toHaveLength(1);
+        expect(player.report()?.lines).toHaveLength(2);
         expect(player.report()?.lines[0]).toMatch(
           /^You have been fined 350\.0 ₢, and [^%[\]]+\.$/u,
         );
@@ -253,7 +254,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       paid: "100.0 ₢",
       word: "Offender",
       status: "offender",
-      tag: "OFFENDER",
+      tag: "LEGAL STATUS: OFFENDER",
     },
     {
       before: 7,
@@ -262,7 +263,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       paid: "0.0 ₢",
       word: "Offender",
       status: "offender",
-      tag: "OFFENDER",
+      tag: "LEGAL STATUS: OFFENDER",
     },
     {
       before: 64,
@@ -271,7 +272,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       paid: "100.0 ₢",
       word: "Fugitive",
       status: "fugitive",
-      tag: "FUGITIVE",
+      tag: "LEGAL STATUS: FUGITIVE",
     },
     // 64 points fall to 44, below the fugitive's 51.
     {
@@ -281,7 +282,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       paid: "1000.0 ₢",
       word: "Offender",
       status: "offender",
-      tag: "OFFENDER",
+      tag: "LEGAL STATUS: OFFENDER",
     },
   ])(
     "should add what $credits decicredits paid of a status of $before, the word that is left and its tag",
@@ -319,7 +320,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
     player.visitMarket();
 
-    expect(report?.lines).toHaveLength(1);
+    expect(report?.lines).toHaveLength(2);
     expect(player.report()).toEqual(report);
   });
 
@@ -327,7 +328,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
     player.markForFines();
     await player.dock();
-    expect(player.report()?.lines).toHaveLength(1);
+    expect(player.report()?.lines).toHaveLength(2);
 
     player.launch();
 
@@ -338,7 +339,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
     player.markForFines();
     await player.dock();
-    expect(player.report()?.lines).toHaveLength(1);
+    expect(player.report()?.lines).toHaveLength(2);
 
     await player.loadSave();
 

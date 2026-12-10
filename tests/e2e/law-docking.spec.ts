@@ -255,7 +255,7 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
   const title = report.locator(".home-card-header > span").first();
   const tag = report.locator('[data-field="home-report-tag"]');
   await expect(title).toHaveText("GalCop Fine");
-  await expect(tag).toHaveText("OFFENDER");
+  await expect(tag).toHaveText("LEGAL STATUS: OFFENDER");
   await expect(tag).toHaveAttribute("data-legal-status", "offender");
 
   // The owner's values, as computed styles (no screenshot, D-08).
@@ -285,10 +285,11 @@ test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine 
   const report = page.locator('[data-field="home-report"]');
   await expect(report).toBeVisible({ timeout: SLOW });
   const lines = await report.locator("p").allTextContents();
-  expect(lines).toHaveLength(1);
+  expect(lines).toHaveLength(2);
   expect(lines[0]).toMatch(
     /^You have been fined 700\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the \S+oids|sent for “attitude adjustment”)\.$/u,
   );
+  expect(lines[1]).toBe("Your legal status is now Clean.");
   expect(await page.evaluate(() => window.__wegolite?.economy?.credits)).toBe(
     3000,
   );
@@ -297,7 +298,7 @@ test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine 
   await expect(report.locator(".home-card-header > span").first()).toHaveText(
     "GalCop Fine",
   );
-  await expect(tag).toHaveText("CLEAN");
+  await expect(tag).toHaveText("LEGAL STATUS: CLEAN");
   await expect(tag).toHaveAttribute("data-legal-status", "clean");
 
   // The plain `.home-card-tag` look, not the red one; the frame stays red.

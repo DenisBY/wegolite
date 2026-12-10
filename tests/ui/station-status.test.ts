@@ -600,9 +600,9 @@ describe("buildHomeModel", () => {
   });
 
   it.each([
-    { status: "clean", tagText: "CLEAN" },
-    { status: "offender", tagText: "OFFENDER" },
-    { status: "fugitive", tagText: "FUGITIVE" },
+    { status: "clean", tagText: "LEGAL STATUS: CLEAN" },
+    { status: "offender", tagText: "LEGAL STATUS: OFFENDER" },
+    { status: "fugitive", tagText: "LEGAL STATUS: FUGITIVE" },
   ] as const)(
     "passes a report of status $status through with the tag $tagText (D-05, G-25-4)",
     ({ status, tagText }) => {

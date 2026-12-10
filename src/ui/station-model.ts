@@ -1397,7 +1397,7 @@ export interface FineReport {
   readonly status: LegalStatus;
 }
 
-/** A fine report as Home shows it: the tag text is the status label, in capitals. */
+/** A fine report as Home shows it: the tag text is "LEGAL STATUS: " and the status label, in capitals. */
 export interface HomeFineReport extends FineReport {
   readonly tagText: string;
 }
@@ -1625,10 +1625,10 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
         ? null
         : {
             ...input.report,
-            tagText: legalStatusLabel(
+            tagText: `LEGAL STATUS: ${legalStatusLabel(
               labels,
               input.report.status,
-            ).toUpperCase(),
+            ).toUpperCase()}`,
           },
     launchWarning: input.launchWarning,
     systemName: system.name,
