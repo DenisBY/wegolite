@@ -24,6 +24,7 @@ import { communicate } from "../../../src/sim/ai/priority/comms.js";
 import {
   messageExpiryTick,
   setCommsRole,
+  setLastCommSent,
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
 import type { AiContext, AiEvent } from "../../../src/sim/ai/types.js";
@@ -37,7 +38,10 @@ import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { broadcastComms } from "../../../src/sim/world/comms.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
-import { createWorldView } from "../../../src/sim/world/view-impl.js";
+import {
+  COMMS_CLOCK_START_TICKS,
+  createWorldView,
+} from "../../../src/sim/world/view-impl.js";
 import { drainAiEventsNow, stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -134,9 +138,30 @@ describe("a distress call from communicate (tracer, D-09)", () => {
     expect(events.filter((e) => e.kind === "commsMessage")).toEqual([]);
   });
 
-  it("should send nothing within 10 s of the sender's last send at priority 2", () => {
-    // Arrange: tick 1199, 9.99 s after tick 0 (the constructor's lastCommSent).
-    const scene = distressScene(1199);
+  it("should send a priority 2 call at a world's tick 0, as a fresh AI is never held back (G-25-2)", () => {
+    // Arrange: a sender that never spoke (the constructor's lastCommSent 0,
+    // `oolite-priorityai.js:58`) at the first tick of a world; Oolite's
+    // `clock.adjustedSeconds` is far past 10 s in play (`:346-354`).
+    const scene = distressScene(0);
+
+    // Act
+    const { events, delivered } = runTick(scene);
+
+    // Assert
+    expect(
+      events.filter((e) => e.kind === "commsMessage").map((e) => e.from),
+    ).toEqual([scene.sender.id]);
+    expect(
+      delivered.filter((d) => d.event.name === "commsMessageReceived"),
+    ).toHaveLength(2);
+  });
+
+  it("should send nothing 1 199 ticks after the sender's last send at priority 2", () => {
+    // Arrange: a send at TICK, stored on the comms clock (the production
+    // view's tick plus its start); 9.99 s later `send < 10` holds
+    // (`oolite-priorityai.js:350-354`).
+    const scene = distressScene(TICK + 1199);
+    setLastCommSent(aiOf(scene.sender), TICK + COMMS_CLOCK_START_TICKS);
 
     // Act
     const { events, delivered } = runTick(scene);
@@ -146,6 +171,23 @@ describe("a distress call from communicate (tracer, D-09)", () => {
     expect(
       delivered.filter((d) => d.event.name === "commsMessageReceived"),
     ).toEqual([]);
+  });
+
+  it("should send again 1 200 ticks (10 s) after the sender's last send at priority 2", () => {
+    // Arrange: as above, 10 s after the send, where `send < 10` is false.
+    const scene = distressScene(TICK + 1200);
+    setLastCommSent(aiOf(scene.sender), TICK + COMMS_CLOCK_START_TICKS);
+
+    // Act
+    const { events, delivered } = runTick(scene);
+
+    // Assert
+    expect(
+      events.filter((e) => e.kind === "commsMessage").map((e) => e.from),
+    ).toEqual([scene.sender.id]);
+    expect(
+      delivered.filter((d) => d.event.name === "commsMessageReceived"),
+    ).toHaveLength(2);
   });
 });
 

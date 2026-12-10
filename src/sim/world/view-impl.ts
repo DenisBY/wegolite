@@ -36,6 +36,7 @@ import {
   maxEscorts as packedMaxEscorts,
   playerRole,
 } from "../ai/priority/state.js";
+import { TICKS_PER_SECOND } from "../ai/time.js";
 import type { AiComponent } from "../ai/types.js";
 import { isBehaviourHostile } from "../combat/alert.js";
 import { NO_LASER } from "../combat/mounts.js";
@@ -106,6 +107,16 @@ import type { StaticThreatHull } from "./threat.js";
 import type { ThreatHull } from "./threat.js";
 import { STATION_GROUP_ID, staticEntity } from "./world.js";
 import type { World } from "./world.js";
+
+/**
+ * The AI comms clock's reading at a production view's tick 0, in ticks: 60 s,
+ * the longest comms window (priority 4 and higher, `oolite-priorityai.js:362`).
+ * A controller's `lastCommSent` and `lastCommHeard` start at 0
+ * (`oolite-priorityai.js:58-59`), so with this start the constructor's 0 is
+ * never inside a window at a world's tick 0 and a fresh AI speaks at once, as
+ * in Oolite, whose `clock.adjustedSeconds` is far past every window in play.
+ */
+export const COMMS_CLOCK_START_TICKS = 60 * TICKS_PER_SECOND;
 
 function copyVec(v: Vec3): Vec3 {
   return { x: v.x, y: v.y, z: v.z };

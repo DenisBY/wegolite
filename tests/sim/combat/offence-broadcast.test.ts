@@ -66,6 +66,12 @@ const SCENE = add(HERE, vec(0, 0, -5_000));
 /** `markAsOffender:` with "seen by police" (`oolite-priorityai.js:5172`). */
 const SEEN = 7;
 
+/** The police ship's `oolite_offenceDetected` line (`oolite-priorityai.js:5166`). */
+const OFFENCE_LINE = "oolite-comms-offenceDetected";
+
+/** The trader's `oolite_makeDistressCall` line (`oolite-priorityai.js:684`). */
+const DISTRESS_LINE = "oolite-comms-makeDistressCall";
+
 describe("the player's shot at a clean ship in stepSim", () => {
   it("should make the player an offender in the tick of the hit, and a target of the police ship that saw it", () => {
     // Arrange
@@ -163,6 +169,57 @@ describe("the player's shot at a clean ship in stepSim", () => {
       expect.objectContaining({ kind: "shipDestroyed", id: victim.id }),
     );
     expect(statuses).toStrictEqual([SEEN, SEEN | 8, SEEN | 8 | 64]);
+  });
+
+  it("should put the police ship's offence line on the radio in the hit tick two seconds into a world (G-25-2)", () => {
+    // Arrange: a world's first seconds. Oolite holds no fresh AI's message
+    // there: its `lastCommSent` and `lastCommHeard` start at 0
+    // (`oolite-priorityai.js:58-59`) against `clock.adjustedSeconds`, far
+    // past the 60 s priority 4 window (`:358-371`) in play.
+    const twin = emptyTwin();
+    addTrader(twin);
+    const police = addPolice(twin, vec(0, 20_000, 0));
+    settle(twin);
+    expect(twin.state.tick).toBeLessThan(60 * TICKS_PER_SECOND);
+
+    // Act
+    const events = twin.step({ ...ZERO_INTENT, fire: true });
+
+    // Assert: the player is within 25.6 km of the police ship, so its line
+    // reaches the radio (`ShipEntity.m:12388-12397`).
+    expect(commsLines(events)).toContainEqual({
+      from: police.id,
+      key: OFFENCE_LINE,
+    });
+  });
+
+  it("should leave the player at 15 with the offence and distress lines on the radio after a burst at a trader that calls for help (UAT test 2, G-25-2)", () => {
+    // Arrange: the UAT scene. A clean trader with the trader AI (it sends
+    // distress calls, `oolite-traderAI.js:34`) in front, a police ship in
+    // scanner range of both, a world's first seconds.
+    const twin = emptyTwin();
+    const inFront = add(HERE, vec(0, 0, -1_500));
+    const caller = addShip(twin, "cobra3-trader", {
+      offset: vec(0, 0, -1_500),
+      role: "trader",
+      ai: createPriorityAi("trader", twin.state.tick),
+    });
+    const police = addPolice(twin, vec(0, 20_000, 0));
+    settle(twin);
+    caller.position = inFront;
+
+    // Act: one shot. The police ship sees it (`| 7`,
+    // `oolite-priorityai.js:5123-5175`); the trader's distress call, made in
+    // its `shipBeingAttacked` response in the same tick
+    // (`:674-686`, `ShipEntityAI.m:683-735`), reaches the police ship, which
+    // adds 8 (`:5038-5059`).
+    const events = twin.step({ ...ZERO_INTENT, fire: true });
+
+    // Assert: 7 | 8 (25-RESEARCH.md:425), and both lines in the hit tick.
+    expect(twin.combat.standing.legalStatus).toBe(SEEN | 8);
+    const lines = commsLines(events);
+    expect(lines).toContainEqual({ from: police.id, key: OFFENCE_LINE });
+    expect(lines).toContainEqual({ from: caller.id, key: DISTRESS_LINE });
   });
 });
 
@@ -598,6 +655,15 @@ function addPolice(twin: AiWorldTwin, offset: Vec3): Entity {
     role: "police",
     ai: createPriorityAi("police", twin.state.tick),
   });
+}
+
+/** The radio lines of a tick: who spoke and the comms key. */
+function commsLines(
+  events: readonly SimEvent[],
+): { readonly from: EntityId; readonly key: string }[] {
+  return events.flatMap((event) =>
+    event.kind === "commsMessage" ? [{ from: event.from, key: event.key }] : [],
+  );
 }
 
 /** The defence targets of `ship`, whether or not they still live. */

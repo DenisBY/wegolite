@@ -22,6 +22,7 @@ import {
   writeConstructorState,
 } from "../../../src/sim/ai/priority/state.js";
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import type { AiComponent, AiModule } from "../../../src/sim/ai/types.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
@@ -89,6 +90,7 @@ const { layout } = laveFixture();
 /** The exhaustive member set of WorldView: adding or removing one fails typecheck. */
 const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   tick: true,
+  commsClockStart: true,
   playerId: true,
   isValid: true,
   body: true,
@@ -277,6 +279,16 @@ describe("the view's member set", () => {
     const view = createWorldView(createWorld(1), inFlight(), layout);
     expect(Object.keys(view).sort()).toEqual(Object.keys(VIEW_MEMBERS).sort());
   });
+
+  it.each([0, 42, 1_000_000])(
+    "starts the comms clock 60 s ahead at tick %i, the longest comms window (G-25-2)",
+    (tick) => {
+      // Oolite's priority 4 window is 60 s (`oolite-priorityai.js:362`); a
+      // production view reads the AI comms clock 60 s past its own tick 0.
+      const view = createWorldView(createWorld(1), inFlight({ tick }), layout);
+      expect(view.commsClockStart).toBe(60 * TICKS_PER_SECOND);
+    },
+  );
 
   it("gives a ship view exactly the pinned SHIP_MEMBERS", () => {
     const world = createWorld(1);
