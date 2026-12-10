@@ -77,6 +77,24 @@ REQUIREMENTS.md "Scope decisions").
     Examples: sampling noise, a cut ship class, a Wegolite stand-in.
   - The thresholds are not loosened after a run to make it pass.
 
+### The isolated system's outgoing smugglers
+- **D-03: The outgoing smuggler rate is 0 in a system with no systems in range, a recorded divergence for an upstream
+  bug** (owner asked for a model vote, 2026-12-10; Claude Opus B high, Sonnet B medium, Haiku A medium with B
+  "reasonable"; vote in `.review-diagnostics/20261210-smuggler-vote/`).
+  - Oolite computes `$repopulatorFrequencyOutgoing.traderSmugglers = (20/(10+techlevel*5)) / locals.length`
+    (`oolite-populator.js:326-327`) with no guard. In the one isolated system of the eight galaxies, g7-s162,
+    `locals.length` is 0 and the rate is `+Infinity`, so `Math.random() < Infinity` launches a smuggler on every
+    20 s tick. Each one's destination falls back to its own system (`_nearbySystem`, `:2488-2491`).
+  - The division spreads a per-destination rate (comment at `:322-323`). Every other trader flow in that system is
+    a sum over `locals` and is 0, and the thargoid rate guards the same divisor (`:606`). So the Infinity is an
+    oversight, not a design.
+  - Wegolite uses rate 0 when `locals.length` is 0. Every other rate, including any other non-finite value, is
+    compared as Oolite computes it (research Pitfall 3). The rate fixtures and replays pin both the g7-s162 rate
+    (0 in Wegolite, `+Infinity` recorded from Oolite) and the FIDELITY row that names the difference.
+  - Smugglers launch through `_tradeStation(false)` (`:2656-2680`): a random launch-ready station with NPC traffic
+    and a neutral, GalCop or chaotic allegiance, falling back to the main station. In Wegolite only the main station
+    exists.
+
 ### Folded Todos
 - **`2026-12-08-station-patrol-replacement.md`** (must include: `resolves_phase: 26`, and its tripwire
   `tests/guards/station-patrol-tripwire.test.ts` fires on the first populator writer).
