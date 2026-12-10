@@ -842,12 +842,16 @@ for (let i = ships.length - 1; i >= 0; i -= 1) {
 | A6 | `World` exposes the world seed for the arming fork (the name in the skeleton is illustrative) | Code Examples | A compile error only; read `world.ts` before writing |
 | A7 | 5 simulated minutes per seed of traffic acceptance costs about 47 s (from the soak's ~1.3 ms per step) | §6 | Longer runs; set the horizon in plan 26-01 |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Placement of the repopulation call inside `stepWorld`** (before the length snapshot, as in Oolite, or after the commit). Both are deterministic. Recommendation: before, with a header note; the model consensus decides if disputed.
+   - **RESOLVED (26-06):** before the length snapshot, after `repairWorldFields`, as in Oolite (`Universe.m:6427-6433`), with an exception sentence in the `stepWorld` header and a faithful FIDELITY row.
 2. **Escort placement for a station-launched mother.** Read `ShipEntity.m:1532-1760` (the in-flight `setUpEscorts` path) in plan 26-07 and port as written.
+   - **RESOLVED (26-09; the plan was renumbered when the station work split into the snapshot amendment, 26-07, and the queue, 26-09):** escorts of a station-launched mother are set up in flight at their formation positions when the mother is added (`ShipEntity.m:1360-1380`, `:1750-1756`); only a docked mother queues escorts.
 3. **Traffic scenario systems.** One anarchy (all 20 seeds) or anarchy plus safe. Recommendation: 20 seeds of g0-s166 (it exercises caps, the ceiling and planet launches), with the safe system covered by the comparison.
+   - **RESOLVED (26-01), deviating from the recommendation:** 10 seeds of g0-s166 (epochs 1 to 10) and 10 of g0-s18 Teanrebi (epochs 1 to 10). The traffic run judges AI faults and idle fallback per ship (AI-13), and an anarchy has almost no police traffic, so police packs, interceptors and the station's patrol would barely think in an anarchy-only run; Teanrebi (government 7) exercises them, while the anarchy half keeps the caps, the ceiling and the planet launches. The comparison covers both systems statistically, which does not replace a fault check.
 4. **Repopulation in production with AI off.** Production has AI on since 23.1, so repopulation follows `traffic && ai`. A repopulated inert ship is impossible anyway: `launchFromStation` refuses non-priority AI (`departure.ts:1169-1172`).
+   - **RESOLVED (26-06, 26-12):** `buildStepOptions` sets the repopulation facts only when repop, traffic and the AI are all on (26-06); in ordinary play the `repop` flag follows `traffic && ai`, and only `repop=1` under `?test=1` sets it explicitly (26-12).
 
 ## Environment Availability
 
