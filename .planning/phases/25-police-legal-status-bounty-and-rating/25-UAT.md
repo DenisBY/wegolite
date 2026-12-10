@@ -3,7 +3,7 @@ status: testing
 phase: 25-police-legal-status-bounty-and-rating
 source: [25-VERIFICATION.md]
 started: 2026-12-10T07:24:43Z
-updated: 2026-12-10T07:24:43Z
+updated: 2026-12-10T07:29:38Z
 ---
 
 ## Current Test
@@ -34,7 +34,9 @@ result: [pending]
 
 ### 5. p95 frame time with the flashers on, in a 30 s police fight on the remote GPU
 expected: p95 at or below 16.7 ms; settled draw calls within the 80-call budget
-result: [pending]
+result: pass
+source: orchestrator measurement on the remote GPU, 2026-12-10 (docs/PERFORMANCE.md "Police lights on the GPU (Phase 25 check)")
+note: Paced 60 Hz p95 16.70 and 16.80 ms (the frame interval); unpaced p95 3.5 ms with 24 lights lit against 3.0 ms with none; 23 to 27 draw calls of 80
 
 ### 6. HUD status line legibility
 expected: "Legal status: Offender" and "Legal status: Fugitive" are readable and do not hide the bounty or police lines
@@ -43,9 +45,9 @@ result: [pending]
 ## Summary
 
 total: 6
-passed: 0
+passed: 1
 issues: 0
-pending: 6
+pending: 5
 skipped: 0
 blocked: 0
 
