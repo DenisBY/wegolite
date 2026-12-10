@@ -872,7 +872,7 @@ Plans:
 - [ ] 26-08-PLAN.md — The gates and witchpoint arrivals under the D-01 ceiling
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 26-09-PLAN.md — Station traffic launches through the queue, escorts in flight, group founding
+- [ ] 26-09-PLAN.md — Station traffic launches through the queue as `launchIndependentShip` does: escorts queued behind the mother, the sunskim hull, group founding
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 26-10-PLAN.md — Pirates launch from the main planet (`_repositionForLaunch`), the Aegis raiders
