@@ -163,6 +163,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer back away and drift off into space for good; they turn their tail to
   the planet first and then land. Oolite itself has this quirk, and Wegolite
   departs from it here (recorded in FIDELITY.md).
+- Police and traders now speak on the radio right after a launch, a hyperspace
+  arrival or a Continue, as in Oolite. Their first messages in a system were
+  held back for up to a minute before, so a police ship that saw you fire on a
+  trader in that time said nothing.
 
 ## [0.9.0] - 2026-12-01
 

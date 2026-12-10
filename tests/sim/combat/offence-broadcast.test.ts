@@ -228,6 +228,44 @@ describe("the player's shot at a clean ship in stepSim", () => {
   });
 });
 
+describe("comms heard late: one offence seen by three police ships (FIDELITY E-300 residual (4))", () => {
+  it("should put three offence lines on the radio, one per police ship, where Oolite shows one", () => {
+    // Arrange: three police ships 2 km apart, inside one another's scanner
+    // range, and a clean inert trader in front.
+    const { twin, officers } = lawScene(3);
+    addTrader(twin);
+
+    // Act
+    const events = twin.step({ ...ZERO_INTENT, fire: true });
+
+    // Assert: Wegolite's count, derived from its delivery. The offence
+    // broadcast runs each police ship's handler at once, and the
+    // `commsMessageReceived` each sends the others is queued and drained
+    // after the think (Phase 23 D-16), so no police ship has heard another's
+    // line when its own handler runs: each speaks, nearest the player first
+    // (ascending id here).
+    //
+    // Oolite's count for this scene is one line: the first sender's
+    // `commsMessage` delivers `commsMessageReceived` synchronously to the
+    // ships in its scanner range (`ShipEntity.m:12373-12397`, `:12384-12386`,
+    // `:12409-12413`); the others note it (`noteCommsHeard`,
+    // `oolite-priorityai.js:5024-5036`) and hold their priority 4 line
+    // (`:358-371`). An authority outside the first sender's scanner range
+    // would speak in Oolite too. A change of the delivery changes this count
+    // and fails here; FIDELITY E-300 residual (4) is then rewritten with it.
+    expect(
+      commsLines(events).filter(
+        ({ key }) => key === "oolite-comms-offenceDetected",
+      ),
+    ).toStrictEqual(
+      officers.map(({ id }) => ({
+        from: id,
+        key: "oolite-comms-offenceDetected",
+      })),
+    );
+  });
+});
+
 describe("whose hit is an offence (resolveShots)", () => {
   it.each([
     {
