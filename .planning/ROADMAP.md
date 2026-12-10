@@ -773,7 +773,7 @@ Plans:
 **Pitfalls to address**: C6 (the damage path's AI-visible side effects), C7 (legal status is a bit-flag score kept mostly in AI scripts), C8 (kill credit, bounty and tally are the first consumers of three tripwires), M4 (the player's role history), M9 (the HUD message FIFO), m1 (units and the reward formula), m2 (rating thresholds and display), m3 (halving only at a jump), m5 (fines and `markedForFines` are a separate feature)
 **Decisions to settle**: how much of `launchPolice` the station responder takes (D2's scope); the fine's rounding and the partial payment when credits are short; message wording where Oolite's text depends on the build; LAW-07 (contraband penalties) joins as the last plan (owner, 2026-11-28; the market's Restricted-column hover text, FIDELITY E-190, already promises the penalty); the autopilot disengage on a damaged docking computer (the Phase 19 note); a draw-call re-measure with police in the fight
 **Todos**: `2026-11-18-mutual-kill-credit-symmetry.md` (first plan; tripwire `kill-credit-consumers`); `2026-11-25-cargo-legality-penalties.md` (last plan, LAW-07)
-**Plans:** 18/18 plans executed in 14 waves (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
+**Plans:** 18/20 plans executed in 14 waves, plus 2 UAT gap-closure plans in 2 gap waves (25-19, 25-20: owner decisions of 2026-12-10 on gaps G-25-2 and G-25-4 in `25-UAT.md`) (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
 
 Plans:
 **Wave 1**
@@ -821,6 +821,12 @@ Plans:
 
 **Wave 14** *(blocked on Wave 13 completion)*
 - [x] 25-18-PLAN.md — Contraband penalty and the launch question (LAW-07, D-07); phase gate: the law journey, verify-full, both acceptance runs
+
+**Gap wave 1** *(UAT gap closure)*
+- [ ] 25-19-PLAN.md — G-25-2, AI-05, LAW-01: no AI comms held at the start of a world (the comms clock start in the view: 60 s in play, 0 in the oracle replays); E-303 rewritten as faithful; the queued comms receipt recorded as E-300 residual (4) with a pinned test, not ported; moved pins measured and re-pinned only on the model consensus; full unit suite, both acceptance runs, traffic-on specs and the D-09 soak listener on the remote
+
+**Gap wave 2** *(blocked on Gap wave 1 completion)*
+- [ ] 25-20-PLAN.md — G-25-4, LAW-02: the D-05 fine block in sketch variant E (red frame and corner marks, dark red background, "GalCop Fine" header with a legal-status tag: CLEAN after a full payment, OFFENDER or FUGITIVE after a partial one); D-05 row amended; remote `verify`, which also covers 25-19
 **UI hint**: yes
 
 ### Phase 26: Repopulation and Milestone Acceptance
