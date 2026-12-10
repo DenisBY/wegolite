@@ -41,6 +41,7 @@ import {
   PLAYER_ID,
   STATION_GROUP_ID,
 } from "../../../src/sim/world/ids.js";
+import { roleExists } from "../../../src/sim/world/population/kit.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   restoreWorld,
@@ -350,6 +351,37 @@ describe("the roles of a launch by tech level (StationEntity.m:1338, :1389)", ()
       expect([...seen].sort()).toEqual([...roles]);
     },
   );
+
+  it("should draw afresh after a role no record carries, so only that role's ships are missing (StationEntity.m:1329-1341)", () => {
+    // Arrange: at tech level 10 three draws in four are police; the same
+    // calls with every record carrying `interceptor` removed.
+    const twin = stationTwin();
+    const full = launchFacts(twin, 10);
+    const records = full.records.filter(
+      (record) => !roleExists([record], "interceptor"),
+    );
+    const lacking: StationLaunchFacts = { ...full, records };
+    expect(roleExists(records, "police")).toBe(true);
+    let missedFirst = 0;
+
+    // Act and Assert: one call per tick over 64 ticks, from an empty queue.
+    for (let tick = 0; tick < 64; tick += 1) {
+      twin.world.station.launched = 0;
+      delete twin.world.station.pending;
+      queuePolice(twin.world, PLAYER_ID, full, tick);
+      const withAll = pendingRoles(twin.world);
+      twin.world.station.launched = 0;
+      delete twin.world.station.pending;
+      queuePolice(twin.world, PLAYER_ID, lacking, tick);
+      const without = pendingRoles(twin.world);
+      // The queue's last entry is the call's first draw.
+      if (withAll.at(-1) === "interceptor" && without.length > 0) {
+        missedFirst += 1;
+      }
+      expect(without).toEqual(withAll.filter((role) => role === "police"));
+    }
+    expect(missedFirst).toBeGreaterThan(0);
+  });
 });
 
 describe("queueDefender's answers (StationEntity.m:1397-1403)", () => {

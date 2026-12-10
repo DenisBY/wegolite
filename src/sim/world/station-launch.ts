@@ -101,8 +101,10 @@ export function stationLaunchPort(
  * `launchPolice` (`StationEntity.m:1311-1364`): while fewer than
  * `STATION_MAX_POLICE` ships are out, up to four ships against `target`, each
  * counted and put in front of the queue. The role draw is
- * `(Ranrot() & 3) + 9 < techlevel` for an interceptor; a role no record
- * carries queues nothing (`newShipWithRole:` gives nil) and the loop goes on.
+ * `(Ranrot() & 3) + 9 < techlevel` for an interceptor, a fresh draw each
+ * iteration (keyed by the queue length before the call plus the iteration);
+ * a role no record carries queues nothing (`newShipWithRole:` gives nil) and
+ * the loop goes on with the next draw.
  * The responder calls this only with a live target below the cap (it handles
  * a lost one itself, `noteLostTarget`); at the cap the loop does not run.
  * The dockings are aborted after the loop, so also at the cap
@@ -115,12 +117,13 @@ export function queuePolice(
   tick: number,
 ): number {
   let queued = 0;
+  const base = pendingLength(world);
   for (
     let i = 0;
     i < POLICE_PER_CALL && world.station.launched < STATION_MAX_POLICE;
     i += 1
   ) {
-    const draw = u32Draw(world, tick, POLICE_ROLE_SALT, pendingLength(world));
+    const draw = u32Draw(world, tick, POLICE_ROLE_SALT, base + i);
     const role: StationPendingRole =
       (draw & 3) + 9 < facts.techlevel ? "interceptor" : "police";
     if (!roleExists(facts.records, role)) continue;
