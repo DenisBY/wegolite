@@ -108,7 +108,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 - [x] **Phase 23: Priority AI, Traders and Pirates** - Oolite's priority AI, hand-ported as plain hashable data and matched against traces of the original JavaScript recorded for all six roles, flies traders and escorts in Vitest scenarios: they use fuel injectors, launch from the station and leave by docking, jumping out or landing without dying; AI stays off in ordinary play until Phase 23.1 (split by D-19, 2026-12-01) (completed 2026-12-02)
 - [x] **Phase 23.1: Pirates, Fire and the Switch-On** (INSERTED) - The four pirate trees ported and replayed against the Phase 23 traces; NPCs fire fore and aft lasers through Oolite's fire gate, with running defense and close-with-target; the fight measured (entity cap, comms rate, per-tick cost); AI and fire switched on once in ordinary play (CBT-19; inserted by D-19, 2026-12-01) (completed 2026-12-06)
 - [x] **Phase 24: Loot, Scooping and Jettison** - The player buys Fuel Scoops and scoops pods that carry a commodity, jettisons cargo to satisfy a pirate, pirates collect loot, and scooped pods are held until docking and saved in schema v6 (completed 2026-12-08)
-- [ ] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load
+- [x] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load (completed 2026-12-10)
 - [ ] **Phase 26: Repopulation and Milestone Acceptance** - The system is repopulated every 20 s by Oolite's rates within a measured ceiling, and the milestone acceptance holds: pirates attack unprompted, a destroyed pirate pays and leaves cargo to scoop, firing on a trader brings the police, determinism and the release gate hold, and traffic is compared with headless Oolite
 
 **Owner decisions in force** (taken 2026-11-25, REQUIREMENTS.md "Scope decisions"; each recorded in PROJECT.md Key Decisions, and in FIDELITY.md where it diverges from Oolite, by the phase named):
@@ -773,7 +773,7 @@ Plans:
 **Pitfalls to address**: C6 (the damage path's AI-visible side effects), C7 (legal status is a bit-flag score kept mostly in AI scripts), C8 (kill credit, bounty and tally are the first consumers of three tripwires), M4 (the player's role history), M9 (the HUD message FIFO), m1 (units and the reward formula), m2 (rating thresholds and display), m3 (halving only at a jump), m5 (fines and `markedForFines` are a separate feature)
 **Decisions to settle**: how much of `launchPolice` the station responder takes (D2's scope); the fine's rounding and the partial payment when credits are short; message wording where Oolite's text depends on the build; LAW-07 (contraband penalties) joins as the last plan (owner, 2026-11-28; the market's Restricted-column hover text, FIDELITY E-190, already promises the penalty); the autopilot disengage on a damaged docking computer (the Phase 19 note); a draw-call re-measure with police in the fight
 **Todos**: `2026-11-18-mutual-kill-credit-symmetry.md` (first plan; tripwire `kill-credit-consumers`); `2026-11-25-cargo-legality-penalties.md` (last plan, LAW-07)
-**Plans:** 20/20 plans executed in 14 waves, plus 2 UAT gap-closure plans in 2 gap waves (25-19, 25-20: owner decisions of 2026-12-10 on gaps G-25-2 and G-25-4 in `25-UAT.md`) (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
+**Plans:** 20/20 plans complete in 14 waves, plus 2 UAT gap-closure plans in 2 gap waves (25-19, 25-20: owner decisions of 2026-12-10 on gaps G-25-2 and G-25-4 in `25-UAT.md`) (RESEARCH Q10 suggests 11; four of them exceed the task budget of one plan, and the shared record files allow one writer per wave)
 
 Plans:
 **Wave 1**
@@ -905,7 +905,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 23. Priority AI, Traders and Pirates | v2.4 | 38/38 | Complete    | 2026-12-02 |
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
-| 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | In Progress | - |
+| 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 0/TBD | Not started | - |
 
 ## Backlog
