@@ -11,7 +11,7 @@ created: "2026-12-10"
 # Phase 25 — Security
 
 > Per-phase security contract: threat register, accepted risks, and audit trail.
-> Register taken from the `<threat_model>` blocks of plans 25-01 to 25-18 (69 rows, 52 unique IDs; T-25-SC appears in every plan and counts once). The SUMMARY threat flags of 25-12, 25-14, 25-16, 25-17 and 25-18 map to registered IDs; 25-13 and 25-15 say "None"; 25-11 reports no new surface. No unregistered flag. Evidence read at c1941c6e, after the code review fixes (cfd48d8a, 7c0da442, ba12b5b3, d09b7161, 0fece0eb).
+> Register taken from the `<threat_model>` blocks of plans 25-01 to 25-18 (69 rows, 52 unique IDs; T-25-SC appears in every plan and counts once). The SUMMARY threat flags of 25-12, 25-14, 25-16, 25-17 and 25-18 map to registered IDs; 25-13 and 25-15 say "None"; 25-11 reports no new surface. No unregistered flag. Evidence read at c1941c6e, after the code review fixes (cfd48d8a, 7c0da442, ba12b5b3, d09b7161, 0fece0eb). UAT gap plans 25-19 and 25-20 add T-25-52 to T-25-56 (and T-25-SC again); their SUMMARY threat flags say "None" or map to those IDs; evidence read at 3f885acd.
 
 ---
 
@@ -92,7 +92,12 @@ created: "2026-12-10"
 | T-25-49 | Tampering | markup in the warning block | low | mitigate | Names from the compiled catalogue (`contraband.ts:56-74`); `src/ui/docked.ts:149` `textContent` | closed |
 | T-25-50 | Denial of service | a question that can never be answered | medium | mitigate | `src/app/launch-guard.ts:14-16` no clock. Tests: `tests/app/session/launch-guard-flow.test.ts:251`, `:262` | closed |
 | T-25-51 | Tampering | a crafted mark on a group record (plan 25-12) | low | mitigate | `snapshot.ts:1805-1812` only `true`, never on group 3; strict keys (`:1766-1771`); `sanitize.ts:1419`. Tests: `snapshot-codec.test.ts:4319-4380`; `sanitize.test.ts:2370-2430` | closed |
-| T-25-SC | Tampering | npm/pip/cargo installs (all 18 plans) | high | accept | AR-25-04 | closed |
+| T-25-52 | Tampering | `communicate` and `noteCommsHeard` comms-clock writes (gap plan 25-19) | medium | mitigate | `src/sim/ai/priority/comms.ts` stores through `setLastCommSent`/`setLastCommHeard` → `writeEntry` (`state.ts:688`), which refuses a value outside the entry's domain (`validEntry`, `state.ts:665-669`); no clamp. Tests: `tests/sim/world/comms.test.ts` (1 199/1 200-tick holds) | closed |
+| T-25-53 | Denial of service | `broadcastComms` fan-out at a world's start (gap plan 25-19) | medium | mitigate | Existing bounds unchanged (player comms queue cap, per-tick AI event budget). D-09 soak listener re-measured at 68076186: 1 message in the hour, at most 1 in any 4.5 s window (`docs/PERFORMANCE.md`, 25-19-SUMMARY) | closed |
+| T-25-54 | Repudiation | re-pinned hashes, goldens and pinned ticks (gap plan 25-19) | high | mitigate | No re-pin happened: `POPULATED_AI_HASH` `d12b7c97` unchanged (Node tick-parity 32/32, browser twin passed on the remote); `git diff --exit-code a7066e29 -- tests/oracles` exits 0 at 3f885acd | closed |
+| T-25-55 | Tampering | `setHome` report lines and tag (gap plan 25-20) | medium | mitigate | `src/ui/docked.ts:140-144` writes the tag with `textContent` and `data-legal-status` from the closed `LegalStatus` union; lines through `textContent`; no `innerHTML` in the file | closed |
+| T-25-56 | Spoofing | the tag's legal status on docked Home (gap plan 25-20) | low | mitigate | One report value written once by `payFine` (`src/app/session/event-router.ts:401`, reset at `:408`); tag and D-06 sentence come from it. Tests: `tests/app/session/dock-fine.test.ts:220` (clean after a full payment), `:255`, `:264`; browser `tests/e2e/law-docking.spec.ts:257-258` | closed |
+| T-25-SC | Tampering | npm/pip/cargo installs (all 20 plans) | high | accept | AR-25-04 | closed |
 
 *Status: open · closed · open — below high threshold (non-blocking)*
 
@@ -105,7 +110,7 @@ created: "2026-12-10"
 | AR-25-01 | T-25-14 | A Load sets the announced word silently, by D-03: the player knows the status of its own save, and F5 always shows the live status (`src/app/session/save-controller.ts:572-573`) | plan 25-05 threat model | 2026-12-10 |
 | AR-25-02 | T-25-42 | Launches are capped per world (25-14: 8 police, 3 defence ships, a queue of 8, 6 s spacing, the entity cap). The soak with police shows the peak, 163-167 of 200 (`docs/PERFORMANCE.md:254-262`) | plan 25-15 threat model | 2026-12-10 |
 | AR-25-03 | T-25-44 | Single-player. The fine draw follows the tick (`dockFineDraw`, `src/sim/law/dock-check.ts:92-97`), as Oolite's follows its stream | plan 25-16 threat model | 2026-12-10 |
-| AR-25-04 | T-25-SC | No package added, removed or changed: `package.json`, `package-lock.json`, `Dockerfile`, `compose.yaml` and `.github` are identical at 2e359e5b (before the phase) and c1941c6e | plans 25-01 to 25-18 | 2026-12-10 |
+| AR-25-04 | T-25-SC | No package added, removed or changed: `package.json`, `package-lock.json`, `Dockerfile`, `compose.yaml` and `.github` are identical at 2e359e5b (before the phase) and c1941c6e | plans 25-01 to 25-20 (unchanged again at 3f885acd) | 2026-12-10 |
 
 *Accepted risks do not resurface in future audit runs.*
 
@@ -135,3 +140,11 @@ created: "2026-12-10"
 - [x] `status: verified` set in frontmatter
 
 **Approval:** verified 2026-12-10
+
+## Security Audit 2026-12-10
+
+| Metric | Count |
+|---|---|
+| Threats found | 5 |
+| Closed | 5 |
+| Open | 0 |
