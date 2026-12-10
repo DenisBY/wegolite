@@ -1,20 +1,21 @@
 ---
 created: 2026-12-08T10:30:00.000Z
-title: Test gaps found by the security audits of Phases 23, 23.1 and 24
-source: gsd-security-auditor, notes in 24-SECURITY.md, 23.1-SECURITY.md and 23-SECURITY.md
+title: Test gaps found by the security audits of Phases 23, 23.1, 24 and 25
+source: gsd-security-auditor, notes in 25-SECURITY.md, 24-SECURITY.md, 23.1-SECURITY.md and 23-SECURITY.md
 area: testing
 severity: minor
 files:
   - tests/guards/economy-purity.test.ts:291
   - tests/persistence/save-v6.test.ts
   - src/app/session/save-controller.ts:344
+  - src/sim/world/step.ts:1049
 ---
 
 ## Problem
 
 No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, 4 to 6 from
-Phase 23.1, 7 and 8 from Phase 23. **Items 1, 2 and 4 are done** (validate-phase of Phases 23.1 and 24, 2026-12-08),
-and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08); 3, 5, 7 and 8 are open:
+Phase 23.1, 7 and 8 from Phase 23, 9 from Phase 25. **Items 1, 2 and 4 are done** (validate-phase of Phases 23.1 and 24, 2026-12-08),
+and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08); 3, 5, 7, 8 and 9 are open:
 
 1. The guard "never writes station markup as HTML" reads only `src/ui/station.ts`. The F5 renderer moved to
    `src/ui/status-panel.ts` in plan 24-02, and `src/ui/flight-status.ts` is new. Both write text only today, but a
@@ -34,6 +35,10 @@ and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08); 3, 5, 7 and 8 are
    `OOLITE_SRC`, so no gate runs them. A hand edit that keeps a fixture valid would pass `verify-full`. They were green
    on 2026-12-08.
 8. `tests/guards/departure-path.test.ts` does not see a direct `store.kill(` on a ship.
+9. Phase 25 (T-25-27, T-25-28): no committed test drives the hit-reaction path `deliverAiEventNow`
+   (`src/sim/world/step.ts:1049-1078`) with the AI tick budget used up (the delivery must be dropped and `aiDropped`
+   rise), or checks that a handler's fire request inside a hit reaction is discarded. The drain path is covered
+   (`tests/sim/world/step.test.ts:1219`, `tests/sim/world/kill.test.ts:479`); a scratch run confirmed the hit path.
 
 ## Solution
 
@@ -46,3 +51,4 @@ and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08); 3, 5, 7 and 8 are
 6. Name the variant in the same `AGENTS.md` paragraph, for changes to the collision code (owner's file: ask first).
 7. Name one command for these checks and run it at every phase close, or give a gate the checkout.
 8. Scan for `store.kill(` too, with today's harmless callers on an allow-list.
+9. Add both cases to `tests/sim/combat/offence-broadcast.test.ts`, driving a hit through `resolveShots`.
