@@ -209,7 +209,7 @@ function abortAllDockings(world: World, tick: number): void {
  * - any other refusal, or no ship for the role: the entry leaves the queue,
  *   which could never launch it, and the counter goes down by one (floored
  *   at 0): Oolite counts only a ship that was built and fits the dock
- *   (`StationEntity.m:1344-1356`, `:1416-1427`).
+ *   (`StationEntity.m:1344-1359`, `:1416-1428`).
  *
  * A record made for a launch that waits or is refused stays empty only until
  * the commit at the end of the same `stepWorld`, which prunes it.

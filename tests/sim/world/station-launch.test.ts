@@ -524,7 +524,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.store.nextId).toBe(nextId);
   });
 
-  it("should drop and uncount a queued ship whose hull does not fit the dock (StationEntity.m:1416-1427)", () => {
+  it("should drop and uncount a queued ship the dock refuses to launch (no hull box; StationEntity.m:1416-1428)", () => {
     // Arrange: four police ships queued, then released through a port that
     // has no box for any hull (`noBox`).
     const twin = stationTwin();

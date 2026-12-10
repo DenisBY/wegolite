@@ -340,8 +340,9 @@ export interface StationPending {
  * `StationEntity.h`; `ShipEntity.h:169-172` numbers): 0 docked, 1 green, 2
  * yellow, 3 red; pristine 1. `launched` is Oolite's `defenders_launched`
  * (plan 25-14): the police and defence ships the station's launch rules have
- * queued, counted at queueing and lowered only when such a ship docks, never
- * by a death (`StationEntity.m:1066-1083`), 0 to `MAX_STATION_LAUNCHED`; the
+ * queued, counted at queueing and lowered only when such a ship docks
+ * (`StationEntity.m:1066-1083`) or when a queued launch is dropped without
+ * launching, never by a death, 0 to `MAX_STATION_LAUNCHED`; the
  * rules cap it at 8 and 3. `marks` is the station's defence-target list
  * (Oolite's `defenseTargets`): the offenders it marked and every ship it
  * defends against, whatever its bounty, strictly ascending and unique, at most
