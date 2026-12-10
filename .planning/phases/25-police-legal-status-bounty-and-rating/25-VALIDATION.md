@@ -91,6 +91,11 @@ One row per task of the final plans. The command of a row is the `<automated>` l
 | 25-18-01 | 14 | LAW-07 | - | Ten tonnes of slaves: the question, the second press, the status | Vitest, browser (remote) | ✅ `tests/sim/law/contraband.test.ts`, `tests/app/launch-guard.test.ts`, `tests/app/session/launch-guard-flow.test.ts`, `tests/e2e/law-journey.spec.ts` | ✅ green |
 | 25-18-02 | 14 | LAW-07 | T-25-50 | When the question is forgotten, the import check, and the record | Vitest, FIDELITY | ✅ | ✅ green |
 | 25-18-03 | 14 | LAW-07 | - | The phase in one journey, and the release gate | Vitest, FIDELITY, verify-full (remote), acceptance (remote) | ✅ | ✅ green |
+| 25-19-01 | G1 | AI-05, LAW-01 | T-25-52 | A fresh police ship's offence line and a trader's distress call reach the radio in a world's first seconds; the UAT scene reads Offender (15); 10 s hold after a real send (1 199/1 200 ticks) | Vitest | ✅ `tests/sim/combat/offence-broadcast.test.ts`, `tests/sim/world/comms.test.ts`, `tests/sim/world/view.test.ts` | ✅ green |
+| 25-19-02 | G1 | AI-05 | - | Three police ships, three offence lines (FIDELITY E-300 residual (4)); oracle replays unchanged with the clock start at 0 | Vitest, replay, FIDELITY | ✅ `tests/sim/combat/offence-broadcast.test.ts`, `tests/sim/ai/priority/comms.replay.test.ts` | ✅ green |
+| 25-19-03 | G1 | AI-05 | T-25-53, T-25-54 | Remote full suite, both acceptance runs, traffic-on specs, D-09 soak listener (no flood); no pin moved | Vitest (remote), acceptance (remote), browser (remote), soak (remote) | ✅ | ✅ green (soak: the pre-existing frozen `d28OutsideShape` listener failure of 25-15 only) |
+| 25-20-01 | G2 | LAW-02 | T-25-55, T-25-56 | The red GalCop Fine block: OFFENDER tag after a partial fine, green CLEAN after a full one, FUGITIVE's word at session level; report reset at launch and Load | Vitest, browser (remote) | ✅ `tests/app/session/dock-fine.test.ts`, `tests/ui/station-status.test.ts`, `tests/e2e/law-docking.spec.ts`, `tests/e2e/save-load.spec.ts` | ✅ green |
+| 25-20-02 | G2 | LAW-02 | - | D-05 and FIDELITY records; remote `verify` (also covers 25-19) | FIDELITY contract, verify (remote) | ✅ | ✅ green |
 
 ### Requirement-Level Map
 
@@ -116,6 +121,8 @@ One row per task of the final plans. The command of a row is the `<automated>` l
 | QUAL-12 | 21 of 21 on the frozen run | acceptance, by hand on the remote | `docker compose run --rm test npm run test:acceptance` | ✅ | ✅ green |
 | QUAL-12 | Equal world hash and event log at 30, 60 and 144 Hz with police in a fight | scenario | `docker compose run --rm test npx vitest run tests/sim/world/ai-cadence.test.ts` | ✅ | ✅ green |
 | AI-05 | A ship that fights the player is hostile on the scanner; hostile police flash | unit | `docker compose run --rm test npx vitest run tests/sim/world/contacts.test.ts tests/ui/hud-model.test.ts tests/hud/projection.test.ts` | ✅ | ✅ green |
+| AI-05, LAW-01 | No comms held at a world's start (G-25-2): the offence line and the distress call in the first seconds; the UAT scene's Offender (15) | scenario through `stepWorld` | `docker compose run --rm test npx vitest run tests/sim/combat/offence-broadcast.test.ts tests/sim/world/comms.test.ts` | ✅ | ✅ green |
+| LAW-02 | The GalCop Fine block's header and tag (G-25-4): OFFENDER red, CLEAN green, computed colours | e2e on the remote, unit | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/law-docking.spec.ts"` | ✅ | ✅ green |
 | Flashers, D14 | Lit Vipers drawn; at most 80 calls | e2e on the remote | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/police-flashers.spec.ts tests/e2e/anarchy.spec.ts"` | ✅ | ✅ green |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
@@ -204,3 +211,11 @@ falls of the status and the calm station's 0/4/8 launches; the must_haves of the
 browser specs, the full suite, the acceptance runs and `verify-full` were not rerun here (the remote machine was down); they were
 green at execution and the orchestrator reruns the full suite. The look of the flashers, the frame time and the reading of the
 texts stay Manual-Only.
+
+## Validation Audit 2026-12-10
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |
