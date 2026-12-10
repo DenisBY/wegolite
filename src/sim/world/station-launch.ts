@@ -12,8 +12,9 @@
  *   fewer than `STATION_MAX_DEFENSE_SHIPS` (3) are out, an `interceptor` when
  *   `(Ranrot() & 7) + 6 <= techlevel`, else `police`.
  * - Both count into `World.station.launched`, Oolite's `defenders_launched`,
- *   when they queue a ship (`defenders_launched++`); only a docking lowers it
- *   (`addShipToStationCount:`, `:1066-1083`), never a death.
+ *   when they queue a ship (`defenders_launched++`); only a docking
+ *   (`addShipToStationCount:`, `:1066-1083`) or the drop of a queued ship
+ *   that never launched (Oolite never counts it) lowers it, never a death.
  * - A queued ship goes to the front of `World.station.pending`, as
  *   `addShipToLaunchQueue:withPriority:YES` puts it (`DockEntity.m:790-802`),
  *   so the last queued leaves first. `releasePending` launches the first entry
@@ -206,7 +207,9 @@ function abortAllDockings(world: World, tick: number): void {
  *   and the slot is blocked 2 s ahead (`deferLaunch`), so no spawn is tried
  *   before then;
  * - any other refusal, or no ship for the role: the entry leaves the queue,
- *   which could never launch it.
+ *   which could never launch it, and the counter goes down by one (floored
+ *   at 0): Oolite counts only a ship that was built and fits the dock
+ *   (`StationEntity.m:1344-1356`, `:1416-1427`).
  *
  * A record made for a launch that waits or is refused stays empty only until
  * the commit at the end of the same `stepWorld`, which prunes it.
@@ -234,7 +237,7 @@ export function releasePending(
     grouped ? STATION_GROUP_ID : NO_ENTITY,
   );
   if (built === undefined) {
-    dropFirst(world);
+    dropUnlaunched(world);
     return;
   }
   const result = launchFromStation(world, port, player, built.init, tick);
@@ -245,7 +248,7 @@ export function releasePending(
       if (result.reason === "storeFull" || result.reason === "idExhausted") {
         deferLaunch(world, tick);
       } else {
-        dropFirst(world);
+        dropUnlaunched(world);
       }
       return;
     case "launched": {
@@ -282,6 +285,15 @@ function enqueue(world: World, entry: StationPending): boolean {
   station.pending = [entry, ...pending];
   station.launched = Math.min(MAX_STATION_LAUNCHED, station.launched + 1);
   return true;
+}
+
+/**
+ * Remove the first queued launch, which never left, and uncount it (floored
+ * at 0, as a docking lowers it).
+ */
+function dropUnlaunched(world: World): void {
+  dropFirst(world);
+  world.station.launched = Math.max(0, world.station.launched - 1);
 }
 
 /** Remove the first queued launch; an emptied queue is absent. */

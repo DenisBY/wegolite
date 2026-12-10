@@ -465,6 +465,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     while (twin.world.store.live.length < MAX_ENTITIES) addAttacker(twin);
     queuePolice(twin.world, PLAYER_ID, launchFacts(twin), 0);
     const pending = twin.world.station.pending?.length;
+    const launched = twin.world.station.launched;
     const tick = releaseTick(twin);
 
     // Act
@@ -492,6 +493,80 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.station.launchBlockedUntil).toBe(tick + 240);
     expect(twin.world.station.pending?.length).toBe(pending);
     expect(twin.world.store.nextId).toBe(nextId);
+    expect(twin.world.station.launched).toBe(launched);
+  });
+
+  it("should drop and uncount a queued ship no record can build (StationEntity.m:1344-1356)", () => {
+    // Arrange: four police ships queued, then released with no police record.
+    const twin = stationTwin();
+    const facts = launchFacts(twin, 1);
+    queuePolice(twin.world, PLAYER_ID, facts, 0);
+    const noPolice: StationLaunchFacts = {
+      ...facts,
+      records: facts.records.filter(
+        (record) => !roleExists([record], "police"),
+      ),
+    };
+    const nextId = twin.world.store.nextId;
+
+    // Act
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      noPolice,
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(pendingOf(twin.world)).toBe(3);
+    expect(twin.world.station.launched).toBe(3);
+    expect(twin.world.store.nextId).toBe(nextId);
+  });
+
+  it("should drop and uncount a queued ship whose hull does not fit the dock (StationEntity.m:1416-1427)", () => {
+    // Arrange: four police ships queued, then released through a port that
+    // has no box for any hull (`noBox`).
+    const twin = stationTwin();
+    queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+    const port: DockingPort = { ...portOf(twin), hulls: new Map() };
+    const nextId = twin.world.store.nextId;
+
+    // Act
+    releasePending(
+      twin.world,
+      port,
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(pendingOf(twin.world)).toBe(3);
+    expect(twin.world.station.launched).toBe(3);
+    expect(twin.world.store.nextId).toBe(nextId);
+  });
+
+  it("should not lower the counter below 0 when it drops a ship", () => {
+    // Arrange: one queued ship while the counter is already 0 (police that
+    // the station never queued docked in between).
+    const twin = stationTwin();
+    queueDefender(twin.world, viewOf(twin), PLAYER_ID, launchFacts(twin), 0);
+    twin.world.station.launched = 0;
+    const port: DockingPort = { ...portOf(twin), hulls: new Map() };
+
+    // Act
+    releasePending(
+      twin.world,
+      port,
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(twin.world.station.pending).toBeUndefined();
+    expect(twin.world.station.launched).toBe(0);
   });
 
   it("should replay a queue from a snapshot to the same hash", () => {
