@@ -3,7 +3,7 @@ status: complete
 phase: 25-police-legal-status-bounty-and-rating
 source: [25-VERIFICATION.md]
 started: 2026-12-10T07:24:43Z
-updated: 2026-12-10T10:02:40.786Z
+updated: 2026-12-10T15:52:10Z
 ---
 
 ## Current Test
@@ -42,12 +42,20 @@ note: Paced 60 Hz p95 16.70 and 16.80 ms (the frame interval); unpaced p95 3.5 m
 expected: "Legal status: Offender" and "Legal status: Fugitive" are readable and do not hide the bounty or police lines
 result: pass
 
+### 7. Re-test of UAT item 2 in the live app: fire a short burst on a clean trader in sight of a patrol, right after a launch or a Continue
+expected: The status line reads Legal status: Offender, F5 shows Offender (15) (7 from the offence the police saw, | 8 from the police answering the trader's distress call, not Offender (7)), the police offence line and the trader's distress call are on the radio in the first seconds, the police turn on you, and the message mix on the HUD stays readable
+result: [pending]
+
+### 8. Re-test of UAT item 4 in the live app: dock at the main station as an offender the police marked for fines, once with too little money and once with enough
+expected: A red-framed GalCop Fine block at the top of docked Home (dark red tint, red corner marks, yellow sentences), with a red OFFENDER tag after a partial payment (and the short-money sentence), and a green CLEAN tag after a full one, until launch
+result: [pending]
+
 ## Summary
 
-total: 6
+total: 8
 passed: 4
 issues: 2
-pending: 0
+pending: 2
 skipped: 0
 blocked: 0
 
