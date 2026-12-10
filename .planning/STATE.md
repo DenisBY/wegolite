@@ -6,10 +6,10 @@ current_phase: 26
 current_phase_name: Repopulation and Milestone Acceptance
 status: planning
 stopped_at: Phase 25 complete, ready to plan Phase 26
-last_updated: "2026-12-10T16:13:46.551Z"
+last_updated: "2026-12-10T16:28:58.002Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 25 complete, transitioned to Phase 26
-state_head: 12f899f7ec06a419a698011930deddc5209b8a8c
+state_head: 78592daa861290b6811b977b4775d65ab407a889
 progress:
   total_phases: 10
   completed_phases: 8
@@ -765,6 +765,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 261206-ft3 | Landing NPCs stopped nose at the planet turn and land (FIDELITY E-273 divergence); soak wake check exempts cancelled-wake landers (consensus 3:0) | 2026-12-06 | b158bf87 | [261206-ft3-fix-landing-nose-down-quirk](./quick/261206-ft3-fix-landing-nose-down-quirk/) |
 | 261209-ode | Soak: exempt a station-launched ship in its launch pause from the pending-wake check (test-decision consensus 3:0) | 2026-12-09 | f622e9df | [261209-ode-soak-exempt-a-station-launched-ship-in-i](./quick/261209-ode-soak-exempt-a-station-launched-ship-in-i/) |
 | 261209-mow | Port Oolite's escort release at docking (dockEscorts on APPROACH_COORDINATES at docking stage >= 2), restoring the E-265 cut | 2026-12-09 | ba57efd1 | [261209-mow-port-oolite-s-escort-release-at-docking-](./quick/261209-mow-port-oolite-s-escort-release-at-docking-/) |
+| 83 | Label the GalCop Fine tag LEGAL STATUS: <WORD> and add "Your legal status is now Clean." after a full payment (owner, after the Phase 25 UAT re-test) | 2026-12-10 | 78592daa | — |
 
 ### Roadmap Evolution
 
