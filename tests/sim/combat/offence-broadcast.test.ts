@@ -432,6 +432,72 @@ describe("whose hit is an offence (resolveShots)", () => {
     expect(attacker.bounty).toBe(SEEN);
   });
 
+  it.each([
+    { budget: 0, heard: [], dropped: 1 },
+    { budget: 1, heard: ["offenceCommittedNearby"], dropped: 0 },
+  ])(
+    "should tell a hit to a listener only while the tick's AI budget lasts (budget $budget)",
+    ({ budget, heard: expected, dropped }) => {
+      // Arrange (T-25-27): the hit reaction spends one unit of the tick's
+      // shared budget; with none left it is dropped and counted.
+      const { twin } = lawScene(0);
+      const heard: string[] = [];
+      addInert(twin, add(SCENE, vec(0, 3_000, 0)), {
+        scanClass: "CLASS_POLICE",
+        ai: createTestPilotAi(twin.state.tick),
+      });
+      const victim = addInert(twin, SCENE);
+      const attacker = addInert(twin, add(SCENE, vec(0, 0, 2_500)));
+      twin.world.aiTickBudget = budget;
+      const before = twin.world.aiDropped;
+
+      // Act
+      resolveHits(twin, [laser(twin, attacker.id, victim.id)], {
+        ...AI_REGISTRY,
+        "test-pilot": {
+          think: () => undefined,
+          onEvent: (_ctx, event) => {
+            heard.push(event.name);
+          },
+        },
+      });
+
+      // Assert
+      expect(heard).toStrictEqual(expected);
+      expect(twin.world.aiDropped - before).toBe(dropped);
+    },
+  );
+
+  it("should discard a fire request a listener makes inside the hit reaction", () => {
+    // Arrange (T-25-28): fire is a think-time action, so a handler run inside
+    // the hit cannot add a shot to the tick.
+    const { twin } = lawScene(0);
+    const heard: string[] = [];
+    const listener = addInert(twin, add(SCENE, vec(0, 3_000, 0)), {
+      scanClass: "CLASS_POLICE",
+      ai: createTestPilotAi(twin.state.tick),
+    });
+    const victim = addInert(twin, SCENE);
+    const attacker = addInert(twin, add(SCENE, vec(0, 0, 2_500)));
+
+    // Act
+    resolveHits(twin, [laser(twin, attacker.id, victim.id)], {
+      ...AI_REGISTRY,
+      "test-pilot": {
+        think: () => undefined,
+        onEvent: (ctx, event) => {
+          heard.push(event.name);
+          ctx.ctl.fire(ctx.self);
+        },
+      },
+    });
+
+    // Assert: the handler ran and asked to fire, and nothing is queued.
+    expect(heard).toStrictEqual(["offenceCommittedNearby"]);
+    expect(listener.dead).toBe(false);
+    expect(twin.world.fireQueue).toStrictEqual([]);
+  });
+
   it.each([0.5, 50, 1e9])(
     "should be no offence when the player scrapes a clean ship for %d",
     (amount) => {
