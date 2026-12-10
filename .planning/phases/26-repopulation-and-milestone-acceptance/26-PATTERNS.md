@@ -87,7 +87,7 @@ export function collisionsStepOptions(): StepOptions {
 **Analog:** `tests/measure/soak.measure.ts` (header lines 1-60; file is 1489 lines, read only targeted ranges).
 
 - "FROZEN HEADER" paragraph (lines 11-28): everything in the comment and named constants is committed before the first run; only enumerated sanctioned header edits, each in a header-only commit with evidence. Put the D-01 ceiling rule and the "return to owner if debris starves traffic" stop condition in that header.
-- World choice: the census-peak world `g0-s166` is government 2, not an anarchy; the anarchy soak world is Onisqu `g0-s219` (26-01, review round 1, A3), via `aiWorldTwin({ repop: true })` from `tests/helpers/ai-world.ts` (fire and collisions are always on), own step loop not `runTwin` (lines 30-39).
+- World choice: the census-peak world `g0-s166` (government 2, not an anarchy) is only the labelled worst-load reading; the anarchy soak world is Onisqu `g0-s219` (26-01, review round 1, A3), via `aiWorldTwin({ repop: true })` from `tests/helpers/ai-world.ts` (fire and collisions are always on), own step loop not `runTwin` (lines 30-39).
 - Wall clock (`performance.now()`) is allowed only under `tests/measure/**` (`vitest.measure.config.ts:13-16`); run with `npx vitest run --config vitest.measure.config.ts tests/measure/repop-soak.measure.ts` on the remote.
 
 ### `tests/guards/frozen-harness.test.ts` (security 5)

@@ -562,7 +562,7 @@ Everything is in groups per hour and is divided by 180 at the end (`:610-623`). 
 **The new scenario (recommended shape):**
 - `vitest.acceptance-traffic.config.ts` (include `tests/acceptance/**/*.traffic.ts`), `npm run test:acceptance:traffic`. In no gate; run by hand on the remote and recorded in the SUMMARY, like the other two.
 - `tests/acceptance/thresholds-traffic.ts`, committed in the first plan, alone, before any run. Contents:
-  - Systems and seeds: 20 seeds, for example epochs 1 to 20 of g0-s166 (the census peak, government 2, not an anarchy: see Q3), or 10 anarchy plus 10 of a government-7 system. Decide in plan 01.
+  - Systems and seeds (decided in 26-01, see Q3; this recommendation is superseded): 10 seeds of the anarchy Onisqu g0-s219 (epochs 1 to 10) and 10 of the government-7 system Teanrebi g0-s18 (epochs 1 to 10). g0-s166, the census peak, is government 2 and not an anarchy.
   - `TRAFFIC_HORIZON_TICKS`: for example 36,000, that is 5 simulated minutes, at least 14 repopulation ticks. The cost estimate from the soak's ~1.3 ms per step is about 47 s per seed and about 16 min for 20.
   - Player placement rule (parked far, as in the soak's reading runs, or the listener rule).
   - Per-seed pass rules:
@@ -630,7 +630,7 @@ Everything is in groups per hour and is divided by 180 at the end (`:610-623`). 
 1. **First check:** `sha256sum` inside the image for `oolite-populator.js`, `oolite-priorityai.js` and `Resources/AIs/*.js`, against the checkout (`fc3fe2a7…` priorityai, `4868185c…` stationAI, `96a734a6…` populator, computed this session). Record the result, and the AppImage's own if they differ.
 2. In `startUp`:
    - replace `worldScripts["oolite-populator"]._debugR` with a function that logs `REPOP <clock.seconds> <msg>`; this captures every executed branch with the game clock;
-   - log `REPOP-RATES` with both `$repopulatorFrequency*` tables (exact numbers per key);
+   - log `REPOP-RATES` with both `$repopulatorFrequency*` tables (exact numbers per key). **Corrected after cross-AI review round 2 (B2):** `startUp` runs before `systemWillPopulate` builds the tables (`oolite-populator.js:97`, `:232-626`), so 26-04 writes them at the first `systemWillRepopulate` call instead, and its builder wrappers log only inside that call at the outermost depth (B3);
    - `CENSUS` at load (t0), with per ship: `primaryRole`, `group.leader.primaryRole` (or the escort-group leader), `group.count`, `isStation`/`isCargo`/`isThargoid`, `bounty`, and a position class (within 30 km of the witchpoint, station, planet or none);
    - then a timer census every 60 game seconds up to `T_END` (300 s), each line stamped with `clock.seconds`, then the sentinel.
    - Log launches via `shipSpawned` if it fires for station launches; otherwise diff the census. `[ASSUMED]`: verify in a spike run.
