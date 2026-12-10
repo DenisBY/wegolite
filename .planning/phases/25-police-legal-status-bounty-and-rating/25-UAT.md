@@ -3,7 +3,7 @@ status: complete
 phase: 25-police-legal-status-bounty-and-rating
 source: [25-VERIFICATION.md]
 started: 2026-12-10T07:24:43Z
-updated: 2026-12-10T15:52:10Z
+updated: 2026-12-10T16:13:26.340Z
 ---
 
 ## Current Test
@@ -44,18 +44,20 @@ result: pass
 
 ### 7. Re-test of UAT item 2 in the live app: fire a short burst on a clean trader in sight of a patrol, right after a launch or a Continue
 expected: The status line reads Legal status: Offender, F5 shows Offender (15) (7 from the offence the police saw, | 8 from the police answering the trader's distress call, not Offender (7)), the police offence line and the trader's distress call are on the radio in the first seconds, the police turn on you, and the message mix on the HUD stays readable
-result: [pending]
+result: pass
+note: "Owner screenshots: three GalCop Viper offence lines and the Python's distress call on the radio in the first seconds, Legal status: Offender on the HUD, F5 Offender (15). Three police lines for one offence is FIDELITY E-300 residual (4)."
 
 ### 8. Re-test of UAT item 4 in the live app: dock at the main station as an offender the police marked for fines, once with too little money and once with enough
 expected: A red-framed GalCop Fine block at the top of docked Home (dark red tint, red corner marks, yellow sentences), with a red OFFENDER tag after a partial payment (and the short-money sentence), and a green CLEAN tag after a full one, until launch
-result: [pending]
+result: pass
+note: "Owner screenshots: partial payment shows the red-framed GalCop Fine block with the red OFFENDER tag and both yellow sentences; full payment shows the same block with the green CLEAN tag and one sentence."
 
 ## Summary
 
 total: 8
-passed: 4
+passed: 6
 issues: 2
-pending: 2
+pending: 0
 skipped: 0
 blocked: 0
 
@@ -63,7 +65,9 @@ blocked: 0
 
 - gap_id: G-25-2
   truth: "Firing on a clean trader in sight of police makes the player an Offender, and the police announce the offence on the comms"
-  status: failed
+  status: resolved
+  resolved_by: 25-19-PLAN.md
+  resolved_at: 2026-12-10
   reason: "User reported: Offender (15)"
   severity: major
   test: 2
@@ -82,7 +86,9 @@ blocked: 0
 
 - gap_id: G-25-4
   truth: "The D-05 fine block on docked Home stands out, so a fine is noticed at once"
-  status: failed
+  status: resolved
+  resolved_by: 25-20-PLAN.md
+  resolved_at: 2026-12-10
   reason: "User reported: could it be written in red so it is easier to see, or in a red frame, or highlighted some other way (translated from Russian; meant the fine block on docked Home)"
   severity: cosmetic
   test: 4
