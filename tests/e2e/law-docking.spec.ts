@@ -306,3 +306,33 @@ test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine 
   expect(await styleOf(tag, "background-color")).toBe("rgb(10, 42, 18)");
   expect(await styleOf(report, "border-top-color")).toBe(FRAME_RED);
 });
+
+test("a clean docking at Leesti shows Home without the GalCop Fine block", async ({
+  page,
+}) => {
+  test.setTimeout(FINED_DOCKING_BUDGET_MS);
+  // A status of 0 is never marked for a fine, so no tick needs choosing.
+  await continueInFlight(
+    page,
+    "Leesti",
+    10_000,
+    { equipment: WITH_COMPUTER, legalStatus: 0 },
+    1000,
+  );
+
+  await pressDockingComputer(page);
+
+  await page.waitForFunction(
+    () => window.__wegolite?.mode === "docked",
+    undefined,
+    { timeout: SLOW },
+  );
+  // Home has rendered its cards; the fine block is absent.
+  await expect(page.locator('[data-field="home-system-title"]')).toBeVisible({
+    timeout: SLOW,
+  });
+  await expect(page.locator('[data-field="home-report"]')).toBeHidden();
+  expect(await page.evaluate(() => window.__wegolite?.economy?.credits)).toBe(
+    1000,
+  );
+});

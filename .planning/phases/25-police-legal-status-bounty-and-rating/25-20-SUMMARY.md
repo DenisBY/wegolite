@@ -81,7 +81,7 @@ coverage:
         ref: "tests/ui/station-status.test.ts#buildHomeModel"
         status: pass
       - kind: e2e
-        ref: "tests/e2e/save-load.spec.ts (whole file)"
+        ref: "tests/e2e/law-docking.spec.ts#a clean docking at Leesti shows Home without the GalCop Fine block"
         status: pass
     human_judgment: false
   - id: D4
