@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { marketSeedForSystem } from "../../src/sim/economy/market.js";
 import {
@@ -70,24 +70,38 @@ function poseNearStation(systemName: string, distance: number) {
   };
 }
 
-/** Write the seed before the first load, reload, and Continue into flight. */
+/**
+ * The in-flight save with `credits` (decicredits) as its balance. The fixture
+ * helper has no credits option, and a save is plain JSON, so the balance is
+ * patched before `writeRaw`; no `?test=1` hook runs, so the session is not
+ * tainted.
+ */
+function withCredits(raw: string, credits: number): string {
+  const save = JSON.parse(raw) as Record<string, unknown>;
+  save["credits"] = credits;
+  return JSON.stringify(save);
+}
+
+/**
+ * Write the seed before the first load, reload, and Continue into flight. A
+ * `credits` balance, in decicredits, replaces the fresh profile's.
+ */
 async function continueInFlight(
   page: Page,
   systemName: string,
   distance: number,
   options: InFlightSaveOptions,
+  credits?: number,
 ): Promise<void> {
   await page.goto(URL);
   await waitForReady(page);
-  await writeRaw(
-    page,
-    inFlightSaveAt(
-      systemName,
-      poseNearStation(systemName, distance),
-      undefined,
-      options,
-    ),
+  const raw = inFlightSaveAt(
+    systemName,
+    poseNearStation(systemName, distance),
+    undefined,
+    options,
   );
+  await writeRaw(page, credits === undefined ? raw : withCredits(raw, credits));
   await page.reload();
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
@@ -143,19 +157,27 @@ const OFFENDER = 50;
 const FINE_SENTENCE =
   /^You have been fined 5000\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the \S+oids|sent for “attitude adjustment”)\.$/u;
 
-test("an offender's Shift+C in a corporate state, on a tick whose roll marks, docks and is fined on Home", async ({
-  page,
-}) => {
-  test.setTimeout(FINED_DOCKING_BUDGET_MS);
-  // Leesti is a corporate state (government 7): a status of 50 is marked on
-  // a draw below 400 of 1024. The fine is (500 + 500) * 50 = 50,000
-  // decicredits, far over the fresh profile's 100.0 ₢.
+/**
+ * An offender of `legalStatus` at Leesti, 10 km out with `credits`
+ * decicredits: advance to a tick whose docking roll marks, press Shift+C and
+ * wait for the docked Home. Leesti is a corporate state (government 7), so the
+ * fine is 1,000 decicredits per point; a status of 50 is marked on a draw
+ * below 400 of 1024.
+ */
+async function dockFinedAtLeesti(
+  page: Page,
+  legalStatus: number,
+  credits: number,
+): Promise<void> {
   const leesti = systemByName("Leesti");
   expect(leesti.government).toBe(7);
-  await continueInFlight(page, "Leesti", 10_000, {
-    equipment: WITH_COMPUTER,
-    legalStatus: OFFENDER,
-  });
+  await continueInFlight(
+    page,
+    "Leesti",
+    10_000,
+    { equipment: WITH_COMPUTER, legalStatus },
+    credits,
+  );
 
   // The roll's seed is the one the save fixes: its market seed and epoch 0,
   // as the in-flight Continue resumes the world (`worldSeedFor`).
@@ -168,7 +190,7 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
     !marksForFinesOnDocking({
       draw: dockFineDraw(seed, marking),
       government: leesti.government,
-      legalStatus: OFFENDER,
+      legalStatus,
     })
   ) {
     marking += 1;
@@ -188,6 +210,35 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
       timeout: SLOW,
     },
   );
+}
+
+/** The owner's values of the fine block (G-25-4, 2026-12-10). */
+const FRAME_RED = "rgb(255, 59, 59)";
+const TEXT_RED = "rgb(255, 92, 92)";
+const TINT = "rgba(60, 0, 0, 0.78)";
+const SENTENCE_YELLOW = "rgb(255, 217, 102)";
+
+/** A computed style of an element, or of one of its pseudo-elements. */
+function styleOf(
+  locator: Locator,
+  property: string,
+  pseudo?: string,
+): Promise<string> {
+  return locator.evaluate(
+    (element, args) =>
+      getComputedStyle(element, args.pseudo).getPropertyValue(args.property),
+    { property, pseudo },
+  );
+}
+
+test("an offender's Shift+C in a corporate state, on a tick whose roll marks, docks and is fined on Home", async ({
+  page,
+}) => {
+  test.setTimeout(FINED_DOCKING_BUDGET_MS);
+  // The fine is (500 + 500) * 50 = 50,000 decicredits, far over the 100.0 ₢
+  // the player carries: a partial payment, and an offender still.
+  await dockFinedAtLeesti(page, OFFENDER, 1000);
+
   const report = page.locator('[data-field="home-report"]');
   await expect(report).toBeVisible({ timeout: SLOW });
   const lines = await report.locator("p").allTextContents();
@@ -199,4 +250,59 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
   expect(await page.evaluate(() => window.__wegolite?.economy?.credits)).toBe(
     0,
   );
+
+  // The header of the block: the title and the legal status after the fine.
+  const title = report.locator(".home-card-header > span").first();
+  const tag = report.locator('[data-field="home-report-tag"]');
+  await expect(title).toHaveText("GalCop Fine");
+  await expect(tag).toHaveText("OFFENDER");
+  await expect(tag).toHaveAttribute("data-legal-status", "offender");
+
+  // The owner's values, as computed styles (no screenshot, D-08).
+  expect(await styleOf(report, "border-top-color")).toBe(FRAME_RED);
+  expect(await styleOf(report, "background-color")).toBe(TINT);
+  expect(await styleOf(report, "border-top-color", "::before")).toBe(FRAME_RED);
+  expect(await styleOf(report, "border-bottom-color", "::after")).toBe(
+    FRAME_RED,
+  );
+  expect(await styleOf(title, "color")).toBe(TEXT_RED);
+  expect(await styleOf(tag, "color")).toBe(TEXT_RED);
+  expect(await styleOf(tag, "border-top-color")).toBe(FRAME_RED);
+  expect(await styleOf(report.locator("p").first(), "color")).toBe(
+    SENTENCE_YELLOW,
+  );
+});
+
+test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine block", async ({
+  page,
+}) => {
+  test.setTimeout(FINED_DOCKING_BUDGET_MS);
+  // A status of 7 costs 7,000 decicredits (700.0 ₢) at 1,000 per point
+  // (`getFined`, `PlayerEntity.m:10450-10474`); the 10,000 decicredits cover
+  // it and leave 3,000, and the status after it is 0.
+  await dockFinedAtLeesti(page, 7, 10_000);
+
+  const report = page.locator('[data-field="home-report"]');
+  await expect(report).toBeVisible({ timeout: SLOW });
+  const lines = await report.locator("p").allTextContents();
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(
+    /^You have been fined 700\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the \S+oids|sent for “attitude adjustment”)\.$/u,
+  );
+  expect(await page.evaluate(() => window.__wegolite?.economy?.credits)).toBe(
+    3000,
+  );
+
+  const tag = report.locator('[data-field="home-report-tag"]');
+  await expect(report.locator(".home-card-header > span").first()).toHaveText(
+    "GalCop Fine",
+  );
+  await expect(tag).toHaveText("CLEAN");
+  await expect(tag).toHaveAttribute("data-legal-status", "clean");
+
+  // The plain `.home-card-tag` look, not the red one; the frame stays red.
+  expect(await styleOf(tag, "color")).toBe("rgb(51, 255, 102)");
+  expect(await styleOf(tag, "border-top-color")).toBe("rgb(47, 138, 71)");
+  expect(await styleOf(tag, "background-color")).toBe("rgb(10, 42, 18)");
+  expect(await styleOf(report, "border-top-color")).toBe(FRAME_RED);
 });

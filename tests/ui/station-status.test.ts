@@ -582,7 +582,7 @@ describe("buildHomeModel", () => {
       equipment: catalogue,
       commodities,
       market,
-      report: [],
+      report: null,
       launchWarning: "",
     });
 
@@ -599,6 +599,51 @@ describe("buildHomeModel", () => {
     expect(model.stationSubtitle).toBe("Coriolis Station · Docked");
   });
 
+  it.each([
+    { status: "clean", tagText: "CLEAN" },
+    { status: "offender", tagText: "OFFENDER" },
+    { status: "fugitive", tagText: "FUGITIVE" },
+  ] as const)(
+    "passes a report of status $status through with the tag $tagText (D-05, G-25-4)",
+    ({ status, tagText }) => {
+      const model = buildHomeModel({
+        profile: newProfile(),
+        system,
+        targetSystem: undefined,
+        labels,
+        stationName: "Coriolis Station",
+        equipment: catalogue,
+        commodities,
+        market,
+        report: { lines: ["One sentence."], status },
+        launchWarning: "",
+      });
+
+      expect(model.report).toEqual({
+        lines: ["One sentence."],
+        status,
+        tagText,
+      });
+    },
+  );
+
+  it("passes no report through as null", () => {
+    const model = buildHomeModel({
+      profile: newProfile(),
+      system,
+      targetSystem: undefined,
+      labels,
+      stationName: "Coriolis Station",
+      equipment: catalogue,
+      commodities,
+      market,
+      report: null,
+      launchWarning: "",
+    });
+
+    expect(model.report).toBeNull();
+  });
+
   it.each(["Dodecahedron Station", "Icosahedron Station"])(
     "names the system's own station on the docked line: %s",
     (stationName) => {
@@ -611,7 +656,7 @@ describe("buildHomeModel", () => {
         equipment: catalogue,
         commodities,
         market,
-        report: [],
+        report: null,
         launchWarning: "",
       });
 
@@ -657,7 +702,7 @@ describe("buildHomeModel", () => {
       equipment: catalogue,
       commodities,
       market: customMarket,
-      report: [],
+      report: null,
       launchWarning: "",
     });
 
@@ -698,7 +743,7 @@ describe("buildHomeModel", () => {
       equipment: catalogue,
       commodities,
       market,
-      report: [],
+      report: null,
       launchWarning: "",
     });
     expect(lowFuelModel.jumpStatusText).toBe("LOW FUEL");
@@ -713,7 +758,7 @@ describe("buildHomeModel", () => {
       equipment: catalogue,
       commodities,
       market,
-      report: [],
+      report: null,
       launchWarning: "",
     });
     expect(outOfRangeModel.jumpStatusText).toBe("OUT OF RANGE");

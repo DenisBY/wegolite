@@ -63,6 +63,7 @@ import { isScanClass } from "../../../src/sim/world/populate.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import type { StationView } from "../../../src/ui/station.js";
+import type { HomeFineReport } from "../../../src/ui/station-model.js";
 import type { Cargo } from "../../../src/sim/economy/cargo.js";
 import type { Commodity } from "../../../src/content/types.js";
 import {
@@ -213,7 +214,12 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
     await player.dock();
 
-    expect(player.report()).toEqual([example.sentence]);
+    // Paid in full: the status after the fine is clean, and so is the tag.
+    expect(player.report()).toEqual({
+      lines: [example.sentence],
+      status: "clean",
+      tagText: "CLEAN",
+    });
   });
 
   it("should never leave a token in the sentence", async () => {
@@ -230,8 +236,8 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
         await player.dock();
 
-        expect(player.report()).toHaveLength(1);
-        expect(player.report()[0]).toMatch(
+        expect(player.report()?.lines).toHaveLength(1);
+        expect(player.report()?.lines[0]).toMatch(
           /^You have been fined 350\.0 ₢, and [^%[\]]+\.$/u,
         );
       }),
@@ -246,14 +252,26 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       fine: "350.0 ₢",
       paid: "100.0 ₢",
       word: "Offender",
+      status: "offender",
+      tag: "OFFENDER",
     },
-    { before: 7, credits: 0, fine: "350.0 ₢", paid: "0.0 ₢", word: "Offender" },
+    {
+      before: 7,
+      credits: 0,
+      fine: "350.0 ₢",
+      paid: "0.0 ₢",
+      word: "Offender",
+      status: "offender",
+      tag: "OFFENDER",
+    },
     {
       before: 64,
       credits: 1000,
       fine: "3200.0 ₢",
       paid: "100.0 ₢",
       word: "Fugitive",
+      status: "fugitive",
+      tag: "FUGITIVE",
     },
     // 64 points fall to 44, below the fugitive's 51.
     {
@@ -262,29 +280,35 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       fine: "3200.0 ₢",
       paid: "1000.0 ₢",
       word: "Offender",
+      status: "offender",
+      tag: "OFFENDER",
     },
   ])(
-    "should add what $credits decicredits paid of a status of $before and the word that is left",
-    async ({ before, credits, fine, paid, word }) => {
+    "should add what $credits decicredits paid of a status of $before, the word that is left and its tag",
+    async ({ before, credits, fine, paid, word, status, tag }) => {
       const player = session({ legalStatus: before, credits });
       player.markForFines();
 
       await player.dock();
 
-      expect(player.report()).toEqual([
-        `You have been fined ${fine}, and made to pick up litter in the main hangar deck.`,
-        `You could pay only ${paid}. Your legal status is still ${word}.`,
-      ]);
+      expect(player.report()).toEqual({
+        lines: [
+          `You have been fined ${fine}, and made to pick up litter in the main hangar deck.`,
+          `You could pay only ${paid}. Your legal status is still ${word}.`,
+        ],
+        status,
+        tagText: tag,
+      });
     },
   );
 
   it("should be empty for a new game and after a docking without a fine", async () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
-    expect(player.report()).toEqual([]);
+    expect(player.report()).toBeNull();
 
     await player.dock();
 
-    expect(player.report()).toEqual([]);
+    expect(player.report()).toBeNull();
   });
 
   it("should stay while the player visits another station screen", async () => {
@@ -295,7 +319,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
     player.visitMarket();
 
-    expect(report).toHaveLength(1);
+    expect(report?.lines).toHaveLength(1);
     expect(player.report()).toEqual(report);
   });
 
@@ -303,23 +327,23 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
     player.markForFines();
     await player.dock();
-    expect(player.report()).toHaveLength(1);
+    expect(player.report()?.lines).toHaveLength(1);
 
     player.launch();
 
-    expect(player.report()).toEqual([]);
+    expect(player.report()).toBeNull();
   });
 
   it("should not come back with a Load of the docking save", async () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
     player.markForFines();
     await player.dock();
-    expect(player.report()).toHaveLength(1);
+    expect(player.report()?.lines).toHaveLength(1);
 
     await player.loadSave();
 
     expect(player.credits()).toBe(6500);
-    expect(player.report()).toEqual([]);
+    expect(player.report()).toBeNull();
   });
 });
 
@@ -677,7 +701,7 @@ function session(options: SessionOptions) {
       station.backToHome();
     },
     /** The report as the Home screen shows it now. */
-    report: (): readonly string[] => {
+    report: (): HomeFineReport | null => {
       station.renderStation();
       if (view?.home === undefined) throw new Error("no Home screen");
       return view.home.report;
