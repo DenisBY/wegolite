@@ -142,6 +142,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Escorts leave their mother and dock on their own as soon as the station
   clears her approach, as in Oolite, instead of waiting near the station until
   she has docked.
+- The fine report on docked Home now stands out, with a red frame and a
+  "GalCop Fine" header whose tag shows your legal status after the fine: a green
+  CLEAN when you paid in full, a red OFFENDER or FUGITIVE when you could not.
 
 ### Fixed
 

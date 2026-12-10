@@ -1387,9 +1387,27 @@ export interface HomeMarketHighlight {
   readonly badgeKind: "surplus" | "demand";
 }
 
+/**
+ * What the last docking's fine reported (D-05, G-25-4): the sentences and the
+ * legal status after the fine. One value, so the tag and the D-06 sentence
+ * cannot disagree.
+ */
+export interface FineReport {
+  readonly lines: readonly string[];
+  readonly status: LegalStatus;
+}
+
+/** A fine report as Home shows it: the tag text is the status label, in capitals. */
+export interface HomeFineReport extends FineReport {
+  readonly tagText: string;
+}
+
 export interface HomeModel {
-  /** The lines of the block above the dashboard; empty hides it (D-05). */
-  readonly report: readonly string[];
+  /**
+   * The block above the dashboard (D-05, G-25-4): the lines and the tag of
+   * the legal status after the fine. Null hides it.
+   */
+  readonly report: HomeFineReport | null;
   /**
    * The question before a launch with restricted cargo, near the Launch
    * button (D-07); empty hides it.
@@ -1436,8 +1454,8 @@ export interface BuildHomeModelInput {
   readonly equipment: readonly Equipment[];
   readonly commodities: readonly Commodity[];
   readonly market: Market;
-  /** What the docking cost the player, one paragraph per line. */
-  readonly report: readonly string[];
+  /** What the docking's fine cost the player, or null without a fine (D-05). */
+  readonly report: FineReport | null;
   /** The open question before a launch (D-07); empty when none is open. */
   readonly launchWarning: string;
 }
@@ -1602,7 +1620,16 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
     .map((entry) => entry.item);
 
   return {
-    report: input.report,
+    report:
+      input.report === null
+        ? null
+        : {
+            ...input.report,
+            tagText: legalStatusLabel(
+              labels,
+              input.report.status,
+            ).toUpperCase(),
+          },
     launchWarning: input.launchWarning,
     systemName: system.name,
     stationSubtitle: `${stationName} · ${DOCKED_CONDITION}`,

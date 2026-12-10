@@ -657,6 +657,39 @@
         margin: 0;
       }
 
+      /*
+       * The fine block in red (G-25-4, owner 2026-12-10, sketch variant E): a
+       * red frame and corner marks, a dark red background and a card header
+       * with the legal status after the fine. Each override has a higher
+       * specificity than the green .home-card rule it replaces.
+       */
+      .home-card.home-report {
+        border-color: #ff3b3b;
+        background: rgba(60, 0, 0, 0.78);
+      }
+
+      .home-card.home-report::before {
+        border-top-color: #ff3b3b;
+        border-left-color: #ff3b3b;
+      }
+
+      .home-card.home-report::after {
+        border-bottom-color: #ff3b3b;
+        border-right-color: #ff3b3b;
+      }
+
+      .home-report .home-card-header {
+        border-bottom-color: #ff3b3b;
+        color: #ff5c5c;
+      }
+
+      /* One red look for every status but clean; clean keeps the green tag. */
+      .home-report .home-report-tag:not([data-legal-status="clean"]) {
+        border-color: #ff3b3b;
+        background: #3c0000;
+        color: #ff5c5c;
+      }
+
       /* The question before a launch with restricted cargo (D-07). */
       .home-launch-warning {
         margin: 0.6rem 0 0;
@@ -1720,7 +1753,16 @@
             data-field="home-report"
             role="status"
             hidden
-          ></div>
+          >
+            <div class="home-card-header">
+              <span>GalCop Fine</span>
+              <span
+                class="home-card-tag home-report-tag"
+                data-field="home-report-tag"
+              ></span>
+            </div>
+            <div data-field="home-report-lines"></div>
+          </div>
           <div class="home-1b-grid">
             <!-- Left column: Ship Berth, Fuel, Jump Target, Cargo Hold -->
             <div class="home-col">

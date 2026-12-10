@@ -76,6 +76,8 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
   const launch = requireButton(root, "launch");
 
   const reportBlock = optionalField(root, "home-report");
+  const reportTag = optionalField(root, "home-report-tag");
+  const reportLines = optionalField(root, "home-report-lines");
   let shownReport = "";
   const launchWarning = optionalField(root, "home-launch-warning");
   let shownLaunchWarning = "";
@@ -127,12 +129,22 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
     setHome(model: HomeModel): void {
       // Only a new report touches the block: it is a live region, and Home is
       // rendered several times per docking.
-      const report = model.report.join("\n");
-      if (reportBlock !== null && report !== shownReport) {
-        shownReport = report;
-        reportBlock.hidden = model.report.length === 0;
-        reportBlock.replaceChildren(
-          ...model.report.map((line) => {
+      const report = model.report;
+      const reportKey =
+        report === null
+          ? ""
+          : JSON.stringify([report.status, report.tagText, report.lines]);
+      if (reportBlock !== null && reportKey !== shownReport) {
+        shownReport = reportKey;
+        reportBlock.hidden = report === null;
+        // Text through textContent only; the status is a closed union (T-25-55).
+        if (reportTag !== null) {
+          reportTag.textContent = report?.tagText ?? "";
+          if (report === null) reportTag.removeAttribute("data-legal-status");
+          else reportTag.setAttribute("data-legal-status", report.status);
+        }
+        reportLines?.replaceChildren(
+          ...(report?.lines ?? []).map((line) => {
             const paragraph = document.createElement("p");
             paragraph.textContent = line;
             return paragraph;

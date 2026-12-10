@@ -64,6 +64,7 @@ import {
   SHIP_NAME,
   legalStatusLabel,
 } from "../../ui/station-model.js";
+import type { FineReport } from "../../ui/station-model.js";
 import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
 import { manifestPenalty } from "../../sim/law/contraband.js";
 import type { ManifestCheck } from "../../sim/law/contraband.js";
@@ -279,15 +280,18 @@ const FINE_SECONDS = 24 * 3600;
  * The report of a paid fine (D-05): one of Oolite's three sentences with the
  * full fine (`PlayerEntity.m:10469-10471`). When the money was short, a second
  * line of Wegolite's own says what was paid and which status is left (D-06;
- * FIDELITY "Sentence after a fine paid in part").
+ * FIDELITY "Sentence after a fine paid in part"). The report also carries that
+ * status word for the tag of the block (G-25-4), so tag and sentence read the
+ * same value. Null without comms or labels.
  */
 function fineReport(
   ctx: SessionState,
   due: DockingFine,
   random: () => number,
-): readonly string[] {
+): FineReport | null {
   const { comms, labels, system } = ctx.core;
-  if (comms === undefined || labels === undefined) return [];
+  if (comms === undefined || labels === undefined) return null;
+  const status = legalStatusWord(due.status);
   const sentence = expandComms(
     "fined-@-credits",
     {},
@@ -303,12 +307,12 @@ function fineReport(
     lines.push(sentence.replace("%@", () => formatDecicredits(due.fine)));
   }
   if (due.paid < due.fine) {
-    const word = legalStatusLabel(labels, legalStatusWord(due.status));
+    const word = legalStatusLabel(labels, status);
     lines.push(
       `You could pay only ${formatDecicredits(due.paid)}. Your legal status is still ${word}.`,
     );
   }
-  return lines;
+  return { lines, status };
 }
 
 /** launched, launchComplete and docked: the station and launch transitions. */
@@ -401,7 +405,7 @@ export function createStationFlow(
       case "launched":
         ctx.core.jettisonGuard = createJettisonGuardState();
         ctx.core.launchGuard = createLaunchGuardState();
-        ctx.core.dockReport = [];
+        ctx.core.dockReport = null;
         launchSequence.reset();
         ctx.station.stationScreen = "home";
         ctx.station.stationPending = null;
