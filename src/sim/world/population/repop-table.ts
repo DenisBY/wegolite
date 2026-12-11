@@ -450,6 +450,21 @@ export type GateOutcome =
       readonly status: RepopGateStatus;
     };
 
+/**
+ * The builder a gate that fires calls: its own, or one of two by its strict
+ * sub-branch draw.
+ */
+export function builderOfGate(
+  gate: RepopulatorGate,
+  draw: GateDrawSource,
+): RepopBuilderId {
+  const call = gate.call;
+  if (call.kind === "single") return call.builder;
+  return draw(gate.ordinal, REPOP_SLOT_BRANCH) < call.threshold
+    ? call.below
+    : call.otherwise;
+}
+
 function rateOf(ref: RepopRateRef, rates: RepopulatorRates): number {
   switch (ref.direction) {
     case "incoming":
@@ -489,17 +504,10 @@ export function rollGate(
       return { kind: "capped", gate: gate.ordinal };
     }
   }
-  const call = gate.call;
-  const builder =
-    call.kind === "single"
-      ? call.builder
-      : draw(gate.ordinal, REPOP_SLOT_BRANCH) < call.threshold
-        ? call.below
-        : call.otherwise;
   return {
     kind: "fired",
     gate: gate.ordinal,
-    builder,
+    builder: builderOfGate(gate, draw),
     place: gate.place,
     status: gate.status,
   };

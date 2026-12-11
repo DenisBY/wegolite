@@ -19,6 +19,8 @@
  * - `repopDraws(worldSeed, roll, gate)`: the group draws of the builder the
  *   gate calls, one stream per population tag, from
  *   `mix32(gateSeed, POPULATION_TAG_CODES[tag])`;
+ * - `repopStream(worldSeed, roll, gate, tag)`: one of those streams on its
+ *   own, for the spawn's placement sites, which the builder never draws from;
  *
  * with `gateSeed = mix32(forkSeed(worldSeed, roll, "repop"), gate + 1)`,
  * `roll` the populator clock's roll counter and `gate` the gate's ordinal in
@@ -92,6 +94,28 @@ export function gateDraw(
   return rngNext(createRngState(seed));
 }
 
+/** The stream of one tag under a gate's seed; throws on an unknown tag. */
+function tagStream(gateSeed: number, tag: PopulationTag): RngState {
+  if (!Object.hasOwn(POPULATION_TAG_CODES, tag)) {
+    throw new RangeError(`tag must be a known PopulationTag, got ${tag}`);
+  }
+  return createRngState(mix32(gateSeed, POPULATION_TAG_CODES[tag]));
+}
+
+/**
+ * The stream of tag `tag` of gate `gate` in roll `roll`, from its start: the
+ * spawn's source for the placement tags (`location`, `scatter`, `orient`,
+ * `cargo`) of a repopulated group.
+ */
+export function repopStream(
+  worldSeed: number,
+  roll: number,
+  gate: number,
+  tag: PopulationTag,
+): RngState {
+  return tagStream(gateSeedOf(worldSeed, roll, gate), tag);
+}
+
 /**
  * The group draws of the builder gate `gate` calls in roll `roll`: every tag
  * has its own stream, created on first use, so one site's draws never shift
@@ -106,12 +130,9 @@ export function repopDraws(
   const gateSeed = gateSeedOf(worldSeed, roll, gate);
   const streams = new Map<PopulationTag, RngState>();
   const streamOf = (tag: PopulationTag): RngState => {
-    if (!Object.hasOwn(POPULATION_TAG_CODES, tag)) {
-      throw new RangeError(`tag must be a known PopulationTag, got ${tag}`);
-    }
     let state = streams.get(tag);
     if (state === undefined) {
-      state = createRngState(mix32(gateSeed, POPULATION_TAG_CODES[tag]));
+      state = tagStream(gateSeed, tag);
       streams.set(tag, state);
     }
     return state;

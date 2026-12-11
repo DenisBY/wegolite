@@ -295,7 +295,7 @@ describe("pirate trees at spawn (plan 23.1-17, AI-04)", () => {
       RECORDS,
       packDraws(),
       PACK,
-      false,
+      "local",
     );
 
     // Act
@@ -338,7 +338,7 @@ describe("pirate trees at spawn (plan 23.1-17, AI-04)", () => {
       records,
       packDraws(),
       PACK,
-      false,
+      "local",
     );
     const fallen = ships
       .map((ship, at) => ({ ship, at }))
@@ -363,7 +363,7 @@ describe("pirate trees at spawn (plan 23.1-17, AI-04)", () => {
       records,
       packDraws(),
       PACK,
-      false,
+      "local",
     );
 
     // Act
@@ -391,7 +391,7 @@ describe("pirate trees at spawn (plan 23.1-17, AI-04)", () => {
         RECORDS,
         packDraws(),
         PACK,
-        false,
+        "local",
       );
       const ships = pack.map((ship) => ({
         ...ship,

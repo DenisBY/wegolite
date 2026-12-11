@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The repopulator's clock (Phase 26, WORLD-19 criterion 1; FIDELITY E-391).
+ * The repopulator: its clock (Phase 26, WORLD-19 criterion 1; FIDELITY E-391)
+ * and the gates each fire rolls (criterion 2).
  *
  * Oolite arms `next_repopulation = randf() * SYSTEM_REPOPULATION_INTERVAL`
  * (20 s, `Universe.h:167`) at every system set-up (`Universe.m:1293`,
@@ -36,17 +37,42 @@
  *
  * A fire always moves `nextTick` past the tick it fires on, so a forged clock
  * from a snapshot fires at most once before it falls into the 20 s cadence
- * (T-26-13). Each fire posts one `repopulated` event; its gate list stays empty
- * until the gates are rolled (plan 26-08). No ship is created here yet.
+ * (T-26-13). Each fire posts one `repopulated` event.
+ *
+ * A fire walks the 30 gates of `systemWillRepopulate` in script order and
+ * settles each before the next: its draw, its cap against the ships live at
+ * that moment (so a gate sees the ships an earlier gate of the same fire
+ * added), then its group. A group enters whole or not at all, and only under
+ * the entity ceiling (`hasRoomFor`, D-01; FIDELITY E-394). The event lists
+ * every gate whose draw passed, with one outcome each. A station or planet
+ * gate is reported `unplaced` until plans 26-09 and 26-10 port its launch
+ * place.
+ *
+ * Every draw is a stateless fork of the world seed by roll and gate
+ * (`repop-streams.ts`), so a group never moves with another gate's outcome and
+ * never shares a stream with the initial population.
  */
 
 import { wakeTickAfter } from "../../ai/time.js";
-import type { SimEvent } from "../../events.js";
+import type {
+  RepopGateOutcome,
+  RepopulatedGate,
+  SimEvent,
+} from "../../events.js";
 import type { RepopulationFacts } from "../../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../../rng.js";
-import { MAX_UINT32 } from "../limits.js";
+import type { SystemLayout } from "../layout.js";
+import { MAX_UINT32, REPOPULATION_ENTITY_LIMIT } from "../limits.js";
 import { isPristinePopulator } from "../world.js";
 import type { World } from "../world.js";
+import { wormholePosition } from "./repop-places.js";
+import { planForGate } from "./repop-plans.js";
+import { hasRoomFor } from "./repop-room.js";
+import { gateDraw, repopStream } from "./repop-streams.js";
+import { REPOPULATOR_GATES, rollGate } from "./repop-table.js";
+import type { RepopulatorGate } from "./repop-table.js";
+import { spawnPlannedGroups } from "./spawn.js";
+import type { PopulationTag } from "./streams.js";
 
 /** Oolite's `SYSTEM_REPOPULATION_INTERVAL` (`Universe.h:167`), in seconds. */
 export const REPOPULATION_INTERVAL_S = 20;
@@ -81,19 +107,89 @@ function armingDraw(worldSeed: number): number {
   );
 }
 
+/** The live ships of a primary role (`countShipsWithPrimaryRole`), counted now. */
+function liveShipsOfRole(world: World, role: string): number {
+  let count = 0;
+  for (const entity of world.store.live) {
+    if (entity.kind === "ship" && !entity.dead && entity.role === role) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** One fire of the clock: where it happens and which roll it is. */
+interface Fire {
+  readonly world: World;
+  readonly facts: RepopulationFacts;
+  readonly layout: SystemLayout;
+  readonly tick: number;
+  readonly roll: number;
+}
+
+/**
+ * Settle one gate: undefined when its draw failed, else its outcome, with the
+ * group it created already in the world.
+ */
+function settleGate(
+  { world, facts, layout, tick, roll }: Fire,
+  gate: RepopulatorGate,
+): RepopGateOutcome | undefined {
+  const decided = rollGate(
+    gate,
+    facts.rates,
+    (role) => liveShipsOfRole(world, role),
+    (ordinal, slot) => gateDraw(world.worldSeed, roll, ordinal, slot),
+  );
+  if (decided.kind === "missed") return undefined;
+  if (decided.kind === "capped") return "cap-skipped";
+  if (decided.status.kind === "cut") return "cut";
+  const plan = planForGate(facts, world.worldSeed, roll, gate.ordinal);
+  if (plan === undefined) return "unplaced";
+  if (plan.ships.length === 0) return "empty";
+  if (!hasRoomFor(world, plan.ships.length)) return "ceiling-skipped";
+  const stream = (tag: PopulationTag) =>
+    repopStream(world.worldSeed, roll, gate.ordinal, tag);
+  const { spawnedGroups } = spawnPlannedGroups(
+    world,
+    layout,
+    [plan],
+    facts.records,
+    {
+      entityLimit: REPOPULATION_ENTITY_LIMIT,
+      tick,
+      ai: facts.autoAi,
+      repopulated: { stream, centre: wormholePosition(stream("location")) },
+    },
+  );
+  // The world's own bounds (its group records and ids) can refuse a group the
+  // ceiling admits; either way it enters whole or not at all.
+  return spawnedGroups === 1 ? "created" : "ceiling-skipped";
+}
+
+/** Settle every gate in script order, each before the next. */
+function settleGates(fire: Fire): readonly RepopulatedGate[] {
+  const listed: RepopulatedGate[] = [];
+  for (const gate of REPOPULATOR_GATES) {
+    const outcome = settleGate(fire, gate);
+    if (outcome !== undefined) listed.push({ gate: gate.ordinal, outcome });
+  }
+  return listed;
+}
+
 /**
  * Advance the repopulation clock of `world` to `tick`: arm it when pristine,
- * or fire it when the deadline has come, posting one `repopulated` event into
- * `events`. The caller passes the facts only when repopulation is on.
+ * or fire it when the deadline has come, adding the groups its gates create
+ * and posting one `repopulated` event into `events`. The caller passes the
+ * facts only when repopulation is on, with the system's layout.
  */
 export function repopulate(
   world: World,
   facts: RepopulationFacts,
+  layout: SystemLayout,
   tick: number,
   events: SimEvent[],
 ): void {
-  // The facts feed the gates (plan 26-08); the clock reads none of them.
-  void facts;
   if (isPristinePopulator(world.populator)) {
     world.populator.nextTick = wakeTickAfter(
       tick,
@@ -108,5 +204,6 @@ export function repopulate(
     tick + REPOPULATION_PERIOD_TICKS,
     MAX_UINT32,
   );
-  events.push({ kind: "repopulated", roll, gates: [] });
+  const gates = settleGates({ world, facts, layout, tick, roll });
+  events.push({ kind: "repopulated", roll, gates });
 }

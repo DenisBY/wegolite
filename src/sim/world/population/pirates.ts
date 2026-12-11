@@ -14,14 +14,16 @@
  *   `Math.random() * 16 < government` draw whose missile branch is cut. The
  *   script takes that draw `if (pos.z)`: only a z of exactly 0 skips it.
  * - `buildPiratePack` is `_addPiratePack` (`:1796-1873`) with the compositions
- *   and the local and remote wrappers of `:1875-1953` (`PACK_COMPOSITION`). Each
+ *   and the local, remote and return wrappers of `:1875-1953`
+ *   (`PACK_COMPOSITION`, `PackRoute`). Each
  *   assistant class has `floor(k + (0.5 + r1 - r2))` ships with two draws taken
  *   even when `k` is 0 or negative, so a light pack gets a pirate interceptor and
  *   a medium pack a heavy fighter one time in eight although the table says 0
  *   (Pitfall 3; FIDELITY). The pack leader is the freighter hull of its size, which
  *   the engine gives its own escorts (`setUpEscorts`, D-08).
- * - `remotePackZ` is the `pos.z = pos.z % 100000` of the remote wrappers and
- *   `nearbyDangerousSystem` the reservoir pick of `:2496-2518`.
+ * - `remotePackZ` is the `pos.z = pos.z % 100000` of the remote wrappers, and
+ *   `nearbySafeSystem` and `nearbyDangerousSystem` are the reservoir picks of
+ *   `:2519-2541` and `:2496-2518`.
  *
  * The three `switchAI` writes of the pack are ported (plan 23.1-17): the
  * switched AI file is recorded on the planned ship (`switchedAi`) for a record
@@ -53,6 +55,7 @@ import {
   readField,
   roleExists,
   setFuel,
+  setReturnFuel,
   setSkill,
   setWeapons,
   systemIndexOf,
@@ -112,21 +115,20 @@ export function remotePackZ(z: number): number {
 }
 
 /**
- * `_nearbyDangerousSystem(gov)` (`oolite-populator.js:2496-2516`): a reservoir
- * pick over the very local systems (within 3.5 LY) whose government is at most
- * `gov`, one `system` draw per matching system (`Math.random() < 1 / found`
- * replaces the pick); this system, with no draw, when none matches.
+ * A reservoir pick over the very local systems (within 3.5 LY) whose government
+ * `admits` accepts, one `system` draw per matching system (`Math.random() <
+ * 1 / found` replaces the pick); this system, with no draw, when none matches.
  */
-export function nearbyDangerousSystem(
+function nearbySystem(
   facts: SystemFacts,
-  government: number,
+  admits: (government: number) => boolean,
   draws: PopulationDraws,
 ): number {
   const here = systemIndexOf(facts.systemIndex, 0);
   let id = here;
   let found = 0;
   for (const local of listOf(readField(facts.neighbourhood, "verylocals"))) {
-    if (numberOf(readField(local, "government")) <= government) {
+    if (admits(numberOf(readField(local, "government")))) {
       found += 1;
       if (draws.next("system") < 1 / found) {
         id = systemIndexOf(readField(local, "systemIndex"), id);
@@ -134,6 +136,30 @@ export function nearbyDangerousSystem(
     }
   }
   return id;
+}
+
+/**
+ * `_nearbyDangerousSystem(gov)` (`oolite-populator.js:2496-2516`): the
+ * reservoir pick of the systems whose government is at most `gov`.
+ */
+export function nearbyDangerousSystem(
+  facts: SystemFacts,
+  government: number,
+  draws: PopulationDraws,
+): number {
+  return nearbySystem(facts, (other) => other <= government, draws);
+}
+
+/**
+ * `_nearbySafeSystem(gov)` (`oolite-populator.js:2519-2541`): the reservoir
+ * pick of the systems whose government is at least `gov`.
+ */
+function nearbySafeSystem(
+  facts: SystemFacts,
+  government: number,
+  draws: PopulationDraws,
+): number {
+  return nearbySystem(facts, (other) => other >= government, draws);
 }
 
 // --- Independent pirates -------------------------------------------------------
@@ -352,33 +378,68 @@ function remoteDangerLimit(pack: PackSize, government: number): number {
 }
 
 /**
- * `_addPiratePack` through the local and remote wrappers (`oolite-populator.js:
- * 1796-1953`). A local pack's home and destination are this system; a remote
- * pack comes from `nearbyDangerousSystem(...)` to this system, and its centre's
- * z is `remotePackZ` (applied by the spawner, `GroupPlan.remotePack`).
+ * The wrapper a pack is added through (`oolite-populator.js:1875-1953`):
+ *
+ * - `local`: its home and destination are this system;
+ * - `remote`: it comes from `nearbyDangerousSystem(...)` to this system, and its
+ *   centre's z is `remotePackZ` (applied by the spawner,
+ *   `GroupPlan.remotePack`);
+ * - `returning`: it comes home to this system from a raid and its destination
+ *   is `nearbySafeSystem(government + 1)`; its leader holds the fuel for that
+ *   trip (`_setReturnFuel`) and fired missiles, a cut (`_setMissiles(-1)`).
+ *   The repopulator alone adds it (Phase 26).
+ */
+export type PackRoute = "local" | "remote" | "returning";
+
+/** A pack's home and destination, the wrapper's two system arguments. */
+function packSystems(
+  facts: SystemFacts,
+  draws: PopulationDraws,
+  pack: PackSize,
+  route: PackRoute,
+): { readonly home: number; readonly destination: number } {
+  const here = systemIndexOf(facts.systemIndex, 0);
+  const government = numberOf(facts.government);
+  switch (route) {
+    case "local":
+      return { home: here, destination: here };
+    case "remote": {
+      const limit = remoteDangerLimit(pack, government);
+      return {
+        home: nearbyDangerousSystem(facts, limit, draws),
+        destination: here,
+      };
+    }
+    case "returning":
+      return {
+        home: here,
+        destination: nearbySafeSystem(facts, government + 1, draws),
+      };
+  }
+}
+
+/**
+ * `_addPiratePack` through one of its wrappers (`oolite-populator.js:
+ * 1796-1953`, {@link PackRoute}).
  *
  * The leader is the freighter hull of the pack size (the generic `pirate` when
  * the catalogue has none), with the engine escorts of its `escort_roles`
  * (D-08), bounty `60 + government + floor(r * 8)` and its own group, the pack.
  * Ships are in creation order: the leader, its escorts, then the assistants
- * (light, medium and heavy fighters, then interceptors). `returning` is the
- * script's outbound branch for the repopulator (Phase 26) and is not taken.
+ * (light, medium and heavy fighters, then interceptors).
  */
 export function buildPiratePack(
   facts: SystemFacts,
   records: readonly PopulationRecord[],
   draws: PopulationDraws,
   pack: PackSize,
-  remote: boolean,
+  route: PackRoute,
 ): readonly PlannedPopShip[] {
   const composition = PACK_COMPOSITION[pack];
   const systemIndex = systemIndexOf(facts.systemIndex, 0);
   const government = numberOf(facts.government);
   // The wrapper's arguments are evaluated before the pack is built.
-  const home = remote
-    ? nearbyDangerousSystem(facts, remoteDangerLimit(pack, government), draws)
-    : systemIndex;
-  const destination = systemIndex;
+  const { home, destination } = packSystems(facts, draws, pack, route);
 
   const asked = roleExists(records, composition.leader)
     ? composition.leader
@@ -436,8 +497,12 @@ export function buildPiratePack(
     lead.record.scanClass,
     () => draws.next("skill"),
   ); // likely to be good pilot
-  // Not returning: `_setMissiles(lead, thug - 0.5)` is a cut, then `_setFuel`.
-  lead.fuel = setFuel(lead.homeSystem, systemIndex, homeDistanceOf(facts));
+  // `_setMissiles` is a cut on either side of the script's `if (returning)`.
+  const distanceTo = homeDistanceOf(facts);
+  lead.fuel =
+    route === "returning"
+      ? setReturnFuel(lead.destinationSystem, systemIndex, distanceTo)
+      : setFuel(lead.homeSystem, systemIndex, distanceTo);
   // ensure freighter escorts have a bounty
   addOffenderEscortBounty(escorts, draws);
   lead.cargoKind = "pirate";

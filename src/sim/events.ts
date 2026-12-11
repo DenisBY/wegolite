@@ -72,7 +72,8 @@ export interface PlayerDeathCause {
  * - `unplaced`: its launch place is not ported yet (the station and planet
  *   gates until plans 26-09 and 26-10; the code goes with the last of them);
  * - `empty`: its builder made no ship;
- * - `ceiling-skipped`: the group did not fit under the entity ceiling (D-01);
+ * - `ceiling-skipped`: the group did not fit under the entity ceiling (D-01)
+ *   or the world's own bounds;
  * - `queue-full`: the station's traffic queue had no room for the group;
  * - `created`: the group was created or queued.
  */
@@ -351,7 +352,7 @@ export type SimEvent =
    * `./world/population/repopulate.ts`): once per fire, posted by `stepWorld`
    * before its passes. `roll` is the fire's number, 1 for the first; `gates`
    * lists the gates whose draw passed, in script order, each with its
-   * {@link RepopGateOutcome} (empty until the gates are rolled, plan 26-08).
+   * {@link RepopGateOutcome}.
    * A diagnostic kind: not reserved, not routed, no entity id, no UI text.
    */
   | {
