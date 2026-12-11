@@ -83,7 +83,7 @@ describe("the Phase 23 fact members", () => {
 
   it("should answer the destination itself when the course direction's squared length underflows", () => {
     // Arrange: a destination a denormal step from the buoy. Oolite's component
-    // test passes (`Universe.m:5402-5405`) and `HPvector_normal` answers the
+    // test passes (`Universe.m:5403-5406`) and `HPvector_normal` answers the
     // zero vector, so no body lies ahead and nothing is on the route.
     const view = factsView(worldOf([]));
     const destination = { x: 0, y: 5e-324, z: 0 };
