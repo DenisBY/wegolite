@@ -62,7 +62,11 @@ import type {
 } from "./station-responder.js";
 import type { WorldView } from "./view.js";
 import { postAiEvent } from "./world.js";
-import type { StationPending, StationPendingRole, World } from "./world.js";
+import type {
+  StationPendingRole,
+  StationTargetedLaunch,
+  World,
+} from "./world.js";
 
 /** Oolite's `max_defense_ships` default (`StationEntity.m:599`): `launchDefenseShip` returns at it. */
 export const STATION_MAX_DEFENSE_SHIPS = 3;
@@ -211,6 +215,12 @@ function abortAllDockings(world: World, tick: number): void {
  *   at 0): Oolite counts only a ship that was built and fits the dock
  *   (`StationEntity.m:1344-1359`, `:1416-1428`).
  *
+ * A traffic entry (plan 26-07) is not built yet: once the block allows a
+ * release, it leaves the queue and the counter, which never counted it, stays
+ * as it is; plan 26-09 builds it. A patrol entry leaves the queue as a
+ * police entry no record can build does, the counter down by one (floored at
+ * 0); plan 26-11 builds it. Neither touches the station's group record.
+ *
  * A record made for a launch that waits or is refused stays empty only until
  * the commit at the end of the same `stepWorld`, which prunes it.
  */
@@ -227,6 +237,18 @@ export function releasePending(
   if (port === undefined || facts === undefined) return;
   const blockedUntil = world.station.launchBlockedUntil;
   if (blockedUntil !== undefined && tick < blockedUntil) return;
+  if (entry.kind === "traffic") {
+    // Plan 26-09 builds the traffic launch. Until then the entry leaves the
+    // queue untouched by the counter, which never counted it (D-01).
+    dropFirst(world);
+    return;
+  }
+  if (entry.kind === "patrol") {
+    // Plan 26-11 builds the patrol launch. Until then the entry leaves the
+    // queue as an unlaunchable police launch does: uncounted, floored at 0.
+    dropUnlaunched(world);
+    return;
+  }
   const grouped = ensureStationGroup(world);
   const built = buildStationLaunchShip(
     entry,
@@ -281,7 +303,7 @@ function pendingLength(world: World): number {
  * caps do not bound the queue. The launch is then dropped, where Oolite's
  * queue has no cap (FIDELITY E-384).
  */
-function enqueue(world: World, entry: StationPending): boolean {
+function enqueue(world: World, entry: StationTargetedLaunch): boolean {
   const station = world.station;
   const pending = station.pending ?? [];
   if (pending.length >= MAX_STATION_PENDING) return false;

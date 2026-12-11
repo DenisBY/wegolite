@@ -58,6 +58,7 @@ import {
 import type {
   GroupRecord,
   PopulatorClock,
+  StationPending,
   StationRecord,
   World,
 } from "./world.js";
@@ -352,8 +353,8 @@ export function serializePopulator(populator: PopulatorClock): string {
  * without one prints exactly as before the amendment. The four fields of plan
  * 25-12 follow, each only when present, as one tagged segment: `;tgt:` the
  * target, `;dis:` the aggressor, the sender and the tick, `;wake:` the next
- * evaluation and `;pend:` the queued launches in order, each `kind.role.id`,
- * joined by `/`. A tag names its field and no value holds a `;`, so no field
+ * evaluation and `;pend:` the queued launches in order, each as
+ * `pendingToken` prints it, joined by `/`. A tag names its field and no value holds a `;`, so no field
  * can forge another. `hashWorld` prints it only while the record is not
  * pristine, after the `repop:` line and before the combat line.
  */
@@ -371,11 +372,33 @@ export function serializeStation(station: StationRecord): string {
   if (station.wakeAt !== undefined) text += `;wake:${int(station.wakeAt)}`;
   const pending = station.pending;
   if (pending !== undefined && pending.length > 0) {
-    text += `;pend:${pending
-      .map((entry) => `${entry.kind}.${entry.role}.${int(entry.target)}`)
-      .join("/")}`;
+    text += `;pend:${pending.map(pendingToken).join("/")}`;
   }
   return text;
+}
+
+/**
+ * One queued launch of the `;pend:` segment: `kind.role.id` for a police or
+ * defence launch (plan 25-12), `patrol.role` for a patrol launch and
+ * `traffic.roll.gate.member`, then `.group` only when present, for a traffic
+ * launch (plan 26-07). The kind leads, so no shape can forge another.
+ */
+function pendingToken(entry: StationPending): string {
+  switch (entry.kind) {
+    case "police":
+    case "defence":
+      return `${entry.kind}.${entry.role}.${int(entry.target)}`;
+    case "patrol":
+      return `patrol.${entry.role}`;
+    case "traffic": {
+      const group = entry.group === undefined ? "" : `.${int(entry.group)}`;
+      return `traffic.${int(entry.roll)}.${int(entry.gate)}.${int(entry.member)}${group}`;
+    }
+    default: {
+      const exhaustive: never = entry;
+      return exhaustive;
+    }
+  }
 }
 
 /**

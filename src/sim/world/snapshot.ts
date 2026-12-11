@@ -92,6 +92,8 @@ import {
   WEAPON_TYPE_PATTERN,
   MAX_AI_EVENTS_PER_TICK,
 } from "./limits.js";
+import { MAX_ESCORTS } from "./population/escorts.js";
+import { REPOP_GATE_COUNT } from "./population/repop-streams.js";
 import {
   sanitizeGroups,
   sanitizePopulator,
@@ -114,9 +116,11 @@ import {
 import type {
   GroupRecord,
   PopulatorClock,
+  StationPending,
   StationPendingKind,
   StationPendingRole,
   StationRecord,
+  StationTargetedKind,
   World,
 } from "./world.js";
 
@@ -346,13 +350,26 @@ export interface StationSnapshot {
   distress?: { aggressor: number; sender: number; tick: number };
   /** The next evaluation tick (plan 25-12), a uint32. */
   wakeAt?: number;
-  /** The launch queue (plan 25-12): 1 to `MAX_STATION_PENDING` entries, in order. */
-  pending?: {
-    kind: StationPendingKind;
-    role: StationPendingRole;
-    target: number;
-  }[];
+  /** The launch queue (plan 25-12, widened by plan 26-07): at least one entry, in order. */
+  pending?: StationPendingSnapshot[];
 }
+
+/**
+ * One queued launch (`StationPending` in `./world.ts`): a police or defence
+ * launch with its role and target (plan 25-12), a patrol launch with its role
+ * and no target, or a traffic launch with its roll, gate, member and, when
+ * present, its group (plan 26-07, widen-only inside version 5).
+ */
+export type StationPendingSnapshot =
+  | { kind: StationTargetedKind; role: StationPendingRole; target: number }
+  | { kind: "patrol"; role: StationPendingRole }
+  | {
+      kind: "traffic";
+      roll: number;
+      gate: number;
+      member: number;
+      group?: number;
+    };
 
 /** One group (`GroupRecord` in `./world.ts`). */
 export interface GroupSnapshot {
@@ -1587,9 +1604,9 @@ function parseIdList(
  * uint32 tick, absent meaning none. Plan 25-12's optional fields widen it
  * again, each absent meaning none: `target` an id from the player's up,
  * `distress` all three of aggressor, sender (ids from the player's up) and a
- * uint32 tick, `wakeAt` a uint32 tick, `pending` at most
- * `MAX_STATION_PENDING` entries of a known kind, a known role and a target
- * id; an empty `pending` reads as absent.
+ * uint32 tick, `wakeAt` a uint32 tick, `pending` a bounded list of queued
+ * launches, each as `parseStationPendingEntry` reads it (widened by plan
+ * 26-07); an empty `pending` reads as absent.
  */
 function parseStation(value: unknown, path: string): StationSnapshot {
   const o = asObject(value, path, [
@@ -1691,28 +1708,84 @@ function parseStationPending(
   if (source.length > MAX_STATION_PENDING) {
     fail("range", path, `more than ${String(MAX_STATION_PENDING)} launches`);
   }
-  return source.map((item, i) => {
-    const at = `${path}[${String(i)}]`;
-    const o = asObject(item, at, ["kind", "role", "target"]);
-    return {
-      kind: vocabulary(
-        read(o, "kind"),
-        `${at}.kind`,
-        STATION_PENDING_KINDS,
-      ) as StationPendingKind,
-      role: vocabulary(
-        read(o, "role"),
-        `${at}.role`,
-        STATION_PENDING_ROLES,
-      ) as StationPendingRole,
-      target: integerIn(
-        read(o, "target"),
-        `${at}.target`,
-        PLAYER_ID,
-        MAX_UINT32,
-      ),
-    };
-  });
+  return source.map((item, i) =>
+    parseStationPendingEntry(item, `${path}[${String(i)}]`),
+  );
+}
+
+/**
+ * One queued launch at `at`: its kind first (a known name), then exactly the
+ * keys of that kind. A police or defence launch: a known role and a target id
+ * from the player's up. A patrol launch: a known role, no target. A traffic
+ * launch (plan 26-07): a uint32 roll, a gate index below `REPOP_GATE_COUNT`, a
+ * member 0 to `MAX_ESCORTS` and, when present, a group id in
+ * `FIRST_DYNAMIC_ID..MAX_UINT32`.
+ */
+function parseStationPendingEntry(
+  item: unknown,
+  at: string,
+): StationPendingSnapshot {
+  const kind = vocabulary(
+    read(asObject(item, at, undefined), "kind"),
+    `${at}.kind`,
+    STATION_PENDING_KINDS,
+  ) as StationPendingKind;
+  switch (kind) {
+    case "police":
+    case "defence": {
+      const o = asObject(item, at, ["kind", "role", "target"]);
+      return {
+        kind,
+        role: pendingRole(o, at),
+        target: integerIn(
+          read(o, "target"),
+          `${at}.target`,
+          PLAYER_ID,
+          MAX_UINT32,
+        ),
+      };
+    }
+    case "patrol": {
+      const o = asObject(item, at, ["kind", "role"]);
+      return { kind, role: pendingRole(o, at) };
+    }
+    case "traffic": {
+      const o = asObject(item, at, ["kind", "roll", "gate", "member", "group"]);
+      const group = read(o, "group");
+      return {
+        kind,
+        roll: integerIn(read(o, "roll"), `${at}.roll`, 0, MAX_UINT32),
+        gate: integerIn(read(o, "gate"), `${at}.gate`, 0, REPOP_GATE_COUNT - 1),
+        member: integerIn(read(o, "member"), `${at}.member`, 0, MAX_ESCORTS),
+        ...(group === undefined
+          ? {}
+          : {
+              group: integerIn(
+                group,
+                `${at}.group`,
+                FIRST_DYNAMIC_ID,
+                MAX_UINT32,
+              ),
+            }),
+      };
+    }
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
+}
+
+/** The known role of the queued launch `o` at `at`. */
+function pendingRole(
+  o: Record<string, unknown>,
+  at: string,
+): StationPendingRole {
+  return vocabulary(
+    read(o, "role"),
+    `${at}.role`,
+    STATION_PENDING_ROLES,
+  ) as StationPendingRole;
 }
 
 /** Plan 25-12's optional station fields for the snapshot, each omitted when absent. */
@@ -1735,13 +1808,38 @@ function snapshotStationLaw(
     ...(pending === undefined || pending.length === 0
       ? {}
       : {
-          pending: pending.map((entry) => ({
-            kind: entry.kind,
-            role: entry.role,
-            target: noNegativeZero(entry.target),
-          })),
+          pending: pending.map(snapshotPendingEntry),
         }),
   };
+}
+
+/** One queued launch for the snapshot: exactly the keys of its kind, the group only when present. */
+function snapshotPendingEntry(entry: StationPending): StationPendingSnapshot {
+  switch (entry.kind) {
+    case "police":
+    case "defence":
+      return {
+        kind: entry.kind,
+        role: entry.role,
+        target: noNegativeZero(entry.target),
+      };
+    case "patrol":
+      return { kind: entry.kind, role: entry.role };
+    case "traffic":
+      return {
+        kind: entry.kind,
+        roll: noNegativeZero(entry.roll),
+        gate: noNegativeZero(entry.gate),
+        member: noNegativeZero(entry.member),
+        ...(entry.group === undefined
+          ? {}
+          : { group: noNegativeZero(entry.group) }),
+      };
+    default: {
+      const exhaustive: never = entry;
+      return exhaustive;
+    }
+  }
 }
 
 /**

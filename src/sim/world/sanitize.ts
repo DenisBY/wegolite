@@ -148,9 +148,10 @@ import {
   TRACKING_SAMPLES,
   WEAPON_TYPE_PATTERN,
 } from "./limits.js";
+import { MAX_ESCORTS } from "./population/escorts.js";
+import { REPOP_GATE_COUNT } from "./population/repop-streams.js";
 import {
   STATION_GROUP_ID,
-  STATION_PENDING_KINDS,
   STATION_PENDING_ROLES,
   createBuoyStates,
   createPopulatorClock,
@@ -1247,9 +1248,9 @@ function cleanIdList(
  * the player's up, a `distress` that is not exactly an aggressor and a sender
  * (ids from the player's up) and a uint32 tick, a `wakeAt` outside the uint32
  * ticks, a `pending` that is no list, holds more than `MAX_STATION_PENDING`
- * entries or one that is not exactly a known kind, a known role and a target
- * id. An empty `pending` is removed without a repair: it means absent. Never
- * throws.
+ * entries or one that is not exactly a queued launch of a known kind
+ * (`isStationPendingEntry`). An empty `pending` is removed without a repair:
+ * it means absent. Never throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1359,14 +1360,57 @@ function isStationPending(value: unknown): boolean {
   return (
     Array.isArray(value) &&
     value.length <= MAX_STATION_PENDING &&
-    (value as readonly unknown[]).every(
-      (entry) =>
-        isObject(entry) &&
+    (value as readonly unknown[]).every(isStationPendingEntry)
+  );
+}
+
+/**
+ * Whether `entry` is exactly one queued launch: a police or defence launch (a
+ * known role and a target id from the player's up), a patrol launch (a known
+ * role, no target) or a traffic launch (plan 26-07: a uint32 roll, a gate
+ * index below `REPOP_GATE_COUNT`, a member 0 to `MAX_ESCORTS` and, when
+ * present, a group id from `FIRST_DYNAMIC_ID` up).
+ */
+function isStationPendingEntry(entry: unknown): boolean {
+  if (!isObject(entry)) return false;
+  const role = entry["role"];
+  switch (entry["kind"]) {
+    case "police":
+    case "defence":
+      return (
         hasExactKeys(entry, ["kind", "role", "target"]) &&
-        (STATION_PENDING_KINDS as readonly unknown[]).includes(entry["kind"]) &&
-        (STATION_PENDING_ROLES as readonly unknown[]).includes(entry["role"]) &&
-        isIdAtLeast(entry["target"], PLAYER_ID),
-    )
+        isPendingRole(role) &&
+        isIdAtLeast(entry["target"], PLAYER_ID)
+      );
+    case "patrol":
+      return hasExactKeys(entry, ["kind", "role"]) && isPendingRole(role);
+    case "traffic":
+      return (
+        hasExactKeys(
+          entry,
+          Object.hasOwn(entry, "group")
+            ? ["kind", "roll", "gate", "member", "group"]
+            : ["kind", "roll", "gate", "member"],
+        ) &&
+        isIdAtLeast(entry["roll"], 0) &&
+        isIntegerIn(entry["gate"], 0, REPOP_GATE_COUNT - 1) &&
+        isIntegerIn(entry["member"], 0, MAX_ESCORTS) &&
+        (!Object.hasOwn(entry, "group") ||
+          isIdAtLeast(entry["group"], FIRST_DYNAMIC_ID))
+      );
+    default:
+      return false;
+  }
+}
+
+function isPendingRole(role: unknown): boolean {
+  return (STATION_PENDING_ROLES as readonly unknown[]).includes(role);
+}
+
+/** An integer in `min..max`. */
+function isIntegerIn(v: unknown, min: number, max: number): boolean {
+  return (
+    typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max
   );
 }
 

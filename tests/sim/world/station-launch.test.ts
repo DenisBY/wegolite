@@ -448,7 +448,8 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     const facts = launchFacts(twin);
     queueDefender(twin.world, viewOf(twin), PLAYER_ID, facts, 0);
     queuePolice(twin.world, attacker.id, facts, 0);
-    const firstTarget = twin.world.station.pending?.[0]?.target;
+    const first = twin.world.station.pending?.[0];
+    const firstTarget = first?.kind === "police" ? first.target : undefined;
 
     // Act
     const ship = releaseOne(twin);
@@ -952,7 +953,9 @@ function withoutLaunchFacts(options: StepOptions): StepOptions {
 
 /** The roles of the queued launches, first to last. */
 function pendingRoles(world: World): string[] {
-  return (world.station.pending ?? []).map((entry) => entry.role);
+  return (world.station.pending ?? []).map((entry) =>
+    entry.kind === "traffic" ? entry.kind : entry.role,
+  );
 }
 
 /** An inert ship 3 km from the station that attacks it, with no AI. */

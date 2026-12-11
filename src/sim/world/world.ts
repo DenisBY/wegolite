@@ -307,9 +307,21 @@ export interface World {
   populator: PopulatorClock;
 }
 
-/** The kinds of a queued station launch (plan 25-12): a police launch or a defence launch. */
-export const STATION_PENDING_KINDS = ["police", "defence"] as const;
+/**
+ * The kinds of a queued station launch: a police launch or a defence launch
+ * (plan 25-12), a patrol launch and a traffic launch (plan 26-07).
+ */
+export const STATION_PENDING_KINDS = [
+  "police",
+  "defence",
+  "patrol",
+  "traffic",
+] as const;
 export type StationPendingKind = (typeof STATION_PENDING_KINDS)[number];
+
+/** The kinds of a queued launch against a target (plan 25-12): police and defence. */
+export const STATION_TARGETED_KINDS = ["police", "defence"] as const;
+export type StationTargetedKind = (typeof STATION_TARGETED_KINDS)[number];
 
 /** The roles a queued station launch takes (plan 25-12). */
 export const STATION_PENDING_ROLES = ["police", "interceptor"] as const;
@@ -326,12 +338,49 @@ export interface StationDistress {
   tick: number;
 }
 
-/** One queued launch (plan 25-12): its kind, the role it launches and its target. */
-export interface StationPending {
-  kind: StationPendingKind;
+/** A queued police or defence launch (plan 25-12): the role it launches and its target. */
+export interface StationTargetedLaunch {
+  kind: StationTargetedKind;
   role: StationPendingRole;
   target: EntityId;
 }
+
+/**
+ * A queued patrol launch (plan 26-07; queued from plan 26-11): the role it
+ * launches and no target. Oolite's `launchPatrol` (`StationEntity.m:1664-1712`)
+ * queues the ship with the station's group and the police AI and sets no
+ * target; the ship finds its own through that AI.
+ */
+export interface StationPatrolLaunch {
+  kind: "patrol";
+  role: StationPendingRole;
+}
+
+/**
+ * A queued traffic launch of the repopulator (plan 26-07; queued from plan
+ * 26-09). No ship kit, cargo or AI state is kept: the ship is rebuilt from the
+ * seed's streams of its roll and gate.
+ *
+ * - `roll`: the repopulation roll that fired the gate, a uint32.
+ * - `gate`: the gate's index in `REPOPULATOR_GATES`, 0 to `REPOP_GATE_COUNT - 1`.
+ * - `member`: the ship's index in its gate's rebuilt plan, 0 to `MAX_ESCORTS`:
+ *   0 for an `_addShips` mother, then her escorts; each ship of an
+ *   `_addGroup` pack in order.
+ * - `group`: absent until the group's founder has launched; then the
+ *   founder's entity id (written by plan 26-09), from `FIRST_DYNAMIC_ID` up
+ *   and below the store's `nextId`.
+ */
+export interface StationTrafficLaunch {
+  kind: "traffic";
+  roll: number;
+  gate: number;
+  member: number;
+  group?: EntityId;
+}
+
+/** One queued launch: a police or defence launch, a patrol launch or a traffic launch. */
+export type StationPending =
+  StationTargetedLaunch | StationPatrolLaunch | StationTrafficLaunch;
 
 /**
  * The main station's responder state (FOUND-20, owner decision D2).
