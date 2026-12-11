@@ -316,22 +316,32 @@ function isFiniteCourse(destination: Vec3, desiredRange: number): boolean {
 
 /**
  * The unit vector from `from` towards `to`. When they coincide, Oolite's
- * `make_HPvector(0, 0, 1)` (`Universe.m:5343`, `:5404`), which is `(0, 0, -1)`
- * in Wegolite's axes (Oolite's z is Wegolite's `-z`, `./layout.ts`).
+ * `make_HPvector(0, 0, 1)` (`Universe.m:5341-5344`, `:5403-5406`), which is
+ * `(0, 0, -1)` in Wegolite's axes (Oolite's z is Wegolite's `-z`,
+ * `./layout.ts`). Past that component test the C calls `HPvector_normal`, which
+ * answers the zero vector when the squared length is 0
+ * (`OOHPVector.h:265-271`, `:288-291`): a non-zero difference whose square
+ * underflows has no direction, so no body lies ahead of it.
  */
 function courseDirection(from: Vec3, to: Vec3): Vec3 {
-  const x = to.x - from.x;
-  const y = to.y - from.y;
-  const z = to.z - from.z;
-  if (x === 0 && y === 0 && z === 0) return { x: 0, y: 0, z: -1 };
-  const length = Math.sqrt(x * x + y * y + z * z);
-  return { x: x / length, y: y / length, z: z / length };
+  return unitOr(
+    { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z },
+    { x: 0, y: 0, z: -1 },
+  );
 }
 
-/** A unit vector, or `fallback` for the zero vector (the C's per-axis default). */
+/**
+ * The C's `if (v.x || v.y || v.z) v = HPvector_normal(v); else <fallback>`
+ * (`Universe.m:5341-5344`, `:5403-5406`, `:5455-5458`, `:5465-5468`): `fallback`
+ * when every component is exactly 0, else the unit vector, or the zero vector
+ * when the squared length is 0 (`HPvector_normal`, `OOHPVector.h:265-271`,
+ * `:288-291`; doubles on both sides, so the same components underflow).
+ */
 function unitOr(v: Vec3, fallback: Vec3): Vec3 {
   if (v.x === 0 && v.y === 0 && v.z === 0) return fallback;
-  const length = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  const length2 = v.x * v.x + v.y * v.y + v.z * v.z;
+  if (length2 === 0) return { x: 0, y: 0, z: 0 };
+  const length = Math.sqrt(length2);
   return { x: v.x / length, y: v.y / length, z: v.z / length };
 }
 
