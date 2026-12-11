@@ -61,8 +61,8 @@ describe("gateDraw", () => {
     expect(after).toBe(alone);
   });
 
-  it("should always draw in [0, 1)", async () => {
-    await fc.assert(
+  it("should always draw in [0, 1)", () => {
+    fc.assert(
       fc.property(SEED, ROLL, GATE, SLOT, (seed, roll, gate, slot) => {
         // Act
         const value = gateDraw(seed, roll, gate, slot);
@@ -74,8 +74,8 @@ describe("gateDraw", () => {
     );
   });
 
-  it("should give a different draw when any one of world, roll, gate or slot differs", async () => {
-    await fc.assert(
+  it("should give a different draw when any one of world, roll, gate or slot differs", () => {
+    fc.assert(
       fc.property(
         SEED,
         ROLL,
@@ -139,8 +139,8 @@ describe("repopDraws", () => {
     expect(new Set([...firsts, ...gates]).size).toBe(TAGS.length + 3);
   });
 
-  it("should never equal one of the initial population's streams of the same world", async () => {
-    await fc.assert(
+  it("should never equal one of the initial population's streams of the same world", () => {
+    fc.assert(
       fc.property(SEED, ROLL, GATE, (seed, roll, gate) => {
         // Arrange: the first draw of every tag of this roll and gate, and of
         // every gate slot.
@@ -178,12 +178,14 @@ describe("repopDraws", () => {
 describe("the repopulation stream contract", () => {
   it("should keep its pinned vectors (changing them re-rolls every repopulation)", () => {
     // These literal values are the stream contract, as tests/sim/rng.test.ts
-    // pins the forks: a change of code, salt or derivation moves them.
+    // pins the forks: a change of code, salt or derivation moves them. They
+    // were taken from the first implementation (plan 26-05) and are never
+    // re-pinned to follow a change.
     expect([
       gateDraw(0, 0, 0, 0),
       gateDraw(0x1234abcd, 7, 18, 1),
       repopDraws(726532988, 3, 23).next("pick"),
-    ]).toEqual(PINNED_VECTORS);
+    ]).toEqual([0.3794780250173062, 0.9181840356905013, 0.6841095886193216]);
   });
 });
 
@@ -192,5 +194,3 @@ describe("the repopulation stream contract", () => {
 function isPopulationTag(key: string): key is PopulationTag {
   return Object.hasOwn(POPULATION_TAG_CODES, key);
 }
-
-const PINNED_VECTORS: readonly number[] = [];
