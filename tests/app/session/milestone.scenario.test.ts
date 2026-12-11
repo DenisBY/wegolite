@@ -18,11 +18,12 @@
  * 26-17 plays the same world from saves written the same way.
  *
  * The rules below were written before the first run, all but clause (d) of the
- * epoch rule and the end of a story at a failed trial, which came after it.
+ * epoch rule, the end of a story at a failed trial and the order of stories 1
+ * to 3's fight, which came after it.
  * That run's leader, 117, stood 2.3 km from a second pirate group: eight
  * pirates fired on the player, and it died in all four trials. Clause (d) was
- * voted in for that reason, read from the starting positions alone, and the
- * rules change no more: a story they cannot tell is a finding.
+ * voted in for that reason, read from the starting positions alone. The rules
+ * change no more: a story they cannot tell is a finding.
  *
  * The epoch rule. The world is the one of the first lifecycle epoch from 1 to
  * `LAST_EPOCH` whose initial population, read right after the Continue, holds:
@@ -58,10 +59,15 @@
  * the trader, `STORY4_OFFSET_M` short of it, facing it.
  *
  * The flights. Stories 1 to 3 are one: no key until a pirate has the player as
- * its hostile target, then attack the victim until it is destroyed, then
- * approach the pod until it is scooped. Story 4: attack the trader until the
- * player is an Offender, then no key until a police ship launched after the
- * offence has the player as its hostile target.
+ * its hostile target, then destroy the victim, then approach the pod until it
+ * is scooped. Before the victim come the other live pirates of its group that
+ * have the player as their hostile target, the nearest first, chosen again at
+ * each quantum's start; never a pirate of the kill order still to be tried.
+ * That order came after the earlier runs, by a vote: a pod keeps its ship's
+ * speed, so a scoop is a chase of a minute, and the pirate left behind it
+ * destroyed the player in both runs that reached the chase. Story 4: attack
+ * the trader until the player is an Offender, then no key until a police ship
+ * launched after the offence has the player as its hostile target.
  */
 
 import { describe, expect, it } from "vitest";
@@ -536,22 +542,22 @@ function poseBeside(target: Vec3, out: Vec3, metres: number): FixturePose {
 }
 
 /**
- * Fly quanta towards `goal` until `done` answers true after a tick, for
- * `budget` ticks at most; the tick it did, or undefined. A dead player ends
- * the flight.
+ * Fly quanta, each towards the `goal` at its start, until `done` answers true
+ * after a tick, for `budget` ticks at most; the tick it did, or undefined. A
+ * dead player ends the flight.
  */
 function flyUntil(
   session: ContinuedSession,
   pilot: PlayerPilot,
   flight: {
-    readonly goal: PilotGoal;
+    readonly goal: () => PilotGoal;
     readonly budget: number;
     readonly done: () => boolean;
   },
 ): number | undefined {
   const end = stateOf(session).tick + flight.budget;
   while (stateOf(session).tick < end && !session.ctx.runtime.gameOver) {
-    const { observedAt } = pilot.fly(flight.goal, flight.done);
+    const { observedAt } = pilot.fly(flight.goal(), flight.done);
     if (observedAt !== undefined) return observedAt;
   }
   return undefined;
@@ -599,24 +605,32 @@ async function playPirateStory(): Promise<PirateStory> {
   const pose = pirateStoryPose(leader, station);
   const trials: Trial[] = [];
   let sameShips = true;
-  for (const victim of killOrder) {
+  for (const [index, victim] of killOrder.entries()) {
     const session = await continueAt(pose, {
       epoch: EPOCH,
       equipment: ["EQ_FUEL_SCOOPS"],
     });
     sameShips &&= holdsShips(session, [leader, ...killOrder]);
-    const trial = playTrial(session, victim.id);
+    const spared = killOrder.slice(index + 1).map(({ id }) => id);
+    const trial = playTrial(session, victim, spared);
     trials.push(trial);
     if (trial.kill === undefined || trial.pod !== undefined) break;
   }
   return { sameShips, trials };
 }
 
-/** Wait for the attack, destroy `victim` and scoop the pod it leaves. */
-function playTrial(session: ContinuedSession, victim: EntityId): Trial {
+/**
+ * Wait for the attack, destroy `victim` and scoop the pod it leaves. The pirates
+ * `spared` are never attacked.
+ */
+function playTrial(
+  session: ContinuedSession,
+  victim: Entity,
+  spared: readonly EntityId[],
+): Trial {
   const pilot = createPlayerPilot(session);
   const attack = flyUntil(session, pilot, {
-    goal: { kind: "idle" },
+    goal: () => ({ kind: "idle" }),
     budget: ATTACK_BUDGET_TICKS,
     done: () =>
       worldOf(session).store.live.some(
@@ -625,7 +639,7 @@ function playTrial(session: ContinuedSession, victim: EntityId): Trial {
   });
   if (attack === undefined) throw new Error("no pirate attacked the player");
   const attacked = {
-    victim,
+    victim: victim.id,
     attack: {
       tick: attack,
       legalStatus: standingOf(session).legalStatus,
@@ -635,7 +649,7 @@ function playTrial(session: ContinuedSession, victim: EntityId): Trial {
     },
   };
 
-  const killed = destroy(session, pilot, victim);
+  const killed = destroy(session, pilot, victim, spared);
   if (killed === undefined) {
     return { ...attacked, playerDied: session.ctx.runtime.gameOver };
   }
@@ -644,7 +658,7 @@ function playTrial(session: ContinuedSession, victim: EntityId): Trial {
 
   let scooped: PodContents[] = [];
   const scoopTick = flyUntil(session, pilot, {
-    goal: { kind: "approach", id: pod.id },
+    goal: () => ({ kind: "approach", id: pod.id }),
     budget: SCOOP_BUDGET_TICKS,
     done: () => {
       if (worldOf(session).store.get(pod.id) !== undefined) return false;
@@ -661,24 +675,31 @@ function playTrial(session: ContinuedSession, victim: EntityId): Trial {
   return { ...attacked, kill, pod, scoop: { tick: scoopTick, scooped, hold } };
 }
 
-/** Attack `victim` until the player destroys it; the kill and its pod. */
+/**
+ * Attack `victim`, after the wingmen that attack the player, until the player
+ * destroys it; the kill and its pod.
+ */
 function destroy(
   session: ContinuedSession,
   pilot: PlayerPilot,
-  victim: EntityId,
+  victim: Entity,
+  spared: readonly EntityId[],
 ): { readonly kill: Kill; readonly pod: Pod | undefined } | undefined {
-  let bounty = worldOf(session).store.get(victim)?.bounty ?? 0;
+  let bounty = worldOf(session).store.get(victim.id)?.bounty ?? 0;
   let credits = session.ctx.core.profile.credits;
   let kills = standingOf(session).kills;
   let result: { kill: Kill; pod: Pod | undefined } | undefined;
   flyUntil(session, pilot, {
-    goal: { kind: "attack", id: victim },
+    goal: () => ({
+      kind: "attack",
+      id: wingmanOf(session, victim, spared) ?? victim.id,
+    }),
     budget: KILL_BUDGET_TICKS,
     done: () => {
       const { tick } = stateOf(session);
       const events = latestEvents(session);
       const death = events.find(
-        (event) => event.kind === "shipDestroyed" && event.id === victim,
+        (event) => event.kind === "shipDestroyed" && event.id === victim.id,
       );
       if (death?.kind === "shipDestroyed" && death.killer === PLAYER_ID) {
         result ??= {
@@ -689,7 +710,7 @@ function destroy(
               (event) =>
                 event.kind === "shipHit" &&
                 event.source === PLAYER_ID &&
-                event.target === victim,
+                event.target === victim.id,
             ),
             bounty,
             creditsPaid: session.ctx.core.profile.credits - credits,
@@ -698,13 +719,37 @@ function destroy(
           pod: podOf(session, death.position),
         };
       }
-      bounty = worldOf(session).store.get(victim)?.bounty ?? bounty;
+      bounty = worldOf(session).store.get(victim.id)?.bounty ?? bounty;
       credits = session.ctx.core.profile.credits;
       kills = standingOf(session).kills;
       return result !== undefined;
     },
   });
   return result;
+}
+
+/** The nearest wingman of `victim` that attacks the player, if any does. */
+function wingmanOf(
+  session: ContinuedSession,
+  victim: Entity,
+  spared: readonly EntityId[],
+): EntityId | undefined {
+  const { position } = stateOf(session);
+  const [nearest] = worldOf(session)
+    .store.live.filter(
+      (ship) =>
+        isPirate(ship) &&
+        attacksPlayer(ship) &&
+        ship.groupId === victim.groupId &&
+        ship.id !== victim.id &&
+        !spared.includes(ship.id),
+    )
+    .sort(
+      (a, b) =>
+        distance(a.position, position) - distance(b.position, position) ||
+        a.id - b.id,
+    );
+  return nearest?.id;
 }
 
 /** The story's pod: see the pod rule in the header. Read in the kill's step. */
@@ -747,7 +792,7 @@ async function offenderStory(): Promise<OffenderStory> {
 
   let offence: OffenderStory["offence"];
   flyUntil(session, pilot, {
-    goal: { kind: "attack", id: trader.id },
+    goal: () => ({ kind: "attack", id: trader.id }),
     budget: OFFENDER_BUDGET_TICKS,
     done: () => {
       const status = legalStatusWord(standingOf(session).legalStatus);
@@ -773,7 +818,7 @@ async function offenderStory(): Promise<OffenderStory> {
   const { tick: offenceTick, liveIds } = offence;
   let police: OffenderStory["police"];
   flyUntil(session, pilot, {
-    goal: { kind: "idle" },
+    goal: () => ({ kind: "idle" }),
     budget: POLICE_BUDGET_TICKS,
     done: () => {
       const ship = worldOf(session).store.live.find(
