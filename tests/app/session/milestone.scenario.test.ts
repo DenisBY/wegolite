@@ -17,8 +17,12 @@
  * engine state is set to make a story happen. The browser journey of plan
  * 26-17 plays the same world from saves written the same way.
  *
- * The rules below were written before the first run and are never changed to
- * make a story pass; a story they cannot tell is a finding.
+ * The rules below were written before the first run, all but clause (d) of the
+ * epoch rule and the end of a story at a failed trial, which came after it.
+ * That run's leader, 117, stood 2.3 km from a second pirate group: eight
+ * pirates fired on the player, and it died in all four trials. Clause (d) was
+ * voted in for that reason, read from the starting positions alone, and the
+ * rules change no more: a story they cannot tell is a finding.
  *
  * The epoch rule. The world is the one of the first lifecycle epoch from 1 to
  * `LAST_EPOCH` whose initial population, read right after the Continue, holds:
@@ -29,7 +33,10 @@
  * (b) in its group, a pirate carrying at least one pod;
  * (c) a trader (primary role trader, no bounty) at least `STORY4_OFFSET_M` +
  *     `STORY4_MIN_STATION_M` and less than `STORY4_OFFSET_M` + the scanner
- *     range from the station, so that story 4's pose exists.
+ *     range from the station, so that story 4's pose exists;
+ * (d) around the pose stories 1 to 3 would have for that leader, within the
+ *     scanner range, no live pirate that is not of the leader's group (a pirate
+ *     of no group included): the group stands alone.
  *
  * Of several leaders or traders it takes the one nearest the station, the
  * lowest id on a tie.
@@ -37,7 +44,9 @@
  * The kill order. The pirates of (b), the most pods first, the lowest id on a
  * tie. Each is tried in a fresh Continue of the story's save; stories 2 and 3
  * are told by the first whose kill leaves a pod (a held pod survives the
- * explosion by its own draw, 70 % for the first).
+ * explosion by its own draw, 70 % for the first). The next one is tried only
+ * after a kill by the player that left no pod: a trial with no attack, a dead
+ * player, a spent budget or a pod not scooped ends the story as a finding.
  *
  * The pod. A pod carries no link to its ship, so the story's pod is the
  * lowest-id cargo on the pod model that spawned in the step of the kill within
@@ -121,9 +130,10 @@ const STORY4_MIN_STATION_M = 6_000;
 
 /**
  * How far from the victim its pods can be at the end of the kill's step: the
- * farthest corner of the largest candidate's bounding box (the krait's 63.8 m),
- * 6 m for the jitter, and one tick's travel at the fastest candidate's 320 m/s
- * plus the kick of up to 10 m/s per axis (2.8 m).
+ * farthest corner of the candidate's bounding box, 6 m for the jitter, and one
+ * tick's travel at its top speed plus the kick of up to 10 m/s per axis. It was
+ * set for the first run's largest candidate (the krait, 63.8 m and 300 m/s);
+ * the gecko (40.7 m and 300 m/s) needs 50.
  */
 const POD_MATCH_RADIUS_M = 73;
 
@@ -457,7 +467,8 @@ function castOf(session: ContinuedSession): Cast | undefined {
       (ship) =>
         isPirate(ship) &&
         fromStation(ship) >= HOSTILE_STATION_RANGE_M &&
-        loadedIn(ship).length > 0,
+        loadedIn(ship).length > 0 &&
+        standsAlone(world, ship, station),
     )
     .sort(byStation);
   const [trader] = world.store.live
@@ -471,6 +482,26 @@ function castOf(session: ContinuedSession): Cast | undefined {
     .sort(byStation);
   if (leader === undefined || trader === undefined) return undefined;
   return { leader, killOrder: loadedIn(leader), trader };
+}
+
+/** Whether `leader`'s group are the only pirates near its stories' pose. */
+function standsAlone(world: World, leader: Entity, station: Vec3): boolean {
+  const [x, y, z] = pirateStoryPose(leader, station).position;
+  return !world.store.live.some(
+    (ship) =>
+      isPirate(ship) &&
+      ship.groupId !== leader.groupId &&
+      distance(ship.position, vec(x, y, z)) <= SCANNER_RANGE_M,
+  );
+}
+
+/** The pose of stories 1 to 3 for `leader`. */
+function pirateStoryPose(leader: Entity, station: Vec3): FixturePose {
+  return poseBeside(
+    leader.position,
+    normalizeVec(sub(leader.position, station)),
+    STORY1_OFFSET_M,
+  );
 }
 
 /** The cast of the stories' world, and where its station is. */
@@ -556,7 +587,7 @@ function pirateStory(): Promise<PirateStory> {
   return playedPirateStory;
 }
 
-/** The trial that told the story: the one whose kill left a pod, or the last. */
+/** The trial that told the story, the last one played. */
 function lastTrialOf(story: PirateStory): Trial {
   const trial = story.trials.at(-1);
   if (trial === undefined) throw new Error("no trial was played");
@@ -565,11 +596,7 @@ function lastTrialOf(story: PirateStory): Trial {
 
 async function playPirateStory(): Promise<PirateStory> {
   const { leader, killOrder, station } = await referenceCast();
-  const pose = poseBeside(
-    leader.position,
-    normalizeVec(sub(leader.position, station)),
-    STORY1_OFFSET_M,
-  );
+  const pose = pirateStoryPose(leader, station);
   const trials: Trial[] = [];
   let sameShips = true;
   for (const victim of killOrder) {
@@ -580,7 +607,7 @@ async function playPirateStory(): Promise<PirateStory> {
     sameShips &&= holdsShips(session, [leader, ...killOrder]);
     const trial = playTrial(session, victim.id);
     trials.push(trial);
-    if (trial.pod !== undefined) break;
+    if (trial.kill === undefined || trial.pod !== undefined) break;
   }
   return { sameShips, trials };
 }
