@@ -2,7 +2,7 @@
 phase: 26-repopulation-and-milestone-acceptance
 plan: 14
 subsystem: testing
-status: halted
+status: complete
 tags: [repopulation, determinism, scenario, node-twin, player-pilot, QUAL-12, QUAL-13]
 
 requires:
@@ -10,17 +10,17 @@ requires:
     provides: repopulation in ordinary play and in a repop=1 session
 provides:
   - "tests/sim/world/population/repop-cadence.test.ts: full traffic, fire and repopulation hash the same at 30, 60 and 144 Hz"
-  - "Three of the four acceptance stories (pirate attack, bounty, police response); the scoop story is written and FAILS"
+  - "The four acceptance stories (pirate attack, bounty, scoop, police response), told by a pilot at the keyboard"
   - "inFlightSaveAt's optional epoch"
   - "tests/helpers/player-pilot.ts and tests/helpers/continue-session.ts"
-affects: [26-17 (blocked: it plays the pod and the scoop this plan could not)]
+affects: [26-17]
 
 actuals:
-  tokens: 15900
-  tasks: 1
-  commits: 13
+  tokens: 16400
+  tasks: 2
+  commits: 19
 plan_head_before: cbcb922623c5189b7254878b164d860cc7bf82cf
-plan_head_after: 6841c6bb
+plan_head_after: 5359941a
 
 tech-stack:
   added: []
@@ -40,8 +40,9 @@ key-decisions:
   - "The epoch rule gains clause (d), the leader's group stands alone, and a failed trial ends the story (voted 2 of 2 after the first run)"
   - "The player pilot is an instrument, so it was improved after a failed run (voted); the epoch rule, pose, budgets and equipment were not changed for it"
   - "The player destroys the victim's attacking wingmen before the victim (voted 2 of 2 after the improved pilot's run)"
+  - "Each pirate of the kill order has five attempts, each with a longer idle wait before the fight (voted 2 of 2 after the run whose pod fell to the 30 %)"
 
-requirements-completed: []
+requirements-completed: [QUAL-12, QUAL-13]
 
 coverage:
   - id: D1
@@ -74,7 +75,7 @@ coverage:
     verification:
       - kind: integration
         ref: "tests/app/session/milestone.scenario.test.ts#A destroyed pirate's cargo can be scooped"
-        status: fail
+        status: pass
     human_judgment: false
   - id: D5
     description: "Firing on a clean trader makes the player an Offender and brings the station's police"
@@ -98,30 +99,21 @@ completed: 2026-12-11
 
 # Phase 26 Plan 14: Cadence and milestone stories Summary
 
-**Halted. The cadence proof and three of the four stories pass. The scoop story fails: the player now wins the whole fight, but the only loaded pirate leaves no pod.**
+**The cadence proof and all four stories pass: a pirate attacks a clean player, its destruction pays the bounty, its pod is scooped, and firing on a trader brings the police.**
 
-## The finding (stop and report, D-02)
+## How the stories came to pass
 
-`tests/app/session/milestone.scenario.test.ts` is red on purpose: 6 pass, 1 fails (`A destroyed pirate's cargo can be scooped`, "no pirate of the kill order left a pod").
+All four passed in one run with one pilot, the seventh run. The rules and the pilot were changed after failed runs, each time by a vote or within the one correction allowed; every run is listed below.
 
-| Tick | What happens |
-| ---- | ------------ |
-| 83 | a pirate has the clean player as its hostile target; 132 makes its demand |
-| 180 | 133 attacks too, so the player turns on it first |
-| 1376 | the player destroys the wingman 133 (its own 260 decicredits and kill count for no story) |
-| 3856 | the player destroys 132, 0.5 km ahead, with one pod in its hold; 270 decicredits paid, one kill counted; **no pod** |
+The scoop story is told by the third of the five attempts at the only loaded pirate, 132:
 
-- **It is the pod's own draw.** A held pod survives the explosion with 70 % (the first one), and 132 holds one. This kill drew the other 30 %. No cargo of that tick is left anywhere near, in or out of `POD_MATCH_RADIUS_M`; the kill's wreckage is. 132's earlier kills at ticks 2245 and 1535 each left one.
-- **The flight itself works.** The player ends it at full energy, 0.5 km from the wreck.
-- **Every change re-rolls the draw.** The draw comes from the combat stream, so any change of the flight rolls it again. A pass found by changing the flight once more would say little.
-- **The pilot's approach to a pod in its last metres is still unexercised,** and the one correction kept for it is unused.
+| Attempt | Idle wait in ticks | Wingman 133 destroyed | 132 destroyed | 132's combat stream just before the kill step | Pod |
+| ------- | ------------------ | --------------------- | ------------- | --------------------------------------------- | --- |
+| 0 | 0 | 1376 | 3856 | 2501468617 | none |
+| 1 | 60 | 1368 | 4395 | 1508714665 | none |
+| 2 | 120 | 1418 | 4345 | 1621444459 | id 206, one `liquor_wines`; scooped at tick 5764 |
 
-Untested directions, each outside what was allowed:
-
-1. Carry the kill order on into the next leader the epoch rule accepts (nearest first) when a group is used up with no pod. It is written once, needs no re-roll, and is what the order already does inside a group. By the recorded starting positions the next one is 153 (336.1 km, four pirates, one of them loaded), a harder fight.
-2. Ask clause (b) for a pirate with two or more pods: at least one survives with about 91 %. It is another rule, and it picks another leader.
-
-**No port defect seen.** The draw is Oolite's. A pod's drift is too: it gets its ship's velocity plus a kick (`ShipEntity.m:7855-7859`), and a barrel has thrust 0, so `applyThrust:` never brakes it (`shipdata.plist`, `ShipEntity.m:5819`).
+The three states differ, so each attempt is its own draw. Attempt 0 is the fifth run again, with the same draw. Two losses in a row have a 9 % chance.
 
 ### Every run of a changed rule or pilot
 
@@ -132,6 +124,8 @@ Untested directions, each outside what was allowed:
 | 3 | with (d), leader 132 | unchanged | kill at tick 2245, bounty and pod; the player died at tick 7227, 1.6 km short of the pod |
 | 4 | unchanged | competent: version 1 below | kill at tick 1535, bounty and pod; the player died at tick 6686, 1.0 km short of the pod |
 | 5 | the attacking wingmen first | unchanged | both pirates destroyed (ticks 1376 and 3856), bounty; no pod left |
+| 6 | up to five attempts | unchanged | attempts 0 and 1 left no pod, attempt 2 did; the player rammed it at tick 5725 |
+| 7 | unchanged | approach corrected, below | **all four stories pass** |
 
 Less able pilots died. The passes are no statement about how hard these fights are for a player.
 
@@ -146,23 +140,33 @@ Run 5's order came after the earlier runs, by a vote: a pod keeps its ship's spe
 - **Fire:** only inside the target's own angular radius, 15 mrad at most.
 - **Checked before the run** on made-up targets (no session and no world). That found one bug, pitching before the roll was lined up, which was fixed before the story run.
 
+### The approach's correction (the one allowed)
+
+In run 6 the player rolled at its full 2 rad/s for the whole chase and rammed the pod, 3.5 m above its plane; the scoop takes only a pod below. The fault was in the roll. The pilot measured it from the scoop point, 5.5 m below the nose, but the ship rolls about its nose: the roll swung the scoop round the pod's line and never ended, and while it lasted it held back the pitch. The correction has two parts, both in the approach only:
+
+- the roll is measured from the ship, so that it can end;
+- the pod may stay to the side by its own radius, so that near the nose a roll that hardly moves it does not hold back the pitch.
+
+It was checked on 68 made-up pods in two contact radii before the run (no session, no world of the stories): 83 of 136 scooped before, 123 after the first part. With both, on 208 pods of 5 m radius (a barrel's is 5.8), 394 of 416. The approach can still miss: about one made-up pod in twenty. The bench's tow and contact are simplified. The attack course is the same: attempts 0 to 2 fight as they did in run 6.
+
 ## Values for 26-17
 
 | Value | Is |
 | ----- | -- |
 | Epoch | 2 (the first the rule accepts) |
 | Pirate leader | 132 (gecko), 326.5 km from the station; its group is 132 and 133 |
-| Kill order | 132 (one pod); **picked pirate: none** |
+| Kill order | 132 (one pod); picked pirate 132, attempt 2 |
+| `ATTEMPT_COUNT`, `ATTEMPT_IDLE_TICKS` | 5, 60 |
 | First attack | tick 83 |
-| Kill | tick 3856, bounty 27, 270 decicredits paid; the wingman 133 at tick 1376 |
-| Pod id | none |
-| Scoop | **none** |
+| Kill | tick 4345, bounty 27, 270 decicredits paid; the wingman 133 at tick 1418 |
+| Pod | id 206, model `barrel`, one `liquor_wines` |
+| Scoop | tick 5764; hold: one `liquor_wines` |
 | Clean trader | 112 (python), 35.4 km from the station |
 | `OFFENDER_TICK` | 1 (trader at 11.0 km from the player, player at 24.4 km from the station) |
 | `POLICE_TICK` | 2459: ship 206, role `defense_ship`, spawned at tick 2029 |
-| Key changes, stories 1 to 3 | 699 to the kill; **no figure to a scoop** |
+| Key changes, stories 1 to 3 (attempt 2) | 1,003 to the scoop |
 | Key changes, story 4 | 2 |
-| Ticks, stories 1 to 3 | 3,856 to the kill; **no figure to a scoop** |
+| Ticks, stories 1 to 3 (attempt 2) | 5,764 to the scoop |
 | Ticks, story 4 | 2,459 |
 | `PILOT_QUANTUM_TICKS` | 2 |
 | `PILOT_DEADBAND_RAD` | 0.001 |
@@ -179,23 +183,23 @@ Run 5's order came after the earlier runs, by a vote: a pod keeps its ship's spe
 | `STORY4_OFFSET_M`, `STORY4_MIN_STATION_M` | 11,000, 6,000 |
 | Budgets in ticks | attack 7,200; kill 21,600; scoop 14,400; Offender 3,600; police 14,400 |
 
-A key change is a quantum at whose start the held keys differ from the last.
+A key change is a quantum at whose start the held keys differ from the last. The pilot exports the same names as before this round; only the approach's steering changed.
 
 ## Accomplishments
 
 - **Cadence (QUAL-12):** Onisqu with the AI, fire, collisions and repopulation, 7,500 ticks. Hash samples and the full event log are equal over two 60 Hz runs and at 30 and 144 Hz, with at least two fires, one created group and shots on each. Without repopulation the hash differs after the first fire.
-- **Stories 1, 2 and 4 (QUAL-13):** Continues of in-flight saves, flown through the keyboard (story 1 holds no key).
+- **The four stories (QUAL-13):** Continues of in-flight saves, flown through the keyboard (story 1 holds no key).
 
 ## Task Commits
 
 1. **Task 1: the cadence test (tracer)**: `1af6f745`. Its verify passed before Task 2 began.
-2. **Task 2: the stories, incomplete**: `6c452f4a` (stories 1 and 4), `1a3849ab` (stories 2 and 3, both failing then), `e372d253` (clause (d)), `ec6ecc65` (the pilot), `6841c6bb` (the wingmen first; story 3 still fails)
+2. **Task 2: the stories**: `6c452f4a` (stories 1 and 4), `1a3849ab` (stories 2 and 3, both failing then), `e372d253` (clause (d)), `ec6ecc65` (the pilot), `6841c6bb` (the wingmen first), `5359941a` (the attempts and the approach; all stories pass)
 
-A merge of this branch makes the unit suite red by one test. The measured commit count includes three halt SUMMARYs and four plan commits by the orchestrator.
+The measured commit count includes four halt SUMMARYs and the orchestrator's plan commits.
 
 ## Deviations from Plan
 
-**1. The pilot's aim was changed after the first run.** With `PILOT_QUANTUM_TICKS` 6 and `PILOT_DEADBAND_RAD` 0.005 the player hit almost nothing at 8 km: a key held for six ticks turns the ship about 7 mrad, and the dead band is 40 m wide there. Both were my values, and I judged this a defect of the new helper. I set them once, from the target's size at the laser's range, to 2 and 0.001. Run 1's result did not change: the player died in all four trials either way. Stories 1 and 4 pass either way. Its later change was voted (pilot version 1).
+**1. The pilot's aim was changed after the first run.** With `PILOT_QUANTUM_TICKS` 6 and `PILOT_DEADBAND_RAD` 0.005 the player hit almost nothing at 8 km: a key held for six ticks turns the ship about 7 mrad, and the dead band is 40 m wide there. Both were my values, and I judged this a defect of the new helper. I set them once, from the target's size at the laser's range, to 2 and 0.001. Run 1's result did not change: the player died in all four trials either way. Stories 1 and 4 pass either way. Its later changes were voted (pilot version 1) or the allowed correction (the approach).
 
 **2. `POD_MATCH_RADIUS_M` was 200 in the first draft.** I replaced it with the plan's formula (73) before the first run, and kept 73 for leader 132's group, whose candidate needs less.
 
@@ -216,11 +220,11 @@ No RED commit: both tasks test behaviour that already exists.
 | the same on the content of `1a3849ab` | exit 1: 5 passed, 2 failed |
 | the same on the content of `e372d253` | exit 1: 6 passed, 1 failed |
 | the same on the content of `ec6ecc65` | exit 1: 6 passed, 1 failed |
-| the same on the content of `6841c6bb` | **exit 1: 6 passed, 1 failed** |
-| local `typecheck` and `lint` on the content of `6841c6bb` | exit 0, exit 0 |
-| remote `run --rm test` (full suite) | **not run** |
-
-The remote full suite waits for a passing story 3, so nothing yet shows that the rest of the suite passes on these commits.
+| the same on the content of `6841c6bb` | exit 1: 6 passed, 1 failed |
+| the same with the attempts and the old approach (run 6, not committed) | exit 1: 6 passed, 1 failed |
+| the same on the content of `5359941a` | **exit 0: 7 passed** (61 s) |
+| local `typecheck` and `lint` on the content of `5359941a` | exit 0, exit 0 |
+| remote `run --rm test` (full suite) on `5359941a` | exit 0: 502 test files passed, 1 skipped; 16,788 tests passed, 174 skipped |
 
 All acceptance greps of Task 2 hold.
 
@@ -230,4 +234,4 @@ None: tests only.
 
 ## Self-Check: PASSED
 
-The five files and the six test commits exist. QUAL-13 is not met, and the plan is halted.
+The five files and the seven test commits exist.
