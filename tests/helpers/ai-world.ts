@@ -73,6 +73,7 @@ import { deriveSystemLayout } from "../../src/sim/world/layout.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
 import { isScanClass } from "../../src/sim/world/populate.js";
 import { killEntity, spawnEntity } from "../../src/sim/world/world.js";
+import type { RepopulatorRates } from "../../src/sim/world/population/plan.js";
 import type { World } from "../../src/sim/world/world.js";
 import { laveDockGeometry } from "./dock-pose.js";
 import { fullHullTable } from "./hull-table.js";
@@ -192,6 +193,20 @@ export interface AiWorldTwinOptions {
    * carries none and the player's hold reads empty with capacity 0.
    */
   readonly playerCargo?: Cargo;
+  /**
+   * Ask for repopulation (Phase 26, WORLD-19), off by default: the step
+   * options then carry the repopulation facts, built by `buildStepOptions`
+   * from the traffic and AI content as the session will build them (plan
+   * 26-12), and the world's repopulation clock runs. Off, the twin is the
+   * twin it was before Phase 26 and its hashes do not move.
+   */
+  readonly repop?: boolean;
+  /**
+   * Test-only: maps the system's repopulator rates to the rates the facts
+   * carry, so a test can force a gate to fire (plans 26-08 to 26-14). Read
+   * only with `repop`; no production path can change a rate.
+   */
+  readonly repopRates?: (rates: RepopulatorRates) => RepopulatorRates;
 }
 
 /**
@@ -265,7 +280,7 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
   if (cargo !== undefined) {
     combat.hold = loadCargoPods(cargo, commodities()).pods;
   }
-  const options = buildStepOptions({
+  const built = buildStepOptions({
     fuel: profile.fuel,
     system,
     target: undefined,
@@ -284,7 +299,18 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
           internalDamage: internalDamageFactsFor(profile, equipmentCatalogue()),
         }),
     ai: aiStepContent(content),
+    ...(content.ai === undefined
+      ? {}
+      : {
+          population: {
+            records: content.populationRecords,
+            autoAi: content.ai.autoAiMap,
+            lanes: layout,
+          },
+        }),
+    repop: twinOptions.repop ?? false,
   });
+  const options = withRepopRates(built, twinOptions.repopRates);
 
   const step = (
     intent: ControlIntent = ZERO_INTENT,
@@ -332,6 +358,19 @@ export function aiWorldTwin(twinOptions: AiWorldTwinOptions = {}): AiWorldTwin {
       return world;
     },
     step,
+  };
+}
+
+/** The step options with the test-only rates override applied to the repopulation facts. */
+function withRepopRates(
+  options: StepOptions,
+  repopRates: AiWorldTwinOptions["repopRates"],
+): StepOptions {
+  const facts = options.repopulation;
+  if (facts === undefined || repopRates === undefined) return options;
+  return {
+    ...options,
+    repopulation: { ...facts, rates: repopRates(facts.rates) },
   };
 }
 

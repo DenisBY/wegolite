@@ -13,8 +13,13 @@
  * snapshot taken at the start of the pass. An entity spawned during a tick is
  * therefore first updated and first thinks on the next tick, and an entity
  * killed earlier in the tick is skipped (Oolite still updates it,
- * Universe.m:6540; PROJECT.md Key Decisions row (c)). Id order, not Oolite's
- * distance order (Universe.m sortedEntities), is a determinism device (row (a)).
+ * Universe.m:6540; PROJECT.md Key Decisions row (c)). The one exception is
+ * the repopulator (`repopulate`, Phase 26): it runs after the world fields are
+ * repaired and before any pass takes its snapshot, as Oolite repopulates
+ * before its update loop counts the entities (`Universe.m:6427-6433`; FIDELITY
+ * E-391), so a ship it adds is updated and thinks in the same tick. Id order,
+ * not Oolite's distance order (Universe.m sortedEntities), is a determinism
+ * device (row (a)).
  *
  * Every think draws only from the thinking entity's own "ai" stream, so
  * spawning or killing another entity never changes its draws (D-04).
@@ -74,6 +79,7 @@ import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
 import { noteLostTarget } from "./lost-target.js";
 import { stepNpcDumps } from "./npc-dump.js";
 import { npcHoldScoop } from "./npc-hold.js";
+import { repopulate } from "./population/repopulate.js";
 import {
   sanitizeBuoyStates,
   sanitizeEntity,
@@ -170,6 +176,12 @@ export function stepWorld(
   const tick = player.tick;
   const events: SimEvent[] = [];
   repairWorldFields(world);
+  // The repopulation clock (Phase 26, WORLD-19), before the length snapshot as
+  // Oolite repopulates before its update loop takes its count
+  // (`Universe.m:6427-6433`): ships it adds are updated in this tick.
+  if (npc?.repopulation !== undefined) {
+    repopulate(world, npc.repopulation, tick, events);
+  }
   // The tick's shared AI event budget (D-16): every drain below, the per-think
   // drains and `drainAiEventsNow` after this step draw from it.
   world.aiTickBudget = MAX_AI_EVENTS_PER_TICK;

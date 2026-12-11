@@ -61,6 +61,36 @@ export interface PlayerDeathCause {
   readonly culprit?: string;
 }
 
+/**
+ * What became of one repopulator gate whose draw passed in a fire (Phase 26,
+ * WORLD-19). A gate whose draw failed is not listed, so being listed means the
+ * draw passed and there is no separate "fired" code. Each listed gate has
+ * exactly one code, the first that applies in this order:
+ *
+ * - `cap-skipped`: its role cap was full (`rollGate`'s `capped`);
+ * - `cut`: a gate Wegolite decides but never launches (FIDELITY E-203, E-390);
+ * - `unplaced`: its launch place is not ported yet (the station and planet
+ *   gates until plans 26-09 and 26-10; the code goes with the last of them);
+ * - `empty`: its builder made no ship;
+ * - `ceiling-skipped`: the group did not fit under the entity ceiling (D-01);
+ * - `queue-full`: the station's traffic queue had no room for the group;
+ * - `created`: the group was created or queued.
+ */
+export type RepopGateOutcome =
+  | "cap-skipped"
+  | "cut"
+  | "unplaced"
+  | "empty"
+  | "ceiling-skipped"
+  | "queue-full"
+  | "created";
+
+/** One listed gate of a `repopulated` event: its ordinal and its outcome. */
+export interface RepopulatedGate {
+  readonly gate: number;
+  readonly outcome: RepopGateOutcome;
+}
+
 export type SimEvent =
   | { kind: "launched" }
   | { kind: "launchComplete" }
@@ -315,7 +345,20 @@ export type SimEvent =
    * entity id and no UI text; the app owns the wording and the profile update.
    * Not a reserved kind.
    */
-  | { kind: "cargoDestroyed"; commodity: string; amount: number };
+  | { kind: "cargoDestroyed"; commodity: string; amount: number }
+  /**
+   * The repopulation clock fired (Phase 26, WORLD-19; `repopulate`,
+   * `./world/population/repopulate.ts`): once per fire, posted by `stepWorld`
+   * before its passes. `roll` is the fire's number, 1 for the first; `gates`
+   * lists the gates whose draw passed, in script order, each with its
+   * {@link RepopGateOutcome} (empty until the gates are rolled, plan 26-08).
+   * A diagnostic kind: not reserved, not routed, no entity id, no UI text.
+   */
+  | {
+      kind: "repopulated";
+      roll: number;
+      gates: readonly RepopulatedGate[];
+    };
 
 /**
  * The 12 presentation and audio kinds reserved ahead of their producers so the
