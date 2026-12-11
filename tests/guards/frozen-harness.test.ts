@@ -105,9 +105,15 @@ const FROZEN_PINS: readonly Pin[] = Object.freeze([
 
 /**
  * The traffic acceptance harness (see the module comment for the update
- * rule). Each file is pinned at the commit that creates it.
+ * rule). Each file is pinned at the commit that creates it:
+ * `thresholds-traffic.ts` by plan 26-01, Task 2.
  */
-const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([]);
+const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([
+  {
+    target: { kind: "file", path: "tests/acceptance/thresholds-traffic.ts" },
+    sha256: "1bfae6d870363bbb8bb4bcf3e563d066225aad15076eb9b17a746e6ea7460bd1",
+  },
+]);
 
 /**
  * The Phase 26 thresholds files (D-02): the traffic harness, the Oolite
