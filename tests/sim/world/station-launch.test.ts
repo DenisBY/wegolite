@@ -569,6 +569,66 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.station.launched).toBe(0);
   });
 
+  it("should drop a released traffic entry without touching the counter or the store (until plan 26-09 builds it)", () => {
+    // Arrange: a traffic entry in front of one queued police ship.
+    const twin = stationTwin();
+    queueDefender(twin.world, viewOf(twin), PLAYER_ID, launchFacts(twin), 0);
+    const police = twin.world.station.pending?.[0];
+    twin.world.station.pending = [
+      { kind: "traffic", roll: 3, gate: 17, member: 0 },
+      ...(twin.world.station.pending ?? []),
+    ];
+    const launched = twin.world.station.launched;
+    const nextId = twin.world.store.nextId;
+
+    // Act
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(twin.world.station.pending).toEqual([police]);
+    expect(twin.world.station.launched).toBe(launched);
+    expect(launched).toBe(1);
+    expect(twin.world.store.nextId).toBe(nextId);
+  });
+
+  it("should drop and uncount a released patrol entry as an unlaunchable police entry (until plan 26-11 builds it)", () => {
+    // Arrange: a patrol entry alone, counted once, then a second one with the counter at 0.
+    const twin = stationTwin();
+    twin.world.station.pending = [{ kind: "patrol", role: "police" }];
+    twin.world.station.launched = 1;
+    const nextId = twin.world.store.nextId;
+
+    // Act
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+    const afterFirst = twin.world.station.launched;
+    twin.world.station.pending = [{ kind: "patrol", role: "interceptor" }];
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(afterFirst).toBe(0);
+    expect(twin.world.station.launched).toBe(0);
+    expect(twin.world.station.pending).toBeUndefined();
+    expect(twin.world.store.nextId).toBe(nextId);
+  });
+
   it("should replay a queue from a snapshot to the same hash", () => {
     // Arrange: eight ships queued, then the world copied through its snapshot.
     const twin = stationTwin();
