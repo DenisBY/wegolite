@@ -17,7 +17,12 @@ import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
-import { AI_EQUIPMENT_KEYS, NO_ENTITY } from "../../../src/sim/world/ids.js";
+import {
+  AI_EQUIPMENT_KEYS,
+  NO_ENTITY,
+  PLANET_ID,
+  WITCHPOINT_BUOY_ID,
+} from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
 import type { WorldView } from "../../../src/sim/world/view.js";
@@ -39,60 +44,57 @@ const STATION_ALLEGIANCES = [
 
 describe("the Phase 23 fact members", () => {
   it("should always answer a finite value or the documented empty answer, never throwing", () => {
-    fc.assert(
-      fc.property(
-        worldArb(),
-        idArb(),
-        fc.double(),
-        positionArb(),
-        fc.double(),
-        fc.constantFrom(...AI_EQUIPMENT_KEYS),
-        fc.string(),
-        (ships, id, range, destination, desiredRange, key, category) => {
-          // Arrange
-          const world = worldOf(ships);
-          const view = factsView(world);
+    fc.assert(factMembersProperty());
+  });
 
-          // Act
-          const info = view.systemInfo();
-          const inRange = view.systemsInRange(range);
-          const distance = view.distanceToSystem(id);
-          const route = view.routeTo(id);
-          const allegiance = view.stationAllegiance(id);
-          const fuel = view.fuel(id);
-          const hold = view.cargoSpace(id);
-          const systems = view.systems(id);
-          const course = view.safeCourse(id, destination, desiredRange);
-          const hazard = view.courseHazard(id, destination, desiredRange);
+  it("should answer finite values for the recorded seed whose safe course went non-finite", () => {
+    // The remote run that found the denormal destination (todo
+    // 2026-12-07-safe-course-non-finite-on-denormal-destination).
+    fc.assert(factMembersProperty(), { seed: -348603399, numRuns: 100 });
+  });
 
-          // Assert
-          expect(info?.systemId).toBe(0);
-          for (const system of [...inRange, ...route]) {
-            expect(Number.isInteger(system)).toBe(true);
-          }
-          expect(distance === -1 || distance >= 0).toBe(true);
-          expect(Number.isFinite(distance)).toBe(true);
-          expect(
-            allegiance === undefined ||
-              STATION_ALLEGIANCES.includes(allegiance),
-          ).toBe(true);
-          expect(typeof view.equipment(id, key)).toBe("boolean");
-          expect(typeof view.shipInRoleCategory(id, category)).toBe("boolean");
-          expect(Number.isInteger(fuel) && fuel >= 0).toBe(true);
-          for (const value of [hold.capacity, hold.used, hold.available]) {
-            expect(Number.isInteger(value) && value >= 0).toBe(true);
-          }
-          expect(Number.isInteger(systems.home)).toBe(true);
-          expect(Number.isInteger(systems.destination)).toBe(true);
-          if (course !== undefined) {
-            expect(Number.isFinite(course.x)).toBe(true);
-            expect(Number.isFinite(course.y)).toBe(true);
-            expect(Number.isFinite(course.z)).toBe(true);
-          }
-          expect(Number.isInteger(hazard)).toBe(true);
-        },
-      ),
+  it("should steer round the planet with a zero outward push when the offset from its centre underflows", () => {
+    // Arrange: the recorded counterexample. The witchpoint buoy sits at the
+    // origin and the planet straight ahead on -z, so the course's nearest point
+    // to the planet's centre is off it by a non-zero y whose square underflows
+    // to 0. Oolite's `HPvector_normal` answers the zero vector there
+    // (`OOHPVector.h:288-291`, `Universe.m:5455-5458`): the waypoint is pushed
+    // only backward, three parts of the clamped reach.
+    const view = factsView(worldOf([]));
+    const self = view.body(WITCHPOINT_BUOY_ID);
+    const planet = view.body(PLANET_ID);
+    const destination = { x: 0, y: 5e-324, z: -1.1134798161086796e-154 };
+    const cr = 1.2 * ((planet?.radius ?? 0) + (self?.radius ?? 0));
+
+    // Act
+    const course = view.safeCourse(
+      WITCHPOINT_BUOY_ID,
+      destination,
+      -452760.00000000006,
     );
+
+    // Assert
+    expect(self?.position).toEqual({ x: 0, y: 0, z: 0 });
+    expect(planet?.position).toEqual({ x: 0, y: 0, z: -452760 });
+    expect(course?.x).toBe(0);
+    expect(course?.y).toBe(0);
+    expect(course?.z).toBeCloseTo(-452760 + 0.75 * cr * 5, 6);
+  });
+
+  it("should answer the destination itself when the course direction's squared length underflows", () => {
+    // Arrange: a destination a denormal step from the buoy. Oolite's component
+    // test passes (`Universe.m:5402-5405`) and `HPvector_normal` answers the
+    // zero vector, so no body lies ahead and nothing is on the route.
+    const view = factsView(worldOf([]));
+    const destination = { x: 0, y: 5e-324, z: 0 };
+
+    // Act
+    const course = view.safeCourse(WITCHPOINT_BUOY_ID, destination, -1e6);
+    const hazard = view.courseHazard(WITCHPOINT_BUOY_ID, destination, -1e6);
+
+    // Assert
+    expect(course).toEqual(destination);
+    expect(hazard).toBe(NO_ENTITY);
   });
 
   it("should never let a caller change the world or a later answer through a returned object", () => {
@@ -182,6 +184,64 @@ interface ShipSpec {
   readonly bounty: number;
   readonly specKey: string;
   readonly role: string;
+}
+
+/**
+ * Every fact member answers a finite value or its documented empty answer and
+ * never throws, for arbitrary worlds, ids, ranges and destinations.
+ */
+function factMembersProperty() {
+  return fc.property(
+    worldArb(),
+    idArb(),
+    fc.double(),
+    positionArb(),
+    fc.double(),
+    fc.constantFrom(...AI_EQUIPMENT_KEYS),
+    fc.string(),
+    (ships, id, range, destination, desiredRange, key, category) => {
+      // Arrange
+      const world = worldOf(ships);
+      const view = factsView(world);
+
+      // Act
+      const info = view.systemInfo();
+      const inRange = view.systemsInRange(range);
+      const distance = view.distanceToSystem(id);
+      const route = view.routeTo(id);
+      const allegiance = view.stationAllegiance(id);
+      const fuel = view.fuel(id);
+      const hold = view.cargoSpace(id);
+      const systems = view.systems(id);
+      const course = view.safeCourse(id, destination, desiredRange);
+      const hazard = view.courseHazard(id, destination, desiredRange);
+
+      // Assert
+      expect(info?.systemId).toBe(0);
+      for (const system of [...inRange, ...route]) {
+        expect(Number.isInteger(system)).toBe(true);
+      }
+      expect(distance === -1 || distance >= 0).toBe(true);
+      expect(Number.isFinite(distance)).toBe(true);
+      expect(
+        allegiance === undefined || STATION_ALLEGIANCES.includes(allegiance),
+      ).toBe(true);
+      expect(typeof view.equipment(id, key)).toBe("boolean");
+      expect(typeof view.shipInRoleCategory(id, category)).toBe("boolean");
+      expect(Number.isInteger(fuel) && fuel >= 0).toBe(true);
+      for (const value of [hold.capacity, hold.used, hold.available]) {
+        expect(Number.isInteger(value) && value >= 0).toBe(true);
+      }
+      expect(Number.isInteger(systems.home)).toBe(true);
+      expect(Number.isInteger(systems.destination)).toBe(true);
+      if (course !== undefined) {
+        expect(Number.isFinite(course.x)).toBe(true);
+        expect(Number.isFinite(course.y)).toBe(true);
+        expect(Number.isFinite(course.z)).toBe(true);
+      }
+      expect(Number.isInteger(hazard)).toBe(true);
+    },
+  );
 }
 
 function worldArb(): fc.Arbitrary<readonly ShipSpec[]> {
