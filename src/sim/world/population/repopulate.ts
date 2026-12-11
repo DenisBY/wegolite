@@ -46,8 +46,8 @@
  * the entity ceiling (`hasRoomFor`, D-01; FIDELITY E-394). The event lists
  * every gate whose draw passed, with one outcome each. A station gate's group
  * goes into the main station's launch queue (`queueTraffic`), whole or, at the
- * queue's bound, not at all (`queue-full`). A planet gate is reported
- * `unplaced` until plan 26-10 ports its launch place.
+ * queue's bound, not at all (`queue-full`). A planet gate's group launches from
+ * the main planet (`repositionForLaunch`).
  *
  * Every draw is a stateless fork of the world seed by roll and gate
  * (`repop-streams.ts`), so a group never moves with another gate's outcome and
@@ -60,20 +60,24 @@ import type {
   RepopulatedGate,
   SimEvent,
 } from "../../events.js";
-import type { RepopulationFacts } from "../../npc/stats.js";
+import { statsFor } from "../../npc/stats.js";
+import type { NpcFlightStats, RepopulationFacts } from "../../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../../rng.js";
+import type { RngState } from "../../rng.js";
 import type { SystemLayout } from "../layout.js";
 import { MAX_UINT32, REPOPULATION_ENTITY_LIMIT } from "../limits.js";
 import { queueTraffic } from "../station-launch.js";
 import { isPristinePopulator } from "../world.js";
 import type { World } from "../world.js";
-import { wormholePosition } from "./repop-places.js";
+import type { GroupPlan } from "./groups.js";
+import { repositionForLaunch, wormholePosition } from "./repop-places.js";
 import { planForGate } from "./repop-plans.js";
 import { hasRoomFor } from "./repop-room.js";
 import { gateDraw, repopStream } from "./repop-streams.js";
 import { REPOPULATOR_GATES, rollGate } from "./repop-table.js";
 import type { RepopulatorGate } from "./repop-table.js";
 import { spawnPlannedGroups } from "./spawn.js";
+import type { RepopulatedEntry } from "./spawn.js";
 import type { PopulationTag } from "./streams.js";
 
 /** Oolite's `SYSTEM_REPOPULATION_INTERVAL` (`Universe.h:167`), in seconds. */
@@ -127,6 +131,26 @@ interface Fire {
   readonly layout: SystemLayout;
   readonly tick: number;
   readonly roll: number;
+  readonly flight: readonly NpcFlightStats[] | undefined;
+}
+
+/** Where the group of a wormhole or a planet gate enters, drawn from `location`. */
+function entryOf(
+  { layout, flight }: Fire,
+  gate: RepopulatorGate,
+  { ships }: GroupPlan,
+  location: RngState,
+): RepopulatedEntry {
+  if (gate.place !== "planet") {
+    return { kind: "wormhole", centre: wormholePosition(location) };
+  }
+  const maxSpeeds = ships.map(
+    ({ recordKey }) => statsFor(flight, recordKey).maxFlightSpeed,
+  );
+  return {
+    kind: "planet",
+    poses: repositionForLaunch(layout, maxSpeeds, location),
+  };
 }
 
 /**
@@ -134,9 +158,10 @@ interface Fire {
  * group it created already in the world.
  */
 function settleGate(
-  { world, facts, layout, tick, roll }: Fire,
+  fire: Fire,
   gate: RepopulatorGate,
 ): RepopGateOutcome | undefined {
+  const { world, facts, layout, tick, roll } = fire;
   const decided = rollGate(
     gate,
     facts.rates,
@@ -166,7 +191,10 @@ function settleGate(
       entityLimit: REPOPULATION_ENTITY_LIMIT,
       tick,
       ai: facts.autoAi,
-      repopulated: { stream, centre: wormholePosition(stream("location")) },
+      repopulated: {
+        stream,
+        entry: entryOf(fire, gate, plan, stream("location")),
+      },
     },
   );
   // The world's own bounds (its group records and ids) can refuse a group the
@@ -188,7 +216,8 @@ function settleGates(fire: Fire): readonly RepopulatedGate[] {
  * Advance the repopulation clock of `world` to `tick`: arm it when pristine,
  * or fire it when the deadline has come, adding the groups its gates create
  * and posting one `repopulated` event into `events`. The caller passes the
- * facts only when repopulation is on, with the system's layout.
+ * facts only when repopulation is on, with the system's layout, and the flight
+ * table, whose top speeds the ships that launch from the planet drift at.
  */
 export function repopulate(
   world: World,
@@ -196,6 +225,7 @@ export function repopulate(
   layout: SystemLayout,
   tick: number,
   events: SimEvent[],
+  flight?: readonly NpcFlightStats[],
 ): void {
   if (isPristinePopulator(world.populator)) {
     world.populator.nextTick = wakeTickAfter(
@@ -211,6 +241,6 @@ export function repopulate(
     tick + REPOPULATION_PERIOD_TICKS,
     MAX_UINT32,
   );
-  const gates = settleGates({ world, facts, layout, tick, roll });
+  const gates = settleGates({ world, facts, layout, tick, roll, flight });
   events.push({ kind: "repopulated", roll, gates });
 }

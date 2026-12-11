@@ -171,6 +171,11 @@ const INDEPENDENT_WEAPONS_NO_MOTOR = 1.3;
 export interface IndependentPirateOptions {
   /** The `pos.z` of the callback; see `BuildOptions.posZ`. */
   readonly posZ?: number | undefined;
+  /**
+   * Whether the script adds the group at the main planet (`pos.isPlanet`,
+   * `:1711`; the repopulator's, Phase 26): it then writes the bounties alone.
+   */
+  readonly fromPlanet?: boolean | undefined;
 }
 
 /**
@@ -208,6 +213,7 @@ export function buildIndependentPirate(
     ship.bounty = boundedBounty(
       20 + government + size + Math.floor(draws.next("body") * 8),
     );
+    if (options.fromPlanet === true) continue;
     ship.cargoKind = "pirate";
     const autoWeapons = autoWeaponsOf(ship.record);
     setWeapons(

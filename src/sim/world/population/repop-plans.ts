@@ -15,7 +15,7 @@
 import type { RepopulationFacts } from "../../npc/stats.js";
 import type { GroupPlan, PlannedPopShip } from "./groups.js";
 import { systemIndexOf } from "./kit.js";
-import { buildPiratePack } from "./pirates.js";
+import { buildIndependentPirate, buildPiratePack } from "./pirates.js";
 import type { PackRoute, PackSize } from "./pirates.js";
 import {
   buildInterceptors,
@@ -97,6 +97,14 @@ function shipsOf(
       return pack("heavyPirateRemote", "heavy", "remote");
     case "_addHeavyPirateReturn":
       return pack("heavyPirateRemote", "heavy", "returning");
+    case "_addIndependentPirate":
+      return {
+        spreadAs: "independentPirate",
+        remotePack: false,
+        ships: buildIndependentPirate(system, records, draws, {
+          fromPlanet: true,
+        }),
+      };
     case "_addLightHunter":
       return {
         spreadAs: "lightHunter",
@@ -134,9 +142,9 @@ function ordinalOf(builder: PopulatorBuilderId): number {
  * or undefined for a gate whose group has no port yet. The plan has no ships
  * when no record carries the builder's role.
  *
- * `location` is a wormhole gate's witchpoint, for which the caller gives the
- * spawn the exact point, or the station of a station gate, whose ships it
- * launches.
+ * `location` is the station of a station gate, whose ships the caller
+ * launches, and else the witchpoint: the caller gives the spawn the exact
+ * point of a wormhole, or the launch poses of a planet gate's ships.
  */
 export function planForGate(
   facts: RepopulationFacts,
@@ -147,12 +155,11 @@ export function planForGate(
   const row = REPOPULATOR_GATES[gate];
   if (row === undefined) return undefined;
   const launched = row.place === "station";
-  if (!launched && row.place !== "wormhole") return undefined;
   const builder = builderOfGate(row, (ordinal, slot) =>
     gateDraw(worldSeed, roll, ordinal, slot),
   );
   const built = shipsOf(builder, facts, repopDraws(worldSeed, roll, gate), {
-    arriving: !launched,
+    arriving: row.place === "wormhole",
   });
   if (built === undefined) return undefined;
   return {
