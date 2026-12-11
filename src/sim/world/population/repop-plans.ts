@@ -17,6 +17,11 @@ import type { GroupPlan, PlannedPopShip } from "./groups.js";
 import { systemIndexOf } from "./kit.js";
 import { buildPiratePack } from "./pirates.js";
 import type { PackRoute, PackSize } from "./pirates.js";
+import {
+  buildInterceptors,
+  buildLightHunter,
+  buildPolicePatrol,
+} from "./police.js";
 import { gateDraw, repopDraws } from "./repop-streams.js";
 import { builderOfGate, REPOPULATOR_GATES } from "./repop-table.js";
 import type { RepopBuilderId } from "./repop-table.js";
@@ -92,6 +97,24 @@ function shipsOf(
       return pack("heavyPirateRemote", "heavy", "remote");
     case "_addHeavyPirateReturn":
       return pack("heavyPirateRemote", "heavy", "returning");
+    case "_addLightHunter":
+      return {
+        spreadAs: "lightHunter",
+        remotePack: false,
+        ships: buildLightHunter(system, records, draws),
+      };
+    case "_addPolicePatrol":
+      return {
+        spreadAs: "policePatrol",
+        remotePack: false,
+        ships: buildPolicePatrol(system, records, draws, options),
+      };
+    case "_addInterceptors":
+      return {
+        spreadAs: "interceptors",
+        remotePack: false,
+        ships: buildInterceptors(system, records, draws),
+      };
     default:
       return undefined;
   }
@@ -128,7 +151,6 @@ export function planForGate(
   const builder = builderOfGate(row, (ordinal, slot) =>
     gateDraw(worldSeed, roll, ordinal, slot),
   );
-  if (launched && builder !== "_addFreighter") return undefined;
   const built = shipsOf(builder, facts, repopDraws(worldSeed, roll, gate), {
     arriving: !launched,
   });

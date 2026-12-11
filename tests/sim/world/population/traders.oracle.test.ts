@@ -266,7 +266,14 @@ describe("freighter builder: the script's own branches", () => {
       throw new Error("no freighter group");
     }
     const facts = factsFromFixture(loaded.fixture);
-    const plan = buildGroup(entry, facts, RECORDS, recordedDraws(group), {
+    // The fixture's freighter arrived, so it recorded no sunskim draw
+    // (`launchIndependentShip`'s `randf() < 0.1`): a trader's hull here.
+    const recorded = recordedDraws(group);
+    const draws: PopulationDraws = {
+      ...recorded,
+      next: (tag) => (tag === "sunskim" ? 0.1 : recorded.next(tag)),
+    };
+    const plan = buildGroup(entry, facts, RECORDS, draws, {
       groupIndex: group.index,
       arriving: false,
     });

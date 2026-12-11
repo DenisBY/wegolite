@@ -384,7 +384,8 @@ describe("repopulate's gates without a group", () => {
     const gates = fireOnce(world, factsForcing(EVERY_GATE));
 
     // Assert: the outgoing heavy packs (gate 21) share the cap of 2 the two
-    // incoming ones have just filled.
+    // incoming ones have just filled, and the station's queue of 16 launches
+    // has too few places left for the interceptors (gate 28).
     const created = Array<string>(9).fill("created");
     expect(gates.map(({ gate }) => gate)).toEqual([...Array(30).keys()]);
     expect(gates.map(({ outcome }) => outcome)).toEqual([
@@ -396,7 +397,8 @@ describe("repopulate's gates without a group", () => {
       "unplaced",
       "created",
       ...Array<string>(3).fill("cut"),
-      ...Array<string>(2).fill("created"),
+      "created",
+      "queue-full",
       "cut",
     ]);
   });

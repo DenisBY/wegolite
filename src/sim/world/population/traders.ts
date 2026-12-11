@@ -15,9 +15,10 @@
  *   distance (`_setFuel`), destination this system, scarce goods, and the
  *   `Math.random() * 8 > government` draw whose missile branch is cut (the draw
  *   is taken, so the `body` stream stays Oolite's);
- * - station launch (`pos.isStation`, kept for Phase 26): home this system,
- *   destination from `_weightedNearbyTradeSystem`, plentiful goods and fuel 7.
- *   Only the script's data is modelled; the engine launch path is not;
+ * - station launch (`pos.isStation`, the repopulator's outgoing gate, plan
+ *   26-09): the ship comes from `launchIndependentShip` (`addTradeShip`); home
+ *   this system, destination from `_weightedNearbyTradeSystem`, plentiful
+ *   goods and fuel 7;
  * - a ship whose name matches the medical pattern gets `MEDICAL_GOODS` and
  *   bounty 0 (the folded pod-kind todo, builder half);
  * - otherwise 5 % of freighters are offenders: bounty `ceil(r * 20)`, and half
@@ -69,8 +70,23 @@ const FREIGHTER_GOODS = {
   pirate: "pirate",
 } as const satisfies Record<string, CargoKindName>;
 
-/** Fuel 7 LY in tenths: a ship launched from the station (`:1394`). */
+/**
+ * Fuel 7 LY in tenths: a ship launched from the station (`:1394`, and a trader
+ * without fuel at `StationEntity.m:1270`).
+ */
 const STATION_LAUNCH_FUEL = 70;
+
+/** The share of station-launched traders with a sunskim trader's hull (`StationEntity.m:1237`). */
+const SUNSKIMMER_SHARE = 0.1;
+
+/**
+ * The `addShipsRole` of a station launch's escort set-up: none. The trader
+ * escort removal is `addShipAt:`'s (`Universe.m:2657-2665`), for a ship added
+ * in flight; `launchIndependentShip` sets the escorts up itself and removes
+ * none, so neither the role asked for nor the ship's own is passed, which can
+ * both be `trader`.
+ */
+const STATION_LAUNCH_ADD_SHIPS_ROLE = "";
 
 export interface FreighterOptions {
   /** The arriving branch; false is the station launch (Phase 26). */
@@ -88,19 +104,11 @@ export function buildFreighter(
   options: FreighterOptions,
 ): readonly PlannedPopShip[] {
   const systemIndex = systemIndexOf(facts.systemIndex, 0);
-  const government = numberOf(facts.government);
-  const mother = createPlannedShip("trader", records, systemIndex, draws);
-  if (mother === undefined) {
+  const added = addTradeShip("trader", facts, records, draws, options);
+  if (added === undefined) {
     return [];
   }
-  const escorts = setUpEscorts(
-    mother,
-    records,
-    government,
-    draws,
-    "trader",
-    systemIndex,
-  );
+  const { mother, escorts } = added;
   const ships: ShipDraft[] = [mother, ...escorts];
 
   let goods: CargoKindName;
@@ -203,16 +211,19 @@ interface TradeShip {
  * `_addShips(role, 1, pos, 0)` for a trade role that falls back to `trader`
  * when the catalogue has none (`:1457-1465`, `:1530-1538`). The fallback role
  * is exactly `trader`, so the engine's trader escort removal applies to it
- * (`Universe.m:2657-2665`) and to no other trade role.
+ * (`Universe.m:2657-2665`) and to no other trade role. At the station the ship
+ * is a launch instead ({@link launchTradeShip}).
  */
 function addTradeShip(
   role: string,
   facts: SystemFacts,
   records: readonly PopulationRecord[],
   draws: PopulationDraws,
+  options: FreighterOptions,
 ): TradeShip | undefined {
   const asked = roleExists(records, role) ? role : "trader";
   const systemIndex = systemIndexOf(facts.systemIndex, 0);
+  if (!options.arriving) return launchTradeShip(asked, facts, records, draws);
   const mother = createPlannedShip(asked, records, systemIndex, draws);
   if (mother === undefined) {
     return undefined;
@@ -223,6 +234,66 @@ function addTradeShip(
     numberOf(facts.government),
     draws,
     asked,
+    systemIndex,
+  );
+  return { mother, escorts };
+}
+
+/**
+ * `launchIndependentShip` for a trade role (`StationEntity.m:1225-1295`), in
+ * its order:
+ *
+ * - the hull (`:1237-1245`): of the role asked for, but a `trader` takes a
+ *   `sunskim-trader`'s one time in ten, with the primary role `trader`;
+ * - a trader's own writes (`:1258-1273`): bounty 0, plentiful cargo and full
+ *   fuel when the hull has none; a sunskim trader's are `makeSunSkimmer`'s
+ *   (`Universe.m:8062-8071`): the trader AI, two fuel draws, which are not
+ *   taken because the freighter's fuel 7 replaces them, and heat insulation,
+ *   a cut (E-321);
+ * - the ship's own escort group, which it leads even alone (`:1277-1281`);
+ * - its escorts (`:1283-1289`), all that its hull and the government give
+ *   ({@link STATION_LAUNCH_ADD_SHIPS_ROLE}).
+ *
+ * The script's own writes follow and win. Undefined when no record carries
+ * the hull's role. The crew is a cut, and the neutral scan class a trader is
+ * given is the one every trader hull has.
+ */
+function launchTradeShip(
+  role: string,
+  facts: SystemFacts,
+  records: readonly PopulationRecord[],
+  draws: PopulationDraws,
+): TradeShip | undefined {
+  const trader = role === "trader";
+  const sunskimmer = trader && draws.next("sunskim") < SUNSKIMMER_SHARE;
+  const systemIndex = systemIndexOf(facts.systemIndex, 0);
+  const mother = createPlannedShip(
+    sunskimmer ? "sunskim-trader" : role,
+    records,
+    systemIndex,
+    draws,
+  );
+  if (mother === undefined) {
+    return undefined;
+  }
+  mother.primaryRole = role;
+  if (trader) {
+    mother.bounty = 0;
+    mother.cargoKind = "plentiful";
+    if (sunskimmer) {
+      mother.switchedAi = "oolite-traderAI.js";
+    } else if (mother.fuel === 0) {
+      mother.fuel = STATION_LAUNCH_FUEL;
+    }
+  }
+  mother.groupRecord = true;
+  mother.groupLeader = mother;
+  const escorts = setUpEscorts(
+    mother,
+    records,
+    numberOf(facts.government),
+    draws,
+    STATION_LAUNCH_ADD_SHIPS_ROLE,
     systemIndex,
   );
   return { mother, escorts };
@@ -241,8 +312,9 @@ function addCourier(
   facts: SystemFacts,
   records: readonly PopulationRecord[],
   draws: PopulationDraws,
+  options: FreighterOptions,
 ): TradeShip | undefined {
-  const added = addTradeShip("trader-courier", facts, records, draws);
+  const added = addTradeShip("trader-courier", facts, records, draws, options);
   if (added === undefined) {
     return undefined;
   }
@@ -263,7 +335,7 @@ export function buildCourierShort(
   draws: PopulationDraws,
   options: FreighterOptions,
 ): readonly PlannedPopShip[] {
-  const added = addCourier(facts, records, draws);
+  const added = addCourier(facts, records, draws, options);
   if (added === undefined) {
     return [];
   }
@@ -297,7 +369,7 @@ export function buildCourierLong(
   draws: PopulationDraws,
   options: FreighterOptions,
 ): readonly PlannedPopShip[] {
-  const added = addCourier(facts, records, draws);
+  const added = addCourier(facts, records, draws, options);
   if (added === undefined) {
     return [];
   }
@@ -336,7 +408,7 @@ export function buildSmuggler(
   draws: PopulationDraws,
   options: FreighterOptions,
 ): readonly PlannedPopShip[] {
-  const added = addTradeShip("trader-smuggler", facts, records, draws);
+  const added = addTradeShip("trader-smuggler", facts, records, draws, options);
   if (added === undefined) {
     return [];
   }

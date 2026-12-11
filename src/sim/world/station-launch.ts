@@ -63,7 +63,9 @@ import {
   MAX_STATION_LAUNCHED,
   MAX_STATION_PENDING,
   MAX_STATION_TRAFFIC_PENDING,
+  MAX_WORLD_GROUPS,
 } from "./limits.js";
+import { ESCORT_PRIMARY_ROLE } from "./population/escorts.js";
 import type { GroupPlan } from "./population/groups.js";
 import { roleExists } from "./population/kit.js";
 import { planForGate } from "./population/repop-plans.js";
@@ -351,7 +353,17 @@ function isFullWorld(reason: LaunchRefusal): boolean {
  * group was queued (D-01).
  *
  * The first ship of a group to launch founds its group record, and the
- * entries of its group still queued carry that id from then on.
+ * entries of its group still queued carry that id from then on. A freighter,
+ * a courier or a smuggler leads the escort group `launchIndependentShip` gave
+ * it (`StationEntity.m:1277-1281`); a pack's record is marked `addedAsGroup`,
+ * for the `ShipGroup` the script puts its ships in
+ * (`oolite-populator.js:2390-2400`). When the record is gone because every
+ * ship that joined it is, the next one founds it anew; at `MAX_WORLD_GROUPS`
+ * a ship launches without one. An escort belongs to its mother while she
+ * lives.
+ *
+ * A ship that can never launch leaves the queue, with its escorts if it has
+ * any: Oolite sets escorts up only for a ship the dock has taken.
  */
 function releaseTraffic(
   world: World,
@@ -367,7 +379,11 @@ function releaseTraffic(
     dropFirst(world);
     return;
   }
-  const founds = planned.groupRecord && entry.group === undefined;
+  const joined = liveGroupOf(world, entry);
+  const founds =
+    planned.groupRecord &&
+    joined === NO_ENTITY &&
+    world.groups.length < MAX_WORLD_GROUPS;
   const built = buildTrafficLaunchShip(
     plan,
     entry.member,
@@ -375,13 +391,13 @@ function releaseTraffic(
     repopStream(world.worldSeed, entry.roll, entry.gate, "cargo"),
     tick,
     {
-      groupId: founds ? world.store.nextId : (entry.group ?? NO_ENTITY),
+      groupId: founds ? world.store.nextId : joined,
       ownerId:
-        planned.ownerIndex === null ? NO_ENTITY : (entry.group ?? NO_ENTITY),
+        planned.ownerIndex === null ? NO_ENTITY : liveMotherOf(world, entry),
     },
   );
   if (built === undefined) {
-    dropFirst(world);
+    dropRefused(world, entry, plan);
     return;
   }
   const result = launchFromStation(world, port, player, built.init, tick);
@@ -392,7 +408,7 @@ function releaseTraffic(
       if (isFullWorld(result.reason)) {
         deferLaunch(world, tick);
       } else {
-        dropFirst(world);
+        dropRefused(world, entry, plan);
       }
       return;
     case "launched": {
@@ -429,6 +445,39 @@ function trafficPlan(
   if (facts === undefined) return undefined;
   if (REPOPULATOR_GATES[gate]?.place !== "station") return undefined;
   return planForGate(facts, world.worldSeed, roll, gate);
+}
+
+/** The group `entry`'s launched ships founded, or `NO_ENTITY` without one in the world. */
+function liveGroupOf(world: World, entry: StationTrafficLaunch): EntityId {
+  const founded = world.groups.find(({ id }) => id === entry.group);
+  return founded?.id ?? NO_ENTITY;
+}
+
+/**
+ * The mother of the queued escort `entry` while she is alive, else
+ * `NO_ENTITY`. She founded the group, unless she died before any escort left:
+ * then an escort did.
+ */
+function liveMotherOf(world: World, entry: StationTrafficLaunch): EntityId {
+  if (entry.group === undefined) return NO_ENTITY;
+  const founder = world.store.get(entry.group);
+  if (founder === undefined || founder.dead) return NO_ENTITY;
+  return founder.role === ESCORT_PRIMARY_ROLE ? NO_ENTITY : founder.id;
+}
+
+/** Remove the first queued launch, `entry`, and the escorts it leads in `plan`. */
+function dropRefused(
+  world: World,
+  entry: StationTrafficLaunch,
+  plan: GroupPlan,
+): void {
+  dropFirst(world);
+  const rest = world.station.pending?.filter(
+    (other) =>
+      !isOfGroup(other, entry) ||
+      plan.ships[other.member]?.ownerIndex !== entry.member,
+  );
+  setPending(world, rest ?? []);
 }
 
 /** Whether `other` is a queued ship of the group `entry` is one of. */
@@ -480,13 +529,17 @@ function dropUnlaunched(world: World): void {
   world.station.launched = Math.max(0, world.station.launched - 1);
 }
 
-/** Remove the first queued launch; an emptied queue is absent. */
+/** Remove the first queued launch. */
 function dropFirst(world: World): void {
-  const rest = world.station.pending?.slice(1) ?? [];
-  if (rest.length === 0) {
+  setPending(world, world.station.pending?.slice(1) ?? []);
+}
+
+/** Make `pending` the queue; an emptied queue is absent. */
+function setPending(world: World, pending: StationPending[]): void {
+  if (pending.length === 0) {
     delete world.station.pending;
   } else {
-    world.station.pending = rest;
+    world.station.pending = pending;
   }
 }
 
