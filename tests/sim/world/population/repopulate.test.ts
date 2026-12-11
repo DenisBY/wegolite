@@ -23,8 +23,6 @@ import {
   sub,
   vec,
 } from "../../../../src/sim/math.js";
-import type { RepopulationFacts } from "../../../../src/sim/npc/stats.js";
-import type { Entity } from "../../../../src/sim/world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../../../../src/sim/world/ids.js";
 import {
   MAX_WORLD_GROUPS,
@@ -46,7 +44,13 @@ import { createWorld, spawnEntity } from "../../../../src/sim/world/world.js";
 import type { StationPending, World } from "../../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../../helpers/ai-world.js";
 import { laveFixture } from "../../../helpers/lave.js";
-import { factsForcing, fireOnce, forced } from "../../../helpers/repop-fire.js";
+import {
+  factsForcing,
+  fireOnce,
+  forced,
+  stepToFire,
+  withVeryLocals,
+} from "../../../helpers/repop-fire.js";
 import type { Forced } from "../../../helpers/repop-fire.js";
 
 const { system } = laveFixture();
@@ -70,9 +74,6 @@ const EVERY_GATE: Forced = {
   outgoing: REPOPULATOR_OUTGOING_KEYS,
   shuttle: true,
 };
-
-/** The most ticks a clock waits for its first fire: 20 s at 120 Hz, and one. */
-const FIRST_FIRE_TICKS = 2402;
 
 describe("repopulate", () => {
   it("should bring a trader group in 2 to 5 km from the witchpoint on the first fire, thinking on that tick", () => {
@@ -354,28 +355,6 @@ describe("repopulate's gates without a group", () => {
     },
   );
 
-  // The planet gates go with plan 26-10.
-  it.each([
-    [18, "pirateIndependents"],
-    [19, "pirateLightPacks"],
-    [20, "pirateMediumPacks"],
-    [21, "pirateHeavyPacks"],
-    [22, "pirateAegisRaiders"],
-  ] as const)(
-    "should report gate %i (%s), whose launch place has no port yet, as unplaced",
-    (gate, key) => {
-      // Arrange
-      const world = createWorld(SEED);
-
-      // Act
-      const gates = fireOnce(world, factsForcing({ outgoing: [key] }));
-
-      // Assert
-      expect(gates).toEqual([{ gate, outcome: "unplaced" }]);
-      expect(world.store.live).toEqual([]);
-    },
-  );
-
   it("should list every gate once, in script order, when all of them fire", () => {
     // Arrange
     const world = createWorld(SEED);
@@ -391,11 +370,9 @@ describe("repopulate's gates without a group", () => {
     expect(gates.map(({ outcome }) => outcome)).toEqual([
       ...created,
       ...Array<string>(6).fill("cut"),
-      ...Array<string>(3).fill("created"),
-      ...Array<string>(3).fill("unplaced"),
+      ...Array<string>(6).fill("created"),
       "cap-skipped",
-      "unplaced",
-      "created",
+      ...Array<string>(2).fill("created"),
       ...Array<string>(3).fill("cut"),
       "created",
       "queue-full",
@@ -566,38 +543,6 @@ describe("repopulate's entity ceiling (D-01)", () => {
 
 // Helpers
 
-/**
- * Lave's facts with `systems` its only systems within 3.5 LY, each `distance`
- * light years away.
- */
-function withVeryLocals(
-  systems: readonly {
-    readonly systemIndex: number;
-    readonly government: number;
-  }[],
-  distance: number,
-): RepopulationFacts {
-  const facts = factsForcing({});
-  return {
-    ...facts,
-    system: {
-      ...facts.system,
-      neighbourhood: {
-        ...facts.system.neighbourhood,
-        verylocals: systems.map((other) => ({
-          economy: 0,
-          techLevelRaw: 5,
-          ...other,
-        })),
-        distanceTo: (index) =>
-          systems.some(({ systemIndex }) => systemIndex === index)
-            ? distance
-            : undefined,
-      },
-    },
-  };
-}
-
 /** Add `count` ships of primary role `role` far from the witchpoint. */
 function addShips(world: World, count: number, role: string): void {
   for (let i = 0; i < count; i += 1) {
@@ -635,26 +580,4 @@ function queuedTraffic(): StationPending {
 
 function queuedPatrol(): StationPending {
   return { kind: "patrol", role: "police" };
-}
-
-/** Step the twin at rest to its first fire: the tick, its gates, the new ships. */
-function stepToFire(twin: ReturnType<typeof aiWorldTwin>): {
-  readonly tick: number;
-  readonly gates: readonly unknown[];
-  readonly newShips: readonly Entity[];
-} {
-  for (let i = 0; i < FIRST_FIRE_TICKS; i += 1) {
-    const before = new Set(twin.world.store.live.map(({ id }) => id));
-    for (const event of twin.step()) {
-      if (event.kind !== "repopulated") continue;
-      return {
-        tick: twin.state.tick,
-        gates: event.gates,
-        newShips: twin.world.store.live.filter(
-          (entity) => entity.kind === "ship" && !before.has(entity.id),
-        ),
-      };
-    }
-  }
-  throw new Error("the clock did not fire");
 }

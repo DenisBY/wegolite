@@ -118,6 +118,7 @@ import {
 } from "./pirates.js";
 import type { SystemFacts } from "./plan.js";
 import { witchspaceExitRotation } from "./repop-places.js";
+import type { LaunchPose } from "./repop-places.js";
 import type { PopulationDraws, PopulationTag } from "./streams.js";
 import { POPULATOR_ENTRIES } from "./table.js";
 import {
@@ -177,8 +178,9 @@ type PlacementTag = Extract<
 >;
 
 /**
- * The spawn of a repopulated group (Phase 26, WORLD-19): its own streams and
- * the point its ships enter at, in place of the location code's sample.
+ * Where a repopulated group enters (Phase 26, WORLD-19): around the point of a
+ * wormhole, or launched from the main planet, each ship of the plan in its own
+ * pose (`repositionForLaunch`).
  *
  * A ship that enters within a scanner range of the witchpoint comes out of
  * witchspace, as Oolite's `addShipAt:` has it (`Universe.m:2668-2686`,
@@ -186,10 +188,16 @@ type PlacementTag = Extract<
  * rotation instead of a random one and flies at 50 m/s. An escort keeps its
  * formation pose.
  */
+export type RepopulatedEntry =
+  | { readonly kind: "wormhole"; readonly centre: Vec3 }
+  | { readonly kind: "planet"; readonly poses: readonly LaunchPose[] };
+
+/** The spawn of a repopulated group: its own streams and where it enters. */
 export interface RepopulatedSpawn {
   /** The stream of a placement site, from its start. */
   readonly stream: (tag: PlacementTag) => RngState;
-  readonly centre: Vec3;
+  /** In place of the location code's sample. */
+  readonly entry: RepopulatedEntry;
 }
 
 /** Role to AI file, as `autoAImap.plist` maps it. */
@@ -478,6 +486,8 @@ function groupKeyOf(
 interface PlannedShipSpawn extends Required<
   Pick<SpawnInit, "position" | "orientation" | "speed" | "ownerId" | "groupId">
 > {
+  /** The drift it enters with; none when absent. */
+  readonly velocity?: Vec3 | undefined;
   readonly cargo: number;
   readonly tree: TreeId | null;
   readonly tick: number;
@@ -495,6 +505,7 @@ function plannedShipInit(
 ): SpawnInit {
   const { position, orientation, speed, ownerId, groupId, cargo, tree, tick } =
     spawn;
+  const { velocity } = spawn;
   return {
     kind: "ship",
     specKey: record.key,
@@ -503,6 +514,7 @@ function plannedShipInit(
     orientation,
     radius: record.radius,
     speed,
+    ...(velocity === undefined ? {} : { velocity }),
     ai:
       tree === null
         ? null
@@ -546,8 +558,9 @@ function recordsOfShips(
 
 /**
  * Build the inits of one group: the draws, the poses and the kit. Undefined when
- * the plan cannot be built (no ships, an unplaced location, a record the plan
- * names but the catalogue lacks or an unknown scan class). Pure in the world: it
+ * the plan cannot be built (no ships, an unplaced location, a launch that does
+ * not pose every ship, a record the plan names but the catalogue lacks or an
+ * unknown scan class). Pure in the world: it
  * reads only `firstId`, the id the first ship will get.
  */
 function buildGroupSpawn(
@@ -583,10 +596,17 @@ function buildGroupSpawn(
   const orient = stream("orient");
   const cargoStream = stream("cargo");
 
+  const entry = repopulated?.entry;
+  const poses = entry?.kind === "planet" ? entry.poses : undefined;
+  if (poses !== undefined && poses.length !== ships.length) return undefined;
   const sample =
-    repopulated === undefined
+    entry === undefined
       ? locationByCode(location, plan.location, layout)
-      : { position: repopulated.centre, fallback: false };
+      : {
+          position:
+            entry.kind === "wormhole" ? entry.centre : layout.planet.position,
+          fallback: false,
+        };
   let fallbacks = sample.fallback ? 1 : 0;
   const centre: Vec3 = plan.remotePack
     ? vec(sample.position.x, sample.position.y, remotePackZ(sample.position.z))
@@ -627,8 +647,12 @@ function buildGroupSpawn(
 
     let position: Vec3;
     let orientation: Quat;
+    let velocity: Vec3 | undefined;
     let speed = 0;
-    if (mother >= 0) {
+    const launched = poses?.[i];
+    if (launched !== undefined) {
+      ({ position, orientation, velocity } = launched);
+    } else if (mother >= 0) {
       const motherRecord = records[mother] as PopulationRecord;
       const slot = ship.escortSlot ?? 0;
       const formation = escortCoordinates(
@@ -673,6 +697,7 @@ function buildGroupSpawn(
       position,
       orientation,
       speed,
+      velocity,
       cargo,
       tree,
       tick,

@@ -15,7 +15,11 @@
 import type { RepopulationFacts } from "../../npc/stats.js";
 import type { GroupPlan, PlannedPopShip } from "./groups.js";
 import { systemIndexOf } from "./kit.js";
-import { buildPiratePack } from "./pirates.js";
+import {
+  buildAegisRaiders,
+  buildIndependentPirate,
+  buildPiratePack,
+} from "./pirates.js";
 import type { PackRoute, PackSize } from "./pirates.js";
 import {
   buildInterceptors,
@@ -44,7 +48,7 @@ interface BuilderShips {
   readonly ships: readonly PlannedPopShip[];
 }
 
-/** The ships of one run of a builder; undefined for one with no port yet. */
+/** The ships of one run of a builder; undefined for a cut gate's. */
 function shipsOf(
   builder: RepopBuilderId,
   { system, records }: RepopulationFacts,
@@ -58,7 +62,10 @@ function shipsOf(
   ): BuilderShips => ({
     spreadAs,
     remotePack: route === "remote",
-    ships: buildPiratePack(system, records, draws, size, route),
+    // The packs that set out from here launch from the planet.
+    ships: buildPiratePack(system, records, draws, size, route, {
+      fromPlanet: route === "local" || route === "outbound",
+    }),
   });
   switch (builder) {
     case "_addFreighter":
@@ -97,6 +104,33 @@ function shipsOf(
       return pack("heavyPirateRemote", "heavy", "remote");
     case "_addHeavyPirateReturn":
       return pack("heavyPirateRemote", "heavy", "returning");
+    case "_addIndependentPirate":
+      return {
+        spreadAs: "independentPirate",
+        remotePack: false,
+        ships: buildIndependentPirate(system, records, draws, {
+          fromPlanet: true,
+        }),
+      };
+    case "_addLightPirateLocal":
+      return pack("lightPirateLocal", "light", "local");
+    case "_addLightPirateOutbound":
+      return pack("lightPirateLocal", "light", "outbound");
+    case "_addMediumPirateLocal":
+      return pack("mediumPirateLocal", "medium", "local");
+    case "_addMediumPirateOutbound":
+      return pack("mediumPirateLocal", "medium", "outbound");
+    case "_addHeavyPirateLocal":
+      return pack("heavyPirateLocal", "heavy", "local");
+    case "_addHeavyPirateOutbound":
+      return pack("heavyPirateLocal", "heavy", "outbound");
+    case "_addAegisRaiders":
+      return {
+        // No initial entry of the raiders' own; a launch pose has no spread.
+        spreadAs: "independentPirate",
+        remotePack: false,
+        ships: buildAegisRaiders(system, records, draws),
+      };
     case "_addLightHunter":
       return {
         spreadAs: "lightHunter",
@@ -131,12 +165,12 @@ function ordinalOf(builder: PopulatorBuilderId): number {
 
 /**
  * The group gate `gate` plans in roll `roll` of the world seeded `worldSeed`,
- * or undefined for a gate whose group has no port yet. The plan has no ships
- * when no record carries the builder's role.
+ * or undefined for a cut gate. The plan has no ships when no record carries the
+ * builder's role.
  *
- * `location` is a wormhole gate's witchpoint, for which the caller gives the
- * spawn the exact point, or the station of a station gate, whose ships it
- * launches.
+ * `location` is the station of a station gate, whose ships the caller
+ * launches, and else the witchpoint: the caller gives the spawn the exact
+ * point of a wormhole, or the launch poses of a planet gate's ships.
  */
 export function planForGate(
   facts: RepopulationFacts,
@@ -147,12 +181,11 @@ export function planForGate(
   const row = REPOPULATOR_GATES[gate];
   if (row === undefined) return undefined;
   const launched = row.place === "station";
-  if (!launched && row.place !== "wormhole") return undefined;
   const builder = builderOfGate(row, (ordinal, slot) =>
     gateDraw(worldSeed, roll, ordinal, slot),
   );
   const built = shipsOf(builder, facts, repopDraws(worldSeed, roll, gate), {
-    arriving: !launched,
+    arriving: row.place === "wormhole",
   });
   if (built === undefined) return undefined;
   return {
