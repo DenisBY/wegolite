@@ -169,7 +169,7 @@ export interface StepOptionsInput {
    * Whether the session asks for repopulation (Phase 26, WORLD-19); false when
    * absent. The step carries the repopulation facts only when this is true and
    * both the traffic content (`population`) and the AI content (`ai`) are
-   * given (T-26-29). No production caller sets it yet: plan 26-12 does.
+   * given (T-26-29). The sim driver passes the session's `repop` flag.
    */
   readonly repop?: boolean;
 }

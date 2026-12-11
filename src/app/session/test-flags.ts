@@ -24,6 +24,11 @@
  * stays exactly `ai=1` (OQ2, decided 2026-12-04), so a `?test=1` session
  * keeps AI off unless it asks, and every hook spec and twin hash built
  * without `ai=1` is unchanged.
+ *
+ * `repop` (Phase 26, WORLD-19, plan 26-12) says whether the system is
+ * repopulated. Without the hook it is on exactly when traffic and the AI are,
+ * so no URL turns it on or off in ordinary play; with the hook it is exactly
+ * `repop=1`, so every hook spec and twin hash built without it is unchanged.
  */
 
 /**
@@ -45,6 +50,11 @@ export interface TestFlags {
    * exactly `test=1&ai=1`, else `AI_DEFAULT` (see the module comment).
    */
   readonly ai: boolean;
+  /**
+   * Whether the system is repopulated: exactly `test=1&repop=1`, else whether
+   * traffic and the AI are both on (see the module comment).
+   */
+  readonly repop: boolean;
 }
 
 export function parseTestFlags(
@@ -53,10 +63,13 @@ export function parseTestFlags(
 ): TestFlags {
   const params = new URLSearchParams(search);
   const hook = params.get("test") === "1";
+  const traffic = hook ? params.get("traffic") === "1" : trafficDefault;
+  const ai = hook ? params.get("ai") === "1" : AI_DEFAULT;
   return {
     hook,
     manualClock: hook && params.get("clock") === "manual",
-    traffic: hook ? params.get("traffic") === "1" : trafficDefault,
-    ai: hook ? params.get("ai") === "1" : AI_DEFAULT,
+    traffic,
+    ai,
+    repop: hook ? params.get("repop") === "1" : traffic && ai,
   };
 }

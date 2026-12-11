@@ -608,6 +608,54 @@ describe("stepOnce, the single flight step", () => {
     expect(charts).toEqual([[lave.system], [next]]);
   });
 
+  // The facts' rates cost a rates script run, so they are derived once per
+  // system and layout, not at 120 Hz (Phase 26, WORLD-19).
+  it("should hand the step one set of repopulation facts until the layout changes, with repop on", () => {
+    // Arrange
+    const seen: unknown[] = [];
+    hooks.onOptions = (options) => {
+      seen.push((options as { repopulation?: unknown }).repopulation);
+    };
+    const h = harness({ mode: "inFlight" });
+    h.ctx.runtime.testFlags = parseTestFlags("?test=1&traffic=1&ai=1&repop=1");
+    h.ctx.core.npcTraffic = committedAiTrafficContent();
+    h.ctx.core.commodities = commoditiesFixture();
+
+    // Act
+    h.driver.stepOnce([], IDLE);
+    h.driver.stepOnce([], IDLE);
+    h.ctx.core.layout = { ...lave.layout };
+    h.driver.stepOnce([], IDLE);
+
+    // Assert
+    const [first, second, third] = seen;
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(third).toBeDefined();
+    expect(third).not.toBe(first);
+  });
+
+  it.each(["?test=1&traffic=1&ai=1", "?test=1&traffic=1&repop=1"])(
+    "should hand the step no repopulation facts with %j",
+    (search) => {
+      // Arrange
+      const seen: unknown[] = [];
+      hooks.onOptions = (options) => {
+        seen.push((options as { repopulation?: unknown }).repopulation);
+      };
+      const h = harness({ mode: "inFlight" });
+      h.ctx.runtime.testFlags = parseTestFlags(search);
+      h.ctx.core.npcTraffic = committedAiTrafficContent();
+      h.ctx.core.commodities = commoditiesFixture();
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      expect(seen).toEqual([undefined]);
+    },
+  );
+
   describe("the internal-damage facts (plan 19-11, CBT-08, D-01, D-03)", () => {
     interface SeenOptions {
       combat?: {

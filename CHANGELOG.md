@@ -104,6 +104,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   including the ones you drop, and scoop them up. A ship gives up a pod as soon
   as another ship, or you, begins to pull it in, and so does your ident system.
 - Cargo pods and metal plates show on the scanner, in light grey as in Oolite.
+- The system is repopulated every 20 seconds at Oolite's rates: traders,
+  pirates, bounty hunters and police arrive at the witchpoint or launch from the
+  station, and pirates launch from the planet.
 
 ### Changed
 
@@ -122,9 +125,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to Cargo container)." It still never stops the torus drive. The same rule
   holds an NPC's jump out of the system.
 - NPC AI is on by default: the traders, pirates and escorts you meet fly
-  their own Oolite AI instead of drifting inert. Ships destroyed or docked
-  are not replaced yet, so a system thins out the longer you stay; repopulation
-  comes in a later release.
+  their own Oolite AI instead of drifting inert.
 - A HUD message too long for one row now continues on the next row, broken
   between words as Oolite's message area does, instead of being cut off with
   an ellipsis. A line of exactly 60 characters, such as "Too wide for the slot -
