@@ -118,9 +118,22 @@ const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([
 /**
  * The Phase 26 thresholds files (D-02): the traffic harness, the Oolite
  * comparison's thresholds and the soak's outcome rules, each pinned at the
- * commit that creates it.
+ * commit that creates it (the two measure files by plan 26-01, Task 3).
  */
-const PHASE_26_PINS: readonly Pin[] = Object.freeze([...TRAFFIC_HARNESS_FILES]);
+const PHASE_26_PINS: readonly Pin[] = Object.freeze([
+  ...TRAFFIC_HARNESS_FILES,
+  {
+    target: {
+      kind: "file",
+      path: "tests/measure/oolite-comparison-thresholds.ts",
+    },
+    sha256: "d1bbc35973d7cb924496210806ef5390f3452f846693020793d0a38968df1c3e",
+  },
+  {
+    target: { kind: "file", path: "tests/measure/repop-soak-rules.ts" },
+    sha256: "04551fa34190d84c16c693b988f8028b8611b0dc2983e321cd5cb90e7fd37c89",
+  },
+]);
 
 /** Every pin, labelled for the test names. */
 const ALL_PINS: readonly (readonly [string, Pin])[] = [
