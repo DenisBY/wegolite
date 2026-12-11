@@ -10,7 +10,9 @@
  * without the hook, `traffic=1` under the hook). The default is true in every
  * deployed bundle and false in the browser-test bundles (WORLD-16, owner
  * decision 1). The AI setting is on without the hook since the Phase 23.1
- * switch-on (CBT-19, plan 23.1-20) and exactly `ai=1` with it (OQ2).
+ * switch-on (CBT-19, plan 23.1-20) and exactly `ai=1` with it (OQ2). The
+ * repopulation setting (Phase 26, WORLD-19) follows the AI's rule: on without
+ * the hook when traffic and the AI are on, exactly `repop=1` with it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -22,42 +24,48 @@ import {
 import type { TestFlags } from "../../../src/app/session/test-flags.js";
 
 const table: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: true, ai: true }],
-  ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
+  [
+    "",
+    { hook: false, manualClock: false, traffic: true, ai: true, repop: true },
+  ],
+  [
+    "?test=1",
+    { hook: true, manualClock: false, traffic: false, ai: false, repop: false },
+  ],
   [
     "?test=1&traffic=1",
-    { hook: true, manualClock: false, traffic: true, ai: false },
+    { hook: true, manualClock: false, traffic: true, ai: false, repop: false },
   ],
   [
     "?test=1&clock=manual",
-    { hook: true, manualClock: true, traffic: false, ai: false },
+    { hook: true, manualClock: true, traffic: false, ai: false, repop: false },
   ],
   [
     "?test=1&clock=manual&traffic=1",
-    { hook: true, manualClock: true, traffic: true, ai: false },
+    { hook: true, manualClock: true, traffic: true, ai: false, repop: false },
   ],
   // The flags are inert without the hook.
   [
     "?clock=manual&traffic=0",
-    { hook: false, manualClock: false, traffic: true, ai: true },
+    { hook: false, manualClock: false, traffic: true, ai: true, repop: true },
   ],
   [
     "?test=2&traffic=1",
-    { hook: false, manualClock: false, traffic: true, ai: true },
+    { hook: false, manualClock: false, traffic: true, ai: true, repop: true },
   ],
   // Exact comparisons only.
   [
     "?test=1&traffic=true",
-    { hook: true, manualClock: false, traffic: false, ai: false },
+    { hook: true, manualClock: false, traffic: false, ai: false, repop: false },
   ],
   [
     "?test=1&clock=MANUAL",
-    { hook: true, manualClock: false, traffic: false, ai: false },
+    { hook: true, manualClock: false, traffic: false, ai: false, repop: false },
   ],
   // URLSearchParams.get returns the first value of a repeated key.
   [
     "?test=1&test=2",
-    { hook: true, manualClock: false, traffic: false, ai: false },
+    { hook: true, manualClock: false, traffic: false, ai: false, repop: false },
   ],
 ];
 
@@ -67,35 +75,53 @@ const table: readonly (readonly [string, TestFlags])[] = [
  * traffic on without the hook (T-12-07).
  */
 const testBundleTable: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: false, ai: true }],
-  ["?traffic=1", { hook: false, manualClock: false, traffic: false, ai: true }],
+  [
+    "",
+    { hook: false, manualClock: false, traffic: false, ai: true, repop: false },
+  ],
+  [
+    "?traffic=1",
+    { hook: false, manualClock: false, traffic: false, ai: true, repop: false },
+  ],
   [
     "?test=2&traffic=1",
-    { hook: false, manualClock: false, traffic: false, ai: true },
+    { hook: false, manualClock: false, traffic: false, ai: true, repop: false },
   ],
   [
     "?clock=manual&traffic=1",
-    { hook: false, manualClock: false, traffic: false, ai: true },
+    { hook: false, manualClock: false, traffic: false, ai: true, repop: false },
   ],
-  ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
+  [
+    "?test=1",
+    { hook: true, manualClock: false, traffic: false, ai: false, repop: false },
+  ],
   [
     "?test=1&traffic=1",
-    { hook: true, manualClock: false, traffic: true, ai: false },
+    { hook: true, manualClock: false, traffic: true, ai: false, repop: false },
   ],
   [
     "?test=1&clock=manual&traffic=1",
-    { hook: true, manualClock: true, traffic: true, ai: false },
+    { hook: true, manualClock: true, traffic: true, ai: false, repop: false },
   ],
 ];
 
 /** The production default stated explicitly: identical to the one-argument call. */
 const explicitProductionTable: readonly (readonly [string, TestFlags])[] = [
-  ["", { hook: false, manualClock: false, traffic: true, ai: true }],
-  ["?traffic=1", { hook: false, manualClock: false, traffic: true, ai: true }],
-  ["?test=1", { hook: true, manualClock: false, traffic: false, ai: false }],
+  [
+    "",
+    { hook: false, manualClock: false, traffic: true, ai: true, repop: true },
+  ],
+  [
+    "?traffic=1",
+    { hook: false, manualClock: false, traffic: true, ai: true, repop: true },
+  ],
+  [
+    "?test=1",
+    { hook: true, manualClock: false, traffic: false, ai: false, repop: false },
+  ],
   [
     "?test=1&traffic=1",
-    { hook: true, manualClock: false, traffic: true, ai: false },
+    { hook: true, manualClock: false, traffic: true, ai: false, repop: false },
   ],
 ];
 
@@ -126,6 +152,33 @@ const aiTable: readonly (readonly [string, boolean, boolean])[] = [
   ["?test=1&ai=0&ai=1", true, false],
 ];
 
+/**
+ * The repopulation flag (Phase 26, WORLD-19). Without the hook it is traffic
+ * and the AI both on, whatever the URL says, so no link can turn it on or off
+ * in ordinary play (T-26-19); with the hook it is exactly `repop=1`.
+ */
+const repopTable: readonly (readonly [string, boolean, boolean])[] = [
+  // [search, trafficDefault, expected repop]
+  ["", true, true],
+  ["", false, false],
+  ["?repop=1", false, false],
+  ["?repop=1", true, true],
+  ["?repop=0", true, true],
+  ["?test=2&repop=0", true, true],
+  ["?test=2&repop=1&traffic=1", false, false],
+  ["?test=1", true, false],
+  ["?test=1&repop=1", true, true],
+  ["?test=1&traffic=1&ai=1", true, false],
+  ["?test=1&traffic=1&ai=1&repop=1", false, true],
+  ["?test=1&traffic=1&ai=1&repop=1&clock=manual", false, true],
+  // Exact comparisons only.
+  ["?test=1&repop=true", true, false],
+  ["?test=1&repop=0", true, false],
+  ["?test=1&repop=", true, false],
+  ["?test=1&repop=1&repop=0", true, true],
+  ["?test=1&repop=0&repop=1", true, false],
+];
+
 describe("parseTestFlags", () => {
   it("should turn AI on by default in ordinary play since Phase 23.1's switch-on (CBT-19)", () => {
     expect(AI_DEFAULT).toBe(true);
@@ -148,6 +201,28 @@ describe("parseTestFlags", () => {
         false,
       );
       expect({ ...withAi, ai: without.ai }).toEqual(without);
+    }
+  });
+
+  it("should turn repopulation on for a hook session that asks with repop=1", () => {
+    expect(parseTestFlags("?test=1&repop=1").repop).toBe(true);
+  });
+
+  it.each(repopTable)(
+    "should parse the repopulation setting of %j (traffic default %j) as %j",
+    (search, trafficDefault, expected) => {
+      expect(parseTestFlags(search, trafficDefault).repop).toBe(expected);
+    },
+  );
+
+  it("should never let the repop flag change any other setting", () => {
+    for (const search of ["", "?test=1", "?test=1&traffic=1", "?traffic=1"]) {
+      const without = parseTestFlags(search, false);
+      const withRepop = parseTestFlags(
+        `${search}${search === "" ? "?" : "&"}repop=1`,
+        false,
+      );
+      expect({ ...withRepop, repop: without.repop }).toEqual(without);
     }
   });
 
