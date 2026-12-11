@@ -620,11 +620,11 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(MANIFEST.events.patrolReportIn).toMatchObject({
       direction: "outbound",
       producer: "none",
-      owner: "Phase 26 (D-02)",
+      owner: "permanent cut (FIDELITY E-328)",
     });
     expect(MANIFEST.engineCalls.patrolReportIn).toMatchObject({
       status: "cut",
-      owner: "Phase 26 (D-02)",
+      owner: "permanent cut (FIDELITY E-328)",
       fidelity: "E-328",
     });
     // Oolite's shipBeingAttacked is Wegolite's shipAttacked.
