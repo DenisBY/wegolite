@@ -37,3 +37,17 @@ Items the Phase 14 review triage deferred (see `14-REVIEW-DISPOSITION.md`).
 Revisited at Phase 23.1, the phase that switches NPC AI and fire on: the frozen 20-seed run stays a manual rerun
 after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json`; it is not added to `verify-full`
 or CI. The other items of this todo stay pending.
+
+## Status (Phase 26, plan 26-15, 2026-12-11)
+
+- IN-02: done by plan 26-03 (the `dt` and tick-clock note in `stepWorld`'s docblock).
+- IN-05: closed for the priority-AI ships of ordinary play by the traffic acceptance run
+  (`npm run test:acceptance:traffic`, `tests/acceptance/traffic.traffic.ts`): R1 (no `aiFaulted`
+  at any site, `idleFallback` included), R4 (every live priority ship holds a pending wake) and R5
+  (the idle window: no ship with a primary target or a leader stays idle more than 21,600 steps).
+  Its first full run passed 21 of 21 cases on the remote machine at `d6af0666`. The frozen
+  flyers' blind spot that IN-05 describes stays as it is and is accepted: the test pilots of the
+  frozen harness never fly in ordinary play, and changing their detectors would need the owner's
+  trailer.
+- WINDOWS.md entry 3 (the stage-A boundary test): still pending; it needs the owner's
+  `Detector-change-approved-by-owner` trailer and a 20-epoch rerun.
