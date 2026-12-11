@@ -43,6 +43,10 @@ import type {
   SystemFacts,
 } from "../../../../src/sim/world/population/plan.js";
 import { planForGate } from "../../../../src/sim/world/population/repop-plans.js";
+import {
+  gateDraw,
+  REPOP_SLOT_BRANCH,
+} from "../../../../src/sim/world/population/repop-streams.js";
 import { repopulate } from "../../../../src/sim/world/population/repopulate.js";
 import { populationDraws } from "../../../../src/sim/world/population/streams.js";
 import { POPULATOR_ENTRIES } from "../../../../src/sim/world/population/table.js";
@@ -194,6 +198,27 @@ describe("repopulate's incoming gates", () => {
       expect(length(leader.position)).toBeLessThanOrEqual(5000 + 1e-6);
     },
   );
+
+  // oolite-populator.js:1046: a draw below 0.5 is a short courier, for this
+  // system, and any other a long one, for one within 25 LY.
+  it("should send a courier here or on to a farther system by its branch draw", () => {
+    // Arrange
+    const facts = factsForcing({});
+    const rolls = Array.from({ length: 20 }, (_, roll) => roll + 1);
+
+    // Act
+    const endsHere = rolls.map((roll) => {
+      const courier = planForGate(facts, SEED, roll, 1)?.ships[0];
+      return courier?.destinationSystem === system.systemIndex;
+    });
+
+    // Assert
+    const isShort = rolls.map(
+      (roll) => gateDraw(SEED, roll, 1, REPOP_SLOT_BRANCH) < 0.5,
+    );
+    expect(new Set(isShort).size).toBe(2);
+    expect(endsHere).toEqual(isShort);
+  });
 
   // `_addPiratePack`'s counts (oolite-populator.js:1875-1953): a class of k
   // has floor(k + (0.5 + r1 - r2)) ships, so k - 1 to k + 1 and never below 0.
