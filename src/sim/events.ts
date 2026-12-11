@@ -351,7 +351,7 @@ export type SimEvent =
    * `./world/population/repopulate.ts`): once per fire, posted by `stepWorld`
    * before its passes. `roll` is the fire's number, 1 for the first; `gates`
    * lists the gates whose draw passed, in script order, each with its
-   * {@link RepopGateOutcome} (empty until the gates are rolled, plan 26-08).
+   * {@link RepopGateOutcome}.
    * A diagnostic kind: not reserved, not routed, no entity id, no UI text.
    */
   | {

@@ -45,6 +45,7 @@ import {
   repopulatorRates,
   systemFactsFrom,
 } from "../../../../src/sim/world/population/plan.js";
+import type { RepopulatorRates } from "../../../../src/sim/world/population/plan.js";
 import { repopulate } from "../../../../src/sim/world/population/repopulate.js";
 import {
   parseWorldSnapshot,
@@ -87,7 +88,7 @@ describe("repopulate", () => {
       const events: SimEvent[] = [];
 
       // Act
-      repopulate(world, repopulationFacts(), 0, events);
+      repopulate(world, repopulationFacts(), layout, 0, events);
 
       // Assert
       expect(world.populator).toEqual({ nextTick: expected, rolls: 0 });
@@ -100,12 +101,18 @@ describe("repopulate", () => {
     // Arrange
     const world = createWorld(SEED_A);
     const events: SimEvent[] = [];
-    repopulate(world, repopulationFacts(), 0, events);
+    repopulate(world, repopulationFacts(), layout, 0, events);
 
     // Act
-    repopulate(world, repopulationFacts(), ARMED_FROM_ZERO_A - 1, events);
+    repopulate(
+      world,
+      repopulationFacts(),
+      layout,
+      ARMED_FROM_ZERO_A - 1,
+      events,
+    );
     const before = [...events];
-    repopulate(world, repopulationFacts(), ARMED_FROM_ZERO_A, events);
+    repopulate(world, repopulationFacts(), layout, ARMED_FROM_ZERO_A, events);
 
     // Assert
     expect(before).toEqual([]);
@@ -115,10 +122,10 @@ describe("repopulate", () => {
   it("should set the next deadline 2401 ticks after a fire", () => {
     // Arrange
     const world = createWorld(SEED_A);
-    repopulate(world, repopulationFacts(), 0, []);
+    repopulate(world, repopulationFacts(), layout, 0, []);
 
     // Act
-    repopulate(world, repopulationFacts(), ARMED_FROM_ZERO_A, []);
+    repopulate(world, repopulationFacts(), layout, ARMED_FROM_ZERO_A, []);
 
     // Assert
     expect(world.populator).toEqual({
@@ -130,12 +137,12 @@ describe("repopulate", () => {
   it("should drop the overshoot: a late fire re-arms 2401 ticks after the tick it fires on", () => {
     // Arrange
     const world = createWorld(SEED_B);
-    repopulate(world, repopulationFacts(), 0, []);
+    repopulate(world, repopulationFacts(), layout, 0, []);
     const late = ARMED_FROM_ZERO_B + 500;
     const events: SimEvent[] = [];
 
     // Act
-    repopulate(world, repopulationFacts(), late, events);
+    repopulate(world, repopulationFacts(), layout, late, events);
 
     // Assert
     expect(events).toEqual([{ kind: "repopulated", roll: 1, gates: [] }]);
@@ -208,7 +215,7 @@ describe("the clock across worlds and snapshots", () => {
     lifecycle.begin(LAVE_MARKET_SEED);
     const world = liveWorld(lifecycle);
     const pristine = { ...world.populator };
-    repopulate(world, repopulationFacts(), 0, []);
+    repopulate(world, repopulationFacts(), layout, 0, []);
 
     // Assert
     expect(pristine).toEqual({ nextTick: 0, rolls: 0 });
@@ -223,7 +230,7 @@ describe("the clock across worlds and snapshots", () => {
     const lifecycle = createWorldLifecycle({ traffic: false });
     lifecycle.begin(LAVE_MARKET_SEED);
     const first = liveWorld(lifecycle);
-    repopulate(first, repopulationFacts(), 0, []);
+    repopulate(first, repopulationFacts(), layout, 0, []);
     const firstArming = first.populator.nextTick;
     firedOnce(first);
     const epoch = lifecycle.epoch;
@@ -233,7 +240,7 @@ describe("the clock across worlds and snapshots", () => {
     lifecycle.resume(LAVE_MARKET_SEED);
     const world = liveWorld(lifecycle);
     const pristine = { ...world.populator };
-    repopulate(world, repopulationFacts(), 0, []);
+    repopulate(world, repopulationFacts(), layout, 0, []);
 
     // Assert
     expect(pristine).toEqual({ nextTick: 0, rolls: 0 });
@@ -249,7 +256,7 @@ describe("the clock across worlds and snapshots", () => {
     for (let epoch = 1; epoch <= 4; epoch += 1) {
       lifecycle.begin(LAVE_MARKET_SEED);
       const world = liveWorld(lifecycle);
-      repopulate(world, repopulationFacts(), 0, []);
+      repopulate(world, repopulationFacts(), layout, 0, []);
       armings.add(world.populator.nextTick);
       lifecycle.end();
     }
@@ -261,8 +268,8 @@ describe("the clock across worlds and snapshots", () => {
   it("should fire a world restored from a snapshot between two fires on the same tick with the same roll", () => {
     // Arrange
     const live = createWorld(SEED_A);
-    repopulate(live, repopulationFacts(), 0, []);
-    repopulate(live, repopulationFacts(), ARMED_FROM_ZERO_A, []);
+    repopulate(live, repopulationFacts(), layout, 0, []);
+    repopulate(live, repopulationFacts(), layout, ARMED_FROM_ZERO_A, []);
     const restored = restoreWorld(
       parseWorldSnapshot(JSON.parse(JSON.stringify(snapshotWorld(live)))),
     );
@@ -350,7 +357,10 @@ function armingDraw(seed: number): number {
   return rngNext(createRngState(mix32(forkSeed(seed, 0, "repop"), 0)));
 }
 
-/** Lave's repopulation facts; the clock reads none of them. */
+/**
+ * Lave's repopulation facts with every rate at 0, so no gate fires: the clock
+ * alone is under test here (`repopulate.test.ts` tests the gates).
+ */
 function repopulationFacts(): RepopulationFacts {
   const facts = systemFactsFrom(
     system,
@@ -358,11 +368,24 @@ function repopulationFacts(): RepopulationFacts {
     layout,
   );
   return {
-    rates: repopulatorRates(facts),
+    rates: noRates(repopulatorRates(facts)),
     system: facts,
     records: [],
     autoAi: new Map(),
   };
+}
+
+/** `rates` with every gate's rate at 0. */
+function noRates(rates: RepopulatorRates): RepopulatorRates {
+  const incoming = { ...rates.incoming };
+  for (const key of Object.keys(incoming) as (keyof typeof incoming)[]) {
+    incoming[key] = 0;
+  }
+  const outgoing = { ...rates.outgoing };
+  for (const key of Object.keys(outgoing) as (keyof typeof outgoing)[]) {
+    outgoing[key] = 0;
+  }
+  return { incoming, outgoing, shuttle: 0 };
 }
 
 /** A launched player far from every body, at rest. */
@@ -390,8 +413,8 @@ function liveWorld(lifecycle: WorldLifecycle): World {
 
 /** Arm `world` at tick 0 and fire it once. */
 function firedOnce(world: World): void {
-  repopulate(world, repopulationFacts(), 0, []);
-  repopulate(world, repopulationFacts(), world.populator.nextTick, []);
+  repopulate(world, repopulationFacts(), layout, 0, []);
+  repopulate(world, repopulationFacts(), layout, world.populator.nextTick, []);
 }
 
 /** The first fire of `world` from tick `from` on, tick by tick. */
@@ -401,7 +424,7 @@ function nextFire(
 ): { readonly tick: number; readonly roll: number } | undefined {
   for (let tick = from; tick <= from + PERIOD_TICKS; tick += 1) {
     const events: SimEvent[] = [];
-    repopulate(world, repopulationFacts(), tick, events);
+    repopulate(world, repopulationFacts(), layout, tick, events);
     for (const event of events) {
       if (event.kind === "repopulated") return { tick, roll: event.roll };
     }

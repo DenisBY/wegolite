@@ -180,7 +180,7 @@ export function stepWorld(
   // Oolite repopulates before its update loop takes its count
   // (`Universe.m:6427-6433`): ships it adds are updated in this tick.
   if (npc?.repopulation !== undefined) {
-    repopulate(world, npc.repopulation, tick, events);
+    repopulate(world, npc.repopulation, layout, tick, events);
   }
   // The tick's shared AI event budget (D-16): every drain below, the per-think
   // drains and `drainAiEventsNow` after this step draw from it.

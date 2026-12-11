@@ -73,7 +73,8 @@ import {
   traderTreeFor,
 } from "../../ai/priority/trees.js";
 import type { PirateStartBranch, TreeId } from "../../ai/priority/trees.js";
-import { add, identity, vec } from "../../math.js";
+import { ARRIVAL_SPEED } from "../../hyperspace/arrival.js";
+import { add, identity, length, sub, vec } from "../../math.js";
 import type { Quat, Vec3 } from "../../math.js";
 import { rngNext } from "../../rng.js";
 import type { RngState } from "../../rng.js";
@@ -115,7 +116,8 @@ import {
   remotePackZ,
 } from "./pirates.js";
 import type { SystemFacts } from "./plan.js";
-import type { PopulationDraws } from "./streams.js";
+import { witchspaceExitRotation } from "./repop-places.js";
+import type { PopulationDraws, PopulationTag } from "./streams.js";
 import { POPULATOR_ENTRIES } from "./table.js";
 import {
   countDrawSource,
@@ -159,6 +161,34 @@ export interface PopulateOptions {
    * gets the priority tree `priorityTreeOf` picks for it.
    */
   readonly ai?: AutoAiTable;
+  /**
+   * The plans are the repopulator's (Phase 26): where their ships enter and the
+   * streams their placement draws from. Absent, the plans are the initial
+   * population's, placed by their location code from `populationStream`.
+   */
+  readonly repopulated?: RepopulatedSpawn;
+}
+
+/** The sites of a group's placement draws. */
+type PlacementTag = Extract<
+  PopulationTag,
+  "location" | "scatter" | "orient" | "cargo"
+>;
+
+/**
+ * The spawn of a repopulated group (Phase 26, WORLD-19): its own streams and
+ * the point its ships enter at, in place of the location code's sample.
+ *
+ * A ship that enters within a scanner range of the witchpoint comes out of
+ * witchspace, as Oolite's `addShipAt:` has it (`Universe.m:2668-2686`,
+ * `witchspaceLeavingEffects`, `ShipEntity.m:11800-11825`): it takes the exit
+ * rotation instead of a random one and flies at 50 m/s. An escort keeps its
+ * formation pose.
+ */
+export interface RepopulatedSpawn {
+  /** The stream of a placement site, from its start. */
+  readonly stream: (tag: PlacementTag) => RngState;
+  readonly centre: Vec3;
 }
 
 /** Role to AI file, as `autoAImap.plist` maps it. */
@@ -457,6 +487,7 @@ function buildGroupSpawn(
   firstId: number,
   tick: number,
   ai: AutoAiTable | undefined,
+  repopulated: RepopulatedSpawn | undefined,
 ): GroupSpawn | undefined {
   const { ships } = plan;
   if (ships.length === 0 || !isPlaceable(plan.location)) return undefined;
@@ -479,14 +510,18 @@ function buildGroupSpawn(
     records.push(record);
   }
   const { ordinal, groupIndex } = plan;
-  const stream = (tag: "location" | "scatter" | "orient" | "cargo"): RngState =>
+  const stream = (tag: PlacementTag): RngState =>
+    repopulated?.stream(tag) ??
     populationStream(worldSeed, ordinal, groupIndex, tag);
   const location = stream("location");
   const scatter = stream("scatter");
   const orient = stream("orient");
   const cargoStream = stream("cargo");
 
-  const sample = locationByCode(location, plan.location, layout);
+  const sample =
+    repopulated === undefined
+      ? locationByCode(location, plan.location, layout)
+      : { position: repopulated.centre, fallback: false };
   let fallbacks = sample.fallback ? 1 : 0;
   const centre: Vec3 = plan.remotePack
     ? vec(sample.position.x, sample.position.y, remotePackZ(sample.position.z))
@@ -506,6 +541,10 @@ function buildGroupSpawn(
 
   const positions: Vec3[] = [];
   const orientations: Quat[] = [];
+  // `getWitchspaceExitPosition`, the origin, and `SCANNER_MAX_RANGE`.
+  const leavesWitchspace = (position: Vec3): boolean =>
+    repopulated !== undefined &&
+    length(sub(position, layout.witchpoint.position)) <= layout.scannerRange;
   const spawns: ShipSpawn[] = [];
   const recordLeaders: number[] = [];
   for (let i = 0; i < ships.length; i += 1) {
@@ -523,6 +562,7 @@ function buildGroupSpawn(
 
     let position: Vec3;
     let orientation: Quat;
+    let speed = 0;
     if (mother >= 0) {
       const motherRecord = records[mother] as PopulationRecord;
       const slot = ship.escortSlot ?? 0;
@@ -546,7 +586,12 @@ function buildGroupSpawn(
       const offset = randomSpatial(scatter, spreadOf(plan, i));
       if (offset.fallback) fallbacks += 1;
       position = add(centre, offset.position);
-      orientation = randomQuaternion(orient);
+      if (leavesWitchspace(position)) {
+        orientation = witchspaceExitRotation(orient);
+        speed = ARRIVAL_SPEED;
+      } else {
+        orientation = randomQuaternion(orient);
+      }
     }
     positions.push(position);
     orientations.push(orientation);
@@ -569,7 +614,7 @@ function buildGroupSpawn(
       position,
       orientation,
       radius: record.radius,
-      speed: 0,
+      speed,
       ai:
         tree === null
           ? null
@@ -677,6 +722,7 @@ export function spawnPlannedGroups(
           firstId,
           tick,
           options.ai,
+          options.repopulated,
         )
       : undefined;
     const stationRecord =
