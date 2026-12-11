@@ -14,7 +14,7 @@ files:
 A wreck spawns only while at most 127 entities are live (half of `MAX_ENTITIES` 256, FIDELITY E-74). A busy
 system starts above that: Dizaoner (galaxy 0 system 166, epoch 2) starts at 134. In the 26-13 soak all 57 wrecks
 drawn there in one simulated hour were refused, so no destroyed ship left a wreck. In Onisqu (119 at the start)
-1 of 48 was refused.
+1 of 47 was refused.
 
 ## Oolite behaviour (pin 7437f22)
 
