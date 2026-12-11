@@ -726,11 +726,11 @@ describe("a latched session refuses every save path (DEATH-06, D-12)", () => {
 });
 
 describe("a session tainted while the overwrite question is open (security item 3)", () => {
-  /** A save screen whose overwrite question stays open once asked. */
+  /** The harness's save screen, whose overwrite question stays open once asked. */
   function askingDialog(ctx: SessionState, log: string[]): void {
     let confirming = false;
     ctx.save.saveLoad = {
-      setNotice: (text: string) => log.push(`saveLoad.setNotice ${text}`),
+      ...ctx.save.saveLoad,
       confirmOverwrite: () => {
         confirming = true;
         log.push("saveLoad.confirmOverwrite");
@@ -762,7 +762,7 @@ describe("a session tainted while the overwrite question is open (security item 
     expect(ctx.save.saveRevision).toBe(0);
   });
 
-  it("still writes the confirm of an untainted session", () => {
+  it("still writes the confirm of an untainted session", async () => {
     // Arrange
     const { ctx, controller, writes, log } = harness({ status: "valid" });
     askingDialog(ctx, log);
@@ -770,10 +770,11 @@ describe("a session tainted while the overwrite question is open (security item 
 
     // Act
     controller.writeManualSave();
+    await flush();
 
     // Assert
     expect(writes).toHaveLength(1);
-    expect(ctx.save.manualSavePending).toBe(true);
+    expect(ctx.save.saveCommitted).toBe(1);
   });
 
   it("reports dead before tainted for a latched, tainted session", () => {
