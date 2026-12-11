@@ -324,18 +324,27 @@ describe("TrafficObserver", () => {
 
   it("should count a launch only when a queued traffic ship left the station", () => {
     // Arrange
-    const launching = withOnly(
-      { ...trader, id: 999 },
-      { launchEnd: healthy.tick + 100, role: "trader" },
-    );
-    const queue = { ...healthy, queuedTraffic: ["1/15/0"] };
+    const launching: TrafficStep = {
+      ...withOnly(
+        { ...trader, id: 999 },
+        { launchEnd: healthy.tick + 100, role: "trader" },
+      ),
+      queuedTraffic: 0,
+    };
+    const queued = { ...healthy, queuedTraffic: 1 };
+    const admitted: TrafficStep = {
+      ...launching,
+      admissions: [{ gate: 15, place: "station", ships: 1, occupied: 0 }],
+    };
 
     // Act
-    const released = reportOf(1, () => launching, queue);
+    const released = reportOf(1, () => launching, queued);
+    const releasedAtOnce = reportOf(1, () => admitted);
     const unqueued = reportOf(1, () => launching);
 
     // Assert
     expect(released.floors.stationTrafficLaunches).toBe(1);
+    expect(releasedAtOnce.floors.stationTrafficLaunches).toBe(1);
     expect(unqueued.floors.stationTrafficLaunches).toBe(0);
   });
 
@@ -487,7 +496,7 @@ describe("floorBreaches", () => {
   };
 
   it("should pass totals at the floors", () => {
-    expect(floorBreaches(met)).toBe("");
+    expect(floorBreaches(met)).toEqual([]);
   });
 
   it.each(Object.keys(met))("should fail %s below its floor", (id) => {
@@ -518,7 +527,7 @@ describe("runTrafficSeed", () => {
       });
 
       // Assert
-      expect(seedBreaches(report)).toBe("");
+      expect(seedBreaches(report)).toEqual([]);
       expect(report.seed).toBe(seedName(seed));
       expect(report.readings.steps).toBe(3_000);
       const totals = floorTotals([report]);

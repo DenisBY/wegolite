@@ -138,8 +138,8 @@ export interface TrafficStep {
   readonly aiDropped: number;
   readonly entities: readonly EntitySample[];
   readonly admissions: readonly Admission[];
-  /** A key per traffic ship waiting in the station's launch queue. */
-  readonly queuedTraffic: readonly string[];
+  /** The traffic ships waiting in the station's launch queue. */
+  readonly queuedTraffic: number;
 }
 
 /**
@@ -179,13 +179,9 @@ export function sampleTrafficStep(
       world.worldSeed,
       occupiedBefore,
     ),
-    queuedTraffic: (world.station.pending ?? []).flatMap((entry) =>
-      entry.kind === "traffic"
-        ? [
-            `${String(entry.roll)}/${String(entry.gate)}/${String(entry.member)}`,
-          ]
-        : [],
-    ),
+    queuedTraffic: (world.station.pending ?? []).filter(
+      ({ kind }) => kind === "traffic",
+    ).length,
   };
 }
 
@@ -355,7 +351,7 @@ export class TrafficObserver {
   private readonly known = new Set<EntityId>();
   private readonly shipsPerTree = new Map<string, number>();
   private readonly arrivals = new Map<RepopPlace, number>();
-  private queuedTraffic: readonly string[] = [];
+  private queuedTraffic = 0;
   private stationTrafficLaunches = 0;
   private patrolLaunches = 0;
   private shipsDestroyed = 0;
@@ -440,9 +436,10 @@ export class TrafficObserver {
   }
 
   private violate(id: BreachId, text: string): void {
-    // Not judged yet (the RED stub of plan 26-15).
-    void id;
-    void text;
+    const entry = this.violations.get(id) ?? { count: 0, first: [] };
+    entry.count += 1;
+    if (entry.first.length < KEPT_VIOLATIONS) entry.first.push(text);
+    this.violations.set(id, entry);
   }
 
   private violationTable(): Record<BreachId, Violations> {
@@ -607,18 +604,19 @@ export class TrafficObserver {
     this.shipsDestroyed += events.filter(
       ({ kind }) => kind === "shipDestroyed",
     ).length;
-    // The station releases at most one ship in a step.
+    // The station releases at most one ship in a step, the head of its
+    // queue, so a new launching ship is traffic when a traffic entry left the
+    // queue in the step (one queued and released in the same step included).
     const launched = entities.find(
       ({ id, ship }) =>
         ship !== null && ship.launchEnd > tick && !this.known.has(id),
     )?.ship;
-    if (launched?.role === STATION_PATROL_ROLE) this.patrolLaunches += 1;
-    else if (
-      launched !== undefined &&
-      this.queuedTraffic.some((key) => !queuedTraffic.includes(key))
-    ) {
-      this.stationTrafficLaunches += 1;
-    }
+    const queued = admissions
+      .filter(({ place }) => place === "station")
+      .reduce((total, { ships }) => total + ships, this.queuedTraffic);
+    if (launched === undefined || launched === null) return;
+    if (queued > queuedTraffic) this.stationTrafficLaunches += 1;
+    else if (launched.role === STATION_PATROL_ROLE) this.patrolLaunches += 1;
   }
 
   /** The thinks of every priority ship, read from its wakes. */
