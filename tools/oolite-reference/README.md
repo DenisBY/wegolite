@@ -1196,8 +1196,9 @@ Notes for the comparison (26-16):
 - **The police in Teanrebi** start as `police` and 18 of them carry the
   primary role `wingman` at 300 s: Oolite's police AI sets the escort role
   (`oolite-policeAI.js:58`) and the escort configuration writes it into
-  `ship.primaryRole` (`oolite-priorityai.js:4779-4783`). A comparison by
-  primary role must count both together.
+  `ship.primaryRole` (`oolite-priorityai.js:4779-4783`). The frozen
+  thresholds do not say whether `police` and `wingman` are one class or two;
+  26-16 has to decide that, and this plan does not.
 - The counted classes include entities that are not ships: `cargopod`,
   `EQ_MISSILE`, `EQ_HARDENED_MISSILE`, `escape-capsule` and
   `oolite-wreckage-chunk` (they appear after fights); the thresholds
