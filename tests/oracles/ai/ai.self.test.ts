@@ -606,6 +606,13 @@ describe("the reachability manifest (plan 23-10)", () => {
     ]);
   });
 
+  it("marks the main station's patrol entry and its launch as ported (plan 26-11)", () => {
+    const entry = MANIFEST.functions.behaviourStationLaunchPatrol?.status;
+    const launch = MANIFEST.engineCalls.launchPatrol?.status;
+
+    expect(`${String(entry)}, ${String(launch)}`).toBe("port, port");
+  });
+
   it("D-18: each event names its producer and owner; the two without a producer say so", () => {
     expect(MANIFEST.events.offenceCommittedNearby).toMatchObject({
       direction: "inbound",
