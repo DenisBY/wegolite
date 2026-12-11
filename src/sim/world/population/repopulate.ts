@@ -44,9 +44,10 @@
  * that moment (so a gate sees the ships an earlier gate of the same fire
  * added), then its group. A group enters whole or not at all, and only under
  * the entity ceiling (`hasRoomFor`, D-01; FIDELITY E-394). The event lists
- * every gate whose draw passed, with one outcome each. A station or planet
- * gate is reported `unplaced` until plans 26-09 and 26-10 port its launch
- * place.
+ * every gate whose draw passed, with one outcome each. A station gate's group
+ * goes into the main station's launch queue (`queueTraffic`), whole or, at the
+ * queue's bound, not at all (`queue-full`). A planet gate is reported
+ * `unplaced` until plan 26-10 ports its launch place.
  *
  * Every draw is a stateless fork of the world seed by roll and gate
  * (`repop-streams.ts`), so a group never moves with another gate's outcome and
@@ -63,6 +64,7 @@ import type { RepopulationFacts } from "../../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../../rng.js";
 import type { SystemLayout } from "../layout.js";
 import { MAX_UINT32, REPOPULATION_ENTITY_LIMIT } from "../limits.js";
+import { queueTraffic } from "../station-launch.js";
 import { isPristinePopulator } from "../world.js";
 import type { World } from "../world.js";
 import { wormholePosition } from "./repop-places.js";
@@ -148,6 +150,11 @@ function settleGate(
   if (plan === undefined) return "unplaced";
   if (plan.ships.length === 0) return "empty";
   if (!hasRoomFor(world, plan.ships.length)) return "ceiling-skipped";
+  if (gate.place === "station") {
+    return queueTraffic(world, roll, gate.ordinal, plan)
+      ? "created"
+      : "queue-full";
+  }
   const stream = (tag: PopulationTag) =>
     repopStream(world.worldSeed, roll, gate.ordinal, tag);
   const { spawnedGroups } = spawnPlannedGroups(

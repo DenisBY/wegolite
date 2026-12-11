@@ -320,7 +320,7 @@ export function stepWorld(
   // `DockEntity.m:1130-1145`), after the departures and before the tracking
   // curves start, so a ship launched now with a target starts its curve in
   // this tick, as one that took a target in a think does.
-  releasePending(world, port, player, npc?.launch, tick);
+  releasePending(world, port, player, npc?.launch, tick, npc?.repopulation);
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
   // is set (ShipEntity.m:8659-8665). `setTarget` leaves the start pending, and
   // it runs here, after the final drain and before anything moves, so it samples

@@ -21,6 +21,14 @@
  *   once per tick in the world step's departure phase, as the dock releases one
  *   ship per update (`DockEntity.m:1130-1145`), through `launchFromStation`, the
  *   one launch path, whose block keeps two launches at least 6 s apart.
+ * - `queueTraffic` (plan 26-09, WORLD-19) is the repopulator's launch through
+ *   `launchIndependentShip` (`StationEntity.m:1225-1295`, which the script's
+ *   `launchShipWithRole` calls, `OOJSStation.m:589`): each ship of the group
+ *   goes to the back of the queue, the mother first, then her escorts, which
+ *   Oolite sets up while she is docked and so queues behind her
+ *   (`ShipEntity.m:1751-1752`). An entry names its roll, its gate and the
+ *   ship's place in the group; the release rebuilds the ship from those.
+ *   Traffic never counts into `World.station.launched`.
  *
  * The station (`./station-responder.ts`) decides; `stationLaunchPort` is its
  * launch port on the world. Without the launch facts (traffic or the AI off)
@@ -34,7 +42,7 @@
  * same ships (T-25-39).
  */
 import { dockInstruction } from "../ai/priority/state.js";
-import type { StationLaunchFacts } from "../npc/stats.js";
+import type { RepopulationFacts, StationLaunchFacts } from "../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
 import { createShipControl } from "./control-impl.js";
 import {
@@ -42,7 +50,7 @@ import {
   holdLaunchesAfterAbort,
   launchFromStation,
 } from "./departure.js";
-import type { DockingPort, LaunchPlayer } from "./departure.js";
+import type { DockingPort, LaunchPlayer, LaunchRefusal } from "./departure.js";
 import { ensureStationGroup } from "./group-members.js";
 import {
   MAIN_STATION_ID,
@@ -51,9 +59,21 @@ import {
   STATION_GROUP_ID,
 } from "./ids.js";
 import type { EntityId } from "./ids.js";
-import { MAX_STATION_LAUNCHED, MAX_STATION_PENDING } from "./limits.js";
+import {
+  MAX_STATION_LAUNCHED,
+  MAX_STATION_PENDING,
+  MAX_STATION_TRAFFIC_PENDING,
+} from "./limits.js";
+import type { GroupPlan } from "./population/groups.js";
 import { roleExists } from "./population/kit.js";
-import { buildStationLaunchShip } from "./population/spawn.js";
+import { planForGate } from "./population/repop-plans.js";
+import { repopStream } from "./population/repop-streams.js";
+import { REPOPULATOR_GATES } from "./population/repop-table.js";
+import {
+  buildStationLaunchShip,
+  buildTrafficLaunchShip,
+  insertGroupRecord,
+} from "./population/spawn.js";
 import type { PopulationDraws } from "./population/streams.js";
 import { STATION_MAX_POLICE } from "./station-responder.js";
 import type {
@@ -63,8 +83,10 @@ import type {
 import type { WorldView } from "./view.js";
 import { postAiEvent } from "./world.js";
 import type {
+  StationPending,
   StationPendingRole,
   StationTargetedLaunch,
+  StationTrafficLaunch,
   World,
 } from "./world.js";
 
@@ -167,6 +189,33 @@ export function queueDefender(
 }
 
 /**
+ * Queue the group repopulator gate `gate` planned in roll `roll`, one entry per
+ * ship in the plan's order, at the back of the queue: `launchIndependentShip`
+ * asks for no priority (`addShipToLaunchQueue:launchingShip withPriority:NO`,
+ * `StationEntity.m:1288`; `DockEntity.m:790-802`). False, with nothing queued,
+ * when the group would take the waiting traffic past
+ * `MAX_STATION_TRAFFIC_PENDING`, the port's bound (Oolite's queue has none).
+ */
+export function queueTraffic(
+  world: World,
+  roll: number,
+  gate: number,
+  plan: GroupPlan,
+): boolean {
+  const pending = world.station.pending ?? [];
+  const waiting = pending.filter(({ kind }) => kind === "traffic").length;
+  if (waiting + plan.ships.length > MAX_STATION_TRAFFIC_PENDING) return false;
+  const queued = plan.ships.map((_, member): StationTrafficLaunch => ({
+    kind: "traffic",
+    roll,
+    gate,
+    member,
+  }));
+  if (queued.length > 0) world.station.pending = [...pending, ...queued];
+  return true;
+}
+
+/**
  * `abortAllDockings` (`DockEntity.m:89-127`) after a launch decision: every
  * live ship that holds docking instructions (the stand-in's approach queue,
  * E-265), in ascending id, is sent `stationWithdrewDockingClearance` (the
@@ -196,10 +245,11 @@ function abortAllDockings(world: World, tick: number): void {
 
 /**
  * The dock's release of one queued ship (`DockEntity.m:1130-1145`), once per
- * tick in the departure phase. Nothing without an entry, the port or the
- * launch facts, and nothing while the launch block lies ahead (the group
- * record is not touched then, so a waiting queue does not make and prune it
- * every tick). Otherwise the station's group record is made sure of
+ * tick in the departure phase. Nothing without an entry or the port, and
+ * nothing while the launch block lies ahead (the group record is not touched
+ * then, so a waiting queue does not make and prune it every tick). A traffic
+ * entry goes to `releaseTraffic`; any other needs the launch facts, and
+ * without them stays. Otherwise the station's group record is made sure of
  * (`ensureStationGroup`; when it cannot be made, at `MAX_WORLD_GROUPS`, the
  * ship gets no group), the first entry's ship is built
  * (`buildStationLaunchShip`) and launched (`launchFromStation`):
@@ -215,11 +265,9 @@ function abortAllDockings(world: World, tick: number): void {
  *   at 0): Oolite counts only a ship that was built and fits the dock
  *   (`StationEntity.m:1344-1359`, `:1416-1428`).
  *
- * A traffic entry (plan 26-07) is not built yet: once the block allows a
- * release, it leaves the queue and the counter, which never counted it, stays
- * as it is; plan 26-09 builds it. A patrol entry leaves the queue as a
+ * A patrol entry (plan 26-07) is not built yet: it leaves the queue as a
  * police entry no record can build does, the counter down by one (floored at
- * 0); plan 26-11 builds it. Neither touches the station's group record.
+ * 0), and the station's group record is not touched; plan 26-11 builds it.
  *
  * A record made for a launch that waits or is refused stays empty only until
  * the commit at the end of the same `stepWorld`, which prunes it.
@@ -230,19 +278,19 @@ export function releasePending(
   player: LaunchPlayer,
   facts: StationLaunchFacts | undefined,
   tick: number,
+  repopulation: RepopulationFacts | undefined,
 ): void {
   const pending = world.station.pending;
   const entry = pending?.[0];
   if (pending === undefined || entry === undefined) return;
-  if (port === undefined || facts === undefined) return;
+  if (port === undefined) return;
   const blockedUntil = world.station.launchBlockedUntil;
   if (blockedUntil !== undefined && tick < blockedUntil) return;
   if (entry.kind === "traffic") {
-    // Plan 26-09 builds the traffic launch. Until then the entry leaves the
-    // queue untouched by the counter, which never counted it (D-01).
-    dropFirst(world);
+    releaseTraffic(world, port, player, entry, tick, repopulation);
     return;
   }
+  if (facts === undefined) return;
   if (entry.kind === "patrol") {
     // Plan 26-11 builds the patrol launch. Until then the entry leaves the
     // queue as an unlaunchable police launch does: uncounted, floored at 0.
@@ -267,7 +315,7 @@ export function releasePending(
     case "wait":
       return;
     case "refused":
-      if (result.reason === "storeFull" || result.reason === "idExhausted") {
+      if (isFullWorld(result.reason)) {
         deferLaunch(world, tick);
       } else {
         dropUnlaunched(world);
@@ -287,6 +335,112 @@ export function releasePending(
       return;
     }
   }
+}
+
+/** Whether a launch was refused at the entity cap, which another tick may lift. */
+function isFullWorld(reason: LaunchRefusal): boolean {
+  return reason === "storeFull" || reason === "idExhausted";
+}
+
+/**
+ * The release of the traffic launch `entry` at the head of the queue (plan
+ * 26-09). Its ship is rebuilt from the streams of its roll and gate, which
+ * give the ship Oolite made when it queued it, and launched as a police ship
+ * is; the counter, which never counted it, stays as it is in every case. The
+ * repopulation ceiling is not asked again: the ship was counted when its
+ * group was queued (D-01).
+ *
+ * The first ship of a group to launch founds its group record, and the
+ * entries of its group still queued carry that id from then on.
+ */
+function releaseTraffic(
+  world: World,
+  port: DockingPort,
+  player: LaunchPlayer,
+  entry: StationTrafficLaunch,
+  tick: number,
+  facts: RepopulationFacts | undefined,
+): void {
+  const plan = trafficPlan(world, entry, facts);
+  const planned = plan?.ships[entry.member];
+  if (facts === undefined || plan === undefined || planned === undefined) {
+    dropFirst(world);
+    return;
+  }
+  const founds = planned.groupRecord && entry.group === undefined;
+  const built = buildTrafficLaunchShip(
+    plan,
+    entry.member,
+    facts,
+    repopStream(world.worldSeed, entry.roll, entry.gate, "cargo"),
+    tick,
+    {
+      groupId: founds ? world.store.nextId : (entry.group ?? NO_ENTITY),
+      ownerId:
+        planned.ownerIndex === null ? NO_ENTITY : (entry.group ?? NO_ENTITY),
+    },
+  );
+  if (built === undefined) {
+    dropFirst(world);
+    return;
+  }
+  const result = launchFromStation(world, port, player, built.init, tick);
+  switch (result.kind) {
+    case "wait":
+      return;
+    case "refused":
+      if (isFullWorld(result.reason)) {
+        deferLaunch(world, tick);
+      } else {
+        dropFirst(world);
+      }
+      return;
+    case "launched": {
+      dropFirst(world);
+      const ship = world.store.get(result.id);
+      if (ship !== undefined) ship.steer.accuracy = built.accuracy;
+      if (!founds) return;
+      insertGroupRecord(
+        world,
+        result.id,
+        result.id,
+        planned.leaderIndex === null,
+      );
+      const { pending } = world.station;
+      if (pending === undefined) return;
+      world.station.pending = pending.map((other) =>
+        isOfGroup(other, entry) ? { ...other, group: result.id } : other,
+      );
+      return;
+    }
+  }
+}
+
+/**
+ * The group `entry` is a ship of, as its gate planned it; undefined without
+ * the facts, and for a gate whose group enters elsewhere, which only a forged
+ * entry names.
+ */
+function trafficPlan(
+  world: World,
+  { roll, gate }: StationTrafficLaunch,
+  facts: RepopulationFacts | undefined,
+): GroupPlan | undefined {
+  if (facts === undefined) return undefined;
+  if (REPOPULATOR_GATES[gate]?.place !== "station") return undefined;
+  return planForGate(facts, world.worldSeed, roll, gate);
+}
+
+/** Whether `other` is a queued ship of the group `entry` is one of. */
+function isOfGroup(
+  other: StationPending,
+  entry: StationTrafficLaunch,
+): other is StationTrafficLaunch {
+  return (
+    other.kind === "traffic" &&
+    other.roll === entry.roll &&
+    other.gate === entry.gate
+  );
 }
 
 /** The number of queued launches. */

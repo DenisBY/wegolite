@@ -29,6 +29,7 @@ import {
   buildFreighter,
   buildSmuggler,
 } from "./traders.js";
+import type { FreighterOptions } from "./traders.js";
 
 /** A builder's ships, and the initial populator's builder they spread as. */
 interface BuilderShips {
@@ -43,8 +44,8 @@ function shipsOf(
   builder: RepopBuilderId,
   { system, records }: RepopulationFacts,
   draws: PopulationDraws,
+  options: FreighterOptions,
 ): BuilderShips | undefined {
-  const arriving = { arriving: true };
   const pack = (
     spreadAs: PopulatorBuilderId,
     size: PackSize,
@@ -59,25 +60,25 @@ function shipsOf(
       return {
         spreadAs: "freighter",
         remotePack: false,
-        ships: buildFreighter(system, records, draws, arriving),
+        ships: buildFreighter(system, records, draws, options),
       };
     case "_addCourierShort":
       return {
         spreadAs: "courierShort",
         remotePack: false,
-        ships: buildCourierShort(system, records, draws, arriving),
+        ships: buildCourierShort(system, records, draws, options),
       };
     case "_addCourierLong":
       return {
         spreadAs: "courierLong",
         remotePack: false,
-        ships: buildCourierLong(system, records, draws, arriving),
+        ships: buildCourierLong(system, records, draws, options),
       };
     case "_addSmuggler":
       return {
         spreadAs: "smuggler",
         remotePack: false,
-        ships: buildSmuggler(system, records, draws, arriving),
+        ships: buildSmuggler(system, records, draws, options),
       };
     case "_addLightPirateRemote":
       return pack("lightPirateRemote", "light", "remote");
@@ -110,8 +111,9 @@ function ordinalOf(builder: PopulatorBuilderId): number {
  * or undefined for a gate whose group has no port yet. The plan has no ships
  * when no record carries the builder's role.
  *
- * `location` is the witchpoint for every gate here; the caller gives the spawn
- * the exact point.
+ * `location` is a wormhole gate's witchpoint, for which the caller gives the
+ * spawn the exact point, or the station of a station gate, whose ships it
+ * launches.
  */
 export function planForGate(
   facts: RepopulationFacts,
@@ -120,16 +122,21 @@ export function planForGate(
   gate: number,
 ): GroupPlan | undefined {
   const row = REPOPULATOR_GATES[gate];
-  if (row?.place !== "wormhole") return undefined;
+  if (row === undefined) return undefined;
+  const launched = row.place === "station";
+  if (!launched && row.place !== "wormhole") return undefined;
   const builder = builderOfGate(row, (ordinal, slot) =>
     gateDraw(worldSeed, roll, ordinal, slot),
   );
-  const built = shipsOf(builder, facts, repopDraws(worldSeed, roll, gate));
+  if (launched && builder !== "_addFreighter") return undefined;
+  const built = shipsOf(builder, facts, repopDraws(worldSeed, roll, gate), {
+    arriving: !launched,
+  });
   if (built === undefined) return undefined;
   return {
     ordinal: ordinalOf(built.spreadAs),
     groupIndex: 0,
-    location: "WITCHPOINT",
+    location: launched ? "STATION_AEGIS" : "WITCHPOINT",
     remotePack: built.remotePack,
     system: systemIndexOf(facts.system.systemIndex, 0),
     ships: built.ships,
