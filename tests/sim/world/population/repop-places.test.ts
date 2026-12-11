@@ -8,7 +8,7 @@
  * (`oolite-populator.js:2348-2356`), read in Wegolite's axes (z negated, so the
  * script's `v.z < 0` is this z above 0), `getWitchspaceExitRotation`
  * (`Universe.m:8776-8791`), and `_repositionForLaunch`
- * (`oolite-populator.js:2416-2452`), whose fixtures are worked out in Oolite's
+ * (`oolite-populator.js:2418-2452`), whose fixtures are worked out in Oolite's
  * axes and converted once.
  */
 
@@ -214,6 +214,24 @@ describe("repositionForLaunch", () => {
       expect(pose?.orientation.z).toBeCloseTo(0, 6);
     },
   );
+
+  // T-26-17: a planet at the witchpoint, with a sun and a station exactly
+  // opposite each other, leaves the script no direction at all.
+  it("should put a ship over the surface where the bodies give no direction", () => {
+    // Arrange
+    const layout = layoutOf(
+      vec(0, 0, 0),
+      RADIUS,
+      vec(0, 300_000, 0),
+      vec(0, -80_000, 0),
+    );
+
+    // Act
+    const [pose] = repositionForLaunch(layout, [300], createRngState(1));
+
+    // Assert
+    expectPose(pose, vec(0, 0, 0), RADIUS, vec(0, 0, 1), 300);
+  });
 
   it("should always put each ship 250 m over the surface, nose out and drifting out at its top speed", () => {
     const metres = fc.integer({ min: -1e9, max: 1e9 });

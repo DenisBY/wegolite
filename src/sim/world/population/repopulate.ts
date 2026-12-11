@@ -75,7 +75,7 @@ import { planForGate } from "./repop-plans.js";
 import { hasRoomFor } from "./repop-room.js";
 import { gateDraw, repopStream } from "./repop-streams.js";
 import { REPOPULATOR_GATES, rollGate } from "./repop-table.js";
-import type { RepopulatorGate } from "./repop-table.js";
+import type { RepopBuilderId, RepopulatorGate } from "./repop-table.js";
 import { spawnPlannedGroups } from "./spawn.js";
 import type { RepopulatedEntry } from "./spawn.js";
 import type { PopulationTag } from "./streams.js";
@@ -134,10 +134,24 @@ interface Fire {
   readonly flight: readonly NpcFlightStats[] | undefined;
 }
 
-/** Where the group of a wormhole or a planet gate enters, drawn from `location`. */
+/**
+ * The builders that add all their ships at the planet in one `_addGroup` call.
+ * A pack's ships are added one by one, the leader and each assistant.
+ */
+const ONE_CALL_BUILDERS: readonly RepopBuilderId[] = [
+  "_addIndependentPirate",
+  "_addAegisRaiders",
+];
+
+/**
+ * Where the group `builder` planned for a wormhole or a planet gate enters,
+ * drawn from `location`. Each call that adds ships at the planet repositions
+ * its own ships alone (`oolite-populator.js:2374-2378`, `:2405-2409`).
+ */
 function entryOf(
   { layout, flight }: Fire,
   gate: RepopulatorGate,
+  builder: RepopBuilderId,
   { ships }: GroupPlan,
   location: RngState,
 ): RepopulatedEntry {
@@ -147,9 +161,12 @@ function entryOf(
   const maxSpeeds = ships.map(
     ({ recordKey }) => statsFor(flight, recordKey).maxFlightSpeed,
   );
+  const calls = ONE_CALL_BUILDERS.includes(builder)
+    ? [maxSpeeds]
+    : maxSpeeds.map((maxSpeed) => [maxSpeed]);
   return {
     kind: "planet",
-    poses: repositionForLaunch(layout, maxSpeeds, location),
+    poses: calls.flatMap((call) => repositionForLaunch(layout, call, location)),
   };
 }
 
@@ -172,8 +189,7 @@ function settleGate(
   if (decided.kind === "capped") return "cap-skipped";
   if (decided.status.kind === "cut") return "cut";
   const plan = planForGate(facts, world.worldSeed, roll, gate.ordinal);
-  if (plan === undefined) return "unplaced";
-  if (plan.ships.length === 0) return "empty";
+  if (plan === undefined || plan.ships.length === 0) return "empty";
   if (!hasRoomFor(world, plan.ships.length)) return "ceiling-skipped";
   if (gate.place === "station") {
     return queueTraffic(world, roll, gate.ordinal, plan)
@@ -193,7 +209,7 @@ function settleGate(
       ai: facts.autoAi,
       repopulated: {
         stream,
-        entry: entryOf(fire, gate, plan, stream("location")),
+        entry: entryOf(fire, gate, decided.builder, plan, stream("location")),
       },
     },
   );

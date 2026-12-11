@@ -14,7 +14,7 @@
  *   `Math.random() * 16 < government` draw whose missile branch is cut. The
  *   script takes that draw `if (pos.z)`: only a z of exactly 0 skips it.
  * - `buildPiratePack` is `_addPiratePack` (`:1796-1873`) with the compositions
- *   and the local, remote and return wrappers of `:1875-1953`
+ *   and the local, remote, outbound and return wrappers of `:1875-1953`
  *   (`PACK_COMPOSITION`, `PackRoute`). Each
  *   assistant class has `floor(k + (0.5 + r1 - r2))` ships with two draws taken
  *   even when `k` is 0 or negative, so a light pack gets a pirate interceptor and
@@ -24,6 +24,8 @@
  * - `remotePackZ` is the `pos.z = pos.z % 100000` of the remote wrappers, and
  *   `nearbySafeSystem` and `nearbyDangerousSystem` are the reservoir picks of
  *   `:2519-2541` and `:2496-2518`.
+ * - `buildAegisRaiders` is `_addAegisRaiders` (`:1954-1978`), which only the
+ *   repopulator calls (Phase 26).
  *
  * The three `switchAI` writes of the pack are ported (plan 23.1-17): the
  * switched AI file is recorded on the planned ship (`switchedAi`) for a record
@@ -50,6 +52,7 @@ import {
   clampGroupSize,
   createPlannedShip,
   finishShips,
+  fuelTenths,
   listOf,
   numberOf,
   readField,
@@ -243,6 +246,65 @@ export function buildIndependentPirate(
   return finishShips(ships);
 }
 
+// --- Aegis raiders -------------------------------------------------------------
+
+/** A raider's `_setWeapons` level and `_setSkill` bias (`:1967-1968`). */
+const RAIDER_WEAPONS = 2.7;
+const RAIDER_SKILL = 3;
+/** The light years of fuel a raider is given (`:1975`). */
+const RAIDER_FUEL_LY = 7;
+
+/**
+ * `_addAegisRaiders` (`oolite-populator.js:1954-1978`): 3 to 7 raiders in one
+ * leaderless group, each with bounty `50 + government + floor(r * 36)`, weapons
+ * 2.7, skill 3 and, when it has `auto_weapons`, a fuel injector and fuel 7. No
+ * ship when no record carries the role. They launch from the main planet, so
+ * they have no escorts ({@link PiratePackOptions}).
+ */
+export function buildAegisRaiders(
+  facts: SystemFacts,
+  records: readonly PopulationRecord[],
+  draws: PopulationDraws,
+): readonly PlannedPopShip[] {
+  const government = numberOf(facts.government);
+  const ships = addGroupShips(
+    "pirate-aegis-raider",
+    3 + Math.floor(draws.next("body") * 5),
+    records,
+    systemIndexOf(facts.systemIndex, 0),
+    draws,
+  );
+  if (ships === undefined) {
+    return [];
+  }
+  for (const ship of ships) {
+    const autoWeapons = autoWeaponsOf(ship.record);
+    ship.bounty = boundedBounty(
+      50 + government + Math.floor(draws.next("body") * 36),
+    );
+    setWeapons(
+      ship.weaponTypes,
+      ship.record.weaponFacings,
+      RAIDER_WEAPONS,
+      autoWeapons,
+      () => draws.next("weapons"),
+    ); // very heavily armed
+    ship.accuracy = setSkill(
+      ship.accuracy,
+      RAIDER_SKILL,
+      autoWeapons,
+      ship.record.scanClass,
+      () => draws.next("skill"),
+    ); // boost combat skill
+    if (autoWeapons) {
+      // raiders need the best equipment (the shield booster and the ECM are cut)
+      ship.injector = true;
+      ship.fuel = fuelTenths(RAIDER_FUEL_LY);
+    }
+  }
+  return finishShips(ships);
+}
+
 // --- Pirate packs --------------------------------------------------------------
 
 /** The `_setWeapons` level of each assistant role (`:1780-1791`). */
@@ -390,12 +452,15 @@ function remoteDangerLimit(pack: PackSize, government: number): number {
  * - `remote`: it comes from `nearbyDangerousSystem(...)` to this system, and its
  *   centre's z is `remotePackZ` (applied by the spawner,
  *   `GroupPlan.remotePack`);
- * - `returning`: it comes home to this system from a raid and its destination
- *   is `nearbySafeSystem(government + 1)`; its leader holds the fuel for that
- *   trip (`_setReturnFuel`) and fired missiles, a cut (`_setMissiles(-1)`).
- *   The repopulator alone adds it (Phase 26).
+ * - `outbound`: it leaves this system, its home, for
+ *   `nearbySafeSystem(government + 1)`;
+ * - `returning`: the same two systems, but it comes home from a raid: its
+ *   leader holds the fuel for that trip (`_setReturnFuel`) and fired missiles,
+ *   a cut (`_setMissiles(-1)`).
+ *
+ * The repopulator alone adds the last two (Phase 26).
  */
-export type PackRoute = "local" | "remote" | "returning";
+export type PackRoute = "local" | "remote" | "outbound" | "returning";
 
 /** A pack's home and destination, the wrapper's two system arguments. */
 function packSystems(
@@ -416,12 +481,27 @@ function packSystems(
         destination: here,
       };
     }
+    case "outbound":
     case "returning":
       return {
         home: here,
         destination: nearbySafeSystem(facts, government + 1, draws),
       };
   }
+}
+
+export interface PiratePackOptions {
+  /**
+   * Whether the script adds the pack at the main planet (`pos.isPlanet`; the
+   * repopulator's, Phase 26). It then gives the leader no pirate goods
+   * (`:1862-1865`), and the leader has no escorts: the engine sets them up at
+   * the planet's centre as she enters (`ShipEntity.m:1368-1379`), the script
+   * moves her alone (`:2374-2382`), and the planet destroys every ship inside
+   * it on the next collision pass (`OOPlanetEntity.m:700-712`,
+   * `Entity.m:825-828`). Wegolite's planet destroys no ship, so the escorts
+   * are never made (FIDELITY E-401).
+   */
+  readonly fromPlanet?: boolean | undefined;
 }
 
 /**
@@ -440,6 +520,7 @@ export function buildPiratePack(
   draws: PopulationDraws,
   pack: PackSize,
   route: PackRoute,
+  { fromPlanet = false }: PiratePackOptions = {},
 ): readonly PlannedPopShip[] {
   const composition = PACK_COMPOSITION[pack];
   const systemIndex = systemIndexOf(facts.systemIndex, 0);
@@ -454,14 +535,9 @@ export function buildPiratePack(
   if (lead === undefined) {
     return [];
   }
-  const escorts = setUpEscorts(
-    lead,
-    records,
-    government,
-    draws,
-    asked,
-    systemIndex,
-  );
+  const escorts = fromPlanet
+    ? []
+    : setUpEscorts(lead, records, government, draws, asked, systemIndex);
   lead.bounty = boundedBounty(
     60 + government + Math.floor(draws.next("body") * 8),
   );
@@ -511,7 +587,7 @@ export function buildPiratePack(
       : setFuel(lead.homeSystem, systemIndex, distanceTo);
   // ensure freighter escorts have a bounty
   addOffenderEscortBounty(escorts, draws);
-  lead.cargoKind = "pirate";
+  if (!fromPlanet) lead.cargoKind = "pirate";
   setEscortWeapons(escorts, draws);
   // may have fallen back to generic 'pirate' role, so make sure:
   // `lead[0].switchAI("oolite-pirateFreighterAI.js")` (`:1866-1871`).

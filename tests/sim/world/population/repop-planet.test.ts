@@ -6,13 +6,13 @@
  * 26-10, WORLD-19 criterion 1).
  *
  * The rules are Oolite's: `_repositionForLaunch` puts each ship 250 m above
- * the surface, nose out, at its top speed (`oolite-populator.js:2416-2452`).
+ * the surface, nose out, at its top speed (`oolite-populator.js:2418-2452`).
  * An independent pirate launched there gets its bounty alone
  * (`_addIndependentPirate`, `:1696-1734`), a pack no pirate goods
  * (`_addPiratePack`, `:1796-1873`), and no ship escorts: the engine sets them
  * up at the planet's centre, where the planet destroys them
  * (`OOPlanetEntity.m:700-712`, `Entity.m:825-828`). The Aegis raiders are
- * `_addAegisRaiders` (`:1954-1975`).
+ * `_addAegisRaiders` (`:1954-1978`).
  */
 
 import { describe, expect, it } from "vitest";
@@ -183,6 +183,10 @@ describe("repopulate's independent pirates", () => {
       // One tick of drift after the launch: under 4 m.
       expect(surfaceHeight(pirate.position)).toBeGreaterThan(250 - 1);
       expect(surfaceHeight(pirate.position)).toBeLessThan(250 + 4);
+      // The same tick's thrust brakes the drift by a few m/s at most.
+      const topSpeed = topSpeedOf(pirate.specKey);
+      expect(length(pirate.velocity)).toBeGreaterThan(topSpeed - 10);
+      expect(length(pirate.velocity)).toBeLessThan(topSpeed);
     }
   });
 });

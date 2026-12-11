@@ -9,7 +9,7 @@
  * (`oolite-populator.js:2348-2356`), and {@link witchspaceExitRotation} the
  * pose the engine gives a ship it adds there. Pirates launch from the main
  * planet: {@link repositionForLaunch} is the script's `_repositionForLaunch`
- * (`:2416-2452`). The draws come from the caller's stream. Pure: no clock, no
+ * (`:2418-2452`). The draws come from the caller's stream. Pure: no clock, no
  * platform randomness.
  */
 
@@ -138,7 +138,7 @@ export interface LaunchPose {
 }
 
 /**
- * `_repositionForLaunch(planet, ships)` (`oolite-populator.js:2416-2452`) for
+ * `_repositionForLaunch(planet, ships)` (`oolite-populator.js:2418-2452`) for
  * the ships of one `_addShips` or `_addGroup` call, given by their top speeds
  * in the group's order: the pose of each.
  *

@@ -175,12 +175,11 @@ export const POPULATOR_ENTRIES: readonly PopulatorEntry[] = Object.freeze([
 ]);
 
 /** What a cut record describes. */
-export type PopulatorCutKind =
-  "entry" | "write" | "rate" | "not-an-initial-entry";
+export type PopulatorCutKind = "entry" | "write" | "not-an-initial-entry";
 
 export interface PopulatorCut {
   readonly kind: PopulatorCutKind;
-  /** The entry name, the cut script write or the cut rate. */
+  /** The entry name or the cut script write. */
   readonly name: string;
   readonly reason: string;
 }
@@ -196,8 +195,8 @@ function cutRecord(
 /**
  * Every cut, with the reason: the entries the table marks cut, the script
  * writes the port does not model (they appear in the recorded fixtures as
- * `cut: true` writes), the one rate that feeds no entry, and the ship classes
- * that are not initial-population entries at all.
+ * `cut: true` writes), and the ship classes that are not initial-population
+ * entries at all.
  */
 export const POPULATOR_CUTS: readonly PopulatorCut[] = Object.freeze([
   ...POPULATOR_ENTRIES.flatMap((entry) =>
@@ -222,11 +221,6 @@ export const POPULATOR_CUTS: readonly PopulatorCut[] = Object.freeze([
   ),
   cutRecord("write", "EQ_SHIELD_BOOSTER", "no equipment model for it"),
   cutRecord("write", "heatInsulation", "no entity field"),
-  cutRecord(
-    "rate",
-    "pirateAegisRaiders",
-    "D-09: a repopulator rate (:333-340), not an initial-population entry",
-  ),
   cutRecord(
     "not-an-initial-entry",
     "scavengers",

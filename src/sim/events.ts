@@ -69,8 +69,6 @@ export interface PlayerDeathCause {
  *
  * - `cap-skipped`: its role cap was full (`rollGate`'s `capped`);
  * - `cut`: a gate Wegolite decides but never launches (FIDELITY E-203, E-390);
- * - `unplaced`: its launch place is not ported yet (the station and planet
- *   gates until plans 26-09 and 26-10; the code goes with the last of them);
  * - `empty`: its builder made no ship;
  * - `ceiling-skipped`: the group did not fit under the entity ceiling (D-01)
  *   or the world's own bounds;
@@ -80,7 +78,6 @@ export interface PlayerDeathCause {
 export type RepopGateOutcome =
   | "cap-skipped"
   | "cut"
-  | "unplaced"
   | "empty"
   | "ceiling-skipped"
   | "queue-full"
