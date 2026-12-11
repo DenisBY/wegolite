@@ -48,7 +48,12 @@ import type { Vec3 } from "../../../src/sim/math.js";
 import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
-import { MAIN_STATION_ID, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+  STATION_GROUP_ID,
+} from "../../../src/sim/world/ids.js";
 import type { EntityId, ScanClass } from "../../../src/sim/world/ids.js";
 import {
   deliverStationEvent,
@@ -279,7 +284,7 @@ describe("the station's decisions (a recording launch port)", () => {
   it("should not ask the port, and hear one loss without a target, when the first hit finds no target (K1)", () => {
     // Arrange
     const twin = stationTwin();
-    const port = recordingPort();
+    const port = recordingPort(twin);
     const heard: AiEvent[] = [];
     const ctx = contextOf(twin, { port, observe: (e) => heard.push(e) });
 
@@ -299,7 +304,7 @@ describe("the station's decisions (a recording launch port)", () => {
 
   it("should ask the port with the old target on the second hit", () => {
     const twin = stationTwin();
-    const port = recordingPort();
+    const port = recordingPort(twin);
     twin.world.station.target = PLAYER_ID;
     twin.world.station.alert = RED;
 
@@ -315,7 +320,7 @@ describe("the station's decisions (a recording launch port)", () => {
     "should ask the port $name and lose nothing with 8 ships out",
     ({ target, asked }) => {
       const twin = stationTwin();
-      const port = recordingPort();
+      const port = recordingPort(twin);
       const heard: AiEvent[] = [];
       twin.world.station.launched = 8;
       if (target) twin.world.station.target = PLAYER_ID;
@@ -343,7 +348,7 @@ describe("the station's decisions (a recording launch port)", () => {
       const first = playerFirst
         ? PLAYER_ID
         : addAttacker(twin, { offset: vec(0, 500, 0) }).id;
-      const port = recordingPort();
+      const port = recordingPort(twin);
       // The player aims at nothing, so the NPC's hit draws for the switch
       // (kept); the first NPC aims at the station, so nothing is drawn.
       const ctx = contextOf(twin, {
@@ -367,7 +372,7 @@ describe("the station's decisions (a recording launch port)", () => {
 
   it("should decide on one defence ship at a fight evaluation and ask its group for help", () => {
     const twin = stationTwin();
-    const port = recordingPort();
+    const port = recordingPort(twin);
     let asked = 0;
     const ctx = contextOf(twin, {
       port,
@@ -442,7 +447,7 @@ describe("the station's decisions (a recording launch port)", () => {
     const stray = addStray(twin, vec(0, 0, 0));
     const ctx = contextOf(twin, {
       random: scripted([0.5]),
-      ...(withPort ? { port: recordingPort() } : {}),
+      ...(withPort ? { port: recordingPort(twin) } : {}),
     });
 
     hitMainStation(twin.world.station, ctx, stray.id);
@@ -478,11 +483,12 @@ describe("the station's decisions (a recording launch port)", () => {
       station.launched = launched;
       if (target) station.target = PLAYER_ID;
       const ctx = contextOf(twin, { random: scripted([0.5]) });
+      const wake = station.wakeAt;
 
       hitMainStation(station, ctx, stray.id);
       eventToStation(twin, ctx, { name: "shipAttacked", a: stray.id });
 
-      expect(station.wakeAt).toBeUndefined();
+      expect(station.wakeAt).toBe(wake);
     },
   );
 
@@ -766,6 +772,7 @@ describe("the station's distress calls (distressMessageReceived, :5990-6006; the
     const twin = stationTwin();
     const { aggressor, sender } = distressPair(twin, "CLASS_POLICE");
     const station = twin.world.station;
+    const wake = station.wakeAt;
 
     // Act
     eventToStation(twin, contextOf(twin, {}), {
@@ -777,7 +784,7 @@ describe("the station's distress calls (distressMessageReceived, :5990-6006; the
     // Assert
     expect(aggressor.bounty).toBe(0);
     expect(station.distress).toBeUndefined();
-    expect(station.wakeAt).toBeUndefined();
+    expect(station.wakeAt).toBe(wake);
   });
 
   it("should answer one call with two decisions 20 s apart at yellow, then go green after 40 s and keep the target", () => {
@@ -785,7 +792,7 @@ describe("the station's distress calls (distressMessageReceived, :5990-6006; the
     const twin = stationTwin();
     const { aggressor, sender } = distressPair(twin);
     const station = twin.world.station;
-    const port = recordingPort();
+    const port = recordingPort(twin);
     const heard = (): StationContext => respondingContext(twin, port);
     eventToStation(twin, heard(), {
       name: "distressMessageReceived",
@@ -810,7 +817,8 @@ describe("the station's distress calls (distressMessageReceived, :5990-6006; the
     expect(port.calls).toHaveLength(2);
     expect(station.alert).toBe(YELLOW);
 
-    // 40 s after the first, the call has expired.
+    // 40 s after the first, the call has expired; the station's group holds
+    // the patrol its start launched, so the calm step launches none.
     expect(evaluateAtWake(twin, heard)).toBe("calm");
     expect(port.calls).toHaveLength(2);
     expect(station.alert).toBe(GREEN);
@@ -852,6 +860,7 @@ describe("the station's help requests (helpRequestReceived, :5972-5987)", () => 
       const enemy = addShip(twin, "pirate", vec(0, 4_000, 0));
       const station = twin.world.station;
       station.alert = alert;
+      const wake = station.wakeAt;
 
       // Act
       eventToStation(twin, contextOf(twin, {}), {
@@ -864,13 +873,13 @@ describe("the station's help requests (helpRequestReceived, :5972-5987)", () => 
       expect(station.marks).toStrictEqual([enemy.id]);
       expect(station.target).toBe(enemy.id);
       expect(station.alert).toBe(alert);
-      expect(station.wakeAt).toBeUndefined();
+      expect(station.wakeAt).toBe(wake);
     },
   );
 });
 
 describe("the way down from red (thinkStation)", () => {
-  it("should drop a target beyond 25,600 m, lower to yellow, then to green a reaction later and wait 60 s, launching nothing", () => {
+  it("should drop a target beyond 25,600 m, lower to yellow, then to green a reaction later and wait 60 s, launching nothing while its group holds the start's patrol", () => {
     // Arrange
     const twin = stationTwin();
     const far = addShip(twin, "pirate", vec(0, 30_000, 0));
@@ -881,7 +890,7 @@ describe("the way down from red (thinkStation)", () => {
     station.target = far.id;
     station.marks = [far.id];
     station.wakeAt = twin.state.tick;
-    const port = recordingPort();
+    const port = recordingPort(twin);
     const ctx = (): StationContext => contextOf(twin, { port });
 
     // Act and Assert
@@ -899,7 +908,7 @@ describe("the way down from red (thinkStation)", () => {
   });
 
   it.each(["dead", "calm"] as const)(
-    "should come down from red in two steps 5 s apart with a %s target, launching nothing",
+    "should come down from red in two steps 5 s apart with a %s target, launching nothing while its group holds the start's patrol",
     (state) => {
       // Arrange
       const twin = stationTwin();
@@ -910,7 +919,7 @@ describe("the way down from red (thinkStation)", () => {
       station.marks = [target.id];
       station.wakeAt = twin.state.tick;
       if (state === "dead") killEntity(twin.world, target.id);
-      const port = recordingPort();
+      const port = recordingPort(twin);
       const ctx = (): StationContext => contextOf(twin, { port });
 
       // Act and Assert
@@ -923,6 +932,65 @@ describe("the way down from red (thinkStation)", () => {
       expect(port.calls).toStrictEqual([]);
     },
   );
+});
+
+describe("the calm step's patrol launch (behaviourStationLaunchPatrol, :3851-3878)", () => {
+  it.each([
+    { from: GREEN, name: "green" },
+    { from: YELLOW, name: "yellow" },
+  ])(
+    "should ask for one patrol from $name with none in the station's group, and for no second while it waits",
+    ({ from }) => {
+      // Arrange: the patrol the twin's armed start launched is dead.
+      const twin = stationTwin();
+      killPatrol(twin);
+      const station = twin.world.station;
+      station.alert = from;
+      const port = recordingPort(twin);
+      const ctx = (): StationContext => contextOf(twin, { port });
+
+      // Act and Assert
+      expect(evaluateAtWake(twin, ctx)).toBe("calm");
+      expect(port.calls).toStrictEqual([["patrol", NO_ENTITY]]);
+      expect(station.alert).toBe(GREEN);
+      expect(evaluateAtWake(twin, ctx)).toBe("calm");
+      expect(port.calls).toStrictEqual([["patrol", NO_ENTITY]]);
+    },
+  );
+
+  it("should ask for none while a ship of the station's group has the patrol role, behind one that has not", () => {
+    // Arrange
+    const twin = stationTwin();
+    const other = addShip(twin, "trader", vec(0, 2_000, 0));
+    other.groupId = STATION_GROUP_ID;
+    killPatrol(twin);
+    const patrol = addShip(twin, "police-station-patrol", vec(0, 4_000, 0));
+    patrol.groupId = STATION_GROUP_ID;
+    const port = recordingPort(twin);
+
+    // Act
+    const entry = evaluateAtWake(twin, () => contextOf(twin, { port }));
+
+    // Assert
+    expect(entry).toBe("calm");
+    expect(port.calls).toStrictEqual([]);
+  });
+
+  it("should lower its alert and launch nothing without a launch port", () => {
+    // Arrange
+    const twin = stationTwin();
+    killPatrol(twin);
+    const station = twin.world.station;
+    station.alert = YELLOW;
+
+    // Act
+    const entry = evaluateAtWake(twin, () => contextOf(twin, {}));
+
+    // Assert
+    expect(entry).toBe("calm");
+    expect(station.alert).toBe(GREEN);
+    expect(station.pending).toBeUndefined();
+  });
 });
 
 describe("the station's record under any sequence of events", () => {
@@ -1024,13 +1092,14 @@ const START_DRAW_SITES = [
 /** The cut salvager entry's scan draw (`checkScannerWithPredicate`, AI-14). */
 const SCAN_DRAW_SITE = "Resources/Scripts/oolite-priorityai.js:705:";
 
-/** The cut launches of the calm entries (AI-14, D-02). */
-const CUT_CALLS = ["launchScavenger", "launchPatrol"];
+/** The cut launch of the calm salvager entry (AI-14). */
+const CUT_CALLS = ["launchScavenger"];
 
 /** The recorded calls the responder decides; the rest are internal steps. */
 const DECISION_CALLS = [
   "setBounty",
   "launchDefenseShip",
+  "launchPatrol",
   "requestHelpFromGroup",
 ];
 
@@ -1071,12 +1140,21 @@ interface StationReplay {
  * evaluation (`wake`) through `thinkStation`, each injected engine event
  * through `deliverStationEvent`, with the fixture's facts (`fakeView` at the
  * tick, with the responder's marks over it), its accuracy and its recorded
- * draws. Two exclusions: the script's start (its draws at `:1184` and `:578`,
- * and the first wake, which seeds `wakeAt`; the help request of that first
- * evaluation reaches no handler, since the start sets them after it), and the
- * cut calm entries (the scan draw at `:705`, `launchScavenger`,
- * `launchPatrol`), each of which must fall on an evaluation the responder
- * ran as its calm step.
+ * draws; its decisions, `launchPatrol` included, are compared call for call.
+ * Two exclusions and one excuse:
+ *
+ * - the script's start: its draws at `:1184` and `:578`, and the first wake,
+ *   which seeds `wakeAt` (production arms it through `startStation`, from its
+ *   own "stationstart" stream, so the replay takes none of the start's
+ *   recorded draws); the help request of that first evaluation reaches no
+ *   handler, since the start sets them after it;
+ * - the cut salvager entry: the scan draw at `:705` and `launchScavenger`,
+ *   each of which must fall on an evaluation the responder ran as its calm
+ *   step;
+ * - the salvage excuse (E-374): at a tick that records `launchScavenger` and
+ *   no `launchPatrol`, Oolite's evaluation ended in the salvager entry, and
+ *   the responder's falls through to the patrol entry, so its patrol decision
+ *   there is dropped. An excuse that drops nothing is reported.
  */
 function replayStation(fixture: AiFixture): StationReplay {
   const facts = fixture.facts.stations.find((s) => s.isMainStation);
@@ -1100,6 +1178,7 @@ function replayStation(fixture: AiFixture): StationReplay {
   const scanDrawTicks: number[] = [];
   const cutCallTicks: number[] = [];
   const startDraws: string[] = [];
+  const callsAt = new Map<number, string[]>();
   let tick = 0;
   for (const entry of trace) {
     if ("tick" in entry) tick = entry.tick;
@@ -1122,8 +1201,20 @@ function replayStation(fixture: AiFixture): StationReplay {
       }
       draws.push(entry.value);
     }
-    if (entry.type === "call" && CUT_CALLS.includes(entry.member)) {
-      cutCallTicks.push(tick);
+    if (entry.type === "call") {
+      callsAt.set(tick, [...(callsAt.get(tick) ?? []), entry.member]);
+      if (CUT_CALLS.includes(entry.member)) cutCallTicks.push(tick);
+    }
+  }
+  // Each tick of the salvage excuse, with the patrol decisions it dropped.
+  const excuses = new Map<number, number>();
+  for (const [at, calls] of callsAt) {
+    if (
+      CUT_CALLS.includes("launchScavenger") &&
+      calls.includes("launchScavenger") &&
+      !calls.includes("launchPatrol")
+    ) {
+      excuses.set(at, 0);
     }
   }
   let nextDraw = 0;
@@ -1176,6 +1267,13 @@ function replayStation(fixture: AiFixture): StationReplay {
         decisions.push("launchDefenseShip");
         return "queued";
       },
+      launchPatrol: () => {
+        const dropped = excuses.get(tick);
+        if (dropped === undefined) decisions.push("launchPatrol");
+        else excuses.set(tick, dropped + 1);
+      },
+      // The harness's launch adds no ship to the group and queues none.
+      patrolQueued: () => false,
     },
     observe: (event) => {
       events.push(eventLine(event.name, [event.a, event.b]));
@@ -1292,6 +1390,11 @@ function replayStation(fixture: AiFixture): StationReplay {
       unneeded.push(`a cut launch at ${String(cut)}, not a calm step`);
     }
   }
+  for (const [at, dropped] of excuses) {
+    if (dropped === 0) {
+      unneeded.push(`a patrol excuse at ${String(at)} that dropped nothing`);
+    }
+  }
   for (const scan of scanDrawTicks) {
     if (!entries.includes(`${String(scan)} calm`)) {
       unneeded.push(`a scan draw at ${String(scan)}, not a calm step`);
@@ -1338,6 +1441,7 @@ function aiEventName(name: string): AiEvent["name"] {
 /**
  * The fixture's view at `tick` with the responder's marks over its bounties:
  * a mark stands until a recorded change of that ship's bounty comes after it.
+ * The station's group is the facts group the recorded main station leads.
  */
 function markedView(
   fixture: AiFixture,
@@ -1357,8 +1461,17 @@ function markedView(
     );
     return changed ? undefined : mark.value;
   };
+  const stationGroup = fixture.facts.groups.find(
+    ({ leader }) => leader === base.mainStation(),
+  );
   return {
     ...base,
+    groupMembers: (group) =>
+      base.groupMembers(
+        group === STATION_GROUP_ID && stationGroup !== undefined
+          ? stationGroup.id
+          : group,
+      ),
     ship: (id) => {
       const ship = base.ship(id);
       const mark = markOf(id);
@@ -1400,6 +1513,16 @@ function stationTwin(): AiWorldTwin {
   twin.state.orientation = quatFromUnitVectors(vec(0, 0, -1), vec(-1, 0, 0));
   settle(twin);
   return twin;
+}
+
+/** Kill the patrol the twin's armed start launched. */
+function killPatrol(twin: AiWorldTwin): void {
+  const patrols = twin.world.store.live.filter(
+    ({ role }) => role === "police-station-patrol",
+  );
+  expect(patrols).toHaveLength(1);
+  for (const { id } of patrols) killEntity(twin.world, id);
+  commitWorld(twin.world);
 }
 
 /** `reconsiderNow`'s delay for the twin's station. */
@@ -1538,8 +1661,12 @@ function addStray(twin: AiWorldTwin, offset: Vec3): Entity {
   return stray;
 }
 
-/** A launch port that writes down each decision as `[kind, target]`. */
-function recordingPort(): StationLaunchPort & {
+/**
+ * A launch port that writes down each decision as `[kind, target]` and queues
+ * nothing. A patrol waits when it wrote one down or `twin`'s queue holds one,
+ * as the armed start's may.
+ */
+function recordingPort(twin: AiWorldTwin): StationLaunchPort & {
   readonly calls: [string, EntityId][];
 } {
   const calls: [string, EntityId][] = [];
@@ -1552,6 +1679,12 @@ function recordingPort(): StationLaunchPort & {
       calls.push(["defence", target]);
       return "queued";
     },
+    launchPatrol: () => {
+      calls.push(["patrol", NO_ENTITY]);
+    },
+    patrolQueued: () =>
+      calls.some(([kind]) => kind === "patrol") ||
+      (twin.world.station.pending ?? []).some(({ kind }) => kind === "patrol"),
   };
 }
 

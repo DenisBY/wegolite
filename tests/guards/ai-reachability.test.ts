@@ -34,8 +34,8 @@
  *   `name: "<event>"`, comments excluded) or make the call (the outbound
  *   `patrolReportIn(`), and `none` only while nothing does, so a producer
  *   that lands behind a `none` (`shipLaunchedEscapePod` with no producer in
- *   v2.4, the police AI's `patrolReportIn` until Phase 26) fails here until
- *   its label is updated. An event delivered at once (`deliver({ to, name:
+ *   v2.4, the police AI's `patrolReportIn`, a permanent cut, FIDELITY E-328)
+ *   fails here until its label is updated. An event delivered at once (`deliver({ to, name:
  *   "<event>" })`, the offence broadcast of plan 25-11) is produced by the
  *   file that builds it, as a posted one is.
  *
@@ -182,6 +182,7 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
   decreaseAlertLevel: "function lowerAlert(",
   increaseAlertLevel: "function raiseAlert(",
   launchDefenseShip: "port?.launchDefenseShip(",
+  launchPatrol: "port?.launchPatrol(",
 };
 
 /**
@@ -196,6 +197,7 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
 const STATION_PORTS: Readonly<Record<string, string>> = {
   responsesAddStation: "export function deliverStationEvent(",
   behaviourStationLaunchDefenseShips: "function launchDefenseShips(",
+  behaviourStationLaunchPatrol: "port?.launchPatrol(",
   behaviourStationRespondToDistressCall: "function respondToDistressCall(",
   configurationStationValidateTarget: "function validateTarget(",
   responseComponent_station_shipBeingAttacked: "function onBeingAttacked(",
@@ -1071,8 +1073,9 @@ describe("D-18: every event names its real producer", () => {
       source: withoutComments("ctx.ctl.patrolReportIn(ctx.self);\n"),
     };
 
+    const owner = REAL.manifest.events.patrolReportIn?.owner ?? "";
     expect(producerViolations(noneOf("patrolReportIn"), [caller])).toEqual([
-      "events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: Phase 26 (D-02))",
+      `events.patrolReportIn: produced by src/sim/ai/priority/synthetic.ts while the manifest says none (owner: ${owner})`,
     ]);
   });
 

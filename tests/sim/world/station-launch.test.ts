@@ -41,7 +41,9 @@ import {
   PLAYER_ID,
   STATION_GROUP_ID,
 } from "../../../src/sim/world/ids.js";
+import { REPOPULATION_ENTITY_LIMIT } from "../../../src/sim/world/limits.js";
 import { roleExists } from "../../../src/sim/world/population/kit.js";
+import { STATION_PATROL_ROLE } from "../../../src/sim/world/population/police.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   restoreWorld,
@@ -49,6 +51,7 @@ import {
 } from "../../../src/sim/world/snapshot.js";
 import {
   queueDefender,
+  queuePatrol,
   queuePolice,
   releasePending,
 } from "../../../src/sim/world/station-launch.js";
@@ -61,7 +64,7 @@ import {
   spawnEntity,
 } from "../../../src/sim/world/world.js";
 import type { StationPending, World } from "../../../src/sim/world/world.js";
-import { aiWorldTwin } from "../../helpers/ai-world.js";
+import { aiWorldTwin, treeOf } from "../../helpers/ai-world.js";
 import {
   laveDockGeometry,
   placeShipInPortFrame,
@@ -269,7 +272,7 @@ describe("the defence-ship launch of an evaluation (launchDefenseShip, StationEn
 });
 
 describe("the defence ships of a distress call (behaviourStationRespondToDistressCall, :3909-3944)", () => {
-  it("should launch one at the first evaluation, one 20 s later, and no third", () => {
+  it("should launch one at the first evaluation, one 20 s later, and no third: the calm evaluation after them launches the patrol", () => {
     // Arrange: a ship 20 km out calls for help against another next to it;
     // the station is green and evaluates on the next tick.
     const twin = stationTwin();
@@ -293,10 +296,19 @@ describe("the defence ships of a distress call (behaviourStationRespondToDistres
       }
     }
 
-    // Assert
-    expect(counted).toHaveLength(2);
-    // The next evaluation is the first tick after 20 s (`wakeTickAfter`).
-    expect(counted[1]).toBe(wakeTickAfter(counted[0] ?? 0, 20));
+    // Assert: the next evaluation is the first tick after 20 s
+    // (`wakeTickAfter`); by the third the call has expired, and the station's
+    // group holds no patrol.
+    const second = wakeTickAfter(counted[0] ?? 0, 20);
+    expect(counted.slice(1)).toEqual([second, wakeTickAfter(second, 20)]);
+    const launched = twin.world.store.live.filter(
+      ({ groupId }) => groupId === STATION_GROUP_ID,
+    );
+    expect(launched.map(({ role }) => role)).toEqual([
+      "defense_ship",
+      "defense_ship",
+      STATION_PATROL_ROLE,
+    ]);
   });
 });
 
@@ -658,38 +670,55 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.store.nextId).toBe(nextId);
   });
 
-  it("should drop and uncount a released patrol entry as an unlaunchable police entry (until plan 26-11 builds it)", () => {
-    // Arrange: a patrol entry alone, counted once, then a second one with the counter at 0.
+  it.each(["police", "interceptor"] as const)(
+    "should launch a patrol entry as a station patrol on a hull of its role %s, already counted (launchPatrol, StationEntity.m:1695-1705)",
+    (role) => {
+      // Arrange: a patrol entry alone, counted when it was queued.
+      const twin = stationTwin();
+      twin.world.station.pending = [{ kind: "patrol", role }];
+      twin.world.station.launched = 1;
+
+      // Act
+      const ship = releaseOne(twin);
+
+      // Assert
+      if (ship === undefined) throw new Error("no ship launched");
+      const record = launchFacts(twin).records.find(
+        ({ key }) => key === ship.specKey,
+      );
+      if (record === undefined) throw new Error(`no record ${ship.specKey}`);
+      expect(roleExists([record], role)).toBe(true);
+      expect(ship.role).toBe(STATION_PATROL_ROLE);
+      expect(ship.scanClass).toBe("CLASS_POLICE");
+      expect(ship.groupId).toBe(STATION_GROUP_ID);
+      expect(ship.ownerId).toBe(NO_ENTITY);
+      expect(ship.bounty).toBe(0);
+      expect(ship.nav.targetId).toBe(NO_ENTITY);
+      expect(treeOf(ship)).toBe("police-station-patrol");
+      expect(twin.world.station.pending).toBeUndefined();
+      expect(twin.world.station.launched).toBe(1);
+    },
+  );
+
+  it("should drop and uncount a patrol entry no record can build", () => {
+    // Arrange
     const twin = stationTwin();
     twin.world.station.pending = [{ kind: "patrol", role: "police" }];
     twin.world.station.launched = 1;
-    const nextId = twin.world.store.nextId;
 
     // Act
     releasePending(
       twin.world,
       portOf(twin),
       twin.state,
-      launchFacts(twin),
-      releaseTick(twin),
-      twin.options.repopulation,
-    );
-    const afterFirst = twin.world.station.launched;
-    twin.world.station.pending = [{ kind: "patrol", role: "interceptor" }];
-    releasePending(
-      twin.world,
-      portOf(twin),
-      twin.state,
-      launchFacts(twin),
+      withoutPolice(launchFacts(twin)),
       releaseTick(twin),
       twin.options.repopulation,
     );
 
     // Assert
-    expect(afterFirst).toBe(0);
-    expect(twin.world.station.launched).toBe(0);
     expect(twin.world.station.pending).toBeUndefined();
-    expect(twin.world.store.nextId).toBe(nextId);
+    expect(twin.world.station.launched).toBe(0);
   });
 
   it("should replay a queue from a snapshot to the same hash", () => {
@@ -713,6 +742,270 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.store.live.length).toBeGreaterThan(0);
     expect(hashWorld(player, copy)).toBe(hashWorld(player, twin.world));
   });
+});
+
+describe("the patrol launch of a calm station (launchPatrol, StationEntity.m:1665-1712)", () => {
+  it("should queue one patrol at the back of the queue and count it", () => {
+    // Arrange
+    const twin = emptyDockTwin();
+    const traffic = trafficEntries(2);
+    twin.world.station.pending = [...traffic];
+
+    // Act
+    const queued = queuePatrol(twin.world, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(true);
+    expect(twin.world.station.pending).toEqual([
+      ...traffic,
+      { kind: "patrol", role: "police" },
+    ]);
+    expect(twin.world.station.launched).toBe(1);
+  });
+
+  it("should draw its hull as (Ranrot() & 7) + 6 <= techlevel gives it", () => {
+    // Arrange: the lowest tech level at which the draw of a tick gives an
+    // interceptor is that draw's `(draw & 7) + 6`.
+    const twin = emptyDockTwin();
+    const roleAt = (techlevel: number, tick: number): string => {
+      clearDock(twin);
+      queuePatrol(twin.world, launchFacts(twin, techlevel), tick);
+      return pendingRoles(twin.world).join();
+    };
+    const lowest = new Map<number, number>();
+
+    // Act and Assert
+    for (let tick = 0; tick < 256; tick += 1) {
+      const roles = Array.from({ length: 15 }, (_, techlevel) =>
+        roleAt(techlevel, tick),
+      );
+      const first = roles.indexOf("interceptor");
+      expect(roles).toEqual(
+        roles.map((_, level) => (level < first ? "police" : "interceptor")),
+      );
+      lowest.set(first, (lowest.get(first) ?? 0) + 1);
+    }
+
+    // The eight values of `draw & 7`, none rarer than half its even share.
+    expect([...lowest.keys()].sort((a, b) => a - b)).toEqual([
+      6, 7, 8, 9, 10, 11, 12, 13,
+    ]);
+    expect(Math.min(...lowest.values())).toBeGreaterThanOrEqual(16);
+  });
+
+  it("should queue none while a patrol waits", () => {
+    // Arrange
+    const twin = emptyDockTwin();
+    const facts = launchFacts(twin);
+
+    // Act
+    const answers = [0, 1].map((tick) => queuePatrol(twin.world, facts, tick));
+
+    // Assert
+    expect(answers).toEqual([true, false]);
+    expect(pendingOf(twin.world)).toBe(1);
+    expect(twin.world.station.launched).toBe(1);
+  });
+
+  it("should queue none while a ship of the station's group has the patrol role, and one once it is dead", () => {
+    // Arrange
+    const twin = emptyDockTwin();
+    const facts = launchFacts(twin);
+    const patrol = addShipAt(twin, vec(0, 8_000, 0));
+    patrol.role = STATION_PATROL_ROLE;
+    patrol.groupId = STATION_GROUP_ID;
+
+    // Act
+    const living = queuePatrol(twin.world, facts, 0);
+    killEntity(twin.world, patrol.id);
+    const dead = queuePatrol(twin.world, facts, 0);
+
+    // Assert
+    expect([living, dead]).toEqual([false, true]);
+  });
+
+  it.each([
+    ["a patrol-role ship of another group", STATION_PATROL_ROLE, 4_242],
+    ["another ship of the station's group", "police", STATION_GROUP_ID],
+  ] as const)("should queue one beside %s", (_name, role, groupId) => {
+    // Arrange
+    const twin = emptyDockTwin();
+    const ship = addShipAt(twin, vec(0, 8_000, 0));
+    ship.role = role;
+    ship.groupId = groupId;
+
+    // Act and Assert
+    expect(queuePatrol(twin.world, launchFacts(twin), 0)).toBe(true);
+  });
+
+  it.each([
+    [7, true],
+    [8, false],
+  ] as const)(
+    "should answer, with %i ships out, whether it queued one: %s",
+    (launched, queued) => {
+      // Arrange
+      const twin = emptyDockTwin();
+      twin.world.station.launched = launched;
+
+      // Act and Assert
+      expect(queuePatrol(twin.world, launchFacts(twin), 0)).toBe(queued);
+      expect(twin.world.station.launched).toBe(8);
+    },
+  );
+
+  it("should queue none while eight police entries wait, though docked police lowered the counter, and one once an entry has left", () => {
+    // Arrange: eight police ships queued, five launched earlier have docked.
+    const twin = emptyDockTwin();
+    const facts = launchFacts(twin, 1);
+    queuePolice(twin.world, PLAYER_ID, facts, 0);
+    queuePolice(twin.world, PLAYER_ID, facts, 0);
+    twin.world.station.launched = 3;
+    twin.world.station.pending = [
+      ...(twin.world.station.pending ?? []),
+      ...trafficEntries(16),
+    ];
+
+    // Act
+    const full = queuePatrol(twin.world, facts, 0);
+    const counted = twin.world.station.launched;
+    releaseOne(twin);
+    const afterRelease = queuePatrol(twin.world, facts, 0);
+
+    // Assert
+    expect([full, counted]).toEqual([false, 3]);
+    expect(afterRelease).toBe(true);
+  });
+
+  it("should queue none at the entity ceiling, and one with room for one ship more (D-01)", () => {
+    // Arrange
+    const twin = emptyDockTwin();
+    const facts = launchFacts(twin);
+    while (twin.world.store.live.length < REPOPULATION_ENTITY_LIMIT) {
+      addAttacker(twin);
+    }
+
+    // Act
+    const full = queuePatrol(twin.world, facts, 0);
+    const counted = twin.world.station.launched;
+    const [first] = twin.world.store.live;
+    if (first !== undefined) killEntity(twin.world, first.id);
+    commitWorld(twin.world);
+    const room = queuePatrol(twin.world, facts, 0);
+
+    // Assert
+    expect([full, counted]).toEqual([false, 0]);
+    expect(room).toBe(true);
+  });
+
+  it("should queue none when no record carries the drawn role", () => {
+    // Arrange: at tech level 1 every draw is police.
+    const twin = emptyDockTwin();
+
+    // Act
+    const queued = queuePatrol(
+      twin.world,
+      withoutPolice(launchFacts(twin, 1)),
+      0,
+    );
+
+    // Assert
+    expect(queued).toBe(false);
+    expect(twin.world.station.launched).toBe(0);
+  });
+
+  it("should leave a docking as it is and not hold the next launch back", () => {
+    // Arrange
+    const twin = emptyDockTwin();
+    addDockingShip(twin, true);
+    const block = twin.world.station.launchBlockedUntil;
+
+    // Act
+    const queued = queuePatrol(twin.world, launchFacts(twin), twin.state.tick);
+
+    // Assert
+    expect(queued).toBe(true);
+    expect(withdrawals(twin.world)).toEqual([]);
+    expect(twin.world.station.launchBlockedUntil).toBe(block);
+  });
+
+  it("should let one patrol out when its entry waited behind 16 traffic entries past two calm evaluations", () => {
+    // Arrange: the dock holds every launch back for 130 s.
+    const twin = emptyDockTwin();
+    twin.world.station.pending = trafficEntries(16);
+    twin.world.station.wakeAt = twin.state.tick + 1;
+    twin.world.station.launchBlockedUntil =
+      twin.state.tick + 130 * TICKS_PER_SECOND;
+    const patrolEntries = (): number =>
+      pendingRoles(twin.world).filter((role) => role !== "traffic").length;
+
+    // Act: the evaluation that queues it, then two more.
+    twin.step();
+    const atFirst = patrolEntries();
+    stepTicks(twin, 125 * TICKS_PER_SECOND);
+    const atThird = patrolEntries();
+    const launched = twin.world.station.launched;
+    stepTicks(twin, 60 * TICKS_PER_SECOND);
+
+    // Assert
+    expect([atFirst, atThird, launched]).toEqual([1, 1, 1]);
+    expect(
+      twin.world.store.live.filter(({ role }) => role === STATION_PATROL_ROLE),
+    ).toHaveLength(1);
+    expect(twin.world.station.pending).toBeUndefined();
+    expect(twin.world.station.launched).toBe(1);
+  });
+
+  it("should try again at its next calm evaluation, 60 s later, after a refusal", () => {
+    // Arrange: eight ships are out at the first evaluation.
+    const twin = emptyDockTwin();
+    twin.world.station.launched = 8;
+    twin.world.station.wakeAt = twin.state.tick + 1;
+
+    // Act
+    twin.step();
+    const evaluated = twin.state.tick;
+    twin.world.station.launched = 0;
+    let queuedAt: number | undefined;
+    for (let i = 0; i < 61 * TICKS_PER_SECOND; i += 1) {
+      twin.step();
+      if (twin.world.station.launched > 0) queuedAt ??= twin.state.tick;
+    }
+
+    // Assert
+    expect(queuedAt).toBe(wakeTickAfter(evaluated, 60));
+  });
+
+  it.each(["red", "yellow with a distress call"] as const)(
+    "should queue none at %s: that evaluation is not the calm entry's",
+    (alert) => {
+      // Arrange
+      const twin = emptyDockTwin();
+      const station = twin.world.station;
+      const attacker = addAttacker(twin);
+      const sender = addShipAt(twin, vec(0, 2_000, 0));
+      if (alert === "red") {
+        station.alert = 3;
+        station.target = attacker.id;
+      } else {
+        station.alert = 2;
+        station.distress = {
+          aggressor: attacker.id,
+          sender: sender.id,
+          tick: twin.state.tick,
+        };
+      }
+      station.wakeAt = twin.state.tick + 1;
+
+      // Act
+      twin.step();
+
+      // Assert: the evaluation ran, for its own launch.
+      expect((station.pending ?? []).map(({ kind }) => kind)).toEqual([
+        "defence",
+      ]);
+    },
+  );
 });
 
 describe("the counter at a docking (addShipToStationCount:, StationEntity.m:1066-1083)", () => {
@@ -890,7 +1183,11 @@ describe("the counter over a fight (defenders_launched)", () => {
           if (out.has(entity.id) || entity.spawnTick !== twin.state.tick) {
             continue;
           }
-          if (entity.role === "police" || entity.role === "defense_ship") {
+          if (
+            entity.role === "police" ||
+            entity.role === "defense_ship" ||
+            entity.role === STATION_PATROL_ROLE
+          ) {
             out.add(entity.id);
             launched += 1;
           }
@@ -927,6 +1224,28 @@ function stationTwin(): AiWorldTwin {
   // The kills commit in the first step; the patrol's group record goes with it.
   twin.step();
   return twin;
+}
+
+/** The twin with nothing queued, counted or due: the start's patrol is cleared. */
+function emptyDockTwin(): AiWorldTwin {
+  const twin = stationTwin();
+  clearDock(twin);
+  delete twin.world.station.wakeAt;
+  return twin;
+}
+
+/** Empty the twin's launch queue and its counter. */
+function clearDock(twin: AiWorldTwin): void {
+  delete twin.world.station.pending;
+  twin.world.station.launched = 0;
+}
+
+/** `facts` without the records that carry the role `police`. */
+function withoutPolice(facts: StationLaunchFacts): StationLaunchFacts {
+  return {
+    ...facts,
+    records: facts.records.filter((record) => !roleExists([record], "police")),
+  };
 }
 
 /** The twin's launch facts, at `techlevel` when given. */

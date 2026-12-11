@@ -41,3 +41,10 @@ close the FIDELITY row that Phase 25 writes for the cut.
 `tests/guards/station-patrol-tripwire.test.ts` (plan 25-13, FIDELITY E-375): it fails, naming this todo, on the first
 writer of `populator.nextTick` or `populator.rolls` under `src/sim/` outside the sanitiser, the codec and the creation
 code, or on a station launch of the role `police-station-patrol`; and it fails once this todo is no longer pending.
+
+## Closed
+
+Closed on 2026-12-11 by plan 26-11. The calm station asks for a patrol when its group holds none and none waits in its
+launch queue (`thinkStation`, `src/sim/world/station-responder.ts`); `queuePatrol` (`src/sim/world/station-launch.ts`)
+queues it under the shared counter and the repopulation ceiling, and the release launches it into the station's group. The
+tripwire guard went with the launch. `patrolReportIn` stays cut (FIDELITY E-328).

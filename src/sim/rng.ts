@@ -102,6 +102,11 @@ export function mix32(a: number, b: number): number {
  * jettisoned pod, stateless: `ejectPod` (`src/sim/world/eject.ts`) forks it per
  * dump from the world seed and the dumping ship's id, mixes in the tick and
  * discards it. A ship dumps at most one pod per tick, so the pair names one dump.
+ *
+ * "stationstart" (code 15, plan 26-11) is the main station's first evaluation,
+ * stateless: `startStation` (`src/sim/world/station-responder.ts`) forks it
+ * once per populate from the world seed and the station's id, takes one draw
+ * and discards it, so no other stream moves.
  */
 export type RngPurpose =
   | "world"
@@ -117,13 +122,15 @@ export type RngPurpose =
   | "hold"
   | "eject"
   | "station"
-  | "dockfine";
+  | "dockfine"
+  | "stationstart";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
  * entity id 0. "cargo", "damage", "pod", "scoop", "repop", "inj", "pop",
- * "hold", "eject", "station" and "dockfine" are not listed: each is forked per spawn, per
- * tick, per event or per read and never stored ("station", plan 25-12: the
+ * "hold", "eject", "station", "dockfine" and "stationstart" are not listed:
+ * each is forked per spawn, per populate, per tick, per event or per read and
+ * never stored ("station", plan 25-12: the
  * setup accuracy of the main station and the buoys, read per call; plan
  * 25-13: the main station's decisions, forked per tick and mixed with the
  * tick, `stationRandomFor` in `./world/station-responder.ts`). "dockfine"
@@ -154,6 +161,7 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     eject: 12,
     station: 13,
     dockfine: 14,
+    stationstart: 15,
   });
 
 const MAX_UINT32 = 0xffffffff;

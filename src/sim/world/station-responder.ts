@@ -11,8 +11,9 @@
  * stream of its own and no parameter keys, so the record holds its whole
  * state of mind and this module is the station's script.
  *
- * Three entry points:
+ * Four entry points:
  *
+ * - `startStation`: the script's start, which sets the first evaluation.
  * - `hitMainStation`: a hit on the station, before that hit's offence
  *   broadcast (`StationEntity.m:1117-1145`): the friend test, the engine's
  *   mark (64, or 96 on a ship already at 64 or more) and the decision to
@@ -57,13 +58,19 @@ import { markOffender, mayBeMarkedAsOffender } from "../law/legal-status.js";
 import type { PlayerLaw } from "../law/legal-status.js";
 import { length, sub } from "../math.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
-import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "./ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+  STATION_GROUP_ID,
+} from "./ids.js";
 import type { EntityId } from "./ids.js";
 import {
   STATION_ALERT_GREEN,
   STATION_ALERT_RED,
   STATION_ALERT_YELLOW,
 } from "./limits.js";
+import { STATION_PATROL_ROLE } from "./population/police.js";
 import { postHelpRequest } from "./requests.js";
 import { stationAccuracy } from "./threat.js";
 import type { WorldView } from "./view.js";
@@ -124,9 +131,10 @@ const HARDENED_HIT_MARK = 96;
 export type StationDefenseAnswer = "queued" | "refused" | "targetLost";
 
 /**
- * The station's two launch decisions, in Oolite's names (the world's
- * implementation, the launch queue and the counter are `./station-launch.ts`:
- * `stationLaunchPort` over `queuePolice` and `queueDefender`, plan 25-14):
+ * The station's three launch decisions, in Oolite's names, and what it reads
+ * of its queue (the world's implementation, the launch queue and the counter
+ * are `./station-launch.ts`: `stationLaunchPort` over `queuePolice`,
+ * `queueDefender` and `queuePatrol`, plans 25-14 and 26-11):
  *
  * - `launchPolice(target)`: `launchPolice` asked to launch
  *   (`StationEntity.m:1300-1365`). Called with the station's live target
@@ -139,10 +147,18 @@ export type StationDefenseAnswer = "queued" | "refused" | "targetLost";
  *   applies its own refusals (three out, the shared counter) and answers
  *   `targetLost` for a target that is gone, after which the responder runs
  *   `noteLostTarget`.
+ * - `launchPatrol()`: `launchPatrol` (`StationEntity.m:1665-1712`), asked by a
+ *   calm station whose group holds no patrol; the port applies its own
+ *   refusals.
+ * - `patrolQueued()`: whether a patrol waits in the launch queue. Oolite's
+ *   queued patrol is already in the station's group (`:1703-1705`); here a
+ *   ship joins the group when it launches.
  */
 export interface StationLaunchPort {
   launchPolice(target: EntityId): void;
   launchDefenseShip(target: EntityId): StationDefenseAnswer;
+  launchPatrol(): void;
+  patrolQueued(): boolean;
 }
 
 /** The mark rules: the engine's `markAsOffender:`, or the script's `setBounty`. */
@@ -191,6 +207,25 @@ export function stationRandomFor(
     mix32(forkSeed(world.worldSeed, MAIN_STATION_ID, "station"), tick >>> 0),
   );
   return () => rngNext(state);
+}
+
+/**
+ * The start of the station's script, at `tick`: Oolite's sets its priorities
+ * without a delay (`oolite-stationAI.js:31-73`), which makes its first
+ * evaluation due `Math.random()` seconds later
+ * (`oolite-priorityai.js:567-579`). From there its calm entries reconsider
+ * every 60 s, whether or not an event comes. The draw is the first of the
+ * stateless "stationstart" fork of `worldSeed`, so no other stream moves.
+ */
+export function startStation(
+  record: StationRecord,
+  worldSeed: number,
+  tick: number,
+): void {
+  const random = createRngState(
+    forkSeed(worldSeed, MAIN_STATION_ID, "stationstart"),
+  );
+  record.wakeAt = wakeTickAfter(tick, rngNext(random));
 }
 
 /**
@@ -331,10 +366,13 @@ export function deliverStationEvent(
  *   (`conditionHasReceivedDistressCall`, `:2593-2608`, which forgets one that
  *   does not), the 20 s reconsideration and
  *   `behaviourStationRespondToDistressCall` (`:3909-3944`).
- * - Otherwise the calm step: the salvager entry is cut (AI-14), and the patrol
- *   entry always runs, because its condition is defined nowhere: the 60 s
- *   reconsideration and the lowering of `behaviourStationLaunchPatrol`
- *   (`:3851-3860`), without its patrol launch (D-02).
+ * - Otherwise the calm step: the 60 s reconsideration and
+ *   `behaviourStationLaunchPatrol` (`:3851-3878`), which lowers the alert and
+ *   launches a patrol unless the station's group holds one or one waits in
+ *   the queue. The patrol entry's condition is defined nowhere, so it always
+ *   runs. The salvager entry before it is cut (AI-14), so with salvage in
+ *   range, where Oolite's evaluation ends in that entry, the patrol entry
+ *   runs (FIDELITY E-374).
  *
  * Returns the entry that ran, or undefined when the view has no station.
  */
@@ -360,7 +398,19 @@ export function thinkStation(
   }
   resetReconsideration(record, ctx, CALM_RECONSIDER_SECONDS);
   if (record.alert > STATION_ALERT_GREEN) lowerAlert(record);
+  if (!hasPatrol(ctx)) ctx.port?.launchPatrol();
   return "calm";
+}
+
+/**
+ * Whether the station has its patrol: a ship of its group with the patrol
+ * role (`oolite-priorityai.js:3865-3875`), or one waiting to launch.
+ */
+function hasPatrol(ctx: StationContext): boolean {
+  if (ctx.port?.patrolQueued() === true) return true;
+  return ctx.view
+    .groupMembers(STATION_GROUP_ID)
+    .some((id) => ctx.view.ship(id)?.role === STATION_PATROL_ROLE);
 }
 
 // ---------------------------------------------------------------------------

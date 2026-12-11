@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The main station's launches (plan 25-14, D-01): the two launch rules of
+ * The main station's launches (plan 25-14, D-01): the three launch rules of
  * Oolite's station, their shared counter and the launch queue.
  *
  * - `queuePolice` is `launchPolice` (`StationEntity.m:1311-1364`): up to four
@@ -11,13 +11,18 @@
  * - `queueDefender` is `launchDefenseShip` (`:1367-1459`): one ship while
  *   fewer than `STATION_MAX_DEFENSE_SHIPS` (3) are out, an `interceptor` when
  *   `(Ranrot() & 7) + 6 <= techlevel`, else `police`.
- * - Both count into `World.station.launched`, Oolite's `defenders_launched`,
- *   when they queue a ship (`defenders_launched++`); only a docking
- *   (`addShipToStationCount:`, `:1066-1083`) or the drop of a queued ship
- *   that never launched (Oolite never counts it) lowers it, never a death.
- * - A queued ship goes to the front of `World.station.pending`, as
- *   `addShipToLaunchQueue:withPriority:YES` puts it (`DockEntity.m:790-802`),
- *   so the last queued leaves first. `releasePending` launches the first entry
+ * - `queuePatrol` (plan 26-11) is `launchPatrol` (`:1665-1712`): one ship
+ *   while fewer than `STATION_MAX_POLICE` are out and the station has no
+ *   patrol, on the defence rule's role draw.
+ * - All three count into `World.station.launched`, Oolite's
+ *   `defenders_launched`, when they queue a ship (`defenders_launched++`);
+ *   only a docking (`addShipToStationCount:`, `:1066-1083`) or the drop of a
+ *   queued ship that never launched (Oolite never counts it) lowers it, never
+ *   a death.
+ * - A queued police or defence ship goes to the front of
+ *   `World.station.pending`, as `addShipToLaunchQueue:withPriority:YES` puts
+ *   it (`DockEntity.m:790-802`), so the last queued leaves first; a patrol
+ *   goes to the back (`withPriority:NO`). `releasePending` launches the first entry
  *   once per tick in the world step's departure phase, as the dock releases one
  *   ship per update (`DockEntity.m:1130-1145`), through `launchFromStation`, the
  *   one launch path, whose block keeps two launches at least 6 s apart.
@@ -68,11 +73,14 @@ import {
 import { ESCORT_PRIMARY_ROLE } from "./population/escorts.js";
 import type { GroupPlan } from "./population/groups.js";
 import { roleExists } from "./population/kit.js";
+import { STATION_PATROL_ROLE } from "./population/police.js";
 import { planForGate } from "./population/repop-plans.js";
+import { hasRoomFor } from "./population/repop-room.js";
 import { repopStream } from "./population/repop-streams.js";
 import { REPOPULATOR_GATES } from "./population/repop-table.js";
 import {
   buildStationLaunchShip,
+  buildStationPatrolShip,
   buildTrafficLaunchShip,
   insertGroupRecord,
 } from "./population/spawn.js";
@@ -102,6 +110,7 @@ const POLICE_PER_CALL = 4;
 const POLICE_ROLE_SALT = 1;
 const DEFENCE_ROLE_SALT = 2;
 const SHIP_SALT = 3;
+const PATROL_ROLE_SALT = 4;
 
 const U32_RANGE = 4_294_967_296;
 
@@ -123,6 +132,10 @@ export function stationLaunchPort(
     },
     launchDefenseShip: (target) =>
       queueDefender(world, view, target, facts, tick),
+    launchPatrol: () => {
+      queuePatrol(world, facts, tick);
+    },
+    patrolQueued: () => isPatrolQueued(world),
   };
 }
 
@@ -191,6 +204,57 @@ export function queueDefender(
 }
 
 /**
+ * `launchPatrol` (`StationEntity.m:1665-1712`): one ship, counted and put at
+ * the back of the queue (`withPriority:NO`), an interceptor when
+ * `(Ranrot() & 7) + 6 <= techlevel`. No docking is aborted: only the police
+ * and defence launches do that. Returns whether the ship was queued. Refused:
+ *
+ * - while a patrol waits in the queue or lives in the station's group. This
+ *   is the script's check (`thinkStation`), made again so that no caller can
+ *   queue a second patrol;
+ * - while `MAX_STATION_PENDING` police, defence and patrol entries wait, the
+ *   port's bound (FIDELITY E-384);
+ * - while `STATION_MAX_POLICE` or more ships are out;
+ * - without room for a ship more under the repopulation ceiling (D-01);
+ * - when no record carries the role.
+ *
+ * A refused patrol is asked for again at the station's next calm evaluation.
+ */
+export function queuePatrol(
+  world: World,
+  facts: StationLaunchFacts,
+  tick: number,
+): boolean {
+  const { station } = world;
+  if (isPatrolQueued(world) || hasLivePatrol(world)) return false;
+  if (isPendingFull(world)) return false;
+  if (station.launched >= STATION_MAX_POLICE) return false;
+  if (!hasRoomFor(world, 1)) return false;
+  const draw = u32Draw(world, tick, PATROL_ROLE_SALT, pendingLength(world));
+  const role: StationPendingRole =
+    (draw & 7) + 6 <= facts.techlevel ? "interceptor" : "police";
+  if (!roleExists(facts.records, role)) return false;
+  station.pending = [...(station.pending ?? []), { kind: "patrol", role }];
+  countLaunch(world);
+  return true;
+}
+
+/** Whether a patrol waits in the launch queue. */
+function isPatrolQueued(world: World): boolean {
+  return world.station.pending?.some(({ kind }) => kind === "patrol") ?? false;
+}
+
+/** Whether a live ship of the station's group has the patrol role. */
+function hasLivePatrol(world: World): boolean {
+  return world.store.live.some(
+    (ship) =>
+      !ship.dead &&
+      ship.groupId === STATION_GROUP_ID &&
+      ship.role === STATION_PATROL_ROLE,
+  );
+}
+
+/**
  * Queue the group repopulator gate `gate` planned in roll `roll`, one entry per
  * ship in the plan's order, at the back of the queue: `launchIndependentShip`
  * asks for no priority (`addShipToLaunchQueue:launchingShip withPriority:NO`,
@@ -254,10 +318,12 @@ function abortAllDockings(world: World, tick: number): void {
  * without them stays. Otherwise the station's group record is made sure of
  * (`ensureStationGroup`; when it cannot be made, at `MAX_WORLD_GROUPS`, the
  * ship gets no group), the first entry's ship is built
- * (`buildStationLaunchShip`) and launched (`launchFromStation`):
+ * (`buildStationLaunchShip`, or `buildStationPatrolShip` for a patrol) and
+ * launched (`launchFromStation`):
  *
  * - launched: the entry leaves the queue, the ship takes its accuracy and,
- *   when the entry's target is still alive, that target (`addTarget:`);
+ *   when the entry's target is still alive, that target (`addTarget:`; a
+ *   patrol has none);
  * - a wait: the entry stays (the slot is blocked or occupied);
  * - refused at the entity cap (`storeFull`, `idExhausted`): the entry stays
  *   and the slot is blocked 2 s ahead (`deferLaunch`), so no spawn is tried
@@ -266,10 +332,6 @@ function abortAllDockings(world: World, tick: number): void {
  *   which could never launch it, and the counter goes down by one (floored
  *   at 0): Oolite counts only a ship that was built and fits the dock
  *   (`StationEntity.m:1344-1359`, `:1416-1428`).
- *
- * A patrol entry (plan 26-07) is not built yet: it leaves the queue as a
- * police entry no record can build does, the counter down by one (floored at
- * 0), and the station's group record is not touched; plan 26-11 builds it.
  *
  * A record made for a launch that waits or is refused stays empty only until
  * the commit at the end of the same `stepWorld`, which prunes it.
@@ -293,21 +355,27 @@ export function releasePending(
     return;
   }
   if (facts === undefined) return;
-  if (entry.kind === "patrol") {
-    // Plan 26-11 builds the patrol launch. Until then the entry leaves the
-    // queue as an unlaunchable police launch does: uncounted, floored at 0.
-    dropUnlaunched(world);
-    return;
-  }
-  const grouped = ensureStationGroup(world);
-  const built = buildStationLaunchShip(
-    entry,
-    facts.records,
-    facts.systemIndex,
-    drawsOf(world, tick, SHIP_SALT, pending.length),
-    tick,
-    grouped ? STATION_GROUP_ID : NO_ENTITY,
-  );
+  const groupId = ensureStationGroup(world) ? STATION_GROUP_ID : NO_ENTITY;
+  const draws = drawsOf(world, tick, SHIP_SALT, pending.length);
+  const { records, systemIndex } = facts;
+  const built =
+    entry.kind === "patrol"
+      ? buildStationPatrolShip(
+          entry.role,
+          records,
+          systemIndex,
+          draws,
+          tick,
+          groupId,
+        )
+      : buildStationLaunchShip(
+          entry,
+          records,
+          systemIndex,
+          draws,
+          tick,
+          groupId,
+        );
   if (built === undefined) {
     dropUnlaunched(world);
     return;
@@ -328,7 +396,7 @@ export function releasePending(
       const ship = world.store.get(result.id);
       if (ship === undefined) return;
       ship.steer.accuracy = built.accuracy;
-      if (isAlive(world, entry.target)) {
+      if (entry.kind !== "patrol" && isAlive(world, entry.target)) {
         createShipControl(world, ship.id, tick).setTarget(
           ship.id,
           entry.target,
@@ -508,16 +576,26 @@ function pendingLength(world: World): number {
  * queue has no cap (FIDELITY E-384).
  */
 function enqueue(world: World, entry: StationTargetedLaunch): boolean {
-  const station = world.station;
-  const pending = station.pending ?? [];
+  if (isPendingFull(world)) return false;
+  const { station } = world;
+  station.pending = [entry, ...(station.pending ?? [])];
+  countLaunch(world);
+  return true;
+}
+
+/** Whether `MAX_STATION_PENDING` police, defence and patrol entries wait. */
+function isPendingFull(world: World): boolean {
   let bounded = 0;
-  for (const queued of pending) {
+  for (const queued of world.station.pending ?? []) {
     if (queued.kind !== "traffic") bounded += 1;
   }
-  if (bounded >= MAX_STATION_PENDING) return false;
-  station.pending = [entry, ...pending];
+  return bounded >= MAX_STATION_PENDING;
+}
+
+/** Count one queued launch, saturating at `MAX_STATION_LAUNCHED`. */
+function countLaunch(world: World): void {
+  const { station } = world;
   station.launched = Math.min(MAX_STATION_LAUNCHED, station.launched + 1);
-  return true;
 }
 
 /**
