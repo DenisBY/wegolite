@@ -23,6 +23,16 @@
  *   OOLITE_SRC=/oolite npx tsx tools/ai-harness/populator-record.ts \
  *     --out tests/oracles/population/fixtures --system g0-s7 --seed 1
  *
+ * `--repopulate` (plan 26-02) records `systemWillRepopulate` instead, into
+ * `tests/oracles/population/repop-fixtures/` (see `repop-schema.ts`):
+ *
+ *   OOLITE_SRC=/oolite npx tsx tools/ai-harness/populator-record.ts \
+ *     --repopulate --system g0-s7 --seed 1 --rolls 10 [--counts role=n,...]
+ *
+ * `--repopulate --all` records the committed set: the 35 frozen systems (seed
+ * 1, ten rolls) and the 28 cap, sub-branch, Aegis, shared-cap and sunskim
+ * edges.
+ *
  * The output is JSON with sorted object keys, formatted by `prettier`, so a
  * rerun with the same `OOLITE_SRC` is byte-identical.
  */
@@ -30,6 +40,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
 
@@ -66,6 +77,36 @@ import {
   type PopulationShip,
   type ShipFacts,
 } from "../../tests/oracles/population/schema.js";
+import {
+  decodeRepopFixture,
+  encodeRepopFixture,
+} from "../../tests/oracles/population/repop-codec.js";
+import {
+  REPOP_BUILDERS,
+  REPOP_CUT_BUILDERS,
+  REPOP_FIXED_DRAW,
+  REPOP_GATES,
+  REPOP_INCOMING_KEYS,
+  REPOP_OUTGOING_KEYS,
+  REPOP_ROLLS,
+  REPOP_SELECTOR_LINES,
+  REPOP_SELECTORS,
+  REPOP_SUNSKIM_THRESHOLD,
+  RepopEdgeFixtureSchema,
+  RepopRatesSchema,
+  RepopSystemFixtureSchema,
+  type RepopEdgeFixture,
+  type RepopEvent,
+  type RepopGate,
+  type RepopFixture,
+  type RepopHeader,
+  type RepopPlace,
+  type RepopRates,
+  type RepopRoll,
+  type RepopSelector,
+  type RepopSlot,
+  type RepopSystemFixture,
+} from "../../tests/oracles/population/repop-schema.js";
 import { parseOpenStep } from "../oolite-ingest/openstep/parser.js";
 import type {
   PlistDict,
@@ -79,6 +120,7 @@ import {
   type GroupCapture,
   type PopulatorCatalogueRecord,
   type PopulatorHost,
+  type PopulatorRepopulateOptions,
   type PopulatorShipFact,
   type PopulatorSystemRow,
   type PopulatorVec,
@@ -437,6 +479,7 @@ interface PopulatorBoot {
   readonly harnessCall: { definition: unknown; position: unknown };
   readonly planet: PopulatorVec;
   readonly sun: PopulatorVec;
+  readonly station: PopulatorVec;
   readonly script: Buffer;
 }
 
@@ -451,6 +494,7 @@ function loadPopulator(
   oolitesrc: string,
   systemId: string,
   seed: number,
+  repopulate?: PopulatorRepopulateOptions,
 ): PopulatorBoot {
   const script = readFileSync(join(oolitesrc, POPULATOR_FILE));
   const digest = createHash("sha256").update(script).digest("hex");
@@ -485,6 +529,7 @@ function loadPopulator(
     shipFacts: readShipFacts(oolitesrc),
     medicalWord: readMedicalWord(oolitesrc),
     drawKey: `${systemId}|${String(seed)}`,
+    ...(repopulate === undefined ? {} : { repopulate }),
   });
 
   const harnessCall = {
@@ -501,7 +546,18 @@ function loadPopulator(
   for (const [name, tag] of TAGGED_HELPERS) {
     Reflect.set(ai.global, name, host.wrapHelper(tag, ai.global[name]));
   }
-  return { galaxy, index, rows, host, ai, harnessCall, planet, sun, script };
+  return {
+    galaxy,
+    index,
+    rows,
+    host,
+    ai,
+    harnessCall,
+    planet,
+    sun,
+    station,
+    script,
+  };
 }
 
 /** A neighbour without its `seconds` (the table holds them). */
@@ -1475,6 +1531,748 @@ export function writeAll(oolitesrc: string, outDir: string): string[] {
   return written;
 }
 
+// ---------------------------------------------------------------------------
+// The repopulator (plan 26-02): the rate tables `systemWillPopulate` leaves
+// and what `systemWillRepopulate` does, roll by roll, from the same pinned
+// script. Every roll entry goes through `callInContext` (positive timeout).
+// ---------------------------------------------------------------------------
+
+/** The rates object of each direction, as the script names it. */
+const RATE_OBJECTS = {
+  incoming: "$repopulatorFrequencyIncoming",
+  outgoing: "$repopulatorFrequencyOutgoing",
+} as const;
+
+/** Lines the stack trace names: `oolite-populator.js:<line>:<column>`. */
+const SCRIPT_LINE = /oolite-populator\.js:(\d+):\d+/;
+
+/**
+ * Check the gate table against the pinned script text, so a table that drifts
+ * from the script stops the recorder (the digest pins the script itself).
+ */
+function checkGateLines(script: Buffer): void {
+  const lines = script.toString("utf8").split("\n");
+  const text = (line: number): string => lines[line - 1] ?? "";
+  const expect = (line: number, fragment: string): void => {
+    if (!text(line).includes(fragment)) {
+      throw new Error(
+        `${POPULATOR_FILE}:${String(line)} does not read "${fragment}"`,
+      );
+    }
+  };
+  for (const gate of REPOP_GATES) {
+    const rate =
+      gate.rateKey === null
+        ? "0.005 * system.info.techlevel"
+        : `this.${gate.direction === "incoming" ? RATE_OBJECTS.incoming : RATE_OBJECTS.outgoing}.${gate.rateKey}`;
+    expect(gate.line, `Math.random() < ${rate}`);
+    if (gate.cap !== null) {
+      for (const role of gate.cap.roles) {
+        expect(gate.line + 2, `countShipsWithPrimaryRole("${role}")`);
+      }
+      expect(gate.line + 2, `< ${String(gate.cap.limit)}`);
+    }
+    if (gate.subBranch !== null) {
+      expect(
+        gate.subBranch.line,
+        `Math.random() < ${String(gate.subBranch.threshold)}`,
+      );
+    }
+  }
+  for (const selector of REPOP_SELECTORS) {
+    for (const line of REPOP_SELECTOR_LINES[selector]) {
+      expect(line, "Math.random()");
+    }
+  }
+}
+
+/** The two rate tables, keys checked against and read by the fixed arrays. */
+function readRepopulatorRates(ai: AiContext): RepopRates {
+  const read = (
+    object: string,
+    keys: readonly string[],
+  ): Record<string, unknown> => {
+    const seen = callInContext(
+      ai,
+      `JSON.stringify(Object.keys(this.${object}))`,
+    );
+    if (seen !== JSON.stringify(keys)) {
+      throw new Error(
+        `${object} has keys ${String(seen)}, expected ${JSON.stringify(keys)}`,
+      );
+    }
+    const table: Record<string, unknown> = {};
+    for (const key of keys) {
+      table[key] = callInContext(ai, `this.${object}[${JSON.stringify(key)}]`);
+    }
+    return table;
+  };
+  return RepopRatesSchema.parse({
+    incoming: read(RATE_OBJECTS.incoming, REPOP_INCOMING_KEYS),
+    outgoing: read(RATE_OBJECTS.outgoing, REPOP_OUTGOING_KEYS),
+  });
+}
+
+/** How one repopulator run is driven. */
+export interface RepopulationOptions {
+  /** Base count per primary role, added to every cap read (`--counts`). */
+  readonly counts?: Readonly<Record<string, number>>;
+  /**
+   * Crafted script draws of the rolls. When present, every roll draw no slot
+   * names is `REPOP_FIXED_DRAW`; when absent, every draw is the seeded stream.
+   */
+  readonly slots?: readonly RepopSlot[];
+  /** The station's native-sunskim draw; the seeded stream when null. */
+  readonly sunskimDraw?: number | null;
+}
+
+/** What one run recorded. */
+interface RepopulationRun {
+  readonly header: RepopHeader;
+  readonly rates: RepopRates;
+  readonly rolls: readonly RepopRoll[];
+}
+
+function vectorOf(value: unknown, what: string): RepopVector {
+  if (typeof value !== "object" || value === null) {
+    throw new Error(`${what} is not a vector`);
+  }
+  const x: unknown = Reflect.get(value, "x");
+  const y: unknown = Reflect.get(value, "y");
+  const z: unknown = Reflect.get(value, "z");
+  if (typeof x !== "number" || typeof y !== "number" || typeof z !== "number") {
+    throw new Error(`${what} is not a vector`);
+  }
+  return { x, y, z };
+}
+
+type RepopVector = Extract<RepopEvent, { kind: "build" }>["position"];
+
+/**
+ * Load the script for one (system, seed), run `startUp` and
+ * `systemWillPopulate` from the seeded stream, read the rate tables, then run
+ * `systemWillRepopulate` `rolls` times, recording each roll's events.
+ *
+ * @throws {PopulatorPinError} when `oolite-populator.js` under `oolitesrc` is
+ * not the pinned file.
+ */
+function runRepopulation(
+  oolitesrc: string,
+  systemId: string,
+  seed: number,
+  rolls: number,
+  options: RepopulationOptions,
+): RepopulationRun {
+  if (!Number.isInteger(rolls) || rolls < 1) {
+    throw new Error("rolls must be a positive integer");
+  }
+  let sink: RepopEvent[] | null = null;
+  const emit = (event: RepopEvent): void => {
+    if (sink === null) {
+      throw new Error(`a ${event.kind} event outside a roll`);
+    }
+    sink.push(event);
+  };
+  const station: { position: RepopVector } = {
+    position: { x: 0, y: 0, z: 0 },
+  };
+  const boot = loadPopulator(oolitesrc, systemId, seed, {
+    baseCounts: { ...options.counts },
+    sunskimDraw: options.sunskimDraw ?? null,
+    onEvent: (event) => {
+      if (event.kind === "shuttle") {
+        emit({
+          kind: "build",
+          builder: "launchShuttle",
+          place: "station",
+          position: station.position,
+          numbers: [],
+          cut: true,
+        });
+        return;
+      }
+      emit(event);
+    },
+  });
+  station.position = { ...boot.station };
+  checkGateLines(boot.script);
+  const { host, ai } = boot;
+
+  // The script's Math.random: the seeded stream outside the rolls; inside,
+  // the crafted value of a slot (or the fixed draw) when slots are given,
+  // and every draw is recorded with its line, occurrence and selector.
+  let inRoll = false;
+  const counters = new Map<number, number>();
+  const selectors: RepopSelector[] = [];
+  const slots = options.slots;
+  const random = (): number => {
+    if (!inRoll) {
+      return host.scriptRandom();
+    }
+    const match = SCRIPT_LINE.exec(new Error().stack ?? "");
+    if (match === null) {
+      throw new Error("a Math.random() call outside the script");
+    }
+    const line = Number(match[1]);
+    const occurrence = counters.get(line) ?? 0;
+    counters.set(line, occurrence + 1);
+    const value =
+      slots === undefined
+        ? host.scriptRandom()
+        : (slots.find(
+            (slot) => slot.line === line && slot.occurrence === occurrence,
+          )?.value ?? REPOP_FIXED_DRAW);
+    emit({
+      kind: "draw",
+      line,
+      occurrence,
+      value,
+      selector: selectors.at(-1) ?? null,
+    });
+    return value;
+  };
+  Reflect.set(ai.global.Math as object, "random", random);
+
+  const scriptFunction = (name: string): ((...args: unknown[]) => unknown) => {
+    const found: unknown = ai.global[name];
+    if (typeof found !== "function") {
+      throw new Error(`the script has no function ${name}`);
+    }
+    return found as (...args: unknown[]) => unknown;
+  };
+
+  // The launch-place selectors tag the draws they take.
+  for (const name of REPOP_SELECTORS) {
+    const original = scriptFunction(name);
+    Reflect.set(ai.global, name, function (this: unknown, ...args: unknown[]) {
+      selectors.push(name);
+      try {
+        return Reflect.apply(original, this, args);
+      } finally {
+        selectors.pop();
+      }
+    });
+  }
+
+  // The witchpoint vectors `_wormholePos` hands to the builders.
+  const wormholes = new WeakSet<object>();
+  const wormholePos = scriptFunction("_wormholePos");
+  Reflect.set(ai.global, "_wormholePos", function (this: unknown) {
+    const vector: unknown = Reflect.apply(wormholePos, this, []);
+    if (typeof vector !== "object" || vector === null) {
+      throw new Error("_wormholePos returned no vector");
+    }
+    wormholes.add(vector);
+    return vector;
+  });
+
+  // Placement is not modelled (as in Phase 22): `_repositionForLaunch` moves
+  // planet-launched ships and takes engine draws only, never `Math.random`.
+  Reflect.set(ai.global, "_repositionForLaunch", function () {
+    return undefined;
+  });
+
+  // The builders a roll calls directly: recorded at the call; a cut builder
+  // is not run.
+  const cuts: readonly string[] = REPOP_CUT_BUILDERS;
+  let depth = 0;
+  for (const builder of REPOP_BUILDERS) {
+    if (builder === "launchShuttle") {
+      continue;
+    }
+    const original = scriptFunction(builder);
+    const cut = cuts.includes(builder);
+    Reflect.set(
+      ai.global,
+      builder,
+      function (this: unknown, ...args: unknown[]): unknown {
+        if (depth > 0) {
+          return Reflect.apply(original, this, args);
+        }
+        const target: unknown =
+          builder === "_addAegisRaiders" ? undefined : args[0];
+        let place: RepopPlace;
+        let position: RepopVector;
+        if (builder === "_addAegisRaiders") {
+          place = "planet";
+          position = { ...boot.planet };
+        } else {
+          const hosted = host.placeOf(target);
+          if (hosted === "station") {
+            place = hosted;
+            position = { ...boot.station };
+          } else if (hosted === "planet") {
+            place = hosted;
+            position = { ...boot.planet };
+          } else if (hosted === "triangle") {
+            place = hosted;
+            position = vectorOf(target, `${builder}'s place`);
+          } else if (
+            typeof target === "object" &&
+            target !== null &&
+            wormholes.has(target)
+          ) {
+            place = "wormhole";
+            position = vectorOf(target, `${builder}'s place`);
+          } else {
+            throw new Error(`${builder} was called with an unknown place`);
+          }
+        }
+        emit({
+          kind: "build",
+          builder,
+          place,
+          position,
+          numbers: args.filter((arg): arg is number => typeof arg === "number"),
+          cut,
+        });
+        if (cut) {
+          return undefined;
+        }
+        depth += 1;
+        try {
+          return Reflect.apply(original, this, args);
+        } finally {
+          depth -= 1;
+        }
+      },
+    );
+  }
+
+  callInContext(ai, "this.startUp()");
+  callInContext(ai, "this.systemWillPopulate()");
+  const rates = readRepopulatorRates(ai);
+
+  const recorded: RepopRoll[] = [];
+  for (let roll = 0; roll < rolls; roll += 1) {
+    host.beginGroup();
+    counters.clear();
+    const events: RepopEvent[] = [];
+    sink = events;
+    inRoll = true;
+    try {
+      callInContext(ai, "this.systemWillRepopulate()");
+    } finally {
+      inRoll = false;
+      sink = null;
+    }
+    recorded.push({ events });
+  }
+
+  const unexplained = sortedCodeUnits(host.missing.keys()).filter(
+    (name) => !CUT_READS.includes(name),
+  );
+  if (unexplained.length > 0) {
+    throw new Error(
+      `the repopulator read host members the stub does not answer: ${unexplained.join(", ")}`,
+    );
+  }
+
+  return {
+    header: {
+      oolitePin: POPULATION_OOLITE_PIN,
+      scriptFile: POPULATION_SCRIPT_FILE,
+      scriptSha256: POPULATOR_SCRIPT_SHA256,
+      system: systemId,
+      galaxy: boot.galaxy,
+      systemIndex: boot.index,
+      seed,
+    },
+    rates,
+    rolls: recorded,
+  };
+}
+
+/**
+ * Record what Oolite's repopulator does for one system and seed over `rolls`
+ * twenty-second rolls.
+ *
+ * @throws {PopulatorPinError} when `oolite-populator.js` under `oolitesrc` is
+ * not the pinned file.
+ */
+export function recordRepopulation(
+  oolitesrc: string,
+  systemId: string,
+  seed: number,
+  rolls: number,
+  options: RepopulationOptions = {},
+): RepopSystemFixture {
+  const run = runRepopulation(oolitesrc, systemId, seed, rolls, options);
+  return RepopSystemFixtureSchema.parse({
+    kind: "system",
+    header: run.header,
+    rates: run.rates,
+    counts: { ...options.counts },
+    rolls: run.rolls,
+  });
+}
+
+/**
+ * The exact bytes of a repopulator file: one line of JSON and a final newline
+ * (the directory is in `.prettierignore`, as the population fixtures are).
+ * Keys keep the codec's fixed order, so the rate tables read in the script's
+ * literal key order; the file must decode back to the same fixture.
+ */
+export function repopFixtureText(fixture: RepopFixture): string {
+  const encoded = JSON.stringify(encodeRepopFixture(fixture));
+  const back = encodeRepopFixture(decodeRepopFixture(JSON.parse(encoded)));
+  if (JSON.stringify(back) !== encoded) {
+    throw new Error(
+      `${fixture.header.system}: the file form does not decode to the recorded fixture`,
+    );
+  }
+  return `${encoded}\n`;
+}
+
+/** The file name of a system's repopulator fixture. */
+export function repopSystemFileName(systemId: string): string {
+  return `system-${systemId}.json`;
+}
+
+/** Record one system's rolls into `outDir`; returns the path. */
+export function writeRepopSystemFixture(
+  oolitesrc: string,
+  outDir: string,
+  systemId: string,
+  seed: number,
+  rolls: number,
+  options: RepopulationOptions = {},
+): string {
+  const fixture = recordRepopulation(oolitesrc, systemId, seed, rolls, options);
+  mkdirSync(outDir, { recursive: true });
+  const path = join(outDir, repopSystemFileName(systemId));
+  writeFileSync(path, repopFixtureText(fixture));
+  return path;
+}
+
+/** The seed of every committed repopulator file (edges share their system's). */
+const REPOP_SEED = 1;
+
+/** One crafted roll of an edge case, before it runs. */
+interface RepopProbeSpec {
+  readonly label: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly slots: readonly RepopSlot[];
+  readonly sunskimDraw: number | null;
+}
+
+/** One edge case, before it runs. */
+interface RepopEdgeSpec {
+  readonly id: string;
+  readonly kind: RepopEdgeFixture["edge"]["kind"];
+  readonly gates: readonly number[];
+  readonly note: string;
+  /** Builds the probes from the chosen system's rates. */
+  readonly probes: (rates: RepopRates) => readonly RepopProbeSpec[];
+}
+
+function gateAt(line: number): RepopGate {
+  const gate = REPOP_GATES.find((candidate) => candidate.line === line);
+  if (gate === undefined) {
+    throw new Error(`no repopulator gate at line ${String(line)}`);
+  }
+  return gate;
+}
+
+/** The rate a gate compares its draw with. */
+function gateRate(rates: RepopRates, gate: RepopGate): number {
+  if (gate.rateKey === null) {
+    throw new Error(`the gate at line ${String(gate.line)} has no rate key`);
+  }
+  const table: Readonly<Record<string, number>> =
+    gate.direction === "incoming" ? rates.incoming : rates.outgoing;
+  const rate = table[gate.rateKey];
+  if (rate === undefined) {
+    throw new Error(`no rate ${gate.direction}.${gate.rateKey}`);
+  }
+  return rate;
+}
+
+/** A gate's draw slot (its line is drawn once per roll). */
+function gateSlot(line: number, value: number): RepopSlot {
+  return { line, occurrence: 0, value };
+}
+
+function kebab(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+}
+
+/** The edge cases (plan 26-02 Task 2): 20 cap, 5 sub-branch and 3 single. */
+function repopEdgeSpecs(): RepopEdgeSpec[] {
+  const specs: RepopEdgeSpec[] = [];
+  for (const gate of REPOP_GATES) {
+    const cap = gate.cap;
+    if (cap === null || gate.rateKey === null) {
+      continue;
+    }
+    const role = cap.roles[0] ?? "";
+    specs.push({
+      id: `cap-${gate.direction}-${kebab(gate.rateKey)}`,
+      kind: "cap",
+      gates: [gate.line],
+      note:
+        `oolite-populator.js:${String(gate.line)}: Math.random() < ` +
+        `${gate.direction}.${gate.rateKey}, then the cap ` +
+        `${cap.roles.join(" + ")} < ${String(cap.limit)} (base count on ${role}): ` +
+        "just below the rate at cap - 1 builds, at the cap refuses with no " +
+        "sub-branch draw, at the rate reads no cap",
+      probes: (rates) => {
+        const rate = gateRate(rates, gate);
+        return [
+          {
+            label: "below-rate-cap-minus-one",
+            counts: { [role]: cap.limit - 1 },
+            slots: [gateSlot(gate.line, nextDown(rate))],
+            sunskimDraw: null,
+          },
+          {
+            label: "below-rate-at-cap",
+            counts: { [role]: cap.limit },
+            slots: [gateSlot(gate.line, nextDown(rate))],
+            sunskimDraw: null,
+          },
+          {
+            label: "at-rate",
+            counts: { [role]: cap.limit - 1 },
+            slots: [gateSlot(gate.line, rate)],
+            sunskimDraw: null,
+          },
+        ];
+      },
+    });
+  }
+  for (const gate of REPOP_GATES) {
+    const branch = gate.subBranch;
+    if (branch === null || gate.rateKey === null) {
+      continue;
+    }
+    specs.push({
+      id: `branch-${gate.direction}-${kebab(gate.rateKey)}`,
+      kind: "sub-branch",
+      gates: [gate.line],
+      note:
+        `oolite-populator.js:${String(branch.line)}: Math.random() < ` +
+        `${String(branch.threshold)} inside the gate at line ${String(gate.line)}: ` +
+        `just below calls ${gate.builders[0] ?? ""}, at the threshold ` +
+        `${gate.builders[1] ?? ""}`,
+      probes: (rates) => {
+        const below = gateSlot(gate.line, nextDown(gateRate(rates, gate)));
+        return [
+          {
+            label: "sub-below-threshold",
+            counts: {},
+            slots: [below, gateSlot(branch.line, nextDown(branch.threshold))],
+            sunskimDraw: null,
+          },
+          {
+            label: "sub-at-threshold",
+            counts: {},
+            slots: [below, gateSlot(branch.line, branch.threshold)],
+            sunskimDraw: null,
+          },
+        ];
+      },
+    });
+  }
+  const aegis = gateAt(1237);
+  specs.push({
+    id: "aegis-raiders",
+    kind: "aegis",
+    gates: [aegis.line],
+    note:
+      "oolite-populator.js:1237: Math.random() < outgoing.pirateAegisRaiders, " +
+      "no cap: just below the rate builds at the main planet, at the rate not",
+    probes: (rates) => [
+      {
+        label: "below-rate",
+        counts: {},
+        slots: [gateSlot(aegis.line, nextDown(gateRate(rates, aegis)))],
+        sunskimDraw: null,
+      },
+      {
+        label: "at-rate",
+        counts: {},
+        slots: [gateSlot(aegis.line, gateRate(rates, aegis))],
+        sunskimDraw: null,
+      },
+    ],
+  });
+  const remote = gateAt(1062);
+  const back = gateAt(1070);
+  specs.push({
+    id: "shared-cap-light-pirates",
+    kind: "shared-cap",
+    gates: [remote.line, back.line],
+    note:
+      "oolite-populator.js:1062 and 1070 share the cap pirate-light-freighter " +
+      "< 6: both drawn below their rates with five leaders, the first builds " +
+      "and the second reads six; with four, both build",
+    probes: (rates) => {
+      const slots = [
+        gateSlot(remote.line, nextDown(gateRate(rates, remote))),
+        gateSlot(back.line, nextDown(gateRate(rates, back))),
+      ];
+      return [
+        {
+          label: "base-five",
+          counts: { "pirate-light-freighter": 5 },
+          slots,
+          sunskimDraw: null,
+        },
+        {
+          label: "base-four",
+          counts: { "pirate-light-freighter": 4 },
+          slots,
+          sunskimDraw: null,
+        },
+      ];
+    },
+  });
+  const freighters = gateAt(1160);
+  specs.push({
+    id: "native-sunskim",
+    kind: "sunskim",
+    gates: [freighters.line],
+    note:
+      "StationEntity.m:1237: a station launch of role trader draws " +
+      "randf() < 0.1 for a sunskim trader; the outgoing freighter gate " +
+      "(oolite-populator.js:1160) launches one from the main station",
+    probes: (rates) => {
+      const slots = [
+        gateSlot(freighters.line, nextDown(gateRate(rates, freighters))),
+      ];
+      return [
+        {
+          label: "sunskim-below-threshold",
+          counts: {},
+          slots,
+          sunskimDraw: nextDown(REPOP_SUNSKIM_THRESHOLD),
+        },
+        {
+          label: "sunskim-at-threshold",
+          counts: {},
+          slots,
+          sunskimDraw: REPOP_SUNSKIM_THRESHOLD,
+        },
+      ];
+    },
+  });
+  return specs;
+}
+
+/**
+ * The first frozen system whose rates suit an edge: every rate finite and
+ * below the fixed draw (so no gate but the crafted ones fires), and the moved
+ * gates' rates positive (so a draw just below them exists).
+ */
+function edgeSystem(
+  rates: ReadonlyMap<string, RepopRates>,
+  gates: readonly number[],
+): string {
+  for (const [id, table] of rates) {
+    const all = [
+      ...Object.values(table.incoming),
+      ...Object.values(table.outgoing),
+    ];
+    if (
+      all.every((rate) => Number.isFinite(rate) && rate < REPOP_FIXED_DRAW) &&
+      gates.every((line) => gateRate(table, gateAt(line)) > 0)
+    ) {
+      return id;
+    }
+  }
+  throw new Error(
+    `no frozen system suits the edge of gates ${gates.join(", ")}`,
+  );
+}
+
+/** Record every edge case from the rates of the committed system files. */
+export function recordRepopEdges(
+  oolitesrc: string,
+  systemRates: ReadonlyMap<string, RepopRates>,
+): RepopEdgeFixture[] {
+  return repopEdgeSpecs().map((spec) => {
+    const systemId = edgeSystem(systemRates, spec.gates);
+    const rates = systemRates.get(systemId);
+    if (rates === undefined) {
+      throw new Error(`no rates for ${systemId}`);
+    }
+    let header: RepopHeader | undefined;
+    const probes = spec.probes(rates).map((probe) => {
+      const run = runRepopulation(oolitesrc, systemId, REPOP_SEED, 1, probe);
+      if (!isDeepStrictEqual(run.rates, rates)) {
+        throw new Error(`${spec.id}: the rates of ${systemId} moved`);
+      }
+      header = run.header;
+      return { ...probe, events: run.rolls[0]?.events ?? [] };
+    });
+    return RepopEdgeFixtureSchema.parse({
+      kind: "edge",
+      header,
+      rates,
+      edge: {
+        id: spec.id,
+        kind: spec.kind,
+        gates: spec.gates,
+        site: `oolite-populator.js:${spec.gates.map(String).join(",")}`,
+        note: spec.note,
+        fixedDraw: REPOP_FIXED_DRAW,
+      },
+      probes,
+    });
+  });
+}
+
+/** Record every frozen system (ten rolls, seed 1) and every edge into `outDir`. */
+export function writeRepopAll(oolitesrc: string, outDir: string): string[] {
+  mkdirSync(outDir, { recursive: true });
+  const paths: string[] = [];
+  const rates = new Map<string, RepopRates>();
+  for (const system of POPULATION_SYSTEMS) {
+    const fixture = recordRepopulation(
+      oolitesrc,
+      system.id,
+      REPOP_SEED,
+      REPOP_ROLLS,
+    );
+    rates.set(system.id, fixture.rates);
+    const path = join(outDir, repopSystemFileName(system.id));
+    writeFileSync(path, repopFixtureText(fixture));
+    paths.push(path);
+  }
+  for (const edge of recordRepopEdges(oolitesrc, rates)) {
+    const path = join(outDir, `edge-${edge.edge.id}.json`);
+    writeFileSync(path, repopFixtureText(edge));
+    paths.push(path);
+  }
+  return paths;
+}
+
+/** The committed repopulator fixtures. */
+const REPOP_OUT_DEFAULT = join(
+  REPO_ROOT,
+  "tests",
+  "oracles",
+  "population",
+  "repop-fixtures",
+);
+
+/** `role=count,role=count` of `--counts`. */
+function parseCounts(text: string | undefined): Record<string, number> {
+  const counts: Record<string, number> = {};
+  if (text === undefined || text === "") {
+    return counts;
+  }
+  for (const pair of text.split(",")) {
+    const match = /^([a-z0-9-]+)=(\d+)$/.exec(pair);
+    if (match === null) {
+      throw new Error(`--counts: bad pair ${pair} (expected role=count)`);
+    }
+    counts[match[1] ?? ""] = Number(match[2]);
+  }
+  return counts;
+}
+
 function argument(args: readonly string[], flag: string): string | undefined {
   const at = args.indexOf(flag);
   return at >= 0 ? args[at + 1] : undefined;
@@ -1489,6 +2287,34 @@ function main(args: readonly string[]): void {
     process.stdout.write(
       `${JSON.stringify(recomputeSelection(oolitesrc), null, 2)}\n`,
     );
+    return;
+  }
+  if (args.includes("--repopulate")) {
+    const repopOut = resolve(argument(args, "--out") ?? REPOP_OUT_DEFAULT);
+    if (args.includes("--all")) {
+      for (const path of writeRepopAll(oolitesrc, repopOut)) {
+        process.stdout.write(`${path}\n`);
+      }
+      return;
+    }
+    const systemId = argument(args, "--system");
+    if (systemId === undefined) {
+      throw new Error("--repopulate needs --system <id> or --all");
+    }
+    const seed = Number(argument(args, "--seed") ?? "1");
+    const rolls = Number(argument(args, "--rolls") ?? "1");
+    if (!Number.isInteger(seed) || seed < 0) {
+      throw new Error("--seed must be a non-negative integer");
+    }
+    const path = writeRepopSystemFixture(
+      oolitesrc,
+      repopOut,
+      systemId,
+      seed,
+      rolls,
+      { counts: parseCounts(argument(args, "--counts")) },
+    );
+    process.stdout.write(`${path}\n`);
     return;
   }
   const out = argument(args, "--out");

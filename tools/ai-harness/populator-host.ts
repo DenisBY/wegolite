@@ -133,7 +133,35 @@ export interface PopulatorHostOptions {
   readonly medicalWord: string;
   /** Seed text of the local draw generator (system id and seed). */
   readonly drawKey: string;
+  /**
+   * The repopulator's members (plan 26-02, `--repopulate` only). Absent for
+   * the population recordings, whose host stays exactly as Phase 22 built it.
+   */
+  readonly repopulate?: PopulatorRepopulateOptions;
 }
+
+/** What the repopulator's stub reports while a roll runs. */
+export type PopulatorRepopulateEvent =
+  | { readonly kind: "sunskim"; readonly value: number }
+  | { readonly kind: "cap"; readonly role: string; readonly count: number }
+  | {
+      readonly kind: "launch";
+      readonly role: string;
+      readonly sunskim: boolean;
+    }
+  | { readonly kind: "shuttle" };
+
+/** The repopulator's stub: base counts, the crafted sunskim draw, the sink. */
+export interface PopulatorRepopulateOptions {
+  /** Base count per primary role, added to the live count of the roll (`--counts`). */
+  readonly baseCounts: Readonly<Record<string, number>>;
+  /** The station's native-sunskim draw; the seeded stream when null. */
+  readonly sunskimDraw: number | null;
+  readonly onEvent: (event: PopulatorRepopulateEvent) => void;
+}
+
+/** The place kinds the host itself hands to the script. */
+export type PopulatorPlace = "station" | "planet" | "triangle";
 
 /** The registered definition of one `setPopulator` call. */
 export interface RegisteredPopulator {
@@ -192,6 +220,10 @@ export interface PopulatorHost {
   usedKeys(): ReadonlySet<string>;
   /** Draws taken since the last `setPopulator` call. */
   trailingDraws(): number;
+  /** The script's seeded `Math.random` (u / 2^32 from the host's stream). */
+  readonly scriptRandom: () => number;
+  /** The place a value the script passes stands for, when the host made it. */
+  placeOf(value: unknown): PopulatorPlace | null;
 }
 
 /** The vector class the script sees (`Vector3D`). */
@@ -363,6 +395,8 @@ class PopulatorShip {
   public _slot: number | null = null;
   public _pendingEscorts: number;
   public _maxEscortCount: number;
+  /** A station's launch queue holds it: not yet in the universe, not counted. */
+  public _queued = false;
   public _missiles: string[];
   public readonly _proxy: PopulatorShip;
   private readonly _world: PopulatorWorld;
@@ -1296,8 +1330,134 @@ class PopulatorWorld {
     return created.map((ship) => ship._proxy);
   }
 
+  /**
+   * Ships in the universe with the primary role. With the repopulator's stub,
+   * a queued station launch is not counted and the base count is added; the
+   * read is reported.
+   */
   public countShipsWithPrimaryRole(role: unknown): number {
-    return this._ships.filter((ship) => ship._primaryRole === role).length;
+    const live = this._ships.filter(
+      (ship) => ship._primaryRole === role && !ship._queued,
+    ).length;
+    const repopulate = this.options.repopulate;
+    if (repopulate === undefined) {
+      return live;
+    }
+    const name = String(role);
+    const count = live + (repopulate.baseCounts[name] ?? 0);
+    repopulate.onEvent({ kind: "cap", role: name, count });
+    return count;
+  }
+
+  private repopulateOptions(member: string): PopulatorRepopulateOptions {
+    const repopulate = this.options.repopulate;
+    if (repopulate === undefined) {
+      throw new Error(`${member} is modelled for the repopulator only`);
+    }
+    return repopulate;
+  }
+
+  /**
+   * `launchIndependentShip:` (`StationEntity.m:1223-1292`) as a stub: the
+   * native-sunskim draw for role `trader` (`randf() < 0.1`), the new ship and
+   * its escorts, queued and so not counted. Not modelled: dock sizes
+   * (`fitsInDock:`), crew, scan class, the sunskimmer's fuel and AI (the
+   * populator overwrites the fuel), the launch queue itself.
+   */
+  public launchFromStation(role: unknown): unknown {
+    const repopulate = this.repopulateOptions("Station.launchShipWithRole");
+    if (typeof role !== "string" || role === "") {
+      throw new Error("Station.launchShipWithRole: bad arguments");
+    }
+    let sunskim = false;
+    if (role === "trader") {
+      // The host's own log files it under `cargo`; the fixture names it.
+      const value = repopulate.sunskimDraw ?? this.engineFloat("cargo");
+      repopulate.onEvent({ kind: "sunskim", value });
+      sunskim = value < 0.1;
+    }
+    const first = this._ships.length;
+    const ship = this.createShip(sunskim ? "sunskim-trader" : role);
+    if (ship !== null) {
+      ship._primaryRole = role;
+      if (role === "trader") {
+        ship._bounty = 0;
+        ship._setCargoFlag("plentiful");
+        if (!sunskim && ship._fuel === 0) {
+          ship._fuel = 70;
+        }
+      }
+      const group = ship._escortGroupObject();
+      if (ship._group === null) {
+        ship._setGroup(group);
+      }
+      group._setLeader(ship);
+      if (ship._pendingEscorts > 0) {
+        this.setUpMixedEscorts(ship);
+      }
+      ship._pendingEscorts = 0;
+      for (const queued of this._ships.slice(first)) {
+        queued._queued = true;
+      }
+    }
+    repopulate.onEvent({ kind: "launch", role, sunskim });
+    return ship?._proxy ?? null;
+  }
+
+  /** `launchShuttle`: a cut path, reported and not modelled. */
+  public launchShuttle(): null {
+    this.repopulateOptions("Station.launchShuttle").onEvent({
+      kind: "shuttle",
+    });
+    return null;
+  }
+
+  /** `OORandomUnitHPVector` (`OOHPVector.m:62-75`) from `orient` draws. */
+  public randomUnitVector(): PopulatorVec3 {
+    this.repopulateOptions("Vector3D.randomDirection");
+    for (;;) {
+      const x = this.engineFloat("orient") - 0.5;
+      const y = this.engineFloat("orient") - 0.5;
+      const z = this.engineFloat("orient") - 0.5;
+      const m = x * x + y * y + z * z;
+      if (m <= 0.25 && m !== 0) {
+        const n = Math.sqrt(m);
+        return new PopulatorVec3(x / n, y / n, z / n);
+      }
+    }
+  }
+
+  /**
+   * `locationFromCode("TRIANGLE")` (`Universe.m:1828-1842`): a point of the
+   * witchpoint-planet-sun triangle at least three radii from its corners,
+   * from `scatter` draws.
+   */
+  public triangleLocation(): PopulatorVec3 {
+    this.repopulateOptions("System.locationFromCode");
+    const o = this.options;
+    const distance2 = (a: PopulatorVec, b: PopulatorVec): number =>
+      (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+    const origin: PopulatorVec = { x: 0, y: 0, z: 0 };
+    for (;;) {
+      let r = this.engineFloat("scatter");
+      let s = this.engineFloat("scatter");
+      if (r + s >= 1) {
+        r = 1 - r;
+        s = 1 - s;
+      }
+      const point = new PopulatorVec3(
+        o.planet.x * r + o.sun.x * s,
+        o.planet.y * r + o.sun.y * s,
+        o.planet.z * r + o.sun.z * s,
+      );
+      if (
+        distance2(point, o.sun) >= o.sunRadius * o.sunRadius * 9 &&
+        distance2(point, o.planet) >= o.planetRadius * o.planetRadius * 9 &&
+        distance2(point, origin) >= SCANNER_RANGE * SCANNER_RANGE * 9
+      ) {
+        return point;
+      }
+    }
   }
 
   // ----- registration -----
@@ -1446,6 +1606,8 @@ export function createPopulatorHost(
   const world = new PopulatorWorld(options);
   const missing = world.missing;
   const here = world.infoOf(options.systemId);
+  const repopulating = options.repopulate !== undefined;
+  const triangles = new WeakSet<object>();
 
   const sun = tracked(
     "system.sun",
@@ -1465,9 +1627,25 @@ export function createPopulatorHost(
         options.planet.z,
       ),
       radius: options.planetRadius,
+      ...(repopulating ? { isPlanet: true, isStation: false } : {}),
     },
     missing,
   );
+  // The repopulator's station: one dock with an empty launch queue (so
+  // `_launchReady` holds), GalCop allegiance, NPC traffic, and the two launch
+  // members (`OOJSStation.m:141-142`).
+  const stationLaunches = repopulating
+    ? {
+        isStation: true,
+        isPlanet: false,
+        hasNPCTraffic: true,
+        allegiance: "galcop",
+        subEntities: [{ isDock: true, launchingQueueLength: 0 }],
+        launchShipWithRole: (role: unknown): unknown =>
+          world.launchFromStation(role),
+        launchShuttle: (): null => world.launchShuttle(),
+      }
+    : {};
   const mainStation = tracked(
     "system.mainStation",
     {
@@ -1482,9 +1660,25 @@ export function createPopulatorHost(
         options.stationForward.z,
       ),
       group: world.stationGroup._proxy,
+      ...stationLaunches,
     },
     missing,
   );
+  const repopulateMembers = repopulating
+    ? {
+        stations: [mainStation],
+        locationFromCode: (code: unknown): PopulatorVec3 => {
+          if (code !== "TRIANGLE") {
+            throw new Error(
+              `System.locationFromCode: unmodelled code ${String(code)}`,
+            );
+          }
+          const point = world.triangleLocation();
+          triangles.add(point);
+          return point;
+        },
+      }
+    : {};
 
   const populatorSettings: Record<string, unknown> = {};
   const system = tracked(
@@ -1528,9 +1722,18 @@ export function createPopulatorHost(
         n = (214013 * n + 2531011) & 0xffffffff;
         return n / 4294967296.0 + 0.5;
       },
+      ...repopulateMembers,
     },
     missing,
   );
+
+  /** The repopulator's `Vector3D`: `randomDirection` draws from the host. */
+  class RepopulateVec3 extends PopulatorVec3 {
+    public static override randomDirection(scale?: unknown): PopulatorVec3 {
+      const factor = typeof scale === "number" ? scale : 1;
+      return world.randomUnitVector().multiply(factor);
+    }
+  }
 
   const parcels: unknown[] = [];
   const passengers: unknown[] = [];
@@ -1562,7 +1765,7 @@ export function createPopulatorHost(
     log: (...args: unknown[]): void => {
       world.logs.push(args.map(String).join(" "));
     },
-    Vector3D: PopulatorVec3,
+    Vector3D: repopulating ? RepopulateVec3 : PopulatorVec3,
     ShipGroup: shipGroupConstructor,
     Ship: {
       keysForRole: (role: unknown): string[] =>
@@ -1613,6 +1816,16 @@ export function createPopulatorHost(
     neighbourhood: () => world.neighbourhood(),
     usedKeys: () => world.usedKeys(),
     trailingDraws: () => world.trailingDraws(),
+    scriptRandom: world.scriptRandom,
+    placeOf: (value) => {
+      if (value === mainStation) {
+        return "station";
+      }
+      if (value === mainPlanet) {
+        return "planet";
+      }
+      return isRecord(value) && triangles.has(value) ? "triangle" : null;
+    },
   };
 }
 

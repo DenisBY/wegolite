@@ -11,6 +11,10 @@
  * as skipped (never passed), which is the state on the remote test machine and
  * in CI (no checkout there): CI replays the committed files through
  * `tests/oracles/population/population.self.test.ts` instead.
+ *
+ * Plan 26-02 adds the repopulator files (`--repopulate`): each committed file
+ * under `repop-fixtures/` is rerun the same way; CI replays them through
+ * `tests/oracles/population/repop.self.test.ts`.
  */
 
 import {
@@ -41,6 +45,7 @@ import {
   recordShipFacts,
   widenedText,
   writeFixture,
+  writeRepopAll,
 } from "./populator-record.js";
 import {
   POPULATION_SEEDS,
@@ -53,6 +58,10 @@ const NEEDS_TREE = OOLITE_SRC === "";
 
 const FIXTURE_DIR = fileURLToPath(
   new URL("../../tests/oracles/population/fixtures/", import.meta.url),
+);
+
+const REPOP_DIR = fileURLToPath(
+  new URL("../../tests/oracles/population/repop-fixtures/", import.meta.url),
 );
 
 /** The committed fixtures the recorder is responsible for. */
@@ -237,5 +246,31 @@ describe("populator recorder (needs OOLITE_SRC at the pinned tree)", () => {
         rmSync(scratch, { recursive: true, force: true });
       }
     },
+  );
+});
+
+describe("repopulator recorder (needs OOLITE_SRC at the pinned tree)", () => {
+  it.skipIf(NEEDS_TREE)(
+    "reproduces every committed system and edge file byte for byte, and no other",
+    () => {
+      const committed = readdirSync(REPOP_DIR).sort();
+      expect(committed.length).toBeGreaterThan(0);
+      const scratch = mkdtempSync(join(tmpdir(), "repop-record-"));
+      try {
+        const written = writeRepopAll(OOLITE_SRC, scratch);
+        expect(readdirSync(scratch).sort()).toEqual(committed);
+        expect(written).toHaveLength(committed.length);
+        for (const name of committed) {
+          expectSameBytes(
+            name,
+            readFileSync(join(REPOP_DIR, name)),
+            readFileSync(join(scratch, name)),
+          );
+        }
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    900_000,
   );
 });
