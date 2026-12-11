@@ -23,7 +23,6 @@ import {
   sub,
   vec,
 } from "../../../../src/sim/math.js";
-import type { RepopulationFacts } from "../../../../src/sim/npc/stats.js";
 import { NO_ENTITY, PLAYER_ID } from "../../../../src/sim/world/ids.js";
 import {
   MAX_WORLD_GROUPS,
@@ -50,6 +49,7 @@ import {
   fireOnce,
   forced,
   stepToFire,
+  withVeryLocals,
 } from "../../../helpers/repop-fire.js";
 import type { Forced } from "../../../helpers/repop-fire.js";
 
@@ -355,27 +355,6 @@ describe("repopulate's gates without a group", () => {
     },
   );
 
-  // The planet gates go with plan 26-10.
-  it.each([
-    [19, "pirateLightPacks"],
-    [20, "pirateMediumPacks"],
-    [21, "pirateHeavyPacks"],
-    [22, "pirateAegisRaiders"],
-  ] as const)(
-    "should report gate %i (%s), whose launch place has no port yet, as unplaced",
-    (gate, key) => {
-      // Arrange
-      const world = createWorld(SEED);
-
-      // Act
-      const gates = fireOnce(world, factsForcing({ outgoing: [key] }));
-
-      // Assert
-      expect(gates).toEqual([{ gate, outcome: "unplaced" }]);
-      expect(world.store.live).toEqual([]);
-    },
-  );
-
   it("should list every gate once, in script order, when all of them fire", () => {
     // Arrange
     const world = createWorld(SEED);
@@ -391,11 +370,9 @@ describe("repopulate's gates without a group", () => {
     expect(gates.map(({ outcome }) => outcome)).toEqual([
       ...created,
       ...Array<string>(6).fill("cut"),
-      ...Array<string>(4).fill("created"),
-      ...Array<string>(2).fill("unplaced"),
+      ...Array<string>(6).fill("created"),
       "cap-skipped",
-      "unplaced",
-      "created",
+      ...Array<string>(2).fill("created"),
       ...Array<string>(3).fill("cut"),
       "created",
       "queue-full",
@@ -565,38 +542,6 @@ describe("repopulate's entity ceiling (D-01)", () => {
 });
 
 // Helpers
-
-/**
- * Lave's facts with `systems` its only systems within 3.5 LY, each `distance`
- * light years away.
- */
-function withVeryLocals(
-  systems: readonly {
-    readonly systemIndex: number;
-    readonly government: number;
-  }[],
-  distance: number,
-): RepopulationFacts {
-  const facts = factsForcing({});
-  return {
-    ...facts,
-    system: {
-      ...facts.system,
-      neighbourhood: {
-        ...facts.system.neighbourhood,
-        verylocals: systems.map((other) => ({
-          economy: 0,
-          techLevelRaw: 5,
-          ...other,
-        })),
-        distanceTo: (index) =>
-          systems.some(({ systemIndex }) => systemIndex === index)
-            ? distance
-            : undefined,
-      },
-    },
-  };
-}
 
 /** Add `count` ships of primary role `role` far from the witchpoint. */
 function addShips(world: World, count: number, role: string): void {

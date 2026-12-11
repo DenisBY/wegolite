@@ -76,6 +76,38 @@ export function factsForcing(force: Forced): RepopulationFacts {
   };
 }
 
+/**
+ * Lave's facts with `systems` its only systems within 3.5 LY, each `distance`
+ * light years away.
+ */
+export function withVeryLocals(
+  systems: readonly {
+    readonly systemIndex: number;
+    readonly government: number;
+  }[],
+  distance: number,
+): RepopulationFacts {
+  const facts = factsForcing({});
+  return {
+    ...facts,
+    system: {
+      ...facts.system,
+      neighbourhood: {
+        ...facts.system.neighbourhood,
+        verylocals: systems.map((other) => ({
+          economy: 0,
+          techLevelRaw: 5,
+          ...other,
+        })),
+        distanceTo: (index) =>
+          systems.some(({ systemIndex }) => systemIndex === index)
+            ? distance
+            : undefined,
+      },
+    },
+  };
+}
+
 /** Fire `world`'s clock once, at tick 10; the gates its event lists. */
 export function fireOnce(
   world: World,
