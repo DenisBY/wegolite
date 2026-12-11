@@ -39,13 +39,16 @@ import {
   restoreWorldAnchor,
 } from "../../../src/app/session/world-lifecycle.js";
 import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import { STATION_RECORDS } from "../../../src/content/stations.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import {
   combatFromSave,
   profileFromSave,
   restoreFromSave,
+  snapshotForSave,
 } from "../../../src/persistence/autosave.js";
 import {
+  encodeSave,
   equipmentAllowLists,
   parseSave,
 } from "../../../src/persistence/save.js";
@@ -61,6 +64,14 @@ import {
   ScriptedLaunchController,
 } from "../../../src/sim/flight/controller.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
+import { wakeTickAfter } from "../../../src/sim/ai/time.js";
+import {
+  createRngState,
+  forkSeed,
+  mix32,
+  rngNext,
+  worldSeedFor,
+} from "../../../src/sim/rng.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { planForGate } from "../../../src/sim/world/population/repop-plans.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
@@ -73,7 +84,7 @@ import {
 } from "../../e2e/helpers/save-fixtures.js";
 import type { FixturePose } from "../../e2e/helpers/save-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
-import { saveAllowLists } from "../../helpers/save-builders.js";
+import { saveAllowLists, saveInputs } from "../../helpers/save-builders.js";
 import { stationRecordsOf } from "../../helpers/stations.js";
 
 const onisqu = systemByName("Onisqu");
@@ -101,6 +112,13 @@ const LIVE_BEFORE_FIRE = 101;
 const LIVE_AFTER_FIRE = 104;
 /** The same session without `repop=1` at the same tick. */
 const PLAIN_HASH = "c38eece1";
+
+/** The tick of the first fire of the world the save continues. */
+const FIRST_FIRE_TICK = 1362;
+
+/** The epoch of the Continue test's save, whose world seed is its own. */
+const LATER_EPOCH = 3;
+const STATION_KEY = STATION_RECORDS[onisqu.station].shipKey;
 
 /** The most fires the search steps through; never widened to make it pass. */
 const FIRE_BOUND = 10;
@@ -256,12 +274,17 @@ function firesOf(
   );
 }
 
+/** `count` fixed steps with no input, with the manual clock or without it. */
+function stepTicks(twin: Twin, count: number): void {
+  for (let n = 0; n < count; n += 1) {
+    twin.driver.stepOnce([], { pitch: 0, roll: 0, speed: 0, precision: false });
+  }
+}
+
 /** Step to the tick before the next fire; the first step arms the clock. */
 function stepToBeforeFire(twin: Twin): void {
-  if (worldOf(twin).populator.nextTick === 0) twin.driver.advanceTicks(1);
-  twin.driver.advanceTicks(
-    worldOf(twin).populator.nextTick - stateOf(twin).tick - 1,
-  );
+  if (worldOf(twin).populator.nextTick === 0) stepTicks(twin, 1);
+  stepTicks(twin, worldOf(twin).populator.nextTick - stateOf(twin).tick - 1);
 }
 
 /** The ships in the group that gate `gate` of roll `roll` plans at Onisqu. */
@@ -284,6 +307,29 @@ function plannedShips(twin: Twin, roll: number, gate: number): number {
   return plan?.ships.length ?? 0;
 }
 
+/** The save the session would write now. */
+function saveOf(twin: Twin): string {
+  const { core } = twin.ctx;
+  if (core.combat === undefined) throw new Error("the session has no combat");
+  return encodeSave(
+    snapshotForSave(
+      stateOf(twin),
+      core.profile,
+      onisqu,
+      { key: STATION_KEY },
+      core.market,
+      core.commodities ?? [],
+      twin.lifecycle,
+      core.combat,
+    ),
+  );
+}
+
+/** The repopulation clock's arming draw: the first value of roll 0's stream. */
+function armingDraw(seed: number): number {
+  return rngNext(createRngState(mix32(forkSeed(seed, 0, "repop"), 0)));
+}
+
 describe("a continued flight with repop=1", () => {
   it(
     "should create its first group at FIRST_CREATED_FIRE_TICK, with the spec's hash and ship count",
@@ -300,7 +346,7 @@ describe("a continued flight with repop=1", () => {
       for (let n = 0; n < FIRE_BOUND && created.length === 0; n += 1) {
         stepToBeforeFire(twin);
         before = liveEntityCount(worldOf(twin));
-        twin.driver.advanceTicks(1);
+        stepTicks(twin, 1);
         created = firesOf(twin).at(-1)?.gates.filter(isCreated) ?? [];
       }
 
@@ -328,7 +374,7 @@ describe("a continued flight with repop=1", () => {
       const twin = await continueSave(PLAIN_URL, SAVE);
 
       // Act
-      twin.driver.advanceTicks(FIRST_CREATED_FIRE_TICK);
+      stepTicks(twin, FIRST_CREATED_FIRE_TICK);
 
       // Assert
       expect(firesOf(twin)).toEqual([]);
@@ -341,11 +387,92 @@ describe("a continued flight with repop=1", () => {
     const twin = await continueSave(REPOP_URL, dockedSaveAt("Onisqu"));
 
     // Act
-    twin.driver.advanceTicks(FIRST_CREATED_FIRE_TICK);
+    stepTicks(twin, FIRST_CREATED_FIRE_TICK);
 
     // Assert
     expect(stateOf(twin).mode).toBe("docked");
+    expect(stateOf(twin).tick).toBe(FIRST_CREATED_FIRE_TICK);
     expect(firesOf(twin)).toEqual([]);
     expect(twin.lifecycle.world).toBeUndefined();
   });
+});
+
+describe("ordinary play", () => {
+  it.each(["", "?repop=0"])(
+    "should repopulate with traffic and the AI on, with the URL %j",
+    { timeout: LONG_RUN_TIMEOUT_MS },
+    async (search) => {
+      // Arrange
+      const twin = await continueSave(search, SAVE);
+
+      // Act
+      stepTicks(twin, FIRST_FIRE_TICK);
+
+      // Assert
+      expect(firesOf(twin)).toEqual([{ tick: FIRST_FIRE_TICK, gates: [] }]);
+    },
+  );
+
+  it.each(["", "?repop=1&traffic=1"])(
+    "should not repopulate with traffic off in the build, with the URL %j",
+    { timeout: LONG_RUN_TIMEOUT_MS },
+    async (search) => {
+      // Arrange
+      const twin = await continueSave(search, SAVE, false);
+
+      // Act
+      stepTicks(twin, FIRST_FIRE_TICK);
+
+      // Assert
+      expect(stateOf(twin).tick).toBe(FIRST_FIRE_TICK);
+      expect(firesOf(twin)).toEqual([]);
+    },
+  );
+
+  it(
+    "should arm a Continue's clock afresh from its world's seed and keep the standing and the pods",
+    { timeout: LONG_RUN_TIMEOUT_MS },
+    async () => {
+      // Arrange
+      const standing = { legalStatus: 7, kills: 21 };
+      const pods = [
+        { commodity: "food", amount: 1 },
+        { commodity: "gold", amount: 600 },
+      ];
+      const first = await continueSave(
+        "",
+        encodeSave(
+          saveInputs({
+            ...standing,
+            pods,
+            mode: "inFlight",
+            epoch: LATER_EPOCH,
+            flight: { ...POSE, pitchRate: 0, rollRate: 0, torus: false },
+            marketSeed: marketSeedForSystem(onisqu.id),
+            systemId: onisqu.id,
+            stationKey: STATION_KEY,
+          }),
+        ),
+      );
+      stepToBeforeFire(first);
+      stepTicks(first, 1);
+      expect(firesOf(first)).toHaveLength(1);
+
+      // Act
+      const second = await continueSave("", saveOf(first));
+      const pristine = { ...worldOf(second).populator };
+      stepTicks(second, 1);
+
+      // Assert
+      const seed = worldSeedFor(marketSeedForSystem(onisqu.id), LATER_EPOCH);
+      expect(pristine).toEqual({ nextTick: 0, rolls: 0 });
+      expect(worldOf(second).populator).toEqual({
+        nextTick: wakeTickAfter(1, 20 * armingDraw(seed)),
+        rolls: 0,
+      });
+      const { combat } = second.ctx.core;
+      expect(combat?.standing).toMatchObject(standing);
+      expect(combat?.hold).toEqual(pods);
+    },
+  );
 });
