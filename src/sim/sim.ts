@@ -500,6 +500,9 @@ function playerAlertCondition(
  * - `launch` (plan 25-14): the main station's launch facts
  *   (`StepOptions.stationLaunch`), which the launch rules and the release of
  *   the queue read; omitted without them, and then nothing is launched.
+ * - `repopulation` (Phase 26): the repopulator's facts
+ *   (`StepOptions.repopulation`); omitted without them, and then the
+ *   repopulation clock never arms.
  */
 export function npcStepFactsFor(
   options: StepOptions | undefined,
@@ -518,6 +521,7 @@ export function npcStepFactsFor(
       : mountRange((options?.combat?.mounts ?? NO_MOUNTS)[combat.view]);
   const dock = options?.dock;
   const launch = options?.stationLaunch;
+  const repopulation = options?.repopulation;
   const debris = options?.combat?.debris;
   const hold = options?.combat?.internalDamage;
   const scoop = options?.combat?.scoop;
@@ -549,6 +553,7 @@ export function npcStepFactsFor(
       : { playerScoop: { ...scoop, held: combat.hold.length } }),
     ...(dock === undefined ? {} : { dock }),
     ...(launch === undefined ? {} : { launch }),
+    ...(repopulation === undefined ? {} : { repopulation }),
     ...(hulls === undefined ? {} : { hulls }),
     ...(debris === undefined ? {} : { debris }),
   };

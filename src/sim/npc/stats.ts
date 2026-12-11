@@ -31,6 +31,11 @@ import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
 import type { Neighbourhood, NeighbourSystem } from "../world/neighbourhood.js";
 import type { PopulationRecord } from "../world/population/groups.js";
+import type {
+  RepopulatorRates,
+  SystemFacts,
+} from "../world/population/plan.js";
+import type { AutoAiTable } from "../world/population/spawn.js";
 import type { ShipMass } from "../world/ship-field.js";
 import {
   DEFAULT_MAX_FLIGHT_PITCH,
@@ -251,6 +256,21 @@ export interface StationLaunchFacts {
   readonly records: readonly PopulationRecord[];
   readonly techlevel: number;
   readonly systemIndex: number;
+}
+
+/**
+ * What the repopulator reads (Phase 26, WORLD-19): the system's repopulator
+ * rates (`repopulatorRates`), the system facts its builders read, the
+ * populator records they pick from, in catalogue order, and the role-to-AI
+ * table (`autoAImap.plist`) the new ships fly. Read-only; absent unless the
+ * app asks for repopulation with traffic and the AI on, and then the
+ * repopulation clock never arms (`repopulate`).
+ */
+export interface RepopulationFacts {
+  readonly rates: RepopulatorRates;
+  readonly system: SystemFacts;
+  readonly records: readonly PopulationRecord[];
+  readonly autoAi: AutoAiTable;
 }
 
 export interface AiSystemFacts {
@@ -505,6 +525,12 @@ export interface NpcStepFacts {
    * and launches nothing.
    */
   readonly launch?: StationLaunchFacts;
+  /**
+   * The repopulator's facts (Phase 26, `StepOptions.repopulation`); absent
+   * unless the app asks for repopulation with traffic and the AI on, and then
+   * the repopulation clock never arms.
+   */
+  readonly repopulation?: RepopulationFacts;
   /**
    * The NPC hulls by spec key with their compiled bounding box in Oolite model
    * axes (plan 23-17; `DebrisContent.hulls` satisfies it); absent with no

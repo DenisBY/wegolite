@@ -22,6 +22,7 @@ import type { SimEvent } from "../events.js";
 import type {
   AiSystemFacts,
   NpcFlightStats,
+  RepopulationFacts,
   StationLaunchFacts,
 } from "../npc/stats.js";
 import { nextCompassMode, resolveCompassTarget } from "../world/aegis.js";
@@ -145,6 +146,14 @@ export interface StepOptions {
    * queues and launches nothing.
    */
   readonly stationLaunch?: StationLaunchFacts;
+  /**
+   * The repopulator's facts (Phase 26, WORLD-19): the rates, the system facts,
+   * the populator records and the role-to-AI table, supplied by the app only
+   * when it asks for repopulation with traffic and the AI on
+   * (`repopulationFactsFor`). `stepSim` hands them to the world step as
+   * `NpcStepFacts.repopulation`; absent, the repopulation clock never arms.
+   */
+  readonly repopulation?: RepopulationFacts;
   /**
    * The current system's government, 0 to 7 (plan 25-16), supplied by the app
    * each step from the system record, exactly as `hyperspace.origin` is. Never

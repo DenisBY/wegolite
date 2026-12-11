@@ -38,12 +38,17 @@ const TODO = ".planning/todos/pending/2026-12-08-station-patrol-replacement.md";
 /** The role of a station patrol ship (`oolite_stationPatrolRole`, `oolite-stationAI.js`). */
 const PATROL_ROLE = "police-station-patrol";
 
-/** The files that may write the populator's clock: the sanitiser, the codec and the creation code. */
+/**
+ * The files that may write the populator's clock: the sanitiser, the codec, the
+ * creation code and the repopulation clock itself (plan 26-06 narrowed the
+ * guard to let the clock in; plan 26-11 retires it with the patrol launch).
+ */
 const POPULATOR_WRITERS: readonly string[] = [
   "src/sim/world/sanitize.ts",
   "src/sim/world/serialize.ts",
   "src/sim/world/snapshot.ts",
   "src/sim/world/world.ts",
+  "src/sim/world/population/repopulate.ts",
 ];
 
 describe("station patrol replacement tripwire (D-02)", () => {

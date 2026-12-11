@@ -9,7 +9,8 @@
  * the repopulator when it drops strictly below zero, then resets it to 20 s
  * (`Universe.m:6410-6433`): the overshoot is dropped. In ticks: a world armed
  * at tick `t` fires on the first tick strictly past `t + 20·u` seconds, then
- * every 2401 ticks (the first tick strictly past 20 s at 120 Hz). The arming
+ * every 2401 ticks (Oolite's timer, reset to 20 and counted down by 1/120 s in
+ * float64, first drops below zero on the 2401st frame). The arming
  * draw `u` is the first value of the world's repopulation stream at roll 0
  * under the arming tag 0; the first fire is roll 1.
  *
@@ -139,7 +140,7 @@ describe("stepSim with repopulation facts", () => {
     const options: StepOptions = { repopulation: repopulationFacts() };
 
     // Act
-    const fires = stepFor(player, world, options, 2 * PERIOD_TICKS + 600);
+    const fires = stepFor(player, world, options, 2 * PERIOD_TICKS);
 
     // Assert
     expect(fires.map(({ roll }) => roll)).toEqual([1, 2]);
