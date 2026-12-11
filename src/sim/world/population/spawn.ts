@@ -79,6 +79,7 @@ import type { Quat, Vec3 } from "../../math.js";
 import { rngNext } from "../../rng.js";
 import type { RngState } from "../../rng.js";
 import { escortCoordinates } from "../../npc/escort.js";
+import type { RepopulationFacts } from "../../npc/stats.js";
 import { CARGO_KINDS } from "../entity.js";
 import type { CargoKindName, SpawnInit } from "../entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, MAX_ENTITIES } from "../ids.js";
@@ -473,6 +474,76 @@ function groupKeyOf(
   return ships[link]?.groupRecord === true ? link : -1;
 }
 
+/** Where a planned ship enters the world and what the plan leaves to its spawn. */
+interface PlannedShipSpawn extends Required<
+  Pick<SpawnInit, "position" | "orientation" | "speed" | "ownerId" | "groupId">
+> {
+  readonly cargo: number;
+  readonly tree: TreeId | null;
+  readonly tick: number;
+}
+
+/**
+ * The init of planned ship `ship` of record `record`. With a tree its AI record
+ * comes from the one builder, its initialisation think due at the spawn tick
+ * (`aiStarted`, `ShipEntity.m:2347-2351`), with the mother's `_maxEscortCount`.
+ */
+function plannedShipInit(
+  ship: PlannedPopShip,
+  record: PopulationRecord,
+  spawn: PlannedShipSpawn,
+): SpawnInit {
+  const { position, orientation, speed, ownerId, groupId, cargo, tree, tick } =
+    spawn;
+  return {
+    kind: "ship",
+    specKey: record.key,
+    scanClass: record.scanClass as SpawnInit["scanClass"],
+    position,
+    orientation,
+    radius: record.radius,
+    speed,
+    ai:
+      tree === null
+        ? null
+        : createPriorityAi(tree, tick, ship.maxEscortCount ?? 0),
+    maxEnergy: record.maxEnergy,
+    energyRechargeRate: record.energyRechargeRate,
+    escortSlot: ship.escortSlot ?? 0,
+    ownerId,
+    groupId,
+    bounty: ship.bounty,
+    role: ship.primaryRole,
+    // Cargo and its kind are named together in every init (the pod-kind guard).
+    cargo,
+    // An unknown kind is -1 on purpose: `spawnEntity` refuses it as out of
+    // domain, so `trialSpawns` skips the group (counted in `skippedGroups`)
+    // instead of the kind being masked as `unset` (IN-04 of the review).
+    cargoKind: CARGO_KINDS.indexOf(ship.cargoKind),
+    fuel: ship.fuel,
+    homeSystem: ship.homeSystem,
+    destinationSystem: ship.destinationSystem,
+    injector: ship.injector ? { accumulator: 1 } : null,
+    weaponTypes: { ...ship.weaponTypes },
+  };
+}
+
+/** The record of each planned ship; undefined when one has none or an unknown scan class. */
+function recordsOfShips(
+  ships: readonly PlannedPopShip[],
+  recordOf: (key: string) => PopulationRecord | undefined,
+): PopulationRecord[] | undefined {
+  const records: PopulationRecord[] = [];
+  for (const ship of ships) {
+    const record = recordOf(ship.recordKey);
+    if (record === undefined || !isScanClass(record.scanClass)) {
+      return undefined;
+    }
+    records.push(record);
+  }
+  return records;
+}
+
 /**
  * Build the inits of one group: the draws, the poses and the kit. Undefined when
  * the plan cannot be built (no ships, an unplaced location, a record the plan
@@ -501,14 +572,8 @@ function buildGroupSpawn(
   ) {
     return undefined;
   }
-  const records: PopulationRecord[] = [];
-  for (const ship of ships) {
-    const record = byKey.get(ship.recordKey);
-    if (record === undefined || !isScanClass(record.scanClass)) {
-      return undefined;
-    }
-    records.push(record);
-  }
+  const records = recordsOfShips(ships, (recordKey) => byKey.get(recordKey));
+  if (records === undefined) return undefined;
   const { ordinal, groupIndex } = plan;
   const stream = (tag: PlacementTag): RngState =>
     repopulated?.stream(tag) ??
@@ -599,29 +664,18 @@ function buildGroupSpawn(
     const key = groupKeyOf(ships, i, firstLeaderless);
     if (key === i) recordLeaders.push(i);
     const cargo = cargoCountForKind(ship.cargoKind, record, cargoStream);
-    // D-19: no table, no AI. With one, the record comes from the one builder,
-    // its initialisation think due at the spawn tick (`aiStarted`,
-    // `ShipEntity.m:2347-2351`), with the mother's `_maxEscortCount`.
+    // D-19: no table, no AI.
     const tree =
       ai === undefined
         ? null
         : priorityTreeOf(ships, records, i, ai, plan.system);
-    // Cargo and its kind are named together in every init (the pod-kind guard).
-    const init: SpawnInit = {
-      kind: "ship",
-      specKey: record.key,
-      scanClass: record.scanClass as SpawnInit["scanClass"],
+    const init = plannedShipInit(ship, record, {
       position,
       orientation,
-      radius: record.radius,
       speed,
-      ai:
-        tree === null
-          ? null
-          : createPriorityAi(tree, tick, ship.maxEscortCount ?? 0),
-      maxEnergy: record.maxEnergy,
-      energyRechargeRate: record.energyRechargeRate,
-      escortSlot: ship.escortSlot ?? 0,
+      cargo,
+      tree,
+      tick,
       ownerId: mother >= 0 ? firstId + mother : NO_ENTITY,
       groupId:
         ship.groupRecord && ship.staticGroup !== undefined
@@ -629,19 +683,7 @@ function buildGroupSpawn(
           : key >= 0
             ? firstId + key
             : NO_ENTITY,
-      bounty: ship.bounty,
-      role: ship.primaryRole,
-      cargo,
-      // An unknown kind is -1 on purpose: `spawnEntity` refuses it as out of
-      // domain, so `trialSpawns` skips the group (counted in `skippedGroups`)
-      // instead of the kind being masked as `unset` (IN-04 of the review).
-      cargoKind: CARGO_KINDS.indexOf(ship.cargoKind),
-      fuel: ship.fuel,
-      homeSystem: ship.homeSystem,
-      destinationSystem: ship.destinationSystem,
-      injector: ship.injector ? { accumulator: 1 } : null,
-      weaponTypes: { ...ship.weaponTypes },
-    };
+    });
     spawns.push({ init, accuracy: ship.accuracy });
   }
   const addedRecord = recordLeaders.includes(firstLeaderless)
@@ -663,7 +705,7 @@ function trialSpawns(spawns: readonly ShipSpawn[], tick: number): boolean {
  * Insert a group record keeping `world.groups` strictly ascending by id,
  * marked `addedAsGroup` when `added` (plan 25-12).
  */
-function insertGroupRecord(
+export function insertGroupRecord(
   world: World,
   id: number,
   leader: number,
@@ -881,4 +923,52 @@ export function buildStationLaunchShip(
     weaponTypes: { ...draft.weaponTypes },
   };
   return { init, accuracy: draft.accuracy };
+}
+
+/** Whom a traffic launch flies with: its mother and its group, or `NO_ENTITY`. */
+export interface TrafficLaunchLinks {
+  readonly ownerId: EntityId;
+  readonly groupId: EntityId;
+}
+
+/**
+ * The ship of one traffic launch (plan 26-09): ship `member` of `plan`, the
+ * group its repopulator gate planned, as `spawnPlannedGroups` would build it,
+ * with the pose and the speed left to `launchFromStation`. `cargo` is the
+ * group's cargo stream from its start: the counts of the ships before it are
+ * drawn first, so each ship of the group has the count it would have had
+ * entering with them. Undefined when the plan has no such ship or its records
+ * do not hold.
+ */
+export function buildTrafficLaunchShip(
+  plan: GroupPlan,
+  member: number,
+  facts: Pick<RepopulationFacts, "records" | "autoAi">,
+  cargo: RngState,
+  tick: number,
+  links: TrafficLaunchLinks,
+): StationLaunchSpawn | undefined {
+  const { ships } = plan;
+  const records = recordsOfShips(ships, (recordKey) =>
+    facts.records.find(({ key }) => key === recordKey),
+  );
+  const ship = ships[member];
+  const record = records?.[member];
+  if (records === undefined || ship === undefined || record === undefined) {
+    return undefined;
+  }
+  for (let i = 0; i < member; i += 1) {
+    const before = ships[i] as PlannedPopShip;
+    cargoCountForKind(before.cargoKind, records[i] as PopulationRecord, cargo);
+  }
+  const init = plannedShipInit(ship, record, {
+    ...links,
+    position: vec(0, 0, 0),
+    orientation: identity(),
+    speed: 0,
+    cargo: cargoCountForKind(ship.cargoKind, record, cargo),
+    tree: priorityTreeOf(ships, records, member, facts.autoAi, plan.system),
+    tick,
+  });
+  return { init, accuracy: ship.accuracy };
 }

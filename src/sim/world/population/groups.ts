@@ -196,8 +196,10 @@ export interface ShipDraft {
    * The AI file the populator's `switchAI` gave the ship (plan 23.1-17): the
    * pirate pack's interceptors (`oolite-populator.js:1758`), its fighters
    * (`:1777`) and its leader (`:1870`), each only when the record allows the
-   * auto AI. Set by `buildPiratePack` and its assistants only; absent means
-   * the ship keeps the AI its role gives it, so no other draft changes. The
+   * auto AI, and the sunskim trader a station launches (`makeSunSkimmer`,
+   * `Universe.m:8062-8071`, plan 26-09). Set by `buildPiratePack` and its
+   * assistants and by the traders' station branch; absent means the ship
+   * keeps the AI its role gives it, so no other draft changes. The
    * opportunist's switch stays a recorded cut (FIDELITY E-204).
    */
   switchedAi?: SwitchedAiFile;
@@ -213,11 +215,12 @@ export interface ShipDraft {
   staticGroup?: typeof STATION_GROUP_ID;
 }
 
-/** The AI files the ported `switchAI` writes give (`oolite-populator.js:1758`, `:1777`, `:1870`). */
+/** The AI files the ported `switchAI` writes give (`oolite-populator.js:1758`, `:1777`, `:1870`; `Universe.m:8065`). */
 export type SwitchedAiFile =
   | "oolite-pirateInterceptorAI.js"
   | "oolite-pirateFighterAI.js"
-  | "oolite-pirateFreighterAI.js";
+  | "oolite-pirateFreighterAI.js"
+  | "oolite-traderAI.js";
 
 export interface BuildOptions {
   /** The group number within the entry (the second part of the stream key). */

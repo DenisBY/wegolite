@@ -35,8 +35,9 @@ import type { CountDraws } from "./plan.js";
  * takes the next number. The compared tags are the draw sites the fixtures
  * record (`body`, `system`, `weapons`, `skill`, `pick`, `escort`, `accuracy`,
  * `injector`); `location`, `scatter`, `orient` and `cargo` are port-only sites
- * the fixtures do not compare. The entry's `count` draws are not a group tag:
- * they come from {@link countDraws}.
+ * the fixtures do not compare, and `sunskim` (plan 26-09) is a station
+ * launch's, which no initial population makes. The entry's `count` draws are
+ * not a group tag: they come from {@link countDraws}.
  */
 export const POPULATION_TAG_CODES = Object.freeze({
   body: 1,
@@ -51,6 +52,7 @@ export const POPULATION_TAG_CODES = Object.freeze({
   scatter: 10,
   orient: 11,
   cargo: 12,
+  sunskim: 13,
 } as const);
 
 export type PopulationTag = keyof typeof POPULATION_TAG_CODES;

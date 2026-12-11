@@ -924,11 +924,12 @@ describe("a launching ship as the other AIs read it (D-01)", () => {
  * Tripwire (round-2 R2-M3, round-3 LOW; narrowed by plan 25-14): the main
  * station's queue (`src/sim/world/station-launch.ts`) is the one production
  * caller of `launchFromStation`, and the player's own launch blocks the slot
- * (`notePlayerLaunch`, `PlayerEntity.m:6467`). A second caller (Phase 26's
- * repopulation, the patrol replacement, a launch of traders) must check that
+ * (`notePlayerLaunch`, `PlayerEntity.m:6467`). A second caller must check that
  * it goes through the same block and queue rules first. In comment-stripped
  * `src/**` the occurrences of `launchFromStation(` are its definition in
- * `src/sim/world/departure.ts` and one call in the queue's file.
+ * `src/sim/world/departure.ts` and two calls in the queue's file: both release
+ * the first queued ship behind `releasePending`'s launch block, one a police
+ * or defence launch, the other the repopulator's traffic (plan 26-09).
  */
 describe("the launch caller tripwire (plan 25-14)", () => {
   it("should find the station's queue as the one caller of launchFromStation in src, and see its one definition", () => {
@@ -946,7 +947,7 @@ describe("the launch caller tripwire (plan 25-14)", () => {
     // Assert
     expect(scan.definitions).toEqual([LAUNCH_DEFINITION_FILE]);
     expect(scan.callers, LAUNCH_TRIPWIRE_RULE).toEqual([LAUNCH_CALLER_FILE]);
-    expect(scan.calls, LAUNCH_TRIPWIRE_RULE).toBe(1);
+    expect(scan.calls, LAUNCH_TRIPWIRE_RULE).toBe(2);
   });
 
   it("should fail on a call inside the stand-in's own file", () => {

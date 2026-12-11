@@ -476,6 +476,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       launchFacts(twin),
       tick,
+      twin.options.repopulation,
     );
     const block = twin.world.station.launchBlockedUntil;
     const nextId = twin.world.store.nextId;
@@ -486,6 +487,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
         twin.state,
         launchFacts(twin),
         t,
+        twin.options.repopulation,
       );
     }
 
@@ -517,6 +519,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       noPolice,
       releaseTick(twin),
+      twin.options.repopulation,
     );
 
     // Assert
@@ -540,6 +543,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       launchFacts(twin),
       releaseTick(twin),
+      twin.options.repopulation,
     );
 
     // Assert
@@ -563,6 +567,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       launchFacts(twin),
       releaseTick(twin),
+      twin.options.repopulation,
     );
 
     // Assert
@@ -624,7 +629,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(pendingOf(twin.world)).toBe(8);
   });
 
-  it("should drop a released traffic entry without touching the counter or the store (until plan 26-09 builds it)", () => {
+  it("should drop a released traffic entry without touching the counter or the store when the step carries no repopulation facts to rebuild it from", () => {
     // Arrange: a traffic entry in front of one queued police ship.
     const twin = stationTwin();
     queueDefender(twin.world, viewOf(twin), PLAYER_ID, launchFacts(twin), 0);
@@ -643,6 +648,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       launchFacts(twin),
       releaseTick(twin),
+      twin.options.repopulation,
     );
 
     // Assert
@@ -666,6 +672,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       launchFacts(twin),
       releaseTick(twin),
+      twin.options.repopulation,
     );
     const afterFirst = twin.world.station.launched;
     twin.world.station.pending = [{ kind: "patrol", role: "interceptor" }];
@@ -675,6 +682,7 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
       twin.state,
       launchFacts(twin),
       releaseTick(twin),
+      twin.options.repopulation,
     );
 
     // Assert
@@ -956,6 +964,7 @@ function releaseOne(twin: AiWorldTwin): Entity | undefined {
     twin.state,
     launchFacts(twin),
     releaseTick(twin),
+    twin.options.repopulation,
   );
   return twin.world.store.live.find((entity) => !before.has(entity.id));
 }

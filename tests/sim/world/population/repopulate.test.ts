@@ -16,7 +16,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import type { SimEvent } from "../../../../src/sim/events.js";
 import {
   identity,
   length,
@@ -31,36 +30,26 @@ import {
   MAX_WORLD_GROUPS,
   REPOPULATION_ENTITY_LIMIT,
 } from "../../../../src/sim/world/limits.js";
-import { buildNeighbourhood } from "../../../../src/sim/world/neighbourhood.js";
 import {
   REPOPULATOR_INCOMING_KEYS,
   REPOPULATOR_OUTGOING_KEYS,
-  repopulatorRates,
-  systemFactsFrom,
-} from "../../../../src/sim/world/population/plan.js";
-import type {
-  RepopulatorRates,
-  SystemFacts,
 } from "../../../../src/sim/world/population/plan.js";
 import { planForGate } from "../../../../src/sim/world/population/repop-plans.js";
 import {
   gateDraw,
   REPOP_SLOT_BRANCH,
 } from "../../../../src/sim/world/population/repop-streams.js";
-import { repopulate } from "../../../../src/sim/world/population/repopulate.js";
 import { populationDraws } from "../../../../src/sim/world/population/streams.js";
 import { POPULATOR_ENTRIES } from "../../../../src/sim/world/population/table.js";
 import { buildFreighter } from "../../../../src/sim/world/population/traders.js";
 import { createWorld, spawnEntity } from "../../../../src/sim/world/world.js";
 import type { StationPending, World } from "../../../../src/sim/world/world.js";
-import {
-  aiWorldTwin,
-  committedAiTrafficContent,
-} from "../../../helpers/ai-world.js";
+import { aiWorldTwin } from "../../../helpers/ai-world.js";
 import { laveFixture } from "../../../helpers/lave.js";
-import { galaxySystems } from "../../../helpers/population-fixtures.js";
+import { factsForcing, fireOnce, forced } from "../../../helpers/repop-fire.js";
+import type { Forced } from "../../../helpers/repop-fire.js";
 
-const { system, layout } = laveFixture();
+const { system } = laveFixture();
 
 const SEED = 0x1234abcd;
 
@@ -365,19 +354,13 @@ describe("repopulate's gates without a group", () => {
     },
   );
 
-  // The station gates go with plan 26-09 and the planet gates with 26-10.
+  // The planet gates go with plan 26-10.
   it.each([
-    [15, "traderFreighters"],
-    [16, "traderCouriers"],
-    [17, "traderSmugglers"],
     [18, "pirateIndependents"],
     [19, "pirateLightPacks"],
     [20, "pirateMediumPacks"],
     [21, "pirateHeavyPacks"],
     [22, "pirateAegisRaiders"],
-    [23, "hunterLightPacks"],
-    [27, "policePacks"],
-    [28, "policeInterceptors"],
   ] as const)(
     "should report gate %i (%s), whose launch place has no port yet, as unplaced",
     (gate, key) => {
@@ -401,17 +384,21 @@ describe("repopulate's gates without a group", () => {
     const gates = fireOnce(world, factsForcing(EVERY_GATE));
 
     // Assert: the outgoing heavy packs (gate 21) share the cap of 2 the two
-    // incoming ones have just filled.
+    // incoming ones have just filled, and the station's queue of 16 launches
+    // has too few places left for the interceptors (gate 28).
     const created = Array<string>(9).fill("created");
     expect(gates.map(({ gate }) => gate)).toEqual([...Array(30).keys()]);
     expect(gates.map(({ outcome }) => outcome)).toEqual([
       ...created,
       ...Array<string>(6).fill("cut"),
-      ...Array<string>(6).fill("unplaced"),
+      ...Array<string>(3).fill("created"),
+      ...Array<string>(3).fill("unplaced"),
       "cap-skipped",
-      ...Array<string>(2).fill("unplaced"),
+      "unplaced",
+      "created",
       ...Array<string>(3).fill("cut"),
-      ...Array<string>(2).fill("unplaced"),
+      "created",
+      "queue-full",
       "cut",
     ]);
   });
@@ -579,48 +566,6 @@ describe("repopulate's entity ceiling (D-01)", () => {
 
 // Helpers
 
-/** The gates to force, by direction and rate key. */
-interface Forced {
-  readonly incoming?: readonly (keyof RepopulatorRates["incoming"])[];
-  readonly outgoing?: readonly (keyof RepopulatorRates["outgoing"])[];
-  readonly shuttle?: boolean;
-}
-
-/** `rates` with the named gates always firing and every other never. */
-function forced(rates: RepopulatorRates, force: Forced): RepopulatorRates {
-  const incoming = { ...rates.incoming };
-  for (const key of Object.keys(incoming) as (keyof typeof incoming)[]) {
-    incoming[key] = force.incoming?.includes(key) === true ? 1 : 0;
-  }
-  const outgoing = { ...rates.outgoing };
-  for (const key of Object.keys(outgoing) as (keyof typeof outgoing)[]) {
-    outgoing[key] = force.outgoing?.includes(key) === true ? 1 : 0;
-  }
-  return { incoming, outgoing, shuttle: force.shuttle === true ? 1 : 0 };
-}
-
-/** Lave's facts as the session builds them. */
-function laveFacts(): SystemFacts {
-  return systemFactsFrom(
-    system,
-    buildNeighbourhood(galaxySystems(0), system.systemIndex),
-    layout,
-  );
-}
-
-/** Lave's repopulation facts with the named gates forced. */
-function factsForcing(force: Forced): RepopulationFacts {
-  const content = committedAiTrafficContent();
-  if (content.ai === undefined) throw new Error("no AI tables");
-  const facts = laveFacts();
-  return {
-    rates: forced(repopulatorRates(facts), force),
-    system: facts,
-    records: content.populationRecords,
-    autoAi: content.ai.autoAiMap,
-  };
-}
-
 /**
  * Lave's facts with `systems` its only systems within 3.5 LY, each `distance`
  * light years away.
@@ -690,19 +635,6 @@ function queuedTraffic(): StationPending {
 
 function queuedPatrol(): StationPending {
   return { kind: "patrol", role: "police" };
-}
-
-/** Fire `world`'s clock once, at tick 10; the gates its event lists. */
-function fireOnce(
-  world: World,
-  facts: RepopulationFacts,
-): Extract<SimEvent, { kind: "repopulated" }>["gates"] {
-  world.populator.nextTick = 10;
-  const events: SimEvent[] = [];
-  repopulate(world, facts, layout, 10, events);
-  const [event] = events;
-  if (event?.kind !== "repopulated") throw new Error("the clock did not fire");
-  return event.gates;
 }
 
 /** Step the twin at rest to its first fire: the tick, its gates, the new ships. */

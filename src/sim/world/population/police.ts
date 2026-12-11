@@ -120,11 +120,21 @@ function policeRole(facts: SystemFacts, draws: PopulationDraws): string {
  * (`policeRole`), added as one group with bounty 0 and home and destination this
  * system. `AIScript.oolite_intership.initial_group` and the missiles of tech
  * level 14 and over are cuts.
+ *
+ * A pack the station launches (`arriving` false, plan 26-09) has the primary
+ * role it was asked for: `launchIndependentShip` writes it
+ * (`StationEntity.m:1256`) over the `police` that `newShipWithRole:` gave an
+ * interceptor. Its first ship is `police` all the same: the group has no
+ * leader, so its first evaluation appoints that ship and gives it the
+ * script's leader role (`configurationAppointGroupLeader`,
+ * `oolite-priorityai.js:4747-4767`; `oolite-policeAI.js:53`), where here the
+ * group has its leader from the launch.
  */
 export function buildPolicePatrol(
   facts: SystemFacts,
   records: readonly PopulationRecord[],
   draws: PopulationDraws,
+  options: { readonly arriving: boolean } = { arriving: true },
 ): readonly PlannedPopShip[] {
   const systemIndex = systemIndexOf(facts.systemIndex, 0);
   const role = policeRole(facts, draws);
@@ -140,10 +150,11 @@ export function buildPolicePatrol(
   if (ships === undefined) {
     return [];
   }
-  for (const ship of ships) {
+  for (const [i, ship] of ships.entries()) {
     ship.bounty = 0;
     ship.homeSystem = systemIndex;
     ship.destinationSystem = systemIndex;
+    if (!options.arriving && i > 0) ship.primaryRole = role;
   }
   return finishShips(ships);
 }
