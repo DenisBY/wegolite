@@ -9,6 +9,7 @@
 
 import type { SimEvent } from "../../src/sim/events.js";
 import type { RepopulationFacts } from "../../src/sim/npc/stats.js";
+import type { Entity } from "../../src/sim/world/entity.js";
 import { buildNeighbourhood } from "../../src/sim/world/neighbourhood.js";
 import {
   repopulatorRates,
@@ -21,10 +22,14 @@ import type {
 import { repopulate } from "../../src/sim/world/population/repopulate.js";
 import type { World } from "../../src/sim/world/world.js";
 import { committedAiTrafficContent } from "./ai-world.js";
+import type { AiWorldTwin } from "./ai-world.js";
 import { laveFixture } from "./lave.js";
 import { galaxySystems } from "./population-fixtures.js";
 
 const { system, layout } = laveFixture();
+
+/** The most ticks a clock waits for its first fire: 20 s at 120 Hz, and one. */
+const FIRST_FIRE_TICKS = 2402;
 
 /** The gates to force, by direction and rate key. */
 export interface Forced {
@@ -78,8 +83,31 @@ export function fireOnce(
 ): Extract<SimEvent, { kind: "repopulated" }>["gates"] {
   world.populator.nextTick = 10;
   const events: SimEvent[] = [];
-  repopulate(world, facts, layout, 10, events);
+  const { flight } = committedAiTrafficContent();
+  repopulate(world, facts, layout, 10, events, flight);
   const [event] = events;
   if (event?.kind !== "repopulated") throw new Error("the clock did not fire");
   return event.gates;
+}
+
+/** Step the twin at rest to its first fire: the tick, its gates, the new ships. */
+export function stepToFire(twin: AiWorldTwin): {
+  readonly tick: number;
+  readonly gates: readonly unknown[];
+  readonly newShips: readonly Entity[];
+} {
+  for (let i = 0; i < FIRST_FIRE_TICKS; i += 1) {
+    const before = new Set(twin.world.store.live.map(({ id }) => id));
+    for (const event of twin.step()) {
+      if (event.kind !== "repopulated") continue;
+      return {
+        tick: twin.state.tick,
+        gates: event.gates,
+        newShips: twin.world.store.live.filter(
+          (entity) => entity.kind === "ship" && !before.has(entity.id),
+        ),
+      };
+    }
+  }
+  throw new Error("the clock did not fire");
 }
