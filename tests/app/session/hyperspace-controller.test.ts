@@ -1025,8 +1025,10 @@ describe("handleHyperspaceJumped, the station follows the system (Phase 22.1, WO
       expect(installedStation(ctx).specKey).toBe("icosahedron-station");
       expect(ctx.core.hulls?.has("icosahedron-station")).toBe(false);
 
-      await vi.waitFor(() =>
-        expect(ctx.core.hulls?.has("icosahedron-station")).toBe(true),
+      // Longer than the default second, which a loaded full run can exceed.
+      await vi.waitFor(
+        () => expect(ctx.core.hulls?.has("icosahedron-station")).toBe(true),
+        { timeout: 10_000 },
       );
     });
 

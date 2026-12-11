@@ -87,6 +87,12 @@ const PIRATE_GATE = 3;
 /** The longest a queue of a few ships takes to leave, in ticks: 3 minutes. */
 const QUEUE_TICKS = 3 * 60 * 120;
 
+/**
+ * The snapshot test's limit: it flies the queue three times, two seconds alone
+ * and 13 to 15 in a full run with coverage, against the default 15.
+ */
+const SNAPSHOT_TIMEOUT_MS = 60_000;
+
 describe("the station's queue of a repopulated freighter", () => {
   it("should get the freighter and then each of her escorts at its back, behind a police launch", () => {
     // Arrange
@@ -584,26 +590,30 @@ describe("the launch of a repopulated freighter", () => {
     expect(twin.world.station.launched).toBe(0);
   });
 
-  it("should launch the same ships in the same groups on the same ticks after a snapshot of the whole queue or of its rest", () => {
-    // Arrange
-    const { twin } = queuedFreighter();
-    const whole = restoredCopy(twin);
-    const start = twin.state.tick;
-    const session = sessionOf(twin);
-    const first = launchesOf(session, QUEUE_TICKS, 1);
-    const rest = restoredCopy(twin);
-    const left = QUEUE_TICKS - (twin.state.tick - start);
+  it(
+    "should launch the same ships in the same groups on the same ticks after a snapshot of the whole queue or of its rest",
+    () => {
+      // Arrange
+      const { twin } = queuedFreighter();
+      const whole = restoredCopy(twin);
+      const start = twin.state.tick;
+      const session = sessionOf(twin);
+      const first = launchesOf(session, QUEUE_TICKS, 1);
+      const rest = restoredCopy(twin);
+      const left = QUEUE_TICKS - (twin.state.tick - start);
 
-    // Act
-    const uninterrupted = [...first, ...launchesOf(session, left)];
-    const fromWhole = launchesOf(whole, QUEUE_TICKS);
-    const fromRest = launchesOf(rest, left);
+      // Act
+      const uninterrupted = [...first, ...launchesOf(session, left)];
+      const fromWhole = launchesOf(whole, QUEUE_TICKS);
+      const fromRest = launchesOf(rest, left);
 
-    // Assert
-    expect(uninterrupted.length).toBeGreaterThan(2);
-    expect(fromWhole).toEqual(uninterrupted);
-    expect(fromRest).toEqual(uninterrupted.slice(1));
-  });
+      // Assert
+      expect(uninterrupted.length).toBeGreaterThan(2);
+      expect(fromWhole).toEqual(uninterrupted);
+      expect(fromRest).toEqual(uninterrupted.slice(1));
+    },
+    SNAPSHOT_TIMEOUT_MS,
+  );
 });
 
 // Helpers
