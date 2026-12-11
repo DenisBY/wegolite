@@ -45,7 +45,10 @@ import {
 import { repopulate } from "../../../../src/sim/world/population/repopulate.js";
 import { createWorld } from "../../../../src/sim/world/world.js";
 import type { World } from "../../../../src/sim/world/world.js";
+import { aiWorldTwin } from "../../../helpers/ai-world.js";
+import type { AiWorldTwin } from "../../../helpers/ai-world.js";
 import { laveFixture } from "../../../helpers/lave.js";
+import { galaxySystems } from "../../../helpers/population-fixtures.js";
 
 const { system, layout, config } = laveFixture();
 
@@ -182,6 +185,63 @@ describe("stepSim with repopulation facts", () => {
   });
 });
 
+describe("aiWorldTwin with repop", () => {
+  it("should fire the clock of the populated world through the session's step options", () => {
+    // Arrange
+    const twin = aiWorldTwin({ repop: true });
+
+    // Act
+    const rolls = twinRolls(twin, PERIOD_TICKS + 1);
+
+    // Assert
+    expect(rolls).toEqual([1]);
+    expect(twin.world.populator.rolls).toBe(1);
+  });
+
+  it("should leave the clock pristine without repop", () => {
+    // Arrange
+    const twin = aiWorldTwin();
+
+    // Act
+    const rolls = twinRolls(twin, PERIOD_TICKS + 1);
+
+    // Assert
+    expect(rolls).toEqual([]);
+    expect(twin.world.populator).toEqual({ nextTick: 0, rolls: 0 });
+  });
+
+  it("should hand the system's repopulator rates to the clock's facts", () => {
+    // Arrange
+    const expected = repopulatorRates(
+      systemFactsFrom(
+        system,
+        buildNeighbourhood(galaxySystems(0), system.systemIndex),
+        layout,
+      ),
+    );
+
+    // Act
+    const twin = aiWorldTwin({ repop: true });
+
+    // Assert
+    expect(twin.options.repopulation?.rates).toEqual(expected);
+  });
+
+  it("should hand the test-only rates to the clock's facts", () => {
+    // Act
+    const twin = aiWorldTwin({
+      repop: true,
+      repopRates: (rates) => ({
+        ...rates,
+        incoming: { ...rates.incoming, traderFreighters: 1 },
+      }),
+    });
+
+    // Assert
+    expect(twin.options.repopulation?.rates.incoming.traderFreighters).toBe(1);
+  });
+});
+
 // Helpers
 
 interface Fire {
@@ -219,6 +279,17 @@ function flyingPlayer(): FlightState {
   state.orientation = identity();
   state.speed = 0;
   return state;
+}
+
+/** Step the twin `steps` ticks at rest; the rolls of its repopulated events. */
+function twinRolls(twin: AiWorldTwin, steps: number): number[] {
+  const rolls: number[] = [];
+  for (let i = 0; i < steps; i += 1) {
+    for (const event of twin.step()) {
+      if (event.kind === "repopulated") rolls.push(event.roll);
+    }
+  }
+  return rolls;
 }
 
 /** Step `steps` ticks; the repopulated events with the tick each came on. */

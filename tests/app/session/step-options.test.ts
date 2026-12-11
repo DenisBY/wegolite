@@ -19,6 +19,7 @@ import {
 } from "../../../src/app/session/step-options.js";
 import type {
   AiStepContent,
+  RepopulationStepContent,
   StepOptionsInput,
 } from "../../../src/app/session/step-options.js";
 import {
@@ -51,6 +52,10 @@ import type { SimEvent } from "../../../src/sim/events.js";
 import { DAMAGEABLE_EQUIPMENT_KEYS } from "../../../src/sim/player/outfitting.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import { buildNeighbourhood } from "../../../src/sim/world/neighbourhood.js";
+import {
+  repopulatorRates,
+  systemFactsFrom,
+} from "../../../src/sim/world/population/plan.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
 import { galaxySystems } from "../../helpers/population-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -538,5 +543,94 @@ describe("the priority AI's system facts (plan 23-24, D-19)", () => {
 
     // Assert
     expect(b).toBe(a);
+  });
+});
+
+describe("the repopulation facts (Phase 26, WORLD-19)", () => {
+  const galaxy0 = galaxySystems(0);
+  const ai: AiStepContent = {
+    galaxy: galaxy0,
+    commodities: commoditiesFixture(),
+    roleCategories: [],
+    shipKinds: [],
+  };
+  const population: RepopulationStepContent = {
+    records: committedTrafficContent().populationRecords,
+    autoAi: new Map([["trader", "oolite-traderAI.js"]]),
+    lanes: lave.layout,
+  };
+  const base: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+  const input: StepOptionsInput = { ...base, ai, population };
+
+  it("should carry Lave's repopulator rates, records and AI table with repop, traffic and the AI on", () => {
+    // Arrange
+    const expected = repopulatorRates(
+      systemFactsFrom(
+        lave.system,
+        buildNeighbourhood(galaxy0, lave.system.systemIndex),
+        lave.layout,
+      ),
+    );
+
+    // Act
+    const facts = buildStepOptions({ ...input, repop: true }).repopulation;
+
+    // Assert
+    expect(facts?.rates).toEqual(expected);
+    expect(facts?.system.systemIndex).toBe(lave.system.systemIndex);
+    expect(facts?.records).toBe(population.records);
+    expect(facts?.autoAi).toBe(population.autoAi);
+  });
+
+  it("should carry no repopulation facts by default", () => {
+    // Act
+    const options = buildStepOptions(input);
+
+    // Assert
+    expect(options).not.toHaveProperty("repopulation");
+  });
+
+  it("should carry no repopulation facts with repop off", () => {
+    // Act
+    const options = buildStepOptions({ ...input, repop: false });
+
+    // Assert
+    expect(options).not.toHaveProperty("repopulation");
+  });
+
+  it("should carry no repopulation facts with traffic off", () => {
+    // Act
+    const options = buildStepOptions({ ...base, ai, repop: true });
+
+    // Assert
+    expect(options).not.toHaveProperty("repopulation");
+  });
+
+  it("should carry no repopulation facts with the AI off", () => {
+    // Act
+    const options = buildStepOptions({ ...base, population, repop: true });
+
+    // Assert
+    expect(options).not.toHaveProperty("repopulation");
+  });
+
+  it("should hand the facts to the world step's NPC facts", () => {
+    // Arrange
+    const options = buildStepOptions({ ...input, repop: true });
+
+    // Act
+    const facts = npcStepFactsFor(options, undefined);
+
+    // Assert
+    expect(facts.repopulation).toBeDefined();
+    expect(facts.repopulation).toBe(options.repopulation);
   });
 });
