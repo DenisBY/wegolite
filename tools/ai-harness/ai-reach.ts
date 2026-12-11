@@ -532,13 +532,6 @@ const STATION_SALVAGER: Cut = {
   owner: "AI-14 (deferred)",
   fidelity: "E-374",
 };
-/** The main station's patrol entry (plan 25-13, D-02). */
-const STATION_PATROL: Cut = {
-  reason:
-    "the main station does not replace a lost police patrol: the entry's alert step and its 60 s reconsideration are the calm step, its launchPatrol is not made (D-02)",
-  owner: "Phase 26 (D-02, todo 2026-12-08-station-patrol-replacement)",
-  fidelity: "E-375",
-};
 /** The main station's missile and cascade handlers (plan 25-13). */
 const STATION_MISSILES: Cut = {
   reason:
@@ -557,7 +550,6 @@ const STATION_CASCADE: Cut = {
 const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   behaviourStationLaunchSalvager: STATION_SALVAGER,
   conditionScannerContainsSalvage: STATION_SALVAGER,
-  behaviourStationLaunchPatrol: STATION_PATROL,
   responseComponent_station_shipAttackedWithMissile: STATION_MISSILES,
   responseComponent_station_cascadeWeaponDetected: STATION_CASCADE,
   fireECM: MISSILES,
@@ -617,7 +609,8 @@ const FUNCTION_UNREACHED: Readonly<Record<string, Unreached>> = {
  * `configurationSetWaypoint` reads it (`oolite-priorityai.js:4695`); both
  * are ported in `src/sim/ai/priority/waypoints.ts` (plan 23.1-11). The law
  * functions are plan 25-07's (`conditions-law.ts`, `behaviours-law.ts`,
- * `configurations-law.ts` and the shared modules there).
+ * `configurations-law.ts` and the shared modules there). The main station's
+ * patrol entry is plan 26-11's.
  */
 const NOW_PORTED: ReadonlySet<string> = new Set([
   "getWaypointGenerator",
@@ -625,6 +618,7 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
   "behaviourCommenceAttackOnCurrentTarget",
   "behaviourFineCurrentTarget",
   "behaviourRespondToDistressCall",
+  "behaviourStationLaunchPatrol",
   "conditionCoinFlip",
   "conditionGroupLeaderIsStation",
   "conditionHasReceivedDistressCall",
@@ -654,7 +648,7 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
 const PATROL_REPORT: Cut = {
   reason:
     "patrolReportIn only writes the station's last_patrol_report_time (StationEntity.m:1778-1781), which only the engine's own patrol launch reads (:849-852), and that launch never runs for a station with a JS AI (:827), as every main station has",
-  owner: "Phase 26 (D-02)",
+  owner: "permanent cut (FIDELITY E-328)",
   fidelity: "E-328",
 };
 
