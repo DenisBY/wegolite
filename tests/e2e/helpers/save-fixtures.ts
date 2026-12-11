@@ -12,7 +12,9 @@
  * the in-page test hook, so a session started from one can still save and no
  * taint path is exercised.
  *
- * The fixtures are new-game anchors: epoch 0 and the fresh-world counter.
+ * The fixtures are new-game anchors: epoch 0 and the fresh-world counter. An
+ * in-flight fixture may carry another epoch (plan 26-14): its Continue then
+ * rebuilds that epoch's world.
  */
 
 import { STATION_RECORDS } from "../../../src/content/stations.js";
@@ -104,15 +106,19 @@ export function dockedSaveAt(
  * flight can hold an installed and a damaged item, and the standing. All go
  * through the production `encodeSave`. It takes no `cargo`: `inFlightSaveAt`
  * writes none, and in flight the hold is pods beside the safe (save format 6),
- * so a cargo list would be dropped silently.
+ * so a cargo list would be dropped silently. Its `epoch` is the lifecycle
+ * epoch of the world the Continue rebuilds, 0 by default (plan 26-14).
  */
-export type InFlightSaveOptions = Omit<DockedSaveOptions, "cargo">;
+export type InFlightSaveOptions = Omit<DockedSaveOptions, "cargo"> & {
+  readonly epoch?: number;
+};
 
 /**
  * An in-flight save at the named galaxy-0 system. The flight has no rotation
  * rates and no torus, and an optional committed hyperspace target. `options`
- * fits or damages equipment or sets the standing the way `dockedSaveAt` does; a
- * caller that passes none gets the same bytes as before the options existed.
+ * fits or damages equipment or sets the standing the way `dockedSaveAt` does, or
+ * sets the epoch; a caller that passes none gets the same bytes as before the
+ * options existed.
  */
 export function inFlightSaveAt(
   systemName: string,
@@ -138,6 +144,7 @@ export function inFlightSaveAt(
         ? {}
         : { damagedEquipment: options.damagedEquipment }),
       ...standingOf(options),
+      ...(options.epoch === undefined ? {} : { epoch: options.epoch }),
       mode: "inFlight",
       ...(targetName === undefined
         ? {}
