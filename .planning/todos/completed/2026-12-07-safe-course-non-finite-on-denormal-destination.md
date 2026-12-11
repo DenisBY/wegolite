@@ -34,3 +34,15 @@ Find which step goes non-finite for that input, then decide against Oolite's `sa
 (read at pin 7437f22): Oolite works in floats, so a denormal course there behaves differently. Either guard the
 normalisation as the C does, or document the input as outside the domain and narrow the arbitrary. Pin the seed as an
 example-based case either way, so the property stays a property and the case stays fixed.
+
+## Resolution (2026-12-11, plan 26-03)
+
+Closed by commit 8560fd38 (the failing test came first, in 68fd956a). The reproduction named the step: the counterexample's
+course direction stayed finite (its squared length 1.24e-308 is subnormal, not 0), and the planet ahead put the course's
+nearest point off the planet's centre by `(0, 2.0e-164, 0)`, whose squared length underflows to 0. `unitOr` divided by that
+zero length, so the outward push and the course went `{ NaN, Infinity, NaN }`. Oolite builds the outward push as
+`if (outward.x || outward.y || outward.z) outward = HPvector_normal(outward); else outward.y = 1.0;`
+(`Universe.m:5455-5458`), and `HPvector_normal` answers the zero vector when the squared length is 0
+(`OOHPVector.h:265-271`, `:288-291`; doubles, as in Wegolite). `unitOr` and `courseDirection` now follow that rule, FIDELITY
+E-385 records it as faithful, the counterexample is an example test, and the property runs a second time with
+`{ seed: -348603399, numRuns: 100 }`. The arbitraries are unchanged.
