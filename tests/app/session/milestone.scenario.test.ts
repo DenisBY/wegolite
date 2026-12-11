@@ -225,6 +225,47 @@ describe("Pirates attack an innocent player unprompted", () => {
   );
 });
 
+describe("Destroying a pirate pays its bounty", () => {
+  it(
+    "should pay ten times the bounty, in decicredits, and count the kill",
+    { timeout: STORY_TIMEOUT_MS },
+    async () => {
+      // Act
+      const { attack, kill, playerDied } = lastTrialOf(await pirateStory());
+
+      // Assert
+      expect(playerDied).not.toBe(true);
+      if (kill === undefined) throw new Error("the pirate was not destroyed");
+      expect(kill.tick - attack.tick).toBeLessThanOrEqual(KILL_BUDGET_TICKS);
+      expect(kill.byLaser).toBe(true);
+      expect(kill.bounty).toBeGreaterThan(0);
+      expect(kill.creditsPaid).toBe(10 * kill.bounty);
+      expect(kill.killsCounted).toBe(1);
+    },
+  );
+});
+
+describe("A destroyed pirate's cargo can be scooped", () => {
+  it(
+    "should bring the pod into the player's hold",
+    { timeout: STORY_TIMEOUT_MS },
+    async () => {
+      // Act
+      const { kill, pod, scoop } = lastTrialOf(await pirateStory());
+
+      // Assert
+      if (kill === undefined || pod === undefined) {
+        throw new Error("no pirate of the kill order left a pod");
+      }
+      expect(pod.specKey).toBe(pod.podModel);
+      expect(scoop).toBeDefined();
+      expect(scoop?.tick).toBeLessThanOrEqual(kill.tick + SCOOP_BUDGET_TICKS);
+      expect(scoop?.scooped).toEqual([pod.contents]);
+      expect(scoop?.hold).toContainEqual(pod.contents);
+    },
+  );
+});
+
 describe("Firing on a clean trader brings the police", () => {
   it(
     "should make the player an Offender and have the station's police attack",
