@@ -38,6 +38,7 @@ import type {
   AiShipKind,
   AiSystemFacts,
   NpcFlightStats,
+  RepopulationFacts,
   StationLaunchFacts,
 } from "../../sim/npc/stats.js";
 import { providesCargoScoop } from "../../sim/player/outfitting.js";
@@ -45,6 +46,12 @@ import type { PlayerProfile } from "../../sim/player/profile.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { PopulationRecord } from "../../sim/world/population/groups.js";
+import {
+  repopulatorRates,
+  systemFactsFrom,
+} from "../../sim/world/population/plan.js";
+import type { LaneBodies } from "../../sim/world/population/plan.js";
+import type { AutoAiTable } from "../../sim/world/population/spawn.js";
 import type { ShipMass } from "../../sim/world/ship-field.js";
 
 /**
@@ -71,6 +78,18 @@ export interface AiStepContent {
    * launches nothing.
    */
   readonly launchRecords?: readonly PopulationRecord[];
+}
+
+/**
+ * What the repopulator builds its facts from beside the AI content (Phase 26,
+ * WORLD-19): the traffic content's populator records, in catalogue order, its
+ * role-to-AI table, and the live system's layout, whose planet and sun give
+ * the lane lengths. Present only with traffic on.
+ */
+export interface RepopulationStepContent {
+  readonly records: readonly PopulationRecord[];
+  readonly autoAi: AutoAiTable;
+  readonly lanes: LaneBodies;
 }
 
 /** The facts one fixed step needs; every field is read live by the caller. */
@@ -141,6 +160,18 @@ export interface StepOptionsInput {
    * off, and absent means no `aiSystem`.
    */
   readonly ai?: AiStepContent;
+  /**
+   * The repopulator's content (Phase 26); present only with traffic on, and
+   * absent means no repopulation.
+   */
+  readonly population?: RepopulationStepContent;
+  /**
+   * Whether the session asks for repopulation (Phase 26, WORLD-19); false when
+   * absent. The step carries the repopulation facts only when this is true and
+   * both the traffic content (`population`) and the AI content (`ai`) are
+   * given (T-26-29). No production caller sets it yet: plan 26-12 does.
+   */
+  readonly repop?: boolean;
 }
 
 /**
@@ -339,6 +370,60 @@ export function stationLaunchFactsFor(
   return facts;
 }
 
+/** The repopulation facts per content objects and system (the `launchFactsByRecords` pattern). */
+const repopulationFactsByContent = new WeakMap<
+  RepopulationStepContent,
+  WeakMap<AiStepContent, Map<string, RepopulationFacts>>
+>();
+
+/**
+ * The repopulator's facts of `system` (Phase 26, WORLD-19): its system facts
+ * (`systemFactsFrom`, with the neighbourhood of the AI facts, so the
+ * arrival's galaxy only, and the lane lengths of the live layout), their
+ * repopulator rates (`repopulatorRates`, plan 26-05), and the traffic
+ * content's populator records and role-to-AI table. Frozen and cached per
+ * content objects and system.
+ */
+export function repopulationFactsFor(
+  system: System,
+  ai: AiStepContent,
+  population: RepopulationStepContent,
+): RepopulationFacts {
+  let byAi = repopulationFactsByContent.get(population);
+  if (byAi === undefined) {
+    byAi = new WeakMap();
+    repopulationFactsByContent.set(population, byAi);
+  }
+  let bySystem = byAi.get(ai);
+  if (bySystem === undefined) {
+    bySystem = new Map();
+    byAi.set(ai, bySystem);
+  }
+  const key = [
+    system.id,
+    system.galaxy,
+    system.systemIndex,
+    system.government,
+    system.economy,
+    system.techLevelRaw,
+  ].join(":");
+  const cached = bySystem.get(key);
+  if (cached !== undefined) return cached;
+  const facts = systemFactsFrom(
+    system,
+    aiSystemFactsFor(system, ai).neighbourhood,
+    population.lanes,
+  );
+  const derived: RepopulationFacts = Object.freeze({
+    rates: repopulatorRates(facts),
+    system: facts,
+    records: population.records,
+    autoAi: population.autoAi,
+  });
+  bySystem.set(key, derived);
+  return derived;
+}
+
 /**
  * Build one step's options. `hyperspace.stationMass` is always the input's
  * `stationMass` and `hyperspace.buoyMass` is always `NAV_BUOY_MASS`.
@@ -352,7 +437,9 @@ export function stationLaunchFactsFor(
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
  * 23-24, D-19), and `stationLaunch` only with the AI content and its launch
- * records (`stationLaunchFactsFor`, plan 25-14).
+ * records (`stationLaunchFactsFor`, plan 25-14). `repopulation` is present
+ * only when `repop` is true and both the traffic and the AI content are given
+ * (`repopulationFactsFor`, Phase 26; research open question 4).
  */
 export function buildStepOptions(input: StepOptionsInput): StepOptions {
   const {
@@ -371,6 +458,8 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     internalDamage,
     scoop,
     ai,
+    population,
+    repop,
   } = input;
   const hyperspace = {
     fuel,
@@ -417,6 +506,9 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     ...(ai?.launchRecords === undefined
       ? {}
       : { stationLaunch: stationLaunchFactsFor(system, ai.launchRecords) }),
+    ...(repop !== true || ai === undefined || population === undefined
+      ? {}
+      : { repopulation: repopulationFactsFor(system, ai, population) }),
   };
   return dock === undefined ? base : { dock, ...base };
 }
