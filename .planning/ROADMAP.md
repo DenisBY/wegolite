@@ -852,7 +852,7 @@ Plans:
 **Pitfalls to address**: C12 (the cap and the collapse of traffic), M5 (per-tick cost with up to about 110 ships), M8 (the acceptance sentence assumes engine state), M10 (detectors and behaviour that never ends), the headless-Oolite comparison traps, m7
 **Decisions to settle**: the populator ceiling and the entity-cap rule (repopulation ports `systemWillRepopulate`, with recorded fixtures, and the pirates that launch from the planet); the Oolite comparison's sample size (about 20 samples a system) and its exclusion of the cut ship classes, counting light hunters by their group leader's role (Oolite's medium and heavy hunter packs carry `hunter` wingmen that Wegolite cuts with the packs); the traffic scenario's thresholds; whether the traffic run, which plays with collisions on as ordinary play does, closes the collisions-on todo or a separate collisions-on variant of the frozen run is still wanted (owner)
 **Todos**: `2026-11-20-acceptance-run-with-collisions-on.md` (owner question above); `2026-11-14-measure-oolite-reference-in-docker.md` (the reference container; its wreck-lifetime item moved to Phase 23, the explosion-look captures stay here); `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); `2026-11-16-phase-14-review-followups.md` (IN-05 still needs the owner's trailer); the collision-chain prefilter candidate moved to Phase 22.2 (owner, 2026-11-28)
-**Plans:** 14/18 plans executed in 11 waves (waves 4 to 8 are sequential: they share `repopulate.ts` and `station-launch.ts`; remote runs go one at a time through the wrapper's lock)
+**Plans:** 17/18 plans executed in 11 waves (waves 4 to 8 are sequential: they share `repopulate.ts` and `station-launch.ts`; remote runs go one at a time through the wrapper's lock)
 
 Plans:
 **Wave 1**
@@ -888,9 +888,9 @@ Plans:
 - [x] 26-14-PLAN.md — 30/60/144 Hz equality with full traffic; the four milestone sentences as scenarios
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 26-15-PLAN.md — The traffic acceptance run, 20 seeds against the committed thresholds; IN-05 recorded
-- [ ] 26-16-PLAN.md — The Wegolite side of the Oolite comparison, the report and the D-02 fixes or todos
-- [ ] 26-17-PLAN.md — The opt-in browser journey of the whole milestone story (60 % rule)
+- [x] 26-15-PLAN.md — The traffic acceptance run, 20 seeds against the committed thresholds; IN-05 recorded
+- [x] 26-16-PLAN.md — The Wegolite side of the Oolite comparison, the report and the D-02 fixes or todos
+- [x] 26-17-PLAN.md — The opt-in browser journey of the whole milestone story (60 % rule)
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 26-18-PLAN.md — Close-out: `test:oolite-src`, FIDELITY and Key Decisions audit, final reruns, `verify-full`
@@ -947,7 +947,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
-| 26. Repopulation and Milestone Acceptance | v2.4 | 14/18 | In Progress | - |
+| 26. Repopulation and Milestone Acceptance | v2.4 | 17/18 | In Progress | - |
 
 ## Backlog
 
