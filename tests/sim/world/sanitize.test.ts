@@ -2181,6 +2181,145 @@ describe("sanitizeStation (FOUND-20, plan 21-06)", () => {
   });
 });
 
+// The station's launch queue (plan 26-07, T-26-15): a malformed entry is
+// dropped and the rest kept; 16 traffic entries and 8 entries of the other
+// kinds stay, in order; a traffic group not below the store's `nextId` is
+// removed and its entry kept, ungrouped.
+
+describe("sanitizeStation on the launch queue (plan 26-07)", () => {
+  const TRAFFIC = { kind: "traffic", roll: 3, gate: 17, member: 0 } as const;
+  const PATROL = { kind: "patrol", role: "police" } as const;
+  const POLICE = { kind: "police", role: "police", target: 100 } as const;
+
+  it("should drop each malformed entry, keep the rest in order and count one repair", () => {
+    // Arrange
+    const world = queueWorld([
+      POLICE,
+      { ...TRAFFIC, gate: 30 },
+      { ...PATROL, target: 101 },
+      { ...TRAFFIC, member: 5 },
+      { kind: "shuttle", role: "police" },
+      PATROL,
+    ]);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(world.station.pending).toEqual([
+      POLICE,
+      { ...TRAFFIC, member: 5 },
+      PATROL,
+    ]);
+    expect(sanitizeStation(world)).toBe(0);
+  });
+
+  it("should remove the queue with one repair when every entry is malformed", () => {
+    // Arrange
+    const world = queueWorld([{ ...TRAFFIC, roll: -1 }]);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(Object.hasOwn(world.station, "pending")).toBe(false);
+  });
+
+  it("should drop the traffic entries past the 16th and keep every other entry", () => {
+    // Arrange: 17 traffic entries, numbered by member, with a police entry last.
+    const traffic = Array.from({ length: 17 }, (_, member) => ({
+      ...TRAFFIC,
+      member,
+    }));
+    const world = queueWorld([...traffic, POLICE]);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(world.station.pending).toEqual([...traffic.slice(0, 16), POLICE]);
+  });
+
+  it("should drop the entries of the other kinds past the 8th and keep every traffic entry", () => {
+    // Arrange: 9 patrol entries between two traffic entries.
+    const world = queueWorld([
+      TRAFFIC,
+      ...Array.from({ length: 9 }, () => PATROL),
+      { ...TRAFFIC, member: 1 },
+    ]);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(world.station.pending).toEqual([
+      TRAFFIC,
+      ...Array.from({ length: 8 }, () => PATROL),
+      { ...TRAFFIC, member: 1 },
+    ]);
+  });
+
+  it("should remove a group not below nextId and keep its entry, ungrouped", () => {
+    // Arrange: two spawned ships, so nextId is 103.
+    const world = queueWorld(
+      [
+        { ...TRAFFIC, group: 103 },
+        { ...TRAFFIC, group: 4_000_000_000 },
+      ],
+      2,
+    );
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(world.store.nextId).toBe(103);
+    expect(repairs).toBe(1);
+    expect(world.station.pending).toEqual([TRAFFIC, TRAFFIC]);
+  });
+
+  it("should keep a group below nextId and count nothing", () => {
+    // Arrange
+    const world = queueWorld([{ ...TRAFFIC, group: 102 }], 2);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(0);
+    expect(world.station.pending).toEqual([{ ...TRAFFIC, group: 102 }]);
+  });
+});
+
+/** A world with `ships` spawned ships whose station queues `pending`. */
+function queueWorld(
+  pending: readonly unknown[],
+  ships = 0,
+): ReturnType<typeof createWorld> {
+  const world = createWorld(5);
+  for (let i = 0; i < ships; i += 1) {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "ship",
+        specKey: "viper",
+        scanClass: "CLASS_NEUTRAL",
+        position: vec(100 * (i + 1), 0, 0),
+        orientation: identity(),
+        radius: 35,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  }
+  loose(world.station).pending = structuredClone(pending);
+  return world;
+}
+
 describe("sanitizeGroups (FOUND-20, plan 21-06)", () => {
   const worldWith = (groups: unknown): ReturnType<typeof createWorld> => {
     const world = createWorld(5);

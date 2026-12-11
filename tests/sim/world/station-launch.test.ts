@@ -60,7 +60,10 @@ import {
   killEntity,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
-import type { World } from "../../../src/sim/world/world.js";
+import type {
+  StationPending,
+  World,
+} from "../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../helpers/ai-world.js";
 import {
   laveDockGeometry,
@@ -570,6 +573,60 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     expect(twin.world.station.launched).toBe(0);
   });
 
+  it("should queue police launches in front of 16 traffic entries, which count towards no bound", () => {
+    // Arrange
+    const twin = stationTwin();
+    const traffic = trafficEntries(16);
+    twin.world.station.pending = [...traffic];
+
+    // Act
+    const queued = queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(4);
+    expect(pendingRoles(twin.world)).toEqual([
+      "police",
+      "police",
+      "police",
+      "police",
+      ...traffic.map(() => "traffic"),
+    ]);
+    expect(twin.world.station.launched).toBe(4);
+  });
+
+  it("should take only as many police launches as the 8 slots of the police, defence and patrol entries leave, whatever the traffic", () => {
+    // Arrange: 7 patrol entries among 16 traffic entries, nothing counted.
+    const twin = stationTwin();
+    const patrols = Array.from({ length: 7 }, () => ({
+      kind: "patrol" as const,
+      role: "police" as const,
+    }));
+    twin.world.station.pending = [...trafficEntries(16), ...patrols];
+
+    // Act
+    const queued = queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(1);
+    expect(pendingOf(twin.world)).toBe(24);
+  });
+
+  it("should refuse a police launch when 8 patrol entries wait", () => {
+    // Arrange
+    const twin = stationTwin();
+    twin.world.station.pending = Array.from({ length: 8 }, () => ({
+      kind: "patrol" as const,
+      role: "police" as const,
+    }));
+
+    // Act
+    const queued = queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(0);
+    expect(pendingOf(twin.world)).toBe(8);
+  });
+
   it("should drop a released traffic entry without touching the counter or the store (until plan 26-09 builds it)", () => {
     // Arrange: a traffic entry in front of one queued police ship.
     const twin = stationTwin();
@@ -949,6 +1006,16 @@ function withoutLaunchFacts(options: StepOptions): StepOptions {
   const rest = { ...options };
   delete rest.stationLaunch;
   return rest;
+}
+
+/** `count` queued traffic launches of one gate, numbered by member. */
+function trafficEntries(count: number): StationPending[] {
+  return Array.from({ length: count }, (_, member) => ({
+    kind: "traffic",
+    roll: 3,
+    gate: 17,
+    member,
+  }));
 }
 
 /** The roles of the queued launches, first to last. */

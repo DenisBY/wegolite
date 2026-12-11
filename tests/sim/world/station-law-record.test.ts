@@ -284,16 +284,6 @@ describe("sanitizeStation and the optional fields", () => {
       "pending",
       { pending: [{ kind: "salvager", role: "police", target: 101 }] },
     ],
-    [
-      "pending",
-      {
-        pending: Array.from({ length: MAX_STATION_PENDING + 1 }, () => ({
-          kind: "police",
-          role: "police",
-          target: 101,
-        })),
-      },
-    ],
   ])("should remove a malformed %s and count one repair", (key, fields) => {
     // Arrange
     const world = createWorld(25_12);

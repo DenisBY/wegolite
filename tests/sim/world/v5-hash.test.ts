@@ -655,6 +655,37 @@ const RECORD_CASES: readonly RecordCase[] = [
     },
     line: "station:1,0,100/205",
   },
+  // The launch queue's kinds (plan 25-12, widened by plan 26-07).
+  {
+    name: "a queued police launch alone",
+    apply: (w) => {
+      w.station.pending = [{ kind: "police", role: "police", target: 100 }];
+    },
+    line: "station:1,0,;pend:police.police.100",
+  },
+  {
+    name: "a queued traffic launch without its group",
+    apply: (w) => {
+      w.station.pending = [{ kind: "traffic", roll: 3, gate: 17, member: 0 }];
+    },
+    line: "station:1,0,;pend:traffic.3.17.0",
+  },
+  {
+    name: "a queued traffic launch in the group of a live ship",
+    apply: (w) => {
+      w.station.pending = [
+        { kind: "traffic", roll: 3, gate: 17, member: 2, group: 102 },
+      ];
+    },
+    line: "station:1,0,;pend:traffic.3.17.2.102",
+  },
+  {
+    name: "a queued patrol launch",
+    apply: (w) => {
+      w.station.pending = [{ kind: "patrol", role: "interceptor" }];
+    },
+    line: "station:1,0,;pend:patrol.interceptor",
+  },
 ];
 
 describe("the v5 world records print one line each, pristine-omit (FOUND-20, plan 21-06)", () => {
