@@ -416,8 +416,11 @@ export const POPULATION_ENTITY_LIMIT = 152;
  * removed to make room (PROJECT.md "Repopulation ceiling (D-01, Phase 26)").
  * The station's police and defence launches are outside it.
  *
- * Provisional, at `POPULATION_ENTITY_LIMIT`: plan 26-13 sets it from its
- * measurement. Oolite has no such ceiling (its universe holds 2048 entities).
+ * At `POPULATION_ENTITY_LIMIT`, kept by the owner (2026-12-11) after plan
+ * 26-13's soak (`248aa2ac`, docs/PERFORMANCE.md): with a kill every two minutes
+ * for an hour, the full anarchy Onisqu peaked at 137 live and refused no group.
+ * The busier Dizaoner peaked at 168, debris included, and refused 8 of 35.
+ * Oolite has no such ceiling (its universe holds 2048 entities).
  */
 export const REPOPULATION_ENTITY_LIMIT = 152;
 
