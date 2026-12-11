@@ -46,10 +46,10 @@ describe("committed repopulator fixtures", () => {
     }
   });
 
-  it("should carry every rate key of both tables in each file", () => {
+  it("should write both rate tables in the script's literal key order", () => {
     for (const name of fixtureNames()) {
       // Act
-      const rates = readFixture(name).rates;
+      const rates = readRawRates(name);
 
       // Assert
       expect(Object.keys(rates.incoming), name).toEqual([
@@ -68,7 +68,9 @@ describe("decodeRepopFixture", () => {
     const fixture = sampleFixture({ outgoingSmugglers: Infinity });
 
     // Act
-    const file = JSON.parse(JSON.stringify(encodeRepopFixture(fixture)));
+    const file: unknown = JSON.parse(
+      JSON.stringify(encodeRepopFixture(fixture)),
+    );
     const back = decodeRepopFixture(file);
 
     // Assert
@@ -177,6 +179,16 @@ function readFixture(name: string): RepopFixture {
   return decodeRepopFixture(
     JSON.parse(readFileSync(new URL(name, DIR), "utf8")),
   );
+}
+
+function readRawRates(name: string): {
+  incoming: object;
+  outgoing: object;
+} {
+  const raw = JSON.parse(readFileSync(new URL(name, DIR), "utf8")) as {
+    rates: { incoming: object; outgoing: object };
+  };
+  return raw.rates;
 }
 
 function rateTable<K extends string>(keys: readonly K[]): Record<K, number> {

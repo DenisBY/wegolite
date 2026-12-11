@@ -19,7 +19,9 @@
  * {@link decodeRepopFixture} refuses an unknown key, a missing key, a rate that
  * is neither a finite number nor the tagged form, and a builder name outside
  * the script's list; {@link encodeRepopFixture} is its exact inverse, which the
- * recorder checks on every file it writes. This module imports `zod` and
+ * recorder checks on every file it writes. The encoder's output keeps a fixed
+ * key order (the schemas' shapes; the rate tables in the script's literal
+ * order, built from the key arrays), which the file keeps. This module imports `zod` and
  * relative oracle files only (`tests/guards/oracle-independence.test.ts`).
  */
 
@@ -129,6 +131,16 @@ const EncodedFixture = z.discriminatedUnion("kind", [
 ]);
 /** The JSON value a fixture file holds. */
 export type EncodedRepopFixture = z.infer<typeof EncodedFixture>;
+
+/** Base counts in code-unit order of their roles, so a file is canonical. */
+function sortedCounts(
+  counts: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const roles = Object.keys(counts).sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return Object.fromEntries(roles.map((role) => [role, counts[role] ?? 0]));
+}
 
 function encodeRate(rate: number): EncodedRate {
   if (Number.isFinite(rate)) {
@@ -251,7 +263,7 @@ export function encodeRepopFixture(fixture: RepopFixture): EncodedRepopFixture {
       kind: "system",
       header: checked.header,
       rates,
-      counts: checked.counts,
+      counts: sortedCounts(checked.counts),
       rolls: checked.rolls.map((roll) => ({
         events: roll.events.map(encodeEvent),
       })),
@@ -264,7 +276,7 @@ export function encodeRepopFixture(fixture: RepopFixture): EncodedRepopFixture {
     edge: checked.edge,
     probes: checked.probes.map((probe) => ({
       label: probe.label,
-      counts: probe.counts,
+      counts: sortedCounts(probe.counts),
       slots: probe.slots,
       sunskimDraw: probe.sunskimDraw,
       events: probe.events.map(encodeEvent),

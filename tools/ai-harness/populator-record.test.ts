@@ -11,6 +11,10 @@
  * as skipped (never passed), which is the state on the remote test machine and
  * in CI (no checkout there): CI replays the committed files through
  * `tests/oracles/population/population.self.test.ts` instead.
+ *
+ * Plan 26-02 adds the repopulator files (`--repopulate`): each committed file
+ * under `repop-fixtures/` is rerun the same way; CI replays them through
+ * `tests/oracles/population/repop.self.test.ts`.
  */
 
 import {
@@ -41,7 +45,9 @@ import {
   recordShipFacts,
   widenedText,
   writeFixture,
+  writeRepopSystemFixture,
 } from "./populator-record.js";
+import { decodeRepopFixture } from "../../tests/oracles/population/repop-codec.js";
 import {
   POPULATION_SEEDS,
   POPULATION_SYSTEMS,
@@ -54,6 +60,38 @@ const NEEDS_TREE = OOLITE_SRC === "";
 const FIXTURE_DIR = fileURLToPath(
   new URL("../../tests/oracles/population/fixtures/", import.meta.url),
 );
+
+const REPOP_DIR = fileURLToPath(
+  new URL("../../tests/oracles/population/repop-fixtures/", import.meta.url),
+);
+
+/** The committed repopulator system files: system, seed, rolls, base counts. */
+function committedRepopSystems(): {
+  name: string;
+  system: string;
+  seed: number;
+  rolls: number;
+  counts: Readonly<Record<string, number>>;
+}[] {
+  return readdirSync(REPOP_DIR)
+    .filter((name) => name.startsWith("system-"))
+    .sort()
+    .map((name) => {
+      const fixture = decodeRepopFixture(
+        JSON.parse(readFileSync(join(REPOP_DIR, name), "utf8")),
+      );
+      if (fixture.kind !== "system") {
+        throw new Error(`${name} is not a system fixture`);
+      }
+      return {
+        name,
+        system: fixture.header.system,
+        seed: fixture.header.seed,
+        rolls: fixture.rolls.length,
+        counts: fixture.counts,
+      };
+    });
+}
 
 /** The committed fixtures the recorder is responsible for. */
 function committedFixtures(): { name: string; system: string; seed: number }[] {
@@ -237,5 +275,36 @@ describe("populator recorder (needs OOLITE_SRC at the pinned tree)", () => {
         rmSync(scratch, { recursive: true, force: true });
       }
     },
+  );
+});
+
+describe("repopulator recorder (needs OOLITE_SRC at the pinned tree)", () => {
+  it.skipIf(NEEDS_TREE)(
+    "reproduces every committed system file byte for byte",
+    () => {
+      const systems = committedRepopSystems();
+      expect(systems.length).toBeGreaterThan(0);
+      const scratch = mkdtempSync(join(tmpdir(), "repop-record-"));
+      try {
+        for (const system of systems) {
+          const written = writeRepopSystemFixture(
+            OOLITE_SRC,
+            scratch,
+            system.system,
+            system.seed,
+            system.rolls,
+            { counts: system.counts },
+          );
+          expectSameBytes(
+            system.name,
+            readFileSync(join(REPOP_DIR, system.name)),
+            readFileSync(written),
+          );
+        }
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    600_000,
   );
 });
