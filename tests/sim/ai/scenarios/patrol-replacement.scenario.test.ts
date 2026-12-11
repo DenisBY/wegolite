@@ -21,7 +21,10 @@
 import { describe, expect, it } from "vitest";
 
 import { createSystemPopulate } from "../../../../src/app/session/traffic.js";
-import { TICKS_PER_SECOND, wakeTickAfter } from "../../../../src/sim/ai/time.js";
+import {
+  TICKS_PER_SECOND,
+  wakeTickAfter,
+} from "../../../../src/sim/ai/time.js";
 import type { SimEvent } from "../../../../src/sim/events.js";
 import { add, vec } from "../../../../src/sim/math.js";
 import { createRngState, forkSeed, rngNext } from "../../../../src/sim/rng.js";

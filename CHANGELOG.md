@@ -53,6 +53,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   also sends up to three defence ships, and so does a ship's distress call.
   Your own launch keeps the station's slot closed to NPC launches for 6
   seconds.
+- The main station replaces its lost police patrol, one at a time.
 - The main station also watches its space, as in Oolite: firing on another
   ship within its scanner range marks you as an offender (7) and puts the
   station on alert with you as its target, and a ship's distress call marks

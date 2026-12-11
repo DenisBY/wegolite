@@ -99,6 +99,7 @@ import {
 import type { LocationCode } from "../placement.js";
 import { isScanClass } from "../populate.js";
 import { ensureStationGroup } from "../group-members.js";
+import { startStation } from "../station-responder.js";
 import {
   STATION_GROUP_ID,
   createWorld,
@@ -117,6 +118,7 @@ import {
   remotePackZ,
 } from "./pirates.js";
 import type { SystemFacts } from "./plan.js";
+import { STATION_PATROL_ROLE } from "./police.js";
 import { witchspaceExitRotation } from "./repop-places.js";
 import type { LaunchPose } from "./repop-places.js";
 import type { PopulationDraws, PopulationTag } from "./streams.js";
@@ -852,7 +854,8 @@ export function spawnPlannedGroups(
  * plan every group with the production draws (each entry and group on its own
  * forked streams of the world seed) and spawn them. A pure function of the world
  * seed, the layout, the facts and the records, so the same arrival builds the
- * same world (equal `hashWorld`).
+ * same world (equal `hashWorld`). With the AI table the main station's script
+ * starts too (`startStation`, plan 26-11), whatever the groups did.
  */
 export function populateSystemWorld(
   world: World,
@@ -866,7 +869,11 @@ export function populateSystemWorld(
     group: (ordinal, groupIndex) =>
       populationDraws(world.worldSeed, ordinal, groupIndex),
   });
-  return spawnPlannedGroups(world, layout, plans, records, options);
+  const result = spawnPlannedGroups(world, layout, plans, records, options);
+  if (options.ai !== undefined) {
+    startStation(world.station, world.worldSeed, options.tick ?? 0);
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -884,7 +891,7 @@ export interface StationLaunchSpawn {
   readonly accuracy: number;
 }
 
-/** The tree every ship the main station launches flies (`switchAITo:@"oolite-defenseShipAI.js"`). */
+/** The tree of a police or defence launch (`switchAITo:@"oolite-defenseShipAI.js"`). */
 const STATION_LAUNCH_TREE = "defense-ship";
 
 /**
@@ -900,13 +907,8 @@ const STATION_LAUNCH_TREE = "defense-ship";
  * - defence: the primary role `defense_ship`, the record's bounty, owned by
  *   the main station (`:1418-1435`).
  *
- * Both join `groupId`, the station's group 3 when its record exists
- * (`setGroup:[self stationGroup]`). The target is the caller's: it is set
- * after the launch, when it is still alive. The position and the pose are
- * placeholders `launchFromStation` replaces; the AI starts at `tick` and is
- * paused by the launch. Undefined when no record carries the role or its scan
- * class is unknown. The crew, the heat insulation and the scan-class writes
- * are cuts (the hulls the roles pick are police hulls).
+ * The target is the caller's: it is set after the launch, when it is still
+ * alive. `stationLaunchSpawn` says the rest.
  */
 export function buildStationLaunchShip(
   order: StationLaunchOrder,
@@ -916,12 +918,89 @@ export function buildStationLaunchShip(
   tick: number,
   groupId: EntityId,
 ): StationLaunchSpawn | undefined {
-  const draft = createPlannedShip(order.role, records, systemIndex, draws);
+  const police = order.kind === "police";
+  return stationLaunchSpawn(
+    order.role,
+    {
+      role: police ? "police" : "defense_ship",
+      clean: police,
+      ownerId: police ? NO_ENTITY : MAIN_STATION_ID,
+      tree: STATION_LAUNCH_TREE,
+    },
+    records,
+    systemIndex,
+    draws,
+    tick,
+    groupId,
+  );
+}
+
+/**
+ * The ship of one patrol launch (plan 26-11; `launchPatrol`,
+ * `StationEntity.m:1681-1706`) on a hull of `hullRole`: the primary role
+ * `police-station-patrol`, bounty 0, no owner, and the police script's tree
+ * for that role (`switchAITo:@"oolite-policeAI.js"`). Not the populator's
+ * patrol (`buildStationPatrol`), which draws its own hull role and has
+ * escorts. `stationLaunchSpawn` says the rest.
+ */
+export function buildStationPatrolShip(
+  hullRole: string,
+  records: readonly PopulationRecord[],
+  systemIndex: number,
+  draws: PopulationDraws,
+  tick: number,
+  groupId: EntityId,
+): StationLaunchSpawn | undefined {
+  return stationLaunchSpawn(
+    hullRole,
+    {
+      role: STATION_PATROL_ROLE,
+      clean: true,
+      ownerId: NO_ENTITY,
+      tree: policeTreeFor(STATION_PATROL_ROLE),
+    },
+    records,
+    systemIndex,
+    draws,
+    tick,
+    groupId,
+  );
+}
+
+/** What a launch rule writes over the new ship. */
+interface StationLaunchWrites {
+  /** The primary role. */
+  readonly role: string;
+  /** Whether the rule sets the bounty to 0; else the record's stands. */
+  readonly clean: boolean;
+  readonly ownerId: EntityId;
+  readonly tree: TreeId;
+}
+
+/**
+ * The spawn every launch rule of the main station shares: a ship of
+ * `hullRole` with the rule's `writes` over it. It joins `groupId`, the
+ * station's group 3 when its record exists (`setGroup:[self stationGroup]`).
+ * The position and the pose are placeholders `launchFromStation` replaces; the
+ * AI starts at `tick` and is paused by the launch. Undefined when no record
+ * carries the role or its scan class is unknown. The crew, the heat
+ * insulation and the scan-class writes are cuts (the hulls the roles pick are
+ * police hulls).
+ */
+function stationLaunchSpawn(
+  hullRole: string,
+  writes: StationLaunchWrites,
+  records: readonly PopulationRecord[],
+  systemIndex: number,
+  draws: PopulationDraws,
+  tick: number,
+  groupId: EntityId,
+): StationLaunchSpawn | undefined {
+  const draft = createPlannedShip(hullRole, records, systemIndex, draws);
   if (draft === undefined || !isScanClass(draft.record.scanClass)) {
     return undefined;
   }
   const { record } = draft;
-  const police = order.kind === "police";
   const init: SpawnInit = {
     kind: "ship",
     specKey: record.key,
@@ -930,14 +1009,14 @@ export function buildStationLaunchShip(
     orientation: identity(),
     radius: record.radius,
     speed: 0,
-    ai: createPriorityAi(STATION_LAUNCH_TREE, tick, 0),
+    ai: createPriorityAi(writes.tree, tick, 0),
     maxEnergy: record.maxEnergy,
     energyRechargeRate: record.energyRechargeRate,
     escortSlot: 0,
-    ownerId: police ? NO_ENTITY : MAIN_STATION_ID,
+    ownerId: writes.ownerId,
     groupId,
-    bounty: police ? 0 : draft.bounty,
-    role: police ? "police" : "defense_ship",
+    bounty: writes.clean ? 0 : draft.bounty,
+    role: writes.role,
     // Cargo and its kind are named together in every init (the pod-kind guard).
     cargo: 0,
     cargoKind: CARGO_KINDS.indexOf("unset"),

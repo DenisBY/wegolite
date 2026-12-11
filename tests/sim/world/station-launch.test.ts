@@ -272,7 +272,7 @@ describe("the defence-ship launch of an evaluation (launchDefenseShip, StationEn
 });
 
 describe("the defence ships of a distress call (behaviourStationRespondToDistressCall, :3909-3944)", () => {
-  it("should launch one at the first evaluation, one 20 s later, and no third", () => {
+  it("should launch one at the first evaluation, one 20 s later, and no third: the calm evaluation after them launches the patrol", () => {
     // Arrange: a ship 20 km out calls for help against another next to it;
     // the station is green and evaluates on the next tick.
     const twin = stationTwin();
@@ -296,10 +296,19 @@ describe("the defence ships of a distress call (behaviourStationRespondToDistres
       }
     }
 
-    // Assert
-    expect(counted).toHaveLength(2);
-    // The next evaluation is the first tick after 20 s (`wakeTickAfter`).
-    expect(counted[1]).toBe(wakeTickAfter(counted[0] ?? 0, 20));
+    // Assert: the next evaluation is the first tick after 20 s
+    // (`wakeTickAfter`); by the third the call has expired, and the station's
+    // group holds no patrol.
+    const second = wakeTickAfter(counted[0] ?? 0, 20);
+    expect(counted.slice(1)).toEqual([second, wakeTickAfter(second, 20)]);
+    const launched = twin.world.store.live.filter(
+      ({ groupId }) => groupId === STATION_GROUP_ID,
+    );
+    expect(launched.map(({ role }) => role)).toEqual([
+      "defense_ship",
+      "defense_ship",
+      STATION_PATROL_ROLE,
+    ]);
   });
 });
 
