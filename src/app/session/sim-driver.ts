@@ -51,6 +51,7 @@ import { flightView } from "../../sim/flight/controller.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import { poseOf } from "../../sim/flight/state.js";
 import type { InputFrame } from "../../sim/state.js";
+import type { SystemLayout } from "../../sim/world/layout.js";
 import { formatLegalStatus } from "../../ui/station-model.js";
 import { manifestPenalty, restrictedGoods } from "../../sim/law/contraband.js";
 import { stepSim } from "../../sim/sim.js";
@@ -71,8 +72,8 @@ import {
   internalDamageFactsFor,
   scoopFittingFor,
 } from "./step-options.js";
-import type { AiStepContent } from "./step-options.js";
-import type { TrafficAi } from "./traffic.js";
+import type { AiStepContent, RepopulationStepContent } from "./step-options.js";
+import type { TrafficAi, TrafficContent } from "./traffic.js";
 
 /** What the driver calls outside the session context. */
 export interface SimDriverDeps {
@@ -224,6 +225,51 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
   }
 
   /**
+   * The last repopulator content and the inputs it was built from: the traffic
+   * content's populator records and the live layout (a jump replaces it).
+   */
+  let repopulationContentCache:
+    | {
+        readonly records: TrafficContent["populationRecords"];
+        readonly lanes: SystemLayout;
+        readonly content: RepopulationStepContent;
+      }
+    | undefined;
+
+  /**
+   * The repopulator's content (Phase 26, WORLD-19): only with the session's
+   * `repop` flag on and the traffic content and its AI tables loaded;
+   * undefined otherwise, so the step carries no repopulation facts. One object
+   * per loaded content and layout, so `buildStepOptions` derives each system's
+   * facts once.
+   */
+  function repopulationStepContent(
+    lanes: SystemLayout,
+  ): RepopulationStepContent | undefined {
+    const traffic = ctx.core.npcTraffic;
+    if (!ctx.runtime.testFlags.repop || traffic?.ai === undefined) {
+      return undefined;
+    }
+    const records = traffic.populationRecords;
+    if (
+      repopulationContentCache === undefined ||
+      repopulationContentCache.records !== records ||
+      repopulationContentCache.lanes !== lanes
+    ) {
+      repopulationContentCache = {
+        records,
+        lanes,
+        content: Object.freeze({
+          records,
+          autoAi: traffic.ai.autoAiMap,
+          lanes,
+        }),
+      };
+    }
+    return repopulationContentCache.content;
+  }
+
+  /**
    * The player's internal-damage facts for the step (CBT-08, D-01, D-03), cached
    * on the session core and rebuilt only when the profile, the equipment
    * catalogue or the commodities object changes (the `equipmentSet()` pattern;
@@ -289,6 +335,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
     // set per step, derived from the profile (T-04-19).
     const internalDamage = internalDamageFacts();
     const aiContent = aiStepContent();
+    const population = repopulationStepContent(liveLayout);
     const stepOptions = buildStepOptions({
       fuel: ctx.core.profile.fuel,
       system: ctx.core.system,
@@ -330,6 +377,9 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       scoop: scoopFittingFor(ctx.core.profile),
       // The priority AI's system facts (plan 23-24), only with the AI flag on.
       ...(aiContent === undefined ? {} : { ai: aiContent }),
+      // The repopulator's content (WORLD-19), only when the session asks for
+      // repopulation; its facts need the AI content too.
+      ...(population === undefined ? {} : { population, repop: true }),
     });
     // The one integration point (D-14): the world is read live on every step,
     // so a launch in one step creates the world the next step runs.

@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Repopulation in a session (Phase 26, WORLD-19, plan 26-12): the Node twin of
+ * `tests/e2e/repopulation.spec.ts`. Both continue the same in-flight save at
+ * Onisqu, an anarchy, with `?test=1&traffic=1&ai=1&repop=1` and step to
+ * `FIRST_CREATED_FIRE_TICK`, the first fire at the system's own rates that
+ * creates a group; the spec repeats the constants below and must read the same
+ * world hash. The player rests 2,000 km off the lanes, where no ship reaches it,
+ * so the flight outlives the wait.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { createLaunchSequence } from "../../../src/app/launch-sequence.js";
+import { createSessionState } from "../../../src/app/session/context.js";
+import type { SessionState } from "../../../src/app/session/context.js";
+import {
+  createDamageFlow,
+  createDeathFlow,
+  createEventRouter,
+} from "../../../src/app/session/event-router.js";
+import { createSimDriver } from "../../../src/app/session/sim-driver.js";
+import type { SimDriver } from "../../../src/app/session/sim-driver.js";
+import {
+  SESSION_CONTENT_LOADERS,
+  loadSessionContent,
+} from "../../../src/app/session/start-session.js";
+import {
+  ensureStationHulls,
+  stationFor,
+} from "../../../src/app/session/station-install.js";
+import { repopulationFactsFor } from "../../../src/app/session/step-options.js";
+import { parseTestFlags } from "../../../src/app/session/test-flags.js";
+import { createSystemPopulate } from "../../../src/app/session/traffic.js";
+import {
+  createWorldLifecycle,
+  restoreWorldAnchor,
+} from "../../../src/app/session/world-lifecycle.js";
+import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
+import {
+  combatFromSave,
+  profileFromSave,
+  restoreFromSave,
+} from "../../../src/persistence/autosave.js";
+import {
+  equipmentAllowLists,
+  parseSave,
+} from "../../../src/persistence/save.js";
+import { createMessageQueue } from "../../../src/render/hud/messages.js";
+import type { Command } from "../../../src/sim/commands.js";
+import {
+  generateMarket,
+  marketSeedForSystem,
+} from "../../../src/sim/economy/market.js";
+import type { RepopulatedGate, SimEvent } from "../../../src/sim/events.js";
+import {
+  PlayerController,
+  ScriptedLaunchController,
+} from "../../../src/sim/flight/controller.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
+import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
+import { planForGate } from "../../../src/sim/world/population/repop-plans.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
+import { liveEntityCount } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
+import { GALAXY0, systemByName } from "../../e2e/helpers/chart.js";
+import {
+  dockedSaveAt,
+  inFlightSaveAt,
+} from "../../e2e/helpers/save-fixtures.js";
+import type { FixturePose } from "../../e2e/helpers/save-fixtures.js";
+import { laveFixture } from "../../helpers/lave.js";
+import { saveAllowLists } from "../../helpers/save-builders.js";
+import { stationRecordsOf } from "../../helpers/stations.js";
+
+const onisqu = systemByName("Onisqu");
+
+/** The session's URL flags in the spec, with and without repopulation. */
+const PLAIN_URL = "?test=1&traffic=1&ai=1&clock=manual";
+const REPOP_URL = `${PLAIN_URL}&repop=1`;
+
+/** The spec's save: at rest 2,000 km off the lanes of Onisqu. */
+const POSE: FixturePose = {
+  position: [2_000_000, 0, 0],
+  orientation: [1, 0, 0, 0],
+  speed: 0,
+};
+const SAVE = inFlightSaveAt("Onisqu", POSE);
+
+/**
+ * The tick of the first fire with a `created` outcome, and the world there.
+ * Measured by the search below: the fires at 1362, 3763 and 6164 pass no gate,
+ * and the fourth creates the light pirate pack of gate 19 at the planet.
+ */
+const FIRST_CREATED_FIRE_TICK = 8565;
+const REPOP_HASH = "647b38b4";
+const LIVE_BEFORE_FIRE = 101;
+const LIVE_AFTER_FIRE = 104;
+/** The same session without `repop=1` at the same tick. */
+const PLAIN_HASH = "c38eece1";
+
+/** The most fires the search steps through; never widened to make it pass. */
+const FIRE_BOUND = 10;
+
+/**
+ * The timeout of a run to `FIRST_CREATED_FIRE_TICK`, which takes 27 s alone.
+ */
+const LONG_RUN_TIMEOUT_MS = 240_000;
+
+interface Twin {
+  readonly ctx: SessionState;
+  readonly driver: SimDriver;
+  readonly lifecycle: WorldLifecycle;
+  readonly events: { readonly tick: number; readonly event: SimEvent }[];
+}
+
+/**
+ * Continue `raw` at Onisqu in a session with the URL `search`, wired as
+ * start-up wires it: the session's own content load, populator, sim driver and
+ * router, without the DOM. Every routed event is recorded with its tick.
+ */
+async function continueSave(
+  search: string,
+  raw: string,
+  trafficDefault = true,
+): Promise<Twin> {
+  const ctx = createSessionState({
+    system: onisqu,
+    saveStatus: "absent",
+    saveSkipReason: "",
+  });
+  ctx.runtime.testFlags = parseTestFlags(search, trafficDefault);
+  await loadSessionContent(ctx, SESSION_CONTENT_LOADERS, (reason) => {
+    throw new Error(reason);
+  });
+  const records = stationRecordsOf();
+  const { spec, dockGeometry } = stationFor(records, onisqu);
+  await ensureStationHulls(ctx, onisqu.station);
+  const allow = saveAllowLists({
+    ...equipmentAllowLists(ctx.core.equipmentCatalogue ?? []),
+    systems: new Set(GALAXY0.map((entry) => entry.id)),
+    stations: new Set([spec.key]),
+  });
+  const parsed = parseSave(raw, allow);
+  if (!parsed.ok) throw new Error(`the save does not parse: ${parsed.reason}`);
+  const save = parsed.save;
+  const layout = deriveSystemLayout(onisqu, spec);
+  const restored = restoreFromSave(save, layout, profileFromSave);
+  ctx.core.state = restored.state;
+  ctx.core.combat = combatFromSave(save);
+  ctx.core.layout = layout;
+  ctx.core.config = laveFixture().config;
+  ctx.core.stationRecords = records;
+  ctx.core.stationDef = spec;
+  ctx.core.stationKey = spec.key;
+  ctx.core.dockGeometry = dockGeometry;
+  ctx.core.profile = restored.profile;
+  ctx.core.marketSeed =
+    restored.market?.seed ??
+    restored.marketSeed ??
+    marketSeedForSystem(onisqu.id);
+  ctx.core.market =
+    restored.market ??
+    generateMarket(onisqu, ctx.core.commodities ?? [], ctx.core.marketSeed);
+  const lifecycle = createWorldLifecycle({
+    traffic: ctx.runtime.testFlags.traffic,
+    populate: createSystemPopulate(
+      () => ctx.core.npcTraffic,
+      () => ctx.core.layout,
+      () => ctx.core.system,
+      () => GALAXY0,
+      () => ctx.runtime.testFlags.ai,
+    ),
+  });
+  ctx.core.worldLifecycle = lifecycle;
+  restoreWorldAnchor(
+    lifecycle,
+    save.epoch,
+    ctx.core.marketSeed,
+    restored.state.mode === "inFlight",
+  );
+  ctx.runtime.input = {
+    drainCommands: () => [],
+    clearAll: () => undefined,
+    frame: () => ({ pitch: 0, roll: 0, speed: 0, precision: false }),
+  } as unknown as KeyboardInputSource;
+  const pending: Command[] = [];
+  const messages = createMessageQueue();
+  const quiet = (): void => undefined;
+  const events: { tick: number; event: SimEvent }[] = [];
+  const inner = createEventRouter(ctx, {
+    stationFlow: quiet,
+    damageFlow: createDamageFlow(ctx, {
+      commitProfile: (next) => {
+        ctx.core.profile = next;
+        return true;
+      },
+      messages,
+    }),
+    hudMessages: quiet,
+    dockFeedback: quiet,
+    hyperspaceFlow: quiet,
+    deathFlow: createDeathFlow(ctx),
+  });
+  const driver = createSimDriver(ctx, {
+    pending,
+    galaxy: GALAXY0,
+    player: new PlayerController(),
+    scripted: new ScriptedLaunchController(),
+    launchSequence: createLaunchSequence(() => 0),
+    onPreRollStart: quiet,
+    onLaunchWarning: quiet,
+    router: {
+      dispatch(event) {
+        events.push({ tick: ctx.core.state?.tick ?? -1, event });
+        inner.dispatch(event);
+      },
+    },
+    messages,
+    equipmentSet: () => new Set(ctx.core.profile.equipment),
+    targetSystem: () => undefined,
+    autosave: quiet,
+    markHookMutation: quiet,
+  });
+  return { ctx, driver, lifecycle, events };
+}
+
+/** The live world; throws without one. */
+function worldOf(twin: Twin): World {
+  const { world } = twin.lifecycle;
+  if (world === undefined) throw new Error("the session has no world");
+  return world;
+}
+
+/** The live flight state; throws without one. */
+function stateOf(twin: Twin): FlightState {
+  const { state } = twin.ctx.core;
+  if (state === undefined) throw new Error("the session has no state");
+  return state;
+}
+
+/** What the browser hook's `worldHash()` reads. */
+function sessionHash(twin: Twin): string {
+  return hashWorld(stateOf(twin), worldOf(twin), twin.ctx.core.combat);
+}
+
+/** The session's fires so far, each with its tick. */
+function firesOf(
+  twin: Twin,
+): { tick: number; gates: readonly RepopulatedGate[] }[] {
+  return twin.events.flatMap(({ tick, event }) =>
+    event.kind === "repopulated" ? [{ tick, gates: event.gates }] : [],
+  );
+}
+
+/** Step to the tick before the next fire; the first step arms the clock. */
+function stepToBeforeFire(twin: Twin): void {
+  if (worldOf(twin).populator.nextTick === 0) twin.driver.advanceTicks(1);
+  twin.driver.advanceTicks(
+    worldOf(twin).populator.nextTick - stateOf(twin).tick - 1,
+  );
+}
+
+/** The ships in the group that gate `gate` of roll `roll` plans at Onisqu. */
+function plannedShips(twin: Twin, roll: number, gate: number): number {
+  const { npcTraffic, layout, commodities } = twin.ctx.core;
+  if (
+    npcTraffic?.ai === undefined ||
+    layout === undefined ||
+    commodities === undefined
+  ) {
+    throw new Error("the session has no traffic content");
+  }
+  const { roleCategories, shipKinds, autoAiMap } = npcTraffic.ai;
+  const facts = repopulationFactsFor(
+    onisqu,
+    { galaxy: GALAXY0, commodities, roleCategories, shipKinds },
+    { records: npcTraffic.populationRecords, autoAi: autoAiMap, lanes: layout },
+  );
+  const plan = planForGate(facts, worldOf(twin).worldSeed, roll, gate);
+  return plan?.ships.length ?? 0;
+}
+
+describe("a continued flight with repop=1", () => {
+  it(
+    "should create its first group at FIRST_CREATED_FIRE_TICK, with the spec's hash and ship count",
+    { timeout: LONG_RUN_TIMEOUT_MS },
+    async () => {
+      // Arrange
+      const twin = await continueSave(REPOP_URL, SAVE);
+      const isCreated = (gate: RepopulatedGate): boolean =>
+        gate.outcome === "created";
+
+      // Act
+      let before = 0;
+      let created: readonly RepopulatedGate[] = [];
+      for (let n = 0; n < FIRE_BOUND && created.length === 0; n += 1) {
+        stepToBeforeFire(twin);
+        before = liveEntityCount(worldOf(twin));
+        twin.driver.advanceTicks(1);
+        created = firesOf(twin).at(-1)?.gates.filter(isCreated) ?? [];
+      }
+
+      // Assert
+      const fires = firesOf(twin);
+      expect(created, JSON.stringify(fires)).not.toEqual([]);
+      expect(fires.at(-1)?.tick).toBe(FIRST_CREATED_FIRE_TICK);
+      expect(stateOf(twin).mode).toBe("inFlight");
+      const group = created.reduce(
+        (sum, { gate }) => sum + plannedShips(twin, fires.length, gate),
+        0,
+      );
+      const after = liveEntityCount(worldOf(twin));
+      expect(after - before).toBe(group);
+      expect([before, after]).toEqual([LIVE_BEFORE_FIRE, LIVE_AFTER_FIRE]);
+      expect(sessionHash(twin)).toBe(REPOP_HASH);
+    },
+  );
+
+  it(
+    "should keep the world it had before repopulation when the URL does not ask",
+    { timeout: LONG_RUN_TIMEOUT_MS },
+    async () => {
+      // Arrange
+      const twin = await continueSave(PLAIN_URL, SAVE);
+
+      // Act
+      twin.driver.advanceTicks(FIRST_CREATED_FIRE_TICK);
+
+      // Assert
+      expect(firesOf(twin)).toEqual([]);
+      expect(sessionHash(twin)).toBe(PLAIN_HASH);
+    },
+  );
+
+  it("should not repopulate while docked", async () => {
+    // Arrange
+    const twin = await continueSave(REPOP_URL, dockedSaveAt("Onisqu"));
+
+    // Act
+    twin.driver.advanceTicks(FIRST_CREATED_FIRE_TICK);
+
+    // Assert
+    expect(stateOf(twin).mode).toBe("docked");
+    expect(firesOf(twin)).toEqual([]);
+    expect(twin.lifecycle.world).toBeUndefined();
+  });
+});

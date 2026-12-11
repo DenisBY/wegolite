@@ -582,6 +582,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
         manualClock: false,
         traffic: true,
         ai: AI_DEFAULT,
+        repop: AI_DEFAULT,
       },
       lastMs: 0,
       dockedMessageSeconds: 0,
