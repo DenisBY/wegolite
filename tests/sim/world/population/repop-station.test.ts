@@ -26,15 +26,22 @@ import {
 } from "../../../../src/sim/math.js";
 import type { RepopulationFacts } from "../../../../src/sim/npc/stats.js";
 import { worldSeedFor } from "../../../../src/sim/rng.js";
-import { stepSim } from "../../../../src/sim/sim.js";
+import { npcStepFactsFor, stepSim } from "../../../../src/sim/sim.js";
 import { DT } from "../../../../src/sim/time.js";
+import { dockingPortOf } from "../../../../src/sim/world/departure.js";
+import type { DockingPort } from "../../../../src/sim/world/departure.js";
+import type { Entity } from "../../../../src/sim/world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../../../../src/sim/world/ids.js";
 import {
   LAUNCH_DELAY_TICKS,
   MAX_UINT32,
+  MAX_WORLD_GROUPS,
   REPOPULATION_ENTITY_LIMIT,
 } from "../../../../src/sim/world/limits.js";
+import { setUpEscorts } from "../../../../src/sim/world/population/escorts.js";
 import type { PlannedPopShip } from "../../../../src/sim/world/population/groups.js";
+import { createPlannedShip } from "../../../../src/sim/world/population/kit.js";
+import { planForGate } from "../../../../src/sim/world/population/repop-plans.js";
 import { repopDraws } from "../../../../src/sim/world/population/repop-streams.js";
 import { buildFreighter } from "../../../../src/sim/world/population/traders.js";
 import {
@@ -42,12 +49,18 @@ import {
   restoreWorld,
   snapshotWorld,
 } from "../../../../src/sim/world/snapshot.js";
+import { releasePending } from "../../../../src/sim/world/station-launch.js";
 import {
+  commitWorld,
   createWorld,
   killEntity,
   spawnEntity,
 } from "../../../../src/sim/world/world.js";
-import type { StationPending, World } from "../../../../src/sim/world/world.js";
+import type {
+  StationPending,
+  StationTrafficLaunch,
+  World,
+} from "../../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../../helpers/ai-world.js";
 import type { AiWorldTwin } from "../../../helpers/ai-world.js";
 import { laveFixture } from "../../../helpers/lave.js";
@@ -56,9 +69,20 @@ import type { Forced } from "../../../helpers/repop-fire.js";
 
 const { system } = laveFixture();
 
-/** The outgoing freighter gate. */
+/** The world of the plans no launch is made of. */
+const SEED = 0x1234abcd;
+
+/** The outgoing gates whose place is the station. */
 const FREIGHTERS: Forced = { outgoing: ["traderFreighters"] };
 const FREIGHTER_GATE = 15;
+const COURIER_GATE = 16;
+const SMUGGLER_GATE = 17;
+const HUNTERS: Forced = { outgoing: ["hunterLightPacks"] };
+const HUNTER_GATE = 23;
+const POLICE_GATE = 27;
+
+/** A wormhole gate: the incoming light pirate packs. */
+const PIRATE_GATE = 3;
 
 /** The longest a queue of a few ships takes to leave, in ticks: 3 minutes. */
 const QUEUE_TICKS = 3 * 60 * 120;
@@ -77,12 +101,7 @@ describe("the station's queue of a repopulated freighter", () => {
     expect(gates).toEqual([{ gate: FREIGHTER_GATE, outcome: "created" }]);
     expect(world.station.pending).toEqual([
       queuedPolice(),
-      ...ships.map((_, member) => ({
-        kind: "traffic",
-        roll: 1,
-        gate: FREIGHTER_GATE,
-        member,
-      })),
+      ...entriesOf(ships, 1, FREIGHTER_GATE),
     ]);
     expect(world.store.live).toEqual([]);
     expect(world.station.launched).toBe(0);
@@ -116,6 +135,418 @@ describe("the station's queue of a repopulated freighter", () => {
       { gate: FREIGHTER_GATE, outcome: "ceiling-skipped" },
     ]);
     expect(world.station.pending).toBeUndefined();
+  });
+});
+
+describe("the station's queue of a repopulated group", () => {
+  it.each([
+    [FREIGHTER_GATE, "traderFreighters", "trader"],
+    [COURIER_GATE, "traderCouriers", "trader-courier"],
+    [SMUGGLER_GATE, "traderSmugglers", "trader-smuggler"],
+    [HUNTER_GATE, "hunterLightPacks", "hunter"],
+    [POLICE_GATE, "policePacks", "police"],
+    [28, "policeInterceptors", "police-witchpoint-patrol"],
+  ] as const)(
+    "should get every ship of gate %i (%s), a %s first, at its back",
+    (gate, key, role) => {
+      // Arrange
+      const world = createWorld(SEED);
+      const waiting = [queuedPolice(), queuedTraffic(0)];
+      world.station.pending = [...waiting];
+      const facts = factsForcing({ outgoing: [key] });
+
+      // Act
+      const gates = fireOnce(world, facts);
+
+      // Assert
+      const ships = planForGate(facts, SEED, 1, gate)?.ships ?? [];
+      expect(gates).toEqual([{ gate, outcome: "created" }]);
+      expect(ships[0]?.primaryRole).toBe(role);
+      expect(world.station.pending).toEqual([
+        ...waiting,
+        ...entriesOf(ships, 1, gate),
+      ]);
+      expect(world.store.live).toEqual([]);
+      expect(world.station.launched).toBe(0);
+    },
+  );
+
+  it("should take a group that brings the waiting traffic to 16 launches", () => {
+    // Arrange
+    const { seed, ships } = escortedFreighter();
+    const world = createWorld(seed);
+    const waiting = waitingTraffic(16 - ships.length);
+    world.station.pending = [queuedPolice(), ...waiting];
+
+    // Act
+    const gates = fireOnce(world, factsForcing(FREIGHTERS));
+
+    // Assert
+    expect(gates).toEqual([{ gate: FREIGHTER_GATE, outcome: "created" }]);
+    expect(world.station.pending).toHaveLength(17);
+  });
+
+  it.each([
+    ["is full", () => 16],
+    ["has a place too few", (size: number) => 16 - size + 1],
+  ])(
+    "should take nothing of a group, and report it queue-full, when it %s",
+    (_name, waitingFor) => {
+      // Arrange
+      const { seed, ships } = escortedFreighter();
+      const world = createWorld(seed);
+      const waiting = waitingTraffic(waitingFor(ships.length));
+      world.station.pending = [...waiting];
+
+      // Act
+      const gates = fireOnce(world, factsForcing(FREIGHTERS));
+
+      // Assert
+      expect(gates).toEqual([{ gate: FREIGHTER_GATE, outcome: "queue-full" }]);
+      expect(world.station.pending).toEqual(waiting);
+    },
+  );
+});
+
+describe("a trader launched from the station (launchIndependentShip, StationEntity.m:1225-1295)", () => {
+  it("should take the hull of a sunskim trader one time in ten", () => {
+    // Arrange
+    const facts = factsForcing({});
+    const count = 2000;
+
+    // Act
+    const freighters = freightersOf(facts, count);
+
+    // Assert: a 99 % interval of the binomial share.
+    const share = freighters.filter(isSunskimmer).length / count;
+    expect(Math.abs(share - 0.1)).toBeLessThan(
+      2.576 * Math.sqrt((0.1 * 0.9) / count),
+    );
+  });
+
+  it("should fly a sunskim trader's hull as a trader, with no escort, full fuel and the cargo of a trader", () => {
+    // Arrange: no sunskim-trader hull has escort_roles, so a hull swapped
+    // after the escorts were set up would keep the other hull's.
+    const facts = factsForcing({});
+    const keys = facts.records
+      .filter(({ roles }) => roles.includes("sunskim-trader"))
+      .map(({ key }) => key);
+
+    // Act
+    const groups = freightersOf(facts, 300);
+
+    // Assert
+    const swapped = groups.filter(isSunskimmer);
+    expect(swapped.length).toBeGreaterThan(10);
+    for (const ships of swapped) {
+      expect(ships).toHaveLength(1);
+      expect(keys).toContain(ships[0]?.recordKey);
+      expect(ships[0]).toMatchObject({
+        primaryRole: "trader",
+        switchedAi: "oolite-traderAI.js",
+        fuel: 70,
+      });
+      expect(["plentiful", "medical", "pirate"]).toContain(ships[0]?.cargoKind);
+    }
+  });
+
+  it("should launch a sunskim trader's hull with a trader's AI", () => {
+    // Arrange
+    const twin = releaseTwin();
+    const roll = rollOf(twin, FREIGHTER_GATE, isSunskimmer);
+    queueOnly(twin, roll, FREIGHTER_GATE);
+
+    // Act
+    const ship = releaseNext(twin);
+
+    // Assert
+    expect(ship?.role).toBe("trader");
+    expect(ship?.ai?.params["tree"]).toEqual(
+      traderLaunchedFrom(twin).ai?.params["tree"],
+    );
+  });
+
+  // Universe.m:2657-2665: `Ranrot() % 7 < government`, so in a corporate
+  // state (7) every trader added in flight loses escorts.
+  it("should keep the escorts an in-flight trader would lose to the government", () => {
+    // Arrange
+    const lave = factsForcing({});
+    const facts = { ...lave, system: { ...lave.system, government: 7 } };
+    const roll = firstRoll(
+      (r) =>
+        (planForGate(facts, SEED, r, FREIGHTER_GATE)?.ships.length ?? 0) > 1,
+    );
+
+    // Act
+    const [, ...escorts] =
+      planForGate(facts, SEED, roll, FREIGHTER_GATE)?.ships ?? [];
+
+    // Assert
+    expect(escorts.length).toBeGreaterThan(0);
+    expect(escorts.map(({ recordKey }) => recordKey)).toEqual(
+      escortsSetUp(facts, roll, ""),
+    );
+    expect(escortsSetUp(facts, roll, "trader")).toEqual([]);
+  });
+
+  // Were one of the roles without a hull, its gate would fall back to the
+  // role `trader`, and a sunskim hull keep the fuel Wegolite never draws
+  // (`Ranrot() & 31`, StationEntity.m:1264).
+  it.each(["trader-courier", "trader-smuggler", "sunskim-trader"])(
+    "should find a hull of the role %s in the shipped records",
+    (role) => {
+      expect(
+        factsForcing({}).records.some(({ roles }) =>
+          roles.some((token) => token.split("(")[0] === role),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it("should have a trader's fuel and clean record before her escorts are set up, as no courier has", () => {
+    // Arrange: every hull without fuel and with a record.
+    const lave = factsForcing({});
+    const facts = {
+      ...lave,
+      records: lave.records.map((record) => ({
+        ...record,
+        autoAi: 0,
+        bounty: 50,
+        fuel: 0,
+      })),
+    };
+    const escorted = (gate: number): readonly PlannedPopShip[] => {
+      const roll = firstRoll((r) => {
+        const ships = planForGate(facts, SEED, r, gate)?.ships ?? [];
+        return ships.length > 1 && ships[0]?.bounty === 0;
+      });
+      return planForGate(facts, SEED, roll, gate)?.ships ?? [];
+    };
+
+    // Act
+    const [freighter, ...guards] = escorted(FREIGHTER_GATE);
+    const [courier, ...courierGuards] = escorted(COURIER_GATE);
+
+    // Assert: an offender's escorts are offenders too (ShipEntity.m:1728).
+    expect(freighter?.fuel).toBe(70);
+    expect(courier?.fuel).toBe(0);
+    expect(guards.every(({ bounty }) => bounty === 0)).toBe(true);
+    expect(courierGuards.every(({ bounty }) => bounty > 0)).toBe(true);
+  });
+});
+
+describe("an interceptor pack launched from the station", () => {
+  // `launchIndependentShip` gives the primary role back (StationEntity.m:1256)
+  // that `newShipWithRole:` had made `police`; the group's first evaluation
+  // then makes the first ship its leader, with the script's leader role.
+  it("should have the primary role interceptor, but for the police leader", () => {
+    // Arrange: a tech level above which the script always asks for them.
+    const lave = factsForcing({});
+    const facts = { ...lave, system: { ...lave.system, techlevel: 15.5 } };
+
+    // Act
+    const [leader, ...others] =
+      planForGate(facts, SEED, 1, POLICE_GATE)?.ships ?? [];
+
+    // Assert
+    expect(leader?.primaryRole).toBe("police");
+    expect(others.length).toBeGreaterThan(0);
+    for (const ship of others) expect(ship.primaryRole).toBe("interceptor");
+  });
+});
+
+describe("the groups of the station's launches", () => {
+  it("should let a freighter without escorts lead a group of her own", () => {
+    // Arrange
+    const twin = releaseTwin();
+    const roll = rollOf(twin, FREIGHTER_GATE, ({ length }) => length === 1);
+    queueOnly(twin, roll, FREIGHTER_GATE);
+
+    // Act
+    const ship = releaseNext(twin);
+
+    // Assert
+    if (ship === undefined) throw new Error("no ship left");
+    expect(ship.groupId).toBe(ship.id);
+    expect(twin.world.groups).toEqual([{ id: ship.id, leader: ship.id }]);
+  });
+
+  it("should put a pack in one group, led by the first ship out, whose ships have no owner", () => {
+    // Arrange
+    const { twin, size } = queuedGroup(HUNTERS, HUNTER_GATE);
+
+    // Act
+    const launches = launchesOf(sessionOf(twin), QUEUE_TICKS);
+
+    // Assert
+    expect(launches).toHaveLength(size);
+    const founder = launches[0]?.id ?? NO_ENTITY;
+    for (const launch of launches) {
+      expect(launch.role).toBe("hunter");
+      expect(launch.groupId).toBe(founder);
+      expect(launch.ownerId).toBe(NO_ENTITY);
+    }
+    expect(twin.world.groups).toEqual([
+      { id: founder, leader: founder, addedAsGroup: true },
+    ]);
+  });
+
+  it("should take a freighter the dock refuses out of the queue with her escorts and nothing else", () => {
+    // Arrange
+    const twin = releaseTwin();
+    const roll = escortedRoll(twin);
+    const entries = queueOnly(twin, roll, FREIGHTER_GATE);
+    const others = [queuedTraffic(0), queuedPolice()];
+    twin.world.station.pending = [...entries, ...others];
+    twin.world.station.launched = 1;
+
+    // Act
+    const ship = releaseNext(twin, without(twin, shipsOf(twin, roll)[0]));
+
+    // Assert
+    expect(ship).toBeUndefined();
+    expect(twin.world.station.pending).toEqual(others);
+    expect(twin.world.station.launched).toBe(1);
+  });
+
+  it("should take an escort the dock refuses out of the queue alone", () => {
+    // Arrange: two escorts of different hulls.
+    const twin = releaseTwin();
+    const roll = rollOf(
+      twin,
+      FREIGHTER_GATE,
+      ([mother, first, second]) =>
+        second !== undefined &&
+        first?.recordKey !== second.recordKey &&
+        first?.recordKey !== mother?.recordKey,
+    );
+    const entries = queueOnly(twin, roll, FREIGHTER_GATE);
+    releaseNext(twin);
+
+    // Act
+    const ship = releaseNext(twin, without(twin, shipsOf(twin, roll)[1]));
+
+    // Assert
+    expect(ship).toBeUndefined();
+    expect(membersOf(twin)).toEqual(
+      entries.slice(2).map(({ member }) => member),
+    );
+  });
+
+  it("should let the next ship of a pack found the group when the dock refuses the first", () => {
+    // Arrange
+    const twin = releaseTwin();
+    const roll = rollOf(
+      twin,
+      HUNTER_GATE,
+      ([first, second, third]) =>
+        third !== undefined && first?.recordKey !== second?.recordKey,
+    );
+    const entries = queueOnly(twin, roll, HUNTER_GATE);
+
+    // Act
+    const refused = releaseNext(
+      twin,
+      without(twin, shipsOf(twin, roll, HUNTER_GATE)[0]),
+    );
+    const launched = releaseNext(twin);
+
+    // Assert
+    expect(refused).toBeUndefined();
+    if (launched === undefined) throw new Error("no ship left");
+    expect(launched.specKey).toBe(
+      shipsOf(twin, roll, HUNTER_GATE)[1]?.recordKey,
+    );
+    expect(launched.groupId).toBe(launched.id);
+    expect(twin.world.station.pending).toEqual(
+      entries.slice(2).map((entry) => ({ ...entry, group: launched.id })),
+    );
+  });
+
+  it("should found a pack's group anew when every ship of it that left is gone", () => {
+    // Arrange
+    const twin = releaseTwin();
+    const roll = rollOf(twin, HUNTER_GATE, ({ length }) => length > 2);
+    queueOnly(twin, roll, HUNTER_GATE);
+    destroy(twin, releaseNext(twin));
+
+    // Act
+    const second = releaseNext(twin);
+    const third = releaseNext(twin);
+
+    // Assert
+    if (second === undefined) throw new Error("no second ship left");
+    expect(second.groupId).toBe(second.id);
+    expect(third?.groupId).toBe(second.id);
+    expect(twin.world.groups).toEqual([
+      { id: second.id, leader: second.id, addedAsGroup: true },
+    ]);
+  });
+
+  it("should launch an escort whose freighter is dead into the group without an owner", () => {
+    // Arrange: one escort left before the freighter died.
+    const twin = releaseTwin();
+    queueOnly(twin, escortedRoll(twin), FREIGHTER_GATE);
+    const mother = releaseNext(twin);
+    releaseNext(twin);
+    destroy(twin, mother);
+
+    // Act
+    const escort = releaseNext(twin);
+
+    // Assert
+    expect(escort?.groupId).toBe(mother?.id);
+    expect(escort?.ownerId).toBe(NO_ENTITY);
+  });
+
+  it("should let the first escort found the group, owning no escort, when the freighter died alone", () => {
+    // Arrange
+    const twin = releaseTwin();
+    queueOnly(twin, escortedRoll(twin), FREIGHTER_GATE);
+    destroy(twin, releaseNext(twin));
+
+    // Act
+    const first = releaseNext(twin);
+    const second = releaseNext(twin);
+
+    // Assert
+    if (first === undefined) throw new Error("no escort left");
+    expect(first.groupId).toBe(first.id);
+    expect(first.ownerId).toBe(NO_ENTITY);
+    expect(second?.groupId).toBe(first.id);
+    expect(second?.ownerId).toBe(NO_ENTITY);
+    expect(twin.world.groups).toEqual([{ id: first.id, leader: first.id }]);
+  });
+
+  it("should launch a ship without a group when the world has no room for its record", () => {
+    // Arrange
+    const twin = releaseTwin();
+    queueOnly(twin, escortedRoll(twin), FREIGHTER_GATE);
+    twin.world.groups = Array.from({ length: MAX_WORLD_GROUPS }, (_, i) => ({
+      id: 100_000 + i,
+      leader: 100_000 + i,
+    }));
+
+    // Act
+    const ship = releaseNext(twin);
+
+    // Assert
+    expect(ship?.groupId).toBe(NO_ENTITY);
+    expect(twin.world.groups).toHaveLength(MAX_WORLD_GROUPS);
+  });
+
+  it("should drop a queued ship of a gate that launches nothing from the station", () => {
+    // Arrange: only a forged snapshot holds one.
+    const twin = releaseTwin();
+    const [head, ...rest] = queueOnly(twin, 1, PIRATE_GATE);
+
+    // Act
+    const ship = releaseNext(twin);
+
+    // Assert
+    expect(head).toBeDefined();
+    expect(ship).toBeUndefined();
+    expect(twin.world.station.pending).toEqual(rest);
   });
 });
 
@@ -224,20 +655,42 @@ function escortedFreighter(): {
   throw new Error("no epoch's freighter has two escorts");
 }
 
-/**
- * A Lave twin with an escorted freighter in the station's queue and the launch
- * block a second ahead: no other ship, the player at rest 4 km off the
- * station, and no further fire.
- */
+/** A Lave twin with an escorted freighter in the station's queue ({@link queuedGroup}). */
 function queuedFreighter(): {
   readonly twin: AiWorldTwin;
   readonly ships: readonly PlannedPopShip[];
 } {
   const { epoch, ships } = escortedFreighter();
+  const { twin } = queuedGroup(FREIGHTERS, FREIGHTER_GATE, epoch);
+  return { twin, ships };
+}
+
+/**
+ * A Lave twin with the group of gate `gate`, the one `force` fires, in the
+ * station's queue and the launch block a second ahead, and no further fire.
+ */
+function queuedGroup(
+  force: Forced,
+  gate: number,
+  epoch = 1,
+): { readonly twin: AiWorldTwin; readonly size: number } {
+  const twin = emptyTwin(force, epoch);
+  twin.world.station.launchBlockedUntil = twin.state.tick + 120;
+  twin.world.populator.nextTick = twin.state.tick + 1;
+  twin.step();
+  twin.world.populator.nextTick = MAX_UINT32;
+  return { twin, size: shipsOf(twin, 1, gate).length };
+}
+
+/**
+ * A repopulating Lave twin with the gates of `force` forced: no ship, the
+ * player at rest 4 km off the station.
+ */
+function emptyTwin(force: Forced, epoch: number): AiWorldTwin {
   const twin = aiWorldTwin({
     epoch,
     repop: true,
-    repopRates: (rates) => forced(rates, FREIGHTERS),
+    repopRates: (rates) => forced(rates, force),
     arrange: (world) => {
       for (const { id } of [...world.store.live]) killEntity(world, id);
     },
@@ -246,11 +699,180 @@ function queuedFreighter(): {
   twin.state.position = add(twin.layout.station.position, vec(4_000, 0, 0));
   twin.state.orientation = quatFromUnitVectors(vec(0, 0, -1), vec(-1, 0, 0));
   twin.step();
-  twin.world.station.launchBlockedUntil = twin.state.tick + 120;
-  twin.world.populator.nextTick = twin.state.tick + 1;
-  twin.step();
-  twin.world.populator.nextTick = MAX_UINT32;
-  return { twin, ships };
+  return twin;
+}
+
+/** An empty twin none of whose gates fires, for a queue the test writes. */
+function releaseTwin(): AiWorldTwin {
+  return emptyTwin({}, 1);
+}
+
+/** The twin's repopulation facts. */
+function factsOf(twin: AiWorldTwin): RepopulationFacts {
+  const facts = twin.options.repopulation;
+  if (facts === undefined) throw new Error("the twin has no facts");
+  return facts;
+}
+
+/** The ships gate `gate` plans in roll `roll` of the twin's world. */
+function shipsOf(
+  twin: AiWorldTwin,
+  roll: number,
+  gate = FREIGHTER_GATE,
+): readonly PlannedPopShip[] {
+  return (
+    planForGate(factsOf(twin), twin.world.worldSeed, roll, gate)?.ships ?? []
+  );
+}
+
+/** The first roll `holds` for. */
+function firstRoll(holds: (roll: number) => boolean): number {
+  for (let roll = 1; roll < 1000; roll += 1) if (holds(roll)) return roll;
+  throw new Error("no roll does");
+}
+
+/** The first roll of the twin's world whose group at gate `gate` is `like` that. */
+function rollOf(
+  twin: AiWorldTwin,
+  gate: number,
+  like: (ships: readonly PlannedPopShip[]) => boolean,
+): number {
+  return firstRoll((roll) => like(shipsOf(twin, roll, gate)));
+}
+
+/** The first roll of the twin's world whose freighter has two or more escorts. */
+function escortedRoll(twin: AiWorldTwin): number {
+  return rollOf(twin, FREIGHTER_GATE, ({ length }) => length > 2);
+}
+
+/** The queue entries of the group `ships` of gate `gate` in roll `roll`. */
+function entriesOf(
+  ships: readonly PlannedPopShip[],
+  roll: number,
+  gate: number,
+): StationTrafficLaunch[] {
+  return ships.map((_, member) => ({ kind: "traffic", roll, gate, member }));
+}
+
+/** Queue the group of gate `gate` in roll `roll` alone; a lone entry when it plans none. */
+function queueOnly(
+  twin: AiWorldTwin,
+  roll: number,
+  gate: number,
+): StationTrafficLaunch[] {
+  const entries = entriesOf(shipsOf(twin, roll, gate), roll, gate);
+  twin.world.station.pending = [...entries];
+  return entries;
+}
+
+/** The members of the queued traffic launches. */
+function membersOf(twin: AiWorldTwin): number[] {
+  return (twin.world.station.pending ?? []).map((entry) =>
+    entry.kind === "traffic" ? entry.member : NO_ENTITY,
+  );
+}
+
+/** The twin's docking port as the step builds it. */
+function portOf(twin: AiWorldTwin): DockingPort {
+  const port = dockingPortOf(
+    twin.layout,
+    twin.state.stationAngle,
+    npcStepFactsFor(twin.options, twin.combat),
+  );
+  if (port === undefined) throw new Error("the twin has no port");
+  return port;
+}
+
+/** The twin's port, which no ship of `ship`'s hull fits. */
+function without(
+  twin: AiWorldTwin,
+  ship: PlannedPopShip | undefined,
+): DockingPort {
+  const port = portOf(twin);
+  const hulls = new Map(port.hulls);
+  hulls.delete(ship?.recordKey ?? "");
+  return { ...port, hulls };
+}
+
+/** Release the queue's head into a clear corridor once the block allows it; the ship that left. */
+function releaseNext(
+  twin: AiWorldTwin,
+  port: DockingPort = portOf(twin),
+): Entity | undefined {
+  const { world } = twin;
+  for (const [i, ship] of world.store.live.entries()) {
+    ship.position = vec(i * 1000, 1e6, 0);
+  }
+  const before = new Set(world.store.live.map(({ id }) => id));
+  const tick = Math.max(twin.state.tick, world.station.launchBlockedUntil ?? 0);
+  const { stationLaunch, repopulation } = twin.options;
+  releasePending(world, port, twin.state, stationLaunch, tick, repopulation);
+  return world.store.live.find(({ id }) => !before.has(id));
+}
+
+/** Destroy `ship`, as a step's commit leaves the world. */
+function destroy(twin: AiWorldTwin, ship: Entity | undefined): void {
+  if (ship === undefined) throw new Error("no ship left");
+  killEntity(twin.world, ship.id);
+  commitWorld(twin.world);
+}
+
+/** The freighter groups of the first `count` rolls. */
+function freightersOf(
+  facts: RepopulationFacts,
+  count: number,
+): (readonly PlannedPopShip[])[] {
+  return Array.from(
+    { length: count },
+    (_, at) => planForGate(facts, SEED, at + 1, FREIGHTER_GATE)?.ships ?? [],
+  );
+}
+
+/** Whether the group's freighter has the hull of a sunskim trader. */
+function isSunskimmer([freighter]: readonly PlannedPopShip[]): boolean {
+  return freighter?.role === "sunskim-trader";
+}
+
+/** A freighter with a trader's hull, launched from the twin's station. */
+function traderLaunchedFrom(twin: AiWorldTwin): Entity {
+  const roll = rollOf(
+    twin,
+    FREIGHTER_GATE,
+    (ships) => ships.length === 1 && !isSunskimmer(ships),
+  );
+  queueOnly(twin, roll, FREIGHTER_GATE);
+  const ship = releaseNext(twin);
+  if (ship === undefined) throw new Error("no ship left");
+  return ship;
+}
+
+/** The hulls of the escorts `setUpEscorts` gives the freighter of roll `roll`. */
+function escortsSetUp(
+  { system: facts, records }: RepopulationFacts,
+  roll: number,
+  addShipsRole: string,
+): string[] {
+  const draws = repopDraws(SEED, roll, FREIGHTER_GATE);
+  const here = facts.systemIndex;
+  const mother = createPlannedShip("trader", records, here, draws);
+  if (mother === undefined) throw new Error("no trader");
+  return setUpEscorts(
+    mother,
+    records,
+    facts.government,
+    draws,
+    addShipsRole,
+    here,
+  ).map(({ recordKey }) => recordKey);
+}
+
+/** A queued courier of another roll. */
+function queuedTraffic(member: number): StationTrafficLaunch {
+  return { kind: "traffic", roll: 9, gate: COURIER_GATE, member };
+}
+
+function waitingTraffic(count: number): StationTrafficLaunch[] {
+  return Array.from({ length: count }, (_, member) => queuedTraffic(member));
 }
 
 /** The ticks the twin's launch block still has to run. */

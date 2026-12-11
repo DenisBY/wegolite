@@ -354,18 +354,13 @@ describe("repopulate's gates without a group", () => {
     },
   );
 
-  // The station gates go with plan 26-09 and the planet gates with 26-10.
+  // The planet gates go with plan 26-10.
   it.each([
-    [16, "traderCouriers"],
-    [17, "traderSmugglers"],
     [18, "pirateIndependents"],
     [19, "pirateLightPacks"],
     [20, "pirateMediumPacks"],
     [21, "pirateHeavyPacks"],
     [22, "pirateAegisRaiders"],
-    [23, "hunterLightPacks"],
-    [27, "policePacks"],
-    [28, "policeInterceptors"],
   ] as const)(
     "should report gate %i (%s), whose launch place has no port yet, as unplaced",
     (gate, key) => {
@@ -395,12 +390,13 @@ describe("repopulate's gates without a group", () => {
     expect(gates.map(({ outcome }) => outcome)).toEqual([
       ...created,
       ...Array<string>(6).fill("cut"),
-      "created",
-      ...Array<string>(5).fill("unplaced"),
+      ...Array<string>(3).fill("created"),
+      ...Array<string>(3).fill("unplaced"),
       "cap-skipped",
-      ...Array<string>(2).fill("unplaced"),
+      "unplaced",
+      "created",
       ...Array<string>(3).fill("cut"),
-      ...Array<string>(2).fill("unplaced"),
+      ...Array<string>(2).fill("created"),
       "cut",
     ]);
   });
