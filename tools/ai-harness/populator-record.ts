@@ -29,6 +29,10 @@
  *   OOLITE_SRC=/oolite npx tsx tools/ai-harness/populator-record.ts \
  *     --repopulate --system g0-s7 --seed 1 --rolls 10 [--counts role=n,...]
  *
+ * `--repopulate --all` records the committed set: the 35 frozen systems (seed
+ * 1, ten rolls) and the 28 cap, sub-branch, Aegis, shared-cap and sunskim
+ * edges.
+ *
  * The output is JSON with sorted object keys, formatted by `prettier`, so a
  * rerun with the same `OOLITE_SRC` is byte-identical.
  */
@@ -36,6 +40,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
 
@@ -83,11 +88,16 @@ import {
   REPOP_GATES,
   REPOP_INCOMING_KEYS,
   REPOP_OUTGOING_KEYS,
+  REPOP_ROLLS,
   REPOP_SELECTOR_LINES,
   REPOP_SELECTORS,
+  REPOP_SUNSKIM_THRESHOLD,
+  RepopEdgeFixtureSchema,
   RepopRatesSchema,
   RepopSystemFixtureSchema,
+  type RepopEdgeFixture,
   type RepopEvent,
+  type RepopGate,
   type RepopFixture,
   type RepopHeader,
   type RepopPlace,
@@ -1935,6 +1945,309 @@ export function writeRepopSystemFixture(
   return path;
 }
 
+/** The seed of every committed repopulator file (edges share their system's). */
+const REPOP_SEED = 1;
+
+/** One crafted roll of an edge case, before it runs. */
+interface RepopProbeSpec {
+  readonly label: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly slots: readonly RepopSlot[];
+  readonly sunskimDraw: number | null;
+}
+
+/** One edge case, before it runs. */
+interface RepopEdgeSpec {
+  readonly id: string;
+  readonly kind: RepopEdgeFixture["edge"]["kind"];
+  readonly gates: readonly number[];
+  readonly note: string;
+  /** Builds the probes from the chosen system's rates. */
+  readonly probes: (rates: RepopRates) => readonly RepopProbeSpec[];
+}
+
+function gateAt(line: number): RepopGate {
+  const gate = REPOP_GATES.find((candidate) => candidate.line === line);
+  if (gate === undefined) {
+    throw new Error(`no repopulator gate at line ${String(line)}`);
+  }
+  return gate;
+}
+
+/** The rate a gate compares its draw with. */
+function gateRate(rates: RepopRates, gate: RepopGate): number {
+  if (gate.rateKey === null) {
+    throw new Error(`the gate at line ${String(gate.line)} has no rate key`);
+  }
+  const table: Readonly<Record<string, number>> =
+    gate.direction === "incoming" ? rates.incoming : rates.outgoing;
+  const rate = table[gate.rateKey];
+  if (rate === undefined) {
+    throw new Error(`no rate ${gate.direction}.${gate.rateKey}`);
+  }
+  return rate;
+}
+
+/** A gate's draw slot (its line is drawn once per roll). */
+function gateSlot(line: number, value: number): RepopSlot {
+  return { line, occurrence: 0, value };
+}
+
+function kebab(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+}
+
+/** The edge cases (plan 26-02 Task 2): 20 cap, 5 sub-branch and 3 single. */
+function repopEdgeSpecs(): RepopEdgeSpec[] {
+  const specs: RepopEdgeSpec[] = [];
+  for (const gate of REPOP_GATES) {
+    const cap = gate.cap;
+    if (cap === null || gate.rateKey === null) {
+      continue;
+    }
+    const role = cap.roles[0] ?? "";
+    specs.push({
+      id: `cap-${gate.direction}-${kebab(gate.rateKey)}`,
+      kind: "cap",
+      gates: [gate.line],
+      note:
+        `oolite-populator.js:${String(gate.line)}: Math.random() < ` +
+        `${gate.direction}.${gate.rateKey}, then the cap ` +
+        `${cap.roles.join(" + ")} < ${String(cap.limit)} (base count on ${role}): ` +
+        "just below the rate at cap - 1 builds, at the cap refuses with no " +
+        "sub-branch draw, at the rate reads no cap",
+      probes: (rates) => {
+        const rate = gateRate(rates, gate);
+        return [
+          {
+            label: "below-rate-cap-minus-one",
+            counts: { [role]: cap.limit - 1 },
+            slots: [gateSlot(gate.line, nextDown(rate))],
+            sunskimDraw: null,
+          },
+          {
+            label: "below-rate-at-cap",
+            counts: { [role]: cap.limit },
+            slots: [gateSlot(gate.line, nextDown(rate))],
+            sunskimDraw: null,
+          },
+          {
+            label: "at-rate",
+            counts: { [role]: cap.limit - 1 },
+            slots: [gateSlot(gate.line, rate)],
+            sunskimDraw: null,
+          },
+        ];
+      },
+    });
+  }
+  for (const gate of REPOP_GATES) {
+    const branch = gate.subBranch;
+    if (branch === null || gate.rateKey === null) {
+      continue;
+    }
+    specs.push({
+      id: `branch-${gate.direction}-${kebab(gate.rateKey)}`,
+      kind: "sub-branch",
+      gates: [gate.line],
+      note:
+        `oolite-populator.js:${String(branch.line)}: Math.random() < ` +
+        `${String(branch.threshold)} inside the gate at line ${String(gate.line)}: ` +
+        `just below calls ${gate.builders[0] ?? ""}, at the threshold ` +
+        `${gate.builders[1] ?? ""}`,
+      probes: (rates) => {
+        const below = gateSlot(gate.line, nextDown(gateRate(rates, gate)));
+        return [
+          {
+            label: "sub-below-threshold",
+            counts: {},
+            slots: [below, gateSlot(branch.line, nextDown(branch.threshold))],
+            sunskimDraw: null,
+          },
+          {
+            label: "sub-at-threshold",
+            counts: {},
+            slots: [below, gateSlot(branch.line, branch.threshold)],
+            sunskimDraw: null,
+          },
+        ];
+      },
+    });
+  }
+  const aegis = gateAt(1237);
+  specs.push({
+    id: "aegis-raiders",
+    kind: "aegis",
+    gates: [aegis.line],
+    note:
+      "oolite-populator.js:1237: Math.random() < outgoing.pirateAegisRaiders, " +
+      "no cap: just below the rate builds at the main planet, at the rate not",
+    probes: (rates) => [
+      {
+        label: "below-rate",
+        counts: {},
+        slots: [gateSlot(aegis.line, nextDown(gateRate(rates, aegis)))],
+        sunskimDraw: null,
+      },
+      {
+        label: "at-rate",
+        counts: {},
+        slots: [gateSlot(aegis.line, gateRate(rates, aegis))],
+        sunskimDraw: null,
+      },
+    ],
+  });
+  const remote = gateAt(1062);
+  const back = gateAt(1070);
+  specs.push({
+    id: "shared-cap-light-pirates",
+    kind: "shared-cap",
+    gates: [remote.line, back.line],
+    note:
+      "oolite-populator.js:1062 and 1070 share the cap pirate-light-freighter " +
+      "< 6: both drawn below their rates with five leaders, the first builds " +
+      "and the second reads six; with four, both build",
+    probes: (rates) => {
+      const slots = [
+        gateSlot(remote.line, nextDown(gateRate(rates, remote))),
+        gateSlot(back.line, nextDown(gateRate(rates, back))),
+      ];
+      return [
+        {
+          label: "base-five",
+          counts: { "pirate-light-freighter": 5 },
+          slots,
+          sunskimDraw: null,
+        },
+        {
+          label: "base-four",
+          counts: { "pirate-light-freighter": 4 },
+          slots,
+          sunskimDraw: null,
+        },
+      ];
+    },
+  });
+  const freighters = gateAt(1160);
+  specs.push({
+    id: "native-sunskim",
+    kind: "sunskim",
+    gates: [freighters.line],
+    note:
+      "StationEntity.m:1237: a station launch of role trader draws " +
+      "randf() < 0.1 for a sunskim trader; the outgoing freighter gate " +
+      "(oolite-populator.js:1160) launches one from the main station",
+    probes: (rates) => {
+      const slots = [
+        gateSlot(freighters.line, nextDown(gateRate(rates, freighters))),
+      ];
+      return [
+        {
+          label: "sunskim-below-threshold",
+          counts: {},
+          slots,
+          sunskimDraw: nextDown(REPOP_SUNSKIM_THRESHOLD),
+        },
+        {
+          label: "sunskim-at-threshold",
+          counts: {},
+          slots,
+          sunskimDraw: REPOP_SUNSKIM_THRESHOLD,
+        },
+      ];
+    },
+  });
+  return specs;
+}
+
+/**
+ * The first frozen system whose rates suit an edge: every rate finite and
+ * below the fixed draw (so no gate but the crafted ones fires), and the moved
+ * gates' rates positive (so a draw just below them exists).
+ */
+function edgeSystem(
+  rates: ReadonlyMap<string, RepopRates>,
+  gates: readonly number[],
+): string {
+  for (const [id, table] of rates) {
+    const all = [
+      ...Object.values(table.incoming),
+      ...Object.values(table.outgoing),
+    ];
+    if (
+      all.every((rate) => Number.isFinite(rate) && rate < REPOP_FIXED_DRAW) &&
+      gates.every((line) => gateRate(table, gateAt(line)) > 0)
+    ) {
+      return id;
+    }
+  }
+  throw new Error(
+    `no frozen system suits the edge of gates ${gates.join(", ")}`,
+  );
+}
+
+/** Record every edge case from the rates of the committed system files. */
+export function recordRepopEdges(
+  oolitesrc: string,
+  systemRates: ReadonlyMap<string, RepopRates>,
+): RepopEdgeFixture[] {
+  return repopEdgeSpecs().map((spec) => {
+    const systemId = edgeSystem(systemRates, spec.gates);
+    const rates = systemRates.get(systemId);
+    if (rates === undefined) {
+      throw new Error(`no rates for ${systemId}`);
+    }
+    let header: RepopHeader | undefined;
+    const probes = spec.probes(rates).map((probe) => {
+      const run = runRepopulation(oolitesrc, systemId, REPOP_SEED, 1, probe);
+      if (!isDeepStrictEqual(run.rates, rates)) {
+        throw new Error(`${spec.id}: the rates of ${systemId} moved`);
+      }
+      header = run.header;
+      return { ...probe, events: run.rolls[0]?.events ?? [] };
+    });
+    return RepopEdgeFixtureSchema.parse({
+      kind: "edge",
+      header,
+      rates,
+      edge: {
+        id: spec.id,
+        kind: spec.kind,
+        gates: spec.gates,
+        site: `oolite-populator.js:${spec.gates.map(String).join(",")}`,
+        note: spec.note,
+        fixedDraw: REPOP_FIXED_DRAW,
+      },
+      probes,
+    });
+  });
+}
+
+/** Record every frozen system (ten rolls, seed 1) and every edge into `outDir`. */
+export function writeRepopAll(oolitesrc: string, outDir: string): string[] {
+  mkdirSync(outDir, { recursive: true });
+  const paths: string[] = [];
+  const rates = new Map<string, RepopRates>();
+  for (const system of POPULATION_SYSTEMS) {
+    const fixture = recordRepopulation(
+      oolitesrc,
+      system.id,
+      REPOP_SEED,
+      REPOP_ROLLS,
+    );
+    rates.set(system.id, fixture.rates);
+    const path = join(outDir, repopSystemFileName(system.id));
+    writeFileSync(path, repopFixtureText(fixture));
+    paths.push(path);
+  }
+  for (const edge of recordRepopEdges(oolitesrc, rates)) {
+    const path = join(outDir, `edge-${edge.edge.id}.json`);
+    writeFileSync(path, repopFixtureText(edge));
+    paths.push(path);
+  }
+  return paths;
+}
+
 /** The committed repopulator fixtures. */
 const REPOP_OUT_DEFAULT = join(
   REPO_ROOT,
@@ -1978,9 +2291,15 @@ function main(args: readonly string[]): void {
   }
   if (args.includes("--repopulate")) {
     const repopOut = resolve(argument(args, "--out") ?? REPOP_OUT_DEFAULT);
+    if (args.includes("--all")) {
+      for (const path of writeRepopAll(oolitesrc, repopOut)) {
+        process.stdout.write(`${path}\n`);
+      }
+      return;
+    }
     const systemId = argument(args, "--system");
     if (systemId === undefined) {
-      throw new Error("--repopulate needs --system <id>");
+      throw new Error("--repopulate needs --system <id> or --all");
     }
     const seed = Number(argument(args, "--seed") ?? "1");
     const rolls = Number(argument(args, "--rolls") ?? "1");

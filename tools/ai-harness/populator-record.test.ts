@@ -45,9 +45,8 @@ import {
   recordShipFacts,
   widenedText,
   writeFixture,
-  writeRepopSystemFixture,
+  writeRepopAll,
 } from "./populator-record.js";
-import { decodeRepopFixture } from "../../tests/oracles/population/repop-codec.js";
 import {
   POPULATION_SEEDS,
   POPULATION_SYSTEMS,
@@ -64,34 +63,6 @@ const FIXTURE_DIR = fileURLToPath(
 const REPOP_DIR = fileURLToPath(
   new URL("../../tests/oracles/population/repop-fixtures/", import.meta.url),
 );
-
-/** The committed repopulator system files: system, seed, rolls, base counts. */
-function committedRepopSystems(): {
-  name: string;
-  system: string;
-  seed: number;
-  rolls: number;
-  counts: Readonly<Record<string, number>>;
-}[] {
-  return readdirSync(REPOP_DIR)
-    .filter((name) => name.startsWith("system-"))
-    .sort()
-    .map((name) => {
-      const fixture = decodeRepopFixture(
-        JSON.parse(readFileSync(join(REPOP_DIR, name), "utf8")),
-      );
-      if (fixture.kind !== "system") {
-        throw new Error(`${name} is not a system fixture`);
-      }
-      return {
-        name,
-        system: fixture.header.system,
-        seed: fixture.header.seed,
-        rolls: fixture.rolls.length,
-        counts: fixture.counts,
-      };
-    });
-}
 
 /** The committed fixtures the recorder is responsible for. */
 function committedFixtures(): { name: string; system: string; seed: number }[] {
@@ -280,31 +251,26 @@ describe("populator recorder (needs OOLITE_SRC at the pinned tree)", () => {
 
 describe("repopulator recorder (needs OOLITE_SRC at the pinned tree)", () => {
   it.skipIf(NEEDS_TREE)(
-    "reproduces every committed system file byte for byte",
+    "reproduces every committed system and edge file byte for byte, and no other",
     () => {
-      const systems = committedRepopSystems();
-      expect(systems.length).toBeGreaterThan(0);
+      const committed = readdirSync(REPOP_DIR).sort();
+      expect(committed.length).toBeGreaterThan(0);
       const scratch = mkdtempSync(join(tmpdir(), "repop-record-"));
       try {
-        for (const system of systems) {
-          const written = writeRepopSystemFixture(
-            OOLITE_SRC,
-            scratch,
-            system.system,
-            system.seed,
-            system.rolls,
-            { counts: system.counts },
-          );
+        const written = writeRepopAll(OOLITE_SRC, scratch);
+        expect(readdirSync(scratch).sort()).toEqual(committed);
+        expect(written).toHaveLength(committed.length);
+        for (const name of committed) {
           expectSameBytes(
-            system.name,
-            readFileSync(join(REPOP_DIR, system.name)),
-            readFileSync(written),
+            name,
+            readFileSync(join(REPOP_DIR, name)),
+            readFileSync(join(scratch, name)),
           );
         }
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
     },
-    600_000,
+    900_000,
   );
 });

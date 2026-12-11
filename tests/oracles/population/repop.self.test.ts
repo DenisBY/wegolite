@@ -126,9 +126,10 @@ describe("the system fixtures", () => {
         for (const draw of draws(events)) {
           // Assert
           const owner = selectorOfLine(draw.line);
-          expect(draw.selector, `${fixture.header.system}:${String(draw.line)}`).toBe(
-            owner,
-          );
+          expect(
+            draw.selector,
+            `${fixture.header.system}:${String(draw.line)}`,
+          ).toBe(owner);
         }
       }
     }
@@ -543,7 +544,11 @@ function capTotal(events: readonly RepopEvent[], gate: RepopGate): number {
     .reduce((sum, cap) => sum + cap.count, 0);
 }
 
-function capEdges(): { edge: RepopEdgeFixture; gate: RepopGate; rate: number }[] {
+function capEdges(): {
+  edge: RepopEdgeFixture;
+  gate: RepopGate;
+  rate: number;
+}[] {
   return edgeFixtures()
     .filter((edge) => edge.edge.kind === "cap")
     .map((edge) => {
