@@ -21,11 +21,12 @@
  * A quantum is shorter than the pulse laser's refire, so fire held after a
  * killing shot cannot also destroy the pod the kill leaves.
  *
- * Steering. The ship has no yaw: the pilot rolls the goal into the plane of
- * the pitch and pitches onto it, each key by the sign of the goal's offset in
- * the frame the ship will have at the quantum's end at its present turn
- * rates, outside a dead band. (The offset in the present frame would overshoot:
- * a released key lets a turn run on for up to two seconds.)
+ * Steering. The ship has no yaw, so the pilot works out the turn that brings
+ * its nose onto the goal and keeps it there: the turn of the line of sight,
+ * which an evading goal sets, plus the aim error over `PILOT_AIM_SECONDS`. It
+ * rolls that turn into the pitch plane and pitches at its rate. Each quantum
+ * it holds the key (or none) whose turn rate at the quantum's end is nearest
+ * the wanted one, and keeps the last quantum's key on a near tie.
  */
 
 import type { SessionState } from "../../src/app/session/context.js";
@@ -35,19 +36,26 @@ import type { InputState } from "../../src/input/keyboard.js";
 import { LASER_STATS } from "../../src/sim/combat/constants.js";
 import { PLAYER_SCOOP_POSITION } from "../../src/sim/combat/scoop.js";
 import type { FlightState } from "../../src/sim/flight/state.js";
+import { slew } from "../../src/sim/flight/attitude.js";
+import type { FlightConfig } from "../../src/sim/flight/config.js";
 import {
   add,
   axisAngle,
+  clamp,
+  cross,
   dot,
   length,
+  lengthSquared,
   mul,
   rotate,
   rotateInverse,
+  scale,
   sub,
   vec,
 } from "../../src/sim/math.js";
-import type { Vec3 } from "../../src/sim/math.js";
+import type { Quat, Vec3 } from "../../src/sim/math.js";
 import { DT } from "../../src/sim/time.js";
+import { playerVelocity, shipVelocity } from "../../src/sim/world/drift.js";
 import type { Entity } from "../../src/sim/world/entity.js";
 import type { EntityId } from "../../src/sim/world/ids.js";
 import type { World } from "../../src/sim/world/world.js";
@@ -60,28 +68,52 @@ import type { World } from "../../src/sim/world/world.js";
 export const PILOT_QUANTUM_TICKS = 2;
 
 /**
- * The offset, in radians, inside which a pitch or roll key is let go: 12.5 m at
- * the pulse laser's 12.5 km, about a fighter's half height.
+ * The offset, in radians, that the pilot does not steer out: 12.5 m at the
+ * pulse laser's 12.5 km, about a fighter's half height. A key already held is
+ * let go at half of it, so that the keys do not flicker at its edge.
  */
 export const PILOT_DEADBAND_RAD = 0.001;
 
-/** The offset from the nose, in radians, inside which the pilot fires. */
+/**
+ * The time in which the pilot means to steer out an aim error: three quanta.
+ * One quantum's tap of a pitch key, 0.033 rad/s, takes two more to damp out, so
+ * a shorter time would answer a turn that is still under way.
+ */
+export const PILOT_AIM_SECONDS = 0.05;
+
+/**
+ * The roll, in radians, that has to be done before the pilot pitches. Pitching
+ * at a goal still to one side undoes what the roll gains; from here at most a
+ * third of the turn is to the side, and the roll's 2 rad/s take it out.
+ */
+export const PILOT_ROLL_FIRST_RAD = 0.3;
+
+/**
+ * The most the goal may be off the nose, in radians, when the pilot fires. It
+ * also has to be inside the goal's own angular radius, which is less for a
+ * fighter beyond 2 km.
+ */
 export const PILOT_FIRE_CONE_RAD = 0.015;
 
 /** The farthest target the pilot fires at: the pulse laser's range. */
 export const PILOT_FIRE_RANGE_M = LASER_STATS.EQ_WEAPON_PULSE_LASER.range;
 
-/** Beyond this distance the pilot closes on its target at full speed. */
-export const PILOT_CLOSE_RANGE_M = 3_000;
-
-/** The speed the pilot fights at inside `PILOT_CLOSE_RANGE_M`. */
-export const PILOT_FIGHT_SPEED_MPS = 100;
+/**
+ * Beyond this distance the pilot closes on its target at full speed; inside it
+ * flies at the target's speed along its nose, so a fleeing target gains nothing
+ * and is not overrun: the player's 350 m/s take 2.2 s to brake off.
+ */
+export const PILOT_CLOSE_RANGE_M = 1_000;
 
 /** The most the pilot closes on a pod by, along the nose, in m/s. */
 export const PILOT_SCOOP_SPEED_MPS = 100;
 
-/** The difference from the goal's speed inside which a speed key is let go. */
-export const PILOT_SPEED_DEADBAND_MPS = 8;
+/**
+ * The difference from the goal's speed inside which a speed key is let go: just
+ * over half of the 2.7 m/s one quantum of it changes. More would keep the ship
+ * from its full speed.
+ */
+export const PILOT_SPEED_DEADBAND_MPS = 1.4;
 
 /** What the pilot does in a quantum. */
 export type PilotGoal =
@@ -118,7 +150,7 @@ export function createPlayerPilot(session: PilotSession): PlayerPilot {
   let held: readonly string[] = [];
   return {
     fly(goal, observer) {
-      const keys = keysFor(ctx, goal);
+      const keys = keysFor(ctx, goal, held);
       for (const code of held) if (!keys.includes(code)) input.keyUp(code);
       for (const code of keys) {
         if (!held.includes(code)) {
@@ -159,16 +191,25 @@ const KEY = (() => {
 
 const FORWARD: Vec3 = vec(0, 0, -1);
 
+const QUANTUM_SECONDS = PILOT_QUANTUM_TICKS * DT;
+
 /** What a goal asks of the ship now. */
 interface Course {
   /** From the point to be brought onto the goal to the goal, in world axes. */
   readonly offset: Vec3;
+  /** The goal's velocity past the player, in world axes. */
+  readonly drift: Vec3;
   readonly speed: number;
-  readonly mayFire: boolean;
+  /** The goal's radius when it is to be fired at. */
+  readonly fireAt?: number;
 }
 
-/** The keys to hold for a quantum towards `goal`. */
-function keysFor(ctx: SessionState, goal: PilotGoal): readonly string[] {
+/** The keys to hold for a quantum towards `goal`, `held` the last one's. */
+function keysFor(
+  ctx: SessionState,
+  goal: PilotGoal,
+  held: readonly string[],
+): readonly string[] {
   const { state, config, worldLifecycle } = ctx.core;
   const world = worldLifecycle?.world;
   if (state === undefined || config === undefined || world === undefined) {
@@ -177,9 +218,9 @@ function keysFor(ctx: SessionState, goal: PilotGoal): readonly string[] {
   const course = courseFor(state, config.maxSpeed, world, goal);
   if (course === undefined) return [];
   return [
-    ...steeringKeys(state, course.offset),
+    ...steeringKeys(state, config, course, held),
     ...speedKeys(course.speed - state.speed),
-    ...(course.mayFire && isInSights(state, course.offset) ? [KEY.fire] : []),
+    ...(isInSights(state, course) ? [KEY.fire] : []),
   ];
 }
 
@@ -196,11 +237,14 @@ function courseFor(
   switch (goal.kind) {
     case "attack": {
       const offset = sub(target.position, state.position);
+      const velocity = shipVelocity(target);
+      const along = dot(velocity, rotate(state.orientation, FORWARD));
       const far = length(offset) > PILOT_CLOSE_RANGE_M;
       return {
         offset,
-        speed: far ? maxSpeed : PILOT_FIGHT_SPEED_MPS,
-        mayFire: true,
+        drift: sub(velocity, playerVelocity(state)),
+        speed: far ? maxSpeed : clamp(along, 0, maxSpeed),
+        fireAt: target.radius,
       };
     }
     case "approach":
@@ -223,36 +267,129 @@ function approachCourse(
   const podSpeed = dot(pod.velocity, rotate(orientation, FORWARD));
   return {
     offset: sub(pod.position, scoop),
-    speed: Math.min(Math.max(podSpeed + PILOT_SCOOP_SPEED_MPS, 0), maxSpeed),
-    mayFire: false,
+    drift: sub(pod.velocity, playerVelocity(state)),
+    speed: clamp(podSpeed + PILOT_SCOOP_SPEED_MPS, 0, maxSpeed),
   };
 }
 
-/** The pitch and roll keys that bring the nose onto `offset`. */
-function steeringKeys(state: FlightState, offset: Vec3): readonly string[] {
-  const { x, y, z } = offsetAtQuantumEnd(state, offset);
-  const distance = length(offset);
-  if (distance === 0) return [];
-  const keys: string[] = [];
-  const above = y >= 0;
-  if (Math.abs(x) / distance > PILOT_DEADBAND_RAD) {
-    keys.push(x > 0 === above ? KEY.rollRight : KEY.rollLeft);
-  }
-  // Pitch only once the goal is nearer the pitch plane than the roll plane:
-  // pitching at a goal abeam would undo what the roll gains.
-  const pitch = Math.abs(Math.atan2(y, -z));
-  if (pitch > PILOT_DEADBAND_RAD && Math.abs(y) >= Math.abs(x)) {
-    keys.push(above ? KEY.noseUp : KEY.noseDown);
-  }
-  return keys;
+/** The pitch and roll keys that bring the nose onto `course` and keep it on. */
+function steeringKeys(
+  state: FlightState,
+  config: FlightConfig,
+  course: Course,
+  held: readonly string[],
+): readonly string[] {
+  const turn = turnOnto(state, course);
+  const pitchHeld = heldWay(held, KEY.noseUp, KEY.noseDown);
+  const rollHeld = heldWay(held, KEY.rollRight, KEY.rollLeft);
+  const rollTo = isWorthTurning(turn.left, rollHeld)
+    ? rollAngle(turn, rollHeld)
+    : 0;
+  const isRolledOn = Math.abs(rollTo) <= PILOT_ROLL_FIRST_RAD;
+  const pitch = wayTo(
+    isRolledOn && isWorthTurning(turn.up, pitchHeld) ? turn.up : 0,
+    { rate: state.pitchRate, max: config.maxPitch, accel: config.pitchAccel },
+    config.damping,
+    pitchHeld,
+  );
+  const roll = wayTo(
+    rollTo / PILOT_AIM_SECONDS,
+    { rate: state.rollRate, max: config.maxRoll, accel: config.rollAccel },
+    config.damping,
+    rollHeld,
+  );
+  return [
+    ...(roll === 0 ? [] : [roll > 0 ? KEY.rollRight : KEY.rollLeft]),
+    ...(pitch === 0 ? [] : [pitch > 0 ? KEY.noseUp : KEY.noseDown]),
+  ];
 }
 
-/** `offset` in the ship's frame after a quantum at its present turn rates. */
-function offsetAtQuantumEnd(state: FlightState, offset: Vec3): Vec3 {
-  const seconds = PILOT_QUANTUM_TICKS * DT;
-  const roll = axisAngle(0, 0, 1, -state.rollRate * seconds);
-  const pitch = axisAngle(1, 0, 0, state.pitchRate * seconds);
-  return rotateInverse(mul(mul(state.orientation, roll), pitch), offset);
+/** Which way a pair of opposite keys turns the ship, 0 with neither held. */
+type Way = -1 | 0 | 1;
+
+function heldWay(held: readonly string[], plus: string, minus: string): Way {
+  if (held.includes(plus)) return 1;
+  return held.includes(minus) ? -1 : 0;
+}
+
+/** A turn of the nose in the ship's own frame, in radians per second. */
+interface Turn {
+  readonly up: number;
+  readonly left: number;
+}
+
+/** The turn that the goal of `course` asks for at the quantum's end. */
+function turnOnto(state: FlightState, { offset, drift }: Course): Turn {
+  const then = add(offset, scale(drift, QUANTUM_SECONDS));
+  const orientation = orientationAtQuantumEnd(state);
+  // The line of sight's own turn, seen in the ship's frame.
+  const sight = rotateInverse(
+    orientation,
+    scale(cross(then, drift), 1 / Math.max(lengthSquared(then), 1)),
+  );
+  // The aim error: the angle off the nose, about the axis the nose turns on.
+  const { x, y, z } = rotateInverse(orientation, then);
+  const aside = Math.hypot(x, y);
+  const perMetre =
+    aside === 0 ? 0 : Math.atan2(aside, -z) / aside / PILOT_AIM_SECONDS;
+  return { up: sight.x + y * perMetre, left: sight.y - x * perMetre };
+}
+
+/** The ship's orientation after a quantum at its present turn rates. */
+function orientationAtQuantumEnd(state: FlightState): Quat {
+  const roll = axisAngle(0, 0, 1, -state.rollRate * QUANTUM_SECONDS);
+  const pitch = axisAngle(1, 0, 0, state.pitchRate * QUANTUM_SECONDS);
+  return mul(mul(state.orientation, roll), pitch);
+}
+
+/** Whether a turn is outside the dead band, half as wide for a held key. */
+function isWorthTurning(turn: number, held: Way): boolean {
+  const band = held === 0 ? PILOT_DEADBAND_RAD : PILOT_DEADBAND_RAD / 2;
+  return Math.abs(turn) * PILOT_AIM_SECONDS > band;
+}
+
+/**
+ * The roll to the right, at most a quarter turn, that leaves `turn` to the
+ * pitch, up or down. Near a quarter turn either way round will do, so the ship
+ * goes on the way it is rolling.
+ */
+function rollAngle(turn: Turn, held: Way): number {
+  const angle =
+    turn.up >= 0
+      ? -Math.atan2(turn.left, turn.up)
+      : -Math.atan2(-turn.left, -turn.up);
+  const isTie = Math.abs(angle) > ROLL_TIE_RAD && angle * held < 0;
+  return isTie ? angle + held * Math.PI : angle;
+}
+
+/** A roll within a tenth of a turn of the quarter turn is a tie. */
+const ROLL_TIE_RAD = 0.3 * Math.PI;
+
+/** One axis of the ship's turn. */
+interface Axis {
+  readonly rate: number;
+  readonly max: number;
+  readonly accel: number;
+}
+
+/**
+ * The way to hold an axis' keys for a quantum so that its rate ends nearest
+ * `wanted`. The way held before wins unless another is nearer by half of what
+ * a quantum's press changes.
+ */
+function wayTo(wanted: number, axis: Axis, damping: number, held: Way): Way {
+  const missOf = (way: Way): number => {
+    let { rate } = axis;
+    for (let i = 0; i < PILOT_QUANTUM_TICKS; i += 1) {
+      rate = slew(rate, way * axis.max, axis.accel, damping, DT);
+    }
+    return Math.abs(rate - clamp(wanted, -axis.max, axis.max));
+  };
+  const ways: readonly Way[] = [0, 1, -1];
+  const best = ways.reduce((a, b) => (missOf(b) < missOf(a) ? b : a));
+  const isNearTie =
+    missOf(held) - missOf(best) <= (axis.accel * QUANTUM_SECONDS) / 2;
+  return isNearTie ? held : best;
 }
 
 /** The speed key for a speed `shortfall` metres per second below the goal's. */
@@ -261,11 +398,11 @@ function speedKeys(shortfall: number): readonly string[] {
   return shortfall < -PILOT_SPEED_DEADBAND_MPS ? [KEY.slower] : [];
 }
 
-/** Whether a goal at `offset` is in range and close enough to the nose. */
-function isInSights(state: FlightState, offset: Vec3): boolean {
+/** Whether the goal of `course` is to be fired at, in range and in the sights. */
+function isInSights(state: FlightState, { offset, fireAt }: Course): boolean {
   const distance = length(offset);
-  if (distance > PILOT_FIRE_RANGE_M) return false;
+  if (fireAt === undefined || distance > PILOT_FIRE_RANGE_M) return false;
   const local = rotateInverse(state.orientation, offset);
   const off = Math.atan2(Math.hypot(local.x, local.y), -local.z);
-  return off <= PILOT_FIRE_CONE_RAD;
+  return off <= Math.min(PILOT_FIRE_CONE_RAD, Math.atan2(fireAt, distance));
 }
