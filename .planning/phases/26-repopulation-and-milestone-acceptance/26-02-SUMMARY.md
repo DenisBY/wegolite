@@ -100,7 +100,7 @@ Oolite's own `systemWillRepopulate` (pinned `oolite-populator.js` 7437f22, diges
 | `docker compose run --rm typecheck` | local Docker | exit 0 |
 | `docker compose run --rm lint` | local Docker | exit 0 |
 | Acceptance | local | 35 `system-*.json`, 28 `edge-*.json`, `+Infinity` in `system-g7-s162.json`, `rg -c systemWillRepopulate` = 4, `git status --porcelain tests/oracles/population/fixtures` empty |
-| Full suite `wegolite-remote-run.sh run --rm test` | remote | reported in the executor's return message |
+| Full suite `wegolite-remote-run.sh run --rm test` (snapshot 5d22b084) | remote | exit 0: 488 files passed, 1 skipped; 16390 tests passed, 174 skipped (the OOLITE_SRC reruns skip there, by design) |
 
 ## Deviations from Plan
 
