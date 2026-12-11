@@ -373,7 +373,9 @@ function segmentsOf(events: readonly RepopEvent[]): Segment[] {
         const branchOf = BRANCH_LINES.get(event.line);
         if (branchOf !== undefined) {
           if (current?.gate !== branchOf || current.build !== null) {
-            throw new Error(`sub-branch line ${String(event.line)} out of place`);
+            throw new Error(
+              `sub-branch line ${String(event.line)} out of place`,
+            );
           }
           current.draws.set(1, event.value);
         }
