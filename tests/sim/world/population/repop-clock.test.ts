@@ -20,6 +20,9 @@
 
 import { describe, expect, it } from "vitest";
 
+import { createWorldLifecycle } from "../../../../src/app/session/world-lifecycle.js";
+import type { WorldLifecycle } from "../../../../src/app/session/world-lifecycle.js";
+import { marketSeedForSystem } from "../../../../src/sim/economy/market.js";
 import { wakeTickAfter } from "../../../../src/sim/ai/time.js";
 import type { SimEvent } from "../../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../../src/sim/flight/controller.js";
@@ -43,6 +46,11 @@ import {
   systemFactsFrom,
 } from "../../../../src/sim/world/population/plan.js";
 import { repopulate } from "../../../../src/sim/world/population/repopulate.js";
+import {
+  parseWorldSnapshot,
+  restoreWorld,
+  snapshotWorld,
+} from "../../../../src/sim/world/snapshot.js";
 import { createWorld } from "../../../../src/sim/world/world.js";
 import type { World } from "../../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../../helpers/ai-world.js";
@@ -60,6 +68,9 @@ const ARMED_FROM_ZERO_B = 570;
 
 /** Ticks from one fire to the next: the first tick strictly past 20 s at 120 Hz. */
 const PERIOD_TICKS = 2401;
+
+/** Lave's market seed, from which the lifecycle derives each world's seed. */
+const LAVE_MARKET_SEED = marketSeedForSystem(system.id);
 
 /** The player, far from every body, at rest. */
 const FAR = vec(1e7, 0, 0);
@@ -185,6 +196,90 @@ describe("stepSim with repopulation facts", () => {
   });
 });
 
+describe("the clock across worlds and snapshots", () => {
+  it("should start a relaunched world's clock pristine and arm it from the new world's seed", () => {
+    // Arrange
+    const lifecycle = createWorldLifecycle({ traffic: false });
+    lifecycle.begin(LAVE_MARKET_SEED);
+    firedOnce(liveWorld(lifecycle));
+    lifecycle.end();
+
+    // Act
+    lifecycle.begin(LAVE_MARKET_SEED);
+    const world = liveWorld(lifecycle);
+    const pristine = { ...world.populator };
+    repopulate(world, repopulationFacts(), 0, []);
+
+    // Assert
+    expect(pristine).toEqual({ nextTick: 0, rolls: 0 });
+    expect(world.populator).toEqual({
+      nextTick: armedFromZero(world.worldSeed),
+      rolls: 0,
+    });
+  });
+
+  it("should start a Continue's world pristine, arming as its seed's first world did", () => {
+    // Arrange
+    const lifecycle = createWorldLifecycle({ traffic: false });
+    lifecycle.begin(LAVE_MARKET_SEED);
+    const first = liveWorld(lifecycle);
+    repopulate(first, repopulationFacts(), 0, []);
+    const firstArming = first.populator.nextTick;
+    firedOnce(first);
+    const epoch = lifecycle.epoch;
+
+    // Act
+    lifecycle.resetForRestore(epoch);
+    lifecycle.resume(LAVE_MARKET_SEED);
+    const world = liveWorld(lifecycle);
+    const pristine = { ...world.populator };
+    repopulate(world, repopulationFacts(), 0, []);
+
+    // Assert
+    expect(pristine).toEqual({ nextTick: 0, rolls: 0 });
+    expect(world.populator).toEqual({ nextTick: firstArming, rolls: 0 });
+  });
+
+  it("should arm the worlds of different epochs at different ticks", () => {
+    // Arrange
+    const lifecycle = createWorldLifecycle({ traffic: false });
+    const armings = new Set<number>();
+
+    // Act
+    for (let epoch = 1; epoch <= 4; epoch += 1) {
+      lifecycle.begin(LAVE_MARKET_SEED);
+      const world = liveWorld(lifecycle);
+      repopulate(world, repopulationFacts(), 0, []);
+      armings.add(world.populator.nextTick);
+      lifecycle.end();
+    }
+
+    // Assert
+    expect(armings.size).toBeGreaterThan(1);
+  });
+
+  it("should fire a world restored from a snapshot between two fires on the same tick with the same roll", () => {
+    // Arrange
+    const live = createWorld(SEED_A);
+    repopulate(live, repopulationFacts(), 0, []);
+    repopulate(live, repopulationFacts(), ARMED_FROM_ZERO_A, []);
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(JSON.stringify(snapshotWorld(live)))),
+    );
+
+    // Act
+    const liveFire = nextFire(live, ARMED_FROM_ZERO_A + 1);
+    const restoredFire = nextFire(restored, ARMED_FROM_ZERO_A + 1);
+
+    // Assert
+    expect(restoredFire).toEqual(liveFire);
+    expect(liveFire).toEqual({
+      tick: ARMED_FROM_ZERO_A + PERIOD_TICKS,
+      roll: 2,
+    });
+  });
+});
+
 describe("aiWorldTwin with repop", () => {
   it("should fire the clock of the populated world through the session's step options", () => {
     // Arrange
@@ -279,6 +374,39 @@ function flyingPlayer(): FlightState {
   state.orientation = identity();
   state.speed = 0;
   return state;
+}
+
+/** The tick a clock armed at tick 0 in a world of `seed` first fires on. */
+function armedFromZero(seed: number): number {
+  return wakeTickAfter(0, 20 * armingDraw(seed));
+}
+
+/** The live world of `lifecycle`; throws when it has none. */
+function liveWorld(lifecycle: WorldLifecycle): World {
+  const world = lifecycle.world;
+  if (world === undefined) throw new Error("the lifecycle has no world");
+  return world;
+}
+
+/** Arm `world` at tick 0 and fire it once. */
+function firedOnce(world: World): void {
+  repopulate(world, repopulationFacts(), 0, []);
+  repopulate(world, repopulationFacts(), world.populator.nextTick, []);
+}
+
+/** The first fire of `world` from tick `from` on, tick by tick. */
+function nextFire(
+  world: World,
+  from: number,
+): { readonly tick: number; readonly roll: number } | undefined {
+  for (let tick = from; tick <= from + PERIOD_TICKS; tick += 1) {
+    const events: SimEvent[] = [];
+    repopulate(world, repopulationFacts(), tick, events);
+    for (const event of events) {
+      if (event.kind === "repopulated") return { tick, roll: event.roll };
+    }
+  }
+  return undefined;
 }
 
 /** Step the twin `steps` ticks at rest; the rolls of its repopulated events. */
