@@ -8,8 +8,10 @@
  * the production save path:
  *
  * - leg A, near a pirate group far from the station: a pirate attacks the clean
- *   player unprompted;
- * - leg B, near the main station: (Task 2).
+ *   player unprompted, the player destroys a pirate, is paid its bounty and
+ *   scoops the pod it left;
+ * - leg B, near the main station: the player fires on a clean trader, becomes an
+ *   Offender, and a police ship the station launches attacks it.
  *
  * The player flies through the keyboard, with the frozen input segments of the
  * shared helper (`tests/e2e/helpers/milestone-journey.ts`), whose Node twin
@@ -30,11 +32,21 @@ import type { Locator, Page } from "@playwright/test";
 
 import {
   ATTACK_TICK,
-  legASave,
+  KILL_REWARD_DC,
+  KILL_TICK,
   LEG_A_SEGMENTS,
+  LEG_B_SEGMENTS,
+  OFFENDER_TICK,
+  POLICE_TICK,
+  SCOOP_HOLD,
+  SCOOP_TICK,
+  endTicks,
+  legASave,
+  legBSave,
   segmentsBetween,
 } from "./helpers/milestone-journey.js";
 import type { InputSegment } from "./helpers/milestone-journey.js";
+import type { WegoliteProbe } from "../../src/app/probe.js";
 import { getProbe, press, waitForReady } from "./helpers/probe.js";
 import { writeRaw } from "./helpers/save-store.js";
 
@@ -54,8 +66,34 @@ const CONTINUE_BUDGET_MS = 4 * SLOW;
  * closed, each bounded by `SLOW`.
  */
 const ASSERTION_BUDGET_MS = 3 * SLOW;
-/** Leg A: the Continue and one assertion point. */
-const LEG_A_BUDGET_MS = CONTINUE_BUDGET_MS + ASSERTION_BUDGET_MS;
+/**
+ * The flight's bound per segment and per tick: a segment is a few calls into
+ * the page, and a tick of the full anarchy steps in about 3.5 ms in Node.
+ * Bounds, not measured times.
+ */
+const SEGMENT_BUDGET_MS = 250;
+const TICK_BUDGET_MS = 10;
+
+/** The bound on flying `segments`. */
+function flightBudgetMs(segments: readonly InputSegment[]): number {
+  const ticks = endTicks(segments).at(-1) ?? 0;
+  return segments.length * SEGMENT_BUDGET_MS + ticks * TICK_BUDGET_MS;
+}
+
+/**
+ * Leg A: the Continue, the flight and its four assertion points (the attack,
+ * the credits before the kill, the kill, the scoop). It grew from the attack
+ * alone when the kill and the scoop joined it (Task 2).
+ */
+const LEG_A_BUDGET_MS =
+  CONTINUE_BUDGET_MS +
+  4 * ASSERTION_BUDGET_MS +
+  flightBudgetMs(segmentsBetween(LEG_A_SEGMENTS, 0, SCOOP_TICK));
+/** Leg B: the Continue, the flight and its two assertion points. */
+const LEG_B_BUDGET_MS =
+  CONTINUE_BUDGET_MS +
+  2 * ASSERTION_BUDGET_MS +
+  flightBudgetMs(segmentsBetween(LEG_B_SEGMENTS, 0, POLICE_TICK));
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -160,10 +198,30 @@ async function legalStatus(page: Page, pilot: Pilot): Promise<string> {
   return status;
 }
 
-/** The scanner kinds of the contacts, once a frame has published them. */
-async function contactKinds(page: Page): Promise<readonly string[]> {
+/** The probe, once a frame has published it after the last ticks. */
+async function probeAfterFrames(page: Page): Promise<WegoliteProbe> {
   await waitForFrames(page, 2);
-  return (await getProbe(page)).hud.contactKinds;
+  return getProbe(page);
+}
+
+/** The scanner kinds of the contacts. */
+async function contactKinds(page: Page): Promise<readonly string[]> {
+  return (await probeAfterFrames(page)).hud.contactKinds;
+}
+
+/** Wait until a HUD message row starts with `start`. */
+async function waitForMessageStarting(
+  page: Page,
+  start: string,
+): Promise<void> {
+  await page.waitForFunction(
+    (text) =>
+      (window.__wegolite?.hud.messageRows ?? []).some((row) =>
+        row.startsWith(text),
+      ),
+    start,
+    { timeout: SLOW },
+  );
 }
 
 /** The autosave writes so far. */
@@ -171,7 +229,7 @@ async function saveWrites(page: Page): Promise<number | undefined> {
   return (await getProbe(page)).save?.writes;
 }
 
-test("leg A: near a pirate group, a pirate attacks the clean player unprompted", async ({
+test("leg A: a pirate attacks the clean player, who destroys it, is paid its bounty and scoops its pod", async ({
   page,
 }) => {
   test.setTimeout(LEG_A_BUDGET_MS);
@@ -186,6 +244,54 @@ test("leg A: near a pirate group, a pirate attacks the clean player unprompted",
   );
   expect(await contactKinds(page)).toContain("hostile");
   expect(await legalStatus(page, pilot)).toBe("Clean");
+
+  // The player destroys the pirate's attacking wingman, then the pirate, and is
+  // paid for the pirate in the step that destroys it.
+  const fight = segmentsBetween(LEG_A_SEGMENTS, ATTACK_TICK, KILL_TICK);
+  const approach = fight.slice(0, -1);
+  expect(await pilot.fly(approach)).toBe(
+    KILL_TICK - (fight.at(-1)?.ticks ?? 0),
+  );
+  const before = (await probeAfterFrames(page)).economy?.credits ?? 0;
+  expect(await pilot.fly(fight.slice(-1))).toBe(KILL_TICK);
+  const killed = await probeAfterFrames(page);
+  await waitForMessageStarting(page, "Bounty: ");
+  expect(killed.economy?.credits).toBe(before + KILL_REWARD_DC);
+  expect(killed.economy?.pods).toEqual([]);
+
+  // The player flies onto the pod the pirate left, and the scoop takes it.
+  expect(
+    await pilot.fly(segmentsBetween(LEG_A_SEGMENTS, KILL_TICK, SCOOP_TICK)),
+  ).toBe(SCOOP_TICK);
+  expect((await probeAfterFrames(page)).economy?.pods).toEqual(SCOOP_HOLD);
+
+  expect(await saveWrites(page)).toBe(writes);
+  expect(errors).toEqual([]);
+});
+
+test("leg B: the player fires on a clean trader near the station, becomes an Offender, and the station's police attack", async ({
+  page,
+}) => {
+  test.setTimeout(LEG_B_BUDGET_MS);
+  const errors = collectErrors(page);
+  await continueInFlight(page, legBSave());
+  const writes = await saveWrites(page);
+  const pilot = pilotOf(page);
+
+  // The player fires on the trader and is marked an Offender for it.
+  expect(
+    await pilot.fly(segmentsBetween(LEG_B_SEGMENTS, 0, OFFENDER_TICK)),
+  ).toBe(OFFENDER_TICK);
+  await waitForMessageStarting(page, "Legal status: Offender");
+  expect(await legalStatus(page, pilot)).toMatch(/^Offender/);
+
+  // The station launches police, and one of them attacks the player.
+  expect(
+    await pilot.fly(
+      segmentsBetween(LEG_B_SEGMENTS, OFFENDER_TICK, POLICE_TICK),
+    ),
+  ).toBe(POLICE_TICK);
+  expect(await contactKinds(page)).toContain("policeHostile");
 
   expect(await saveWrites(page)).toBe(writes);
   expect(errors).toEqual([]);
