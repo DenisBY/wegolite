@@ -1136,6 +1136,98 @@ run 1: 300.07 game seconds in 300.11 wall seconds, a ratio of 1.000. There is
 no time acceleration; a run costs its 300 game seconds in real time, about
 5.7 minutes with start-up.
 
+### Runs (Task 2, 2026-12-11)
+
+Each run goes to its own output directory, one at a time, under the lock:
+
+```sh
+# Qudira (anarchy), 20 runs; Teanrebi (quiet): repop-quiet.steps, oolite-repop-quiet-N
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/repop-anarchy.steps \
+  --addons /home/opencode/oolite-probes/repopulation \
+  --out /tmp/oolite-repop-anarchy-N --timeout 600 --no-build
+# T6, the clean arrivals at the Qudira witchpoint, 20 runs
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/repop-arrival.steps \
+  --addons /home/opencode/oolite-probes/repopulation-arrival \
+  --out /tmp/oolite-repop-arrival-N --timeout 600 --no-build
+```
+
+The arrival add-on is the same script with its mode line set to `arrival`:
+3 s after the load it calls `player.ship.launch()`; on the launch it moves the
+player to a witchpoint exit point as `PlayerEntity leaveWitchspace` picks one
+(`PlayerEntity.m:6913-6927`: a random direction, up to half the scanner range,
+here at least 1 km out), facing the planet, with bounty 0. The player keeps its
+launch speed and does nothing; its energy is refilled every 0.25 s so that it
+does not die in the window. `REPOP-ATTACK <t> <id> <role>` is logged when a ship with
+`isPirate` first has the player as its target with `hasHostileTarget`, and
+`REPOP-ARRIVAL-END` 120 game seconds after the move. Launching advances the
+ship clock by about 600 s, so the arrival run's censuses bunch up at the
+launch; only its attack line is used.
+
+Eight runs failed and were rerun under a new number: seven landed on the
+wrong menu row (the scenario-selected screenshot shows "Strict Mode"
+selected, so the key repeat moved one row fewer), and arrival 1 stopped on a
+probe bug fixed before arrival 2. 40 composition runs and 20 arrival runs
+succeeded; every one passed the spike's checks.
+
+The derivation (outside the repository) read each run's `Latest.log`; the
+per-run numbers are the frozen module `tests/measure/oolite-repop-samples.ts`,
+whose header states the provenance and the meaning of each field. In short,
+means over 20 runs, with the sample standard deviation in brackets:
+
+| Class (counted role)  | Qudira at 0 | Qudira at 300 | Teanrebi at 0 | Teanrebi at 300 |
+| --------------------- | ----------- | ------------- | ------------- | --------------- |
+| trader                | 5.8 (1.7)   | 5.4 (1.9)     | 17.0 (3.6)    | 17.1 (3.7)      |
+| pirate                | 27.3 (6.5)  | 29.9 (6.8)    | 4.8 (2.5)     | 5.3 (2.9)       |
+| pirate-light-fighter  | 12.5 (2.9)  | 12.9 (2.9)    | 2.8 (1.8)     | 3.0 (2.1)       |
+| pirate-medium-fighter | 7.1 (3.0)   | 7.3 (2.9)     | 1.5 (1.2)     | 1.6 (1.6)       |
+| escort                | 11.8 (6.0)  | 12.6 (6.0)    | 0.9 (1.0)     | 1.1 (1.3)       |
+| hunter (by leader)    | 1.9 (1.8)   | 1.8 (1.6)     | 6.7 (2.8)     | 6.7 (2.8)       |
+| police                | 0           | 0             | 27.9 (5.2)    | 10.3 (2.1)      |
+| wingman               | 0           | 0             | 0             | 18.4 (3.3)      |
+| police-station-patrol | 1.0         | 1.0           | 1.0           | 1.0             |
+
+Notes for the comparison (26-16):
+
+- **T6:** 3 of 20 clean arrivals at Qudira were taken as a hostile target
+  within 120 s (at 31.1, 32.2 and 56.7 s, by two `pirate` ships and one
+  `pirate-medium-freighter`).
+- **The police in Teanrebi** start as `police` and 18 of them carry the
+  primary role `wingman` at 300 s: Oolite's police AI sets the escort role
+  (`oolite-policeAI.js:58`) and the escort configuration writes it into
+  `ship.primaryRole` (`oolite-priorityai.js:4779-4783`). A comparison by
+  primary role must count both together.
+- The counted classes include entities that are not ships: `cargopod`,
+  `EQ_MISSILE`, `EQ_HARDENED_MISSILE`, `escape-capsule` and
+  `oolite-wreckage-chunk` (they appear after fights); the thresholds
+  module's exclusions do not name them.
+- The gates fire rarely: in both systems the freighter rates are the
+  highest, about 0.051 per `systemWillRepopulate` call each way. Over 20
+  runs of 300 s per system (299 calls in the window each), Qudira fired
+  `_addFreighter` 28 times, `_addIndependentPirate` 14, the light pirate
+  gate 5 and every other gate at most 3; Teanrebi fired `_addFreighter` 37
+  times, `_addPolicePatrol` 8, `_addIndependentPirate` 6, the cut medium
+  hunter gates 12 and every other gate at most 3.
+
+### Planet-placed packs: the planet destroys the engine escorts
+
+Over the 40 runs the repopulator placed four pirate pack leaders at the
+planet (all `_addLightPirateLocal`), and none had a live escort at its first
+census; but their hulls also had none at the return, so the census alone does
+not test the engine's rule. A diagnostic run did
+(`/home/opencode/oolite-probes/repopulation-escort`, not committed; it calls
+the populator's own `_add{Light,Medium,Heavy}Pirate{Local,Outbound}` with
+`system.mainPlanet`, as `_pirateLaunch` does). Two runs, ten leaders: the
+leader is repositioned 250 m above the surface (56,370 m from the centre of a
+56,120 m planet), its engine escorts stay 320 to 1,137 m from the planet's
+centre, and every one of the 16 escorts (2 or 4 on seven of the eight medium
+and heavy leaders) was gone at the first reading, 0.57 s later. No leader died in 60 s. This is
+the outcome 26-10 ports: the escorts set up at the planet's centre are
+destroyed (`OOPlanetEntity.m:700-712`, `ShipEntity.m:11005-11007`). The
+packs' own group fighters thinned out over the same 60 s (a group of 13 to
+10, one of 7 to 6), which this run did not explain.
+
 **The census at 0 is taken before any AI has run.** Every ship's
 `destination` is still the origin there, so every ship reads
 `boundForWitchpoint`. The behaviour buckets are therefore read from the
