@@ -69,9 +69,12 @@ const ASSERTION_BUDGET_MS = 3 * SLOW;
 /**
  * The flight's bound per segment and per tick: a segment is a few calls into
  * the page, and a tick of the full anarchy steps in about 3.5 ms in Node.
- * Bounds, not measured times.
+ * Bounds, not measured times. The segment's bound was 250 ms until the first
+ * remote runs: there a segment with its ticks took 0.29 s (leg A 289 s, 37 % of
+ * its budget), and GitHub's runners are 2 to 4 times slower, so it is 1 s
+ * (todo 2026-11-16-ci-e2e-timeout-margins.md).
  */
-const SEGMENT_BUDGET_MS = 250;
+const SEGMENT_BUDGET_MS = 1_000;
 const TICK_BUDGET_MS = 10;
 
 /** The bound on flying `segments`. */

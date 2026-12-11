@@ -178,3 +178,21 @@ past 4 min) of 240 s, and `traffic.spec.ts:450` did not reach its 600-frame wind
 1.6 min on the remote machine. Both budgets were raised under the 60 % rule (480 s; a 600 s window in a 900 s
 test). The CI-to-remote ratio is now about 2 to 4 for traffic-on specs, not 2.5 to 3; re-measure the shard times
 on the next green run.
+
+## Status (2026-12-11, Phase 26 plan 26-17)
+
+The rule applied to the two browser specs of Phase 26. Both continue an in-flight save on the manual clock, so no
+`FIRST_LAUNCH_WAIT_MS` enters a budget. Measured on the remote machine, three repeats in one wrapper call with two
+workers (snapshot 51180641):
+
+- **`milestone-journey.spec.ts`** (plan 26-17), each budget the sum of its named waits plus the flight's bounds:
+  - leg A: worst 289.5 s (runs of 289.5, 288.9 and 249.1 s), 36.7 % of the 789 s it had then. It flies 1,006 input
+    segments and 5,764 ticks; a segment with its key events and its `advanceTicks` call costs about 0.29 s. At the
+    2 to 4 times of GitHub's runners that is 580 to 1,160 s, so the bound per segment was raised from 250 ms to 1 s
+    in the same plan: the budget is now 1,544 s (about 19 % on the remote, 37 to 75 % at that ratio);
+  - leg B: worst 9.8 s of 325 s (3.0 %); it is 2,459 ticks and 3 segments (now 327 s);
+  - inner waits: the worst are the F5 overlay's closing, 2.98 s of 30 s (9.9 %), and the frame wait after a flight,
+    1.9 s of 30 s (6.4 %).
+- **`repopulation.spec.ts`** (plan 26-12): worst 16.6 s of 300 s (5.5 %), unchanged.
+- **The watch continues.** Leg A is the longest single browser test (about 5 minutes on the remote) and is the first to
+  check on the next CI run, shard by shard.
