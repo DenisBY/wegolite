@@ -16,7 +16,9 @@
  * One of its files, `src/sim/ai/test-spawn.ts`, also holds the other `?test=1`
  * hooks, which may still change; its pin covers only the text of the frozen
  * function `spawnTestFlyers`, from its `export function` line to its closing
- * brace at column 0.
+ * brace at column 0. An npm script is pinned by its entry's line of
+ * `package.json` (from its indentation to the end of the line), because the
+ * file changes for other reasons.
  *
  * A pinned text changes only in a commit whose message carries the trailer
  * line `Detector-change-approved-by-owner: <date> <reason>`
@@ -51,10 +53,14 @@ import {
 
 const REPO_ROOT = process.cwd();
 
-/** What a pin covers: a whole file, or one exported function of a file. */
+/**
+ * What a pin covers: a whole file, one exported function of a file, or one
+ * npm script's entry of `package.json`.
+ */
 type PinTarget =
   | { readonly kind: "file"; readonly path: string }
-  | { readonly kind: "function"; readonly path: string; readonly name: string };
+  | { readonly kind: "function"; readonly path: string; readonly name: string }
+  | { readonly kind: "script"; readonly path: string; readonly name: string };
 
 /** One pinned text and its SHA-256 (lower-case hex). */
 interface Pin {
@@ -106,12 +112,34 @@ const FROZEN_PINS: readonly Pin[] = Object.freeze([
 /**
  * The traffic acceptance harness (see the module comment for the update
  * rule). Each file is pinned at the commit that creates it:
- * `thresholds-traffic.ts` by plan 26-01, Task 2.
+ * `thresholds-traffic.ts` by plan 26-01, Task 2; the runner, the spec, the
+ * Vitest config and the npm script by plan 26-15, Task 1, before their first
+ * run.
  */
 const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([
   {
     target: { kind: "file", path: "tests/acceptance/thresholds-traffic.ts" },
     sha256: "1bfae6d870363bbb8bb4bcf3e563d066225aad15076eb9b17a746e6ea7460bd1",
+  },
+  {
+    target: { kind: "file", path: "tests/acceptance/traffic-run.ts" },
+    sha256: "0eb304d6f0a828545eb903a00391299009b9f6ee6cc30cd28463cf9f638f299b",
+  },
+  {
+    target: { kind: "file", path: "tests/acceptance/traffic.traffic.ts" },
+    sha256: "90ea7711b04a9731811555e1c16820cf63ef2118ce82c00362ecc500935757af",
+  },
+  {
+    target: { kind: "file", path: "vitest.acceptance-traffic.config.ts" },
+    sha256: "9a6c85141017e63cab20b15d671aa05fb4813ed93730fde6e3c743ea3b8a9796",
+  },
+  {
+    target: {
+      kind: "script",
+      path: "package.json",
+      name: "test:acceptance:traffic",
+    },
+    sha256: "985490e5cd7304c40d14a36b608c74e6af18875c24372213e2767cd66b3c7ebe",
   },
 ]);
 
@@ -226,6 +254,51 @@ describe("frozen harness pins (security item 5, D-02)", () => {
     // Assert
     expect(extract).toThrow(/spawnTestFlyers/);
   });
+
+  it("should extract an npm script's line of package.json", () => {
+    // Arrange
+    const entry =
+      '    "test:acceptance:traffic": "vitest run --config vitest.acceptance-traffic.config.ts",';
+    const source = [
+      "{",
+      '  "scripts": {',
+      '    "test:acceptance": "vitest run --config vitest.acceptance.config.ts",',
+      entry,
+      '    "test:e2e": "playwright test"',
+      "  }",
+      "}",
+    ].join("\n");
+
+    // Act
+    const text = pinnedText(sampleScript(), () => source);
+
+    // Assert
+    expect(text).toBe(entry);
+  });
+
+  it("should refuse to hash when the script cannot be found", () => {
+    // Arrange
+    const source =
+      '{\n  "scripts": {\n    "test:acceptance:trafficx": "vitest run"\n  }\n}\n';
+
+    // Act
+    const extract = (): string => pinnedText(sampleScript(), () => source);
+
+    // Assert
+    expect(extract).toThrow(/test:acceptance:traffic/);
+  });
+
+  it("should refuse to hash a script listed twice", () => {
+    // Arrange
+    const line = '    "test:acceptance:traffic": "vitest run",';
+    const source = `{\n  "scripts": {\n${line}\n${line}\n  }\n}\n`;
+
+    // Act
+    const extract = (): string => pinnedText(sampleScript(), () => source);
+
+    // Assert
+    expect(extract).toThrow(/test:acceptance:traffic/);
+  });
 });
 
 // Helpers
@@ -250,16 +323,30 @@ function sampleFunction(): PinTarget {
   return { kind: "function", path: "sample.ts", name: "spawnTestFlyers" };
 }
 
+/** The script target of the extraction samples. */
+function sampleScript(): PinTarget {
+  return {
+    kind: "script",
+    path: "package.json",
+    name: "test:acceptance:traffic",
+  };
+}
+
 /**
- * The text a pin covers: the whole file, or the exported function from the
+ * The text a pin covers: the whole file; the exported function from the
  * start of its `export function NAME(` line to its first closing brace at
- * column 0, that brace included. Throws when the function or its closing brace
- * cannot be found, so the guard never hashes an empty extraction.
+ * column 0, that brace included; or the one line of the npm script `NAME`,
+ * from its indentation to its end. Throws when the function or its closing
+ * brace cannot be found, or the script is not listed exactly once, so the
+ * guard never hashes an empty extraction.
  */
 function pinnedText(target: PinTarget, read: (path: string) => string): string {
   const source = read(target.path);
   if (target.kind === "file") {
     return source;
+  }
+  if (target.kind === "script") {
+    return scriptLine(target.path, target.name, source);
   }
   const header = new RegExp(`^export function ${target.name}\\(`, "m").exec(
     source,
@@ -276,6 +363,21 @@ function pinnedText(target: PinTarget, read: (path: string) => string): string {
     );
   }
   return source.slice(header.index, close + 2);
+}
+
+/** The line of `package.json` text that lists the npm script `name`, exactly once. */
+function scriptLine(path: string, name: string, source: string): string {
+  const key = `"${name}":`;
+  const lines = source
+    .split("\n")
+    .filter((line) => line.trimStart().startsWith(key));
+  const [line] = lines;
+  if (line === undefined || lines.length !== 1) {
+    throw new Error(
+      `${path}: the script "${name}" is listed ${String(lines.length)} times, not once`,
+    );
+  }
+  return line;
 }
 
 /** The text with its middle character replaced by a different one. */
