@@ -351,6 +351,13 @@ export function createSaveController(
       syncSaveProbe();
       return;
     }
+    // A test hook may taint the session after `manualSave` opened the
+    // overwrite question, so the confirm checks the taint again.
+    if (ctx.runtime.testTainted) {
+      ctx.save.saveSkipReason = "tainted";
+      syncSaveProbe();
+      return;
+    }
     ctx.save.saveLoad?.cancelOverwrite();
     updateProbe();
     const inputs = buildSnapshotInputs();

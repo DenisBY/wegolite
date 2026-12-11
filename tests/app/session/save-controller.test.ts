@@ -725,6 +725,76 @@ describe("a latched session refuses every save path (DEATH-06, D-12)", () => {
   });
 });
 
+describe("a session tainted while the overwrite question is open (security item 3)", () => {
+  /** A save screen whose overwrite question stays open once asked. */
+  function askingDialog(ctx: SessionState, log: string[]): void {
+    let confirming = false;
+    ctx.save.saveLoad = {
+      setNotice: (text: string) => log.push(`saveLoad.setNotice ${text}`),
+      confirmOverwrite: () => {
+        confirming = true;
+        log.push("saveLoad.confirmOverwrite");
+      },
+      cancelOverwrite: () => {
+        confirming = false;
+        log.push("saveLoad.cancelOverwrite");
+      },
+      isConfirming: () => confirming,
+    } as unknown as SaveLoadScreen;
+  }
+
+  it("writes nothing on the confirm and reports tainted", () => {
+    // Arrange: the question opens on an untainted session, then a test hook
+    // taints it before the player confirms.
+    const { ctx, controller, writes, log } = harness({ status: "valid" });
+    askingDialog(ctx, log);
+    controller.manualSave();
+    expect(ctx.save.saveLoad?.isConfirming()).toBe(true);
+    ctx.runtime.testTainted = true;
+
+    // Act: the confirm reaches the write directly (`onOverwriteConfirmed`).
+    controller.writeManualSave();
+
+    // Assert
+    expect(writes).toEqual([]);
+    expect(ctx.save.saveSkipReason).toBe("tainted");
+    expect(ctx.save.manualSavePending).toBe(false);
+    expect(ctx.save.saveRevision).toBe(0);
+  });
+
+  it("still writes the confirm of an untainted session", () => {
+    // Arrange
+    const { ctx, controller, writes, log } = harness({ status: "valid" });
+    askingDialog(ctx, log);
+    controller.manualSave();
+
+    // Act
+    controller.writeManualSave();
+
+    // Assert
+    expect(writes).toHaveLength(1);
+    expect(ctx.save.manualSavePending).toBe(true);
+  });
+
+  it("reports dead before tainted for a latched, tainted session", () => {
+    // Arrange
+    const { ctx, controller, writes, log } = harness({ status: "valid" });
+    askingDialog(ctx, log);
+    controller.manualSave();
+    const input = ctx.runtime.input as unknown as { clearAll?: () => void };
+    input.clearAll ??= () => undefined;
+    latchGameOver(ctx, { damage: "scrape", culprit: "buoy" });
+    ctx.runtime.testTainted = true;
+
+    // Act
+    controller.writeManualSave();
+
+    // Assert
+    expect(writes).toEqual([]);
+    expect(ctx.save.saveSkipReason).toBe("dead");
+  });
+});
+
 describe("buildSnapshotInputs", () => {
   it("returns the docked SaveInputs from the fake state's own fields", () => {
     const { ctx, controller } = harness();
