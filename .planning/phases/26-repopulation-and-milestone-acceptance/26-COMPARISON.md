@@ -133,6 +133,14 @@ Evidence:
 
 A difference the station traffic queue bound explains: none (no `queue-full`).
 
+## Port bugs
+
+No port bug found. No difference beyond the thresholds traced to a clear error in the port (a wrong rate,
+a missing role, a misread cap), so Task 3 of plan 26-16 changed no code under `src/sim/`, no test failed
+first, no FIDELITY.md row moved and the verdicts above stand unchanged (no rerun needed). The one
+classification left open to doubt, the Qudira smugglers (difference 3), is recorded as not a clear port
+bug with its own todo; a later measurement can still reclassify it.
+
 ## Appendix: the printed tables
 
 The tables as the measure printed them (both remote runs identical), class means with the standard
