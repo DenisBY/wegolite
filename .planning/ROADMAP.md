@@ -852,7 +852,7 @@ Plans:
 **Pitfalls to address**: C12 (the cap and the collapse of traffic), M5 (per-tick cost with up to about 110 ships), M8 (the acceptance sentence assumes engine state), M10 (detectors and behaviour that never ends), the headless-Oolite comparison traps, m7
 **Decisions to settle**: the populator ceiling and the entity-cap rule (repopulation ports `systemWillRepopulate`, with recorded fixtures, and the pirates that launch from the planet); the Oolite comparison's sample size (about 20 samples a system) and its exclusion of the cut ship classes, counting light hunters by their group leader's role (Oolite's medium and heavy hunter packs carry `hunter` wingmen that Wegolite cuts with the packs); the traffic scenario's thresholds; whether the traffic run, which plays with collisions on as ordinary play does, closes the collisions-on todo or a separate collisions-on variant of the frozen run is still wanted (owner)
 **Todos**: `2026-11-20-acceptance-run-with-collisions-on.md` (owner question above); `2026-11-14-measure-oolite-reference-in-docker.md` (the reference container; its wreck-lifetime item moved to Phase 23, the explosion-look captures stay here); `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); `2026-11-16-phase-14-review-followups.md` (IN-05 still needs the owner's trailer); the collision-chain prefilter candidate moved to Phase 22.2 (owner, 2026-11-28)
-**Plans:** 4/18 plans executed in 11 waves (waves 4 to 8 are sequential: they share `repopulate.ts` and `station-launch.ts`; remote runs go one at a time through the wrapper's lock)
+**Plans:** 6/18 plans executed in 11 waves (waves 4 to 8 are sequential: they share `repopulate.ts` and `station-launch.ts`; remote runs go one at a time through the wrapper's lock)
 
 Plans:
 **Wave 1**
@@ -865,8 +865,8 @@ Plans:
 - [x] 26-05-PLAN.md — Repopulator rates, the 30 gates and their streams, replayed against the fixtures; D-03 recorded
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 26-06-PLAN.md — The repopulation facts from the step options to the world step, and the 20 s clock with its event
-- [ ] 26-07-PLAN.md — The station queue's traffic and patrol entries in snapshot v5 (codec, sanitizer, hash, the bound of 16)
+- [x] 26-06-PLAN.md — The repopulation facts from the step options to the world step, and the 20 s clock with its event
+- [x] 26-07-PLAN.md — The station queue's traffic and patrol entries in snapshot v5 (codec, sanitizer, hash, the bound of 16)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 26-08-PLAN.md — The gates and witchpoint arrivals under the D-01 ceiling
@@ -947,7 +947,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
-| 26. Repopulation and Milestone Acceptance | v2.4 | 4/18 | In Progress | - |
+| 26. Repopulation and Milestone Acceptance | v2.4 | 6/18 | In Progress | - |
 
 ## Backlog
 
