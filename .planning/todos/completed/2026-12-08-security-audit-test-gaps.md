@@ -15,7 +15,8 @@ files:
 
 No threat is open. These small gaps remain. Items 1 to 3 come from Phase 24, 4 to 6 from
 Phase 23.1, 7 and 8 from Phase 23, 9 from Phase 25. **Items 1, 2 and 4 are done** (validate-phase of Phases 23.1 and 24, 2026-12-08),
-and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08) and **item 9** (validate-phase of Phase 25, 2026-12-10); 3, 5, 7 and 8 are open:
+and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08) and **item 9** (validate-phase of Phase 25, 2026-12-10); 3, 5, 7 and 8 were
+closed in Phase 26 (see Closed below):
 
 1. The guard "never writes station markup as HTML" reads only `src/ui/station.ts`. The F5 renderer moved to
    `src/ui/status-panel.ts` in plan 24-02, and `src/ui/flight-status.ts` is new. Both write text only today, but a
@@ -52,3 +53,18 @@ and so is **item 6** (`AGENTS.md`, owner approval 2026-12-08) and **item 9** (va
 7. Name one command for these checks and run it at every phase close, or give a gate the checkout.
 8. Scan for `store.kill(` too, with today's harmless callers on an allow-list.
 9. Add both cases to `tests/sim/combat/offence-broadcast.test.ts`, driving a hit through `resolveShots`.
+
+## Closed
+
+Closed on 2026-12-11 by plan 26-18; the four items left open were done in Phase 26:
+
+- Item 3 (plan 26-03): reproduced first, then `writeManualSave` refuses a tainted session next to its game-over check,
+  `a77319a3`; the untainted confirm's test finishes its write inside the test, `68e2963f`.
+- Item 5 (plan 26-01): `tests/guards/frozen-harness.test.ts` pins the frozen harness, the frozen thresholds and the
+  text of `spawnTestFlyers` by SHA-256 and requires the owner's trailer for a change, `492c9ee9`.
+- Item 7 (plan 26-18): `npm run test:oolite-src` runs every check that needs Oolite's source and exits 78 (`EX_CONFIG`)
+  without `OOLITE_SRC`; its file list `tests/oolite-src-manifest.json` is held equal to a walk of `tests/` and `tools/`
+  by `tests/guards/oolite-src-manifest.test.ts`, `c1159992` (failing guard) and `8912d04b` (command). Running it at
+  every phase close is proposed for `AGENTS.md` (the owner's file) in `26-18-SUMMARY.md`.
+- Item 8 (plan 26-03): `tests/guards/departure-path.test.ts` scans for a direct `store.kill(` too, with today's
+  callers on an allow-list, `3497f255`.
