@@ -127,6 +127,11 @@ function aiModuleFor(registry: AiRegistry, key: string): AiModule | undefined {
  * Advance the world one fixed step. `tick` is `player.tick`, which the flight
  * step already advanced this step. Returns the events of this tick.
  *
+ * `dt` may be any positive finite value (tests step others), but the
+ * tracking-curve clock counts ticks of `1 / TICKS_PER_SECOND` whatever `dt` it
+ * is given: a caller that passes another `dt` moves that clock by one tick per
+ * step, not by `dt` (Phase 14 review IN-02).
+ *
  * `playerPush` is the caller's accumulator of the blasts' push on the player
  * during this step (plan 23-29: a wreck that burns out explodes, FIDELITY
  * E-150); the player is pushed only in flight and only with it, and the
