@@ -152,10 +152,10 @@ const OFFENDER = 50;
 /**
  * Oolite's three sentences of a fine of 5000.0 ₢ (`oolite-fine-*` in
  * `comms.json`); the second names a creature from Oolite's description list
- * 6, which differs from system to system.
+ * 6, which differs from system to system, and may be two words ("talking treeoids").
  */
 const FINE_SENTENCE =
-  /^You have been fined 5000\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the \S+oids|sent for “attitude adjustment”)\.$/u;
+  /^You have been fined 5000\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the [^.]+oids|sent for “attitude adjustment”)\.$/u;
 
 /**
  * An offender of `legalStatus` at Leesti, 10 km out with `credits`
@@ -287,7 +287,7 @@ test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine 
   const lines = await report.locator("p").allTextContents();
   expect(lines).toHaveLength(2);
   expect(lines[0]).toMatch(
-    /^You have been fined 700\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the \S+oids|sent for “attitude adjustment”)\.$/u,
+    /^You have been fined 700\.0 ₢, and (made to pick up litter in the main hangar deck|are forced to clean up after the [^.]+oids|sent for “attitude adjustment”)\.$/u,
   );
   expect(lines[1]).toBe("Your legal status is now Clean.");
   expect(await page.evaluate(() => window.__wegolite?.economy?.credits)).toBe(
