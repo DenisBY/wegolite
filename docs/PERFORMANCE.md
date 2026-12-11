@@ -276,6 +276,54 @@ The populated soak of plan 25-15, after the switch-on that gives every populated
 - **Correctness otherwise.** No AI fault, no dropped AI event, no repair, no non-finite value and no departure without a kill or a retire reason in any run. Departures (docked, jumped, landed): readings 37, 4, 9; listener 39, 3, 7; control 36, 4, 6; Arazaes 55, 3, 6.
 - **D-09 comms.** The listener heard 1 message in the hour (the pirate demand), with at most 1 in any 4.5 s window. No flood. Measured again on 2026-12-10 at `68076186` after plan 25-19 (G-25-2: no comms held at the start of a world): the listener heard 1 message (the pirate demand at tick 2707), with at most 1 in any 4.5 s window, so still no flood; the run's final hash became `daf6ec0a` with 21 ships destroyed, and its only failure was again the frozen `d28OutsideShape` check (one trader on docking stage 7).
 
+### Phase 26 repopulation soak
+
+The soak of plan 26-13, recorded on 2026-12-11 on the remote test machine (13th Gen Intel Core i5-13400F, the `test` container, inside the remote wrapper's lock, commit `248aa2ac`, exit 0, 11 of 11 cases, 3 787 s). It is a measurement, not a gate: `docker compose run --rm test npx vitest run --config vitest.measure.config.ts tests/measure/repop-soak.measure.ts`. Its rules were frozen before it was written (`tests/measure/repop-soak-rules.ts`). The world is the Node twin with fire, collisions and repopulation on. Each run flies 60 simulated minutes, and every 120 s the harness kills the lowest-id live pirate group leader (30 kills a run, none missed). The judged world is Onisqu (`g0-s219`, an anarchy) at epoch 13. Dizaoner (`g0-s166` at epoch 2, government 2, the system the two soaks above call an anarchy) is the worst-load reading, judged by the peak and cost rules only.
+
+| Reading                                                   | Onisqu 1                | Onisqu 2                | Onisqu listener (not judged) | Dizaoner                |
+| --------------------------------------------------------- | ----------------------- | ----------------------- | ---------------------------- | ----------------------- |
+| Steps                                                     | 432 000                 | 432 000                 | 433 890                      | 432 000                 |
+| Final hash                                                | `20748945`              | `20748945`              | `aaf62ac5`                   | `15c73bec`              |
+| Peak live entities (stop at 200)                          | 137                     | 137                     | 138                          | 168                     |
+| Ships, pods, plates, wrecks at the peak                   | 105, 22, 10, 0          | 105, 22, 10, 0          | 108, 19, 11, 0               | 128, 38, 2, 0           |
+| Tick of the peak                                          | 417 941                 | 417 941                 | 417 701                      | 43 203                  |
+| Highest ships, pods, plates, wrecks at any time           | 119, 26, 11, 4          | 119, 26, 11, 4          | 119, 31, 11, 4               | 137, 39, 10, 0          |
+| Live at minutes 0, 15, 30, 45, 60                         | 119, 112, 109, 108, 129 | 119, 112, 109, 108, 129 | 119, 110, 101, 122, 131      | 134, 131, 143, 146, 147 |
+| Repopulation fires                                        | 180                     | 180                     | 181                          | 180                     |
+| Firing gates: created, ceiling-skipped, queue-full, empty | 19, 0, 0, 0             | 19, 0, 0, 0             | 19, 0, 0, 0                  | 27, 8, 0, 0             |
+| Not firings: cap-skipped, cut                             | 5, 12                   | 5, 12                   | 5, 12                        | 1, 23                   |
+| Ceiling-skipped share of firing gates (stop above 50 %)   | 0 %                     | 0 %                     | 0 %                          | 22.9 % (not judged)     |
+| Starvation window (stop above 120 s)                      | 0 s                     | 0 s                     | 0 s                          | 360.1 s (not judged)    |
+| Longest time with no arrival                              | 503.6 s                 | 503.6 s                 | 503.6 s                      | 360.1 s                 |
+| Queued traffic and patrols, peak                          | 6                       | 6                       | 6                            | 7                       |
+| `stepSim` mean, p99, max, ms (stop above p99 8.3)         | 1.897, 2.553, 8.996     | 1.965, 2.661, 8.953     | 2.043, 3.308, 9.150          | 2.470, 3.287, 9.817     |
+| On fire ticks alone                                       | 2.011, 3.413, 3.825     | 2.069, 3.407, 3.432     | 2.143, 3.465, 3.597          | 2.659, 4.075, 4.637     |
+| Wrecks drawn, suppressed by the 0.5 gate                  | 47, 1                   | 47, 1                   | 49, 6                        | 57, 57                  |
+| World groups, peak (bound 256)                            | 26                      | 26                      | 26                           | 28                      |
+| Docked, jumped, landed                                    | 10, 15, 4               | 10, 15, 4               | 10, 15, 3                    | 40, 20, 2               |
+| Natural kills, classes 1a, 1b, 4 (2, 3 and 5 are 0)       | 9, 4, 4                 | 9, 4, 4                 | 9, 3, 4                      | 5, 2, 9                 |
+
+- **Gates, Onisqu, the same in all three runs.** Created: 6 freighters arriving, 5 freighters launched, 4 independent pirates, and 1 each of arriving courier, arriving smuggler, light pack and medium pack. Cap-skipped: 5 independent pirates. Cut: 5 medium and 4 heavy hunters, 2 shuttles, 1 assassin.
+- **Gates, Dizaoner.** Created: 10 freighters arriving, 5 freighters launched, 7 independent pirates, 2 arriving couriers, and 1 each of arriving smuggler, light pack and light hunter. Ceiling-skipped: 2 freighters arriving, 2 freighters launched, 2 independent pirates, 1 courier, 1 light pack. Cap-skipped: 1 independent pirate. Cut: 15 assassins, and 2 each of medium hunter, outbound heavy hunter, returning heavy hunter and shuttle.
+- **What refused them.** A `ceiling-skipped` outcome also covers the world's own bounds on groups and ids, but the groups never passed 28 of 256 and the ids ended near 420, so all 8 were the entity ceiling.
+- **Onisqu did not test the ceiling.** It stayed below 152 throughout, so its 0 refusals say the limit was not reached, not how the system behaves at it. Its 503.6 s without an arrival had no refusal in it.
+- **Dizaoner did.** From the first refusal to the next arrival took up to 240.1 s, and the 360.1 s without an arrival held refusals. At the refusals it held on average 120 ships, 29 pods and 4 plates. Over the hour it went from 134 ships to 100 ships, 37 pods and 10 plates (147 in all). Part of the fall in ships is the injector, docking and jumps. A longer stay was not measured.
+- **Wrecks.** None appeared in Dizaoner: it starts above the 128 entities of the 0.5 gate. That predates the repopulation (todo `2026-12-11-wrecks-never-spawn-in-busy-systems.md`).
+- **Correctness.** No AI fault, dropped event, repair, non-finite value, sleeping ship or unaccounted departure, and no ship targeted the player in the Onisqu or Dizaoner readings. Every class-4 kill is inside the D-28 shape.
+- **Class 1b.** All are ship-to-ship rams, as `collideWithShip` credits them: the log shows that no credited killer had fired in its run, and a ship's only other damage to a ship is a collision.
+
+**GPU frame sample.** Taken on 2026-12-11 from 18:08 to 18:10 UTC with the remote lock held, on the NVIDIA GeForce RTX 4060 (ANGLE D3D12), Chromium headed under Xvfb, 1920x1080 at `devicePixelRatio` 1, standard quality, against the dev server of `cbcb9226` with `?test=1&traffic=1&ai=1&repop=1` on the running clock: Onisqu at epoch 13, Continued from a save at rest at (2 000 000, 0, 0). Two sessions ran side by side, and each was paused while the other was sampled. In 1 800 s the live count reached 135 at most (88.8 % of 152), not the 90 % (137) the plan asked for. For the sample the player was moved to the ships and Vipers were spawned to attack it (two, and two more at each of nine moves), so part of the rise from 129 to 152 live during the 30 s is those test ships. The player's shields were hit only in the first seconds, because each move left the attackers behind; after that the fight is ships and fire nearby.
+
+| Reading, 30 s                              | Frames | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) | Draw calls |
+| ------------------------------------------ | ------ | -------- | -------- | -------- | -------- | ---------- |
+| Fight, 60 Hz paced                         | 1 806  | 16.7     | **16.8** | 16.8     | 16.8     | 27 to 38   |
+| Fight, unpaced (vsync and frame limit off) | 12 759 | 2.3      | **3.3**  | 6.9      | 20.6     | 27 to 38   |
+| Control: title screen, 60 Hz paced         | 1 801  | 16.7     | 16.7     | 16.8     | 16.8     | -          |
+
+Taken literally, the paced p95 of 16.8 ms is over the rule's 16.7 ms. The evidence is that it is the 60 Hz interval on Chromium's 0.1 ms timer and not cost: no frame was longer than 16.8 ms, 1 806 frames came in 30 s, the empty title screen reads 16.7 and 16.8 ms, and unpaced the same fight reads 3.3 ms. "Police lights on the GPU" above was read the same way. An earlier sample (16:31 to 16:34 UTC, 131 live, no fight in its paced window) gave the same 16.8 and 3.3 ms.
+
+**Outcome: 152 stays, by the owner's decision (2026-12-11).** On the CPU soak no stop rule fired. The frame rule, read literally, is over by 0.1 ms, as above. Dizaoner's refusals went to the owner although the rules do not judge them there, because they are what D-01 asked to be told about: debris holding arrivals back for minutes. The owner kept 152. The accepted cost is that in a busy system pods and plates push ships out over a long session of kills, until the player scoops them or leaves.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
