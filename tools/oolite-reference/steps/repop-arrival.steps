@@ -1,0 +1,25 @@
+# Repopulation comparison (Phase 26, plan 26-04), T6 (PITFALLS M8): a clean Cobra Mk III arrives
+# at the Qudira witchpoint (galaxy 0 system 116, an anarchy); does a pirate take it as a hostile
+# target within 120 game seconds? Needs the arrival build of the throwaway probe OXP (not in the
+# repository; the same script with its mode line set to "arrival"):
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/repop-arrival.steps \
+#     --addons /home/opencode/oolite-probes/repopulation-arrival --out DIR --timeout 600
+# Same scenario rows as repop-anarchy.steps (two Down presses select Qudira). After the load the
+# probe launches the player, moves it on the launch to a witchpoint exit point the way
+# PlayerEntity leaveWitchspace picks one, sets its bounty to 0, and logs REPOP-ATTACK when a pirate
+# first locks it as a hostile target and REPOP-ARRIVAL-END 120 game seconds after the move.
+window 120
+sleep 10
+key Return
+sleep 5
+key Down
+sleep 4
+key Down
+sleep 4
+shot scenario-selected
+key Return
+waitlog 180 REPOP-BEGIN
+waitlog 120 REPOP-ARRIVAL
+waitlog 300 REPOP-ARRIVAL-END
+sleep 3

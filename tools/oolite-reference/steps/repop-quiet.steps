@@ -1,0 +1,20 @@
+# Repopulation comparison (Phase 26, plan 26-04): start docked in a quiet system (Teanrebi, galaxy
+# 0 system 18, government 7) and let the repopulator run for 300 game seconds. Same probe OXP and
+# route as repop-anarchy.steps:
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/repop-quiet.steps \
+#     --addons /home/opencode/oolite-probes/repopulation --out DIR --timeout 600
+# One key press moves the selection two rows (see census-anarchy.steps). The seven selectable rows
+# wrap and start on Normal, so one Up press goes Normal -> Return to Menu -> the last row, "Repop
+# quiet (Teanrebi)". The probe logs REPOP-BEGIN with the system name, so a wrong landing shows.
+window 120
+sleep 10
+key Return
+sleep 5
+key Up
+sleep 4
+shot scenario-selected
+key Return
+waitlog 180 REPOP-BEGIN
+waitlog 480 REPOP-DONE
+sleep 3

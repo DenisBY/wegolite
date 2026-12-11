@@ -1,0 +1,25 @@
+# Repopulation comparison (Phase 26, plan 26-04): start docked in an anarchy (Qudira, galaxy 0
+# system 116) and let the repopulator run for 300 game seconds. Needs the throwaway probe OXP (not
+# in the repository), passed with
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/repop-anarchy.steps \
+#     --addons /home/opencode/oolite-probes/repopulation --out DIR --timeout 600
+# The probe's scenarios.plist adds "Repop anarchy (Qudira)" and "Repop quiet (Teanrebi)" after the
+# four built-ins, in the same rows as the census probe (census-anarchy.steps): one key press moves
+# the selection two rows, so two Down presses select the anarchy scenario. The probe logs
+# REPOP-BEGIN with the system name, so a wrong landing shows in Latest.log. It logs a census every
+# 20 game seconds from the load and REPOP-DONE at 300; the player stays docked (the universe and
+# its repopulator keep running while docked).
+window 120
+sleep 10
+key Return
+sleep 5
+key Down
+sleep 4
+key Down
+sleep 4
+shot scenario-selected
+key Return
+waitlog 180 REPOP-BEGIN
+waitlog 480 REPOP-DONE
+sleep 3
