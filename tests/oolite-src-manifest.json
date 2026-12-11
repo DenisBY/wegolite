@@ -1,0 +1,10 @@
+[
+  "tests/contract/fidelity.test.ts",
+  "tests/oracles/population/population.self.test.ts",
+  "tests/oracles/population/repop.self.test.ts",
+  "tests/sim/world/hash.test.ts",
+  "tools/ai-harness/ai-reach.test.ts",
+  "tools/ai-harness/ai-record.test.ts",
+  "tools/ai-harness/populator-record.test.ts",
+  "tools/ai-harness/spike.test.ts"
+]

@@ -16,7 +16,13 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -107,8 +113,12 @@ describe("Oolite-source manifest", () => {
   });
 
   it("refuses a manifest that is not a sorted, non-empty list of unique paths", () => {
-    expect(() => parseManifest('["tests/b.test.ts", "tests/a.test.ts"]')).toThrow();
-    expect(() => parseManifest('["tests/a.test.ts", "tests/a.test.ts"]')).toThrow();
+    expect(() =>
+      parseManifest('["tests/b.test.ts", "tests/a.test.ts"]'),
+    ).toThrow();
+    expect(() =>
+      parseManifest('["tests/a.test.ts", "tests/a.test.ts"]'),
+    ).toThrow();
     expect(() => parseManifest('{"files": []}')).toThrow();
     expect(() => parseManifest("[]")).toThrow();
     expect(parseManifest('["tests/a.test.ts", "tools/b.test.ts"]')).toEqual([
