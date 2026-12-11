@@ -103,6 +103,11 @@ Added by Phase 16 (plan 16-09), the debris and explosion items:
   The probe had to build the wrecks itself: the container runs at about 6 frames per second and
   Oolite makes no wreck while a frame takes 0.125 s or more (`ShipEntity.m:7939`), so seven exploded
   Pythons left none.
+- Repopulation comparison (Phase 26, plan 26-16, 2026-12-11): **done and recorded** in
+  `.planning/phases/26-repopulation-and-milestone-acceptance/26-COMPARISON.md`. Qudira and Teanrebi, 20 runs
+  a side, T1 to T6 against the thresholds frozen before the run: every judged test agrees except five T5
+  behaviour rows, none of them a port bug (recorded divergences or measured differences, each with a
+  `2026-12-11-repop-comparison-*` todo). This todo stays pending for the explosion-look captures below.
 - Explosion and debris look (still open, Phase 26): screenshots of an explosion (the cloud of 10 particles, the white flash of 0.4 s)
   and of the pods, the alloy plate and the burning wrecks tumbling, next to Wegolite's, at the same distance.
   The tumble is a render rule from each piece's orientation (D16-10, OC-2), so compare the spin rates, not the
