@@ -980,6 +980,167 @@ What happened next:
   56.55 s). The player stood behind the station, so the police had to fly round
   it. The counter did not fall when they died.
 
+## Repopulation comparison (Phase 26)
+
+**The question.** QUAL-13 and ROADMAP Phase 26 criterion 4 compare Wegolite's
+traffic with the real one: the repopulator's rates (T1), the composition by
+class at 300 game seconds (T2), the gate firings (T3), the ships the
+repopulator adds (T4), the behaviour buckets (T5) and the attacks on a clean
+arrival at an anarchy's witchpoint (T6). The thresholds were committed first,
+in `tests/measure/oolite-comparison-thresholds.ts` (plan 26-01); plan 26-04
+takes the Oolite side before any Wegolite repopulation run exists, so no
+Wegolite result can shape how Oolite is sampled. The derived numbers are in
+`tests/measure/oolite-repop-samples.ts`.
+
+### Mandatory first check: the scripts (measured 2026-12-11)
+
+Every script the comparison reads was hashed inside the image and compared
+with the Oolite checkout at the pin `7437f22a543c442830774dea0f2cad4e59c04cbb`
+(the checkout's working tree for these paths was clean at that commit, so its
+files equal `git show 7437f22:<path>`). All 25 pairs are equal, so the
+comparison measures the scripts Wegolite ported:
+
+```sh
+ssh opencode@192.168.178.51 'docker run --rm --entrypoint sh wegolite-oolite-reference:1.93.1-255 -c \
+  "cd /opt/oolite/share/oolite/Resources && sha256sum Scripts/oolite-populator.js Scripts/oolite-priorityai.js AIs/*.js"'
+# against: cd /home/opencode/git/oolite/Resources && sha256sum Scripts/oolite-populator.js Scripts/oolite-priorityai.js AIs/*.js
+```
+
+| Script (under `Resources/`)          | SHA-256, image = checkout                                          |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `Scripts/oolite-populator.js`        | `96a734a6cfc1ee39a7db7798716101640887e58d5fe947e56e2fcc4946e04df4` |
+| `Scripts/oolite-priorityai.js`       | `fc3fe2a7b30f2133a8e5cfd345b55f3ccb4587e3b7bc431ee7b081864a83dcfd` |
+| `AIs/oolite-stationAI.js`            | `4868185c10e352b759e23d807934f313c4da16de9d8c8a74622a9c5abc277327` |
+| `AIs/oolite-traderAI.js`             | `7479e46ca7399975c16c3cefd2c121eab6f8d4c05ca7db82db24e003e933c3aa` |
+| `AIs/oolite-escortAI.js`             | `dc24382d3aa2d17a7cc85d596b7123cf9013580445700bb51698456c2acddda6` |
+| `AIs/oolite-pirateAI.js`             | `b81a1d21ac610a71dfeae364f2484cefebf043378a322198efd98b032f5283a8` |
+| `AIs/oolite-pirateFreighterAI.js`    | `e084b776eb26f9c1284ffb6947cbaff9ba4d4b807d0c502624a1ab3e6b26c77b` |
+| `AIs/oolite-pirateFighterAI.js`      | `0b050a326e7443f81ad844317c0b2834172c3b68d396e6627f25fec1f18c85a3` |
+| `AIs/oolite-pirateInterceptorAI.js`  | `a5293941ae183c502b870d4e99234d6d28a18bec18057c62a42def89c421958d` |
+| `AIs/oolite-policeAI.js`             | `a6456e97db8a0be99040892befbaa6a951e7609c10c1bbb5cfa4b5ace506679e` |
+| `AIs/oolite-bountyHunterAI.js`       | `92f503569d8a24f65d368dfd96ddcf279a69ce8ea7b988020b53b8ea7230be49` |
+| `AIs/oolite-bountyHunterLeaderAI.js` | `5a6f65fd1bac3e3dc7573341430a05a9be7b9873cc7c7e9a72ae1f0110425210` |
+| `AIs/oolite-defenseShipAI.js`        | `ff2406d9db5b022abcd9c4559641fe158ff17ce143b2301f04480afd759c5c9b` |
+| `AIs/oolite-assassinAI.js`           | `f1c0279ba23dc5b4f3b3751cf044152a6e794dfcdd04ba5ef7016761715b1260` |
+| `AIs/oolite-constrictorAI.js`        | `444c0bc24b18dfe4cdb53c43079c1f1ce218e8a241d10a9e0f3c5cd3064049ef` |
+| `AIs/oolite-missileAI.js`            | `7f730fc17b6d5c9aa2c105e9385267fa8f5e0c78548a1a36a3f045e95f77a41c` |
+| `AIs/oolite-nullAI.js`               | `8c344cdb3b87e3ac6a0ab61d7d02f4762251c2268b301ce7b23693eec37bca39` |
+| `AIs/oolite-qbombAI.js`              | `47b4892dfa2930c60ec8eaa183d779f608c1e53761675e291f4b1d08d3adb15f` |
+| `AIs/oolite-rockHermitAI.js`         | `00ca8e24a3a52b69626b27f55ca125088fc850a92a1ac6cd08a098ebdf879280` |
+| `AIs/oolite-scavengerAI.js`          | `b3ffe435ef662785136462cb5cfa16ced86c10d092b42779608c7ad415d915a9` |
+| `AIs/oolite-shuttleAI.js`            | `5879c17ef854e2ee0c68224c36b33a065461c04ae5f1da91ce656521bbb86000` |
+| `AIs/oolite-thargletAI.js`           | `bfd2b2a9ee468d258cd2ea05448d2398d61a862739f650344f85fb6afec9e3a9` |
+| `AIs/oolite-thargoidAI.js`           | `2e642911faecd66f852c4425ee9fe7e182d2ee89900a07edfb50419aef5469a7` |
+| `AIs/oolite-traderOpportunistAI.js`  | `915e2bf6c63d3ee0aab437d9bc866a6b1bb2b4102c95b6c5d84083ee8f96c9ba` |
+| `AIs/oolite-tutorialFighterAI.js`    | `2e091377d296151d8292e42166edc512a31036ed3c904e83064d407b16d60b47` |
+
+The image is `wegolite-oolite-reference:1.93.1-255` (image ID `f59a379015e8`),
+built from the AppImage whose SHA-256 is given under "Provenance and licence".
+
+### Route
+
+1. The same scenario route as the census spike above: a throwaway OXP adds two
+   scenarios (Qudira g0-s116 and Teanrebi g0-s18) after the four built-ins, and
+   the steps select one. The player stays docked; Oolite's universe keeps
+   updating while docked, and `repopulateSystem` runs every 20 game seconds in
+   every status but the start screen (`Universe.m:6410-6430`), so the
+   repopulator's output is the one an undocked player would see. A docked
+   player cannot be attacked; T6 has its own arrival runs.
+2. The probe's world script wraps, at `startUp`, the populator's
+   `systemWillRepopulate` and every builder it calls directly
+   (`oolite-populator.js:1027-1307`). Oolite looks the handler up by name on
+   the populator's script object at each dispatch
+   (`doWorldScriptEvent`, `Universe.m:6416`), and the populator calls its
+   builders through `this`, so the wrappers see every call.
+3. Every time is game time (`clock.seconds`). A run starts at the load
+   (`missionScreenOpportunity`) and ends at 300 game seconds.
+
+### The probe (not committed)
+
+`/home/opencode/oolite-probes/repopulation/repop-probe.oxp/` (the census probe's
+copy with `Config/script.js` replaced; source kept at
+`/home/opencode/oolite-probes/repop-probe-src/script.js`, world script
+`repop-probe` 26.4.1). It logs with `log("repop-probe", ...)`:
+
+- `REPOP-TICK <clock.seconds>` at each call of the populator's
+  `systemWillRepopulate`; the wrapper sets an in-repopulation flag, calls the
+  original and clears the flag in a `finally` block.
+- `REPOP-RATES <incoming|outgoing> <key> <value>` for every key of
+  `$repopulatorFrequencyIncoming` and `$repopulatorFrequencyOutgoing`, once, at
+  the first call, before the original runs. The tables are built (and divided
+  by 180) inside `systemWillPopulate`, which runs after the world scripts'
+  `startUp` (`oolite-populator.js:97`, `:232-233`, `:265-626`), so a start-up
+  dump would see none. The values are JavaScript's shortest round-trip
+  decimal form.
+- `REPOP-BUILD <clock.seconds> <builder> <place>` for each of the 30 builders
+  `systemWillRepopulate` calls directly (the cut ones too, so the derivation
+  can drop them), logged only under the flag and when the one depth counter
+  all builder wrappers share is 0: the initial population
+  (`oolite-populator.js:666-941`, the same builders) and nested calls log
+  nothing. The place is read from the argument before the call: `station`
+  (`isStation`), `planet` (`isPlanet`, or no argument: `_addAegisRaiders`
+  uses `system.mainPlanet`, `:1962`), `triangle` for the two Thargoid
+  builders, otherwise `wormhole` (the vector `_wormholePos` returned).
+- `REPOP-PLANET-LEAD <clock.seconds> <id> <builder> <role>` when one of the
+  twelve pirate pack builders at the planet returns `_addPiratePack`'s leader
+  (`:1875-1950`). `_addIndependentPirate` (`:1696-1734`) and
+  `_addAegisRaiders` (`:1954-1978`) return nothing, so their groups are read
+  from the census alone.
+- `REPOP-CENSUS <t> <id> <primary role> <group leader's primary role or -> <live escorts> <bucket> kind=<player|station|ship> dataKey=<key>`
+  for every entry of `system.allShips` at 0, 20, ..., 300 game seconds from
+  the start (checked every 0.25 s by a `Timer`, so a census lies at most 0.25 s
+  after its mark). The id is the probe's own: an entity's JS object is created
+  once and cached (`EntityOOJavaScriptExtensions.m:49-79`), so `===`
+  identifies a ship across censuses. The live escort count is
+  `ship.escorts.length`, the escort group without its leader
+  (`OOJSShip.m:724-725`). The bucket follows T5: `attacking` with
+  `hasHostileTarget`; else `boundForStation`, `boundForWitchpoint` (the
+  origin) or `boundForPlanet` (the main planet's centre) when `destination`
+  lies within 10 km of it, in that order; else `other`. Ship lines also carry
+  the destination's distances (`dS`, `dW`, `dP`).
+- `REPOP-DONE` after the census at 300.
+
+### Spike (Task 1, Qudira, three runs, 2026-12-11)
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/repop-anarchy.steps \
+  --addons /home/opencode/oolite-probes/repopulation \
+  --out /tmp/oolite-repop-anarchy-1 --timeout 600
+rg -n "REPOP-TICK|REPOP-RATES|REPOP-BUILD|REPOP-DONE" /tmp/oolite-repop-anarchy-1/logs/Latest.log
+```
+
+Every `run-remote.sh` call holds `/tmp/wegolite-remote-run.lock`, the lock the
+Wegolite remote gate wrapper takes, so no Oolite run overlaps another remote
+job. Runs 1 to 3 (`/tmp/oolite-repop-anarchy-1` to `-3`) each exited 0 in
+338 to 342 s and showed:
+
+- `REPOP-WRAPPED builders=30/30`, and `REPOP-BEGIN` naming Qudira, id 116,
+  galaxy 0, government 0, docked.
+- 15 `REPOP-TICK` lines per run, 20.0 to 20.1 game seconds apart, the first 14
+  to 17 s after the load (`next_repopulation = randf() * 20`,
+  `Universe.m:1679`).
+- The 29 `REPOP-RATES` lines (15 incoming, 14 outgoing), every one a number,
+  all after the first `REPOP-TICK`.
+- No `REPOP-BUILD` before the first `REPOP-TICK` (the initial populations of
+  106 to 140 entries logged nothing), every builder named is a direct one, and no
+  (builder, place) pair twice between two ticks.
+- Places seen: `planet` (`_addIndependentPirate`, run 1), `wormhole`
+  (`_addFreighter` and `_addSmuggler`, runs 1 and 3) and `station`
+  (`_addFreighter`, runs 2 and 3).
+- 16 censuses (0 to 300) and `REPOP-DONE`.
+
+**A1, the game clock against the wall clock.** Oolite's own log timestamps put
+the census at 0 at 04:00:51.951 and the census at 300 at 04:05:52.058 in
+run 1: 300.07 game seconds in 300.11 wall seconds, a ratio of 1.000. There is
+no time acceleration; a run costs its 300 game seconds in real time, about
+5.7 minutes with start-up.
+
+**The census at 0 is taken before any AI has run.** Every ship's
+`destination` is still the origin there, so every ship reads
+`boundForWitchpoint`. The behaviour buckets are therefore read from the
+censuses at 20 to 300 only (and at 300 on its own).
+
 ## Headless notes and troubleshooting
 
 - `LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe`: software GL. The
