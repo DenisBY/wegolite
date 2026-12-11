@@ -214,7 +214,7 @@ The Wegolite lines of FIDELITY E-376, E-384, E-391 and E-393 were repointed, bec
 
 ## Issues Noticed, Not Fixed
 
-Some older FIDELITY rows pointed at stale Wegolite lines before this plan (E-208's group of `traders.ts:127`, `police.ts:166`, `spawn.ts:486`). They stay inside their files, so the contract passes.
+Some older FIDELITY rows pointed at stale Wegolite lines before this plan (E-204 at `traders.ts:127`, E-209 at `police.ts:166`, E-211 at `spawn.ts:486`). They stay inside their files, so the contract passes.
 
 ## Known Stubs
 
