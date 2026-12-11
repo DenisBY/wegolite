@@ -15,6 +15,9 @@
  * event or sets its wake: the patrol dies through the production kill path
  * (`killShip`), which tells only the killer, and here there is none.
  *
+ * The last case runs the repopulator beside the station, with the freighter
+ * gate forced, to show that their launches share the dock.
+ *
  * The expected outcomes are Oolite's rules, not a run of this port.
  */
 
@@ -34,8 +37,12 @@ import {
   NO_ENTITY,
   STATION_GROUP_ID,
 } from "../../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../../src/sim/world/ids.js";
 import { killShip } from "../../../../src/sim/world/kill.js";
+import { MAX_UINT32 } from "../../../../src/sim/world/limits.js";
+import type { PlannedPopShip } from "../../../../src/sim/world/population/groups.js";
 import { STATION_PATROL_ROLE } from "../../../../src/sim/world/population/police.js";
+import { planForGate } from "../../../../src/sim/world/population/repop-plans.js";
 import { serializeStation } from "../../../../src/sim/world/serialize.js";
 import { createWorld } from "../../../../src/sim/world/world.js";
 import type { World } from "../../../../src/sim/world/world.js";
@@ -46,8 +53,12 @@ import {
   removePirateShips,
   treeOf,
 } from "../../../helpers/ai-world.js";
-import type { AiWorldTwin } from "../../../helpers/ai-world.js";
+import type {
+  AiWorldTwin,
+  AiWorldTwinOptions,
+} from "../../../helpers/ai-world.js";
 import { laveFixture } from "../../../helpers/lave.js";
+import { forced } from "../../../helpers/repop-fire.js";
 
 /** The calm entries' `reconsider` (`oolite-stationAI.js:61`, `:66`, `:71`), in seconds. */
 const CALM_SECONDS = 60;
@@ -56,6 +67,9 @@ const CALM_SECONDS = 60;
 const LAUNCH_SECONDS = 30;
 
 const TIMEOUT_MS = 120_000;
+
+/** The repopulator's gate of an outgoing freighter, which launches from the station. */
+const FREIGHTER_GATE = 15;
 
 const WORLD_SEED = 0x1234abcd;
 
@@ -180,6 +194,69 @@ describe("the replacement of a lost patrol (behaviourStationLaunchPatrol, oolite
   );
 });
 
+describe("the replacement patrol beside the repopulator's station traffic (WORLD-19)", () => {
+  it(
+    "should launch one patrol and every ship of a freighter's group queued at the same tick, as her gate plans them",
+    () => {
+      // Arrange: the patrol is dead, and the freighter gate fires at the
+      // station's next evaluation, in a roll whose freighter has escorts. The
+      // dock is blocked for a second, so that the whole queue shows.
+      const twin = quietTwin({
+        repop: true,
+        repopRates: (rates) =>
+          forced(rates, { outgoing: ["traderFreighters"] }),
+      });
+      const { world } = twin;
+      const { roll, ships } = escortedFreighter(twin);
+      world.populator.nextTick = MAX_UINT32;
+      stepThroughEvaluation(twin);
+      for (const { id } of patrolsOf(world)) killShip(world, id, NO_ENTITY, []);
+      while (twin.state.tick < (world.station.wakeAt ?? 0) - 1) twin.step();
+      world.populator.rolls = roll - 1;
+      world.populator.nextTick = twin.state.tick + 1;
+      world.station.launchBlockedUntil = twin.state.tick + TICKS_PER_SECOND;
+      const known = new Set(world.store.live.map(({ id }) => id));
+
+      // Act: the tick of both, then three minutes, three evaluations more.
+      twin.step();
+      const queued = (world.station.pending ?? []).map(({ kind }) => kind);
+      world.populator.nextTick = MAX_UINT32;
+      const launches = shipsEntering(twin, known, 3 * CALM_SECONDS);
+
+      // Assert
+      expect(queued.sort()).toEqual(["patrol", ...ships.map(() => "traffic")]);
+      const patrols = launches.filter(
+        ({ role }) => role === STATION_PATROL_ROLE,
+      );
+      const traffic = launches.filter(
+        ({ role }) => role !== STATION_PATROL_ROLE,
+      );
+      expect(patrols).toHaveLength(1);
+      expect(patrols[0]?.groupId).toBe(STATION_GROUP_ID);
+      expect(traffic.map(({ specKey }) => specKey)).toEqual(
+        ships.map(({ recordKey }) => recordKey),
+      );
+      const mother = traffic[0]?.id;
+      expect(
+        traffic.map(({ role, groupId, ownerId }) => ({
+          role,
+          groupId,
+          ownerId,
+        })),
+      ).toEqual(
+        ships.map((_, member) => ({
+          role: member === 0 ? "trader" : "escort",
+          groupId: mother,
+          ownerId: member === 0 ? NO_ENTITY : mother,
+        })),
+      );
+      expect(world.station.pending).toBeUndefined();
+      expect(world.station.launched).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
+});
+
 // Helpers
 
 /** The tick of the first evaluation of a world of `worldSeed` populated at tick 0. */
@@ -222,8 +299,9 @@ function populatedWorld(ai: boolean): World {
 }
 
 /** The populated Lave twin without pirates, the player at rest 40 km off the station. */
-function quietTwin(): AiWorldTwin {
+function quietTwin(options: AiWorldTwinOptions = {}): AiWorldTwin {
   const twin = aiWorldTwin({
+    ...options,
     arrange: (world) => {
       removePirateShips(world);
     },
@@ -242,6 +320,48 @@ function patrolsOf(world: World): Entity[] {
       ship.groupId === STATION_GROUP_ID &&
       ship.role === STATION_PATROL_ROLE,
   );
+}
+
+/** The first roll of the twin's world whose freighter has two or more escorts. */
+function escortedFreighter(twin: AiWorldTwin): {
+  readonly roll: number;
+  readonly ships: readonly PlannedPopShip[];
+} {
+  const facts = twin.options.repopulation;
+  if (facts === undefined) throw new Error("the twin does not repopulate");
+  for (let roll = 1; roll < 100; roll += 1) {
+    const plan = planForGate(facts, twin.world.worldSeed, roll, FREIGHTER_GATE);
+    if (plan !== undefined && plan.ships.length > 2) {
+      return { roll, ships: plan.ships };
+    }
+  }
+  throw new Error("no roll's freighter has two escorts");
+}
+
+/** A ship as the step that brought it into the world left it. */
+type Entering = Pick<Entity, "id" | "role" | "specKey" | "groupId" | "ownerId">;
+
+/**
+ * The ships that enter the twin's world, `known` aside, in order: those of the
+ * step just made and of `seconds` more.
+ */
+function shipsEntering(
+  twin: AiWorldTwin,
+  known: ReadonlySet<EntityId>,
+  seconds: number,
+): Entering[] {
+  const seen = new Set(known);
+  const entering: Entering[] = [];
+  for (let i = 0; i <= seconds * TICKS_PER_SECOND; i += 1) {
+    if (i > 0) twin.step();
+    for (const ship of twin.world.store.live) {
+      if (ship.kind !== "ship" || seen.has(ship.id)) continue;
+      seen.add(ship.id);
+      const { id, role, specKey, groupId, ownerId } = ship;
+      entering.push({ id, role, specKey, groupId, ownerId });
+    }
+  }
+  return entering;
 }
 
 /** Step the twin idle `ticks` times. */

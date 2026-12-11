@@ -693,6 +693,8 @@ function emptyTwin(force: Forced, epoch: number): AiWorldTwin {
     repopRates: (rates) => forced(rates, force),
     arrange: (world) => {
       for (const { id } of [...world.store.live]) killEntity(world, id);
+      // No patrol replacement: the repopulator's launches are the subject.
+      delete world.station.wakeAt;
     },
   });
   twin.state.speed = 0;
