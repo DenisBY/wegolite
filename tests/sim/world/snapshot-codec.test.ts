@@ -47,12 +47,16 @@ import {
   BUOY_SUBENTITY_MAX_ENERGY,
   MAX_BUOY_OFFSET,
 } from "../../../src/sim/world/limits.js";
-import { sanitizeEntity } from "../../../src/sim/world/sanitize.js";
+import {
+  sanitizeEntity,
+  sanitizeStation,
+} from "../../../src/sim/world/sanitize.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import {
   entityHashes,
   hashWorld,
   serializeEntity,
+  serializeStation,
   serializeWorldSection,
 } from "../../../src/sim/world/serialize.js";
 import {
@@ -4379,3 +4383,302 @@ describe("the group record's addedAsGroup mark (plan 25-12)", () => {
     expect(parse).toThrow("snapshot.groups[0].addedAsGroup");
   });
 });
+
+// ---------------------------------------------------------------------------
+// The station's traffic and patrol launches (plan 26-07, widen-only inside v5).
+// The expected texts are literals written from the plan's token spellings
+// (`traffic.<roll>.<gate>.<member>[.<group>]`, `patrol.<role>`), never
+// computed with the serializer under test.
+
+describe("the station's traffic and patrol launches through every persistence layer (plan 26-07)", () => {
+  it("should print a traffic entry after a police entry and round-trip both to an equal record and hash", () => {
+    // Arrange
+    const world = queueWorld([
+      { kind: "police", role: "police", target: 101 },
+      { kind: "traffic", roll: 3, gate: 17, member: 0 },
+    ]);
+    const before = hashWorld(initFlightState(layout), world);
+
+    // Act
+    const line = serializeStation(world.station);
+    const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+    // Assert
+    expect(line).toBe(
+      "station:3,4,100/101/205;pend:police.police.101/traffic.3.17.0",
+    );
+    expect(restored.station).toEqual(world.station);
+    expect(hashWorld(initFlightState(layout), restored)).toBe(before);
+  });
+
+  it("should print a traffic entry's group of a live entity and round-trip it", () => {
+    // Arrange: 102 is a live entity of the record world.
+    const world = queueWorld([
+      { kind: "traffic", roll: 3, gate: 17, member: 0, group: 102 },
+    ]);
+    const before = hashWorld(initFlightState(layout), world);
+
+    // Act
+    const line = serializeStation(world.station);
+    const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+    // Assert
+    expect(line).toBe("station:3,4,100/101/205;pend:traffic.3.17.0.102");
+    expect(restored.station).toEqual(world.station);
+    expect(hashWorld(initFlightState(layout), restored)).toBe(before);
+  });
+
+  it("should print a patrol entry with no target and round-trip it", () => {
+    // Arrange
+    const world = queueWorld([{ kind: "patrol", role: "interceptor" }]);
+    const before = hashWorld(initFlightState(layout), world);
+
+    // Act
+    const line = serializeStation(world.station);
+    const snapshot = jsonOf(world);
+    const restored = restoreWorld(parseWorldSnapshot(snapshot));
+
+    // Assert
+    expect(line).toBe("station:3,4,100/101/205;pend:patrol.interceptor");
+    expect(getAt(snapshot, "station.pending")).toEqual([
+      { kind: "patrol", role: "interceptor" },
+    ]);
+    expect(restored.station).toEqual(world.station);
+    expect(hashWorld(initFlightState(layout), restored)).toBe(before);
+  });
+
+  it("should keep a valid traffic, patrol and defence queue through the sanitizer with no repair", () => {
+    // Arrange
+    const world = queueWorld([
+      { kind: "traffic", roll: 3, gate: 17, member: 0, group: 102 },
+      { kind: "patrol", role: "police" },
+      { kind: "defence", role: "interceptor", target: 100 },
+    ]);
+    const queue = structuredClone(world.station.pending);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(0);
+    expect(world.station.pending).toEqual(queue);
+  });
+
+  it("should print and encode a police and defence queue in the same bytes as before the widening", () => {
+    // Arrange
+    const world = queueWorld([
+      { kind: "police", role: "interceptor", target: 101 },
+      { kind: "defence", role: "police", target: 100 },
+    ]);
+
+    // Act
+    const line = serializeStation(world.station);
+    const text = JSON.stringify(snapshotWorld(world).station);
+
+    // Assert
+    expect(line).toBe(
+      "station:3,4,100/101/205;pend:police.interceptor.101/defence.police.100",
+    );
+    expect(text).toBe(
+      '{"alert":3,"launched":4,"marks":[100,101,205],"pending":[' +
+        '{"kind":"police","role":"interceptor","target":101},' +
+        '{"kind":"defence","role":"police","target":100}]}',
+    );
+  });
+});
+
+/** The traffic bound of plan 26-07 (`launchingQueueLength` scale, `oolite-populator.js:2639-2653`). */
+const TRAFFIC_BOUND = 16;
+/** Oolite's `STATION_MAX_POLICE`, the bound of the other entries (plan 25-12). */
+const OTHER_BOUND = 8;
+
+const TRAFFIC = { kind: "traffic", roll: 3, gate: 17, member: 0 } as const;
+const PATROL = { kind: "patrol", role: "police" } as const;
+
+/** A name, the path the message must name, the queue and the reason. */
+const QUEUE_REJECTIONS: readonly (readonly [
+  string,
+  string,
+  readonly unknown[],
+  SnapshotErrorReason,
+])[] = [
+  [
+    "a roll above uint32",
+    "station.pending[0].roll",
+    [{ ...TRAFFIC, roll: MAX_UINT32 + 1 }],
+    "range",
+  ],
+  [
+    "a negative roll",
+    "station.pending[0].roll",
+    [{ ...TRAFFIC, roll: -1 }],
+    "range",
+  ],
+  [
+    "a fractional roll",
+    "station.pending[0].roll",
+    [{ ...TRAFFIC, roll: 1.5 }],
+    "range",
+  ],
+  [
+    "a gate past the 30 gates",
+    "station.pending[0].gate",
+    [{ ...TRAFFIC, gate: 30 }],
+    "range",
+  ],
+  [
+    "a negative gate",
+    "station.pending[0].gate",
+    [{ ...TRAFFIC, gate: -1 }],
+    "range",
+  ],
+  [
+    "a member above MAX_ESCORTS",
+    "station.pending[0].member",
+    [{ ...TRAFFIC, member: 17 }],
+    "range",
+  ],
+  [
+    "a group below the first dynamic id",
+    "station.pending[0].group",
+    [{ ...TRAFFIC, group: 100 }],
+    "range",
+  ],
+  [
+    "a group above uint32",
+    "station.pending[0].group",
+    [{ ...TRAFFIC, group: MAX_UINT32 + 1 }],
+    "range",
+  ],
+  [
+    "a string group",
+    "station.pending[0].group",
+    [{ ...TRAFFIC, group: "102" }],
+    "type",
+  ],
+  [
+    "a traffic entry without its member",
+    "station.pending[0].member",
+    [{ kind: "traffic", roll: 3, gate: 17 }],
+    "type",
+  ],
+  [
+    "an unknown kind",
+    "station.pending[0].kind",
+    [{ kind: "shuttle", roll: 3, gate: 17, member: 0 }],
+    "vocabulary",
+  ],
+  [
+    "a patrol entry with a target",
+    "station.pending[0]",
+    [{ ...PATROL, target: 101 }],
+    "unknown-key",
+  ],
+  [
+    "a traffic entry with a role",
+    "station.pending[1]",
+    [PATROL, { ...TRAFFIC, role: "police" }],
+    "unknown-key",
+  ],
+  [
+    "a patrol entry with an unknown role",
+    "station.pending[0].role",
+    [{ kind: "patrol", role: "police-station-patrol" }],
+    "vocabulary",
+  ],
+  [
+    "a 17th traffic entry",
+    "station.pending",
+    [PATROL, ...Array.from({ length: TRAFFIC_BOUND + 1 }, () => TRAFFIC)],
+    "range",
+  ],
+  [
+    "a 9th entry of the other kinds among traffic",
+    "station.pending",
+    [
+      ...Array.from({ length: TRAFFIC_BOUND }, () => TRAFFIC),
+      ...Array.from({ length: OTHER_BOUND - 1 }, () => PATROL),
+      { kind: "police", role: "police", target: 101 },
+      { kind: "defence", role: "interceptor", target: 100 },
+    ],
+    "range",
+  ],
+];
+
+describe("the station's traffic and patrol launches at the snapshot boundary (plan 26-07, T-26-15)", () => {
+  it.each(
+    QUEUE_REJECTIONS.map(
+      ([name, at, queue, reason]) => [name, at, reason, queue] as const,
+    ),
+  )("should refuse %s, naming %s as %s", (_name, at, reason, queue) => {
+    // Arrange
+    const snapshot = jsonOf(recordWorld());
+    setAt(snapshot, "station.pending", structuredClone(queue));
+
+    // Act
+    const parse = (): unknown => parseWorldSnapshot(snapshot);
+
+    // Assert
+    expect(reasonOf(snapshot)).toBe(reason);
+    expect(parse).toThrow(`snapshot.${at}`);
+  });
+
+  it("should accept 16 traffic entries beside 8 entries of the other kinds, in any order", () => {
+    // Arrange
+    const snapshot = jsonOf(recordWorld());
+    const others = [
+      PATROL,
+      { kind: "police", role: "interceptor", target: 101 },
+      { kind: "defence", role: "police", target: 100 },
+      PATROL,
+      PATROL,
+      PATROL,
+      PATROL,
+      PATROL,
+    ];
+    const queue = Array.from({ length: TRAFFIC_BOUND }, (_, i) => ({
+      ...TRAFFIC,
+      member: i,
+    })).flatMap((entry, i) => [
+      entry,
+      ...(i < others.length ? [others[i]] : []),
+    ]);
+    setAt(snapshot, "station.pending", queue);
+
+    // Act
+    const restored = restoreWorld(parseWorldSnapshot(snapshot));
+
+    // Assert
+    expect(restored.station.pending).toEqual(queue);
+  });
+
+  it("should accept the field bounds themselves", () => {
+    // Arrange
+    const snapshot = jsonOf(recordWorld());
+    setAt(snapshot, "station.pending", [
+      { kind: "traffic", roll: 0, gate: 0, member: 0, group: 101 },
+      {
+        kind: "traffic",
+        roll: MAX_UINT32,
+        gate: 29,
+        member: 16,
+        group: MAX_UINT32,
+      },
+    ]);
+
+    // Act
+    const reason = reasonOf(snapshot);
+
+    // Assert
+    expect(reason).toBe("accepted");
+  });
+});
+
+// Helpers
+
+/** The record world (entities 101 to 103 live) whose station queues `pending`. */
+function queueWorld(pending: readonly unknown[]): World {
+  const world = recordWorld();
+  loose(world.station).pending = structuredClone(pending);
+  return world;
+}

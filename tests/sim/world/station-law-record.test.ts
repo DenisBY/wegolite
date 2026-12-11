@@ -41,6 +41,8 @@ import {
 } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { MAX_STATION_PENDING } from "../../../src/sim/world/limits.js";
+import { MAX_ESCORTS } from "../../../src/sim/world/population/escorts.js";
+import { REPOP_GATE_COUNT } from "../../../src/sim/world/population/repop-streams.js";
 import { sanitizeStation } from "../../../src/sim/world/sanitize.js";
 import {
   hashWorld,
@@ -54,14 +56,18 @@ import {
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import type { WorldView } from "../../../src/sim/world/view.js";
 import {
-  STATION_PENDING_KINDS,
   STATION_PENDING_ROLES,
+  STATION_TARGETED_KINDS,
   createStationRecord,
   createWorld,
   isPristineStation,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
-import type { StationRecord, World } from "../../../src/sim/world/world.js";
+import type {
+  StationPending,
+  StationRecord,
+  World,
+} from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { layout } = laveFixture();
@@ -278,16 +284,6 @@ describe("sanitizeStation and the optional fields", () => {
       "pending",
       { pending: [{ kind: "salvager", role: "police", target: 101 }] },
     ],
-    [
-      "pending",
-      {
-        pending: Array.from({ length: MAX_STATION_PENDING + 1 }, () => ({
-          kind: "police",
-          role: "police",
-          target: 101,
-        })),
-      },
-    ],
   ])("should remove a malformed %s and count one repair", (key, fields) => {
     // Arrange
     const world = createWorld(25_12);
@@ -492,11 +488,23 @@ describe("an AI reading the station's target", () => {
 function stationArb(): fc.Arbitrary<StationRecord> {
   const id = fc.constantFrom(PLAYER_ID, 101, 102, 4_294_967_295);
   const tick = fc.constantFrom(0, 720, 4_294_967_295);
-  const pending = fc.record({
-    kind: fc.constantFrom(...STATION_PENDING_KINDS),
-    role: fc.constantFrom(...STATION_PENDING_ROLES),
-    target: id,
-  });
+  const role = fc.constantFrom(...STATION_PENDING_ROLES);
+  // Every kind of queued launch (plan 26-07); a traffic group needs a live
+  // world, so the group round-trips in the codec tests instead.
+  const pending: fc.Arbitrary<StationPending> = fc.oneof(
+    fc.record({
+      kind: fc.constantFrom(...STATION_TARGETED_KINDS),
+      role,
+      target: id,
+    }),
+    fc.record({ kind: fc.constant("patrol" as const), role }),
+    fc.record({
+      kind: fc.constant("traffic" as const),
+      roll: fc.constantFrom(0, 3, 4_294_967_295),
+      gate: fc.constantFrom(0, 17, REPOP_GATE_COUNT - 1),
+      member: fc.constantFrom(0, MAX_ESCORTS),
+    }),
+  );
   return fc.record(
     {
       alert: fc.constantFrom(1, 2, 3),

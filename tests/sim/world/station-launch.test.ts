@@ -60,7 +60,7 @@ import {
   killEntity,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
-import type { World } from "../../../src/sim/world/world.js";
+import type { StationPending, World } from "../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../helpers/ai-world.js";
 import {
   laveDockGeometry,
@@ -448,7 +448,8 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     const facts = launchFacts(twin);
     queueDefender(twin.world, viewOf(twin), PLAYER_ID, facts, 0);
     queuePolice(twin.world, attacker.id, facts, 0);
-    const firstTarget = twin.world.station.pending?.[0]?.target;
+    const first = twin.world.station.pending?.[0];
+    const firstTarget = first?.kind === "police" ? first.target : undefined;
 
     // Act
     const ship = releaseOne(twin);
@@ -567,6 +568,120 @@ describe("releasePending (DockEntity.m:790-802, :1130-1145)", () => {
     // Assert
     expect(twin.world.station.pending).toBeUndefined();
     expect(twin.world.station.launched).toBe(0);
+  });
+
+  it("should queue police launches in front of 16 traffic entries, which count towards no bound", () => {
+    // Arrange
+    const twin = stationTwin();
+    const traffic = trafficEntries(16);
+    twin.world.station.pending = [...traffic];
+
+    // Act
+    const queued = queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(4);
+    expect(pendingRoles(twin.world)).toEqual([
+      "police",
+      "police",
+      "police",
+      "police",
+      ...traffic.map(() => "traffic"),
+    ]);
+    expect(twin.world.station.launched).toBe(4);
+  });
+
+  it("should take only as many police launches as the 8 slots of the police, defence and patrol entries leave, whatever the traffic", () => {
+    // Arrange: 7 patrol entries among 16 traffic entries, nothing counted.
+    const twin = stationTwin();
+    const patrols = Array.from({ length: 7 }, () => ({
+      kind: "patrol" as const,
+      role: "police" as const,
+    }));
+    twin.world.station.pending = [...trafficEntries(16), ...patrols];
+
+    // Act
+    const queued = queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(1);
+    expect(pendingOf(twin.world)).toBe(24);
+  });
+
+  it("should refuse a police launch when 8 patrol entries wait", () => {
+    // Arrange
+    const twin = stationTwin();
+    twin.world.station.pending = Array.from({ length: 8 }, () => ({
+      kind: "patrol" as const,
+      role: "police" as const,
+    }));
+
+    // Act
+    const queued = queuePolice(twin.world, PLAYER_ID, launchFacts(twin, 1), 0);
+
+    // Assert
+    expect(queued).toBe(0);
+    expect(pendingOf(twin.world)).toBe(8);
+  });
+
+  it("should drop a released traffic entry without touching the counter or the store (until plan 26-09 builds it)", () => {
+    // Arrange: a traffic entry in front of one queued police ship.
+    const twin = stationTwin();
+    queueDefender(twin.world, viewOf(twin), PLAYER_ID, launchFacts(twin), 0);
+    const police = twin.world.station.pending?.[0];
+    twin.world.station.pending = [
+      { kind: "traffic", roll: 3, gate: 17, member: 0 },
+      ...(twin.world.station.pending ?? []),
+    ];
+    const launched = twin.world.station.launched;
+    const nextId = twin.world.store.nextId;
+
+    // Act
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(twin.world.station.pending).toEqual([police]);
+    expect(twin.world.station.launched).toBe(launched);
+    expect(launched).toBe(1);
+    expect(twin.world.store.nextId).toBe(nextId);
+  });
+
+  it("should drop and uncount a released patrol entry as an unlaunchable police entry (until plan 26-11 builds it)", () => {
+    // Arrange: a patrol entry alone, counted once, then a second one with the counter at 0.
+    const twin = stationTwin();
+    twin.world.station.pending = [{ kind: "patrol", role: "police" }];
+    twin.world.station.launched = 1;
+    const nextId = twin.world.store.nextId;
+
+    // Act
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+    const afterFirst = twin.world.station.launched;
+    twin.world.station.pending = [{ kind: "patrol", role: "interceptor" }];
+    releasePending(
+      twin.world,
+      portOf(twin),
+      twin.state,
+      launchFacts(twin),
+      releaseTick(twin),
+    );
+
+    // Assert
+    expect(afterFirst).toBe(0);
+    expect(twin.world.station.launched).toBe(0);
+    expect(twin.world.station.pending).toBeUndefined();
+    expect(twin.world.store.nextId).toBe(nextId);
   });
 
   it("should replay a queue from a snapshot to the same hash", () => {
@@ -890,9 +1005,21 @@ function withoutLaunchFacts(options: StepOptions): StepOptions {
   return rest;
 }
 
+/** `count` queued traffic launches of one gate, numbered by member. */
+function trafficEntries(count: number): StationPending[] {
+  return Array.from({ length: count }, (_, member) => ({
+    kind: "traffic",
+    roll: 3,
+    gate: 17,
+    member,
+  }));
+}
+
 /** The roles of the queued launches, first to last. */
 function pendingRoles(world: World): string[] {
-  return (world.station.pending ?? []).map((entry) => entry.role);
+  return (world.station.pending ?? []).map((entry) =>
+    entry.kind === "traffic" ? entry.kind : entry.role,
+  );
 }
 
 /** An inert ship 3 km from the station that attacks it, with no AI. */
