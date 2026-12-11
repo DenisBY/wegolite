@@ -206,9 +206,9 @@ describe("repopulate's incoming gates", () => {
     ["pirateHeavyPacksReturn", "pirate-heavy-freighter", [4, 4, 2, 2]],
   ] as const)(
     "should give the %s pack its leader and its fighters within 4 km, whatever the seed",
-    async (key, leaderRole, [light, medium, heavy, interceptors]) => {
+    (key, leaderRole, [light, medium, heavy, interceptors]) => {
       const facts = factsForcing({ incoming: [key] });
-      await fc.assert(
+      fc.assert(
         fc.property(WORLD_SEED, (seed) => {
           // Arrange
           const world = createWorld(seed);
@@ -375,13 +375,16 @@ describe("repopulate's gates without a group", () => {
     // Act
     const gates = fireOnce(world, factsForcing(EVERY_GATE));
 
-    // Assert
+    // Assert: the outgoing heavy packs (gate 21) share the cap of 2 the two
+    // incoming ones have just filled.
     const created = Array<string>(9).fill("created");
     expect(gates.map(({ gate }) => gate)).toEqual([...Array(30).keys()]);
     expect(gates.map(({ outcome }) => outcome)).toEqual([
       ...created,
       ...Array<string>(6).fill("cut"),
-      ...Array<string>(9).fill("unplaced"),
+      ...Array<string>(6).fill("unplaced"),
+      "cap-skipped",
+      ...Array<string>(2).fill("unplaced"),
       ...Array<string>(3).fill("cut"),
       ...Array<string>(2).fill("unplaced"),
       "cut",
@@ -511,8 +514,8 @@ describe("repopulate's entity ceiling (D-01)", () => {
     expect(world.store.live).toEqual([]);
   });
 
-  it("should never take live ships and queued traffic and patrols over the limit, nor skip a group that fits", async () => {
-    await fc.assert(
+  it("should never take live ships and queued traffic and patrols over the limit, nor skip a group that fits", () => {
+    fc.assert(
       fc.property(
         WORLD_SEED,
         fc.integer({ min: 0, max: 16 }),

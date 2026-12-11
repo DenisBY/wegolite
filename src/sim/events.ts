@@ -72,7 +72,8 @@ export interface PlayerDeathCause {
  * - `unplaced`: its launch place is not ported yet (the station and planet
  *   gates until plans 26-09 and 26-10; the code goes with the last of them);
  * - `empty`: its builder made no ship;
- * - `ceiling-skipped`: the group did not fit under the entity ceiling (D-01);
+ * - `ceiling-skipped`: the group did not fit under the entity ceiling (D-01)
+ *   or the world's own bounds;
  * - `queue-full`: the station's traffic queue had no room for the group;
  * - `created`: the group was created or queued.
  */

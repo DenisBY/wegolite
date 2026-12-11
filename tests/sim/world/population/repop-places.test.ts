@@ -48,8 +48,8 @@ describe("wormholePosition", () => {
     expect(points.some((point) => nearAxis(point) && point.z < 0)).toBe(true);
   });
 
-  it("should always lie 2 to 5 km from the witchpoint", async () => {
-    await fc.assert(
+  it("should always lie 2 to 5 km from the witchpoint", () => {
+    fc.assert(
       fc.property(SEED, (seed) => {
         // Act
         const distance = length(wormholePosition(createRngState(seed)));
@@ -62,8 +62,8 @@ describe("wormholePosition", () => {
     );
   });
 
-  it("should never lie near the axis on the side away from the planet", async () => {
-    await fc.assert(
+  it("should never lie near the axis on the side away from the planet", () => {
+    fc.assert(
       fc.property(SEED, (seed) => {
         // Act
         const point = wormholePosition(createRngState(seed));
@@ -77,8 +77,8 @@ describe("wormholePosition", () => {
 });
 
 describe("witchspaceExitRotation", () => {
-  it("should always head within about 20 degrees of the planet", async () => {
-    await fc.assert(
+  it("should always head within about 20 degrees of the planet", () => {
+    fc.assert(
       fc.property(SEED, (seed) => {
         // Act
         const rotation = witchspaceExitRotation(createRngState(seed));

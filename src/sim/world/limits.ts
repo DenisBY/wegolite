@@ -410,6 +410,18 @@ export const POPULATION_DEBRIS_RESERVE = 104;
 export const POPULATION_ENTITY_LIMIT = 152;
 
 /**
+ * The most entities the repopulator takes a world to (D-01, Phase 26): the live
+ * ones, plus the traffic and patrol launches waiting in the station's queue. A
+ * group that would cross it is not created, and nothing in the world is
+ * removed to make room (PROJECT.md "Repopulation ceiling (D-01, Phase 26)").
+ * The station's police and defence launches are outside it.
+ *
+ * Provisional, at `POPULATION_ENTITY_LIMIT`: plan 26-13 sets it from its
+ * measurement. Oolite has no such ceiling (its universe holds 2048 entities).
+ */
+export const REPOPULATION_ENTITY_LIMIT = 152;
+
+/**
  * The largest `PlayerCombatState.standing.kills`: Oolite keeps the kill tally
  * as an unsigned 32-bit count (`PlayerEntity` `ship_kills`).
  */

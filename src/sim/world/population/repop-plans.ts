@@ -15,17 +15,26 @@
 import type { RepopulationFacts } from "../../npc/stats.js";
 import type { GroupPlan, PlannedPopShip } from "./groups.js";
 import { systemIndexOf } from "./kit.js";
+import { buildPiratePack } from "./pirates.js";
+import type { PackRoute, PackSize } from "./pirates.js";
 import { gateDraw, repopDraws } from "./repop-streams.js";
 import { builderOfGate, REPOPULATOR_GATES } from "./repop-table.js";
 import type { RepopBuilderId } from "./repop-table.js";
 import type { PopulationDraws } from "./streams.js";
 import { POPULATOR_ENTRIES } from "./table.js";
 import type { PopulatorBuilderId } from "./table.js";
-import { buildFreighter } from "./traders.js";
+import {
+  buildCourierLong,
+  buildCourierShort,
+  buildFreighter,
+  buildSmuggler,
+} from "./traders.js";
 
 /** A builder's ships, and the initial populator's builder they spread as. */
 interface BuilderShips {
   readonly spreadAs: PopulatorBuilderId;
+  /** Whether the script's wrapper wraps the centre's z (`GroupPlan.remotePack`). */
+  readonly remotePack: boolean;
   readonly ships: readonly PlannedPopShip[];
 }
 
@@ -35,12 +44,53 @@ function shipsOf(
   { system, records }: RepopulationFacts,
   draws: PopulationDraws,
 ): BuilderShips | undefined {
+  const arriving = { arriving: true };
+  const pack = (
+    spreadAs: PopulatorBuilderId,
+    size: PackSize,
+    route: PackRoute,
+  ): BuilderShips => ({
+    spreadAs,
+    remotePack: route === "remote",
+    ships: buildPiratePack(system, records, draws, size, route),
+  });
   switch (builder) {
     case "_addFreighter":
       return {
         spreadAs: "freighter",
-        ships: buildFreighter(system, records, draws, { arriving: true }),
+        remotePack: false,
+        ships: buildFreighter(system, records, draws, arriving),
       };
+    case "_addCourierShort":
+      return {
+        spreadAs: "courierShort",
+        remotePack: false,
+        ships: buildCourierShort(system, records, draws, arriving),
+      };
+    case "_addCourierLong":
+      return {
+        spreadAs: "courierLong",
+        remotePack: false,
+        ships: buildCourierLong(system, records, draws, arriving),
+      };
+    case "_addSmuggler":
+      return {
+        spreadAs: "smuggler",
+        remotePack: false,
+        ships: buildSmuggler(system, records, draws, arriving),
+      };
+    case "_addLightPirateRemote":
+      return pack("lightPirateRemote", "light", "remote");
+    case "_addLightPirateReturn":
+      return pack("lightPirateRemote", "light", "returning");
+    case "_addMediumPirateRemote":
+      return pack("mediumPirateRemote", "medium", "remote");
+    case "_addMediumPirateReturn":
+      return pack("mediumPirateRemote", "medium", "returning");
+    case "_addHeavyPirateRemote":
+      return pack("heavyPirateRemote", "heavy", "remote");
+    case "_addHeavyPirateReturn":
+      return pack("heavyPirateRemote", "heavy", "returning");
     default:
       return undefined;
   }
@@ -80,7 +130,7 @@ export function planForGate(
     ordinal: ordinalOf(built.spreadAs),
     groupIndex: 0,
     location: "WITCHPOINT",
-    remotePack: false,
+    remotePack: built.remotePack,
     system: systemIndexOf(facts.system.systemIndex, 0),
     ships: built.ships,
   };

@@ -42,9 +42,11 @@
  * A fire walks the 30 gates of `systemWillRepopulate` in script order and
  * settles each before the next: its draw, its cap against the ships live at
  * that moment (so a gate sees the ships an earlier gate of the same fire
- * added), then its group. The event lists every gate whose draw passed, with
- * one outcome each. A station or planet gate is reported `unplaced` until plans
- * 26-09 and 26-10 port its launch place.
+ * added), then its group. A group enters whole or not at all, and only under
+ * the entity ceiling (`hasRoomFor`, D-01; FIDELITY E-394). The event lists
+ * every gate whose draw passed, with one outcome each. A station or planet
+ * gate is reported `unplaced` until plans 26-09 and 26-10 port its launch
+ * place.
  *
  * Every draw is a stateless fork of the world seed by roll and gate
  * (`repop-streams.ts`), so a group never moves with another gate's outcome and
@@ -60,11 +62,12 @@ import type {
 import type { RepopulationFacts } from "../../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../../rng.js";
 import type { SystemLayout } from "../layout.js";
-import { MAX_UINT32 } from "../limits.js";
+import { MAX_UINT32, REPOPULATION_ENTITY_LIMIT } from "../limits.js";
 import { isPristinePopulator } from "../world.js";
 import type { World } from "../world.js";
 import { wormholePosition } from "./repop-places.js";
 import { planForGate } from "./repop-plans.js";
+import { hasRoomFor } from "./repop-room.js";
 import { gateDraw, repopStream } from "./repop-streams.js";
 import { REPOPULATOR_GATES, rollGate } from "./repop-table.js";
 import type { RepopulatorGate } from "./repop-table.js";
@@ -144,14 +147,24 @@ function settleGate(
   const plan = planForGate(facts, world.worldSeed, roll, gate.ordinal);
   if (plan === undefined) return "unplaced";
   if (plan.ships.length === 0) return "empty";
+  if (!hasRoomFor(world, plan.ships.length)) return "ceiling-skipped";
   const stream = (tag: PopulationTag) =>
     repopStream(world.worldSeed, roll, gate.ordinal, tag);
-  spawnPlannedGroups(world, layout, [plan], facts.records, {
-    tick,
-    ai: facts.autoAi,
-    repopulated: { stream, centre: wormholePosition(stream("location")) },
-  });
-  return "created";
+  const { spawnedGroups } = spawnPlannedGroups(
+    world,
+    layout,
+    [plan],
+    facts.records,
+    {
+      entityLimit: REPOPULATION_ENTITY_LIMIT,
+      tick,
+      ai: facts.autoAi,
+      repopulated: { stream, centre: wormholePosition(stream("location")) },
+    },
+  );
+  // The world's own bounds (its group records and ids) can refuse a group the
+  // ceiling admits; either way it enters whole or not at all.
+  return spawnedGroups === 1 ? "created" : "ceiling-skipped";
 }
 
 /** Settle every gate in script order, each before the next. */

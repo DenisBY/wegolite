@@ -279,22 +279,22 @@ export function buildGroup(
       });
       break;
     case "lightPirateLocal":
-      ships = buildPiratePack(facts, records, draws, "light", false);
+      ships = buildPiratePack(facts, records, draws, "light", "local");
       break;
     case "lightPirateRemote":
-      ships = buildPiratePack(facts, records, draws, "light", true);
+      ships = buildPiratePack(facts, records, draws, "light", "remote");
       break;
     case "mediumPirateLocal":
-      ships = buildPiratePack(facts, records, draws, "medium", false);
+      ships = buildPiratePack(facts, records, draws, "medium", "local");
       break;
     case "mediumPirateRemote":
-      ships = buildPiratePack(facts, records, draws, "medium", true);
+      ships = buildPiratePack(facts, records, draws, "medium", "remote");
       break;
     case "heavyPirateLocal":
-      ships = buildPiratePack(facts, records, draws, "heavy", false);
+      ships = buildPiratePack(facts, records, draws, "heavy", "local");
       break;
     case "heavyPirateRemote":
-      ships = buildPiratePack(facts, records, draws, "heavy", true);
+      ships = buildPiratePack(facts, records, draws, "heavy", "remote");
       break;
     default:
       break;
