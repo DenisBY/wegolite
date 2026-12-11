@@ -21,9 +21,10 @@
  * Expressions keep the script's operator order (`hlight * 1/6 * ...` is
  * `((hlight * 1) / 6) * ...`) so that the doubles are the script's doubles.
  *
- * Only the rates a kept entry reads are computed: the repopulator frequencies
- * (`$repopulatorFrequency*`, Phase 26), the medium and heavy hunter rates, the
- * assassin rate and the Thargoid rates feed cut entries only.
+ * `entryRates` computes only the rates a kept entry reads;
+ * `repopulatorRates` (Phase 26) computes the two `$repopulatorFrequency*`
+ * tables, the cut gates' medium and heavy hunter, assassin and Thargoid rates
+ * included.
  *
  * The module is pure and total (T-22-09): a malformed fact (a non-finite or
  * negative field, a missing neighbourhood list) never throws. A non-finite rate
@@ -177,11 +178,53 @@ const INTERCEPTORS_ROUTE1 = ordinalOf("oolite-interceptors-route1");
 const INTERCEPTORS_WITCHPOINT = ordinalOf("oolite-interceptors-witchpoint");
 
 /**
- * The rates of `oolite-populator.js:275-608` and the `initial` of every kept
- * counted entry (`:655-986`), ported as written. See the module header for the
- * upstream quirks that are kept.
+ * The hourly rates of `oolite-populator.js:258-592`, shared by the initial
+ * population ({@link entryRates}) and the repopulator
+ * ({@link repopulatorRates}). Besides the running sums it keeps the values the
+ * repopulator reads at their own point in the script: the incoming courier
+ * sum without the bottleneck factor (`:315`), the pack rates before the
+ * remote loop (`:382-384`, `:405-409`), the light hunters before the police
+ * fold (`:480`) and the remote raid sums (`:460-462`).
  */
-export function entryRates(facts: SystemFacts): EntryRates {
+interface HourlyRates {
+  readonly government: number;
+  readonly techlevel: number;
+  readonly localsCount: number;
+  readonly verylocalsCount: number;
+  readonly verylocalGovernments: readonly number[];
+  readonly bottleneck: boolean;
+  readonly l1length: number;
+  readonly l2length: number;
+  readonly l3length: number;
+  readonly freighters: number;
+  /** With the bottleneck factor applied to the running sum (`:311-314`). */
+  readonly couriers: number;
+  /** `$repopulatorFrequencyIncoming.traderCouriers`: no bottleneck factor. */
+  readonly couriersIncoming: number;
+  readonly smugglers: number;
+  readonly traders: number;
+  readonly pindependents: number;
+  /** `pflight`, `pfmedium`, `pfheavy` before the remote loop (`:382-384`). */
+  readonly pflightLocal: number;
+  readonly pfmediumLocal: number;
+  readonly pfheavyLocal: number;
+  /** A very local system with a lower government exists (`:393-404`). */
+  readonly returnFound: boolean;
+  readonly pflight: number;
+  readonly pfmedium: number;
+  readonly pfheavy: number;
+  readonly pflightremote: number;
+  readonly pfmediumremote: number;
+  readonly pfheavyremote: number;
+  readonly pirates: number;
+  /** `hlight` after `/ 3`, before the police fold (`:479-480`). */
+  readonly hlightBase: number;
+  readonly hlight: number;
+  readonly police: number;
+  readonly interceptors: number;
+}
+
+function hourlyRates(facts: SystemFacts): HourlyRates {
   const government = numberOf(readField(facts, "government"));
   const economy = numberOf(readField(facts, "economy"));
   const techlevel = numberOf(readField(facts, "techlevel"));
@@ -199,6 +242,7 @@ export function entryRates(facts: SystemFacts): EntryRates {
   // Trader hourly rates first, as most other rates depend on them (:258-329).
   let freighters = 0;
   let couriers = 0;
+  let couriersIncoming = 0;
   let smugglers = 0;
   for (let i = 0; i < locals.length; i += 1) {
     const local = locals[i];
@@ -228,6 +272,7 @@ export function entryRates(facts: SystemFacts): EntryRates {
       // Upstream quirk, kept: this multiplies the running sum, not `rate`.
       couriers *= 1.5; // simulate long-range routes
     }
+    couriersIncoming += courierRate;
     couriers += courierRate;
     // smugglers are non-mirrored
     smugglers += 20 / (10 + localTechlevel * 5) / secondLength;
@@ -273,6 +318,17 @@ export function entryRates(facts: SystemFacts): EntryRates {
   while (Number.isFinite(pindependents) && pindependents > 10) {
     pindependents *= 0.5;
   }
+  const pflightLocal = pflight;
+  const pfmediumLocal = pfmedium;
+  const pfheavyLocal = pfheavy;
+  const verylocalGovernments = verylocals.map((local) =>
+    numberOf(readField(local, "government")),
+  );
+  // half the packs jump out and come back later when a lower government is
+  // in range (:391-410)
+  const returnFound = verylocalGovernments.some(
+    (localGovernment) => localGovernment < government,
+  );
   if (verylocals.length > 0) {
     // we might also get packs coming from other nearby systems
     for (let i = 0; i < verylocals.length; i += 1) {
@@ -330,6 +386,7 @@ export function entryRates(facts: SystemFacts): EntryRates {
     hlight = pirates * 2;
   }
   hlight = hlight / 3;
+  const hlightBase = hlight;
 
   // Police patrols, also depend on trader+pirate numbers (:566-592).
   let police = 60 / (5 * (8 - government));
@@ -349,6 +406,68 @@ export function entryRates(facts: SystemFacts): EntryRates {
   if (techlevel >= 9) {
     interceptors += pflightremote / 2 + pfmediumremote + pfheavyremote * 2;
   }
+
+  return {
+    government,
+    techlevel,
+    localsCount: locals.length,
+    verylocalsCount: verylocals.length,
+    verylocalGovernments,
+    bottleneck,
+    l1length,
+    l2length,
+    l3length,
+    freighters,
+    couriers,
+    couriersIncoming,
+    smugglers,
+    traders,
+    pindependents,
+    pflightLocal,
+    pfmediumLocal,
+    pfheavyLocal,
+    returnFound,
+    pflight,
+    pfmedium,
+    pfheavy,
+    pflightremote,
+    pfmediumremote,
+    pfheavyremote,
+    pirates,
+    hlightBase,
+    hlight,
+    police,
+    interceptors,
+  };
+}
+
+/**
+ * The rates of `oolite-populator.js:275-608` and the `initial` of every kept
+ * counted entry (`:655-986`), ported as written. See the module header for the
+ * upstream quirks that are kept.
+ */
+export function entryRates(facts: SystemFacts): EntryRates {
+  const {
+    government,
+    l1length,
+    l2length,
+    l3length,
+    freighters,
+    couriers,
+    smugglers,
+    traders,
+    pindependents,
+    pflight,
+    pfmedium,
+    pfheavy,
+    pflightremote,
+    pfmediumremote,
+    pfheavyremote,
+    pirates,
+    hlight,
+    police,
+    interceptors,
+  } = hourlyRates(facts);
 
   // The `initial` of each kept counted entry (:655-986).
   const initial: number[] = POPULATOR_ENTRIES.map(() => 0);
@@ -446,6 +565,218 @@ export function entryRates(facts: SystemFacts): EntryRates {
     hlight,
     police,
     interceptors,
+  });
+}
+
+// --- The repopulator's rates (Phase 26, WORLD-19) --------------------------
+
+/**
+ * The keys of `$repopulatorFrequencyIncoming`, in the order of the gates that
+ * read them (`oolite-populator.js:1038-1155`). Iterate these, never the
+ * record's own keys.
+ */
+export const REPOPULATOR_INCOMING_KEYS = Object.freeze([
+  "traderFreighters",
+  "traderCouriers",
+  "traderSmugglers",
+  "pirateLightPacks",
+  "pirateMediumPacks",
+  "pirateHeavyPacks",
+  "pirateLightPacksReturn",
+  "pirateMediumPacksReturn",
+  "pirateHeavyPacksReturn",
+  "hunterMediumPacks",
+  "hunterHeavyPacks",
+  "hunterMediumPacksReturn",
+  "hunterHeavyPacksReturn",
+  "thargoidScouts",
+  "thargoidStrikes",
+] as const);
+export type RepopulatorIncomingKey = (typeof REPOPULATOR_INCOMING_KEYS)[number];
+
+/**
+ * The keys of `$repopulatorFrequencyOutgoing`, in the order of the gates that
+ * read them (`oolite-populator.js:1160-1289`).
+ */
+export const REPOPULATOR_OUTGOING_KEYS = Object.freeze([
+  "traderFreighters",
+  "traderCouriers",
+  "traderSmugglers",
+  "pirateIndependents",
+  "pirateLightPacks",
+  "pirateMediumPacks",
+  "pirateHeavyPacks",
+  "pirateAegisRaiders",
+  "hunterLightPacks",
+  "hunterMediumPacks",
+  "hunterHeavyPacks",
+  "assassins",
+  "policePacks",
+  "policeInterceptors",
+] as const);
+export type RepopulatorOutgoingKey = (typeof REPOPULATOR_OUTGOING_KEYS)[number];
+
+/**
+ * The chances the repopulator's gates compare a draw with, per 20 s roll: the
+ * two tables of the script and the shuttle gate's inline `0.005 * techlevel`
+ * (`oolite-populator.js:1299`). A rate is the script's raw double: a
+ * non-finite value is kept (research Pitfall 3), only D-03 differs.
+ */
+export interface RepopulatorRates {
+  readonly incoming: Readonly<Record<RepopulatorIncomingKey, number>>;
+  readonly outgoing: Readonly<Record<RepopulatorOutgoingKey, number>>;
+  readonly shuttle: number;
+}
+
+/** The script converts groups per hour into groups per 20 s (`:610-624`). */
+const ROLLS_PER_HOUR = 180;
+
+/**
+ * The sum `Math.random() + Math.random()` of the assassin rate replaced by its
+ * mean (`oolite-populator.js:595`): two draws in [0, 1) average 0.5 each.
+ */
+const ASSASSIN_DRAW_SUM_MEAN = 0.5 + 0.5;
+
+/**
+ * The repopulator's rates of one system: `$repopulatorFrequencyIncoming` and
+ * `$repopulatorFrequencyOutgoing` as `oolite-populator.js:232-624` leaves them,
+ * ported as written (FIDELITY E-386), with the arithmetic of
+ * {@link entryRates} and each value taken at its own point in the script:
+ *
+ * - the incoming courier rate is the sum of the per-local rates, which never
+ *   sees the bottleneck factor `couriers *= 1.5` (`:310-316`);
+ * - the outgoing pack rates are `pflight`, `pfmedium`, `pfheavy` before the
+ *   remote raids are added (`:382-384`), and so are the `*Return` rates
+ *   (`:405-409`); the incoming pack rates are the remote raids
+ *   (`:460-462`);
+ * - the medium and heavy hunter rates (`:482-562`), the assassins and the
+ *   Thargoids feed cut gates but are computed for the replay.
+ *
+ * Two values are not the script's:
+ *
+ * - D-03 (FIDELITY E-387): with no system in range the outgoing smuggler rate
+ *   is 0. The script divides by `locals.length` with no guard (`:326-327`),
+ *   which gives +Infinity in g7-s162 and a smuggler on every roll, while its
+ *   own comment calls the division a per-destination split (`:322-323`) and
+ *   the Thargoid rate guards the same divisor (`:606`).
+ * - The assassin rate takes no draw: `Math.random() + Math.random()`
+ *   (`:595-600`) is replaced by its mean, so the rate is deterministic. The
+ *   assassins' gate is a cut (WORLD-08b), so this rate never decides a launch;
+ *   the replay checks Oolite's recorded value structurally against it.
+ *
+ * Each table is divided by 180 per key, as the script does. Pure and total:
+ * it reads the facts as {@link entryRates} does and never throws.
+ */
+export function repopulatorRates(facts: SystemFacts): RepopulatorRates {
+  const h = hourlyRates(facts);
+  const { government, techlevel, bottleneck } = h;
+
+  // Outgoing couriers and smugglers; all destination rates are equal
+  // (:322-327). D-03: no system in range, no outgoing smugglers.
+  const outgoingCouriers = 20 / (10 + (14 - techlevel) * 5);
+  const outgoingSmugglers =
+    h.localsCount === 0 ? 0 : 20 / (10 + techlevel * 5) / h.localsCount;
+
+  // Aegis raiders, anarchies below tech level 8 only (:333-340).
+  const aegisRaiders =
+    government === 0 && techlevel < 8 ? 1 / (8 - techlevel) : 0;
+
+  // Packs returning from a raid on a lower government (:391-410).
+  const lightReturn = h.returnFound ? h.pflightLocal / 6 : 0;
+  const mediumReturn = h.returnFound ? h.pfmediumLocal / 2 : 0;
+  const heavyReturn = h.returnFound ? h.pfheavyLocal / 2 : 0;
+
+  // Medium and heavy hunters, cut gates (:482-562).
+  let outMedium = 0;
+  let outHeavy = 0;
+  let inMediumReturn = 0;
+  let inHeavyReturn = 0;
+  let inMedium = 0;
+  let inHeavy = 0;
+  if (h.verylocalsCount > 0) {
+    if (government > 5) {
+      // medium launch from Corp+Demo to Conf-Anar
+      for (const localGovernment of h.verylocalGovernments) {
+        if (localGovernment <= 5) {
+          outMedium += 60 / 30;
+          inMediumReturn += 60 / 45;
+        }
+      }
+    } else {
+      for (const localGovernment of h.verylocalGovernments) {
+        if (localGovernment > 5) {
+          inMedium += 60 / 30;
+        }
+      }
+    }
+    if (government > 1) {
+      // heavy launch from Corp-Mult to Feud+Anar
+      for (const localGovernment of h.verylocalGovernments) {
+        if (localGovernment <= 1) {
+          outHeavy += 1;
+          inHeavyReturn += 60 / 90;
+        }
+      }
+    } else {
+      for (const localGovernment of h.verylocalGovernments) {
+        if (localGovernment > 1) {
+          inHeavy += 1;
+        }
+      }
+    }
+  } else {
+    // no nearby systems: a few medium and heavy packs on local patrol
+    outMedium = h.hlightBase / 3;
+    outHeavy = h.hlightBase / 10;
+  }
+
+  // Assassins, a cut gate; the two draws replaced by their mean (:595-600).
+  let assassins = h.couriers * ASSASSIN_DRAW_SUM_MEAN;
+  if (bottleneck) {
+    assassins += h.couriers;
+  }
+  assassins = (assassins * 2) / (government + 1);
+
+  // Thargoids, cut gates (:606-608).
+  const thargoidScouts = 1 / (h.localsCount + 5);
+  const thargoidStrikes = bottleneck ? 0.02 : 0;
+
+  return Object.freeze({
+    incoming: Object.freeze({
+      traderFreighters: h.freighters / ROLLS_PER_HOUR,
+      traderCouriers: h.couriersIncoming / ROLLS_PER_HOUR,
+      traderSmugglers: h.smugglers / ROLLS_PER_HOUR,
+      pirateLightPacks: h.pflightremote / ROLLS_PER_HOUR,
+      pirateMediumPacks: h.pfmediumremote / ROLLS_PER_HOUR,
+      pirateHeavyPacks: h.pfheavyremote / ROLLS_PER_HOUR,
+      pirateLightPacksReturn: lightReturn / ROLLS_PER_HOUR,
+      pirateMediumPacksReturn: mediumReturn / ROLLS_PER_HOUR,
+      pirateHeavyPacksReturn: heavyReturn / ROLLS_PER_HOUR,
+      hunterMediumPacks: inMedium / ROLLS_PER_HOUR,
+      hunterHeavyPacks: inHeavy / ROLLS_PER_HOUR,
+      hunterMediumPacksReturn: inMediumReturn / ROLLS_PER_HOUR,
+      hunterHeavyPacksReturn: inHeavyReturn / ROLLS_PER_HOUR,
+      thargoidScouts: thargoidScouts / ROLLS_PER_HOUR,
+      thargoidStrikes: thargoidStrikes / ROLLS_PER_HOUR,
+    }),
+    outgoing: Object.freeze({
+      traderFreighters: h.freighters / ROLLS_PER_HOUR,
+      traderCouriers: outgoingCouriers / ROLLS_PER_HOUR,
+      traderSmugglers: outgoingSmugglers / ROLLS_PER_HOUR,
+      pirateIndependents: h.pindependents / ROLLS_PER_HOUR,
+      pirateLightPacks: h.pflightLocal / ROLLS_PER_HOUR,
+      pirateMediumPacks: h.pfmediumLocal / ROLLS_PER_HOUR,
+      pirateHeavyPacks: h.pfheavyLocal / ROLLS_PER_HOUR,
+      pirateAegisRaiders: aegisRaiders / ROLLS_PER_HOUR,
+      hunterLightPacks: h.hlight / ROLLS_PER_HOUR,
+      hunterMediumPacks: outMedium / ROLLS_PER_HOUR,
+      hunterHeavyPacks: outHeavy / ROLLS_PER_HOUR,
+      assassins: assassins / ROLLS_PER_HOUR,
+      policePacks: h.police / ROLLS_PER_HOUR,
+      policeInterceptors: h.interceptors / ROLLS_PER_HOUR,
+    }),
+    // Generic traffic: the shuttle gate's inline chance per roll (:1299).
+    shuttle: 0.005 * techlevel,
   });
 }
 
