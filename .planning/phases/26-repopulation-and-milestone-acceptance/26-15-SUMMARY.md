@@ -197,3 +197,7 @@ None.
 ## Threat Flags
 
 None: tests only.
+
+## Self-Check: PASSED
+
+All four created files and the SUMMARY exist; commits 2f6f4eb2, d6af0666, 6e43b967 and a6ac11cc are ancestors of HEAD.
