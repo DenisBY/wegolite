@@ -35,6 +35,17 @@
  * `hunter` wingmen), and rock hermits. Light hunters count by their group
  * leader's role (`hunter`), not by their own.
  *
+ * Entities that are not ships are excluded too: cargo pods, missiles, escape
+ * capsules and wreckage chunks (`cargopod`, `EQ_MISSILE`,
+ * `EQ_HARDENED_MISSILE`, `escape-capsule`, `oolite-wreckage-chunk`). This is a
+ * correction of 2026-12-11, agreed by the model consensus (2 of 2) after plan
+ * 26-04 sampled Oolite and before any Wegolite comparison run: Oolite's probe
+ * logs these entities as ships, while Wegolite holds pods and wreckage under
+ * another kind and has no NPC missiles or escape capsules, so counting them
+ * would breach by construction. The recorded samples keep the counts; a
+ * comparison drops every class of them that `countedRole` excludes, on both
+ * sides, and prints the dropped counts as a reading, never a verdict.
+ *
  * ## The tests
  *
  * - T1, rates (deterministic). Every rate of Wegolite's `repopulatorRates`
@@ -162,6 +173,12 @@ export const EXCLUDED_ROLES: readonly string[] = Object.freeze([
   "hunter-medium",
   "hunter-heavy",
   "rockhermit",
+  // Entities that are not ships (the correction of 2026-12-11).
+  "cargopod",
+  "EQ_MISSILE",
+  "EQ_HARDENED_MISSILE",
+  "escape-capsule",
+  "oolite-wreckage-chunk",
 ]);
 
 /** The group-leader roles whose wingmen are excluded with their leader. */

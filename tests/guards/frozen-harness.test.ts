@@ -127,7 +127,7 @@ const PHASE_26_PINS: readonly Pin[] = Object.freeze([
       kind: "file",
       path: "tests/measure/oolite-comparison-thresholds.ts",
     },
-    sha256: "d1bbc35973d7cb924496210806ef5390f3452f846693020793d0a38968df1c3e",
+    sha256: "62a4b6c5d0225d03caea5e3e14753d0a6634283d0d2676ff03b8695be58b8124",
   },
   {
     target: { kind: "file", path: "tests/measure/repop-soak-rules.ts" },

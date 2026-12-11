@@ -450,6 +450,12 @@ describe("countedRole", () => {
     ["a shuttle", ship("shuttle", undefined), undefined],
     ["a scavenger", ship("scavenger", undefined), undefined],
     ["a miner", ship("miner", undefined), undefined],
+    ["a cargo pod", ship("cargopod", undefined), undefined],
+    ["a missile", ship("EQ_MISSILE", undefined), undefined],
+    ["a hardened missile", ship("EQ_HARDENED_MISSILE", undefined), undefined],
+    ["an escape capsule", ship("escape-capsule", undefined), undefined],
+    ["a wreckage chunk", ship("oolite-wreckage-chunk", undefined), undefined],
+    ["a police wingman", ship("wingman", "police"), "wingman"],
   ])("should count %s as %s", (_label, census, expected) => {
     // Act
     const role = countedRole(census);
