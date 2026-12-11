@@ -2646,8 +2646,41 @@ describe("the world records are total on malformed input (FOUND-20, milestone ru
     fc.array(groupRecord, { maxLength: 150 }),
     fc.constantFrom(null, undefined, 3, "x", {}),
   );
+  /** A queued launch of any kind (plan 26-07), well formed or not. */
+  const pendingEntry = fc.oneof(
+    fc.record({
+      kind: fc.constant("traffic"),
+      roll: fc.oneof(fc.integer({ min: 0, max: MAX_UINT32 }), leaf),
+      gate: fc.integer({ min: -1, max: 30 }),
+      member: fc.integer({ min: -1, max: 17 }),
+      group: idLeaf,
+    }),
+    fc.record(
+      {
+        kind: fc.constantFrom("traffic", "police", "defence", "patrol", "x"),
+        role: fc.constantFrom("police", "interceptor", "x"),
+        target: idLeaf,
+        roll: leaf,
+        gate: leaf,
+        member: leaf,
+        group: idLeaf,
+      },
+      { requiredKeys: ["kind"] },
+    ),
+    fc.constantFrom(null, undefined, 3, "x", []),
+  );
   const stationArb = fc.oneof(
     fc.record({ alert: leaf, launched: leaf, marks: idList }),
+    fc.record({
+      alert: leaf,
+      launched: leaf,
+      marks: idList,
+      // Past both bounds (8 and 16) now and then.
+      pending: fc.oneof(
+        fc.array(pendingEntry, { maxLength: 40 }),
+        fc.constantFrom(null, 3, "x", {}),
+      ),
+    }),
     fc.constantFrom(null, undefined, 3, "x", []),
   );
   const populatorArb = fc.oneof(

@@ -4639,7 +4639,10 @@ describe("the station's traffic and patrol launches at the snapshot boundary (pl
     const queue = Array.from({ length: TRAFFIC_BOUND }, (_, i) => ({
       ...TRAFFIC,
       member: i,
-    })).flatMap((entry, i) => [entry, ...(i < others.length ? [others[i]] : [])]);
+    })).flatMap((entry, i) => [
+      entry,
+      ...(i < others.length ? [others[i]] : []),
+    ]);
     setAt(snapshot, "station.pending", queue);
 
     // Act
@@ -4654,7 +4657,13 @@ describe("the station's traffic and patrol launches at the snapshot boundary (pl
     const snapshot = jsonOf(recordWorld());
     setAt(snapshot, "station.pending", [
       { kind: "traffic", roll: 0, gate: 0, member: 0, group: 101 },
-      { kind: "traffic", roll: MAX_UINT32, gate: 29, member: 16, group: MAX_UINT32 },
+      {
+        kind: "traffic",
+        roll: MAX_UINT32,
+        gate: 29,
+        member: 16,
+        group: MAX_UINT32,
+      },
     ]);
 
     // Act

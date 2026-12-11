@@ -131,6 +131,7 @@ import {
   MAX_STATION_LAUNCHED,
   MAX_STATION_MARKS,
   MAX_STATION_PENDING,
+  MAX_STATION_TRAFFIC_PENDING,
   MAX_UINT32,
   MAX_WEAPON_TEMPERATURE,
   MAX_WEAPON_TYPE_LENGTH,
@@ -158,7 +159,12 @@ import {
   createStaticHealth,
   createStationRecord,
 } from "./world.js";
-import type { GroupRecord, StationRecord, World } from "./world.js";
+import type {
+  GroupRecord,
+  StationPending,
+  StationRecord,
+  World,
+} from "./world.js";
 
 const FORBIDDEN_PARAM_KEYS: readonly string[] = [
   "__proto__",
@@ -1247,10 +1253,11 @@ function cleanIdList(
  * rule, each removed as a whole when malformed: a `target` that is no id from
  * the player's up, a `distress` that is not exactly an aggressor and a sender
  * (ids from the player's up) and a uint32 tick, a `wakeAt` outside the uint32
- * ticks, a `pending` that is no list, holds more than `MAX_STATION_PENDING`
- * entries or one that is not exactly a queued launch of a known kind
- * (`isStationPendingEntry`). An empty `pending` is removed without a repair:
- * it means absent. Never throws.
+ * ticks, a `pending` that is no list. A list `pending` is repaired entry by
+ * entry (`cleanStationPending`, plan 26-07): a malformed or surplus entry is
+ * dropped and a stale traffic group removed, one repair in all, and a queue
+ * left empty is removed. An empty `pending` is removed without a repair: it
+ * means absent. Never throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1299,11 +1306,15 @@ export function sanitizeStation(world: World): number {
       count += 1;
     }
   }
-  return count + sanitizeStationLaw(station);
+  return count + sanitizeStationLaw(station, world.store.nextId);
 }
 
-/** Plan 25-12's optional station fields: each malformed one removed, one repair each. */
-function sanitizeStationLaw(station: StationRecord): number {
+/**
+ * Plan 25-12's optional station fields: each malformed one removed, one repair
+ * each; the launch queue is repaired entry by entry (`cleanStationPending`,
+ * against the store's `nextId`).
+ */
+function sanitizeStationLaw(station: StationRecord, nextId: number): number {
   let count = 0;
   if (
     Object.hasOwn(station, "target") &&
@@ -1325,14 +1336,75 @@ function sanitizeStationLaw(station: StationRecord): number {
   }
   if (Object.hasOwn(station, "pending")) {
     const pending: unknown = station.pending;
-    if (Array.isArray(pending) && pending.length === 0) {
-      delete station.pending;
-    } else if (!isStationPending(pending)) {
+    if (!Array.isArray(pending)) {
       delete station.pending;
       count += 1;
+    } else if (pending.length === 0) {
+      delete station.pending;
+    } else {
+      const queue = cleanStationPending(pending as readonly unknown[], nextId);
+      if (queue !== null) {
+        if (queue.length === 0) {
+          delete station.pending;
+        } else {
+          station.pending = queue;
+        }
+        count += 1;
+      }
     }
   }
   return count;
+}
+
+/**
+ * The launch queue `pending` repaired (plan 26-07, T-26-15), or null when it
+ * is valid as it stands (it keeps its array identity then). An entry that is
+ * not exactly a queued launch (`isStationPendingEntry`) is dropped, as are the
+ * traffic entries past the first `MAX_STATION_TRAFFIC_PENDING` and the other
+ * entries past the first `MAX_STATION_PENDING`; the rest keep their order. A
+ * traffic group not below `nextId` (a forged or stale id) is removed and its
+ * entry kept, ungrouped.
+ */
+function cleanStationPending(
+  pending: readonly unknown[],
+  nextId: number,
+): StationPending[] | null {
+  const kept: StationPending[] = [];
+  let traffic = 0;
+  let others = 0;
+  let changed = false;
+  for (const entry of pending) {
+    if (!isStationPendingEntry(entry)) {
+      changed = true;
+      continue;
+    }
+    if (entry.kind !== "traffic") {
+      if (others >= MAX_STATION_PENDING) {
+        changed = true;
+        continue;
+      }
+      others += 1;
+      kept.push(entry);
+      continue;
+    }
+    if (traffic >= MAX_STATION_TRAFFIC_PENDING) {
+      changed = true;
+      continue;
+    }
+    traffic += 1;
+    if (entry.group !== undefined && !(entry.group < nextId)) {
+      changed = true;
+      kept.push({
+        kind: "traffic",
+        roll: entry.roll,
+        gate: entry.gate,
+        member: entry.member,
+      });
+      continue;
+    }
+    kept.push(entry);
+  }
+  return changed ? kept : null;
 }
 
 /** Whether `value` has exactly the keys `keys`, each its own. */
@@ -1356,14 +1428,6 @@ function isStationDistress(value: unknown): boolean {
   );
 }
 
-function isStationPending(value: unknown): boolean {
-  return (
-    Array.isArray(value) &&
-    value.length <= MAX_STATION_PENDING &&
-    (value as readonly unknown[]).every(isStationPendingEntry)
-  );
-}
-
 /**
  * Whether `entry` is exactly one queued launch: a police or defence launch (a
  * known role and a target id from the player's up), a patrol launch (a known
@@ -1371,7 +1435,7 @@ function isStationPending(value: unknown): boolean {
  * index below `REPOP_GATE_COUNT`, a member 0 to `MAX_ESCORTS` and, when
  * present, a group id from `FIRST_DYNAMIC_ID` up).
  */
-function isStationPendingEntry(entry: unknown): boolean {
+function isStationPendingEntry(entry: unknown): entry is StationPending {
   if (!isObject(entry)) return false;
   const role = entry["role"];
   switch (entry["kind"]) {

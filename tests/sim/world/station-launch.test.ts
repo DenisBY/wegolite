@@ -60,10 +60,7 @@ import {
   killEntity,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
-import type {
-  StationPending,
-  World,
-} from "../../../src/sim/world/world.js";
+import type { StationPending, World } from "../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../helpers/ai-world.js";
 import {
   laveDockGeometry,

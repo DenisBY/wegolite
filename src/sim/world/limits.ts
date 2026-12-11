@@ -332,11 +332,22 @@ export const MAX_STATION_LAUNCHED = 255;
 export const MAX_STATION_MARKS = 32;
 
 /**
- * The most queued launches (`World.station.pending`, plan 25-12): Oolite's
- * `STATION_MAX_POLICE` (8, `StationEntity.h:41`), the cap on the ships the
- * station launches at once. A format bound.
+ * The most queued police, defence and patrol launches (`World.station.pending`,
+ * plan 25-12; the patrol kind from plan 26-07): Oolite's `STATION_MAX_POLICE`
+ * (8, `StationEntity.h:41`), the cap on the ships the station launches at
+ * once. Queued traffic never counts against it, so traffic never refuses a
+ * police launch. A format bound.
  */
 export const MAX_STATION_PENDING = 8;
+
+/**
+ * The most queued traffic launches of the repopulator (`World.station.pending`,
+ * plan 26-07), beside the `MAX_STATION_PENDING` entries of the other kinds:
+ * the scale of the `launchingQueueLength` test of `_launchReady`
+ * (`oolite-populator.js:2639-2653`). Oolite's queue has no cap; plan 26-09,
+ * where the queueing refuses at this bound, records the divergence row.
+ */
+export const MAX_STATION_TRAFFIC_PENDING = 16;
 
 /**
  * The most groups `World.groups` holds: 256, equal to `MAX_ENTITIES`

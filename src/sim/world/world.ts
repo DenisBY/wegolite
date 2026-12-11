@@ -414,8 +414,10 @@ export interface StationRecord {
   /** The tick of the station's next evaluation, a uint32. */
   wakeAt?: number;
   /**
-   * The launch queue, in launch order, at most `MAX_STATION_PENDING`
-   * entries; never empty (an empty queue is absent).
+   * The launch queue, in launch order: at most `MAX_STATION_PENDING` police,
+   * defence and patrol entries and at most `MAX_STATION_TRAFFIC_PENDING`
+   * traffic entries (plan 26-07), in any order; never empty (an empty queue
+   * is absent).
    */
   pending?: StationPending[];
   /**

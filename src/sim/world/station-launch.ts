@@ -297,7 +297,8 @@ function pendingLength(world: World): number {
 /**
  * Put `entry` in front of the queue and count it (saturating at
  * `MAX_STATION_LAUNCHED`). False, with nothing written, when the queue holds
- * `MAX_STATION_PENDING` entries already. Play gets there too: a docking
+ * `MAX_STATION_PENDING` police, defence or patrol entries already; queued
+ * traffic (plan 26-07) never counts, so it never refuses a police launch. Play gets there too: a docking
  * police ship (patrol police included) or defence ship lowers the counter
  * (`countDockedShip`) while queued launches still wait, so the counter's
  * caps do not bound the queue. The launch is then dropped, where Oolite's
@@ -306,7 +307,11 @@ function pendingLength(world: World): number {
 function enqueue(world: World, entry: StationTargetedLaunch): boolean {
   const station = world.station;
   const pending = station.pending ?? [];
-  if (pending.length >= MAX_STATION_PENDING) return false;
+  let bounded = 0;
+  for (const queued of pending) {
+    if (queued.kind !== "traffic") bounded += 1;
+  }
+  if (bounded >= MAX_STATION_PENDING) return false;
   station.pending = [entry, ...pending];
   station.launched = Math.min(MAX_STATION_LAUNCHED, station.launched + 1);
   return true;

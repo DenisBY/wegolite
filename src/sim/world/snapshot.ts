@@ -76,6 +76,7 @@ import {
   MAX_STATION_LAUNCHED,
   MAX_STATION_MARKS,
   MAX_STATION_PENDING,
+  MAX_STATION_TRAFFIC_PENDING,
   MAX_STEER_RATE,
   MAX_SYSTEM_INDEX,
   MAX_UINT32,
@@ -1604,9 +1605,11 @@ function parseIdList(
  * uint32 tick, absent meaning none. Plan 25-12's optional fields widen it
  * again, each absent meaning none: `target` an id from the player's up,
  * `distress` all three of aggressor, sender (ids from the player's up) and a
- * uint32 tick, `wakeAt` a uint32 tick, `pending` a bounded list of queued
- * launches, each as `parseStationPendingEntry` reads it (widened by plan
- * 26-07); an empty `pending` reads as absent.
+ * uint32 tick, `wakeAt` a uint32 tick, `pending` a list of queued launches,
+ * each as `parseStationPendingEntry` reads it, at most `MAX_STATION_PENDING`
+ * police, defence and patrol launches and `MAX_STATION_TRAFFIC_PENDING`
+ * traffic launches (widened by plan 26-07); an empty `pending` reads as
+ * absent.
  */
 function parseStation(value: unknown, path: string): StationSnapshot {
   const o = asObject(value, path, [
@@ -1705,12 +1708,34 @@ function parseStationPending(
 ): NonNullable<StationSnapshot["pending"]> {
   if (!Array.isArray(value)) return fail("type", path, "expected an array");
   const source = value as readonly unknown[];
-  if (source.length > MAX_STATION_PENDING) {
-    fail("range", path, `more than ${String(MAX_STATION_PENDING)} launches`);
+  if (source.length > MAX_STATION_PENDING + MAX_STATION_TRAFFIC_PENDING) {
+    fail("range", path, "more launches than the two bounds allow");
   }
-  return source.map((item, i) =>
-    parseStationPendingEntry(item, `${path}[${String(i)}]`),
-  );
+  let traffic = 0;
+  let others = 0;
+  return source.map((item, i) => {
+    const entry = parseStationPendingEntry(item, `${path}[${String(i)}]`);
+    if (entry.kind === "traffic") {
+      traffic += 1;
+      if (traffic > MAX_STATION_TRAFFIC_PENDING) {
+        fail(
+          "range",
+          path,
+          `more than ${String(MAX_STATION_TRAFFIC_PENDING)} traffic launches`,
+        );
+      }
+    } else {
+      others += 1;
+      if (others > MAX_STATION_PENDING) {
+        fail(
+          "range",
+          path,
+          `more than ${String(MAX_STATION_PENDING)} police, defence and patrol launches`,
+        );
+      }
+    }
+    return entry;
+  });
 }
 
 /**
