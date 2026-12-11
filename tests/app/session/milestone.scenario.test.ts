@@ -17,13 +17,13 @@
  * engine state is set to make a story happen. The browser journey of plan
  * 26-17 plays the same world from saves written the same way.
  *
- * The rules below were written before the first run, all but clause (d) of the
- * epoch rule, the end of a story at a failed trial and the order of stories 1
- * to 3's fight, which came after it.
- * That run's leader, 117, stood 2.3 km from a second pirate group: eight
+ * The rules below were written before the first run, all but four that came
+ * after it: clause (d) of the epoch rule, the end of a story at a failed trial,
+ * the order of stories 1 to 3's fight, and the attempts. Each says why.
+ * The first run's leader, 117, stood 2.3 km from a second pirate group: eight
  * pirates fired on the player, and it died in all four trials. Clause (d) was
- * voted in for that reason, read from the starting positions alone. The rules
- * change no more: a story they cannot tell is a finding.
+ * voted in for that reason, read from the starting positions alone. The
+ * attempts are the last change: a story the rules cannot tell is a finding.
  *
  * The epoch rule. The world is the one of the first lifecycle epoch from 1 to
  * `LAST_EPOCH` whose initial population, read right after the Continue, holds:
@@ -43,10 +43,19 @@
  * lowest id on a tie.
  *
  * The kill order. The pirates of (b), the most pods first, the lowest id on a
- * tie. Each is tried in a fresh Continue of the story's save; stories 2 and 3
- * are told by the first whose kill leaves a pod (a held pod survives the
- * explosion by its own draw, 70 % for the first). The next one is tried only
- * after a kill by the player that left no pod: a trial with no attack, a dead
+ * tie. Stories 2 and 3 are told by the first kill that leaves a pod (a held pod
+ * survives the explosion by its own draw, 70 % for the first).
+ *
+ * The attempts. Each pirate of the kill order has `ATTEMPT_COUNT`, each a fresh
+ * Continue of the story's save. Attempt n, from 0, holds no key for n times
+ * `ATTEMPT_IDLE_TICKS` from the end of the quantum in which the attack was
+ * observed, and then fights; the kill budget runs on through the wait. The wait
+ * changes the fight, and so the victim's combat stream, which the pod is drawn
+ * from. The attempts came after the fifth run, by a vote: the player won the
+ * fight, and its victim's one pod fell to the other 30 %.
+ *
+ * The next attempt, or after the last one the next pirate, is played only after
+ * a kill by the player that left no pod: an attempt with no attack, a dead
  * player, a spent budget or a pod not scooped ends the story as a finding.
  *
  * The pod. A pod carries no link to its ship, so the story's pod is the
@@ -155,10 +164,18 @@ const OFFENDER_BUDGET_TICKS = 3_600;
 /** The station's police have the player as their hostile target: 120 s. */
 const POLICE_BUDGET_TICKS = 14_400;
 
+/** The attempts at each pirate of the kill order. */
+const ATTEMPT_COUNT = 5;
+/** What each attempt waits longer than the last: the pulse laser's refire. */
+const ATTEMPT_IDLE_TICKS = 60;
+
 /** The twenty Continues of the epoch rule. */
 const RULE_TIMEOUT_MS = 240_000;
-/** A story flies a hundred ships for up to 43,200 ticks, 3.5 ms each. */
-const STORY_TIMEOUT_MS = 900_000;
+/**
+ * A story flies a hundred ships for up to 158,400 ticks, 3.5 ms each on an idle
+ * machine and up to three times that on a loaded one.
+ */
+const STORY_TIMEOUT_MS = 1_800_000;
 
 describe("the epoch option of inFlightSaveAt", () => {
   it("should write the bytes it wrote before when no epoch is given", () => {
@@ -606,28 +623,34 @@ async function playPirateStory(): Promise<PirateStory> {
   const trials: Trial[] = [];
   let sameShips = true;
   for (const [index, victim] of killOrder.entries()) {
-    const session = await continueAt(pose, {
-      epoch: EPOCH,
-      equipment: ["EQ_FUEL_SCOOPS"],
-    });
-    sameShips &&= holdsShips(session, [leader, ...killOrder]);
     const spared = killOrder.slice(index + 1).map(({ id }) => id);
-    const trial = playTrial(session, victim, spared);
-    trials.push(trial);
-    if (trial.kill === undefined || trial.pod !== undefined) break;
+    for (let attempt = 0; attempt < ATTEMPT_COUNT; attempt += 1) {
+      const session = await continueAt(pose, {
+        epoch: EPOCH,
+        equipment: ["EQ_FUEL_SCOOPS"],
+      });
+      sameShips &&= holdsShips(session, [leader, ...killOrder]);
+      const idleTicks = attempt * ATTEMPT_IDLE_TICKS;
+      const trial = playTrial(session, { victim, spared, idleTicks });
+      trials.push(trial);
+      const isUnlucky = trial.kill !== undefined && trial.pod === undefined;
+      if (!isUnlucky) return { sameShips, trials };
+    }
   }
   return { sameShips, trials };
 }
 
-/**
- * Wait for the attack, destroy `victim` and scoop the pod it leaves. The pirates
- * `spared` are never attacked.
- */
-function playTrial(
-  session: ContinuedSession,
-  victim: Entity,
-  spared: readonly EntityId[],
-): Trial {
+/** One attempt's fight. */
+interface Fight {
+  readonly victim: Entity;
+  /** The pirates that are never attacked. */
+  readonly spared: readonly EntityId[];
+  /** How long the player holds no key first. */
+  readonly idleTicks: number;
+}
+
+/** Wait for the attack, destroy the victim and scoop the pod it leaves. */
+function playTrial(session: ContinuedSession, fight: Fight): Trial {
   const pilot = createPlayerPilot(session);
   const attack = flyUntil(session, pilot, {
     goal: () => ({ kind: "idle" }),
@@ -639,7 +662,7 @@ function playTrial(
   });
   if (attack === undefined) throw new Error("no pirate attacked the player");
   const attacked = {
-    victim: victim.id,
+    victim: fight.victim.id,
     attack: {
       tick: attack,
       legalStatus: standingOf(session).legalStatus,
@@ -649,7 +672,7 @@ function playTrial(
     },
   };
 
-  const killed = destroy(session, pilot, victim, spared);
+  const killed = destroy(session, pilot, fight);
   if (killed === undefined) {
     return { ...attacked, playerDied: session.ctx.runtime.gameOver };
   }
@@ -676,24 +699,27 @@ function playTrial(
 }
 
 /**
- * Attack `victim`, after the wingmen that attack the player, until the player
- * destroys it; the kill and its pod.
+ * Attack the victim, after the wait and after the wingmen that attack the
+ * player, until the player destroys it; the kill and its pod.
  */
 function destroy(
   session: ContinuedSession,
   pilot: PlayerPilot,
-  victim: Entity,
-  spared: readonly EntityId[],
+  { victim, spared, idleTicks }: Fight,
 ): { readonly kill: Kill; readonly pod: Pod | undefined } | undefined {
+  const fightTick = stateOf(session).tick + idleTicks;
   let bounty = worldOf(session).store.get(victim.id)?.bounty ?? 0;
   let credits = session.ctx.core.profile.credits;
   let kills = standingOf(session).kills;
   let result: { kill: Kill; pod: Pod | undefined } | undefined;
   flyUntil(session, pilot, {
-    goal: () => ({
-      kind: "attack",
-      id: wingmanOf(session, victim, spared) ?? victim.id,
-    }),
+    goal: () =>
+      stateOf(session).tick < fightTick
+        ? { kind: "idle" }
+        : {
+            kind: "attack",
+            id: wingmanOf(session, victim, spared) ?? victim.id,
+          },
     budget: KILL_BUDGET_TICKS,
     done: () => {
       const { tick } = stateOf(session);

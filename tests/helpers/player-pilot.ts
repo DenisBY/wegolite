@@ -197,6 +197,13 @@ const QUANTUM_SECONDS = PILOT_QUANTUM_TICKS * DT;
 interface Course {
   /** From the point to be brought onto the goal to the goal, in world axes. */
   readonly offset: Vec3;
+  /** From the ship to the goal, in world axes. */
+  readonly fromShip: Vec3;
+  /**
+   * How far the goal may stay to the side, in metres. Near the nose a roll
+   * hardly moves the goal, and waiting for it would stop the pitch.
+   */
+  readonly sideSlack: number;
   /** The goal's velocity past the player, in world axes. */
   readonly drift: Vec3;
   readonly speed: number;
@@ -242,6 +249,8 @@ function courseFor(
       const far = length(offset) > PILOT_CLOSE_RANGE_M;
       return {
         offset,
+        fromShip: offset,
+        sideSlack: 0,
         drift: sub(velocity, playerVelocity(state)),
         speed: far ? maxSpeed : clamp(along, 0, maxSpeed),
         fireAt: target.radius,
@@ -267,6 +276,8 @@ function approachCourse(
   const podSpeed = dot(pod.velocity, rotate(orientation, FORWARD));
   return {
     offset: sub(pod.position, scoop),
+    fromShip: sub(pod.position, position),
+    sideSlack: pod.radius,
     drift: sub(pod.velocity, playerVelocity(state)),
     speed: clamp(podSpeed + PILOT_SCOOP_SPEED_MPS, 0, maxSpeed),
   };
@@ -280,10 +291,14 @@ function steeringKeys(
   held: readonly string[],
 ): readonly string[] {
   const turn = turnOnto(state, course);
+  // The ship rolls about its nose, not about the scoop below it: a roll
+  // measured from the scoop would swing the scoop round and never end.
+  const fromNose = turnOnto(state, { ...course, offset: course.fromShip });
   const pitchHeld = heldWay(held, KEY.noseUp, KEY.noseDown);
   const rollHeld = heldWay(held, KEY.rollRight, KEY.rollLeft);
-  const rollTo = isWorthTurning(turn.left, rollHeld)
-    ? rollAngle(turn, rollHeld)
+  const sideBand = Math.atan2(course.sideSlack, length(course.fromShip));
+  const rollTo = isWorthTurning(fromNose.left, rollHeld, sideBand)
+    ? rollAngle(fromNose, rollHeld)
     : 0;
   const isRolledOn = Math.abs(rollTo) <= PILOT_ROLL_FIRST_RAD;
   const pitch = wayTo(
@@ -343,8 +358,9 @@ function orientationAtQuantumEnd(state: FlightState): Quat {
 }
 
 /** Whether a turn is outside the dead band, half as wide for a held key. */
-function isWorthTurning(turn: number, held: Way): boolean {
-  const band = held === 0 ? PILOT_DEADBAND_RAD : PILOT_DEADBAND_RAD / 2;
+function isWorthTurning(turn: number, held: Way, least = 0): boolean {
+  const full = Math.max(PILOT_DEADBAND_RAD, least);
+  const band = held === 0 ? full : full / 2;
   return Math.abs(turn) * PILOT_AIM_SECONDS > band;
 }
 
