@@ -6,10 +6,13 @@
  * D-13, D-14, D-16).
  *
  * One death route, the full-speed ram into the Lave nav buoy (RESEARCH Open
- * Question 5, resolved): the seed is `inFlightSaveAt("Lave", DEATH_RAM_POSE,
- * "Diso", ...)` written with `writeRaw` before the first load, so the fixture is
- * the production writer's blob and passes the strict boot reader on Continue.
- * The session runs under `?test=1&traffic=1&clock=manual` and steps the ram
+ * Question 5, resolved): the seed is the docked fixture of `flightStartAt("Lave",
+ * DEATH_RAM_POSE, "Diso", ...)` written with `writeRaw` before the first load,
+ * so the fixture is the production writer's blob and passes the strict boot
+ * reader on Continue, plus the flight descriptor the `?test=1&flight=` seam
+ * turns into the ram pose (Phase 26.1, D-14). The seam start is untainted and
+ * installs the in-flight session the old in-flight Continue did. The session
+ * runs under `?test=1&traffic=1&clock=manual` and steps the ram
  * through the manual-clock hook, so the player dies at the tick its Node twin
  * pins (`tests/app/session/death-twin.test.ts`, which restores the same blob
  * through the production path): the browser death is a determinism check, not a
@@ -18,6 +21,12 @@
  * stored blob is compared byte for byte before the death and after the reload.
  * `tests/e2e/game-over-guard.spec.ts` flies the same seed in an untainted
  * session, so its save checks can fail.
+ *
+ * The journey proves D-01: a reload after a death in flight returns to the last
+ * station. The slot holds the last docked state, so the game-over exit leaves it
+ * byte-identical, and a Continue from the plain URL (without `flight`, which a
+ * reload of the seam URL would apply again) puts the player docked at Lave with
+ * the damaged item still damaged.
  *
  * `traffic=1` is required twice over: the collision stage needs the hull table
  * that only loads with traffic (without it the ram touches nothing, so the
@@ -28,8 +37,7 @@
  * The D-14 docked half (Continue of a docked save with damaged equipment after
  * a reload) is the ordinary boot path and is proven by
  * `tests/e2e/save-load.spec.ts` ("a damaged item stays damaged after Continue
- * and after an in-session Load"); the two D-16 specs carry only the in-flight
- * case.
+ * and after an in-session Load"); this spec repeats it after a death in flight.
  *
  * Every wait reads a probe field and the dead page is read from the DOM
  * (computed styles and the line texts): no pixel is read and no wall time is
@@ -40,12 +48,14 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { systemByName } from "./helpers/chart.js";
 import { waitForReady } from "./helpers/probe.js";
 import {
   DEATH_RAM_POSE,
   DEATH_SEED_ITEMS,
   DEATH_TARGET,
-  inFlightSaveAt,
+  flightStartAt,
+  flightStartUrl,
 } from "./helpers/save-fixtures.js";
 import { deleteRaw, readRaw, writeRaw } from "./helpers/save-store.js";
 
@@ -63,24 +73,31 @@ const TWIN_DEATH_CAUSE = { damage: "scrape", culprit: "buoy" };
 
 /** A correctness bound for a probe wait (the SwiftShader loop is slow). */
 const SLOW = 30_000;
-/** The seed: the production writer's blob, a damaged item and a target. */
-const SEED = inFlightSaveAt(
+/**
+ * The seed: the production writer's docked blob with a damaged item and a
+ * target, and the descriptor that starts the ram flight from it.
+ */
+const { save: SEED, flight: FLIGHT } = flightStartAt(
   "Lave",
   DEATH_RAM_POSE,
   DEATH_TARGET,
   DEATH_SEED_ITEMS,
 );
+/** The seed's URL: the hook, traffic, the manual clock and the descriptor. */
+const SEED_URL = flightStartUrl(DEATH_URL, FLIGHT);
+
+const LAVE = systemByName("Lave");
 
 /**
  * The non-launch budget of one test: no launch is played (both specs start in
- * flight from a seeded save), so the budget is four steps (the first load, the
- * seeded reload with Continue, the 1,682 manual ticks with the dead page, and
- * the exit reload), each bounded by `SLOW`. Measured on the remote machine:
- * 5.1 to 6.4 s per test, so 3 x that (the CI slowdown) is 16 % of this, below
- * the 60 % rule of
+ * flight from a seeded save through the seam), so the budget is five steps (the
+ * first load, the seam load with Continue, the 1,682 manual ticks with the dead
+ * page, the exit reload and the plain-URL Continue), each bounded by `SLOW`.
+ * Measured on the remote machine: 5.1 to 6.4 s per test before the plain-URL
+ * Continue, so 3 x that (the CI slowdown) stays below the 60 % rule of
  * .planning/todos/pending/2026-11-16-ci-e2e-timeout-margins.md.
  */
-const NON_LAUNCH_BUDGET_MS = 4 * SLOW;
+const NON_LAUNCH_BUDGET_MS = 5 * SLOW;
 test.setTimeout(NON_LAUNCH_BUDGET_MS);
 
 /** Collect console errors and uncaught page errors. */
@@ -114,14 +131,14 @@ async function advance(page: Page, n: number): Promise<number> {
 }
 
 /**
- * Write the seed before the first load, reload so the boot reader sees it, and
- * Continue into the in-flight session.
+ * Write the docked seed on a first load, open the seam URL so the boot reader
+ * sees it, and Continue into the in-flight session the descriptor starts.
  */
 async function continueSeed(page: Page): Promise<void> {
   await page.goto(DEATH_URL);
   await waitForReady(page);
   await writeRaw(page, SEED);
-  await page.reload();
+  await page.goto(SEED_URL);
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");
@@ -155,6 +172,26 @@ async function restoredSnapshot(page: Page): Promise<{
               orientation: restore.orientation,
               speed: restore.speed,
             },
+      damaged: probe?.economy?.damagedEquipment,
+      tainted: probe?.test?.tainted,
+    };
+  });
+}
+
+/** What a docked session shows: the mode, the market, the damaged list. */
+async function dockedSnapshot(page: Page): Promise<{
+  readonly mode: string | undefined;
+  readonly restore: unknown;
+  readonly market: string | undefined;
+  readonly damaged: readonly string[] | undefined;
+  readonly tainted: boolean | undefined;
+}> {
+  return page.evaluate(() => {
+    const probe = window.__wegolite;
+    return {
+      mode: probe?.mode,
+      restore: probe?.restore,
+      market: probe?.economy?.marketSystemId,
       damaged: probe?.economy?.damagedEquipment,
       tainted: probe?.test?.tainted,
     };
@@ -274,14 +311,14 @@ async function waitForReload(page: Page): Promise<void> {
   );
 }
 
-test("a ram death at the twin's tick, one fresh Space, and Continue resumes the seeded save with its damaged item", async ({
+test("a ram death at the twin's tick, one fresh Space, and a Continue from the plain URL docks at Lave with the damaged item", async ({
   page,
 }) => {
   const errors = collectErrors(page);
   await continueSeed(page);
 
-  // The Continue installed the seed: the pose, the damaged item, untainted so
-  // far (the hook has not been called).
+  // The seam Continue installed the ram pose and the seed's damaged item,
+  // untainted so far (the hook has not been called).
   const restored = await restoredSnapshot(page);
   expect(restored, "the restored session").toEqual({
     mode: "inFlight",
@@ -348,24 +385,28 @@ test("a ram death at the twin's tick, one fresh Space, and Continue resumes the 
     blob: true,
   });
 
-  // Continue resumes that save in flight, the damaged item still damaged.
+  // D-01: the reload kept the seam URL, which a Continue would apply again, so
+  // open the same URL without `flight`: the real player's Continue of the
+  // stored slot, which holds the last docked state. The player is docked at
+  // Lave, the damaged item still damaged, and the blob is still untouched.
+  await page.goto(DEATH_URL);
+  await waitForReady(page);
+  await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");
+  await expect(page.locator("#docked")).toBeVisible({ timeout: SLOW });
   await page.waitForFunction(
-    () => window.__wegolite?.mode === "inFlight",
+    () => window.__wegolite?.mode === "docked",
     undefined,
     { timeout: SLOW },
   );
-  expect(await restoredSnapshot(page), "the resumed save").toEqual({
-    mode: "inFlight",
-    restore: {
-      mode: "inFlight",
-      position: DEATH_RAM_POSE.position,
-      orientation: DEATH_RAM_POSE.orientation,
-      speed: DEATH_RAM_POSE.speed,
-    },
+  expect(await dockedSnapshot(page), "the Continue after the death").toEqual({
+    mode: "docked",
+    restore: undefined,
+    market: LAVE.id,
     damaged: DEATH_SEED_ITEMS.damagedEquipment,
     tainted: false,
   });
+  expect(await readRaw(page), "the slot after the Continue").toBe(blobBefore);
   expect(errors).toEqual([]);
 });
 

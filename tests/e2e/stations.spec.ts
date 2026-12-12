@@ -58,7 +58,11 @@ import {
   getProbe,
   waitForReady,
 } from "./helpers/probe.js";
-import { dockedSaveAt, inFlightSaveAt } from "./helpers/save-fixtures.js";
+import {
+  dockedSaveAt,
+  flightStartAt,
+  flightStartUrl,
+} from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
 /** Metres of the Cobra's nose past the mouth plane of the aligned pose. */
@@ -488,20 +492,21 @@ test.describe("each station type in the browser", () => {
     const lave = systemByName(LAVE.systemName);
     const icosahedronGlb = `/${STATION_RECORDS.icosahedron.glb}`;
 
-    // An in-flight save 1,000 m from the Lave witchpoint buoy, far outside the
+    // A flight start 1,000 m from the Lave witchpoint buoy, far outside the
     // station's blockage radius, with Zaonce (5.73 light years) committed.
+    const start = flightStartAt(
+      LAVE.systemName,
+      {
+        position: [1000, 0, 0],
+        orientation: [1, 0, 0, 0],
+        speed: 0,
+      },
+      ZAONCE.systemName,
+    );
     await continueFrom(
       page,
-      "/",
-      inFlightSaveAt(
-        LAVE.systemName,
-        {
-          position: [1000, 0, 0],
-          orientation: [1, 0, 0, 0],
-          speed: 0,
-        },
-        ZAONCE.systemName,
-      ),
+      flightStartUrl("/?test=1", start.flight),
+      start.save,
     );
     await waitForMode(page, "inFlight");
     await waitForStationModel(page, "coriolis", lave.id);

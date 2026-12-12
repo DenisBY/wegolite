@@ -24,7 +24,7 @@ import type { WegoliteProbe } from "../../src/app/probe.js";
 
 import { systemByName } from "./helpers/chart.js";
 import { getProbe, waitForReady } from "./helpers/probe.js";
-import { inFlightSaveAt } from "./helpers/save-fixtures.js";
+import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
 import { readRaw, writeRaw } from "./helpers/save-store.js";
 
 /** The page global the test build reads (src/main.ts `readSessionFaults`). */
@@ -103,12 +103,14 @@ test("a forced destination-build throw after a committed jump stops in the origi
     });
   });
 
-  // Seed an in-flight save at Lave with a committed target of Diso, then reload
-  // so the boot reader resumes it.
+  // Seed a docked save at Lave with a committed target of Diso, then open the
+  // flight-start URL (D-14) so the boot reader's Continue starts in flight at
+  // the origin pose.
+  const { save, flight } = flightStartAt("Lave", ORIGIN_POSE, "Diso");
   await page.goto("/");
   await waitForReady(page);
-  await writeRaw(page, inFlightSaveAt("Lave", ORIGIN_POSE, "Diso"));
-  await page.reload();
+  await writeRaw(page, save);
+  await page.goto(flightStartUrl("/?test=1", flight));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({
     timeout: 60_000,

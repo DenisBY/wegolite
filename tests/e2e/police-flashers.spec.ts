@@ -12,10 +12,11 @@
  * police group, the priority AI, `Entity.lightsActive`, the contacts, the one
  * instanced light mesh and the probe's `world.npcFlashers`.
  *
- * Each test writes an in-flight save with `writeRaw` before the first load and
- * Continues it under the manual clock with traffic and the AI on, as
+ * Each test writes a docked save with `writeRaw` before the first load and
+ * Continues it into flight through the `?test=1&flight=` seam (Phase 26.1,
+ * D-14) under the manual clock with traffic and the AI on, as
  * `law-docking.spec.ts` does, so no launch is played. The save is at epoch 0
- * (`inFlightSaveAt`): the Continue restores epoch 0 and `resume`s the world
+ * (`flightStartAt`): the Continue restores epoch 0 and `resume`s the world
  * from `worldSeedFor(marketSeed, 0)`, the census world of the same system and
  * epoch (`censusWorld`), which the spec asserts before it trusts the pose.
  *
@@ -50,7 +51,7 @@ import {
   withinBudget,
 } from "./helpers/budgets.js";
 import { waitForReady } from "./helpers/probe.js";
-import { inFlightSaveAt } from "./helpers/save-fixtures.js";
+import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
 import type { FixturePose } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
@@ -246,18 +247,18 @@ async function settledCounters(
   return last;
 }
 
-/** Write the seed before the first load, reload, and Continue into flight. */
+/** Write the seed before the first load, open the seam URL, and Continue into flight. */
 async function continueBesideThePolice(
   page: Page,
   legalStatus: number,
 ): Promise<void> {
+  const { save, flight } = flightStartAt(SYSTEM, POSE, undefined, {
+    legalStatus,
+  });
   await page.goto(POLICE_URL);
   await waitForReady(page);
-  await writeRaw(
-    page,
-    inFlightSaveAt(SYSTEM, POSE, undefined, { legalStatus }),
-  );
-  await page.reload();
+  await writeRaw(page, save);
+  await page.goto(flightStartUrl(POLICE_URL, flight));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");
