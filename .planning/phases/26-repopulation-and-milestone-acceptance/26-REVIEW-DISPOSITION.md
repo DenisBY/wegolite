@@ -44,3 +44,21 @@ and against Oolite at 7437f22.
   - The MEDIUM on wasted queue slots needs a ship with no record, which the vendored data never has.
   - The sanitizer ungrouping a stale traffic entry is its repair design. The patrol asked for again at the next
     calm evaluation (60 s later) at the ceiling is recorded in the ceiling row (E-394).
+
+## Fable review (2026-12-12, after the fixes)
+
+An independent Claude Fable review of `62af8637..HEAD` (`src` plus the phase's tests and tools), run after the
+owner noted that the critical tier calls for fable. Two scratch soaks forked the world through the snapshot codec
+(Lave 15 forks, Riedquat 6) with no hash mismatch. Verdict NON-BLOCKING: no HIGH or MEDIUM, five LOW.
+
+- **Fixed:**
+  - F-01, FIDELITY E-395 claimed a port-size refusal the code does not make. The row now says `fitsInDock:` is not
+    tested because every hull the station launches fits all three ports.
+  - F-02, a station-launched record without a priority tree is dropped with its escorts. The same row now records
+    it, and a tripwire test fails when either fact stops holding.
+  - F-05, the initial population's witchpoint ships lack the exit pose. E-393 now records the divergence; the code
+    fix stays with the todo `2026-12-11-initial-witchpoint-exit-pose`, because it moves the twin hashes.
+- **Deferred** to `.planning/todos/pending/2026-12-12-repopulation-robustness-followups.md` (items 5 and 6):
+  - F-03, station launches at the world's 256 group records lose the mother link and blind the patrol check.
+  - F-04, the sanitizer trusts a queued entry's group id.
+  Both need 256 live groups or a forged world snapshot, which player saves do not carry.
