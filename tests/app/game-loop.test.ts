@@ -277,11 +277,7 @@ describe("reset called from inside a step (WORLD-11, T-12-31)", () => {
 // Helpers
 
 /** Run `count` frames of `delta` seconds and return the steps they ran. */
-function runSteadyFrames(
-  loop: GameLoop,
-  delta: number,
-  count: number,
-): number {
+function runSteadyFrames(loop: GameLoop, delta: number, count: number): number {
   let steps = 0;
   for (let frame = 0; frame < count; frame += 1) {
     loop.advance(delta, NO_COMMANDS, () => {
