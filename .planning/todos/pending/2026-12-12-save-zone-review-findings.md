@@ -54,12 +54,13 @@ Outside the zone, unverified: `pagehide` disposes the session without checking `
 1. Re-read the slot on Continue and New game; make `write` and `clear` compare-and-set inside their readwrite
    transaction against the blob this session last read or wrote, and show "save changed in another tab";
    optionally a `navigator.locks` single-writer lock.
-2. **Owner decision (2026-12-12): two slots.** Keep the in-flight arrival autosave, and keep the last docked save
-   in a separate slot that an arrival never overwrites; Load offers both. Open details for the planner or a short
-   discussion: which slot Continue picks, where the manual save goes, how F2 and the title present the two.
-   Record it in PROJECT.md Key Decisions and add FIDELITY.md rows for the autosave triggers, the in-flight save,
-   the two-slot model and the pristine combat state on an in-flight restore (Oolite: no in-flight save, launch
-   autosave to a separate "(autosave)" file).
+2. **Owner decision (2026-12-12, revised the same day from two slots): as in Oolite, no in-flight save.** Drop
+   the hyperspace arrival autosave, so the slot always holds the last docked state; after a death or a reload the
+   player is back at the last station. Owner's reason: a player usually jumps soon after leaving the station, so
+   a second, in-flight slot buys little. Supersede the PROJECT.md Key Decisions rows "Autosave after a hyperspace
+   arrival" and "Restore in-flight saves to the witchpoint" (Phase 6); decide whether the in-flight restore path
+   stays for old saves or goes (alpha: old saves may break). Add FIDELITY.md rows for the autosave triggers that
+   remain (launch, dock, purchase) against Oolite's launch-only autosave to a separate "(autosave)" file.
 3. Race the boot read against a short timeout (`unavailable`); attach the title handlers independently;
    `db.onversionchange = () => db.close()`; on `onclose` drop the memoised connection.
 4. Keep the stored blob's system and clock in `ctx.save` and render those, or "No save" when absent.
