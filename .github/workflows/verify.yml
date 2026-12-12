@@ -7,7 +7,9 @@ name: verify
 #
 # - `checks` runs the verify-checks service, which is the verify-full service's
 #   chain without the full Chromium stage (lint, typecheck, assets:check, unit
-#   tests, build:e2e, check:dist and the WR-04 seam spec).
+#   tests, build:e2e, check:dist, the WR-04 seam spec and the
+#   production-bundle smoke (which builds and serves the production bundle
+#   itself).
 # - `e2e` runs the Chromium suite in four shards. Each leg builds its own
 #   browser-test bundle. `--shard` splits by spec file, because
 #   playwright.config.ts keeps `fullyParallel: false`.
@@ -46,7 +48,7 @@ jobs:
           # workspace into every container, so keep the job token out of
           # .git/config.
           persist-credentials: false
-      - name: Lint, typecheck, assets, unit tests, bundle checks and the seam spec
+      - name: Lint, typecheck, assets, unit tests, bundle checks, the seam spec and the production-bundle smoke
         run: docker compose run --rm verify-checks
 
   e2e:
