@@ -8,13 +8,16 @@
  * Node only. The real sim driver, router (with its latch-only `deathFlow`),
  * world lifecycle and probe publisher run over a fake session context, as in
  * the combat twin of `tick-parity.test.ts`, but the session starts the way a
- * browser Continue does: the blob of `inFlightSaveAt("Lave", DEATH_RAM_POSE,
- * "Diso", ...)` goes through the production parser (`parseSave`) and
- * `restoreFromSave`, the profile comes from `profileFromSave`, and the world is
- * rebuilt by `restoreWorldAnchor` (an in-flight Continue resumes the world from
- * the market seed without a bump). The twin then steps the manual clock with
- * zero input, so its tick and cause are what `tests/e2e/death-and-reload.spec.ts`
- * and `tests/e2e/game-over-guard.spec.ts` read in a real browser.
+ * browser Continue does (Phase 26.1, D-14): the docked blob of
+ * `flightStartAt("Lave", DEATH_RAM_POSE, "Diso", ...)` goes through the
+ * production parser (`parseSave`) and `restoreFromSave`, the profile comes from
+ * `profileFromSave`, and `restoreWorldAnchor` anchors the world as a docked
+ * Continue does. The flight then starts through the seam: `applyFlightStart`
+ * writes the pose and resumes the world from the market seed without a bump,
+ * and `loadFlightStartHold` loads the hold as a launch does (a no-op for this
+ * cargo-free fixture). The twin then steps the manual clock with zero input,
+ * so its tick and cause are what `tests/e2e/death-and-reload.spec.ts` and
+ * `tests/e2e/game-over-guard.spec.ts` read in a real browser.
  *
  * The route is the full-speed ram into the Lave nav buoy (RESEARCH Open
  * Question 5, resolved; orchestrator ruling 2026-11-22): plan 20-01 measured the
@@ -43,6 +46,11 @@ import {
   createHyperspaceFlow,
 } from "../../../src/app/session/event-router.js";
 import type { EventRouter } from "../../../src/app/session/event-router.js";
+import {
+  applyFlightStart,
+  loadFlightStartHold,
+  parseFlightStart,
+} from "../../../src/app/session/flight-start.js";
 import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
@@ -96,7 +104,7 @@ import {
   DEATH_RAM_RUN_UP_M,
   DEATH_SEED_ITEMS,
   DEATH_TARGET,
-  inFlightSaveAt,
+  flightStartAt,
 } from "../../e2e/helpers/save-fixtures.js";
 
 const lave = laveFixture();
@@ -150,11 +158,12 @@ interface Twin {
 }
 
 /**
- * A Continue of the seeded in-flight save over the real driver, router,
- * lifecycle and probe publisher, with traffic on and the real hull table.
+ * A Continue of the seeded docked save, started in flight through the seam,
+ * over the real driver, router, lifecycle and probe publisher, with traffic on
+ * and the real hull table.
  */
 function continueSeed(): Twin {
-  const raw = inFlightSaveAt(
+  const { save: raw, flight } = flightStartAt(
     "Lave",
     DEATH_RAM_POSE,
     DEATH_TARGET,
@@ -242,9 +251,21 @@ function continueSeed(): Twin {
     ),
   });
   ctx.core.worldLifecycle = lifecycle;
-  // The Continue's anchor: the saved epoch, then the in-flight world rebuilt
-  // from the market seed without a bump (start-session.ts).
-  restoreWorldAnchor(lifecycle, save.epoch, ctx.core.marketSeed, true);
+  // The Continue's anchor: the saved epoch, as every docked Continue anchors
+  // it (start-session.ts), then the seam starts the flight: the pose, and the
+  // world resumed from the market seed without a bump.
+  restoreWorldAnchor(lifecycle, save.epoch, ctx.core.marketSeed, false);
+  applyFlightStart(
+    restored.state,
+    lifecycle,
+    ctx.core.marketSeed,
+    parseFlightStart(flight),
+  );
+  ctx.core.profile = loadFlightStartHold(
+    ctx.core.profile,
+    ctx.core.combat,
+    ctx.core.commodities,
+  );
   ctx.runtime.input = {
     drainCommands: () => [],
     // The game-over latch clears the held keys (D-07).
@@ -410,7 +431,7 @@ describe("the death twin (plan 20-09, DEATH-01, D-14, D-16)", () => {
     // is what the ram's lethality is measured against.
     expect(combat.fwdShield).toBe(FULL_SHIELD);
     expect(combat.energy).toBe(FULL_BANK);
-    // The in-flight Continue rebuilt the traffic world without a bump.
+    // The seam's Continue rebuilt the traffic world without a bump.
     expect(lifecycle.epoch).toBe(0);
     // Re-pinned once in plan 22-13 (WORLD-08, owner-sanctioned under the Phase 21
     // D-04 standing approval) from 113 (the 12 inert ships at ids 101 to 112): the
