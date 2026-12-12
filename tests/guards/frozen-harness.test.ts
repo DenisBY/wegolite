@@ -114,7 +114,9 @@ const FROZEN_PINS: readonly Pin[] = Object.freeze([
  * rule). Each file is pinned at the commit that creates it:
  * `thresholds-traffic.ts` by plan 26-01, Task 2; the runner, the spec, the
  * Vitest config and the npm script by plan 26-15, Task 1, before their first
- * run.
+ * run; the three functions of `tests/helpers/ai-world.ts` the runner builds its
+ * world with, after the phase's code review (WR-01). The helper's private
+ * functions are not pinned: the guard extracts exported functions only.
  */
 const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([
   {
@@ -140,6 +142,30 @@ const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([
       name: "test:acceptance:traffic",
     },
     sha256: "985490e5cd7304c40d14a36b608c74e6af18875c24372213e2767cd66b3c7ebe",
+  },
+  {
+    target: {
+      kind: "function",
+      path: "tests/helpers/ai-world.ts",
+      name: "aiWorldTwin",
+    },
+    sha256: "7347b63797ea43db6fdbedc12d9ececa0e64c1c3c27c6587f589823abd7e3aff",
+  },
+  {
+    target: {
+      kind: "function",
+      path: "tests/helpers/ai-world.ts",
+      name: "placePlayerNear",
+    },
+    sha256: "d10d55301b17bed4e44266f08bc732fdf98e44cb1c7dd2fc9a332c38d0b9f361",
+  },
+  {
+    target: {
+      kind: "function",
+      path: "tests/helpers/ai-world.ts",
+      name: "treeOf",
+    },
+    sha256: "28ec11e430e807a0e5553519ed9d76bb89b9e089b449061b5d4cfac8d1249b0f",
   },
 ]);
 

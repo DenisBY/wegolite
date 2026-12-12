@@ -758,6 +758,9 @@ describe("a session tainted while the overwrite question is open (security item 
     // Assert
     expect(writes).toEqual([]);
     expect(ctx.save.saveSkipReason).toBe("tainted");
+    expect(ctx.save.saveScreenNotice).toBe(
+      "Save skipped — test changes are not saved",
+    );
     expect(ctx.save.manualSavePending).toBe(false);
     expect(ctx.save.saveRevision).toBe(0);
   });

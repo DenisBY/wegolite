@@ -37,6 +37,7 @@ import {
   type GateOutcome,
   type RepopulatorGate,
 } from "../../../../src/sim/world/population/repop-table.js";
+import { REPOP_GATE_COUNT } from "../../../../src/sim/world/population/repop-streams.js";
 import {
   factsFromFixture,
   loadPopulationFixture,
@@ -87,6 +88,12 @@ describe("REPOPULATOR_GATES", () => {
     expect(REPOPULATOR_GATES.map((gate) => gate.ordinal)).toEqual(
       REPOPULATOR_GATES.map((_, index) => index),
     );
+  });
+
+  it("should have as many gates as the snapshot's bound on a queued launch's gate", () => {
+    // The parser and the sanitizer bound a queued traffic launch's gate by
+    // REPOP_GATE_COUNT, a literal: a gate appended to the table needs it too.
+    expect(REPOPULATOR_GATES).toHaveLength(REPOP_GATE_COUNT);
   });
 
   it("should cut exactly the medium and heavy hunters, the Thargoids, the assassins and the shuttle", () => {

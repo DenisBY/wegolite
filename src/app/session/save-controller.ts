@@ -355,7 +355,7 @@ export function createSaveController(
     // overwrite question, so the confirm checks the taint again.
     if (ctx.runtime.testTainted) {
       ctx.save.saveSkipReason = "tainted";
-      syncSaveProbe();
+      setSaveNotice("Save skipped — test changes are not saved");
       return;
     }
     ctx.save.saveLoad?.cancelOverwrite();
