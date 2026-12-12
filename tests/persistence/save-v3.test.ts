@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The leg-anchor contract of the save (Phase 11, SAVE-07, CONTEXT D-01 to D-08):
- * the lifecycle `epoch` and the anchor world's `nextEntityId`.
+ * The world anchor of the save (Phase 11, SAVE-07, CONTEXT D-01 to D-08): the
+ * lifecycle `epoch`. Since format 7 (Phase 26.1, D-02, D-10 SAVE-R6) the save
+ * holds no entity counter: a docked save always wrote the fresh-world counter,
+ * so it carried nothing, and the `nextEntityId` key is corrupt.
  *
  * The D-07 cross-check vector is pinned here: once the epoch is persisted, the
  * mix32 world-seed derivation is one-way, so its drift has to be caught from
@@ -38,10 +40,8 @@ import type { SaveWorldCounters } from "../../src/persistence/autosave.js";
 import { MemorySaveStore } from "../../src/persistence/memory-store.js";
 import {
   commodityAllowLists,
-  FRESH_WORLD_NEXT_ENTITY_ID,
   MAX_SAVE_CHARS,
   MAX_SAVE_EPOCH,
-  MAX_SAVE_NEXT_ENTITY_ID,
   SAVE_VERSION,
   encodeSave,
   isEncodedSaveValid,
@@ -56,7 +56,6 @@ import { identity, vec } from "../../src/sim/math.js";
 import { newProfile } from "../../src/sim/player/profile.js";
 import { initFlightState } from "../../src/sim/flight/state.js";
 import { worldSeedFor } from "../../src/sim/rng.js";
-import { FIRST_DYNAMIC_ID } from "../../src/sim/world/ids.js";
 import { serializeWorldSection } from "../../src/sim/world/serialize.js";
 import { liveEntityCount, spawnEntity } from "../../src/sim/world/world.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
@@ -79,7 +78,6 @@ describe("world-seed cross-check vector (D-07), pinned before the first epoch wr
     lifecycle.begin(marketSeedForSystem("g0-s7"));
     expect(lifecycle.epoch).toBe(1);
     expect(lifecycle.world?.worldSeed).toBe(0x2b4e037c);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
   });
 });
 
@@ -96,7 +94,7 @@ const ALLOW: SaveAllowLists = {
   ...commodityAllowLists(catalogue),
 };
 
-/** A populator that spawns three ships: the leg anchor counter is 104. */
+/** A populator that spawns three ships: the world's counter is 104. */
 const populateThree: Populate = (world) => {
   for (let index = 0; index < 3; index += 1) {
     spawnEntity(
@@ -114,19 +112,10 @@ const populateThree: Populate = (world) => {
   }
 };
 
-function flightState(mode: "docked" | "inFlight") {
-  const state = initFlightState(lave.layout);
-  state.mode = mode;
-  if (mode === "inFlight") {
-    state.position = { x: 1200.5, y: -40.25, z: 8000.75 };
-    state.speed = 123.5;
-  }
-  return state;
-}
-
-function snapshot(mode: "docked" | "inFlight", counters: SaveWorldCounters) {
+/** A docked snapshot (format 7 saves nothing else) with the given counters. */
+function snapshot(counters: SaveWorldCounters) {
   return snapshotForSave(
-    flightState(mode),
+    initFlightState(lave.layout),
     { ...newProfile(), credits: 987 },
     lave.system,
     { key: "coriolis-station" },
@@ -138,21 +127,21 @@ function snapshot(mode: "docked" | "inFlight", counters: SaveWorldCounters) {
   );
 }
 
-describe("the epoch and counter anchor end to end (tracer)", () => {
-  it("an in-flight save after the first launch from Lave records epoch 1 and the anchor counter 101", () => {
+describe("the epoch anchor end to end (tracer)", () => {
+  it("a docked save after the first launch from Lave records epoch 1, and a resume at it rebuilds the world seed", () => {
     const lifecycle = createWorldLifecycle({ traffic: false });
     lifecycle.begin(LAVE_SEED);
+    lifecycle.end();
 
-    const inputs = snapshot("inFlight", lifecycle);
+    const inputs = snapshot(lifecycle);
     expect(inputs.epoch).toBe(1);
-    expect(inputs.nextEntityId).toBe(101);
 
     const encoded = encodeSave(inputs);
     expect(encoded.startsWith(`{"version":${String(SAVE_VERSION)},`)).toBe(
       true,
     );
     expect(encoded).toContain('"epoch":1');
-    expect(encoded).toContain('"nextEntityId":101');
+    expect(encoded).not.toContain("nextEntityId");
     expect(isEncodedSaveValid(encoded, ALLOW)).toBe(true);
 
     const parsed = parseSave(encoded, ALLOW);
@@ -160,74 +149,33 @@ describe("the epoch and counter anchor end to end (tracer)", () => {
     if (!parsed.ok) return;
     expect(parsed.save.version).toBe(SAVE_VERSION);
     expect(parsed.save.epoch).toBe(1);
-    expect(parsed.save.nextEntityId).toBe(101);
 
     // D-07: the world seed follows from the saved market seed and the epoch.
-    const marketSeed = parsed.save.market?.seed;
+    const marketSeed = parsed.save.market.seed;
     expect(marketSeed).toBe(LAVE_SEED);
-    if (marketSeed === undefined) return;
     expect(worldSeedFor(marketSeed, parsed.save.epoch)).toBe(0x2b4e037c);
 
     const restored = createWorldLifecycle({ traffic: false });
     expect(restored.resetForRestore(parsed.save.epoch)).toBe(true);
-    restored.resume(marketSeed);
+    restored.resume(marketSeed, 0);
     expect(restored.world?.worldSeed).toBe(0x2b4e037c);
-    expect(restored.anchorNextEntityId).toBe(parsed.save.nextEntityId);
   });
 
-  it("a docked save writes 101 and the lifecycle epoch, with the world alive and after it ends", () => {
+  it("a docked save writes the lifecycle epoch, the same bytes with the world alive and after it ends", () => {
     const lifecycle = createWorldLifecycle({
       traffic: false,
       populate: populateThree,
     });
     lifecycle.begin(LAVE_SEED);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
+    expect(lifecycle.world?.store.nextId).toBe(104);
 
-    const withWorld = snapshot("docked", lifecycle);
-    expect(withWorld.nextEntityId).toBe(101);
+    const withWorld = snapshot(lifecycle);
     expect(withWorld.epoch).toBe(1);
 
     lifecycle.end();
-    const withoutWorld = snapshot("docked", lifecycle);
+    const withoutWorld = snapshot(lifecycle);
     expect(withoutWorld).toEqual(withWorld);
     expect(encodeSave(withoutWorld)).toBe(encodeSave(withWorld));
-  });
-
-  it("an in-flight save mid-leg records the anchor counter, not the live one", () => {
-    const lifecycle = createWorldLifecycle({
-      traffic: false,
-      populate: populateThree,
-    });
-    lifecycle.begin(LAVE_SEED);
-    const world = lifecycle.world;
-    expect(world).toBeDefined();
-    if (world === undefined) return;
-    spawnEntity(
-      world,
-      {
-        kind: "ship",
-        specKey: "viper",
-        scanClass: "CLASS_POLICE",
-        position: vec(0, 0, 0),
-        orientation: identity(),
-        radius: 1,
-      },
-      3,
-    );
-    expect(world.store.nextId).toBe(105);
-
-    const inputs = snapshot("inFlight", lifecycle);
-    expect(inputs.nextEntityId).toBe(104);
-    expect(inputs.epoch).toBe(1);
-  });
-
-  it("counters without a world in flight give the fresh-world counter", () => {
-    const inputs = snapshot("inFlight", {
-      epoch: 0,
-      anchorNextEntityId: undefined,
-    });
-    expect(inputs.epoch).toBe(0);
-    expect(inputs.nextEntityId).toBe(101);
   });
 });
 
@@ -252,120 +200,93 @@ describe("regenerated inert world (SAVE-08, Phase 12)", () => {
     });
   }
 
-  /** The cold Continue or warm Load of an in-flight blob, as the session does it. */
-  function restoreInFlight(
-    raw: string,
-    traffic: boolean,
-  ): { readonly restored: WorldLifecycle; readonly savedCounter: number } {
+  /**
+   * A docked blob restored and its world resumed at the saved epoch without a
+   * bump, as the `?test=1` flight-start seam does after a docked Continue:
+   * the anchor sets the epoch, then `resume` builds the world from the saved
+   * market seed.
+   */
+  function resumeFrom(raw: string, traffic: boolean): WorldLifecycle {
     const parsed = parseSave(raw, ALLOW);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) throw new Error("the save did not parse");
     const restored = lifecycleWith(traffic);
-    restoreWorldAnchor(restored, parsed.save.epoch, LAVE_SEED, true);
-    return { restored, savedCounter: parsed.save.nextEntityId };
+    restoreWorldAnchor(restored, parsed.save.epoch);
+    restored.resume(parsed.save.market.seed, 0);
+    return restored;
   }
 
-  it("an in-flight save written with traffic on carries 113, and the reload regenerates the fresh arrival's world with the same counter", () => {
-    const arrival = lifecycleWith(true);
-    arrival.begin(LAVE_SEED);
-    expect(arrival.anchorNextEntityId).toBe(113);
-    const inputs = snapshot("inFlight", arrival);
-    expect(inputs.epoch).toBe(1);
-    expect(inputs.nextEntityId).toBe(113);
-    const raw = encodeSave(inputs);
-    expect(raw).toContain('"nextEntityId":113');
+  /** A docked save of a lifecycle that began one world with `traffic`. */
+  function savedAfterOneWorld(traffic: boolean): {
+    readonly raw: string;
+    readonly writer: WorldLifecycle;
+  } {
+    const writer = lifecycleWith(traffic);
+    writer.begin(LAVE_SEED);
+    const raw = encodeSave(snapshot(writer));
     expect(isEncodedSaveValid(raw, ALLOW)).toBe(true);
+    return { raw, writer };
+  }
 
-    const { restored, savedCounter } = restoreInFlight(raw, true);
-    expect(savedCounter).toBe(113);
+  it("a docked save resumed at its epoch regenerates the same world the writer had", () => {
+    const { raw, writer } = savedAfterOneWorld(true);
+    expect(writer.world?.store.nextId).toBe(113);
+
+    const restored = resumeFrom(raw, true);
     expect(restored.epoch).toBe(1);
-    expect(restored.anchorNextEntityId).toBe(savedCounter);
     const world = restored.world;
-    const fresh = arrival.world;
+    const fresh = writer.world;
     if (world === undefined || fresh === undefined) {
       throw new Error("expected regenerated and fresh worlds");
     }
     expect(world).not.toBe(fresh);
     expect(liveEntityCount(world)).toBe(12);
+    expect(world.store.nextId).toBe(113);
     expect(serializeWorldSection(world)).toBe(serializeWorldSection(fresh));
   });
 
-  it("a docked save writes 101 and keeps no world, and the reload restores the epoch only", () => {
-    const lifecycle = lifecycleWith(true);
-    lifecycle.begin(LAVE_SEED);
-    expect(lifecycle.anchorNextEntityId).toBe(113);
-    // No world while docked (PROJECT.md row 236): the counter is the fresh 101.
-    const inputs = snapshot("docked", lifecycle);
-    expect(inputs.nextEntityId).toBe(101);
-    expect(inputs.epoch).toBe(1);
-    const parsed = parseSave(encodeSave(inputs), ALLOW);
+  it("a docked save keeps no world, and the reload restores the epoch only", () => {
+    const { raw } = savedAfterOneWorld(true);
+    const parsed = parseSave(raw, ALLOW);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.save.nextEntityId).toBe(101);
+    expect(parsed.save.epoch).toBe(1);
 
     const restored = lifecycleWith(true);
-    restoreWorldAnchor(restored, parsed.save.epoch, LAVE_SEED, false);
+    restoreWorldAnchor(restored, parsed.save.epoch);
     expect(restored.epoch).toBe(1);
     expect(restored.world).toBeUndefined();
-    expect(restored.anchorNextEntityId).toBeUndefined();
     // The inert world is regenerated at the next launch, which bumps the epoch.
     restored.begin(LAVE_SEED);
     expect(restored.epoch).toBe(2);
     expect(restored.world?.store.nextId).toBe(113);
   });
 
-  it("a counter that differs never blocks a load: a save written with traffic off restores 12 ships with traffic on", () => {
-    const writer = lifecycleWith(false);
-    writer.begin(LAVE_SEED);
-    expect(writer.anchorNextEntityId).toBe(101);
-    const raw = encodeSave(snapshot("inFlight", writer));
-    expect(raw).toContain('"nextEntityId":101');
+  it("the reader's traffic setting decides the world: a save written with traffic off resumes 12 ships with traffic on", () => {
+    const { raw } = savedAfterOneWorld(false);
 
-    const { restored, savedCounter } = restoreInFlight(raw, true);
-    expect(savedCounter).toBe(101);
+    const restored = resumeFrom(raw, true);
     expect(restored.epoch).toBe(1);
     expect(restored.world).toBeDefined();
     if (restored.world === undefined) return;
     expect(liveEntityCount(restored.world)).toBe(12);
-    // The regenerated counter wins; the saved one is never copied over it.
-    expect(restored.anchorNextEntityId).toBe(113);
-    expect(restored.anchorNextEntityId).not.toBe(savedCounter);
+    expect(restored.world.store.nextId).toBe(113);
   });
 
-  it("a save written with traffic on restores an empty world with traffic off, and a tampered counter changes nothing", () => {
-    const writer = lifecycleWith(true);
-    writer.begin(LAVE_SEED);
-    const raw = encodeSave(snapshot("inFlight", writer));
+  it("a save written with traffic on resumes an empty world with traffic off", () => {
+    const { raw } = savedAfterOneWorld(true);
 
-    const off = restoreInFlight(raw, false);
-    expect(off.savedCounter).toBe(113);
-    expect(off.restored.world).toBeDefined();
-    if (off.restored.world === undefined) return;
-    expect(liveEntityCount(off.restored.world)).toBe(0);
-    expect(off.restored.anchorNextEntityId).toBe(101);
-
-    // T-12-22: a counter inside the schema bound but wrong is parsed, not used.
-    const tampered = JSON.stringify({
-      ...(JSON.parse(raw) as Record<string, unknown>),
-      nextEntityId: 5000,
-    });
-    const on = restoreInFlight(tampered, true);
-    expect(on.savedCounter).toBe(5000);
-    expect(on.restored.anchorNextEntityId).toBe(113);
-    expect(on.restored.world?.store.nextId).toBe(113);
-    expect(on.restored.world).toBeDefined();
-    if (on.restored.world === undefined || writer.world === undefined) return;
-    expect(serializeWorldSection(on.restored.world)).toBe(
-      serializeWorldSection(writer.world),
-    );
+    const restored = resumeFrom(raw, false);
+    expect(restored.world).toBeDefined();
+    if (restored.world === undefined) return;
+    expect(liveEntityCount(restored.world)).toBe(0);
+    expect(restored.world.store.nextId).toBe(101);
   });
 });
 
-describe("leg-anchor constants", () => {
-  it("pins the counter equality and the bounds", () => {
-    expect(FRESH_WORLD_NEXT_ENTITY_ID).toBe(FIRST_DYNAMIC_ID);
-    expect(MAX_SAVE_EPOCH).toBe(0xfffffffe);
-    expect(MAX_SAVE_NEXT_ENTITY_ID).toBe(2 ** 32);
+describe("the epoch bound (D-04; Phase 26.1, D-10 SAVE-R5)", () => {
+  it("pins the bound one below the top live epoch", () => {
+    expect(MAX_SAVE_EPOCH).toBe(0xfffffffd);
   });
 });
 
@@ -373,14 +294,15 @@ function parseOf(value: Record<string, unknown>) {
   return parseSave(JSON.stringify(value), ALLOW);
 }
 
-describe("epoch and counter bounds and required fields (D-03, D-04)", () => {
+describe("the epoch bound and the required fields (D-03, D-04)", () => {
   it("the control blob is accepted", () => {
     expect(parseOf(currentSave()).ok).toBe(true);
   });
 
   it.each([
     ["0", 0, true],
-    ["0xfffffffe", 0xfffffffe, true],
+    ["0xfffffffd", 0xfffffffd, true],
+    ["0xfffffffe", 0xfffffffe, false],
     ["0xffffffff", 0xffffffff, false],
     ["-1", -1, false],
     ["1.5", 1.5, false],
@@ -401,30 +323,13 @@ describe("epoch and counter bounds and required fields (D-03, D-04)", () => {
   });
 
   it.each([
-    ["101", 101, true],
-    ["2^32", 0x100000000, true],
-    ["100", 100, false],
-    ["0", 0, false],
-    ["2^32 + 1", 0x100000001, false],
-    ["101.5", 101.5, false],
-  ])("nextEntityId %s", (_name, nextEntityId, ok) => {
-    const result = parseOf(currentSave({ nextEntityId }));
-    expect(result.ok).toBe(ok);
-    if (!result.ok) expect(result.reason).toBe("corrupt");
-    if (result.ok) expect(result.save.nextEntityId).toBe(nextEntityId);
-  });
-
-  it("an absent nextEntityId is corrupt", () => {
-    const blob = currentSave();
-    delete blob.nextEntityId;
-    expect(parseOf(blob)).toEqual({ ok: false, reason: "corrupt" });
-  });
-
-  it.each([
     ["worldSeed", 1],
     ["entities", []],
-    // Save v6 carries the standing and the held pods, never the per-flight
-    // rest of the combat state.
+    // Format 7 holds no entity counter (D-10 SAVE-R6).
+    ["nextEntityId", 101],
+    // The save carries the standing, never the per-flight rest of the combat
+    // state, the held pods included (D-02).
+    ["pods", []],
     ["fleeing", 0],
     ["fwdShield", 128],
     ["cargoCostBasis", {}],
@@ -438,18 +343,20 @@ describe("epoch and counter bounds and required fields (D-03, D-04)", () => {
     },
   );
 
-  it("the schema bound is exactly the domain resetForRestore accepts", () => {
-    const lifecycle = createWorldLifecycle({ traffic: false });
-    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH)).toBe(true);
-    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH + 1)).toBe(false);
+  it("every saved epoch can launch a world: the largest one restores and the next launch bumps it", () => {
     expect(parseOf(currentSave({ epoch: MAX_SAVE_EPOCH })).ok).toBe(true);
     expect(parseOf(currentSave({ epoch: MAX_SAVE_EPOCH + 1 })).ok).toBe(false);
+
+    const lifecycle = createWorldLifecycle({ traffic: false });
+    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH)).toBe(true);
+    lifecycle.begin(LAVE_SEED, 0);
+    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH + 1);
+    expect(lifecycle.world).toBeDefined();
   });
 });
 
 describe("the writer gate refuses an out-of-range epoch", () => {
-  const inputs = (epoch: number) =>
-    saveInputs({ epoch, marketSeed: LAVE_SEED, missiles: 3 });
+  const inputs = (epoch: number) => saveInputs({ epoch, missiles: 3 });
 
   it("epoch 0xffffffff is invalid-save and the stored bytes are untouched", async () => {
     const committed = encodeSave(inputs(7));
@@ -466,11 +373,22 @@ describe("the writer gate refuses an out-of-range epoch", () => {
     expect(store.writes).toEqual([]);
   });
 
-  it("the same inputs at epoch 0xfffffffe commit (the gate is the bound, not the call)", async () => {
+  it("epoch 0xfffffffe, the top live epoch, is invalid-save too", async () => {
+    const store = new MemorySaveStore();
+    const result = await queueAutosave(store, 1, inputs(0xfffffffe), ALLOW);
+    expect(result).toEqual({
+      committed: false,
+      revision: 1,
+      reason: "invalid-save",
+    });
+    expect(store.writes).toEqual([]);
+  });
+
+  it("the same inputs at epoch 0xfffffffd commit (the gate is the bound, not the call)", async () => {
     const store = new MemorySaveStore();
     const result = await queueAutosave(store, 1, inputs(MAX_SAVE_EPOCH), ALLOW);
     expect(result.committed).toBe(true);
-    expect(store.raw).toContain('"epoch":4294967294');
+    expect(store.raw).toContain('"epoch":4294967293');
   });
 });
 

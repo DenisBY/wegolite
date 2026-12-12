@@ -41,6 +41,11 @@ function raw(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** The market snapshot the default blob carries, as a plain record. */
+function marketOf(): Record<string, unknown> {
+  return currentSave()["market"] as Record<string, unknown>;
+}
+
 /** What the parser returns for a blob it accepts: the blob itself, parsed. */
 function accepted(save: Record<string, unknown>) {
   return { ok: true, save: JSON.parse(raw(save)) as unknown };
@@ -57,17 +62,15 @@ describe("parseSave accept path", () => {
     if (!result.ok) return;
     expect(result.save.version).toBe(SAVE_VERSION);
     expect(result.save.epoch).toBe(0);
-    expect(result.save.nextEntityId).toBe(101);
-    expect(result.save.mode).toBe("docked");
-    expect(result.save.market).toBeUndefined();
-    expect(result.save.flight).toBeUndefined();
+    expect(result.save.market.systemId).toBe("g0-s7");
+    expect(result.save.market.goods).toHaveLength(17);
   });
 
   it("reports null as absent rather than corrupt", () => {
     expect(parseSave(null, ALLOW)).toEqual({ ok: false, reason: "absent" });
   });
 
-  it("accepts the optional cargo, counts and seed fields", () => {
+  it("accepts the optional cargo and count fields", () => {
     const save = validSave({
       equipment: ["EQ_DOCK_COMP"],
       cargo: [
@@ -77,7 +80,6 @@ describe("parseSave accept path", () => {
       fuel: 40,
       missiles: 1,
       passengerBerths: 1,
-      marketSeed: 0x12345678,
     });
     expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
   });
@@ -109,8 +111,8 @@ describe("parseSave reject table", () => {
       raw: raw(
         validSave({
           version: SAVE_VERSION + 5,
-          mode: "inFlight",
           credits: -5,
+          unknownField: true,
         }),
       ),
       reason: "future-version",
@@ -201,8 +203,8 @@ describe("parseSave reject table", () => {
       reason: "corrupt",
     },
     {
-      name: "unknown mode",
-      raw: raw(validSave({ mode: "paused" })),
+      name: "a format-6 mode key",
+      raw: raw(validSave({ mode: "docked" })),
       reason: "corrupt",
     },
     {
@@ -309,8 +311,8 @@ describe("cargo and hold semantics", () => {
       save: validSave({ cargo: { food: 1 } }),
     },
     {
-      name: "marketSeed above uint32",
-      save: validSave({ marketSeed: 0x1_0000_0000 }),
+      name: "a market seed above uint32",
+      save: validSave({ market: { ...marketOf(), seed: 0x1_0000_0000 } }),
     },
     {
       name: "EQ_FUEL is canonical-only",
@@ -364,7 +366,7 @@ describe("cargo and hold semantics", () => {
   });
 });
 
-describe("exact capacity boundaries and the optional seed", () => {
+describe("exact capacity boundaries and the market seed", () => {
   it("accepts four missiles, the Cobra's pylon count, and rejects five", () => {
     const four = validSave({ missiles: 4 });
     expect(parseSave(raw(four), ALLOW)).toEqual(accepted(four));
@@ -420,10 +422,12 @@ describe("exact capacity boundaries and the optional seed", () => {
   });
 
   it("accepts the uint32 ceiling and rejects one above it", () => {
-    const ceiling = validSave({ marketSeed: 0xffffffff });
+    const ceiling = validSave({ market: { ...marketOf(), seed: 0xffffffff } });
     expect(parseSave(raw(ceiling), ALLOW)).toEqual(accepted(ceiling));
 
-    const above = validSave({ marketSeed: 0x1_0000_0000 });
+    const above = validSave({
+      market: { ...marketOf(), seed: 0x1_0000_0000 },
+    });
     expect(parseSave(raw(above), ALLOW)).toEqual({
       ok: false,
       reason: "corrupt",
@@ -501,7 +505,6 @@ describe("encodeSave", () => {
         equipment: ["EQ_DOCK_COMP"],
         cargo: [{ key: "food", quantity: 2 }],
         missiles: 3,
-        marketSeed: 0x12345678,
       }),
     );
     const parsed = JSON.parse(encoded) as Record<string, unknown>;
@@ -517,12 +520,9 @@ describe("encodeSave", () => {
       "kills",
       "laserMounts",
       "legalStatus",
-      "marketSeed",
+      "market",
       "missiles",
-      "mode",
-      "nextEntityId",
       "passengerBerths",
-      "pods",
       "station",
       "system",
       "version",
@@ -544,9 +544,10 @@ describe("the shared builders", () => {
   });
 
   it("an override whose value is undefined removes the key from the blob", () => {
-    const blob = JSON.parse(
-      raw(currentSave({ marketSeed: undefined })),
-    ) as Record<string, unknown>;
-    expect("marketSeed" in blob).toBe(false);
+    const blob = JSON.parse(raw(currentSave({ market: undefined }))) as Record<
+      string,
+      unknown
+    >;
+    expect("market" in blob).toBe(false);
   });
 });

@@ -6,12 +6,12 @@
  *
  * These tests use the real Lave layout and the real `stepFlight`. The shipped
  * launch anchor is taken before `beginLaunch` (D-17): the state is still docked,
- * the +600 s transition has not been applied, and the blob records mode
- * `"docked"` with the pre-launch clock. `snapshotForSave` copies the clock of the
- * state it is given, so the snapshot cases below prove that with both states:
- * the pre-launch anchor (clock `NEW_GAME_CLOCK_SECONDS`, floored) and a state already past
- * `beginLaunch` (that clock + 600, floored). The memory store proves revision
- * ordering; Playwright proves the same contract against real IndexedDB.
+ * the +600 s transition has not been applied, and the blob resumes docked at
+ * the pre-launch clock. `snapshotForSave` copies the clock of the state it is
+ * given (`NEW_GAME_CLOCK_SECONDS` for the pre-launch anchor, floored), and
+ * since format 7 (Phase 26.1, D-02) it takes a docked state only: a launching
+ * or in-flight state is refused. The memory store proves revision ordering;
+ * Playwright proves the same contract against real IndexedDB.
  */
 
 import { describe, expect, it } from "vitest";
@@ -26,19 +26,17 @@ import {
 import type { SaveWorldCounters } from "../../src/persistence/autosave.js";
 import { encodeSave, parseSave } from "../../src/persistence/save.js";
 import {
-  FRESH_WORLD_NEXT_ENTITY_ID,
   MAX_SAVE_CHARS,
   MAX_SAVE_CLOCK_DELTA,
   MAX_SAVE_CREDITS,
   MAX_SAVE_EPOCH,
   MAX_SAVE_EQUIPMENT,
-  MAX_SAVE_NEXT_ENTITY_ID,
   SAVE_VERSION,
 } from "../../src/persistence/save.js";
 import type {
   SaveAllowLists,
   SaveInputs,
-  SaveV6,
+  SaveV7,
 } from "../../src/persistence/save.js";
 import {
   PlayerController,
@@ -52,17 +50,8 @@ import {
 import type { FlightState } from "../../src/sim/flight/state.js";
 import { completeLaunch } from "../../src/sim/flight/launch.js";
 import { stepFlight } from "../../src/sim/flight/step.js";
-import { stepDocking } from "../../src/sim/dock/step.js";
-import {
-  applyWitchpointArrival,
-  drawWitchpointExit,
-} from "../../src/sim/hyperspace/arrival.js";
 import type { Command } from "../../src/sim/commands.js";
-import {
-  arrivalMarketSeed,
-  generateMarket,
-  marketSeedForSystem,
-} from "../../src/sim/economy/market.js";
+import { generateMarket } from "../../src/sim/economy/market.js";
 import { killPlayer } from "../../src/sim/combat/death.js";
 import { DEFAULT_LASER_MOUNTS } from "../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
@@ -74,7 +63,6 @@ import {
 import type { PlayerProfile } from "../../src/sim/player/profile.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { DT } from "../../src/sim/time.js";
-import { laveDockGeometry } from "../helpers/dock-pose.js";
 import { laveFixture, scriptedFrame } from "../helpers/lave.js";
 
 const lave = laveFixture();
@@ -84,7 +72,7 @@ const player = new PlayerController();
 const COMMODITIES = commoditiesFixture();
 const SEED = 0x12345678;
 const MARKET = generateMarket(lave.system, COMMODITIES, SEED);
-/** The wire-shaped market (mutable goods array) for literal SaveV3 fixtures. */
+/** The wire-shaped market (mutable goods array) for literal SaveV7 fixtures. */
 const MARKET_SNAPSHOT = {
   systemId: MARKET.systemId,
   seed: MARKET.seed,
@@ -110,11 +98,8 @@ const ALLOW: SaveAllowLists = {
 const SYSTEM = { id: "g0-s7" };
 const STATION = { key: "coriolis-station" };
 
-/** Counters of a session with no world lifecycle yet: epoch 0, no anchor. */
-const NO_WORLD: SaveWorldCounters = {
-  epoch: 0,
-  anchorNextEntityId: undefined,
-};
+/** Counters of a session with no world lifecycle yet: epoch 0. */
+const NO_WORLD: SaveWorldCounters = { epoch: 0 };
 const DOCK_COMPUTER = { key: "EQ_DOCK_COMP", price: 15_000, techLevel: 9 };
 
 function launch(state: FlightState): void {
@@ -179,34 +164,26 @@ describe("snapshotForSave", () => {
     ).toThrow(/a dead player is never saved/);
   });
 
-  it("still maps a launching state to docked and keeps the in-flight mode for a live flight", () => {
+  it("refuses a launching and an in-flight state (format 7 holds a docked state only, D-02)", () => {
     const state = initFlightState(layout);
+    const take = () =>
+      snapshotForSave(
+        state,
+        newProfile(),
+        SYSTEM,
+        STATION,
+        MARKET,
+        COMMODITIES,
+        NO_WORLD,
+        createPlayerCombatState(),
+      );
+    expect(take().clockSeconds).toBe(Math.floor(NEW_GAME_CLOCK_SECONDS));
     launch(state);
     expect(state.mode).toBe("launching");
-    const launching = snapshotForSave(
-      state,
-      newProfile(),
-      SYSTEM,
-      STATION,
-      MARKET,
-      COMMODITIES,
-      NO_WORLD,
-      createPlayerCombatState(),
-    );
-    expect(launching.mode).toBe("docked");
+    expect(take).toThrow(Error);
     completeLaunch(state);
     expect(state.mode).toBe("inFlight");
-    const flying = snapshotForSave(
-      state,
-      newProfile(),
-      SYSTEM,
-      STATION,
-      MARKET,
-      COMMODITIES,
-      NO_WORLD,
-      createPlayerCombatState(),
-    );
-    expect(flying.mode).toBe("inFlight");
+    expect(take).toThrow(Error);
   });
 
   it("takes the pre-launch anchor while still docked, before beginLaunch (D-17)", () => {
@@ -230,14 +207,13 @@ describe("snapshotForSave", () => {
     const parsed = parseSave(encodeSave(inputs), ALLOW);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.save.mode).toBe("docked");
     expect(parsed.save.clockSeconds).toBe(Math.floor(NEW_GAME_CLOCK_SECONDS));
   });
 
-  it("records the clock of the state it is given, docked mode and identities", () => {
+  it("records the clock of the docked state it is given and the identities", () => {
     const state = initFlightState(layout);
-    // A state already past beginLaunch: the snapshot copies its +600 s clock.
-    launch(state);
+    // A later docked clock (+600 s): the snapshot copies it, floored.
+    state.clockSeconds = NEW_GAME_CLOCK_SECONDS + 600;
     const profile = newProfile();
 
     const inputs = snapshotForSave(
@@ -261,13 +237,12 @@ describe("snapshotForSave", () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     // The snapshot resumes docked at the clock of the state it was given.
-    expect(parsed.save.mode).toBe("docked");
     expect(parsed.save.clockSeconds).toBe(
       Math.floor(NEW_GAME_CLOCK_SECONDS + 600),
     );
   });
 
-  it("round-trips a fractional clock after flight, a dock and a relaunch", async () => {
+  it("round-trips a fractional clock after flight and a dock", async () => {
     const state = initFlightState(layout);
     // New game -> launch: the clock is integer and valid.
     launch(state);
@@ -281,10 +256,7 @@ describe("snapshotForSave", () => {
     const liveClock = state.clockSeconds;
     expect(Number.isInteger(liveClock)).toBe(false);
 
-    // Relaunch: +600 s, then the `launched` handler takes this snapshot.
-    step(state, [{ kind: "launch" }]);
-    expect(state.clockSeconds).toBeGreaterThan(liveClock + 599);
-
+    // The dock autosave takes this snapshot.
     const store = new MemorySaveStore();
     const inputs = snapshotForSave(
       state,
@@ -304,7 +276,7 @@ describe("snapshotForSave", () => {
     if (!parsed.ok) return;
     // The writer floors the fractional live clock, so the blob this build
     // writes is always one its own parser accepts.
-    expect(parsed.save.clockSeconds).toBe(Math.floor(liveClock) + 600);
+    expect(parsed.save.clockSeconds).toBe(Math.floor(liveClock));
     expect(parsed.save.clockSeconds - state.clockSeconds).toBeLessThan(1);
     expect(parsed.save.clockSeconds - state.clockSeconds).toBeGreaterThan(-1);
   });
@@ -414,22 +386,19 @@ describe("canonical snapshot and Phase 4 defaults", () => {
   });
 
   it("defaults a field-less Phase 4 blob to an empty hold and a fresh ship", () => {
-    const save: SaveV6 = {
+    const save: SaveV7 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
-      nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
       legalStatus: 0,
       kills: 0,
-      pods: [],
-      mode: "docked",
       clockSeconds: CLOCK_START + 600,
       credits: 1000,
       equipment: [],
       damagedEquipment: [],
       system: { id: "g0-s7" },
       station: { key: "coriolis-station" },
-      marketSeed: SEED,
+      market: MARKET_SNAPSHOT,
     };
     const profile = profileFromSave(save);
 
@@ -443,17 +412,14 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(profile.damagedEquipment).toEqual([]);
   });
 
-  it("takes the explicit counts and a copy of the equipment list, folding nothing (save v6)", () => {
+  it("takes the explicit counts and a copy of the equipment list, folding nothing (since save v6)", () => {
     const equipment = ["EQ_DOCK_COMP", "EQ_CARGO_BAY"];
-    const save: SaveV6 = {
+    const save: SaveV7 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
-      nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
       legalStatus: 0,
       kills: 0,
-      pods: [],
-      mode: "docked",
       clockSeconds: CLOCK_START + 600,
       credits: 1000,
       equipment,
@@ -462,7 +428,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       passengerBerths: 2,
       system: { id: "g0-s7" },
       station: { key: "coriolis-station" },
-      marketSeed: SEED,
+      market: MARKET_SNAPSHOT,
     };
     const profile = profileFromSave(save);
 
@@ -483,15 +449,12 @@ describe("writer bounds", () => {
     fuel: 70,
     missiles: 3,
     passengerBerths: 0,
-    mode: "docked",
-    marketSeed: SEED,
+    market: MARKET,
     systemId: "g0-s7",
     stationKey: "coriolis-station",
     epoch: MAX_SAVE_EPOCH,
-    nextEntityId: MAX_SAVE_NEXT_ENTITY_ID,
     legalStatus: 0,
     kills: 0,
-    pods: [],
     laserMounts: DEFAULT_LASER_MOUNTS,
   };
 
@@ -505,6 +468,7 @@ describe("writer bounds", () => {
       1,
       {
         ...maximumInputs,
+        market: { ...MARKET, systemId: "\u0000".repeat(16) },
         systemId: "\u0000".repeat(16),
         stationKey: "\u0000".repeat(64),
       },
@@ -682,15 +646,12 @@ describe("revision ordering", () => {
 
 describe("restoreFromSave", () => {
   it("restores docked mode at the saved clock with a market snapshot", () => {
-    const save: SaveV6 = {
+    const save: SaveV7 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
-      nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
       legalStatus: 0,
       kills: 0,
-      pods: [],
-      mode: "docked",
       clockSeconds: CLOCK_START + 660,
       credits: 5000,
       equipment: ["EQ_DOCK_COMP"],
@@ -711,46 +672,39 @@ describe("restoreFromSave", () => {
     expect(restored.profile.equipment).toEqual(["EQ_DOCK_COMP"]);
     expect(restored.profile.damagedEquipment).toEqual([]);
     expect(restored.market).toEqual(MARKET);
-    expect(restored.marketSeed).toBeUndefined();
   });
 
-  it("returns the persisted market seed when the blob carries one", () => {
-    const save: SaveV6 = {
+  it("installs the saved market verbatim, never a regeneration from its seed (D-10 SAVE-R6)", () => {
+    // A traded market: the first good's stock differs from what the seed makes.
+    const traded = {
+      ...MARKET_SNAPSHOT,
+      goods: MARKET_SNAPSHOT.goods.map((good, index) =>
+        index === 0 ? { ...good, stock: good.stock === 0 ? 1 : 0 } : good,
+      ),
+    };
+    const save: SaveV7 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
-      nextEntityId: FRESH_WORLD_NEXT_ENTITY_ID,
       legalStatus: 0,
       kills: 0,
-      pods: [],
-      mode: "docked",
       clockSeconds: CLOCK_START + 660,
       credits: 5000,
       equipment: [],
       damagedEquipment: [],
-      marketSeed: SEED,
       system: { id: "g0-s7" },
       station: { key: "coriolis-station" },
+      market: traded,
     };
 
     const restored = restoreFromSave(save, layout, profileFromSave);
-    expect(restored.marketSeed).toBe(SEED);
-    expect(restored.market).toBeUndefined();
-    expect(restored.profile.damagedEquipment).toEqual([]);
+
+    expect(restored.market).toEqual(traded);
+    expect(restored.market.goods).not.toEqual(MARKET.goods);
   });
 });
 
-describe("docked and in-flight round trips", () => {
-  function expectVecClose(
-    actual: { readonly x: number; readonly y: number; readonly z: number },
-    expected: { readonly x: number; readonly y: number; readonly z: number },
-    digits: number,
-  ): void {
-    expect(actual.x).toBeCloseTo(expected.x, digits);
-    expect(actual.y).toBeCloseTo(expected.y, digits);
-    expect(actual.z).toBeCloseTo(expected.z, digits);
-  }
-
+describe("the docked round trip", () => {
   it("round-trips a docked save: clock and mode, with the pose derived", async () => {
     const state = initFlightState(layout);
     const store = new MemorySaveStore();
@@ -764,8 +718,6 @@ describe("docked and in-flight round trips", () => {
       NO_WORLD,
       createPlayerCombatState(),
     );
-    expect(inputs.mode).toBe("docked");
-    expect(inputs.flight).toBeUndefined();
 
     const written = await queueAutosave(store, 1, inputs, ALLOW);
     expect(written.committed).toBe(true);
@@ -780,165 +732,6 @@ describe("docked and in-flight round trips", () => {
     expect(restored.state.position).toEqual(initFlightState(layout).position);
     expect(restored.state.speed).toBe(0);
     expect(restored.market).toEqual(MARKET);
-  });
-
-  it("round-trips an in-flight save: pose, speed, rates, torus and clock", async () => {
-    const state = initFlightState(layout);
-    launch(state);
-    completeLaunch(state);
-    for (let stepIndex = 0; stepIndex < 12; stepIndex += 1) step(state);
-    // A mid-torus factor is never persisted; only the engaged flag is.
-    state.torus.engaged = true;
-
-    const store = new MemorySaveStore();
-    const inputs = snapshotForSave(
-      state,
-      newProfile(),
-      SYSTEM,
-      STATION,
-      MARKET,
-      COMMODITIES,
-      NO_WORLD,
-      createPlayerCombatState(),
-    );
-    expect(inputs.mode).toBe("inFlight");
-    expect(inputs.flight?.torus).toBe(true);
-    expect(inputs.flight?.position).toEqual([
-      state.position.x,
-      state.position.y,
-      state.position.z,
-    ]);
-
-    const written = await queueAutosave(store, 1, inputs, ALLOW);
-    expect(written.committed).toBe(true);
-
-    const parsed = parseSave(store.raw, ALLOW);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    const restored = restoreFromSave(parsed.save, layout, profileFromSave);
-    const live = state;
-
-    expect(restored.state.mode).toBe("inFlight");
-    expect(restored.state.clockSeconds).toBe(Math.floor(live.clockSeconds));
-    expectVecClose(restored.state.position, live.position, 6);
-    expect(restored.state.orientation.w).toBeCloseTo(live.orientation.w, 6);
-    expect(restored.state.orientation.x).toBeCloseTo(live.orientation.x, 6);
-    expect(restored.state.orientation.y).toBeCloseTo(live.orientation.y, 6);
-    expect(restored.state.orientation.z).toBeCloseTo(live.orientation.z, 6);
-    expect(restored.state.speed).toBeCloseTo(live.speed, 9);
-    expect(restored.state.pitchRate).toBeCloseTo(live.pitchRate, 9);
-    expect(restored.state.rollRate).toBeCloseTo(live.rollRate, 9);
-    expect(restored.state.torus).toEqual({
-      engaged: true,
-      factor: 1,
-      massLocked: false,
-      lastFactor: 1,
-    });
-    // Pitfall 7: the in-flight restore checklist; the restored state is
-    // corridor-clear, so its dock latch is armed.
-    expect(restored.state.dockArmed).toBe(true);
-    expect(restored.state.stationAngle).toBe(0);
-    expect(restored.state.launchElapsed).toBe(0);
-    expect(restored.state.impulse).toEqual({ x: 0, y: 0, z: 0 });
-    expect(restored.state.compassMode).toBe("auto");
-    // SAVE-06: the goods are the live market's, not a regeneration.
-    expect(restored.market?.goods).toEqual(MARKET.goods);
-  });
-
-  it("keeps a restored witchpoint arrival still through the first docking step", async () => {
-    // A real arrival at Lave from another galaxy-0 system, written and read
-    // back through the game's own writer and parser, so the reader contract is
-    // exercised rather than a hand-built state.
-    const arrived = initFlightState(layout);
-    applyWitchpointArrival(
-      arrived,
-      layout,
-      config,
-      drawWitchpointExit(marketSeedForSystem("g0-s55")),
-    );
-    const store = new MemorySaveStore();
-    const inputs = snapshotForSave(
-      arrived,
-      newProfile(),
-      SYSTEM,
-      STATION,
-      MARKET,
-      COMMODITIES,
-      NO_WORLD,
-      createPlayerCombatState(),
-    );
-    expect(inputs.mode).toBe("inFlight");
-
-    const written = await queueAutosave(store, 1, inputs, ALLOW);
-    expect(written.committed).toBe(true);
-
-    const parsed = parseSave(store.raw, ALLOW);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    const restored = restoreFromSave(parsed.save, layout, profileFromSave);
-    expect(restored.state.mode).toBe("inFlight");
-    const position = { ...restored.state.position };
-    const orientation = { ...restored.state.orientation };
-
-    const events = stepDocking(restored.state, layout, laveDockGeometry(), 0);
-
-    expect(events).toEqual([]);
-    expect(restored.state.position).toEqual(position);
-    expect(restored.state.orientation).toEqual(orientation);
-    expect(restored.state.dockArmed).toBe(true);
-  });
-
-  it("a reloaded in-flight arrival keeps the drawn pose and does not re-draw it", async () => {
-    // The offset is drawn at the jump commit from the origin's market seed. The
-    // session then persists the arrival market seed, which is the seed a re-roll
-    // on reload would use.
-    const originSeed = marketSeedForSystem("g0-s55");
-    const arrived = initFlightState(layout);
-    applyWitchpointArrival(
-      arrived,
-      layout,
-      config,
-      drawWitchpointExit(originSeed),
-    );
-    const persistedMarket = {
-      ...MARKET,
-      seed: arrivalMarketSeed(SYSTEM.id, originSeed),
-    };
-    const store = new MemorySaveStore();
-    const inputs = snapshotForSave(
-      arrived,
-      newProfile(),
-      SYSTEM,
-      STATION,
-      persistedMarket,
-      COMMODITIES,
-      NO_WORLD,
-      createPlayerCombatState(),
-    );
-    expect(inputs.mode).toBe("inFlight");
-
-    const written = await queueAutosave(store, 1, inputs, ALLOW);
-    expect(written.committed).toBe(true);
-
-    const parsed = parseSave(store.raw, ALLOW);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    const restored = restoreFromSave(parsed.save, layout, profileFromSave);
-    // The restore installs the saved pose, within the SAVE-03 float tolerance.
-    expect(restored.state.position.x).toBeCloseTo(arrived.position.x, 6);
-    expect(restored.state.position.y).toBeCloseTo(arrived.position.y, 6);
-    expect(restored.state.position.z).toBeCloseTo(arrived.position.z, 6);
-
-    // A re-roll from the persisted seed gives a different pose, so the equality
-    // above proves the restore installed the saved pose and did not draw again.
-    const reroll = initFlightState(layout);
-    applyWitchpointArrival(
-      reroll,
-      layout,
-      config,
-      drawWitchpointExit(persistedMarket.seed),
-    );
-    expect(reroll.position).not.toEqual(restored.state.position);
   });
 
   it("refuses an invalid snapshot and never calls store.write", async () => {
