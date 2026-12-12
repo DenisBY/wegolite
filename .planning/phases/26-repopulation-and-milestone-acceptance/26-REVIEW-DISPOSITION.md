@@ -42,5 +42,5 @@ and against Oolite at 7437f22.
   - Nemotron HIGH 2's ceiling claim is false: `hasRoomFor` counts the queued patrol, so live and queued stay within
     152. Its fidelity half is the FIDELITY fix above.
   - The MEDIUM on wasted queue slots needs a ship with no record, which the vendored data never has.
-  - The sanitizer ungrouping a stale traffic entry is its repair design. The patrol retried every 60 s at the
-    ceiling is recorded in the launch-queue row.
+  - The sanitizer ungrouping a stale traffic entry is its repair design. The patrol asked for again at the next
+    calm evaluation (60 s later) at the ceiling is recorded in the ceiling row (E-394).
