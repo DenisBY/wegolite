@@ -16,7 +16,10 @@
  * stream; a remote pirate pack's centre z is `remotePackZ(z)`. Every ship but an
  * escort is scattered `randomSpatial(spread)` around the centre
  * (`Universe.m:2608-2692`, `addShipAt:`; spread 0 still takes the sampler's
- * draws) and given `randomQuaternion` (`scatter` and `orient` streams). An
+ * draws) and given `randomQuaternion` (`scatter` and `orient` streams), unless
+ * it lands within scanner range of the witchpoint: then it comes out of
+ * witchspace with the exit rotation and 50 m/s (`Universe.m:2676-2690`,
+ * `ShipEntity.m:11800-11814`; see {@link RepopulatedEntry}). An
  * escort sits at `escortCoordinates` of its mother's pose, the formation slot,
  * plus the per-axis jitter `escort radius * 6 * (u - 0.5)` of
  * `ShipEntity.m:1690-1705` (`scatter` stream), with the identity orientation
@@ -185,10 +188,12 @@ type PlacementTag = Extract<
  * pose (`repositionForLaunch`).
  *
  * A ship that enters within a scanner range of the witchpoint comes out of
- * witchspace, as Oolite's `addShipAt:` has it (`Universe.m:2668-2686`,
- * `witchspaceLeavingEffects`, `ShipEntity.m:11800-11825`): it takes the exit
- * rotation instead of a random one and flies at 50 m/s. An escort keeps its
- * formation pose.
+ * witchspace, as Oolite's `addShipAt:` has it (`Universe.m:2676-2690`,
+ * `witchspaceLeavingEffects`, `ShipEntity.m:11800-11814`): it takes the exit
+ * rotation instead of a random one and flies at 50 m/s. The same rule holds
+ * for the initial population (Phase 26.1, D-11), whose ships Oolite adds
+ * through the same `addShipAt:`. An escort keeps its formation pose, in both
+ * populations: Oolite sets the escorts up after `addShipAt:`.
  */
 export type RepopulatedEntry =
   | { readonly kind: "wormhole"; readonly centre: Vec3 }
@@ -628,9 +633,11 @@ function buildGroupSpawn(
 
   const positions: Vec3[] = [];
   const orientations: Quat[] = [];
-  // `getWitchspaceExitPosition`, the origin, and `SCANNER_MAX_RANGE`.
+  // `getWitchspaceExitPosition`, the origin, and `SCANNER_MAX_RANGE`: a ship
+  // `addShipAt:` places this close leaves witchspace (`Universe.m:2676-2690`,
+  // `ShipEntity.m:11800-11814`), in the initial population and in a
+  // repopulation alike.
   const leavesWitchspace = (position: Vec3): boolean =>
-    repopulated !== undefined &&
     length(sub(position, layout.witchpoint.position)) <= layout.scannerRange;
   const spawns: ShipSpawn[] = [];
   const recordLeaders: number[] = [];

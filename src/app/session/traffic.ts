@@ -664,6 +664,12 @@ function sameGalaxyOnly(
  * the populator gets the role-to-AI map and traders and their escorts spawn
  * with their priority AI; otherwise, the default, every ship spawns inert and
  * the world is exactly the one before plan 23-24.
+ *
+ * `tick` is the world's birth tick (Phase 26.1, D-09): every ship's
+ * `spawnTick`, its priority AI's first think and the main station's first
+ * evaluation count from it. The world lifecycle always passes it; an absent
+ * tick is 0, as `PopulateOptions.tick` of the spawn reads it, so a test that
+ * calls the closure with `{ traffic }` alone builds the world born at 0.
  */
 export function createSystemPopulate(
   content: () => TrafficContent | undefined,
@@ -671,8 +677,11 @@ export function createSystemPopulate(
   system: () => SystemFactsSource | undefined,
   galaxy: () => readonly unknown[] | undefined,
   ai: () => boolean = () => false,
-): (world: World, options: { readonly traffic: boolean }) => void {
-  return (world, { traffic }) => {
+): (
+  world: World,
+  options: { readonly traffic: boolean; readonly tick?: number },
+) => void {
+  return (world, { traffic, tick = 0 }) => {
     if (!traffic) return;
     const loaded = content();
     const systemLayout = layout();
@@ -694,7 +703,7 @@ export function createSystemPopulate(
       systemLayout,
       systemFactsFrom(arrival, neighbourhood, systemLayout),
       loaded.populationRecords,
-      autoAiMap === undefined ? {} : { ai: autoAiMap },
+      autoAiMap === undefined ? { tick } : { tick, ai: autoAiMap },
     );
   };
 }

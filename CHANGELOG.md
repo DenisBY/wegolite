@@ -192,6 +192,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   business.
 - A ship fleeing a fight follows only its own leader into witchspace, as in
   Oolite, not any member of its group that happens to jump out.
+- The main station's first check of its surroundings after you launch or arrive
+  comes at a random moment within its first second, as in Oolite, however long
+  you have been playing. Before, in practice it always came at the very first
+  moment.
+- Ships already near the witchpoint when you launch or arrive in a system now
+  face the planet and fly at 50 m/s, as if just out of witchspace, as in Oolite. Before,
+  they sat there at a standstill, pointing anywhere. Their escorts keep their
+  formation.
 
 ## [0.9.0] - 2026-12-01
 

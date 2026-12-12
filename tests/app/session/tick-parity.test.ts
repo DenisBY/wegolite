@@ -760,8 +760,19 @@ const POPULATED_AI_PIN_TICK = 1804;
  * join their leader, so the group record `124,124,added` becomes
  * `124,124,124/127/125/126,added`; no other line moves. The browser row follows
  * it.
+ *
+ * Re-pinned in plan 26.1-04, Task 3, from "d12b7c97" to "f454d865". Cause, measured by switching each
+ * change of the plan off on its own: with the birth tick back at 0 at the
+ * production calls and in tick-script.ts (D-09 off, D-11 on) the hash is the
+ * old one, with the initial population's old exit-pose condition back (D-11
+ * off, D-09 on) it is the new one, and with both off the old one. Diffing the
+ * world text at N against the D-09-off run: the world is born on the launch
+ * step's tick 1, so the 28 populated ships' `spawn:0` becomes `spawn:1`
+ * (e101..e128); no other field or line moves (D-11 moves nothing here: no
+ * ship of this Lave world is placed within scanner range of the witchpoint).
+ * The browser row follows it.
  */
-const POPULATED_AI_HASH = "d12b7c97";
+const POPULATED_AI_HASH = "f454d865";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1244,7 +1255,12 @@ const ENTITIES_AT_KILL = 33;
 // blocks the station's slot until its launch tick + 720 (`notePlayerLaunch`,
 // `PlayerEntity.m:6467`), so the station line gains `,<tick>`; no entity line
 // moves. The browser twin follows it.
-const HASH_60_AFTER_KILL = "e37407d7";
+// Re-pinned in plan 26.1-04, Task 3, from "e37407d7" to "9c90e249", with the
+// same measured cause as `POPULATED_AI_HASH`: D-09 off gives "e37407d7" again,
+// D-11 off gives "9c90e249", both off "e37407d7"; the world text 60 ticks after
+// the kill differs only in the 28 populated ships' `spawn:0`, now `spawn:1`,
+// the launch step's tick (e101..e128). The browser twin follows it.
+const HASH_60_AFTER_KILL = "9c90e249";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1619,7 +1635,11 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
 // the same measured cause as `HASH_60_AFTER_KILL`: the player's launch block,
 // the station line's `,<tick>`, is the only difference. The browser twin
 // follows it.
-const DAMAGE_HASH_60_AFTER_KILL = "ee442d26";
+// Re-pinned in plan 26.1-04, Task 3, from "ee442d26" to "62b24238", with the
+// same measured cause as `POPULATED_AI_HASH`: D-09 off gives "ee442d26" again,
+// D-11 off gives "62b24238", both off "ee442d26"; only the 28 populated ships'
+// `spawn:0`, now `spawn:1` (e101..e128), differs. The browser twin follows it.
+const DAMAGE_HASH_60_AFTER_KILL = "62b24238";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {

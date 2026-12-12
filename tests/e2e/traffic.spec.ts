@@ -471,7 +471,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 25-15, from "ddf9b300": the light
 // hunters e108-e109 and the police e124-e128 fly their trees and the patrol's
 // wingmen join group 124, the only difference.
-const POPULATED_AI_HASH = "d12b7c97";
+// Follows the Node twin's re-pin in plan 26.1-04, from "d12b7c97": the world is
+// born on the launch step's tick 1 (D-09), so the 28 populated ships' `spawn:1`
+// is the only difference.
+const POPULATED_AI_HASH = "f454d865";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

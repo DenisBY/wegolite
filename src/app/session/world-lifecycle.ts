@@ -64,6 +64,20 @@
  * (ids 101 to 112, anchor 113). With the system populator (Phase 22) it varies
  * by system and epoch (28 ships for Lave at epoch 1, so anchor 129).
  *
+ * (iv) The birth tick (Phase 26.1, D-09, DET-F2). A world is born on the
+ * session tick it starts at: `begin` and `resume` take it as `birthTick` and
+ * hand it to `populate`, so every initial ship's `spawnTick`, its priority AI's
+ * first think and the main station's first evaluation count from that tick,
+ * not from 0. The world steps on the session tick (`stepWorld` reads the
+ * player's `tick`), which starts at 0 at boot and at an F2 Load and keeps
+ * counting across launches and arrivals, so a world born late without its
+ * birth tick would start its station's first evaluation in the past. Every
+ * production call passes the tick (`tests/guards/birth-tick.test.ts`); the one
+ * fallback to 0 for an absent tick, in `create`, exists for the frozen Node
+ * harness (`tests/helpers/ai-world.ts`, SHA-pinned by
+ * `tests/guards/frozen-harness.test.ts`), which calls `begin(marketSeed)` and
+ * populates at 0 as it always has.
+ *
  * The module must stay importable by the Playwright Node runner (plan 08-16):
  * pure, no DOM, no Three, and nothing beyond `src/sim`. A Vitest guard in
  * tests/app/session/world-lifecycle.test.ts enforces that.
@@ -87,10 +101,15 @@ const MAX_LIVE_EPOCH = MAX_EPOCH - 1;
  * Fill a freshly created world. Phase 8 supplies `populateNothing` in both
  * traffic modes; Phase 12 supplies the inert populator and Phase 22 full
  * traffic.
+ *
+ * `tick` is the world's birth tick (rule iv, D-09): the lifecycle always
+ * passes it. It stays optional in the type so a test may call a populator
+ * directly with `{ traffic }` alone; the system populator then reads an
+ * absent tick as 0, as `PopulateOptions.tick` of the spawn does.
  */
 export type Populate = (
   world: World,
-  options: { readonly traffic: boolean },
+  options: { readonly traffic: boolean; readonly tick?: number },
 ) => void;
 
 /** Adds nothing, in either traffic mode. */
@@ -121,13 +140,20 @@ export interface WorldLifecycle {
    * drawn, on the scanner, mass-locking or blocking a jump. A populator that
    * throws still leaves world, epoch and anchor untouched (build first,
    * commit after).
+   *
+   * `birthTick` is the session tick the world is born on (rule iv, D-09): the
+   * launch passes the launch step's tick, the arrival the arrival step's.
+   * Absent, the world is born on tick 0: that form is the frozen Node
+   * harness's only (`tests/helpers/ai-world.ts`), never a production call's.
    */
-  begin(marketSeed: number): void;
+  begin(marketSeed: number, birthTick?: number): void;
   /**
    * Create a world from the current epoch without a bump (an in-flight
-   * Continue or Load). Refuses like `begin` for a non-finite seed.
+   * Continue or Load, the flight-start seam). Refuses like `begin` for a
+   * non-finite seed. `birthTick` as for `begin`: the seam passes the state's
+   * tick, the restore 0.
    */
-  resume(marketSeed: number): void;
+  resume(marketSeed: number, birthTick?: number): void;
   /** Drop the world and keep the epoch. */
   end(): void;
   /**
@@ -152,9 +178,18 @@ export function createWorldLifecycle(options: {
   let world: World | undefined;
   let anchorNextEntityId: number | undefined;
 
-  function create(marketSeed: number, worldEpoch: number): World {
+  function create(
+    marketSeed: number,
+    worldEpoch: number,
+    birthTick: number | undefined,
+  ): World {
     const created = createWorld(worldSeedFor(marketSeed, worldEpoch));
-    populate(created, { traffic });
+    // The one fallback (rule iv): an absent birth tick is the frozen harness's
+    // one-argument `begin` (tests/helpers/ai-world.ts, SHA-pinned by
+    // tests/guards/frozen-harness.test.ts), which has always populated at 0.
+    // Every production call passes the tick (tests/guards/birth-tick.test.ts).
+    const tick = birthTick ?? 0;
+    populate(created, { traffic, tick });
     return created;
   }
 
@@ -168,7 +203,7 @@ export function createWorldLifecycle(options: {
     get anchorNextEntityId() {
       return anchorNextEntityId;
     },
-    begin(marketSeed) {
+    begin(marketSeed, birthTick) {
       if (
         !Number.isFinite(marketSeed) ||
         !Number.isSafeInteger(epoch) ||
@@ -182,12 +217,12 @@ export function createWorldLifecycle(options: {
       }
       // Build first, commit after: a throwing populator leaves both unchanged.
       const next = epoch + 1;
-      const created = create(marketSeed, next);
+      const created = create(marketSeed, next, birthTick);
       world = created;
       epoch = next;
       anchorNextEntityId = created.store.nextId;
     },
-    resume(marketSeed) {
+    resume(marketSeed, birthTick) {
       if (
         !Number.isFinite(marketSeed) ||
         !Number.isSafeInteger(epoch) ||
@@ -196,7 +231,7 @@ export function createWorldLifecycle(options: {
       ) {
         return;
       }
-      const created = create(marketSeed, epoch);
+      const created = create(marketSeed, epoch, birthTick);
       world = created;
       anchorNextEntityId = created.store.nextId;
     },
@@ -230,6 +265,11 @@ export function createWorldLifecycle(options: {
  * the v3 schema bounds the epoch to the domain the lifecycle accepts. A docked
  * save keeps no world until the next launch bumps the epoch. A lifecycle that
  * is absent is a no-op.
+ *
+ * The in-flight world is born on tick 0 (rule iv): a restored session's state
+ * starts at tick 0 (`initFlightState`; `restoreFromSave` does not set it), and
+ * the flight-start seam passes that same state tick, so the two stay equal.
+ * Plan 26.1-11 deletes this in-flight branch with the in-flight restore.
  */
 export function restoreWorldAnchor(
   lifecycle: WorldLifecycle | undefined,
@@ -238,5 +278,5 @@ export function restoreWorldAnchor(
   inFlight: boolean,
 ): void {
   lifecycle?.resetForRestore(savedEpoch);
-  if (inFlight && marketSeed !== undefined) lifecycle?.resume(marketSeed);
+  if (inFlight && marketSeed !== undefined) lifecycle?.resume(marketSeed, 0);
 }

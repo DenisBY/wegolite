@@ -22,6 +22,7 @@ import {
   identity,
   length,
   lengthSquared,
+  rotate,
   sub,
   vec,
 } from "../../../../src/sim/math.js";
@@ -72,7 +73,11 @@ import {
   populationStream,
 } from "../../../../src/sim/world/population/streams.js";
 import { POPULATOR_ENTRIES } from "../../../../src/sim/world/population/table.js";
-import { locationByCode } from "../../../../src/sim/world/placement.js";
+import {
+  locationByCode,
+  randomQuaternion,
+} from "../../../../src/sim/world/placement.js";
+import { witchspaceExitRotation } from "../../../../src/sim/world/population/repop-places.js";
 import { hashWorld } from "../../../../src/sim/world/serialize.js";
 import {
   createWorld,
@@ -877,6 +882,137 @@ describe("independence of the groups (pitfall C4)", () => {
   });
 });
 
+/**
+ * The initial population's witchspace exit pose (Phase 26.1, D-11). Oolite's
+ * `addShipAt:` sends every ship it places within `SCANNER_MAX_RANGE` of the
+ * witchspace exit position through `witchspaceLeavingEffects`
+ * (`Universe.m:2676-2690`), which gives it the shared exit rotation and a
+ * flight speed of 50 m/s (`ShipEntity.m:11800-11814`). Escorts are set up
+ * after `addShipAt:` and keep the formation pose; a ship placed farther out
+ * keeps its random orientation and speed 0.
+ */
+describe("populateSystemWorld: the initial population near the witchpoint (D-11)", () => {
+  const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
+
+  it("should bring the first ship of a group placed within scanner range out of witchspace at 50 m/s", () => {
+    let near = 0;
+    for (const seed of SEEDS) {
+      // Arrange
+      const world = createWorld(seed);
+
+      // Act
+      populateSystemWorld(world, layout, laveFacts, records);
+
+      // Assert: the first ship of a group draws first from its fresh orient stream.
+      for (const { plan, first } of groupFirsts(world, seed)) {
+        if (!nearWitchpoint(first.position)) continue;
+        near += 1;
+        const orient = populationStream(
+          seed,
+          plan.ordinal,
+          plan.groupIndex,
+          "orient",
+        );
+        expect(first.orientation).toEqual(witchspaceExitRotation(orient));
+        expect(first.speed).toBe(50);
+      }
+    }
+    expect(near).toBeGreaterThan(0);
+  });
+
+  it("should give every non-escort ship within scanner range the exit heading and 50 m/s", () => {
+    let near = 0;
+    for (const seed of SEEDS) {
+      // Arrange
+      const world = createWorld(seed);
+
+      // Act
+      populateSystemWorld(world, layout, laveFacts, records);
+
+      // Assert: the exit rotation's two tilts of at most 128 / 1024
+      // (`Universe.m:8776-8791`) keep the nose within about 20 degrees of the
+      // planet's direction, Wegolite's -z.
+      for (const { ship, escort } of placedShips(world, seed)) {
+        if (escort || !nearWitchpoint(ship.position)) continue;
+        near += 1;
+        const nose = rotate(ship.orientation, vec(0, 0, -1));
+        expect(-nose.z).toBeGreaterThan(Math.cos((20.2 * Math.PI) / 180));
+        expect(ship.speed).toBe(50);
+      }
+    }
+    expect(near).toBeGreaterThan(1);
+  });
+
+  it("should leave an escort of such a ship in formation with the identity orientation and speed 0", () => {
+    // Arrange: no escorted group lands near Lave's witchpoint in the first
+    // 2000 seeds, so each escorted group of the first 40 is moved to the
+    // WITCHPOINT location, as a witchpoint-bound freighter would be.
+    let escorts = 0;
+    for (const seed of SEEDS) {
+      const escorted = planFor(seed, laveFacts)
+        .filter((plan) => plan.ships.some((ship) => ship.escortSlot !== null))
+        .map((plan): GroupPlan => ({ ...plan, location: "WITCHPOINT" }));
+      const world = createWorld(seed);
+
+      // Act
+      spawnPlannedGroups(world, layout, escorted, records);
+
+      // Assert
+      for (const { ship, escort, mother } of placedShipsOf(world, escorted)) {
+        if (!escort || mother === undefined) continue;
+        if (!nearWitchpoint(mother.position)) continue;
+        escorts += 1;
+        expect(mother.speed).toBe(50);
+        expect(ship.orientation).toEqual(identity());
+        expect(ship.speed).toBe(0);
+        const formation = escortCoordinates(
+          { position: mother.position, orientation: mother.orientation },
+          mother.radius,
+          ship.steer.escortSlot ?? 0,
+        );
+        // `ShipEntity.m:1690-1705`: per axis radius * 6 * (u - 0.5).
+        const half = ship.radius * 3 + 1e-6;
+        expect(Math.abs(ship.position.x - formation.x)).toBeLessThanOrEqual(
+          half,
+        );
+        expect(Math.abs(ship.position.y - formation.y)).toBeLessThanOrEqual(
+          half,
+        );
+        expect(Math.abs(ship.position.z - formation.z)).toBeLessThanOrEqual(
+          half,
+        );
+      }
+    }
+    expect(escorts).toBeGreaterThan(0);
+  });
+
+  it("should keep the random orientation and speed 0 of a group's first ship placed beyond scanner range", () => {
+    let far = 0;
+    for (const seed of SEEDS) {
+      // Arrange
+      const world = createWorld(seed);
+
+      // Act
+      populateSystemWorld(world, layout, laveFacts, records);
+
+      // Assert
+      for (const { plan, first } of groupFirsts(world, seed)) {
+        if (nearWitchpoint(first.position)) continue;
+        far += 1;
+        const orient = populationStream(
+          seed,
+          plan.ordinal,
+          plan.groupIndex,
+          "orient",
+        );
+        expect(first.orientation).toEqual(randomQuaternion(orient));
+        expect(first.speed).toBe(0);
+      }
+    }
+    expect(far).toBeGreaterThan(0);
+  });
+});
+
 describe("a system with a station patrol only (Oresrati)", () => {
   it("spawns exactly its station patrol", () => {
     const loaded = loadPopulationFixtures().find(
@@ -1196,3 +1332,62 @@ describe("atomic groups (T-22-15, T-22-16)", () => {
     expect(result.spawnedGroups).toBe(plans.length - 1);
   });
 });
+
+// Helpers
+
+/** Whether `position` lies within the layout's scanner range of the witchpoint. */
+function nearWitchpoint(position: Vec3): boolean {
+  return (
+    length(sub(position, layout.witchpoint.position)) <= layout.scannerRange
+  );
+}
+
+/** Each placed ship with its plan, whether it is an escort, and its mother. */
+function placedShips(world: World, seed: number): PlacedShip[] {
+  return placedShipsOf(world, planFor(seed, laveFacts));
+}
+
+interface PlacedShip {
+  readonly plan: GroupPlan;
+  readonly ship: Entity;
+  readonly escort: boolean;
+  readonly mother: Entity | undefined;
+}
+
+/** Each ship of `plans`, spawned whole and in order into `world`. */
+function placedShipsOf(
+  world: World,
+  plans: readonly GroupPlan[],
+): PlacedShip[] {
+  const entities = dynamicEntities(world);
+  expect(entities.length).toBe(planShips(plans).length);
+  const placed: PlacedShip[] = [];
+  let base = 0;
+  for (const plan of plans) {
+    plan.ships.forEach((planned, i) => {
+      const ship = entities[base + i] as Entity;
+      const escort = planned.escortSlot !== null && planned.ownerIndex !== null;
+      const mother =
+        escort && planned.ownerIndex !== null
+          ? entities[base + planned.ownerIndex]
+          : undefined;
+      placed.push({ plan, ship, escort, mother });
+    });
+    base += plan.ships.length;
+  }
+  return placed;
+}
+
+/** The first ship of each group, which is never an escort. */
+function groupFirsts(
+  world: World,
+  seed: number,
+): { readonly plan: GroupPlan; readonly first: Entity }[] {
+  const firsts: { readonly plan: GroupPlan; readonly first: Entity }[] = [];
+  let previous: GroupPlan | undefined;
+  for (const { plan, ship } of placedShips(world, seed)) {
+    if (plan !== previous) firsts.push({ plan, first: ship });
+    previous = plan;
+  }
+  return firsts;
+}
