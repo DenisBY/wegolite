@@ -11,8 +11,7 @@
  * (playwright.prod.config.ts), and opens `/` with no URL flag, so the session
  * takes the production defaults: traffic on, the priority AI on, repopulation
  * on. It proves the game boots to the title, a New Game launches from the
- * station into a system with traffic, the AI's tables load, and the run is
- * clean.
+ * station into a populated system, the AI's tables load, and the run is clean.
  *
  * Evidence is the probe (`window.__wegolite`, which every bundle publishes; only
  * its `test` member is hook-only) and the page's own requests, never a pixel
@@ -27,6 +26,12 @@
  * (auto-ai-map) and the role categories are split into their own chunks, which
  * `loadSessionContent` fetches only with traffic and the AI both on
  * (src/app/session/start-session.ts). The probe does not expose the AI setting.
+ *
+ * The population is read from `probe.sim.entities` against a floor that a
+ * traffic-off world cannot reach (`POPULATED_FLOOR`). A ship on the scanner is
+ * not asserted: in a 300 s remote sample of this bundle (2026-12-12) no NPC came
+ * within scanner range of Lave's station in 180 s of straight-line flight from
+ * the launch, so the scanner is no evidence of traffic in a short run.
  *
  * Repopulation is not observed directly: the repopulator's first group needs
  * over 70 s of game time (tests/e2e/repopulation.spec.ts). Without the hook it
@@ -64,6 +69,21 @@ const TRAFFIC_CHUNKS: readonly { name: string; pattern: RegExp }[] = [
     pattern: /^\/assets\/role-categories-[^/]+\.js$/,
   },
 ];
+
+/**
+ * The live NPC entities a populated Lave must exceed right after the launch.
+ *
+ * Baseline: a traffic-off world at Lave in flight has 0 (`probe.sim.entities`
+ * never counts the five static entities or the player; tests/e2e/tick-hook.spec.ts
+ * pins 0 after a launch and 600 ticks with traffic off). The populated Lave has
+ * 28: tests/e2e/traffic.spec.ts pins 28 for the hook's traffic world, and the
+ * shipped bundle had 28 at launch in the remote runs of 2026-12-12. The floor is
+ * the baseline plus 10: no traffic-off world, nor a stray entity or a single
+ * small group, reaches it, while it leaves room below 28 for a population whose
+ * draws or AI change its exact count.
+ */
+const TRAFFIC_OFF_ENTITIES = 0;
+const POPULATED_FLOOR = TRAFFIC_OFF_ENTITIES + 10;
 
 /**
  * Warnings from our own code or the renderer library (the journeys' rule in
@@ -218,22 +238,11 @@ test("the production bundle with no URL flag boots, launches into a system with 
     "the shipped bundle exposes no test hook",
   ).toBeUndefined();
 
-  // f. A ship on the scanner. The poll reads the whole readout, so a failure
-  // prints the entity count, the contacts with their kinds and the mode.
-  await expect
-    .poll(
-      async () => {
-        const probe = await getProbe(page);
-        return {
-          mode: probe.mode,
-          entities: probe.sim?.entities,
-          contacts: probe.hud.contacts,
-          contactKinds: probe.hud.contactKinds,
-        };
-      },
-      { message: "a ship on the scanner", timeout: SLOW },
-    )
-    .toMatchObject({ contacts: expect.arrayContaining(["ship"]) });
+  // f. A populated system: more live NPC entities than a traffic-off world.
+  expect(
+    sim.entities,
+    "the production default populates Lave beyond a traffic-off world",
+  ).toBeGreaterThan(POPULATED_FLOOR);
 
   // g. The traffic and AI chunks, fetched by the production session.
   for (const chunk of TRAFFIC_CHUNKS) {
