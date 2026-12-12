@@ -4,8 +4,9 @@
 /**
  * The milestone's story in the browser (QUAL-13, criterion 2, plan 26-17), in
  * the anarchy Onisqu with traffic, the priority AI and repopulation on, on the
- * manual clock. Two legs, each the Continue of an in-flight save written by
- * the production save path:
+ * manual clock. Two legs, each the Continue of a docked save written by
+ * the production save path, started in flight through the `?test=1` flight-start
+ * seam (Phase 26.1, D-14):
  *
  * - leg A, near a pirate group far from the station: a pirate attacks the clean
  *   player unprompted, the player destroys a pirate, is paid its bounty and
@@ -46,6 +47,8 @@ import {
   segmentsBetween,
 } from "./helpers/milestone-journey.js";
 import type { InputSegment } from "./helpers/milestone-journey.js";
+import { flightStartUrl } from "./helpers/save-fixtures.js";
+import type { FlightStartFixture } from "./helpers/save-fixtures.js";
 import type { WegoliteProbe } from "../../src/app/probe.js";
 import { getProbe, press, waitForReady } from "./helpers/probe.js";
 import { writeRaw } from "./helpers/save-store.js";
@@ -117,12 +120,18 @@ async function waitForFrames(page: Page, count: number): Promise<void> {
   );
 }
 
-/** Continue `save` through the title screen into flight. */
-async function continueInFlight(page: Page, save: string): Promise<void> {
+/**
+ * Write the docked `save` of a leg, open the flight-start URL of its
+ * descriptor and Continue through the title screen into flight.
+ */
+async function continueInFlight(
+  page: Page,
+  { save, flight }: FlightStartFixture,
+): Promise<void> {
   await page.goto(JOURNEY_URL);
   await waitForReady(page);
   await writeRaw(page, save);
-  await page.reload();
+  await page.goto(flightStartUrl(JOURNEY_URL, flight));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");
