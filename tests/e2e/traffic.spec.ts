@@ -53,7 +53,7 @@ import {
   FIRST_LOAD_BYTES_CEILING,
 } from "./helpers/budgets.js";
 import { waitForReady } from "./helpers/probe.js";
-import { inFlightSaveAt } from "./helpers/save-fixtures.js";
+import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 import { startNewGame } from "./helpers/title.js";
 
@@ -924,22 +924,20 @@ test("a reload next to a regenerated ship shows it on the scanner", async ({
     "the Node scanner count (vacuity guard)",
   ).toBeGreaterThan(0);
 
+  const { save, flight } = flightStartAt("Lave", {
+    position: [pose.position.x, pose.position.y, pose.position.z],
+    orientation: [
+      pose.orientation.w,
+      pose.orientation.x,
+      pose.orientation.y,
+      pose.orientation.z,
+    ],
+    speed: pose.speed,
+  });
   await page.goto(TRAFFIC_URL);
   await waitForReady(page);
-  await writeRaw(
-    page,
-    inFlightSaveAt("Lave", {
-      position: [pose.position.x, pose.position.y, pose.position.z],
-      orientation: [
-        pose.orientation.w,
-        pose.orientation.x,
-        pose.orientation.y,
-        pose.orientation.z,
-      ],
-      speed: pose.speed,
-    }),
-  );
-  await page.reload();
+  await writeRaw(page, save);
+  await page.goto(flightStartUrl(TRAFFIC_URL, flight));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({
     timeout: SLOW,

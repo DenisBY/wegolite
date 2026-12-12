@@ -23,13 +23,13 @@ import {
   waitForReady,
 } from "./helpers/probe.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
-import type { InFlightSaveOptions } from "./helpers/save-fixtures.js";
+import type { FlightStartOptions } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
 void ({
-  // @ts-expect-error an in-flight fixture writes no cargo, so its options take none
+  // @ts-expect-error a flight-start fixture takes no cargo, so its options take none
   cargo: [{ key: "food", quantity: 1 }],
-} satisfies InFlightSaveOptions);
+} satisfies FlightStartOptions);
 
 // The non-launch budget plus one first-launch wait (quick 261120-ryc).
 test.setTimeout(60_000 + FIRST_LAUNCH_WAIT_MS);
