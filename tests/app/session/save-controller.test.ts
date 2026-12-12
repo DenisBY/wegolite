@@ -35,14 +35,16 @@ import { snapshotForSave } from "../../../src/persistence/autosave.js";
 import {
   commodityAllowLists,
   encodeSave,
+  parseSave,
 } from "../../../src/persistence/save.js";
-import type { SaveInputs } from "../../../src/persistence/save.js";
+import type { SaveInputs, SaveV6 } from "../../../src/persistence/save.js";
 import type {
   SaveReadResult,
   SaveStatus,
   SaveStore,
   WriteResult,
 } from "../../../src/persistence/store.js";
+import { formatClock } from "../../../src/render/hud/format.js";
 import { killPlayer } from "../../../src/sim/combat/death.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import {
@@ -52,7 +54,10 @@ import {
 import { generateMarket } from "../../../src/sim/economy/market.js";
 import { setCargo } from "../../../src/sim/economy/cargo.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
-import { initFlightState } from "../../../src/sim/flight/state.js";
+import {
+  NEW_GAME_CLOCK_SECONDS,
+  initFlightState,
+} from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import { stepSim } from "../../../src/sim/sim.js";
@@ -189,6 +194,10 @@ interface HarnessOptions {
   readonly status?: SaveStatus;
   readonly docked?: boolean;
   readonly hook?: boolean;
+  /** The validated save boot read, as `start-session.ts` hands it over. */
+  readonly bootSave?: SaveV6;
+  /** The galaxy the controller resolves system ids through; Lave alone by default. */
+  readonly galaxy?: readonly System[];
 }
 
 /** Observe assignments to one field of a plain object, in order, in `log`. */
@@ -298,8 +307,15 @@ function harness(options: HarnessOptions = {}): Harness {
   };
 
   const controller = createSaveController(ctx, {
-    saveBoot: { store, status, allow: ALLOW },
-    galaxyById: new Map([[system.id, system]]),
+    saveBoot: {
+      store,
+      status,
+      allow: ALLOW,
+      ...(options.bootSave === undefined ? {} : { save: options.bootSave }),
+    },
+    galaxyById: new Map(
+      (options.galaxy ?? [system]).map((entry) => [entry.id, entry]),
+    ),
     docked: {
       show: (name: string) => log.push(`docked.show ${name}`),
       hide: () => log.push("docked.hide"),
@@ -832,44 +848,17 @@ describe("buildSnapshotInputs", () => {
     );
   });
 
-  it("returns the in-flight SaveInputs with the pose the persistence layer saves", () => {
-    const { ctx, controller } = harness();
-    const state = flyingState();
-    ctx.core.state = state;
-    ctx.core.profile = { ...newProfile(), credits: 321 };
+  it.each(["inFlight", "launching"] as const)(
+    "returns nothing for a %s state, so no in-flight snapshot exists (D-01)",
+    (mode) => {
+      const { ctx, controller } = harness();
+      const state = flyingState();
+      state.mode = mode;
+      ctx.core.state = state;
 
-    expect(controller.buildSnapshotInputs()).toEqual(
-      expectedInputs({
-        clockSeconds: Math.floor(state.clockSeconds),
-        credits: 321,
-        equipment: [],
-        cargo: [],
-        fuel: ctx.core.profile.fuel,
-        missiles: ctx.core.profile.missiles,
-        passengerBerths: ctx.core.profile.passengerBerths,
-        laserMounts: DEFAULT_LASER_MOUNTS,
-        mode: "inFlight",
-        market,
-        flight: {
-          position: [1200.5, -40.25, 8000.75],
-          orientation: [
-            state.orientation.w,
-            state.orientation.x,
-            state.orientation.y,
-            state.orientation.z,
-          ],
-          speed: 123.5,
-          pitchRate: 0.25,
-          rollRate: -0.125,
-          torus: false,
-        },
-        systemId: system.id,
-        stationKey: "coriolis-station",
-        epoch: 0,
-        nextEntityId: 101,
-      }),
-    );
-  });
+      expect(controller.buildSnapshotInputs()).toBeUndefined();
+    },
+  );
 
   it("returns nothing until the state, station, market and catalogue exist", () => {
     const { ctx, controller } = harness();
@@ -887,15 +876,184 @@ describe("buildSnapshotInputs", () => {
     expect(writes).toEqual([]);
   });
 
-  it("records the lifecycle epoch and, in flight, the anchor counter", () => {
+  it("records the lifecycle epoch of a docked state and the fresh-world counter", () => {
     const { ctx, controller } = harness();
-    ctx.core.state = flyingState();
     ctx.core.worldLifecycle?.begin(market.seed);
+    ctx.core.worldLifecycle?.end();
 
     const inputs = controller.buildSnapshotInputs();
-    expect(inputs?.mode).toBe("inFlight");
+    expect(inputs?.mode).toBe("docked");
     expect(inputs?.epoch).toBe(1);
     expect(inputs?.nextEntityId).toBe(101);
+  });
+});
+
+describe("the in-flight refusal (Phase 26.1, D-01)", () => {
+  it.each(["inFlight", "launching"] as const)(
+    "should queue nothing from an autosave while %s and say why",
+    async (mode) => {
+      // Arrange
+      const { ctx, controller, writes } = harness({ status: "valid" });
+      const state = flyingState();
+      state.mode = mode;
+      ctx.core.state = state;
+
+      // Act
+      controller.autosave();
+      await flush();
+
+      // Assert
+      expect(writes).toEqual([]);
+      expect(ctx.save.saveAttempts).toBe(1);
+      expect(ctx.save.saveWrites).toBe(0);
+      expect(ctx.save.saveSkipReason).toBe("in-flight");
+    },
+  );
+
+  it("should queue nothing from a manual Save in flight and say why", async () => {
+    // Arrange: an absent slot, so the Save would write without asking.
+    const { ctx, controller, writes } = harness({ status: "absent" });
+    ctx.core.state = flyingState();
+
+    // Act
+    controller.manualSave();
+    await flush();
+
+    // Assert
+    expect(writes).toEqual([]);
+    expect(ctx.save.saveAttempts).toBe(1);
+    expect(ctx.save.manualSavePending).toBe(false);
+    expect(ctx.save.saveSkipReason).toBe("in-flight");
+  });
+
+  it("should queue nothing from a confirmed overwrite in flight and say why", async () => {
+    // Arrange
+    const { ctx, controller, writes } = harness({ status: "valid" });
+    ctx.core.state = flyingState();
+
+    // Act
+    controller.writeManualSave();
+    await flush();
+
+    // Assert
+    expect(writes).toEqual([]);
+    expect(ctx.save.manualSavePending).toBe(false);
+    expect(ctx.save.saveSkipReason).toBe("in-flight");
+  });
+
+  it("should still write the same session's autosave once it is docked", async () => {
+    // Arrange: refused in flight first, then docked.
+    const { ctx, controller, writes } = harness({ status: "valid" });
+    ctx.core.state = flyingState();
+    controller.autosave();
+    ctx.core.state = initFlightState(layout);
+
+    // Act
+    controller.autosave();
+    await flush();
+
+    // Assert
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0]?.json ?? "{}")).toMatchObject({
+      mode: "docked",
+    });
+    expect(ctx.save.saveSkipReason).toBe("");
+  });
+});
+
+describe("saveSlotText (Phase 26.1, D-10)", () => {
+  const galaxy = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../src/content/generated/systems/g0.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as System[];
+  const diso = galaxy.find((entry) => entry.name === "Diso");
+  /** A saved clock a day after the new game's, so the two cannot be confused. */
+  const STORED_CLOCK = Math.floor(NEW_GAME_CLOCK_SECONDS) + 86_400;
+
+  it("should show the stored save's system and clock while the session is elsewhere", () => {
+    // Arrange: the stored save is at Diso; the live session is at Lave.
+    const { ctx, controller } = harness({
+      status: "valid",
+      bootSave: storedSaveAt(diso, STORED_CLOCK),
+      galaxy,
+    });
+    expect(ctx.core.system.name).toBe("Lave");
+
+    // Act
+    const line = controller.saveSlotText();
+
+    // Assert
+    expect(line).toBe(`Autosave · Diso · ${formatClock(STORED_CLOCK)}`);
+  });
+
+  it("should say there is no save when the slot is absent", () => {
+    // Arrange
+    const { controller } = harness({ status: "absent" });
+
+    // Act
+    const line = controller.saveSlotText();
+
+    // Assert
+    expect(line).toBe("Autosave · No save");
+  });
+
+  it("should show the written system and clock after a committed write, not the advancing clock", async () => {
+    // Arrange
+    const { ctx, controller } = harness({ status: "absent" });
+    const state = initFlightState(layout);
+    state.clockSeconds = STORED_CLOCK + 0.75;
+    ctx.core.state = state;
+
+    // Act
+    controller.autosave();
+    await flush();
+    state.clockSeconds += 3600;
+
+    // Assert
+    expect(controller.saveSlotText()).toBe(
+      `Autosave · Lave · ${formatClock(STORED_CLOCK)}`,
+    );
+  });
+
+  it("should say there is no save after a committed New-game clear", async () => {
+    // Arrange
+    const { controller } = harness({
+      status: "valid",
+      bootSave: storedSaveAt(diso, STORED_CLOCK),
+      galaxy,
+    });
+
+    // Act
+    await controller.clearSaveForNewGame();
+
+    // Assert
+    expect(controller.saveSlotText()).toBe("Autosave · No save");
+  });
+
+  it("should keep the stored save after an in-session Load while the session moves on", async () => {
+    // Arrange: the stored save is a docked Lave save at the stored clock.
+    const stored = storedSaveAt(system, STORED_CLOCK);
+    const h = harness({ status: "valid", bootSave: stored });
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: encodeSave(storedInputsAt(system, STORED_CLOCK)),
+    });
+
+    // Act
+    await h.controller.loadFromSave();
+    const loaded = h.ctx.core.state;
+    if (loaded === undefined) throw new Error("the Load installed no state");
+    loaded.clockSeconds += 3600;
+
+    // Assert
+    expect(h.controller.saveSlotText()).toBe(
+      `Autosave · Lave · ${formatClock(STORED_CLOCK)}`,
+    );
   });
 });
 
@@ -1768,3 +1926,46 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
     );
   });
 });
+
+// Helpers
+
+/** The inputs of a docked save at `target`, saved at `clockSeconds`. */
+function storedInputsAt(
+  target: System | undefined,
+  clockSeconds: number,
+): SaveInputs {
+  if (target === undefined) throw new Error("no such system");
+  const spec = stationSpecOf(target.station);
+  const state = initFlightState(deriveSystemLayout(target, spec));
+  state.clockSeconds = clockSeconds;
+  return snapshotForSave(
+    state,
+    newProfile(),
+    target,
+    { key: spec.key },
+    generateMarket(target, catalogue, MARKET_SEED),
+    catalogue,
+    { epoch: 0, anchorNextEntityId: undefined },
+    createPlayerCombatState(),
+    undefined,
+  );
+}
+
+/** The validated docked save at `target` that boot hands the controller. */
+function storedSaveAt(
+  target: System | undefined,
+  clockSeconds: number,
+): SaveV6 {
+  const inputs = storedInputsAt(target, clockSeconds);
+  const parsed = parseSave(
+    encodeSave(inputs),
+    saveAllowLists({
+      equipment: new Set<string>(),
+      systems: new Set([inputs.systemId]),
+      stations: new Set([inputs.stationKey]),
+      ...commodityAllowLists(catalogue),
+    }),
+  );
+  if (!parsed.ok) throw new Error(`the stored save did not parse: ${parsed.reason}`);
+  return parsed.save;
+}
