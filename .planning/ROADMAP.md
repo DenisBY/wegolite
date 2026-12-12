@@ -910,7 +910,7 @@ Plans:
   5. A world is built on the tick it is born at, so the station's first evaluation falls in its first second wherever the session clock stands, and PROJECT.md no longer says the world tick restarts at 0 (DET-F2).
   6. The release gate holds: `verify-full`, and the 20-seed, traffic and collisions acceptance reruns, each once at the end of the phase on the remote test machine.
 
-**Plans:** 7/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
+**Plans:** 8/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
 
 Plans:
 **Wave 1**
@@ -927,7 +927,7 @@ Plans:
 - [x] 26.1-07-PLAN.md — The remaining in-flight browser specs move to the test hook (loot-loop pod test rewritten without the arrival save)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 26.1-08-PLAN.md — Nothing writes in flight: no arrival autosave, in-flight snapshots refused, F2 slot line; the tests built on in-flight saves rewritten (LAW-08 on a dock save)
+- [x] 26.1-08-PLAN.md — Nothing writes in flight: no arrival autosave, in-flight snapshots refused, F2 slot line; the tests built on in-flight saves rewritten (LAW-08 on a dock save)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 26.1-09-PLAN.md — Core-loop journey docks through the hook; parity frozen; PROJECT row and FIDELITY rows
@@ -1004,7 +1004,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
-| 26.1 Post-audit fixes | v2.4 | 7/16 | In Progress | - |
+| 26.1 Post-audit fixes | v2.4 | 8/16 | In Progress | - |
 
 ## Backlog
 
