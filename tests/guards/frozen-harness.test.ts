@@ -8,7 +8,8 @@
  *
  * Every pinned text has a SHA-256 in `FROZEN_PINS` (the harness of the Phase 14
  * acceptance run and the thresholds of both existing runs) or in
- * `PHASE_26_PINS` (the thresholds files of Phase 26). The guard recomputes
+ * `PHASE_26_PINS` (the thresholds files of Phase 26 and the Oolite samples of
+ * its comparison). The guard recomputes
  * each hash from the file on disk, over the UTF-8 text with nothing
  * normalised: a whitespace change is a change.
  *
@@ -186,6 +187,12 @@ const PHASE_26_PINS: readonly Pin[] = Object.freeze([
   {
     target: { kind: "file", path: "tests/measure/repop-soak-rules.ts" },
     sha256: "04551fa34190d84c16c693b988f8028b8611b0dc2983e321cd5cb90e7fd37c89",
+  },
+  // The Oolite side of the comparison (T-26-25, Phase 26 security audit),
+  // pinned at its only commit, efa38e62, which predates the first comparison run.
+  {
+    target: { kind: "file", path: "tests/measure/oolite-repop-samples.ts" },
+    sha256: "200faa9235843791b759897c6b1ac4cbf8368077d29505b29f6d7c6c193f00fe",
   },
 ]);
 
