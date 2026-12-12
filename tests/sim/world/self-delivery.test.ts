@@ -180,7 +180,9 @@ describe("inline self-delivery (D-21)", () => {
         },
       }),
       "flight-script": {
-        think: (ctx) => log.push(`${String(ctx.self)}:think`),
+        think: (ctx) => {
+          log.push(`${String(ctx.self)}:think`);
+        },
       },
     };
     const self = ids[0] ?? 0;
@@ -222,7 +224,9 @@ describe("inline self-delivery (D-21)", () => {
         onEvent: record,
       }),
       "flight-script": {
-        think: (ctx) => log.push(`${String(ctx.self)}:think`),
+        think: (ctx) => {
+          log.push(`${String(ctx.self)}:think`);
+        },
         onEvent: record,
       },
     };

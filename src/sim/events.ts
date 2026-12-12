@@ -42,9 +42,13 @@ export type LaserKind = "pulse" | "beam" | "military" | "mining" | "thargoid";
  * delivery. `idleFallback` (AI-13, plan 23-25) is no throw: a module that
  * declares `drainAfterThink` (the priority family) moved its ship from a
  * routed behaviour id into one `BEHAVIOUR_ROUTES` does not route, which steers
- * with the idle fallback; the module keeps running.
+ * with the idle fallback; the module keeps running. `noBehaviour` (Phase
+ * 26.1, D-12, D-16) is no throw either: a started priority component whose
+ * walk selected no behaviour (every priority failed, or its tree is unknown);
+ * the module keeps running, as Oolite logs "had all priorities fail" and
+ * carries on (`oolite-priorityai.js:212-216`).
  */
-export type AiFaultSite = "think" | "event" | "idleFallback";
+export type AiFaultSite = "think" | "event" | "idleFallback" | "noBehaviour";
 
 /** The player's legal standing, reserved for the legal-status phase. */
 export type LegalStatus = "clean" | "offender" | "fugitive";

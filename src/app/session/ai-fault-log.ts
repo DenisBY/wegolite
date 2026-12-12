@@ -5,8 +5,10 @@
  * The AI-fault console line (quick 261212-dnv, v2.4 milestone audit W-2).
  *
  * `stepWorld` emits `aiFaulted` when an NPC's AI module throws in `think` or
- * `onEvent` (the module is replaced by nullAI) or when a priority module moves
- * its ship into an unrouted behaviour (`idleFallback`). Without a subscriber a
+ * `onEvent` (the module is replaced by nullAI), when a priority module moves
+ * its ship into an unrouted behaviour (`idleFallback`), or when a started
+ * priority module's think selects no behaviour (`noBehaviour`, Phase 26.1; the
+ * module keeps running in both of the last two). Without a subscriber a
  * fault outside the acceptance seeds showed only as a ship gone idle. This
  * subscriber, which the router installs by default, prints one browser console
  * warning that starts with `Wegolite:` and names the entity id, its role and

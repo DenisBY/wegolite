@@ -52,7 +52,13 @@ import type { Vec3 } from "../../math.js";
 import type { EntityId } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import { MAX_AI_TICK, wakeTickAfter } from "../time.js";
-import type { AiContext, AiEvent, AiModule, ParamValue } from "../types.js";
+import type {
+  AiContext,
+  AiEvent,
+  AiModule,
+  AiThinkOutcome,
+  ParamValue,
+} from "../types.js";
 import {
   applyEngineEffect,
   ENGINE_EFFECTS,
@@ -469,6 +475,9 @@ export function priorityOnEvent(
   };
 }
 
+/** The think outcome of a started component whose walk selected nothing. */
+const NO_BEHAVIOUR: AiThinkOutcome = Object.freeze({ kind: "noBehaviour" });
+
 /**
  * The priority module over `tables` (round-3 R3-M2), frozen.
  *
@@ -476,21 +485,28 @@ export function priorityOnEvent(
  * `nextThinkTick = MAX_AI_TICK` (it never thinks again); on an unstarted one,
  * the start; otherwise the wake: the wake is cleared (`ShipEntity.m:2481`)
  * and `reconsider` runs. `nextThinkTick` is `MAX_AI_TICK` after every think.
+ * A started component whose walk selected no behaviour (`reconsider` null:
+ * every priority failed, or the tree is unknown) returns the `noBehaviour`
+ * outcome, which the world step reports without dropping the module, as
+ * Oolite logs "had all priorities fail" and carries on (`:212-216`; Phase
+ * 26.1, D-12, D-16).
  * `onEvent`: `priorityOnEvent(tables)`. `drainAfterThink`: the events a think
  * posts are delivered before the next ship thinks, and the ship's own events
  * inline at the post (D-16, D-21; `src/sim/world/step.ts`).
  */
 export function makePriorityAi(tables: PriorityTables): AiModule {
   return Object.freeze({
-    think: (ctx: AiContext): void => {
+    think: (ctx: AiContext): AiThinkOutcome | undefined => {
       const ai = ctx.ai;
+      let walk: PriorityWalk | null | undefined;
       if (isStarted(ai)) {
         ai.wakeTick = 0;
-        reconsider(ctx, tables.trees);
+        walk = reconsider(ctx, tables.trees);
       } else if (isPriorityBuilt(ai)) {
         startPriority(ctx, tables.treeStarts);
       }
       ai.nextThinkTick = MAX_AI_TICK;
+      return walk === null ? NO_BEHAVIOUR : undefined;
     },
     onEvent: priorityOnEvent(tables),
     drainAfterThink: true,

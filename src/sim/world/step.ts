@@ -44,7 +44,12 @@ import {
   tractorStep,
 } from "../combat/scoop.js";
 import type { PlayerCapture, ScoopFacts } from "../combat/scoop.js";
-import type { AiContext, AiEvent, AiModule } from "../ai/types.js";
+import type {
+  AiContext,
+  AiEvent,
+  AiModule,
+  AiThinkOutcome,
+} from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { BEHAVIOUR_ROUTES, steerShip } from "../npc/dispatch.js";
@@ -849,6 +854,12 @@ function repairWorldFields(world: World): void {
  * runs inside its caller's call, so its write is the caller's. Nothing is
  * stored on the entity or the world, and modules without the flag keep the
  * silent fallback.
+ *
+ * No silent null walk (Phase 26.1, D-12, D-16): when the call did not throw
+ * and returned the `noBehaviour` think outcome (a started priority component
+ * whose walk selected no behaviour), one `aiFaulted` with the site
+ * `noBehaviour` is pushed and the AI stays, as Oolite logs "had all
+ * priorities fail" and carries on (`oolite-priorityai.js:212-216`).
  */
 function invoke(
   world: World,
@@ -860,7 +871,7 @@ function invoke(
   port: DockingPort | undefined,
   exit: ExitFacts | undefined,
   site: AiFaultSite,
-  call: (ctx: AiContext) => void,
+  call: (ctx: AiContext) => void | AiThinkOutcome,
 ): void {
   if (entity.ai === null) return;
   const stream = createRngState(entity.rng.ai);
@@ -886,8 +897,9 @@ function invoke(
   }
   const behaviourBefore = entity.nav.behaviour;
   let faulted = false;
+  let outcome: void | AiThinkOutcome = undefined;
   try {
-    call(ctx);
+    outcome = call(ctx);
   } catch {
     faulted = true;
     entity.ai = null;
@@ -896,6 +908,13 @@ function invoke(
     world.aiInline = previous;
   }
   entity.rng.ai = stream.s;
+  if (
+    !faulted &&
+    typeof outcome === "object" &&
+    outcome.kind === "noBehaviour"
+  ) {
+    events.push({ kind: "aiFaulted", id: entity.id, site: "noBehaviour" });
+  }
   if (
     module.drainAfterThink === true &&
     !faulted &&
