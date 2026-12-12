@@ -145,6 +145,10 @@ export function formatFlightStart(descriptor: FlightStartDescriptor): string {
  * populator reads no player state, so the resume comes after the writes, in
  * the old order. A state that is not docked throws `FLIGHT_START_INVALID`
  * before anything changes.
+ *
+ * The world is born on the state's tick (Phase 26.1, D-09): the session tick
+ * at the Continue, which is 0 at a cold start, the tick the old in-flight
+ * restore built its world on, so the parity of the two still holds.
  */
 export function applyFlightStart(
   state: FlightState,
@@ -174,7 +178,7 @@ export function applyFlightStart(
   state.launchElapsed = 0;
   state.impulse = vec(0, 0, 0);
   state.compassMode = "auto";
-  lifecycle?.resume(marketSeed);
+  lifecycle?.resume(marketSeed, state.tick);
 }
 
 /**

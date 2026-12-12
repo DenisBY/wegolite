@@ -337,7 +337,9 @@ export function runTickScript(
       );
       for (const event of events) {
         if (event.kind === "launched") {
-          lifecycle.begin(marketSeed);
+          // The world is born on the launch step's tick, as the session's
+          // lifecycle flow has it (Phase 26.1, D-09).
+          lifecycle.begin(marketSeed, state.tick);
           // The player's launch blocks the slot with traffic on, at the same
           // place as the session's lifecycle flow (plan 25-14).
           const world = lifecycle.world;

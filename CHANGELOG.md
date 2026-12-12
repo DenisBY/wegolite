@@ -196,6 +196,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   comes at a random moment within its first second, as in Oolite, however long
   you have been playing. Before, in practice it always came at the very first
   moment.
+- Ships already near the witchpoint when you launch or arrive in a system now
+  face the planet and fly at 50 m/s, as if just out of witchspace, as in Oolite. Before,
+  they sat there at a standstill, pointing anywhere. Their escorts keep their
+  formation.
 
 ## [0.9.0] - 2026-12-01
 
