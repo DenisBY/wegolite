@@ -41,6 +41,9 @@
  * in the shipped bundle.
  */
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -269,5 +272,51 @@ test("the production bundle with no URL flag boots, launches into a system with 
   expect(
     consoleProblems.warnings.filter((entry) => OWN_WARNING.test(entry)),
     "warnings from Wegolite or Three.js",
+  ).toEqual([]);
+});
+
+/**
+ * The bundle this config's webServer built (`npm run build -- --outDir
+ * node_modules/.wegolite-prod`, playwright.prod.config.ts).
+ */
+const PROD_ASSETS = join(
+  process.cwd(),
+  "node_modules",
+  ".wegolite-prod",
+  "assets",
+);
+
+/**
+ * The leading text of every flight-start seam failure
+ * (`FLIGHT_START_INVALID`, src/app/session/flight-start.ts): a string literal
+ * that ships whenever the seam does. Written out, not imported, so the scan
+ * names the text it looks for.
+ */
+const FLIGHT_START_MARKER = "Wegolite: the flight-start descriptor is invalid";
+
+/**
+ * A string the production bundle must ship (the boot failure of src/main.ts),
+ * so a scan of the wrong files cannot pass.
+ */
+const SHIPPED_MARKER = "Wegolite: galaxy 0 has no Lave record";
+
+// Phase 26.1, D-14: the production bundle compiles the `?test=1` flight-start
+// seam out (vite.config.ts defines __WEGOLITE_FLIGHT_START__ false), so its
+// marker is in no JavaScript file. Source maps are not scanned: they carry the
+// public source by design (tests/e2e/hyperspace-failure.spec.ts). The positive
+// control on the browser-test bundle is in tests/e2e/flight-start.spec.ts.
+test("the production bundle contains no flight-start seam", () => {
+  const files = readdirSync(PROD_ASSETS)
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => join(PROD_ASSETS, name));
+  const code = files.map((file) => readFileSync(file, "utf8"));
+
+  // Vacuity guards: there are bundles, and they are the game's.
+  expect(files.length).toBeGreaterThan(0);
+  expect(code.some((text) => text.includes(SHIPPED_MARKER))).toBe(true);
+
+  expect(
+    files.filter((_, index) => code[index]?.includes(FLIGHT_START_MARKER)),
+    "JavaScript files that carry the flight-start seam",
   ).toEqual([]);
 });
