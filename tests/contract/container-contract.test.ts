@@ -340,6 +340,11 @@ describe("FOUND-03 container-only verification", () => {
     expect(script(manifest, "test:e2e:seams")).toBe(
       "playwright test --config=playwright.seams.config.ts",
     );
+    // The production-bundle smoke (quick 261212-do6) has its own config, which
+    // builds and serves the shipped bundle itself.
+    expect(script(manifest, "test:e2e:prod")).toBe(
+      "playwright test --config=playwright.prod.config.ts",
+    );
 
     // Owner option B (2026-11-08): the fast gate ends in a Chromium-only smoke
     // subset (D-09) made of whole spec files. Pin the exact script and require
@@ -379,7 +384,7 @@ describe("FOUND-03 container-only verification", () => {
     expect(verifyFull).toMatch(/command: - sh - -lc - >- npm run lint/);
     expect(chainAt).toBeGreaterThanOrEqual(0);
     expect(verifyFull.slice(chainAt)).toBe(
-      "npm run lint && npm run typecheck && npm run assets:check && npm run test && npm run build:e2e && npm run check:dist && npm run test:e2e && npm run test:e2e:seams",
+      "npm run lint && npm run typecheck && npm run assets:check && npm run test && npm run build:e2e && npm run check:dist && npm run test:e2e && npm run test:e2e:seams && npm run test:e2e:prod",
     );
   });
 
@@ -639,6 +644,41 @@ describe("WR-04 seam build split", () => {
 
     // The dedicated config is actually reachable from the container chains.
     expect(compose).toContain("npm run test:e2e:seams");
+  });
+});
+
+describe("production-bundle smoke (v2.4 audit, quick 261212-do6)", () => {
+  it("builds the shipped bundle with the production script into its own directory and serves it on its own origin", () => {
+    const prod = read("playwright.prod.config.ts");
+
+    // With the `build` script pinned to "vite build" above, this command proves
+    // the production config (vite.config.ts) builds the bundle and only the
+    // output directory moves, away from the browser-test bundle in dist/.
+    expect(prod).toContain('testDir: "./tests/e2e-prod"');
+    expect(prod).toContain(
+      '"npm run build -- --outDir node_modules/.wegolite-prod && npx vite preview --outDir node_modules/.wegolite-prod --host 127.0.0.1 --port 4176 --strictPort"',
+    );
+    expect(prod).toContain("http://127.0.0.1:4176");
+    expect(prod).toMatch(/reuseExistingServer:\s*false/);
+    expect(
+      existsSync(join(REPO_ROOT, "tests/e2e-prod/production-smoke.spec.ts")),
+    ).toBe(true);
+  });
+
+  it("keeps it out of the default Playwright run and the fast gate, and runs it in the browser and release chains", () => {
+    const main = read("playwright.config.ts");
+
+    expect(main).toContain('testDir: "./tests/e2e"');
+    expect(main).not.toContain("4176");
+    expect(main).not.toContain("playwright.prod.config");
+    expect(main).not.toContain("e2e-prod");
+
+    for (const name of ["e2e", "verify-full", "verify-checks"]) {
+      expect(executable(service(name)), name).toContain(
+        "npm run test:e2e:prod",
+      );
+    }
+    expect(executable(service("verify"))).not.toContain("test:e2e:prod");
   });
 });
 

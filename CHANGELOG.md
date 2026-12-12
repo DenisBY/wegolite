@@ -112,6 +112,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   entity, its role and ship, the fault site and the world epoch, and the page
   probe counts these warnings as `sim.aiFaults`. A browser spec that guards the
   console now fails on such a fault.
+- For contributors: a browser smoke now runs the production bundle as players
+  get it, with no URL flag (`npm run test:e2e:prod`, `playwright.prod.config.ts`):
+  the game boots to the title, a new game launches into a populated system, the
+  priority AI's tables load, and the run shows no console or page error. It
+  builds `npm run build` into `node_modules/.wegolite-prod`, so the
+  browser-test bundle in `dist/` is untouched, and runs in the `e2e`,
+  `verify-full` and `verify-checks` services, so in CI's checks job too.
 
 ### Changed
 
