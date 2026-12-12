@@ -910,11 +910,11 @@ Plans:
   5. A world is built on the tick it is born at, so the station's first evaluation falls in its first second wherever the session clock stands, and PROJECT.md no longer says the world tick restarts at 0 (DET-F2).
   6. The release gate holds: `verify-full`, and the 20-seed, traffic and collisions acceptance reruns, each once at the end of the phase on the remote test machine.
 
-**Plans:** 14 plans in 10 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
+**Plans:** 16 plans in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
 
 Plans:
 **Wave 1**
-- [ ] 26.1-01-PLAN.md — Node flight-start test hook (a docked save plus a start pose), with a field-by-field parity test against today's in-flight Continue
+- [ ] 26.1-01-PLAN.md — Node flight-start test hook (a docked save plus a start pose, the hold loaded as a launch does), with a field-by-field parity test against today's in-flight Continue
 - [ ] 26.1-02-PLAN.md — AI-F1/F2/F3: a gone "last fled" ship reads as distance to the origin; a fleeing ship follows only its own leader's wormhole; a think that picks no behaviour raises aiFaulted
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -927,25 +927,29 @@ Plans:
 - [ ] 26.1-07-PLAN.md — The remaining in-flight browser specs move to the test hook (loot-loop pod test rewritten without the arrival save)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 26.1-08-PLAN.md — No arrival autosave and no in-flight snapshot; F2 slot line; core-loop docks through the hook; PROJECT row and FIDELITY rows
+- [ ] 26.1-08-PLAN.md — Nothing writes in flight: no arrival autosave, in-flight snapshots refused, F2 slot line; the tests built on in-flight saves rewritten (LAW-08 on a dock save)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 26.1-09-PLAN.md — Leave guard: beforeunload prompt only in flight, never after death or once the session is disposed
+- [ ] 26.1-09-PLAN.md — Core-loop journey docks through the hook; parity frozen; PROJECT row and FIDELITY rows
+- [ ] 26.1-10-PLAN.md — Leave guard: beforeunload prompt only in flight, never after death or once the session is disposed
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 26.1-10-PLAN.md — Save format 7 (docked only, SAVE-R5/R6); the session's in-flight restore branches removed; CHANGELOG Breaking
+- [ ] 26.1-11-PLAN.md — Save format 7 (docked only, SAVE-R5/R6); the session's in-flight restore branches removed; Key Decisions amended; CHANGELOG Breaking
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 26.1-11-PLAN.md — Title line for an incompatible (format 6) save; browser specs on format 7
+- [ ] 26.1-12-PLAN.md — Title line for an incompatible (format 6) save; browser specs on format 7
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 26.1-12-PLAN.md — Single-tab ownership through a Web Lock: second-tab screen, take-over, losing tab stops; back/forward cache pages reload
+- [ ] 26.1-13-PLAN.md — Single-tab ownership through a Web Lock: second-tab screen, take-over, lock released on pagehide, losing tab stops; back/forward cache pages reload
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 26.1-13-PLAN.md — Compare-and-set on every write and clear in one readwrite transaction; changed-save notice; IndexedDB open timeout (SAVE-R3); Key Decisions row
+- [ ] 26.1-14-PLAN.md — Compare-and-set on every write and clear in one readwrite transaction; last-seen adopted only on an accepted read; changed-save latch and notice
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 26.1-14-PLAN.md — Phase gate: stale-text sweep, verify-full, the three acceptance runs and e2e-cross once each, docs audit, todos closed
+- [ ] 26.1-15-PLAN.md — New game stops on a changed slot; Load after the latch; the take-over re-read; IndexedDB open timeout (SAVE-R3); Key Decisions row
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 26.1-16-PLAN.md — Phase gate: stale-text sweep over src/, verify-full, the three acceptance runs and e2e-cross once each, docs audit, todos closed
 
 ### Coverage
 
@@ -1000,7 +1004,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
-| 26.1 Post-audit fixes | v2.4 | 0/14 | Planned | - |
+| 26.1 Post-audit fixes | v2.4 | 0/16 | Planned | - |
 
 ## Backlog
 
