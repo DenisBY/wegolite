@@ -485,7 +485,7 @@ describe("autosave guards", () => {
 });
 
 describe("the player's standing with the law in a save (LAW-02, K3)", () => {
-  it("should hold the halved status in the save made after a jump", async () => {
+  it("should hold the halved status in the next docked save after a jump", async () => {
     // Arrange: an offender whose hyperspace countdown ends on this tick.
     const { ctx, controller, writes } = harness({ status: "absent" });
     const player = flyingState();
@@ -514,6 +514,10 @@ describe("the player's standing with the law in a save (LAW-02, K3)", () => {
       },
       combat,
     );
+    // Nothing is saved in flight (Phase 26.1, D-01); the next save is the
+    // dock's, which carries the standing the jump halved.
+    controller.autosave();
+    ctx.core.state = initFlightState(layout);
     controller.autosave();
     await flush();
 
@@ -1966,6 +1970,7 @@ function storedSaveAt(
       ...commodityAllowLists(catalogue),
     }),
   );
-  if (!parsed.ok) throw new Error(`the stored save did not parse: ${parsed.reason}`);
+  if (!parsed.ok)
+    throw new Error(`the stored save did not parse: ${parsed.reason}`);
   return parsed.save;
 }

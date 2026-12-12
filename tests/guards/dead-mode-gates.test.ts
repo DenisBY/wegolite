@@ -92,7 +92,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // plan 24-17, reviewed 2026-12-08).
   "src/app/session/probe-publisher.ts": 5,
   "src/app/session/render-driver.ts": 0,
-  "src/app/session/save-controller.ts": 2,
+  // The in-flight refusal (plan 26.1-08, D-01): a snapshot exists only for a
+  // "docked" state, so "launching", "inFlight" and a later mode fail closed
+  // (skip reason "in-flight", nothing queued); "dead" is refused before it.
+  // Reviewed 2026-12-12.
+  "src/app/session/save-controller.ts": 3,
   "src/app/session/sim-driver.ts": 2,
   "src/app/session/start-session.ts": 3,
   // docked-f-keys: navigateByKey opens a station screen only while docked, so

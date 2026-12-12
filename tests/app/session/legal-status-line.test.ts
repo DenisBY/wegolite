@@ -5,8 +5,10 @@
  * From a change of the player's legal status to the HUD line that names it
  * (LAW-01, D-03, plan 25-05): the real sim driver, sim, router, message queue,
  * station flow, hyperspace arrival and save controller on the manual clock.
- * Every session starts with a Load, so its standing is one the player already
- * knows.
+ * Every session starts with a Load of a docked save, so its standing is one the
+ * player already knows; a session in flight then starts through the flight-start
+ * seam, as a `?test=1&flight=` Continue does (Phase 26.1, D-14), because no save
+ * holds a flight any more (D-01).
  *
  * The world's AI registry is replaced by the test's script (the
  * `player-law-view.test.ts` pattern), so a patrol marks the player through the
@@ -26,6 +28,10 @@ import {
   createHyperspaceFlow,
   createStationFlow,
 } from "../../../src/app/session/event-router.js";
+import {
+  applyFlightStart,
+  loadFlightStartHold,
+} from "../../../src/app/session/flight-start.js";
 import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
 import { createSaveController } from "../../../src/app/session/save-controller.js";
 import { createSimDriver } from "../../../src/app/session/sim-driver.js";
@@ -76,7 +82,7 @@ import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
-import { FAR, playerInFlight } from "../../helpers/scoop-scenario.js";
+import { FAR } from "../../helpers/scoop-scenario.js";
 import { stationRecordsOf } from "../../helpers/stations.js";
 
 type Think = (ctx: AiContext) => void;
@@ -293,22 +299,27 @@ describe("the status line after a Load (D-03)", () => {
 });
 
 describe("the standing in a save (LAW-08)", () => {
-  it("should hold the tally and the mark of one police kill together", async () => {
+  it("should hold the tally and the mark of one police kill together in the dock's save", async () => {
     const flight = await inFlight({ legalStatus: 15, kills: 3 });
-
     flight.shootPolice();
 
-    expect(await flight.save()).toMatchObject({ legalStatus: 79, kills: 4 });
+    const record = await flight.dock();
+
+    expect(record).toMatchObject({
+      mode: "docked",
+      legalStatus: 79,
+      kills: 4,
+    });
   });
 
-  it("should be the same after a second save and load", async () => {
-    const flight = await inFlight({ legalStatus: 79, kills: 300 });
-    const first = await flight.save();
+  it("should be the same after a second save and a docked load", async () => {
+    const station = await docked({ legalStatus: 79, kills: 300 });
+    const first = await station.save();
 
-    await flight.reload();
-    const second = await flight.save();
-    await flight.reload();
-    const third = await flight.save();
+    await station.reload();
+    const second = await station.save();
+    await station.reload();
+    const third = await station.save();
 
     expect(first).toMatchObject({ legalStatus: 79, kills: 300 });
     expect(second).toEqual(first);
@@ -338,7 +349,7 @@ interface Standing {
   readonly kills?: number;
 }
 
-/** A save at Lave of a player with `standing`, in `state`, bound for Diso. */
+/** A docked save at Lave of a player with `standing`, bound for Diso. */
 function saveOf(state: FlightState, standing: Standing): string {
   const combat = createPlayerCombatState();
   Object.assign(combat.standing, standing);
@@ -365,13 +376,15 @@ async function docked(standing: Standing = {}) {
 }
 
 /**
- * A session loaded in free flight far from everything, with a patrol 20 km
- * above the player.
+ * A session loaded docked at Lave and started in free flight far from
+ * everything through the flight-start seam, with a patrol 20 km above the
+ * player.
  */
 async function inFlight(standing: Standing = {}) {
   const session = createSession();
   const load = async (next: Standing): Promise<void> => {
-    await session.loadRaw(saveOf(playerInFlight(), next));
+    await session.loadRaw(saveOf(initFlightState(lave.layout), next));
+    session.startFlightFar();
     session.spawnPatrol();
   };
   await load(standing);
@@ -610,6 +623,44 @@ function createSession() {
     save: async (): Promise<unknown> => {
       stored = "";
       saveController.autosave();
+      await vi.waitFor(() => {
+        expect(stored).not.toBe("");
+      });
+      return JSON.parse(stored) as unknown;
+    },
+    /**
+     * Start the loaded docked session in free flight at `FAR`, at rest, as
+     * the seam does on a `?test=1&flight=` Continue (start-session.ts): the
+     * pose, the world resumed without a bump, the hold loaded into pods and
+     * the flight input context.
+     */
+    startFlightFar: (): void => {
+      applyFlightStart(
+        state(),
+        ctx.core.worldLifecycle,
+        ctx.core.marketSeed ?? MARKET.seed,
+        {
+          position: [FAR.x, FAR.y, FAR.z],
+          orientation: [1, 0, 0, 0],
+          speed: 0,
+        },
+      );
+      ctx.core.profile = loadFlightStartHold(
+        ctx.core.profile,
+        ctx.core.combat,
+        ctx.core.commodities,
+      );
+      input.setContext("flight");
+    },
+    /**
+     * Dock as the sim does: the state turns docked and the router routes the
+     * docked event, whose subscriber writes the dock autosave. Returns that
+     * save's record.
+     */
+    dock: async (): Promise<unknown> => {
+      stored = "";
+      state().mode = "docked";
+      router.dispatch({ kind: "docked", via: "manual", clockDelta: 0 });
       await vi.waitFor(() => {
         expect(stored).not.toBe("");
       });

@@ -2302,12 +2302,15 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
     for (let tick = 0; tick < 50; tick += 1) {
       stepSim(state, world, lave.layout, lave.config, ZERO_INTENT, [], DT);
     }
+    // Only a docked state has a snapshot (Phase 26.1, D-01): the snapshot is
+    // taken docked while the stepped world is still live.
+    state.mode = "docked";
 
     const withWorld = h.controller.buildSnapshotInputs();
     expect(withWorld).toBeDefined();
     if (withWorld === undefined) return;
     expect(Object.keys(withWorld).sort()).toEqual(
-      expect.arrayContaining(["flight", "market", "mode", "systemId"]),
+      expect.arrayContaining(["market", "mode", "systemId"]),
     );
     for (const key of Object.keys(withWorld)) {
       expect(INPUT_KEYS).toContain(key);
@@ -2320,7 +2323,7 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
       expect(JSON.stringify(withWorld)).not.toContain(needle);
       expect(encoded).not.toContain(needle);
     }
-    // The epoch of the lifecycle and the anchor counter, not the live counter.
+    // The epoch of the lifecycle and the fresh-world counter, not the live one.
     expect(withWorld.epoch).toBe(3);
     expect(withWorld.nextEntityId).toBe(101);
     expect(encoded).toContain('"epoch":3');
