@@ -27,6 +27,7 @@ import {
   flightStartUrl,
 } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
+import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound for a probe wait (the SwiftShader loop is slow). */
 const SLOW = 30_000;
@@ -97,4 +98,45 @@ test("a reload in flight asks first; dismissing it keeps the flight, accepting i
   await waitForReady(page);
   await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
   expect(accepted).toEqual(["beforeunload"]);
+});
+
+test("a reload docked asks nothing", async ({ page }) => {
+  await page.goto("/?test=1");
+  await waitForReady(page);
+  await startNewGame(page);
+  await expect(page.locator("#docked")).toBeVisible({ timeout: SLOW });
+  expect((await getProbe(page)).mode).toBe("docked");
+
+  const seen = answerDialogs(page, "dismiss");
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
+  expect(seen).toEqual([]);
+});
+
+test("a reload on the title asks nothing", async ({ page }) => {
+  await page.goto("/?test=1");
+  await waitForReady(page);
+  await page.click("body");
+  await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
+
+  const seen = answerDialogs(page, "dismiss");
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
+  expect(seen).toEqual([]);
+});
+
+test("a reload in flight with no dialog listener still proceeds to the title", async ({
+  page,
+}) => {
+  // Playwright 1.65.1 (the pinned image) accepts a `beforeunload` dialog when
+  // no dialog listener is registered, so the suite's in-flight reloads need no
+  // shared helper. This case pins that default: an upgrade that changes it
+  // fails here first.
+  await inFlight(page);
+
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
 });
