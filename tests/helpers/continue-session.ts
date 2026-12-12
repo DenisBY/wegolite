@@ -17,6 +17,11 @@ import {
   createDeathFlow,
   createEventRouter,
 } from "../../src/app/session/event-router.js";
+import {
+  applyFlightStart,
+  loadFlightStartHold,
+  parseFlightStart,
+} from "../../src/app/session/flight-start.js";
 import { createSimDriver } from "../../src/app/session/sim-driver.js";
 import type { SimDriver } from "../../src/app/session/sim-driver.js";
 import {
@@ -80,10 +85,17 @@ export interface ContinuedSession {
   readonly events: readonly TickEvent[];
 }
 
-/** Continue the save `raw` at the galaxy-0 system `system`. */
+/**
+ * Continue the save `raw` at the galaxy-0 system `system`. With `flight`, the
+ * URL form of a flight-start descriptor, the docked Continue then starts in
+ * flight through the seam (Phase 26.1, D-14), as a `?test=1&flight=...` session
+ * does: the pose, the world resumed at the saved epoch and the hold loaded as a
+ * launch loads it.
+ */
 export async function continueSession(
   system: System,
   raw: string,
+  flight?: string,
 ): Promise<ContinuedSession> {
   const ctx = createSessionState({
     system,
@@ -145,6 +157,19 @@ export async function continueSession(
     marketSeed,
     restored.state.mode === "inFlight",
   );
+  if (flight !== undefined) {
+    applyFlightStart(
+      restored.state,
+      lifecycle,
+      marketSeed,
+      parseFlightStart(flight),
+    );
+    ctx.core.profile = loadFlightStartHold(
+      ctx.core.profile,
+      ctx.core.combat,
+      ctx.core.commodities,
+    );
+  }
 
   const bindings = createBindingMap();
   ctx.runtime.bindings = bindings;

@@ -76,6 +76,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/app/mode.ts": 0,
   "src/app/session/chart-controller.ts": 0,
   "src/app/session/event-router.ts": 0,
+  // The `?test=1` flight-start seam (Phase 26.1, D-14) refuses every mode but
+  // "docked", so "launching", "inFlight", "dead" and a later mode fail closed
+  // (a thrown error, never a silent start); its write of "inFlight" is an
+  // assignment, not a comparison. Reviewed 2026-12-12.
+  "src/app/session/flight-start.ts": 1,
   // The in-flight status overlay (plan 24-09) opens only when "inFlight", so
   // "docked", "launching", "dead" and a later mode fail closed; docking, a jump
   // and the death close it. Reviewed 2026-12-07.
