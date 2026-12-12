@@ -73,6 +73,10 @@ function countComparisons(source: string): Counts {
 const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/app/hints.ts": 3,
   "src/app/hud-model.ts": 0,
+  // The leave prompt (Phase 26.1, plan 10, D-03) is armed only for "launching"
+  // and "inFlight", so "docked", "dead" and a later mode fail closed (no
+  // prompt). Reviewed 2026-12-12.
+  "src/app/leave-guard.ts": 0,
   "src/app/mode.ts": 0,
   "src/app/session/chart-controller.ts": 0,
   "src/app/session/event-router.ts": 0,

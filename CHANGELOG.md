@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Leaving or reloading the page in flight now asks first, because only docked
+  progress is saved and a flight left behind is lost. The browser shows its own
+  prompt; docked, on the title and after death or game over nothing is asked.
 - Smuggling costs a clean record, as in Oolite: launching from the main station
   with slaves, narcotics or firearms aboard makes you an offender (1 point per
   tonne of slaves or firearms, 2 per tonne of narcotics). Before such a launch

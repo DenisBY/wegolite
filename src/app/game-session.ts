@@ -26,6 +26,7 @@ import { publishFailure } from "./probe.js";
 import type { WegoliteProbe, WegoliteSaveProbe } from "./probe.js";
 import type { SceneManager } from "./scene-manager.js";
 import { createLaunchSequence } from "./launch-sequence.js";
+import { leaveNeedsConfirm } from "./leave-guard.js";
 import { createRedrawGate } from "./redraw-gate.js";
 import { createSessionState } from "./session/context.js";
 import {
@@ -189,6 +190,12 @@ export interface GameSession {
    * are drawn again.
    */
   shown(): void;
+  /**
+   * D-03: whether leaving the page now loses an unsaved flight. True only
+   * while launching or in flight on a live session with the game-over latch
+   * clear; nothing in flight is saved, so the page asks before it is left.
+   */
+  leaveNeedsConfirm(): boolean;
   dispose(): void;
 }
 
@@ -675,6 +682,12 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     shown: () => {
       redrawGate.request();
     },
+    leaveNeedsConfirm: () =>
+      leaveNeedsConfirm(
+        ctx.core.state?.mode,
+        ctx.runtime.gameOver,
+        ctx.runtime.disposed,
+      ),
     dispose: () => {
       cardHost.dispose();
       lifecycle.dispose();
