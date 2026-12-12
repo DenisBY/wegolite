@@ -17,6 +17,7 @@
  * rebuilds that epoch's world.
  */
 
+import { formatFlightStart } from "../../../src/app/session/flight-start.js";
 import { STATION_RECORDS } from "../../../src/content/stations.js";
 import type { System } from "../../../src/content/types.js";
 import { encodeSave } from "../../../src/persistence/save.js";
@@ -155,6 +156,65 @@ export function inFlightSaveAt(
       stationKey: stationKeyOf(system),
     }),
   );
+}
+
+/**
+ * What a flight-start fixture may carry (Phase 26.1, D-14): the same as an
+ * in-flight fixture, the equipment lists, the standing and the epoch, and never
+ * cargo, so a seam start reproduces the in-flight fixture it replaces.
+ */
+export type FlightStartOptions = InFlightSaveOptions;
+
+/** A docked save and the flight descriptor the seam applies to it. */
+export interface FlightStartFixture {
+  /** The docked blob, written through the production `encodeSave`. */
+  readonly save: string;
+  /** The descriptor's URL form (`formatFlightStart`). */
+  readonly flight: string;
+}
+
+/**
+ * A flight-start fixture at the named galaxy-0 system (Phase 26.1, D-14): the
+ * docked save that carries everything `inFlightSaveAt` writes but the flight
+ * (the system, the station key, the market seed, the optional committed
+ * target, the equipment, the standing and the epoch), and the descriptor of
+ * `pose`. The seam turns the docked Continue of `save` into the in-flight
+ * Continue of the same pose.
+ */
+export function flightStartAt(
+  systemName: string,
+  pose: FixturePose,
+  targetName?: string,
+  options: FlightStartOptions = {},
+): FlightStartFixture {
+  const system = systemByName(systemName);
+  const save = encodeSave(
+    saveInputs({
+      ...(options.equipment === undefined
+        ? {}
+        : { equipment: options.equipment }),
+      ...(options.damagedEquipment === undefined
+        ? {}
+        : { damagedEquipment: options.damagedEquipment }),
+      ...standingOf(options),
+      ...(options.epoch === undefined ? {} : { epoch: options.epoch }),
+      ...(targetName === undefined
+        ? {}
+        : { targetSystem: systemByName(targetName).id }),
+      marketSeed: marketSeedForSystem(system.id),
+      systemId: system.id,
+      stationKey: stationKeyOf(system),
+    }),
+  );
+  return { save, flight: formatFlightStart(pose) };
+}
+
+/**
+ * `base`, a URL that already carries a query, with the descriptor `flight`
+ * appended as the `flight` parameter.
+ */
+export function flightStartUrl(base: string, flight: string): string {
+  return `${base}&flight=${encodeURIComponent(flight)}`;
 }
 
 /**
