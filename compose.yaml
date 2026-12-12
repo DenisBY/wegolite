@@ -55,14 +55,17 @@ services:
     # Pages workflow build the production bundle with traffic on. The WR-04
     # seam spec has its own config and its own test-only build, so it runs as a
     # separate step instead of forcing every Playwright invocation to build the
-    # seam bundle.
+    # seam bundle. The production-bundle smoke has its own config too and builds
+    # the production bundle into node_modules/.wegolite-prod (never dist/), so it
+    # runs as the last separate step.
     command:
       - sh
       - -lc
       - >-
         npm run build:e2e &&
         npm run test:e2e &&
-        npm run test:e2e:seams
+        npm run test:e2e:seams &&
+        npm run test:e2e:prod
 
   # D-09: the Firefox gate. Deliberately NOT part of `verify`, which stays
   # Chromium-only. It builds the `cross` stage (FROM ci, plus Firefox and xvfb),
@@ -128,8 +131,8 @@ services:
   # Release gate (owner option B, 2026-11-08): run before a release and when
   # render, input, persistence or network-guard code changes. The same D-03
   # fail-fast chain as `verify`, ending in the full Chromium suite followed by
-  # the WR-04 seam spec, which builds its own test-only bundle. The Firefox
-  # gate stays the separate `e2e-cross` service (D-09).
+  # the WR-04 seam spec and the production-bundle smoke, each building its own
+  # bundle. The Firefox gate stays the separate `e2e-cross` service (D-09).
   verify-full:
     <<: *workspace
     ipc: host
@@ -144,11 +147,13 @@ services:
         npm run build:e2e &&
         npm run check:dist &&
         npm run test:e2e &&
-        npm run test:e2e:seams
+        npm run test:e2e:seams &&
+        npm run test:e2e:prod
 
   # The release gate without the full Chromium suite: the same D-03 fail-fast
   # chain as `verify-full`, minus its single `npm run test:e2e` stage, so it
-  # still ends in the WR-04 seam spec (which starts Chromium, hence ipc: host).
+  # still runs the WR-04 seam spec and ends in the production-bundle smoke, both
+  # of which start Chromium, hence ipc: host.
   # CI runs it as the checks job next to four `--shard=N/4` Chromium jobs (owner
   # rule in the CI timeout-margins todo, 2026-11-16). The `verify-full` service
   # stays the local and remote release gate, unchanged; a contract test derives
@@ -166,7 +171,8 @@ services:
         npm run test &&
         npm run build:e2e &&
         npm run check:dist &&
-        npm run test:e2e:seams
+        npm run test:e2e:seams &&
+        npm run test:e2e:prod
 
 volumes:
   wegolite-node-modules:
