@@ -72,8 +72,12 @@ export function runToSteps(
       stepsThisFrame++;
     }
     // Drop the backlog after a stall; resume with a zero accumulator so hidden
-    // time is never replayed.
-    if (stepsThisFrame === MAX_STEPS_PER_FRAME) accumulator = 0;
+    // time is never replayed. Only a real backlog counts: a frame that ran
+    // five steps and owes no more keeps its remainder, as the live loop does
+    // (D-08).
+    if (stepsThisFrame === MAX_STEPS_PER_FRAME && accumulator >= DT) {
+      accumulator = 0;
+    }
   }
 
   return { frames: frameIndex, steps, accumulator };
