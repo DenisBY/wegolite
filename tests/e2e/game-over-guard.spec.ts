@@ -8,10 +8,14 @@
  * Nothing the player or the browser does after the death saves, pauses,
  * reopens or revives anything. The seed is the same ram as
  * `tests/e2e/death-and-reload.spec.ts` (`DEATH_RAM_POSE`, a damaged item, a
- * committed target of Diso), written with `writeRaw` before the first load and
- * continued under `?test=1&traffic=1`, WITHOUT the manual clock, and no member
- * of the in-page test hook is ever called. The one access to the hook is the
- * read-only `tainted` flag, so the session stays untainted: every save path
+ * committed target of Diso), written with `writeRaw` as the docked fixture of
+ * `flightStartAt` before the first load and continued under
+ * `?test=1&traffic=1&flight=...` (the Phase 26.1 flight-start seam, D-14),
+ * WITHOUT the manual clock, and no member of the in-page test hook is ever
+ * called. The seam start is untainted, and the baseline asserts it right after
+ * the Continue (the positive control that the seam does not taint). The one
+ * access to the hook is the read-only `tainted` flag, so the session stays
+ * untainted: every save path
  * stays live, and the write count, the byte-equal blob and the blob after the
  * reload FAIL if any path saves the dead player. A hooked session never writes,
  * so it could not fail them (T-20-34). The real-time frame loop flies the ram
@@ -39,7 +43,8 @@ import {
   DEATH_RAM_POSE,
   DEATH_SEED_ITEMS,
   DEATH_TARGET,
-  inFlightSaveAt,
+  flightStartAt,
+  flightStartUrl,
 } from "./helpers/save-fixtures.js";
 import { readRaw, writeRaw } from "./helpers/save-store.js";
 
@@ -61,8 +66,11 @@ const TICKS_PER_SECOND = 120;
 const SLOW = 30_000;
 /** Animation frames the dead page must run with every key and event applied. */
 const DEAD_FRAMES = 30;
-/** The seed: the production writer's blob, a damaged item and a target. */
-const SEED = inFlightSaveAt(
+/**
+ * The seed: the production writer's docked blob with a damaged item and a
+ * target, and the descriptor that starts the ram flight from it.
+ */
+const { save: SEED, flight: FLIGHT } = flightStartAt(
   "Lave",
   DEATH_RAM_POSE,
   DEATH_TARGET,
@@ -157,7 +165,7 @@ test("in an untainted session nothing after the death saves, pauses, reopens or 
   await page.goto(GUARD_URL);
   await waitForReady(page);
   await writeRaw(page, SEED);
-  await page.reload();
+  await page.goto(flightStartUrl(GUARD_URL, FLIGHT));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");

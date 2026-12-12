@@ -12,9 +12,13 @@
  * time. The hook taints the session and nothing is saved.
  *
  * The second uses no test hook, so the game really saves: the held pods, rotated
- * out of their launch order, come back from the hyperspace arrival save in the
- * same order (SAVE-11, D-02). F5 merges the pods per commodity, so the order is
- * read from the probe's `economy.pods`.
+ * out of their launch order, keep that order for the rest of the flight and the
+ * rotation writes nothing (SAVE-11, D-01). The slot holds the last docked state
+ * (the launch save), so a reload in flight and a Continue put the player docked
+ * at Lave with the cargo back in the station manifest and no held pods. The
+ * rotation lives only in the flight; its order is pinned in Node
+ * (`tests/sim/combat/rotate.test.ts`). F5 merges the pods per commodity, so the
+ * order is read from the probe's `economy.pods`.
  *
  * The docked F5 panel stays in the DOM in flight, so a flight read is scoped to
  * `#flight-status` and a docked one to `#docked`. The evidence is the DOM text
@@ -44,7 +48,7 @@ import {
   waitForReady,
 } from "./helpers/probe.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
-import { writeRaw } from "./helpers/save-store.js";
+import { readRaw, writeRaw } from "./helpers/save-store.js";
 
 const SCOOP_URL = "/?test=1&traffic=1&clock=manual";
 
@@ -77,13 +81,10 @@ const ENTRY_SPEED = 30;
 const ENTRY_CHUNK_TICKS = 4;
 const ENTRY_BOUND_TICKS = 1_200;
 
-/** The jump of the second journey, in range on the fixture's full tank. */
-const DISO_ID = systemByName("Diso").id;
-/** Clear of the station's blockage radius when the jump completes (core-loop.spec.ts). */
-const CLEAR_OF_STATION_M = 7_500;
-/** The fly-away and the countdown are frame-bound (core-loop.spec.ts). */
-const FLY_AWAY_WAIT_MS = 480_000;
-const JUMP_WAIT_MS = 360_000;
+/** The station the second journey launches from and returns to. */
+const LAVE_ID = systemByName("Lave").id;
+/** Frames the second journey lets the flight run on after the rotation. */
+const FLIGHT_ON_FRAMES = 200;
 
 // The traffic dock of docking-traffic.spec.ts, which is most of this journey,
 // has the same budget for the CI runners.
@@ -334,33 +335,11 @@ async function waitForCommitted(page: Page, count: number): Promise<void> {
   );
 }
 
-/** Hold the throttle until the ship is `CLEAR_OF_STATION_M` from `origin`. */
-async function flyClearOf(
-  page: Page,
-  origin: readonly [number, number, number],
-): Promise<void> {
-  await page.keyboard.down("KeyW");
-  try {
-    await page.waitForFunction(
-      ({ from, metres }) => {
-        const [x, y, z] = window.__wegolite?.position ?? from;
-        return Math.hypot(x - from[0], y - from[1], z - from[2]) >= metres;
-      },
-      { from: origin, metres: CLEAR_OF_STATION_M },
-      { timeout: FLY_AWAY_WAIT_MS },
-    );
-  } finally {
-    await page.keyboard.up("KeyW");
-  }
-}
-
-test("held pods come back from the arrival save in their rotated order", async ({
+test("held pods keep their rotated order in flight, and a reload returns to the station with the cargo", async ({
   page,
 }) => {
-  // The launch, the fly-away and the jump, and the rest of the journey.
-  test.setTimeout(
-    FIRST_LAUNCH_WAIT_MS + FLY_AWAY_WAIT_MS + JUMP_WAIT_MS + 180_000,
-  );
+  // The launch, the flight that runs on, and the reload with its Continue.
+  test.setTimeout(FIRST_LAUNCH_WAIT_MS + 180_000);
   const errors = collectErrors(page);
   const food = { commodity: "food", amount: 1 };
   const computers = { commodity: "computers", amount: 1 };
@@ -368,21 +347,16 @@ test("held pods come back from the arrival save in their rotated order", async (
   // Food pods go to the back one by one until the Computers are in front.
   const rotated = [computers, food, food, food];
 
-  // The docked save of a player who has set Diso on the chart.
-  const docked = JSON.parse(
+  await continueDocked(
+    page,
+    "/",
     dockedSaveAt("Lave", {
       cargo: [
         { key: "food", quantity: 3 },
         { key: "computers", quantity: 1 },
       ],
     }),
-  ) as Record<string, unknown>;
-  await continueDocked(
-    page,
-    "/",
-    JSON.stringify({ ...docked, targetSystem: DISO_ID }),
   );
-  const dockedAt = (await getProbe(page)).position;
   await page.click('button[data-action="launch"]');
   await page.waitForFunction(
     () => window.__wegolite?.mode === "inFlight",
@@ -393,6 +367,8 @@ test("held pods come back from the arrival save in their rotated order", async (
   await expect
     .poll(() => heldPods(page))
     .toEqual([food, food, food, computers]);
+  // The launch save is the slot's last docked state, and the only save so far.
+  const launchBlob = await readRaw(page);
 
   await press(page, "Shift+KeyR");
   await page.waitForFunction(
@@ -402,27 +378,31 @@ test("held pods come back from the arrival save in their rotated order", async (
   );
   await expect.poll(() => heldPods(page)).toEqual(rotated);
 
-  // The jump's arrival is the second save, and the only one written in flight.
-  await flyClearOf(page, dockedAt);
-  await press(page, "KeyH");
-  await page.waitForFunction(
-    (id) => window.__wegolite?.systemId === id,
-    DISO_ID,
-    { timeout: JUMP_WAIT_MS },
+  // The flight runs on: the pods keep the rotated order, and neither the
+  // rotation nor the flight wrote the slot.
+  await waitForFrames(page, FLIGHT_ON_FRAMES);
+  expect(await heldPods(page), "the pods after the flight ran on").toEqual(
+    rotated,
   );
-  await waitForCommitted(page, 2);
+  expect(await readRaw(page), "the slot after the rotation").toBe(launchBlob);
 
+  // A reload in flight and a Continue return to the station: docked at Lave,
+  // the cargo back in the station's manifest, no pod held.
   await page.reload();
   await waitForReady(page);
   await page.click("#title-continue");
-  await page.waitForFunction(
-    (id) =>
-      window.__wegolite?.mode === "inFlight" &&
-      window.__wegolite.systemId === id,
-    DISO_ID,
-    { timeout: SLOW },
-  );
-  expect((await getProbe(page)).economy?.pods).toEqual(rotated);
-  await expectFlightManifest(page, ["3 t × Food", "1 t × Computers"]);
+  await expect(page.locator("#docked")).toBeVisible({ timeout: SLOW });
+  const continued = await getProbe(page);
+  expect({
+    mode: continued.mode,
+    market: continued.economy?.marketSystemId,
+    pods: continued.economy?.pods,
+  }).toEqual({ mode: "docked", market: LAVE_ID, pods: [] });
+  const docked = page.locator('#docked [data-station-panel="status"]');
+  await press(page, "F5");
+  await expect(docked.locator('[data-status-page="1"]')).toBeVisible();
+  await press(page, "F5");
+  await expectManifest(docked, ["3 t × Food", "1 t × Computers"]);
+  expect(await readRaw(page), "the slot after the Continue").toBe(launchBlob);
   expect(errors).toEqual([]);
 });
