@@ -1440,7 +1440,6 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       faults: undefined,
       showBootFailure: quiet,
       publishFailure: quiet,
-      autosave: quiet,
       syncEconomyProbe: quiet,
       closeFlightStatus: quiet,
       closeChart: quiet,

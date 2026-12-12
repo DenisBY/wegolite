@@ -23,7 +23,7 @@
  *
  * - `fuelCost = dist === 0 ? 1 : 4 * dist` (Oolite's `10 * max(0.1, 0.4 d)`).
  *   The float route returns `13.999999999999993` at Zaonce and the integer save
- *   schema rejects it, which silently kills the arrival autosave.
+ *   schema rejects it, which silently kills the next autosave.
  * - `jumpTimeSeconds = 576 * dist * dist` (`(0.4 d)^2 * 3600`).
  *
  * The module is pure: no Three, no DOM, no content import, no clock and no

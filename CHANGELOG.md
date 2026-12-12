@@ -161,6 +161,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   LEGAL STATUS: CLEAN when you paid in full, a red LEGAL STATUS: OFFENDER or
   FUGITIVE when you could not. A fine paid in full also says so in a sentence,
   "Your legal status is now Clean."
+- A hyperspace jump no longer saves the game. Your save is always the last
+  station you were docked at, as in Oolite: after a reload or a death in flight
+  you continue docked there.
 
 ### Fixed
 

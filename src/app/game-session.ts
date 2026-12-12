@@ -258,8 +258,9 @@ export function createGameSession(options: GameSessionOptions): GameSession {
   // D-12 step 7: the hyperspace arrival and the helpers it needs (entering a
   // system scene, the committed target, the refusal copy, the status overlay).
   // It is built before the station controller and the render driver because
-  // they take `targetSystem`; the autosave and the economy probe, whose owners
-  // are built later, are reached through call-time wrappers.
+  // they take `targetSystem`; the economy probe, whose owner is built later,
+  // is reached through a call-time wrapper. The arrival writes no save
+  // (Phase 26.1, D-01).
   const hyperspaceController = createHyperspaceController(ctx, {
     scenes,
     galaxyById,
@@ -267,9 +268,6 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     faults,
     showBootFailure,
     publishFailure,
-    autosave: () => {
-      saveController.autosave();
-    },
     syncEconomyProbe: () => {
       probePublisher.syncEconomyProbe();
     },

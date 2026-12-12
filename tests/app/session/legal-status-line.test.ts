@@ -246,6 +246,28 @@ describe("the status line at a hyperspace arrival (D-03)", () => {
   });
 });
 
+describe("the save slot across a hyperspace arrival (Phase 26.1, D-01)", () => {
+  it("should be written by a launch, as a control", async () => {
+    const station = await docked();
+    const before = station.slot();
+
+    station.launch();
+
+    expect(station.slot().attempts).toBe(before.attempts + 1);
+    expect(station.slot().writes).toBe(before.writes + 1);
+  });
+
+  it("should not be touched by the jump or the arrival", async () => {
+    const flight = await inFlight({ legalStatus: 1 });
+    const before = flight.slot();
+
+    flight.jumpToDiso();
+    flight.wait(1);
+
+    expect(flight.slot()).toEqual(before);
+  });
+});
+
 describe("the status line after a Load (D-03)", () => {
   it.each([0, 7, 64])(
     "should say nothing about a loaded status of %i, then or at the next launch",
@@ -453,7 +475,6 @@ function createSession() {
     faults: undefined,
     showBootFailure: none,
     publishFailure: none,
-    autosave: saveController.autosave,
     syncEconomyProbe: none,
     closeFlightStatus: none,
     closeChart: none,
@@ -632,6 +653,16 @@ function createSession() {
       waitUntil(() => ctx.core.system === DISO);
     },
     wait,
+    /**
+     * The save producers' attempt and write counters and the stored bytes:
+     * every producer counts an attempt before any guard, and every queued
+     * write counts at once.
+     */
+    slot: () => ({
+      attempts: ctx.save.saveAttempts,
+      writes: ctx.save.saveWrites,
+      raw: stored,
+    }),
     dispatch: router.dispatch,
     setMode: (mode: FlightMode): void => {
       state().mode = mode;

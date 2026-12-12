@@ -6,9 +6,11 @@
  *
  * One continuous browser path: F6 opens the chart (in flight the simulation
  * keeps running behind it), a click selects and Enter commits, H starts the fixed-step countdown, a second H
- * aborts it at no cost, the refusal names the exact reason, the arrival swaps
- * the scene and market, the arrival autosave commits, and a reload returns to
- * the same witchpoint, market and target.
+ * aborts it at no cost, the refusal names the exact reason, and the arrival
+ * swaps the scene and market. The arrival writes nothing (Phase 26.1, D-01):
+ * the slot keeps the launch anchor byte for byte, so a reload and Continue after
+ * the jump return the player docked at Lave, at the anchor's clock, with the
+ * committed target.
  *
  * Every wait is on `window.__wegolite`; there is no screenshot and no pixel
  * diff (D-08). Headless Chromium runs on SwiftShader, so the waits carry a
@@ -26,7 +28,6 @@ import {
 import { chartScreenPoint, systemByName } from "./helpers/chart.js";
 import { readRaw } from "./helpers/save-store.js";
 import { startNewGame } from "./helpers/title.js";
-import { DT } from "../../src/sim/time.js";
 
 // The sim advances at roughly 0.15 to 0.3 of wall-clock time under headless
 // SwiftShader with two workers (measured: 10.5 sim seconds in 44 wall seconds),
@@ -261,6 +262,25 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
   const dockedPose = (await getProbe(page)).position;
   await page.keyboard.press("Digit1");
   await waitForMode(page, "inFlight");
+  // The launch anchor: a new game has written nothing, so the pre-launch
+  // autosave is the first committed write. Its bytes are the reference the
+  // jump below must leave untouched.
+  await page.waitForFunction(
+    () => (window.__wegolite?.save?.committed ?? 0) === 1,
+    undefined,
+    { timeout: 60_000 },
+  );
+  const anchorRaw = await readRaw(page);
+  if (anchorRaw === null) throw new Error("the launch anchor is absent");
+  const anchorBlob = JSON.parse(anchorRaw) as {
+    mode: string;
+    clockSeconds: number;
+    system: { id: string };
+    targetSystem?: string;
+  };
+  expect(anchorBlob.mode).toBe("docked");
+  expect(anchorBlob.system.id).toBe(LAVE.id);
+  expect(anchorBlob.targetSystem).toBe(DISO.id);
 
   // WORLD-11: the flight keeps running behind the chart, as in Oolite.
   await openChart(page);
@@ -341,7 +361,6 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
   await flyAwayFrom(page, dockedPose, 7_500);
 
   // Restart and wait for the commit.
-  const committedBeforeJump = probe.save?.committed ?? 0;
   await page.keyboard.press("KeyH");
   await page.waitForFunction(
     () => (window.__wegolite?.hyperspace?.countdown ?? 0) > 0,
@@ -360,6 +379,7 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
   expect(probe.speed).toBe(50);
   expect(probe.torus?.engaged).toBe(false);
   expect(probe.economy?.marketSystemId).toBe(DISO.id);
+  expect(probe.economy?.market ?? []).toHaveLength(17);
   const fuelCost = probe.hyperspace?.lastJump?.fuelCost ?? 0;
   expect(fuelCost).toBe(DISO_FUEL_COST);
   expect(probe.economy?.fuel).toBe(fuelBefore - fuelCost);
@@ -367,193 +387,48 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
   // never the full tank the Phase 3 constant printed.
   expect(probe.hud?.fuelText).toBe("3.4 LY");
   expect(probe.hud?.fuel).toBeCloseTo(34 / 70, 6);
-  // G-7: the committed target survives the arrival (the snapshot and the HUD/F5
-  // line keep naming the destination), and the global overlay names the live
-  // system instead of the boot string `new game: Lave` (IN-02).
+  // G-7: the committed target survives the arrival (the HUD/F5 line keeps
+  // naming the destination), and the global overlay names the live system
+  // instead of the boot string `new game: Lave` (IN-02).
   expect(probe.hyperspace?.targetId).toBe(DISO.id);
   expect(probe.hud?.hyperspaceTarget).toBe("Diso");
   await expect(page.locator("#status")).toHaveText("Wegolite — Diso");
 
-  // D-17/SAVE-05: the arrival anchor is one complete in-flight v2 snapshot.
-  await page.waitForFunction(
-    (expected) => (window.__wegolite?.save?.committed ?? 0) > expected,
-    committedBeforeJump,
-    { timeout: 60_000 },
-  );
-  const arrival = await getProbe(page);
-  const arrivedMarket = (arrival.economy?.market ?? []).map((good) => ({
-    key: good.key,
-    price: good.price,
-    stock: good.stock,
-  }));
-  expect(arrivedMarket).toHaveLength(17);
-
-  // SAVE-06/T-06-18: the raw autosave is the authoritative persisted pose. The
-  // live probe pose has already advanced since the jump commit, so only the
-  // blob is a stable comparison for the exact restore.
-  const arrivalRaw = await readRaw(page);
-  if (arrivalRaw === null) {
-    throw new Error("the arrival autosave is absent");
-  }
-  const arrivalBlob = JSON.parse(arrivalRaw) as {
-    mode: string;
-    clockSeconds: number;
-    flight?: {
-      position: [number, number, number];
-      orientation: [number, number, number, number];
-      speed: number;
-      torus: boolean;
-    };
-  };
-  expect(arrivalBlob.mode).toBe("inFlight");
-  if (arrivalBlob.flight === undefined) {
-    throw new Error("the arrival autosave has no flight pose");
-  }
-
-  // The three-dimensional arrival clamp runs from the safety distance (witchpoint
-  // radius plus 750 m) to the 12,800 m half-range. The bounds are widened to
-  // 700 m and 13,000 m for the save latency after the arrival. The witchpoint
-  // sits at the origin of the system frame, so the offset is the position's norm.
-  // The exact seeded value is proven by the unit cases in
+  // The three-dimensional arrival clamp runs from the safety distance
+  // (witchpoint radius plus 750 m) to the 12,800 m half-range. The bounds are
+  // widened to 700 m and 13,000 m for the 50 m/s travel since the arrival. The
+  // witchpoint sits at the origin of the system frame, so the offset is the
+  // position's norm. The exact seeded value is proven by the unit cases in
   // tests/sim/hyperspace-arrival.test.ts.
-  const [arrivalX, arrivalY, arrivalZ] = arrivalBlob.flight.position;
-  const arrivalRadial = Math.hypot(arrivalX, arrivalY, arrivalZ);
+  const arrivalRadial = Math.hypot(...probe.position);
   expect(arrivalRadial).toBeGreaterThanOrEqual(700);
   expect(arrivalRadial).toBeLessThanOrEqual(13_000);
 
-  // The reload proof: same system, same market, same committed target, and the
-  // pose the restore installed — not the live, resumed one.
+  // D-01: the arrival writes nothing. After 60 more frames in Diso the
+  // committed count is still the launch anchor's and the stored bytes are the
+  // anchor's, byte for byte.
+  await waitFrames(page, 60);
+  expect((await getProbe(page)).save?.committed).toBe(1);
+  expect(await readRaw(page)).toBe(anchorRaw);
+
+  // The reload proof: a Continue after the jump puts the player back docked at
+  // the station they launched from, at the anchor's clock, with the committed
+  // target the launch anchor carries.
   await page.reload();
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible();
   await page.click("#title-continue");
-  await waitForMode(page, "inFlight");
-  // The live pose is sampled only after a resumed fixed step has advanced the
-  // clock past the saved clock. A teleport on that first step therefore shows
-  // in the sample instead of hiding behind a pre-step reading.
-  await page.waitForFunction(
-    (savedClock) => (window.__wegolite?.clock ?? 0) > savedClock,
-    arrivalBlob.clockSeconds,
-    { timeout: 30_000 },
-  );
+  await waitForMode(page, "docked");
   probe = await getProbe(page);
-  expect(probe.mode).toBe("inFlight");
-  expect(probe.systemId).toBe(DISO.id);
-  expect(probe.economy?.marketSystemId).toBe(DISO.id);
+  expect(probe.systemId).toBe(LAVE.id);
+  expect(probe.economy?.marketSystemId).toBe(LAVE.id);
+  expect(probe.clock).toBe(anchorBlob.clockSeconds);
   expect(probe.hyperspace?.targetId).toBe(DISO.id);
   // IN-02: Continue installs the saved system into the global overlay.
-  await expect(page.locator("#status")).toHaveText("Wegolite — Diso");
-  // D-12: the HUD carries the same target name F5 renders, inside the existing
-  // eleven-element set (no twelfth element).
-  expect(probe.hud?.hyperspaceTarget).toBe("Diso");
-  expect(probe.hud?.elements).toHaveLength(11);
-  expect(
-    (probe.economy?.market ?? []).map((good) => ({
-      key: good.key,
-      price: good.price,
-      stock: good.stock,
-    })),
-  ).toEqual(arrivedMarket);
-
-  // The install copies the sanitized blob numbers within 1e-9.
-  expect(probe.restore?.mode).toBe("inFlight");
-  expect(probe.restore?.systemId).toBe(DISO.id);
-  expect(probe.restore?.clock).toBe(arrivalBlob.clockSeconds);
-  expect(probe.restore?.position[0]).toBeCloseTo(
-    arrivalBlob.flight.position[0],
-    9,
-  );
-  expect(probe.restore?.position[1]).toBeCloseTo(
-    arrivalBlob.flight.position[1],
-    9,
-  );
-  expect(probe.restore?.position[2]).toBeCloseTo(
-    arrivalBlob.flight.position[2],
-    9,
-  );
-  expect(probe.restore?.orientation[0]).toBeCloseTo(
-    arrivalBlob.flight.orientation[0],
-    9,
-  );
-  expect(probe.restore?.orientation[1]).toBeCloseTo(
-    arrivalBlob.flight.orientation[1],
-    9,
-  );
-  expect(probe.restore?.orientation[2]).toBeCloseTo(
-    arrivalBlob.flight.orientation[2],
-    9,
-  );
-  expect(probe.restore?.orientation[3]).toBeCloseTo(
-    arrivalBlob.flight.orientation[3],
-    9,
-  );
-  expect(probe.restore?.speed).toBe(arrivalBlob.flight.speed);
-
-  // The live pose is compared only within the documented SAVE-03 tolerance:
-  // the resumed loop advances straight at the restored speed, so the live
-  // displacement from the blob is `speed * elapsed simulated seconds`; the
-  // residual is floating-point step error, not saved-state drift. The wait
-  // above guarantees at least one resumed fixed step ran, so `elapsed` is
-  // strictly positive and a resumed teleport (hundreds of kilometres against a
-  // few metres of expected travel) fails this comparison.
-  const live = probe.position;
-  const liveDistance = Math.hypot(
-    live[0] - arrivalBlob.flight.position[0],
-    live[1] - arrivalBlob.flight.position[1],
-    live[2] - arrivalBlob.flight.position[2],
-  );
-  const elapsed = probe.clock - arrivalBlob.clockSeconds;
-  expect(elapsed).toBeGreaterThan(0);
-  const expectedTravel = probe.speed * elapsed;
-  // The clock is a float64 near 1.8e11 s, so its last representable step is
-  // about 3e-5 s, and each resumed `clockSeconds += DT` rounds to that grid.
-  // The elapsed time therefore carries up to one grid step of error per fixed
-  // step, which is millimetres of travel at 50 m/s. The bound is that per-step
-  // rounding times the step count and speed; a resumed teleport of hundreds of
-  // kilometres exceeds it by many orders of magnitude.
-  const steps = Math.round(elapsed / DT);
-  const clockGrid =
-    Number.EPSILON *
-    Math.max(Math.abs(probe.clock), Math.abs(arrivalBlob.clockSeconds));
-  const clockRoundingBound = probe.speed * steps * clockGrid;
-  expect(Math.abs(liveDistance - expectedTravel)).toBeLessThanOrEqual(
-    clockRoundingBound + Math.max(1, expectedTravel) * 1e-6,
-  );
-  expect(probe.speed).toBe(arrivalBlob.flight.speed);
-  expect(probe.torus?.engaged).toBe(arrivalBlob.flight.torus);
-  expect(probe.orientation[0]).toBeCloseTo(
-    arrivalBlob.flight.orientation[0],
-    9,
-  );
-  expect(probe.orientation[1]).toBeCloseTo(
-    arrivalBlob.flight.orientation[1],
-    9,
-  );
-  expect(probe.orientation[2]).toBeCloseTo(
-    arrivalBlob.flight.orientation[2],
-    9,
-  );
-  expect(probe.orientation[3]).toBeCloseTo(
-    arrivalBlob.flight.orientation[3],
-    9,
-  );
-
-  // A second reload repeats the same market values: the snapshot is never
-  // regenerated from the seed once it exists.
-  await page.reload();
-  await waitForReady(page);
-  await expect(page.locator("#title-continue")).toBeVisible();
-  await page.click("#title-continue");
-  await waitForMode(page, "inFlight");
-  const second = await getProbe(page);
-  expect(second.systemId).toBe(DISO.id);
-  expect(
-    (second.economy?.market ?? []).map((good) => ({
-      key: good.key,
-      price: good.price,
-      stock: good.stock,
-    })),
-  ).toEqual(arrivedMarket);
+  await expect(page.locator("#status")).toHaveText("Wegolite — Lave");
+  // The Continue itself writes nothing either.
+  expect(probe.save?.committed).toBe(0);
+  expect(await readRaw(page)).toBe(anchorRaw);
   expect(errors).toEqual([]);
 });
 

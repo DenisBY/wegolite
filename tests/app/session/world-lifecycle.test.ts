@@ -1191,7 +1191,6 @@ describe("arrival", () => {
       faults: failDestinationBuild ? { failDestinationBuild: true } : undefined,
       showBootFailure: () => calls.push("showBootFailure"),
       publishFailure: () => calls.push("publishFailure"),
-      autosave: () => calls.push("autosave"),
       syncEconomyProbe: () => calls.push("syncEconomyProbe"),
       closeFlightStatus: () => calls.push("closeFlightStatus"),
       closeChart: () => calls.push("closeChart"),
@@ -1210,7 +1209,7 @@ describe("arrival", () => {
     fuelCost: 10,
   };
 
-  it("a successful arrival bumps the epoch, replaces the world from the destination seed and begins before the autosave", () => {
+  it("a successful arrival bumps the epoch, replaces the world from the destination seed and begins before the economy probe, writing nothing (D-01)", () => {
     const { ctx, controller, calls, lifecycle } = arrivalHarness();
     const previousSeed = ctx.core.marketSeed ?? 0;
     const before = lifecycle.world;
@@ -1231,12 +1230,11 @@ describe("arrival", () => {
       `enterSystem ${destination?.id ?? ""}`,
       `worldLifecycle.begin ${String(nextSeed)}`,
       `enqueue Arrived at ${destination?.name ?? ""} for 4`,
-      "autosave",
       "syncEconomyProbe",
     ]);
   });
 
-  it("a failed arrival leaves the epoch and the world unchanged and writes no autosave", () => {
+  it("a failed arrival leaves the epoch and the world unchanged and reaches only the failure surface", () => {
     const { controller, calls, lifecycle } = arrivalHarness(true);
     const before = lifecycle.world;
     expect(before).toBeDefined();
@@ -1247,10 +1245,7 @@ describe("arrival", () => {
     expect(lifecycle.epoch).toBe(1);
     expect(lifecycle.world).toBe(before);
     expect(lifecycle.anchorNextEntityId).toBe(101);
-    expect(calls).not.toContain("autosave");
-    expect(calls.some((entry) => entry.startsWith("worldLifecycle"))).toBe(
-      false,
-    );
+    expect(calls).toEqual(["showBootFailure", "publishFailure"]);
   });
 
   const LIVE_IDS = Array.from({ length: 12 }, (_unused, index) => 101 + index);
@@ -1564,7 +1559,6 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
       faults: undefined,
       showBootFailure: quiet,
       publishFailure: quiet,
-      autosave: quiet,
       syncEconomyProbe: quiet,
       closeFlightStatus: quiet,
       closeChart: quiet,
