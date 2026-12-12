@@ -946,7 +946,7 @@ Plans:
 - [ ] 26.1-14-PLAN.md — Compare-and-set on every write and clear in one readwrite transaction; last-seen adopted only on an accepted read; changed-save latch and notice
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 26.1-15-PLAN.md — New game stops on a changed slot; Load after the latch; the take-over re-read; IndexedDB open timeout (SAVE-R3); Key Decisions row
+- [ ] 26.1-15-PLAN.md — New game stops on a changed slot; Load after the latch; a take-over race latches like any changed slot; IndexedDB open timeout (SAVE-R3); Key Decisions row
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 26.1-16-PLAN.md — Phase gate: stale-text sweep over src/, verify-full, the three acceptance runs and e2e-cross once each, docs audit, todos closed
