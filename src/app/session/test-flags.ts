@@ -29,6 +29,14 @@
  * repopulated. Without the hook it is on exactly when traffic and the AI are,
  * so no URL turns it on or off in ordinary play; with the hook it is exactly
  * `repop=1`, so every hook spec and twin hash built without it is unchanged.
+ *
+ * `flight` (Phase 26.1, D-14) is the raw flight-start descriptor: the pose and
+ * speed the `?test=1` flight-start seam (`flight-start.ts`) turns a docked
+ * Continue into, so a spec or twin can start in flight without an in-flight
+ * save. It is present only with the hook and a `flight` parameter, and it is
+ * carried raw: the seam parses it and refuses a malformed one loudly. Without
+ * the hook a `flight` parameter is ignored, so no link can start an ordinary
+ * session in flight.
  */
 
 /**
@@ -55,6 +63,11 @@ export interface TestFlags {
    * traffic and the AI are both on (see the module comment).
    */
   readonly repop: boolean;
+  /**
+   * The raw flight-start descriptor: exactly the `flight` parameter of a
+   * `test=1` URL, absent otherwise (see the module comment).
+   */
+  readonly flight?: string;
 }
 
 export function parseTestFlags(
@@ -65,11 +78,13 @@ export function parseTestFlags(
   const hook = params.get("test") === "1";
   const traffic = hook ? params.get("traffic") === "1" : trafficDefault;
   const ai = hook ? params.get("ai") === "1" : AI_DEFAULT;
+  const flight = hook ? params.get("flight") : null;
   return {
     hook,
     manualClock: hook && params.get("clock") === "manual",
     traffic,
     ai,
     repop: hook ? params.get("repop") === "1" : traffic && ai,
+    ...(flight === null ? {} : { flight }),
   };
 }

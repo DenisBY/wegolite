@@ -12,7 +12,9 @@
  * decision 1). The AI setting is on without the hook since the Phase 23.1
  * switch-on (CBT-19, plan 23.1-20) and exactly `ai=1` with it (OQ2). The
  * repopulation setting (Phase 26, WORLD-19) follows the AI's rule: on without
- * the hook when traffic and the AI are on, exactly `repop=1` with it.
+ * the hook when traffic and the AI are on, exactly `repop=1` with it. The
+ * flight descriptor (Phase 26.1, D-14) is the raw `flight` parameter under the
+ * hook and absent without it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -223,6 +225,39 @@ describe("parseTestFlags", () => {
         false,
       );
       expect({ ...withRepop, repop: without.repop }).toEqual(without);
+    }
+  });
+
+  it("should expose the flight descriptor raw under the hook (D-14)", () => {
+    expect(parseTestFlags("?test=1&flight=1,2,3,1,0,0,0,5").flight).toBe(
+      "1,2,3,1,0,0,0,5",
+    );
+  });
+
+  it.each([
+    ["?flight=1,2,3,1,0,0,0,5", true],
+    ["?flight=1,2,3,1,0,0,0,5", false],
+    ["?test=0&flight=1,2,3,1,0,0,0,5", true],
+    ["?test=2&flight=1,2,3,1,0,0,0,5", false],
+    ["?test=1", true],
+    ["?test=1&traffic=1&ai=1&repop=1&clock=manual", false],
+  ])(
+    "should carry no flight descriptor for %j (traffic default %j)",
+    (search, trafficDefault) => {
+      expect(parseTestFlags(search, trafficDefault)).not.toHaveProperty(
+        "flight",
+      );
+    },
+  );
+
+  it("should never let the flight parameter change any other setting", () => {
+    for (const search of ["", "?test=1", "?test=1&traffic=1", "?traffic=1"]) {
+      const without = parseTestFlags(search, false);
+      const withFlight = parseTestFlags(
+        `${search}${search === "" ? "?" : "&"}flight=1,2,3,1,0,0,0,5`,
+        false,
+      );
+      expect({ ...withFlight, flight: without.flight }).toEqual(without);
     }
   });
 
