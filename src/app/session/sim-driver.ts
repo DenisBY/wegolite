@@ -634,7 +634,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
    * D-01; the refusal comes before `markHookMutation`, so it does not taint).
    *
    * The session is tainted before the first step (so the pre-launch autosave
-   * and every docked or arrival autosave inside or after the call skip), the
+   * and every docked autosave inside or after the call skip), the
    * drain runs once, the drained commands go to the first tick only and every
    * tick shares the one input frame. With the chart or the F5 status overlay
    * open in flight it steps behind it as the frame loop does (WORLD-11): no

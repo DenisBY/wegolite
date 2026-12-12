@@ -535,7 +535,6 @@ function arrivalDeps(systems: readonly System[]): HyperspaceControllerDeps {
     faults: undefined,
     showBootFailure: none,
     publishFailure: none,
-    autosave: none,
     syncEconomyProbe: none,
     closeFlightStatus: none,
     closeChart: none,

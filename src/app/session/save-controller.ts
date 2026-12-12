@@ -8,7 +8,10 @@
  * Save/Load screen. The bodies are the ones `createGameSession` carried before
  * the split, reading live fields through `ctx` at every call (G-8): the guard
  * order, the triggers and the bytes written do not change, because
- * `buildSnapshotInputs` still builds the one `SaveInputs` both producers use.
+ * `snapshotOrRefusal` still builds the one `SaveInputs` both producers use.
+ * The slot only ever holds a docked state, as in Oolite (Phase 26.1, D-01):
+ * every producer refuses a snapshot while the ship is not docked, with the
+ * skip reason "in-flight".
  *
  * Every collaborator `loadFromSave` calls arrives through `SaveControllerDeps`
  * (the save store through `saveBoot`, the message queue, the probe publisher's
@@ -53,7 +56,7 @@ import { createJettisonGuardState } from "../jettison-guard.js";
 import { createLaunchGuardState } from "../launch-guard.js";
 import type { WegoliteProbe } from "../probe.js";
 import { createCombatMessageTimes } from "./context.js";
-import type { SessionState } from "./context.js";
+import type { SessionState, StoredSlot } from "./context.js";
 import { toTuple } from "./probe-publisher.js";
 import { ensureStationHulls, stationFor } from "./station-install.js";
 import { restoreWorldAnchor } from "./world-lifecycle.js";
@@ -144,6 +147,23 @@ export function createSaveController(
     bindTestHook,
   } = deps;
 
+  /** The slot line's record of a save of `systemId` at `clockSeconds`. */
+  function storedSlot(systemId: string, clockSeconds: number): StoredSlot {
+    return {
+      systemName: galaxyById.get(systemId)?.name ?? systemId,
+      clockSeconds,
+    };
+  }
+
+  // D-10 (SAVE-R4): the slot line starts from the save boot read, never from
+  // the live session.
+  if (saveBoot.status === "valid" && saveBoot.save !== undefined) {
+    ctx.save.saveSlot = storedSlot(
+      saveBoot.save.system.id,
+      saveBoot.save.clockSeconds,
+    );
+  }
+
   /** Publish one app-owned save notice on the F2 screen and station footer. */
   function setSaveNotice(text: string): void {
     ctx.save.saveScreenNotice = text;
@@ -159,13 +179,22 @@ export function createSaveController(
    * one the snapshot is not ready (a session always creates its lifecycle before
    * its state). The standing and the held pods come from the live combat state
    * (save v6), which a session installs and drops together with its state.
+   *
+   * Only a docked state has a snapshot (Phase 26.1, D-01): the refusal names
+   * "in-flight" for the launch tunnel, free flight and any later mode, so a
+   * new mode fails closed.
    */
-  function buildSnapshotInputs(): SaveInputs | undefined {
+  function snapshotOrRefusal():
+    | { readonly kind: "ready"; readonly inputs: SaveInputs }
+    | { readonly kind: "refused"; readonly reason: "in-flight" | "not-ready" } {
     const currentState = ctx.core.state;
     // DEATH-06, second layer: a latched session or a dead state has no
     // snapshot, so the `snapshotForSave` refusal is never reached from here.
     if (ctx.runtime.gameOver || currentState?.mode === "dead") {
-      return undefined;
+      return { kind: "refused", reason: "not-ready" };
+    }
+    if (currentState !== undefined && currentState.mode !== "docked") {
+      return { kind: "refused", reason: "in-flight" };
     }
     const lifecycle = ctx.core.worldLifecycle;
     const currentCombat = ctx.core.combat;
@@ -180,19 +209,28 @@ export function createSaveController(
       catalogue === undefined ||
       lifecycle === undefined
     ) {
-      return undefined;
+      return { kind: "refused", reason: "not-ready" };
     }
-    return snapshotForSave(
-      currentState,
-      ctx.core.profile,
-      ctx.core.system,
-      { key: currentStationKey },
-      currentMarket,
-      catalogue,
-      lifecycle,
-      currentCombat,
-      ctx.core.hyperspaceTargetId,
-    );
+    return {
+      kind: "ready",
+      inputs: snapshotForSave(
+        currentState,
+        ctx.core.profile,
+        ctx.core.system,
+        { key: currentStationKey },
+        currentMarket,
+        catalogue,
+        lifecycle,
+        currentCombat,
+        ctx.core.hyperspaceTargetId,
+      ),
+    };
+  }
+
+  /** The snapshot inputs, or nothing when `snapshotOrRefusal` refuses. */
+  function buildSnapshotInputs(): SaveInputs | undefined {
+    const snapshot = snapshotOrRefusal();
+    return snapshot.kind === "ready" ? snapshot.inputs : undefined;
   }
 
   /**
@@ -219,6 +257,7 @@ export function createSaveController(
           ctx.save.saveCommitted += 1;
           ctx.save.saveCommittedRevision = revision;
           ctx.save.saveLastClock = inputs.clockSeconds;
+          ctx.save.saveSlot = storedSlot(inputs.systemId, inputs.clockSeconds);
           ctx.save.saveStatus = "valid";
           // A write queued before the death lands as the pre-death anchor; it
           // must not hide the refusals that followed the latch (DEATH-06).
@@ -286,13 +325,13 @@ export function createSaveController(
       syncSaveProbe();
       return;
     }
-    const inputs = buildSnapshotInputs();
-    if (inputs === undefined) {
-      ctx.save.saveSkipReason = "not-ready";
+    const snapshot = snapshotOrRefusal();
+    if (snapshot.kind === "refused") {
+      ctx.save.saveSkipReason = snapshot.reason;
       syncSaveProbe();
       return;
     }
-    queueSnapshot(inputs, false);
+    queueSnapshot(snapshot.inputs, false);
   }
 
   /**
@@ -360,14 +399,14 @@ export function createSaveController(
     }
     ctx.save.saveLoad?.cancelOverwrite();
     updateProbe();
-    const inputs = buildSnapshotInputs();
-    if (inputs === undefined) {
-      ctx.save.saveSkipReason = "not-ready";
+    const snapshot = snapshotOrRefusal();
+    if (snapshot.kind === "refused") {
+      ctx.save.saveSkipReason = snapshot.reason;
       setSaveNotice("Save failed — the game is not ready");
       return;
     }
     ctx.save.manualSavePending = true;
-    queueSnapshot(inputs, true);
+    queueSnapshot(snapshot.inputs, true);
   }
 
   /**
@@ -602,6 +641,8 @@ export function createSaveController(
       ctx.save.saveLoad?.hide();
       ctx.save.saveStatus = "valid";
       ctx.save.saveLastClock = saved.clockSeconds;
+      // The Load read the slot, so the line names what it read.
+      ctx.save.saveSlot = storedSlot(saved.system.id, saved.clockSeconds);
       ctx.save.saveSkipReason = "";
       const restoredDocked = restored.state.mode === "docked";
       currentInput.setContext(restoredDocked ? "dockHome" : "flight");
@@ -665,6 +706,7 @@ export function createSaveController(
     if (ctx.runtime.disposed) return;
     if (result.committed) {
       ctx.save.saveStatus = "absent";
+      ctx.save.saveSlot = null;
       ctx.save.saveSkipReason = "";
     } else if (isStoreUnavailable(result.reason)) {
       ctx.save.saveUnavailable = true;
@@ -672,13 +714,16 @@ export function createSaveController(
     syncSaveProbe();
   }
 
-  /** The one slot line: the autosave key, the system and the live clock. */
+  /**
+   * The one slot line: the autosave key and what the slot holds, its system
+   * and saved clock, or that it holds no save (Phase 26.1, D-10, SAVE-R4);
+   * never the live session's system or clock.
+   */
   function saveSlotText(): string {
-    const clock =
-      ctx.core.state === undefined
-        ? ""
-        : formatClock(ctx.core.state.clockSeconds);
-    return `Autosave · ${ctx.core.system.name} · ${clock}`;
+    const slot = ctx.save.saveSlot;
+    return slot === null
+      ? "Autosave · No save"
+      : `Autosave · ${slot.systemName} · ${formatClock(slot.clockSeconds)}`;
   }
 
   /**

@@ -316,6 +316,15 @@ export interface SessionFlightStatusState {
   contextBefore: InputContext;
 }
 
+/**
+ * What the save slot holds, as the F2 slot line names it (Phase 26.1, D-10,
+ * SAVE-R4): the saved system's name and the saved clock.
+ */
+export interface StoredSlot {
+  readonly systemName: string;
+  readonly clockSeconds: number;
+}
+
 /** The F2 Save/Load screen (D-20..D-23) and the autosave bookkeeping. */
 export interface SessionSaveState {
   saveLoad: SaveLoadScreen | undefined;
@@ -330,6 +339,14 @@ export interface SessionSaveState {
   saveCommitted: number;
   saveCommittedRevision: number;
   saveLastClock: number | null;
+  /**
+   * The stored save the F2 slot line shows, or null when the slot holds no
+   * save this session read or wrote (Phase 26.1, D-10). Set from the boot save
+   * by the save controller, on every committed write, on a Load and cleared by
+   * a committed New-game clear. Not the probe's `saveLastClock`, which keeps
+   * its own meaning.
+   */
+  saveSlot: StoredSlot | null;
   saveSkipReason: string;
   saveUnavailable: boolean;
   /** A manual Save is a single confirmed request; the flag coalesces a double-press. */
@@ -559,6 +576,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       saveCommitted: 0,
       saveCommittedRevision: 0,
       saveLastClock: null,
+      saveSlot: null,
       saveSkipReason: init.saveSkipReason,
       saveUnavailable: init.saveStatus === "unavailable",
       manualSavePending: false,

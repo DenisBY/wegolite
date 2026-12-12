@@ -12,11 +12,13 @@
  * The arrival is one atomic unit (G-7). Everything that can throw runs before
  * any live reference moves; a failed destination build freezes the session and
  * leaves the profile, the market, the market seed and the committed target
- * untouched; the install block that follows cannot throw; the arrival autosave
- * runs last.
+ * untouched; the install block that follows cannot throw. The arrival writes
+ * nothing: the save slot keeps the last docked state (Phase 26.1, D-01; Oolite
+ * saves only when docked), so a reload or a death after a jump returns to the
+ * station the player left.
  *
- * Node-safe: the failure surface, the autosave, the economy probe and the
- * scene manager reach the controller through `deps`, and the one DOM read
+ * Node-safe: the failure surface, the economy probe and the scene manager
+ * reach the controller through `deps`, and the one DOM read
  * (`syncStatusOverlay`) is guarded, so a unit test passes recording doubles.
  */
 
@@ -90,8 +92,6 @@ export interface HyperspaceControllerDeps {
   readonly showBootFailure: (reason: string) => void;
   /** The probe's failure publication. */
   readonly publishFailure: (reason: string) => void;
-  /** The arrival anchor write. */
-  readonly autosave: () => void;
   /** Publish the live economy on the probe. */
   readonly syncEconomyProbe: () => void;
   /**
@@ -114,7 +114,6 @@ export function createHyperspaceController(
     faults,
     showBootFailure,
     publishFailure,
-    autosave,
     syncEconomyProbe,
     closeChart,
     closeFlightStatus,
@@ -306,8 +305,7 @@ export function createHyperspaceController(
         "Hyperspace arrival failed. Reload the page to restart Wegolite.",
       );
       publishFailure(detail);
-      // Freeze the sim behind the failure surface: no further steps, no
-      // autosave from the advancing clock.
+      // Freeze the sim behind the failure surface: no further steps.
       ctx.runtime.paused = true;
       return;
     }
@@ -317,13 +315,14 @@ export function createHyperspaceController(
     ctx.core.profile = { ...ctx.core.profile, fuel: nextFuel };
     ctx.core.market = nextMarket;
     ctx.core.marketSeed = nextSeed;
-    // The committed `hyperspaceTargetId` is deliberately retained: the arrival
-    // snapshot carries it (PROJECT.md:126-127, Oolite's unchanged
-    // target_system_id), and the HUD/F5 target line keeps naming it.
+    // The committed `hyperspaceTargetId` is deliberately retained (Oolite's
+    // unchanged target_system_id, PROJECT.md:126-127): the HUD/F5 target line
+    // keeps naming it, and the next docked save carries it.
     applyWitchpointArrival(currentState, arrivedLayout, currentConfig, exit);
     // D-02: the arrival bumps the epoch and derives the new world from the
-    // destination's market seed, here and not later, so the arrival autosave
-    // below follows the new world. It cannot throw: `nextSeed` is finite and
+    // destination's market seed, here, inside the install block, so the
+    // economy probe below publishes the new world. Nothing is written to the
+    // save slot (Phase 26.1, D-01). It cannot throw: `nextSeed` is finite and
     // the installed populator (`createSystemPopulate`) is total (rule ii of
     // the world lifecycle). The world is born on the arrival step's tick
     // (Phase 26.1, D-09), so its station's first evaluation falls in its
@@ -366,8 +365,8 @@ export function createHyperspaceController(
     // station is simply no laser candidate until the merge lands. Never
     // awaited, never throws.
     prefetchStationFor(ctx, galaxyById, destination.id);
-    // The arrival anchor is a complete in-flight v2 snapshot.
-    autosave();
+    // No autosave here (Phase 26.1, D-01): the slot keeps the last docked
+    // state, the launch anchor taken before this flight.
     syncEconomyProbe();
   }
 

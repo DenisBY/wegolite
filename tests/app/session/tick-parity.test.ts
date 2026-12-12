@@ -349,7 +349,6 @@ function session(
     faults: undefined,
     showBootFailure: quiet,
     publishFailure: quiet,
-    autosave: quiet,
     syncEconomyProbe: quiet,
     closeFlightStatus: quiet,
     closeChart: quiet,

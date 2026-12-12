@@ -6,10 +6,12 @@
  * step 7, G-7).
  *
  * Node only, no DOM: a real `SessionState` with an in-flight Lave state and
- * recording doubles for the scene manager, the failure surface, the autosave
- * and the economy probe. The arrival's safety property is the one under test: a
- * failed destination build freezes the session and leaves the profile, the
- * market, the market seed and the committed target exactly as they were.
+ * recording doubles for the scene manager, the failure surface and the economy
+ * probe. The arrival's safety property is the one under test: a failed
+ * destination build freezes the session and leaves the profile, the market, the
+ * market seed and the committed target exactly as they were. No arrival path
+ * writes the save slot (Phase 26.1, D-01): the recorded calls are the whole of
+ * what an arrival reaches outside the context.
  */
 
 import { readFileSync } from "node:fs";
@@ -187,7 +189,6 @@ function harness(
       published.push(reason);
       calls.push("publishFailure");
     },
-    autosave: () => calls.push("autosave"),
     syncEconomyProbe: () => calls.push("syncEconomyProbe"),
     closeFlightStatus: () => {
       calls.push("closeFlightStatus");
@@ -256,7 +257,6 @@ describe("handleHyperspaceJumped, a failed destination build (G-7)", () => {
       "Injected destination-build failure (test seam)",
     ]);
     expect(calls).toEqual(["showBootFailure", "publishFailure"]);
-    expect(calls).not.toContain("autosave");
     expect(ctx.core.profile).toBe(profile);
     expect(ctx.core.profile).toEqual(profileSnapshot);
     expect(ctx.core.market).toBe(market);
@@ -299,7 +299,7 @@ describe("handleHyperspaceJumped, an unknown destination", () => {
 });
 
 describe("handleHyperspaceJumped, a committed arrival", () => {
-  it("installs the destination, then announces, autosaves last and publishes the economy", () => {
+  it("installs the destination, then announces and publishes the economy, writing nothing (D-01)", () => {
     const { ctx, controller, calls } = harness();
     const previousSeed = ctx.core.marketSeed ?? 0;
     const fuelBefore = ctx.core.profile.fuel;
@@ -309,7 +309,6 @@ describe("handleHyperspaceJumped, a committed arrival", () => {
     expect(calls).toEqual([
       `enterSystem ${destination?.id ?? ""}`,
       `enqueue Arrived at ${destination?.name ?? ""} for 4`,
-      "autosave",
       "syncEconomyProbe",
     ]);
     expect(ctx.core.system).toBe(destination);
@@ -322,7 +321,7 @@ describe("handleHyperspaceJumped, a committed arrival", () => {
     expect(ctx.runtime.paused).toBe(false);
   });
 
-  it("names a legal status the halving changed after the arrival and before the autosave (D-03)", () => {
+  it("names a legal status the halving changed after the arrival and before the economy probe (D-03)", () => {
     const { ctx, controller, calls } = harness();
     ctx.core.labels = labelsFixture();
     ctx.core.combat = createPlayerCombatState();
@@ -330,10 +329,10 @@ describe("handleHyperspaceJumped, a committed arrival", () => {
 
     controller.handleHyperspaceJumped(jumped);
 
-    expect(calls.slice(1, 4)).toEqual([
+    expect(calls.slice(1)).toEqual([
       `enqueue Arrived at ${destination?.name ?? ""} for 4`,
       "enqueue Legal status: Clean for 4",
-      "autosave",
+      "syncEconomyProbe",
     ]);
   });
 });
@@ -350,12 +349,11 @@ describe("handleHyperspaceJumped behind an open chart (WORLD-11)", () => {
     expect(ctx.chart.chartOpen).toBe(false);
     expect(ctx.chart.chartSelectedId).toBeUndefined();
     expect(contexts).toEqual(["flight"]);
-    // After the scene install, before the announcement and the arrival anchor.
+    // After the scene install, before the announcement.
     expect(calls).toEqual([
       `enterSystem ${destination?.id ?? ""}`,
       "closeChart",
       `enqueue Arrived at ${destination?.name ?? ""} for 4`,
-      "autosave",
       "syncEconomyProbe",
     ]);
   });

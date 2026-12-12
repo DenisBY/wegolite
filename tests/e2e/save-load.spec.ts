@@ -224,9 +224,11 @@ test("F2 opens the Save/Load screen only while docked and closes on Return/Escap
   await expect(page.locator("#save-load")).toBeVisible();
   await expect(page.locator("#save-load-screen")).toBeFocused();
 
-  // One slot line, three semantic rows and no second <footer>.
+  // One slot line, three semantic rows and no second <footer>. A new game has
+  // stored nothing yet, and the line names what is stored, never the live
+  // session (Phase 26.1, D-10).
   await expect(page.locator('[data-field="save-load-slot"]')).toHaveText(
-    /^Autosave · Lave · \d{7}:\d{2}:\d{2}:\d{2}$/,
+    "Autosave · No save",
   );
   for (const row of ["save", "load", "return"]) {
     await expect(page.locator(`[data-save-action="${row}"]`)).toBeVisible();
@@ -308,6 +310,9 @@ test("a manual Save writes the one committed slot and the next Save asks before 
   await expect(saveStatus).toHaveText("");
   const emptyStatusBox = await saveStatus.boundingBox();
   expect(emptyStatusBox).not.toBeNull();
+  await expect(page.locator('[data-field="save-load-slot"]')).toHaveText(
+    "Autosave · No save",
+  );
   const clockBefore = Math.floor((await getProbe(page)).clock);
 
   // An absent slot writes immediately: no confirmation on the first Save.
@@ -380,6 +385,10 @@ test("a manual Save writes the one committed slot and the next Save asks before 
     ),
   ).toBeLessThanOrEqual(1);
   expect(await readRaw(page)).toBe(bytesBeforeCancel);
+  // The slot line keeps the stored save's text across the cancelled question.
+  await expect(page.locator('[data-field="save-load-slot"]')).toHaveText(
+    `Autosave · Lave · ${formatClock(first.save?.lastClock ?? 0)}`,
+  );
   const afterCancel = await getProbe(page);
   expect(afterCancel.save?.committed).toBe(1);
   expect(afterCancel.save?.revision).toBe(firstRevision);

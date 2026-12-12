@@ -161,6 +161,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   LEGAL STATUS: CLEAN when you paid in full, a red LEGAL STATUS: OFFENDER or
   FUGITIVE when you could not. A fine paid in full also says so in a sentence,
   "Your legal status is now Clean."
+- A hyperspace jump no longer saves the game. Your save is always the last
+  station you were docked at, as in Oolite: after a reload or a death in flight
+  you continue docked there.
 
 ### Fixed
 
@@ -202,6 +205,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   formation.
 - At 25 to 30 frames per second the game no longer runs a few per cent slower
   than real time, and a broken frame timer no longer freezes it.
+- The slot line on the save screen shows the system and time of the game that
+  is actually saved, or "No save", instead of where you are now.
 
 ## [0.9.0] - 2026-12-01
 

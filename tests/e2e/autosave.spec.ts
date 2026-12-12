@@ -9,6 +9,12 @@
  * (D-08). The reload cases wait on `probe.save.committed` / `probe.save.status`,
  * never on `writes >= 1`: a requested write is not a durable write.
  *
+ * The trigger matrix holds the trade, the manual Save, the launch and the dock
+ * at exactly one revision each, and a hyperspace arrival at none: the slot only
+ * ever holds a docked state (Phase 26.1, D-01), so no case reads a blob written
+ * in flight. Its dock row starts in flight through the `?test=1` flight-start
+ * seam from the stored launch anchor (D-14).
+ *
  * Headless Chromium runs on SwiftShader, so every wait is a correctness wait on
  * the simulation probe with a generous bound (Pitfall 15).
  */
@@ -28,6 +34,7 @@ import {
   SAVE_VERSION,
   parseSave,
 } from "../../src/persistence/save.js";
+import { formatFlightStart } from "../../src/app/session/flight-start.js";
 import { marketSeedForSystem } from "../../src/sim/economy/market.js";
 import {
   add,
@@ -47,6 +54,7 @@ import {
   waitForReady,
 } from "./helpers/probe.js";
 import { chartScreenPoint, systemByName } from "./helpers/chart.js";
+import { flightStartUrl } from "./helpers/save-fixtures.js";
 import {
   AUTOSAVE_KEY,
   SAVE_DB,
@@ -67,6 +75,7 @@ import {
 test.setTimeout(600_000);
 
 const DISO_ID = systemByName("Diso").id;
+const LAVE_ID = systemByName("Lave").id;
 /** A new game's saved clock: the standard scenario's start, floored by the save. */
 const NEW_GAME_START_SAVED = Math.floor(NEW_GAME_CLOCK_SECONDS);
 
@@ -460,7 +469,7 @@ async function flyAwayFrom(
   }
 }
 
-test("the autosave trigger matrix writes exactly one revision per trigger and never mid-flight", async ({
+test("the autosave trigger matrix writes exactly one revision per trigger and nothing in flight or at an arrival", async ({
   page,
 }) => {
   // This test's frame-bound waits (the about-504-frame fly-away and the
@@ -512,8 +521,8 @@ test("the autosave trigger matrix writes exactly one revision per trigger and ne
   await page.keyboard.press("Escape");
   await expect(page.locator("#save-load")).toBeHidden();
 
-  // D-17: no in-flight blob exists until an arrival, so jump first. H is
-  // flight-scoped, so launch before starting the countdown.
+  // Commit Diso as the target while docked: the launch anchor carries it, and
+  // H is flight-scoped, so the countdown starts after the launch.
   await page.keyboard.press("F6");
   await page.waitForFunction(() => window.__wegolite?.chart?.open === true, {
     timeout: 30_000,
@@ -554,6 +563,24 @@ test("the autosave trigger matrix writes exactly one revision per trigger and ne
     { timeout: 60_000 },
   );
   const committedBeforeJump = 3;
+  // The launch anchor, read while in flight at Lave: its bytes are the
+  // reference the jump must leave untouched (Phase 26.1, D-01), and the Lave
+  // station and planet positions give row 5 its dock-mouth pose.
+  const anchorRaw = await readRaw(page);
+  if (anchorRaw === null) throw new Error("the launch anchor is absent");
+  const anchorBlob = JSON.parse(anchorRaw) as {
+    mode: string;
+    clockSeconds: number;
+    targetSystem?: string;
+  };
+  expect(anchorBlob.mode).toBe("docked");
+  expect(anchorBlob.targetSystem).toBe(DISO_ID);
+  const atLave = await getProbe(page);
+  const station = atLave.world?.station;
+  const planet = atLave.world?.planet;
+  if (station === undefined || planet === undefined) {
+    throw new Error("the probe has no Lave station/planet positions");
+  }
 
   // No write during ordinary in-flight frames.
   await waitFrames(page, 60);
@@ -579,7 +606,7 @@ test("the autosave trigger matrix writes exactly one revision per trigger and ne
   // commit. No write happens during the fly-away, which is in flight.
   await flyAwayFrom(page, dockedPose, 7_500);
 
-  // Restart the countdown; the arrival writes row 4, exactly once.
+  // Restart the countdown; row 4, the arrival, writes nothing.
   await page.keyboard.press("KeyH");
   await page.waitForFunction(
     () => (window.__wegolite?.hyperspace?.countdown ?? 0) > 0,
@@ -625,42 +652,31 @@ test("the autosave trigger matrix writes exactly one revision per trigger and ne
       { cause: error },
     );
   }
-  await page.waitForFunction(
-    (expected) => (window.__wegolite?.save?.committed ?? 0) > expected,
-    committedBeforeJump,
-    { timeout: 60_000 },
-  );
-  expect((await getProbe(page)).save?.committed).toBe(4);
+  // Trigger row 4 — the arrival writes nothing (Phase 26.1, D-01): after 60
+  // more frames at Diso the count is still the launch anchor's and the stored
+  // bytes are the anchor's, byte for byte.
+  await waitFrames(page, 60);
+  expect((await getProbe(page)).save?.committed).toBe(committedBeforeJump);
+  expect(await readRaw(page)).toBe(anchorRaw);
 
-  const raw = await readRaw(page);
-  expect(raw).not.toBeNull();
-  const blob = JSON.parse(raw ?? "{}") as {
-    mode: string;
-    clockSeconds: number;
-    targetSystem?: string;
-    flight?: {
-      position: [number, number, number];
-      orientation: [number, number, number, number];
-      speed: number;
-      pitchRate: number;
-      rollRate: number;
-      torus: boolean;
-    };
-  };
-  expect(blob.mode).toBe("inFlight");
-  expect(blob.targetSystem).toBe(DISO_ID);
-  expect(blob.flight).toBeDefined();
-  if (blob.flight === undefined)
-    throw new Error("the arrival blob has no pose");
+  // A reload and Continue after the jump put the player back docked at Lave,
+  // at the anchor's clock.
+  await page.reload();
+  await waitForReady(page);
+  await continueGame(page);
+  const back = await getProbe(page);
+  expect(back.systemId).toBe(LAVE_ID);
+  expect(back.economy?.marketSystemId).toBe(LAVE_ID);
+  expect(back.clock).toBe(anchorBlob.clockSeconds);
+  // D-12/NAV-02: F5 shows the target that survived the reload through the
+  // launch anchor.
+  await page.keyboard.press("Digit5");
+  await waitForStationScreen(page, "status");
+  expect(await statusValue(page, "Hyperspace System")).toBe("Diso");
+  await page.keyboard.press("Escape");
+  await waitForStationScreen(page, "home");
 
-  const arrived = await getProbe(page);
-  const station = arrived.world?.station;
-  const planet = arrived.world?.planet;
-  if (station === undefined || planet === undefined) {
-    throw new Error("the probe has no destination station/planet positions");
-  }
-
-  // The dock-mouth frame, computed from the destination layout (never Lave's).
+  // The Lave dock-mouth frame, computed from the positions recorded in flight.
   const stationVec = vec(station[0], station[1], station[2]);
   const planetVec = vec(planet[0], planet[1], planet[2]);
   const stationToPlanet = normalizeVec(sub(planetVec, stationVec));
@@ -669,66 +685,38 @@ test("the autosave trigger matrix writes exactly one revision per trigger and ne
   const matched = normalize(axisAngle(1, 1, 0, Math.PI));
   const orientation = normalize(mul(qPort, matched));
   const k = rotate(qPort, vec(0, 0, -1));
-  // A restored ship is disarmed, so start outside the mouth (+k is toward the
-  // planet) and well clear of the contact proxy's outward face; it then flies
-  // in. The manual-dock case can sit inside the mouth because a launch has
-  // already armed the latch.
+  // A seam start is disarmed as a restore is, so start outside the mouth (+k
+  // is toward the planet) and well clear of the contact proxy's outward face;
+  // the ship then flies in at 50 m/s, as a real player would.
   const position = add(mouth, scale(k, 120));
 
-  // Prove the in-flight Continue path copies the sanitized numbers exactly.
-  await page.reload();
+  // Trigger row 5 — a fresh page starts in flight at that pose through the
+  // flight-start seam (Phase 26.1, D-14) from the stored launch anchor, with
+  // no fixture written, and docks. The docked event writes exactly once in
+  // this page; boot and Continue never write.
+  await page.goto(
+    flightStartUrl(
+      "/?test=1",
+      formatFlightStart({
+        position: [position.x, position.y, position.z],
+        orientation: [
+          orientation.w,
+          orientation.x,
+          orientation.y,
+          orientation.z,
+        ],
+        speed: 50,
+      }),
+    ),
+  );
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible();
-  await page.click("#title-continue");
-  await waitForMode(page, "inFlight");
-  const restored = await getProbe(page);
-  expect(restored.restore?.systemId).toBe(DISO_ID);
-  expect(restored.restore?.position[0]).toBeCloseTo(blob.flight.position[0], 9);
-  expect(restored.restore?.position[1]).toBeCloseTo(blob.flight.position[1], 9);
-  expect(restored.restore?.position[2]).toBeCloseTo(blob.flight.position[2], 9);
-  expect(restored.restore?.orientation[0]).toBeCloseTo(
-    blob.flight.orientation[0],
-    9,
-  );
-  expect(restored.restore?.orientation[1]).toBeCloseTo(
-    blob.flight.orientation[1],
-    9,
-  );
-  expect(restored.restore?.orientation[2]).toBeCloseTo(
-    blob.flight.orientation[2],
-    9,
-  );
-  expect(restored.restore?.orientation[3]).toBeCloseTo(
-    blob.flight.orientation[3],
-    9,
-  );
-  expect(restored.restore?.speed).toBe(blob.flight.speed);
-
-  // Rewrite only the pose and speed; keep mode, clock, market and target.
-  // A restore deliberately disarms the dock latch, so the ship needs forward
-  // speed to fly into the corridor exactly as a real player would.
-  const rewritten = {
-    ...blob,
-    flight: {
-      ...blob.flight,
-      position: [position.x, position.y, position.z],
-      orientation: [orientation.w, orientation.x, orientation.y, orientation.z],
-      speed: 50,
-    },
-  };
-  await page.reload();
-  await waitForReady(page);
-  await writeRaw(page, JSON.stringify(rewritten));
-  await page.reload();
-  await waitForReady(page);
   await page.click("#title-continue");
   await waitForMode(page, "docked");
 
   const afterDock = await getProbe(page);
   expect(afterDock.mode).toBe("docked");
-  expect(afterDock.systemId).toBe(DISO_ID);
-  // Trigger row 5 — the docked event writes exactly once in this fresh page;
-  // boot/Continue itself never writes.
+  expect(afterDock.systemId).toBe(LAVE_ID);
   await page.waitForFunction(
     () => (window.__wegolite?.save?.committed ?? 0) === 1,
     undefined,
@@ -736,22 +724,18 @@ test("the autosave trigger matrix writes exactly one revision per trigger and ne
   );
   const saved = await getProbe(page);
   expect(saved.save?.committed).toBe(1);
-  expect(saved.save?.lastClock ?? 0).toBeGreaterThanOrEqual(blob.clockSeconds);
+  expect(saved.test?.tainted).toBe(false);
+  expect(saved.save?.lastClock ?? 0).toBeGreaterThanOrEqual(
+    anchorBlob.clockSeconds,
+  );
 
-  // D-12/NAV-02: F5 shows the target that survived the reload.
-  await page.keyboard.press("Digit5");
-  await waitForStationScreen(page, "status");
-  expect(await statusValue(page, "Hyperspace System")).toBe("Diso");
-  await page.keyboard.press("Escape");
-  await waitForStationScreen(page, "home");
-
-  // A second reload + Continue restores the station, not the witchpoint.
-  await page.reload();
+  // A plain-URL reload and Continue restore the station.
+  await page.goto("/");
   await waitForReady(page);
   await continueGame(page);
   const again = await getProbe(page);
   expect(again.mode).toBe("docked");
-  expect(again.systemId).toBe(DISO_ID);
+  expect(again.systemId).toBe(LAVE_ID);
   expect(errors).toEqual([]);
 });
 
