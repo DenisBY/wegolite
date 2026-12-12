@@ -659,6 +659,13 @@ export function fakeView(
       : leader;
   };
 
+  /** A facts group's stored leader, dead or retired included, or the founder of an escort group. */
+  const groupRecordLeaderOf = (groupId: EntityId): EntityId => {
+    const record = facts.groups.find((g) => g.id === groupId);
+    if (record !== undefined) return record.leader ?? NO_ENTITY;
+    return foundsEscortGroup(groupId) ? groupId : NO_ENTITY;
+  };
+
   /**
    * A group's members the view sees, in the harness's order (Oolite's
    * `OOShipGroup` array): a facts group's list of its record's `ships`, or
@@ -734,6 +741,7 @@ export function fakeView(
       kills: facts.player.score,
     }),
     groupLeader: groupLeaderOf,
+    groupRecordLeader: groupRecordLeaderOf,
     // `checkScannerIgnoringUnpowered` (`ShipEntity.m:8486-8526`) skips a
     // `CLASS_CARGO` or `CLASS_ROCK` body before the range test and the cap.
     scanner: (self, ignoreUnpowered = false) =>
@@ -2757,6 +2765,8 @@ export function replayTimeline(
             };
       },
       groupLeader: (group) => leaders.get(group) ?? base.groupLeader(group),
+      groupRecordLeader: (group) =>
+        leaders.get(group) ?? base.groupRecordLeader(group),
       groupMembers: (group) => {
         let members = base.groupMembers(group);
         for (const [id, to] of joins) {

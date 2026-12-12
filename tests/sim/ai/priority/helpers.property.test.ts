@@ -505,6 +505,7 @@ function viewOf(c: Case): WorldView {
       const leader = c.leaders[String(groupId)] ?? NO_ENTITY;
       return byId(leader) === undefined ? NO_ENTITY : leader;
     },
+    groupRecordLeader: (groupId) => c.leaders[String(groupId)] ?? NO_ENTITY,
     scanner: () => live([...ID_POOL]),
     playerIdentTarget: () => byId(c.playerId)?.targetId ?? NO_ENTITY,
     stationTarget: () => NO_ENTITY,

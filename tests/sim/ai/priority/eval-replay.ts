@@ -744,7 +744,11 @@ export function leadersBefore(
   return leaders;
 }
 
-/** `view` with the recorded leaders (weak, as the facts view: a dead one reads none). */
+/**
+ * `view` with the recorded leaders (weak, as the facts view: a dead one reads
+ * none), and the same leaders raw for `groupRecordLeader` (a recorded dead or
+ * retired leader still answers).
+ */
 export function withRecordedLeaders(
   view: WorldView,
   leaders: ReadonlyMap<EntityId, EntityId>,
@@ -756,6 +760,8 @@ export function withRecordedLeaders(
       if (leader === undefined) return view.groupLeader(group);
       return view.isValid(leader) ? leader : NO_ENTITY;
     },
+    groupRecordLeader: (group) =>
+      leaders.get(group) ?? view.groupRecordLeader(group),
   };
 }
 

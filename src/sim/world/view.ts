@@ -180,6 +180,16 @@ export interface WorldView {
    */
   groupLeader(groupId: EntityId): EntityId;
   /**
+   * The leader stored in the `World.groups` record with this id, alive, dead
+   * or retired, `NO_ENTITY` for an unknown or malformed id (Phase 26.1, D-07).
+   * It is the raw `group.leader` Oolite's script reads while the leader is in
+   * `STATUS_ENTERING_WITCHSPACE` (`oolite-priorityai.js:3261-3264`), which
+   * the departure stand-in has already retired, so a fleeing follower can
+   * still tell its own leader's wormhole apart. The main station's group
+   * answers the main station, as `groupLeader` does.
+   */
+  groupRecordLeader(groupId: EntityId): EntityId;
+  /**
    * What Oolite's `ship.checkScanner(ignoreUnpowered)` sees from `self`
    * (Phase 23, plan 23-04, pitfall M2): `checkScanner` (`ShipEntity.m:8448-8484`)
    * or, with `ignoreUnpowered`, `checkScannerIgnoringUnpowered`

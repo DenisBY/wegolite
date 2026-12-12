@@ -190,6 +190,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   as if it were losing the fight, as in Oolite: once it is away from the
   witchpoint it forgets the dead attacker and fights back or goes about its
   business.
+- A ship fleeing a fight follows only its own leader into witchspace, as in
+  Oolite, not any member of its group that happens to jump out.
 
 ## [0.9.0] - 2026-12-01
 
