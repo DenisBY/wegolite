@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: 26
-status: completed
+current_phase: "26.1"
+status: planning
 stopped_at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
-last_updated: "2026-12-12T09:56:45.708Z"
+last_updated: "2026-12-12T10:18:43.268Z"
 last_activity: 2026-12-12
 last_activity_desc: "Completed quick task 261212-do6: browser smoke on the production bundle"
-state_head: d819c859862a24732ea679b0bb5de1aaae73084b
+state_head: a8fb21ffd7cf4c204fad6b8aa5ee48b5264339d2
 progress:
-  total_phases: 10
+  total_phases: 11
   completed_phases: 9
   total_plans: 190
   completed_plans: 190
-  percent: 90
+  percent: 82
 ---
 
 # Project State
@@ -24,13 +24,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Milestone v2.4 audit (all phases complete)
+**Current focus:** Phase 26.1 — Post-audit fixes (inserted after the v2.4 audit)
 
 ## Current Position
 
-Phase: 26
+Phase: 26.1
 Plan: Not started
-Status: All phases complete
+Status: Ready to plan
 Last activity: 2026-12-12 - Completed quick task 261212-do6: browser smoke on the production bundle
 
 
@@ -775,6 +775,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - Phase 22.1 inserted after Phase 22: Per-system main stations: build each system's main station from its planetinfo station key (Coriolis, Dodecahedron, Icosahedron) as Oolite does, before Phase 23 NPC traffic docks (todo 2026-11-18-per-system-main-station-types.md; owner request 2026-11-26) (URGENT)
 - Phase 22.2 inserted after Phase 22.1: Station as a collider for NPC ships (E-135); moved out of 22.1 by owner decision D-B, 2026-11-27
 - Phase 22.3 inserted after Phase 22.2: Scene visual fidelity: tone mapping against Oolite's ACES pass, lighting from the sun's colour, station flashers (todos of 2026-11-27, owner request 2026-11-28)
+- Phase 26.1 inserted after Phase 26: Post-audit fixes from the whole-code zone reviews (owner 2026-12-12): single-slot save model as in Oolite, multi-tab save safety, AI dead lastFleeing and leader-only wormhole chase, live loop tick drop, world tick base at birth
 
 ## Deferred Items
 

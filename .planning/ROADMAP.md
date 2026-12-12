@@ -110,6 +110,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 - [x] **Phase 24: Loot, Scooping and Jettison** - The player buys Fuel Scoops and scoops pods that carry a commodity, jettisons cargo to satisfy a pirate, pirates collect loot, and scooped pods are held until docking and saved in schema v6 (completed 2026-12-08)
 - [x] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load (completed 2026-12-10)
 - [x] **Phase 26: Repopulation and Milestone Acceptance** - The system is repopulated every 20 s by Oolite's rates within a measured ceiling, and the milestone acceptance holds: pirates attack unprompted, a destroyed pirate pays and leaves cargo to scoop, firing on a trader brings the police, determinism and the release gate hold, and traffic is compared with headless Oolite (completed 2026-12-12)
+- [ ] **Phase 26.1: Post-audit fixes** (INSERTED) - The save slot follows Oolite (no in-flight save) and survives a second tab, ships forget dead enemies and follow only their leader into witchspace, real time at 25-30 fps, the world tick base at birth
 
 **Owner decisions in force** (taken 2026-11-25, REQUIREMENTS.md "Scope decisions"; each recorded in PROJECT.md Key Decisions, and in FIDELITY.md where it diverges from Oolite, by the phase named):
 
@@ -895,6 +896,25 @@ Plans:
 **Wave 11** *(blocked on Wave 10 completion)*
 - [x] 26-18-PLAN.md — Close-out: `test:oolite-src`, FIDELITY and Key Decisions audit, final reruns, `verify-full`
 
+### Phase 26.1: Post-audit fixes (INSERTED)
+
+**Goal**: The defects found by the whole-code Fable reviews of the save, determinism and AI-core zones after the v2.4 audit are fixed before the milestone closes: the save slot follows Oolite's model and survives a second tab, a ship forgets a dead enemy and follows only its own leader into witchspace, the game keeps real time at 25 to 30 fps, and a world's first station check no longer depends on the session tick
+**Depends on**: Phase 26
+**Requirements**: none new (post-audit fixes; the findings live in `.planning/todos/pending/2026-12-12-save-zone-review-findings.md`, `2026-12-12-determinism-zone-review-findings.md` and `2026-12-12-ai-core-zone-review-findings.md`)
+**Owner decisions** (2026-12-12, after a four-model consultation that agreed): no in-flight save, as in Oolite (SAVE-R2 option 1, revised from two slots); the in-flight restore path goes and an old in-flight save is reported as incompatible; a leave-page prompt guards an in-flight tab; one phase before closing v2.4.
+**Success Criteria** (what must be TRUE):
+  1. A hyperspace arrival no longer writes the save: the slot always holds the last docked state (launch, dock and purchase autosaves stay), a Continue or a reload after a death in flight puts the player at the last station, an old in-flight save is reported as incompatible rather than loaded, and leaving the page in flight asks first. The PROJECT.md Phase 6 rows are superseded and the remaining autosave triggers have FIDELITY rows (SAVE-R2).
+  2. A second tab can neither roll the slot back to its boot-time copy nor delete it silently (SAVE-R1).
+  3. A remembered "last fled" ship that is gone no longer keeps a ship in a losing fight, as Oolite behaves (checked against the reference container, time-boxed; otherwise a recorded divergence), and a fleeing ship chases only its own departed leader's wormhole (AI-F1, AI-F2).
+  4. The live frame loop keeps game time at real time at 25 to 30 fps and rejects a non-finite frame delta (DET-F1).
+  5. A world is built on the tick it is born at, so the station's first evaluation falls in its first second wherever the session clock stands, and PROJECT.md no longer says the world tick restarts at 0 (DET-F2).
+  6. The release gate holds: `verify-full`, and the 20-seed, traffic and collisions acceptance reruns, each once at the end of the phase on the remote test machine.
+
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 26.1 to break down)
+
 ### Coverage
 
 37 of 37 v2.4 requirements are mapped, each to exactly one phase (the phase that completes it). The traceability table is in `.planning/REQUIREMENTS.md`.
@@ -922,7 +942,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 
 ## Progress
 
-**Execution order:** v2.4: 21, 22, 22.1, 22.2, 22.3, 23, 23.1, 24, 25, 26, in order.
+**Execution order:** v2.4: 21, 22, 22.1, 22.2, 22.3, 23, 23.1, 24, 25, 26, 26.1, in order.
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -948,6 +968,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
+| 26.1 Post-audit fixes | v2.4 | 0/0 | Not started | - |
 
 ## Backlog
 
