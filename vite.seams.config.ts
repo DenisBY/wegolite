@@ -24,6 +24,8 @@ export default mergeConfig(base, {
     // A test-only bundle: the WR-04 spec boots a plain session, which has no
     // NPC traffic here (WORLD-16, owner decision 1).
     __WEGOLITE_TRAFFIC_DEFAULT__: "false",
+    // D-14: the in-flight seams spec starts in flight through the flight-start seam.
+    __WEGOLITE_FLIGHT_START__: "true",
   },
   build: {
     outDir: "node_modules/.wegolite-seams",
