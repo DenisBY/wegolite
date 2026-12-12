@@ -4,11 +4,11 @@ milestone: v2.4
 milestone_name: Pirates and Police
 current_phase: "26.1"
 status: planning
-stopped_at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
-last_updated: "2026-12-12T10:18:43.268Z"
+stopped_at: Phase 26.1 context gathered
+last_updated: "2026-12-12T10:21:24.407Z"
 last_activity: 2026-12-12
 last_activity_desc: "Completed quick task 261212-do6: browser smoke on the production bundle"
-state_head: a8fb21ffd7cf4c204fad6b8aa5ee48b5264339d2
+state_head: a7c640195cc343b79adec43e001fa1e91b8e13f6
 progress:
   total_phases: 11
   completed_phases: 9
@@ -849,9 +849,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T08:27:55.580Z
-Stopped at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
-Resume file: None
+Last session: 2026-12-12T10:21:21.131Z
+Stopped at: Phase 26.1 context gathered
+Resume file: .planning/phases/26.1-post-audit-fixes/26.1-CONTEXT.md
 
 ## Operator Next Steps
 
