@@ -20,8 +20,8 @@
 
 /**
  * The world-local cap on coordinates, radii, speeds, ranges and numeric AI
- * params. Deliberately wider than `MAX_SAVE_POSITION_MAGNITUDE` (1e9), which
- * bounds only the player's saved position.
+ * params. Deliberately wider than the 1e9 m bound of a player position (the
+ * flight-start seam's, once format 6's saved-position bound).
  */
 export const MAX_ENTITY_MAGNITUDE = 1e12;
 

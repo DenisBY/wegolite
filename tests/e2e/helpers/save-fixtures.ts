@@ -12,23 +12,20 @@
  * the in-page test hook, so a session started from one can still save and no
  * taint path is exercised.
  *
- * The fixtures are new-game anchors: epoch 0 and the fresh-world counter. An
- * in-flight fixture may carry another epoch (plan 26-14): its Continue then
- * rebuilds that epoch's world.
+ * The fixtures are docked new-game anchors: epoch 0 and the system's canonical
+ * market (format 7 holds a docked state only, D-02). A flight-start fixture
+ * may carry another epoch (plan 26-14): the seam then resumes that epoch's
+ * world.
  */
 
 import { formatFlightStart } from "../../../src/app/session/flight-start.js";
 import { STATION_RECORDS } from "../../../src/content/stations.js";
 import type { System } from "../../../src/content/types.js";
 import { encodeSave } from "../../../src/persistence/save.js";
-import type {
-  SaveFlightPose,
-  SaveInputs,
-} from "../../../src/persistence/save.js";
-import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
+import type { SaveInputs } from "../../../src/persistence/save.js";
 import type { Market } from "../../../src/sim/economy/market.js";
 
-import { saveInputs } from "../../helpers/save-builders.js";
+import { canonicalMarketOf, saveInputs } from "../../helpers/save-builders.js";
 import { systemByName } from "./chart.js";
 
 /**
@@ -42,7 +39,7 @@ function stationKeyOf(system: System): string {
   return STATION_RECORDS[system.station].shipKey;
 }
 
-/** The pose an in-flight fixture starts from. The blob orientation is `[w, x, y, z]`. */
+/** The pose a flight-start fixture starts from. The orientation is `[w, x, y, z]`. */
 export interface FixturePose {
   readonly position: [number, number, number];
   readonly orientation: [number, number, number, number];
@@ -57,7 +54,7 @@ export interface FixturePose {
  * (Phase 26.1: the core-loop journey rebuilds its Diso arrival as a docked
  * save). All go through the production `encodeSave`, so a fixture is never a
  * blob the writer could not have written. A `market` replaces the system's
- * derived seed, as the encoder writes one seed encoding only.
+ * canonical market (`canonicalMarketOf`, the market of its derived seed).
  */
 export interface DockedSaveOptions {
   readonly equipment?: readonly string[];
@@ -101,8 +98,7 @@ export function dockedSaveAt(
       ...(options.cargo === undefined ? {} : { cargo: options.cargo }),
       ...(options.credits === undefined ? {} : { credits: options.credits }),
       ...standingOf(options),
-      marketSeed: marketSeedForSystem(system.id),
-      ...(options.market === undefined ? {} : { market: options.market }),
+      market: options.market ?? canonicalMarketOf(system),
       systemId: system.id,
       stationKey: stationKeyOf(system),
     }),
@@ -110,68 +106,19 @@ export function dockedSaveAt(
 }
 
 /**
- * What an in-flight fixture may carry beyond the fresh starting profile (Phase
- * 20): the two equipment lists a docked fixture takes, so a save written in
- * flight can hold an installed and a damaged item, and the standing. All go
- * through the production `encodeSave`. It takes no `cargo`: `inFlightSaveAt`
- * writes none, and in flight the hold is pods beside the safe (save format 6),
- * so a cargo list would be dropped silently. Its `epoch` is the lifecycle
- * epoch of the world the Continue rebuilds, 0 by default (plan 26-14).
+ * What a flight-start fixture may carry (Phase 26.1, D-14): the two equipment
+ * lists a docked fixture takes, so a start in flight can hold an installed and
+ * a damaged item, the standing, and the `epoch`, the lifecycle epoch of the
+ * world the seam resumes, 0 by default (plan 26-14). It takes no `cargo`: a
+ * seam start loads the hold into pods as a launch would, and the death and
+ * flight scenes start with an empty one.
  */
-export type InFlightSaveOptions = Omit<DockedSaveOptions, "cargo"> & {
+export type FlightStartOptions = Pick<
+  DockedSaveOptions,
+  "equipment" | "damagedEquipment" | "legalStatus" | "kills"
+> & {
   readonly epoch?: number;
 };
-
-/**
- * An in-flight save at the named galaxy-0 system. The flight has no rotation
- * rates and no torus, and an optional committed hyperspace target. `options`
- * fits or damages equipment or sets the standing the way `dockedSaveAt` does, or
- * sets the epoch; a caller that passes none gets the same bytes as before the
- * options existed.
- */
-export function inFlightSaveAt(
-  systemName: string,
-  pose: FixturePose,
-  targetName?: string,
-  options: InFlightSaveOptions = {},
-): string {
-  const system = systemByName(systemName);
-  const flight: SaveFlightPose = {
-    position: pose.position,
-    orientation: pose.orientation,
-    speed: pose.speed,
-    pitchRate: 0,
-    rollRate: 0,
-    torus: false,
-  };
-  return encodeSave(
-    saveInputs({
-      ...(options.equipment === undefined
-        ? {}
-        : { equipment: options.equipment }),
-      ...(options.damagedEquipment === undefined
-        ? {}
-        : { damagedEquipment: options.damagedEquipment }),
-      ...standingOf(options),
-      ...(options.epoch === undefined ? {} : { epoch: options.epoch }),
-      mode: "inFlight",
-      ...(targetName === undefined
-        ? {}
-        : { targetSystem: systemByName(targetName).id }),
-      marketSeed: marketSeedForSystem(system.id),
-      flight,
-      systemId: system.id,
-      stationKey: stationKeyOf(system),
-    }),
-  );
-}
-
-/**
- * What a flight-start fixture may carry (Phase 26.1, D-14): the same as an
- * in-flight fixture, the equipment lists, the standing and the epoch, and never
- * cargo, so a seam start reproduces the in-flight fixture it replaces.
- */
-export type FlightStartOptions = InFlightSaveOptions;
 
 /** A docked save and the flight descriptor the seam applies to it. */
 export interface FlightStartFixture {
@@ -183,11 +130,10 @@ export interface FlightStartFixture {
 
 /**
  * A flight-start fixture at the named galaxy-0 system (Phase 26.1, D-14): the
- * docked save that carries everything `inFlightSaveAt` writes but the flight
- * (the system, the station key, the market seed, the optional committed
- * target, the equipment, the standing and the epoch), and the descriptor of
- * `pose`. The seam turns the docked Continue of `save` into the in-flight
- * Continue of the same pose.
+ * docked save (the system, the station key, the system's canonical market, the
+ * optional committed target, the equipment, the standing and the epoch), and
+ * the descriptor of `pose`. The seam turns the docked Continue of `save` into
+ * a start in flight at that pose.
  */
 export function flightStartAt(
   systemName: string,
@@ -209,7 +155,7 @@ export function flightStartAt(
       ...(targetName === undefined
         ? {}
         : { targetSystem: systemByName(targetName).id }),
-      marketSeed: marketSeedForSystem(system.id),
+      market: canonicalMarketOf(system),
       systemId: system.id,
       stationKey: stationKeyOf(system),
     }),
@@ -261,16 +207,16 @@ export const DEATH_RAM_POSE: FixturePose = {
 /**
  * The committed hyperspace target of the seed: Diso, in range of a fresh
  * profile's fuel (`tests/e2e/core-loop.spec.ts` jumps there), so a working H
- * would start the countdown whose arrival autosaves.
+ * would start the countdown to a jump.
  */
 export const DEATH_TARGET = "Diso";
 
 /**
  * The seed's equipment: an installed cargo bay and a damaged docking computer
- * (both keys the v5 writer accepts, as 19-09's docked fixture uses), so the
+ * (both keys the writer accepts, as 19-09's docked fixture uses), so the
  * restored save has a damaged item to keep damaged.
  */
-export const DEATH_SEED_ITEMS: InFlightSaveOptions = {
+export const DEATH_SEED_ITEMS: FlightStartOptions = {
   equipment: ["EQ_CARGO_BAY"],
   damagedEquipment: ["EQ_DOCK_COMP"],
 };

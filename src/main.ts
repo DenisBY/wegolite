@@ -47,7 +47,7 @@ import {
   equipmentAllowLists,
   parseSave,
 } from "./persistence/save.js";
-import type { SaveAllowLists, SaveV6 } from "./persistence/save.js";
+import type { SaveAllowLists, SaveV7 } from "./persistence/save.js";
 import type { SaveStatus } from "./persistence/store.js";
 import { createAssetCache } from "./render/asset-cache.js";
 import { drawFrame, frameCounts } from "./render/frame-counters.js";
@@ -181,7 +181,7 @@ if (!boot.ok) {
   // carry a dock subentity. A forged key can therefore never reach `findShip`.
   const saveStore = createIndexedDbSaveStore();
   let saveStatus: SaveStatus;
-  let bootSave: SaveV6 | undefined;
+  let bootSave: SaveV7 | undefined;
   let allowLists: SaveAllowLists = {
     equipment: new Set(),
     damageableEquipment: new Set(),

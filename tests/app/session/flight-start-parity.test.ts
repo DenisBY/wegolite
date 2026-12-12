@@ -3,31 +3,24 @@
 
 /**
  * The flight-start seam reproduces the in-flight Continue exactly (Phase 26.1,
- * D-14). This is the proof the twins and specs lean on when they move from an
- * in-flight save to a docked fixture plus a descriptor (26.1-06, 26.1-07), and
- * it is written while the old in-flight restore still exists, before 26.1-11
- * deletes it.
+ * D-14). This is the proof the twins and specs lean on when they moved from an
+ * in-flight save to a docked fixture plus a descriptor (26.1-06, 26.1-07).
  *
- * For each pose, the old path Continues `inFlightSaveAt` and the new path
- * Continues `flightStartAt`'s docked save with its descriptor, both through
- * `continueSession` (the production content load, parser, world anchor, sim
- * driver and router). The two must start equal field by field (flight state,
- * combat state, profile, market, market seed, lifecycle epoch and anchor) and
- * hash-equal (flight and world), and stay hash-equal after 240 zero-input
- * ticks of each session's own driver. The death ram's death comes at tick
- * offset 1682, after the window, so the window compares two live sessions.
+ * The old path, the Continue of an in-flight save, was compared with the seam
+ * field by field and hash by hash while it existed (26.1-01). Before format 7
+ * removed it (26.1-11), 26.1-09 froze what it produced: each compared field
+ * (flight state, combat state, profile, market, market seed, lifecycle epoch
+ * and the world's next entity id) and both hashes (flight and world), at the
+ * start and after 240 zero-input ticks, are recorded below as `FROZEN_`
+ * constants. The seam Continues `flightStartAt`'s docked save with its
+ * descriptor through `continueSession` (the production content load, parser,
+ * world anchor, sim driver and router) and must match that record, so it stays
+ * compared with what the old path did, not with itself. The death ram's death
+ * comes at tick offset 1682, after the window, so the window is a live session.
  *
  * Precondition (round-3 item 15): the seam writes zero rates and a disengaged
- * torus as constants, which equal what the old branch copied only because
- * every in-flight fixture holds zero rates and no torus. The test asserts that
- * on each old blob, so a fixture with rates would fail here, not drift.
- *
- * The frozen record (26.1-09): every value the old half produces, each
- * compared field and both hashes at the start and after the 240 ticks, is
- * recorded below as a `FROZEN_` constant, measured from the old in-flight
- * Continue while it still runs. Both halves are asserted against it, so when
- * 26.1-11 deletes the old path and its half, the seam half stays compared
- * with what the old path did, not with itself.
+ * torus as constants, which equalled what the old restore copied because every
+ * in-flight fixture held zero rates and no torus; the frozen records hold them.
  */
 
 import { describe, expect, it } from "vitest";
@@ -43,7 +36,6 @@ import {
   DEATH_SEED_ITEMS,
   DEATH_TARGET,
   flightStartAt,
-  inFlightSaveAt,
 } from "../../e2e/helpers/save-fixtures.js";
 import type {
   FixturePose,
@@ -70,7 +62,12 @@ interface FrozenOldContinue {
     readonly market: Market;
     readonly marketSeed: number;
     readonly epoch: number;
-    readonly anchorNextEntityId: number | undefined;
+    /**
+     * The started world's `store.nextId`: the old record's lifecycle anchor
+     * counter, which was read right after populate, so at the start the two
+     * are the same number (the anchor went with format 7, D-10 SAVE-R6).
+     */
+    readonly worldNextId: number | undefined;
     readonly flightHash: string;
     readonly worldHash: string;
   };
@@ -173,7 +170,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
     },
     marketSeed: 3545325333,
     epoch: 0,
-    anchorNextEntityId: 117,
+    worldNextId: 117,
     flightHash: "922a651e",
     worldHash: "30e2f8a7",
   },
@@ -303,7 +300,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
     },
     marketSeed: 339438284,
     epoch: 3,
-    anchorNextEntityId: 180,
+    worldNextId: 180,
     flightHash: "2459d6a5",
     worldHash: "1a6bfe3c",
   },
@@ -382,102 +379,58 @@ const CASES: readonly ParityCase[] = [
 
 describe("the flight-start seam against the in-flight Continue (D-14)", () => {
   describe.each(CASES)("$name", ({ system, pose, target, options, frozen }) => {
-    it("should build two fixtures with the same target and a rate-free, torus-free old flight", () => {
+    it("should build a docked format-7 fixture that keeps the case's target", () => {
       // Arrange
-      const oldSave = inFlightSaveAt(system, pose, target, options);
       const seam = flightStartAt(system, pose, target, options);
 
       // Act
-      const oldBlob = JSON.parse(oldSave) as Record<string, unknown>;
-      const newBlob = JSON.parse(seam.save) as Record<string, unknown>;
+      const blob = JSON.parse(seam.save) as Record<string, unknown>;
 
       // Assert
-      expect(newBlob.targetSystem).toEqual(oldBlob.targetSystem);
-      expect(newBlob.mode).toBe("docked");
-      expect(oldBlob.flight).toMatchObject({
-        pitchRate: 0,
-        rollRate: 0,
-        torus: false,
-      });
-    });
-
-    it("should start field-for-field and hash-for-hash equal", async () => {
-      // Arrange and act
-      const { before, after } = await bothStarts(system, pose, target, options);
-
-      // Assert
-      expect(after.ctx.core.state?.mode).toBe("inFlight");
-      expect(after.ctx.core.state).toEqual(before.ctx.core.state);
-      expect(after.ctx.core.combat).toEqual(before.ctx.core.combat);
-      expect(after.ctx.core.profile).toEqual(before.ctx.core.profile);
-      expect(after.ctx.core.market).toEqual(before.ctx.core.market);
-      expect(after.ctx.core.marketSeed).toBe(before.ctx.core.marketSeed);
-      expect(lifecycleOf(after).epoch).toBe(lifecycleOf(before).epoch);
-      expect(lifecycleOf(after).anchorNextEntityId).toBe(
-        lifecycleOf(before).anchorNextEntityId,
+      expect(blob.version).toBe(7);
+      expect(blob).not.toHaveProperty("mode");
+      expect(blob).not.toHaveProperty("flight");
+      expect(blob.targetSystem).toBe(
+        target === undefined ? undefined : systemByName(target).id,
       );
-      expect(lifecycleOf(after).world).toBeDefined();
-      expect(hashFlightOf(after)).toBe(hashFlightOf(before));
-      expect(hashWorldOf(after)).toBe(hashWorldOf(before));
     });
 
-    it(`should stay hash-equal after ${String(PARITY_TICKS)} zero-input ticks`, async () => {
-      // Arrange
-      const { before, after } = await bothStarts(system, pose, target, options);
-
-      // Act
-      const tickBefore = before.driver.advanceTicks(PARITY_TICKS);
-      const tickAfter = after.driver.advanceTicks(PARITY_TICKS);
-
-      // Assert
-      expect(tickBefore).toBe(PARITY_TICKS);
-      expect(tickAfter).toBe(PARITY_TICKS);
-      expect(before.ctx.runtime.gameOver).toBe(false);
-      expect(hashWorldOf(after)).toBe(hashWorldOf(before));
-      expect(after.ctx.core.state).toEqual(before.ctx.core.state);
-    });
-
-    it("should hold both starts to the frozen record of the old in-flight Continue", async () => {
+    it("should start field-for-field and hash-for-hash as the frozen record of the old in-flight Continue", async () => {
       // Arrange and act
-      const { before, after } = await bothStarts(system, pose, target, options);
-
-      // Assert: the old half still produces the record, and so does the seam.
-      expect(startRecordOf(before)).toEqual(frozen.start);
-      expect(startRecordOf(after)).toEqual(frozen.start);
-    });
-
-    it(`should hold both sessions to the frozen record after ${String(PARITY_TICKS)} zero-input ticks`, async () => {
-      // Arrange
-      const { before, after } = await bothStarts(system, pose, target, options);
-
-      // Act
-      before.driver.advanceTicks(PARITY_TICKS);
-      after.driver.advanceTicks(PARITY_TICKS);
+      const session = await seamStart(system, pose, target, options);
 
       // Assert
-      expect(afterRecordOf(before)).toEqual(frozen.afterTicks);
-      expect(afterRecordOf(after)).toEqual(frozen.afterTicks);
+      expect(session.ctx.core.state?.mode).toBe("inFlight");
+      expect(lifecycleOf(session).world).toBeDefined();
+      expect(startRecordOf(session)).toEqual(frozen.start);
+    });
+
+    it(`should match the frozen record after ${String(PARITY_TICKS)} zero-input ticks`, async () => {
+      // Arrange
+      const session = await seamStart(system, pose, target, options);
+
+      // Act
+      const ticks = session.driver.advanceTicks(PARITY_TICKS);
+
+      // Assert
+      expect(ticks).toBe(PARITY_TICKS);
+      expect(session.ctx.runtime.gameOver).toBe(false);
+      expect(afterRecordOf(session)).toEqual(frozen.afterTicks);
     });
   });
 });
 
 // Helpers
 
-/** The old in-flight Continue (`before`) and the seam start (`after`). */
-async function bothStarts(
+/** The seam start: the docked Continue of `flightStartAt`'s save with its descriptor. */
+async function seamStart(
   system: string,
   pose: FixturePose,
   target: string | undefined,
   options: FlightStartOptions,
-): Promise<{ before: ContinuedSession; after: ContinuedSession }> {
-  const record = systemByName(system);
+): Promise<ContinuedSession> {
   const seam = flightStartAt(system, pose, target, options);
-  const before = await continueSession(
-    record,
-    inFlightSaveAt(system, pose, target, options),
-  );
-  const after = await continueSession(record, seam.save, seam.flight);
-  return { before, after };
+  return continueSession(systemByName(system), seam.save, seam.flight);
 }
 
 /** The compared start fields and hashes of `session`, in the frozen record's shape. */
@@ -498,7 +451,7 @@ function startRecordOf(session: ContinuedSession): FrozenOldContinue["start"] {
     market: structuredClone(market),
     marketSeed,
     epoch: lifecycle.epoch,
-    anchorNextEntityId: lifecycle.anchorNextEntityId,
+    worldNextId: lifecycle.world?.store.nextId,
     flightHash: hashFlightOf(session),
     worldHash: hashWorldOf(session),
   };

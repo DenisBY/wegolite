@@ -705,25 +705,22 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     let flightState: FlightState;
     let restoredProfile: PlayerProfile | undefined;
     let restoredMarket: Market | undefined;
-    let restoredMarketSeed: number | undefined;
     if (restoring && restore !== undefined) {
       const restored = restoreFromSave(restore, systemLayout, profileFromSave);
       flightState = restored.state;
       restoredProfile = restored.profile;
       restoredMarket = restored.market;
-      restoredMarketSeed = restored.market?.seed ?? restored.marketSeed;
     } else {
       flightState = initFlightState(systemLayout);
     }
     // The F8 column sort is session state and is not saved: a New game and a
     // cold Continue both start in the catalogue order.
     ctx.station.marketSort = null;
-    const restoredInFlight = flightState.mode === "inFlight";
 
     ctx.core.state = flightState;
     // A combat state beside every flight state: a new game starts pristine, a
-    // Continue restores the saved standing and held pods (save v6, Phase 24,
-    // D-02). Shields, energy, temperatures, view, ident and fleeing are not
+    // Continue restores the saved standing (Phase 24) with an empty hold, as a
+    // docked save holds no pods (format 7, D-02). Shields, energy, temperatures, view, ident and fleeing are not
     // saved, so both start with full shields and cool lasers.
     ctx.core.combat =
       restoring && restore !== undefined
@@ -751,30 +748,22 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     // D-17/D-18/D-19: resolve the seed once and generate the market once. A
     // later `docked` event reuses this market; only Phase 6's system change re-seeds.
     const loadedCatalogue = ctx.core.commodities ?? [];
-    // Block-local alias for the pinned seed expression; read once, never kept.
-    const { system } = ctx.core;
+    // A restore takes the seed of the saved market snapshot (D-10 SAVE-R6); a
+    // new game derives the system's own.
     ctx.core.marketSeed =
-      restoring && restore !== undefined
-        ? (restoredMarketSeed ?? marketSeedForSystem(system.id))
-        : marketSeedForSystem(system.id);
-    // D-18/SAVE-06: a saved snapshot is used verbatim; only a v1 migration or a
-    // fresh game regenerates from the seed. Plan 06-04 owns the system swap.
+      restoredMarket?.seed ?? marketSeedForSystem(ctx.core.system.id);
+    // D-18/SAVE-06: a saved snapshot is used verbatim; only a fresh game
+    // generates from the seed. Plan 06-04 owns the system swap.
     ctx.core.market =
       restoredMarket ??
       generateMarket(ctx.core.system, loadedCatalogue, ctx.core.marketSeed);
     // D-06: the cold Continue re-anchors the lifecycle at the saved epoch, in
     // the same position as the warm Load (after the seed install) and through
-    // the same restoreWorldAnchor, so both give the same epoch and seed. An
-    // in-flight Continue recreates the world from the resolved seed (RESEARCH
-    // A9), without a bump; a docked restore keeps no world until the next
-    // launch bumps the epoch, and a new game has no restore to anchor.
+    // the same restoreWorldAnchor, so both give the same epoch. A restore is
+    // docked (format 7, D-02) and keeps no world until the next launch bumps
+    // the epoch; a new game has no restore to anchor.
     if (restoring && restore !== undefined) {
-      restoreWorldAnchor(
-        ctx.core.worldLifecycle,
-        restore.epoch,
-        ctx.core.marketSeed,
-        restoredInFlight,
-      );
+      restoreWorldAnchor(ctx.core.worldLifecycle, restore.epoch);
     }
     // D-14: the `?test=1` flight-start seam turns a docked Continue into the
     // in-flight start its descriptor names, after the docked anchor and before

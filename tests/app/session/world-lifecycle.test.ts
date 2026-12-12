@@ -1012,9 +1012,6 @@ describe("session wiring (start-up and dispose)", () => {
     // The behaviour lives in restoreWorldAnchor (unit-tested below and shared
     // with the warm Load); here only the wiring is pinned.
     expect(source.slice(reanchor, reanchor + 160)).toContain("restore.epoch");
-    expect(source.slice(reanchor, reanchor + 160)).toContain(
-      "restoredInFlight",
-    );
     expect(source.match(/createWorldLifecycle\(/g)).toHaveLength(1);
     expect(source.match(/restoreWorldAnchor\(/g)).toHaveLength(1);
     expect(source).not.toMatch(/worldLifecycle\?\.(resetForRestore|resume)\(/);
