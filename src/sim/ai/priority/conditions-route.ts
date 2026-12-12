@@ -199,8 +199,8 @@ export const conditionReadyToSunskim: RouteCondition = () => {
 
 /**
  * `conditionSelectedStationNearby` (`:1963-1971`): a selected station within
- * scanner range (`distance` of a station that is no longer a body is 0, as
- * Oolite's `distance` answers for no entity).
+ * scanner range (`distance` of a station that is no longer a body reads to
+ * the origin, as Oolite's converts a gone entity to the zero vector).
  */
 export function conditionSelectedStationNearby(ctx: AiContext): boolean {
   const station = selectedStation(ctx);
