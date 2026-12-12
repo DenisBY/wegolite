@@ -175,10 +175,11 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     from: "clean",
     to: "offender",
   },
+  aiFaulted: { kind: "aiFaulted", id: 101, site: "think" },
 };
 
 describe("the pinned subscriber order and routing table", () => {
-  it("dispatches in the order stationFlow, worldLifecycle, damageFlow, hudMessages, dockFeedback, hyperspaceFlow, deathFlow", () => {
+  it("dispatches in the order stationFlow, worldLifecycle, damageFlow, hudMessages, dockFeedback, hyperspaceFlow, deathFlow, aiFaultLog", () => {
     expect([...EVENT_SUBSCRIBER_ORDER]).toEqual([
       "stationFlow",
       "worldLifecycle",
@@ -187,10 +188,11 @@ describe("the pinned subscriber order and routing table", () => {
       "dockFeedback",
       "hyperspaceFlow",
       "deathFlow",
+      "aiFaultLog",
     ]);
   });
 
-  it("maps each of the 32 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 33 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -224,8 +226,9 @@ describe("the pinned subscriber order and routing table", () => {
       cargoRotated: ["hudMessages"],
       killRewarded: ["damageFlow"],
       legalStatusChanged: ["hudMessages"],
+      aiFaulted: ["aiFaultLog"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(32);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(33);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
@@ -277,6 +280,7 @@ describe("the pinned subscriber order and routing table", () => {
         dockFeedback: record("dockFeedback"),
         hyperspaceFlow: record("hyperspaceFlow"),
         deathFlow: record("deathFlow"),
+        aiFaultLog: record("aiFaultLog"),
       });
       router.dispatch(EVENTS[kind]);
       expect(offered).toEqual(

@@ -27,14 +27,19 @@
  * after the commit.
  *
  * Phase 20 (DEATH-01, DEATH-06): `playerDestroyed` is routed to `deathFlow`
- * alone, the seventh and last subscriber. The router installs the session latch
+ * alone, the seventh subscriber. The router installs the session latch
  * even when a caller supplies no `deathFlow` (the `worldLifecycle` precedent), so
  * no wiring can drop it: the latch is set synchronously inside the dispatch of
  * the lethal tick's event, before any later step, frame, timer or key handler.
  *
+ * Quick 261212-dnv (v2.4 audit W-2): `aiFaulted` is routed to `aiFaultLog`
+ * alone, the eighth and last subscriber. The router installs
+ * `createAiFaultLog(ctx)` when a caller supplies none, so ordinary play prints
+ * one `Wegolite:` console warning per faulted entity per world.
+ *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 32 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 33 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -90,6 +95,7 @@ import { createLaunchGuardState } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import { buildGameOverLines, resolveCulpritName } from "../../ui/game-over.js";
 import type { StationShell } from "../../ui/station.js";
+import { createAiFaultLog } from "./ai-fault-log.js";
 import type { CombatMessageKind, SessionState } from "./context.js";
 
 /** The dispatch order: each event is offered to the subscribers in this order. */
@@ -101,17 +107,18 @@ export const EVENT_SUBSCRIBER_ORDER = [
   "dockFeedback",
   "hyperspaceFlow",
   "deathFlow",
+  "aiFaultLog",
 ] as const;
 
 export type SubscriberName = (typeof EVENT_SUBSCRIBER_ORDER)[number];
 
 /**
  * The subscribers the facade must supply; the router builds `worldLifecycle`
- * and, when none is given, the latch-only `deathFlow`.
+ * and, when none is given, the latch-only `deathFlow` and the `aiFaultLog`.
  */
 export type GameplaySubscriberName = Exclude<
   SubscriberName,
-  "worldLifecycle" | "deathFlow"
+  "worldLifecycle" | "deathFlow" | "aiFaultLog"
 >;
 
 /**
@@ -161,6 +168,8 @@ export const ROUTED_EVENT_KINDS = [
   "killRewarded",
   // Plan 25-05 (D-03): the HUD line that names the player's new legal status.
   "legalStatusChanged",
+  // Quick 261212-dnv (v2.4 audit W-2): a contained NPC AI fault, to the console.
+  "aiFaulted",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -205,6 +214,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   cargoRotated: ["hudMessages"],
   killRewarded: ["damageFlow"],
   legalStatusChanged: ["hudMessages"],
+  aiFaulted: ["aiFaultLog"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -221,13 +231,16 @@ export type EventSubscriber = (event: SimEvent) => void;
  * builds the real one from `ctx` when it is absent, so the facade never changes.
  * `deathFlow` is optional for the same reason: when absent the router installs
  * the latch-only `createDeathFlow(ctx)`, so the session latch (DEATH-06) can
- * never be dropped by a construction path (T-20-11).
+ * never be dropped by a construction path (T-20-11). `aiFaultLog` is optional
+ * and only for a test that records it; when absent the router installs
+ * `createAiFaultLog(ctx)` (quick 261212-dnv).
  */
 export type EventRouterSubscribers = Readonly<
   Record<GameplaySubscriberName, EventSubscriber>
 > & {
   readonly worldLifecycle?: EventSubscriber;
   readonly deathFlow?: EventSubscriber;
+  readonly aiFaultLog?: EventSubscriber;
 };
 
 /** What the station subscriber calls outside the session context. */
@@ -1434,8 +1447,9 @@ export function createDeathFlow(
 /**
  * Build the router. `ctx` is required, never optional: the `worldLifecycle`
  * subscriber is wired here from `ctx.core.worldLifecycle` and
- * `ctx.core.marketSeed`, and the latch-only `deathFlow` is installed when none
- * is supplied, so the facade never has to change for either.
+ * `ctx.core.marketSeed`, and the latch-only `deathFlow` and the `aiFaultLog`
+ * are installed when none is supplied, so the facade never has to change for
+ * any of them.
  */
 export function createEventRouter(
   ctx: SessionState,
@@ -1445,6 +1459,7 @@ export function createEventRouter(
     ...subscribers,
     worldLifecycle: subscribers.worldLifecycle ?? createWorldLifecycleFlow(ctx),
     deathFlow: subscribers.deathFlow ?? createDeathFlow(ctx),
+    aiFaultLog: subscribers.aiFaultLog ?? createAiFaultLog(ctx),
   };
   return {
     dispatch(event) {

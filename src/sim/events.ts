@@ -409,8 +409,9 @@ export const RESERVED_EVENT_KINDS = [
  * (`entity.ai = null`) and the entity stays in the world. It also emits one,
  * with the site `idleFallback` and the AI kept, each time a `drainAfterThink`
  * module moves its ship from a routed behaviour id into an unrouted one (AI-13,
- * plan 23-25), so no priority ship idles silently. The app router does
- * not route it (an unrouted kind is ignored). Its `id` follows the id-lifetime
- * rule above: valid only for the world and tick that emitted it. It carries no
- * exception text, only the entity id and the call site.
+ * plan 23-25), so no priority ship idles silently. The app router routes it
+ * to the console warning subscriber `aiFaultLog` (quick 261212-dnv), which
+ * prints one warning per faulted entity per world. Its `id` follows the
+ * id-lifetime rule above: valid only for the world and tick that emitted it.
+ * It carries no exception text, only the entity id and the call site.
  */
