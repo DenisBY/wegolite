@@ -5,10 +5,10 @@ milestone_name: Pirates and Police
 current_phase: 26
 status: completed
 stopped_at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
-last_updated: "2026-12-12T08:27:58.852Z"
+last_updated: "2026-12-12T09:29:56.100Z"
 last_activity: 2026-12-12
-last_activity_desc: Phase 26 complete
-state_head: b5740df6e48fbe4752e8a6023e8586b19e281d5e
+last_activity_desc: "Completed quick task 261212-dnv: surface a faulted NPC AI in ordinary play"
+state_head: 91ccfd7af01993c47063da7b0e169b85d9621d14
 progress:
   total_phases: 10
   completed_phases: 9
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-12)
 Phase: 26
 Plan: Not started
 Status: All phases complete
-Last activity: 2026-12-12 — Phase 26 complete
+Last activity: 2026-12-12 - Completed quick task 261212-dnv: surface a faulted NPC AI in ordinary play
 
 
 ## Performance Metrics
@@ -767,6 +767,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 261209-ode | Soak: exempt a station-launched ship in its launch pause from the pending-wake check (test-decision consensus 3:0) | 2026-12-09 | f622e9df | [261209-ode-soak-exempt-a-station-launched-ship-in-i](./quick/261209-ode-soak-exempt-a-station-launched-ship-in-i/) |
 | 261209-mow | Port Oolite's escort release at docking (dockEscorts on APPROACH_COORDINATES at docking stage >= 2), restoring the E-265 cut | 2026-12-09 | ba57efd1 | [261209-mow-port-oolite-s-escort-release-at-docking-](./quick/261209-mow-port-oolite-s-escort-release-at-docking-/) |
 | 83 | Label the GalCop Fine tag LEGAL STATUS: <WORD> and add "Your legal status is now Clean." after a full payment (owner, after the Phase 25 UAT re-test) | 2026-12-10 | 78592daa | — |
+| 261212-dnv | Surface a faulted NPC AI in ordinary play: one console warning per faulted ship per world, probe.sim.aiFaults (v2.4 audit W-2) | 2026-12-12 | 91ccfd7a | [261212-dnv-surface-a-faulted-npc-ai-in-ordinary-pla](./quick/261212-dnv-surface-a-faulted-npc-ai-in-ordinary-pla/) |
 
 ### Roadmap Evolution
 
