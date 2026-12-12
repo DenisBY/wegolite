@@ -5,10 +5,10 @@ milestone_name: Pirates and Police
 current_phase: 26
 status: completed
 stopped_at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
-last_updated: "2026-12-12T09:29:56.100Z"
+last_updated: "2026-12-12T09:56:45.708Z"
 last_activity: 2026-12-12
-last_activity_desc: "Completed quick task 261212-dnv: surface a faulted NPC AI in ordinary play"
-state_head: 91ccfd7af01993c47063da7b0e169b85d9621d14
+last_activity_desc: "Completed quick task 261212-do6: browser smoke on the production bundle"
+state_head: d819c859862a24732ea679b0bb5de1aaae73084b
 progress:
   total_phases: 10
   completed_phases: 9
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-12)
 Phase: 26
 Plan: Not started
 Status: All phases complete
-Last activity: 2026-12-12 - Completed quick task 261212-dnv: surface a faulted NPC AI in ordinary play
+Last activity: 2026-12-12 - Completed quick task 261212-do6: browser smoke on the production bundle
 
 
 ## Performance Metrics
@@ -768,6 +768,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 | 261209-mow | Port Oolite's escort release at docking (dockEscorts on APPROACH_COORDINATES at docking stage >= 2), restoring the E-265 cut | 2026-12-09 | ba57efd1 | [261209-mow-port-oolite-s-escort-release-at-docking-](./quick/261209-mow-port-oolite-s-escort-release-at-docking-/) |
 | 83 | Label the GalCop Fine tag LEGAL STATUS: <WORD> and add "Your legal status is now Clean." after a full payment (owner, after the Phase 25 UAT re-test) | 2026-12-10 | 78592daa | — |
 | 261212-dnv | Surface a faulted NPC AI in ordinary play: one console warning per faulted ship per world, probe.sim.aiFaults (v2.4 audit W-2) | 2026-12-12 | 91ccfd7a | [261212-dnv-surface-a-faulted-npc-ai-in-ordinary-pla](./quick/261212-dnv-surface-a-faulted-npc-ai-in-ordinary-pla/) |
+| 261212-do6 | Browser smoke on the production bundle with its default flags: boots, launches into a populated system, AI tables load, no console error (v2.4 audit W-1) | 2026-12-12 | d819c859 | [261212-do6-browser-smoke-on-the-production-bundle-w](./quick/261212-do6-browser-smoke-on-the-production-bundle-w/) |
 
 ### Roadmap Evolution
 
