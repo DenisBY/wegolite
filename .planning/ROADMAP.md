@@ -910,7 +910,7 @@ Plans:
   5. A world is built on the tick it is born at, so the station's first evaluation falls in its first second wherever the session clock stands, and PROJECT.md no longer says the world tick restarts at 0 (DET-F2).
   6. The release gate holds: `verify-full`, and the 20-seed, traffic and collisions acceptance reruns, each once at the end of the phase on the remote test machine.
 
-**Plans:** 2/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
+**Plans:** 4/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
 
 Plans:
 **Wave 1**
@@ -918,8 +918,8 @@ Plans:
 - [x] 26.1-02-PLAN.md — AI-F1/F2/F3: a gone "last fled" ship reads as distance to the origin; a fleeing ship follows only its own leader's wormhole; a think that picks no behaviour raises aiFaulted
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 26.1-03-PLAN.md — Browser half of the test hook: build-time define, URL descriptor, proof it is absent from the production bundle
-- [ ] 26.1-04-PLAN.md — DET-F2 birth tick and the initial witchpoint exit pose; measured re-pins; PROJECT.md and E-393 corrected
+- [x] 26.1-03-PLAN.md — Browser half of the test hook: build-time define, URL descriptor, proof it is absent from the production bundle
+- [x] 26.1-04-PLAN.md — DET-F2 birth tick and the initial witchpoint exit pose; measured re-pins; PROJECT.md and E-393 corrected
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 26.1-05-PLAN.md — DET-F1: the live loop and runToSteps keep real time at 25 to 30 fps; non-finite frame deltas rejected
@@ -1004,7 +1004,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
-| 26.1 Post-audit fixes | v2.4 | 2/16 | In Progress | - |
+| 26.1 Post-audit fixes | v2.4 | 4/16 | In Progress | - |
 
 ## Backlog
 
