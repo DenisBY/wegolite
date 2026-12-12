@@ -17,7 +17,12 @@
  * is its positive control on the browser-test bundle.
  *
  * Every wait reads a probe field or the DOM; no pixel is read (D-08). Every
- * browser case asserts the console and network guards with no allowance.
+ * browser case asserts the network guard and a console guard with no
+ * allowance for our own code: no console error, no page error and no warning
+ * from Wegolite or Three.js. `expectCleanRun` is not used, as in
+ * `tests/e2e/sun-glare.spec.ts`: its engine allowlist pins SwiftShader's
+ * ReadPixels stall hint to the bare origin, and these sessions run under a
+ * query string, where the engine prints that hint (remote run at 8cc6768b).
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -32,11 +37,8 @@ import {
   formatFlightStart,
 } from "../../src/app/session/flight-start.js";
 import { systemByName } from "./helpers/chart.js";
-import {
-  expectCleanRun,
-  watchConsole,
-  watchNetwork,
-} from "./helpers/guards.js";
+import { watchConsole, watchNetwork } from "./helpers/guards.js";
+import type { ConsoleProblems, NetworkOffence } from "./helpers/guards.js";
 import { getProbe, waitForReady } from "./helpers/probe.js";
 import {
   dockedSaveAt,
@@ -108,6 +110,26 @@ async function waitDocked(page: Page): Promise<void> {
   );
 }
 
+/**
+ * The run was clean: no request left the origin or was not a GET, no console
+ * error, no page error, no warning from our code or the renderer library.
+ */
+function expectClean(
+  network: readonly NetworkOffence[],
+  consoleProblems: ConsoleProblems,
+): void {
+  expect(
+    network.map((offence) => `${offence.method} ${offence.url}`),
+    "requests that left the origin or were not GET (D-17)",
+  ).toEqual([]);
+  expect(consoleProblems.errors, "console errors").toEqual([]);
+  expect(consoleProblems.pageErrors, "uncaught page errors").toEqual([]);
+  expect(
+    consoleProblems.warnings.filter((entry) => /Wegolite|THREE\./.test(entry)),
+    "warnings from Wegolite or Three.js",
+  ).toEqual([]);
+}
+
 /** The pose fields of the restore record, without its clock. */
 function restoredPose(probe: WegoliteProbe): unknown {
   const restore = probe.restore;
@@ -149,7 +171,7 @@ test("a hooked Continue of a docked fixture with a descriptor starts in flight a
     },
     tainted: false,
   });
-  expectCleanRun(network, consoleProblems);
+  expectClean(network, consoleProblems);
 });
 
 test("the same fixture Continues docked at Lave without the hook and without a descriptor", async ({
@@ -192,7 +214,7 @@ test("the same fixture Continues docked at Lave without the hook and without a d
     tainted: false,
     market: LAVE.id,
   });
-  expectCleanRun(network, consoleProblems);
+  expectClean(network, consoleProblems);
 });
 
 test("a seam start from a docked save with cargo holds that cargo in pods, as after a launch", async ({
@@ -218,7 +240,7 @@ test("a seam start from a docked save with cargo holds that cargo in pods, as af
     food: probe.economy?.cargo["food"],
     holdPods: probe.economy?.holdPods,
   }).toEqual({ pods: [food, food], food: 2, holdPods: 2 });
-  expectCleanRun(network, consoleProblems);
+  expectClean(network, consoleProblems);
 });
 
 test("a malformed descriptor fails the start on the boot failure surface, without a console line", async ({
@@ -237,7 +259,7 @@ test("a malformed descriptor fails the start on the boot failure surface, withou
     `Wegolite could not start: ${FLIGHT_START_INVALID}`,
   );
   expect(await page.evaluate(() => window.__wegolite?.ready)).toBe(false);
-  expectCleanRun(network, consoleProblems);
+  expectClean(network, consoleProblems);
 });
 
 /** Every `.js` file directly under `dir`. A missing directory throws, so a vacuous scan fails. */
