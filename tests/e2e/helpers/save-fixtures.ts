@@ -26,6 +26,7 @@ import type {
   SaveInputs,
 } from "../../../src/persistence/save.js";
 import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
+import type { Market } from "../../../src/sim/economy/market.js";
 
 import { saveInputs } from "../../helpers/save-builders.js";
 import { systemByName } from "./chart.js";
@@ -52,8 +53,11 @@ export interface FixturePose {
  * What a docked fixture may carry beyond the fresh starting profile (Phase 19,
  * SAVE-09): the installed equipment, the damaged equipment, in damage order,
  * the cargo, one commodity key and quantity per good (Phase 24), and the legal
- * status and the kill tally (Phase 25). All go through the production
- * `encodeSave`, so a fixture is never a blob the writer could not have written.
+ * status and the kill tally (Phase 25), and the credits and a market snapshot
+ * (Phase 26.1: the core-loop journey rebuilds its Diso arrival as a docked
+ * save). All go through the production `encodeSave`, so a fixture is never a
+ * blob the writer could not have written. A `market` replaces the system's
+ * derived seed, as the encoder writes one seed encoding only.
  */
 export interface DockedSaveOptions {
   readonly equipment?: readonly string[];
@@ -61,6 +65,8 @@ export interface DockedSaveOptions {
   readonly cargo?: SaveInputs["cargo"];
   readonly legalStatus?: number;
   readonly kills?: number;
+  readonly credits?: number;
+  readonly market?: Market;
 }
 
 /** The standing `options` set (Phase 25); a fixture without it keeps its bytes. */
@@ -93,8 +99,10 @@ export function dockedSaveAt(
         ? {}
         : { damagedEquipment: options.damagedEquipment }),
       ...(options.cargo === undefined ? {} : { cargo: options.cargo }),
+      ...(options.credits === undefined ? {} : { credits: options.credits }),
       ...standingOf(options),
       marketSeed: marketSeedForSystem(system.id),
+      ...(options.market === undefined ? {} : { market: options.market }),
       systemId: system.id,
       stationKey: stationKeyOf(system),
     }),
