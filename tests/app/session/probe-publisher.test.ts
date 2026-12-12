@@ -15,13 +15,14 @@
 import { readFileSync } from "node:fs";
 
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildHudModel } from "../../../src/app/hud-model.js";
 import { createRedrawGate } from "../../../src/app/redraw-gate.js";
 import type { RedrawGate } from "../../../src/app/redraw-gate.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
+import { createEventRouter } from "../../../src/app/session/event-router.js";
 import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
 import {
   drawFrame,
@@ -42,12 +43,14 @@ import {
   TEST_FLYER_DISTANCE,
 } from "../../../src/sim/ai/test-spawn.js";
 import {
+  MAIN_STATION_ID,
   MAX_ENTITIES,
   STATION_NAV_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import type { Hud } from "../../../src/render/hud/hud.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
+import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -170,6 +173,72 @@ describe("launch pre-roll fields (quick 261118-os8)", () => {
     expect(probe.mode).toBe("docked");
     preRoll.preRolling = false;
     preRoll.preRollElapsed = 0;
+  });
+});
+
+describe("probe.sim.aiFaults (quick 261212-dnv)", () => {
+  it("publishes 0 when no AI fault was reported", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    publisher.updateProbe();
+
+    expect(probe.sim?.aiFaults).toBe(0);
+  });
+
+  it("counts the AI-fault warnings the session printed, not the repeats", () => {
+    // Arrange
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { ctx, probe, publisher } = harness();
+      ctx.core.layout = layout;
+      ctx.core.state = initFlightState(layout);
+      const lifecycle = createWorldLifecycle({ traffic: false });
+      lifecycle.begin(12_345);
+      ctx.core.worldLifecycle = lifecycle;
+      const world = lifecycle.world;
+      if (world === undefined) throw new Error("no world");
+      const spawned = spawnEntity(
+        world,
+        {
+          kind: "ship",
+          specKey: "viper",
+          role: "police",
+          scanClass: "CLASS_POLICE",
+          position: vec(0, 0, 20_000),
+          orientation: identity(),
+          radius: 50,
+        },
+        0,
+      );
+      if (!spawned.ok) throw new Error(`spawn refused: ${spawned.reason}`);
+      const none = (): void => undefined;
+      const router = createEventRouter(ctx, {
+        stationFlow: none,
+        damageFlow: none,
+        hudMessages: none,
+        dockFeedback: none,
+        hyperspaceFlow: none,
+      });
+
+      // Act: one ship faults twice, the main station once.
+      const id = spawned.entity.id;
+      router.dispatch({ kind: "aiFaulted", id, site: "think" });
+      router.dispatch({ kind: "aiFaulted", id, site: "idleFallback" });
+      router.dispatch({
+        kind: "aiFaulted",
+        id: MAIN_STATION_ID,
+        site: "event",
+      });
+      publisher.updateProbe();
+
+      // Assert
+      expect(probe.sim?.aiFaults).toBe(2);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

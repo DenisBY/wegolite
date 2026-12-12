@@ -598,6 +598,7 @@ export function createProbePublisher(
         worldLive: lifecycle?.world !== undefined,
         traffic: ctx.runtime.testFlags.traffic,
         clock: ctx.runtime.testFlags.manualClock ? "manual" : "realtime",
+        aiFaults: ctx.runtime.aiFaults,
       };
     } else {
       delete probe.sim;

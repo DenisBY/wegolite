@@ -284,6 +284,7 @@
     },
     "shipVisible": "boolean",
     "sim": {
+      "aiFaults": "number",
       "clock": "string",
       "entities": "number",
       "epoch": "number",
@@ -518,6 +519,7 @@
     },
     "shipVisible": "boolean",
     "sim": {
+      "aiFaults": "number",
       "clock": "string",
       "entities": "number",
       "epoch": "number",
@@ -752,6 +754,7 @@
     },
     "shipVisible": "boolean",
     "sim": {
+      "aiFaults": "number",
       "clock": "string",
       "entities": "number",
       "epoch": "number",
@@ -986,6 +989,7 @@
     },
     "shipVisible": "boolean",
     "sim": {
+      "aiFaults": "number",
       "clock": "string",
       "entities": "number",
       "epoch": "number",
@@ -1220,6 +1224,7 @@
     },
     "shipVisible": "boolean",
     "sim": {
+      "aiFaults": "number",
       "clock": "string",
       "entities": "number",
       "epoch": "number",
@@ -1474,6 +1479,7 @@
     },
     "shipVisible": "boolean",
     "sim": {
+      "aiFaults": "number",
       "clock": "string",
       "entities": "number",
       "epoch": "number",
