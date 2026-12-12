@@ -218,10 +218,22 @@ test("the production bundle with no URL flag boots, launches into a system with 
     "the shipped bundle exposes no test hook",
   ).toBeUndefined();
 
-  // f. A ship on the scanner.
+  // f. A ship on the scanner. The poll reads the whole readout, so a failure
+  // prints the entity count, the contacts with their kinds and the mode.
   await expect
-    .poll(async () => (await getProbe(page)).hud.contacts, { timeout: SLOW })
-    .toContain("ship");
+    .poll(
+      async () => {
+        const probe = await getProbe(page);
+        return {
+          mode: probe.mode,
+          entities: probe.sim?.entities,
+          contacts: probe.hud.contacts,
+          contactKinds: probe.hud.contactKinds,
+        };
+      },
+      { message: "a ship on the scanner", timeout: SLOW },
+    )
+    .toMatchObject({ contacts: expect.arrayContaining(["ship"]) });
 
   // g. The traffic and AI chunks, fetched by the production session.
   for (const chunk of TRAFFIC_CHUNKS) {
