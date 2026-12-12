@@ -12,27 +12,38 @@
  * unlisted warning anywhere in the journey, including across reloads, fails it
  * (QUAL-08, D-17).
  *
- * Save discipline (D-21): the spec never enables the in-page test hook. Each
- * save-relevant step waits for a real committed revision, so no step is tainted
- * and every autosave and the manual save really commit. The dock step uses an
- * IndexedDB fixture rewritten from the game's own arrival blob, as the Phase 6
- * trigger matrix does; no other fixture is used.
+ * Save discipline (D-21; Phase 26.1, D-01 and D-14): each save-relevant step
+ * waits for a real committed revision, so no step is tainted and every
+ * autosave and the manual save really commit. A hyperspace arrival writes
+ * nothing (D-01), so there is no game-written save at Diso to dock from:
+ * the dock step builds a docked Diso fixture from the arrival state the probe
+ * shows (system, credits, cargo and the market rows and seed) through the
+ * production encoder, and starts it at the dock mouth through the `?test=1`
+ * flight-start seam, which loads the cargo into pods as the launch did. That
+ * page carries `?test=1` for the seam only: nothing mutates the session
+ * through the hook, and the spec asserts the session stays untainted, so the
+ * dock's write, the sale's and the manual save are real. No other fixture is
+ * used.
  *
  * Steps, in order. Each save-relevant step waits for its committed revision, and
  * the count is the write number within the page that makes it:
  *   1. New game; Digit8 market; buy one tonne of Food at Lave (committed 1).
  *   2. F6 chart, Tab to long range, select and commit Diso, Escape.
  *   3. Digit1 launch; the pre-launch anchor is taken while docked (committed 2).
- *   4. Fly 7,500 m clear on KeyW; KeyH; the arrival writes the in-flight save
- *      (committed 3). The save is read back and must be inFlight, targeting Diso.
- *   5. Rewrite only the arrival save's pose and speed to the Diso dock mouth;
- *      reload, write, reload, Continue; the docked event writes once (committed 1
- *      in the fresh page), and the docked state equals the arrival state.
+ *   4. Fly 7,500 m clear on KeyW; KeyH; the arrival at Diso writes nothing: the
+ *      count stays 2 and the stored save is the launch anchor, byte for byte.
+ *   5. Record the arrival state and its pods; write the docked Diso fixture
+ *      built from it; open the seam at the Diso dock mouth and Continue. The
+ *      seam start holds the arrival's pods in order; the docked event writes
+ *      once (committed 1 in the fresh page), the docked state equals the
+ *      arrival state and the session is untainted.
  *   6. Digit8 market; sell one tonne of Food at Diso (committed 2 in that page).
  *   7. Escape home and record the state; F2, KeyS, KeyY overwrites the slot
  *      (committed 3).
- *   8. Reload, Continue; the system, credits, cargo and every market row equal
- *      the recorded state exactly. expectCleanRun covers the whole run.
+ *   8. Open the plain URL (a reload would keep the descriptor and start in
+ *      flight again), Continue; the session is docked and the system, credits,
+ *      cargo and every market row equal the recorded state exactly.
+ *      expectCleanRun covers the whole run.
  *
  * Observed wall time: 3.3 min for the whole journey on one worker, headless
  * Chromium under SwiftShader, with `WEGOLITE_E2E_WAIT_SCALE` unset.
@@ -58,6 +69,9 @@ import {
   sub,
   vec,
 } from "../../src/sim/math.js";
+import { formatFlightStart } from "../../src/app/session/flight-start.js";
+import type { SaveCargoEntry } from "../../src/persistence/save.js";
+import { MARKET_GOODS } from "../helpers/save-builders.js";
 import { chartScreenPoint, systemByName } from "./helpers/chart.js";
 import {
   expectCleanRun,
@@ -65,6 +79,7 @@ import {
   watchNetwork,
 } from "./helpers/guards.js";
 import { FIRST_LAUNCH_WAIT_MS, getProbe } from "./helpers/probe.js";
+import { dockedSaveAt, flightStartUrl } from "./helpers/save-fixtures.js";
 import { readRaw, writeRaw } from "./helpers/save-store.js";
 import { startNewGame } from "./helpers/title.js";
 
@@ -200,21 +215,39 @@ const DISO_ID = systemByName("Diso").id;
 /** The authored Coriolis dock subentity offset (the value autosave.spec.ts derives the pose from). */
 const DOCK_OFFSET = 500.2561;
 
-/** The fields of the game's own arrival save that the dock fixture reads and rewrites. */
-interface ArrivalBlob {
-  mode: string;
-  clockSeconds: number;
-  targetSystem?: string;
-  /** The held pods in hold order (save v6, D-02). */
-  pods: { commodity: string; amount: number }[];
-  flight?: {
-    position: [number, number, number];
-    orientation: [number, number, number, number];
-    speed: number;
-    pitchRate: number;
-    rollRate: number;
-    torus: boolean;
-  };
+/** Wait for `count` rendered frames, so a write the step must not make has had its chance. */
+async function waitFrames(page: Page, count: number): Promise<void> {
+  await page.evaluate(
+    (total) =>
+      new Promise<void>((resolve) => {
+        let seen = 0;
+        const tick = (): void => {
+          seen += 1;
+          if (seen >= total) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    count,
+  );
+}
+
+/**
+ * The probe's manifest as save cargo entries in the catalogue order (the order
+ * the session's own writer uses). A key outside the catalogue fails the step
+ * rather than being dropped.
+ */
+function cargoEntries(cargo: Record<string, number>): SaveCargoEntry[] {
+  const unknown = Object.keys(cargo).filter(
+    (key) => !MARKET_GOODS.includes(key),
+  );
+  if (unknown.length > 0) {
+    throw new Error(`the arrival cargo holds unknown keys: ${unknown.join()}`);
+  }
+  return MARKET_GOODS.filter((key) => (cargo[key] ?? 0) > 0).map((key) => ({
+    key,
+    quantity: cargo[key] ?? 0,
+  }));
 }
 
 /** The state the journey compares across a save and a reload: where, what, how much and the market. */
@@ -305,12 +338,13 @@ test("new game to launch to trade to hyperspace to dock to save and reload", asy
   await page.keyboard.press("Digit1");
   await waitForMode(page, "inFlight");
   await waitForCommitted(page, 2);
+  const anchorRaw = await readRaw(page);
+  expect(anchorRaw).not.toBeNull();
 
   // Clear the station on the throttle, so the completing jump is outside the
   // Coriolis blockage radius (7,179.7 m). The ship is at least 7,000 m from the
   // station at KeyH and keeps flying outward at 175 u/s or more for the 15 s
-  // countdown, so it completes at least about 9,600 m out. Then jump to Diso:
-  // the arrival is the third committed write, and the only one in flight.
+  // countdown, so it completes at least about 9,600 m out. Then jump to Diso.
   await flyAwayFrom(page, dockedPose, 7_500);
   await page.keyboard.press("KeyH");
   await page.waitForFunction(
@@ -326,28 +360,27 @@ test("new game to launch to trade to hyperspace to dock to save and reload", asy
     // 261121-bjl, CI run 44812771006).
     { timeout: scaled(360_000) },
   );
-  await waitForCommitted(page, 3);
+  // The arrival writes nothing (Phase 26.1, D-01): 60 frames later the count is
+  // still the launch anchor's and the slot holds the anchor's bytes.
+  await waitFrames(page, 60);
+  expect((await getProbe(page)).save?.committed).toBe(2);
+  expect(await readRaw(page)).toBe(anchorRaw);
 
-  // Read the arrival save the game wrote, and record the state it carries.
-  // In flight the probe publishes the hold as docking will merge it (D-01), so
-  // this snapshot and the docked one after the Continue compare equal.
+  // Record the arrival state. In flight the probe publishes the hold as
+  // docking will merge it (D-01), so this snapshot and the docked one after
+  // the Continue compare equal; the tonne of Food rides in a pod.
   const arrival = await snapshot(page);
-  const inFlightPods = (await getProbe(page)).economy?.pods ?? [];
-  const raw = await readRaw(page);
-  expect(raw).not.toBeNull();
-  const blob = JSON.parse(raw ?? "{}") as ArrivalBlob;
-  expect(blob.mode).toBe("inFlight");
-  expect(blob.targetSystem).toBe(DISO_ID);
-  // The tonne of Food rides in a pod in flight (D-01), and the in-flight save
-  // keeps the ordered pod list the probe shows (D-02, review round 4 R4-1).
-  expect(inFlightPods.length).toBeGreaterThan(0);
-  expect(inFlightPods).toEqual(blob.pods);
-  if (blob.flight === undefined) {
-    throw new Error("the arrival blob has no pose");
+  const arrivedProbe = await getProbe(page);
+  const arrivalPods = arrivedProbe.economy?.pods ?? [];
+  expect(arrivalPods.length).toBeGreaterThan(0);
+  expect(arrival.systemId).toBe(DISO_ID);
+  expect(arrivedProbe.economy?.marketSystemId).toBe(DISO_ID);
+  const marketSeed = arrivedProbe.economy?.marketSeed;
+  if (arrival.credits === undefined || marketSeed === undefined) {
+    throw new Error("the probe has no arrival credits or market seed");
   }
 
   // The dock-mouth frame, computed from the destination layout (never Lave's).
-  const arrivedProbe = await getProbe(page);
   const station = arrivedProbe.world?.station;
   const planet = arrivedProbe.world?.planet;
   if (station === undefined || planet === undefined) {
@@ -361,34 +394,65 @@ test("new game to launch to trade to hyperspace to dock to save and reload", asy
   const matched = normalize(axisAngle(1, 1, 0, Math.PI));
   const orientation = normalize(mul(qPort, matched));
   const k = rotate(qPort, vec(0, 0, -1));
-  // A restored ship is disarmed, so start outside the mouth (+k is toward the
-  // planet) and well clear of the contact proxy; it then flies in at speed 50.
+  // A seam start is disarmed as a restore is, so start outside the mouth (+k is
+  // toward the planet) and well clear of the contact proxy; it then flies in at
+  // speed 50.
   const position = add(mouth, scale(k, 120));
 
-  // Rewrite only the flight pose and speed; mode, clock, market and target are
-  // the game's own values. Then dock through a fresh Continue (D-21).
-  const rewritten = {
-    ...blob,
-    flight: {
-      ...blob.flight,
-      position: [position.x, position.y, position.z],
-      orientation: [orientation.w, orientation.x, orientation.y, orientation.z],
-      speed: 50,
-    },
-  };
-  await page.reload();
+  // The docked Diso save the arrival state stands for, through the production
+  // encoder: the system, the credits, the cargo and the arrival's market
+  // (seed and rows). Write it from a fresh title page, then start it at the
+  // dock mouth through the seam (D-14) and Continue.
+  const fixture = dockedSaveAt("Diso", {
+    cargo: cargoEntries(arrival.cargo),
+    credits: arrival.credits,
+    market: { systemId: DISO_ID, seed: marketSeed, goods: arrival.market },
+  });
+  await page.goto("/");
   await waitReady(page);
-  await writeRaw(page, JSON.stringify(rewritten));
-  await page.reload();
+  await writeRaw(page, fixture);
+  await page.goto(
+    flightStartUrl(
+      "/?test=1",
+      formatFlightStart({
+        position: [position.x, position.y, position.z],
+        orientation: [
+          orientation.w,
+          orientation.x,
+          orientation.y,
+          orientation.z,
+        ],
+        speed: 50,
+      }),
+    ),
+  );
   await waitReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({
     timeout: UI_WAIT,
   });
   await page.click("#title-continue");
+  // The seam loads the fixture's cargo into pods as the launch did, so the
+  // start holds the arrival's pods in launch order. Read in the same poll that
+  // sees the flight, before the ship reaches the dock.
+  const seamPods = await (
+    await page.waitForFunction(
+      () => {
+        const probe = window.__wegolite;
+        return probe?.ready === true && probe.mode === "inFlight"
+          ? (probe.economy?.pods ?? [])
+          : false;
+      },
+      undefined,
+      { timeout: UI_WAIT },
+    )
+  ).jsonValue();
+  expect(seamPods).toEqual(arrivalPods);
   await waitForMode(page, "docked");
-  // The docked event is the one write in this fresh page. The docked state
-  // carries the arrival's system, credits, cargo and market unchanged.
+  // The docked event is the one write in this fresh page, and it is real: the
+  // session is untainted. The docked state carries the arrival's system,
+  // credits, cargo and market unchanged.
   await waitForCommitted(page, 1);
+  expect((await getProbe(page)).test?.tainted).toBe(false);
   expect(await snapshot(page)).toEqual(arrival);
 
   // Sell the tonne of Food at Diso. The sale is the second write in this page.
@@ -433,10 +497,13 @@ test("new game to launch to trade to hyperspace to dock to save and reload", asy
   await waitForCommitted(page, 3);
   await page.keyboard.press("Escape");
   await expect(page.locator("#save-load")).toBeHidden({ timeout: UI_WAIT });
+  expect((await getProbe(page)).test?.tainted).toBe(false);
 
-  // Reload and Continue: the docked system, credits, cargo and every market row
-  // equal the values recorded just before the manual save.
-  await page.reload();
+  // The plain URL, not a reload (a reload keeps the descriptor and would start
+  // in flight again), and Continue: the session is docked and the system,
+  // credits, cargo and every market row equal the values recorded just before
+  // the manual save.
+  await page.goto("/");
   await waitReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({
     timeout: UI_WAIT,
