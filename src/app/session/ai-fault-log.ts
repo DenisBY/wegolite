@@ -18,9 +18,21 @@
  * abort the dispatch of the frame's events. The event carries no exception
  * text, and the line adds none.
  *
+ * No flooding: a faulted entity is reported once per world, whatever the site,
+ * because `idleFallback` can repeat on every think. A new world (a launch, an
+ * arrival, an in-flight Continue or Load, a same-epoch resume included) may
+ * report a reused id again.
+ *
  * Id holder (per-world id scope, PROJECT.md "Entity id uniqueness is per
- * world"): the event's id is read during its dispatch and compared only with
- * the world live at that dispatch.
+ * world" and the AI-fault Key Decisions row of quick 261212-dnv): the reported
+ * ids are held per `World` object in a `WeakMap`, so every new world starts
+ * with an empty set and an old world's set is collected with its world;
+ * nothing here holds a world alive. The holder is keyed by the world, never by
+ * the epoch, because `resume` builds a new world without a bump. An id is
+ * compared only with events of the world live at the dispatch and is never
+ * read against another world's store. With no live world the line is printed
+ * and nothing is held. The console line names the id together with its world
+ * epoch, so a reader cannot take it for the same number in another world.
  */
 
 import type { SimEvent } from "../../sim/events.js";
@@ -49,12 +61,22 @@ export function createAiFaultLog(
     ((line: string): void => {
       console.warn(line);
     });
+  const reported = new WeakMap<World, Set<number>>();
   return (event) => {
     if (event.kind !== "aiFaulted") return;
     const lifecycle = ctx.core.worldLifecycle;
     const world = lifecycle?.world;
     const epoch = lifecycle?.epoch ?? 0;
     const id: number = event.id;
+    if (world !== undefined) {
+      let ids = reported.get(world);
+      if (ids === undefined) {
+        ids = new Set<number>();
+        reported.set(world, ids);
+      }
+      if (ids.has(id)) return;
+      ids.add(id);
+    }
     warn(
       `Wegolite: NPC AI fault "${event.site}" on entity ${String(id)} (${subjectOf(world, id)}) in world epoch ${String(epoch)}`,
     );

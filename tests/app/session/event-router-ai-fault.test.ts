@@ -17,8 +17,12 @@ import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
 import { createEventRouter } from "../../../src/app/session/event-router.js";
 import type { EventRouter } from "../../../src/app/session/event-router.js";
-import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import {
+  createWorldLifecycle,
+  restoreWorldAnchor,
+} from "../../../src/app/session/world-lifecycle.js";
 import type { WorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import { MAIN_STATION_ID } from "../../../src/sim/world/ids.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
 
@@ -64,6 +68,121 @@ describe("an NPC AI fault in ordinary play (tracer)", () => {
 
     // Assert
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("one AI-fault warning per entity per world", () => {
+  it("should stay silent when the same entity faults again in the same world, at any site", () => {
+    // Arrange
+    const h = inFlight();
+    const id = h.spawnShip({ role: "trader", specKey: "cobra3-trader" });
+    h.router.dispatch({ kind: "aiFaulted", id, site: "think" });
+
+    // Act
+    h.router.dispatch({ kind: "aiFaulted", id, site: "think" });
+    h.router.dispatch({ kind: "aiFaulted", id, site: "idleFallback" });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("should warn once more for a second entity in the same world", () => {
+    // Arrange
+    const h = inFlight();
+    const first = h.spawnShip({ role: "trader", specKey: "cobra3-trader" });
+    const second = h.spawnShip({ role: "pirate", specKey: "sidewinder" });
+    h.router.dispatch({ kind: "aiFaulted", id: first, site: "think" });
+
+    // Act
+    h.router.dispatch({ kind: "aiFaulted", id: second, site: "event" });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warningLine(1)).toContain(`entity ${String(second)} `);
+    expect(warningLine(1)).toContain("role pirate,");
+  });
+
+  it("should warn again for a reused id in a new world of the next epoch", () => {
+    // Arrange: ids restart at 101 in every new world.
+    const h = inFlight();
+    expect(h.spawnShip({ role: "police", specKey: "viper" })).toBe(101);
+    h.router.dispatch({ kind: "aiFaulted", id: 101, site: "think" });
+    h.lifecycle.end();
+    h.lifecycle.begin(MARKET_SEED);
+    expect(h.spawnShip({ role: "police", specKey: "viper" })).toBe(101);
+
+    // Act
+    h.router.dispatch({ kind: "aiFaulted", id: 101, site: "think" });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warningLine(1)).toContain("entity 101 ");
+    expect(warningLine(1)).toContain("world epoch 2");
+  });
+
+  it("should warn again for a reused id in a new world that resumes the same epoch", () => {
+    // Arrange: an in-flight Load or Continue builds a new world without a bump.
+    const h = inFlight();
+    expect(h.spawnShip({ role: "police", specKey: "viper" })).toBe(101);
+    h.router.dispatch({ kind: "aiFaulted", id: 101, site: "think" });
+    restoreWorldAnchor(h.lifecycle, h.lifecycle.epoch, MARKET_SEED, true);
+    expect(h.spawnShip({ role: "police", specKey: "viper" })).toBe(101);
+
+    // Act
+    h.router.dispatch({ kind: "aiFaulted", id: 101, site: "think" });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warningLine(1)).toContain("world epoch 1");
+  });
+});
+
+describe("the subject of an AI-fault warning", () => {
+  it("should name the main station by its static kind", () => {
+    // Arrange
+    const h = inFlight();
+
+    // Act
+    h.router.dispatch({
+      kind: "aiFaulted",
+      id: MAIN_STATION_ID,
+      site: "event",
+    });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warningLine(0)).toContain('"event"');
+    expect(warningLine(0)).toContain(`entity ${String(MAIN_STATION_ID)} `);
+    expect(warningLine(0)).toContain("(station)");
+  });
+
+  it("should say an id that is neither live nor static is not in the live world", () => {
+    // Arrange
+    const h = inFlight();
+
+    // Act
+    h.router.dispatch({ kind: "aiFaulted", id: 999, site: "think" });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warningLine(0)).toContain("entity 999 ");
+    expect(warningLine(0)).toContain("(not in the live world)");
+  });
+
+  it("should still print one warning, and not throw, when no world is live", () => {
+    // Arrange
+    const h = inFlight();
+    h.lifecycle.end();
+
+    // Act
+    const dispatch = (): void => {
+      h.router.dispatch({ kind: "aiFaulted", id: 101, site: "think" });
+    };
+
+    // Assert
+    expect(dispatch).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warningLine(0)).toContain("(not in the live world)");
   });
 });
 
