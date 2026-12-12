@@ -3,42 +3,41 @@ gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
 current_phase: 26
-current_phase_name: Repopulation and Milestone Acceptance
-status: executing
-stopped_at: Phase 26 context gathered
-last_updated: "2026-12-11T02:19:29.257Z"
-last_activity: 2026-12-11
-last_activity_desc: Phase 26 execution started
-state_head: "0b8c1f8d1adfd891635310750f8a6b09bc4f9319"
+status: completed
+stopped_at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
+last_updated: "2026-12-12T08:27:58.852Z"
+last_activity: 2026-12-12
+last_activity_desc: Phase 26 complete
+state_head: b5740df6e48fbe4752e8a6023e8586b19e281d5e
 progress:
   total_phases: 10
-  completed_phases: 8
+  completed_phases: 9
   total_plans: 190
-  completed_plans: 172
-  percent: 80
+  completed_plans: 190
+  percent: 90
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-08)
+See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 26 — Repopulation and Milestone Acceptance
+**Current focus:** Milestone v2.4 audit (all phases complete)
 
 ## Current Position
 
-Phase: 26 (Repopulation and Milestone Acceptance) — EXECUTING
-Plan: 1 of 18
-Status: Executing Phase 26
-Last activity: 2026-12-11 — Phase 26 execution started
+Phase: 26
+Plan: Not started
+Status: All phases complete
+Last activity: 2026-12-12 — Phase 26 complete
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 389
+- Total plans completed: 407
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -74,6 +73,7 @@ Last activity: 2026-12-11 — Phase 26 execution started
 | 23.1 | 24 | - | - |
 | 24 | 18 | - | - |
 | 25 | 20 | - | - |
+| 26 | 18 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -678,6 +678,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - [v2.3 start] REQUIREMENTS.md is fresh for v2.3 (16 requirements, all mapped to Phases 15-20). Open items for the phases that own them: whether the Coriolis octree fits the hull caps or needs its own file (Phase 18, measured first); what a destroyed buoy means for the scanner, the witchpoint beacon and `hyperspace-failure.spec.ts` (Phase 18); the wreckage lifetime formula, LOW confidence (Phase 16); what a pod holds, count-only against market-driven (Phase 16); whether the cargo-pod-loss branch that opens Oolite's `takeInternalDamage` roll is ported or recorded as a divergence, since the requirements name equipment only (Phase 19); whether a death with a pending save write is safe, i.e. that `store.read()` waits for a queued write (Phase 20). The frozen acceptance run throws on any flyer death, so fire and collisions must stay opt-in for the frozen worlds. `verify-full` is owner-gated per phase (render, input and persistence phases 16, 19 and 20).
 - [v2.4 start] REQUIREMENTS.md is fresh for v2.4 (25 requirements, all mapped to Phases 21-26; owner scope decisions D1-D13 of 2026-11-25). Open items for the phases that own them: whether the Phase 18 standing approval to re-pin twin hashes covers v2.4's re-pins (ask once in Phase 21's first plan; the inert world must stay byte-identical); the draw-call cost of about 28 hull keys against the 50-call budget, unmeasured (Phase 21 spike, completed in Phase 22; a raise is an owner decision); population size and the entity budget, sources disagree (about 40 to 65 ships on average, up to about 110 in an anarchy; Phase 22 computes all 2,048 systems, Phase 26 sets the ceiling); the owner's edit of Phase 15 criterion 1 if the kill-time `shipTargetLost` is narrowed, before the priority AI defines `onEvent` (Phase 23); recorder stub cost per role AI, one stub session per role with a hand-trace fallback (Phases 23 and 25); real-Oolite census feasibility LOW and the reference scripts not yet hashed against the checkout (boxed spike in Phase 22, comparison in Phase 26); whether the new traffic acceptance run closes the collisions-on variant todo (owner, Phase 26). The frozen 20-seed run stays manual on the remote machine after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (D12).
 - [Phase 22.2] Code review: WR-01 (unreachable station pose fallback in `positionOf`/`orientationOf`) and IN-01..IN-05 (stale FIDELITY anchors, no CHANGELOG entry for the hull retry, four-place station-contact decision, positional optionals, hard-coded e2e contact distance) are open in 22.2-REVIEW-DISPOSITION.md (advisory); `/gsd-code-review 22.2 --fix` to apply.
+- [Phase 26] GPU paced frame p95 16.8 ms at the 152-entity ceiling against a 16.7 budget (the 60 Hz frame grain; unpaced 3.3 ms), owner kept 152; repopulation robustness follow-ups (six unreachable edges) wait in todo 2026-12-12-repopulation-robustness-followups
 
 ### Quick Tasks Completed
 
@@ -845,9 +846,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T16:32:54.265Z
-Stopped at: Phase 26 context gathered
-Resume file: .planning/phases/26-repopulation-and-milestone-acceptance/26-CONTEXT.md
+Last session: 2026-12-12T08:27:55.580Z
+Stopped at: Phase 26 complete; v2.4 milestone audit next (/gsd-audit-milestone)
+Resume file: None
 
 ## Operator Next Steps
 

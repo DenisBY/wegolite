@@ -16,7 +16,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 ### World population
 
 - [x] **WORLD-08**: Each system is populated with traders, pirates (independents and packs), police and light bounty hunters at Oolite's rates for its government, economy, tech level and neighbours (`oolite-populator.js`), matching recorded oracle fixtures of Oolite's own script. *(Narrowed: scavengers, shuttles, medium and heavy hunters deferred.)*
-- [ ] **WORLD-19**: The system is repopulated every 20 s by Oolite's rates (witchpoint arrivals, station launches), deterministically and bounded by a populator ceiling and entity-cap rule set from measured data.
+- [x] **WORLD-19**: The system is repopulated every 20 s by Oolite's rates (witchpoint arrivals, station launches), deterministically and bounded by a populator ceiling and entity-cap rule set from measured data.
 - [x] **WORLD-09**: NPC ships launch from the main station and leave the system (dock at the station, jump out, land on the planet) through a simplified stand-in with one seam for a later faithful port; a departing ship never explodes, drops cargo or credits a kill. *(Recorded divergence from Oolite's station queue and NPC docking. "At the witchpoint" dropped by owner decision D-02 of Phase 23, 2026-12-01: ships jump out where the ported AI decides.)*
 - [x] **WORLD-20**: Each system's main station is the type Oolite builds from its `planetinfo.plist` `station` key (Coriolis, Dodecahedron, Icosahedron), with the measured model, mass, collision radius, dock port and launch view of that type; every Coriolis system stays byte-identical. *(Added 2026-11-26, owner request; Phase 22.1.)*
 - [x] **WORLD-21**: The system's main station is a body in the collision stage: NPC ships, pods and plates collide with it as in Oolite (octree against octree with its hull and subentities, the station as prime whenever it is in a pair, the docking-corridor exemption, no damage to the station, never moved, no kill credit), a contact found through a subentity is answered from both sides as in Oolite, and a failed station hull load is retried. *(Added 2026-11-28, owner decisions D-01 and D-03; Phase 22.2.)*
@@ -44,7 +44,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [x] **AI-05**: Police attack offenders and fugitives by legal status and government; the main station acts as an authority (alert level, marks offenders seen nearby and ships that hit it, launches police). *(Narrowed: the salvager, the miner and the patrol replacement of `oolite-stationAI.js` deferred.)*
 - [x] **CBT-19**: NPC ships fire their lasers (fore and aft) at the player and at each other under their own AI in ordinary play. *(Lasers only: missiles are forced to zero at spawn behind a tripwire guard, todo `2026-11-25-missiles-and-ecm`.)*
 - [x] **CBT-20**: NPC ships with fuel injectors use them as Oolite's AIs do (speed and fuel); the player's fuel injectors stay out of scope.
-- [ ] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
+- [x] **AI-13**: Every behaviour a ported tree can request exists natively or is a recorded cut, checked by a reachability test; no ported ship falls back to idle silently, and the acceptance runs assert no faulted AI.
 - [x] **AI-12**: NPC ships collect cargo pods (collect and tractored behaviours). *(Narrowed: mining and land-on-planet steering deferred.)*
 - [x] **AI-15**: The NPC proximity alert pass tests a pair (ship-ship, ship-station, ship-player, ship-buoy) only when Oolite's collision chain (`filterSortedLists`) puts both bodies in one z chain, not only the pairs that include a buoy. *(Added 2026-11-28, folded todo; Phase 22.2.)*
 
@@ -65,8 +65,8 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 
 ### Acceptance
 
-- [ ] **QUAL-12**: Determinism holds with full traffic: the world hash is equal at 30, 60 and 144 Hz in a populated combat scenario; the frozen 20-seed run stays 21 of 21 after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (by hand on the remote machine), and a new traffic acceptance scenario in its own file runs 20 seeds against thresholds committed before the run.
-- [ ] **QUAL-13**: In an anarchy pirates attack the player unprompted; a player who destroys a pirate is paid its bounty and can scoop its cargo; a player who fires on a clean trader becomes an Offender and is attacked by police; traffic composition and behaviour rates are compared against headless Oolite (`tools/oolite-reference`) with thresholds written first.
+- [x] **QUAL-12**: Determinism holds with full traffic: the world hash is equal at 30, 60 and 144 Hz in a populated combat scenario; the frozen 20-seed run stays 21 of 21 after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (by hand on the remote machine), and a new traffic acceptance scenario in its own file runs 20 seeds against thresholds committed before the run.
+- [x] **QUAL-13**: In an anarchy pirates attack the player unprompted; a player who destroys a pirate is paid its bounty and can scoop its cargo; a player who fires on a clean trader becomes an Offender and is attacked by police; traffic composition and behaviour rates are compared against headless Oolite (`tools/oolite-reference`) with thresholds written first.
 
 ## Future Requirements
 
@@ -134,10 +134,10 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | LAW-04 | Phase 25 | Complete |
 | LAW-08 | Phase 25 | Complete |
 | LAW-07 | Phase 25 | Complete |
-| WORLD-19 | Phase 26 | Pending |
-| AI-13 | Phase 26 | Pending |
-| QUAL-12 | Phase 26 | Pending |
-| QUAL-13 | Phase 26 | Pending |
+| WORLD-19 | Phase 26 | Complete |
+| AI-13 | Phase 26 | Complete |
+| QUAL-12 | Phase 26 | Complete |
+| QUAL-13 | Phase 26 | Complete |
 
 Staged requirements are mapped to the phase that completes them and are not checked off earlier: QUAL-09 (render spike in Phase 21, browser proof on the real populator in Phase 22); CBT-11 (pod commodity and amount drawn from Phase 21, scooping completes it in Phase 24); AI-04 (pirate trees in Phase 23.1, moved from Phase 23 by D-19, whose pirate traces Phase 23 still records; loot collection and the met-demand break-off in Phase 24, light hunters complete it in Phase 25); AI-13 (reachability test and no-silent-idle guard built in Phases 23 and 23.1: the trader and escort trees in Phase 23 with the pirate entries deferred, the pirate entries in Phase 23.1; grown in Phases 24 and 25, completed in Phase 26 where the acceptance runs assert no faulted AI); QUAL-12 (a standing gate from Phase 21 on, completed in Phase 26); QUAL-13 (boxed real-Oolite census spike in Phase 22, completed in Phase 26). WORLD-09 is delivered whole in Phase 23. CBT-19 moved from Phase 23 to the inserted Phase 23.1 by D-19 (2026-12-01; the phase split, with AI and fire switched on in ordinary play in 23.1). SAVE-11 completes in Phase 24, and LAW-08 in Phase 25 proves the live legal status and kill tally survive it.
 

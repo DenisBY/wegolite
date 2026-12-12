@@ -109,7 +109,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 - [x] **Phase 23.1: Pirates, Fire and the Switch-On** (INSERTED) - The four pirate trees ported and replayed against the Phase 23 traces; NPCs fire fore and aft lasers through Oolite's fire gate, with running defense and close-with-target; the fight measured (entity cap, comms rate, per-tick cost); AI and fire switched on once in ordinary play (CBT-19; inserted by D-19, 2026-12-01) (completed 2026-12-06)
 - [x] **Phase 24: Loot, Scooping and Jettison** - The player buys Fuel Scoops and scoops pods that carry a commodity, jettisons cargo to satisfy a pirate, pirates collect loot, and scooped pods are held until docking and saved in schema v6 (completed 2026-12-08)
 - [x] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load (completed 2026-12-10)
-- [ ] **Phase 26: Repopulation and Milestone Acceptance** - The system is repopulated every 20 s by Oolite's rates within a measured ceiling, and the milestone acceptance holds: pirates attack unprompted, a destroyed pirate pays and leaves cargo to scoop, firing on a trader brings the police, determinism and the release gate hold, and traffic is compared with headless Oolite
+- [x] **Phase 26: Repopulation and Milestone Acceptance** - The system is repopulated every 20 s by Oolite's rates within a measured ceiling, and the milestone acceptance holds: pirates attack unprompted, a destroyed pirate pays and leaves cargo to scoop, firing on a trader brings the police, determinism and the release gate hold, and traffic is compared with headless Oolite (completed 2026-12-12)
 
 **Owner decisions in force** (taken 2026-11-25, REQUIREMENTS.md "Scope decisions"; each recorded in PROJECT.md Key Decisions, and in FIDELITY.md where it diverges from Oolite, by the phase named):
 
@@ -852,7 +852,7 @@ Plans:
 **Pitfalls to address**: C12 (the cap and the collapse of traffic), M5 (per-tick cost with up to about 110 ships), M8 (the acceptance sentence assumes engine state), M10 (detectors and behaviour that never ends), the headless-Oolite comparison traps, m7
 **Decisions to settle**: the populator ceiling and the entity-cap rule (repopulation ports `systemWillRepopulate`, with recorded fixtures, and the pirates that launch from the planet); the Oolite comparison's sample size (about 20 samples a system) and its exclusion of the cut ship classes, counting light hunters by their group leader's role (Oolite's medium and heavy hunter packs carry `hunter` wingmen that Wegolite cuts with the packs); the traffic scenario's thresholds; whether the traffic run, which plays with collisions on as ordinary play does, closes the collisions-on todo or a separate collisions-on variant of the frozen run is still wanted (owner)
 **Todos**: `2026-11-20-acceptance-run-with-collisions-on.md` (owner question above); `2026-11-14-measure-oolite-reference-in-docker.md` (the reference container; its wreck-lifetime item moved to Phase 23, the explosion-look captures stay here); `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); `2026-11-16-phase-14-review-followups.md` (IN-05 still needs the owner's trailer); the collision-chain prefilter candidate moved to Phase 22.2 (owner, 2026-11-28)
-**Plans:** 18/18 plans executed in 11 waves (waves 4 to 8 are sequential: they share `repopulate.ts` and `station-launch.ts`; remote runs go one at a time through the wrapper's lock)
+**Plans:** 18/18 plans complete in 11 waves (waves 4 to 8 are sequential: they share `repopulate.ts` and `station-launch.ts`; remote runs go one at a time through the wrapper's lock)
 
 Plans:
 **Wave 1**
@@ -947,7 +947,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 23.1 Pirates, Fire and the Switch-On | v2.4 | 24/24 | Complete    | 2026-12-06 |
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
-| 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | In Progress | - |
+| 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 
 ## Backlog
 

@@ -74,13 +74,13 @@ Open at close (todos): the docked F-key bug from the Phase 19 UAT (F2-F6 and F8 
 - ✓ The main station is a collider for NPC ships, pods and plates as in Oolite (prime of every pair, docking-corridor exemption, never damaged, kills credit nobody); subentity contacts answered from both sides; NPC proximity pairs gated by Oolite's z collision chains; the player rams the station through collideWithShip with the station's mass and the slot band costs damage (E-135 closed, E-131 kept) — v2.4 (Phase 22.2, WORLD-21, DOCK-09, AI-15)
 - ✓ Cargo changes hands as in Oolite: Fuel Scoops at F3, cargo pods scooped with their commodity by the player and by NPC ships, the hold kept as pods in flight, jettison that pays off a pirate's demand, and save schema v6 (legal status, kill tally, held pods) — v2.4 (Phase 24, CBT-11, LAW-06, AI-12, SAVE-11)
 - ✓ Player earns bounties and a combat rating and gains or loses legal status by Oolite's rules: police and the main station mark offenders and attack them, light bounty hunters hunt them, kills of wanted ships pay at the kill, offenders are fined on docking, fugitives are refused docking clearance, and standing survives save and load — v2.4 (Phase 25, LAW-01..04, LAW-07, LAW-08, AI-04, AI-05)
+- ✓ NPC traders, pirates and police populate each system as Oolite's populator does, and the system is repopulated every 20 s by Oolite's rates (witchpoint arrivals, station launches, pirates from the planet) under a measured ceiling of 152 entities — v2.4 (Phases 22 and 26, WORLD-08, WORLD-19)
+- ✓ NPC ships fight with Oolite's priority AI, hand-ported to TypeScript, lasers only; every requestable behaviour exists or is a recorded cut, and the 20-seed, traffic and collision acceptance runs hold 21 of 21 with no faulted AI; the milestone stories (unprompted pirate attack, bounty and scooped cargo, offender and police) pass in the browser and are compared against headless Oolite — v2.4 (Phases 23-26, AI-13, QUAL-12, QUAL-13)
 
 ### Active
 
 <!-- Later, unscheduled (former v2.1 Phases 13-23); the next milestone re-states its scope here. -->
 
-- [ ] (v2.4) NPC traders, pirates and police populate each system according to its economy and government, as Oolite's populator does (initial population shipped in Phase 22, ships still inert; behaviour in Phases 23-26)
-- [ ] (v2.4) NPC ships fight with Oolite's priority AI, hand-ported to TypeScript, lasers only
 - [ ] (later) Scavengers and shuttles in the populator
 - [ ] (later) Player and NPCs can fight with missiles and ECM (lasers, shields, energy banks, destruction and death shipped in v2.2-v2.3)
 - [ ] (later) Contraband penalties on docking and launch
@@ -467,4 +467,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-10 after Phase 25*
+*Last updated: 2026-12-12 after Phase 26*
