@@ -325,8 +325,10 @@ export function createHyperspaceController(
     // destination's market seed, here and not later, so the arrival autosave
     // below follows the new world. It cannot throw: `nextSeed` is finite and
     // the installed populator (`createSystemPopulate`) is total (rule ii of
-    // the world lifecycle).
-    ctx.core.worldLifecycle?.begin(nextSeed);
+    // the world lifecycle). The world is born on the arrival step's tick
+    // (Phase 26.1, D-09), so its station's first evaluation falls in its
+    // first second wherever the session clock stands.
+    ctx.core.worldLifecycle?.begin(nextSeed, currentState.tick);
     const arrivedPose = poseOf(currentState);
     ctx.core.previousPose = arrivedPose;
     ctx.core.currentPose = arrivedPose;

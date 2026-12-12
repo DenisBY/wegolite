@@ -23,6 +23,7 @@ import type { SessionState } from "../../../src/app/session/context.js";
 import {
   createEventRouter,
   createHyperspaceFlow,
+  createWorldLifecycleFlow,
 } from "../../../src/app/session/event-router.js";
 import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
@@ -31,6 +32,7 @@ import type { SaveController } from "../../../src/app/session/save-controller.js
 import { createSimDriver } from "../../../src/app/session/sim-driver.js";
 import {
   createInertPopulate,
+  createSystemPopulate,
   trafficContent,
 } from "../../../src/app/session/traffic.js";
 import { createSessionLifecycle } from "../../../src/app/session/start-session.js";
@@ -102,6 +104,9 @@ import {
 } from "../../helpers/commodities.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { committedAiTrafficContent, galaxy0 } from "../../helpers/ai-world.js";
+import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
+import type { World } from "../../../src/sim/world/world.js";
 import { stationRecordsOf } from "../../helpers/stations.js";
 
 const lave = laveFixture();
@@ -304,6 +309,100 @@ describe("the player's launch blocks the station's slot (D-01)", () => {
     if (state === undefined) throw new Error("expected a state");
     expect(lifecycle.world?.station.launchBlockedUntil).toBeUndefined();
     expect(hashWorld(state, lifecycle.world)).toBe(hashFlight(state));
+  });
+});
+
+/**
+ * A world is born on the tick it starts at (Phase 26.1, D-09, DET-F2). The
+ * session tick keeps counting across launches and arrivals, so a launch can
+ * come at any tick; the world built there must count its ships, their AI and
+ * the main station's first evaluation from that tick. Oolite's station starts
+ * its priorities without a delay, so its first evaluation is due `Math.random()`
+ * seconds later (`oolite-priorityai.js:567-579`): within the world's first
+ * second, ticks T+1 to T+121 at 120 ticks per second.
+ */
+describe("a world launched at any tick is born on that tick (D-09)", () => {
+  it.each([0, 500_000])(
+    "should give every initial ship spawn tick %i and create its priority AI on it",
+    (launchTick) => {
+      // Arrange
+      const ctx = launchSession(launchTick);
+
+      // Act
+      createWorldLifecycleFlow(ctx)({ kind: "launched" });
+
+      // Assert
+      const world = bornWorld(ctx);
+      const ships = world.store.live.filter((entity) => entity.kind === "ship");
+      expect(ships.length).toBeGreaterThan(0);
+      for (const ship of ships) expect(ship.spawnTick).toBe(launchTick);
+      const flown = ships.filter((ship) => ship.ai?.aiKey === "priority");
+      expect(flown.length).toBeGreaterThan(0);
+      for (const ship of flown) expect(ship.ai?.nextThinkTick).toBe(launchTick);
+    },
+  );
+
+  it.each([0, 500_000])(
+    "should wake the main station of a world launched at tick %i within its first second",
+    (launchTick) => {
+      // Arrange
+      const ctx = launchSession(launchTick);
+
+      // Act
+      createWorldLifecycleFlow(ctx)({ kind: "launched" });
+
+      // Assert
+      const wakeAt = bornWorld(ctx).station.wakeAt;
+      expect(wakeAt).toBeGreaterThanOrEqual(launchTick + 1);
+      expect(wakeAt).toBeLessThanOrEqual(launchTick + TICKS_PER_SECOND + 1);
+    },
+  );
+
+  it("should build the same world with begin(seed, 500000) as the frozen begin(seed), but for the birth tick", () => {
+    // Arrange
+    const late = aiLifecycle();
+    const frozen = aiLifecycle();
+
+    // Act
+    late.begin(MARKET_SEED, 500_000);
+    frozen.begin(MARKET_SEED);
+
+    // Assert
+    const lateWorld = late.world;
+    const frozenWorld = frozen.world;
+    if (lateWorld === undefined || frozenWorld === undefined) {
+      throw new Error("expected both worlds");
+    }
+    expect(late.epoch).toBe(frozen.epoch);
+    expect(late.anchorNextEntityId).toBe(frozen.anchorNextEntityId);
+    expect(lateWorld.worldSeed).toBe(frozenWorld.worldSeed);
+    expect(lateWorld.store.live.map((entity) => entity.id)).toEqual(
+      frozenWorld.store.live.map((entity) => entity.id),
+    );
+    expect(lateWorld.store.live.map((entity) => entity.spawnTick)).toEqual(
+      lateWorld.store.live.map(() => 500_000),
+    );
+    expect(frozenWorld.store.live.map((entity) => entity.spawnTick)).toEqual(
+      frozenWorld.store.live.map(() => 0),
+    );
+  });
+
+  it("should always hand the populator a numeric birth tick, 0 for the frozen form", () => {
+    // Arrange
+    const ticks: unknown[] = [];
+    const lifecycle = createWorldLifecycle({
+      traffic: true,
+      populate: (_world, options) => ticks.push(options.tick),
+    });
+
+    // Act
+    lifecycle.begin(MARKET_SEED);
+    lifecycle.begin(MARKET_SEED, 7);
+    lifecycle.resume(MARKET_SEED, 9);
+    lifecycle.resume(MARKET_SEED);
+
+    // Assert
+    expect(ticks).toEqual([0, 7, 9, 0]);
   });
 });
 
@@ -1000,13 +1099,13 @@ function logged(
     get anchorNextEntityId() {
       return real.anchorNextEntityId;
     },
-    begin: (seed) => {
+    begin: (seed, birthTick) => {
       log.push(`worldLifecycle.begin ${String(seed)}`);
-      real.begin(seed);
+      real.begin(seed, birthTick);
     },
-    resume: (seed) => {
+    resume: (seed, birthTick) => {
       log.push(`worldLifecycle.resume ${String(seed)}`);
-      real.resume(seed);
+      real.resume(seed, birthTick);
     },
     end: () => {
       log.push("worldLifecycle.end");
@@ -1224,6 +1323,40 @@ describe("arrival", () => {
     const world = lifecycle.world;
     if (world === undefined) throw new Error("expected an arrival world");
     expect(world.station.launchBlockedUntil).toBeUndefined();
+  });
+
+  it("with the system populator an arrival at tick 500000 builds a world born on that tick (D-09)", () => {
+    // Arrange
+    const { ctx, controller } = arrivalHarness();
+    const state = ctx.core.state;
+    if (state === undefined) throw new Error("expected a state");
+    state.tick = 500_000;
+    const lifecycle = createWorldLifecycle({
+      traffic: true,
+      populate: createSystemPopulate(
+        () => committedAiTrafficContent(),
+        () => ctx.core.layout,
+        () => ctx.core.system,
+        () => galaxy0(),
+        () => true,
+      ),
+    });
+    ctx.core.worldLifecycle = lifecycle;
+
+    // Act
+    controller.handleHyperspaceJumped(jumped);
+
+    // Assert
+    const world = lifecycle.world;
+    if (world === undefined) throw new Error("expected an arrival world");
+    expect(liveEntityCount(world)).toBeGreaterThan(0);
+    for (const entity of world.store.live) {
+      expect(entity.spawnTick).toBe(500_000);
+    }
+    expect(world.station.wakeAt).toBeGreaterThanOrEqual(500_001);
+    expect(world.station.wakeAt).toBeLessThanOrEqual(
+      500_000 + TICKS_PER_SECOND + 1,
+    );
   });
 
   it("static bodies keep fixed ids and no second buoy is added (Pitfall 17)", () => {
@@ -2292,3 +2425,43 @@ describe("Node-importable session modules", () => {
     ]);
   });
 });
+
+// Helpers
+
+/** A lifecycle over the system populator with the AI on, as `?ai=1` play has it. */
+function aiLifecycle(): WorldLifecycle {
+  return createWorldLifecycle({
+    traffic: true,
+    populate: createSystemPopulate(
+      () => committedAiTrafficContent(),
+      () => lave.layout,
+      () => lave.system,
+      () => galaxy0(),
+      () => true,
+    ),
+  });
+}
+
+/** A Lave session about to see its `launched` event on session tick `tick`. */
+function launchSession(tick: number): SessionState {
+  const ctx = createSessionState({
+    system: lave.system,
+    saveStatus: "absent",
+    saveSkipReason: "",
+  });
+  const state = initFlightState(lave.layout);
+  state.tick = tick;
+  ctx.core.state = state;
+  ctx.core.layout = lave.layout;
+  ctx.core.marketSeed = MARKET_SEED;
+  ctx.runtime.testFlags = { ...ctx.runtime.testFlags, traffic: true };
+  ctx.core.worldLifecycle = aiLifecycle();
+  return ctx;
+}
+
+/** The world the launch built. */
+function bornWorld(ctx: SessionState): World {
+  const world = ctx.core.worldLifecycle?.world;
+  if (world === undefined) throw new Error("expected a world after launch");
+  return world;
+}

@@ -1276,12 +1276,19 @@ export interface EventRouter {
  * 6 s from the launch step's tick (`notePlayerLaunch`, plan 25-14;
  * `PlayerEntity.m:6467`), so no NPC leaves the station right behind the
  * player. A world without traffic is left as it was.
+ *
+ * The world is born on the launch step's tick (Phase 26.1, D-09), so its
+ * ships, their AI and the station's first evaluation count from the live
+ * session tick. A `launched` event always comes with a state; the `?? 0`
+ * only keeps the call total, so a world is never left unbuilt.
  */
 export function createWorldLifecycleFlow(ctx: SessionState): EventSubscriber {
   return (event) => {
     if (event.kind === "launched") {
       const seed = ctx.core.marketSeed;
-      if (seed !== undefined) ctx.core.worldLifecycle?.begin(seed);
+      if (seed !== undefined) {
+        ctx.core.worldLifecycle?.begin(seed, ctx.core.state?.tick ?? 0);
+      }
       const world = ctx.core.worldLifecycle?.world;
       const tick = ctx.core.state?.tick;
       if (
