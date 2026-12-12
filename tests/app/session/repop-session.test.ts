@@ -3,8 +3,9 @@
 
 /**
  * Repopulation in a session (Phase 26, WORLD-19, plan 26-12): the Node twin of
- * `tests/e2e/repopulation.spec.ts`. Both continue the same in-flight save at
- * Onisqu, an anarchy, with `?test=1&traffic=1&ai=1&repop=1` and step to
+ * `tests/e2e/repopulation.spec.ts`. Both continue the same docked save at
+ * Onisqu, an anarchy, and start in flight through the flight-start seam (Phase
+ * 26.1, D-14), with `?test=1&traffic=1&ai=1&repop=1`, and step to
  * `FIRST_CREATED_FIRE_TICK`, the first fire at the system's own rates that
  * creates a group; the spec repeats the constants below and must read the same
  * world hash. The player rests 2,000 km off the lanes, where no ship reaches it,
@@ -21,6 +22,11 @@ import {
   createDeathFlow,
   createEventRouter,
 } from "../../../src/app/session/event-router.js";
+import {
+  applyFlightStart,
+  loadFlightStartHold,
+  parseFlightStart,
+} from "../../../src/app/session/flight-start.js";
 import { createSimDriver } from "../../../src/app/session/sim-driver.js";
 import type { SimDriver } from "../../../src/app/session/sim-driver.js";
 import {
@@ -45,7 +51,6 @@ import {
   combatFromSave,
   profileFromSave,
   restoreFromSave,
-  snapshotForSave,
 } from "../../../src/persistence/autosave.js";
 import {
   encodeSave,
@@ -80,7 +85,7 @@ import type { World } from "../../../src/sim/world/world.js";
 import { GALAXY0, systemByName } from "../../e2e/helpers/chart.js";
 import {
   dockedSaveAt,
-  inFlightSaveAt,
+  flightStartAt,
 } from "../../e2e/helpers/save-fixtures.js";
 import type { FixturePose } from "../../e2e/helpers/save-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -93,13 +98,13 @@ const onisqu = systemByName("Onisqu");
 const PLAIN_URL = "?test=1&traffic=1&ai=1&clock=manual";
 const REPOP_URL = `${PLAIN_URL}&repop=1`;
 
-/** The spec's save: at rest 2,000 km off the lanes of Onisqu. */
+/** The spec's start: at rest 2,000 km off the lanes of Onisqu. */
 const POSE: FixturePose = {
   position: [2_000_000, 0, 0],
   orientation: [1, 0, 0, 0],
   speed: 0,
 };
-const SAVE = inFlightSaveAt("Onisqu", POSE);
+const { save: SAVE, flight: FLIGHT } = flightStartAt("Onisqu", POSE);
 
 /**
  * The tick of the first fire with a `created` outcome, and the world there.
@@ -135,15 +140,25 @@ interface Twin {
   readonly events: { readonly tick: number; readonly event: SimEvent }[];
 }
 
+/** What a Continue may be given beyond the URL and the save. */
+interface ContinueOptions {
+  /** The build's traffic default (`parseTestFlags`); true unless given. */
+  readonly trafficDefault?: boolean;
+  /** The flight-start descriptor: the docked Continue then starts in flight. */
+  readonly flight?: string;
+}
+
 /**
  * Continue `raw` at Onisqu in a session with the URL `search`, wired as
  * start-up wires it: the session's own content load, populator, sim driver and
- * router, without the DOM. Every routed event is recorded with its tick.
+ * router, without the DOM. With `options.flight` the docked Continue starts in
+ * flight through the seam, as a `?test=1&flight=...` session does. Every routed
+ * event is recorded with its tick.
  */
 async function continueSave(
   search: string,
   raw: string,
-  trafficDefault = true,
+  { trafficDefault = true, flight }: ContinueOptions = {},
 ): Promise<Twin> {
   const ctx = createSessionState({
     system: onisqu,
@@ -194,12 +209,20 @@ async function continueSave(
     ),
   });
   ctx.core.worldLifecycle = lifecycle;
-  restoreWorldAnchor(
-    lifecycle,
-    save.epoch,
-    ctx.core.marketSeed,
-    restored.state.mode === "inFlight",
-  );
+  restoreWorldAnchor(lifecycle, save.epoch, ctx.core.marketSeed, false);
+  if (flight !== undefined) {
+    applyFlightStart(
+      restored.state,
+      lifecycle,
+      ctx.core.marketSeed,
+      parseFlightStart(flight),
+    );
+    ctx.core.profile = loadFlightStartHold(
+      ctx.core.profile,
+      ctx.core.combat,
+      ctx.core.commodities,
+    );
+  }
   ctx.runtime.input = {
     drainCommands: () => [],
     clearAll: () => undefined,
@@ -307,24 +330,6 @@ function plannedShips(twin: Twin, roll: number, gate: number): number {
   return plan?.ships.length ?? 0;
 }
 
-/** The save the session would write now. */
-function saveOf(twin: Twin): string {
-  const { core } = twin.ctx;
-  if (core.combat === undefined) throw new Error("the session has no combat");
-  return encodeSave(
-    snapshotForSave(
-      stateOf(twin),
-      core.profile,
-      onisqu,
-      { key: STATION_KEY },
-      core.market,
-      core.commodities ?? [],
-      twin.lifecycle,
-      core.combat,
-    ),
-  );
-}
-
 /** The repopulation clock's arming draw: the first value of roll 0's stream. */
 function armingDraw(seed: number): number {
   return rngNext(createRngState(mix32(forkSeed(seed, 0, "repop"), 0)));
@@ -336,7 +341,7 @@ describe("a continued flight with repop=1", () => {
     { timeout: LONG_RUN_TIMEOUT_MS },
     async () => {
       // Arrange
-      const twin = await continueSave(REPOP_URL, SAVE);
+      const twin = await continueSave(REPOP_URL, SAVE, { flight: FLIGHT });
       const isCreated = (gate: RepopulatedGate): boolean =>
         gate.outcome === "created";
 
@@ -371,7 +376,7 @@ describe("a continued flight with repop=1", () => {
     { timeout: LONG_RUN_TIMEOUT_MS },
     async () => {
       // Arrange
-      const twin = await continueSave(PLAIN_URL, SAVE);
+      const twin = await continueSave(PLAIN_URL, SAVE, { flight: FLIGHT });
 
       // Act
       stepTicks(twin, FIRST_CREATED_FIRE_TICK);
@@ -403,7 +408,7 @@ describe("ordinary play", () => {
     { timeout: LONG_RUN_TIMEOUT_MS },
     async (search) => {
       // Arrange
-      const twin = await continueSave(search, SAVE);
+      const twin = await continueSave(search, SAVE, { flight: FLIGHT });
 
       // Act
       stepTicks(twin, FIRST_FIRE_TICK);
@@ -418,7 +423,10 @@ describe("ordinary play", () => {
     { timeout: LONG_RUN_TIMEOUT_MS },
     async (search) => {
       // Arrange
-      const twin = await continueSave(search, SAVE, false);
+      const twin = await continueSave(search, SAVE, {
+        trafficDefault: false,
+        flight: FLIGHT,
+      });
 
       // Act
       stepTicks(twin, FIRST_FIRE_TICK);
@@ -430,36 +438,31 @@ describe("ordinary play", () => {
   );
 
   it(
-    "should arm a Continue's clock afresh from its world's seed and keep the standing and the pods",
+    "should arm a Continue's clock afresh from its world's seed and keep the standing and the hold as pods",
     { timeout: LONG_RUN_TIMEOUT_MS },
     async () => {
-      // Arrange
+      // Arrange: a docked save with the standing and 2 t of food, Continued
+      // through the seam. The first session steps past its first fire; the
+      // second is a fresh Continue of the same save, so its clock is armed from
+      // its world's seed, not carried.
       const standing = { legalStatus: 7, kills: 21 };
-      const pods = [
-        { commodity: "food", amount: 1 },
-        { commodity: "gold", amount: 600 },
-      ];
-      const first = await continueSave(
-        "",
-        encodeSave(
-          saveInputs({
-            ...standing,
-            pods,
-            mode: "inFlight",
-            epoch: LATER_EPOCH,
-            flight: { ...POSE, pitchRate: 0, rollRate: 0, torus: false },
-            marketSeed: marketSeedForSystem(onisqu.id),
-            systemId: onisqu.id,
-            stationKey: STATION_KEY,
-          }),
-        ),
+      const raw = encodeSave(
+        saveInputs({
+          ...standing,
+          cargo: [{ key: "food", quantity: 2 }],
+          epoch: LATER_EPOCH,
+          marketSeed: marketSeedForSystem(onisqu.id),
+          systemId: onisqu.id,
+          stationKey: STATION_KEY,
+        }),
       );
+      const first = await continueSave("", raw, { flight: FLIGHT });
       stepToBeforeFire(first);
       stepTicks(first, 1);
       expect(firesOf(first)).toHaveLength(1);
 
       // Act
-      const second = await continueSave("", saveOf(first));
+      const second = await continueSave("", raw, { flight: FLIGHT });
       const pristine = { ...worldOf(second).populator };
       stepTicks(second, 1);
 
@@ -472,7 +475,12 @@ describe("ordinary play", () => {
       });
       const { combat } = second.ctx.core;
       expect(combat?.standing).toMatchObject(standing);
-      expect(combat?.hold).toEqual(pods);
+      // The launch rule: one 1 t pod per tonne of food (PlayerEntity.m:410-418).
+      expect(combat?.hold).toEqual([
+        { commodity: "food", amount: 1 },
+        { commodity: "food", amount: 1 },
+      ]);
+      expect(second.ctx.core.profile.cargo).toEqual({});
     },
   );
 });

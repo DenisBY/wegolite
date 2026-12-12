@@ -11,8 +11,8 @@
  * 4. a player who fires on a clean trader becomes an Offender and the police
  *    come.
  *
- * Every story is the Continue of an in-flight save (`inFlightSaveAt` with an
- * epoch), flown by the shared player pilot (`tests/helpers/player-pilot.ts`)
+ * Every story is the Continue of a docked save that starts in flight through the
+ * flight-start seam (`flightStartAt` with an epoch; Phase 26.1, D-14), flown by the shared player pilot (`tests/helpers/player-pilot.ts`)
  * through the keyboard, with traffic, the AI, fire and repopulation on. No
  * engine state is set to make a story happen. The browser journey of plan
  * 26-17 plays the same world from saves written the same way.
@@ -104,7 +104,7 @@ import type { EntityId } from "../../../src/sim/world/ids.js";
 import { npcHoldCount } from "../../../src/sim/world/npc-hold.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { systemByName } from "../../e2e/helpers/chart.js";
-import { inFlightSaveAt } from "../../e2e/helpers/save-fixtures.js";
+import { flightStartAt } from "../../e2e/helpers/save-fixtures.js";
 import type { FixturePose } from "../../e2e/helpers/save-fixtures.js";
 import { continueSession } from "../../helpers/continue-session.js";
 import type { ContinuedSession } from "../../helpers/continue-session.js";
@@ -177,34 +177,26 @@ const RULE_TIMEOUT_MS = 240_000;
  */
 const STORY_TIMEOUT_MS = 1_800_000;
 
-describe("the epoch option of inFlightSaveAt", () => {
-  it("should write the bytes it wrote before when no epoch is given", () => {
+describe("the epoch option of flightStartAt", () => {
+  it("should write the docked bytes and the pose descriptor when no epoch is given", () => {
     // Arrange
     const [x, y, z] = REFERENCE_POSE.position;
 
     // Act
-    const save = inFlightSaveAt("Onisqu", REFERENCE_POSE);
+    const { save, flight } = flightStartAt("Onisqu", REFERENCE_POSE);
 
     // Assert
     expect(save).toBe(
       encodeSave(
         saveInputs({
-          mode: "inFlight",
           epoch: 0,
           marketSeed: marketSeedForSystem(onisqu.id),
-          flight: {
-            position: [x, y, z],
-            orientation: [1, 0, 0, 0],
-            speed: 0,
-            pitchRate: 0,
-            rollRate: 0,
-            torus: false,
-          },
           systemId: onisqu.id,
           stationKey: "coriolis-station",
         }),
       ),
     );
+    expect(flight).toBe(`${String(x)},${String(y)},${String(z)},1,0,0,0,0`);
   });
 
   it("should make the Continue rebuild that epoch's world", async () => {
@@ -408,15 +400,13 @@ interface OffenderStory {
   };
 }
 
-/** A Continue of Onisqu's in-flight save at `pose`. */
+/** A Continue of Onisqu's docked save, started in flight at `pose` by the seam. */
 function continueAt(
   pose: FixturePose,
   options: { epoch?: number; equipment?: readonly string[] } = {},
 ): Promise<ContinuedSession> {
-  return continueSession(
-    onisqu,
-    inFlightSaveAt("Onisqu", pose, undefined, options),
-  );
+  const { save, flight } = flightStartAt("Onisqu", pose, undefined, options);
+  return continueSession(onisqu, save, flight);
 }
 
 function worldOf({ ctx }: ContinuedSession): World {

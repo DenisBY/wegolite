@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Repopulation in the browser (Phase 26, WORLD-19, plan 26-12): an in-flight
- * save at Onisqu, an anarchy, continued with `repop=1` on the manual clock, is
- * stepped to the first fire of the repopulator that creates a group. Its ships
- * are in the world, and the world hash is the one the Node twin
+ * Repopulation in the browser (Phase 26, WORLD-19, plan 26-12): a docked
+ * save at Onisqu, an anarchy, continued in flight through the flight-start seam
+ * (Phase 26.1, D-14) with `repop=1` on the manual clock, is stepped to the
+ * first fire of the repopulator that creates a group. Its ships are in the
+ * world, and the world hash is the one the Node twin
  * (`tests/app/session/repop-session.test.ts`) pins under the same names.
  *
  * The evidence is the probe and the test hook, never a pixel (D-08).
@@ -15,8 +16,11 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { waitForReady } from "./helpers/probe.js";
-import { inFlightSaveAt } from "./helpers/save-fixtures.js";
-import type { FixturePose } from "./helpers/save-fixtures.js";
+import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
+import type {
+  FixturePose,
+  FlightStartFixture,
+} from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
 /** The hook, traffic, the priority AI and repopulation, on the manual clock. */
@@ -59,12 +63,18 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-/** Continue `save` through the title screen into flight. */
-async function continueInFlight(page: Page, save: string): Promise<void> {
+/**
+ * Write the docked `save`, open the flight-start URL of its descriptor and
+ * Continue through the title screen into flight.
+ */
+async function continueInFlight(
+  page: Page,
+  { save, flight }: FlightStartFixture,
+): Promise<void> {
   await page.goto(REPOP_URL);
   await waitForReady(page);
   await writeRaw(page, save);
-  await page.reload();
+  await page.goto(flightStartUrl(REPOP_URL, flight));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");
@@ -106,7 +116,7 @@ test("a continued flight with repop=1 gains the repopulator's ships, as its Node
 }) => {
   test.setTimeout(NON_STEPPING_BUDGET_MS + STEPPING_BUDGET_MS);
   const errors = collectErrors(page);
-  await continueInFlight(page, inFlightSaveAt(SYSTEM_NAME, POSE));
+  await continueInFlight(page, flightStartAt(SYSTEM_NAME, POSE));
 
   await step(page, FIRST_CREATED_FIRE_TICK - 1);
   expect(await liveEntities(page)).toBe(LIVE_BEFORE_FIRE);

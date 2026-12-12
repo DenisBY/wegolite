@@ -3,11 +3,12 @@
 
 /**
  * The law at the docking computer in the browser (LAW-03, D-08, plan 25-16):
- * Shift+C from a seeded in-flight save, through the real keys, the session's
- * sim and the HUD message queue.
+ * Shift+C from a seeded docked save started in flight, through the real keys,
+ * the session's sim and the HUD message queue.
  *
- * Each test writes an in-flight save with `writeRaw` before the first load and
- * Continues it under `?test=1&clock=manual`, so no launch is played and the
+ * Each test writes a docked save with `writeRaw` and Continues it under
+ * `?test=1&clock=manual&flight=...` (the flight-start seam, Phase 26.1, D-14),
+ * so no launch is played and the
  * docking key is drained on the tick the spec steps with `advanceTicks`. The
  * rules themselves are Node tests (`tests/sim/law/dock-check.test.ts`,
  * `tests/sim/dock-computer.test.ts`); this spec proves the key, the event and
@@ -28,8 +29,8 @@ import { deriveSystemLayout } from "../../src/sim/world/layout.js";
 import { stationSpecOf } from "../helpers/stations.js";
 import { systemByName } from "./helpers/chart.js";
 import { waitForReady } from "./helpers/probe.js";
-import { inFlightSaveAt } from "./helpers/save-fixtures.js";
-import type { InFlightSaveOptions } from "./helpers/save-fixtures.js";
+import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
+import type { FlightStartOptions } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
 /** The hook and the manual clock; no traffic, so no ship changes the alert. */
@@ -71,10 +72,9 @@ function poseNearStation(systemName: string, distance: number) {
 }
 
 /**
- * The in-flight save with `credits` (decicredits) as its balance. The fixture
+ * The docked save with `credits` (decicredits) as its balance. The fixture
  * helper has no credits option, and a save is plain JSON, so the balance is
- * patched before `writeRaw`; no `?test=1` hook runs, so the session is not
- * tainted.
+ * patched before `writeRaw`.
  */
 function withCredits(raw: string, credits: number): string {
   const save = JSON.parse(raw) as Record<string, unknown>;
@@ -83,26 +83,27 @@ function withCredits(raw: string, credits: number): string {
 }
 
 /**
- * Write the seed before the first load, reload, and Continue into flight. A
- * `credits` balance, in decicredits, replaces the fresh profile's.
+ * Write the docked seed, open the flight-start URL of its descriptor, and
+ * Continue into flight. A `credits` balance, in decicredits, replaces the fresh
+ * profile's.
  */
 async function continueInFlight(
   page: Page,
   systemName: string,
   distance: number,
-  options: InFlightSaveOptions,
+  options: FlightStartOptions,
   credits?: number,
 ): Promise<void> {
   await page.goto(URL);
   await waitForReady(page);
-  const raw = inFlightSaveAt(
+  const { save: raw, flight } = flightStartAt(
     systemName,
     poseNearStation(systemName, distance),
     undefined,
     options,
   );
   await writeRaw(page, credits === undefined ? raw : withCredits(raw, credits));
-  await page.reload();
+  await page.goto(flightStartUrl(URL, flight));
   await waitForReady(page);
   await expect(page.locator("#title-continue")).toBeVisible({ timeout: SLOW });
   await page.click("#title-continue");
@@ -180,7 +181,7 @@ async function dockFinedAtLeesti(
   );
 
   // The roll's seed is the one the save fixes: its market seed and epoch 0,
-  // as the in-flight Continue resumes the world (`worldSeedFor`).
+  // as the flight-start seam resumes the world (`worldSeedFor`).
   const sim = await page.evaluate(() => window.__wegolite?.sim);
   expect(sim?.epoch).toBe(0);
   const seed = worldSeedFor(marketSeedForSystem(leesti.id), 0);

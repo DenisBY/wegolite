@@ -3,8 +3,9 @@
 
 /**
  * The Node twin of the milestone's browser journey (QUAL-13, plan 26-17): it
- * continues the exact save bytes of each leg, replays the leg's frozen input
- * segments on the keyboard's input state and pins what
+ * continues the exact docked save bytes of each leg and starts it in flight
+ * through the flight-start seam (Phase 26.1, D-14), replays the leg's frozen
+ * input segments on the keyboard's input state and pins what
  * `tests/e2e/milestone-journey.spec.ts` relies on. The rules of the world, the
  * poses and the segments are in the header of the shared helper,
  * `tests/e2e/helpers/milestone-journey.ts`.
@@ -81,7 +82,10 @@ import type {
   HeldPod,
   InputSegment,
 } from "../../e2e/helpers/milestone-journey.js";
-import type { FixturePose } from "../../e2e/helpers/save-fixtures.js";
+import type {
+  FixturePose,
+  FlightStartFixture,
+} from "../../e2e/helpers/save-fixtures.js";
 import { continueSession } from "../../helpers/continue-session.js";
 import type { ContinuedSession } from "../../helpers/continue-session.js";
 import {
@@ -135,9 +139,9 @@ describe.skipIf(RECORDING)("the journey's ships and poses", () => {
   it.each([
     ["leg A", legASave],
     ["leg B", legBSave],
-  ])("should be the rules' picks in the world of %s", async (_leg, save) => {
+  ])("should be the rules' picks in the world of %s", async (_leg, leg) => {
     // Act
-    const cast = castOf(await continueLeg(save()));
+    const cast = castOf(await continueLeg(leg()));
 
     // Assert
     expect(cast.leader.id).toBe(LEG_A_LEADER_ID);
@@ -282,9 +286,12 @@ describe.runIf(RECORDING)("the recorder", () => {
 
 // Helpers
 
-/** Continue a leg's save. */
-function continueLeg(save: string): Promise<ContinuedSession> {
-  return continueSession(systemByName(JOURNEY_SYSTEM), save);
+/** Continue a leg's docked save and start it in flight through the seam. */
+function continueLeg({
+  save,
+  flight,
+}: FlightStartFixture): Promise<ContinuedSession> {
+  return continueSession(systemByName(JOURNEY_SYSTEM), save, flight);
 }
 
 function worldOf({ ctx }: ContinuedSession): World {

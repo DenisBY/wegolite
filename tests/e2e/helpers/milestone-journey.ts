@@ -5,8 +5,10 @@
  * The milestone's browser journey (QUAL-13, plan 26-17): what
  * `tests/e2e/milestone-journey.spec.ts` plays and its Node twin,
  * `tests/app/session/milestone-journey.twin.test.ts`, pins. Each of its two
- * legs is the Continue of an in-flight save in the anarchy Onisqu (`g0-s219`,
- * government 0), with traffic, the AI, fire and repopulation on, flown through
+ * legs is the Continue of a docked save in the anarchy Onisqu (`g0-s219`,
+ * government 0) that starts in flight through the flight-start seam (Phase
+ * 26.1, D-14: `flightStartAt`, a docked blob and a pose descriptor), with
+ * traffic, the AI, fire and repopulation on, flown through
  * the keyboard by frozen input segments.
  *
  * - Leg A: near a pirate group, far from the station, a pirate attacks the
@@ -61,8 +63,8 @@
  */
 
 import { createBindingMap } from "../../../src/input/bindings.js";
-import { inFlightSaveAt } from "./save-fixtures.js";
-import type { FixturePose } from "./save-fixtures.js";
+import { flightStartAt } from "./save-fixtures.js";
+import type { FixturePose, FlightStartFixture } from "./save-fixtures.js";
 
 export const JOURNEY_SYSTEM = "Onisqu";
 
@@ -144,21 +146,24 @@ export interface HeldPod {
   readonly amount: number;
 }
 
-/** An in-flight save at the journey's system and epoch. */
+/**
+ * The docked save at the journey's system and epoch, and the flight descriptor
+ * that starts it at `pose`.
+ */
 export function journeySaveAt(
   pose: FixturePose,
   equipment?: readonly string[],
-): string {
-  return inFlightSaveAt(JOURNEY_SYSTEM, pose, undefined, {
+): FlightStartFixture {
+  return flightStartAt(JOURNEY_SYSTEM, pose, undefined, {
     epoch: JOURNEY_EPOCH,
     ...(equipment === undefined ? {} : { equipment }),
   });
 }
 
-export const legASave = (): string =>
+export const legASave = (): FlightStartFixture =>
   journeySaveAt(LEG_A_POSE, ["EQ_FUEL_SCOOPS"]);
 
-export const legBSave = (): string => journeySaveAt(LEG_B_POSE);
+export const legBSave = (): FlightStartFixture => journeySaveAt(LEG_B_POSE);
 
 // The measured values: printed by the recorder (attempt 2 of pirate 132, as
 // in the stories), pinned by the twin.
