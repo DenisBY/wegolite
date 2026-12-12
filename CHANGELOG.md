@@ -200,6 +200,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   face the planet and fly at 50 m/s, as if just out of witchspace, as in Oolite. Before,
   they sat there at a standstill, pointing anywhere. Their escorts keep their
   formation.
+- At 25 to 30 frames per second the game no longer runs a few per cent slower
+  than real time, and a broken frame timer no longer freezes it.
 
 ## [0.9.0] - 2026-12-01
 

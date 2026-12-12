@@ -5,9 +5,11 @@
  * The real-time accumulator (Pattern 2, FOUND-07).
  *
  * Same contract as `src/sim/loop.ts` — clamp the frame delta, run whole 1/120 s
- * steps, cap catch-up at five steps and drop the backlog — but this sibling
+ * steps, cap catch-up at five steps and drop a real backlog — but this sibling
  * samples devices once per frame and carries commands to the first step only,
  * so a click applied on a frame that ran three steps is still applied once.
+ * Unlike `clampFrameDelta`, a non-finite delta counts as zero here instead of
+ * throwing: a live frame must never stop the game (D-08).
  *
  * The replay harness in `loop.ts` is untouched: its tests pin its
  * stop-on-step-count semantics.
@@ -50,7 +52,11 @@ export function createGameLoop(): GameLoop {
   return {
     advance(delta, commands, step): number {
       pending = pending.concat(commands);
-      accumulator += Math.min(Math.max(delta, 0), MAX_FRAME_DELTA);
+      // A NaN or infinite delta (a broken timer) adds no time. It would
+      // poison the accumulator and freeze the loop; `clampFrameDelta` throws
+      // on it instead because a replay log holding one is damaged data.
+      const finiteDelta = Number.isFinite(delta) ? delta : 0;
+      accumulator += Math.min(Math.max(finiteDelta, 0), MAX_FRAME_DELTA);
 
       let steps = 0;
       while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
@@ -67,8 +73,11 @@ export function createGameLoop(): GameLoop {
         steps += 1;
       }
 
-      // A stalled frame (tab switch, debugger) must not replay hidden time.
-      if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
+      // A stalled frame (tab switch, debugger) must not replay hidden time:
+      // drop the backlog only when the cap stopped a step that was still owed.
+      // A 34 to 41 ms frame (25 to 30 fps) that ran five steps keeps its
+      // remainder, so game time stays at real time (D-08).
+      if (steps === MAX_STEPS_PER_FRAME && accumulator >= DT) accumulator = 0;
 
       return accumulator / DT;
     },
