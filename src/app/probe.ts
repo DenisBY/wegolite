@@ -416,6 +416,12 @@ export interface WegoliteSimProbe {
   traffic: boolean;
   /** `"manual"` only under `?test=1&clock=manual`, otherwise `"realtime"`. */
   clock: "realtime" | "manual";
+  /**
+   * The number of NPC AI-fault console warnings the page session printed
+   * (quick 261212-dnv): one per faulted entity per world, never reset; 0 when
+   * none was printed.
+   */
+  aiFaults: number;
 }
 
 /** The two sim members the `?test=1` hook gains (plan 08-16). */

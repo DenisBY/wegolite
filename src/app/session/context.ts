@@ -401,6 +401,13 @@ export interface SessionRuntime {
   disposed: boolean;
   /** Set synchronously on the first `start()` call (`state` is assigned after two awaits). */
   starting: boolean;
+  /**
+   * The number of NPC AI-fault warnings the session printed (quick 261212-dnv),
+   * one per faulted entity per world. Summed over the page session and never
+   * reset by a dock, a jump or a Load; the probe publishes it as
+   * `probe.sim.aiFaults`.
+   */
+  aiFaults: number;
 }
 
 /** Every mutable field of the session, grouped by concern (ARCHITECTURE.md 4.1). */
@@ -590,6 +597,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       swapRafId: 0,
       disposed: false,
       starting: false,
+      aiFaults: 0,
     },
   };
 }

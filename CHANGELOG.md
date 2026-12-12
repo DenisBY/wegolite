@@ -107,6 +107,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The system is repopulated every 20 seconds at Oolite's rates: traders,
   pirates, bounty hunters and police arrive at the witchpoint or launch from the
   station, and pirates launch from the planet.
+- An NPC whose AI fails no longer goes quiet unnoticed. The browser console
+  shows one "Wegolite: NPC AI fault ..." warning per ship per world, naming the
+  entity, its role and ship, the fault site and the world epoch, and the page
+  probe counts these warnings as `sim.aiFaults`. A browser spec that guards the
+  console now fails on such a fault.
 
 ### Changed
 

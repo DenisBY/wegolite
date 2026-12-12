@@ -13,6 +13,8 @@
  * ship spec key (or its static kind, or "not in the live world"), the fault
  * site and the world epoch. The browser console guard of the e2e specs never
  * allowlists a `Wegolite` warning, so a fault in a guarded spec fails it.
+ * Each printed warning adds one to `ctx.runtime.aiFaults`, which the probe
+ * publishes as `probe.sim.aiFaults`.
  *
  * It never throws: every read of the world is optional, so a diagnostic cannot
  * abort the dispatch of the frame's events. The event carries no exception
@@ -77,6 +79,8 @@ export function createAiFaultLog(
       if (ids.has(id)) return;
       ids.add(id);
     }
+    // Only a printed warning counts, so the probe and the console agree.
+    ctx.runtime.aiFaults += 1;
     warn(
       `Wegolite: NPC AI fault "${event.site}" on entity ${String(id)} (${subjectOf(world, id)}) in world epoch ${String(epoch)}`,
     );
