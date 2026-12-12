@@ -19,6 +19,14 @@
  * Every importer under `tests/` is allowed: the twins and harnesses apply the
  * seam by hand (`tests/helpers/continue-session.ts`, 26.1-06, 26.1-08).
  *
+ * `start-session.ts` must import the seam (26.1-03), and its one
+ * `applyFlightStart(` call must sit in the then-branch of an enclosing `if`
+ * whose condition reads `__WEGOLITE_FLIGHT_START__`, the define that folds the
+ * branch, and with it the seam, out of the shipped bundle. The check parses the
+ * file with the TypeScript compiler and walks the call's ancestors up to the
+ * enclosing function: a `try` block between the call and the `if` is allowed,
+ * an `else` branch or an earlier, separate `if` is not.
+ *
  * The rule is a pure function from a repository-relative importer path to a
  * verdict, driven directly over a synthetic table, so the `src/` rule has its
  * negative controls even while no `src/` file imports the seam. It is a
@@ -28,6 +36,7 @@
 
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { listFilesUnder, withoutComments } from "./source-scan.js";
@@ -194,5 +203,132 @@ describe("the flight-start seam's importers (D-14)", () => {
         'import { parseTestFlags } from "./test-flags.js";\n',
       ),
     ).toBe(false);
+  });
+});
+
+/** The build-time define that gates the seam out of the shipped bundle. */
+const SEAM_DEFINE = "__WEGOLITE_FLIGHT_START__";
+
+/** Whether `node` contains the identifier `SEAM_DEFINE`. */
+function readsSeamDefine(node: ts.Node): boolean {
+  if (ts.isIdentifier(node) && node.text === SEAM_DEFINE) return true;
+  return ts.forEachChild(node, readsSeamDefine) === true;
+}
+
+/**
+ * Whether `call` sits in the then-branch of an `if` whose condition reads the
+ * define, searching its ancestors up to the enclosing function.
+ */
+function isGated(call: ts.Node): boolean {
+  let child: ts.Node = call;
+  let parent: ts.Node | undefined = call.parent;
+  while (parent !== undefined && !ts.isFunctionLike(child)) {
+    if (
+      ts.isIfStatement(parent) &&
+      parent.thenStatement === child &&
+      readsSeamDefine(parent.expression)
+    ) {
+      return true;
+    }
+    child = parent;
+    parent = parent.parent;
+  }
+  return false;
+}
+
+/** The call sites of `applyFlightStart` in `source`, gated or not, in order. */
+function seamCalls(
+  file: string,
+  source: string,
+): { readonly line: number; readonly gated: boolean }[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const calls: { line: number; gated: boolean }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "applyFlightStart"
+    ) {
+      const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      calls.push({ line: line + 1, gated: isGated(node) });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return calls;
+}
+
+describe("the gated call site in start-session.ts (D-14, 26.1-03)", () => {
+  it("should import the seam and call it once, inside the define's if", () => {
+    // Arrange
+    const source = readFileSync(join(REPO_ROOT, SEAM_IMPORTER), "utf8");
+
+    // Act
+    const calls = seamCalls(SEAM_IMPORTER, source);
+
+    // Assert
+    expect(importsSeam(SEAM_IMPORTER, source)).toBe(true);
+    expect(calls.map(({ gated }) => gated)).toEqual([true]);
+  });
+
+  it("should accept a call inside a try block of the define's then-branch", () => {
+    const source = [
+      "declare const __WEGOLITE_FLIGHT_START__: boolean;",
+      "export function start(hook: boolean): void {",
+      "  if (__WEGOLITE_FLIGHT_START__ && hook) {",
+      "    try {",
+      "      applyFlightStart(state);",
+      "    } catch {",
+      "      return;",
+      "    }",
+      "  }",
+      "}",
+    ].join("\n");
+    expect(seamCalls("x.ts", source)).toEqual([{ line: 5, gated: true }]);
+  });
+
+  it("should flag an ungated call", () => {
+    const source = [
+      "declare const __WEGOLITE_FLIGHT_START__: boolean;",
+      "export function start(hook: boolean): void {",
+      "  if (hook) {",
+      "    applyFlightStart(state);",
+      "  }",
+      "}",
+    ].join("\n");
+    expect(seamCalls("x.ts", source)).toEqual([{ line: 4, gated: false }]);
+  });
+
+  it("should flag a call after a separate, earlier if on the define", () => {
+    const source = [
+      "declare const __WEGOLITE_FLIGHT_START__: boolean;",
+      "export function start(): void {",
+      "  if (__WEGOLITE_FLIGHT_START__) {",
+      "    prepare();",
+      "  }",
+      "  applyFlightStart(state);",
+      "}",
+    ].join("\n");
+    expect(seamCalls("x.ts", source)).toEqual([{ line: 6, gated: false }]);
+  });
+
+  it("should flag a call in the else branch of the define's if", () => {
+    const source = [
+      "declare const __WEGOLITE_FLIGHT_START__: boolean;",
+      "export function start(): void {",
+      "  if (__WEGOLITE_FLIGHT_START__) {",
+      "    prepare();",
+      "  } else {",
+      "    applyFlightStart(state);",
+      "  }",
+      "}",
+    ].join("\n");
+    expect(seamCalls("x.ts", source)).toEqual([{ line: 6, gated: false }]);
   });
 });

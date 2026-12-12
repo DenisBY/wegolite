@@ -511,6 +511,22 @@ describe("the traffic default never reaches the deployed bundle (WORLD-16, owner
   });
 });
 
+describe("the flight-start seam never reaches the deployed bundle (Phase 26.1, D-14)", () => {
+  /** The define's value in a config file, or undefined when it is not defined. */
+  function flightStartOf(relativePath: string): string | undefined {
+    return /__WEGOLITE_FLIGHT_START__:\s*"([^"]*)"/.exec(
+      read(relativePath),
+    )?.[1];
+  }
+
+  it("defines the seam off in production and on only in the test configs", () => {
+    expect(flightStartOf("vite.config.ts")).toBe("false");
+    expect(flightStartOf("vite.e2e.config.ts")).toBe("true");
+    expect(flightStartOf("vite.seams.config.ts")).toBe("true");
+    expect(flightStartOf("vitest.config.ts")).toBe("true");
+  });
+});
+
 describe("FOUND-04 pinned and baked image", () => {
   it("pins the single external base image by index digest and never uses :latest", () => {
     const dockerfile = read("Dockerfile");

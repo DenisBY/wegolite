@@ -45,6 +45,11 @@ import type { RedrawGate } from "../redraw-gate.js";
 import type { SceneManager } from "../scene-manager.js";
 import type { GameSessionSave, StartOptions } from "../game-session.js";
 import type { AssetCache } from "../../render/asset-cache.js";
+import {
+  applyFlightStart,
+  loadFlightStartHold,
+  parseFlightStart,
+} from "./flight-start.js";
 import { parseTestFlags } from "./test-flags.js";
 import { createSystemPopulate, hullTable, trafficContent } from "./traffic.js";
 import { createWorldLifecycle, restoreWorldAnchor } from "./world-lifecycle.js";
@@ -108,6 +113,15 @@ import type { StationController } from "./station-controller.js";
  * vite.seams.config.ts) and `true` under Vitest (vitest.config.ts).
  */
 declare const __WEGOLITE_TRAFFIC_DEFAULT__: boolean;
+
+/**
+ * Whether the bundle carries the `?test=1` flight-start seam (Phase 26.1,
+ * D-14), replaced by a literal at build time: `false` in every deployed bundle
+ * (vite.config.ts), so the seam branch and its module fold away, and `true` in
+ * the browser-test bundles (vite.e2e.config.ts, vite.seams.config.ts) and
+ * under Vitest (vitest.config.ts).
+ */
+declare const __WEGOLITE_FLIGHT_START__: boolean;
 
 /** What the lifecycle calls outside the session context. */
 export interface LifecycleDeps {
@@ -762,6 +776,41 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
         restoredInFlight,
       );
     }
+    // D-14: the `?test=1` flight-start seam turns a docked Continue into the
+    // in-flight start its descriptor names, after the docked anchor and before
+    // any install below reads the mode. It is compiled out of the shipped
+    // bundle and reached only under the parsed hook; it never taints the
+    // session and never writes the save. A malformed descriptor or a save that
+    // is not docked fails the start on the boot failure surface; the local
+    // catch keeps the start wrapper's console error out of that path.
+    if (
+      __WEGOLITE_FLIGHT_START__ &&
+      ctx.runtime.testFlags.hook &&
+      ctx.runtime.testFlags.flight !== undefined &&
+      restoring &&
+      restore !== undefined
+    ) {
+      try {
+        applyFlightStart(
+          flightState,
+          ctx.core.worldLifecycle,
+          ctx.core.marketSeed,
+          parseFlightStart(ctx.runtime.testFlags.flight),
+        );
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        showBootFailure(reason);
+        publishFailure(reason);
+        return;
+      }
+      // A seam start stands for a launch that already happened: the hold is
+      // the one that launch would have given (cargo loaded into pods).
+      ctx.core.profile = loadFlightStartHold(
+        ctx.core.profile,
+        ctx.core.combat,
+        ctx.core.commodities,
+      );
+    }
     ensureSelection();
     ctx.runtime.hud = createHud(hudCanvas);
     ctx.runtime.hud.resize();
@@ -868,7 +917,10 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     ctx.runtime.input.setQueuedEdgeFlush(() => {
       flushQueuedEdges();
     });
-    ctx.runtime.input.setContext(restoredInFlight ? "flight" : "dockHome");
+    // The live mode, not the save's: a seam start is in flight here.
+    ctx.runtime.input.setContext(
+      flightState.mode === "inFlight" ? "flight" : "dockHome",
+    );
     ctx.runtime.input.setPaused(false);
     ctx.runtime.input.attach();
     ctx.runtime.loop = createGameLoop();
@@ -948,7 +1000,8 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     if (ctx.runtime.testHookEnabled) probePublisher.bindTestHook(flightState);
 
     title.hide();
-    if (restoredInFlight) {
+    // The live mode, so a seam start takes the in-flight install.
+    if (flightState.mode === "inFlight") {
       // The last visibility decision: the station overlay must never reappear
       // over an installed in-flight scene.
       docked.hide();

@@ -84,5 +84,8 @@ export default defineConfig({
     // `?test=1`. Only the browser-test bundles (vite.e2e.config.ts and
     // vite.seams.config.ts) override this to "false" (WORLD-16).
     __WEGOLITE_TRAFFIC_DEFAULT__: "true",
+    // D-14: the shipped bundle compiles the flight-start seam out; only the
+    // browser-test and seams bundles turn it on (Phase 26.1).
+    __WEGOLITE_FLIGHT_START__: "false",
   },
 });
