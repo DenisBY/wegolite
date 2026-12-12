@@ -32,6 +32,7 @@ import {
 } from "./app/context-recovery.js";
 import { createGameSession } from "./app/game-session.js";
 import type { SessionFaults } from "./app/game-session.js";
+import { installLeaveGuard } from "./app/leave-guard.js";
 import { publishFailure, publishProbe, readMemory } from "./app/probe.js";
 import type { WegoliteProbe } from "./app/probe.js";
 import { createSceneManager } from "./app/scene-manager.js";
@@ -485,6 +486,15 @@ if (!boot.ok) {
       recovery.restored();
     },
     { signal: lifecycle.signal },
+  );
+
+  // D-03: nothing in flight is saved, so leaving or reloading the page while
+  // launching or in flight shows the browser's own prompt. Docked, on the
+  // title, dead and after the game is over it asks nothing.
+  installLeaveGuard(
+    window,
+    () => session.leaveNeedsConfirm(),
+    lifecycle.signal,
   );
 
   // T-3-22: release every listener, then the session (RAF, input, HUD, scene,
