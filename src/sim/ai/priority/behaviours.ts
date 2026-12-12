@@ -596,17 +596,44 @@ function considerWitchspaceFlee(ctx: AiContext): number {
 }
 
 /**
- * The wormhole of a departed leader to follow (`:3261-3281`): Oolite looks
- * for a wormhole within 100 m of a group leader in
+ * The ship's own leader as `this.ship.group.leader` reads it while that
+ * leader enters witchspace (`oolite-priorityai.js:3261-3264`): the owner when
+ * it names another ship (an escort's group is its owner's escort group),
+ * else the raw leader of its group record, dead or retired included;
+ * `NO_ENTITY` without either.
+ */
+function rawLeaderOf(ctx: AiContext): EntityId {
+  const own = ctx.view.ship(ctx.self);
+  if (own === undefined) return NO_ENTITY;
+  if (own.ownerId !== NO_ENTITY && own.ownerId !== ctx.self) {
+    return own.ownerId;
+  }
+  return own.groupId === NO_ENTITY
+    ? NO_ENTITY
+    : ctx.view.groupRecordLeader(own.groupId);
+}
+
+/**
+ * The wormhole of a departed leader to follow (`oolite-priorityai.js:
+ * 3261-3281`): Oolite looks, only when the ship's group has a leader that is
+ * not the ship itself, for a wormhole within 100 m of that leader in
  * `STATUS_ENTERING_WITCHSPACE` and within scanner range of the ship. The
- * D-02 stand-in retires a jumping leader at once and gives each follower its
- * own copy of the wormhole the leader opened at its position (plan 23-19),
- * so here the leader's wormhole is the one the ship holds, while it has not
- * collapsed and lies within scanner range.
+ * D-02 stand-in retires a jumping ship at once and gives each member of its
+ * group its own copy of the wormhole it opened at its position (plan 23-19),
+ * so here the leader's wormhole is the one the ship holds when the ship's
+ * own raw leader opened it (D-07, Phase 26.1): the escort owner for an
+ * escort (its group is the owner's escort group), else the leader stored in
+ * its group record (`groupRecordLeader`, which still names a retired
+ * leader). A wormhole a group mate opened is not followed. It must not have
+ * collapsed and must lie within scanner range.
  */
 function departedLeaderWormhole(ctx: AiContext): Vec3 | undefined {
   const held = heldWormhole(ctx.ai);
-  if (held === null || held.ref === ctx.self) return undefined;
+  if (held === null) return undefined;
+  const leader = rawLeaderOf(ctx);
+  if (leader === NO_ENTITY || leader === ctx.self || held.ref !== leader) {
+    return undefined;
+  }
   const wormhole = ctx.view.wormhole(held.ref);
   const here = positionOf(ctx, ctx.self);
   if (wormhole === undefined || here === undefined) return undefined;

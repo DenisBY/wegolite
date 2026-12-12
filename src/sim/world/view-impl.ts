@@ -979,6 +979,13 @@ export function createWorldView(
       }
       return NO_ENTITY;
     },
+    groupRecordLeader(groupId: EntityId): EntityId {
+      if (groupId === STATION_GROUP_ID) return MAIN_STATION_ID;
+      for (const group of world.groups) {
+        if (group.id === groupId) return group.leader;
+      }
+      return NO_ENTITY;
+    },
     scanner(self: EntityId, ignoreUnpowered = false): readonly EntityId[] {
       const order = scannerZOrder();
       const origin = scannerBody(self);

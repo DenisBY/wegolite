@@ -86,6 +86,21 @@ describe("one AI-fault warning per entity per world", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it("should name the site noBehaviour once, and stay silent for the same entity's next noBehaviour in the same world", () => {
+    // Arrange
+    const h = inFlight();
+    const id = h.spawnShip({ role: "trader", specKey: "cobra3-trader" });
+
+    // Act
+    h.router.dispatch({ kind: "aiFaulted", id, site: "noBehaviour" });
+    h.router.dispatch({ kind: "aiFaulted", id, site: "noBehaviour" });
+
+    // Assert
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warningLine(0)).toContain('"noBehaviour"');
+    expect(warningLine(0)).toContain(`entity ${String(id)} `);
+  });
+
   it("should warn once more for a second entity in the same world", () => {
     // Arrange
     const h = inFlight();

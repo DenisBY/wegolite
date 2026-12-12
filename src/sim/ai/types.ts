@@ -142,9 +142,23 @@ export interface AiContext {
   readonly random: () => number;
 }
 
-/** A registered AI: a pure decision function over its context. */
+/**
+ * What a think may report to the world step (Phase 26.1, D-12, D-16):
+ * `noBehaviour` when a started priority component's walk selected no
+ * behaviour (Oolite's "had all priorities fail", `oolite-priorityai.js:
+ * 212-216`). The step reports it as an `aiFaulted` event with that site and
+ * keeps the module.
+ */
+export interface AiThinkOutcome {
+  readonly kind: "noBehaviour";
+}
+
+/**
+ * A registered AI: a pure decision function over its context. `think` may
+ * return an `AiThinkOutcome`; a module that returns nothing reports nothing.
+ */
 export interface AiModule {
-  readonly think: (ctx: AiContext) => void;
+  readonly think: (ctx: AiContext) => void | AiThinkOutcome;
   readonly onEvent?: (ctx: AiContext, event: AiEvent) => void;
   /**
    * Phase 23 D-16 and D-21: when true, the world step delivers the events this

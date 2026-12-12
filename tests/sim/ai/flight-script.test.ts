@@ -173,6 +173,7 @@ function view(options: {
     playerStanding: () => ({ legalStatus: 0, kills: 0 }),
     markedForFines: () => false,
     groupLeader: () => NO_ENTITY,
+    groupRecordLeader: () => NO_ENTITY,
     scanner: () => [],
     playerIdentTarget: () => NO_ENTITY,
     stationTarget: () => NO_ENTITY,

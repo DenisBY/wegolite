@@ -17,7 +17,14 @@ import { describe, expect, it } from "vitest";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { RESERVED_EVENT_KINDS } from "../../../src/sim/events.js";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
+import {
+  PRIORITY_TABLES,
+  createPriorityAi,
+} from "../../../src/sim/ai/priority.js";
+import { makePriorityAi } from "../../../src/sim/ai/priority/engine.js";
+import { writeConstructorState } from "../../../src/sim/ai/priority/state.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
+import { MAX_AI_TICK } from "../../../src/sim/ai/time.js";
 import type {
   AiComponent,
   AiContext,
@@ -368,6 +375,121 @@ describe("contained AI faults (FOUND-15, D-04)", () => {
     expect(() =>
       stepWorld(world, initFlightState(layout), layout, 0, {}),
     ).toThrow(RangeError);
+  });
+});
+
+describe("a think that selects no behaviour (Phase 26.1, D-12, D-16)", () => {
+  // Oolite logs "had all priorities fail" and keeps the AI
+  // (`oolite-priorityai.js:212-216`): the step reports it with the site
+  // `noBehaviour` and keeps the module.
+
+  /** A priority module over the real tables plus two test trees. */
+  const module = makePriorityAi({
+    ...PRIORITY_TABLES,
+    trees: {
+      ...PRIORITY_TABLES.trees,
+      // Every condition false and no default entry.
+      "all-fail": [{ condition: () => false, behaviour: () => {} }],
+      // A default entry whose behaviour does nothing.
+      selects: [{ behaviour: () => {} }],
+    },
+  });
+  const registry: AiRegistry = { priority: module };
+
+  /** A ship flying a priority AI on `tree`, due at tick 1, started or not. */
+  function priorityShip(world: World, tree: string, started: boolean) {
+    const ai = createPriorityAi(tree, 1);
+    if (started) writeConstructorState(ai, 7_200);
+    return spawnOk(world, shipInit(vec(0, 0, 0), ai));
+  }
+
+  /** The `aiFaulted` events of one step at tick 1. */
+  function faultsOfOneStep(world: World): SimEvent[] {
+    const player = initFlightState(layout);
+    player.tick = 1;
+    return stepWorld(world, player, layout, DT, registry).filter(
+      (event) => event.kind === "aiFaulted",
+    );
+  }
+
+  it("should report one noBehaviour fault and keep the AI when every priority fails", () => {
+    // Arrange
+    const world = createWorld(26);
+    const ship = priorityShip(world, "all-fail", true);
+    const ai = ship.ai;
+
+    // Act
+    const faults = faultsOfOneStep(world);
+
+    // Assert
+    expect(faults).toEqual([
+      { kind: "aiFaulted", id: ship.id, site: "noBehaviour" },
+    ]);
+    expect(ship.ai).toBe(ai);
+    expect(ship.ai?.nextThinkTick).toBe(MAX_AI_TICK);
+  });
+
+  it("should report a tree the tables do not know the same way", () => {
+    // Arrange
+    const world = createWorld(26);
+    const ship = priorityShip(world, "no-such-tree", true);
+
+    // Act
+    const faults = faultsOfOneStep(world);
+
+    // Assert
+    expect(faults).toEqual([
+      { kind: "aiFaulted", id: ship.id, site: "noBehaviour" },
+    ]);
+  });
+
+  it("should report nothing for a think that selects a behaviour", () => {
+    // Arrange
+    const world = createWorld(26);
+    priorityShip(world, "selects", true);
+
+    // Act
+    const faults = faultsOfOneStep(world);
+
+    // Assert
+    expect(faults).toEqual([]);
+  });
+
+  it("should report nothing for the start of an unstarted component", () => {
+    // Arrange: the first think starts the component and walks no tree.
+    const world = createWorld(26);
+    priorityShip(world, "all-fail", false);
+
+    // Act
+    const faults = faultsOfOneStep(world);
+
+    // Assert
+    expect(faults).toEqual([]);
+  });
+
+  it("should still report a think that throws with the site think and drop the AI", () => {
+    // Arrange
+    const world = createWorld(26);
+    const ship = priorityShip(world, "all-fail", true);
+    const throwing: AiRegistry = {
+      priority: {
+        ...module,
+        think: () => {
+          throw new Error("boom");
+        },
+      },
+    };
+    const player = initFlightState(layout);
+    player.tick = 1;
+
+    // Act
+    const faults = stepWorld(world, player, layout, DT, throwing).filter(
+      (event) => event.kind === "aiFaulted",
+    );
+
+    // Assert
+    expect(faults).toEqual([{ kind: "aiFaulted", id: ship.id, site: "think" }]);
+    expect(ship.ai).toBeNull();
   });
 });
 

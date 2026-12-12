@@ -47,6 +47,7 @@ import {
   PLANET_ID,
   PLAYER_ID,
   SHARED_PARAM_KEYS,
+  STATION_GROUP_ID,
   STATION_NAV_BUOY_ID,
   SUN_ID,
   WITCHPOINT_BUOY_ID,
@@ -102,6 +103,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   playerStanding: true,
   markedForFines: true,
   groupLeader: true,
+  groupRecordLeader: true,
   scanner: true,
   playerIdentTarget: true,
   stationTarget: true,
@@ -1640,6 +1642,32 @@ describe("groupLeader and the dead leader (Phase 23, plan 23-34)", () => {
     expect(
       createWorldView(world, inFlight(), layout).groupLeader(founder.id),
     ).toBe(NO_ENTITY);
+  });
+});
+
+describe("groupRecordLeader (Phase 26.1, D-07)", () => {
+  it("should keep answering a leader that retired", () => {
+    // Arrange
+    const world = createWorld(1);
+    const founder = spawnOk(world);
+    const leader = spawnOk(world);
+    world.groups.push({ id: founder.id, leader: leader.id });
+    retireShip(world, leader.id, "jumped");
+
+    // Act / Assert
+    expect(
+      createWorldView(world, inFlight(), layout).groupRecordLeader(founder.id),
+    ).toBe(leader.id);
+  });
+
+  it("should answer the main station for its group and NO_ENTITY for an unknown group", () => {
+    // Arrange
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+
+    // Act / Assert
+    expect(view.groupRecordLeader(STATION_GROUP_ID)).toBe(MAIN_STATION_ID);
+    expect(view.groupRecordLeader(101)).toBe(NO_ENTITY);
+    expect(view.groupRecordLeader(NO_ENTITY)).toBe(NO_ENTITY);
   });
 });
 

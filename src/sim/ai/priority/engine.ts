@@ -47,11 +47,18 @@
  * module; nothing under `src/sim/ai/priority/` imports it.
  */
 
-import { length, sub } from "../../math.js";
+import { length, sub, vec } from "../../math.js";
 import type { Vec3 } from "../../math.js";
 import type { EntityId } from "../../world/ids.js";
+import { NO_ENTITY } from "../../world/ids.js";
 import { MAX_AI_TICK, wakeTickAfter } from "../time.js";
-import type { AiContext, AiEvent, AiModule, ParamValue } from "../types.js";
+import type {
+  AiContext,
+  AiEvent,
+  AiModule,
+  AiThinkOutcome,
+  ParamValue,
+} from "../types.js";
 import {
   applyEngineEffect,
   ENGINE_EFFECTS,
@@ -236,15 +243,30 @@ export function setParameter<K extends ScriptParamKey>(
   writeSlot(ctx.ai.params, key, value);
 }
 
+/** The zero vector a gone entity converts to: the witchpoint (`layout.ts`). */
+const ORIGIN: Vec3 = vec(0, 0, 0);
+
 /**
- * `distance(entity)` (`:780-791`): the distance from the position cached in
- * `__cache` (cached now when unset) to `other`; 0 when `other` is not a body,
- * as Oolite returns 0 for no entity. A handler between two thinks reads the
- * position of the last reconsideration (pitfall 1).
+ * `distance(entity)` (`oolite-priorityai.js:780-791`): the distance from the
+ * position cached in `__cache` (cached now when unset) to `other`. A handler
+ * between two thinks reads the position of the last reconsideration
+ * (pitfall 1).
+ *
+ * Only no entity (`NO_ENTITY`, Oolite's falsy `entity`) reads 0. A remembered
+ * id that is no longer a body (removed, killed or jumped out) is a truthy
+ * reference in Oolite, and `distanceTo` converts it through
+ * `JSObjectGetVector` (`OOJSVector.m:456-462`), whose weak reference answers
+ * nil: the zero vector, so it reads as the distance to the origin, the
+ * witchpoint (`src/sim/world/layout.ts`). The reference container confirmed
+ * it on Oolite 1.93.1-255 (D-15, Phase 26.1 RESEARCH "Oolite probe (AI-F1)").
+ * Residual: within the script turn of the death Oolite still reads the last
+ * position until the entity is deallocated, while the view drops the body at
+ * once; it matters only within the tick of the death (FIDELITY "A gone
+ * remembered entity reads at the origin").
  */
 export function distance(ctx: PriorityCtx, other: EntityId): number {
-  const target = ctx.view.body(other);
-  if (target === undefined) return 0;
+  if (other === NO_ENTITY) return 0;
+  const to = ctx.view.body(other)?.position ?? ORIGIN;
   let from = cachedPosition(ctx.ai);
   if (from === null) {
     const self = ctx.view.body(ctx.self);
@@ -252,7 +274,7 @@ export function distance(ctx: PriorityCtx, other: EntityId): number {
     setCachedPosition(ctx.ai, self.position);
     from = self.position;
   }
-  return length(sub(target.position, from));
+  return length(sub(to, from));
 }
 
 /**
@@ -453,6 +475,9 @@ export function priorityOnEvent(
   };
 }
 
+/** The think outcome of a started component whose walk selected nothing. */
+const NO_BEHAVIOUR: AiThinkOutcome = Object.freeze({ kind: "noBehaviour" });
+
 /**
  * The priority module over `tables` (round-3 R3-M2), frozen.
  *
@@ -460,21 +485,28 @@ export function priorityOnEvent(
  * `nextThinkTick = MAX_AI_TICK` (it never thinks again); on an unstarted one,
  * the start; otherwise the wake: the wake is cleared (`ShipEntity.m:2481`)
  * and `reconsider` runs. `nextThinkTick` is `MAX_AI_TICK` after every think.
+ * A started component whose walk selected no behaviour (`reconsider` null:
+ * every priority failed, or the tree is unknown) returns the `noBehaviour`
+ * outcome, which the world step reports without dropping the module, as
+ * Oolite logs "had all priorities fail" and carries on (`:212-216`; Phase
+ * 26.1, D-12, D-16).
  * `onEvent`: `priorityOnEvent(tables)`. `drainAfterThink`: the events a think
  * posts are delivered before the next ship thinks, and the ship's own events
  * inline at the post (D-16, D-21; `src/sim/world/step.ts`).
  */
 export function makePriorityAi(tables: PriorityTables): AiModule {
   return Object.freeze({
-    think: (ctx: AiContext): void => {
+    think: (ctx: AiContext): AiThinkOutcome | undefined => {
       const ai = ctx.ai;
+      let walk: PriorityWalk | null | undefined;
       if (isStarted(ai)) {
         ai.wakeTick = 0;
-        reconsider(ctx, tables.trees);
+        walk = reconsider(ctx, tables.trees);
       } else if (isPriorityBuilt(ai)) {
         startPriority(ctx, tables.treeStarts);
       }
       ai.nextThinkTick = MAX_AI_TICK;
+      return walk === null ? NO_BEHAVIOUR : undefined;
     },
     onEvent: priorityOnEvent(tables),
     drainAfterThink: true,
