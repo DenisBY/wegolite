@@ -51,9 +51,10 @@ A full Oolite source checkout is available at `/home/opencode/git/oolite` (outsi
 Include this block in every reviewer, verifier, auditor, explorer, or executor prompt:
 
 - **Tests and builds run in Docker only.** Host Node/npm/Playwright are not authoritative, and a green host run is not evidence.
-- Commands: `docker compose run --rm test` (Vitest), `docker compose run --rm test npx vitest run <file>` (targeted), `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test <spec>"` (browser), `docker compose run --rm e2e-cross` (Firefox browser tests, outside verify), `docker compose run --rm typecheck`, `docker compose run --rm lint`, `docker compose run --rm verify` (full gate).
+- Commands: `docker compose run --rm test` (Vitest), `docker compose run --rm test npx vitest run <file>` (targeted), `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test <spec>"` (browser), `docker compose run --rm e2e-cross` (Firefox browser tests, outside verify), `docker compose run --rm typecheck`, `docker compose run --rm lint`, `docker compose run --rm verify` (full gate), `docker compose run --rm e2e sh -lc "npm run test:e2e:prod"` (the production-bundle smoke; it builds its own bundle).
 - A reproduction that needs a scratch script or test must live under `/tmp` and be mounted into the container: `docker compose run --rm -v /tmp/<dir>:/scratch test ...`. Never add scratch files to the repository.
 - Read-only reviewers must not modify tracked files; report findings instead.
+- Never wait for a process with a loop that searches the process list by pattern (`until ! pgrep -f "<pattern>"`): the loop's own command line contains the pattern, so it never ends. Wait on the command itself (run it in the foreground or use its exit status), and leave no background shell behind.
 
 ## Delegating simple tasks
 
@@ -98,7 +99,7 @@ docker compose run --rm e2e-cross
 # Run the fast gate (lint, typecheck, content drift, unit tests, build, e2e smoke subset)
 docker compose run --rm verify
 
-# Run the full release gate (the same chain with the full Chromium e2e suite; CI runs it split into parallel jobs)
+# Run the full release gate (the same chain with the full Chromium e2e suite, the seam specs and the production-bundle smoke; CI runs it split into parallel jobs)
 docker compose run --rm verify-full
 
 # Rebuild after dependency changes, then drop the stale named volume
@@ -111,7 +112,7 @@ docker compose down --volumes --remove-orphans
 
 `verify` is the fast gate and runs on every change; `verify-full` is the release gate and runs before a release and when render, input, persistence or network-guard code changes. CI runs the same chain split across parallel jobs in `.github/workflows/verify.yml`: `verify-checks` (`verify-full` without the full Chromium suite) and the Chromium suite in four `--shard=N/4` jobs; an aggregate `verify` job and the workflow conclusion gate the Pages deploy. Choose the gate by change type: changes limited to pure simulation logic (`src/sim/`) and its tests or guards need only `docker compose run --rm test`, `lint` and `typecheck`; changes to browser-facing code (`src/app/`, `src/render/`, `src/input/`, `src/ui/`, `index.html`) need `verify`; `verify-full` stays for releases and for render, input, persistence or network-guard changes.
 
-The 20-seed NPC acceptance run (`npm run test:acceptance`, `tests/acceptance/`) is in no gate, by decision (Phase 14 review IN-04). Rerun it by hand, on the remote test machine, after any change under `src/sim/npc/**`, `src/sim/world/**` or to `src/content/generated/ships-npc.json`, and record the result in the plan's SUMMARY. Its collisions-on variant (`npm run test:acceptance:collisions`, about a minute and a half) is in no gate either: rerun it the same way after any change under `src/sim/combat/**` or to the collision and avoidance code in `src/sim/npc/` (`collision-chain.ts`, `avoid.ts`, `proximity.ts`, `behaviours/avoid-collision.ts`). The thresholds and detectors are frozen: changing them needs the owner's `Detector-change-approved-by-owner` trailer. Revisit adding the run to `verify-full` when a later phase changes NPC behaviour.
+The 20-seed NPC acceptance run (`npm run test:acceptance`, `tests/acceptance/`) is in no gate, by decision (Phase 14 review IN-04). Rerun it by hand, on the remote test machine, after any change under `src/sim/npc/**`, `src/sim/world/**` or to `src/content/generated/ships-npc.json`, and record the result in the plan's SUMMARY. Its collisions-on variant (`npm run test:acceptance:collisions`, about a minute and a half) is in no gate either: rerun it the same way after any change under `src/sim/combat/**` or to the collision and avoidance code in `src/sim/npc/` (`collision-chain.ts`, `avoid.ts`, `proximity.ts`, `behaviours/avoid-collision.ts`). The traffic run (`npm run test:acceptance:traffic`, `tests/acceptance/traffic.traffic.ts`, about 35 minutes) is in no gate either: rerun it the same way after any change under `src/sim/npc/**` or `src/sim/world/**` (the repopulation included), and record the result in the plan's SUMMARY. Run `npm run test:oolite-src` with the pinned Oolite tree at every phase close; it exits 78 without `OOLITE_SRC`. The thresholds and detectors are frozen: changing them needs the owner's `Detector-change-approved-by-owner` trailer. Revisit adding the run to `verify-full` when a later phase changes NPC behaviour.
 
 Rules:
 
@@ -123,6 +124,7 @@ Rules:
 - Ports are published to the host only for the dev server (`5173`) and preview (`4173`). Test services need no published ports.
 - `docker compose build` alone is **not** enough after a `package.json`/`package-lock.json` change: the named `node_modules` volume is populated from the image once and otherwise keeps its old contents, so run `docker compose down --volumes` as well.
 - Browser specs run against the browser-test bundle (`npm run build:e2e`, NPC traffic off by default; a spec opts in with `?test=1&traffic=1`), while `npm run build` (the `preview` service and the Pages deploy) is the production bundle with traffic on.
+- The one exception is the production-bundle smoke (`npm run test:e2e:prod`, `playwright.prod.config.ts`, `tests/e2e-prod/`): it builds `npm run build` into `node_modules/.wegolite-prod` (never `dist/`), serves it on 127.0.0.1:4176 and opens it with no URL flag. It runs in `e2e`, `verify-full` and `verify-checks` (CI's checks job), not in `verify`.
 - On WSL2 or macOS, if hot reload stops seeing host edits, opt in to polling with `VITE_USE_POLLING=1` (documented in `.env.example`). It is opt-in because polling burns CPU.
 - `docker compose run --rm verify` bind-mounts the working tree, so it validates your current edits rather than the content baked into the image.
 
