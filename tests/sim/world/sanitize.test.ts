@@ -1752,7 +1752,11 @@ describe("sanitizeEntity on the abandoned-ship state (FOUND-21)", () => {
       [1200, 1],
       [MAX_UINT32, MAX_ESCAPE_PODS],
     ] as const) {
-      const entity = fresh({ hulk: true, selfDestructTick, escapePodsLaunched });
+      const entity = fresh({
+        hulk: true,
+        selfDestructTick,
+        escapePodsLaunched,
+      });
       expect(sanitizeEntity(entity)).toBe(false);
       expect(entity.selfDestructTick).toBe(selfDestructTick);
       expect(entity.escapePodsLaunched).toBe(escapePodsLaunched);
@@ -1787,9 +1791,7 @@ describe("sanitizeEntity on the abandoned-ship state (FOUND-21)", () => {
         expect(again).toBe(false);
         expect(leaves(entity)).toEqual(once);
         expect(typeof entity.hulk).toBe("boolean");
-        expect(
-          entity.selfDestructTick === undefined || entity.hulk,
-        ).toBe(true);
+        expect(entity.selfDestructTick === undefined || entity.hulk).toBe(true);
       }),
       { numRuns: 500 },
     );

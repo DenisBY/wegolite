@@ -295,6 +295,15 @@ export function serializeEntity(entity: Entity): string {
   if (entity.heatInsulation !== DEFAULT_HEAT_INSULATION) {
     segments.push(`ins:${canon(entity.heatInsulation)}`);
   }
+  // The abandoned-ship state (plan 27-03): the hulk flag, its self-destruct
+  // tick and the launched pods, each only when not pristine.
+  if (entity.hulk) segments.push("hulk:1");
+  if (entity.selfDestructTick !== undefined) {
+    segments.push(`sd:${int(entity.selfDestructTick)}`);
+  }
+  if (entity.escapePodsLaunched !== 0) {
+    segments.push(`pods:${int(entity.escapePodsLaunched)}`);
+  }
   if (entity.crew !== null) segments.push(`crew:${crewHashText(entity.crew)}`);
   // The accumulator of a ship without injectors (D-07): `inj:` above prints it
   // for a ship with them, so `facc:` adds it only for one without, off 1.0.

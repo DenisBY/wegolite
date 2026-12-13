@@ -67,7 +67,10 @@
  * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION` becomes `DEFAULT_HEAT_INSULATION`
  * (1), a repair; a `crew` that is not null and not a valid `CrewRecord`
  * (`./crew.ts`) becomes null, a repair. A scooped pod whose crew is invalid
- * loses the crew and keeps the pod (`cleanHoldDeltas`), a repair.
+ * loses the crew and keeps the pod (`cleanHoldDeltas`), a repair. A `hulk`
+ * that is not a boolean becomes false; a `selfDestructTick` that is no uint32,
+ * or that sits on a ship that is not a hulk, is unset; an `escapePodsLaunched`
+ * that is not an integer in `0..MAX_ESCAPE_PODS` becomes 0; each a repair.
  *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
@@ -129,6 +132,7 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
   MAX_FUEL_ACCUMULATOR,
@@ -933,6 +937,33 @@ function cleanV6Fields(entity: Entity): boolean {
   if (crew !== null && !isCrewRecord(crew)) {
     entity.crew = null;
     repaired = true;
+  }
+
+  // The abandoned-ship state (plan 27-03): the hulk flag first, so a tick is
+  // checked against the repaired flag. A tick that is no uint32, or that sits
+  // on a ship that is not a hulk, is unset (Oolite starts the timer only after
+  // the main pod set the hulk, `ShipEntity.m:10838`).
+  const hulk = cleanFlag(entity.hulk);
+  entity.hulk = hulk.value;
+  mark(hulk.repaired);
+  const tick = entity.selfDestructTick;
+  if (tick !== undefined && (!isUint32(tick) || !entity.hulk)) {
+    delete entity.selfDestructTick;
+    repaired = true;
+  } else if (tick !== undefined) {
+    entity.selfDestructTick = noNegativeZero(tick);
+  }
+  const pods: unknown = entity.escapePodsLaunched;
+  if (
+    typeof pods !== "number" ||
+    !Number.isSafeInteger(pods) ||
+    pods < 0 ||
+    pods > MAX_ESCAPE_PODS
+  ) {
+    entity.escapePodsLaunched = 0;
+    repaired = true;
+  } else {
+    entity.escapePodsLaunched = noNegativeZero(pods);
   }
   return repaired;
 }

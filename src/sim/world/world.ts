@@ -62,6 +62,7 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   DEFAULT_HEAT_INSULATION,
   MAX_FUEL_ACCUMULATOR,
@@ -819,6 +820,8 @@ const V6_NUMBER_INIT_KEYS = [
   "temperature",
   "heatInsulation",
   "fuelAccumulator",
+  "selfDestructTick",
+  "escapePodsLaunched",
 ] as const;
 
 /** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
@@ -895,6 +898,8 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
   if (hasInjectors !== undefined && typeof hasInjectors !== "boolean") {
     return true;
   }
+  const hulk = init["hulk"];
+  if (hulk !== undefined && typeof hulk !== "boolean") return true;
   const weaponTypes = init["weaponTypes"];
   if (weaponTypes !== undefined) {
     if (!isRecord(weaponTypes)) return true;
@@ -1063,6 +1068,20 @@ function domainRefusal(
     init.crew !== undefined &&
     init.crew !== null &&
     !isCrewRecord(init.crew)
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.escapePodsLaunched !== undefined &&
+    !isIntegerIn(init.escapePodsLaunched, 0, MAX_ESCAPE_PODS)
+  ) {
+    return "outOfDomain";
+  }
+  // A self-destruct tick only on a hulk: Oolite starts the timer after the main
+  // pod launched, which set the hulk (`ShipEntity.m:10838`).
+  if (
+    init.selfDestructTick !== undefined &&
+    (!isUint32(init.selfDestructTick) || init.hulk !== true)
   ) {
     return "outOfDomain";
   }
@@ -1241,6 +1260,11 @@ export function spawnEntity(
         init.crew === undefined || init.crew === null
           ? null
           : copyCrew(init.crew),
+      hulk: init.hulk ?? false,
+      ...(init.selfDestructTick === undefined
+        ? {}
+        : { selfDestructTick: init.selfDestructTick }),
+      escapePodsLaunched: init.escapePodsLaunched ?? 0,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

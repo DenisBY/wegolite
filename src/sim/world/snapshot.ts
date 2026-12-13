@@ -69,6 +69,7 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
   MAX_FUEL_ACCUMULATOR,
@@ -329,6 +330,15 @@ export interface EntitySnapshot {
   heatInsulation: number;
   /** The crew (`./crew.ts`), null for none. */
   crew: CrewSnapshot | null;
+  /** Whether the ship is an abandoned hulk (plan 27-03). */
+  hulk: boolean;
+  /**
+   * The self-destruct tick (plan 27-03): a uint32, written only when present,
+   * and only on a hulk.
+   */
+  selfDestructTick?: number;
+  /** The launched escape pods (plan 27-03), `0..MAX_ESCAPE_PODS`. */
+  escapePodsLaunched: number;
 }
 
 /**
@@ -625,6 +635,10 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
   requireFinite(entity.temperature, `${at}.temperature`);
   requireFinite(entity.heatInsulation, `${at}.heatInsulation`);
+  if (entity.selfDestructTick !== undefined) {
+    requireFinite(entity.selfDestructTick, `${at}.selfDestructTick`);
+  }
+  requireFinite(entity.escapePodsLaunched, `${at}.escapePodsLaunched`);
   if (entity.ai !== null) {
     requireFinite(entity.ai.wakeTick, `${at}.ai.wakeTick`);
     requireFinite(entity.ai.nextThinkTick, `${at}.ai.nextThinkTick`);
@@ -810,6 +824,12 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     temperature: noNegativeZero(entity.temperature),
     heatInsulation: noNegativeZero(entity.heatInsulation),
     crew: entity.crew === null ? null : copyCrewSnapshot(entity.crew),
+    hulk: entity.hulk,
+    // Pristine-omit (plan 27-03): written only when set.
+    ...(entity.selfDestructTick === undefined
+      ? {}
+      : { selfDestructTick: noNegativeZero(entity.selfDestructTick) }),
+    escapePodsLaunched: noNegativeZero(entity.escapePodsLaunched),
   };
 }
 
@@ -2201,6 +2221,9 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "temperature",
     "heatInsulation",
     "crew",
+    "hulk",
+    "selfDestructTick",
+    "escapePodsLaunched",
   ]);
   const id = read(o, "id");
   if (
@@ -2375,6 +2398,26 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
   const crewValue = read(o, "crew");
   if (crewValue === undefined) fail("type", `${path}.crew`, "is missing");
   const crew = crewValue === null ? null : parseCrew(crewValue, `${path}.crew`);
+  // The abandoned-ship state (plan 27-03): the hulk and the pod count always
+  // present, the self-destruct tick optional and only on a hulk (T-27-07).
+  const hulk = flag(read(o, "hulk"), `${path}.hulk`);
+  const tickValue = read(o, "selfDestructTick");
+  const selfDestructTick =
+    tickValue === undefined
+      ? undefined
+      : uint32(tickValue, `${path}.selfDestructTick`, "counter");
+  if (selfDestructTick !== undefined && !hulk) {
+    fail(
+      "range",
+      `${path}.selfDestructTick`,
+      "a self-destruct tick needs a hulk",
+    );
+  }
+  const escapePodsLaunched = boundedInteger(
+    read(o, "escapePodsLaunched"),
+    `${path}.escapePodsLaunched`,
+    MAX_ESCAPE_PODS,
+  );
   return {
     id,
     kind,
@@ -2419,6 +2462,9 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     temperature,
     heatInsulation,
     crew,
+    hulk,
+    ...(selfDestructTick === undefined ? {} : { selfDestructTick }),
+    escapePodsLaunched,
   };
 }
 
@@ -2603,6 +2649,11 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     temperature: e.temperature,
     heatInsulation: e.heatInsulation,
     crew: e.crew === null ? null : copyCrew(e.crew),
+    hulk: e.hulk,
+    ...(e.selfDestructTick === undefined
+      ? {}
+      : { selfDestructTick: e.selfDestructTick }),
+    escapePodsLaunched: e.escapePodsLaunched,
   }));
   return {
     worldSeed: parsed.worldSeed,

@@ -352,6 +352,41 @@ export interface Entity {
    * Phase 27. Hashed as the optional `;crew:` segment (null omitted).
    */
   crew: CrewRecord | null;
+  /**
+   * Whether the ship is an abandoned hulk (FOUND-21, snapshot v6): Oolite's
+   * `isHulk`, which `launchEscapeCapsule` sets once the crew's main pod
+   * launched (`ShipEntity.m:10838`); pristine false. Nothing sets it before
+   * Phase 32. The flag is only Oolite's `setHulk:` (`ShipEntity.m:7707-7712`).
+   * Phase 32 hand-offs: `abandonShip` (`ShipEntity.m:11576-11606`) also removes
+   * every `EQ_ESCAPE_POD` item (here `escapePodsLaunched` above 0), switches to
+   * `nullAI` and `BEHAVIOUR_IDLE`, sets `CLASS_CARGO` (the existing
+   * `scanClass`), halves the thrust to at most 5 (derivable from the record's
+   * thrust and `hulk`, so no thrust field), zeroes the desired speed and leaves
+   * its group and owner (the existing `groupId` and `ownerId`); none of those
+   * needs a new hashed field. Hashed as the optional `;hulk:1` segment (false
+   * omitted).
+   */
+  hulk: boolean;
+  /**
+   * The absolute world tick at which an abandoned police or defence hull
+   * explodes (FOUND-21, snapshot v6): Oolite's 10 s timer under
+   * `oolite_flag_selfDestructAbandonedShip` (`oolite-priorityai.js:5583-5588`).
+   * The world steps at a fixed 120 ticks per second, so Phase 32 writes the
+   * abandonment tick plus 1,200 (E-320, a recorded cut until then). A uint32,
+   * present only on a hulk (Oolite starts the timer from the
+   * `shipLaunchedEscapePod` response, after the main pod set the hulk). Hashed
+   * as the optional `;sd:` segment (absent omitted).
+   */
+  selfDestructTick?: number;
+  /**
+   * The escape capsules this ship launched (FOUND-21, snapshot v6), an integer
+   * 0 to `MAX_ESCAPE_PODS` (Oolite caps `n_pods` at 65,
+   * `ShipEntity.m:10821-10823`). A ship has its pod while its stateless fitting
+   * roll passed and this is 0, which replaces Oolite's removal of
+   * `EQ_ESCAPE_POD` at abandonment. Nothing launches one before Phase 32.
+   * Hashed as the optional `;pods:` segment (0 omitted).
+   */
+  escapePodsLaunched: number;
 }
 
 /**
@@ -452,6 +487,15 @@ export interface SpawnInit {
   heatInsulation?: number;
   /** The crew (FOUND-21): null (the default) or a valid `CrewRecord`, stored as a copy. */
   crew?: CrewRecord | null;
+  /** Whether the ship is an abandoned hulk (FOUND-21). Defaults to false. */
+  hulk?: boolean;
+  /**
+   * The self-destruct tick (FOUND-21): a uint32, only with `hulk` true.
+   * Defaults to absent.
+   */
+  selfDestructTick?: number;
+  /** The launched escape pods (FOUND-21): an integer in `0..MAX_ESCAPE_PODS`. Defaults to 0. */
+  escapePodsLaunched?: number;
 }
 
 /**
