@@ -132,14 +132,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **Breaking (pre-1.0):** saves use format 7, which holds only the docked
-  state: where you are docked, your ship, hold, credits, standing and the
-  station's market. A save from an earlier version, including one made in
-  flight, is not loaded; start a new game.
-- **Breaking (pre-1.0):** saves use format 6, which also stores your legal
-  status, your kill tally and the cargo pods you hold. Saves from
-  earlier versions are reported as corrupt and cannot be loaded; start a new
-  game. Ships in the system are still not saved, so a Continue brings back
-  pirates you destroyed.
+  state: where you are docked, your ship, hold, credits, legal status, kill
+  tally and the station's market. Ships in the system are not saved, so a
+  Continue brings back pirates you destroyed. A save from an earlier version,
+  including one made in flight, cannot be continued: the title says so, and
+  you start a new game.
 - In flight your cargo rides in pods, as in Oolite: at launch every tonne goes
   into its own pod, and gold, platinum and gem-stones go into pods of 1,000 kg
   or 1,000,000 g, except up to 499 kg or 499,999 g of each that stays in the
