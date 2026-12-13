@@ -107,6 +107,45 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
+/**
+ * `docked`, a format-7 docked save, as the format-6 in-flight save of the same
+ * content (code review WR-T02): version 6, mode `inFlight`, a flight pose, one
+ * held pod, the leg-anchor `nextEntityId` and the seed-only `marketSeed` in
+ * place of the snapshot. Every format-7 key is a format-6 key, so the result
+ * is one format 6's strict schema and semantic rules accepted.
+ */
+function format6InFlight(docked: string): string {
+  const parsed: unknown = JSON.parse(docked);
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("the docked fixture is not a JSON object");
+  }
+  const market: unknown = Reflect.get(parsed, "market");
+  const seed: unknown =
+    typeof market === "object" && market !== null
+      ? Reflect.get(market, "seed")
+      : undefined;
+  if (typeof seed !== "number") {
+    throw new Error("the docked fixture carries no market snapshot seed");
+  }
+  const fields = Object.entries(parsed).filter(([key]) => key !== "market");
+  return JSON.stringify({
+    ...Object.fromEntries(fields),
+    version: 6,
+    mode: "inFlight",
+    marketSeed: seed,
+    flight: {
+      position: [100, 200, -300],
+      orientation: [1, 0, 0, 0],
+      speed: 120,
+      pitchRate: 0,
+      rollRate: 0,
+      torus: false,
+    },
+    nextEntityId: 140,
+    pods: [{ commodity: "food", amount: 1 }],
+  });
+}
+
 async function boot(page: Page, query = "/"): Promise<void> {
   await page.goto(query);
   await waitForReady(page);
@@ -883,34 +922,21 @@ test("a format-6 in-flight save is reported on the title as one that can't be co
   const errors = collectErrors(page);
   await boot(page);
 
-  // A literal format-6 in-flight blob, as the last release wrote it: version 6,
-  // mode inFlight, a flight pose and pods. Format 7 refuses it as corrupt.
-  // (The field set is trimmed to what the refusal needs; the version decides.)
-  const oldBlob = JSON.stringify({
-    version: 6,
-    epoch: 1,
-    mode: "inFlight",
-    clockSeconds: 3_600,
-    credits: 1_000,
-    fuel: 70,
-    equipment: [],
-    damagedEquipment: [],
-    system: { id: "0:7" },
-    station: { key: "coriolis" },
-    marketSeed: 1,
-    laserMounts: {},
-    legalStatus: 0,
-    kills: 0,
-    pods: [],
-    flight: {
-      position: [100, 200, -300],
-      orientation: [1, 0, 0, 0],
-      speed: 120,
-      pitchRate: 0,
-      rollRate: 0,
-      torus: false,
-    },
-  });
+  // Control: the docked Lave save the old blob is built from loads as it is,
+  // so only the version and the format-6 fields can make the old one corrupt.
+  const docked = dockedSaveAt("Lave");
+  await writeRaw(page, docked);
+  await page.reload();
+  await waitForReady(page);
+  expect((await getProbe(page)).save?.status).toBe("valid");
+  await expect(page.locator("#title-continue")).toBeVisible();
+  await expect(page.locator("#title-incompatible")).toBeHidden();
+
+  // A format-6 in-flight save that format 6 itself accepted (its schema at
+  // aae5c7a8): the same docked content, version 6, mode inFlight, a flight
+  // pose, a held pod, the leg-anchor counter and the seed-only market (format 6
+  // took exactly one of `market` and `marketSeed`).
+  const oldBlob = format6InFlight(docked);
   await writeRaw(page, oldBlob);
   await page.reload();
   await waitForReady(page);
