@@ -144,7 +144,13 @@ function withFile(
 
 /** A hand-built hit on the player of the given kind from `source`. */
 function hitOfKind(kind: DamageKind, source: number): HitRecord {
-  return { kind, target: PLAYER_ID, source, amount: 5, sourcePosition: vec() };
+  return {
+    kind,
+    target: PLAYER_ID,
+    source,
+    amount: 5,
+    sourcePosition: vec(0, 0, 0),
+  };
 }
 
 describe("the v2.5 seams exist with no producer (plan 27-05)", () => {

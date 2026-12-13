@@ -30,6 +30,7 @@ import type { SaveStatus } from "../persistence/store.js";
 import type { Facing } from "../sim/combat/mounts.js";
 import type { FlightMode } from "../sim/flight/state.js";
 import type { CompassTarget, FlightState } from "../sim/flight/state.js";
+import type { DamageKind } from "../sim/events.js";
 import type { AegisStatus } from "../sim/world/aegis.js";
 import { vec } from "../sim/math.js";
 import type { GraphicsQuality, HintId } from "../settings/schema.js";
@@ -557,7 +558,7 @@ export interface WegoliteRecoveryProbe {
  */
 export interface WegoliteDeathProbe {
   dead: true;
-  cause: { damage: "laser" | "scrape"; culprit?: string };
+  cause: { damage: DamageKind; culprit?: string };
 }
 
 export interface WegoliteProbe {

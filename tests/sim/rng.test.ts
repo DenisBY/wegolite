@@ -289,13 +289,16 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
     expect([...ENTITY_RNG_PURPOSES]).not.toContain("stationstart");
   });
 
+  // podfit: an NPC's escape-pod fitting roll, abandon: a losing NPC's
+  // abandonment draws, crew: a capsule crew's character (all Phase 32);
+  // rescue: the player's ejection and rescue draws (Phase 31).
   it.each([
-    ["podfit", 16, "a fitting roll forked per read (Phase 32)"],
-    ["abandon", 17, "the abandonment draws of a losing NPC (Phase 32)"],
-    ["crew", 18, "a capsule crew's character (Phase 32)"],
-    ["rescue", 19, "the player's ejection and rescue draws (Phase 31)"],
+    ["podfit", 16],
+    ["abandon", 17],
+    ["crew", 18],
+    ["rescue", 19],
   ] as const)(
-    "forks the reserved stateless %s purpose (code %i) apart from every other stream (plan 27-05: %s)",
+    "forks the reserved stateless %s purpose (code %i) apart from every other stream (plan 27-05)",
     (purpose, code) => {
       expect(RNG_PURPOSE_CODES[purpose]).toBe(code);
       const world = worldSeedFor(LAVE_MARKET_SEED, 1);
