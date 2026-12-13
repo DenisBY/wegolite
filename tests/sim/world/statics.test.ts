@@ -231,9 +231,9 @@ describe("isBuoyDestroyed (D-04, D-05)", () => {
  * its world. The session builds every world through `createWorld`
  * (`src/app/session/world-lifecycle.ts`, `create`): `begin` on every launch
  * (`createWorldLifecycleFlow` in `event-router.ts`, the `launched` event) and
- * every hyperspace arrival (`hyperspace-controller.ts`), and `resume` on a
- * Continue or Load of an in-flight save (`restoreWorldAnchor`). Buoy state is
- * never saved (the save carries the epoch and the anchor, not the world), so a
+ * every hyperspace arrival (`hyperspace-controller.ts`), and `resume` when a
+ * launch builds the world at the saved epoch (`restoreWorldAnchor`). Buoy state
+ * is never saved (the save carries the epoch, not the world), so a
  * new world restores both buoys whole, at 250 and unmoved. Oolite keeps a
  * destroyed buoy through a dock and relaunch within one visit; that is the
  * world-lifecycle divergence NPCs share (FIDELITY).

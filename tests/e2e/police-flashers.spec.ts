@@ -21,7 +21,7 @@
  * epoch (`censusWorld`), which the spec asserts before it trusts the pose.
  *
  * The system, the epoch and the pose come from a Node search over the
- * production populator (the in-flight Continue twin: `resetForRestore(0)`,
+ * production populator (the flight-start seam twin: `resetForRestore(0)`,
  * `resume`, `createSystemPopulate` with the AI on, `stepSim` with the session's
  * step options). In Leesti (g0-s55, a corporate state) the first police-role
  * ship of the epoch-0 world is a Viper of a group of three; a player at rest

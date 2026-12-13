@@ -890,7 +890,7 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
     ctx.runtime.settings = { ...loaded, bindings: bindingMap };
     ctx.runtime.bindings = bindingMap;
     // Both overlay footers get their default hints before first open, and a
-    // restored in-flight session (which never runs renderStation) still gets
+    // flight-start seam session (which never runs renderStation) still gets
     // the chart and Save/Load hint lines.
     refreshStationChrome();
     ctx.core.launchSeen = loaded.launchSeen;

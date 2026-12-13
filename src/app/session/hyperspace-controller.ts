@@ -366,7 +366,7 @@ export function createHyperspaceController(
     // awaited, never throws.
     prefetchStationFor(ctx, galaxyById, destination.id);
     // No autosave here (Phase 26.1, D-01): the slot keeps the last docked
-    // state, the launch anchor taken before this flight.
+    // state, the docked anchor taken before this flight.
     syncEconomyProbe();
   }
 

@@ -251,11 +251,10 @@ test("in an untainted session nothing after the death saves, pauses, reopens or 
   });
   const atDeath = await guardSnapshot(page);
 
-  // After the death: the held Space's auto-repeat, H (the in-flight autosave
-  // trigger: with the committed target a working H starts the countdown whose
-  // arrival autosaves), F2, P, Escape, F5 (swallowed on the game-over view,
-  // D-07), F6, a held flight key, a window blur and a hidden-tab
-  // visibilitychange.
+  // After the death: the held Space's auto-repeat, H (the jump key: with the
+  // committed target a working H starts the hyperspace countdown), F2, P,
+  // Escape, F5 (swallowed on the game-over view, D-07), F6, a held flight key,
+  // a window blur and a hidden-tab visibilitychange.
   await page.keyboard.down("Space");
   await page.keyboard.press("KeyH");
   await page.keyboard.press("F2");

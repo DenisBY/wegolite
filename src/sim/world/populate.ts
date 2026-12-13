@@ -8,7 +8,8 @@
  *
  * `populateInertWorld(world, layout, records)` is a pure function of the world
  * seed (through `world.rng`), the layout and the records, so an arrival, a
- * reload at the leg anchor and the Node replay build the same world.
+ * launch that restores the saved epoch and the Node replay build the same
+ * world.
  *
  * The table, `INERT_POPULATION`, is the planner's reading of Oolite's system
  * populator (research recommendations A1 and A2; counts and rates are out of
