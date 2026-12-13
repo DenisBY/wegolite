@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
 ### Added
 
 - Only one browser tab plays at a time. A second tab says the game is open in
