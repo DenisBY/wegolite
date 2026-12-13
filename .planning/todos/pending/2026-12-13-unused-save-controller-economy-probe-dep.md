@@ -3,6 +3,7 @@ created: 2026-12-13T05:30:00.000Z
 title: Drop the unused SaveControllerDeps.syncEconomyProbe member
 source: Phase 26.1 plan 26.1-11 SUMMARY (follow-ups); carried by 26.1-12 to 26.1-16 as out of scope
 area: session
+resolves_phase: 31
 severity: trivial
 files:
   - src/app/session/save-controller.ts

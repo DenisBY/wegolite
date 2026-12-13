@@ -3,7 +3,7 @@ created: 2026-12-02T16:00:00.000Z
 title: Show an explosion when a burnt-out wreck explodes
 area: render
 severity: minor
-resolves_phase: 26
+resolves_phase: 29
 files:
   - src/sim/world/kill.ts
   - src/sim/world/step.ts

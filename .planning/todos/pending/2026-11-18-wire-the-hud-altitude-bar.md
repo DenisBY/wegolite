@@ -2,6 +2,7 @@
 created: 2026-11-18T12:00:00.000Z
 title: Add the ALT first-use hint (the ALT bar itself is wired since 2026-12-01)
 area: hud
+resolves_phase: 30
 severity: minor
 files:
   - src/render/hud/draw.ts

@@ -3,6 +3,7 @@ created: 2026-11-30T16:05:00.000Z
 title: Port Oolite's close-range sun geometry (rings pulled toward the eye, disc fan, star glare) before sun proximity gameplay
 source: Debug session sun-corona-dimmer-than-oolite, decision D1 option B (owner, 2026-11-30; fable, opus and sonnet agreed)
 area: render
+resolves_phase: 28
 severity: minor
 files:
   - src/render/bodies/sun.ts

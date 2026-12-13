@@ -2,6 +2,7 @@
 created: 2026-11-20T12:00:00.000Z
 title: Let the torus factor's nearest surface read the live buoys
 area: sim
+resolves_phase: 29
 severity: low
 files:
   - src/sim/flight/torus.ts
