@@ -10,10 +10,10 @@ last_activity_desc: Milestone v2.4 completed and archived
 state_head: d7c62044c471b5e9ac1e37d86b32896fc1591ca8
 progress:
   total_phases: 11
-  completed_phases: 10
+  completed_phases: 11
   total_plans: 206
   completed_plans: 206
-  percent: 91
+  percent: 100
 current_phase: "26.1"
 ---
 
