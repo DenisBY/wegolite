@@ -248,3 +248,67 @@ Oolite constants were confirmed independently by fable, opus, step-5, deepseek a
   orchestrator confirmed it in Oolite and PROJECT.md:384 and keeps it HIGH, because AI-16 (S7) makes it
   behaviour-bearing state in Phase 30.
 - The escape timer: muse MEDIUM, fable and opus "sufficient"; rejected above.
+
+## Round 2 — narrow re-review of the replan (c66f7845..a81aba44)
+
+Reviewers: fable, opus, subq, deepseek, step-5 (#high), muse, nemotron (#high). Raw reports:
+`.review-diagnostics/20261213-round2/` (untracked). Verdicts: all seven NON-BLOCKING except nemotron's one HIGH
+(R2-3, downgraded below). Every reviewer confirmed that items 1-28 are fixed or soundly dispositioned, that the
+`Entity.heatInsulation` design (constant pristine 1) moves nothing in Phase 27 and lets Phase 30 write the
+populator's 6 and the escort and station inheritance without another field. The orchestrator read the cited
+source for every item below.
+
+**Orchestrator verdict: NON-BLOCKING; fix R2-1 to R2-4 before execution.**
+
+### MEDIUM
+
+- **R2-1. More catalogue pins that 27-08 does not name (residue of item 2)** — fable, opus, deepseek, subq, step-5.
+  Confirmed: `tools/oolite-ingest/convert/ship-mass.test.ts:183-186` ("the 32 vendored meshes", meshes must equal
+  `HULL_MASSES`, which has no capsule row; also `:246-254`, `:195-198`); `tools/oolite-ingest/convert/texture-encode.test.ts:340-343`
+  (41 normal / 32 specular become 42 / 33); `tests/content/ships-npc.test.ts:806-807` (weaponFacings-15 count 14 becomes
+  16: `cobra3-player` from `oolite_template_cobra3`, the capsule by `DEFAULT_WEAPON_FACINGS`); `tests/sim/ai/test-spawn.test.ts:953`
+  (`.slice(0, 29)` silently skips the two new ring ships); `tools/oolite-ingest/convert/ships.test.ts:167-180` (explicit
+  sorted list of usable vendored entries); stale "29" text in `tests/sim/world/debris.test.ts:920,962`,
+  `src/sim/ai/test-spawn.ts:380`, `src/sim/world/limits.ts:391`, `src/app/npc-models.ts:37`. Task 1's own verify fails
+  on the first three. Fix: name each with its new value (the capsule's hull mass derived independently, never from
+  the test's output), and give Task 1 the same permission-and-stop clause as Task 2.
+- **R2-2. "Owner-approved" is claimed for the FOUND-21 amendment but no owner approval exists** — fable, opus.
+  The owner gave no ruling on the heat-insulation field. None is needed: `ROADMAP.md:153` governs fields found missing
+  after Phase 27, and the owner's standing alpha rule (2026-12-06) needs no owner checkpoint on snapshot and save field
+  lists. The field was added by the orchestrator's ruling on REVIEWS round 1 item 1. Fix: remove "owner-approved" from
+  every plan, the ROADMAP plan list and the PROJECT.md amendment text; record the ruling as a CONTEXT decision (D-14,
+  "orchestrator ruling under the owner's standing alpha rule, REVIEWS round 1 item 1, 2026-12-13").
+- **R2-3. 27-08's Task 1 commit leaves the full suite red until Task 2** — nemotron (HIGH), opus and step-5 (LOW);
+  fable judged it acceptable inside one plan. Downgraded to MEDIUM: one executor runs both commits in a wave of its own,
+  but a red commit breaks bisect and an interruption between the tasks leaves `main` red. Fix: the catalogue compile
+  and every pin update land in one commit (D-12 allows extra files in the compile commit), or Task 1 does not commit
+  and Task 2 commits both.
+- **R2-4. `ship-bounds.json` cannot change, yet 27-08 tells the executor to update it and 27-10 pins it as changed** —
+  deepseek. Confirmed: the golden holds only `cobra3` and `coriolis` (read by `glb.test.ts:112`, `dock-port.test.ts:259`).
+  Fix: drop it from 27-08's update instruction and from 27-10's expected-changed set (pin it as expected unchanged).
+
+### LOW
+
+- **R2-5.** `mkdir -p /tmp/oolite-7437f22 /tmp/wegolite-27-facts` before the 27-08 export and recorder runs (fable,
+  deepseek, subq).
+- **R2-6.** 27-07 Task 2: name the four refusal guards revised in the compile commit (`tests/content/ships-npc.test.ts:206`,
+  `:720-721`, `tools/oolite-ingest/convert/npc-ships.test.ts:1882`), with what each becomes (fable).
+- **R2-7.** PROJECT.md row 382 and FIDELITY E-196 stay stale from 27-02 to 27-07: move the entity half of the
+  amendment into 27-02 Task 3, or state why the row stays true until 27-07 (fable).
+- **R2-8.** `heatInsulation` doc: debris and cargo keep the pristine 1; the wreck's Oolite 1e7 (`Universe.m:5515`) stays the
+  constant in `src/sim/world/debris.ts:337-339` unless Phase 30 decides otherwise (fable, opus).
+- **R2-9.** 27-02 Task 3 also amends `ROADMAP.md:159` (the AI-16 field list) and rewords or hands off
+  `src/sim/ai/priority/conditions-route.ts:230-231` ("no NPC heat insulation") (opus).
+- **R2-10.** 27-03 and 27-06 checks key on commit-subject scopes that the history does not use consistently; use a
+  recorded HEAD and `git diff --quiet`, or the catalogue markers (opus).
+- **R2-11.** 27-02 says "no spawn path passes a value in Phase 27", but 27-08's capsule-records test passes the record's 1:
+  say "no production spawn path" (subq).
+- **R2-12.** 27-08 Task 2: `cobra3-player` becomes an alias of the existing Cobra hull, not a new hull entry (step-5 N2);
+  cross-reference `DEFAULT_HEAT_INSULATION` and `PLAYER_HEAT_INSULATION` (`src/sim/combat/constants.ts:184`) in the docs
+  (step-5 N4).
+
+### Rejected
+
+- **Nemotron: 27-08 and 27-09 both edit `src/content/schemas/explosion.ts`.** The plans run in sequential waves (6, 7);
+  27-09 edits the post-27-08 file by construction.
+- **Nemotron: 27-03 may not see `NPC_START_FUEL_ACCUMULATOR`.** 27-02 completes (wave 2) before wave 3 starts.
