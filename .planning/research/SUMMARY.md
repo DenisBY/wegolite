@@ -1,192 +1,198 @@
 # Project Research Summary
 
-**Project:** Wegolite, milestone v2.4 Pirates and Police (phases continue at 21)
-**Domain:** Browser port of Oolite: system populator, hand-ported priority AI, legal status and bounties, cargo scooping, combat rating
-**Researched:** 2026-11-25
-**Confidence:** HIGH for Oolite behaviour and integration points (read from the checkout at pin `7437f22` and the Wegolite tree); MEDIUM for population sizes and effort; LOW for the real-Oolite census feasibility.
-
-Detail lives in `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md` (same directory).
+**Project:** Wegolite, milestone v2.5 "Sun, Planet and Pod" (phases continue at 27)
+**Domain:** Faithful browser port of Oolite's stellar hazards (planet and sun contact, cabin heat, Heat Shielding, sun fuel skimming, close-range sun) and its escape pod loop (player pod, NPC escape capsules), added to a deterministic fixed-step simulation
+**Researched:** 2026-12-13
+**Confidence:** HIGH (every behaviour was read in the Oolite checkout at pin `7437f22` and every integration point in the repository at `5b7ee184`; a few ordering details are MEDIUM and need a headless-Oolite measurement)
 
 ## Executive Summary
 
-v2.4 turns the inert 12-ship world into Oolite's living system. Oolite builds this from three pieces. `oolite-populator.js` is arithmetic over the economy and government of systems within 7 LY (initial groups plus a 20 s repopulation tick). `oolite-priorityai.js` is a 6.8k-line priority-list AI (about 130 to 190 reachable functions, 58 `Math.random` sites) with one script per role. The engine adds a small legal and reward layer: `markAsOffender` bit-ORs, `collectBountyFor`, `markForFines`, `getFined`. Wegolite already has the substrate: a deterministic fixed-step world, native steering, the v2.3 damage ledger, pods, the fire gate, a typed AI seam and a dev-only harness that runs Oolite's own JS. So this is a port plus integration milestone. It needs **zero new dependencies** and no Docker or image change.
+v2.5 is a port of behaviour that Oolite already has, onto a simulation that already has the plumbing it needs: one damage ledger, one player death path, one kill path, debris and wrecks, Fuel Scoops, legal status, the priority AI, and a docked-only save format 7. Planet and sun contact is simpler than the deferred todos assumed (a sphere test and an instant kill, no bounce or shield step). One part is larger: NPC escape capsules need a crew character, a hulk state, the shuttle AI tree, a new model and a docking payout. No new npm package, Docker image or pinned version is needed. The only new inputs are four vendored Oolite files (escape capsule model and three textures, CC BY-NC-SA 3.0, via `scripts/vendor-oolite.sh`).
 
-Recommended approach: keep priority lists as frozen typed TS tables over flat `AiComponent.params` (no closures, so state hashes and snapshots). Run one up-front bundled hashed-shape bump (world snapshot v4 to v5, later save v5 to v6) so no later phase reopens the format. Build the populator first as a pure planner verified exactly against Oolite's own script (recorded oracle fixtures). Then the AI engine (traders and pirates), then police, hunters, legal status, bounty and rating, then repopulation, then scooping. Oracles are recorded from Oolite's original JS and replayed in CI (the checkout is not needed in CI). Headless Oolite is a sanity census only, not an oracle.
+Recommended approach: land every new hashed field and every content compile once, in a foundation phase (one world-snapshot bump 5 to 6, the Phase 15 and 21 pattern). Port the close-range sun in its own render phase before any sun heat, because a recorded tripwire forces that order. Then build the sim features in dependency order: stellar contact (which also lays the death-cause plumbing), cabin heat with Heat Shielding and sun skimming together, the player's escape pod, and last the NPC capsules and rescue payout. All damage keeps going through the one ledger: stellar contact and heat become new ledger record kinds (`"stellar"`, `"heat"`), so `killPlayer` keeps exactly one call site. Skimmed fuel flows from sim to profile through a new `fuelScooped` event, the same pattern as the hyperspace fuel cost.
 
-Key risks, and what the roadmap must do about them:
-1. The new populator and the 9-to-28-hull catalogue growth silently change the **frozen 20-seed acceptance run** and the inert goldens. Leave `populateInertWorld` and `INERT_POPULATION` byte-identical, add the new populator beside them, and pin the inert world hashes.
-2. **Milestone text and Oolite disagree**: Oolite pays the bounty **at the kill**, not on docking; docking pays only fines (and the deferred pod rewards). This needs an owner answer before the law phase is planned.
-3. The AI library needs **NPC removal paths** (dock, jump, land), **station behaviour** and a **hit-reaction stage** in the ledger, none of which exist. Without them traffic never turns over and legal status never triggers.
-4. Population is larger than assumed (about 40 to 65 ships on average, up to about 110 at peak in an anarchy). That presses on the 256 entity cap, the 50 draw-call budget (28 hull keys) and per-tick cost.
+Key risks: (1) hash and golden churn, mitigated by one deliberate snapshot bump with pristine-omit and stateless keyed RNG draws only (never a new draw on an existing stream); (2) the frozen acceptance runs (20-seed, collisions, traffic), which must be rerun on the remote after the stellar-contact and capsule phases; (3) the landing exemption, because once the planet is a collider every landing NPC would die unless exempt; (4) the capsule AI, because an unported shuttle tree would trip the frozen traffic rule R1. Insurance is not a replacement ship (see next section).
+
+## Insurance, stated plainly (owner was told "replacement ship")
+
+In Oolite, ejecting in the escape pod gives no replacement ship and pays no money (`PlayerEntity.m:5806-5916`, `2678-2738`):
+- The player keeps the same ship, all other equipment (damaged items stay damaged), missiles, fuel and credits.
+- One Escape Pod is consumed. All cargo is lost. Legal status is cleared to Clean.
+- The clock advances 12 hours plus 0 to 127 steps of 1.5 hours (up to about 8.4 days).
+- After a fixed 10 seconds in the pod the old hull explodes and the player is docked at the main station with full shields and energy.
+
+The word "insurance" in the equipment text is flavour, not a mechanic. The existing Key Decision row (`PROJECT.md:246`, "no cash payout") already matches the source. The milestone text in PROJECT.md ("receive a replacement ship on insurance") should be corrected once the owner confirms. The only "insurance" money in the milestone is what the player earns by scooping an NPC capsule whose crew member carries insurance.
 
 ## Key Findings
 
 ### Recommended Stack
 
-No package changes. Everything is plain TypeScript over data that the existing `tools/oolite-ingest` pipeline compiles from plists that are already vendored. Only models and textures are new vendored bytes (9 GLBs).
-
-**Core technologies (unchanged, with their v2.4 role):**
-- TypeScript strict 6.0.2: all sim, ingest and oracle code. New AI modules stay inside the AI lint zone (depth 2 under `src/sim/ai/`, allow-listed imports).
-- zod 4.6.7: widened strict NPC record schema (bounty, auto_ai, has_scoop, escorts, counts_as_kill, ...), save schema v6, role-categories, ai-map and comms schemas.
-- Vitest + fast-check: replay of recorded oracles; property tests (legal status never decreases except by the three Oolite rules, rating monotone in kills, spawning an unrelated ship never moves another ship's draws).
-- Vite 8.3.8 and the existing lazy-chunk pattern: new catalogue stays in the traffic-only lazy set; first-load ceiling (9 MiB) must not move.
-- tsx + `tools/ai-harness`: becomes a **recorder** (`record.ts`, `populator.ts`, `reach.ts`). Fixtures commit under `tests/oracles/{ai,population}/`. Keep the `OOLITE_SRC` mount; do **not** vendor Oolite's scripts.
-- Three.js 0.187: no new API; the risk is draw calls (one `InstancedMesh` per (model, primitive)).
-
-**Content inputs (all plists already vendored):** `shipdata` (+overrides) widened from 9 to **28 records** (verified by resolving `like_ship` over the populator roles; a 9-record catalogue skews every composition figure), `autoAImap` (role to AI key), `role-categories`, `descriptions` comms subset, `trade-goods`, `planetinfo`. Lift the converter's `aft_weapon_type` refusal (six of the 28 hulls need it). One GLB per record key, not per model.
+Zero runtime and zero dev dependencies; no Docker, Compose or version change. `three` 0.187.0, `zod` 4.6.7 and the existing tooling cover everything.
+- **Four vendored assets only:** `oolite_escape_capsule.dat` and its diffuse, normal and specular textures (SHA-256 in STACK.md), via the local vendor route; one `ASSETS.md` row each; hashes never typed by hand.
+- **The capsule is needed in two compiled catalogues:** `CLIENT_SHIP_KEYS` (eager, for the player's pod collision radius, because the NPC catalogue is not loaded with traffic off) and `NPC_SHIP_KEYS` (lazy, for flying, scoopable capsules).
+- **Guards that forbid the capsule today and must be revised by decision:** `npc-ships.test.ts:400-420`, `oolite-comparison-thresholds.ts:170-181`, FIDELITY E-195 and E-196 plus schema comments. They move in the plan that compiles `has_escape_pod` (fuzzy probability) and `heat_insulation`.
+- **Heat Shielding and Escape Pod are already compiled** in `equipment.json`; they need only the F3 allow-lists (`VISIBLE_EQUIPMENT_KEYS`, `SINGLE_INSTANCE_KEYS`, `DAMAGEABLE_EQUIPMENT_KEYS`) and a read of `script_info.oolite_heat_insulation_strength`, never a hand constant.
+- **Air-friction constants move into the sim:** `ATMOSPHERE_DEPTH` (500 m) lives only in `src/render/bodies/atmosphere.ts`; move it to a sim module the renderer imports. Friction height is 5,000 m (`kMesosphere`), not the 500 m shell.
+- **Sun render:** one indexed `BufferGeometry` (1,801 vertices, 9,720 indices, two groups: opaque disc fan and additive corona bands), ring z computed in the vertex shader from a uniform eye distance, a hand-built billboard basis (no `lookAt`, which flips at the pole), a second full-screen overlay for star glare built like `sun-glare.ts`. Load `threejs-shaders`, `threejs-materials`, `threejs-performance`.
+- **Burnt-out wreck explosion:** compile `oolite-wreckage-explosion` (texture already vendored); keep FIDELITY E-84 (no fragment sprites).
+- **Capsule explosion:** draw the flash with the existing effect, record the fragment bursts beside E-173, do not vendor `oolite-particle-blur.png`.
 
 ### Expected Features
 
-**Must have (table stakes; acceptance fails without them):**
-- DATA-20 record fields, role categories, AI map, comms strings.
-- POP-01..04: initial population by Oolite's rates, per-ship kit (weapons level, skill, bounty values; missiles inert), repopulation every 20 s with witchpoint arrivals and caps, pack leader/follower groups.
-- AI-01..08: priority controller, library subset, trader, pirate family, police, standard event handlers, autonomous fire via the existing gate, comms to the player.
-- NPC-LIFE-01/02: NPC exits (dock, jump, land) and station launches (stand-in).
-- LAW-01..07: integer legal status (Clean 0, Offender 1 to 50, Fugitive 51+, halve on arrival, zero on galactic jump), offence broadcast, police response, fine at main-station dock, docking check (docking computer and instruction text; manual docking is not refused by Oolite), station marks, kill bounty.
-- SCP-01/03: player scooping with Fuel Scoops (F3), NPC scooping for the pirate loot loop.
-- RAT-01: kill tally and rating on F5, saved (save v6).
+**Must have (all owner-confirmed):**
+- Planet and sun contact destroys player and NPC ships (sphere test `dist < r_ship + R_body`, instant kill, "hit a planet" / "hit a sun", credited to nobody; landing ships exempt).
+- Sun heat (`1250 * R^2/d^2`) and atmospheric friction (`0.5 * factor * speed / insulation`, factor `1 - altitude/5000 m`, player only); heat damage above 256 goes shields first, then energy, then death.
+- Heat Shielding at F3 (1,500 Cr, +1.0 insulation, a damaged shield stops protecting).
+- Sun fuel skimming (undamaged Fuel Scoops, closer than 1.155 R, about 3.5 tenths of a LY per second at 350 m/s, message "Fuel scoop active.").
+- Close-range sun as Oolite (rings pulled toward the eye, flat opaque disc fan, star glare).
+- Buy Escape Pod at F3 (1,000 Cr), eject with double Escape, 10 s ride, docked at the main station.
+- NPC capsules (energy-hit trigger, 25 % per qualifying hit, pod carriers by hull, hulk left behind, shuttle AI to station or planet) and scoop-for-reward paid at docking (`processEscapePods`: insurance, capture bounty, or one tonne of slaves).
+- The four small todos. The CT first-use hint text ("No sun in Wegolite") becomes false and changes with the heat phase.
 
-**Should have (differentiators, recommended in):**
-- POP-05 light bounty hunters (law of Anarchy and Feudal, where police rate is zero).
-- RAT-02 "Right On, Commander!" every 256 kills; SCP-02 scoop HUD light if the layout fits.
+**Should have (cheap):** police and station defenders self-destruct an abandoned hull 10 s later (include with capsules). Free consequences to test, not build: pirates salvage capsules, capsules send distress calls, shooting a hulk still pays its full bounty.
 
-**Defer (v2.5+):**
-- Dynamic player roles (LAW-08), station defence ships (AI-09), jettison (SCP-04), trader opportunist and assassins (AI-10), medium/heavy hunter packs, missiles and ECM, escape pods and insurance, scavengers and shuttles, sun scooping, contraband penalties, rock hermits, asteroids, aegis raiders, Thargoids.
+**Defer:** NPC cabin temperature, NPC sun heat and skimming; HUD fuel-scoop indicator; atmosphere sky tint and fog; heat and low-energy sparks; planetary shuttles; nova multipliers; passenger capsules; scripted rescue overrides; the "Life Support Failure!" game over (unreachable, every system has a main station).
 
 ### Architecture Approach
 
-The priority AI is code-as-data: frozen tree tables selected by `params.tree`, a single `think` evaluator, handler sets as data, per-ship state as about 24 flat `params` keys (limit 32, enforced by a unit test), caches recomputed per think. The populator runs inside `stepWorld` as a new phase after the final AI drain and before sanitise, driven by a hashed `World.populator` record and stateless forked RNG per roll. Player standing (legal bounty, kills) is **sim-owned and hashed** (inside the combat state, pristine-omit), not a profile mirror; the profile gets credits and the hold only. A new `retireShip` is the only non-lethal removal path. Groups are `Entity.groupId` plus a small `World.groups` table; membership is derived by scan.
+The sim core stays pure and deterministic. All new damage is a ledger record, all new state is hashed with pristine-omit, and the app changes the profile only through committed events.
 
 **Major components:**
-1. `src/sim/ai/priority/` (engine, trees per role, conditions, behaviours, responses, params) with `ai/facts.ts` injected content facts.
-2. `src/sim/world/populator/` (`facts`, `plan`, `spawn`, `repopulate`), beside the untouched inert populator.
-3. `src/sim/world/{retire,scoop}.ts`, `npc/behaviours/collect.ts` (new native COLLECT_TARGET and tractor stage).
-4. `src/sim/combat/offence.ts` plus a ledger **hit-reaction stage** (aggressor and offence broadcast for every laser hit including the lethal one; `noteTakingDamage` draw; retaliation only if energy remains).
-5. `src/sim/player/standing.ts` (`markOffender` OR, `ratingFor`, `collectBountyFor`, halve on arrival), station responder record (`World.station`, not a dynamic entity).
-6. App flows: `standing-flow`, `scoop-flow`, event-router additions (append to `EVENT_SUBSCRIBER_ORDER`, never insert).
-7. Oracle tooling: AI trace recorder, populator recorder, reachability checklist (`reachable.json`).
+1. `src/sim/combat/stellar.ts` (new): sphere contact pass called from `resolveShots` beside `resolveCollisions`; queues lethal `"stellar"` records (bypass shields, source `NO_ENTITY`). The planet and sun are not octree colliders.
+2. `src/sim/combat/heat.ts` (new) plus `shields.ts`: pure `alt1`, air friction and insulation functions; `coolCabin` becomes the full cabin step; heat damage is a `"heat"` ledger record.
+3. Sun skimming: hashed `PlayerCombatState.fuelAccumulator`; one `fuelScooped` event per whole unit; a `fuelFlow` subscriber adds to `profile.fuel`; the replay helper must apply the event too (live vs replay parity risk).
+4. Player pod: new `FlightMode "escapePod"`, one `ejectEscapePod` command (double press stays in the input layer), `src/sim/player/escape-pod.ts` spawns the doppelganger and clears hold and legal status, rescue goes through the one docking entry point. Name the step without the token "autopilot" (a tripwire).
+5. NPC capsules: kind `"ship"` with role `escape-capsule` (never a new `EntityKind`), hashed `derelict` and `crew` fields, `abandon.ts`, the shuttle priority tree, `isDerelict` widened to wreck or hulk, `canScoop` accepts capsules, `HoldPod.crew`, pure `settleRescuees` before `unloadHold()` at docking.
+6. Sun renderer: `src/render/bodies/sun.ts`, `sun-glare.ts`, `sync.ts` (placement-before-update order pinned by a new test).
+
+**Hash and save impact:** one `WORLD_SNAPSHOT_VERSION` bump 5 to 6 in the foundation phase; no save-format bump expected (format 7 is docked-only, the pod mode is never saved, capsule crews are settled before the manifest merge).
 
 ### Critical Pitfalls
 
-1. **Frozen acceptance and inert goldens share the production populate path and the NPC catalogue (C1).** Keep `populateInertWorld`, `INERT_POPULATION`, `createInertPopulate` untouched with an explicit nine-key record list; add a measured-before/equal-after hash pin for `laveInertWorld` epochs 1 to 20; new traffic acceptance is a **new file**, never an edit to `thresholds.ts`.
-2. **Piecemeal hashed fields (C2).** One field-design plan first: snapshot v5, pristine-omit segments, `Entity.bounty/groupId/cargoKind/podCommodity/podAmount`, per-facing weapons, `World.groups/populator/station`, `PlayerStanding` in the hashed combat line; save v6 gets only `legalStatus` and `shipKills`.
-3. **Closure state and draw order in the AI port (C3, C4, C5).** Typed `params` only; evaluate entries in `_reconsiderList` order and keep short-circuit order so draw counts match; resolve `accuracy` at spawn (the lazy sentinel -100 breaks `reconsiderNow`); strict-greater wake conversion; verify with recorded oracle traces comparing decisions, parameter writes, draw indices and wake times (not frames).
-4. **Damage path lacks the AI-visible side effects (C6) and the legal rules live in AI scripts (C7).** The doomed-target todo must not skip the offence broadcast; legal status is an integer OR-ed by AI handlers (`| 7`, `| 15`, `| 63`, `| 8`) and engine marks (`| 64`); reproduce or record the `bounty & 7 != 7` precedence bug, never fix it silently.
-5. **No removal path, silent idle fallbacks, entity cap (C10, C11, C12).** Add `retireShip` and a reachability tripwire (every behaviour a ported tree can request exists in `BEHAVIOUR_ROUTES` or is a recorded cut); make group spawns atomic; decide pod lifetime and a populator ceiling from measured data; soak-test a full anarchy with ten kills.
+1. **Heat formulas symmetrised or insulation applied in one place.** Port Oolite's two branches exactly (heating uses 0.00175 with no threshold subtraction; cooling uses 0.1 toward `ext - 100*ins`). Insulation divides every term (friction, laser heat) and doubles the threshold. Derive it from installed minus damaged equipment. Test each branch at insulation 1 and 2.
+2. **A second death path.** Stellar and heat deaths are ledger record kinds feeding the existing single `killPlayer`; heat rolls no internal equipment damage and posts no offence; `player-death-producer.test.ts` stays green.
+3. **Landing ships killed by the new planet collider.** Exempt `LAND_ON_PLANET` ships; measure Oolite's pair-order quirk before fixing the rule; pin every hull's collision radius against the 250 m planet-launch altitude.
+4. **Sun heat before close-range geometry.** The `sun-proximity-tripwire` fires on the first heat token; port and validate the geometry first, retire the tripwire in that commit, never weaken its token list.
+5. **New draws on existing RNG streams, and frozen acceptance runs.** Abandonment roll, rescue time, crew and doppelganger use new stateless keyed purposes (`"eject"` is taken). Hulks leave the priority set. Capsules need the shuttle tree or they trip R1. Rerun all three acceptance runs after stellar contact and after capsules. A detector change needs the owner's trailer.
 
-Also: three tripwires fire in this milestone (`kill-credit-consumers`, `ship-hit-consumers`, `on-event-handlers`) and must be handled in the first plan that crosses them; the missiles/ECM todo asks for a guard that fails if an NPC with `missiles > 0` reaches an AI.
+Also: integer fuel tenths (the accumulator freezes when the tank is full; the skim message is HUD state, not an event per tick); player `fuelChargeRate` is the constant 1.0 with a FIDELITY row (hull-wear tripwire); `dead-mode-gates` re-pinned per file after review; the debris reserve (104) recomputed with abandonment.
 
-## Open decisions for the owner
+## Disagreements Between the Research Files, With One Recommendation Each
 
-Deduplicated across all four files. Each has a recommendation; BLOCKING items must be answered before the named phase is planned.
-
-| # | Decision | Recommendation | Blocks |
-|---|----------|----------------|--------|
-| D1 | **Bounty at kill vs on docking.** Milestone text says "paid on docking"; Oolite credits `10 x bounty` at the kill (`PlayerEntity.m:6042-6092`) and pays only fines at docking. | Follow Oolite: credit at the kill with the "Bounty / Total" message; treat "on docking" as the fine and the fugitive refusal. Rewrite the acceptance sentence. Payment on docking would need `standing.pendingBounty`, a divergence row and two reviewer agreements. | **BLOCKING** Phase 21 (roadmap and requirements text), Phase 24 |
-| D2 | **Main-station responder / station AI.** `AuthorityPredicate` makes the station an authority; without it nothing marks offenders near the station and attacking it has no response. | Minimal responder only: one hashed `World.station` record (alert level, offence receiver marking `\| 63`, hit-station marking `\| 64/96`, police launch through the D3 stand-in). Defer defence ships and full `oolite-stationAI.js` (AI-09). Do not promote the Coriolis to a dynamic entity. Record in Key Decisions and `FIDELITY.md`. | Phase 21 (record shape), Phase 24 |
-| D3 | **NPC docking / departure / launch stand-in.** Traders end by docking or jumping, police and hunters return to dock, repopulation launches from the station. None exists. | Simplified stand-in with a `FIDELITY.md` row: approach dock mouth then `retireShip` (docked), witchpoint then retire (jumped), planet range then retire (landed); station launches spawn at the dock mouth, pirates from the planet by position. One seam so Oolite's docking port can replace it later. Never use `killShip` for departures. | Phase 23 |
-| D4 | **Repopulation.** Initial-only vs the 20 s timer. | Include it (about 280 lines of `random < rate` arrivals) inside `stepWorld`, armed from a forked stream, with a populator ceiling. Without it a cleared system stays empty and "pirates attack unprompted" fails after the first fight. | Phase 25 |
-| D5 | **Hull catalogue growth and aft weapons.** 9 compiled hulls vs the 28 records the populator roles resolve to; six need aft weapons. | Grow to 28 records (18 models, 9 new GLBs) and lift the `aft_weapon_type` refusal as planned work (per-facing weapon type and temperature in the one snapshot bump; aft branch in attack and the fire gate). Otherwise police vanish at TL 10+, packs are all small ships and the Oolite comparison is meaningless. Fallback if schedule forces it: nine hulls plus aft-free freighters, compare by role class, record every fallback. | **BLOCKING** Phase 21 |
-| D6 | **Draw-call budget.** 28 hull keys, each with several primitives, against the 50-call budget in `budget.spec.ts`. | Measure a full anarchy in a render spike in Phase 21 before the populator ships. Fixes in order: merge primitives per hull at build time, share textures across variants, then an owner-recorded budget raise. Do not hide it by lowering traffic. | Phase 21 (spike), Phase 22 |
-| D7 | **Pod commodity, lifetime and hold model.** Pods are anonymous; scavengers (the pod cleaners) are deferred; Oolite keeps scooped pods in a separate list until docking. | (a) Pods carry commodity and amount from a forked `"pod"` stream (one measured debris re-pin, in the Phase 21 bump). (b) Scooped pods merge into `profile.cargo` at scoop time via `cargoScooped` (no new save field; `FIDELITY.md` row; saved `heldPods` array is the fallback). (c) Add a pod expiry or debris-before-ships eviction rule, decided from soak data and recorded, since nothing else removes pods. | Phase 21 (fields), Phase 26 |
-| D8 | **Player role static vs dynamic.** Oolite drifts player roles with play; used for pirate victim choice and police forgiveness. | Static `player-unknown`, recorded divergence. Consequence: first laser hit on a clean ship is an offence with no forgiveness. Dynamic roles (LAW-08) later. | Phase 24 |
-| D9 | **Light hunters.** Owner list omits them; for governments 0 and 1 the police rate becomes light hunters. | Include light bounty hunters only (about 90 percent shared with the police AI). Exclude medium/heavy hunter packs and the leader AI. Otherwise Anarchy and Feudal have no law away from the station. | Phase 24 |
-| D10 | **Jettison / cargo demand.** Pirates say "Your cargo or your life" but there is no jettison to pay them. | No jettison in v2.4. Keep Oolite's demand line, record the divergence (demand only resolved by killing the pirate or fleeing), add a todo plus tripwire for SCP-04. A minimal `j` jettison is a cheap stretch in Phase 26 if the owner prefers. | Phase 23 (comms), Phase 26 |
-| D11 | **Mutual kill credit symmetry** (todo `2026-11-18-mutual-kill-credit-symmetry`; first consumer trips `kill-credit-consumers`). | Settle in Phase 24's first plan with a test per case. Player collects only if alive (`PlayerEntity.m:6044`); credit the damage dealer from the ledger record, not an AI event; symmetric credit for the consumers added here (bounty, tally, "attacked police" mark); NPC-vs-NPC id-order asymmetry accepted and recorded only if no consumer can observe it. Narrowing the kill-time `shipTargetLost` needs the owner's edit of the Phase 15 criterion; ask in the same breath. | Phase 24 |
-| D12 | **Acceptance run in a gate.** The 20-seed run is in no gate by decision (IN-04); v2.4 touches `src/sim/npc/**`, `src/sim/world/**`, `ships-npc.json`. | Keep the frozen run manual on the remote machine after each qualifying plan, recorded in the plan SUMMARY. Do not add to `verify-full` yet. Add a **new** traffic acceptance scenario (separate file) at Phase 27; revisit gating after. Ask once, early, whether the collisions-on and idle-flyer variants (todos IN-05, collisions-on) may be added as new files. | Phase 21 (ask), Phase 27 |
-| D13 | **Afterburner / fuel injection.** Five hulls (asp, ferdelance, krait, viper-interceptor, cobramk1-alt) have injectors; interceptor AIs speed up with them; v2.2 cut the afterburner. | Keep the cut and record the narrower pursuit speed for those hulls. Port only if the Oolite comparison shows interceptors escaping in a way that changes outcomes. | Phase 23 |
-
-Defaults the roadmapper may assume without asking: missiles forced to zero at spawn for every NPC with a tripwire guard; NPC `has_escape_pod` false; scavengers and shuttles removed from the populator table; sun-skim conditions false; equal-priority populator entries run in the script's insertion order; comms-text expansion in the UI only, never in the sim.
+| Topic | What the files say | Recommendation |
+|---|---|---|
+| Phase cut for heat, skimming and sun | ARCHITECTURE: separate phases for sun render, contact, heat, skimming. FEATURES: heat, skimming and close-range sun in one phase (tripwire). PITFALLS: sun render before heat, or both in one plan. | Sun rendering is its own phase and lands first (render-only, can run parallel to the foundation, retires the tripwire in its own commit). Heat, Heat Shielding and skimming are one phase: they share `alt1`, one constants ledger and one cabin step, and skimming without heat is a free refuel. |
+| Where the tripwire is retired | FEATURES leans to the heat change; ARCHITECTURE and PITFALLS say the geometry commit. | Retire it in the geometry commit (the todo says so). |
+| NPC cabin temperature | ARCHITECTURE puts it in the heat phase. FEATURES says defer. PITFALLS lists "player only" as acceptable debt. | Defer (scope minimum). No NPC enters the heat zone in ordinary play, and heating NPCs from lasers would move every combat golden. FIDELITY row plus a tripwire on the first NPC sun-skim path. Capsule fields still go in the v6 bump. |
+| Landing exemption | FEATURES: always exempt. ARCHITECTURE: the planet is always the first of the pair, so Oolite always exempts. PITFALLS: measure first. | Exempt any ship in `LAND_ON_PLANET`; confirm with one chain fixture and one headless-Oolite measurement; record as faithful or as a FIDELITY divergence. |
+| Autosave after rescue | ARCHITECTURE: the ordinary docked autosave writes the post-rescue state. PITFALLS: add none (Oolite autosaves only at launch). | Follow the ordinary docking path unchanged, add nothing special. The planner reads what the docked path does today and keeps Oolite's autosave-at-launch semantics. |
+| Doppelganger hull | ARCHITECTURE: new `cobra3-player` record or reuse `cobra3-trader`. PITFALLS: compile a spawnable record, never hand-edit JSON. | Compile a `cobra3-player` record in the foundation phase. |
+| Heat-shield insulation source | ARCHITECTURE: app-derived per-step fact or sim computation. | App-derived, read-only per-step fact (equipment minus damaged list), like the `scoop` fact. |
 
 ## Implications for Roadmap
 
-### Phase 21: Roster, state shape, seams
-**Rationale:** Everything depends on the 28 hulls and one bundled hashed-shape bump (v2.3 lesson: freeze the data shape up front).
-**Delivers:** Widened NPC schema and converters (bounty, auto_ai, has_scoop, escorts, counts_as_kill, role-categories, ai-map, comms), 9 new vendored GLBs with provenance, aft-weapon refusal lifted; snapshot v5 with every new field pristine-omit; `PlayerStanding` in combat state; `retireShip`; ledger hit-reaction stage and `offence.ts`; AI vocabulary and `WorldView`/`ShipControl` widening with pin tests; pod identity; inert-world isolation and hash pin; draw-call spike; guards updated.
-**Addresses:** DATA-20, groundwork for POP, AI, LAW, SCP, RAT.
-**Avoids:** C1, C2, C9, C11 (design), M6 (pod fields).
+Seven phases, continuing after 26.1.
 
-### Phase 22: Populator, initial population
-**Rationale:** Pure arithmetic with exact oracle support; composition is verified without AI noise and the AI phase gets real ships.
-**Delivers:** `populator/{facts,plan,spawn}.ts`, neighbourhood builder, group builders (traders, couriers, smugglers, independent pirates, packs, hunters, police), kit helpers, `WITCHPOINT` location, populator recorder and `tests/oracles/population/*`, `createSystemPopulate` beside the inert closure; ships still `ai: null`. Boxed spike on a real-Oolite census (start-system choice).
-**Avoids:** C1, C4 (forked streams), M7, C12 (atomic groups).
+### Phase 27: Foundation (snapshot v6, content, allow-lists)
+**Rationale:** all new hashed fields land once (Phase 15 and 21 lesson).
+**Delivers:** snapshot 5 to 6 with `derelict`, escape-pod count and `crew` (all pristine); `FlightMode "escapePod"` in type, sanitiser and hash only; widened `HitRecord.kind`, `PlayerDeathCause`, `docked.via`; vendored capsule assets with provenance; `escape-capsule` in both catalogues; compiled `has_escape_pod` and `heat_insulation`; `cobra3-player` record; `oolite-wreckage-explosion`; F3 allow-lists and damageable sets for both keys; revision of the three guards and E-195, E-196; `ATMOSPHERE_DEPTH` moved to a sim module; new stateless RNG purposes reserved.
+**Avoids:** pitfalls 7, 8, 17, 21, 24.
+**Exit:** all goldens, flight pins and all three acceptance runs green unchanged (proof every field is pristine).
 
-### Phase 23: Priority AI engine, traders and pirates
-**Rationale:** Foundation of every role; traders and pirates first because police react to offences and standing.
-**Delivers:** Engine, params, handler sets, comms channels, groups and escorts, trader, pirate (4 variants) and escort trees, NPC exit stand-ins via `retireShip`, `COLLECT_TARGET` stub, autonomous fire, generalised harness recorder and reachability checklist, comms text via UI expander.
-**Addresses:** AI-01..03, 04, 06..08; NPC-LIFE-01.
-**Avoids:** C3, C4, C5, C10, M1..M3.
+### Phase 28: Close-range sun rendering
+**Rationale:** the tripwire; render-only, parallel to 27.
+**Delivers:** indexed ring geometry, flat disc fan, star glare overlay, hand-built billboard basis, placement-before-update order test, retired tripwire, rewritten E-230, headless-Oolite capture validation at 2, 3, 4 R and inside the glare altitude.
+**Avoids:** pitfalls 11, 12, 13.
 
-### Phase 24: Police, hunters, legal status, bounty, rating (save v6)
-**Rationale:** Needs the attack events and the engine; legal rules are AI handlers plus a small engine layer.
-**Delivers:** Police and light-hunter trees, station responder, `standing.ts`, offence marks, police response by status and government, kill bounty and tally, rating and "Right On", fine at main-station docking, docking-computer refusal for fugitives, halving on arrival, save v6, `standingFlow`, F5 panel, scanner kinds, HUD message prioritisation. First plan settles D11.
-**Addresses:** AI-05, LAW-01..07, RAT-01..02, POP-05.
-**Avoids:** C6, C7, C8, M4, M9.
+### Phase 29: Stellar contact plus two small todos
+**Rationale:** simplest and most visible gap; lays the death-cause plumbing for heat and the pod.
+**Delivers:** `stellar.ts`, lethal `"stellar"` record, death causes and plain game-over text, landing exemption, planet-launch radius pin; burnt-out wreck explosion signal (render-only `wreckExploded`); torus live buoys.
+**Avoids:** pitfalls 3, 4, 5, 6. Rerun all three acceptance runs.
 
-### Phase 25: Repopulation and station launches
-**Rationale:** Arrivals and exits are AI behaviours; the population must turn over and stay bounded.
-**Delivers:** `repopulate.ts`, witchpoint arrivals, station and planet launches, police launch for station marks, populator ceiling from measured data, pod and debris cap rule, 100-ship soak recorded.
-**Addresses:** POP-03, NPC-LIFE-02, LAW-06.
-**Avoids:** C12, M5.
+### Phase 30: Cabin heat, Heat Shielding and sun skimming
+**Rationale:** one cabin step and one `alt1`; needs 28, 29, 27.
+**Delivers:** `heat.ts`, full cabin model (sun, friction, insulation), `"heat"` record, Heat Shielding at F3, `fuelAccumulator`, `fuelScooped`, `fuelFlow`, live-vs-replay parity test, live CT gauge and heat alert, ALT first-use hint, corrected CT hint text.
+**Avoids:** pitfalls 1, 2, 7, 9, 10. Rerun the collisions variant.
 
-### Phase 26: Loot and scooping
-**Rationale:** Needs pod identity (21), pirates that collect (23) and the hold; a golden-moving change belongs late and once.
-**Delivers:** `scoop.ts` tractor stage, collision scoop branch, F3 Fuel Scoops (damageable, installed-list check), `scoop-flow`, hold fact, pirate `CollectSalvage`, scanner pods, render, optional scoop light, optional jettison if D10 flips.
-**Addresses:** SCP-01..03.
-**Avoids:** M6, m6.
+### Phase 31: Player escape pod (and drop `syncEconomyProbe`)
+**Rationale:** single-actor case first; exercises shared capsule content and `dumpItem` kinematics.
+**Delivers:** Escape Pod at F3, double-press input (Back presses never arm it), `ejectEscapePod`, `escapePod` mode, doppelganger, hold and legal status cleared, clock advance, rescue through the one docking path with no fine, HUD hidden, save guards.
+**Avoids:** pitfalls 14, 15, 16, 17, 25.
 
-### Phase 27: Integration, acceptance, release gate
-**Delivers:** New traffic acceptance scenario over 20 seeds (thresholds committed before the run), anarchy pirate-attack and "fire on a trader, police attack" scenarios, Playwright journey, reference census and behaviour probe comparison, real-Oolite JS hash check against the checkout, `FIDELITY.md` rows, `verify-full`, frozen acceptance rerun by hand, milestone audit before close.
-**Avoids:** M8, M10, headless-Oolite comparison traps.
+### Phase 32: NPC escape capsules and the rescue payout
+**Rationale:** largest item; needs 31 (shared path), 29 (contact), 30 (hit heat).
+**Delivers:** stateless abandon roll, `abandon.ts` and hulk, shuttle priority tree and `escapepod` comms role, crew generation (name, legal status, insurance), scoopable capsules, `HoldPod.crew`, `settleRescuees` before `unloadHold()`, rescue lines in the docking report, police and defender self-destruct, capsule flash explosion, debris-reserve recompute, `ai-reachability` update, closure of the stale "nothing ejects" FIDELITY rows.
+**Avoids:** pitfalls 18 to 23. Consider splitting at planning time into 32a (content, crew, hulk, scoop, payout) and 32b (shuttle tree, police response).
+
+### Phase 33: Milestone acceptance
+**Delivers:** all three acceptance runs on the remote, `verify-full`, `test:oolite-src`, browser stories (die at the planet, overheat at the sun, skim to full, eject and be rescued, scoop a capsule for a fee), headless-Oolite comparisons, all FIDELITY rows closed.
 
 ### Phase Ordering Rationale
-- Content and the hash bundle first, else each later phase pays a second snapshot bump and golden regeneration.
-- Populator before AI (STACK and ARCHITECTURE agree; FEATURES preferred AI first on scripted scenes, resolved by doing scripted-scene tests inside Phase 23).
-- Police and law after traders and pirates: legal marking depends on the hit-reaction stage, AI handlers and the station responder.
-- Repopulation after AI and exits exist; scooping last among features because it moves debris goldens. Scooping can run in parallel with 24 and 25 once Phase 21 pod fields land.
+- Fields before consumers (one bump); render prerequisite before heat; death plumbing before things that die; player pod before NPC capsules.
+- Acceptance reruns: 20-seed after 27, 29, 30, 31, 32; collisions variant after 29, 30, 31, 32; traffic run after 27, 29, 32. Phase 27 must be identical. Later movement (entity ids shifting after the first abandonment, planet deaths) is expected, not a bug.
 
 ### Research Flags
 Needs `/gsd-plan-phase --research-phase`:
-- **Phase 21:** aft-weapon lift (per-facing temperature, attack and fire gate), 28-record converter widening, draw-call options, consolidated field design. Highest design risk.
-- **Phase 22:** `systemsInRange` neighbourhood and `bottleneck` over the galaxy graph; recorder stub scope; real-Oolite start-system spike (LOW feasibility).
-- **Phase 23:** condition-by-condition port with draw-order checks, harness stub growth per role, `reconsiderNow` and wake semantics, synchronous vs queued reactions, scan order and 32-ship cap.
-- **Phase 24:** legal flows and station responder, docking-check scope (manual docking is not refused), D11 credit cases.
-- **Phase 26:** tractor force constants and `canScoop` geometry (player underside rule), hold capacity in pods.
+- **Phase 29:** collision-chain pair order and landing exemption (one fixture plus one headless-Oolite measurement).
+- **Phase 30:** low-altitude planet look; float32 casts (`Math.fround`) per C cast; Oolite update order of NPC heat against collisions only if NPC heat is taken in.
+- **Phase 31:** player body radius in the pod, the doppelganger on the rescue tick, what the ordinary docked path autosaves.
+- **Phase 32:** inline delivery of `shipLaunchedEscapePod` before the AI is nulled, crew name generation with the description RNG, `has_escape_pod` integer reading, capsule debris, abandonment counts against headless Oolite.
+- **Phase 28:** needs a new close-range capture (measurement); the geometry design is already specified in the todo.
 
-Standard patterns (skip research): **Phase 25**, **Phase 27** (except the Oolite comparison design).
+Standard patterns (skip research-phase): Phase 27 (Phase 15 and 21 precedent), Phase 33 (existing gates).
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | HIGH | No new packages; integration points cited by file and line at the pin. Population-size numbers MEDIUM (scratch runs, stubbed host). |
-| Features | HIGH | Rule numbers read from source; derived expected counts MEDIUM. Hidden dependencies (NPC exits, station, hulls) well established. |
-| Architecture | HIGH | Verified in repo; hit-reaction, standing and snapshot design consistent across files. Station record and group table MEDIUM-HIGH. |
-| Pitfalls | HIGH | Facts read from both trees. Effort and performance projections MEDIUM; "AppImage JS equals checkout JS" unverified. |
+| Stack | HIGH | Every cite read at the pinned checkout; vendored files byte-identical; Three.js API notes MEDIUM (current docs, no r187 index) |
+| Features | HIGH | Primary source lines; derived timings and payout examples are MEDIUM arithmetic; on-screen results not observed in running Oolite |
+| Architecture | HIGH | Integration points read in the tree; Oolite ordering details (NPC heat vs collisions, AI event delivery) are MEDIUM research flags |
+| Pitfalls | HIGH | Both trees read; pair-order and landing claims marked "verify" are MEDIUM |
 
-**Overall confidence:** HIGH for scope and ordering; MEDIUM for effort and for population and draw-call budgets.
+**Overall confidence:** HIGH
 
 ### Gaps to Address
-- **Population size and entity budget:** sources disagree (about 40, 30 to 60, up to 110 live ships; about 65 mean in anarchy, 79 to 111 max). Compute the distribution over all 2,048 systems in Phase 22, then set the populator ceiling and pod rule from data.
-- **Draw-call budget with 28 hulls:** unmeasured; Phase 21 spike (D6).
-- **Real-Oolite comparison:** start-system selection via OXP scenario save unproven; reference JS may differ from the checkout (hash the AppImage scripts first); no seed means 20 to 30 runs per scenario with thresholds written first; game time slower than wall time. The player-attack acceptance is an in-Wegolite test, with Oolite giving rates only.
-- **Station responder scope** (D2): how much of `launchPolice` is in v2.4 is a Phase 24 plan-level decision.
-- **Recorder stub cost per role:** the spike reached one role; budget one stub session per role AI, with a hand-trace fallback.
-- **Hash re-pin approval:** confirm the Phase 18 standing approval covers the one v2.4 re-pin (inert world and debris pods).
-- **Process carry-overs:** docked F-key bug still open (UAT passes F5, F8, F3); e2e specs run traffic-off by default, check no spec sees an unrequested pirate.
+- Landing exemption in Oolite is unmeasured: run the chain fixture and a headless-Oolite lander near the planet before choosing the rule.
+- No close-range sun reference capture exists; needed to validate Phase 28 (including the behind-the-eye ring case).
+- `has_escape_pod` integer reading: values like 0.95 give no passenger pods through `oo_unsignedIntForKey`; verify in Phase 32 and port crew pods only.
+- Crew RNG: Oolite draws role insurance from the global description RNG, not the character seed; Wegolite uses a keyed stream per ship (same distribution); FIDELITY row.
+- `POPULATION_DEBRIS_RESERVE` 104 must be recomputed with abandonment.
+- Whether the twin-hash re-pin approval (granted for v2.4) extends to v2.5.
+- Flying below 5 km shows the planet at a range never tuned for; expect noise and artefacts.
+
+## Open Questions for the Owner (deduplicated, plain behaviour terms, recommendation each)
+
+1. **Insurance and the replacement ship.** Real Oolite gives no replacement ship and no money: you keep ship, equipment, credits and fuel; you lose the cargo, wanted status is cleared, one pod is used, and the clock jumps 12 hours to about 8 days. Recommendation: port the faithful behaviour and correct the milestone text.
+2. **Should NPC ships heat up near the sun and burn (and should lasers heat NPCs)?** Oolite does; in normal play no NPC goes near the sun, and it would change every recorded fight. Recommendation: not in v2.5; known difference with a tripwire.
+3. **A ship that is landing on the planet.** In Oolite it may touch the planet. Recommendation: landing ships are never destroyed by the planet; recorded as faithful or as a difference after one measurement.
+4. **Flying very low over the planet.** Air friction starts 5 km up, a range the planet picture was never tuned for; Oolite also tints the sky there. Recommendation: ship the heat without sky tint or fog; short follow-up if low flight looks wrong.
+5. **HUD indicator for "scoop active".** Oolite has one; Wegolite has none even for cargo. Recommendation: skip it; show only the "Fuel scoop active." message while skimming.
+6. **Flying capsules, full behaviour or inert?** In Oolite a capsule flies to the station or planet, docks or lands and disappears (needs the shuttle AI). Recommendation: port the shuttle behaviour; inert capsules would break the frozen traffic checks.
+7. **Names and fees for rescued crew.** Oolite shows "You rescued <name>." and pays at docking by insurance or capture bounty, or gives one tonne of slaves. Recommendation: port as is (generated names, insurance and bounty rules); no passenger capsules.
+8. **Police and station defenders destroying an abandoned hull after 10 s.** Recommendation: include with capsules.
+9. **Capsule explosion look.** Oolite adds two fragment-burst effects Wegolite does not draw. Recommendation: flash only, record the missing bursts beside the existing player-death row.
+10. **The doppelganger's explosion on rescue.** In Oolite it explodes the moment you dock, so you never see it. Recommendation: keep that timing, no divergence.
+11. **Accidental ejection.** Escape pressed to close a screen must not count as the first press. Recommendation: yes.
+12. **Game-over wording for planet, sun and heat deaths.** Oolite's strings are "hit a planet", "hit a sun", "heat damage". Recommendation: plain newcomer-friendly wording, one FIDELITY row each.
+13. **Does the standing approval to re-pin twin hashes and goldens (v2.4) cover v2.5?** Recommendation: route re-pins to model consensus with a measured cause unless the owner extends it.
+14. **Phase layout.** Recommendation: the seven phases above, sun render in parallel to the foundation, optional split of Phase 32.
 
 ## Sources
 
 ### Primary (HIGH)
-- Oolite checkout `/home/opencode/git/oolite`, pin `7437f22`: `Resources/Scripts/{oolite-populator,oolite-priorityai,oolite-global-prefix}.js`, `Resources/AIs/oolite-*AI.js`, `Resources/Config/{shipdata,autoAImap,role-categories,descriptions,equipment,planetinfo}.plist`, `src/Core/Universe.{h,m}`, `src/Core/Entities/{ShipEntity,PlayerEntity,StationEntity,PlayerEntityContracts}.m`, `src/Core/OOConstToString.m`.
-- Wegolite tree at `df4d01b0`: `.planning/PROJECT.md`, `AGENTS.md`, `src/sim/*`, `src/content`, `src/persistence/save.ts`, `tools/{oolite-ingest,ai-harness,oolite-reference}`, `tests/{guards,acceptance,oracles}`, the pending todos cited in PITFALLS.md.
+- Oolite checkout at `7437f22`: `PlayerEntity.m`, `ShipEntity.m`, `OOPlanetEntity.m`, `OOSunEntity.m`, `CollisionRegion.m`, `OOCharacter.m`, `PlayerEntityContracts.m`, `PlayerEntityControls.m`, `Universe.m`; `equipment.plist`, `shipdata.plist`, `descriptions.plist`, `explosions.plist`, `keyconfig.plist`; `oolite-shuttleAI.js`, `oolite-priorityai.js`, `oolite-equipment-control.js` (line references in the four research files).
+- Wegolite at `5b7ee184`: sim, render, content-build, persistence and guard files cited in the research files; `PROJECT.md`, `FIDELITY.md`, `AGENTS.md`, the triaged todos.
 
 ### Secondary (MEDIUM)
-- Scratch runs of the real populator script over galaxy-0 governments, regex reachability count over the priority library, `like_ship` resolver for the 28 keys (not committed; the recorders re-derive them); derived counts and odds in FEATURES.md R1.4 and R2.3.
+- Context7 `/mrdoob/three.js` (current docs, no r187 index): `BufferGeometry.setIndex`, `setUsage`, log-depth shader chunks, `toTrianglesDrawMode` note.
+- Derived arithmetic in FEATURES.md (heat timings, payout examples, pod-carrier table).
 
 ### Tertiary (LOW)
-- Real-Oolite census feasibility and equality of AppImage scripts with the checkout; both need a boxed spike.
+- None.
+
+Detail files: `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md` in `/home/opencode/git/wegolite/.planning/research/`.
 
 ---
-*Research completed: 2026-11-25*
-*Ready for roadmap: yes (blocking owner answers: D1, D5)*
+*Research completed: 2026-12-13*
+*Ready for roadmap: yes*
