@@ -1155,12 +1155,10 @@ test("a blob with an unknown market good is corrupt and backed up", async ({
       price: 10 + index,
       stock: index % 128,
     }));
-  // One seed encoding only: the snapshot, no `marketSeed` (the reader rejects a
-  // blob that carries both before it reaches the goods), so the unknown good is
-  // the decisive defect. `undefined` drops the builder's seed on stringify.
+  // Format 7 has one market encoding only (the snapshot), so the unknown good is
+  // the decisive defect.
   const withLast = (last: string): Record<string, unknown> =>
     currentSave({
-      marketSeed: undefined,
       market: {
         systemId: "g0-s7",
         seed: marketSeedForSystem("g0-s7"),
@@ -1169,7 +1167,6 @@ test("a blob with an unknown market good is corrupt and backed up", async ({
     });
   const corrupt = JSON.stringify(withLast("unobtainium"));
   const written = JSON.parse(corrupt) as { market: { goods: unknown[] } };
-  expect(written).not.toHaveProperty("marketSeed");
   expect(written.market.goods).toHaveLength(17);
   // The control differs only in the last good being a known key and parses ok,
   // so the refusal below cannot come from the seed encoding or the version.
