@@ -21,10 +21,10 @@ current_phase: "26.1"
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-12)
+See: .planning/PROJECT.md (updated 2026-12-13)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 26.1 — Post-audit fixes
+**Current focus:** Planning the next milestone (v2.4 shipped as release v0.10.0)
 
 ## Current Position
 
