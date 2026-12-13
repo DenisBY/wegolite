@@ -22,6 +22,7 @@
 
 // First on purpose: zod must run without JIT before any schema is built below.
 import "./app/zod-csp.js";
+import type { WebGLRenderer } from "three";
 import { bootApp } from "./app/boot.js";
 import { showBootFailure } from "./app/boot-failure.js";
 import { showWebgl2Fallback } from "./app/fallback.js";
@@ -139,12 +140,24 @@ function isReloadNavigation(): boolean {
 }
 
 /**
+ * Free a renderer this tab no longer uses (code review WR-01). Three's own
+ * resources go first, while the context still answers; `dispose()` keeps the
+ * WebGL context itself (see `buildRenderer`), so it is lost explicitly after.
+ */
+function releaseRenderer(renderer: WebGLRenderer): void {
+  renderer.dispose();
+  renderer.forceContextLoss();
+}
+
+/**
  * Stop the boot of a tab that lost the game (D-05). The boot runs at module
  * top level, where `return` is a syntax error, so a boot site awaits this
  * promise, which never settles: the tab stays on the moved screen until its
- * button reloads it.
+ * button reloads it. A renderer passed in is one the lost-game handler could
+ * not yet reach, so it is freed here.
  */
-function haltBoot(): Promise<never> {
+function haltBoot(renderer?: WebGLRenderer): Promise<never> {
+  if (renderer !== undefined) releaseRenderer(renderer);
   return new Promise<never>(() => undefined);
 }
 
@@ -158,10 +171,13 @@ installPageShowReload(window, () => {
 });
 
 // D-05: what the lost-game handler can reach. Each holder is assigned on the
-// line after the call that creates it; `stopped` is the flag `stopSession`
-// sets and the menu preload reads.
+// line after the call that creates it (`stopPageListeners` once the last page
+// listener is registered); `stopped` is the flag `stopSession` sets and the
+// menu preload reads.
 let ownedStore: SaveStore | undefined;
+let ownedRenderer: WebGLRenderer | undefined;
 let stopOwnedSession: (() => void) | undefined;
+let stopPageListeners: (() => void) | undefined;
 let stopped = false;
 
 const tabScreen = createTabElsewhereScreen(requireElement("tab-elsewhere"));
@@ -173,9 +189,13 @@ let movedReloading = false;
 const ownership = createTabOwnership(
   "locks" in navigator ? navigator.locks : undefined,
   () => {
+    // WR-01: the same teardown as a context that never comes back, then the
+    // renderer, whose WebGL context a moved tab no longer needs.
+    stopPageListeners?.();
     stopOwnedSession?.();
     stopped = true;
     ownedStore?.dispose();
+    if (ownedRenderer !== undefined) releaseRenderer(ownedRenderer);
     tabScreen.showMoved();
     // The slot may have moved on, so the session cannot resume in place: take
     // the game back and start again from a fresh read.
@@ -217,13 +237,14 @@ if (ownership.lost) await haltBoot();
 tabScreen.hide();
 
 const boot = await bootApp({ manifest, canvas });
-if (ownership.lost) await haltBoot();
+if (ownership.lost) await haltBoot(boot.ok ? boot.renderer : undefined);
 
 if (!boot.ok) {
   // T-3-19: one visible explanation, `ready: false`, and nothing scheduled.
   showWebgl2Fallback(boot.reason);
 } else {
   const renderer = boot.renderer;
+  ownedRenderer = renderer;
   const gl = renderer.getContext();
   const depthBits = gl.getParameter(gl.DEPTH_BITS) as number;
 
@@ -617,6 +638,11 @@ if (!boot.ok) {
     },
     { signal: lifecycle.signal },
   );
+  stopPageListeners = () => {
+    recovery.dispose();
+    lifecycle.abort();
+    focusController.abort();
+  };
 
   // The `#status` overlay is owned by the session (IN-02): it names the live
   // system once the session installs one, instead of a fixed boot string.

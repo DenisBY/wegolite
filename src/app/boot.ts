@@ -133,9 +133,10 @@ export function outputBufferSupported(
  * (`forceContextLoss`, `:609-614`).
  *
  * r187's `renderer.dispose()` does not free the output pass's target either;
- * Wegolite never disposes or recreates a renderer after a successful boot (a
- * context restore keeps the same renderer), so the target lives exactly as
- * long as the page.
+ * Wegolite never recreates a renderer after a successful boot (a context
+ * restore keeps the same renderer) and disposes one only in a tab that lost
+ * the game, where `main.ts` loses its context too, so the target lives no
+ * longer than the renderer's context.
  */
 export function buildRenderer(
   canvas: HTMLCanvasElement,

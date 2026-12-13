@@ -227,6 +227,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   than real time, and a broken frame timer no longer freezes it.
 - The slot line on the save screen shows the system and time of the game that
   is actually saved, or "No save", instead of where you are now.
+- When you move the game to another tab, the old tab now frees its graphics
+  memory and stops working in the background, so it can no longer show an
+  error about a game it no longer runs.
 
 ## [0.9.0] - 2026-12-01
 
