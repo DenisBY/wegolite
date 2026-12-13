@@ -569,11 +569,13 @@ test("the autosave trigger matrix writes exactly one revision per trigger and no
   const anchorRaw = await readRaw(page);
   if (anchorRaw === null) throw new Error("the launch anchor is absent");
   const anchorBlob = JSON.parse(anchorRaw) as {
-    mode: string;
+    version: number;
     clockSeconds: number;
     targetSystem?: string;
   };
-  expect(anchorBlob.mode).toBe("docked");
+  // Format 7 is docked-only: the blob has no mode, and the anchor is the
+  // docked state the launch left.
+  expect(anchorBlob.version).toBe(SAVE_VERSION);
   expect(anchorBlob.targetSystem).toBe(DISO_ID);
   const atLave = await getProbe(page);
   const station = atLave.world?.station;
