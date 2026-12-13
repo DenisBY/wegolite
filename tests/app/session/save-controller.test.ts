@@ -196,6 +196,11 @@ interface HarnessOptions {
   /** The galaxy the controller resolves system ids through; Lave alone by default. */
   readonly galaxy?: readonly System[];
   /**
+   * The map itself, instead of one built from `galaxy`, so a case can fill it
+   * after the controller exists, as `start-session.ts` does on Continue.
+   */
+  readonly galaxyById?: Map<string, System>;
+  /**
    * A store to use instead of the recording double (D-05 cases); the
    * harness's `log`, `writes` and result holders then see none of its calls.
    */
@@ -316,9 +321,9 @@ function harness(options: HarnessOptions = {}): Harness {
       allow: ALLOW,
       ...(options.bootSave === undefined ? {} : { save: options.bootSave }),
     },
-    galaxyById: new Map(
-      (options.galaxy ?? [system]).map((entry) => [entry.id, entry]),
-    ),
+    galaxyById:
+      options.galaxyById ??
+      new Map((options.galaxy ?? [system]).map((entry) => [entry.id, entry])),
     docked: {
       show: (name: string) => log.push(`docked.show ${name}`),
       hide: () => log.push("docked.hide"),
@@ -993,6 +998,27 @@ describe("saveSlotText (Phase 26.1, D-10)", () => {
 
     // Assert
     expect(line).toBe(`Autosave · Diso · ${formatClock(STORED_CLOCK)}`);
+  });
+
+  it("should name the stored system on F2 after a Continue, though the galaxy is filled after the controller is built", () => {
+    // Arrange: as in `game-session.ts`, the controller gets the session's
+    // empty map; the Continue fills it later (`start-session.ts`).
+    const galaxyById = new Map<string, System>();
+    const { ctx, controller, log } = harness({
+      status: "valid",
+      bootSave: storedSaveAt(diso, STORED_CLOCK),
+      galaxyById,
+    });
+    for (const entry of galaxy) galaxyById.set(entry.id, entry);
+    ctx.save.saveScreenOpen = false;
+
+    // Act: F2 while docked.
+    controller.openSaveScreen();
+
+    // Assert
+    expect(log).toContain(
+      `saveLoad.show Autosave · Diso · ${formatClock(STORED_CLOCK)}`,
+    );
   });
 
   it("should say there is no save when the slot is absent", () => {

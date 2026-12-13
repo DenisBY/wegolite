@@ -162,10 +162,7 @@ export function createSaveController(
 
   /** The slot line's record of a save of `systemId` at `clockSeconds`. */
   function storedSlot(systemId: string, clockSeconds: number): StoredSlot {
-    return {
-      systemName: galaxyById.get(systemId)?.name ?? systemId,
-      clockSeconds,
-    };
+    return { systemId, clockSeconds };
   }
 
   // D-10 (SAVE-R4): the slot line starts from the save boot read, never from
@@ -825,13 +822,15 @@ export function createSaveController(
   /**
    * The one slot line: the autosave key and what the slot holds, its system
    * and saved clock, or that it holds no save (Phase 26.1, D-10, SAVE-R4);
-   * never the live session's system or clock.
+   * never the live session's system or clock. The name is looked up here, not
+   * when the slot is recorded: the boot save is recorded before the session
+   * fills `galaxyById` (code review DS-01).
    */
   function saveSlotText(): string {
     const slot = ctx.save.saveSlot;
-    return slot === null
-      ? "Autosave · No save"
-      : `Autosave · ${slot.systemName} · ${formatClock(slot.clockSeconds)}`;
+    if (slot === null) return "Autosave · No save";
+    const systemName = galaxyById.get(slot.systemId)?.name ?? slot.systemId;
+    return `Autosave · ${systemName} · ${formatClock(slot.clockSeconds)}`;
   }
 
   /**

@@ -318,10 +318,12 @@ export interface SessionFlightStatusState {
 
 /**
  * What the save slot holds, as the F2 slot line names it (Phase 26.1, D-10,
- * SAVE-R4): the saved system's name and the saved clock.
+ * SAVE-R4): the saved system's id and the saved clock. The line resolves the
+ * id to a name when it is shown, because the galaxy map the name comes from
+ * is filled only when the session starts, after the boot save is recorded.
  */
 export interface StoredSlot {
-  readonly systemName: string;
+  readonly systemId: string;
   readonly clockSeconds: number;
 }
 
