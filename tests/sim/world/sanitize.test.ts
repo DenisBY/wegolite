@@ -30,6 +30,7 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -1414,6 +1415,59 @@ describe("sanitizeEntity on the lamps (plan 25-07, T-25-17)", () => {
 
     expect(sanitizeEntity(entity)).toBe(false);
     expect(entity.lightsActive).toBe(true);
+  });
+});
+
+describe("sanitizeEntity on the v6 fields (FOUND-21)", () => {
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-1", -1],
+    ["twice MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+    ["a string", "61"],
+  ] as const)(
+    "should repair a temperature of %s to 60 and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { temperature: unknown }).temperature = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.temperature).toBe(60);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave an in-domain temperature alone", () => {
+    for (const temperature of [0, 60, 256.5, MAX_SHIP_TEMPERATURE]) {
+      const entity = fresh({ temperature });
+      expect(sanitizeEntity(entity)).toBe(false);
+      expect(entity.temperature).toBe(temperature);
+    }
+  });
+
+  it("should always repair nothing on a second call, whatever the temperature", () => {
+    fc.assert(
+      fc.property(fc.double({ noNaN: false }), (value) => {
+        // Arrange
+        const entity = fresh();
+        entity.temperature = value;
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+      }),
+    );
   });
 });
 

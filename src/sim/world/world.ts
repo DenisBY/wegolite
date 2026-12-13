@@ -20,6 +20,7 @@ import type { AiComponent, AiEvent, ParamValue } from "../ai/types.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../ai/types.js";
 import type { SimEvent } from "../events.js";
 import type { Quat, Vec3 } from "../math.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState, forkSeed } from "../rng.js";
@@ -61,10 +62,11 @@ import {
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
-  MAX_INJECTOR_ACCUMULATOR,
+  MAX_FUEL_ACCUMULATOR,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_SYSTEM_INDEX,
@@ -807,6 +809,9 @@ const V5_NUMBER_INIT_KEYS = [
 /** The string-typed v5 `SpawnInit` members (FOUND-20). */
 const V5_STRING_INIT_KEYS = ["role", "podCommodity"] as const;
 
+/** The number-typed v6 `SpawnInit` members (FOUND-21). */
+const V6_NUMBER_INIT_KEYS = ["temperature"] as const;
+
 /** The four weapon facings of `WeaponTypes`. */
 const WEAPON_FACINGS = ["fore", "aft", "port", "starboard"] as const;
 
@@ -847,6 +852,10 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
   for (const key of V5_STRING_INIT_KEYS) {
     const value = init[key];
     if (value !== undefined && typeof value !== "string") return true;
+  }
+  for (const key of V6_NUMBER_INIT_KEYS) {
+    const value = init[key];
+    if (value !== undefined && typeof value !== "number") return true;
   }
   const injector = init["injector"];
   if (
@@ -990,7 +999,7 @@ function domainRefusal(
     !(
       Number.isFinite(init.injector.accumulator) &&
       init.injector.accumulator >= 0 &&
-      init.injector.accumulator <= MAX_INJECTOR_ACCUMULATOR
+      init.injector.accumulator <= MAX_FUEL_ACCUMULATOR
     )
   ) {
     return "outOfDomain";
@@ -1000,6 +1009,16 @@ function domainRefusal(
       const type = init.weaponTypes[facing];
       if (type !== null && !isLegalWeaponType(type)) return "outOfDomain";
     }
+  }
+  if (
+    init.temperature !== undefined &&
+    !(
+      Number.isFinite(init.temperature) &&
+      init.temperature >= 0 &&
+      init.temperature <= MAX_SHIP_TEMPERATURE
+    )
+  ) {
+    return "outOfDomain";
   }
   if (init.velocity !== undefined && !isLegalVelocity(init.velocity)) {
     return "outOfDomain";
@@ -1171,6 +1190,7 @@ export function spawnEntity(
       holdScooped: [],
       holdDumped: 0,
       dumpDue: [],
+      temperature: init.temperature ?? SHIP_MIN_CABIN_TEMP,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

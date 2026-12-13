@@ -16,6 +16,7 @@ import type { AiComponent } from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
+import { MAX_SHIP_TEMPERATURE } from "../../../src/sim/world/limits.js";
 import { createEntityStore } from "../../../src/sim/world/store.js";
 import {
   SPAWN_REFUSALS,
@@ -322,6 +323,45 @@ describe("spawnEntity refuses malformed input (FOUND-16)", () => {
       reason: "storeFull",
     });
     expect(snapshot(world)).toEqual(before);
+  });
+});
+
+describe("the v6 SpawnInit members (FOUND-21)", () => {
+  it.each([
+    ["a string", "61"],
+    ["null", null],
+    ["an object", {}],
+  ] as const)(
+    "should refuse a temperature that is %s as malformed",
+    (_name, temperature) => {
+      expectRefusal(createWorld(1), init({ temperature }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-1", -1],
+    ["above MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+  ] as const)(
+    "should refuse a temperature of %s as outOfDomain",
+    (_name, temperature) => {
+      expectRefusal(createWorld(1), init({ temperature }), 0, "outOfDomain");
+    },
+  );
+
+  it("should spawn at 60 without a temperature and store the bounds as given", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const zero = spawnEntity(world, init({ temperature: 0 }), 0);
+    const top = spawnEntity(
+      world,
+      init({ temperature: MAX_SHIP_TEMPERATURE }),
+      0,
+    );
+    expect(none.ok && none.entity.temperature).toBe(60);
+    expect(zero.ok && zero.entity.temperature).toBe(0);
+    expect(top.ok && top.entity.temperature).toBe(MAX_SHIP_TEMPERATURE);
   });
 });
 

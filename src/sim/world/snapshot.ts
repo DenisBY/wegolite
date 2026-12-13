@@ -66,11 +66,12 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
-  MAX_INJECTOR_ACCUMULATOR,
+  MAX_FUEL_ACCUMULATOR,
   MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STATION_LAUNCHED,
@@ -149,10 +150,21 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * keys omitted when pristine, never as a second bump. A field still missing
  * after Phase 21 is an owner amendment (Key Decisions, "World snapshot version
  * 5").
+ * Version 6 (Phase 27, FOUND-21, D-06) adds the v2.5 field set behind one bump;
+ * a version-5 snapshot is refused. Every new hashed field is pristine-omitted
+ * from the entity hash line, so a world that sets none of them hashes as
+ * before. The entity fields: `temperature` (plan 27-02), and the fields that
+ * plans 27-02 and 27-03 add inside version 6 (the hulk state, the self-destruct
+ * tick, the launched escape pods, the capsule crew and the per-ship fuel
+ * accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
+ * `hashWorld` and repaired by their sanitisers, but are not snapshotted: the
+ * world snapshot holds the world and its entities only, and no in-flight player
+ * state is persisted. A field still missing after Phase 27 is an owner
+ * amendment (Key Decisions, "World snapshot version 6").
  * World snapshots are not persisted to IndexedDB yet (SAVE-07 is later), so no
  * save migration exists.
  */
-export const WORLD_SNAPSHOT_VERSION = 5;
+export const WORLD_SNAPSHOT_VERSION = 6;
 
 export interface VectorSnapshot {
   x: number;
@@ -304,6 +316,8 @@ export interface EntitySnapshot {
    * written only when lit; absent or false reads as dark.
    */
   lightsActive?: boolean;
+  /** The v6 fields (FOUND-21); always present, pristine values included. */
+  temperature: number;
 }
 
 /** One scooped pod: a commodity key and 1 to `MAX_POD_AMOUNT` units. */
@@ -587,6 +601,7 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.fuel, `${at}.fuel`);
   requireFinite(entity.homeSystem, `${at}.homeSystem`);
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
+  requireFinite(entity.temperature, `${at}.temperature`);
   if (entity.ai !== null) {
     requireFinite(entity.ai.wakeTick, `${at}.ai.wakeTick`);
     requireFinite(entity.ai.nextThinkTick, `${at}.ai.nextThinkTick`);
@@ -768,6 +783,7 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
       : { lastDumpTick: noNegativeZero(entity.lastDumpTick) }),
     // Pristine-omit (plan 25-07): written only when lit.
     ...(entity.lightsActive === true ? { lightsActive: true } : {}),
+    temperature: noNegativeZero(entity.temperature),
   };
 }
 
@@ -1464,7 +1480,7 @@ function parseWeapon(value: unknown, path: string): WeaponSnapshot {
   };
 }
 
-/** The injector state: null or an accumulator in `0..MAX_INJECTOR_ACCUMULATOR`. */
+/** The injector state: null or an accumulator in `0..MAX_FUEL_ACCUMULATOR`. */
 function parseInjector(value: unknown, path: string): InjectorSnapshot | null {
   if (value === null) return null;
   const o = asObject(value, path, ["accumulator"]);
@@ -1472,7 +1488,7 @@ function parseInjector(value: unknown, path: string): InjectorSnapshot | null {
     accumulator: limitedNumber(
       read(o, "accumulator"),
       `${path}.accumulator`,
-      MAX_INJECTOR_ACCUMULATOR,
+      MAX_FUEL_ACCUMULATOR,
     ),
   };
 }
@@ -2104,6 +2120,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "dumpDue",
     "lastDumpTick",
     "lightsActive",
+    "temperature",
   ]);
   const id = read(o, "id");
   if (
@@ -2249,6 +2266,12 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
   const lightsValue = read(o, "lightsActive");
   const lightsActive =
     lightsValue !== undefined && flag(lightsValue, `${path}.lightsActive`);
+  // The v6 fields (FOUND-21): always present.
+  const temperature = limitedNumber(
+    read(o, "temperature"),
+    `${path}.temperature`,
+    MAX_SHIP_TEMPERATURE,
+  );
   return {
     id,
     kind,
@@ -2289,6 +2312,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     ...(dumpDue.length === 0 ? {} : { dumpDue }),
     ...(lastDumpTick === undefined ? {} : { lastDumpTick }),
     ...(lightsActive ? { lightsActive } : {}),
+    temperature,
   };
 }
 
@@ -2465,6 +2489,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     dumpDue: e.dumpDue ?? [],
     ...(e.lastDumpTick === undefined ? {} : { lastDumpTick: e.lastDumpTick }),
     ...(e.lightsActive === true ? { lightsActive: true } : {}),
+    temperature: e.temperature,
   }));
   return {
     worldSeed: parsed.worldSeed,

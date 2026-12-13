@@ -283,11 +283,19 @@ export const MAX_WEAPON_TYPE_LENGTH = 32;
 export const WEAPON_TYPE_PATTERN = /^EQ_WEAPON_[A-Z0-9_]+$/;
 
 /**
- * The largest `Entity.injector.accumulator`. Oolite's `fuel_accumulator` starts
- * at 1.0 (`ShipEntity.m:557`) and wraps from below 0 by adding 1.0 while the
- * afterburner runs (`:5845-5852`), so it stays in 0 to 1.
+ * The largest fuel accumulator (D-07, Phase 27): Oolite's per-ship
+ * `fuel_accumulator`, one value per ship that the NPC injector burn, the sun
+ * skim (Phase 30) and the player's accumulator (plan 27-04) all share. It
+ * starts at 1.0 for a ship (`ShipEntity.m:557`) and at 0.0 for the player
+ * (`PlayerEntity.m:1885`), and wraps from below 0 by adding 1.0 while the
+ * afterburner runs (`ShipEntity.m:5845-5852`), so an NPC's stays in 0 to 1.
+ * The player's lower bound 0 holds only while no player burn exists: Oolite's
+ * player loop can leave `fuel_accumulator` below 0 when the fuel reaches 0
+ * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so the player-injector port
+ * (CBT-21) must revisit that bound, which `sanitizeCombat` would otherwise
+ * repair to 0.
  */
-export const MAX_INJECTOR_ACCUMULATOR = 1;
+export const MAX_FUEL_ACCUMULATOR = 1;
 
 // ---------------------------------------------------------------------------
 // The v5 world-level records and the player's standing (FOUND-20, plan 21-06).
@@ -469,3 +477,90 @@ export const MAX_AI_EVENTS_PER_TICK = 16384;
  * `MAX_AI_EVENTS_PER_TICK`.
  */
 export const MAX_AI_INLINE_DEPTH = 1;
+
+// ---------------------------------------------------------------------------
+// The v6 field set (FOUND-21, D-06): one snapshot bump, 5 to 6. Every v6 bound
+// is declared here, by plan 27-02, so the later plans of Phase 27 add their
+// fields without editing this file. Each is a format bound that only keeps a
+// corrupt value out of the hash; changing one after Phase 27 is an owner
+// amendment, never a quiet second bump.
+
+/**
+ * The hottest `Entity.temperature`: a sanity bound, like `MAX_ENTITY_ENERGY`.
+ * Oolite's `ship_temperature` is an unbounded `GLfloat` that starts at
+ * `SHIP_MIN_CABIN_TEMP` (`ShipEntity.m:209`); Phase 30 heats ships near the sun
+ * past `SHIP_MAX_CABIN_TEMP` (256) before heat damage kills them, far below this.
+ */
+export const MAX_SHIP_TEMPERATURE = 1e6;
+
+/**
+ * The pristine `Entity.heatInsulation`: Oolite's `heat_insulation` default for a
+ * ship without a heat shield (`ShipEntity.m:697`; 2.0 only with
+ * `EQ_HEAT_SHIELD`). No NPC record fits a heat shield and no roster record
+ * authors `heat_insulation`, so every compiled NPC record carries this value
+ * (plan 27-07). Not the same constant as `PLAYER_HEAT_INSULATION` in
+ * `src/sim/combat/constants.ts` (`PlayerEntity.m:1531`), the player's own
+ * insulation of the same value 1: this is an entity's spawn default, that is
+ * the player's insulation, which Phase 30 derives from the installed
+ * equipment. The two diverge then, so neither replaces the other.
+ */
+export const DEFAULT_HEAT_INSULATION = 1;
+
+/**
+ * The least `Entity.heatInsulation`: the floor Oolite's script setter applies
+ * (`OOJSShip.m:1442-1446`, `fmax(fValue, 0.125)`). The smallest stock authored
+ * value is 0.2 (the alloy, `shipdata.plist:181`). Every heat term divides by the
+ * insulation, so the floor also keeps a divisor of 0 out of Phase 30.
+ */
+export const MIN_HEAT_INSULATION = 0.125;
+
+/**
+ * The largest `Entity.heatInsulation`: the largest value Oolite writes, the
+ * wreck's `setHeatInsulation:1.0e7` (`Universe.m:5515`). Stock shipdata reaches
+ * 10000 (the cinders, `shipdata.plist:1175-1197`).
+ */
+export const MAX_HEAT_INSULATION = 1e7;
+
+/**
+ * The most escape pods one ship launches: Oolite caps `n_pods` at 65
+ * (`ShipEntity.m:10821-10823`, "maximum of 64 passengers"). Plan 27-03's
+ * launched-pod count reads it.
+ */
+export const MAX_ESCAPE_PODS = 65;
+
+/**
+ * The largest byte of a crew member's seed: Oolite's `Random_Seed` bytes a to f,
+ * each `Ranrot() & 0xff` (`OOCharacter.m` `randomCharacterWithRole:`).
+ */
+export const MAX_CREW_SEED_BYTE = 255;
+
+/**
+ * The largest insurance of a crew member, in whole credits: a sanity bound.
+ * Oolite's stock roles give at most 500 (`OOCharacter.m` `castInRole:`).
+ */
+export const MAX_CREW_INSURANCE = 1_000_000;
+
+/**
+ * The largest legal status of a crew member (an `int`, `OOCharacter.h:40`).
+ * At launch each crew member takes `[self legalStatus] | [ch legalStatus]`
+ * (`ShipEntity.m:10831-10832`), a bitwise OR of the ship's legal status (its
+ * bounty, at most `MAX_BOUNTY`) and the character's own. `MAX_BOUNTY` is
+ * 2^16 - 1, so the OR of two values in range stays in range; that is why the
+ * crew bound equals the bounty bound, and it is named so the equality is a
+ * stated reason and not a reuse by accident.
+ */
+export const MAX_CREW_LEGAL_STATUS = MAX_BOUNTY;
+
+/**
+ * The largest air resistance factor: Oolite clamps `airResistanceFactor` to
+ * 0..1 (`OOClamp_0_1_f`, `OOPlanetEntity.m:568`). Plan 27-04's player field
+ * reads it.
+ */
+export const MAX_AIR_RESISTANCE_FACTOR = 1;
+
+/**
+ * An NPC's fuel accumulator at spawn: Oolite sets `fuel_accumulator = 1.0` for
+ * every ship at setup (`ShipEntity.m:557`); the player starts at 0.0
+ * (`PlayerEntity.m:1885`, plan 27-04). Plan 27-03 reads it.
+ */
+export const NPC_START_FUEL_ACCUMULATOR = 1;

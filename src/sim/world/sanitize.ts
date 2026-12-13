@@ -59,6 +59,10 @@
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
+ * The v6 fields (Phase 27, FOUND-21) follow in `cleanV6Fields`, leaf by leaf
+ * in the same way: a `temperature` that is not finite in
+ * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair.
+ *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
  * `0..its maximum` (non-finite becomes the maximum, negative becomes 0, above
@@ -85,6 +89,7 @@
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import { isHeldPod } from "../combat/state.js";
 import { identity, normalize, quat, vec } from "../math.js";
@@ -119,11 +124,12 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
-  MAX_INJECTOR_ACCUMULATOR,
+  MAX_FUEL_ACCUMULATOR,
   MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -837,8 +843,8 @@ function cleanV5Fields(entity: Entity): boolean {
       const state = entity.injector as NonNullable<Entity["injector"]>;
       const accumulator = cleanRange(
         state.accumulator,
-        MAX_INJECTOR_ACCUMULATOR,
-        MAX_INJECTOR_ACCUMULATOR,
+        MAX_FUEL_ACCUMULATOR,
+        MAX_FUEL_ACCUMULATOR,
       );
       state.accumulator = accumulator.value;
       mark(accumulator.repaired);
@@ -877,6 +883,31 @@ function cleanV5Fields(entity: Entity): boolean {
     delete entity.lightsActive;
     repaired = true;
   }
+  return repaired;
+}
+
+/**
+ * Repair the v6 fields (FOUND-21, snapshot v6) in place, after the v5 fields;
+ * true when a repair counted. As in `cleanV5Fields`, each leaf is repaired on
+ * its own: a value outside its bound in `./limits.ts` (or of the wrong type)
+ * becomes the field's pristine value, each a repair, and `-0` becomes 0
+ * without one.
+ */
+function cleanV6Fields(entity: Entity): boolean {
+  let repaired = false;
+  const mark = (flag: boolean): void => {
+    if (flag) repaired = true;
+  };
+
+  // The cabin temperature: finite in `0..MAX_SHIP_TEMPERATURE`, else the value
+  // Oolite starts it at (`ShipEntity.m:209`).
+  const temperature = cleanRange(
+    entity.temperature,
+    MAX_SHIP_TEMPERATURE,
+    SHIP_MIN_CABIN_TEMP,
+  );
+  entity.temperature = temperature.value;
+  mark(temperature.repaired);
   return repaired;
 }
 
@@ -1040,6 +1071,7 @@ export function sanitizeEntity(entity: Entity): boolean {
   mark(cleanSteer(entity));
   mark(cleanV4Fields(entity));
   mark(cleanV5Fields(entity));
+  mark(cleanV6Fields(entity));
 
   let base = entity.repairs;
   if (!isUint32(base)) {

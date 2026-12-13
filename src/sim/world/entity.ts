@@ -77,7 +77,7 @@ export interface WeaponComponent {
 
 /**
  * The fuel-injector state (FOUND-20): Oolite's `fuel_accumulator`, a float in
- * `0..MAX_INJECTOR_ACCUMULATOR`. It starts at 1.0 (`ShipEntity.m:557`) and burns
+ * `0..MAX_FUEL_ACCUMULATOR`. It starts at 1.0 (`ShipEntity.m:557`) and burns
  * `delta_t * afterburner_rate` while the afterburner runs, wrapping from below 0
  * by adding 1.0 and spending one unit of `Entity.fuel` (`:5845-5852`).
  */
@@ -313,6 +313,15 @@ export interface Entity {
    * `;lights:` segment and snapshotted only when true.
    */
   lightsActive?: boolean;
+  /**
+   * The ship's cabin temperature (FOUND-21, snapshot v6): Oolite's
+   * `ship_temperature`, which starts at `SHIP_MIN_CABIN_TEMP` 60
+   * (`ShipEntity.m:209`), a finite number in `0..MAX_SHIP_TEMPERATURE`. No
+   * consumer until Phase 30, which heats ships near the sun and from hits
+   * (`ShipEntity.m:11432-11440`); nothing heats an NPC in ordinary play before
+   * then. Hashed as the optional `;tmp:` segment (60 omitted).
+   */
+  temperature: number;
 }
 
 /**
@@ -388,7 +397,7 @@ export interface SpawnInit {
   destinationSystem?: number;
   /**
    * The fuel-injector state (FOUND-20): null (the default) or an accumulator in
-   * `0..MAX_INJECTOR_ACCUMULATOR`. Phase 22's populator rolls the equipment.
+   * `0..MAX_FUEL_ACCUMULATOR`. Phase 22's populator rolls the equipment.
    */
   injector?: InjectorState | null;
   /**
@@ -398,6 +407,11 @@ export interface SpawnInit {
   weaponTypes?: WeaponTypes;
   /** Oolite's `being_fined` bit (FOUND-20). Defaults to false. */
   markedForFines?: boolean;
+  /**
+   * The cabin temperature (FOUND-21): a finite number in
+   * `0..MAX_SHIP_TEMPERATURE`. Defaults to `SHIP_MIN_CABIN_TEMP` (60).
+   */
+  temperature?: number;
 }
 
 /**
