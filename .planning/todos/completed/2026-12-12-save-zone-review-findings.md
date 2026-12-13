@@ -69,3 +69,15 @@ Outside the zone, unverified: `pagehide` disposes the session without checking `
    it stays; update the comments.
 
 Gate: persistence changes need `verify-full` on the remote (AGENTS.md).
+
+## Closed by Phase 26.1
+
+- SAVE-R1 (a second tab rolls the save back or deletes it): plan 26.1-13 (one Web Lock, the second tab's take-over screen), 26.1-14 (compare-and-set on every write and clear, the latch) and 26.1-15 (the New-game stop, the Load that clears the latch, the take-over race).
+- SAVE-R2 (the in-flight arrival autosave): plan 26.1-08 (the arrival writes nothing, every in-flight snapshot is refused), 26.1-09 (the launch, dock and purchase autosave FIDELITY rows and the PROJECT.md decision record) and 26.1-11 (the in-flight restore path is gone, save format 7), with 26.1-10 (the leave prompt in flight).
+- SAVE-R3 (no open timeout, no connection lifecycle): plan 26.1-15 (the 5 s open timeout, `versionchange` and `close`).
+- SAVE-R4 (the F2 slot line shows the live session): plan 26.1-08.
+- SAVE-R5 (validator edges: the subnormal quaternion, the epoch bound): plan 26.1-11.
+- SAVE-R6 (schema surface without a producer or consumer: `marketSeed`, `nextEntityId`): plan 26.1-11.
+- The back/forward-cache `pagehide` note: plan 26.1-13 (a `pageshow` with `persisted` reloads).
+
+Out of scope, left as they were: nothing in this todo.

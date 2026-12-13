@@ -27,3 +27,7 @@ there too.
 
 The fix moves the twin hashes of the initial population, and plan 26-08 forbids moving any hash.
 Re-pin under the standing twin-hash approval when this is done, with the cause measured.
+
+## Closed by Phase 26.1
+
+Plan 26.1-04: the initial population's ships near the witchpoint leave witchspace facing the planet at 50 m/s, as a repopulated arrival does (FIDELITY E-393 now covers both). The twins this moved were re-pinned with the cause measured.
