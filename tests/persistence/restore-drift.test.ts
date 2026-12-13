@@ -5,9 +5,10 @@
  * A Load never carries the player's drift (CBT-18, D-02, D-04 save half).
  *
  * Saves are unchanged by the drift: `snapshotForSave` writes no drift, and
- * `restoreFromSave` starts from `initFlightState`, whose drift is zero. A
- * player saved while drifting therefore restores at rest in the drift, with
- * no `drift=` line in the flight hash. The save and restore run through the
+ * `restoreFromSave` starts from `initFlightState`, whose drift is zero. Since
+ * format 7 (Phase 26.1, D-02) only a docked state is saved, so a drifting
+ * player in flight is not saved at all, and a docked state that still carries
+ * a drift restores at rest, with no `drift=` line in the flight hash. The save and restore run through the
  * game's own writer and parser, as in `autosave.test.ts`.
  */
 
@@ -50,13 +51,10 @@ const ALLOW = saveAllowLists({
   commodities: new Map([["food", "t"]]),
 });
 
-const NO_WORLD: SaveWorldCounters = {
-  epoch: 0,
-  anchorNextEntityId: undefined,
-};
+const NO_WORLD: SaveWorldCounters = { epoch: 0 };
 
 describe("restoreFromSave and the drift", () => {
-  it("restores an in-flight save taken while drifting with zero drift", async () => {
+  it("refuses to save a player drifting in flight (format 7 holds a docked state only)", () => {
     const state = initFlightState(layout);
     stepFlight(state, layout, config, ZERO_INTENT, [{ kind: "launch" }], DT);
     completeLaunch(state);
@@ -67,30 +65,18 @@ describe("restoreFromSave and the drift", () => {
     expect(state.mode).toBe("inFlight");
     expect(serializeFlight(state)).toContain("drift=");
 
-    const store = new MemorySaveStore();
-    const inputs = snapshotForSave(
-      state,
-      newProfile(),
-      { id: "g0-s7" },
-      { key: "coriolis-station" },
-      MARKET,
-      COMMODITIES,
-      NO_WORLD,
-      createPlayerCombatState(),
-    );
-    expect(inputs.mode).toBe("inFlight");
-    expect(JSON.stringify(inputs)).not.toContain("drift");
-    const written = await queueAutosave(store, 1, inputs, ALLOW);
-    expect(written.committed).toBe(true);
-
-    const parsed = parseSave(store.raw, ALLOW);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    const restored = restoreFromSave(parsed.save, layout, profileFromSave);
-
-    expect(restored.state.mode).toBe("inFlight");
-    expect(restored.state.drift).toEqual(vec(0, 0, 0));
-    expect(serializeFlight(restored.state)).not.toContain("drift");
+    expect(() =>
+      snapshotForSave(
+        state,
+        newProfile(),
+        { id: "g0-s7" },
+        { key: "coriolis-station" },
+        MARKET,
+        COMMODITIES,
+        NO_WORLD,
+        createPlayerCombatState(),
+      ),
+    ).toThrow(Error);
   });
 
   it("restores a docked save with zero drift", async () => {
@@ -110,6 +96,7 @@ describe("restoreFromSave and the drift", () => {
     );
     const written = await queueAutosave(store, 1, inputs, ALLOW);
     expect(written.committed).toBe(true);
+    expect(JSON.stringify(inputs)).not.toContain("drift");
     const parsed = parseSave(store.raw, ALLOW);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;

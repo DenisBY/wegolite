@@ -8,11 +8,14 @@
  * in-flight save. The save format loses that concept (D-01, D-02), so the scene
  * is now built from a docked save plus a flight descriptor (a pose and a
  * speed): the docked Continue restores the profile, the market, the standing
- * and the epoch, and `applyFlightStart` then writes the exact fields the
- * removed in-flight branch of `restoreFromSave` wrote and resumes the world
- * from the market seed without an epoch bump, as `restoreWorldAnchor(...,
- * inFlight = true)` did. The parity test
- * (`tests/app/session/flight-start-parity.test.ts`) holds the two equal.
+ * and the epoch, and `applyFlightStart` then writes the pose (position and
+ * normalized orientation), the speed, zero pitch and roll rates, a disengaged
+ * torus, mode `inFlight`, an armed dock latch, a zero station angle, launch
+ * time and impulse, and the automatic compass, and resumes the world from the
+ * market seed without an epoch bump. Those are the fields the in-flight
+ * restore of format 6 wrote; format 7 removed it (plan 26.1-11), and the parity
+ * test (`tests/app/session/flight-start-parity.test.ts`) holds the seam to the
+ * records it froze.
  *
  * Rules:
  *
@@ -28,7 +31,7 @@
  * - A malformed descriptor or a start that is not docked fails loudly with one
  *   distinctive message (`FLIGHT_START_INVALID`), never a silent docked start.
  *
- * The rates and the torus are constants: the removed branch copied them from
+ * The rates and the torus are constants: the removed restore copied them from
  * the save, and every in-flight fixture held zero rates and no torus, so the
  * descriptor carries none. The module stays free of the DOM, Three.js and
  * persistence: it imports only `src/sim/`, content types and the world
@@ -52,12 +55,12 @@ export const FLIGHT_START_INVALID =
   "Wegolite: the flight-start descriptor is invalid";
 
 /**
- * The largest position component, in metres: the bound the save format put on
- * an in-flight pose (`MAX_SAVE_POSITION_MAGNITUDE`, read, not imported).
+ * The largest position component, in metres: the bound format 6 put on an
+ * in-flight pose (its `MAX_SAVE_POSITION_MAGNITUDE`, removed in format 7).
  */
 const MAX_POSITION_COMPONENT_M = 1e9;
 
-/** The largest speed: the save format's `MAX_SAVE_SPEED` (read, not imported). */
+/** The largest speed: format 6's `MAX_SAVE_SPEED`, removed in format 7. */
 const MAX_SPEED = 1_000_000;
 
 /** The number of comma-separated numbers in a descriptor. */

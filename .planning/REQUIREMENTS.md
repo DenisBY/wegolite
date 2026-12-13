@@ -56,7 +56,7 @@ Requirements for milestone v2.4 Pirates and Police (Phases 21 onward). IDs and w
 - [x] **LAW-04**: Killing a ship with a bounty pays 10 x bounty at the moment of the kill with Oolite's message; the credit goes to the ship whose damage zeroed the target's energy, independent of entity order, and the player is paid only if alive.
 - [x] **LAW-08**: Kills that count toward Oolite's combat rating increment the kill tally; F5 shows the rating (Harmless to Elite), and the tally and legal status survive save and load.
 - [x] **LAW-07**: Contraband penalties on docking and launch, as Oolite applies them (todo `2026-11-25-cargo-legality-penalties`; moved from Future Requirements by the owner 2026-11-28)
-- [x] **SAVE-11**: Saves move to schema v6 in one bump, adding legal status, kill tally and the scooped-pod list with no migration (an older save is corrupt, as at v5).
+- [x] **SAVE-11**: Saves move to schema v6 in one bump, adding legal status, kill tally and the scooped-pod list with no migration (an older save is corrupt, as at v5). Superseded by save format 7 (Phase 26.1, D-02): the save holds the docked state only, so the scooped-pod list went; the legal status and kill tally stay.
 
 ### Cargo
 
@@ -125,7 +125,7 @@ D1 bounty at the kill (Oolite); D2 minimal station responder; D3 simplified NPC 
 | CBT-11 | Phase 24 | Complete |
 | LAW-06 | Phase 24 | Complete |
 | AI-12 | Phase 24 | Complete |
-| SAVE-11 | Phase 24 | Complete |
+| SAVE-11 | Phase 24 | Complete (superseded by format 7, Phase 26.1) |
 | AI-05 | Phase 25 | Complete |
 | AI-04 | Phase 25 | Complete |
 | LAW-01 | Phase 25 | Complete |

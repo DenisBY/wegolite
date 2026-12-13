@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The market snapshot, flight pose, encode projections and writer gate of the
- * save contract (D-13…D-16, SAVE-01, SAVE-04, T-06-05…T-06-07).
+ * The market snapshot, encode projections and writer gate of the save
+ * contract (D-13…D-16, SAVE-01, SAVE-04, T-06-05…T-06-07). Since format 7
+ * (Phase 26.1, D-02) the market snapshot is required and the flight pose is
+ * gone, so a blob carrying a pose is corrupt.
  *
  * Every case here runs on a current-version blob from the shared builders
  * (`tests/helpers/save-builders.ts`): the rules were introduced with the second
@@ -20,16 +22,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   MAX_SAVE_CHARS,
-  MAX_SAVE_POSITION_MAGNITUDE,
   SAVE_VERSION,
   encodeSave,
   isEncodedSaveValid,
   parseSave,
 } from "../../src/persistence/save.js";
-import type {
-  SaveAllowLists,
-  SaveFlightPose,
-} from "../../src/persistence/save.js";
+import type { SaveAllowLists } from "../../src/persistence/save.js";
 import {
   MARKET_GOODS,
   currentSave,
@@ -71,7 +69,8 @@ function marketSnapshot(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function flightPose(overrides: Record<string, unknown> = {}): SaveFlightPose {
+/** The in-flight pose a format-6 save carried, which format 7 refuses. */
+function flightPose(): Record<string, unknown> {
   return {
     position: [1000, 2000, 3000],
     orientation: [1, 0, 0, 0],
@@ -79,13 +78,12 @@ function flightPose(overrides: Record<string, unknown> = {}): SaveFlightPose {
     pitchRate: 0,
     rollRate: 0,
     torus: false,
-    ...overrides,
   };
 }
 
 describe("the accept path", () => {
-  it("accepts a minimal docked object carrying one seed", () => {
-    const save = currentSave({ marketSeed: SEED });
+  it("accepts a minimal docked object carrying its market", () => {
+    const save = currentSave();
     expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
   });
 
@@ -161,17 +159,6 @@ describe("the market snapshot", () => {
   it("accepts a docked save whose market matches the saved system", () => {
     const save = currentSave({
       market: marketSnapshot(),
-      marketSeed: undefined,
-    });
-    expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
-  });
-
-  it("accepts an in-flight save with a pose and a market", () => {
-    const save = currentSave({
-      mode: "inFlight",
-      market: marketSnapshot(),
-      marketSeed: undefined,
-      flight: flightPose(),
     });
     expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
   });
@@ -189,7 +176,6 @@ describe("the market snapshot", () => {
       name: "market system id disagrees with the saved system",
       save: currentSave({
         market: marketSnapshot({ systemId: "g0-s1" }),
-        marketSeed: undefined,
       }),
     },
     {
@@ -201,7 +187,6 @@ describe("the market snapshot", () => {
             { key: "unobtainium", price: 1, stock: 1 },
           ],
         }),
-        marketSeed: undefined,
       }),
     },
     {
@@ -212,7 +197,6 @@ describe("the market snapshot", () => {
             index === 1 ? { ...good, key: "food" } : good,
           ),
         }),
-        marketSeed: undefined,
       }),
     },
     {
@@ -223,7 +207,6 @@ describe("the market snapshot", () => {
             index === 0 ? { ...good, stock: 128 } : good,
           ),
         }),
-        marketSeed: undefined,
       }),
     },
     {
@@ -234,7 +217,6 @@ describe("the market snapshot", () => {
             index === 0 ? { ...good, price: -1 } : good,
           ),
         }),
-        marketSeed: undefined,
       }),
     },
     {
@@ -245,14 +227,12 @@ describe("the market snapshot", () => {
             index === 0 ? { ...good, price: 1.5 } : good,
           ),
         }),
-        marketSeed: undefined,
       }),
     },
     {
       name: "fewer than 17 goods",
       save: currentSave({
         market: marketSnapshot({ goods: goods().slice(0, 16) }),
-        marketSeed: undefined,
       }),
     },
     {
@@ -261,16 +241,19 @@ describe("the market snapshot", () => {
         market: marketSnapshot({
           goods: [...goods(), { key: "food", price: 1, stock: 1 }],
         }),
-        marketSeed: undefined,
       }),
     },
     {
-      name: "both market and marketSeed",
-      save: currentSave({ market: marketSnapshot() }),
+      name: "a market beside a format-6 marketSeed",
+      save: currentSave({ market: marketSnapshot(), marketSeed: SEED }),
     },
     {
-      name: "neither market nor marketSeed",
-      save: currentSave({ marketSeed: undefined }),
+      name: "a seed-only format-6 encoding with no market",
+      save: currentSave({ market: undefined, marketSeed: SEED }),
+    },
+    {
+      name: "no market",
+      save: currentSave({ market: undefined }),
     },
     {
       name: "a target system outside the allow-list",
@@ -288,7 +271,7 @@ describe("the market snapshot", () => {
   }
 });
 
-describe("the flight pose", () => {
+describe("a format-6 flight pose (D-02)", () => {
   const corruptRows: ReadonlyArray<{
     readonly name: string;
     readonly save: Record<string, unknown>;
@@ -298,43 +281,8 @@ describe("the flight pose", () => {
       save: currentSave({ flight: flightPose() }),
     },
     {
-      name: "an in-flight save without a pose",
-      save: currentSave({ mode: "inFlight" }),
-    },
-    {
-      name: "a position magnitude past 1e9 m",
-      save: currentSave({
-        mode: "inFlight",
-        flight: flightPose({ position: [1e30, 0, 0] }),
-      }),
-    },
-    {
-      name: "a non-unit-able zero orientation",
-      save: currentSave({
-        mode: "inFlight",
-        flight: flightPose({ orientation: [0, 0, 0, 0] }),
-      }),
-    },
-    {
-      name: "a speed past the torus cap",
-      save: currentSave({
-        mode: "inFlight",
-        flight: flightPose({ speed: 1_000_001 }),
-      }),
-    },
-    {
-      name: "a pitch rate past the bound",
-      save: currentSave({
-        mode: "inFlight",
-        flight: flightPose({ pitchRate: 10.5 }),
-      }),
-    },
-    {
-      name: "a non-boolean torus flag",
-      save: currentSave({
-        mode: "inFlight",
-        flight: flightPose({ torus: "yes" }),
-      }),
+      name: "an in-flight mode with a pose",
+      save: currentSave({ mode: "inFlight", flight: flightPose() }),
     },
   ];
 
@@ -346,20 +294,10 @@ describe("the flight pose", () => {
       });
     });
   }
-
-  it("accepts a finite position at the magnitude bound", () => {
-    const save = currentSave({
-      mode: "inFlight",
-      flight: flightPose({
-        position: [MAX_SAVE_POSITION_MAGNITUDE, 0, 0],
-      }),
-    });
-    expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
-  });
 });
 
 describe("encodeSave projections", () => {
-  it("emits the market and omits marketSeed when a snapshot is supplied", () => {
+  it("emits the supplied market snapshot verbatim", () => {
     const encoded = encodeSave(
       saveInputs({
         market: marketSnapshot(),
@@ -367,25 +305,22 @@ describe("encodeSave projections", () => {
     );
     const parsed = JSON.parse(encoded) as Record<string, unknown>;
     expect(parsed["market"]).toEqual(marketSnapshot());
-    expect(parsed["marketSeed"]).toBeUndefined();
-    expect(parsed["mode"]).toBe("docked");
-    expect(parsed["flight"]).toBeUndefined();
   });
 
-  it("emits marketSeed and omits market when only a seed is supplied", () => {
-    const parsed = JSON.parse(
-      encodeSave(saveInputs({ marketSeed: SEED })),
-    ) as Record<string, unknown>;
-    expect(parsed["marketSeed"]).toBe(SEED);
-    expect(parsed["market"]).toBeUndefined();
-  });
-
-  it("prefers the market snapshot when both are supplied (never two seeds)", () => {
-    const parsed = JSON.parse(
-      encodeSave(saveInputs({ market: marketSnapshot(), marketSeed: SEED })),
-    ) as Record<string, unknown>;
-    expect(parsed["market"]).toBeDefined();
-    expect(parsed["marketSeed"]).toBeUndefined();
+  it("emits no mode, pose, held pods, seed-only market or entity counter", () => {
+    const parsed = JSON.parse(encodeSave(saveInputs())) as Record<
+      string,
+      unknown
+    >;
+    for (const key of [
+      "mode",
+      "flight",
+      "pods",
+      "marketSeed",
+      "nextEntityId",
+    ]) {
+      expect(key in parsed).toBe(false);
+    }
   });
 
   it("emits targetSystem only when present", () => {
@@ -399,26 +334,6 @@ describe("encodeSave projections", () => {
       unknown
     >;
     expect(withoutTarget["targetSystem"]).toBeUndefined();
-  });
-
-  it("emits the pose only for mode inFlight and never for docked", () => {
-    const docked = JSON.parse(encodeSave(saveInputs())) as Record<
-      string,
-      unknown
-    >;
-    expect(docked["flight"]).toBeUndefined();
-
-    const inFlight = JSON.parse(
-      encodeSave(
-        saveInputs({
-          mode: "inFlight",
-          flight: flightPose(),
-          market: marketSnapshot(),
-        }),
-      ),
-    ) as Record<string, unknown>;
-    expect(inFlight["mode"]).toBe("inFlight");
-    expect(inFlight["flight"]).toEqual(flightPose());
   });
 });
 

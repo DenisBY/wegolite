@@ -84,7 +84,6 @@ import { describe, expect, it } from "vitest";
 import { encodeSave } from "../../../src/persistence/save.js";
 import { hasHostileTarget } from "../../../src/sim/combat/alert.js";
 import { LASER_STATS } from "../../../src/sim/combat/constants.js";
-import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { legalStatusWord } from "../../../src/sim/law/legal-status.js";
@@ -110,7 +109,7 @@ import { continueSession } from "../../helpers/continue-session.js";
 import type { ContinuedSession } from "../../helpers/continue-session.js";
 import { createPlayerPilot } from "../../helpers/player-pilot.js";
 import type { PilotGoal, PlayerPilot } from "../../helpers/player-pilot.js";
-import { saveInputs } from "../../helpers/save-builders.js";
+import { canonicalMarketOf, saveInputs } from "../../helpers/save-builders.js";
 
 const onisqu = systemByName("Onisqu");
 
@@ -190,7 +189,7 @@ describe("the epoch option of flightStartAt", () => {
       encodeSave(
         saveInputs({
           epoch: 0,
-          marketSeed: marketSeedForSystem(onisqu.id),
+          market: canonicalMarketOf(onisqu),
           systemId: onisqu.id,
           stationKey: "coriolis-station",
         }),

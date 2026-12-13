@@ -365,10 +365,11 @@ describe("the shell and session stay text-only and seed-bound", () => {
     expect(session).not.toMatch(/\bDate\.now\b/);
     expect(session).not.toMatch(/\bperformance\.now\b/);
 
-    // Exactly three producers: the boot system (resolved seed), the arrival
-    // system (the seed chained from the market actually installed, D-10) and
-    // the in-session Load (restored snapshot or its saved seed, D-22).
-    expect(session.match(/\bgenerateMarket\s*\(/g) ?? []).toHaveLength(3);
+    // Exactly two producers: the boot system of a new game (the system's own
+    // seed) and the arrival system (the seed chained from the market actually
+    // installed, D-10). A restore, the cold Continue and the in-session Load
+    // alike, installs the saved market verbatim (format 7, D-10 SAVE-R6).
+    expect(session.match(/\bgenerateMarket\s*\(/g) ?? []).toHaveLength(2);
     expect(session).toMatch(/\bgenerateMarket\s*\([^)]*\bmarketSeed\b[^)]*\)/);
     expect(session).toMatch(
       /nextSeed\s*=\s*arrivalMarketSeed\s*\(\s*destination\.id\s*,\s*previousSeed\s*\)/,
@@ -376,14 +377,13 @@ describe("the shell and session stay text-only and seed-bound", () => {
     expect(session).toMatch(
       /generateMarket\s*\(\s*destination\s*,\s*catalogue\s*,\s*nextSeed\s*\)/,
     );
-    // The F2 Load regenerates only from the restored snapshot's own seed.
-    expect(session).toMatch(
-      /generateMarket\s*\(\s*savedSystem\s*,\s*catalogue\s*,\s*nextSeed\s*\)/,
-    );
-    // A missing Phase 4 seed falls back to the deterministic system seed.
-    expect(session).toMatch(
-      /restoredMarketSeed\s*\?\?\s*marketSeedForSystem\s*\(\s*system\.id\s*\)/,
-    );
+    // Both restores install the saved snapshot and take its own seed: the
+    // cold Continue's market is the restored one, generated only when there is
+    // none (a new game), and the F2 Load's is the restored one outright.
+    expect(session).toMatch(/ctx\.core\.market\s*=\s*restoredMarket\s*\?\?/);
+    expect(session).toMatch(/restoredMarket\?\.seed\s*\?\?/);
+    expect(session).toMatch(/nextMarket\s*=\s*restored\.market\s*;/);
+    expect(session).toMatch(/nextSeed\s*=\s*nextMarket\.seed\s*;/);
 
     // The docked arm reuses the in-memory market: no generation, no re-seed.
     // The label must live in exactly one file, exactly once, so the cut never

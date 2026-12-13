@@ -99,8 +99,10 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // The in-flight refusal (plan 26.1-08, D-01): a snapshot exists only for a
   // "docked" state, so "launching", "inFlight" and a later mode fail closed
   // (skip reason "in-flight", nothing queued); "dead" is refused before it.
-  // Reviewed 2026-12-12.
-  "src/app/session/save-controller.ts": 3,
+  // Reviewed 2026-12-12. Plan 26.1-11 (format 7, D-02) removed the third, the
+  // Load's in-flight anchor flag: a Load always restores docked, so it has no
+  // mode left to compare. Reviewed 2026-12-13.
+  "src/app/session/save-controller.ts": 2,
   "src/app/session/sim-driver.ts": 2,
   "src/app/session/start-session.ts": 3,
   // docked-f-keys: navigateByKey opens a station screen only while docked, so
@@ -109,8 +111,12 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // opens only the read-only status overlay, so every other mode still falls
   // through to the docked-only return (Phase 24, reviewed 2026-12-07).
   "src/app/session/station-controller.ts": 5,
-  "src/persistence/autosave.ts": 0,
-  "src/persistence/save.ts": 0,
+  // The save holds a docked state only (format 7, plan 26.1-11, D-02): the
+  // producer refuses every mode but "docked", so "launching", "inFlight" and a
+  // later mode fail closed (a thrown error, nothing encoded); "dead" is refused
+  // before it with its own message. save.ts compares no mode since the saved
+  // mode went. Reviewed 2026-12-13.
+  "src/persistence/autosave.ts": 1,
   "src/sim/combat/collide.ts": 0,
   "src/sim/combat/death.ts": 1,
   "src/sim/combat/ident.ts": 1,

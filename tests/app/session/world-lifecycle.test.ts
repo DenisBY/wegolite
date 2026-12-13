@@ -111,6 +111,11 @@ import { stationRecordsOf } from "../../helpers/stations.js";
 
 const lave = laveFixture();
 const MARKET_SEED = 0x12345678;
+/**
+ * The top live epoch, one above the largest saved epoch (D-10 SAVE-R5): a
+ * restored epoch can always bump once, and no save holds this one.
+ */
+const MAX_LIVE_EPOCH = MAX_SAVE_EPOCH + 1;
 
 /** The committed NPC catalogue as the session loads it (traffic on). */
 function committedTraffic(): ReturnType<typeof trafficContent> {
@@ -212,7 +217,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
 }
 
 describe("the launched event populates the world with traffic on (plan 12-08, tracer)", () => {
-  it("holds twelve inert ships after the launch step, with the anchor at 113", () => {
+  it("holds twelve inert ships after the launch step, with the next id at 113", () => {
     const { ctx, lifecycle, queue, step } = tracer({ traffic: true });
     queue.push(launch);
     step();
@@ -222,7 +227,6 @@ describe("the launched event populates the world with traffic on (plan 12-08, tr
     if (world === undefined) return;
     expect(liveEntityCount(world)).toBe(12);
     expect(world.store.nextId).toBe(113);
-    expect(lifecycle.anchorNextEntityId).toBe(113);
   });
 
   it("keeps the twelve ships byte for byte across the launch and the flight that follows", () => {
@@ -239,7 +243,7 @@ describe("the launched event populates the world with traffic on (plan 12-08, tr
     expect(snapshotWorld(world)).toEqual(section);
   });
 
-  it("gives the same script no entity, anchor 101 and an untouched world stream with traffic off", () => {
+  it("gives the same script no entity, next id 101 and an untouched world stream with traffic off", () => {
     const off = tracer();
     off.queue.push(launch);
     off.step();
@@ -249,7 +253,7 @@ describe("the launched event populates the world with traffic on (plan 12-08, tr
       throw new Error("expected a world and a state after launch");
     }
     expect(liveEntityCount(world)).toBe(0);
-    expect(off.lifecycle.anchorNextEntityId).toBe(101);
+    expect(off.lifecycle.world?.store.nextId).toBe(101);
     expect(world.rng.s).toBe(createWorld(worldSeedFor(MARKET_SEED, 1)).rng.s);
     expect(hashWorld(state, world)).toBe(hashFlight(state));
   });
@@ -374,7 +378,7 @@ describe("a world launched at any tick is born on that tick (D-09)", () => {
       throw new Error("expected both worlds");
     }
     expect(late.epoch).toBe(frozen.epoch);
-    expect(late.anchorNextEntityId).toBe(frozen.anchorNextEntityId);
+    expect(lateWorld.store.nextId).toBe(frozenWorld.store.nextId);
     expect(lateWorld.worldSeed).toBe(frozenWorld.worldSeed);
     expect(lateWorld.store.live.map((entity) => entity.id)).toEqual(
       frozenWorld.store.live.map((entity) => entity.id),
@@ -426,7 +430,6 @@ describe("launch creates a world that steps through stepSim; docking drops it (t
     if (world === undefined) return;
     expect(world.store.nextId).toBe(101);
     expect(world.statics).toHaveLength(5);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
   });
 
   it("keeps the world hash equal to the flight hash at every step of a launch and flight", () => {
@@ -459,14 +462,12 @@ describe("launch creates a world that steps through stepSim; docking drops it (t
     expect(ctx.core.state?.mode).toBe("docked");
     expect(lifecycle.world).toBeUndefined();
     expect(lifecycle.epoch).toBe(1);
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
 
     queue.push(launch);
     step();
     expect(lifecycle.epoch).toBe(2);
     expect(lifecycle.world).toBeDefined();
     expect(lifecycle.world?.store.nextId).toBe(101);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
   });
 });
 
@@ -482,13 +483,11 @@ describe("lifecycle rules (D-02, D-03, D-05)", () => {
     const epochs: number[] = [];
     const seeds: (number | undefined)[] = [];
     const nextIds: (number | undefined)[] = [];
-    const anchors: (number | undefined)[] = [];
     const worlds: unknown[] = [];
     const record = (): void => {
       epochs.push(lifecycle.epoch);
       seeds.push(lifecycle.world?.worldSeed);
       nextIds.push(lifecycle.world?.store.nextId);
-      anchors.push(lifecycle.anchorNextEntityId);
       worlds.push(lifecycle.world);
     };
     lifecycle.begin(SEED_A);
@@ -501,7 +500,7 @@ describe("lifecycle rules (D-02, D-03, D-05)", () => {
     record();
     lifecycle.resume(SEED_B);
     record();
-    return { lifecycle, epochs, seeds, nextIds, anchors, worlds };
+    return { lifecycle, epochs, seeds, nextIds, worlds };
   }
 
   it("starts at epoch 0 with no world", () => {
@@ -525,8 +524,6 @@ describe("lifecycle rules (D-02, D-03, D-05)", () => {
     expect(on.seeds).toEqual(off.seeds);
     expect(off.nextIds).toEqual([101, undefined, 101, 101, 101]);
     expect(on.nextIds).toEqual(off.nextIds);
-    expect(off.anchors).toEqual([101, undefined, 101, 101, 101]);
-    expect(on.anchors).toEqual(off.anchors);
   });
 
   it("runs populate at every creation (four times) with the mode's traffic value", () => {
@@ -648,34 +645,30 @@ describe("lifecycle rules (D-02, D-03, D-05)", () => {
       }).not.toThrow();
       expect(lifecycle.epoch).toBe(1);
       expect(lifecycle.world).toBeUndefined();
-      expect(lifecycle.anchorNextEntityId).toBeUndefined();
     }
   });
 
-  it("saturates at the top of the saved epoch domain: one last begin succeeds, the next keeps the epoch and ends the world", () => {
+  it("saturates one above the largest saved epoch: a save there still begins one world, the next begin keeps the epoch and ends it", () => {
     const lifecycle = createWorldLifecycle({ traffic: false });
-    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH - 1)).toBe(true);
+    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH)).toBe(true);
     lifecycle.begin(SEED_A);
-    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH);
+    expect(lifecycle.epoch).toBe(MAX_LIVE_EPOCH);
     const world = lifecycle.world;
-    expect(world?.worldSeed).toBe(worldSeedFor(SEED_A, MAX_SAVE_EPOCH));
+    expect(world?.worldSeed).toBe(worldSeedFor(SEED_A, MAX_LIVE_EPOCH));
     expect(() => {
       lifecycle.begin(SEED_A);
     }).not.toThrow();
     // The refused begin keeps the epoch and ends the world (FOUND-17).
-    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH);
+    expect(lifecycle.epoch).toBe(MAX_LIVE_EPOCH);
     expect(lifecycle.world).toBeUndefined();
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
   });
 
-  it("a begin from the largest saved epoch refuses, so no live epoch is unwritable", () => {
+  it("a begin from the top live epoch refuses, the one epoch no save holds (D-10 SAVE-R5)", () => {
     const lifecycle = createWorldLifecycle({ traffic: false });
-    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH)).toBe(true);
+    expect(lifecycle.resetForRestore(MAX_LIVE_EPOCH)).toBe(true);
     lifecycle.begin(SEED_A);
-    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH);
+    expect(lifecycle.epoch).toBe(MAX_LIVE_EPOCH);
     expect(lifecycle.world).toBeUndefined();
-    // Every epoch the lifecycle can hold is a legal v3 epoch (D-04).
-    expect(lifecycle.epoch).toBeLessThanOrEqual(MAX_SAVE_EPOCH);
   });
 
   it("accepts exactly the restore epochs from which begin can still bump", () => {
@@ -698,28 +691,17 @@ describe("lifecycle rules (D-02, D-03, D-05)", () => {
     }
   });
 
-  it("restoreWorldAnchor sets the saved epoch and, in flight, rebuilds the anchor world without a bump", () => {
+  it("restoreWorldAnchor sets the saved epoch and keeps no world until the next begin (format 7, D-02)", () => {
     const docked = createWorldLifecycle({ traffic: false });
     docked.begin(SEED_A);
-    restoreWorldAnchor(docked, 5, SEED_A, false);
+    restoreWorldAnchor(docked, 5);
     expect(docked.epoch).toBe(5);
     expect(docked.world).toBeUndefined();
     docked.begin(SEED_A);
     expect(docked.epoch).toBe(6);
 
-    const inFlight = createWorldLifecycle({ traffic: false });
-    restoreWorldAnchor(inFlight, 5, SEED_A, true);
-    expect(inFlight.epoch).toBe(5);
-    expect(inFlight.world?.worldSeed).toBe(worldSeedFor(SEED_A, 5));
-
-    // An in-flight restore without a resolved seed keeps no world.
-    const unseeded = createWorldLifecycle({ traffic: false });
-    restoreWorldAnchor(unseeded, 5, undefined, true);
-    expect(unseeded.epoch).toBe(5);
-    expect(unseeded.world).toBeUndefined();
-
     expect(() => {
-      restoreWorldAnchor(undefined, 5, SEED_A, true);
+      restoreWorldAnchor(undefined, 5);
     }).not.toThrow();
   });
 });
@@ -742,19 +724,12 @@ const populateThree: Populate = (world) => {
   }
 };
 
-describe("leg-anchor counter (Phase 11, D-01, D-05)", () => {
+describe("the world a begin or resume builds (Phase 11, D-01, D-05)", () => {
   const SEED = 0x00c0ffee;
 
-  it("is undefined on a fresh lifecycle", () => {
-    expect(
-      createWorldLifecycle({ traffic: false }).anchorNextEntityId,
-    ).toBeUndefined();
-  });
-
-  it("is the post-populate counter after begin: 101 with the default populator, 104 with three spawns", () => {
+  it("begins at the post-populate counter: 101 with the default populator, 104 with three spawns", () => {
     const empty = createWorldLifecycle({ traffic: false });
     empty.begin(SEED);
-    expect(empty.anchorNextEntityId).toBe(101);
     expect(empty.world?.store.nextId).toBe(101);
 
     const busy = createWorldLifecycle({
@@ -762,37 +737,10 @@ describe("leg-anchor counter (Phase 11, D-01, D-05)", () => {
       populate: populateThree,
     });
     busy.begin(SEED);
-    expect(busy.anchorNextEntityId).toBe(104);
     expect(busy.world?.store.nextId).toBe(104);
   });
 
-  it("a spawn later in the leg moves the live counter to 105 but leaves the anchor at 104", () => {
-    const lifecycle = createWorldLifecycle({
-      traffic: false,
-      populate: populateThree,
-    });
-    lifecycle.begin(SEED);
-    const world = lifecycle.world;
-    expect(world).toBeDefined();
-    if (world === undefined) return;
-    const spawned = spawnEntity(
-      world,
-      {
-        kind: "ship",
-        specKey: "viper",
-        scanClass: "CLASS_POLICE",
-        position: vec(0, 0, 0),
-        orientation: identity(),
-        radius: 1,
-      },
-      7,
-    );
-    expect(spawned.ok && spawned.entity.id).toBe(104);
-    expect(world.store.nextId).toBe(105);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
-  });
-
-  it("resume builds a new world and sets the anchor again", () => {
+  it("resume builds a new world from the populated counter, whatever the old one spawned", () => {
     const lifecycle = createWorldLifecycle({
       traffic: false,
       populate: populateThree,
@@ -816,72 +764,67 @@ describe("leg-anchor counter (Phase 11, D-01, D-05)", () => {
     lifecycle.resume(SEED);
     expect(lifecycle.world).not.toBe(old);
     expect(lifecycle.world?.store.nextId).toBe(104);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
   });
 
-  it("end clears the anchor and keeps the epoch; resetForRestore clears it on both branches", () => {
+  it("end drops the world and keeps the epoch; resetForRestore drops it on both branches", () => {
     const lifecycle = createWorldLifecycle({ traffic: false });
     lifecycle.begin(SEED);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
+    expect(lifecycle.world).toBeDefined();
     lifecycle.end();
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
+    expect(lifecycle.world).toBeUndefined();
     expect(lifecycle.epoch).toBe(1);
 
     lifecycle.begin(SEED);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
+    expect(lifecycle.world).toBeDefined();
     expect(lifecycle.resetForRestore(5)).toBe(true);
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
     expect(lifecycle.world).toBeUndefined();
 
     lifecycle.begin(SEED);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
+    expect(lifecycle.world).toBeDefined();
     expect(lifecycle.resetForRestore(0xffffffff)).toBe(false);
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
     expect(lifecycle.world).toBeUndefined();
   });
 
-  it("a refused resume leaves the anchor unchanged; a refused begin clears it (WR-01)", () => {
+  it("a refused resume leaves the world unchanged; a refused begin ends it (WR-01)", () => {
     const lifecycle = createWorldLifecycle({
       traffic: false,
       populate: populateThree,
     });
     lifecycle.begin(SEED);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
+    const world = lifecycle.world;
+    expect(world?.store.nextId).toBe(104);
     lifecycle.resume(Number.NaN);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
+    expect(lifecycle.world).toBe(world);
     lifecycle.begin(Number.NaN);
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
-  });
-
-  it("a saturated begin clears the anchor and the world and keeps the epoch (WR-01)", () => {
-    const lifecycle = createWorldLifecycle({
-      traffic: false,
-      populate: populateThree,
-    });
-    expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH - 1)).toBe(true);
-    lifecycle.begin(SEED);
-    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
-    lifecycle.begin(SEED);
-    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH);
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
     expect(lifecycle.world).toBeUndefined();
   });
 
-  it("a begin refused at the maximum epoch ends a populated world and its anchor (FOUND-17)", () => {
+  it("a saturated begin ends the world and keeps the epoch (WR-01)", () => {
     const lifecycle = createWorldLifecycle({
       traffic: false,
       populate: populateThree,
     });
     expect(lifecycle.resetForRestore(MAX_SAVE_EPOCH)).toBe(true);
+    lifecycle.begin(SEED);
+    expect(lifecycle.epoch).toBe(MAX_LIVE_EPOCH);
+    expect(lifecycle.world?.store.nextId).toBe(104);
+    lifecycle.begin(SEED);
+    expect(lifecycle.epoch).toBe(MAX_LIVE_EPOCH);
+    expect(lifecycle.world).toBeUndefined();
+  });
+
+  it("a begin refused at the maximum epoch ends a populated world (FOUND-17)", () => {
+    const lifecycle = createWorldLifecycle({
+      traffic: false,
+      populate: populateThree,
+    });
+    expect(lifecycle.resetForRestore(MAX_LIVE_EPOCH)).toBe(true);
     lifecycle.resume(SEED);
     expect(lifecycle.world).toBeDefined();
     expect(liveEntityCount(lifecycle.world ?? createWorld(0))).toBe(3);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
     lifecycle.begin(SEED);
     expect(lifecycle.world).toBeUndefined();
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
-    expect(lifecycle.epoch).toBe(MAX_SAVE_EPOCH);
+    expect(lifecycle.epoch).toBe(MAX_LIVE_EPOCH);
   });
 
   it("a begin refused for a non-finite seed ends a populated world at a normal epoch (FOUND-17)", () => {
@@ -894,11 +837,10 @@ describe("leg-anchor counter (Phase 11, D-01, D-05)", () => {
     expect(lifecycle.epoch).toBe(1);
     lifecycle.begin(Number.NaN);
     expect(lifecycle.world).toBeUndefined();
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
     expect(lifecycle.epoch).toBe(1);
   });
 
-  it("a begin whose populator throws rethrows and leaves epoch, world and anchor unchanged", () => {
+  it("a begin whose populator throws rethrows and leaves epoch and world unchanged", () => {
     let fail = false;
     const lifecycle = createWorldLifecycle({
       traffic: false,
@@ -909,14 +851,13 @@ describe("leg-anchor counter (Phase 11, D-01, D-05)", () => {
     });
     lifecycle.begin(SEED);
     const world = lifecycle.world;
-    expect(lifecycle.anchorNextEntityId).toBe(104);
+    expect(world?.store.nextId).toBe(104);
     fail = true;
     expect(() => {
       lifecycle.begin(SEED);
     }).toThrow("populate failed");
     expect(lifecycle.epoch).toBe(1);
     expect(lifecycle.world).toBe(world);
-    expect(lifecycle.anchorNextEntityId).toBe(104);
   });
 });
 
@@ -956,7 +897,6 @@ describe("session wiring (start-up and dispose)", () => {
     ctx.core.worldLifecycle = {
       world: undefined,
       epoch: 0,
-      anchorNextEntityId: undefined,
       begin: () => undefined,
       resume: () => undefined,
       end: () => {
@@ -989,10 +929,10 @@ describe("session wiring (start-up and dispose)", () => {
     }).not.toThrow();
   });
 
-  it("start-up creates the lifecycle from the parsed traffic flag before the restore branch, re-anchors at the saved epoch and then resumes an in-flight restore", () => {
+  it("start-up creates the lifecycle from the parsed traffic flag before the restore branch and re-anchors at the saved epoch", () => {
     // startSession has no Node harness (it builds the renderer, HUD and
     // input), so its lifecycle points are pinned as ordered source facts; the
-    // save-load browser specs exercise the in-flight Continue end to end.
+    // save-load browser specs exercise the Continue end to end.
     const source = readFileSync("src/app/session/start-session.ts", "utf8");
     const at = (needle: string, from = 0): number =>
       source.indexOf(needle, from);
@@ -1012,9 +952,6 @@ describe("session wiring (start-up and dispose)", () => {
     // The behaviour lives in restoreWorldAnchor (unit-tested below and shared
     // with the warm Load); here only the wiring is pinned.
     expect(source.slice(reanchor, reanchor + 160)).toContain("restore.epoch");
-    expect(source.slice(reanchor, reanchor + 160)).toContain(
-      "restoredInFlight",
-    );
     expect(source.match(/createWorldLifecycle\(/g)).toHaveLength(1);
     expect(source.match(/restoreWorldAnchor\(/g)).toHaveLength(1);
     expect(source).not.toMatch(/worldLifecycle\?\.(resetForRestore|resume)\(/);
@@ -1061,7 +998,7 @@ describe("session wiring of the system populator (plan 22-14, WORLD-08)", () => 
     expect(source).toContain("ctx.core.npcTraffic =");
   });
 
-  it("installs the layout before the anchor world is rebuilt", () => {
+  it("installs the layout before the restored session is re-anchored", () => {
     const layout = source.indexOf("ctx.core.layout = systemLayout");
     const reanchor = source.indexOf("restoreWorldAnchor(");
     expect(layout).toBeGreaterThan(-1);
@@ -1095,9 +1032,6 @@ function logged(
     },
     get epoch() {
       return real.epoch;
-    },
-    get anchorNextEntityId() {
-      return real.anchorNextEntityId;
     },
     begin: (seed, birthTick) => {
       log.push(`worldLifecycle.begin ${String(seed)}`);
@@ -1225,7 +1159,6 @@ describe("arrival", () => {
     expect(lifecycle.world).not.toBe(before);
     expect(lifecycle.world?.worldSeed).toBe(worldSeedFor(nextSeed, 2));
     expect(lifecycle.world?.store.nextId).toBe(101);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
     expect(calls).toEqual([
       `enterSystem ${destination?.id ?? ""}`,
       `worldLifecycle.begin ${String(nextSeed)}`,
@@ -1244,7 +1177,7 @@ describe("arrival", () => {
 
     expect(lifecycle.epoch).toBe(1);
     expect(lifecycle.world).toBe(before);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
+    expect(lifecycle.world?.store.nextId).toBe(101);
     expect(calls).toEqual(["showBootFailure", "publishFailure"]);
   });
 
@@ -1256,9 +1189,9 @@ describe("arrival", () => {
     const previousSeed = first.ctx.core.marketSeed ?? 0;
     const origin = first.lifecycle.world;
     if (origin === undefined) throw new Error("expected the Lave world");
-    // The origin world holds its own 12 ships from the launch (leg anchor 113).
+    // The origin world holds its own 12 ships from the launch (next id 113).
     expect(liveEntityCount(origin)).toBe(12);
-    expect(first.lifecycle.anchorNextEntityId).toBe(113);
+    expect(first.lifecycle.world?.store.nextId).toBe(113);
 
     first.controller.handleHyperspaceJumped(jumped);
     second.controller.handleHyperspaceJumped(jumped);
@@ -1276,7 +1209,6 @@ describe("arrival", () => {
     expect(liveEntityCount(world)).toBe(12);
     expect(world.store.live.map((entity) => entity.id)).toEqual(LIVE_IDS);
     expect(world.store.nextId).toBe(113);
-    expect(first.lifecycle.anchorNextEntityId).toBe(113);
     // Two identical sessions give the same world section, ships and ids.
     expect(serializeWorldSection(world)).toBe(serializeWorldSection(twin));
     // The world is the seed's world populated over the destination layout.
@@ -1303,7 +1235,7 @@ describe("arrival", () => {
       throw new Error("expected an arrival world and a state");
     }
     expect(liveEntityCount(world)).toBe(0);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
+    expect(lifecycle.world?.store.nextId).toBe(101);
     expect(hashWorld(state, world)).toBe(hashFlight(state));
   });
 
@@ -1668,7 +1600,7 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
     expect(next.store.live.map((entity) => entity.id)).toEqual(
       Array.from({ length: 12 }, (_unused, index) => 101 + index),
     );
-    expect(lifecycle.anchorNextEntityId).toBe(113);
+    expect(lifecycle.world?.store.nextId).toBe(113);
     expect(ctx.core.system.id).toBe(diso.id);
 
     // The next step steps only the new world: the old one never changes again.
@@ -1693,47 +1625,19 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
     expect(next).not.toBe(oldWorld);
     expect(lifecycle.epoch).toBe(2);
     expect(liveEntityCount(next)).toBe(0);
-    expect(lifecycle.anchorNextEntityId).toBe(101);
+    expect(lifecycle.world?.store.nextId).toBe(101);
     expect(hashWorld(state, next)).toBe(hashFlight(state));
   });
 });
 
-/** A populator that spawns one ship (init shape as the leg-anchor cases). */
-const spawnOne: Populate = (world) => {
-  spawnEntity(
-    world,
-    {
-      kind: "ship",
-      specKey: "viper",
-      scanClass: "CLASS_POLICE",
-      position: vec(10, 0, 0),
-      orientation: identity(),
-      radius: 1,
-    },
-    0,
-  );
-};
-
 /** Counters of a save written with no world lifecycle behind it (epoch 0). */
-const NO_COUNTERS: SaveWorldCounters = {
-  epoch: 0,
-  anchorNextEntityId: undefined,
-};
+const NO_COUNTERS: SaveWorldCounters = { epoch: 0 };
 
-/** The blob of a Lave save, docked or in flight, with the fixture market. */
-function laveBlob(
-  mode: "docked" | "inFlight",
-  counters: SaveWorldCounters,
-): string {
-  const state = initFlightState(lave.layout);
-  if (mode === "inFlight") {
-    state.mode = "inFlight";
-    state.position = { x: 1200.5, y: -40.25, z: 8000.75 };
-    state.speed = 123.5;
-  }
+/** The blob of a docked Lave save with the fixture market. */
+function laveBlob(counters: SaveWorldCounters): string {
   return encodeSave(
     snapshotForSave(
-      state,
+      initFlightState(lave.layout),
       { ...newProfile(), credits: 987 },
       lave.system,
       { key: "coriolis-station" },
@@ -1767,14 +1671,7 @@ interface LoadHarness {
  * with a real lifecycle (wrapped to log) that has already launched (epoch 1)
  * and arrived (epoch 2).
  */
-function loadHarness(
-  options: {
-    readonly hook?: boolean;
-    readonly populate?: Populate;
-    /** Traffic on: the real inert populate over the committed NPC records. */
-    readonly traffic?: boolean;
-  } = {},
-): LoadHarness {
+function loadHarness(options: { readonly hook?: boolean } = {}): LoadHarness {
   const ctx = createSessionState({
     system: lave.system,
     saveStatus: "valid",
@@ -1806,21 +1703,7 @@ function loadHarness(
     });
   }
 
-  const traffic = options.traffic === true;
-  if (traffic) ctx.core.npcTraffic = committedTraffic();
-  const real = createWorldLifecycle({
-    traffic,
-    ...(traffic
-      ? {
-          populate: createInertPopulate(
-            () => ctx.core.npcTraffic,
-            () => ctx.core.layout,
-          ),
-        }
-      : options.populate === undefined
-        ? {}
-        : { populate: options.populate }),
-  });
+  const real = createWorldLifecycle({ traffic: false });
   real.begin(MARKET_SEED_LAVE);
   real.begin(0x0badf00d);
   expect(real.epoch).toBe(2);
@@ -1877,17 +1760,12 @@ function loadHarness(
 }
 
 describe("load", () => {
-  const ARRIVAL_SEED = 0x0badf00d;
-
   /**
    * The session that wrote the save: epoch 4 after earlier legs, then a fresh
-   * Lave arrival (begin bumps to epoch 5 and builds the anchor world).
+   * Lave arrival (begin bumps to epoch 5 and builds the world).
    */
-  function arrivalAtEpoch5(populate?: Populate): WorldLifecycle {
-    const writer = createWorldLifecycle({
-      traffic: false,
-      ...(populate === undefined ? {} : { populate }),
-    });
+  function arrivalAtEpoch5(): WorldLifecycle {
+    const writer = createWorldLifecycle({ traffic: false });
     expect(writer.resetForRestore(4)).toBe(true);
     writer.begin(MARKET_SEED_LAVE);
     expect(writer.epoch).toBe(5);
@@ -1895,134 +1773,17 @@ describe("load", () => {
   }
 
   /** The cold Continue of start-session.ts for a parsed save (shared function). */
-  function coldContinue(raw: string, populate?: Populate): WorldLifecycle {
+  function coldContinue(raw: string): WorldLifecycle {
     const parsed = parseSave(raw, SAVE_ALLOW);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) throw new Error("the save did not parse");
-    const cold = createWorldLifecycle({
-      traffic: false,
-      ...(populate === undefined ? {} : { populate }),
-    });
+    const cold = createWorldLifecycle({ traffic: false });
     // The same function start-session.ts calls for the cold Continue.
-    restoreWorldAnchor(
-      cold,
-      parsed.save.epoch,
-      MARKET_SEED_LAVE,
-      parsed.save.mode !== "docked",
-    );
+    restoreWorldAnchor(cold, parsed.save.epoch);
     return cold;
   }
 
-  it("a cold Continue in flight leaves the slot unblocked, because the player did not launch (plan 25-14)", () => {
-    // Arrange
-    const raw = laveBlob("inFlight", arrivalAtEpoch5());
-
-    // Act
-    const cold = coldContinue(raw);
-
-    // Assert
-    expect(cold.world?.station.launchBlockedUntil).toBeUndefined();
-  });
-
-  it("an in-flight Load of a save written at epoch 5 restores the fresh arrival's world: seed, snapshot, hash and counter", async () => {
-    const arrival = arrivalAtEpoch5();
-    const raw = laveBlob("inFlight", arrival);
-    expect(raw).toContain('"epoch":5');
-    expect(raw).toContain('"nextEntityId":101');
-    const h = loadHarness();
-    h.read.current = { kind: "ok", raw };
-    const before = h.lifecycle.world;
-
-    await h.controller.loadFromSave();
-
-    // The call order: installs first, then the re-anchor, then the resume.
-    const reset = h.log.indexOf("worldLifecycle.resetForRestore 5");
-    const resume = h.log.indexOf(
-      `worldLifecycle.resume ${String(MARKET_SEED_LAVE)}`,
-    );
-    expect(h.log.indexOf("install marketSeed")).toBeGreaterThan(-1);
-    expect(reset).toBeGreaterThan(h.log.indexOf("install marketSeed"));
-    expect(resume).toBe(reset + 1);
-    expect(h.log.filter((entry) => entry.startsWith("worldLifecycle"))).toEqual(
-      [
-        "worldLifecycle.resetForRestore 5",
-        `worldLifecycle.resume ${String(MARKET_SEED_LAVE)}`,
-      ],
-    );
-
-    const warm = h.lifecycle;
-    expect(warm.epoch).toBe(5);
-    expect(warm.world).toBeDefined();
-    expect(warm.world).not.toBe(before);
-    expect(warm.world?.worldSeed).toBe(worldSeedFor(MARKET_SEED_LAVE, 5));
-    expect(warm.world?.worldSeed).toBe(arrival.world?.worldSeed);
-    expect(warm.anchorNextEntityId).toBe(101);
-
-    const warmWorld = warm.world;
-    const arrivalWorld = arrival.world;
-    if (warmWorld === undefined || arrivalWorld === undefined) return;
-    expect(snapshotWorld(warmWorld)).toEqual(snapshotWorld(arrivalWorld));
-    const state = h.ctx.core.state;
-    if (state === undefined) return;
-    expect(hashWorld(state, warmWorld)).toBe(hashWorld(state, arrivalWorld));
-
-    // The cold Continue of the same blob gives the same epoch, seed, snapshot.
-    const cold = coldContinue(raw);
-    expect(cold.epoch).toBe(5);
-    expect(cold.world?.worldSeed).toBe(warmWorld.worldSeed);
-    expect(cold.anchorNextEntityId).toBe(101);
-    if (cold.world === undefined) return;
-    expect(snapshotWorld(cold.world)).toEqual(snapshotWorld(warmWorld));
-
-    // The next arrival gives epoch 6 and one seed on every path.
-    warm.begin(ARRIVAL_SEED);
-    cold.begin(ARRIVAL_SEED);
-    arrival.begin(ARRIVAL_SEED);
-    expect(warm.epoch).toBe(6);
-    expect(cold.epoch).toBe(6);
-    expect(arrival.epoch).toBe(6);
-    expect(warm.world?.worldSeed).toBe(worldSeedFor(ARRIVAL_SEED, 6));
-    expect(cold.world?.worldSeed).toBe(warm.world?.worldSeed);
-    expect(arrival.world?.worldSeed).toBe(warm.world?.worldSeed);
-  });
-
-  it("with a populator that spawns one ship the saved counter is 102 and the restored world hash differs from the flight hash", async () => {
-    const arrival = arrivalAtEpoch5(spawnOne);
-    const raw = laveBlob("inFlight", arrival);
-    expect(raw).toContain('"nextEntityId":102');
-    const h = loadHarness({ populate: spawnOne });
-    h.read.current = { kind: "ok", raw };
-
-    await h.controller.loadFromSave();
-
-    const warm = h.lifecycle;
-    expect(warm.epoch).toBe(5);
-    expect(warm.anchorNextEntityId).toBe(102);
-    expect(warm.world?.store.nextId).toBe(102);
-    const warmWorld = warm.world;
-    const arrivalWorld = arrival.world;
-    const state = h.ctx.core.state;
-    if (
-      warmWorld === undefined ||
-      arrivalWorld === undefined ||
-      state === undefined
-    )
-      return;
-    const restoredHash = hashWorld(state, warmWorld);
-    // Not vacuous: the world section is part of the hash.
-    expect(restoredHash).not.toBe(hashFlight(state));
-    expect(restoredHash).toBe(hashWorld(state, arrivalWorld));
-    expect(snapshotWorld(warmWorld)).toEqual(snapshotWorld(arrivalWorld));
-
-    const cold = coldContinue(raw, spawnOne);
-    expect(cold.epoch).toBe(5);
-    expect(cold.anchorNextEntityId).toBe(102);
-    expect(cold.world?.worldSeed).toBe(warmWorld.worldSeed);
-    if (cold.world === undefined) return;
-    expect(hashWorld(state, cold.world)).toBe(restoredHash);
-  });
-
-  it("regenerates the same world after resetForRestore and resume as begin built, with anchor 113 (SAVE-08)", () => {
+  it("regenerates the same world after resetForRestore and resume as begin built (SAVE-08)", () => {
     const content = committedTraffic();
     const lifecycle = createWorldLifecycle({
       traffic: true,
@@ -2038,7 +1799,6 @@ describe("load", () => {
     if (built === undefined) throw new Error("expected the built world");
     // The text of A is taken before B exists: the rebuild must equal it.
     const builtSection = serializeWorldSection(built);
-    expect(lifecycle.anchorNextEntityId).toBe(113);
 
     expect(lifecycle.resetForRestore(5)).toBe(true);
     expect(lifecycle.world).toBeUndefined();
@@ -2047,72 +1807,14 @@ describe("load", () => {
     if (rebuilt === undefined) throw new Error("expected the rebuilt world");
     expect(rebuilt).not.toBe(built);
     expect(lifecycle.epoch).toBe(5);
-    expect(lifecycle.anchorNextEntityId).toBe(113);
     expect(liveEntityCount(rebuilt)).toBe(12);
     expect(serializeWorldSection(rebuilt)).toBe(builtSection);
-  });
-
-  it("an in-flight Load of a traffic-on save restores the fresh arrival's twelve ships, and the cold Continue agrees", async () => {
-    const content = committedTraffic();
-    const populate = createInertPopulate(
-      () => content,
-      () => lave.layout,
-    );
-    const arrival = createWorldLifecycle({ traffic: true, populate });
-    expect(arrival.resetForRestore(4)).toBe(true);
-    arrival.begin(MARKET_SEED_LAVE);
-    const raw = laveBlob("inFlight", arrival);
-    expect(raw).toContain('"epoch":5');
-    expect(raw).toContain('"nextEntityId":113');
-    const h = loadHarness({ traffic: true });
-    h.read.current = { kind: "ok", raw };
-
-    await h.controller.loadFromSave();
-
-    const warm = h.lifecycle;
-    expect(warm.epoch).toBe(5);
-    expect(warm.anchorNextEntityId).toBe(113);
-    const warmWorld = warm.world;
-    const arrivalWorld = arrival.world;
-    if (warmWorld === undefined || arrivalWorld === undefined) {
-      throw new Error("expected warm and arrival worlds");
-    }
-    expect(liveEntityCount(warmWorld)).toBe(12);
-    expect(serializeWorldSection(warmWorld)).toBe(
-      serializeWorldSection(arrivalWorld),
-    );
-
-    // The cold Continue of the same blob (the shared re-anchor function).
-    const parsed = parseSave(raw, SAVE_ALLOW);
-    if (!parsed.ok) throw new Error("the save did not parse");
-    const cold = createWorldLifecycle({ traffic: true, populate });
-    restoreWorldAnchor(cold, parsed.save.epoch, MARKET_SEED_LAVE, true);
-    expect(cold.anchorNextEntityId).toBe(parsed.save.nextEntityId);
-    if (cold.world === undefined) throw new Error("expected a cold world");
-    expect(serializeWorldSection(cold.world)).toBe(
-      serializeWorldSection(warmWorld),
-    );
-  });
-
-  it("a counter that differs never blocks a Load: a traffic-off save loads with traffic on and regenerates 113", async () => {
-    // Written by a session with traffic off: the leg anchor is 101.
-    const raw = laveBlob("inFlight", arrivalAtEpoch5());
-    expect(raw).toContain('"nextEntityId":101');
-    const h = loadHarness({ traffic: true });
-    h.read.current = { kind: "ok", raw };
-
-    await h.controller.loadFromSave();
-
-    expect(h.lifecycle.epoch).toBe(5);
-    expect(h.lifecycle.world).toBeDefined();
-    expect(h.lifecycle.world && liveEntityCount(h.lifecycle.world)).toBe(12);
-    expect(h.lifecycle.anchorNextEntityId).toBe(113);
   });
 
   it("a docked Load of a save written at epoch 5 restores epoch 5 with no world, and the next launch gives epoch 6", async () => {
     const writer = arrivalAtEpoch5();
     writer.end();
-    const raw = laveBlob("docked", writer);
+    const raw = laveBlob(writer);
     expect(raw).toContain('"epoch":5');
     const h = loadHarness();
     h.read.current = { kind: "ok", raw };
@@ -2124,12 +1826,10 @@ describe("load", () => {
     );
     expect(h.lifecycle.epoch).toBe(5);
     expect(h.lifecycle.world).toBeUndefined();
-    expect(h.lifecycle.anchorNextEntityId).toBeUndefined();
 
     const cold = coldContinue(raw);
     expect(cold.epoch).toBe(5);
     expect(cold.world).toBeUndefined();
-    expect(cold.anchorNextEntityId).toBeUndefined();
 
     // The next launch: epoch 6 and one seed on warm, cold and the writer.
     h.lifecycle.begin(MARKET_SEED_LAVE);
@@ -2148,10 +1848,7 @@ describe("load", () => {
 
   it("an older save is corrupt on Load and restores nothing (D-11: no migration)", async () => {
     // A version-2 shape: no epoch, no counter, no mounts. It is no longer read.
-    const older = JSON.parse(laveBlob("docked", NO_COUNTERS)) as Record<
-      string,
-      unknown
-    >;
+    const older = JSON.parse(laveBlob(NO_COUNTERS)) as Record<string, unknown>;
     older.version = 2;
     delete older.epoch;
     delete older.nextEntityId;
@@ -2202,7 +1899,7 @@ describe("load", () => {
     const h = loadHarness({ hook: true });
     h.read.current = {
       kind: "ok",
-      raw: laveBlob("inFlight", NO_COUNTERS),
+      raw: laveBlob(NO_COUNTERS),
     };
 
     await h.controller.loadFromSave();
@@ -2213,8 +1910,8 @@ describe("load", () => {
   });
 });
 
-describe("anchored save: only the epoch and the anchor counter of the world enter the save", () => {
-  /** The exact v6 allow-lists (SaveInputs and the encoded SaveV6). */
+describe("anchored save: only the epoch of the world lifecycle enters the save", () => {
+  /** The exact format-7 allow-lists (SaveInputs and the encoded SaveV7). */
   const INPUT_KEYS = [
     "cargo",
     "clockSeconds",
@@ -2222,25 +1919,19 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
     "damagedEquipment",
     "epoch",
     "equipment",
-    "flight",
     "fuel",
     "kills",
     "laserMounts",
     "legalStatus",
     "market",
-    "marketSeed",
     "missiles",
-    "mode",
-    "nextEntityId",
     "passengerBerths",
-    "pods",
     "stationKey",
     "systemId",
     "targetSystem",
   ];
   const SAVE_KEYS = [
     "version",
-    "mode",
     "clockSeconds",
     "credits",
     "equipment",
@@ -2252,15 +1943,11 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
     "system",
     "station",
     "epoch",
-    "nextEntityId",
     "laserMounts",
     "legalStatus",
     "kills",
-    "pods",
     "market",
-    "marketSeed",
     "targetSystem",
-    "flight",
   ];
   const WORLD_KEYS = [
     '"worldSeed":',
@@ -2310,7 +1997,7 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
     expect(withWorld).toBeDefined();
     if (withWorld === undefined) return;
     expect(Object.keys(withWorld).sort()).toEqual(
-      expect.arrayContaining(["market", "mode", "systemId"]),
+      expect.arrayContaining(["epoch", "market", "systemId"]),
     );
     for (const key of Object.keys(withWorld)) {
       expect(INPUT_KEYS).toContain(key);
@@ -2323,11 +2010,10 @@ describe("anchored save: only the epoch and the anchor counter of the world ente
       expect(JSON.stringify(withWorld)).not.toContain(needle);
       expect(encoded).not.toContain(needle);
     }
-    // The epoch of the lifecycle and the fresh-world counter, not the live one.
+    // The epoch of the lifecycle, and nothing of the live world's counter.
     expect(withWorld.epoch).toBe(3);
-    expect(withWorld.nextEntityId).toBe(101);
     expect(encoded).toContain('"epoch":3');
-    expect(encoded).toContain('"nextEntityId":101');
+    expect(encoded).not.toContain("nextEntityId");
 
     h.lifecycle.end();
     const withoutWorld = h.controller.buildSnapshotInputs();

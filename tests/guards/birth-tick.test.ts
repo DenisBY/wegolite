@@ -37,7 +37,6 @@ const LIFECYCLE_METHODS: ReadonlySet<string> = new Set(["begin", "resume"]);
 
 /** The files that call the lifecycle today; the scan must see each of them. */
 const KNOWN_CALLERS = [
-  "src/app/session/world-lifecycle.ts",
   "src/app/session/event-router.ts",
   "src/app/session/hyperspace-controller.ts",
   "src/app/session/flight-start.ts",
@@ -45,10 +44,12 @@ const KNOWN_CALLERS = [
 
 /**
  * The fewest lifecycle calls the scan must find under `src/`. Plan 26.1-11
- * deletes the in-flight restore's call in world-lifecycle.ts and lowers this to
- * three.
+ * deleted the restore branch's `resume(marketSeed, 0)` in world-lifecycle.ts,
+ * because format 7 has no in-flight restore (D-02), and lowered this from four
+ * to three: the `begin` of `event-router.ts` and of `hyperspace-controller.ts`
+ * and the seam's `resume` in `flight-start.ts`. Reviewed 2026-12-13.
  */
-const MIN_CALLS = 4;
+const MIN_CALLS = 3;
 
 interface LifecycleCall {
   readonly path: string;

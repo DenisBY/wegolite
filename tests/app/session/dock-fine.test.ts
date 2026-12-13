@@ -97,7 +97,6 @@ describe("the fine of a docking", () => {
       expect(player.legalStatus()).toBe(0);
       expect(player.clock()).toBe(clock + DAY_SECONDS);
       expect(saved).toMatchObject({
-        mode: "docked",
         credits: 6500,
         legalStatus: 0,
         clockSeconds: clock + DAY_SECONDS,
@@ -436,7 +435,6 @@ describe("the law in a stepped session (plan 25-16)", () => {
       expect(flight.credits()).toBe(6500);
       expect(flight.legalStatus()).toBe(0);
       expect(saved).toMatchObject({
-        mode: "docked",
         credits: 6500,
         legalStatus: 0,
       });
@@ -484,7 +482,7 @@ describe("the law in a stepped session (plan 25-16)", () => {
 
       expect(flight.credits()).toBe(credits);
       expect(flight.legalStatus()).toBe(legalStatus);
-      expect(saved).toMatchObject({ mode: "docked", credits, legalStatus });
+      expect(saved).toMatchObject({ credits, legalStatus });
     },
     SESSION_TIMEOUT_MS,
   );

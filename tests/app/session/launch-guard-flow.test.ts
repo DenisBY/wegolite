@@ -101,7 +101,7 @@ describe("a launch with 10 t of slaves on the manual clock", () => {
       Array.from({ length: 10 }, () => ({ commodity: "slaves", amount: 1 })),
     );
     expect(await player.saves()).toEqual([
-      expect.objectContaining({ mode: "docked", legalStatus: 0 }),
+      expect.objectContaining({ legalStatus: 0 }),
     ]);
   });
 
@@ -177,7 +177,7 @@ describe("a launch with 10 t of slaves on the real-time clock", () => {
     expect(player.launches()).toBe(1);
     expect(player.legalStatus()).toBe(10);
     expect(await player.saves()).toEqual([
-      expect.objectContaining({ mode: "docked", legalStatus: 0 }),
+      expect.objectContaining({ legalStatus: 0 }),
     ]);
   });
 });

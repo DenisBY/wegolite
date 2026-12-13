@@ -40,10 +40,6 @@ import type { SaveInputs, SaveParseFailure } from "../../persistence/save.js";
 import type { SaveStatus } from "../../persistence/store.js";
 import { formatClock } from "../../render/hud/format.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
-import {
-  generateMarket,
-  marketSeedForSystem,
-} from "../../sim/economy/market.js";
 import { poseOf } from "../../sim/flight/state.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import { legalStatusWord } from "../../sim/law/legal-status.js";
@@ -143,7 +139,6 @@ export function createSaveController(
     ensureSelection,
     updateProbe,
     syncSaveProbe,
-    syncEconomyProbe,
     bindTestHook,
   } = deps;
 
@@ -174,11 +169,11 @@ export function createSaveController(
 
   /**
    * Build the one schema input set used by both the autosave anchors and the
-   * manual F2 Save, so the two producers can never diverge (D-21). The v3
-   * counters (epoch, anchor counter) come from the live world lifecycle; without
-   * one the snapshot is not ready (a session always creates its lifecycle before
-   * its state). The standing and the held pods come from the live combat state
-   * (save v6), which a session installs and drops together with its state.
+   * manual F2 Save, so the two producers can never diverge (D-21). The epoch
+   * comes from the live world lifecycle; without one the snapshot is not ready
+   * (a session always creates its lifecycle before its state). The standing
+   * comes from the live combat state, which a session installs and drops
+   * together with its state.
    *
    * Only a docked state has a snapshot (Phase 26.1, D-01): the refusal names
    * "in-flight" for the launch tunnel, free flight and any later mode, so a
@@ -435,9 +430,10 @@ export function createSaveController(
   /**
    * D-22/SAVE-05: in-session Load through the exact boot pipeline.
    *
-   * Everything that can throw — the read, the schema/migration/validator, the
-   * saved system and layout, the restored state and the regenerated market —
-   * happens before any live reference moves. Only then is the destination
+   * Everything that can throw — the read, the schema and validator, the saved
+   * system and layout and the restored state — happens before any live
+   * reference moves. A save holds a docked state only (format 7, D-02), so
+   * the Load always restores docked, with the saved market verbatim. Only then is the destination
    * scene built, and the install block that follows has no early return. A
    * failure therefore leaves the current scene, state, profile, market and
    * IndexedDB bytes exactly as they were (T-06-16).
@@ -484,7 +480,7 @@ export function createSaveController(
         );
         return;
       }
-      // SAVE-01: the same parser, migration and allow-lists as boot.
+      // SAVE-01: the same parser and allow-lists as boot.
       const parsed = parseSave(read.raw, saveBoot.allow);
       if (!parsed.ok) {
         failLoad(loadFailureCopy(parsed.reason));
@@ -550,14 +546,11 @@ export function createSaveController(
           stationFor(stationRecords, savedSystem).spec,
         );
         restored = restoreFromSave(saved, savedLayout, profileFromSave);
-        // One seed beside the market it generated: a later arrival chains to
-        // the market the player is actually looking at.
-        nextSeed =
-          restored.market?.seed ??
-          restored.marketSeed ??
-          marketSeedForSystem(saved.system.id);
-        nextMarket =
-          restored.market ?? generateMarket(savedSystem, catalogue, nextSeed);
+        // The saved market is installed verbatim (D-10 SAVE-R6), and its own
+        // seed beside it: a later arrival chains to the market the player is
+        // actually looking at.
+        nextMarket = restored.market;
+        nextSeed = nextMarket.seed;
         nextTarget =
           saved.targetSystem !== undefined && galaxyById.has(saved.targetSystem)
             ? saved.targetSystem
@@ -581,8 +574,9 @@ export function createSaveController(
 
       // One synchronous install block: no early return after this point.
       ctx.core.state = restored.state;
-      // Save v6 keeps the standing and the held pods (Phase 24, D-02); the
-      // rest of the combat state is not saved: shields, energy, temperatures,
+      // The save keeps the standing (Phase 24); the held pods are per-flight
+      // and a docked save has none (format 7, D-02). The rest of the combat
+      // state is not saved: shields, energy, temperatures,
       // view, ident and fleeing start pristine, whatever the replaced session
       // had, and the launch and dock resets set them from there.
       ctx.core.combat = combatFromSave(saved);
@@ -594,16 +588,11 @@ export function createSaveController(
       ctx.station.marketSort = null;
       ctx.core.marketSeed = nextSeed;
       ctx.core.hyperspaceTargetId = nextTarget;
-      // D-06: a v3 save persists the epoch of its leg anchor, so a warm Load
+      // D-06: the save persists the epoch of the last world, so a warm Load
       // re-anchors the lifecycle there, exactly like the cold boot Continue
-      // (the same restoreWorldAnchor). An in-flight save then rebuilds the
-      // anchor world without a bump. A migrated v1 or v2 save carries epoch 0.
-      restoreWorldAnchor(
-        ctx.core.worldLifecycle,
-        saved.epoch,
-        nextSeed,
-        restored.state.mode !== "docked",
-      );
+      // (the same restoreWorldAnchor). The docked session keeps no world until
+      // the next launch bumps the epoch.
+      restoreWorldAnchor(ctx.core.worldLifecycle, saved.epoch);
       syncStatusOverlay();
       // G-8: nothing from the replaced session may outlive the Load. The
       // message queue is keyed to the old flight clock, so a stale line would
@@ -644,23 +633,16 @@ export function createSaveController(
       // The Load read the slot, so the line names what it read.
       ctx.save.saveSlot = storedSlot(saved.system.id, saved.clockSeconds);
       ctx.save.saveSkipReason = "";
-      const restoredDocked = restored.state.mode === "docked";
-      currentInput.setContext(restoredDocked ? "dockHome" : "flight");
-      if (restoredDocked) {
-        docked.show(ctx.core.system.name);
-        hudCanvas.hidden = true;
-        ensureSelection();
-        renderStation();
-      } else {
-        docked.hide();
-        hudCanvas.hidden = false;
-        syncEconomyProbe();
-      }
+      currentInput.setContext("dockHome");
+      docked.show(ctx.core.system.name);
+      hudCanvas.hidden = true;
+      ensureSelection();
+      renderStation();
       syncStationNav();
       // Publish the installed pose once, exactly like the boot restore, so a
       // proof reads the saved numbers and not a resumed simulation.
       probe.restore = {
-        mode: restoredDocked ? "docked" : "inFlight",
+        mode: "docked",
         systemId: ctx.core.system.id,
         position: toTuple(restored.state.position),
         orientation: [

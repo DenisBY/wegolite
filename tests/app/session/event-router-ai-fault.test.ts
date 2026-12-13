@@ -136,11 +136,13 @@ describe("one AI-fault warning per entity per world", () => {
   });
 
   it("should warn again for a reused id in a new world that resumes the same epoch", () => {
-    // Arrange: an in-flight Load or Continue builds a new world without a bump.
+    // Arrange: a restore re-anchors at the epoch, and a flight start then
+    // resumes a new world without a bump, as the flight-start seam does.
     const h = inFlight();
     expect(h.spawnShip({ role: "police", specKey: "viper" })).toBe(101);
     h.router.dispatch({ kind: "aiFaulted", id: 101, site: "think" });
-    restoreWorldAnchor(h.lifecycle, h.lifecycle.epoch, MARKET_SEED, true);
+    restoreWorldAnchor(h.lifecycle, h.lifecycle.epoch);
+    h.lifecycle.resume(MARKET_SEED, 0);
     expect(h.spawnShip({ role: "police", specKey: "viper" })).toBe(101);
 
     // Act

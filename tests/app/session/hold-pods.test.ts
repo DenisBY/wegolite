@@ -424,7 +424,7 @@ describe("the held pods through a witchspace jump (D-01)", () => {
 
 describe("every good of the catalogue through the hold (Phase 24 review, F1)", () => {
   it.each(CATALOGUE.map(({ key, unit }) => ({ key, unit })))(
-    "should scoop, save, load, dock, save, load and sell $key",
+    "should scoop, dock, save, load and sell $key",
     async ({ key, unit }) => {
       // Arrange: a player that scoops one pod of the good out of space.
       const amount = unit === "t" ? 1 : 7;
@@ -438,15 +438,12 @@ describe("every good of the catalogue through the hold (Phase 24 review, F1)", (
       }
       expect(combat.hold).toEqual([{ commodity: key, amount }]);
       ctx.core.state = flying;
+      ctx.core.combat = combat;
 
-      // Act and assert: the in-flight save takes the pod and gives it back.
-      const inFlight = savedAndLoaded(flying, ctx.core.profile, combat);
-      expect(inFlight.combat.hold).toEqual([{ commodity: key, amount }]);
-      ctx.core.profile = inFlight.profile;
-      ctx.core.combat = inFlight.combat;
-
-      // Docking puts it into the manifest, and the docked save keeps it there.
+      // Act and assert: docking puts it into the manifest, and the docked
+      // save keeps it there, once (a save holds a docked state only, D-02).
       router.dispatch(DOCKED);
+      expect(ctx.core.combat?.hold).toEqual([]);
       const docked = savedAndLoaded(
         initFlightState(lave.layout),
         ctx.core.profile,
@@ -500,7 +497,7 @@ function savedAndLoaded(
       { key: lave.stationDef.key },
       LAVE_MARKET,
       CATALOGUE,
-      { epoch: 0, anchorNextEntityId: undefined },
+      { epoch: 0 },
       combat,
     ),
   );

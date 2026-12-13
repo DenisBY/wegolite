@@ -52,10 +52,6 @@ import {
 } from "../../src/persistence/autosave.js";
 import { equipmentAllowLists, parseSave } from "../../src/persistence/save.js";
 import { createMessageQueue } from "../../src/render/hud/messages.js";
-import {
-  generateMarket,
-  marketSeedForSystem,
-} from "../../src/sim/economy/market.js";
 import type { SimEvent } from "../../src/sim/events.js";
 import {
   PlayerController,
@@ -121,10 +117,9 @@ export async function continueSession(
   const { save } = parsed;
   const layout = deriveSystemLayout(system, spec);
   const restored = restoreFromSave(save, layout, profileFromSave);
-  const marketSeed =
-    restored.market?.seed ??
-    restored.marketSeed ??
-    marketSeedForSystem(system.id);
+  // A format-7 save carries its market snapshot, and the seed is the
+  // snapshot's own (D-10 SAVE-R6).
+  const marketSeed = restored.market.seed;
   const lifecycle = createWorldLifecycle({
     traffic: ctx.runtime.testFlags.traffic,
     populate: createSystemPopulate(
@@ -146,17 +141,10 @@ export async function continueSession(
     dockGeometry,
     profile: restored.profile,
     marketSeed,
-    market:
-      restored.market ??
-      generateMarket(system, ctx.core.commodities ?? [], marketSeed),
+    market: restored.market,
     worldLifecycle: lifecycle,
   } satisfies Partial<typeof ctx.core>);
-  restoreWorldAnchor(
-    lifecycle,
-    save.epoch,
-    marketSeed,
-    restored.state.mode === "inFlight",
-  );
+  restoreWorldAnchor(lifecycle, save.epoch);
   if (flight !== undefined) {
     applyFlightStart(
       restored.state,
