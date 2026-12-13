@@ -82,16 +82,37 @@ S1 scope: options 3 (planet, sun, heat, skimming) and 4 (escape pod) of the cand
 
 ## Traceability
 
-Which phases cover which requirements. Filled by the roadmap.
+Which phases cover which requirements. Filled by the roadmap (2026-12-13); each requirement is mapped once, to the phase that completes it.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| FOUND-21 | Phase 27 | Pending |
+| DATA-10 | Phase 27 | Pending |
+| WORLD-29 | Phase 28 | Pending |
+| DEATH-03 | Phase 29 | Pending |
+| QUAL-14 | Phase 29 | Pending |
+| WORLD-30 | Phase 29 | Pending |
+| DEATH-07 | Phase 30 | Pending |
+| DEATH-08 | Phase 30 | Pending |
+| CBT-13 | Phase 30 | Pending |
+| DEATH-05 | Phase 30 | Pending |
+| AI-16 | Phase 30 | Pending |
+| QUAL-15 | Phase 30 | Pending |
+| DEATH-02 | Phase 31 | Pending |
+| DEATH-09 | Phase 31 | Pending |
+| FOUND-22 | Phase 31 | Pending |
+| AI-10 | Phase 32 | Pending |
+| AI-17 | Phase 32 | Pending |
+| LAW-05 | Phase 32 | Pending |
+| QUAL-16 | Phase 33 | Pending |
+
+Staged: QUAL-16 is a standing gate from Phase 27 on (the by-hand acceptance reruns after each phase that changes NPC, world or combat code) and completes in Phase 33. If Phase 32 is split at planning time, LAW-05 moves to the first part and AI-10 and AI-17 to the second (ROADMAP.md, Phase 32).
 
 **Coverage:**
 - v2.5 requirements: 19 total
-- Mapped to phases: 0
-- Unmapped: 19
+- Mapped to phases: 19
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-12-13*
-*Last updated: 2026-12-13 after initial definition*
+*Last updated: 2026-12-13 after the v2.5 roadmap (Phases 27-33)*
