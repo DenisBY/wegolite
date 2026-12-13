@@ -85,6 +85,11 @@ const ENTRY_BOUND_TICKS = 1_200;
 const LAVE_ID = systemByName("Lave").id;
 /** Frames the second journey lets the flight run on after the rotation. */
 const FLIGHT_ON_FRAMES = 200;
+/**
+ * The flight-on wait is frame-bound: software WebGL beside a second worker can
+ * draw this scene at a few frames a second, so 200 frames get two minutes.
+ */
+const FLIGHT_ON_WAIT_MS = 120_000;
 
 // The traffic dock of docking-traffic.spec.ts, which is most of this journey,
 // has the same budget for the CI runners.
@@ -100,12 +105,16 @@ function collectErrors(page: Page): string[] {
 }
 
 /** Wait until the session loop has run at least `count` more frames. */
-async function waitForFrames(page: Page, count: number): Promise<void> {
+async function waitForFrames(
+  page: Page,
+  count: number,
+  timeout = SLOW,
+): Promise<void> {
   const start = await page.evaluate(() => window.__wegolite?.frames ?? 0);
   await page.waitForFunction(
     (target) => (window.__wegolite?.frames ?? 0) >= target,
     start + count,
-    { timeout: SLOW },
+    { timeout },
   );
 }
 
@@ -380,7 +389,7 @@ test("held pods keep their rotated order in flight, and a reload returns to the 
 
   // The flight runs on: the pods keep the rotated order, and neither the
   // rotation nor the flight wrote the slot.
-  await waitForFrames(page, FLIGHT_ON_FRAMES);
+  await waitForFrames(page, FLIGHT_ON_FRAMES, FLIGHT_ON_WAIT_MS);
   expect(await heldPods(page), "the pods after the flight ran on").toEqual(
     rotated,
   );
