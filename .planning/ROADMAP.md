@@ -910,7 +910,7 @@ Plans:
   5. A world is built on the tick it is born at, so the station's first evaluation falls in its first second wherever the session clock stands, and PROJECT.md no longer says the world tick restarts at 0 (DET-F2).
   6. The release gate holds: `verify-full`, and the 20-seed, traffic and collisions acceptance reruns, each once at the end of the phase on the remote test machine.
 
-**Plans:** 14/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
+**Plans:** 15/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
 
 Plans:
 **Wave 1**
@@ -946,7 +946,7 @@ Plans:
 - [x] 26.1-14-PLAN.md — Compare-and-set on every write and clear in one readwrite transaction; last-seen adopted only on an accepted read; changed-save latch and notice
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 26.1-15-PLAN.md — New game stops on a changed slot; Load after the latch; a take-over race latches like any changed slot; IndexedDB open timeout (SAVE-R3); Key Decisions row
+- [x] 26.1-15-PLAN.md — New game stops on a changed slot; Load after the latch; a take-over race latches like any changed slot; IndexedDB open timeout (SAVE-R3); Key Decisions row
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 26.1-16-PLAN.md — Phase gate: stale-text sweep over src/, verify-full, the three acceptance runs and e2e-cross once each, docs audit, todos closed
@@ -1004,7 +1004,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
-| 26.1 Post-audit fixes | v2.4 | 14/16 | In Progress | - |
+| 26.1 Post-audit fixes | v2.4 | 15/16 | In Progress | - |
 
 ## Backlog
 
