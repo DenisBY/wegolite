@@ -12,9 +12,9 @@
  *
  * The prompt is armed only while there is a flight to lose: "launching" and
  * "inFlight" with the game-over latch clear on a live session. Docked, on the
- * title, dead (the death never saves) and after the game is over (its exit
- * reloads on purpose) it asks nothing, so it cannot trap a player who has
- * nothing to lose.
+ * title, dead (the death never saves), after the game is over (its exit
+ * reloads on purpose) and behind a failure surface that asks for a reload it
+ * asks nothing, so it cannot trap a player who has nothing to lose.
  */
 
 import type { FlightMode } from "../sim/flight/state.js";
@@ -35,8 +35,8 @@ export interface LeaveGuardTarget {
 
 /**
  * Whether leaving the page now loses an unsaved flight. `mode` is the live
- * flight mode, undefined on the title. A disposed session has nothing left to
- * lose.
+ * flight mode, undefined on the title. A disposed session, or one frozen
+ * behind a failure surface that asks for a reload, has nothing left to lose.
  */
 export function leaveNeedsConfirm(
   mode: FlightMode | undefined,

@@ -307,6 +307,7 @@ export function createHyperspaceController(
       publishFailure(detail);
       // Freeze the sim behind the failure surface: no further steps.
       ctx.runtime.paused = true;
+      ctx.runtime.failed = true;
       return;
     }
 

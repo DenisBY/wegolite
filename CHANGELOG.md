@@ -231,6 +231,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - When you move the game to another tab, the old tab now frees its graphics
   memory and stops working in the background, so it can no longer show an
   error about a game it no longer runs.
+- When a failed hyperspace arrival asks you to reload the page, the browser no
+  longer asks whether you really want to leave.
 
 ## [0.9.0] - 2026-12-01
 

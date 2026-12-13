@@ -431,6 +431,12 @@ export interface SessionRuntime {
    */
   swapRafId: number;
   disposed: boolean;
+  /**
+   * Set when a failure surface froze the session and asks for a reload (the
+   * hyperspace arrival failure); never cleared. The flight cannot resume, so
+   * leaving the page asks nothing (code review IN-04).
+   */
+  failed: boolean;
   /** Set synchronously on the first `start()` call (`state` is assigned after two awaits). */
   starting: boolean;
   /**
@@ -631,6 +637,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       rafId: 0,
       swapRafId: 0,
       disposed: false,
+      failed: false,
       starting: false,
       aiFaults: 0,
     },

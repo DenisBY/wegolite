@@ -686,7 +686,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       leaveNeedsConfirm(
         ctx.core.state?.mode,
         ctx.runtime.gameOver,
-        ctx.runtime.disposed,
+        ctx.runtime.disposed || ctx.runtime.failed,
       ),
     dispose: () => {
       cardHost.dispose();

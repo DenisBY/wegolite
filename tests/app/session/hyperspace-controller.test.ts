@@ -250,6 +250,8 @@ describe("handleHyperspaceJumped, a failed destination build (G-7)", () => {
     controller.handleHyperspaceJumped(jumped);
 
     expect(ctx.runtime.paused).toBe(true);
+    // IN-04: the session's leave prompt reads this; the flight cannot resume.
+    expect(ctx.runtime.failed).toBe(true);
     expect(failures).toEqual([
       "Hyperspace arrival failed. Reload the page to restart Wegolite.",
     ]);
@@ -319,6 +321,7 @@ describe("handleHyperspaceJumped, a committed arrival", () => {
     expect(ctx.core.lastJump).toEqual(jumped);
     expect(ctx.station.stationScreen).toBe("home");
     expect(ctx.runtime.paused).toBe(false);
+    expect(ctx.runtime.failed).toBe(false);
   });
 
   it("names a legal status the halving changed after the arrival and before the economy probe (D-03)", () => {
