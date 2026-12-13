@@ -30,6 +30,18 @@ export function shouldConfirmNewGame(status: SaveStatus): boolean {
   return status === "valid" || status === "corrupt";
 }
 
+/**
+ * Whether the title tells the player the stored save can't be continued (D-02).
+ *
+ * True for `corrupt` only: an older format or a damaged blob, which boot has
+ * already backed up and never loads. A `future` slot (a newer build's), an
+ * `unreadable` or `unavailable` one, a `valid` save and an `absent` slot get no
+ * line.
+ */
+export function shouldShowIncompatibleNotice(status: SaveStatus): boolean {
+  return status === "corrupt";
+}
+
 export interface TitleScreen {
   show(): void;
   hide(): void;
@@ -37,6 +49,11 @@ export interface TitleScreen {
   onContinue(handler: () => void): void;
   /** Show the Continue control only for a save this build validated. */
   setContinueVisible(visible: boolean): void;
+  /**
+   * Show the line saying the stored save can't be continued. Shown for a
+   * corrupt slot, which boot has already backed up.
+   */
+  setIncompatibleNoticeVisible(visible: boolean): void;
   /** Gate New game behind the confirmation overlay for a clearable save. */
   setNewGameConfirmationRequired(required: boolean): void;
   dispose(): void;
@@ -61,6 +78,7 @@ function requireOverlay(root: HTMLElement, id: string): HTMLElement {
 export function createTitleScreen(root: HTMLElement): TitleScreen {
   const start = requireButton(root, "title-start");
   const resume = requireButton(root, "title-continue");
+  const incompatible = requireOverlay(root, "title-incompatible");
   const confirm = requireOverlay(root, "title-confirm");
   const cancel = requireButton(confirm, "title-confirm-cancel");
   const accept = requireButton(confirm, "title-confirm-accept");
@@ -174,6 +192,9 @@ export function createTitleScreen(root: HTMLElement): TitleScreen {
     },
     setContinueVisible(visible: boolean): void {
       resume.hidden = !visible;
+    },
+    setIncompatibleNoticeVisible(visible: boolean): void {
+      incompatible.hidden = !visible;
     },
     setNewGameConfirmationRequired(required: boolean): void {
       requiresConfirmation = required;

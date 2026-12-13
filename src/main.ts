@@ -54,7 +54,11 @@ import { drawFrame, frameCounts } from "./render/frame-counters.js";
 import { applyViewport } from "./render/viewport.js";
 import { createDockedPanel } from "./ui/docked.js";
 import { createStationShell } from "./ui/station.js";
-import { createTitleScreen, shouldConfirmNewGame } from "./ui/title.js";
+import {
+  createTitleScreen,
+  shouldConfirmNewGame,
+  shouldShowIncompatibleNotice,
+} from "./ui/title.js";
 
 /**
  * D-18: a compile-time switch. Vite's `define` replaces this identifier with a
@@ -383,6 +387,8 @@ if (!boot.ok) {
   // G-04-3: the title asks before New game discards a save this build can
   // clear. A fresh boot, or an untouchable status, keeps the one-click path.
   title.setNewGameConfirmationRequired(shouldConfirmNewGame(saveStatus));
+  // D-02: an older-format or damaged save is named on the title, never loaded.
+  title.setIncompatibleNoticeVisible(shouldShowIncompatibleNotice(saveStatus));
 
   const continueSave = bootSave;
   title.onStart(() => {

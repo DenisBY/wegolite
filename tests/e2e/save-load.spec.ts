@@ -30,6 +30,7 @@ import {
 } from "./helpers/save-store.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
 import { SAVE_VERSION } from "../../src/persistence/save.js";
+import { CORRUPT_SAVE_KEY } from "../../src/persistence/store.js";
 import { formatClock } from "../../src/render/hud/format.js";
 import {
   add,
@@ -181,29 +182,38 @@ async function waitForCommitted(page: Page, count: number): Promise<void> {
 interface DecodedSave {
   version: number;
   epoch: number;
-  nextEntityId: number;
-  mode: string;
   clockSeconds: number;
   credits: number;
   fuel: number;
   system: { id: string };
   station: { key: string };
   targetSystem?: string;
-  marketSeed?: number;
   market?: {
     systemId: string;
     seed: number;
     goods: { key: string; price: number; stock: number }[];
   };
-  flight?: {
-    position: [number, number, number];
-    orientation: [number, number, number, number];
-    speed: number;
-    pitchRate: number;
-    rollRate: number;
-    torus: boolean;
-  };
 }
+
+/** The keys a new game's format-7 manual save holds, and no others. */
+const FORMAT_7_KEYS = [
+  "cargo",
+  "clockSeconds",
+  "credits",
+  "damagedEquipment",
+  "epoch",
+  "equipment",
+  "fuel",
+  "kills",
+  "laserMounts",
+  "legalStatus",
+  "market",
+  "missiles",
+  "passengerBerths",
+  "station",
+  "system",
+  "version",
+];
 
 function decode(raw: string | null): DecodedSave {
   if (raw === null) throw new Error("the save record is absent");
@@ -338,22 +348,20 @@ test("a manual Save writes the one committed slot and the next Save asks before 
     `Autosave · Lave · ${formatClock(first.save?.lastClock ?? 0)}`,
   );
 
-  // The manual blob is a canonical current-version docked save: one market
-  // snapshot, no second seed encoding, no pose, the epoch of a new game, the
-  // fresh-world counter and the Cobra's default laser mounts.
+  // The manual blob is a canonical format-7 save: a docked state with one
+  // market snapshot, the epoch of a new game and the Cobra's default laser
+  // mounts, and no mode, pose, pods, seed-only market or entity counter.
   const manualRaw = await readRaw(page);
   const blob = decode(manualRaw);
   expect(blob.version).toBe(SAVE_VERSION);
+  expect(blob.version).toBe(7);
+  expect(Object.keys(blob).sort()).toEqual(FORMAT_7_KEYS);
   expect(blob.epoch).toBe(0);
-  expect(blob.nextEntityId).toBe(101);
-  expect(blob.mode).toBe("docked");
   expect(blob.system.id).toBe(first.systemId);
   expect(blob.clockSeconds).toBe(clockBefore);
   expect(blob.credits).toBe(first.economy?.credits);
   expect(blob.market?.systemId).toBe(first.systemId);
   expect(blob.market?.goods).toHaveLength(17);
-  expect(blob.marketSeed).toBeUndefined();
-  expect(blob.flight).toBeUndefined();
 
   // The second Save asks before replacing the committed slot.
   await page.keyboard.press("KeyS");
@@ -582,7 +590,6 @@ test("an in-session Load restores the saved docked session without reloading", a
   await waitForCommitted(page, 1);
   const savedRaw = await readRaw(page);
   const saved = decode(savedRaw);
-  expect(saved.mode).toBe("docked");
 
   // Mutate after the save: the load must discard this live state.
   const mutatedCredits = saved.credits + 50_000;
@@ -738,7 +745,7 @@ test("a damaged item stays damaged after Continue and after an in-session Load",
   expect(errors).toEqual([]);
 });
 
-test("an in-session Load of an in-flight save returns to flight with the station hidden", async ({
+test("an in-session Load of a docked save after a flight replaces the live session, its messages and the dock envelopes", async ({
   page,
 }) => {
   // The old 300 s non-launch budget plus the first-launch wait (quick
@@ -751,29 +758,15 @@ test("an in-session Load of an in-flight save returns to flight with the station
   await startNewGame(page);
   await waitForDocked(page);
 
-  // Produce a real current-version docked blob, then rewrite only the mode/pose fields so
-  // the save exercises the in-flight branch of the same parser/restore.
+  // Produce a real format-7 docked blob: this is what the Load will install.
   await page.keyboard.press("F2");
   // The screen opens on the next loop frame, and S is a Save only once it is
   // open: a docked loop is quick enough for a back-to-back S to arrive first.
   await expect(page.locator("#save-load")).toBeVisible();
   await page.keyboard.press("KeyS");
   await waitForCommitted(page, 1);
-  const dockedBlob = decode(await readRaw(page));
-  const inFlightBlob = {
-    ...dockedBlob,
-    mode: "inFlight",
-    flight: {
-      position: [0, 0, 0],
-      orientation: [1, 0, 0, 0],
-      speed: 50,
-      pitchRate: 0,
-      rollRate: 0,
-      torus: false,
-    },
-  };
-  const stored = JSON.stringify(inFlightBlob);
-  await writeRaw(page, stored);
+  const stored = (await readRaw(page)) ?? "";
+  const savedBlob = decode(stored);
   await page.evaluate(() => {
     (window as unknown as { __loadMarker?: string }).__loadMarker = "alive";
   });
@@ -798,10 +791,20 @@ test("an in-session Load of an in-flight save returns to flight with the station
     { timeout: 60_000 },
   );
 
-  // G-8 step 2: dock through the pose seam. The mutation taints the session, so
-  // the dock autosave is suppressed and cannot overwrite the rewritten slot.
+  // G-8 step 2: dock through the pose seam, then change the credits so the
+  // Load has a visible difference to undo. The mutation taints the session, so
+  // the dock autosave is suppressed and cannot overwrite the slot.
   await dockAtMouth(page);
   await waitForMode(page, "docked");
+  const mutatedCredits = savedBlob.credits + 50_000;
+  await page.evaluate((credits) => {
+    window.__wegolite?.test?.setCredits(credits);
+  }, mutatedCredits);
+  await page.waitForFunction(
+    (credits) => window.__wegolite?.economy?.credits === credits,
+    mutatedCredits,
+    { timeout: 30_000 },
+  );
 
   // G-8 step 3: every autosave trigger has passed, so rewrite the slot, open F2
   // and capture the pre-load message that is visible at the moment of the Load.
@@ -813,15 +816,16 @@ test("an in-session Load of an in-flight save returns to flight with the station
   expect(beforeLoad.messages).toBeGreaterThanOrEqual(1);
   const preLoadMessage = beforeLoad.hud?.message ?? "";
   expect(preLoadMessage).not.toBe("");
+  // A session begun with New game has no restore record; the Load adds one.
+  expect(beforeLoad.restore).toBeUndefined();
 
-  // G-8 step 4: Load the in-flight blob and prove the captured message is gone.
+  // G-8 step 4: Load the docked blob and prove the captured message is gone.
   // A first-use hint may legitimately be queued afterward, so only the
   // specific pre-load text is asserted absent and the queue is bounded.
   expect(await readRaw(page)).toBe(stored);
   await page.keyboard.press("KeyL");
-  await waitForMode(page, "inFlight");
   await page.waitForFunction(
-    () => window.__wegolite?.restore?.mode === "inFlight",
+    () => window.__wegolite?.restore?.mode === "docked",
     undefined,
     { timeout: 60_000 },
   );
@@ -834,24 +838,22 @@ test("an in-session Load of an in-flight save returns to flight with the station
   // the replaced session's bounce or scrape feedback.
   expect(after.dock?.shake ?? 0).toBe(0);
   expect(after.dock?.flash ?? 0).toBe(0);
-  expect(after.mode).toBe("inFlight");
-  expect(after.restore?.systemId).toBe(dockedBlob.system.id);
-  expect(after.restore?.position).toEqual([0, 0, 0]);
-  expect(after.restore?.orientation).toEqual([1, 0, 0, 0]);
-  expect(after.restore?.speed).toBe(50);
-  expect(after.restore?.clock).toBe(dockedBlob.clockSeconds);
-  // The in-flight branch restores the same persisted market verbatim.
+  expect(after.mode).toBe("docked");
+  expect(after.restore?.mode).toBe("docked");
+  expect(after.restore?.systemId).toBe(savedBlob.system.id);
+  expect(after.restore?.clock).toBe(savedBlob.clockSeconds);
+  expect(after.economy?.credits).toBe(savedBlob.credits);
+  // The Load installs the saved market verbatim.
   expect(after.economy?.market).toEqual(
-    (dockedBlob.market?.goods ?? []).map((good) => ({
+    (savedBlob.market?.goods ?? []).map((good) => ({
       key: good.key,
       price: good.price,
       stock: good.stock,
     })),
   );
   expect(after.saveScreen?.open).toBe(false);
-  // Flight is visible, the station overlay is not, and the blob is unchanged.
-  await expect(page.locator("#docked")).toBeHidden();
-  await expect(page.locator("#hud")).toBeVisible();
+  // The station overlay is shown again and the blob is unchanged.
+  await expect(page.locator("#docked")).toBeVisible();
   expect(await readRaw(page)).toBe(stored);
   expect(
     await page.evaluate(
@@ -860,29 +862,81 @@ test("an in-session Load of an in-flight save returns to flight with the station
   ).toBe("alive");
 
   // G-8 step 5: the ?test=1 hook must mutate the live state the Load installed,
-  // not the pre-Load object. Speed 0 keeps the restored clock from moving the
-  // ship, so the probe settles on the requested point.
-  await page.evaluate(() => {
+  // not the pre-Load object.
+  const afterLoadCredits = savedBlob.credits + 7;
+  await page.evaluate((credits) => {
     const hook = window.__wegolite?.test;
     if (hook === undefined) {
       throw new Error("the ?test=1 hook is missing after the Load");
     }
-    hook.setPosition(1, 2, 3);
-    hook.setSpeed(0);
-  });
+    hook.setCredits(credits);
+  }, afterLoadCredits);
   await page.waitForFunction(
-    () => {
-      const position = window.__wegolite?.position;
-      if (position === undefined) return false;
-      return (
-        Math.abs(position[0] - 1) <= 1e-3 &&
-        Math.abs(position[1] - 2) <= 1e-3 &&
-        Math.abs(position[2] - 3) <= 1e-3
-      );
-    },
-    undefined,
+    (credits) => window.__wegolite?.economy?.credits === credits,
+    afterLoadCredits,
     { timeout: 30_000 },
   );
+  expect(errors).toEqual([]);
+});
+
+test("a format-6 in-flight save is reported on the title as one that can't be continued", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await boot(page);
+
+  // A literal format-6 in-flight blob, as the last release wrote it: version 6,
+  // mode inFlight, a flight pose and pods. Format 7 refuses it as corrupt.
+  // (The field set is trimmed to what the refusal needs; the version decides.)
+  const oldBlob = JSON.stringify({
+    version: 6,
+    epoch: 1,
+    mode: "inFlight",
+    clockSeconds: 3_600,
+    credits: 1_000,
+    fuel: 70,
+    equipment: [],
+    damagedEquipment: [],
+    system: { id: "0:7" },
+    station: { key: "coriolis" },
+    marketSeed: 1,
+    laserMounts: {},
+    legalStatus: 0,
+    kills: 0,
+    pods: [],
+    flight: {
+      position: [100, 200, -300],
+      orientation: [1, 0, 0, 0],
+      speed: 120,
+      pitchRate: 0,
+      rollRate: 0,
+      torus: false,
+    },
+  });
+  await writeRaw(page, oldBlob);
+  await page.reload();
+  await waitForReady(page);
+
+  const probe = await getProbe(page);
+  expect(probe.save?.status).toBe("corrupt");
+  await expect(page.locator("#title-incompatible")).toBeVisible();
+  await expect(page.locator("#title-incompatible")).toHaveText(
+    "Your saved game was made by an older version of Wegolite or is damaged, so it can't be continued.",
+  );
+  await expect(page.locator("#title-continue")).toBeHidden();
+
+  // The blob was backed up once before the title and is never loaded or
+  // changed until the player accepts New game.
+  expect(await readRaw(page)).toBe(oldBlob);
+  expect(await readRaw(page, CORRUPT_SAVE_KEY)).toBe(oldBlob);
+
+  // New game still asks before it deletes the slot.
+  await page.click("#title-start");
+  await expect(page.locator("#title-confirm")).toBeVisible();
+  expect(await readRaw(page)).toBe(oldBlob);
+  await page.click("#title-confirm-cancel");
+  await expect(page.locator("#title-confirm")).toBeHidden();
+  expect(await readRaw(page)).toBe(oldBlob);
   expect(errors).toEqual([]);
 });
 

@@ -108,6 +108,15 @@
         color: #000;
       }
 
+      #title-incompatible {
+        max-width: 32rem;
+        margin: 0;
+        color: #9f9;
+        font-size: 15px;
+        line-height: 1.6;
+        text-align: center;
+      }
+
       #title-confirm {
         position: absolute;
         inset: 0;
@@ -1676,6 +1685,10 @@
     </div>
     <div id="title-screen">
       <h1>Wegolite</h1>
+      <p id="title-incompatible" role="status" hidden>
+        Your saved game was made by an older version of Wegolite or is damaged,
+        so it can't be continued.
+      </p>
       <button id="title-continue" type="button" hidden>Continue</button>
       <button id="title-start" type="button">New game</button>
       <div
