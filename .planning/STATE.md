@@ -2,9 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v2.5
 milestone_name: Sun, Planet and Pod
+current_phase: 27
+current_phase_name: Snapshot v6 and Content
 status: planning
-last_updated: "2026-12-13T15:30:00.000Z"
+stopped_at: Phase 27 context gathered
+last_updated: "2026-12-13T14:45:09.730Z"
 last_activity: 2026-12-13
+last_activity_desc: v2.5 roadmap created (7 phases, 19 of 19 requirements mapped)
+state_head: b7ae1e79aec92fa388d035bd21ff00e38979e8c9
 progress:
   total_phases: 7
   completed_phases: 0
@@ -908,9 +913,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T15:30:00.000Z
-Stopped at: v2.5 roadmap created (Phases 27-33); Phase 27 ready to plan
-Resume file: None
+Last session: 2026-12-13T14:45:09.646Z
+Stopped at: Phase 27 context gathered
+Resume file: .planning/phases/27-snapshot-v6-and-content/27-CONTEXT.md
 
 ## Operator Next Steps
 
