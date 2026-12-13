@@ -54,6 +54,14 @@ export interface TitleScreen {
    * corrupt slot, which boot has already backed up.
    */
   setIncompatibleNoticeVisible(visible: boolean): void;
+  /**
+   * D-05: a New game found the save changed in another tab. Shows the line
+   * that says so and hides Continue and New game (and the incompatible-save
+   * line, so the two never show together): the boot-time Continue blob is
+   * stale and a second New game would meet the same refusal, so only a reload
+   * goes on.
+   */
+  showChangedNotice(): void;
   /** Gate New game behind the confirmation overlay for a clearable save. */
   setNewGameConfirmationRequired(required: boolean): void;
   dispose(): void;
@@ -79,6 +87,7 @@ export function createTitleScreen(root: HTMLElement): TitleScreen {
   const start = requireButton(root, "title-start");
   const resume = requireButton(root, "title-continue");
   const incompatible = requireOverlay(root, "title-incompatible");
+  const changed = requireOverlay(root, "title-changed");
   const confirm = requireOverlay(root, "title-confirm");
   const cancel = requireButton(confirm, "title-confirm-cancel");
   const accept = requireButton(confirm, "title-confirm-accept");
@@ -195,6 +204,13 @@ export function createTitleScreen(root: HTMLElement): TitleScreen {
     },
     setIncompatibleNoticeVisible(visible: boolean): void {
       incompatible.hidden = !visible;
+    },
+    showChangedNotice(): void {
+      closeConfirmation(false);
+      incompatible.hidden = true;
+      resume.hidden = true;
+      start.hidden = true;
+      changed.hidden = false;
     },
     setNewGameConfirmationRequired(required: boolean): void {
       requiresConfirmation = required;

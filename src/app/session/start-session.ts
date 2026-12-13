@@ -130,7 +130,7 @@ export interface LifecycleDeps {
     SceneManager,
     "setQuality" | "enterSystem" | "layout" | "disposeSystem" | "dispose"
   >;
-  readonly title: Pick<TitleScreen, "hide" | "dispose">;
+  readonly title: Pick<TitleScreen, "hide" | "dispose" | "showChangedNotice">;
   readonly docked: StationShell;
   readonly hudCanvas: HTMLCanvasElement;
   readonly probe: Pick<WegoliteProbe, "restore">;
@@ -522,6 +522,8 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
    *      its layout;
    *   6. the dock geometry from `stationFor`, installed into the core;
    *   7. the New-game clear of the save (only after every load succeeded);
+   *      a clear that finds the slot changed (D-05) stops the start here,
+   *      with the title's changed line;
    *   8. the flight state (a restore or a fresh one) and its installation, the
    *      profile and the saved target, then the status overlay;
    *   9. the market seed, then the market (restored or generated once), then
@@ -698,8 +700,18 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
       // never touched (T-04-47). It runs only here, after every load that can
       // fail has succeeded: a new game that cannot start must not have
       // deleted the save it was going to replace.
-      await clearSaveForNewGame();
+      const outcome = await clearSaveForNewGame();
       if (ctx.runtime.disposed) return;
+      // D-05: the slot holds a save this session never read (another tab
+      // wrote it). The start stops here, before the flight state and the
+      // frame loop: the opaque title stays over the scene built above, says
+      // why and offers no button, and `starting` stays set like every other
+      // failed start, so nothing can start a second time. A reload reads the
+      // slot fresh.
+      if (outcome === "changed") {
+        title.showChangedNotice();
+        return;
+      }
     }
 
     let flightState: FlightState;

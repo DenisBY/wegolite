@@ -1125,3 +1125,115 @@ test("a failed Load of a blob another tab wrote does not let the session overwri
   expect((await getProbe(page)).save?.committed).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test("a New game over a slot another tab changed stays on the title and says why (D-05)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await boot(page);
+  await writeRaw(page, dockedSaveAt("Lave"));
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-continue")).toBeVisible();
+
+  // Another tab's newer save lands after this tab's boot read.
+  const foreign = dockedSaveAt("Lave", { equipment: ["EQ_DOCK_COMP"] });
+  await writeRaw(page, foreign);
+
+  await page.click("#title-start");
+  await expect(page.locator("#title-confirm")).toBeVisible();
+  await page.click("#title-confirm-accept");
+
+  // The clear found the slot changed: the title stays, with the line and no
+  // button, and the other tab's save is untouched.
+  await expect(page.locator("#title-changed")).toBeVisible();
+  await expect(page.locator("#title-changed")).toHaveText(SLOT_CHANGED_NOTICE);
+  await expect(page.locator("#title-screen")).toBeVisible();
+  await expect(page.locator("#title-continue")).toBeHidden();
+  await expect(page.locator("#title-start")).toBeHidden();
+  await expect(page.locator("#title-incompatible")).toBeHidden();
+  await expect(page.locator("#docked")).toBeHidden();
+  expect(await readRaw(page)).toBe(foreign);
+
+  // No session started: no flight state, and no frame loop across a wait.
+  const stopped = await getProbe(page);
+  expect(stopped.save?.skipReason).toBe("changed");
+  expect(stopped.mode).toBe("menu");
+  expect(stopped.frames).toBe(0);
+  await page.waitForTimeout(1_000);
+  const later = await getProbe(page);
+  expect(later.mode).toBe("menu");
+  expect(later.frames).toBe(0);
+  expect(await readRaw(page)).toBe(foreign);
+
+  // A reload reads the slot fresh and offers the other tab's save.
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-continue")).toBeVisible();
+  await expect(page.locator("#title-start")).toBeVisible();
+  await expect(page.locator("#title-changed")).toBeHidden();
+  expect((await getProbe(page)).save?.status).toBe("valid");
+  expect(await readRaw(page)).toBe(foreign);
+  expect(errors).toEqual([]);
+});
+
+test("a Load after the changed latch saves again", async ({ page }) => {
+  const errors = collectErrors(page);
+  await continueDockedFixture(page);
+
+  // Another tab's save, with credits of its own, lands behind the session.
+  const foreignCredits = 54_321;
+  const foreign = dockedSaveAt("Lave", { credits: foreignCredits });
+  await writeRaw(page, foreign);
+
+  // A purchase asks for an autosave; the compare-and-set latches.
+  await page.keyboard.press("Digit8");
+  await waitForStationScreen(page, "market");
+  await buyOneFood(page, 1);
+  await page.waitForFunction(
+    () => window.__wegolite?.save?.skipReason === "changed",
+    undefined,
+    { timeout: 30_000 },
+  );
+  expect(await readRaw(page)).toBe(foreign);
+
+  // F2 Load installs the other tab's save.
+  await page.keyboard.press("F2");
+  await expect(page.locator("#save-load")).toBeVisible();
+  await page.keyboard.press("KeyL");
+  await page.waitForFunction(
+    (credits) => {
+      const probe = window.__wegolite;
+      return (
+        probe?.mode === "docked" &&
+        probe.economy?.credits === credits &&
+        probe.saveScreen?.open === false
+      );
+    },
+    foreignCredits,
+    { timeout: 60_000 },
+  );
+  const loaded = await getProbe(page);
+  expect(loaded.save?.skipReason).toBe("");
+  expect(loaded.save?.notice).toBe("");
+  await expect(
+    page.locator('#docked [data-footer-role="status"]'),
+  ).not.toHaveText(SLOT_CHANGED_NOTICE);
+
+  // The next purchase writes against the loaded slot and commits.
+  await page.keyboard.press("Digit8");
+  await waitForStationScreen(page, "market");
+  await buyOneFood(page, 1);
+  await waitForCommitted(page, 1);
+  const saved = await getProbe(page);
+  expect(saved.save?.skipReason).toBe("");
+  const raw = await readRaw(page);
+  expect(raw).not.toBe(foreign);
+  const written = decode(raw);
+  expect(written.credits).toBe(saved.economy?.credits);
+  expect(written.credits).toBeLessThan(foreignCredits);
+  await expect(
+    page.locator('#docked [data-footer-role="status"]'),
+  ).not.toHaveText(SLOT_CHANGED_NOTICE);
+  expect(errors).toEqual([]);
+});

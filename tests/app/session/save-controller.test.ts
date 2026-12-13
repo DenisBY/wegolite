@@ -24,6 +24,7 @@ import {
   canClear,
   canOverwrite,
   createSaveController,
+  isStoreUnavailable,
   statusSkipReason,
 } from "../../../src/app/session/save-controller.js";
 import type { SaveController } from "../../../src/app/session/save-controller.js";
@@ -396,6 +397,20 @@ describe("the status helpers", () => {
     expect(statusSkipReason("corrupt")).toBe("corrupt");
     expect(statusSkipReason("valid")).toBe("");
   });
+
+  it.each(["unavailable", "version", "blocked", "disposed", "timeout"])(
+    "reads the store reason %s as an unavailable store",
+    (reason) => {
+      expect(isStoreUnavailable(reason)).toBe(true);
+    },
+  );
+
+  it.each(["changed", "stale", "invalid-save", undefined])(
+    "does not read the store reason %s as an unavailable store",
+    (reason) => {
+      expect(isStoreUnavailable(reason)).toBe(false);
+    },
+  );
 });
 
 describe("autosave guards", () => {
@@ -1577,6 +1592,182 @@ describe("a slot changed behind the session's back (D-05)", () => {
   });
 });
 
+describe("a Load after the changed latch (D-05)", () => {
+  const NOTICE =
+    "Your save was changed in another tab. Reload to continue from it.";
+
+  /**
+   * A session booted on its own save whose slot another tab then replaced
+   * with `foreign`, latched by its first autosave.
+   */
+  async function latchedOver(foreign: string): Promise<{
+    readonly h: Harness;
+    readonly store: MemorySaveStore;
+  }> {
+    const store = new MemorySaveStore({ raw: bootRaw() });
+    store.writeFromAnotherTab(foreign);
+    const h = harness({ status: "valid", store });
+    h.controller.autosave();
+    await flush();
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+    return { h, store };
+  }
+
+  it("a Load clears the changed latch", async () => {
+    // Arrange
+    const loaded = dockedBlob();
+    const { h } = await latchedOver(loaded.raw);
+
+    // Act
+    await h.controller.loadFromSave();
+
+    // Assert: no latch, no reason, no notice, and the slot line names the
+    // loaded save.
+    expect(h.ctx.save.saveSlotChanged).toBe(false);
+    expect(h.ctx.save.saveSkipReason).toBe("");
+    expect(h.ctx.save.saveScreenNotice).toBe("");
+    expect(h.ctx.station.stationSaveNotice).toBe("");
+    expect(h.controller.saveSlotText()).toBe(
+      `Autosave · Lave · ${formatClock(loaded.inputs.clockSeconds)}`,
+    );
+  });
+
+  it("should write and commit the next autosave after a Load cleared the latch", async () => {
+    // Arrange
+    const { h, store } = await latchedOver(dockedBlob().raw);
+    await h.controller.loadFromSave();
+
+    // Act
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveCommitted).toBe(1);
+    expect(h.ctx.save.saveSkipReason).toBe("");
+    expect(store.writes).toHaveLength(1);
+    expect(store.raw).toBe(store.writes[0]);
+  });
+
+  it("should keep the latch after a failed Load", async () => {
+    // Arrange
+    const foreign = "this is not a wegolite save";
+    const { h, store } = await latchedOver(foreign);
+    await h.controller.loadFromSave();
+    expect(h.ctx.save.saveScreenNotice).toBe("Save could not be read");
+
+    // Act
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveSlotChanged).toBe(true);
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+    expect(store.writes).toEqual([]);
+    expect(store.raw).toBe(foreign);
+  });
+
+  it("should latch a take-over race with no second read and no retry, and write nothing more until a Load", async () => {
+    // Arrange: this tab took the game over and read the slot at boot; the
+    // losing tab's last write then landed behind it.
+    const inner = new MemorySaveStore({ raw: bootRaw() });
+    const { store, reads } = countingReads(inner);
+    const late = dockedBlob().raw;
+    inner.writeFromAnotherTab(late);
+    const h = harness({ status: "valid", store });
+
+    // Act
+    h.controller.autosave();
+    await flush();
+    h.controller.autosave();
+    h.controller.manualSave();
+    await h.controller.clearSaveForNewGame();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+    expect(h.ctx.station.stationSaveNotice).toBe(NOTICE);
+    expect(reads()).toBe(0);
+    expect(inner.writes).toEqual([]);
+    expect(inner.clears).toBe(0);
+    expect(inner.raw).toBe(late);
+  });
+});
+
+describe("a write that commits after the changed latch (D-05)", () => {
+  it("should keep the changed reason when a write queued before the latch commits", async () => {
+    // Arrange: two writes queued; the first finds the slot changed, the second
+    // commits (another writer restored the exact last-accepted blob between).
+    const h = harness({ status: "valid" });
+    h.writeResult.current = Promise.resolve({
+      committed: false,
+      revision: 1,
+      reason: "changed",
+    });
+    h.controller.autosave();
+    h.writeResult.current = Promise.resolve({ committed: true, revision: 2 });
+    h.controller.autosave();
+
+    // Act
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveSlotChanged).toBe(true);
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+  });
+});
+
+describe("the New-game clear's outcome (D-05)", () => {
+  it.each([
+    ["cleared", { committed: true, revision: 1 }],
+    ["changed", { committed: false, revision: 1, reason: "changed" }],
+    ["unavailable", { committed: false, revision: 1, reason: "unavailable" }],
+    ["skipped", { committed: false, revision: 1, reason: "stale" }],
+  ] as const)(
+    "should report %s for that store result",
+    async (expected, result) => {
+      // Arrange
+      const h = harness({ status: "valid" });
+      h.clearResult.current = Promise.resolve(result);
+
+      // Act
+      const outcome = await h.controller.clearSaveForNewGame();
+
+      // Assert
+      expect(outcome).toBe(expected);
+    },
+  );
+
+  it("should report skipped for a status this build cannot clear and for a dead session", async () => {
+    // Arrange
+    const future = harness({ status: "future" });
+    const dead = harness({ status: "valid" });
+    dead.ctx.runtime.gameOver = true;
+
+    // Act and assert
+    expect(await future.controller.clearSaveForNewGame()).toBe("skipped");
+    expect(await dead.controller.clearSaveForNewGame()).toBe("skipped");
+  });
+
+  it("should report changed, without touching the store, once the session latched", async () => {
+    // Arrange
+    const h = harness({ status: "valid" });
+    h.writeResult.current = Promise.resolve({
+      committed: false,
+      revision: 1,
+      reason: "changed",
+    });
+    h.controller.autosave();
+    await flush();
+
+    // Act
+    const outcome = await h.controller.clearSaveForNewGame();
+
+    // Assert
+    expect(outcome).toBe("changed");
+    expect(h.log).not.toContain("store.clear 2");
+  });
+});
+
 describe("no write while an in-session Load waits (T-26.1-33)", () => {
   it("should refuse a Save and a confirmed overwrite with a notice on the F2 screen only", async () => {
     // Arrange
@@ -2142,6 +2333,33 @@ function storedSaveAt(
 /** A docked Lave save of the session's own, an hour after a new game. */
 function bootRaw(): string {
   return encodeSave(storedInputsAt(system, NEW_GAME_CLOCK_SECONDS + 3600));
+}
+
+/**
+ * A memory store whose reads are counted, so a test can prove the session
+ * never reads the slot again on its own; every call goes to the memory store.
+ */
+function countingReads(inner: MemorySaveStore): {
+  readonly store: SaveStore;
+  readonly reads: () => number;
+} {
+  let count = 0;
+  const store: SaveStore = {
+    read: () => {
+      count += 1;
+      return inner.read();
+    },
+    write: (json, revision) => inner.write(json, revision),
+    clear: (revision) => inner.clear(revision),
+    backupCorrupt: (raw) => inner.backupCorrupt(raw),
+    adopt: (raw) => {
+      inner.adopt(raw);
+    },
+    dispose: () => {
+      inner.dispose();
+    },
+  };
+  return { store, reads: () => count };
 }
 
 /**

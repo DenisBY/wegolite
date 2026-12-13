@@ -14,7 +14,9 @@
  * skip reason "in-flight".
  * Every write and clear is a compare-and-set in the store (D-05): a result
  * with the reason "changed" latches the session's write path off for good,
- * with a notice, and only the boot read and an installed Load adopt a blob.
+ * with a notice, and only the boot read and an installed Load adopt a blob;
+ * an installed Load also clears the latch, since the session then writes
+ * against the slot it read.
  *
  * Every collaborator `loadFromSave` calls arrives through `SaveControllerDeps`
  * (the save store through `saveBoot`, the message queue, the probe publisher's
@@ -85,12 +87,18 @@ export interface SaveControllerDeps {
   readonly bindTestHook: (activeState: FlightState) => void;
 }
 
+/**
+ * What the New-game clear did (D-05). The start stops only on "changed".
+ */
+export type ClearOutcome = "cleared" | "skipped" | "unavailable" | "changed";
+
 export function isStoreUnavailable(reason: string | undefined): boolean {
   return (
     reason === "unavailable" ||
     reason === "version" ||
     reason === "blocked" ||
-    reason === "disposed"
+    reason === "disposed" ||
+    reason === "timeout"
   );
 }
 
@@ -297,7 +305,13 @@ export function createSaveController(
           ctx.save.saveStatus = "valid";
           // A write queued before the death lands as the pre-death anchor; it
           // must not hide the refusals that followed the latch (DEATH-06).
-          ctx.save.saveSkipReason = ctx.runtime.gameOver ? "dead" : "";
+          // Likewise a write queued before a changed result (D-05) that still
+          // commits leaves the changed reason, because the latch still refuses.
+          ctx.save.saveSkipReason = ctx.runtime.gameOver
+            ? "dead"
+            : ctx.save.saveSlotChanged
+              ? "changed"
+              : "";
           if (manual) {
             setSaveNotice(`Saved at ${formatClock(inputs.clockSeconds)}`);
           } else {
@@ -707,6 +721,13 @@ export function createSaveController(
       // D-05: only an installed Load accepts what it read; a failed one adopts
       // nothing, so a blob nobody accepted is never overwritten.
       saveBoot.store.adopt(read.raw);
+      // D-05: the session now writes against the slot it just read, so the
+      // changed latch and its notice go; a failed Load never gets here and
+      // keeps them.
+      if (ctx.save.saveSlotChanged) {
+        ctx.save.saveSlotChanged = false;
+        ctx.station.stationSaveNotice = "";
+      }
       installed = true;
       ctx.save.saveLastClock = saved.clockSeconds;
       // The Load read the slot, so the line names what it read.
@@ -758,35 +779,47 @@ export function createSaveController(
    * New game clears only a save this build understands. A future, unreadable,
    * unavailable or otherwise unknown blob is left byte-identical (WR-04,
    * D-14/T-04-47) and the write path stays disabled.
+   *
+   * D-05: the outcome tells the start whether it may go on. Only "changed"
+   * stops it: the latch of an earlier changed result, or this clear's own
+   * compare-and-set finding the slot changed, so the slot holds a save this
+   * session never read. A dead session, a status this build cannot clear, a
+   * dispose during the clear and any other uncommitted reason report
+   * "skipped", and the start goes on as it always has.
    */
-  async function clearSaveForNewGame(): Promise<void> {
+  async function clearSaveForNewGame(): Promise<ClearOutcome> {
     // DEATH-06: a death never clears the player's last save (T-20-41).
     if (ctx.runtime.gameOver) {
       ctx.save.saveSkipReason = "dead";
       syncSaveProbe();
-      return;
+      return "skipped";
     }
-    if (refuseChangedSlot()) return;
+    if (refuseChangedSlot()) return "changed";
     if (!canClear(ctx.save.saveStatus)) {
       ctx.save.saveSkipReason = statusSkipReason(ctx.save.saveStatus);
       syncSaveProbe();
-      return;
+      return "skipped";
     }
     ctx.save.saveRevision += 1;
     const currentRevision = ctx.save.saveRevision;
     const result = await saveBoot.store.clear(currentRevision);
     // Disposed while the clear was in flight: touch nothing (T-08-42).
-    if (ctx.runtime.disposed) return;
+    if (ctx.runtime.disposed) return "skipped";
+    let outcome: ClearOutcome = "skipped";
     if (result.committed) {
       ctx.save.saveStatus = "absent";
       ctx.save.saveSlot = null;
       ctx.save.saveSkipReason = "";
+      outcome = "cleared";
     } else if (result.reason === "changed") {
       latchChangedSlot();
+      outcome = "changed";
     } else if (isStoreUnavailable(result.reason)) {
       ctx.save.saveUnavailable = true;
+      outcome = "unavailable";
     }
     syncSaveProbe();
+    return outcome;
   }
 
   /**

@@ -185,6 +185,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A game left open in another tab or across an update can no longer overwrite
   or delete a newer save. It stops saving instead and says that your save was
   changed in another tab.
+- The game no longer waits forever at start when the browser's storage does
+  not answer. After five seconds it starts without the saved game.
 - Random names in NPC comms messages are built only from the letter pairs
   Oolite's own generator can reach (the first 32 pairs of the table), so names
   Oolite never produces no longer appear.
