@@ -39,6 +39,8 @@ import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
+import { copyCrew } from "./crew.js";
+import type { CrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { BuoyState, BuoyStates, Entity, EntityStreams } from "./entity.js";
 import {
@@ -59,6 +61,9 @@ import {
   MAX_BOUNTY,
   MAX_BUOY_OFFSET,
   MAX_COMMODITY_KEY_LENGTH,
+  MAX_CREW_INSURANCE,
+  MAX_CREW_LEGAL_STATUS,
+  MAX_CREW_SEED_BYTE,
   MAX_ENERGY_RECHARGE_RATE,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
@@ -153,10 +158,10 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * Version 6 (Phase 27, FOUND-21, D-06) adds the v2.5 field set behind one bump;
  * a version-5 snapshot is refused. Every new hashed field is pristine-omitted
  * from the entity hash line, so a world that sets none of them hashes as
- * before. The entity fields: `temperature` (plan 27-02), and the fields that
- * plans 27-02 and 27-03 add inside version 6 (the hulk state, the self-destruct
- * tick, the launched escape pods, the capsule crew and the per-ship fuel
- * accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
+ * before. The entity fields: `temperature` and `crew` with the optional crew of
+ * a scooped pod (plan 27-02), and the fields that plans 27-02 and 27-03 add
+ * inside version 6 (the hulk state, the self-destruct tick, the launched escape
+ * pods and the per-ship fuel accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
  * `hashWorld` and repaired by their sanitisers, but are not snapshotted: the
  * world snapshot holds the world and its entities only, and no in-flight player
  * state is persisted. A field still missing after Phase 27 is an owner
@@ -318,12 +323,27 @@ export interface EntitySnapshot {
   lightsActive?: boolean;
   /** The v6 fields (FOUND-21); always present, pristine values included. */
   temperature: number;
+  /** The crew (`./crew.ts`), null for none. */
+  crew: CrewSnapshot | null;
 }
 
-/** One scooped pod: a commodity key and 1 to `MAX_POD_AMOUNT` units. */
+/**
+ * One scooped pod: a commodity key and 1 to `MAX_POD_AMOUNT` units, and the
+ * crew of a scooped escape capsule (FOUND-21, version 6), written only when
+ * present.
+ */
 export interface HoldPodSnapshot {
   commodity: string;
   amount: number;
+  crew?: CrewSnapshot;
+}
+
+/** A crew record (`CrewRecord` in `./crew.ts`): nine integers in its bounds. */
+export interface CrewSnapshot {
+  seed: [number, number, number, number, number, number];
+  originSystem: number;
+  legalStatus: number;
+  insuranceCredits: number;
 }
 
 /** The energy of the damageable statics (`StaticHealth` in `./entity.ts`). */
@@ -766,10 +786,13 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     ...(entity.holdScooped.length === 0
       ? {}
       : {
-          holdScooped: entity.holdScooped.map(({ commodity, amount }) => ({
-            commodity,
-            amount,
-          })),
+          holdScooped: entity.holdScooped.map(
+            ({ commodity, amount, crew }) => ({
+              commodity,
+              amount,
+              ...(crew === undefined ? {} : { crew: copyCrewSnapshot(crew) }),
+            }),
+          ),
         }),
     ...(entity.holdDumped === 0
       ? {}
@@ -784,6 +807,18 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     // Pristine-omit (plan 25-07): written only when lit.
     ...(entity.lightsActive === true ? { lightsActive: true } : {}),
     temperature: noNegativeZero(entity.temperature),
+    crew: entity.crew === null ? null : copyCrewSnapshot(entity.crew),
+  };
+}
+
+/** A crew record as a fresh snapshot record that shares nothing with it. */
+function copyCrewSnapshot(crew: CrewRecord): CrewSnapshot {
+  const [a, b, c, d, e, f] = crew.seed;
+  return {
+    seed: [a, b, c, d, e, f],
+    originSystem: crew.originSystem,
+    legalStatus: crew.legalStatus,
+    insuranceCredits: crew.insuranceCredits,
   };
 }
 
@@ -2047,7 +2082,7 @@ function parseScooped(
   if (source.length > max) fail("range", path, `more than ${String(max)} pods`);
   return Array.from(source, (element, i) => {
     const at = `${path}[${String(i)}]`;
-    const o = asObject(element, at, ["commodity", "amount"]);
+    const o = asObject(element, at, ["commodity", "amount", "crew"]);
     const commodity = patternString(
       read(o, "commodity"),
       `${at}.commodity`,
@@ -2055,11 +2090,64 @@ function parseScooped(
       COMMODITY_KEY_PATTERN,
     );
     if (commodity.length === 0) fail("string", `${at}.commodity`, "is empty");
-    return {
-      commodity,
-      amount: integerIn(read(o, "amount"), `${at}.amount`, 1, MAX_POD_AMOUNT),
-    };
+    const amount = integerIn(
+      read(o, "amount"),
+      `${at}.amount`,
+      1,
+      MAX_POD_AMOUNT,
+    );
+    // The crew of a scooped capsule (FOUND-21): optional, absent for none.
+    const crewValue = read(o, "crew");
+    return crewValue === undefined
+      ? { commodity, amount }
+      : { commodity, amount, crew: parseCrew(crewValue, `${at}.crew`) };
   });
+}
+
+/** The bytes of a crew seed (Oolite's `Random_Seed`, a to f). */
+const CREW_SEED_BYTES = 6;
+
+/**
+ * A crew record (`isCrewRecord` in `./crew.ts`): exactly its four keys, a seed
+ * of six integers in `0..MAX_CREW_SEED_BYTE`, and an origin system, a legal
+ * status and an insurance that are integers within `MAX_SYSTEM_INDEX`,
+ * `MAX_CREW_LEGAL_STATUS` and `MAX_CREW_INSURANCE`.
+ */
+function parseCrew(value: unknown, path: string): CrewSnapshot {
+  const o = asObject(value, path, [
+    "seed",
+    "originSystem",
+    "legalStatus",
+    "insuranceCredits",
+  ]);
+  const seedValue = read(o, "seed");
+  if (!Array.isArray(seedValue)) {
+    return fail("type", `${path}.seed`, "expected an array");
+  }
+  const source = seedValue as readonly unknown[];
+  if (source.length !== CREW_SEED_BYTES) {
+    fail("range", `${path}.seed`, `expected ${String(CREW_SEED_BYTES)} bytes`);
+  }
+  const byte = (i: number): number =>
+    boundedInteger(source[i], `${path}.seed[${String(i)}]`, MAX_CREW_SEED_BYTE);
+  return {
+    seed: [byte(0), byte(1), byte(2), byte(3), byte(4), byte(5)],
+    originSystem: boundedInteger(
+      read(o, "originSystem"),
+      `${path}.originSystem`,
+      MAX_SYSTEM_INDEX,
+    ),
+    legalStatus: boundedInteger(
+      read(o, "legalStatus"),
+      `${path}.legalStatus`,
+      MAX_CREW_LEGAL_STATUS,
+    ),
+    insuranceCredits: boundedInteger(
+      read(o, "insuranceCredits"),
+      `${path}.insuranceCredits`,
+      MAX_CREW_INSURANCE,
+    ),
+  };
 }
 
 /** The ticks of the queued dumps: at most `MAX_NPC_DUMP_QUEUE`, ascending. */
@@ -2121,6 +2209,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "lastDumpTick",
     "lightsActive",
     "temperature",
+    "crew",
   ]);
   const id = read(o, "id");
   if (
@@ -2272,6 +2361,9 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     `${path}.temperature`,
     MAX_SHIP_TEMPERATURE,
   );
+  const crewValue = read(o, "crew");
+  if (crewValue === undefined) fail("type", `${path}.crew`, "is missing");
+  const crew = crewValue === null ? null : parseCrew(crewValue, `${path}.crew`);
   return {
     id,
     kind,
@@ -2313,6 +2405,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     ...(lastDumpTick === undefined ? {} : { lastDumpTick }),
     ...(lightsActive ? { lightsActive } : {}),
     temperature,
+    crew,
   };
 }
 
@@ -2484,12 +2577,17 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     weaponTypes: e.weaponTypes,
     markedForFines: e.markedForFines,
     odometer: e.odometer ?? 0,
-    holdScooped: e.holdScooped ?? [],
+    holdScooped: (e.holdScooped ?? []).map(({ commodity, amount, crew }) =>
+      crew === undefined
+        ? { commodity, amount }
+        : { commodity, amount, crew: copyCrew(crew) },
+    ),
     holdDumped: e.holdDumped ?? 0,
     dumpDue: e.dumpDue ?? [],
     ...(e.lastDumpTick === undefined ? {} : { lastDumpTick: e.lastDumpTick }),
     ...(e.lightsActive === true ? { lightsActive: true } : {}),
     temperature: e.temperature,
+    crew: e.crew === null ? null : copyCrew(e.crew),
   }));
   return {
     worldSeed: parsed.worldSeed,

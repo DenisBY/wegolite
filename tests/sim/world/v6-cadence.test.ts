@@ -67,6 +67,12 @@ const OPTIONS: StepOptions = {
 /** The v6 entity fields of the first ship, all away from pristine. */
 const FULL_FIELDS: Partial<SpawnInit> = {
   temperature: 212.5,
+  crew: {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  },
 };
 
 /** The second ship carries different values. */

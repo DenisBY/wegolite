@@ -15,6 +15,7 @@ import type { Facing } from "../combat/mounts.js";
 import type { HoldPod } from "../economy/cargo.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
+import type { CrewRecord } from "./crew.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
 import type { Body, SystemLayout } from "./layout.js";
 
@@ -322,6 +323,13 @@ export interface Entity {
    * then. Hashed as the optional `;tmp:` segment (60 omitted).
    */
   temperature: number;
+  /**
+   * The ship's crew (FOUND-21, snapshot v6): one Oolite `OOCharacter` as a
+   * `CrewRecord` (`./crew.ts`), or null for none. Phase 32 creates it at
+   * abandonment and moves it into the launched capsule; nothing writes it in
+   * Phase 27. Hashed as the optional `;crew:` segment (null omitted).
+   */
+  crew: CrewRecord | null;
 }
 
 /**
@@ -412,6 +420,8 @@ export interface SpawnInit {
    * `0..MAX_SHIP_TEMPERATURE`. Defaults to `SHIP_MIN_CABIN_TEMP` (60).
    */
   temperature?: number;
+  /** The crew (FOUND-21): null (the default) or a valid `CrewRecord`, stored as a copy. */
+  crew?: CrewRecord | null;
 }
 
 /**

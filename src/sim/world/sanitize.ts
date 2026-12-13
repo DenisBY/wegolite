@@ -61,7 +61,10 @@
  *
  * The v6 fields (Phase 27, FOUND-21) follow in `cleanV6Fields`, leaf by leaf
  * in the same way: a `temperature` that is not finite in
- * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair.
+ * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair; a
+ * `crew` that is not null and not a valid `CrewRecord` (`./crew.ts`) becomes
+ * null, a repair. A scooped pod whose crew is invalid loses the crew and keeps
+ * the pod (`cleanHoldDeltas`), a repair.
  *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
@@ -91,11 +94,12 @@ import type { AiComponent, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
 import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
-import { isHeldPod } from "../combat/state.js";
+import { isHeldPod, stripInvalidPodCrew } from "../combat/state.js";
 import { identity, normalize, quat, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED, createSteerComponent } from "../npc/state.js";
 import type { SavedCondition, SteerComponent } from "../npc/state.js";
+import { isCrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { BuoyStates, Entity } from "./entity.js";
 import { isStrictlyAscending, orderOverMembers } from "./group-members.js";
@@ -908,6 +912,13 @@ function cleanV6Fields(entity: Entity): boolean {
   );
   entity.temperature = temperature.value;
   mark(temperature.repaired);
+
+  // The crew: null or a valid record, else null (no crew).
+  const crew: unknown = entity.crew;
+  if (crew !== null && !isCrewRecord(crew)) {
+    entity.crew = null;
+    repaired = true;
+  }
   return repaired;
 }
 
@@ -932,6 +943,10 @@ function cleanHoldDeltas(entity: Entity): boolean {
   if (!Array.isArray(scooped)) {
     entity.holdScooped = [];
     return true;
+  }
+  // An invalid crew (FOUND-21) is stripped first, so its pod survives.
+  for (const pod of scooped as readonly unknown[]) {
+    if (stripInvalidPodCrew(pod)) repaired = true;
   }
   const room = MAX_ENTITY_CARGO - (entity.cargo - entity.holdDumped);
   const valid = scooped.filter((pod) => isHeldPod(pod)).slice(0, room);

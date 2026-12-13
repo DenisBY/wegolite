@@ -25,6 +25,7 @@ import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState, forkSeed } from "../rng.js";
 import type { RngState } from "../rng.js";
+import { copyCrew, isCrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type {
   BuoyState,
@@ -812,6 +813,30 @@ const V5_STRING_INIT_KEYS = ["role", "podCommodity"] as const;
 /** The number-typed v6 `SpawnInit` members (FOUND-21). */
 const V6_NUMBER_INIT_KEYS = ["temperature"] as const;
 
+/** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
+const CREW_NUMBER_KEYS = [
+  "originSystem",
+  "legalStatus",
+  "insuranceCredits",
+] as const;
+
+/**
+ * True when a `SpawnInit.crew` has the wrong JS shape: neither absent nor null,
+ * and not an object whose seed is an array of numbers and whose three scalar
+ * members are numbers. A right-shaped crew out of its bounds, with a seed of
+ * the wrong length or with an extra key is `outOfDomain` instead.
+ */
+function isMalformedCrew(crew: unknown): boolean {
+  if (crew === undefined || crew === null) return false;
+  if (!isRecord(crew)) return true;
+  const seed = crew["seed"];
+  if (!Array.isArray(seed)) return true;
+  if (!(seed as readonly unknown[]).every((byte) => typeof byte === "number")) {
+    return true;
+  }
+  return CREW_NUMBER_KEYS.some((key) => typeof crew[key] !== "number");
+}
+
 /** The four weapon facings of `WeaponTypes`. */
 const WEAPON_FACINGS = ["fore", "aft", "port", "starboard"] as const;
 
@@ -857,6 +882,7 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
     const value = init[key];
     if (value !== undefined && typeof value !== "number") return true;
   }
+  if (isMalformedCrew(init["crew"])) return true;
   const injector = init["injector"];
   if (
     injector !== undefined &&
@@ -1017,6 +1043,13 @@ function domainRefusal(
       init.temperature >= 0 &&
       init.temperature <= MAX_SHIP_TEMPERATURE
     )
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.crew !== undefined &&
+    init.crew !== null &&
+    !isCrewRecord(init.crew)
   ) {
     return "outOfDomain";
   }
@@ -1191,6 +1224,10 @@ export function spawnEntity(
       holdDumped: 0,
       dumpDue: [],
       temperature: init.temperature ?? SHIP_MIN_CABIN_TEMP,
+      crew:
+        init.crew === undefined || init.crew === null
+          ? null
+          : copyCrew(init.crew),
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

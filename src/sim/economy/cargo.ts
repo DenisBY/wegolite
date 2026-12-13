@@ -18,6 +18,7 @@
  */
 
 import type { Commodity, CommodityUnit } from "../../content/types.js";
+import type { CrewRecord } from "../world/crew.js";
 
 export const KILOGRAMS_PER_POD = 1000;
 export const MAX_KILOGRAMS_IN_SAFE = 499;
@@ -100,6 +101,13 @@ export function holdPodsUsed(
 export interface HoldPod {
   readonly commodity: string;
   readonly amount: number;
+  /**
+   * The crew of a scooped escape capsule (FOUND-21, plan 27-02): Oolite's
+   * cargo pod holds the capsule's `crew` (`PlayerEntityContracts.m:71-80`),
+   * settled at docking by Phase 32. Absent means none; nothing sets it in
+   * Phase 27.
+   */
+  readonly crew?: CrewRecord;
 }
 
 type PodCommodity = Pick<Commodity, "key" | "unit" | "sortOrder">;

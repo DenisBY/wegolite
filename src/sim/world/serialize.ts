@@ -38,6 +38,7 @@ import type { FlightState } from "../flight/state.js";
 import type { ParamValue } from "../ai/types.js";
 import type { Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
+import { crewHashText } from "./crew.js";
 import type { BuoyState, BuoyStates, Entity, StaticHealth } from "./entity.js";
 import type { EntityId } from "./ids.js";
 import { NO_SYSTEM_INDEX } from "./limits.js";
@@ -257,9 +258,12 @@ export function serializeEntity(entity: Entity): string {
   if (entity.odometer !== 0) segments.push(`odo:${canon(entity.odometer)}`);
   // The hold deltas (plan 24-06, a D-08 amendment inside version 5): the dumped
   // count and then every scooped pod, only when the hold is not as it spawned.
+  // A pod with a crew (FOUND-21, snapshot v6) adds `+<crew>` after its amount;
+  // a pod without one prints as in v5.
   if (entity.holdDumped !== 0 || entity.holdScooped.length > 0) {
     const scooped = entity.holdScooped.map(
-      (pod) => `,${encodeHashString(pod.commodity)},${int(pod.amount)}`,
+      (pod) =>
+        `,${encodeHashString(pod.commodity)},${int(pod.amount)}${pod.crew === undefined ? "" : `+${crewHashText(pod.crew)}`}`,
     );
     segments.push(`hold:${int(entity.holdDumped)}${scooped.join("")}`);
   }
@@ -282,6 +286,7 @@ export function serializeEntity(entity: Entity): string {
   if (entity.temperature !== SHIP_MIN_CABIN_TEMP) {
     segments.push(`tmp:${canon(entity.temperature)}`);
   }
+  if (entity.crew !== null) segments.push(`crew:${crewHashText(entity.crew)}`);
   return segments.join(";");
 }
 
