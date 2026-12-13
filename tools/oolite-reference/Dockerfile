@@ -16,7 +16,7 @@
 #   `docker buildx imagetools inspect debian:bookworm-slim`.
 ARG OOLITE_VERSION=1.93.1-255
 ARG APPIMAGE_SHA256=4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS fetch
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS fetch
 # A global ARG must be re-declared inside a stage to be visible there.
 ARG OOLITE_VERSION
 ARG APPIMAGE_SHA256
@@ -33,7 +33,7 @@ RUN curl -fsSL --retry 3 -o oolite.AppImage \
     && chmod -R a+rX /opt/oolite \
     && rm -f oolite.AppImage
 
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 ARG OOLITE_VERSION
 ARG APPIMAGE_SHA256
 # Mesa is NOT bundled in the AppImage (DEPLOY_OPENGL=0), so the image provides
