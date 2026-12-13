@@ -59,6 +59,15 @@
  * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
  * equipment. A non-object `weaponTypes` becomes all null.
  *
+ * The v6 fields (Phase 27, FOUND-21) follow in `cleanV6Fields`, leaf by leaf
+ * in the same way: a `temperature` that is not finite in
+ * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair; a
+ * `heatInsulation` that is not finite in
+ * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION` becomes `DEFAULT_HEAT_INSULATION`
+ * (1), a repair; a `crew` that is not null and not a valid `CrewRecord`
+ * (`./crew.ts`) becomes null, a repair. A scooped pod whose crew is invalid
+ * loses the crew and keeps the pod (`cleanHoldDeltas`), a repair.
+ *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
  * `0..its maximum` (non-finite becomes the maximum, negative becomes 0, above
@@ -85,12 +94,14 @@
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
-import { isHeldPod } from "../combat/state.js";
+import { isHeldPod, stripInvalidPodCrew } from "../combat/state.js";
 import { identity, normalize, quat, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED, createSteerComponent } from "../npc/state.js";
 import type { SavedCondition, SteerComponent } from "../npc/state.js";
+import { isCrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { BuoyStates, Entity } from "./entity.js";
 import { isStrictlyAscending, orderOverMembers } from "./group-members.js";
@@ -119,11 +130,15 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
-  MAX_INJECTOR_ACCUMULATOR,
+  MAX_FUEL_ACCUMULATOR,
   MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
+  DEFAULT_HEAT_INSULATION,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -837,8 +852,8 @@ function cleanV5Fields(entity: Entity): boolean {
       const state = entity.injector as NonNullable<Entity["injector"]>;
       const accumulator = cleanRange(
         state.accumulator,
-        MAX_INJECTOR_ACCUMULATOR,
-        MAX_INJECTOR_ACCUMULATOR,
+        MAX_FUEL_ACCUMULATOR,
+        MAX_FUEL_ACCUMULATOR,
       );
       state.accumulator = accumulator.value;
       mark(accumulator.repaired);
@@ -881,6 +896,51 @@ function cleanV5Fields(entity: Entity): boolean {
 }
 
 /**
+ * Repair the v6 fields (FOUND-21, snapshot v6) in place, after the v5 fields;
+ * true when a repair counted. As in `cleanV5Fields`, each leaf is repaired on
+ * its own: a value outside its bound in `./limits.ts` (or of the wrong type)
+ * becomes the field's pristine value, each a repair, and `-0` becomes 0
+ * without one.
+ */
+function cleanV6Fields(entity: Entity): boolean {
+  let repaired = false;
+  const mark = (flag: boolean): void => {
+    if (flag) repaired = true;
+  };
+
+  // The cabin temperature: finite in `0..MAX_SHIP_TEMPERATURE`, else the value
+  // Oolite starts it at (`ShipEntity.m:209`).
+  const temperature = cleanRange(
+    entity.temperature,
+    MAX_SHIP_TEMPERATURE,
+    SHIP_MIN_CABIN_TEMP,
+  );
+  entity.temperature = temperature.value;
+  mark(temperature.repaired);
+
+  // The heat insulation (D-14): finite in its bounds, else Oolite's default 1
+  // (`ShipEntity.m:697`). The lower bound keeps a divisor of 0 out (T-27-29).
+  const insulation: unknown = entity.heatInsulation;
+  if (
+    typeof insulation !== "number" ||
+    !Number.isFinite(insulation) ||
+    insulation < MIN_HEAT_INSULATION ||
+    insulation > MAX_HEAT_INSULATION
+  ) {
+    entity.heatInsulation = DEFAULT_HEAT_INSULATION;
+    repaired = true;
+  }
+
+  // The crew: null or a valid record, else null (no crew).
+  const crew: unknown = entity.crew;
+  if (crew !== null && !isCrewRecord(crew)) {
+    entity.crew = null;
+    repaired = true;
+  }
+  return repaired;
+}
+
+/**
  * Repair the hold deltas (plan 24-06) in place, after `cargo` (`cleanV4Fields`),
  * which bounds both; true when a repair counted.
  */
@@ -901,6 +961,10 @@ function cleanHoldDeltas(entity: Entity): boolean {
   if (!Array.isArray(scooped)) {
     entity.holdScooped = [];
     return true;
+  }
+  // An invalid crew (FOUND-21) is stripped first, so its pod survives.
+  for (const pod of scooped as readonly unknown[]) {
+    if (stripInvalidPodCrew(pod)) repaired = true;
   }
   const room = MAX_ENTITY_CARGO - (entity.cargo - entity.holdDumped);
   const valid = scooped.filter((pod) => isHeldPod(pod)).slice(0, room);
@@ -1040,6 +1104,7 @@ export function sanitizeEntity(entity: Entity): boolean {
   mark(cleanSteer(entity));
   mark(cleanV4Fields(entity));
   mark(cleanV5Fields(entity));
+  mark(cleanV6Fields(entity));
 
   let base = entity.repairs;
   if (!isUint32(base)) {

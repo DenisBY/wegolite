@@ -16,6 +16,11 @@ import type { AiComponent } from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
+import {
+  MAX_HEAT_INSULATION,
+  MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+} from "../../../src/sim/world/limits.js";
 import { createEntityStore } from "../../../src/sim/world/store.js";
 import {
   SPAWN_REFUSALS,
@@ -322,6 +327,132 @@ describe("spawnEntity refuses malformed input (FOUND-16)", () => {
       reason: "storeFull",
     });
     expect(snapshot(world)).toEqual(before);
+  });
+});
+
+describe("the v6 SpawnInit members (FOUND-21)", () => {
+  it.each([
+    ["a string", "61"],
+    ["null", null],
+    ["an object", {}],
+  ] as const)(
+    "should refuse a temperature that is %s as malformed",
+    (_name, temperature) => {
+      expectRefusal(createWorld(1), init({ temperature }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-1", -1],
+    ["above MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+  ] as const)(
+    "should refuse a temperature of %s as outOfDomain",
+    (_name, temperature) => {
+      expectRefusal(createWorld(1), init({ temperature }), 0, "outOfDomain");
+    },
+  );
+
+  it("should spawn at 60 without a temperature and store the bounds as given", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const zero = spawnEntity(world, init({ temperature: 0 }), 0);
+    const top = spawnEntity(
+      world,
+      init({ temperature: MAX_SHIP_TEMPERATURE }),
+      0,
+    );
+    expect(none.ok && none.entity.temperature).toBe(60);
+    expect(zero.ok && zero.entity.temperature).toBe(0);
+    expect(top.ok && top.entity.temperature).toBe(MAX_SHIP_TEMPERATURE);
+  });
+});
+
+describe("the heatInsulation SpawnInit member (FOUND-21, D-14)", () => {
+  it.each([
+    ["a string", "6"],
+    ["null", null],
+    ["an object", {}],
+  ] as const)(
+    "should refuse a heat insulation that is %s as malformed",
+    (_name, heatInsulation) => {
+      expectRefusal(createWorld(1), init({ heatInsulation }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["0.1, below MIN_HEAT_INSULATION", 0.1],
+    ["2e7, above MAX_HEAT_INSULATION", 2e7],
+  ] as const)(
+    "should refuse a heat insulation of %s as outOfDomain",
+    (_name, heatInsulation) => {
+      expectRefusal(createWorld(1), init({ heatInsulation }), 0, "outOfDomain");
+    },
+  );
+
+  it("should spawn at 1 without a heat insulation and store the bounds as given", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const low = spawnEntity(
+      world,
+      init({ heatInsulation: MIN_HEAT_INSULATION }),
+      0,
+    );
+    const high = spawnEntity(
+      world,
+      init({ heatInsulation: MAX_HEAT_INSULATION }),
+      0,
+    );
+    expect(none.ok && none.entity.heatInsulation).toBe(1);
+    expect(low.ok && low.entity.heatInsulation).toBe(0.125);
+    expect(high.ok && high.entity.heatInsulation).toBe(1e7);
+  });
+});
+
+describe("the crew SpawnInit member (FOUND-21)", () => {
+  const CREW = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+
+  it.each([
+    ["a string", "crew"],
+    ["a number", 7],
+    ["an array", [1, 2, 3]],
+    ["a seed that is not an array", { ...CREW, seed: "123456" }],
+    ["a seed byte that is a string", { ...CREW, seed: [1, 2, "3", 4, 5, 6] }],
+    ["a legal status that is a string", { ...CREW, legalStatus: "64" }],
+    ["a missing insurance", { ...CREW, insuranceCredits: undefined }],
+  ] as const)("should refuse a crew that is %s as malformed", (_name, crew) => {
+    expectRefusal(createWorld(1), init({ crew }), 0, "malformed");
+  });
+
+  it.each([
+    ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+    ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+    ["a seed byte of 1.5", { ...CREW, seed: [1, 2, 1.5, 4, 5, 6] }],
+    ["an origin system of 256", { ...CREW, originSystem: 256 }],
+    ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+    ["a NaN insurance", { ...CREW, insuranceCredits: Number.NaN }],
+    ["an extra key", { ...CREW, name: "Ronald" }],
+  ] as const)("should refuse a crew with %s as outOfDomain", (_name, crew) => {
+    expectRefusal(createWorld(1), init({ crew }), 0, "outOfDomain");
+  });
+
+  it("should spawn without crew as null and store a copy of a valid crew", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const explicit = spawnEntity(world, init({ crew: null }), 0);
+    const crewed = spawnEntity(world, init({ crew: CREW }), 0);
+    expect(none.ok && none.entity.crew).toBeNull();
+    expect(explicit.ok && explicit.entity.crew).toBeNull();
+    expect(crewed.ok && crewed.entity.crew).toEqual(CREW);
+    expect(crewed.ok && crewed.entity.crew?.seed).not.toBe(CREW.seed);
   });
 });
 

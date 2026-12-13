@@ -19,6 +19,7 @@ import {
   MAX_HELD_PODS,
   createPlayerCombatState,
   dockReset,
+  isHeldPod,
   isPristineCombat,
   launchReset,
   sanitizeCombat,
@@ -26,6 +27,7 @@ import {
 } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import { MAX_BOUNTY, MAX_KILL_TALLY } from "../../../src/sim/world/limits.js";
 
 const FACING_LIST: readonly Facing[] = ["fore", "aft", "port", "starboard"];
@@ -746,6 +748,68 @@ describe("sanitizeCombat on the held pods (D-02, T-24-04)", () => {
         expect(() => serializeCombat(state)).not.toThrow();
         expect(sanitizeCombat(state)).toBe(0);
       }),
+    );
+  });
+});
+
+describe("the held pods' crew (FOUND-21)", () => {
+  const CREW: CrewRecord = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+
+  it("should accept a pod with a valid crew or none, and reject one with an invalid crew", () => {
+    expect(isHeldPod({ commodity: "slaves", amount: 1, crew: CREW })).toBe(
+      true,
+    );
+    expect(isHeldPod({ commodity: "slaves", amount: 1 })).toBe(true);
+    expect(
+      isHeldPod({
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, legalStatus: 65536 },
+      }),
+    ).toBe(false);
+  });
+
+  it("should strip an invalid crew from a held pod, keep the pod and count one repair", () => {
+    // Arrange
+    const state = createPlayerCombatState();
+    const hold: unknown[] = [
+      { commodity: "slaves", amount: 1, crew: { ...CREW, seed: [1, 2, 3] } },
+      { commodity: "slaves", amount: 1, crew: CREW },
+    ];
+    state.hold = hold as HoldPod[];
+
+    // Act
+    const repairs = sanitizeCombat(state);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(state.hold).toEqual([
+      { commodity: "slaves", amount: 1 },
+      { commodity: "slaves", amount: 1, crew: CREW },
+    ]);
+    expect(sanitizeCombat(state)).toBe(0);
+  });
+
+  it("should print +<crew> after a crewed pod's amount in the hold part only", () => {
+    // Arrange
+    const state = createPlayerCombatState();
+    const pristineText = serializeCombat(state);
+    state.hold = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ];
+
+    // Act
+    const text = serializeCombat(state);
+
+    // Assert
+    expect(text).toBe(
+      `${pristineText}|hold:slaves,1+12.200.7.0.255.99.7.64.250;food,2`,
     );
   });
 });

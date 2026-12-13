@@ -227,9 +227,9 @@ export function conditionSelectedStationNearMainPlanet(
 
 /**
  * `conditionSunskimPossible` (`:1998-2006`): a sun, fuel under 7 LY, a fuel
- * scoop and enough heat insulation. Always false: Wegolite has no NPC
- * sun-skimming and no NPC heat insulation (see `conditionReadyToSunskim`).
- * Plan 23-25's cut row.
+ * scoop and enough heat insulation. Always false: no NPC sun-skimming until
+ * AI-16, Phase 30 (see `conditionReadyToSunskim`), while every entity carries
+ * `Entity.heatInsulation` from snapshot v6 (plan 27-02). Plan 23-25's cut row.
  */
 export const conditionSunskimPossible: RouteCondition = () => {
   return false;

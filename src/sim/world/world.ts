@@ -20,10 +20,12 @@ import type { AiComponent, AiEvent, ParamValue } from "../ai/types.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../ai/types.js";
 import type { SimEvent } from "../events.js";
 import type { Quat, Vec3 } from "../math.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState, forkSeed } from "../rng.js";
 import type { RngState } from "../rng.js";
+import { copyCrew, isCrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type {
   BuoyState,
@@ -61,10 +63,14 @@ import {
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
-  MAX_INJECTOR_ACCUMULATOR,
+  DEFAULT_HEAT_INSULATION,
+  MAX_FUEL_ACCUMULATOR,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_SYSTEM_INDEX,
@@ -807,6 +813,33 @@ const V5_NUMBER_INIT_KEYS = [
 /** The string-typed v5 `SpawnInit` members (FOUND-20). */
 const V5_STRING_INIT_KEYS = ["role", "podCommodity"] as const;
 
+/** The number-typed v6 `SpawnInit` members (FOUND-21). */
+const V6_NUMBER_INIT_KEYS = ["temperature", "heatInsulation"] as const;
+
+/** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
+const CREW_NUMBER_KEYS = [
+  "originSystem",
+  "legalStatus",
+  "insuranceCredits",
+] as const;
+
+/**
+ * True when a `SpawnInit.crew` has the wrong JS shape: neither absent nor null,
+ * and not an object whose seed is an array of numbers and whose three scalar
+ * members are numbers. A right-shaped crew out of its bounds, with a seed of
+ * the wrong length or with an extra key is `outOfDomain` instead.
+ */
+function isMalformedCrew(crew: unknown): boolean {
+  if (crew === undefined || crew === null) return false;
+  if (!isRecord(crew)) return true;
+  const seed = crew["seed"];
+  if (!Array.isArray(seed)) return true;
+  if (!(seed as readonly unknown[]).every((byte) => typeof byte === "number")) {
+    return true;
+  }
+  return CREW_NUMBER_KEYS.some((key) => typeof crew[key] !== "number");
+}
+
 /** The four weapon facings of `WeaponTypes`. */
 const WEAPON_FACINGS = ["fore", "aft", "port", "starboard"] as const;
 
@@ -848,6 +881,11 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
     const value = init[key];
     if (value !== undefined && typeof value !== "string") return true;
   }
+  for (const key of V6_NUMBER_INIT_KEYS) {
+    const value = init[key];
+    if (value !== undefined && typeof value !== "number") return true;
+  }
+  if (isMalformedCrew(init["crew"])) return true;
   const injector = init["injector"];
   if (
     injector !== undefined &&
@@ -990,7 +1028,7 @@ function domainRefusal(
     !(
       Number.isFinite(init.injector.accumulator) &&
       init.injector.accumulator >= 0 &&
-      init.injector.accumulator <= MAX_INJECTOR_ACCUMULATOR
+      init.injector.accumulator <= MAX_FUEL_ACCUMULATOR
     )
   ) {
     return "outOfDomain";
@@ -1000,6 +1038,33 @@ function domainRefusal(
       const type = init.weaponTypes[facing];
       if (type !== null && !isLegalWeaponType(type)) return "outOfDomain";
     }
+  }
+  if (
+    init.temperature !== undefined &&
+    !(
+      Number.isFinite(init.temperature) &&
+      init.temperature >= 0 &&
+      init.temperature <= MAX_SHIP_TEMPERATURE
+    )
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.heatInsulation !== undefined &&
+    !(
+      Number.isFinite(init.heatInsulation) &&
+      init.heatInsulation >= MIN_HEAT_INSULATION &&
+      init.heatInsulation <= MAX_HEAT_INSULATION
+    )
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.crew !== undefined &&
+    init.crew !== null &&
+    !isCrewRecord(init.crew)
+  ) {
+    return "outOfDomain";
   }
   if (init.velocity !== undefined && !isLegalVelocity(init.velocity)) {
     return "outOfDomain";
@@ -1171,6 +1236,12 @@ export function spawnEntity(
       holdScooped: [],
       holdDumped: 0,
       dumpDue: [],
+      temperature: init.temperature ?? SHIP_MIN_CABIN_TEMP,
+      heatInsulation: init.heatInsulation ?? DEFAULT_HEAT_INSULATION,
+      crew:
+        init.crew === undefined || init.crew === null
+          ? null
+          : copyCrew(init.crew),
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

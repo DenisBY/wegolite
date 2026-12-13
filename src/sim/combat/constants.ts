@@ -181,7 +181,13 @@ export const SHIP_MAX_CABIN_TEMP = 256;
 /** The cabin temperature floor and start value: `ShipEntity.h:70`, `PlayerEntity.m:1803`. */
 export const SHIP_MIN_CABIN_TEMP = 60;
 
-/** The player's heat insulation: `[self setHeatInsulation:1.0]`, `PlayerEntity.m:1531`. */
+/**
+ * The player's heat insulation: `[self setHeatInsulation:1.0]`, `PlayerEntity.m:1531`.
+ * It is separate from the entity default `DEFAULT_HEAT_INSULATION` in
+ * `src/sim/world/limits.ts` (the same value 1 from a different Oolite source,
+ * `ShipEntity.m:697`); the two diverge in Phase 30, when the player's value is
+ * derived from the installed equipment.
+ */
 export const PLAYER_HEAT_INSULATION = 1;
 
 /**

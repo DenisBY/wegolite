@@ -220,7 +220,11 @@ export const POPULATOR_CUTS: readonly PopulatorCut[] = Object.freeze([
     "todo 2026-11-25-missiles-and-ecm: the ECM award is not modelled",
   ),
   cutRecord("write", "EQ_SHIELD_BOOSTER", "no equipment model for it"),
-  cutRecord("write", "heatInsulation", "no entity field"),
+  cutRecord(
+    "write",
+    "heatInsulation",
+    "the entity field exists since snapshot v6 (plan 27-02); the courier write is ported with NPC heat (AI-16, Phase 30)",
+  ),
   cutRecord(
     "not-an-initial-entry",
     "scavengers",

@@ -32,6 +32,7 @@ import {
 import { BASE_CAPACITY_PODS, CARGO_BAY_PODS } from "../economy/cargo.js";
 import type { HoldPod } from "../economy/cargo.js";
 import { canon } from "../hash.js";
+import { crewHashText, isCrewRecord } from "../world/crew.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import {
@@ -406,7 +407,8 @@ export function sanitizeCombat(state: PlayerCombatState): number {
 
 /**
  * Whether a value is a valid held pod (see `sanitizeCombat`); the same rule
- * holds for a pod an NPC scooped (`../world/sanitize.ts`).
+ * holds for a pod an NPC scooped (`../world/sanitize.ts`). A pod's crew
+ * (FOUND-21) is absent (or undefined) or a valid `CrewRecord`.
  */
 export function isHeldPod(pod: unknown): pod is HoldPod {
   if (
@@ -418,7 +420,9 @@ export function isHeldPod(pod: unknown): pod is HoldPod {
     return false;
   }
   const { commodity, amount } = pod;
+  const crew: unknown = "crew" in pod ? pod.crew : undefined;
   return (
+    (crew === undefined || isCrewRecord(crew)) &&
     typeof commodity === "string" &&
     commodity.length > 0 &&
     commodity.length <= MAX_COMMODITY_KEY_LENGTH &&
@@ -430,6 +434,20 @@ export function isHeldPod(pod: unknown): pod is HoldPod {
   );
 }
 
+/**
+ * Strip an invalid crew (FOUND-21) from a pod in place, before the pod check,
+ * so the pod itself survives; true when a crew was stripped (one repair). A
+ * pod whose crew is absent, undefined or valid is left alone.
+ */
+export function stripInvalidPodCrew(pod: unknown): boolean {
+  if (typeof pod !== "object" || pod === null || !("crew" in pod)) {
+    return false;
+  }
+  if (pod.crew === undefined || isCrewRecord(pod.crew)) return false;
+  delete pod.crew;
+  return true;
+}
+
 /** The hold part of `sanitizeCombat`; returns the number of repairs. */
 function repairHold(state: PlayerCombatState): number {
   const hold: unknown = state.hold;
@@ -437,8 +455,12 @@ function repairHold(state: PlayerCombatState): number {
     state.hold = [];
     return 1;
   }
+  let stripped = 0;
+  for (const pod of state.hold) {
+    if (stripInvalidPodCrew(pod)) stripped += 1;
+  }
   const valid = state.hold.filter((pod) => isHeldPod(pod));
-  let count = state.hold.length - valid.length;
+  let count = stripped + state.hold.length - valid.length;
   if (valid.length > MAX_HELD_PODS) {
     valid.length = MAX_HELD_PODS;
     count += 1;
@@ -502,7 +524,8 @@ function repairStandingLeaf(
  * while it is set.
  * The held pods (D-02) are the optional last part,
  * `|hold:<commodity>,<amount>;...` in list order, printed only while the hold
- * is not empty; a commodity key cannot hold `,`, `;` or `|`
+ * is not empty; a pod with a crew (FOUND-21) adds `+<crew>` (`crewHashText`)
+ * after its amount. A commodity key cannot hold `,`, `;`, `|` or `+`
  * (`COMMODITY_KEY_PATTERN`), so the text is unambiguous. A state that never set
  * any of them prints the text it printed before (pristine-omit, D-08).
  */
@@ -535,7 +558,8 @@ export function serializeCombat(state: PlayerCombatState): string {
   if (state.markedForFines === true) parts.push("fine:true");
   if (state.hold.length > 0) {
     const pods = state.hold.map(
-      (pod) => `${pod.commodity},${canon(pod.amount, 0)}`,
+      (pod) =>
+        `${pod.commodity},${canon(pod.amount, 0)}${pod.crew === undefined ? "" : `+${crewHashText(pod.crew)}`}`,
     );
     parts.push(`hold:${pods.join(";")}`);
   }

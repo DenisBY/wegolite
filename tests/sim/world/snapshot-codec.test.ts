@@ -18,6 +18,7 @@ import type { AiComponent, ParamValue } from "../../../src/sim/ai/types.js";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, normalize, quat, vec } from "../../../src/sim/math.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   BEHAVIOUR_IDS,
@@ -46,6 +47,9 @@ import {
   STATION_MAX_ENERGY,
   BUOY_SUBENTITY_MAX_ENERGY,
   MAX_BUOY_OFFSET,
+  MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+  MAX_HEAT_INSULATION,
 } from "../../../src/sim/world/limits.js";
 import {
   sanitizeEntity,
@@ -87,6 +91,25 @@ import { V5_SCALARS } from "../../helpers/v5-fields.js";
 const { layout } = laveFixture();
 
 type Plain = Record<string, unknown>;
+
+/** A rescued trader's crew record (FOUND-21). */
+const CREW: CrewRecord = {
+  seed: [12, 200, 7, 0, 255, 99],
+  originSystem: 7,
+  legalStatus: 64,
+  insuranceCredits: 250,
+};
+
+/** Crew records the parser refuses, each with one defect. */
+const BAD_CREWS: readonly (readonly [string, unknown])[] = [
+  ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+  ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+  ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+  ["an insurance of 1.5", { ...CREW, insuranceCredits: 1.5 }],
+  ["an extra key", { ...CREW, name: "Ronald" }],
+  ["a missing origin system", { ...CREW, originSystem: undefined }],
+  ["a number", 7],
+];
 
 /** Loose write access to a field the types protect (the corrupt-input tests). */
 const loose = (value: unknown): Record<string, unknown> =>
@@ -314,7 +337,9 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
     ["version 3", set("version", 3), "version"],
     // Version 4 lacks the v5 entity field set (Phase 21, FOUND-20): refused.
     ["version 4", set("version", 4), "version"],
-    ["version 6", set("version", 6), "version"],
+    // Version 5 lacks the v6 entity field set (Phase 27, FOUND-21): refused.
+    ["version 5", set("version", 5), "version"],
+    ["version 7", set("version", 7), "version"],
     ["worldSeed 1.5", set("worldSeed", 1.5), "world-seed"],
     ["worldSeed -1", set("worldSeed", -1), "world-seed"],
     ["worldSeed 2 ** 32", set("worldSeed", 2 ** 32), "world-seed"],
@@ -1150,9 +1175,9 @@ describe("the steering record in the snapshot", () => {
   const aSteer = (world: World): Entity["steer"] =>
     (world.store.live[0] as Entity).steer;
 
-  it("writes version 5 and the record of every entity", () => {
+  it("writes version 6 and the record of every entity", () => {
     const snapshot = snapshotWorld(richWorld());
-    expect(snapshot.version).toBe(5);
+    expect(snapshot.version).toBe(6);
     const [a, b, c] = snapshot.entities;
     expect(a?.steer).toEqual({
       flightRoll: 0.75,
@@ -2077,8 +2102,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     }
   });
 
-  it("refuses a snapshot of version 4 or 6 for any entity content", () => {
-    for (const version of [4, 6]) {
+  it("refuses a snapshot of version 4, 5 or 7 for any entity content", () => {
+    for (const version of [4, 5, 7]) {
       const snapshot = jsonOf(richWorld());
       snapshot.version = version;
       expect(reasonOf(snapshot)).toBe("version");
@@ -3149,6 +3174,12 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
         e.holdScooped = [{ commodity: "gold", amount: 9 }];
       },
     },
+    {
+      name: "one capsule scooped with its crew",
+      apply: (e) => {
+        e.holdScooped = [{ commodity: "slaves", amount: 1, crew: CREW }];
+      },
+    },
   ],
   // The dump schedule (plan 24-12).
   dumpDue: [
@@ -3173,6 +3204,30 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "lit",
       apply: (e) => {
         e.lightsActive = true;
+      },
+    },
+  ],
+  temperature: [
+    {
+      name: "+ 1",
+      apply: (e) => {
+        e.temperature += 1;
+      },
+    },
+  ],
+  heatInsulation: [
+    {
+      name: "1 to 6",
+      apply: (e) => {
+        e.heatInsulation = 6;
+      },
+    },
+  ],
+  crew: [
+    {
+      name: "null to a crew record",
+      apply: (e) => {
+        e.crew = CREW;
       },
     },
   ],
@@ -4671,6 +4726,248 @@ describe("the station's traffic and patrol launches at the snapshot boundary (pl
 
     // Assert
     expect(reason).toBe("accepted");
+  });
+});
+
+describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
+  it("should keep a ship's cabin temperature through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).temperature = 212.5;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect((restored.store.live[0] as Entity).temperature).toBe(212.5);
+    expect((restored.store.live[1] as Entity).temperature).toBe(60);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the pristine temperature 60 for a ship that never heated", () => {
+    // Act
+    const entities = snapshotWorld(richWorld()).entities;
+
+    // Assert
+    expect(entities.map((e) => e.temperature)).toEqual([60, 60, 60]);
+  });
+
+  it("should refuse a snapshot without the temperature key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    delete (getAt(snapshot, E0) as Plain).temperature;
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should refuse an unknown v6-looking entity key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.temperatureX`, 60);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).toBe("unknown-key");
+  });
+
+  it.each([
+    ["-1", -1],
+    ["above MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+    ["null (a NaN after JSON)", null],
+    ["a string", "60"],
+  ] as const)("should refuse a temperature of %s", (_name, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.temperature`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the temperature bounds 0 and MAX_SHIP_TEMPERATURE", () => {
+    for (const temperature of [0, MAX_SHIP_TEMPERATURE]) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.temperature`, temperature);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
+  });
+
+  it("should refuse a non-finite temperature when snapshotting", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).temperature = Number.NaN;
+
+    // Act / Assert
+    expect(() => snapshotWorld(world)).toThrow(SnapshotError);
+  });
+
+  it("should keep a ship's heat insulation exactly through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).heatInsulation = 6 + 2 ** -50;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect((restored.store.live[0] as Entity).heatInsulation).toBe(
+      6 + 2 ** -50,
+    );
+    expect((restored.store.live[1] as Entity).heatInsulation).toBe(1);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the pristine heat insulation 1 and refuse a snapshot without the key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+
+    // Act / Assert
+    expect(getAt(snapshot, `${E0}.heatInsulation`)).toBe(1);
+    delete (getAt(snapshot, E0) as Plain).heatInsulation;
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each([
+    ["0.1, below MIN_HEAT_INSULATION", 0.1],
+    ["0", 0],
+    ["2e7, above MAX_HEAT_INSULATION", 2e7],
+    ["null (a NaN after JSON)", null],
+    ["a string", "1"],
+  ] as const)("should refuse a heat insulation of %s", (_name, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.heatInsulation`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the heat insulation bounds 0.125 and 1e7", () => {
+    for (const heatInsulation of [MIN_HEAT_INSULATION, MAX_HEAT_INSULATION]) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.heatInsulation`, heatInsulation);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
+  });
+
+  it("should keep an entity's crew and a held pod's crew through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const first = world.store.live[0] as Entity;
+    first.crew = CREW;
+    first.holdScooped = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ];
+
+    // Act
+    const snapshot = snapshotWorld(world);
+    const text = JSON.stringify(snapshot);
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.crew).toEqual(CREW);
+    expect(copy.holdScooped).toEqual([
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ]);
+    expect((restored.store.live[1] as Entity).crew).toBeNull();
+    expect(snapshot.entities[0]?.holdScooped?.[1]).not.toHaveProperty("crew");
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write crew null for an entity without crew and refuse a missing crew key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+
+    // Act / Assert
+    expect(getAt(snapshot, `${E0}.crew`)).toBeNull();
+    delete (getAt(snapshot, E0) as Plain).crew;
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each(BAD_CREWS)("should refuse an entity crew with %s", (_name, crew) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.crew`, crew);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each(BAD_CREWS)(
+    "should refuse a held pod's crew with %s",
+    (_name, crew) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.holdScooped`, [
+        { commodity: "slaves", amount: 1, crew },
+      ]);
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should accept a held pod with a valid crew and refuse one with another extra key", () => {
+    const good = jsonOf(richWorld());
+    setAt(good, `${E0}.holdScooped`, [
+      {
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, seed: [...CREW.seed] },
+      },
+    ]);
+    expect(reasonOf(good)).toBe("accepted");
+    const extra = jsonOf(richWorld());
+    setAt(extra, `${E0}.holdScooped`, [
+      { commodity: "slaves", amount: 1, name: "Ronald" },
+    ]);
+    expect(reasonOf(extra)).toBe("unknown-key");
+  });
+
+  it("should always restore the same hashWorld for random in-domain temperatures", () => {
+    const temperatureArb = fc.double({
+      min: 0,
+      max: MAX_SHIP_TEMPERATURE,
+      noNaN: true,
+    });
+    fc.assert(
+      fc.property(
+        fc.tuple(temperatureArb, temperatureArb, temperatureArb),
+        (temperatures) => {
+          // Arrange
+          const world = richWorld();
+          world.store.live.forEach((entity, i) => {
+            entity.temperature = temperatures[i] ?? Number.NaN;
+          });
+          const player = initFlightState(layout);
+
+          // Act
+          const restored = restoreWorld(
+            parseWorldSnapshot(
+              JSON.parse(JSON.stringify(snapshotWorld(world))) as unknown,
+            ),
+          );
+
+          // Assert
+          expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 });
 
