@@ -180,6 +180,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A page restored with the browser's back or forward button starts again
+  instead of showing a stopped game.
 - Random names in NPC comms messages are built only from the letter pairs
   Oolite's own generator can reach (the first 32 pairs of the table), so names
   Oolite never produces no longer appear.

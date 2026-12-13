@@ -33,6 +33,7 @@ import {
 import { createGameSession } from "./app/game-session.js";
 import type { SessionFaults } from "./app/game-session.js";
 import { installLeaveGuard } from "./app/leave-guard.js";
+import { installPageShowReload } from "./app/page-lifecycle.js";
 import { createTabOwnership, waitUntilOwner } from "./app/tab-ownership.js";
 import { publishFailure, publishProbe, readMemory } from "./app/probe.js";
 import type { WegoliteProbe } from "./app/probe.js";
@@ -148,6 +149,13 @@ function haltBoot(): Promise<never> {
 }
 
 const canvas = requireCanvas("view");
+
+// D-10: a back/forward-cache restore reloads, whether the tab was playing or
+// waiting on the one-tab screen. Outside the lifecycle signal, which pagehide
+// aborts before the restore's pageshow.
+installPageShowReload(window, () => {
+  location.reload();
+});
 
 // D-05: what the lost-game handler can reach. Each holder is assigned on the
 // line after the call that creates it; `stopped` is the flag `stopSession`
