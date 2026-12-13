@@ -844,7 +844,14 @@ describe("the reload is the only way forward (D-12)", () => {
     const reloaders = sources.filter((path) =>
       readFileSync(path, "utf8").includes("location.reload"),
     );
-    expect(reloaders).toEqual(["src/ui/game-over.ts"]);
+    // Phase 26.1 plan 13: `src/main.ts` reloads in exactly two places, both
+    // outside the death path: the one-tab moved screen's button (D-05) and a
+    // back/forward-cache restore (D-10). Their count is pinned, so a third
+    // reload there needs its own review.
+    expect(reloaders).toEqual(["src/main.ts", "src/ui/game-over.ts"]);
+    expect(
+      readFileSync("src/main.ts", "utf8").match(/location\.reload/g),
+    ).toHaveLength(2);
     for (const path of sources) {
       expect(readFileSync(path, "utf8")).not.toContain("loadSavedGame");
     }
