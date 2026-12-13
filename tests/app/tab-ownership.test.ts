@@ -289,6 +289,105 @@ describe("createTabOwnership takeOver", () => {
   });
 });
 
+describe("createTabOwnership takeOver races", () => {
+  it("should make one steal request for two calls in flight, answer owner to both and never lose", async () => {
+    // Arrange
+    const locks = createFakeLocks();
+    await tabOver(locks).ownership.acquire();
+    const onLost = vi.fn();
+    const second = tabOver(locks, { onLost });
+    await second.ownership.acquire();
+    locks.log.length = 0;
+
+    // Act
+    const answers = await Promise.all([
+      second.ownership.takeOver(),
+      second.ownership.takeOver(),
+    ]);
+    await settle();
+
+    // Assert
+    expect(answers).toEqual(["owner", "owner"]);
+    expect(locks.log).toEqual([{ steal: true }]);
+    expect(onLost).not.toHaveBeenCalled();
+    expect(second.ownership.lost).toBe(false);
+  });
+
+  it("should answer owner with no request while this tab already holds the lock", async () => {
+    // Arrange
+    const locks = createFakeLocks();
+    const onLost = vi.fn();
+    const tab = tabOver(locks, { onLost });
+    await tab.ownership.acquire();
+    locks.log.length = 0;
+
+    // Act
+    const outcome = await tab.ownership.takeOver();
+    await settle();
+
+    // Assert
+    expect(outcome).toBe("owner");
+    expect(locks.log).toEqual([]);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("should release a steal granted after dispose at once and answer elsewhere", async () => {
+    // Arrange
+    const locks = createFakeLocks();
+    await tabOver(locks).ownership.acquire();
+    const second = tabOver(locks);
+    await second.ownership.acquire();
+
+    // Act
+    const pending = second.ownership.takeOver();
+    second.ownership.dispose();
+    const outcome = await pending;
+    await settle();
+
+    // Assert
+    expect(outcome).toBe("elsewhere");
+    expect(await locks.tryIfAvailable()).toBe(true);
+  });
+});
+
+describe("createTabOwnership retry races", () => {
+  it("should answer elsewhere when the request rejects, and ask again on the next call", async () => {
+    // Arrange
+    const locks = createFakeLocks();
+    const first = tabOver(locks);
+    await first.ownership.acquire();
+    const second = tabOver(locks);
+    await second.ownership.acquire();
+    first.ownership.dispose();
+    await settle();
+    locks.failNext(new DOMException("refused", "InvalidStateError"));
+
+    // Act
+    const rejected = await second.ownership.retry();
+    const next = await second.ownership.retry();
+
+    // Assert
+    expect(rejected).toBe("elsewhere");
+    expect(next).toBe("owner");
+  });
+
+  it("should release a grant that lands after dispose at once and answer elsewhere", async () => {
+    // Arrange
+    const locks = createFakeLocks();
+    const tab = tabOver(locks);
+
+    // Act
+    const pending = tab.ownership.retry();
+    tab.ownership.dispose();
+    const outcome = await pending;
+    await settle();
+
+    // Assert
+    expect(outcome).toBe("elsewhere");
+    expect(await locks.tryIfAvailable()).toBe(true);
+  });
+});
+
 describe("createTabOwnership retry", () => {
   it("should answer elsewhere and leave no request behind while another tab holds the lock", async () => {
     // Arrange
@@ -552,6 +651,106 @@ describe("waitUntilOwner", () => {
     ]);
     expect(locks.pending()).toBe(0);
     expect(harness.resolved()).toBe(false);
+  });
+});
+
+describe("waitUntilOwner in-flight rule", () => {
+  it("should start no second retry for a trigger while a retry is in flight", async () => {
+    // Arrange
+    const ownership = createScriptedOwnership();
+    ownership.holdAnswers = true;
+    const harness = createWaitHarness(ownership);
+    harness.window.dispatchEvent(new Event("focus"));
+    await settle();
+
+    // Act
+    harness.window.dispatchEvent(new Event("focus"));
+    harness.document.dispatchEvent(new Event("visibilitychange"));
+    harness.document.dispatchEvent(new Event("keydown"));
+    await settle();
+
+    // Assert
+    expect(ownership.retries).toBe(1);
+  });
+
+  it("should start no retry and no second steal while a take-over is in flight", async () => {
+    // Arrange
+    const ownership = createScriptedOwnership();
+    ownership.holdAnswers = true;
+    const harness = createWaitHarness(ownership);
+    harness.click();
+    await settle();
+
+    // Act
+    harness.window.dispatchEvent(new Event("focus"));
+    harness.click();
+    await settle();
+
+    // Assert
+    expect(ownership.retries).toBe(0);
+    expect(ownership.takeOvers).toBe(1);
+  });
+
+  it("should make no steal for a click during a retry that answers owner", async () => {
+    // Arrange
+    const ownership = createScriptedOwnership();
+    ownership.holdAnswers = true;
+    const harness = createWaitHarness(ownership);
+    harness.window.dispatchEvent(new Event("focus"));
+    await settle();
+
+    // Act
+    harness.click();
+    await settle();
+    ownership.settleRetry("owner");
+    await settle();
+
+    // Assert
+    expect(harness.resolved()).toBe(true);
+    expect(ownership.takeOvers).toBe(0);
+  });
+
+  it("should steal once the retry in flight has answered elsewhere", async () => {
+    // Arrange
+    const ownership = createScriptedOwnership();
+    ownership.holdAnswers = true;
+    const harness = createWaitHarness(ownership);
+    harness.window.dispatchEvent(new Event("focus"));
+    await settle();
+    harness.click();
+    await settle();
+    const stealsBeforeTheRetrySettled = ownership.takeOvers;
+
+    // Act
+    ownership.settleRetry("elsewhere");
+    await settle();
+    ownership.settleTakeOver("owner");
+    await settle();
+
+    // Assert
+    expect(stealsBeforeTheRetrySettled).toBe(0);
+    expect(ownership.takeOvers).toBe(1);
+    expect(harness.resolved()).toBe(true);
+  });
+
+  it("should ask again on the next trigger after a rejected retry, over the real ownership", async () => {
+    // Arrange
+    const locks = createFakeLocks();
+    await tabOver(locks).ownership.acquire();
+    const waiting = tabOver(locks);
+    await waiting.ownership.acquire();
+    const harness = createWaitHarness(waiting.ownership);
+    locks.failNext(new DOMException("refused", "InvalidStateError"));
+    harness.window.dispatchEvent(new Event("focus"));
+    await settle();
+    locks.log.length = 0;
+
+    // Act
+    harness.window.dispatchEvent(new Event("focus"));
+    await settle();
+
+    // Assert
+    expect(locks.log).toEqual([{ ifAvailable: true }]);
   });
 });
 
@@ -875,17 +1074,24 @@ interface ScriptedOwnership extends Pick<TabOwnership, "retry" | "takeOver"> {
   readonly takeOverAnswers: Claim[];
   readonly retries: number;
   readonly takeOvers: number;
+  /** While true, each call stays in flight until the test settles it. */
+  holdAnswers: boolean;
+  settleRetry(claim: Claim): void;
+  settleTakeOver(claim: Claim): void;
 }
 
 /** An ownership stub that answers from scripts (default: elsewhere). */
 function createScriptedOwnership(): ScriptedOwnership {
   const retryAnswers: Claim[] = [];
   const takeOverAnswers: Claim[] = [];
+  const heldRetries: ((claim: Claim) => void)[] = [];
+  const heldTakeOvers: ((claim: Claim) => void)[] = [];
   let retries = 0;
   let takeOvers = 0;
-  return {
+  const scripted: ScriptedOwnership = {
     retryAnswers,
     takeOverAnswers,
+    holdAnswers: false,
     get retries() {
       return retries;
     },
@@ -894,13 +1100,26 @@ function createScriptedOwnership(): ScriptedOwnership {
     },
     retry() {
       retries += 1;
+      if (scripted.holdAnswers) {
+        return new Promise<Claim>((resolve) => heldRetries.push(resolve));
+      }
       return Promise.resolve(retryAnswers.shift() ?? "elsewhere");
     },
     takeOver() {
       takeOvers += 1;
+      if (scripted.holdAnswers) {
+        return new Promise<Claim>((resolve) => heldTakeOvers.push(resolve));
+      }
       return Promise.resolve(takeOverAnswers.shift() ?? "elsewhere");
     },
+    settleRetry(claim) {
+      heldRetries.shift()?.(claim);
+    },
+    settleTakeOver(claim) {
+      heldTakeOvers.shift()?.(claim);
+    },
   };
+  return scripted;
 }
 
 class FakeDocument extends EventTarget {
