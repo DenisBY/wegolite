@@ -495,13 +495,10 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
   const ALL_NULL = { fore: null, aft: null, port: null, starboard: null };
 
   it.each([
-    ["injector a number", { injector: 5 }, "malformed"],
-    [
-      "injector accumulator a string",
-      { injector: { accumulator: "1" } },
-      "malformed",
-    ],
-    ["injector accumulator missing", { injector: {} }, "malformed"],
+    ["hasInjectors a number", { hasInjectors: 1 }, "malformed"],
+    ["hasInjectors null", { hasInjectors: null }, "malformed"],
+    ["fuelAccumulator a string", { fuelAccumulator: "1" }, "malformed"],
+    ["fuelAccumulator null", { fuelAccumulator: null }, "malformed"],
     ["weaponTypes a number", { weaponTypes: 5 }, "malformed"],
     ["weaponTypes null", { weaponTypes: null }, "malformed"],
     [
@@ -514,19 +511,16 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
       { weaponTypes: { ...ALL_NULL, aft: 7 } },
       "malformed",
     ],
+    ["fuelAccumulator 1.000001", { fuelAccumulator: 1.000001 }, "outOfDomain"],
     [
-      "injector accumulator 1.000001",
-      { injector: { accumulator: 1.000001 } },
+      "fuelAccumulator -0.000001",
+      { fuelAccumulator: -0.000001 },
       "outOfDomain",
     ],
+    ["fuelAccumulator NaN", { fuelAccumulator: Number.NaN }, "outOfDomain"],
     [
-      "injector accumulator -0.000001",
-      { injector: { accumulator: -0.000001 } },
-      "outOfDomain",
-    ],
-    [
-      "injector accumulator NaN",
-      { injector: { accumulator: Number.NaN } },
+      "fuelAccumulator Infinity",
+      { fuelAccumulator: Number.POSITIVE_INFINITY },
       "outOfDomain",
     ],
     [
@@ -553,24 +547,30 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
     expect(world.store.nextId).toBe(101);
   });
 
-  it("an injector, per-facing weapon types and a fine mark spawn and are stored by copy", () => {
+  it("injectors, a fuel accumulator, per-facing weapon types and a fine mark spawn and are stored by copy", () => {
     const world = createWorld(1);
-    const injector = { accumulator: 0.5 };
     const weaponTypes = { ...ALL_NULL, aft: "EQ_WEAPON_NONE" };
     const result = spawnEntity(
       world,
-      init({ injector, weaponTypes, markedForFines: true }),
+      init({
+        hasInjectors: true,
+        fuelAccumulator: 0.5,
+        weaponTypes,
+        markedForFines: true,
+      }),
       0,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.entity.injector).toEqual({ accumulator: 0.5 });
-    expect(result.entity.injector).not.toBe(injector);
+    expect(result.entity.hasInjectors).toBe(true);
+    expect(result.entity.fuelAccumulator).toBe(0.5);
     expect(result.entity.weaponTypes).toEqual(weaponTypes);
     expect(result.entity.weaponTypes).not.toBe(weaponTypes);
     expect(result.entity.markedForFines).toBe(true);
     const plain = spawnEntity(world, init(), 0);
-    expect(plain.ok && plain.entity.injector).toBeNull();
+    // Oolite's 1.0 for every ship (`ShipEntity.m:557`), injectors or not (D-07).
+    expect(plain.ok && plain.entity.hasInjectors).toBe(false);
+    expect(plain.ok && plain.entity.fuelAccumulator).toBe(1);
     expect(plain.ok && plain.entity.weaponTypes).toEqual(ALL_NULL);
     expect(plain.ok && plain.entity.markedForFines).toBe(false);
     expect(plain.ok && plain.entity.weapon).toEqual({

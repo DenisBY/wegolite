@@ -25,6 +25,7 @@ import { identity, vec } from "../../../src/sim/math.js";
 import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
+  MAX_FUEL_ACCUMULATOR,
   MAX_HEAT_INSULATION,
   MAX_SHIP_TEMPERATURE,
   MIN_HEAT_INSULATION,
@@ -50,6 +51,9 @@ const PRISTINE_TEMPERATURE = 60;
 
 /** The pristine heat insulation, `DEFAULT_HEAT_INSULATION` (`ShipEntity.m:697`). */
 const PRISTINE_HEAT_INSULATION = 1;
+
+/** The pristine NPC fuel accumulator, Oolite's 1.0 for every ship (`ShipEntity.m:557`). */
+const PRISTINE_FUEL_ACCUMULATOR = 1;
 
 /** A rescued trader's crew record and its hash text. */
 const CREW: CrewRecord = {
@@ -168,6 +172,30 @@ const FIELD_CASES: readonly FieldCase[] = [
       e.crew = { ...CREW, seed: [...CREW.seed] };
     },
     segment: "crew:12.200.7.0.255.99.7.64.250",
+  },
+  {
+    name: "fuel accumulator 0.5 on a ship without injectors",
+    label: "facc",
+    apply: (e) => {
+      e.fuelAccumulator = 0.5;
+    },
+    segment: "facc:0.500000",
+  },
+  {
+    name: "fuel accumulator one ulp below 1 on a ship without injectors",
+    label: "facc",
+    apply: (e) => {
+      e.fuelAccumulator = PRISTINE_FUEL_ACCUMULATOR - 2 ** -53;
+    },
+    segment: "facc:1.000000",
+  },
+  {
+    name: "fuel accumulator 0 on a ship without injectors",
+    label: "facc",
+    apply: (e) => {
+      e.fuelAccumulator = 0;
+    },
+    segment: "facc:0.000000",
   },
 ];
 
@@ -409,6 +437,90 @@ describe("the heat insulation segment (FOUND-21, D-14)", () => {
           // Assert
           expect(line === pristineLine).toBe(
             heatInsulation === PRISTINE_HEAT_INSULATION,
+          );
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});
+
+describe("the per-ship fuel accumulator segment (D-07, plan 27-03)", () => {
+  it("should spawn every NPC at Oolite's 1.0 and print neither inj: nor facc:", () => {
+    // Arrange
+    const world = createWorld(0x1234abcd);
+
+    // Act
+    const target = spawnOk(world, shipInit(1, {}));
+
+    // Assert
+    expect(target.hasInjectors).toBe(false);
+    expect(target.fuelAccumulator).toBe(PRISTINE_FUEL_ACCUMULATOR);
+    const labels = labelsOf(serializeEntity(target));
+    expect(labels).not.toContain("inj");
+    expect(labels).not.toContain("facc");
+  });
+
+  it("should print nothing new for a ship without injectors at exactly 1, and facc: one ulp below", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    const pristineLine = serializeEntity(target);
+    const below = PRISTINE_FUEL_ACCUMULATOR - 2 ** -53;
+
+    // Act
+    target.fuelAccumulator = PRISTINE_FUEL_ACCUMULATOR;
+    const atPristine = serializeEntity(target);
+    target.fuelAccumulator = below;
+    const oneUlpOff = serializeEntity(target);
+
+    // Assert
+    expect(below).toBeLessThan(PRISTINE_FUEL_ACCUMULATOR);
+    expect(atPristine).toBe(pristineLine);
+    expect(labelsOf(oneUlpOff)).toContain("facc");
+  });
+
+  it.each([
+    [1, "inj:1.000000"],
+    [0.5, "inj:0.500000"],
+    [0, "inj:0.000000"],
+  ])(
+    "should print a ship with injectors at %s as the v5 inj: text and never facc:",
+    (accumulator, expected) => {
+      // Arrange
+      const world = twoShipWorld();
+      const target = world.store.live[1] as Entity;
+
+      // Act
+      target.hasInjectors = true;
+      target.fuelAccumulator = accumulator;
+      const segments = segmentsOf(serializeEntity(target));
+
+      // Assert
+      expect(segments.filter((s) => s.startsWith("inj:"))).toEqual([expected]);
+      expect(labelsOf(serializeEntity(target))).not.toContain("facc");
+    },
+  );
+
+  it("should leave the entity line pristine exactly when a ship without injectors holds 1", () => {
+    const pristineLine = serializeEntity(
+      twoShipWorld().store.live[1] as Entity,
+    );
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: MAX_FUEL_ACCUMULATOR, noNaN: true }),
+        (fuelAccumulator) => {
+          // Arrange
+          const world = createWorld(0x1234abcd);
+          spawnOk(world, shipInit(0, { cargo: 3, velocity: vec(1.5, 0, -2) }));
+          const target = spawnOk(world, shipInit(1, { fuelAccumulator }));
+
+          // Act
+          const line = serializeEntity(target);
+
+          // Assert
+          expect(line === pristineLine).toBe(
+            fuelAccumulator === PRISTINE_FUEL_ACCUMULATOR,
           );
         },
       ),

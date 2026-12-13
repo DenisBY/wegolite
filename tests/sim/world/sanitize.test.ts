@@ -1293,35 +1293,62 @@ for (const facing of ["aft", "port", "starboard"] as const) {
 
 for (const bad of [Number.NaN, -0.000001, 1.000001, 2, Infinity]) {
   ROWS.push({
-    name: `injector.accumulator ${bad} becomes Oolite's initial 1`,
-    corrupt: (e) => (e.injector = { accumulator: bad }),
-    expected: (e) => expect(e.injector).toEqual({ accumulator: 1 }),
+    name: `fuelAccumulator ${bad} becomes Oolite's initial 1 and keeps the injectors`,
+    corrupt: (e) => {
+      e.hasInjectors = true;
+      e.fuelAccumulator = bad;
+    },
+    expected: (e) => {
+      expect(e.fuelAccumulator).toBe(1);
+      expect(e.hasInjectors).toBe(true);
+    },
     delta: 1,
   });
 }
 ROWS.push(
   {
-    name: "a null injector is clean",
-    corrupt: (e) => (e.injector = null),
-    expected: (e) => expect(e.injector).toBeNull(),
+    name: "a ship without injectors at the pristine accumulator is clean",
+    corrupt: (e) => {
+      e.hasInjectors = false;
+      e.fuelAccumulator = 1;
+    },
+    expected: (e) => {
+      expect(e.hasInjectors).toBe(false);
+      expect(e.fuelAccumulator).toBe(1);
+    },
     delta: 0,
   },
   {
-    name: "an injector accumulator at 0, 0.5 and 1 is clean",
-    corrupt: (e) => (e.injector = { accumulator: 0 }),
-    expected: (e) => expect(e.injector).toEqual({ accumulator: 0 }),
+    name: "a fuel accumulator at 0 with injectors is clean",
+    corrupt: (e) => {
+      e.hasInjectors = true;
+      e.fuelAccumulator = 0;
+    },
+    expected: (e) => expect(e.fuelAccumulator).toBe(0),
     delta: 0,
   },
   {
-    name: "an injector that is not an object becomes null",
-    corrupt: (e) => (loose(e).injector = 5),
-    expected: (e) => expect(e.injector).toBeNull(),
+    name: "a fuel accumulator at 0.5 without injectors is clean",
+    corrupt: (e) => (e.fuelAccumulator = 0.5),
+    expected: (e) => expect(e.fuelAccumulator).toBe(0.5),
+    delta: 0,
+  },
+  {
+    name: "a fuel accumulator that is not a number becomes 1",
+    corrupt: (e) => (loose(e).fuelAccumulator = "0.5"),
+    expected: (e) => expect(e.fuelAccumulator).toBe(1),
     delta: 1,
   },
   {
-    name: "an undefined injector becomes null",
-    corrupt: (e) => (loose(e).injector = undefined),
-    expected: (e) => expect(e.injector).toBeNull(),
+    name: "an injector flag that is not a boolean becomes false",
+    corrupt: (e) => (loose(e).hasInjectors = 1),
+    expected: (e) => expect(e.hasInjectors).toBe(false),
+    delta: 1,
+  },
+  {
+    name: "an undefined injector flag becomes false",
+    corrupt: (e) => (loose(e).hasInjectors = undefined),
+    expected: (e) => expect(e.hasInjectors).toBe(false),
     delta: 1,
   },
   {

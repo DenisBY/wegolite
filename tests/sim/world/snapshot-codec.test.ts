@@ -235,7 +235,8 @@ function richWorld(): World {
   a.fuel = 7;
   a.homeSystem = 12;
   a.destinationSystem = 255;
-  a.injector = { accumulator: 0.25 };
+  a.hasInjectors = true;
+  a.fuelAccumulator = 0.25;
   a.weapon.aftTemperature = 3.5;
   a.weapon.portTemperature = 4.25;
   a.weapon.starboardTemperature = 5.125;
@@ -1948,7 +1949,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
       fuel: 7,
       homeSystem: 12,
       destinationSystem: 255,
-      injector: { accumulator: 0.25 },
+      hasInjectors: true,
+      fuelAccumulator: 0.25,
       weaponTypes: {
         fore: null,
         aft: "EQ_WEAPON_BEAM_LASER",
@@ -1972,7 +1974,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
       fuel: 0,
       homeSystem: -1,
       destinationSystem: -1,
-      injector: null,
+      hasInjectors: false,
+      fuelAccumulator: 1,
       weaponTypes: { fore: null, aft: null, port: null, starboard: null },
       markedForFines: false,
     });
@@ -2009,13 +2012,18 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
   );
 
   it.each([
-    ["injector accumulator -0.000001", "injector", { accumulator: -0.000001 }],
-    ["injector accumulator 1.000001", "injector", { accumulator: 1.000001 }],
-    ["injector accumulator NaN", "injector", { accumulator: Number.NaN }],
-    ["injector accumulator null", "injector", { accumulator: null }],
-    ["injector an unknown key", "injector", { accumulator: 1, extra: 1 }],
-    ["injector a number", "injector", 1],
-    ["injector undefined", "injector", undefined],
+    ["fuelAccumulator -0.000001", "fuelAccumulator", -0.000001],
+    ["fuelAccumulator 1.000001", "fuelAccumulator", 1.000001],
+    ["fuelAccumulator NaN", "fuelAccumulator", Number.NaN],
+    ["fuelAccumulator null", "fuelAccumulator", null],
+    ["fuelAccumulator a string", "fuelAccumulator", "1"],
+    ["fuelAccumulator undefined", "fuelAccumulator", undefined],
+    ["hasInjectors a number", "hasInjectors", 1],
+    ["hasInjectors null", "hasInjectors", null],
+    ["hasInjectors undefined", "hasInjectors", undefined],
+    // The v5 injector object left the format with D-07: an exact-keys refusal.
+    ["the removed injector key", "injector", { accumulator: 1 }],
+    ["the removed injector key at null", "injector", null],
     ["weaponTypes null", "weaponTypes", null],
     ["weaponTypes missing a facing", "weaponTypes", { fore: null }],
     [
@@ -2061,11 +2069,14 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     expect(reasonOf(snapshot)).not.toBe("accepted");
   });
 
-  it("accepts the injector at 0 and 1, a 32-character weapon type and the none type", () => {
-    for (const accumulator of [0, 1, 0.5]) {
-      const snapshot = jsonOf(richWorld());
-      setAt(snapshot, `${E0}.injector`, { accumulator });
-      expect(reasonOf(snapshot)).toBe("accepted");
+  it("accepts the fuel accumulator at 0, 0.5 and 1 with and without injectors, a 32-character weapon type and the none type", () => {
+    for (const fuelAccumulator of [0, 1, 0.5]) {
+      for (const hasInjectors of [true, false]) {
+        const snapshot = jsonOf(richWorld());
+        setAt(snapshot, `${E0}.fuelAccumulator`, fuelAccumulator);
+        setAt(snapshot, `${E0}.hasInjectors`, hasInjectors);
+        expect(reasonOf(snapshot)).toBe("accepted");
+      }
     }
     const snapshot = jsonOf(richWorld());
     setAt(snapshot, `${E0}.weaponTypes.fore`, `EQ_WEAPON_${"A".repeat(22)}`);
@@ -2074,14 +2085,15 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     expect(reasonOf(snapshot)).toBe("accepted");
   });
 
-  it("round-trips the injector, the facings and the fine mark and keeps null distinct from none", () => {
+  it("round-trips the injectors, the accumulator, the facings and the fine mark and keeps null distinct from none", () => {
     const world = richWorld();
     const text = JSON.stringify(snapshotWorld(world));
     const restored = restoreWorld(
       parseWorldSnapshot(JSON.parse(text) as unknown),
     );
     const copy = restored.store.live[0] as Entity;
-    expect(copy.injector).toEqual({ accumulator: 0.25 });
+    expect(copy.hasInjectors).toBe(true);
+    expect(copy.fuelAccumulator).toBe(0.25);
     expect(copy.weaponTypes.port).toBe("EQ_WEAPON_NONE");
     expect(copy.weaponTypes.fore).toBeNull();
     expect(copy.markedForFines).toBe(true);
@@ -3095,17 +3107,26 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
-  injector: [
+  // The injector flag and the per-ship accumulator (D-07, plan 27-03).
+  hasInjectors: [
     {
-      name: "accumulator changed",
+      name: "removed (inj: becomes facc:)",
       apply: (e) => {
-        if (e.injector !== null) e.injector.accumulator = 0.5;
+        e.hasInjectors = false;
+      },
+    },
+  ],
+  fuelAccumulator: [
+    {
+      name: "changed with injectors",
+      apply: (e) => {
+        e.fuelAccumulator = 0.5;
       },
     },
     {
-      name: "removed (null)",
+      name: "to Oolite's initial 1",
       apply: (e) => {
-        e.injector = null;
+        e.fuelAccumulator = 1;
       },
     },
   ],
@@ -4968,6 +4989,61 @@ describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("the per-ship fuel accumulator in the snapshot (D-07, plan 27-03)", () => {
+  it("should keep the accumulator of a ship without injectors through snapshot, parse and restore", () => {
+    // Arrange: the sun skim of Phase 30 may move it on a ship without injectors.
+    const world = richWorld();
+    const target = world.store.live[1] as Entity;
+    target.fuelAccumulator = 0.5;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[1] as Entity;
+    expect(copy.hasInjectors).toBe(false);
+    expect(copy.fuelAccumulator).toBe(0.5);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write both fields for every entity, pristine values included", () => {
+    // Act
+    const entities = snapshotWorld(richWorld()).entities;
+
+    // Assert
+    expect(entities.map((e) => [e.hasInjectors, e.fuelAccumulator])).toEqual([
+      [true, 0.25],
+      [false, 1],
+      [false, 1],
+    ]);
+  });
+
+  it.each(["hasInjectors", "fuelAccumulator"])(
+    "should refuse a snapshot without the %s key",
+    (key) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      delete (getAt(snapshot, E0) as Plain)[key];
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should refuse a snapshot that still holds the version-5 injector object", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.injector`, { accumulator: 0.25 });
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).toBe("unknown-key");
   });
 });
 
