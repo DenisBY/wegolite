@@ -1,10 +1,12 @@
-# Architecture Research: v2.4 Pirates and Police
+# Architecture Research: v2.5 Sun, Planet and Pod
 
-**Domain:** a traffic populator, a hand-ported priority AI, legal status, bounties, scooping and combat rating, added to an existing deterministic fixed-step simulation (Wegolite, a browser reimplementation of Oolite)
-**Researched:** 2026-11-25 (supersedes the v2.3 architecture file; only the v2.4 integration is covered)
-**Confidence:** HIGH for the integration points (read in the repository at `main` / `df4d01b0` and in the Oolite checkout `/home/opencode/git/oolite`); MEDIUM for Oolite fidelity details marked "research flag" (they need phase-level research, not a different architecture).
+**Domain:** stellar contact, cabin heat, sun fuel skimming, close-range sun rendering, the player's escape pod and NPC escape capsules, added to an existing deterministic fixed-step simulation (Wegolite, a browser reimplementation of Oolite)
+**Researched:** 2026-12-13. This file replaces the v2.4 file and covers only the v2.5 integration.
+**Confidence:** HIGH for the integration points. They were read in the repository at `main` / `5b7ee184` and in the Oolite checkout `/home/opencode/git/oolite` at pin `7437f22`. MEDIUM for the Oolite ordering details marked "research flag": those need phase-level research, not a different architecture.
 
-Scope: only how the five target features plug into what exists. Out of scope: missiles and ECM, escape pod and insurance, scavengers and shuttles, fuel scooping at the sun, contraband penalties, the main station's own AI (see Q1).
+Scope: how the seven target features and four small todos plug into what exists. Out of scope: missiles and ECM, NPC sun-skimming (a recorded cut, see section 3.3), shuttles in the populator, the planet's low-altitude look (see section 9).
+
+Tooling note: the codebase-memory MCP tools were not available to this agent, so the code was explored with `rg` and file reads. Every cited path was opened directly.
 
 ---
 
@@ -12,305 +14,413 @@ Scope: only how the five target features plug into what exists. Out of scope: mi
 
 | # | Question | Recommendation | Confidence |
 |---|----------|----------------|------------|
-| 1 | What is "the priority AI" as data? | **Tree = code, state = params.** The priority lists of the in-scope role AIs are static, frozen TypeScript tables (closed string ids for conditions, configurations, behaviours, templates, handler sets), expanded once at module load. Per-ship state is only `AiComponent` (`aiKey: "priority"`, flat `params`, `wakeTick`). Nothing closes over per-ship state; the Oolite caches are recomputed, not stored. Hashing, snapshotting and sanitising need no new codec. | HIGH |
-| 2 | Where does ongoing traffic live? | In **`stepWorld`** (sim), as a new last phase "populator" before the sanitise pass, driven by a hashed world-level `populator` record (next-roll tick, counter) and a stateless forked RNG per roll. Not in the app: the Node replay and the live session must produce one hash. Initial populate stays at world creation (`begin`/`resume`) and shares the plan module with the repopulator. | HIGH |
-| 3 | Who owns the player's legal status (bounty) and kill tally? | **Sim-owned `PlayerStanding { bounty, kills }`, held inside `PlayerCombatState`** (rides the existing plumbing: `ctx.core.combat`, `resolveShots`, `hashWorld(combat)`), hashed pristine-omit. NPC AI reads it and the police AI writes it within the tick, so it cannot be a profile mirror fed by events (one-tick lag and a replay that does not route events would split the hash). The profile gets credits only; save v6 gets `legalStatus` and `shipKills`. | HIGH |
-| 4 | How do NPCs leave the world? | New **`retireShip`** (`src/sim/world/retire.ts`): marks dead with no `shipDestroyed`, no debris, no kill credit, then the normal commit emits `entityRemoved`. `killShip` stays the only destruction path. Docking, landing, witchspace exit and out-of-range drift all use it. | HIGH |
-| 5 | Groups and escorts | `Entity.ownerId` + `steer.escortSlot` already model mother/escort. Add **`Entity.groupId`** (uint, 0 none) and **`World.groups: { id, leader }[]`** (sorted). Membership is derived by scanning entities, never stored as a list. Leader reappointment is lazy, by the AI's `AppointGroupLeader` configuration, as in Oolite. | MEDIUM-HIGH |
-| 6 | Comms between ships | Three channels, all plain data: (a) player-visible text = the existing `commsMessage` SimEvent, throttled by two tick timestamps in `params`; (b) ship-to-ship = `AiEvent` through `postAiEvent` (payload `a`, `b`, `n`); (c) Oolite's `oolite_intership` cargo-demand dictionary = **typed events** plus typed own-`params` (a ship never writes another ship's params; `ShipControl` stays actor-only). | HIGH |
-| 7 | Scooping | A pod needs identity: today **every pod is anonymous** (`debris.ts` D16-24/OC-1 skips Oolite's commodity and amount draws). Add `Entity.podCommodity`/`podAmount` (snapshot v5), a **tractor stage** in the world step (new `world/scoop.ts`), a scoop branch in `combat/collide.ts` (PD-05 removed), a `cargoScooped` sim event (already reserved) and an app `scoopFlow` that commits the profile hold. Hold fullness reaches the sim as a per-step fact, like `internalDamage`. | HIGH |
-| 8 | Hashed-shape changes | **One** bundled plan, first in the milestone: `WORLD_SNAPSHOT_VERSION` 4 to 5, every new field pristine-omit so every existing golden except the populate/debris ones keeps its bytes. `SAVE_VERSION` 5 to 6 once, in the standing phase. | HIGH |
-| 9 | Content is the hidden critical path | Only **9 NPC hulls** are compiled (`adder, cobramk1, gecko, krait, mamba, moray, shuttle, sidewinder, viper`). Oolite's populator asks for freighters, medium/heavy pirate fighters, interceptors, aegis raiders, hunters of three weights, police patrol variants and assassins. The roster, their `aiType`, `bounty`, `escorts`, `accuracy` and the role-category table must be compiled (with models, `ASSETS.md`, `NOTICE`) before the populator is meaningful. | HIGH |
-| 10 | Bounty timing | The milestone text says "paid on docking". **Oolite credits the bounty at the kill** (`PlayerEntity.m:6041-6092`, `collectBountyFor:` from `noteTargetDestroyed:`, `ShipEntity.m:8808`; message `bounty-awarded`). Docking-time payment applies only to rescued pods (`PlayerEntityContracts.m:86-130`). By the fidelity rule the default is immediate. Needs an owner decision before the standing phase is planned. | HIGH (fact), owner question |
+| 1 | Where is planet and sun contact decided? | A new **stellar contact pass**, `src/sim/combat/stellar.ts`, called from `resolveShots` (`src/sim/combat/step.ts:1208`) next to `resolveCollisions`. It runs a sphere test only (`d < r_body + r_ship`, `CollisionRegion.m:296-325`, `OOPlanetEntity.m:700-711`), with no octree. It queues one **`"stellar"` `HitRecord`** per contact for the one ledger. Do not add the planet and the sun as `Collider`s to `gatherColliders` (`collide.ts:449`): that stage is octree against octree and would send them through `collideWithShip`. | HIGH |
+| 2 | How does a stellar contact kill? | Through the existing paths. The ledger (`applyLedger`, `ledger.ts:251`) treats `"stellar"` as lethal regardless of shields: Oolite calls `getDestroyedBy:` directly (`ShipEntity.m:11007`). An NPC then goes through `killShip` with the static source, which credits nobody. The player goes through `outcome.playerDeath`, then `killPlayer` (`death.ts:75`) with the cause `damage: "planet" \| "sun"`. No second death path is added. | HIGH |
+| 3 | Where does heat live? | The player's cabin model stays in `src/sim/combat/shields.ts`. `coolCabin` becomes `stepCabinTemperature(state, facts, dt)` and reads three per-tick facts: the sun term `alt1 = R_sun^2 / d^2`, air friction from the planet altitude, and the insulation. **Heat damage is a ledger record `"heat"`** (half to each shield, then energy, `PlayerEntity.m:5755-5783`). So a lethal overheat reaches `killPlayer` through the same outcome. NPC temperature is a new hashed `Entity.temperature`. | HIGH (player), MEDIUM (NPC order) |
+| 4 | Who owns the fuel that skimming adds? | **The profile keeps owning fuel** (`step.ts:76-81`: "Fuel never enters `FlightState`"). The sim owns a hashed `PlayerCombatState.fuelAccumulator` and posts one `fuelScooped` event per whole unit. A new `fuelFlow` subscriber adds it to `profile.fuel`. The next step reads the new value, because `buildStepOptions` is built per step from `ctx.core.profile.fuel` (`sim-driver.ts:339-341`). This copies the `hyperspaceJumped.fuelCost` and `killRewarded` pattern. | HIGH |
+| 5 | Player escape pod state | A new **`FlightMode` `"escapePod"`** (`flight/state.ts:23`), Oolite's `STATUS_ESCAPE_SEQUENCE`, with a pristine-omitted `escape=` line in `serializeFlight`: the remaining ticks of the 10 s sequence and the doppelganger id. `stepFlight` owns the mode transition and emits the rescue `docked` event. `stepSim` owns the world side: it spawns the doppelganger and clears the hold and the standing. | HIGH |
+| 6 | Doppelganger | An ordinary NPC entity of kind `"ship"`: scan class `CLASS_NEUTRAL`, no AI (`nullAI`), drifting with the player's velocity, `ownerId = PLAYER_ID` (`PlayerEntity.m:5786-5804`, `5833-5843`). Its spec key needs a compiled NPC record of the player's Cobra Mk III (mass, octree, model). **Owner decision needed:** a new `cobra3-player` NPC record (faithful) or the existing `cobra3-trader` record (cheaper, same model). | MEDIUM |
+| 7 | NPC capsule entity | **Kind `"ship"`** with role `escape-capsule`, scan class `CLASS_CARGO`, `podCommodity "slaves"`, `podAmount 1`, a new hashed `crew` record and the shuttle priority AI. This is Oolite's model: a capsule is a `ShipEntity` (`ShipEntity.m:2048-2071`). Do **not** add a new `EntityKind`: `ENTITY_KINDS` (`ids.ts:151`) feeds the snapshot, the sanitiser, the views and the render layers. | HIGH |
+| 8 | Abandonment decision point | Inside the ledger's laser branch on a non-lethal hit, as Oolite's `takeEnergyDamage` does (`ShipEntity.m:11569-11572`, 25 % chance, `ranrot & 3`). It is collected as `outcome.abandons[]` and executed in `resolveShots` **before the kills loop**, with a stateless keyed draw. | HIGH (placement), MEDIUM (AI event delivery, section 6) |
+| 9 | Snapshot and save bumps | **One `WORLD_SNAPSHOT_VERSION` 5 → 6 bump** for every new per-entity field (`snapshot.ts:155`), following the Phase 15 v4 and Phase 21 v5 precedent. **No save format bump expected**: the saves are docked only (format 7, `save.ts:78`), `EQ_ESCAPE_POD` and `EQ_HEAT_SHIELD` are ordinary equipment keys, and capsules are settled at docking before the manifest merge. | HIGH |
+| 10 | Sun close-range geometry | Render only, `src/render/bodies/sun.ts` and `src/render/sync.ts`, per todo `2026-11-30-sun-close-range-corona-geometry`. It must land **before or with** the first heat token, or `tests/guards/sun-proximity-tripwire.test.ts` fails. | HIGH |
 
 ---
 
-## 2. Recommended architecture
+## 2. The tick after v2.5
 
 ```
-                      app (src/app/session)                          sim (src/sim, pure)
-  Lave system facts --> traffic.ts: PopulatorContent ----+
-  role/category tables  step-options.ts: facts ---------+--> stepSim(player, world, layout, ..., combat{standing})
-  hold / scoop facts ---------------------------------------+      |
-                                                                   +-> stepFlight (+ docking check reads standing.bounty)
-                                                                   +-> stepPlayerCombat
-                                                                   +-> stepWorld
-                                                                   |     update (native steering)  -> drift/debris/TRACTOR stage
-                                                                   |     drain events -> think (priority AI: reconsider) -> drain
-                                                                   |     POPULATOR phase (repop rolls, arrivals)         [NEW]
-                                                                   |     sanitise -> commit
-                                                                   +-> resolveShots (ledger -> kills)
-                                                                         + AI attack events + offence broadcast        [NEW]
-                                                                         + collectBountyFor / kills                     [NEW]
-                                                                         + scoop branch in collide.ts                   [NEW]
-  event-router -> standingFlow, scoopFlow, damageFlow, deathFlow <------- SimEvents
-  save-controller <-- combat.standing (legalStatus, shipKills) -> save v6
+stepSim (src/sim/sim.ts)
+├─ [dead → return]                                   unchanged (:127)
+├─ ShipField, fleeingStart, stationOctree, dockLaw   unchanged
+├─ stepFlight (src/sim/flight/step.ts)
+│    • new command ejectEscapePod (inFlight, EQ_ESCAPE_POD owned)
+│        → mode "escapePod", escapeTicks = 1200, drift = launch vector,
+│          hyperspace attempt cleared, event escapePodLaunched {rescueSeconds}
+│    • mode "escapePod": no controls, drift only, escapeTicks--
+│        → at 0: mode "docked", event docked {via: "escapePod", clockDelta}
+│    • torus nearest surface reads the live buoys (todo, ShipField)   MODIFIED
+├─ stepPlayerCombat (src/sim/combat/step.ts:260)
+│    • stepCabinTemperature replaces coolCabin (sun + air friction +
+│      insulation); over 256 → queues a "heat" HitRecord          MODIFIED
+│    • sun fuel skimming → fuelAccumulator, event fuelScooped     NEW
+│    • nothing heats or recharges in "escapePod" (PlayerEntity.m:2658)
+├─ stepPlayerEscape (NEW, src/sim/player/escape-pod.ts)
+│    • on escapePodLaunched: spawn the doppelganger (debrisAdmitted gate),
+│      clear combat.hold, standing.legalStatus = 0, drop ident lock
+├─ [world step when mode ∈ {launching, inFlight, escapePod}]      MODIFIED (:213)
+│    stepWorld (src/sim/world/step.ts)
+│      • update: NPC temperature + sun heat per ship (NEW stepShipHeat);
+│        an overheated ship queues a "heat" record (kept for the ledger)
+│      • capsules fly the shuttle priority tree (dock / land / flee)
+│      • departures: a capsule that docks or lands retires (retireShip)
+│      • a burnt-out wreck posts wreckExploded (render-only signal)   NEW
+├─ resolveShots (src/sim/combat/step.ts:1208)
+│    records = lasers → resolveCollisions → stellar contact (NEW) →
+│              station scrapes → heat records (NEW)
+│    applyLedger: "stellar" lethal, "heat" via shields; laser hits on
+│      ships roll abandonment → outcome.abandons (NEW)
+│    abandons → launch capsules + make hulks (before the kills)    NEW
+│    kills → killShip / destroyBuoy (unchanged)
+│    outcome.playerDeath → killPlayer (cause widened)              MODIFIED
+│    drainAiEventsNow, commitWorld, updateIdentTarget              unchanged
+└─ legalStatusChanged (escape pod clears it → event)              unchanged
 ```
 
-Ordering facts the design leans on (all verified in code):
+---
 
-- `stepWorld` already runs update, drift, debris, drain, think, drain, tracking-curve start, proximity pass, sanitise, commit. Entities spawned during a tick land at indices at or above the length snapshot `n`, so they first act on the next tick. The populator phase therefore goes **after the second drain and before sanitise**, and needs no special case.
-- The AI queue is empty at every tick boundary; `drainAiEventsNow` runs inside `resolveShots` before the second commit. Any event the new ledger and kill code post is delivered there (bounded: 8 passes, 4096 events).
-- `ai.params` is `Record<string, ParamValue>` with scalars and flat arrays of numbers or strings only, at most `MAX_AI_PARAMS_KEYS = 32` keys, arrays at most 64 elements, strings at most 128 code units. No nested objects. This is the binding constraint on the priority AI state (section 4).
-- A module that throws becomes `ai = null` (inert) and the world continues. A ported AI inherits this containment for free; a defect in `PRIORITY_TREES` must therefore be caught by tests, not by containment, because a contained fault silently produces a ship that floats.
+## 3. Feature by feature: what is touched
+
+### 3.1 Planet and sun contact destroys ships (player and NPC)
+
+**Oolite:** each tick, entities in one collision chain are tested by sphere overlap. For a stellar body, `checkCloseCollisionWith:` answers YES unless the ship is landing (`OOPlanetEntity.m:700-711`; the sun answers YES, `OOSunEntity.m:227-233`; a ship asks no octree for a non-ship, `ShipEntity.m:1990-1999`). `manageCollisions` then calls `getDestroyedBy:ent damageType:kOODamageTypeHitASun / HitAPlanet` (`ShipEntity.m:11005-11009`). The player cannot collide while docked, docking, dead or in the escape sequence (`PlayerEntity.m:2243-2256`).
+
+| Module | New / modified | Change |
+|--------|----------------|--------|
+| `src/sim/combat/stellar.ts` | **NEW** | `stellarContacts(world, player, combat, layout)` → `HitRecord[]` of kind `"stellar"`, source `PLANET_ID` or `SUN_ID` (`ids.ts:38-39`). Candidates are the in-flight player and every live entity with `canCollide` (`entity.ts:327-333`): ships, pods and plates, never wrecks. Skips a ship whose `nav.behaviour === "LAND_ON_PLANET"` against the planet. The radii are `layout.planet.radius` (radius_km × 10, `layout.ts:150`) and `layout.sun.radius`. A ship's radius is `entity.radius`, the player's the compiled constant already used for steering. No chain gate is needed: overlapping spheres always share a z run of `collision-chain.ts`, because the ±2r extents overlap (research flag: confirm with one fixture). |
+| `src/sim/combat/ledger.ts` | MODIFIED | `HitRecord.kind` widens to `"laser" \| "scrape" \| "stellar" \| "heat"` (`:131-141`). `"stellar"` bypasses shields and is lethal for any live target: the energy is set to 0 and the victim collected with killer = source, which `killShip`'s `creditOf` turns into `NO_ENTITY`. It produces no `HitReaction` (not an offence). On the player it sets `outcome.playerDeath = { damage: "planet" \| "sun" }`. |
+| `src/sim/combat/step.ts` (`resolveShots`) | MODIFIED | Calls `stellarContacts` after `resolveCollisions` and before `stationScrapes` (`:1243-1253`), only when the world was stepped. It is **not** gated on `CombatOptions.collisions`, which is the octree opt-in: stellar contact must be on in every production bundle. The browser-test bundle keeps traffic off, so it is unaffected. |
+| `src/sim/events.ts` | MODIFIED | `PlayerDeathCause.damage` widens to `"laser" \| "scrape" \| "stellar-planet" \| "stellar-sun" \| "heat"` (the exact names are the plan's choice), `:63-66`. Not hashed. |
+| `src/app/session/event-router.ts`, game-over overlay | MODIFIED | The death text and cause per new kind. Oolite shows no culprit for a stellar or heat death. |
+| `src/sim/npc/behaviours/land.ts`, `src/sim/world/departure.ts` | Unchanged, but **pinned** | The landing stand-in retires at `distance + r < R` (`land.ts:20-23`), which lies inside the contact sphere. The landing exemption is what keeps planet landings alive. In Oolite the planet is always `e1` for the ships in its slab, because its lower edge sorts first, so the exemption always applies. |
+| `src/sim/world/population/repop-places.ts` | Unchanged, but **checked** | Planet launches spawn 250 m above the surface (`:44-47`). Any launched hull with a collision radius of 250 m or more would die on its first tick, as in Oolite. Pin it with a test over the catalogue. |
+
+**Burnt-out wreck explosion (todo):** in the same area. `killShip`'s wreck branch (`kill.ts:198-203`) pushes a new **render-only** `wreckExploded { position, radius, velocity }` event. It does not reuse `shipDestroyed`: `traffic-run.ts:605` counts `shipDestroyed`, and a kill event carries a killer and moves the tally. Route it to `dockFeedback` beside `shipDestroyed` (`event-router.ts:1020-1035`) and add it to `ROUTED_EVENT_KINDS` (ends at `:173`) and `EVENT_KIND_SUBSCRIBER` (`:183-217`).
+
+**Torus live buoys (todo):** `nearestSurfaceDistance` (`flight/torus.ts:53-71`) takes the `ShipField`, which `stepFlight` already receives, and reads `ShipField.buoy(key)`. Same flight-step area, no hash risk while the buoys are pristine.
+
+### 3.2 Cabin heat: sun, air friction, heat damage, Heat Shielding
+
+**Oolite** (`PlayerEntity.m:2468-2476`, `2627-2676`): `external_temp = SUN_TEMPERATURE (1250) × R²/d²`. `air_friction = 0.5 × airResistanceFactor`, where the factor is `1 − trueAlt` inside 5 km (`kMesosphere = 10 × ATMOSPHERE_DEPTH`, `OOPlanetEntity.m:82`, `515-568`) and 0 outside. Each update the cabin gains `flightSpeed × air_friction × dt / insulation`, then heats toward `external_temp` (factor `SHIP_INSULATION_FACTOR` 0.00175) or cools. Above 256 the ship takes `takeHeatDamage(dt × temp)`. The heat shield adds `oolite_heat_insulation_strength` while it is fitted and not damaged (`oolite-equipment-control.js:230-239`).
+
+| Module | New / modified | Change |
+|--------|----------------|--------|
+| `src/sim/combat/constants.ts` | MODIFIED | `EXTERNAL_TEMPERATURE = 0` (`:199`) goes. Add `SUN_TEMPERATURE`, `SHIP_INSULATION_FACTOR`, `MESOSPHERE_M`, and the heat-shield strength as a compiled fact, never a literal. **This fires the sun-proximity tripwire.** |
+| `src/sim/combat/shields.ts` | MODIFIED | `coolCabin` (`:226-237`) becomes the full port, with the facts `{ externalTemp, airFriction, insulation, speed }`. `routeDamage`'s laser heat (`:160-180`) reads the insulation fact in place of `PLAYER_HEAT_INSULATION`. A new `routeHeatDamage` splits half to each shield, then energy. |
+| `src/sim/combat/heat.ts` | **NEW** | Pure functions: `sunHeatFactor(position, layout)` (`alt1`), `airFriction(position, layout)`, `playerInsulation(equipment, damaged)`, `npcTemperatureStep(...)`. Shared by the player, the NPCs and the fuel scoop: sun heat and skimming both read `alt1`, and a skimming gate written on a different formula would drift. |
+| `src/sim/combat/step.ts` (`stepPlayerCombat`) | MODIFIED | Calls the new cabin step in `launching \| inFlight` (`:316-318`), **not** in `escapePod` (`PlayerEntity.m:2658`). Over 256 it pushes a `"heat"` record onto a new `heatRecords` output, which `stepSim` hands to `resolveShots`, as `stationScrapes` is handed today. |
+| `src/sim/flight/step.ts` `StepOptions` | MODIFIED | A per-step `heatInsulation` derived by the app from the equipment and damaged lists, read-only (pattern T-04-19). Or compute it in the sim from `options.equipment` plus a damaged set. The plan decides; the app-derived fact is the smaller change. |
+| `src/sim/world/entity.ts`, serialize, snapshot, sanitize | MODIFIED (v6) | `Entity.temperature` (pristine 60, segment `;tmp:`), heated by laser hits (`ShipEntity.m:11433-11439`, factor `mass > 400000 ? 200000/mass : 0.5`), by the sun and by nothing else. An NPC over 256 takes heat damage. FIDELITY row 262 ("NPC cabin temperature ... not compiled") is retired. |
+| `src/sim/world/step.ts` | MODIFIED | `stepShipHeat` in the update phase, per live ship over the length snapshot. Research flag: Oolite applies NPC heat damage immediately inside `update:` (`ShipEntity.m:2270-2273`), and the immediate kill there is `getDestroyedBy:nil` (`:11690-11697`). Recommended: queue a `"heat"` record for the tick's ledger (one damage path, FOUND-19). The one-tick-phase shift is invisible at 120 Hz. Record it in FIDELITY if the plan keeps it. |
+| `src/app/hud-model.ts`, `src/app/hints.ts` | MODIFIED | The CT gauge already reads `cabinTempGauge` (`shields.ts:250`), and the alert condition already reads the heat level (`sim.ts`, `playerAlertCondition`). New: the **ALT first-use hint** (todo `2026-11-18-wire-the-hud-altitude-bar`), which explains the bar once the altitude matters. |
+| `src/sim/player/outfitting.ts`, F3 screen | MODIFIED | `EQ_HEAT_SHIELD` purchasable (already in `equipment.json:193`). Check that it is damageable and repairable (Phase 19 sets). |
+
+### 3.3 Fuel Scoops skim fuel at the sun (player)
+
+**Oolite** (`PlayerEntity.m:2639-2651`): with a fuel scoop, `alt1 > 0.75` (d < 1.155 R) and fuel below capacity, `fuel_accumulator += dt × flightSpeed × 0.010 / fuelChargeRate`, with one unit per whole value and the message "Fuel Scoop active". The real time spent there is the heat budget.
+
+| Module | New / modified | Change |
+|--------|----------------|--------|
+| `src/sim/combat/state.ts` | MODIFIED | `PlayerCombatState.fuelAccumulator` (0..1, pristine 0, optional `\|fuel:` part in `serializeCombat` `:504-543`), reset on launch. |
+| `src/sim/combat/step.ts` or `heat.ts` | MODIFIED | The skimming step inside the bookkeeping, after recharge and before the cabin step, in Oolite's order. It reads `options.hyperspace.fuel` (current fuel) and the scoop fitting (`options.combat.scoop`, live from the profile, `sim-driver.ts:376-378`). It posts `fuelScooped { amount: 1 }` per unit and `fuelScoopActive` once per tick for the HUD countdown message. |
+| `src/sim/events.ts`, `event-router.ts` | MODIFIED | Two new event kinds. `fuelScooped` goes to a new `fuelFlow` subscriber (the profile commit, as `hyperspaceFlow` does at `hyperspace-controller.ts:280-316`). `fuelScoopActive` goes to `hudMessages`. |
+| `fuelChargeRate` | Constant | 1.0 for the player: `ShipEntity.m:7002-7014` returns 1.0 unless the mass differs from the player's own base mass (`MASS_DEPENDENT_FUEL_PRICES`), so it is a literal, not compiled data. |
+
+NPC sun-skimming stays a recorded cut (`configurations.ts:670-688`, FIDELITY row 241). With NPC heat ported, the populator's sun lane already keeps ships outside 3 R (`placement.ts:215-231`). Between 3 and 3.54 R an NPC heats toward at most 139, below 256, so no NPC dies of heat in ordinary play. It is still a hashed change: the acceptance runs move.
+
+### 3.4 Close-range sun rendering
+
+Render only. The todo `2026-11-30-sun-close-range-corona-geometry` gives the design: ring geometry pulled toward the eye by `r²/d`, the disc as a flat fan, `drawStarGlare` as a full-screen tint through rule P of `src/render/exposure.ts`.
+
+| Module | New / modified | Change |
+|--------|----------------|--------|
+| `src/render/bodies/sun.ts` | MODIFIED | Plane and sphere replaced by a `BufferGeometry` with the centre and five rings, rebuilt from `d` each frame or in a vertex shader. The basis is built by hand (no `lookAt` pole flip). |
+| `src/render/bodies/sun-glare.ts` or a new `star-glare.ts` | NEW or MODIFIED | The second overlay, drawn after the direct-vision glare (`Universe.m:4663-4664`). |
+| `src/render/sync.ts` | MODIFIED, **order pinned** | Placement before `scene.sun.update` (`:119-121`), now load-bearing. Add the test the todo asks for. |
+| `tests/render/sun.test.ts`, FIDELITY E-230 | MODIFIED | Re-pins. Validation against a headless-Oolite capture at 2, 3 and 4 R (`tools/oolite-reference/run-remote.sh`). |
+| `tests/guards/sun-proximity-tripwire.test.ts` | **RETIRED** | Retired in the change that ports the geometry, as the todo requires. If the geometry lands first, the heat phase meets no guard. |
+
+Load the `render-skills-pointer`, `threejs-shaders` and `threejs-postprocessing` skills when planning this phase (AGENTS.md "Agent skills").
+
+### 3.5 Player escape pod
+
+**Oolite** (`PlayerEntity.m:5806-5925`, `2678-2737`):
+
+- On a double press of Escape with `EQ_ESCAPE_POD`, the player launches. The rescue time is drawn at launch (`43200 + 5400 × (ranrot & 127)` s, up to 8 days). A doppelganger of the player's ship drifts on (nullAI, `CLASS_NEUTRAL`, roll `0.2 × (randf − 0.5)`). The player becomes the capsule: moved down and back, velocity = doppelganger velocity + 15 up − 90 forward, thrust 0. `EQ_ESCAPE_POD` is removed, the bounty set to 0, the cargo removed, the energy set to 25.
+- For 10 s (`ESCAPE_SEQUENCE_TIME`) the player is still a valid target (`ShipEntity.m:8638-8656`) but takes no damage (`PlayerEntity.m:5609`), cannot collide and does not heat.
+- Then the doppelganger explodes and the player `enterDock`s at the main station with the clock advanced. Equipment other than the pod stays: the "replacement ship" is the same ship.
+
+| Module | New / modified | Change |
+|--------|----------------|--------|
+| `src/sim/commands.ts` | MODIFIED | `{ kind: "ejectEscapePod" }`. |
+| `src/input/keyboard.ts` | MODIFIED | `eject` has no command today (`:73-76`). Add the double-press tracking at 0.20 s on the **input** clock (`KEY_REPEAT_INTERVAL`, `PlayerEntityControls.m:1439-1462`). The sim sees one command, so determinism holds. Gated in the app on owning the pod. |
+| `src/sim/flight/state.ts` | MODIFIED | `FlightMode` gains `"escapePod"` (`:23`). New optional fields `escapeTicks` and `escapeShip` (doppelganger id) are printed in `serializeFlight` (`:175`) only while not pristine (the module rule: existing lines never edited). |
+| `src/sim/flight/sanitize.ts` | MODIFIED | Repairs the new mode and fields. |
+| `src/sim/flight/step.ts` | MODIFIED | Drains `ejectEscapePod` only `inFlight` with `options.equipment.has("EQ_ESCAPE_POD")` (T-04-19 pattern). Moves the pose and sets the drift, posts `escapePodLaunched { rescueSeconds }`, steps `"escapePod"` (drift only, no attitude, speed, torus or dock), and at 0 sets `mode = "docked"` with the docked pose and posts `docked { via: "escapePod", clockDelta: rescueSeconds }`. Widen `via` at `events.ts:111`. |
+| `src/sim/player/escape-pod.ts` | **NEW** | `stepPlayerEscape(combat, world, player, events)`, called by `stepSim` after `stepPlayerCombat`, in the place where `stepPlayerJettison` puts pods into the world (`sim.ts:222`). On `escapePodLaunched` it spawns the doppelganger, clears `combat.hold`, sets `standing.legalStatus = 0`, drops the ident lock, sets energy to 25 and zeroes the shot timers. It is the only sim module that knows the sequence. The rescue draw is stateless, `forkSeed(worldSeed, tick, "rescue")`, as `dockFineDraw` is. |
+| `src/sim/sim.ts` | MODIFIED | The world step runs in `"escapePod"` too (`:213`). The jettison, fleeing and scoop steps stay `inFlight` only. |
+| `src/sim/combat/ledger.ts` | MODIFIED | A record on the player in `"escapePod"` is skipped, as for a dead player (`PlayerEntity.m:5609`). |
+| `src/sim/combat/collide.ts`, `stellar.ts` | Unchanged | `gatherColliders` takes the player only `inFlight` (`collide.ts:458-461`), so the pod is never a collider. |
+| `src/sim/world/view-impl.ts` | MODIFIED | `scannerBody` keeps the player in pod mode as a target (`:593-601`; Oolite: valid). The player's body radius becomes the capsule's while in the pod (research flag: what steering reads). |
+| `src/sim/combat/step.ts` (`stepPlayerCombat`) | MODIFIED | A `docked` with `via: "escapePod"` still runs `dockReset` (`:270-275`). |
+| `src/app/session/event-router.ts` stationFlow, `station-controller.ts` | MODIFIED | On `escapePodLaunched`: the HUD message (Oolite `escape-sequence`), the profile commit dropping `EQ_ESCAPE_POD` and the flight manifest (cargo lost). On `docked` via `"escapePod"`: the ordinary docked path (`:466-516`) with an empty hold, no fine (legal status 0), and the rescue message. The docked autosave writes the post-rescue state. |
+| `src/app/session/render-driver.ts`, `launch-camera.ts`, HUD | MODIFIED | Forward view locked, no laser HUD, ident off. The doppelganger is drawn as an NPC. |
+| `src/app/session/save-controller.ts`, `persistence/autosave.ts` | MODIFIED (guards) | `"escapePod"` is an in-flight mode: never saved (format 7 is docked only). A reload during the 10 s returns to the last docked save, as any in-flight reload does today. Drop the unused `SaveControllerDeps.syncEconomyProbe` here (todo, same file). |
+| Content | NEW | The `escape-capsule` hull (model `oolite_escape_capsule.dat` and four textures, not vendored yet), its octree and mass for the player's capsule radius, and the doppelganger record (decision 6). Provenance in `NOTICE`/`ASSETS.md`, `CHECKSUMS.sha256`. |
+
+Research flag: the doppelganger explodes on the rescue tick, but the world is torn down at docking (`worldLifecycle` handles `docked`). So the explosion has no observable effect: Oolite also docks the player in the same update. Recommended: kill it through `killShip` on the rescue tick before the world goes, or record in FIDELITY that it vanishes with the world. Either way, nothing is drawn.
+
+### 3.6 NPC escape capsules, rescue fee and bounty
+
+**Oolite:**
+
+- A non-lethal laser hit leaves a ship with `energy < max/8` (or `< 64` and `< 2 × hit`). If it carries `EQ_ESCAPE_POD` (from the record's fuzzy `has_escape_pod`, `ShipEntity.m:340-341`), it abandons with a 25 % chance (`:11569-11572`).
+- `launchEscapeCapsule` launches one pod with the crew, who inherit the ship's legal status (`:10808-10850`). Extra passenger pods follow when `has_escape_pod > 1`. The pod is `dumpItem`ed (the jettison kinematics), carries `slaves × 1` and runs `oolite-shuttleAI.js` (flee, dock at a station, land on the planet).
+- The abandoned ship becomes a hulk: nullAI, `CLASS_CARGO`, thrust halved (at most 5), out of its group, escorts released (`:11589-11625`), `isDerelict` true.
+- A scooped capsule's crew is settled at docking (`processEscapePods`, `PlayerEntityContracts.m:61-140`): an insurance fee of `10 × insuranceCredits`, a bounty of `(5 + government) × legalStatus` with a keyed government draw, or 1 t of slaves.
+
+| Module | New / modified | Change |
+|--------|----------------|--------|
+| `tools/oolite-ingest/convert/npc-ships.ts`, `ships-npc.json` | MODIFIED | Compile `has_escape_pod` (a fuzzy number), `escape_pod_role` and `escape_pod_model`, now cut (`npc-ships.ts:386`). Add the `escape-capsule` record (role, AI `oolite-shuttleAI.js`, `CLASS_CARGO`, energy 25, recharge 2, speed 50, thrust 5). The 20-seed run is needed after any change to `ships-npc.json` (AGENTS.md). |
+| `src/sim/world/entity.ts` + serialize, snapshot, sanitize, spawn | MODIFIED (v6) | `escapePods` (remaining count, pristine = the stateless roll, so print only when used; or a `podsUsed` bit), `derelict: boolean` (pristine false, `;hulk:`), `crew: Rescuee \| null` on a capsule (`{ legalStatus, insuranceCredits, nameSeed }`, `;crew:`). `podCommodity`/`podAmount` are now also set on a capsule ship (today "only on cargo entities", `entity.ts:225-234`). |
+| `src/sim/world/view-impl.ts` | MODIFIED | `equipment(id, "EQ_ESCAPE_POD")` answers from the roll and the remaining count (today `false`, `:1112-1115`, FIDELITY E-194). `isDerelict` reads `derelict`. |
+| `src/sim/ai/priority/helpers.ts` | MODIFIED | `isDerelict` = wreck **or** hulk (`:798-801`; Oolite `isHulk`). This changes `isAggressive` and the police scan (`conditions-law.ts:87`). |
+| `src/sim/combat/ledger.ts` | MODIFIED | The abandon roll in the laser branch for a non-lethal hit on a live ship with a pod left. It uses a stateless keyed draw, `forkSeed(worldSeed, id, tick, recordIndex)`, and never the entity's `combat` stream: a new consumer of an existing stream shifts every later draw of that ship. Output `outcome.abandons: EntityId[]` in ledger order. |
+| `src/sim/world/abandon.ts` | **NEW** | `abandonShip(world, id, events, debris)`: launches the capsule(s) through the `ejectPod` kinematics of `src/sim/world/eject.ts` under the `debrisAdmitted` gate (`debris.ts:282`). A refused spawn leaves the ship un-abandoned, as Oolite's `NO_TARGET` does. It then makes the hulk: `ai = null`, `scanClass = "CLASS_CARGO"`, `derelict = true`, `groupId = 0`, escorts released (`./group-members.ts`, `./escort-order.ts`). Called from `resolveShots` before the kills loop. It posts `shipLaunchedEscapePod` to the ship's own AI **before** its AI is removed (section 6, R5). |
+| `src/sim/ai/priority/trees.ts`, `conditions-*`, `configurations.ts`, `registry.ts` | MODIFIED | The shuttle tree (`oolite-shuttleAI.js`, 99 lines): `conditionHostileStationNearby`, `conditionHasSelectedStation`, `conditionSelectedStationNearby`, `conditionHasSelectedPlanet`, `configurationSelectShuttleDestination`, plus the existing `behaviourDockWithStation`, `behaviourLandOnPlanet` and `behaviourFleeCombat`. The `escapepod` comms role. `responseComponent_standard_shipLaunchedEscapePod` (`oolite-priorityai.js:5579-5589`). The cut `conditionScannerContainsEscapePods` (E-368) goes live. |
+| `tests/guards/ai-reachability.test.ts` | MODIFIED | The manifest lists `shipLaunchedEscapePod` with producer `none` (`:1059`). It gains a producer. |
+| `src/sim/combat/scoop.ts` | MODIFIED | `canScoop` accepts `scanClass === "CLASS_CARGO"` **and** a cargo type: kind `"cargo"`, or a capsule ship with a pod commodity (`:146-147`). A hulk has no cargo type and is never scoopable (`ShipEntity.m:11193-11196`). |
+| `src/sim/economy/cargo.ts` `HoldPod`, `combat/state.ts` | MODIFIED | `HoldPod.crew?: Rescuee`, printed in the `hold:` part only when present (pristine-omit). An NPC hold (`npc-hold.ts`) may hold a capsule too (police scoop). |
+| `src/sim/law/rescue.ts` | **NEW** | `settleRescuees(hold, government, draw)` → `{ credits, slaves, messages }` for the docking flow, a pure port of `processEscapePods`. |
+| `src/app/session/event-router.ts` (`docked`) | MODIFIED | Before `unloadHold()` (`:469`): take the capsules out of the hold, pay the fees and bounties to `profile.credits`, add the slaves, then merge the rest. The save never sees a crew record. |
+| Messages | MODIFIED | `scoop-captured-character`, `scoop-rescued-character`, `scoop-got-slave` at capture (`ShipEntity.m:11319-11336`). The capsule's `cargoScooped` event carries `rescue: "captured" \| "rescued" \| "slave"`. |
+| Character generation | NEW, data-heavy | The crew name (`%R` plus the `nom` key, `OOCharacter.m:150-180`), legal status and insurance (`:184-205`, `castInRole` `:220-260`). It needs the description RNG (`seed_RNG_only_for_planet_description`). Research flag: `nameSeed` stored, name derived at display time in the app (the name is UI text, the numbers are sim state). |
 
 ---
 
-## 3. Components: new versus modified
+## 4. Data flows that change
 
-### 3.1 New modules
+### 4.1 Fuel (new direction: sim → profile in flight)
 
-| Path | Responsibility | Talks to |
-|------|----------------|----------|
-| `src/sim/ai/priority/engine.ts` | The `AiModule` for key `"priority"`: `think` = reconsider (walk the tree, apply configuration, apply behaviour, schedule wake); `onEvent` = handler-set lookup. Port of `_reconsiderList` / `_reconsider` / `_resetReconsideration` (`oolite-priorityai.js:46-262`). | `tree.ts`, `behaviours.ts`, `conditions/*`, `responses.ts`, `ctl` |
-| `src/sim/ai/priority/tree.ts` | Types `PriorityEntry`, `PriorityTree`; closed unions `ConditionId`, `ConfigurationId`, `BehaviourFnId`, `HandlerSetId`, `TreeKey`; the frozen `PRIORITY_TREES` record; template expansion (`templateReturnToBase`, `templateLeadPirateMission`, `templateWitchspaceJump*`) done once at load. | engine |
-| `src/sim/ai/priority/trees/{trader,trader-opportunist,pirate,pirate-fighter,pirate-freighter,pirate-interceptor,police,police-station-patrol,police-witchpoint-patrol,bounty-hunter,bounty-hunter-leader,escort}.ts` | One file per Oolite role AI (`Resources/AIs/oolite-*.js`). Each exports a static config (the `oolite_flag_*` parameters, leader role, comms role, friendly roles) and its priority list. Variants of one script (police by `primaryRole`) are separate tree keys: setup-time branching must not survive into state. | `tree.ts` |
-| `src/sim/ai/priority/conditions/*.ts` | The 48 conditions the in-scope roles call directly (plus their utility dependencies: `oddsAssessment`, `threatAssessment`, `allied`, `friendlyStation`, `shipInRoleCategory`). Pure `(pc: PriorityCtx) => boolean`. | `PriorityCtx` only |
-| `src/sim/ai/priority/behaviours.ts` | The 18 behaviours and 19 configurations the in-scope roles use. Each makes `ctl` calls (`setTarget`, `setDestination`, `perform`, `scheduleWake`, new members of section 3.3) and writes only own `params`. | `ctl` |
-| `src/sim/ai/priority/responses.ts` | Handler sets as data: `HANDLER_SETS: Record<HandlerSetId, Partial<Record<AiEventName, ResponseFnId>>>` for `standard`, `docking`, `escort`, `scooping`, `trackPlayer`, `expectWitchspace`. `responsesAddStandard` etc. become set selection (`params.hs`). | engine |
-| `src/sim/ai/priority/context.ts` | `PriorityCtx`: the per-think facade over `AiContext` (own params typed accessors, scanner memo for this think only, `communicate`, `reconsiderNow/In`, ticks conversion). Not stored. | `types.ts` |
-| `src/sim/ai/priority/params.ts` | The closed key list and typed getters/setters for the dynamic state (section 4.2). One place, so the 32-key bound is enforced by a unit test. | all of the above |
-| `src/sim/ai/facts.ts` | `AiFacts`: static, injected content for AI decisions (role set and category membership per spec key, weapon summary, system government and economy, station facts). Type only; the AI zone may not import content. | `step-options.ts` builds it |
-| `src/sim/ai/spawn.ts` | `createPriorityAi(tick, treeKey, init)`: the one constructor of a priority `AiComponent` (sets `tree`, `fire: true` when the hull has a forward weapon, initial wake). Mirrors `createFlightScriptAi`. | populator |
-| `src/sim/world/retire.ts` | `retireShip(world, id, reason, events)`: idempotent removal with no debris and no kill credit; posts `shipTargetLost` to holders. | `world.ts`, `kill.ts` style notify |
-| `src/sim/world/populator/facts.ts` | `PopulatorFacts`: government, economy, tech level, system id, hub counts, neighbour economics, bottleneck flag. Pure function of the chart (`systemsInRange` equivalent over the galaxy list). | `src/sim/hyperspace` distance code |
-| `src/sim/world/populator/plan.ts` | Port of the rate calculation in `oolite-populator.js:228-627` (hourly rates for freighters, couriers, smugglers, pirate packs, hunters, police, assassins) and the initial group plan from the same rates. Pure, draws only from the RNG it is given. | `facts.ts` |
-| `src/sim/world/populator/spawn.ts` | Group builders (`_addGroup`, `_addShips`, leaders, escorts via `ownerId` + `escortSlot`, bounty, cargo flag, location codes, AI attach). Replaces the body of `populateInertWorld`. | `placement.ts`, `ai/spawn.ts` |
-| `src/sim/world/populator/repopulate.ts` | `stepPopulator(world, tick, ctx, events)`: every 2400 ticks (`SYSTEM_REPOPULATION_INTERVAL` 20 s, `Universe.m:6410-6418`) roll each hourly rate / 180, spawn incoming at the witchpoint or outgoing at the station/aegis; respects a populator-owned live-ship ceiling well below 256. | `plan.ts`, `spawn.ts` |
-| `src/sim/world/scoop.ts` | The tractor stage: `startTractor(world, pod, scooperId)`, `stepTractor(world, player, dt)` (port of `behaviour_tractored`, `ShipEntity.m:3729-3800`: spring forces, 250 m escape, `scoopUp` at `2 x radius`), `canScoop` (front-facing, player: underside, hold not full, `has_scoop`). Pods are `kind:"cargo"` with `ai: null`; the TRACTORED state is `nav.behaviour = "TRACTORED"` plus `ownerId` (both already hashed). | `collide.ts`, `step.ts` |
-| `src/sim/npc/behaviours/collect.ts` | Native `COLLECT_TARGET` steering (deferred in v2.2, STATE.md 2026-11-14) for pirates and police collecting salvage. | `dispatch.ts` |
-| `src/sim/player/standing.ts` | `PlayerStanding`, `markOffender(standing, bits)` (`bounty \|= bits`, `PlayerEntity.m:6024-6034`), `legalStatusName(bounty)` (0 clean, 1-50 offender, 51+ fugitive, `OOConstToString.m:404-420`), `ratingFor(kills)`, `collectBountyFor(world, victim, ...)`, `halveOnArrival`, pristine/serialise/sanitise. | `combat/state.ts`, ledger |
-| `src/sim/combat/offence.ts` | Port of `broadcastHitByLaserFrom:` (`ShipEntity.m:12280-12310`): when a hit victim has bounty 0 and an eligible scan class, post `offenceCommittedNearby(attacker, victim)` to every authority in range (police within scanner range of the victim, the main station if the victim is in aegis). | ledger, `postAiEvent` |
-| `src/app/session/standing-flow.ts` | Router subscriber: `bountyAwarded` (credits, "bounty-awarded" text), `legalStatusChanged`, `shipDestroyed` with `killer === PLAYER_ID` for the kill message, rating change text. Commits credits through the in-flight profile commit used by `damage-flow`. | `ctx.core.profile`, `messages` |
-| `src/app/session/scoop-flow.ts` | Subscriber for `cargoScooped`: adds to `profile.cargo` (units, pod rule of `economy/cargo.ts`), prints Oolite's pod-description line. | `economy/cargo.ts` |
-| `tools/ai-harness/roles.ts` (modified from `load.ts`) | Dev-only differential harness generalised from "library + shuttle AI" to "library + any in-scope role AI". Stays out of `dist` (`check:dist`). | `tests/oracles/ai/` |
-| `tests/oracles/ai/*`, `tests/oracles/traffic/*`, `tests/acceptance/traffic.acceptance.ts` | Per-condition and per-reconsideration fixtures from the harness; populator composition oracle from `tools/oolite-reference`; a **new** traffic acceptance scenario beside the frozen `npc-flight` one (the frozen thresholds are not edited). | |
+```
+profile.fuel ──(per step)──► buildStepOptions.fuel ──► stepPlayerCombat
+                                                         │ fuelAccumulator (hashed)
+                                                         ▼
+router.dispatch ◄── fuelScooped{1} ◄─────────────── events
+   │
+   └─► fuelFlow: profile.fuel += 1 (capped at 70) ──► next step reads it
+```
 
-### 3.2 Modified modules
+Only hyperspace wrote fuel before, through `hyperspaceJumped.fuelCost`. The order is safe because the router dispatches after every step (`sim-driver.ts:394`) and the options are rebuilt every step.
 
-| Path | Change | Risk |
-|------|--------|------|
-| `src/sim/ai/types.ts` | `AI_KEYS` += `"priority"`; `AI_EVENT_NAMES` extended with the events the standard handlers use (`shipAttackerDistracted`, `cargoDumpedNearby`, `escortAccepted`, `shipAcceptedEscort`, `escortDock`, `commsMessageReceived`, `playerWillEnterWitchspace`, `approachingPlanetSurface`, `shipWillEnterWormhole`, `shipScoopedFuel`, `stationWithdrewDockingClearance`, `wormholeSuggested`, `shipWitchspaceBlocked`); `AiContext` += `facts: AiFacts`. | The snapshot parser treats both lists as closed; update `sanitize.ts` and `snapshot.ts` together. |
-| `src/sim/ai/registry.ts` | Register `"priority"`. | low |
-| `src/sim/world/view.ts`, `view-impl.ts` | `ShipView` += `bounty`, `groupId`, `energy`, `maxEnergy`, `cargo`, `accuracy`, `escortSlot`, `ownerId`; `WorldView` += `playerStanding()`, `groupLeader(groupId)`, `specKeyOf(id)`. | The exhaustive `Record<keyof WorldView, true>` pin tests must be updated deliberately (Pitfall 19 applies: this is the "later phase that needs it"). |
-| `src/sim/world/control.ts`, `control-impl.ts` | `ShipControl` += `say(key, params)`, `notify(to, name, a?, b?, n?)` (a bounded `postAiEvent` for ship-to-ship channels and group broadcast `notifyGroup`), `markOffender(target, bits)` (a ship target or `PLAYER_ID`), `setBounty(0)` (self), `joinGroup`/`leaveGroup`/`appointLeader`, `acceptEscort`/`releaseEscorts`, `requestDock`/`enterWitchspace`/`land` (all end in `retireShip` at the right range), `startScoop`. All actor-only for writes except through events. | Argument domain checks as today; one pin test. |
-| `src/sim/world/entity.ts`, `world.ts`, `serialize.ts`, `sanitize.ts`, `snapshot.ts`, `limits.ts`, `ids.ts` | New fields (section 5). `limits.ts` gains `MAX_BOUNTY`, `MAX_GROUP_ID`, `MAX_POD_AMOUNT`. | The one bundled bump. |
-| `src/sim/world/step.ts` | `stepWorld` gains the populator phase and the tractor stage (after `stepDebris`); `invoke` builds `AiContext.facts`; `NpcStepFacts` (in `npc/stats.ts`) carries `ai?: AiFacts` and `populator?: PopulatorContext`. | Populator phase must stay after the final drain so new ships act next tick. |
-| `src/sim/world/populate.ts` | `INERT_POPULATION` and `planInertPopulation` are replaced by `populator/plan.ts`; keep `pickRecord`, `parseRoleToken`, `cargoCountAtSpawn`, `isScanClass`. `populateInertWorld` is kept as a test fixture entry (12 inert ships) or retired with its golden. | Re-pins `tests/golden/world/inert-lave-epoch1.json`: plan it once. |
-| `src/sim/world/kill.ts` | `notifyKill` additionally posts `shipTargetDestroyed` etc. as today; no change to credit rules. Player kill credit stays in `resolveShots`. | low |
-| `src/sim/world/debris.ts` | Pods take a commodity and an amount from the victim's cargo kind (port of `Universe.m:3854-3878`, `3977-3996`, `getContainersOfGoods`), drawn from a **stateless fork** `forkSeed(worldSeed, victimId, "pod")`, so the victim's `combat` stream order (D16-12) is unchanged and no pod-position draw moves. | The commodity roll needs the system's market quantities for plentiful/scarce goods: add them to `DebrisContext`. |
-| `src/sim/world/contacts.ts` | `NpcContact.kind` gains `"hostile"` (and optionally `"offender"`) for scanner colour; `debrisContacts` feed the scanner for `CLASS_CARGO` (recorded gap D16-26, "deferred with scooping"). | HUD scanner model change. |
-| `src/sim/combat/ledger.ts`, `combat/step.ts` | After each applied record post `shipBeingAttacked` (victim, `a` attacker) or `shipBeingAttackedUnsuccessfully` (shield absorbed) and `shipAttackedOther` (attacker, `a` victim) to **NPC** ids; call `offence.ts`; after the kill loop call `collectBountyFor` when `killer === PLAYER_ID`; `resolveShots` takes `combat.standing`. Today **nothing in the repo posts a being-attacked event** (`ai/types.ts` lists the names, no producer exists), so every reaction of the ported AI depends on this change. | Changes event order inside `resolveShots`; pin tests in `tests/sim/combat/`. |
-| `src/sim/combat/collide.ts`, `combat/response.ts` | Add Oolite's scoop branch (`ShipEntity.m:11035-11042`) ahead of the damage rule: a scooper that `canScoop` a cargo entity tractors it instead of colliding (PD-05 comment removed). | One of two places the world side writes the player's `FlightState`; the tractor pulls nothing of the player, only the pod. |
-| `src/sim/combat/state.ts` | `PlayerCombatState.standing: PlayerStanding`; `isPristineCombat` and `serializeCombat` extended pristine-omit; `dockReset` and `launchReset` must **not** touch it. | A test that pins `dockReset` field by field must be extended. |
-| `src/sim/sim.ts` | Passes `combat?.standing` into `stepWorld`; no new step. | low |
-| `src/sim/npc/dispatch.ts`, `npc/behaviours/*` | Add `COLLECT_TARGET`; confirm `TRACTORED` and `FLY_RANGE_FROM_DESTINATION` entries; the ported AI's behaviour set stays inside the 9 native behaviours plus collect (STATE 2026-11-14). | The 20-seed acceptance run applies (section 8). |
-| `src/sim/dock/computer.ts`, `flight/step.ts` | Docking check: refuse a docking-computer request when `standing.bounty > 50` (`StationEntity.m:412`, `:1861`; `PlayerEntityControls.m:4701-4726`) with a new `DockDeniedReason` `"fugitive"`; the autopilot-dock fine roll (`:4743-4755`) is app/dock-time. Needs `standing` as a `StepOptions` fact (read-only inside `stepFlight`). | Manual docking is not refused by Oolite's clearance logic; research flag (section 9). |
-| `src/sim/hyperspace/jump.ts` or `src/app/session/hyperspace-controller.ts` | Arrival: `standing.bounty = floor(bounty / 2)` (`PlayerEntity.m:6887`). | The arrival is an app block with a synchronous install rule (world-lifecycle rule (ii)); the halve is total. |
-| `src/sim/player/outfitting.ts` | `VISIBLE_EQUIPMENT_KEYS` += `EQ_FUEL_SCOOPS` (already in the catalogue, 5250 decicredits at TL 5, `equipment.json`). | The F3 display order is pinned by tests. |
-| `src/content/**`, `tools/oolite-ingest/**` | New converter rows: full NPC roster, `aiType`, `bounty`, `escorts`, `escort_role`, `accuracy` range, `has_scoop`, `scoop_position`, `cargo_type`, `pilot_role` hints, `role-categories.plist`, comms strings (`oolite-priorityai.js` `_getCommunication`, the `descriptions.plist` keys). `src/content/schemas/ship-npc.ts` gains the fields. | Models are CC BY-NC-SA: `ASSETS.md`, `NOTICE`, `CHECKSUMS.sha256`. Lazy chunk size and the load-time budget are affected. |
-| `src/persistence/save.ts` | `SAVE_VERSION` 6: `legalStatus` (int 0..`MAX_BOUNTY`), `shipKills` (int); strict schema, no migration (D-11 precedent, alpha). Supersedes the Key Decision "no combat, law or cargo field in the save" (2026-11-13) for these two scalars only. `MAX_SAVE_CHARS` comment re-measured. | Golden saves regenerate. |
-| `src/app/session/traffic.ts` | `createInertPopulate` becomes `createPopulate`; `trafficContent` also builds `PopulatorContent`, `AiFacts`, role tables; one builder shared with `tests/helpers/tick-script.ts` (Pitfall 11). | Node-runner purity rule stays. |
-| `src/app/session/step-options.ts` | Adds `ai`, `populator`, `hold` (capacity pods, pods used, `hasScoop`) and `standing` facts to `StepOptionsInput`; built per step. | |
-| `src/app/session/event-router.ts` | Routes `bountyAwarded`, `legalStatusChanged`, `cargoScooped`, `commsMessage`, `shipDestroyed` (kill text); new subscribers `standingFlow`, `scoopFlow`. | `EVENT_SUBSCRIBER_ORDER` is pinned by `tests/app/session-order.test.ts`: append, never insert. |
-| `src/app/session/save-controller.ts`, `start-session.ts` | `snapshotForSave` reads `combat.standing`; Continue/Load seed `combat.standing` from the save (today `combat` is recreated fresh on Continue/Load). | A Continue must restore standing before the first `stepSim`. |
-| `src/app/hud-model.ts`, `src/ui/station-model.ts` | F5 shows Legal Status (`labels.legalStatus`, 3 strings already compiled) and the rating with the kill count (`formatRating(rating, kills)` exists with `kills` hard-wired 0). HUD: scoop status dial, scanner colours. | |
+### 4.2 Escape pod (one command, two ends of the sequence)
 
-### 3.3 Component boundaries
+```
+Escape ×2 (input clock) → ejectEscapePod → stepFlight: mode escapePod
+   → escapePodLaunched{rescueSeconds}
+       ├─ stepPlayerEscape: doppelganger spawn, hold cleared, standing 0
+       └─ app: drop EQ_ESCAPE_POD + flight manifest, HUD message
+1200 ticks of world stepping (the player is an untouchable target)
+   → docked{via:"escapePod", clockDelta}
+       ├─ stepPlayerCombat: dockReset
+       └─ app stationFlow: docked screen, no fine, autosave
+```
 
-| Component | Responsibility | Communicates with |
-|-----------|---------------|-------------------|
-| Priority AI (`src/sim/ai/priority`) | Decide what to do and say; never move a ship | `ShipControl`, `WorldView`, `AiFacts` only (AI lint zone: add `facts.ts`, `priority/**` to the allow-list) |
-| Native steering (`src/sim/npc`) | Move, aim, fire (gate) | `entity.nav`, `entity.steer`, `ctx.fire` |
-| Populator (`src/sim/world/populator`) | Decide who exists and where | `world.rng`/forks, `spawnEntity`, `ai/spawn.ts` |
-| Ledger/kill (`src/sim/combat`, `world/kill.ts`, `world/retire.ts`) | One place lowers energy, one removes ships | `postAiEvent`, `standing` |
-| Standing (`src/sim/player/standing.ts`) | Legal status, kill tally, rating | ledger (writes), view/facts (reads), save (via app) |
-| App flows (`src/app/session/*-flow.ts`) | Wording, profile, persistence | SimEvents only |
+### 4.3 NPC capsule life cycle
+
+```
+laser hit (ledger) ─ roll ─► outcome.abandons ─► abandonShip
+    ├─ capsule(s): kind ship, role escape-capsule, crew, shuttle AI
+    └─ hulk: derelict, CLASS_CARGO, no AI (still a collider and a target)
+capsule ─► shuttle tree ─► dock (retireShip "docked") | land (retireShip "landed")
+        ─► scooped (player or police) ─► HoldPod{crew} ─► docking: settleRescuees
+        ─► shot / rammed / stellar ─► killShip (debris by the cargo rule)
+```
 
 ---
 
-## 4. The priority AI as plain data
+## 5. Hash, snapshot and save impacts
 
-### 4.1 What is static and what is state
-
-Oolite's `PriorityAIController` (`oolite-priorityai.js:38-593`) holds: the priority list (a code literal per role script), `parameters` (a dictionary), two caches (`__cache` cleared on every reconsideration, `__ltcache` cleared every 60 s), active handlers (rebuilt per behaviour), `lastCommSent/Heard`, a comms role and personality, a waypoint generator, one `Timer` (ECM). Map them:
-
-| Oolite thing | Port | Stored? |
-|--------------|------|---------|
-| priority list, templates | `PRIORITY_TREES[treeKey]` frozen at load | no (code, selected by `params.tree`) |
-| `oolite_flag_*` that the role script sets once | tree-level `config` constant | no |
-| `parameters` that change at run time (selected station, planet, docking station, leader id, defense targets, waypoint index, cargo demand) | typed `params` keys | yes |
-| `__cache` | scanner/odds memo inside one `think` | no |
-| `__ltcache.oolite_nearestStation` | recompute (one station in v2.4) | no |
-| `__ltcache.oolite_dockingclearpos` (a random point kept so the ship does not re-roll) | `params.dockPos` (3 numbers) | yes |
-| current behaviour function | `params.beh` (closed id) | yes |
-| active handlers (`applyHandlers`) | `params.hs` (closed handler-set id) | yes |
-| `AIScriptWakeTime` | `ai.wakeTick`, never-later rule already in `scheduleWake` | yes |
-| `lastCommSent`, `lastCommHeard` (seconds) | `params.cs`, `params.ch` (ticks) | yes |
-| comms role / personality | `params.cr` (string), `params.cp` (string); personality chosen from `entityPersonality % n`, so derive it from the entity id and spec key, store only the choice | yes |
-| waypoint generator closure | `params.wpgen` (closed id: `stationPatrol`, `witchpointPatrol`, `spacelanePatrol`) + `params.wp` (flat `[x,y,z,...]`, at most 64) | yes |
-| ECM timer | out of scope (ECM deferred); no param | no |
-
-The budget is about 24 of the 32 allowed keys. A unit test enumerates the closed key list and fails past 32.
-
-### 4.2 `params` vocabulary (short keys, one module)
-
-`tree`, `beh`, `hs`, `fire` (true for any hull with a forward weapon), `tgtAlt` (remembered target id), `def` (defense target ids, at most 8), `stn` (selected station id), `pln` (selected planet id), `dock` (docking station id), `dockPos`, `wpgen`, `wp`, `wpi`, `lead` (group leader hint, re-validated), `cdm` (cargo demand amount), `cdd` (demanded of me), `cdp` (paid), `cdmet`, `cs`, `ch`, `cr`, `cp`, `wsEntry` (witchspace plan tick), `wsDest` (system id), `lastOdds` (tick), `notePlayerRole`. Every stored entity id is re-checked with `view.isValid` at each use (the flight-script precedent); `killShip` never rewrites references (documented in `kill.ts`).
-
-### 4.3 Reconsideration and timers
-
-`think` runs only when `wakeTick` is due: set `nextThinkTick = MAX_UINT32` at creation so the periodic 15-tick think never fires (the priority AI has none, the engine's `aiAwoken` is wake-only). `reconsider: N` seconds becomes `ticks(N)` via `ai/time.ts`; `reconsiderNow` is `0.1 + (10 - accuracy)/10` seconds (`priorityai.js:441-448`), needing `accuracy` on `ShipView`. All `Math.random()` calls become `ctx.random()` (the entity's "ai" stream) **at the same call sites and in the same order**; the harness routes `Math.random` to the host draw (`load.ts` `RANDOM_INSTALLER`), which makes the draw sequence comparable.
-
-### 4.4 Events and responses
-
-`onEvent` maps `AiEvent.name` through `HANDLER_SETS[params.hs]` to a response id and runs it with the same `PriorityCtx`. Standard responses (`priorityai.js:4888-5660`) mostly call `reconsiderNow`, change target and `perform` an attack. The kill code already posts `shipTargetLost` to holders and `shipTargetDestroyed`/`shipKilledOther` to an NPC killer. New producers: ledger (being attacked, attacked other, unsuccessful), `offence.ts` (`offenceCommittedNearby`), populator (`shipLaunchedFromStation`), `ShipControl.notify` for help requests, distress, escort acceptance and cargo-demand traffic.
+| Artifact | Change | Bump? | What re-pins |
+|----------|--------|-------|--------------|
+| World snapshot (`WORLD_SNAPSHOT_VERSION`, `snapshot.ts:155`) | `temperature`, `derelict`, `escapePods`/`podsUsed`, `crew`; capsule `podCommodity` and `podAmount` on a ship | **5 → 6, once**, in a foundation phase (Phase 15 / 21 precedent; Key Decisions rows at PROJECT.md lines 319-320). Later phases add no field. | `tests/golden/world/inert-*.json` only if a pristine value prints; with pristine-omit and pristine 60 they should not move. Snapshot codec tests. |
+| Entity hash line (`serialize.ts:157`) | New optional segments `;tmp:`, `;hulk:`, `;pods:`, `;crew:` | Covered by the v6 bump | Pristine-omit keeps every existing golden. A golden moves only when a fight heats a ship (lasers now heat NPCs). |
+| Flight hash (`serializeFlight`) | Mode value `"escapePod"`, optional `escape=` line | No version (pinned text unchanged while pristine) | `tests/golden/world/flight-hash-pins.json` must stay green untouched: that proves the pristine-omit. |
+| Combat line (`serializeCombat`) | `\|fuel:` part, the `hold:` crew suffix, the insurance cabin facts (the facts themselves are not hashed) | No version | Combat goldens stay while pristine. Cabin temperature curves near the sun are new behaviour. |
+| Save (`SAVE_VERSION = 7`, `save.ts:78`) | None expected. `EQ_ESCAPE_POD` and `EQ_HEAT_SHIELD` are equipment keys, the clock bound is `MAX_SAVE_CLOCK_DELTA = 1e12` (`:157`), and the capsules are settled before the manifest | **No bump** | Check the equipment allow-list holds both keys. If the plan saves `escape_pod_rescue_time` (an OXP hook), that would be a bump: do not. |
+| Events (`SimEvent`) | `escapePodLaunched`, `fuelScooped`, `fuelScoopActive`, `wreckExploded`, `shipAbandoned`; widened `docked.via` and `PlayerDeathCause` | Not hashed | `ROUTED_EVENT_KINDS` / `EVENT_KIND_SUBSCRIBER` typecheck (`event-router.ts:157-217`). |
+| Content artifacts | `ships-npc.json` (+capsule, +doppelganger, +pod fields), hulls/octree, debris layer?, models and textures | Content drift check | `assets:check`, `check:dist`, CHECKSUMS, NOTICE/ASSETS. |
 
 ---
 
-## 5. Hash, snapshot and save changes (one bundle each)
+## 6. Determinism and cadence risks
 
-| Item | Where | Hash form | Why |
-|------|-------|-----------|-----|
-| `Entity.bounty` (uint) | `entity.ts`, `serialize.ts` | `;bty:n` omitted at 0 | NPC legal status is a field of every ship; it decides who police attack and what a kill pays (`ShipEntity.m:7097-7152`) |
-| `Entity.groupId` (uint) | same | `;grp:n` omitted at 0 | Group membership |
-| `Entity.cargoKind` (small enum) | same | `;ck:n` omitted at 0 | The populator's `CARGO_FLAG_*` decides what pods a dying ship releases; today only a count exists |
-| `Entity.podCommodity`, `Entity.podAmount` | same | `;pod:c,a` omitted when both 0 | Scoopable identity; both 0 means an anonymous pod, the current behaviour |
-| `World.groups: {id, leader}[]` | `world.ts`, `snapshot.ts` | one `groups:` line, omitted when empty | Leader per group |
-| `World.populator { nextTick, rolls }` | same | one `repop:` line, omitted when `nextTick === 0` ("never armed") | The repopulation clock and a counter for stateless forked draws |
-| `PlayerStanding` | `combat/state.ts` | appended to the combat line only when non-pristine | Read by the AI, written by police AI and kills |
-| `AI_KEYS`, `AI_EVENT_NAMES` | `ai/types.ts` | none (closed vocabularies) | The snapshot parser rejects an unknown key |
-| `WORLD_SNAPSHOT_VERSION` 4 to 5 | `snapshot.ts` | | The parser version check is strict; world snapshots are test-only, never in saves |
-| `SAVE_VERSION` 5 to 6 | `persistence/save.ts` | | `legalStatus`, `shipKills` |
-
-Golden consequences, to plan once: pristine-omit keeps `flight-hash-pins.json` and every golden whose world has none of the new fields. `tests/golden/world/inert-lave-epoch1.json` changes because the populate table changes, and the debris goldens change because pods draw a commodity (the stateless fork leaves the position draws alone). `tests/golden/save/*` regenerate at v6. The Phase 18 standing approval to re-pin twin hashes when the cause is measured and Node equals browser covers hash re-pins; confirm it extends to v2.4. The `;steer:` record stays frozen; none of these fields go inside it.
-
-Saves keep the "NPCs regenerated at the leg anchor, never saved" rule. A Continue therefore resets the traffic (pirates a player already killed reappear) and re-arms the repopulation clock from the world seed. Standing and kills persist. Record this in Key Decisions so it is not rediscovered as a bug.
+| # | Risk | Mitigation |
+|---|------|------------|
+| R1 | **Node replay vs live split on fuel.** The tick replay (`tests/helpers/tick-script.ts`) builds options with a fixed fuel and routes no events. In the sun the live session stops scooping at 70 while the replay keeps accumulating, so the combat line diverges. | The replay helper applies `fuelScooped` to its own fuel, as the router does. Add a parity test of live vs replay in the sun. |
+| R2 | **New draws shifting old streams.** The abandon roll, the rescue time, the doppelganger roll, the crew generation and the capsule launch kinematics would each move every later draw of a shared stream. | Stateless keyed forks only (`forkSeed`/`mix32`, the pattern of `npcHasScoop`, `dockFineDraw`, `stationRandomFor`). No new draw on `Entity.rng.combat` or `.ai`. A guard test: a fight with pods disabled hashes as before. |
+| R3 | **Entity id churn.** Every capsule and doppelganger takes the next id, so after the first abandonment all later ids shift. | Expected and deterministic. It explains why the traffic run's R8 seeds move, which is not a bug. Note it in the plan's acceptance record. |
+| R4 | **Lasers now heat NPCs.** Every fight writes the `;tmp:` segment. | Accept it: it is the reason for the bump. Re-pin any combat golden once, with measured cause (the standing approval for twin hash re-pins covers v2.4 only, so re-check whether it extends to v2.5). |
+| R5 | **AI event lost on abandonment.** Oolite delivers `shipLaunchedEscapePod` synchronously, before `setAITo:nullAI`. Wegolite queues AI events and drains later (`drainAiEventsNow` in `resolveShots`). If `abandonShip` nulls the AI first, the event is dropped, and the `oolite_eject` comms line and the self-destruct timer never run. | Deliver it inline (the D-21 inline self-delivery) or keep the AI until after the drain, with a `pendingNull` flag. Research flag for the capsule phase. |
+| R6 | **Ledger order.** Oolite applies NPC heat in `update:`, a stellar contact in `manageCollisions`, and lasers on the spot. Wegolite applies all of them in one ledger after the world step. | Fix one record order (laser, collision, stellar, station scrape, heat) and document it. Deterministic at every cadence because it is a per-tick order. |
+| R7 | **Discrete contact at torus speed.** At 1024× the player moves about 90 m per tick near the planet. | Tunnelling is impossible against a radius of tens of km. A ship crossing a 250 m launch band is covered by Oolite's same discrete test. No action. |
+| R8 | **Float precision of `alt1`.** `R²/d²` with d about 1e8 m is fine in float64. Oolite mixes double (`sun_zd`) and float (`ship_temperature`). | Follow the existing "exact port in float64" rule of `shields.ts`, and `Math.fround` where the C stores float (as `land.ts` does). Record which. |
+| R9 | **Heat-shield fact derived by the app.** A damaged shield changes the insulation in the next step. | Per-step read-only fact, as for `scoop` (`sim-driver.ts:376-378`). Same-tick changes come from the ledger's internal damage, which already defers to the next step for the scoop. |
 
 ---
 
-## 6. Data flows
+## 7. Which acceptance runs to rerun
 
-### 6.1 Initial population (world creation)
+AGENTS.md rules: the 20-seed run after `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json`. The collisions variant after `src/sim/combat/**` or the collision and avoidance code. The traffic run (about 35 min) after `src/sim/npc/**` or `src/sim/world/**`. `test:oolite-src` at every phase close. The detectors and thresholds are frozen: changing them needs the `Detector-change-approved-by-owner` trailer.
 
-`world-lifecycle.begin/resume` → `populate(world, {traffic})` (`traffic.ts` closure) → `populator/plan.ts` (system facts + `world.rng`, same draw discipline: location, pick, orientation) → `populator/spawn.ts` (`spawnEntity` with `ai: createPriorityAi(...)`, `ownerId`/`escortSlot` for escorts, `groupId`, `bounty`, cargo). No ids burned with traffic off (D-01). Arming the clock: `world.populator.nextTick = tick0 + floor(u * 2400)` from a stateless fork (Oolite `next_repopulation = randf() * INTERVAL`, `Universe.m:1293`).
+| Phase (section 8) | 20-seed | Collisions variant | Traffic | Notes |
+|-------------------|---------|--------------------|---------|-------|
+| Foundation (v6 fields, content) | **yes** (`ships-npc.json`, world) | yes (combat state types) | **yes** | Expect identical results: every field is pristine. That is the proof. |
+| Sun rendering | no | no | no | Render only. `verify-full` plus the remote GPU check. |
+| Stellar contact + wreck signal + torus | yes (world, kill) | **yes** (`src/sim/combat/**`) | **yes** (NPCs can now die at the planet: pirates launched from the planet, landers) | Check that R6/R7 have no new failure mode from planet deaths. Count `wreckExploded` separately from `shipDestroyed`. |
+| Heat (player + NPC) | yes (world step) | **yes** | **yes** (lasers heat NPCs) | R8 hash moves, which is expected. |
+| Sun skimming | no (player-only, combat state) | yes | no | Unit and parity tests (R1). |
+| Player escape pod | yes (world: doppelganger spawn) | **yes** (ledger skip, colliders) | yes | Browser story: eject, wait 10 s, docked, clock advanced. |
+| NPC capsules | **yes** | **yes** | **yes** (abandonment in every fight, the shuttle AI, police scoop) | The largest behaviour change of the milestone. Compare the abandonment and capsule counts against headless Oolite (`tools/oolite-reference/run-remote.sh`). |
 
-### 6.2 Repopulation
-
-`stepWorld` populator phase: `if (tick >= populator.nextTick)` → for each rate in fixed key order draw `forkSeed(worldSeed, populator.rolls++, "repop")`; spawn via `populator/spawn.ts`; `nextTick += 2400`. Incoming ships appear at the witchpoint with the AI already holding a destination; outgoing ships appear at `STATION_AEGIS`/aegis location codes. Guard: skip when live ships exceed a populator ceiling (recommend 40, tuned against the Oolite reference; debris shares the 256 cap and must keep its headroom).
-
-### 6.3 An attack, a witness and an offence
-
-1. NPC steering asks `ctx.fire`; the fire gate at the drain decides (exists).
-2. `resolveShotHits` produces `HitRecord`s; `applyLedger` lowers energy (exists).
-3. **New:** for each applied record the ledger posts `shipBeingAttacked` to an NPC victim and `shipAttackedOther` to an NPC shooter, and calls `offence.ts` when the victim's bounty is 0 and its scan class is eligible.
-4. `offence.ts` posts `offenceCommittedNearby(attacker, victim)` to authorities in range.
-5. `drainAiEventsNow` delivers them; the police `offenceCommittedNearby` response (`priorityai.js:5123-5170`) calls `ctl.markOffender(attacker, 7)`; for `PLAYER_ID` that writes `combat.standing.bounty |= 7` and emits `legalStatusChanged`.
-6. Police `reconsiderNow` picks `conditionScannerContainsFugitive` / `SeriousOffender` and attacks. The player's `standing.bounty` is read through `view.playerStanding()`.
-
-The player is never an AI entity, so any logic Oolite runs on the player as `this.ship` has to be implemented as a handler on the other party (as here) or in the sim code that owns the player (`standing.ts`).
-
-### 6.4 A kill, a bounty and the tally
-
-`killShip` marks the victim dead (entity still readable until the commit). Right after the kill loop in `resolveShots`: if `hit.killer === PLAYER_ID` then `collectBountyFor(world, victim, standing, events)`: score `10 * victim.bounty`; police victim marks the player `|= 64`; cargo/buoy/rock victims score a tenth and do not count; otherwise `kills++`. Events: `bountyAwarded {credits}` (new), `playerKill` (new, or reuse `shipDestroyed` plus a flag), `legalStatusChanged`. App `standingFlow` adds credits to the profile and prints text; the rating comes from `ratingFor(kills)` at display time. Credits are the only thing the profile gains; kills and bounty stay in `standing`.
-
-### 6.5 Scooping
-
-`stepFlight`/`collide.ts` detects a cargo entity touching the player's `scoop_position` zone with `canScoop` true (Fuel Scoops installed, `holdPods < capacity` from the per-step hold fact, pod in front and below) → `startTractor`. `stepTractor` pulls the pod; within `2 x radius` it emits `cargoScooped {scooper, commodity, amount}`, marks the pod dead through `killShip` (no event, no debris) and posts `shipWasScooped`/`shipScoopedOther`. App `scoopFlow` commits the hold. Because events are dispatched after **every** step (`sim-driver.ts:247`) and the hold fact is rebuilt every step, the next pod sees the new hold. The Node replay does not route events, so its hold fact is a constant: scoop tests in the replay must pass the fact explicitly.
+The debris reserve: `POPULATION_DEBRIS_RESERVE = 104` (`limits.ts:402`) is measured per kill by `tests/sim/world/population/debris-reserve.test.ts`, with W = 21. A capsule is spawned at abandonment, not at the kill, but a fight now adds 1 to n capsules per ship. With W = 22, 13 + 4 × 22 = 101 still rounds to 104. Recompute it in the capsule phase; do not assume.
 
 ---
 
-## 7. Patterns to follow
+## 8. Suggested build order
 
-### Pattern 1: tree as data, behaviour as registry id
-**What:** `{ cond: "scannerContainsFugitive", pre: "checkScanner", config: "acquireScannedTarget", behaviour: "commenceAttackOnCurrentTarget", reconsider: 1 }` with `ConditionId` a string-literal union and the registries `Record<ConditionId, ConditionFn>`; exhaustiveness is a type error.
-**When:** every role tree. **Why:** the differential harness can name a condition and compare it one by one against the original JS.
+```
+P27 Foundation ──┬──► P29 Stellar contact ──► P30 Heat ──► P31 Sun skimming
+                 │           ▲                   ▲
+P28 Sun render ──┼───────────┼───────────────────┘ (tripwire: P28 before P30)
+                 │           │
+                 └──► P32 Player escape pod (needs P29) ──► P33 NPC capsules
+                                                                   │
+                                          P34 Milestone acceptance ◄┘
+```
 
-### Pattern 2: derive, never store, what the world already knows
-Group membership from `groupId`, escorts from `ownerId`, hostility from `nav.behaviour` plus a valid target, "has a hostile target" from the ship view. Stored copies drift when a ship dies or retires.
+1. **Phase 27, Foundation: one snapshot v6 bump and the v2.5 content.**
+   - Builds: every new entity field, pristine and unused; `FlightMode "escapePod"` in the type, the sanitiser and the hash only; the widened `HitRecord.kind`, `PlayerDeathCause` and `docked.via`; the content compile (the `escape-capsule` record, model and textures vendored with provenance, `has_escape_pod`/`escape_pod_role`, the doppelganger record per decision 6, the heat-shield strength, and the player's capsule hull).
+   - Why first: the Phase 15 and Phase 21 lesson (pitfall C2). A field added piecemeal means a second bump and golden churn.
+   - Exit: every golden, the flight pins and all three acceptance runs green **unchanged**.
 
-### Pattern 3: stateless fork per roll
-`forkSeed(worldSeed, counter, "repop" | "pod" | "cargo")` (the `cargoCountAtSpawn` precedent) so adding a draw to a feature never moves another feature's stream or the world stream.
+2. **Phase 28, Close-range sun rendering.** Independent of the sim, so it can run in parallel with 27. It must close before Phase 30 starts, because the tripwire fires on the first heat token. It retires the tripwire.
 
-### Pattern 4: events instead of cross-ship writes
-Anything that in Oolite writes another ship's AI dictionary (`oolite_intership.*`, `setBounty` on the player, `setFoundTarget`) becomes an `AiEvent` or a `ShipControl` method that checks its target domain; the sim stays total and the actor-only invariant of `control-impl.ts` holds.
+3. **Phase 29, Stellar contact.**
+   - Builds: `stellar.ts`, the `"stellar"` ledger record, the death causes and the game-over text, the landing exemption pin, the planet-launch radius check.
+   - Small todos in the same files: the **burnt-out wreck explosion** signal (`kill.ts`, `event-router.ts`) and the **torus live buoys** (`flight/torus.ts`, `flight/step.ts`).
+   - Why before heat: heat damage reuses the same ledger widening and the same death-cause plumbing. Dying at the planet and the sun is also the base case the pod exists for.
 
----
+4. **Phase 30, Heat.**
+   - Builds: `heat.ts`, the player cabin model (sun and air friction), the `"heat"` ledger record, the heat shield at F3, NPC temperature (laser heat, sun heat, heat damage), the HUD and the **ALT first-use hint** (the hint table, now that the altitude kills).
+   - Depends on: 28 (tripwire), 29 (record kinds, death causes), 27 (`Entity.temperature`).
 
-## 8. Anti-patterns to avoid
+5. **Phase 31, Sun fuel skimming.**
+   - Builds: `fuelAccumulator`, `fuelScooped` and `fuelScoopActive`, `fuelFlow`, the replay parity (R1).
+   - Depends on: 30. Same `alt1` function, and skimming without heat would be a free refuel: the heat is the cost Oolite intends.
+   - Small enough to merge into Phase 30 if the roadmapper prefers fewer phases.
 
-### Anti-pattern 1: running the original JS in the browser
-Rejected in PROJECT.md (closure state cannot be hashed). The harness stays dev-only and out of `dist`.
+6. **Phase 32, Player escape pod.**
+   - Builds: the input double press, the eject command, the `escapePod` mode in `stepFlight`, `escape-pod.ts`, the doppelganger, the rescue `docked`, the app flows (equipment and cargo loss, no fine, messages), purchase at F3, save guards. The **`syncEconomyProbe` drop** goes here (`save-controller.ts`).
+   - Depends on: 27 (mode, content), 29 (the threat the pod answers, and the pod and doppelganger behave correctly at the planet).
+   - Why before the NPC capsules: the capsule model, the hull, the `dumpItem` launch kinematics (shared with `eject.ts`) and the in-hold rescue record are first exercised by the player's own pod.
 
-### Anti-pattern 2: storing the legal status in the profile and feeding the sim from events
-One tick of lag and a Node replay that does not route events give two worlds. The profile is for money and the hold.
+7. **Phase 33, NPC escape capsules.**
+   - Builds: the abandon roll, `abandon.ts` (hulk), the shuttle priority tree and the comms role, the `isDerelict` widening, scoop acceptance, `HoldPod.crew`, character generation, `settleRescuees` at docking, police scoop (E-368 live), the AI-reachability guard update, the debris-reserve recompute.
+   - Depends on: 32 (shared capsule content and launch path), 29 (capsules land, dock or crash), 30 (a hit heats the hulk).
 
-### Anti-pattern 3: spawning traffic from the app on a timer
-Wall-clock or frame-driven spawning breaks the cadence guarantee (`cadence.test.ts`) and the replay.
+8. **Phase 34, Milestone acceptance.** All three acceptance runs, `verify-full`, `test:oolite-src`, browser stories (death at the planet, overheat at the sun, skim to full, eject and rescue, scoop a capsule for a fee), and comparisons against headless Oolite.
 
-### Anti-pattern 4: widening `WorldView` with closures over the store
-Every view object is a fresh plain copy (view.ts contract). Keep it that way; compute derived facts in AI code from copies.
+**Phase ordering rationale:**
 
-### Anti-pattern 5: letting a contained AI fault hide a port bug
-A throw makes the ship inert and emits `aiFaulted`. Acceptance runs must assert `aiFaulted` is 0 (the existing 20-seed run asserts `repairs 0`; add the fault count for the new scenario).
+- Fields before consumers (one bump).
+- The render prerequisite before the heat (a tripwire, owner decision 2026-11-30).
+- Death plumbing before the things that die (heat, pod).
+- The player's pod before the NPC capsules (the shared content and launch path, with the simpler single-actor case first).
 
-### Anti-pattern 6: station AI creep
-Oolite's main station is itself a priority AI (`oolite-stationAI.js`: launch defence ships, patrols, traffic, alert levels). Statics hold no state and no AI today. Do not add one inside this milestone without a decision (Q1).
-
----
-
-## 9. Scalability and cost
-
-| Concern | Today | v2.4 expectation | Mitigation |
-|---------|-------|------------------|------------|
-| Live entities | 12 inert + debris, cap 256 | 15 to 40 ships plus debris | populator ceiling; debris cap unchanged |
-| AI think cost | none | about 40 ships, each reconsidering every 0.1 to 5 s; scanner calls are O(n) | per-think scanner memo; `view.scan` already sorted; budget test in `tests/sim` |
-| Event fan-out | drain bounded 8 passes / 4096 events | help/distress broadcasts to groups and authorities | existing bounds; assert `aiDropped` 0 in acceptance |
-| Hash text size | per entity line | more optional segments | pristine-omit |
-| Lazy content | 9 hulls | roughly 25 hulls plus models | the existing lazy chunks; measure first-load budget |
-
----
-
-## 10. Suggested build order
-
-Phase numbering continues at 21. Each phase is a vertical slice that keeps `docker compose run --rm test`, `lint`, `typecheck` green; browser-facing phases add `verify`; the 20-seed run is repeated by hand after any change under `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (AGENTS.md).
-
-| # | Phase | Contents | Depends on | Gate |
-|---|-------|----------|-----------|------|
-| 21 | **Roster, state shape and seams** | (a) Content: NPC roster, `aiType`, `bounty`, escorts, role categories, comms strings, models and provenance. (b) The one bundled hashed-shape plan: snapshot v5, `bounty`/`groupId`/`cargoKind`/pod fields, `World.groups`, `World.populator`, `PlayerStanding` in combat state, AI vocabulary, `WorldView`/`ShipControl` extensions with pin tests, `retireShip`, ledger attack events and `offence.ts`. No behaviour change: all new fields pristine; goldens hold. | none | test, lint, typecheck, `assets:check` |
-| 22 | **Populator, initial** | `populator/{facts,plan,spawn}.ts`, groups, escorts, bounty and cargo flag at spawn, replacing `INERT_POPULATION`; ships still `ai: null`. Composition checked against headless Oolite. One golden regeneration. | 21 | test; reference comparison |
-| 23 | **Priority AI engine, traders and pirates** | `ai/priority/*` engine, params, responses, comms channels, group/escort handling, `trader`, `pirate*`, `escort` trees, `collect.ts` native behaviour stub, attach AI at spawn, `fire: true`. Harness generalised; condition fixtures. | 21, 22 | test; acceptance (new traffic scenario, frozen thresholds committed first) |
-| 24 | **Police, legal status, bounty, standing** | `police*`, `bounty-hunter*` trees, `standing.ts`, `markOffender`, bounty on kill, kill tally, rating, docking check, arrival halving, save v6, `standingFlow`, F5 panel, scanner kinds. | 23 | `verify`; save goldens; acceptance |
-| 25 | **Repopulation and departures** | `repopulate.ts`, witchpoint arrivals, station launches, NPC docking (simplified approach then `retireShip`), witchspace exit, planet landing, populator ceiling. | 22, 23, 24 | `verify`; 20-seed run by hand; reference rates |
-| 26 | **Loot and scooping** | Pod identity and the cargo kind rule in `debris.ts`, `scoop.ts`, `collide.ts` scoop branch, F3 Fuel Scoops, `scoopFlow`, hold fact, pirate `CollectSalvage` and the cargo-demand protocol, scanner pods, render. | 21, 23, 24 | `verify-full` (render, input, persistence touched) |
-| 27 | **Integration, acceptance, release gate** | Traffic acceptance across 20 seeds, anarchy pirate-attack scenario, "fire on a trader, police attack" scenario, reference comparison of composition and behaviour, FIDELITY rows, `verify-full`. | 21 to 26 | `verify-full` plus acceptance |
-
-Ordering rationale:
-
-- Content and the hash bundle come first because every later phase either needs the ships or pays for a second bump and a second golden regeneration.
-- The populator before the AI lets composition be verified without behaviour noise, and gives the AI phase real ships to run on.
-- Traders and pirates before police because police behaviour is a reaction to offences and to the player's standing, which needs the attack events and the engine working first. The `standing` type exists from phase 21, so police can be developed in phase 24 without a second sim-shape change; only the **save** bump waits for phase 24.
-- Repopulation after the AI exists because arrivals and departures are AI behaviours (enter witchspace, dock, land) ending in `retireShip`.
-- Scooping last among features: it needs pod identity (a golden-moving debris change), hold facts, a new F3 item and the AI's collect behaviours; shipping it earlier would force pirates to ignore loot, which is recorded as a divergence in phase 23 only if phase 26 slips.
+**Research flags per phase:** P29 (chain-order proof for the landing exemption). P30 (Oolite's update order for NPC heat against collisions, R6; the low-altitude planet look, section 9). P32 (the player radius in the pod, the doppelganger record decision, the explosion on the rescue tick). P33 (R5 AI event delivery, character name generation with the description RNG, the capsule's debris on death, comparison against headless Oolite). P27, P28 and P31 follow standard patterns.
 
 ---
 
-## 11. Open questions and research flags
+## 9. Anti-patterns
 
-| Q | Question | Effect on architecture |
-|---|----------|------------------------|
-| Q1 | Does the main station launch defence ships and patrols (station AI)? Oolite's police response at a station is partly station-launched vipers. | Without it, "police attack an offender" comes only from populator-placed police. A station AI needs state on a static (new hashed field) and a launch path. Recommendation: defer, record in FIDELITY.md. |
-| Q2 | Bounty paid at the kill (Oolite) or on docking (milestone text)? | Immediate is the default and needs no state. "On docking" needs `standing.pendingBounty` (a hashed, saved scalar). Decide before phase 24. |
-| Q3 | Are hunters and assassins in v2.4? The pirate AI calls `conditionScannerContainsHunters`, and `INERT_POPULATION` already holds hunters. | Adds `bounty-hunter*` trees and assassin roles; recommend hunters yes, assassins no. |
-| Q4 | NPC docking fidelity: Oolite's multi-stage docking instructions (`StationEntity.m:401-` `dockingInstructionsForShip`) or a simplified approach-then-retire. | Recommend simplified with a FIDELITY row; the player cannot see inside the dock. |
-| Q5 | Manual docking by a fugitive: Oolite refuses clearance and the docking computer, but the slot is not a gate. | Research flag for phase 24; affects `dock/step.ts`. |
-| Q6 | Role category table and comms strings: confirm all consumed keys are in `role-categories.plist` and `descriptions.plist`. | Content phase. |
-| Q7 | Pirate cargo-demand protocol (`oolite_intership.cargodemand*`, 45 uses) needs the player as victim as well as NPCs. | Player-side demand (a comms prompt) is out of scope unless wanted; NPC-to-NPC only is consistent with "no player prompts". Decide in phase 26. |
+### A1: Planet and sun as octree colliders
 
-Phase-level research flags: phase 21 (roster and populator rate port: `oolite-populator.js` is 2,736 lines and `systemsInRange` needs the galaxy graph), phase 23 (condition-by-condition port, harness stub scope), phase 24 (legal flows, docking check), phase 26 (pod commodity rule, tractor force constants). Phases 22, 25 and 27 follow existing patterns.
+**What people do:** push them into `gatherColliders` so "collisions" covers everything.
+**Why it's wrong:** `collideWithShip` would apply mass and closing-speed damage and a rebound off a body of planetary mass, and there is no octree for a planet. Oolite destroys outright.
+**Do this instead:** a separate sphere pass that queues `"stellar"` records.
+
+### A2: Fuel or legal status changed directly by the app in flight
+
+**What people do:** let the HUD flow add fuel or clear the bounty when it sees the pod launch.
+**Why it's wrong:** the NPC AI reads the standing in the same tick (`npc.playerLaw`), and the replay does not route events. A profile mirror would split the hash (v2.4 decision 3).
+**Do this instead:** the sim writes `standing`. The profile changes only through committed events (fuel, equipment, cargo).
+
+### A3: A new `EntityKind` for capsules or hulks
+
+**What people do:** add `"capsule"` and `"hulk"` kinds.
+**Why it's wrong:** it ripples through the snapshot, the sanitiser, the view kinds, the render layers and the pod-kind tripwire. Oolite models both as ships with a scan class and flags.
+**Do this instead:** kind `"ship"` with `role`, `scanClass`, `derelict` and `crew`.
+
+### A4: Killing the player from the heat step
+
+**What people do:** call `killPlayer` inside `stepPlayerCombat` when the energy reaches 0 through heat.
+**Why it's wrong:** it breaks DEATH-01's single call site after the kills and the push (`step.ts:1347-1352`).
+**Do this instead:** a `"heat"` record, so the ledger's outcome is the one place that decides death.
+
+### A5: Drawing gameplay from wall-clock input timing
+
+**What people do:** let the sim decide the double press of Escape by elapsed ticks between key events.
+**Why it's wrong:** frame cadence would change the outcome.
+**Do this instead:** keep the double press in the input layer (as Oolite uses `NSDate`), and send the sim one command.
+
+### A6: Exploding the doppelganger "for the player to see"
+
+**What people do:** delay the rescue so the explosion is visible.
+**Why it's wrong:** Oolite explodes it in the same update as `enterDock`. A visible explosion is a divergence that needs a FIDELITY row and reviewer agreement.
+**Do this instead:** keep Oolite's timing.
+
+Out of scope, but a risk to name for FEATURES and PITFALLS: flying low enough to feel air friction (below 5 km over a planet of 50-70 km collision radius) shows the planet at a range Wegolite has never been tuned for. Expect noise, atmosphere-shell and depth artefacts. Oolite also tints the sky inside the atmosphere (`setSkyColorRed`, `OOPlanetEntity.m:555-559`). This needs its own owner scope decision.
+
+---
+
+## 10. Internal boundaries
+
+| Boundary | Communication | Notes |
+|----------|---------------|-------|
+| `stepFlight` ↔ world | read-only `ShipField` (now also the torus buoys) | `stepFlight` still never mutates the world. The doppelganger spawn is `stepSim`'s (`escape-pod.ts`). |
+| `stepPlayerCombat` → `resolveShots` | `ShotRequest[]`, `stationScrapes`, **new `heatRecords`** | Same hand-off pattern as the slot scrapes. |
+| `stepWorld` → `resolveShots` | NPC heat records via an accumulator (as `heatDeathPush` and `captures` are, `sim.ts`) | The world step never applies damage itself. |
+| ledger → `resolveShots` | `LethalHit[]`, `outcome.playerDeath`, **`outcome.abandons`** | Abandonments run before the kills. |
+| sim → app | `escapePodLaunched`, `docked{via:"escapePod"}`, `fuelScooped`, `fuelScoopActive`, `wreckExploded`, capsule `cargoScooped` | Routed through `EVENT_KIND_SUBSCRIBER`. A typecheck failure on a missing route is the guard. |
+| app → sim | per-step facts: `equipment` (pod, heat shield, scoop), `fuel`, `heatInsulation`, the damaged list | Read-only, never in a command (T-04-19). |
+| dock flow (app) ↔ `settleRescuees` (sim, pure) | function call before `unloadHold` | Credits and slaves go to the profile. The crew never reaches the save. |
+| render ↔ sim | events only (`wreckExploded`, `shipDestroyed`), the world view for the doppelganger and capsules (NPC model registry by spec key) | The sun geometry reads only the camera and the layout. |
+
+---
+
+## 11. Open questions for the roadmapper and the owner
+
+1. The doppelganger's spec key (decision 6): a new `cobra3-player` NPC record or `cobra3-trader`.
+2. Whether NPC heat damage is a ledger record (recommended) or Oolite's immediate in-update kill (FIDELITY row either way).
+3. Whether the standing twin-hash re-pin approval extends to v2.5 (it was granted for v2.4).
+4. Whether the planet's low-altitude look is in scope at all (section 9).
+5. How `has_escape_pod` reads. The shipdata values are fuzzy booleans (0.25 to 0.95, `yes`, `no`). The pod count comes from `oo_unsignedIntForKey` (`ShipEntity.m:10821`), so a fractional value probably counts no passenger pods and only the crew pod launches. Verify this in the capsule phase before porting passenger pods.
 
 ---
 
 ## Sources
 
-- Repository (read at `main`, `df4d01b0`): `src/sim/ai/{types,registry,time}.ts`, `src/sim/ai/pilots/flight-script.ts`, `src/sim/world/{world,entity,step,control,control-impl,view,populate,kill,debris,contacts,serialize,snapshot,limits,ids}.ts`, `src/sim/npc/{dispatch,state,escort}.ts`, `src/sim/combat/{step,ledger,state}.ts`, `src/sim/sim.ts`, `src/sim/events.ts`, `src/sim/player/{profile,outfitting}.ts`, `src/sim/economy/cargo.ts`, `src/app/session/{traffic,world-lifecycle,step-options,sim-driver,save-controller,context}.ts`, `src/persistence/save.ts`, `src/content/generated/ships-npc.json`, `tools/ai-harness/load.ts`, `.planning/PROJECT.md`, `AGENTS.md`. HIGH.
-- Oolite checkout `/home/opencode/git/oolite`: `Resources/Scripts/oolite-priorityai.js` (controller `:38-593`, conditions `:1407-2727`, behaviours `:2727-3950`, configurations `:3954-4880`, responses `:4888-6190`, templates `:6203-6470`), `Resources/Scripts/oolite-populator.js` (`:97-627`, `:1027-`), `Resources/AIs/oolite-{pirate,police,trader}AI.js` and siblings, `Resources/Config/role-categories.plist`, `src/Core/Entities/{PlayerEntity,ShipEntity,StationEntity,PlayerEntityControls,PlayerEntityContracts}.m`, `src/Core/{Universe,OOConstToString}.m`. HIGH for quoted line ranges; MEDIUM for how they compose at run time (not measured in a running Oolite).
+- Repository at `5b7ee184`:
+  - `src/sim/sim.ts`, `src/sim/flight/{state,step,torus}.ts`
+  - `src/sim/combat/{step,ledger,death,collide,shields,constants,scoop,state}.ts`
+  - `src/sim/world/{entity,ids,kill,limits,step,snapshot,serialize,view-impl,eject,debris,placement}.ts`
+  - `src/sim/world/population/repop-places.ts`, `src/sim/npc/{collision-chain.ts,behaviours/land.ts}`
+  - `src/sim/ai/priority/{helpers,configurations,trees}.ts`
+  - `src/persistence/save.ts`
+  - `src/app/session/{sim-driver,event-router,hyperspace-controller}.ts`, `src/input/keyboard.ts`
+  - `tests/guards/{sun-proximity-tripwire,ai-reachability,pod-kind-fallback}.test.ts`, `tests/acceptance/{thresholds-traffic,traffic-run}.ts`
+  - `.planning/PROJECT.md` (Current State, Key Decisions rows on snapshot v4 and v5 and save format 7), `AGENTS.md`
+  - todos `2026-11-10-add-planet-and-sun-collision`, `2026-11-30-sun-close-range-corona-geometry`, `2026-12-02-burnt-out-wreck-visible-explosion`, `2026-12-13-unused-save-controller-economy-probe-dep`, `2026-11-20-torus-nearest-surface-live-buoys`, `2026-11-18-wire-the-hud-altitude-bar`
+- Oolite checkout at `7437f22`:
+  - `src/Core/Entities/PlayerEntity.m` (2243-2256, 2419-2453, 2460-2476, 2627-2737, 5600-5612, 5755-5925)
+  - `src/Core/Entities/ShipEntity.m` (340-341, 697, 1944-1999, 2048-2071, 2230-2273, 8638-8656, 10808-10850, 10991-11015, 11183-11240, 11300-11345, 11428-11440, 11556-11636, 11678-11697)
+  - `src/Core/Entities/PlayerEntityContracts.m` (61-140), `src/Core/OOCharacter.m` (150-260)
+  - `src/Core/CollisionRegion.m` (270-365), `src/Core/Entities/OOPlanetEntity.m` (82, 189, 507-590, 700-711), `src/Core/Entities/OOSunEntity.m` (227-233)
+  - `src/Core/Entities/ShipEntity.h` (63-74), `src/Core/Entities/PlayerEntity.h` (304)
+  - `Resources/AIs/oolite-shuttleAI.js`, `Resources/Scripts/oolite-priorityai.js` (1036, 2150-2193, 4906, 5579-5589), `Resources/Scripts/oolite-equipment-control.js` (230-239)
+  - `Resources/Config/shipdata.plist` (`oolite_template_escape-capsule`, 2085-2130)
+
+---
+*Architecture research for: v2.5 Sun, Planet and Pod (Wegolite)*
+*Researched: 2026-12-13*
