@@ -312,3 +312,61 @@ source for every item below.
 - **Nemotron: 27-08 and 27-09 both edit `src/content/schemas/explosion.ts`.** The plans run in sequential waves (6, 7);
   27-09 edits the post-27-08 file by construction.
 - **Nemotron: 27-03 may not see `NPC_START_FUEL_ACCUMULATOR`.** 27-02 completes (wave 2) before wave 3 starts.
+
+## Round 3 — narrow re-review of the round-2 revision (5a11fe9c..dbab92e3)
+
+Reviewers: fable, opus, subq, deepseek, step-5 (#high), muse, nemotron (#high; it reached a verdict, "no blocking
+defects", but printed no end marker). Raw reports: `.review-diagnostics/20261213-round3/` (untracked). All seven
+NON-BLOCKING; every reviewer confirmed R2-1 to R2-12 fixed (opus: R2-3 undermined by R3-1). The orchestrator read the
+cited source for every item below.
+
+**Orchestrator verdict: NON-BLOCKING; the round converges. Fix R3-1 and R3-2 before execution; the rest are LOW.**
+
+### MEDIUM
+
+- **R3-1. 27-08 Tasks 1 and 2 carry `tdd="true"`, so the executor makes RED and GREEN commits** — opus. Confirmed:
+  `27-08-PLAN.md:162,295`; `~/.claude/gsd-core/workflows/execute-plan.md:240` commits a TDD task, and
+  `~/.claude/gsd-core/references/tdd.md` makes the RED commit a failing test. That breaks "no commit of this plan leaves
+  the full suite red" (R2-3), and the file-list check cannot see an earlier commit. Fix: drop `tdd="true"` from both
+  tasks (or keep RED evidence uncommitted), record the start HEAD, and assert that only the combined commit touches the
+  catalogue paths since it.
+- **R3-2. The stale-count truth is wider than its gate** — subq (MEDIUM), fable, step-5, opus (LOW). The truth "every
+  comment or test name that counts the catalogue as 29 now counts 31" (`27-08-PLAN.md:73`) also covers sites the plan
+  keeps on purpose (`tests/e2e/budget.spec.ts:462`, 27-09's; history notes at `src/sim/world/populate.ts:205`,
+  `tests/app/asset-cache-npc.test.ts:90`), while the gate (`:287`) misses live sites: `tests/app/session/traffic.test.ts:80,188`
+  (test names), `:602-603` (doc), `tests/sim/ai/test-spawn.test.ts:871`, `tools/oolite-ingest/convert/ship-hulls.test.ts:128`,
+  `tools/oolite-ingest/convert/npc-ships.test.ts:253`, `tools/oolite-ingest/convert/ships.test.ts:251`,
+  `tools/oolite-ingest/convert/ship-mass.test.ts:96-97`, `tests/e2e/anarchy.spec.ts:12,226`. Fix: scope the truth to the
+  sites this plan edits, name budget.spec.ts as 27-09's and the history notes as kept, name the missed sites with their
+  new values (20 hulls, 32 keys, 31 records, 33 meshes), and add their patterns to the gate.
+
+### LOW
+
+- **R3-3.** 27-06's truth (`:27`) gives the client capsule to 27-08; it is 27-09's (opus, subq, deepseek, muse, step-5).
+- **R3-4.** 27-03's acceptance reads the start hash from `/tmp/wegolite-27-03.start`; read it from the 27-03 SUMMARY so a
+  later verifier can run it (fable, opus, deepseek, muse).
+- **R3-5.** CONTEXT D-14 cites the owner's standing alpha rule, which no repository file records. Record it in the same
+  commit as a Key Decisions row: owner, 2026-11-16 (pre-release, no players; old saves, snapshot and golden formats may
+  break when the work needs it; Oolite fidelity still decides behaviour) and owner, 2026-12-06 ("change the save format as
+  needed": the fields, bounds and layout of a save or snapshot bump are technical decisions and need no owner checkpoint;
+  owner questions stay for player-visible behaviour and fidelity) (fable, deepseek).
+- **R3-6.** 27-08 Task 1's `cobra3.glb` byte-identity check (`:239`) keys on the last commit touching `ships-npc.json`, which
+  is 27-07's while Task 1 makes no commit: move it to Task 2 (opus, subq).
+- **R3-7.** 27-08: a failure found by the remote full run after the combined commit is fixed by amending that unpushed
+  commit and rerunning, so the "no red commit" truth holds (opus).
+- **R3-8.** 27-02: cite `PLAYER_HEAT_INSULATION` by name and file, not `constants.ts:184-185`, because Task 3 moves the
+  line (opus).
+- **R3-9.** 27-08 Task 1 step 5a: say that the capsule's `WORKED_EXAMPLES` octree counts and radius come from the same `/tmp`
+  scratch script (`buildOctree`), and that the independent check is the float64 sum plus the hand-checked radius
+  (about 5.85338); the 1e-6 tolerance on a depth-4 mesh is unconfirmed until run (fable).
+- **R3-10.** 27-08: a stale `.slice(0, 29)` skips the last two ring ships (`viper-interceptor`, `viper-pursuit`), not the new
+  ones (deepseek).
+- **R3-11.** 27-08: gate the alpha count 33, the texture closure 129 and the usable-list insertion, not only
+  `toHaveLength(42)` (step-5).
+- **R3-12.** 27-08 Task 3 records the new anarchy-spike counts in its SUMMARY, and 27-09 Task 2 adds a dated
+  `docs/PERFORMANCE.md` row for them, as for the first-load numbers (step-5).
+
+### Rejected
+
+- **Muse: the R2-2 ledger row still contains the quoted term "owner-approved".** The ledger quotes the concern it closes;
+  no normative text carries the term.
