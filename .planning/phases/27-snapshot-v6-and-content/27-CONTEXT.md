@@ -72,7 +72,7 @@ Requirements: FOUND-21, DATA-10. Phase 28 (render-only) may run beside this phas
 - **D-13 [informational]:** Standing todos in every phase: `2026-11-16-phase-14-review-followups.md` (the by-hand acceptance reruns, recorded in the plan SUMMARY) and `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for any new spec). `verify-full` runs on the remote at the phase gate, and `npm run test:oolite-src` runs at the phase close.
 
 ### Field-set amendment (after the round-1 plan review)
-- **D-14:** `Entity.heatInsulation` joins the v6 field set by the orchestrator's ruling on REVIEWS round 1 item 1 (2026-12-13), under the owner's standing alpha rule (2026-12-06) that snapshot and save field lists need no owner checkpoint; ROADMAP.md "a field found missing later is an amendment the owner approves" governs fields found after Phase 27. Plan 27-02 Task 3 implements it.
+- **D-14:** `Entity.heatInsulation` joins the v6 field set by the orchestrator's ruling on REVIEWS round 1 item 1 (2026-12-13), under the owner's standing pre-release format rule (owner, 2026-11-16 and 2026-12-06; plan 27-02 records it as the PROJECT.md Key Decisions row "Pre-release format rule: old save, snapshot and golden formats may break when the work needs it; save and snapshot layouts need no owner checkpoint (owner, 2026-11-16 and 2026-12-06)", REVIEWS R3-5) that snapshot and save field lists need no owner checkpoint; ROADMAP.md "a field found missing later is an amendment the owner approves" governs fields found after Phase 27. Plan 27-02 Task 3 implements it.
 
 </decisions>
 
