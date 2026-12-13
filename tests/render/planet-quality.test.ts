@@ -17,7 +17,6 @@ import { describe, expect, it } from "vitest";
 
 import type { System } from "../../src/content/types.js";
 import {
-  ATMOSPHERE_DEPTH,
   ATMOSPHERE_NAME,
   atmosphereCosThreshold,
   createAtmosphere,
@@ -54,6 +53,7 @@ import {
   highPlanetFragmentShader,
 } from "../../src/render/shaders/planet.glsl.js";
 import { createSystemScene } from "../../src/render/system-scene.js";
+import { ATMOSPHERE_DEPTH } from "../../src/sim/world/atmosphere.js";
 import { LayoutError } from "../../src/sim/world/layout.js";
 import { laveFixture } from "../helpers/lave.js";
 

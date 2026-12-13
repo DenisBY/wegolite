@@ -20,20 +20,13 @@
 import * as THREE from "three";
 import type { System } from "../../content/types.js";
 import type { Vec3 } from "../../sim/math.js";
+import { ATMOSPHERE_DEPTH } from "../../sim/world/atmosphere.js";
 import { LayoutError } from "../../sim/world/layout.js";
 import { sceneLightingFor } from "../lighting.js";
 import {
   ATMOSPHERE_FRAGMENT_SHADER,
   ATMOSPHERE_VERTEX_SHADER,
 } from "../shaders/atmosphere.glsl.js";
-
-/**
- * How far the shell sits above the surface, in metres.
- *
- * Oolite's `ATMOSPHERE_DEPTH` (`OOStellarBody.h:48`); its shader atmosphere is
- * always `collision_radius + ATMOSPHERE_DEPTH` (`OOPlanetEntity.m:155`).
- */
-export const ATMOSPHERE_DEPTH = 500;
 
 const SHELL_SEGMENTS = 128;
 const SHELL_RINGS = 64;
@@ -68,6 +61,9 @@ export function createAtmosphere(
     );
   }
 
+  // The shell sits Oolite's `ATMOSPHERE_DEPTH` (`OOStellarBody.h:48`) above
+  // the surface, `collision_radius + ATMOSPHERE_DEPTH` (`OOPlanetEntity.m:155`);
+  // the constant lives in the sim module `src/sim/world/atmosphere.ts` (D-11).
   const shellRadius = planetRadius + ATMOSPHERE_DEPTH;
   // The air colour raw, as Oolite binds `airColorAsVector`
   // (`OOPlanetEntity.m:797-803`): neither scaled nor decoded.
