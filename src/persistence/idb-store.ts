@@ -29,6 +29,7 @@ import {
   SAVE_DB_VERSION,
   SAVE_STORE_NAME,
 } from "./store.js";
+import { decide } from "./cas.js";
 import { boundCorruptBackup } from "./save.js";
 import type { SaveReadResult, SaveStore, WriteResult } from "./store.js";
 
@@ -50,6 +51,11 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+/** The change a compare-and-set makes to the slot when `decide` allows it. */
+type SlotChange =
+  | { readonly kind: "write"; readonly json: string }
+  | { readonly kind: "clear" };
+
 export interface IndexedDbSaveStoreOptions {
   /** Injectable factory; defaults to the global `indexedDB`. */
   readonly factory?: IDBFactory | undefined;
@@ -66,6 +72,9 @@ export function createIndexedDbSaveStore(
   let connection: IDBDatabase | undefined;
   let disposed = false;
   let committedRevision = 0;
+  // D-05: the slot content this session last accepted. Only `adopt`, a
+  // committed write and a committed clear move it; `read` never does.
+  let lastSeen: string | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   function openDatabase(): Promise<IDBDatabase> {
@@ -189,6 +198,75 @@ export function createIndexedDbSaveStore(
     });
   }
 
+  /**
+   * D-05: one readwrite transaction that gets the slot, decides with the
+   * shared `decide`, then puts, deletes or aborts, all inside the get's
+   * `onsuccess` (the transaction is still active there, and no await sits
+   * between the check and the change). A stored value that is not a string is
+   * never ours, so it counts as changed. Resolves "changed" when the slot moved
+   * behind this session's back, "committed" otherwise (a clear of an empty slot
+   * commits as a no-op). A `put` or `delete` that throws aborts the
+   * transaction and rejects with its own error, as it did when it ran
+   * synchronously in `runTransaction`, instead of escaping the event handler.
+   */
+  async function compareAndSet(
+    db: IDBDatabase,
+    operation: SlotChange,
+  ): Promise<"committed" | "changed"> {
+    let changed = false;
+    let failure: unknown;
+    try {
+      await runTransaction(db, "readwrite", (store) => {
+        const request = store.get(AUTOSAVE_KEY);
+        request.onsuccess = () => {
+          try {
+            const value: unknown = request.result;
+            if (value === undefined || value === null) {
+              changed = apply(store, operation, undefined);
+            } else if (typeof value === "string") {
+              changed = apply(store, operation, value);
+            } else {
+              changed = true;
+            }
+          } catch (error) {
+            failure = error;
+          }
+          if (changed || failure !== undefined) {
+            try {
+              store.transaction.abort();
+            } catch {
+              // Already aborting or finished; the marker is the report.
+            }
+          }
+        };
+      });
+    } catch (error) {
+      // The abort above rejects the transaction; the marker, not that
+      // rejection, is the report. Any other rejection is the store's failure.
+      if (failure !== undefined) throw asError(failure);
+      if (changed) return "changed";
+      throw error;
+    }
+    return "committed";
+  }
+
+  /** Put or delete when `decide` allows it; true when the slot changed. */
+  function apply(
+    store: IDBObjectStore,
+    operation: SlotChange,
+    current: string | undefined,
+  ): boolean {
+    if (operation.kind === "write") {
+      if (decide("write", current, lastSeen) === "changed") return true;
+      store.put(operation.json, AUTOSAVE_KEY);
+      return false;
+    }
+    const decision = decide("clear", current, lastSeen);
+    if (decision === "changed") return true;
+    if (decision === "proceed") store.delete(AUTOSAVE_KEY);
+    return false;
+  }
+
   return {
     read(): Promise<SaveReadResult> {
       return enqueue<SaveReadResult>(
@@ -235,10 +313,12 @@ export function createIndexedDbSaveStore(
             return { committed: false, revision, reason: "stale" };
           }
           const db = await getDatabase();
-          await runTransaction(db, "readwrite", (store) => {
-            store.put(json, AUTOSAVE_KEY);
-          });
+          const outcome = await compareAndSet(db, { kind: "write", json });
+          if (outcome === "changed") {
+            return { committed: false, revision, reason: "changed" };
+          }
           committedRevision = revision;
+          lastSeen = json;
           return { committed: true, revision };
         },
         (reason) => ({ committed: false, revision, reason }),
@@ -252,14 +332,20 @@ export function createIndexedDbSaveStore(
             return { committed: false, revision, reason: "stale" };
           }
           const db = await getDatabase();
-          await runTransaction(db, "readwrite", (store) => {
-            store.delete(AUTOSAVE_KEY);
-          });
+          const outcome = await compareAndSet(db, { kind: "clear" });
+          if (outcome === "changed") {
+            return { committed: false, revision, reason: "changed" };
+          }
           committedRevision = revision;
+          lastSeen = undefined;
           return { committed: true, revision };
         },
         (reason) => ({ committed: false, revision, reason }),
       );
+    },
+
+    adopt(raw: string | undefined): void {
+      lastSeen = raw;
     },
 
     backupCorrupt(raw: string): Promise<void> {

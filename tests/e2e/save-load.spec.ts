@@ -1015,3 +1015,113 @@ test("a failed Load shows the reason and leaves the session and bytes untouched"
   await expect(page.locator("#docked")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+/** The notice a session shows once its slot changed behind its back (D-05). */
+const SLOT_CHANGED_NOTICE =
+  "Your save was changed in another tab. Reload to continue from it.";
+
+async function waitForStationScreen(page: Page, screen: string): Promise<void> {
+  await page.waitForFunction(
+    (expected) => window.__wegolite?.station?.screen === expected,
+    screen,
+    { timeout: 30_000 },
+  );
+}
+
+/** Continue a docked Lave fixture written into the slot before the reload. */
+async function continueDockedFixture(page: Page): Promise<void> {
+  await boot(page);
+  await writeRaw(page, dockedSaveAt("Lave"));
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-continue")).toBeVisible();
+  await page.click("#title-continue");
+  await waitForDocked(page);
+}
+
+/** Buy one tonne of the market's first good and wait until it is in the hold. */
+async function buyOneFood(page: Page, expectedFood: number): Promise<void> {
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("KeyY");
+  await page.waitForFunction(
+    (expected) => (window.__wegolite?.economy?.cargo?.food ?? 0) === expected,
+    expectedFood,
+    { timeout: 30_000 },
+  );
+}
+
+test("a slot another tab changed is never overwritten: the session says so and keeps trading (D-05)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await continueDockedFixture(page);
+
+  // Another tab's newer save, written from outside the app.
+  const foreign = dockedSaveAt("Lave", { equipment: ["EQ_DOCK_COMP"] });
+  await writeRaw(page, foreign);
+
+  // A purchase asks for an autosave; the compare-and-set refuses it.
+  await page.keyboard.press("Digit8");
+  await waitForStationScreen(page, "market");
+  await buyOneFood(page, 1);
+  await page.waitForFunction(
+    () => window.__wegolite?.save?.skipReason === "changed",
+    undefined,
+    { timeout: 30_000 },
+  );
+  expect(await readRaw(page)).toBe(foreign);
+  const latched = await getProbe(page);
+  expect(latched.save?.committed).toBe(0);
+  expect(latched.save?.notice).toBe(SLOT_CHANGED_NOTICE);
+  await expect(page.locator('#docked [data-footer-role="status"]')).toHaveText(
+    SLOT_CHANGED_NOTICE,
+  );
+
+  // Still playable: the next purchase trades, and the slot stays the other
+  // tab's save byte for byte.
+  await buyOneFood(page, 2);
+  await page.waitForFunction(
+    (before) => (window.__wegolite?.save?.attempts ?? 0) > before,
+    latched.save?.attempts ?? 0,
+    { timeout: 30_000 },
+  );
+  const after = await getProbe(page);
+  expect(after.save?.skipReason).toBe("changed");
+  expect(after.save?.committed).toBe(0);
+  expect(await readRaw(page)).toBe(foreign);
+  expect(errors).toEqual([]);
+});
+
+test("a failed Load of a blob another tab wrote does not let the session overwrite it (D-05)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await continueDockedFixture(page);
+
+  const corruptRaw = "this is not a wegolite save";
+  await writeRaw(page, corruptRaw);
+  await page.keyboard.press("F2");
+  await expect(page.locator("#save-load")).toBeVisible();
+  await page.keyboard.press("KeyL");
+  await page.waitForFunction(
+    () => window.__wegolite?.saveScreen?.notice === "Save could not be read",
+    undefined,
+    { timeout: 30_000 },
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#save-load")).toBeHidden();
+
+  // The Load read the blob but installed nothing, so it accepted nothing: the
+  // purchase's autosave is refused rather than written over it.
+  await page.keyboard.press("Digit8");
+  await waitForStationScreen(page, "market");
+  await buyOneFood(page, 1);
+  await page.waitForFunction(
+    () => window.__wegolite?.save?.skipReason === "changed",
+    undefined,
+    { timeout: 30_000 },
+  );
+  expect(await readRaw(page)).toBe(corruptRaw);
+  expect((await getProbe(page)).save?.committed).toBe(0);
+  expect(errors).toEqual([]);
+});

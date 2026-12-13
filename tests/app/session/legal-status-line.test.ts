@@ -445,6 +445,7 @@ function createSession() {
         },
         clear: (revision) => Promise.resolve({ committed: true, revision }),
         backupCorrupt: () => Promise.resolve(),
+        adopt: () => undefined,
         dispose: none,
       },
       status: "valid",

@@ -34,10 +34,26 @@ export interface WriteResult {
 export interface SaveStore {
   /** Read the raw `autosave` value; the string is never decoded here. */
   read(): Promise<SaveReadResult>;
-  /** Write the raw JSON and resolve only when the transaction commits. */
+  /**
+   * Write the raw JSON and resolve only when the transaction commits. A
+   * compare-and-set (D-05, `cas.ts`): the write commits nothing and reports
+   * the reason "changed" unless the slot still holds the last-accepted blob.
+   */
   write(json: string, revision: number): Promise<WriteResult>;
-  /** Delete the autosave key and resolve only when the transaction commits. */
+  /**
+   * Delete the autosave key and resolve only when the transaction commits. The
+   * same compare-and-set as `write`; a clear of an already empty slot is a
+   * committed no-op.
+   */
   clear(revision: number): Promise<WriteResult>;
+  /**
+   * The session accepted this slot content (D-05): the boot read, or an
+   * in-session Load that installed it; `undefined` for an empty slot. It is
+   * what `write` and `clear` compare against, with their own committed
+   * changes. `read` never moves it, so a blob nobody accepted is never
+   * overwritten.
+   */
+  adopt(raw: string | undefined): void;
   /** Copy a corrupt blob aside, best effort; never read back. */
   backupCorrupt(raw: string): Promise<void>;
   /** Close the database; later operations are no-ops. */

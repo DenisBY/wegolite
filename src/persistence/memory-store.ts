@@ -4,11 +4,13 @@
 /**
  * The in-memory save store (T-04-48, Pitfall: no `fake-indexeddb`).
  *
- * It implements the same commit/revision contract as the browser adapter, so
- * the autosave and restore paths are proved in Node without a new dependency.
+ * It implements the same commit/revision contract and the same compare-and-set
+ * (D-05, `cas.ts`) as the browser adapter, so the autosave and restore paths
+ * are proved in Node without a new dependency.
  * Playwright is the only place real IndexedDB is exercised.
  */
 
+import { decide } from "./cas.js";
 import { boundCorruptBackup } from "./save.js";
 import type { SaveReadResult, SaveStore, WriteResult } from "./store.js";
 
@@ -32,6 +34,11 @@ export class MemorySaveStore implements SaveStore {
   committedRevision = 0;
 
   private stored: string | null;
+  /**
+   * D-05: the slot content the session last accepted, starting at the initial
+   * content (the boot read a session built on this store would adopt).
+   */
+  private lastSeen: string | undefined;
   private disposed = false;
   private readonly failWrites: boolean;
   private readonly rejectWrites: boolean;
@@ -40,6 +47,7 @@ export class MemorySaveStore implements SaveStore {
     this.failWrites = options.failWrites === true;
     this.rejectWrites = options.rejectWrites === true;
     this.stored = options.raw ?? null;
+    this.lastSeen = options.raw;
   }
 
   /** The raw blob currently stored, for assertions. */
@@ -79,7 +87,13 @@ export class MemorySaveStore implements SaveStore {
     if (revision <= this.committedRevision) {
       return Promise.resolve({ committed: false, revision, reason: "stale" });
     }
+    if (
+      decide("write", this.stored ?? undefined, this.lastSeen) === "changed"
+    ) {
+      return Promise.resolve({ committed: false, revision, reason: "changed" });
+    }
     this.stored = json;
+    this.lastSeen = json;
     this.writes.push(json);
     this.committedRevision = revision;
     return Promise.resolve({ committed: true, revision });
@@ -96,10 +110,30 @@ export class MemorySaveStore implements SaveStore {
     if (revision <= this.committedRevision) {
       return Promise.resolve({ committed: false, revision, reason: "stale" });
     }
+    if (
+      decide("clear", this.stored ?? undefined, this.lastSeen) === "changed"
+    ) {
+      return Promise.resolve({ committed: false, revision, reason: "changed" });
+    }
+    // "done" (an already empty slot) commits as a no-op, like "proceed".
     this.stored = null;
+    this.lastSeen = undefined;
     this.clears += 1;
     this.committedRevision = revision;
     return Promise.resolve({ committed: true, revision });
+  }
+
+  adopt(raw: string | undefined): void {
+    this.lastSeen = raw;
+  }
+
+  /**
+   * Test only: another tab (or a build left open across an update) replaces
+   * the slot behind the session's back. The session's last-accepted blob does
+   * not move, exactly as when a real external writer touches IndexedDB.
+   */
+  writeFromAnotherTab(raw: string | undefined): void {
+    this.stored = raw ?? null;
   }
 
   backupCorrupt(raw: string): Promise<void> {

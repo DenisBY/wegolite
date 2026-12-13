@@ -182,6 +182,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A page restored with the browser's back or forward button starts again
   instead of showing a stopped game.
+- A game left open in another tab or across an update can no longer overwrite
+  or delete a newer save. It stops saving instead and says that your save was
+  changed in another tab.
 - Random names in NPC comms messages are built only from the letter pairs
   Oolite's own generator can reach (the first 32 pairs of the table), so names
   Oolite never produces no longer appear.

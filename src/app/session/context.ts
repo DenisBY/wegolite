@@ -353,6 +353,19 @@ export interface SessionSaveState {
   manualSavePending: boolean;
   loadingSave: boolean;
   /**
+   * D-05: a write or clear found the slot changed behind this session's back
+   * (another tab, or a build left open across an update). Once set, the
+   * session never writes or clears the slot again, by any route, and stays
+   * playable.
+   */
+  saveSlotChanged: boolean;
+  /**
+   * An autosave refused because an in-session Load was in flight. The Load's
+   * `finally` runs it once when the Load installs nothing; an installed Load
+   * drops it, because it replaced the state that autosave would have written.
+   */
+  autosaveDeferred: boolean;
+  /**
    * Bumped by every `closeSaveScreen` of an open F2 screen. An in-session Load
    * captures it before its IndexedDB read and installs nothing when it changed
    * across the await, so a Load the player walked away from never lands on a
@@ -582,6 +595,8 @@ export function createSessionState(init: SessionStateInit): SessionState {
       manualSavePending: false,
       saveScreenGeneration: 0,
       loadingSave: false,
+      saveSlotChanged: false,
+      autosaveDeferred: false,
     },
     runtime: {
       hud: undefined,

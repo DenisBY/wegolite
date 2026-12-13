@@ -216,6 +216,7 @@ function session(): Session {
     },
     clear: () => Promise.resolve({ committed: true, revision: 1 }),
     backupCorrupt: () => Promise.resolve(),
+    adopt: () => undefined,
     dispose: () => undefined,
   };
   const allow = saveAllowLists({

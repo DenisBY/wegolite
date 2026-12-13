@@ -32,6 +32,7 @@ import { createHyperspaceController } from "../../../src/app/session/hyperspace-
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { snapshotForSave } from "../../../src/persistence/autosave.js";
+import { MemorySaveStore } from "../../../src/persistence/memory-store.js";
 import {
   SAVE_VERSION,
   commodityAllowLists,
@@ -193,6 +194,11 @@ interface HarnessOptions {
   readonly bootSave?: SaveV7;
   /** The galaxy the controller resolves system ids through; Lave alone by default. */
   readonly galaxy?: readonly System[];
+  /**
+   * A store to use instead of the recording double (D-05 cases); the
+   * harness's `log`, `writes` and result holders then see none of its calls.
+   */
+  readonly store?: SaveStore;
 }
 
 /** Observe assignments to one field of a plain object, in order, in `log`. */
@@ -283,7 +289,7 @@ function harness(options: HarnessOptions = {}): Harness {
   ctx.save.saveScreenOpen = true;
   ctx.save.contextBeforeSaveScreen = "dockHome";
 
-  const store: SaveStore = {
+  const store: SaveStore = options.store ?? {
     read: () => {
       log.push("store.read");
       return readResult.current;
@@ -298,6 +304,7 @@ function harness(options: HarnessOptions = {}): Harness {
       return clearResult.current;
     },
     backupCorrupt: () => Promise.resolve(),
+    adopt: () => undefined,
     dispose: () => undefined,
   };
 
@@ -1440,6 +1447,218 @@ describe("loadFromSave order", () => {
   });
 });
 
+describe("a slot changed behind the session's back (D-05)", () => {
+  const NOTICE =
+    "Your save was changed in another tab. Reload to continue from it.";
+
+  /** A harness whose first write found the slot changed. */
+  async function latchedByAutosave(): Promise<Harness> {
+    const h = harness({ status: "valid" });
+    h.writeResult.current = Promise.resolve({
+      committed: false,
+      revision: 1,
+      reason: "changed",
+    });
+    h.controller.autosave();
+    await flush();
+    return h;
+  }
+
+  it("should report changed and tell the player when a write finds the slot changed", async () => {
+    // Act
+    const h = await latchedByAutosave();
+
+    // Assert
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+    expect(h.ctx.save.saveScreenNotice).toBe(NOTICE);
+    expect(h.ctx.station.stationSaveNotice).toBe(NOTICE);
+    expect(h.ctx.save.saveCommitted).toBe(0);
+  });
+
+  it.each([
+    ["the next autosave", (c: SaveController) => c.autosave()],
+    ["a manual Save", (c: SaveController) => c.manualSave()],
+    ["a confirmed overwrite", (c: SaveController) => c.writeManualSave()],
+    ["the New-game clear", (c: SaveController) => c.clearSaveForNewGame()],
+  ])(
+    "should queue nothing from %s after the slot changed",
+    async (_label, route) => {
+      // Arrange
+      const h = await latchedByAutosave();
+      const queued = h.log.filter((entry) => entry.startsWith("store.")).length;
+
+      // Act
+      await Promise.resolve(route(h.controller));
+      await flush();
+
+      // Assert
+      expect(h.log.filter((entry) => entry.startsWith("store."))).toHaveLength(
+        queued,
+      );
+      expect(h.ctx.save.saveSkipReason).toBe("changed");
+    },
+  );
+
+  it("should leave the session playable: no state, profile or market moves", async () => {
+    // Arrange
+    const h = await latchedByAutosave();
+    const before = {
+      state: h.ctx.core.state,
+      profile: h.ctx.core.profile,
+      market: h.ctx.core.market,
+    };
+
+    // Act
+    h.controller.autosave();
+    h.controller.manualSave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.core.state).toBe(before.state);
+    expect(h.ctx.core.profile).toBe(before.profile);
+    expect(h.ctx.core.market).toBe(before.market);
+  });
+
+  it("should latch after a New-game clear that finds the slot changed", async () => {
+    // Arrange
+    const h = harness({ status: "valid" });
+    h.clearResult.current = Promise.resolve({
+      committed: false,
+      revision: 1,
+      reason: "changed",
+    });
+    await h.controller.clearSaveForNewGame();
+
+    // Act
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(h.writes).toEqual([]);
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+    expect(h.ctx.save.saveScreenNotice).toBe(NOTICE);
+  });
+
+  it("should not let a failed Load of another tab's blob authorise overwriting it", async () => {
+    // Arrange: the session booted on its own save; another tab then wrote a
+    // blob this build cannot read.
+    const store = new MemorySaveStore({ raw: bootRaw() });
+    const foreign = "this is not a wegolite save";
+    store.writeFromAnotherTab(foreign);
+    const h = harness({ status: "valid", store });
+    await h.controller.loadFromSave();
+    expect(h.ctx.save.saveScreenNotice).toBe("Save could not be read");
+
+    // Act
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(store.raw).toBe(foreign);
+    expect(h.ctx.save.saveSkipReason).toBe("changed");
+  });
+
+  it("should let the next autosave replace a blob a successful Load installed", async () => {
+    // Arrange: another tab wrote a valid docked save, which the Load installs.
+    const store = new MemorySaveStore({ raw: bootRaw() });
+    store.writeFromAnotherTab(dockedBlob().raw);
+    const h = harness({ status: "valid", store });
+    await h.controller.loadFromSave();
+    expect(h.ctx.core.profile.credits).toBe(4321);
+
+    // Act
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveCommitted).toBe(1);
+    expect(h.ctx.save.saveSkipReason).toBe("");
+    expect(store.raw).toBe(store.writes[0]);
+  });
+});
+
+describe("no write while an in-session Load waits (T-26.1-33)", () => {
+  it("should refuse a Save and a confirmed overwrite with a notice on the F2 screen only", async () => {
+    // Arrange
+    const held = heldReadStore(new MemorySaveStore({ raw: dockedBlob().raw }));
+    const h = harness({ status: "valid", store: held.store });
+    const loading = h.controller.loadFromSave();
+
+    // Act
+    h.controller.manualSave();
+    h.controller.writeManualSave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveWrites).toBe(0);
+    expect(held.inner.writes).toEqual([]);
+    expect(h.ctx.save.saveScreenNotice).toBe("Load in progress");
+    expect(h.ctx.station.stationSaveNotice).toBe("");
+    held.release();
+    await loading;
+  });
+
+  it("should refuse an autosave with the skip reason loading", async () => {
+    // Arrange
+    const held = heldReadStore(new MemorySaveStore({ raw: dockedBlob().raw }));
+    const h = harness({ status: "valid", store: held.store });
+    const loading = h.controller.loadFromSave();
+
+    // Act
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveWrites).toBe(0);
+    expect(h.ctx.save.saveSkipReason).toBe("loading");
+    held.release();
+    await loading;
+  });
+
+  it("should drop the refused autosave when the Load installs, and let the next one commit", async () => {
+    // Arrange
+    const held = heldReadStore(new MemorySaveStore({ raw: dockedBlob().raw }));
+    const h = harness({ status: "valid", store: held.store });
+    const loading = h.controller.loadFromSave();
+    h.controller.manualSave();
+    h.controller.autosave();
+
+    // Act
+    held.release();
+    await loading;
+    await flush();
+    const writesAfterLoad = held.inner.writes.length;
+    h.controller.autosave();
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveScreenNotice).toBe("");
+    expect(writesAfterLoad).toBe(0);
+    expect(h.ctx.save.saveCommitted).toBe(1);
+    expect(h.ctx.save.saveSkipReason).toBe("");
+  });
+
+  it("should run the refused autosave once when the Load installs nothing", async () => {
+    // Arrange: an empty slot, so the Load fails with no save to load.
+    const held = heldReadStore(new MemorySaveStore());
+    const h = harness({ status: "absent", store: held.store });
+    const loading = h.controller.loadFromSave();
+    h.controller.autosave();
+    expect(h.ctx.save.saveSkipReason).toBe("loading");
+
+    // Act
+    held.release();
+    await loading;
+    await flush();
+
+    // Assert
+    expect(h.ctx.save.saveScreenNotice).toBe("No saved game to load");
+    expect(h.ctx.save.saveWrites).toBe(1);
+    expect(held.inner.writes).toHaveLength(1);
+    expect(h.ctx.save.saveSkipReason).not.toBe("loading");
+  });
+});
+
 describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
   const galaxy = JSON.parse(
     readFileSync(
@@ -1558,6 +1777,7 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       write: () => Promise.resolve({ committed: true, revision: 1 }),
       clear: () => Promise.resolve({ committed: true, revision: 1 }),
       backupCorrupt: () => Promise.resolve(),
+      adopt: () => undefined,
       dispose: () => undefined,
     };
     const controller = createSaveController(ctx, {
@@ -1917,4 +2137,43 @@ function storedSaveAt(
   if (!parsed.ok)
     throw new Error(`the stored save did not parse: ${parsed.reason}`);
   return parsed.save;
+}
+
+/** A docked Lave save of the session's own, an hour after a new game. */
+function bootRaw(): string {
+  return encodeSave(storedInputsAt(system, NEW_GAME_CLOCK_SECONDS + 3600));
+}
+
+/**
+ * A memory store whose `read` waits until the test releases it, so a Load
+ * stays in flight; every other call goes straight to the memory store.
+ */
+function heldReadStore(inner: MemorySaveStore): {
+  readonly store: SaveStore;
+  readonly inner: MemorySaveStore;
+  readonly release: () => void;
+} {
+  const gate = deferred<undefined>();
+  const store: SaveStore = {
+    read: async () => {
+      await gate.promise;
+      return inner.read();
+    },
+    write: (json, revision) => inner.write(json, revision),
+    clear: (revision) => inner.clear(revision),
+    backupCorrupt: (raw) => inner.backupCorrupt(raw),
+    adopt: (raw) => {
+      inner.adopt(raw);
+    },
+    dispose: () => {
+      inner.dispose();
+    },
+  };
+  return {
+    store,
+    inner,
+    release: () => {
+      gate.resolve(undefined);
+    },
+  };
 }

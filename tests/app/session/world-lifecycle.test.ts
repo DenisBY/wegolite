@@ -1734,6 +1734,7 @@ function loadHarness(options: { readonly hook?: boolean } = {}): LoadHarness {
     write: () => Promise.resolve({ committed: true, revision: 1 }),
     clear: () => Promise.resolve({ committed: true, revision: 1 }),
     backupCorrupt: () => Promise.resolve(),
+    adopt: () => undefined,
     dispose: () => undefined,
   };
   const controller = createSaveController(ctx, {
