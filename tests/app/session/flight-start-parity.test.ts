@@ -129,6 +129,8 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: 12000,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     },
     profile: {
       credits: 1000,
@@ -259,6 +261,8 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: 12000,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     },
     profile: {
       credits: 1000,

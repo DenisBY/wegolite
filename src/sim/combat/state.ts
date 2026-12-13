@@ -37,8 +37,10 @@ import { NO_ENTITY } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import {
   COMMODITY_KEY_PATTERN,
+  MAX_AIR_RESISTANCE_FACTOR,
   MAX_BOUNTY,
   MAX_COMMODITY_KEY_LENGTH,
+  MAX_FUEL_ACCUMULATOR,
   MAX_KILL_TALLY,
   MAX_POD_AMOUNT,
 } from "../world/limits.js";
@@ -152,6 +154,33 @@ export interface PlayerCombatState {
    * docking merge).
    */
   hold: HoldPod[];
+  /**
+   * The player's fuel accumulator (D-07, FOUND-21; plan 27-04): Oolite's player
+   * `fuel_accumulator`, 0.0 at start (`PlayerEntity.m:1885`). One value that
+   * the sun skim (Phase 30) and the later player injectors (CBT-21) share, as
+   * an NPC's `Entity.fuelAccumulator` is shared by its burn and its skim. Held
+   * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 holds
+   * only while no player burn exists: Oolite's player loop can leave
+   * `fuel_accumulator` below 0 when the fuel reaches 0
+   * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so CBT-21 must revisit it
+   * (see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine; nothing writes it in
+   * Phase 27. Not saved: saves are docked-only (format 7).
+   */
+  fuelAccumulator: number;
+  /**
+   * The air resistance factor the player's cabin heat reads (FOUND-21; plan
+   * 27-04): Oolite's Universe-level `airResistanceFactor`. The planet's update
+   * writes it from the ship's altitude inside the mesosphere
+   * (`OOPlanetEntity.m:568`, clamped to 0..1) and sets it to 0 outside
+   * (`:586`); the player's next update reads it as `air_friction = 0.5 x
+   * factor`, zeroed below 0.005 (`PlayerEntity.m:2470-2475`). Oolite carries it
+   * between updates, so Wegolite carries it as state; Phase 30 decides when it
+   * is written. The sun's contribution to the cabin is different: Oolite
+   * computes it inside each update from the geometry, as a local, so it is not
+   * a field. Held to `0..MAX_AIR_RESISTANCE_FACTOR` by `sanitizeCombat`. 0 is
+   * pristine; nothing writes it in Phase 27. Not saved.
+   */
+  airResistanceFactor: number;
 }
 
 function perFacing(value: number): PerFacing {
@@ -180,6 +209,8 @@ export function createPlayerCombatState(): PlayerCombatState {
     cargoDumpedSinceShot: false,
     cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
     hold: [],
+    fuelAccumulator: 0,
+    airResistanceFactor: 0,
   };
 }
 
@@ -206,7 +237,9 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.cargoDumpedSinceShot ||
     state.cargoDumpTicks !== SHOT_TIMER_SATURATION_TICKS ||
     state.markedForFines !== undefined ||
-    state.hold.length !== 0
+    state.hold.length !== 0 ||
+    state.fuelAccumulator !== 0 ||
+    state.airResistanceFactor !== 0
   ) {
     return false;
   }
@@ -294,7 +327,9 @@ function repaired(
  * key of at most `MAX_COMMODITY_KEY_LENGTH` or whose amount is not an integer
  * `1..MAX_POD_AMOUNT` is dropped (one repair each), and a hold longer than
  * `MAX_HELD_PODS` keeps its first `MAX_HELD_PODS` pods (one repair); the kept
- * pods keep their order (T-24-04).
+ * pods keep their order (T-24-04). A non-finite fuel accumulator or air
+ * resistance factor (FOUND-21) is 0 and a finite one clamps to
+ * `0..MAX_FUEL_ACCUMULATOR` or `0..MAX_AIR_RESISTANCE_FACTOR` (T-27-09).
  *
  * @returns the number of repaired fields; 0 for a valid state. Idempotent.
  */
@@ -398,6 +433,26 @@ export function sanitizeCombat(state: PlayerCombatState): number {
   const mark: unknown = state.markedForFines;
   if (mark !== undefined && mark !== true) {
     delete state.markedForFines;
+    count += 1;
+  }
+  const accumulator = repaired(
+    state.fuelAccumulator,
+    0,
+    MAX_FUEL_ACCUMULATOR,
+    0,
+  );
+  if (accumulator !== null) {
+    state.fuelAccumulator = accumulator;
+    count += 1;
+  }
+  const air = repaired(
+    state.airResistanceFactor,
+    0,
+    MAX_AIR_RESISTANCE_FACTOR,
+    0,
+  );
+  if (air !== null) {
+    state.airResistanceFactor = air;
     count += 1;
   }
 
@@ -521,7 +576,9 @@ function repairStandingLeaf(
  * `|dsl:true`, printed only while it is set, and the time since the last dump
  * the part after it, `|dump:<ticks>`, printed only while it is not saturated.
  * The fines mark (Phase 25) is the optional part `|fine:true`, printed only
- * while it is set.
+ * while it is set. The player's fuel accumulator and air resistance factor
+ * (FOUND-21, plan 27-04) are the optional parts after it, `|facc:<value>` and
+ * then `|air:<value>`, each printed only while it is not 0.
  * The held pods (D-02) are the optional last part,
  * `|hold:<commodity>,<amount>;...` in list order, printed only while the hold
  * is not empty; a pod with a crew (FOUND-21) adds `+<crew>` (`crewHashText`)
@@ -556,6 +613,12 @@ export function serializeCombat(state: PlayerCombatState): string {
     parts.push(`dump:${canon(state.cargoDumpTicks, 0)}`);
   }
   if (state.markedForFines === true) parts.push("fine:true");
+  if (state.fuelAccumulator !== 0) {
+    parts.push(`facc:${canon(state.fuelAccumulator)}`);
+  }
+  if (state.airResistanceFactor !== 0) {
+    parts.push(`air:${canon(state.airResistanceFactor)}`);
+  }
   if (state.hold.length > 0) {
     const pods = state.hold.map(
       (pod) =>

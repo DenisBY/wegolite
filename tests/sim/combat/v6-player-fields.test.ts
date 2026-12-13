@@ -121,9 +121,9 @@ describe("serializeCombat", () => {
     );
   });
 
-  it("should print a part iff its field is not 0, and nothing else changes", async () => {
+  it("should print a part iff its field is not 0, and nothing else changes", () => {
     const unit = fc.double({ min: 0, max: 1, noNaN: true });
-    await fc.assert(
+    fc.assert(
       fc.property(unit, unit, (accumulator, factor) => {
         // Arrange
         const state = createPlayerCombatState();
@@ -217,12 +217,12 @@ describe("sanitizeCombat", () => {
     expect(count).toBe(0);
   });
 
-  it("should be idempotent: sanitising twice equals sanitising once", async () => {
+  it("should be idempotent: sanitising twice equals sanitising once", () => {
     const anyNumber = fc.oneof(
       fc.double(),
       fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, -0),
     );
-    await fc.assert(
+    fc.assert(
       fc.property(anyNumber, anyNumber, (accumulator, factor) => {
         // Arrange
         const state = createPlayerCombatState();
