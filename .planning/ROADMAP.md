@@ -110,7 +110,7 @@ Total: 78 of 78 plans complete. Requirements 16/16. Phase directories now live i
 - [x] **Phase 24: Loot, Scooping and Jettison** - The player buys Fuel Scoops and scoops pods that carry a commodity, jettisons cargo to satisfy a pirate, pirates collect loot, and scooped pods are held until docking and saved in schema v6 (completed 2026-12-08)
 - [x] **Phase 25: Police, Legal Status, Bounty and Rating** - Attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules; police, light bounty hunters and the main station respond; kills pay their bounty at the kill and build the combat rating; offenders are fined, fugitives are refused docking clearance, and standing survives save and load (completed 2026-12-10)
 - [x] **Phase 26: Repopulation and Milestone Acceptance** - The system is repopulated every 20 s by Oolite's rates within a measured ceiling, and the milestone acceptance holds: pirates attack unprompted, a destroyed pirate pays and leaves cargo to scoop, firing on a trader brings the police, determinism and the release gate hold, and traffic is compared with headless Oolite (completed 2026-12-12)
-- [ ] **Phase 26.1: Post-audit fixes** (INSERTED) - The save slot follows Oolite (no in-flight save) and survives a second tab, ships forget dead enemies and follow only their leader into witchspace, real time at 25-30 fps, the world tick base at birth
+- [x] **Phase 26.1: Post-audit fixes** (INSERTED) - The save slot follows Oolite (no in-flight save) and survives a second tab, ships forget dead enemies and follow only their leader into witchspace, real time at 25-30 fps, the world tick base at birth (completed 2026-12-13)
 
 **Owner decisions in force** (taken 2026-11-25, REQUIREMENTS.md "Scope decisions"; each recorded in PROJECT.md Key Decisions, and in FIDELITY.md where it diverges from Oolite, by the phase named):
 
@@ -910,7 +910,7 @@ Plans:
   5. A world is built on the tick it is born at, so the station's first evaluation falls in its first second wherever the session clock stands, and PROJECT.md no longer says the world tick restarts at 0 (DET-F2).
   6. The release gate holds: `verify-full`, and the 20-seed, traffic and collisions acceptance reruns, each once at the end of the phase on the remote test machine.
 
-**Plans:** 16/16 plans executed in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
+**Plans:** 16/16 plans complete in 11 waves (mostly sequential: later plans share CHANGELOG.md, main.ts and the session files)
 
 Plans:
 **Wave 1**
@@ -1004,7 +1004,7 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 24. Loot, Scooping and Jettison | v2.4 | 18/18 | Complete    | 2026-12-08 |
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
-| 26.1 Post-audit fixes | v2.4 | 16/16 | In Progress | - |
+| 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
 
 ## Backlog
 
