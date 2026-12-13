@@ -62,7 +62,9 @@
  * The v6 fields (Phase 27, FOUND-21) follow in `cleanV6Fields`, leaf by leaf
  * in the same way: a `temperature` that is not finite in
  * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair; a
- * `crew` that is not null and not a valid `CrewRecord` (`./crew.ts`) becomes
+ * `heatInsulation` that is not finite in
+ * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION` becomes `DEFAULT_HEAT_INSULATION`
+ * (1), a repair; a `crew` that is not null and not a valid `CrewRecord` (`./crew.ts`) becomes
  * null, a repair. A scooped pod whose crew is invalid loses the crew and keeps
  * the pod (`cleanHoldDeltas`), a repair.
  *
@@ -134,6 +136,9 @@ import {
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
   MAX_SHIP_TEMPERATURE,
+  DEFAULT_HEAT_INSULATION,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -912,6 +917,19 @@ function cleanV6Fields(entity: Entity): boolean {
   );
   entity.temperature = temperature.value;
   mark(temperature.repaired);
+
+  // The heat insulation (D-14): finite in its bounds, else Oolite's default 1
+  // (`ShipEntity.m:697`). The lower bound keeps a divisor of 0 out (T-27-29).
+  const insulation: unknown = entity.heatInsulation;
+  if (
+    typeof insulation !== "number" ||
+    !Number.isFinite(insulation) ||
+    insulation < MIN_HEAT_INSULATION ||
+    insulation > MAX_HEAT_INSULATION
+  ) {
+    entity.heatInsulation = DEFAULT_HEAT_INSULATION;
+    repaired = true;
+  }
 
   // The crew: null or a valid record, else null (no crew).
   const crew: unknown = entity.crew;

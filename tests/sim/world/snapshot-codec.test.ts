@@ -3215,6 +3215,14 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
+  heatInsulation: [
+    {
+      name: "1 to 6",
+      apply: (e) => {
+        e.heatInsulation = 6;
+      },
+    },
+  ],
   crew: [
     {
       name: "null to a crew record",

@@ -324,6 +324,24 @@ export interface Entity {
    */
   temperature: number;
   /**
+   * The ship's heat insulation (FOUND-21, snapshot v6, Phase 27 D-14): Oolite's
+   * per-ship `heat_insulation`, the divisor of every heat term
+   * (`ShipEntity.m:2256-2261`, `:11432-11440`), read by the AI's sun-skim
+   * decision (`oolite-priorityai.js:2005`). Pristine `DEFAULT_HEAT_INSULATION`
+   * (1, `ShipEntity.m:697`), bounded `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION`
+   * (`./limits.ts`); nothing writes it in Phase 27. Its Phase 30 writers: the
+   * record's compiled `heatInsulation` passed at spawn (plan 27-07), the
+   * courier's 6 (`oolite-populator.js:1467-1473`), an escort inheriting a
+   * higher mother value (`ShipEntity.m:1759-1760`), a station-launched ship
+   * taking the station's value (`StationEntity.m:1356`, `:1453`) and, if Phase
+   * 30 ports it, `makeSunSkimmer`'s `1000 / maxFlightSpeed + 1`
+   * (`Universe.m:8062-8071`). Debris and cargo entities keep the pristine 1;
+   * the wreck's Oolite insulation 1e7 (`Universe.m:5515`) is not stored, it
+   * stays folded into `WRECK_COOLING_PER_SECOND` (`./debris.ts`) unless Phase
+   * 30 decides otherwise. Hashed as the optional `;ins:` segment (1 omitted).
+   */
+  heatInsulation: number;
+  /**
    * The ship's crew (FOUND-21, snapshot v6): one Oolite `OOCharacter` as a
    * `CrewRecord` (`./crew.ts`), or null for none. Phase 32 creates it at
    * abandonment and moves it into the launched capsule; nothing writes it in
@@ -420,6 +438,12 @@ export interface SpawnInit {
    * `0..MAX_SHIP_TEMPERATURE`. Defaults to `SHIP_MIN_CABIN_TEMP` (60).
    */
   temperature?: number;
+  /**
+   * The heat insulation (FOUND-21, D-14): a finite number in
+   * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION`. Defaults to
+   * `DEFAULT_HEAT_INSULATION` (1).
+   */
+  heatInsulation?: number;
   /** The crew (FOUND-21): null (the default) or a valid `CrewRecord`, stored as a copy. */
   crew?: CrewRecord | null;
 }

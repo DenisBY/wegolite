@@ -63,7 +63,10 @@ import {
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
+  DEFAULT_HEAT_INSULATION,
   MAX_FUEL_ACCUMULATOR,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
@@ -811,7 +814,7 @@ const V5_NUMBER_INIT_KEYS = [
 const V5_STRING_INIT_KEYS = ["role", "podCommodity"] as const;
 
 /** The number-typed v6 `SpawnInit` members (FOUND-21). */
-const V6_NUMBER_INIT_KEYS = ["temperature"] as const;
+const V6_NUMBER_INIT_KEYS = ["temperature", "heatInsulation"] as const;
 
 /** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
 const CREW_NUMBER_KEYS = [
@@ -1047,6 +1050,16 @@ function domainRefusal(
     return "outOfDomain";
   }
   if (
+    init.heatInsulation !== undefined &&
+    !(
+      Number.isFinite(init.heatInsulation) &&
+      init.heatInsulation >= MIN_HEAT_INSULATION &&
+      init.heatInsulation <= MAX_HEAT_INSULATION
+    )
+  ) {
+    return "outOfDomain";
+  }
+  if (
     init.crew !== undefined &&
     init.crew !== null &&
     !isCrewRecord(init.crew)
@@ -1224,6 +1237,7 @@ export function spawnEntity(
       holdDumped: 0,
       dumpDue: [],
       temperature: init.temperature ?? SHIP_MIN_CABIN_TEMP,
+      heatInsulation: init.heatInsulation ?? DEFAULT_HEAT_INSULATION,
       crew:
         init.crew === undefined || init.crew === null
           ? null

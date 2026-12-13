@@ -77,6 +77,8 @@ import {
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
   MAX_SHIP_TEMPERATURE,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STATION_LAUNCHED,
@@ -158,8 +160,9 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * Version 6 (Phase 27, FOUND-21, D-06) adds the v2.5 field set behind one bump;
  * a version-5 snapshot is refused. Every new hashed field is pristine-omitted
  * from the entity hash line, so a world that sets none of them hashes as
- * before. The entity fields: `temperature` and `crew` with the optional crew of
- * a scooped pod (plan 27-02), and the fields that plans 27-02 and 27-03 add
+ * before. The entity fields: `temperature`, `heatInsulation` (REVIEWS round 1
+ * item 1, Phase 27 D-14) and `crew` with the optional crew of a scooped pod
+ * (plan 27-02), and the fields that plans 27-02 and 27-03 add
  * inside version 6 (the hulk state, the self-destruct tick, the launched escape
  * pods and the per-ship fuel accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
  * `hashWorld` and repaired by their sanitisers, but are not snapshotted: the
@@ -323,6 +326,8 @@ export interface EntitySnapshot {
   lightsActive?: boolean;
   /** The v6 fields (FOUND-21); always present, pristine values included. */
   temperature: number;
+  /** The heat insulation, `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION`. */
+  heatInsulation: number;
   /** The crew (`./crew.ts`), null for none. */
   crew: CrewSnapshot | null;
 }
@@ -622,6 +627,7 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.homeSystem, `${at}.homeSystem`);
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
   requireFinite(entity.temperature, `${at}.temperature`);
+  requireFinite(entity.heatInsulation, `${at}.heatInsulation`);
   if (entity.ai !== null) {
     requireFinite(entity.ai.wakeTick, `${at}.ai.wakeTick`);
     requireFinite(entity.ai.nextThinkTick, `${at}.ai.nextThinkTick`);
@@ -807,6 +813,7 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     // Pristine-omit (plan 25-07): written only when lit.
     ...(entity.lightsActive === true ? { lightsActive: true } : {}),
     temperature: noNegativeZero(entity.temperature),
+    heatInsulation: noNegativeZero(entity.heatInsulation),
     crew: entity.crew === null ? null : copyCrewSnapshot(entity.crew),
   };
 }
@@ -2209,6 +2216,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "lastDumpTick",
     "lightsActive",
     "temperature",
+    "heatInsulation",
     "crew",
   ]);
   const id = read(o, "id");
@@ -2361,6 +2369,20 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     `${path}.temperature`,
     MAX_SHIP_TEMPERATURE,
   );
+  const heatInsulation = finiteNumber(
+    read(o, "heatInsulation"),
+    `${path}.heatInsulation`,
+  );
+  if (
+    heatInsulation < MIN_HEAT_INSULATION ||
+    heatInsulation > MAX_HEAT_INSULATION
+  ) {
+    fail(
+      "range",
+      `${path}.heatInsulation`,
+      `expected ${String(MIN_HEAT_INSULATION)}..${String(MAX_HEAT_INSULATION)}`,
+    );
+  }
   const crewValue = read(o, "crew");
   if (crewValue === undefined) fail("type", `${path}.crew`, "is missing");
   const crew = crewValue === null ? null : parseCrew(crewValue, `${path}.crew`);
@@ -2405,6 +2427,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     ...(lastDumpTick === undefined ? {} : { lastDumpTick }),
     ...(lightsActive ? { lightsActive } : {}),
     temperature,
+    heatInsulation,
     crew,
   };
 }
@@ -2587,6 +2610,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     ...(e.lastDumpTick === undefined ? {} : { lastDumpTick: e.lastDumpTick }),
     ...(e.lightsActive === true ? { lightsActive: true } : {}),
     temperature: e.temperature,
+    heatInsulation: e.heatInsulation,
     crew: e.crew === null ? null : copyCrew(e.crew),
   }));
   return {

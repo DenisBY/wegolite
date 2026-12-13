@@ -41,7 +41,7 @@ import type { SteerComponent } from "../npc/state.js";
 import { crewHashText } from "./crew.js";
 import type { BuoyState, BuoyStates, Entity, StaticHealth } from "./entity.js";
 import type { EntityId } from "./ids.js";
-import { NO_SYSTEM_INDEX } from "./limits.js";
+import { DEFAULT_HEAT_INSULATION, NO_SYSTEM_INDEX } from "./limits.js";
 import {
   sanitizeBuoyStates,
   sanitizeGroups,
@@ -285,6 +285,9 @@ export function serializeEntity(entity: Entity): string {
   // text. No existing segment changes.
   if (entity.temperature !== SHIP_MIN_CABIN_TEMP) {
     segments.push(`tmp:${canon(entity.temperature)}`);
+  }
+  if (entity.heatInsulation !== DEFAULT_HEAT_INSULATION) {
+    segments.push(`ins:${canon(entity.heatInsulation)}`);
   }
   if (entity.crew !== null) segments.push(`crew:${crewHashText(entity.crew)}`);
   return segments.join(";");
