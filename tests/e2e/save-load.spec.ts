@@ -1176,3 +1176,64 @@ test("a New game over a slot another tab changed stays on the title and says why
   expect(await readRaw(page)).toBe(foreign);
   expect(errors).toEqual([]);
 });
+
+test("a Load after the changed latch saves again", async ({ page }) => {
+  const errors = collectErrors(page);
+  await continueDockedFixture(page);
+
+  // Another tab's save, with credits of its own, lands behind the session.
+  const foreignCredits = 54_321;
+  const foreign = dockedSaveAt("Lave", { credits: foreignCredits });
+  await writeRaw(page, foreign);
+
+  // A purchase asks for an autosave; the compare-and-set latches.
+  await page.keyboard.press("Digit8");
+  await waitForStationScreen(page, "market");
+  await buyOneFood(page, 1);
+  await page.waitForFunction(
+    () => window.__wegolite?.save?.skipReason === "changed",
+    undefined,
+    { timeout: 30_000 },
+  );
+  expect(await readRaw(page)).toBe(foreign);
+
+  // F2 Load installs the other tab's save.
+  await page.keyboard.press("F2");
+  await expect(page.locator("#save-load")).toBeVisible();
+  await page.keyboard.press("KeyL");
+  await page.waitForFunction(
+    (credits) => {
+      const probe = window.__wegolite;
+      return (
+        probe?.mode === "docked" &&
+        probe.economy?.credits === credits &&
+        probe.saveScreen?.open === false
+      );
+    },
+    foreignCredits,
+    { timeout: 60_000 },
+  );
+  const loaded = await getProbe(page);
+  expect(loaded.save?.skipReason).toBe("");
+  expect(loaded.save?.notice).toBe("");
+  await expect(
+    page.locator('#docked [data-footer-role="status"]'),
+  ).not.toHaveText(SLOT_CHANGED_NOTICE);
+
+  // The next purchase writes against the loaded slot and commits.
+  await page.keyboard.press("Digit8");
+  await waitForStationScreen(page, "market");
+  await buyOneFood(page, 1);
+  await waitForCommitted(page, 1);
+  const saved = await getProbe(page);
+  expect(saved.save?.skipReason).toBe("");
+  const raw = await readRaw(page);
+  expect(raw).not.toBe(foreign);
+  const written = decode(raw);
+  expect(written.credits).toBe(saved.economy?.credits);
+  expect(written.credits).toBeLessThan(foreignCredits);
+  await expect(
+    page.locator('#docked [data-footer-role="status"]'),
+  ).not.toHaveText(SLOT_CHANGED_NOTICE);
+  expect(errors).toEqual([]);
+});

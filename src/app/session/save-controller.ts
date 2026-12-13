@@ -14,7 +14,9 @@
  * skip reason "in-flight".
  * Every write and clear is a compare-and-set in the store (D-05): a result
  * with the reason "changed" latches the session's write path off for good,
- * with a notice, and only the boot read and an installed Load adopt a blob.
+ * with a notice, and only the boot read and an installed Load adopt a blob;
+ * an installed Load also clears the latch, since the session then writes
+ * against the slot it read.
  *
  * Every collaborator `loadFromSave` calls arrives through `SaveControllerDeps`
  * (the save store through `saveBoot`, the message queue, the probe publisher's
@@ -302,7 +304,13 @@ export function createSaveController(
           ctx.save.saveStatus = "valid";
           // A write queued before the death lands as the pre-death anchor; it
           // must not hide the refusals that followed the latch (DEATH-06).
-          ctx.save.saveSkipReason = ctx.runtime.gameOver ? "dead" : "";
+          // Likewise a write queued before a changed result (D-05) that still
+          // commits leaves the changed reason, because the latch still refuses.
+          ctx.save.saveSkipReason = ctx.runtime.gameOver
+            ? "dead"
+            : ctx.save.saveSlotChanged
+              ? "changed"
+              : "";
           if (manual) {
             setSaveNotice(`Saved at ${formatClock(inputs.clockSeconds)}`);
           } else {
@@ -712,6 +720,13 @@ export function createSaveController(
       // D-05: only an installed Load accepts what it read; a failed one adopts
       // nothing, so a blob nobody accepted is never overwritten.
       saveBoot.store.adopt(read.raw);
+      // D-05: the session now writes against the slot it just read, so the
+      // changed latch and its notice go; a failed Load never gets here and
+      // keeps them.
+      if (ctx.save.saveSlotChanged) {
+        ctx.save.saveSlotChanged = false;
+        ctx.station.stationSaveNotice = "";
+      }
       installed = true;
       ctx.save.saveLastClock = saved.clockSeconds;
       // The Load read the slot, so the line names what it read.
