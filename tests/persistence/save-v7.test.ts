@@ -506,21 +506,55 @@ function expectCorrupt(
 }
 
 describe("the equipment allow-lists of the boot (D-03)", () => {
-  it("over the compiled catalogue: damageable is the one damageable set, equipment is the F3 keys without the retired count keys", async () => {
+  it("over the compiled catalogue: damageable is the one damageable set, equipment is the eight single-instance keys", async () => {
     const catalogue = await loadEquipment();
     const lists = equipmentAllowLists(catalogue);
     expect([...lists.damageableEquipment].sort()).toEqual(
       [...DAMAGEABLE_EQUIPMENT_KEYS].sort(),
     );
+    // The six F3 single-instance keys plus the escape pod and the heat shield
+    // (D-10, Phase 27), which a profile can hold before F3 sells them.
     expect([...lists.equipment].sort()).toEqual(
       [
         "EQ_ADVANCED_COMPASS",
         "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
         "EQ_CARGO_BAY",
         "EQ_DOCK_COMP",
+        "EQ_ESCAPE_POD",
         "EQ_FUEL_SCOOPS",
         "EQ_GAL_DRIVE",
+        "EQ_HEAT_SHIELD",
       ].sort(),
+    );
+  });
+
+  it("under the production lists the heat shield and the escape pod load, installed or damaged, and a duplicate is corrupt", async () => {
+    const catalogue = await loadEquipment();
+    const allow: SaveAllowLists = {
+      ...ALLOW,
+      ...equipmentAllowLists(catalogue),
+    };
+    expectRead(
+      validV7({
+        equipment: ["EQ_HEAT_SHIELD"],
+        damagedEquipment: ["EQ_ESCAPE_POD"],
+      }),
+      allow,
+    );
+    expectRead(
+      validV7({
+        equipment: ["EQ_ESCAPE_POD"],
+        damagedEquipment: ["EQ_HEAT_SHIELD"],
+      }),
+      allow,
+    );
+    expectCorrupt(
+      validV7({ equipment: ["EQ_HEAT_SHIELD", "EQ_HEAT_SHIELD"] }),
+      allow,
+    );
+    expectCorrupt(
+      validV7({ damagedEquipment: ["EQ_ESCAPE_POD", "EQ_ESCAPE_POD"] }),
+      allow,
     );
   });
 

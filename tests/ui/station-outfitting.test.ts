@@ -28,6 +28,7 @@ import {
   FUEL_CAPACITY,
   MAX_MISSILES,
   REPAIRABLE_EQUIPMENT_KEYS,
+  VISIBLE_EQUIPMENT_KEYS,
   applyFit,
   applyRepair,
   providesCargoScoop,
@@ -463,14 +464,45 @@ describe("the repair row (Phase 19, D-07 to D-09)", () => {
     );
   });
 
+  it("lists no repair row for a damaged escape pod or heat shield, which F3 does not list yet", () => {
+    // D-10 (Phase 27): both keys are damageable, but the repair door offers
+    // only items F3 lists; each key's row arrives with its F3 sale (the heat
+    // shield in Phase 30, the escape pod in Phase 31).
+    const model = build(
+      makeProfile({
+        credits: 10_000_000,
+        damagedEquipment: ["EQ_ESCAPE_POD", "EQ_HEAT_SHIELD"],
+      }),
+      15,
+    );
+    const keys = model.rows.map((entry) => entry.key);
+    expect(keys).not.toContain(repairFitKey("EQ_ESCAPE_POD"));
+    expect(keys).not.toContain(repairFitKey("EQ_HEAT_SHIELD"));
+    // Not vacuous: the same door at the same tech level lists a listed key's
+    // repair row.
+    const control = build(
+      makeProfile({
+        credits: 10_000_000,
+        damagedEquipment: ["EQ_ESCAPE_POD", "EQ_DOCK_COMP"],
+      }),
+      15,
+    );
+    expect(control.rows.map((entry) => entry.key)).toContain(
+      repairFitKey("EQ_DOCK_COMP"),
+    );
+  });
+
   it("pins the label and detail templates to the vendored descriptions.plist", () => {
     expect(plistValue("equip-repair-@")).toBe(REPAIR_LABEL_TEMPLATE);
     expect(plistValue("upgradeinfo-@-price-is-for-repairing")).toBe(
       REPAIR_DETAIL_TEMPLATE,
     );
     // The label is the template applied to Oolite's wrapped name, trimmed
-    // (`PlayerEntity.m:8377`), for every repairable item.
-    for (const key of REPAIRABLE_EQUIPMENT_KEYS) {
+    // (`PlayerEntity.m:8377`), for every repairable item F3 lists.
+    const listed: ReadonlySet<string> = new Set(VISIBLE_EQUIPMENT_KEYS);
+    for (const key of REPAIRABLE_EQUIPMENT_KEYS.filter((repairable) =>
+      listed.has(repairable),
+    )) {
       const item = catalogue.find((entry) => entry.key === key);
       if (item === undefined) throw new Error(`no ${key}`);
       const rendered = REPAIR_LABEL_TEMPLATE.replace(
