@@ -157,6 +157,9 @@ let stopOwnedSession: (() => void) | undefined;
 let stopped = false;
 
 const tabScreen = createTabElsewhereScreen(requireElement("tab-elsewhere"));
+// The moved screen's button runs once: a second click neither steals again nor
+// reloads twice.
+let movedReloading = false;
 // D-05: one tab plays. The lock is taken before the renderer exists and before
 // the slot is read, so a waiting tab creates no WebGL context and reads nothing.
 const ownership = createTabOwnership(
@@ -169,6 +172,8 @@ const ownership = createTabOwnership(
     // The slot may have moved on, so the session cannot resume in place: take
     // the game back and start again from a fresh read.
     tabScreen.onPlayHere(() => {
+      if (movedReloading) return;
+      movedReloading = true;
       void ownership.takeOver().then(() => {
         location.reload();
       });

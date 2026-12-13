@@ -90,6 +90,8 @@ export function createTabOwnership(
 ): TabOwnership {
   let release: (() => void) | undefined;
   let abortWait: (() => void) | undefined;
+  let retryInFlight: Promise<ClaimOutcome> | undefined;
+  let takeOverInFlight: Promise<ClaimOutcome> | undefined;
   let disposed = false;
   let lost = false;
 
@@ -177,16 +179,49 @@ export function createTabOwnership(
     return "elsewhere";
   }
 
-  async function retry(): Promise<ClaimOutcome> {
-    if (locks === undefined || disposed) return "elsewhere";
-    const asked = await ask(locks, { ifAvailable: true }, () => !disposed);
-    return asked === "granted" ? "owner" : "elsewhere";
+  /**
+   * One claim at a time per kind: a call while one is in flight shares it, and
+   * a call while this tab holds the lock answers "owner" with no request (a
+   * second steal would take the lock from this tab's own first one and fire
+   * its `onLost`). The in-flight slot clears however the claim settles.
+   */
+  function claim(
+    request: LockRequest,
+    inFlight: () => Promise<ClaimOutcome> | undefined,
+    track: (pending: Promise<ClaimOutcome> | undefined) => void,
+  ): Promise<ClaimOutcome> {
+    if (release !== undefined) return Promise.resolve("owner");
+    if (locks === undefined || disposed) return Promise.resolve("elsewhere");
+    const running = inFlight();
+    if (running !== undefined) return running;
+    const pending = ask(locks, request, () => !disposed).then(
+      (asked): ClaimOutcome => {
+        track(undefined);
+        return asked === "granted" ? "owner" : "elsewhere";
+      },
+    );
+    track(pending);
+    return pending;
   }
 
-  async function takeOver(): Promise<ClaimOutcome> {
-    if (locks === undefined || disposed) return "elsewhere";
-    const asked = await ask(locks, { steal: true }, () => !disposed);
-    return asked === "granted" ? "owner" : "elsewhere";
+  function retry(): Promise<ClaimOutcome> {
+    return claim(
+      { ifAvailable: true },
+      () => retryInFlight,
+      (pending) => {
+        retryInFlight = pending;
+      },
+    );
+  }
+
+  function takeOver(): Promise<ClaimOutcome> {
+    return claim(
+      { steal: true },
+      () => takeOverInFlight,
+      (pending) => {
+        takeOverInFlight = pending;
+      },
+    );
   }
 
   return {
@@ -235,6 +270,8 @@ export function waitUntilOwner(
 ): Promise<void> {
   return new Promise<void>((resolve) => {
     let done = false;
+    let retrying: Promise<ClaimOutcome> | undefined;
+    let takingOver = false;
     const listeners = new AbortController();
     const firstInput = new AbortController();
 
@@ -246,11 +283,27 @@ export function waitUntilOwner(
       resolve();
     }
 
+    // A trigger while a retry or a take-over is in flight starts nothing.
     function tryRetry(): void {
-      if (done) return;
-      void ownership.retry().then((outcome) => {
+      if (done || retrying !== undefined || takingOver) return;
+      const attempt = ownership.retry();
+      retrying = attempt;
+      void attempt.then((outcome) => {
+        retrying = undefined;
         if (outcome === "owner") finish();
       });
+    }
+
+    // The button waits for a retry in flight and steals only if it answered
+    // "elsewhere", so the tab never steals from itself; a second click while
+    // the take-over runs does nothing.
+    async function playHere(): Promise<void> {
+      const pending = retrying;
+      if (pending !== undefined && (await pending) === "owner") return;
+      if (done) return;
+      const outcome = await ownership.takeOver();
+      takingOver = false;
+      if (outcome === "owner") finish();
     }
 
     function onFirstInput(): void {
@@ -259,10 +312,9 @@ export function waitUntilOwner(
     }
 
     onPlayHere(() => {
-      if (done) return;
-      void ownership.takeOver().then((outcome) => {
-        if (outcome === "owner") finish();
-      });
+      if (done || takingOver) return;
+      takingOver = true;
+      void playHere();
     });
 
     const { window: win, document: doc } = targets;

@@ -39,6 +39,9 @@ import { startNewGame } from "./helpers/title.js";
 /** A correctness bound for a probe or DOM wait (the SwiftShader loop is slow). */
 const SLOW = 30_000;
 
+/** A `toPass` around the booted check waits longer than `waitForReady`'s 20 s. */
+const BOOTED_PASS = { timeout: 45_000 };
+
 const SCREEN = "#tab-elsewhere";
 const PLAY_HERE = "#tab-elsewhere-play";
 
@@ -205,4 +208,105 @@ test("ten reloads in a row of the only tab never show the screen", async ({
     );
   }
   expectCleanRun(network, consoleProblems);
+});
+
+test("reloading the playing tab keeps the game there while a second tab waits", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(6 * SLOW);
+  const network = watchNetwork(context, baseURL ?? "");
+  const consoleA = watchConsole(page);
+  await openBooted(page);
+  const second = await context.newPage();
+  const consoleB = watchConsole(second);
+  await second.goto("/", { waitUntil: "domcontentloaded" });
+  await expectStillWaiting(second);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expectBooted(page);
+  await expectStillWaiting(second);
+  expectCleanRun(network, consoleA);
+  expectCleanRun(network, consoleB);
+});
+
+test("a freshly opened tab never queues for the game while the playing tab reloads", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(6 * SLOW);
+  const network = watchNetwork(context, baseURL ?? "");
+  const consoleA = watchConsole(page);
+  await openBooted(page);
+  const second = await context.newPage();
+  const consoleB = watchConsole(second);
+  // The ownership step is the first await of the boot, so the second tab's
+  // request is out by DOMContentLoaded: reloading the first tab now is the
+  // window in which a queued request would have been granted.
+  await second.goto("/", { waitUntil: "domcontentloaded" });
+  await page.reload({ waitUntil: "domcontentloaded" });
+
+  await expectBooted(page);
+  await expectStillWaiting(second);
+  expectCleanRun(network, consoleA);
+  expectCleanRun(network, consoleB);
+});
+
+// Playwright's focus emulation makes every page behave as focused and visible
+// (playwright.dev/docs/pages), so a spec cannot produce a real focus or
+// visibilitychange. These cases dispatch them, which runs the real listener
+// against the real lock. Closing the first tab races the lock's release, so
+// each dispatch and its booted check retry inside `toPass`.
+
+test("after the playing tab closes, a focus of the waiting tab boots it without a click", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(6 * SLOW);
+  const network = watchNetwork(context, baseURL ?? "");
+  await openBooted(page);
+  const second = await context.newPage();
+  const consoleB = watchConsole(second);
+  await second.goto("/", { waitUntil: "domcontentloaded" });
+  await expectStillWaiting(second);
+
+  await page.close();
+  await expect(async () => {
+    await second.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expectBooted(second);
+  }).toPass(BOOTED_PASS);
+  expectCleanRun(network, consoleB);
+});
+
+test("after the playing tab closes, the waiting tab becoming visible boots it without a click", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(6 * SLOW);
+  const network = watchNetwork(context, baseURL ?? "");
+  await openBooted(page);
+  const second = await context.newPage();
+  const consoleB = watchConsole(second);
+  await second.goto("/", { waitUntil: "domcontentloaded" });
+  await expectStillWaiting(second);
+
+  await page.close();
+  await expect(async () => {
+    // The visibility override of throttle.spec.ts.
+    await second.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expectBooted(second);
+  }).toPass(BOOTED_PASS);
+  expectCleanRun(network, consoleB);
 });
