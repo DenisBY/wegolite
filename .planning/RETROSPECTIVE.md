@@ -159,6 +159,50 @@ v1.0 (Phases 1-7) closed before this file existed; its record is in `MILESTONES.
 
 ---
 
+## Milestone: v2.4 - Pirates and Police
+
+**Shipped:** 2026-12-13
+**Phases:** 11 (four inserted) | **Plans:** 206
+
+### What Was Built
+- A 29-record NPC catalogue with aft weapons, fuel injection and atlased models, and every new hashed field of the milestone in one snapshot v5 bump.
+- Oolite's own populator, ported line by line and matched against recorded output of its unmodified script (66 fixtures, 1,477 groups), with whole-group placement under a measured limit of 152 entities and repopulation every 20 s.
+- Per-system main station types that collide with NPC ships as in Oolite, and Oolite's tone mapping, sun-colour lighting and station flashers.
+- Oolite's priority AI hand-ported as plain hashable data, replayed against traces of the original JavaScript for traders, escorts, pirates and police; NPC fore and aft laser fire on in ordinary play.
+- Fuel Scoops, scooping, jettison and loot; Offender and Fugitive by Oolite's bit-flag rules, bounties at the kill, the combat rating, fines and refused clearance.
+- Post-audit fixes: save format 7 docked only (no in-flight save, as in Oolite), one playing tab with compare-and-set writes, real time at 25-30 fps, each world born on the session tick.
+
+### What Worked
+- Oracles recorded from Oolite's own code before the port: the populator script run unmodified in `node:vm` and AI traces of the original JavaScript turned "faithful" into an exact, testable claim, and the headless Oolite container settled several disputes by measurement.
+- Whole-code reviews by zone after the milestone audit (save, determinism, AI core) found defects that per-phase review had missed; inserting one fix phase (26.1) before the close kept them out of the release.
+- Model consensus for test and golden decisions, and a narrow cross-AI review of every plan diff, kept the owner's questions to behaviour and fidelity.
+- Per-plan executor model choice (Opus for risky plans, Sonnet for mechanical ones) shown to the owner before each phase.
+
+### What Was Inefficient
+- Four inserted phases (22.1, 22.2, 22.3, 26.1) and three phases of 24 to 38 plans: the AI port and the scene fidelity work were sized far below their real cost.
+- The in-flight save took three phases of design (anchor epoch, held pods, schema v6) before review showed Oolite has none; the D-01 reversal removed most of it.
+- Browser specs on software WebGL kept failing on frame-count waits under fixed time budgets (loot-loop, traffic, docking), costing several full `verify-full` reruns.
+- Executors left hung wait loops (`until ! pgrep -f` matching itself) that ran for hours unseen.
+
+### Patterns Established
+- Record an oracle from Oolite's own code first, then port; a divergence the oracle shows is a FIDELITY row or a fix, never silent.
+- A late whole-code review by zone, with a fix phase inserted before the milestone close.
+- Frame-bound waits in browser specs get a frame-bound budget, not the default timeout.
+- Write paths to shared browser storage are compare-and-set, and a page that can lose ownership stops all its writers.
+
+### Key Lessons
+1. Check Oolite's actual model before designing around a feature it lacks; the in-flight save cost more to build and remove than any requirement it served.
+2. Size AI and rendering-fidelity phases from a measured slice, not from the requirement count.
+3. Run zone reviews before the audit, not after it, so fix work lands inside the planned phases.
+4. Every executor brief bans self-matching wait loops, and the orchestrator checks for long-running shells after each agent.
+
+### Cost Observations
+- Model mix: not tracked (Opus orchestrator and risky executors, Sonnet mechanical executors and verifiers, external reviewers through OpenCode)
+- Sessions: not tracked
+- Notable: about 2,020 commits in 19 days; remote `verify-full` (223 Chromium specs, about 45 min) and the three acceptance runs remain the dominant gate costs
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -170,6 +214,7 @@ v1.0 (Phases 1-7) closed before this file existed; its record is in `MILESTONES.
 | v2.1 | not tracked | 4 | Technical-minimum scope, staged requirements, simulation independent of render assets |
 | v2.2 | not tracked | 2 | Independent oracle plus frozen thresholds, delegated owner checkpoints with ratification, re-verify instead of override |
 | v2.3 | not tracked | 6 | Up-front field design with one snapshot and one save bump, one kill path, divergences recorded before code, automatic remote gate |
+| v2.4 | not tracked | 11 | Oracles recorded from Oolite's own code, model consensus for test decisions, zone reviews with an inserted fix phase before close |
 
 ### Cumulative Quality
 
@@ -180,6 +225,7 @@ v1.0 (Phases 1-7) closed before this file existed; its record is in `MILESTONES.
 | v2.1 | 132 Chromium specs (unit count not recorded) | not recorded | 0 |
 | v2.2 | 4,997 unit tests in 203 files | not recorded | 0 (no new npm packages) |
 | v2.3 | 7,546 unit tests, 147 Chromium specs | not recorded | 0 (no new npm packages) |
+| v2.4 | 17,153+ unit tests in 521 files, 223 Chromium specs | not recorded | 0 (no new npm packages; version bumps only) |
 
 ### Top Lessons (Verified Across Milestones)
 
