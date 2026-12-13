@@ -113,6 +113,15 @@ export class MemorySaveStore implements SaveStore {
     this.lastSeen = raw;
   }
 
+  /**
+   * Test only: another tab (or a build left open across an update) replaces
+   * the slot behind the session's back. The session's last-accepted blob does
+   * not move, exactly as when a real external writer touches IndexedDB.
+   */
+  writeFromAnotherTab(raw: string | undefined): void {
+    this.stored = raw ?? null;
+  }
+
   backupCorrupt(raw: string): Promise<void> {
     if (!this.disposed) this.backups.push(boundCorruptBackup(raw));
     return Promise.resolve();
