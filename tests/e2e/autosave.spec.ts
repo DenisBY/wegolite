@@ -569,11 +569,13 @@ test("the autosave trigger matrix writes exactly one revision per trigger and no
   const anchorRaw = await readRaw(page);
   if (anchorRaw === null) throw new Error("the launch anchor is absent");
   const anchorBlob = JSON.parse(anchorRaw) as {
-    mode: string;
+    version: number;
     clockSeconds: number;
     targetSystem?: string;
   };
-  expect(anchorBlob.mode).toBe("docked");
+  // Format 7 is docked-only: the blob has no mode, and the anchor is the
+  // docked state the launch left.
+  expect(anchorBlob.version).toBe(SAVE_VERSION);
   expect(anchorBlob.targetSystem).toBe(DISO_ID);
   const atLave = await getProbe(page);
   const station = atLave.world?.station;
@@ -1155,12 +1157,10 @@ test("a blob with an unknown market good is corrupt and backed up", async ({
       price: 10 + index,
       stock: index % 128,
     }));
-  // One seed encoding only: the snapshot, no `marketSeed` (the reader rejects a
-  // blob that carries both before it reaches the goods), so the unknown good is
-  // the decisive defect. `undefined` drops the builder's seed on stringify.
+  // Format 7 has one market encoding only (the snapshot), so the unknown good is
+  // the decisive defect.
   const withLast = (last: string): Record<string, unknown> =>
     currentSave({
-      marketSeed: undefined,
       market: {
         systemId: "g0-s7",
         seed: marketSeedForSystem("g0-s7"),
@@ -1169,7 +1169,6 @@ test("a blob with an unknown market good is corrupt and backed up", async ({
     });
   const corrupt = JSON.stringify(withLast("unobtainium"));
   const written = JSON.parse(corrupt) as { market: { goods: unknown[] } };
-  expect(written).not.toHaveProperty("marketSeed");
   expect(written.market.goods).toHaveLength(17);
   // The control differs only in the last good being a known key and parses ok,
   // so the refusal below cannot come from the seed encoding or the version.
