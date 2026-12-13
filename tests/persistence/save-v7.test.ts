@@ -54,8 +54,13 @@ import {
   equipmentAllowLists,
   isEncodedSaveValid,
   parseSave,
+  validateSaveSemantics,
 } from "../../src/persistence/save.js";
-import type { SaveAllowLists, SaveInputs } from "../../src/persistence/save.js";
+import type {
+  SaveAllowLists,
+  SaveInputs,
+  SaveV7,
+} from "../../src/persistence/save.js";
 import { DEFAULT_LASER_MOUNTS, NO_LASER } from "../../src/sim/combat/mounts.js";
 import type { LaserMounts } from "../../src/sim/combat/mounts.js";
 import {
@@ -697,6 +702,60 @@ function validV7(
 function parseOf(value: Record<string, unknown>) {
   return parseSave(JSON.stringify(value), ALLOW);
 }
+
+/**
+ * `validateSaveSemantics` is exported and documented to keep a hand-built
+ * value honest on its own: a caller that skips the schema still meets the
+ * format-7 market and manifest rules the schema enforces.
+ */
+describe("validateSaveSemantics on a hand-built format-7 value", () => {
+  const control = SaveV7Schema.parse(validV7(food3()));
+
+  function food3(): Record<string, unknown> {
+    return { cargo: [{ key: "food", quantity: 3 }] };
+  }
+
+  function withGood(
+    change: Partial<SaveV7["market"]["goods"][number]>,
+  ): SaveV7 {
+    const [first, ...rest] = control.market.goods;
+    if (first === undefined) throw new Error("expected a market good");
+    return {
+      ...control,
+      market: { ...control.market, goods: [{ ...first, ...change }, ...rest] },
+    };
+  }
+
+  it("should accept the control, so no refusal below is vacuous", () => {
+    expect(validateSaveSemantics(control, ALLOW)).toBe(true);
+  });
+
+  it("should refuse a market good with a negative price", () => {
+    expect(validateSaveSemantics(withGood({ price: -1 }), ALLOW)).toBe(false);
+  });
+
+  it("should refuse a market good stocked above the market limit", () => {
+    expect(
+      validateSaveSemantics(withGood({ stock: MARKET_LIMIT + 1 }), ALLOW),
+    ).toBe(false);
+  });
+
+  it("should refuse a market of fewer than the 17 goods", () => {
+    const short: SaveV7 = {
+      ...control,
+      market: { ...control.market, goods: control.market.goods.slice(1) },
+    };
+    expect(validateSaveSemantics(short, ALLOW)).toBe(false);
+  });
+
+  it("should refuse a cargo entry of 0 t", () => {
+    const empty: SaveV7 = {
+      ...control,
+      cargo: [{ key: "food", quantity: 0 }],
+    };
+    expect(validateSaveSemantics(empty, ALLOW)).toBe(false);
+  });
+});
 
 describe("format-7 refusals (T-13-10, T-13-11): a forged mount is corrupt", () => {
   it("the control blob is accepted", () => {
