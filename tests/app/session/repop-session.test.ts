@@ -59,10 +59,7 @@ import {
 } from "../../../src/persistence/save.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { Command } from "../../../src/sim/commands.js";
-import {
-  generateMarket,
-  marketSeedForSystem,
-} from "../../../src/sim/economy/market.js";
+import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
 import type { RepopulatedGate, SimEvent } from "../../../src/sim/events.js";
 import {
   PlayerController,
@@ -89,7 +86,11 @@ import {
 } from "../../e2e/helpers/save-fixtures.js";
 import type { FixturePose } from "../../e2e/helpers/save-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
-import { saveAllowLists, saveInputs } from "../../helpers/save-builders.js";
+import {
+  canonicalMarketOf,
+  saveAllowLists,
+  saveInputs,
+} from "../../helpers/save-builders.js";
 import { stationRecordsOf } from "../../helpers/stations.js";
 
 const onisqu = systemByName("Onisqu");
@@ -191,13 +192,8 @@ async function continueSave(
   ctx.core.stationKey = spec.key;
   ctx.core.dockGeometry = dockGeometry;
   ctx.core.profile = restored.profile;
-  ctx.core.marketSeed =
-    restored.market?.seed ??
-    restored.marketSeed ??
-    marketSeedForSystem(onisqu.id);
-  ctx.core.market =
-    restored.market ??
-    generateMarket(onisqu, ctx.core.commodities ?? [], ctx.core.marketSeed);
+  ctx.core.marketSeed = restored.market.seed;
+  ctx.core.market = restored.market;
   const lifecycle = createWorldLifecycle({
     traffic: ctx.runtime.testFlags.traffic,
     populate: createSystemPopulate(
@@ -209,7 +205,7 @@ async function continueSave(
     ),
   });
   ctx.core.worldLifecycle = lifecycle;
-  restoreWorldAnchor(lifecycle, save.epoch, ctx.core.marketSeed, false);
+  restoreWorldAnchor(lifecycle, save.epoch);
   if (flight !== undefined) {
     applyFlightStart(
       restored.state,
@@ -451,7 +447,7 @@ describe("ordinary play", () => {
           ...standing,
           cargo: [{ key: "food", quantity: 2 }],
           epoch: LATER_EPOCH,
-          marketSeed: marketSeedForSystem(onisqu.id),
+          market: canonicalMarketOf(onisqu),
           systemId: onisqu.id,
           stationKey: STATION_KEY,
         }),

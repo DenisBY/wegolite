@@ -33,11 +33,12 @@ import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspa
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { snapshotForSave } from "../../../src/persistence/autosave.js";
 import {
+  SAVE_VERSION,
   commodityAllowLists,
   encodeSave,
   parseSave,
 } from "../../../src/persistence/save.js";
-import type { SaveInputs, SaveV6 } from "../../../src/persistence/save.js";
+import type { SaveInputs, SaveV7 } from "../../../src/persistence/save.js";
 import type {
   SaveReadResult,
   SaveStatus,
@@ -140,15 +141,9 @@ const ALLOW = saveAllowLists({
   ...commodityAllowLists(catalogue),
 });
 
-/**
- * The inputs the controller is expected to build, from the shared builder. The
- * controller supplies the market snapshot, never the seed-only encoding the
- * builder defaults to, so the seed is dropped from the expectation.
- */
+/** The inputs the controller is expected to build, from the shared builder. */
 function expectedInputs(overrides: Partial<SaveInputs>): SaveInputs {
-  const { marketSeed: _seed, ...rest } = saveInputs(overrides);
-  void _seed;
-  return rest;
+  return saveInputs(overrides);
 }
 
 /** A promise the test resolves by hand, to hold an `await` open. */
@@ -195,7 +190,7 @@ interface HarnessOptions {
   readonly docked?: boolean;
   readonly hook?: boolean;
   /** The validated save boot read, as `start-session.ts` hands it over. */
-  readonly bootSave?: SaveV6;
+  readonly bootSave?: SaveV7;
   /** The galaxy the controller resolves system ids through; Lave alone by default. */
   readonly galaxy?: readonly System[];
 }
@@ -355,8 +350,14 @@ function harness(options: HarnessOptions = {}): Harness {
   };
 }
 
-/** The blob a docked Lave save of 4321 decicredits holds, from the fakes' own values. */
-function dockedBlob(): { raw: string; inputs: SaveInputs } {
+/**
+ * The blob a docked Lave save of 4321 decicredits holds, from the fakes' own
+ * values; `combat` supplies the saved standing.
+ */
+function dockedBlob(combat = createPlayerCombatState()): {
+  raw: string;
+  inputs: SaveInputs;
+} {
   const profile = { ...newProfile(), credits: 4321 };
   const inputs = snapshotForSave(
     initFlightState(layout),
@@ -365,26 +366,7 @@ function dockedBlob(): { raw: string; inputs: SaveInputs } {
     { key: "coriolis-station" },
     market,
     catalogue,
-    { epoch: 0, anchorNextEntityId: undefined },
-    createPlayerCombatState(),
-    undefined,
-  );
-  return { raw: encodeSave(inputs), inputs };
-}
-
-function flyingBlob(combat = createPlayerCombatState()): {
-  raw: string;
-  inputs: SaveInputs;
-} {
-  const profile = { ...newProfile(), credits: 987 };
-  const inputs = snapshotForSave(
-    flyingState(),
-    profile,
-    system,
-    { key: "coriolis-station" },
-    market,
-    catalogue,
-    { epoch: 0, anchorNextEntityId: undefined },
+    { epoch: 0 },
     combat,
     undefined,
   );
@@ -529,7 +511,7 @@ describe("the player's standing with the law in a save (LAW-02, K3)", () => {
     });
   });
 
-  it("should load the status of an in-flight save without a fines mark (FIDELITY E-359)", async () => {
+  it("should load the status of a save without a fines mark (FIDELITY E-359)", async () => {
     // Arrange: the saved player was marked, and so is the one being replaced.
     const saved = createPlayerCombatState();
     saved.standing.legalStatus = 12;
@@ -540,7 +522,7 @@ describe("the player's standing with the law in a save (LAW-02, K3)", () => {
     h.ctx.core.combat = replaced;
     h.readResult.current = Promise.resolve({
       kind: "ok",
-      raw: flyingBlob(saved).raw,
+      raw: dockedBlob(saved).raw,
     });
 
     // Act
@@ -841,13 +823,11 @@ describe("buildSnapshotInputs", () => {
         missiles: ctx.core.profile.missiles,
         passengerBerths: ctx.core.profile.passengerBerths,
         laserMounts: DEFAULT_LASER_MOUNTS,
-        mode: "docked",
         targetSystem: "g0-s3",
         market,
         systemId: system.id,
         stationKey: "coriolis-station",
         epoch: 0,
-        nextEntityId: 101,
       }),
     );
   });
@@ -880,15 +860,13 @@ describe("buildSnapshotInputs", () => {
     expect(writes).toEqual([]);
   });
 
-  it("records the lifecycle epoch of a docked state and the fresh-world counter", () => {
+  it("records the lifecycle epoch of a docked state", () => {
     const { ctx, controller } = harness();
     ctx.core.worldLifecycle?.begin(market.seed);
     ctx.core.worldLifecycle?.end();
 
     const inputs = controller.buildSnapshotInputs();
-    expect(inputs?.mode).toBe("docked");
     expect(inputs?.epoch).toBe(1);
-    expect(inputs?.nextEntityId).toBe(101);
   });
 });
 
@@ -959,7 +937,7 @@ describe("the in-flight refusal (Phase 26.1, D-01)", () => {
     // Assert
     expect(writes).toHaveLength(1);
     expect(JSON.parse(writes[0]?.json ?? "{}")).toMatchObject({
-      mode: "docked",
+      version: SAVE_VERSION,
     });
     expect(ctx.save.saveSkipReason).toBe("");
   });
@@ -1136,12 +1114,13 @@ describe("loadFromSave order", () => {
   });
 
   it("(a) a Load closes the in-flight status overlay and removes its panel (Phase 24, D-07)", async () => {
+    // The replaced session had the overlay open; the Load restores docked.
     const h = harness();
     const mountCalls = installFlightStatus(h.ctx);
     h.ctx.flightStatus.open = true;
     h.readResult.current = Promise.resolve({
       kind: "ok",
-      raw: flyingBlob().raw,
+      raw: dockedBlob().raw,
     });
 
     await h.controller.loadFromSave();
@@ -1151,44 +1130,7 @@ describe("loadFromSave order", () => {
     const contexts = h.log.filter((line) =>
       line.startsWith("input.setContext"),
     );
-    expect(contexts).toEqual(["input.setContext flight"]);
-  });
-
-  it("(a) a successful in-flight Load takes the flight branch of the same order", async () => {
-    const h = harness();
-    watched(h);
-    h.readResult.current = Promise.resolve({
-      kind: "ok",
-      raw: flyingBlob().raw,
-    });
-
-    await h.controller.loadFromSave();
-
-    expect(h.log).toEqual([
-      "store.read",
-      "enterSystemById g0-s7",
-      "install state",
-      "install layout",
-      "install profile",
-      "install market",
-      "install marketSeed",
-      "install hyperspaceTargetId",
-      "syncStatusOverlay",
-      "messages.clear",
-      "install dockFeedback",
-      "saveLoad.cancelOverwrite",
-      "saveLoad.hide",
-      "input.setContext flight",
-      "docked.hide",
-      "syncEconomyProbe",
-      "syncStationNav",
-      "probe.restore",
-      "syncSaveProbe",
-      "loop.reset",
-      "renderFrame 0",
-    ]);
-    expect(h.ctx.core.state?.mode).toBe("inFlight");
-    expect(h.hud.hidden).toBe(false);
+    expect(contexts).toEqual(["input.setContext dockHome"]);
   });
 
   it("(b) rebinds the test hook once, after the state install, with the restored object", async () => {
@@ -1222,34 +1164,35 @@ describe("loadFromSave order", () => {
     expect(h.log).not.toContain("bindTestHook");
   });
 
-  it("(f) a docked or in-flight Load installs a fresh pristine combat state, whatever the replaced session had (plan 13-11)", async () => {
-    for (const blob of [dockedBlob, flyingBlob]) {
-      const h = harness();
-      const worn = createPlayerCombatState();
-      worn.fwdShield = 3;
-      worn.aftShield = 0;
-      worn.energy = 10;
-      worn.cabinTemp = 200;
-      worn.view = "port";
-      worn.laserTemp.fore = 40;
-      worn.identEngaged = true;
-      h.ctx.core.combat = worn;
-      expect(isPristineCombat(worn)).toBe(false);
-      watched(h);
-      observe(h.ctx.core, "combat", "combat", h.log);
-      h.readResult.current = Promise.resolve({ kind: "ok", raw: blob().raw });
+  it("(f) a docked Load installs a fresh pristine combat state, whatever the replaced session had (plan 13-11)", async () => {
+    const h = harness();
+    const worn = createPlayerCombatState();
+    worn.fwdShield = 3;
+    worn.aftShield = 0;
+    worn.energy = 10;
+    worn.cabinTemp = 200;
+    worn.view = "port";
+    worn.laserTemp.fore = 40;
+    worn.identEngaged = true;
+    h.ctx.core.combat = worn;
+    expect(isPristineCombat(worn)).toBe(false);
+    watched(h);
+    observe(h.ctx.core, "combat", "combat", h.log);
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: dockedBlob().raw,
+    });
 
-      await h.controller.loadFromSave();
+    await h.controller.loadFromSave();
 
-      const fresh = h.ctx.core.combat;
-      if (fresh === undefined) throw new Error("the Load left no combat state");
-      expect(fresh).not.toBe(worn);
-      expect(isPristineCombat(fresh)).toBe(true);
-      // Installed inside the one synchronous block, right after the state.
-      expect(h.log.indexOf("install combat")).toBe(
-        h.log.indexOf("install state") + 1,
-      );
-    }
+    const fresh = h.ctx.core.combat;
+    if (fresh === undefined) throw new Error("the Load left no combat state");
+    expect(fresh).not.toBe(worn);
+    expect(isPristineCombat(fresh)).toBe(true);
+    // Installed inside the one synchronous block, right after the state.
+    expect(h.log.indexOf("install combat")).toBe(
+      h.log.indexOf("install state") + 1,
+    );
   });
 
   it("(g) a Load clears the combat and ident message gates so the first message shows at once (plan 13-12)", async () => {
@@ -1282,7 +1225,7 @@ describe("loadFromSave order", () => {
     };
     h.readResult.current = Promise.resolve({
       kind: "ok",
-      raw: flyingBlob().raw,
+      raw: dockedBlob().raw,
     });
 
     await h.controller.loadFromSave();
@@ -1309,16 +1252,17 @@ describe("loadFromSave order", () => {
     expect(launchWarningText(h.ctx.core.launchGuard)).toBe("");
   });
 
-  it("(h) a docked or in-flight Load resets the market column sort to the catalogue order (quick 261118-n7z)", async () => {
-    for (const blob of [dockedBlob, flyingBlob]) {
-      const h = harness();
-      h.ctx.station.marketSort = { column: "price", direction: "descending" };
-      h.readResult.current = Promise.resolve({ kind: "ok", raw: blob().raw });
+  it("(h) a docked Load resets the market column sort to the catalogue order (quick 261118-n7z)", async () => {
+    const h = harness();
+    h.ctx.station.marketSort = { column: "price", direction: "descending" };
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: dockedBlob().raw,
+    });
 
-      await h.controller.loadFromSave();
+    await h.controller.loadFromSave();
 
-      expect(h.ctx.station.marketSort).toBeNull();
-    }
+    expect(h.ctx.station.marketSort).toBeNull();
   });
 
   it("(h) a Load that fails to parse keeps the market sort", async () => {
@@ -1658,7 +1602,7 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       { key: stationKey },
       targetMarket,
       catalogue,
-      { epoch: 0, anchorNextEntityId: undefined },
+      { epoch: 0 },
       createPlayerCombatState(),
       undefined,
     );
@@ -1949,7 +1893,7 @@ function storedInputsAt(
     { key: spec.key },
     generateMarket(target, catalogue, MARKET_SEED),
     catalogue,
-    { epoch: 0, anchorNextEntityId: undefined },
+    { epoch: 0 },
     createPlayerCombatState(),
     undefined,
   );
@@ -1959,7 +1903,7 @@ function storedInputsAt(
 function storedSaveAt(
   target: System | undefined,
   clockSeconds: number,
-): SaveV6 {
+): SaveV7 {
   const inputs = storedInputsAt(target, clockSeconds);
   const parsed = parseSave(
     encodeSave(inputs),

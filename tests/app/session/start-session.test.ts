@@ -37,16 +37,20 @@ import {
   isPristineCombat,
 } from "../../../src/sim/combat/state.js";
 import type { Command } from "../../../src/sim/commands.js";
+import type { Market } from "../../../src/sim/economy/market.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { vec } from "../../../src/sim/math.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import type { StationSpec, System } from "../../../src/content/types.js";
 import { restoreFromSave } from "../../../src/persistence/autosave.js";
 import { encodeSave, parseSave } from "../../../src/persistence/save.js";
-import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { laveFixture } from "../../helpers/lave.js";
-import { saveAllowLists, saveInputs } from "../../helpers/save-builders.js";
+import {
+  canonicalMarketOf,
+  saveAllowLists,
+  saveInputs,
+} from "../../helpers/save-builders.js";
 import { sessionSourceFiles } from "../../helpers/session-source.js";
 import { dockGeometryOf, stationSpecOf } from "../../helpers/stations.js";
 import { loadStationRecords } from "../../../src/app/session/station-install.js";
@@ -983,13 +987,20 @@ describe("the station of the starting system (Phase 22.1, WORLD-20)", () => {
     readFileSync("src/content/generated/systems/g0.json", "utf8"),
   ) as System[];
 
+  /** The canonical market of the galaxy-one system `id` (format 7 carries one). */
+  function marketAt(id: string): Market {
+    const found = galaxyOne.find((entry) => entry.id === id);
+    if (found === undefined) throw new Error(`no system ${id}`);
+    return canonicalMarketOf(found);
+  }
+
   function zaonceSave(): ReturnType<typeof parseSave> {
     return parseSave(
       encodeSave(
         saveInputs({
           systemId: ZAONCE,
           stationKey: "icosahedron-station",
-          marketSeed: marketSeedForSystem(ZAONCE),
+          market: marketAt(ZAONCE),
         }),
       ),
       saveAllowLists({
@@ -1098,7 +1109,7 @@ describe("the station of the starting system (Phase 22.1, WORLD-20)", () => {
         saveInputs({
           systemId: "g0-s3",
           stationKey: "coriolis-station",
-          marketSeed: marketSeedForSystem("g0-s3"),
+          market: marketAt("g0-s3"),
         }),
       ),
       saveAllowLists({

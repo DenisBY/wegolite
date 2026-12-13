@@ -1398,17 +1398,18 @@ describe("laser purchase at F3", () => {
     expect(h.calls.filter((call) => call === "autosave")).toEqual(["autosave"]);
 
     // The purchase survives a reload: encode, parse and restore the profile.
-    const state = h.ctx.core.state;
+    const { state, market } = h.ctx.core;
     if (state === undefined) throw new Error("the harness has no flight state");
+    if (market === undefined) throw new Error("the harness has no market");
     const encoded = encodeSave(
       snapshotForSave(
         state,
         after,
         system,
         { key: "coriolis-station" },
-        h.ctx.core.market,
+        market,
         catalogue,
-        { epoch: 0, anchorNextEntityId: undefined },
+        { epoch: 0 },
         createPlayerCombatState(),
       ),
     );

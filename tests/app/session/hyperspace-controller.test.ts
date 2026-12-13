@@ -412,8 +412,10 @@ describe("handleHyperspaceJumped, a refused world begin (FOUND-17, WR-01)", () =
     return state;
   }
 
-  it("ends the origin world at the maximum live epoch: no ship is drawn, listed, mass-locking or blocking, and the anchor is cleared", () => {
-    const MAX_LIVE = MAX_SAVE_EPOCH;
+  it("ends the origin world at the maximum live epoch: no ship is drawn, listed, mass-locking or blocking", () => {
+    // The top live epoch: one above the largest saved epoch, so every saved
+    // epoch can still begin a world (D-10 SAVE-R5).
+    const MAX_LIVE = MAX_SAVE_EPOCH + 1;
     const { ctx, controller, lifecycle } = harness({
       lifecycleEpoch: MAX_LIVE,
     });
@@ -440,7 +442,6 @@ describe("handleHyperspaceJumped, a refused world begin (FOUND-17, WR-01)", () =
       0,
     );
     expect(spawned.ok).toBe(true);
-    expect(lifecycle.anchorNextEntityId).toBe(113);
     expect(npcContacts(origin)).toHaveLength(13);
     const masses = ctx.core.npcTraffic?.masses;
     const step = (world: typeof origin | undefined): boolean => {
@@ -463,7 +464,6 @@ describe("handleHyperspaceJumped, a refused world begin (FOUND-17, WR-01)", () =
 
     expect(lifecycle.epoch).toBe(MAX_LIVE);
     expect(lifecycle.world).toBeUndefined();
-    expect(lifecycle.anchorNextEntityId).toBeUndefined();
     // Nothing is drawn or on the scanner.
     expect(npcContacts(lifecycle.world)).toEqual([]);
     // The step the session now takes builds no ship field: no mass lock.
@@ -481,7 +481,6 @@ describe("handleHyperspaceJumped, a refused world begin (FOUND-17, WR-01)", () =
     controller.handleHyperspaceJumped(jumped);
     expect(lifecycle.world).toBe(origin);
     expect(lifecycle.epoch).toBe(1);
-    expect(lifecycle.anchorNextEntityId).toBe(113);
   });
 });
 

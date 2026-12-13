@@ -306,7 +306,6 @@ describe("the standing in a save (LAW-08)", () => {
     const record = await flight.dock();
 
     expect(record).toMatchObject({
-      mode: "docked",
       legalStatus: 79,
       kills: 4,
     });
@@ -361,7 +360,7 @@ function saveOf(state: FlightState, standing: Standing): string {
       { key: "coriolis-station" },
       MARKET,
       COMMODITIES,
-      { epoch: 0, anchorNextEntityId: undefined },
+      { epoch: 0 },
       combat,
       DISO?.id,
     ),

@@ -79,7 +79,7 @@ import {
   equipmentAllowLists,
   parseSave,
 } from "../../../src/persistence/save.js";
-import type { SaveV6 } from "../../../src/persistence/save.js";
+import type { SaveV7 } from "../../../src/persistence/save.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { Command } from "../../../src/sim/commands.js";
@@ -88,8 +88,6 @@ import {
   PlayerController,
   ScriptedLaunchController,
 } from "../../../src/sim/flight/controller.js";
-import { marketSeedForSystem } from "../../../src/sim/economy/market.js";
-import { generateMarket } from "../../../src/sim/economy/market.js";
 import type { PlayerDeathCause } from "../../../src/sim/events.js";
 import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
@@ -152,7 +150,7 @@ interface Twin {
   /** Every sim event the router was handed, in order. */
   readonly events: SimEvent[];
   /** The save the session restored from, as the production parser read it. */
-  readonly save: SaveV6;
+  readonly save: SaveV7;
   /** The restored tick (the sim's first tick of this Continue). */
   readonly restoredTick: number;
 }
@@ -195,13 +193,8 @@ function continueSeed(): Twin {
   ctx.core.commodities = catalogue;
   ctx.core.profile = restored.profile;
   ctx.core.hyperspaceTargetId = save.targetSystem;
-  ctx.core.marketSeed =
-    restored.market?.seed ??
-    restored.marketSeed ??
-    marketSeedForSystem(lave.system.id);
-  ctx.core.market =
-    restored.market ??
-    generateMarket(lave.system, catalogue, ctx.core.marketSeed);
+  ctx.core.marketSeed = restored.market.seed;
+  ctx.core.market = restored.market;
   ctx.runtime.testFlags = parseTestFlags(TWIN_URL);
   ctx.core.npcTraffic = trafficContent(
     JSON.parse(
@@ -254,7 +247,7 @@ function continueSeed(): Twin {
   // The Continue's anchor: the saved epoch, as every docked Continue anchors
   // it (start-session.ts), then the seam starts the flight: the pose, and the
   // world resumed from the market seed without a bump.
-  restoreWorldAnchor(lifecycle, save.epoch, ctx.core.marketSeed, false);
+  restoreWorldAnchor(lifecycle, save.epoch);
   applyFlightStart(
     restored.state,
     lifecycle,
