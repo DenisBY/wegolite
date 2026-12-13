@@ -26,7 +26,7 @@
  *
  * ## Per-seed rules (`TRAFFIC_RULES`), each violation fails the seed
  *
- * - R1: no `aiFaulted` event at any site, `think`, `event` or `idleFallback`
+ * - R1: no `aiFaulted` event at any site, `think`, `event`, `idleFallback` or `noBehaviour`
  *   (`src/sim/events.ts`, `AiFaultSite`). AI-13: no silent idle fallback.
  * - R2: no `aiDropped` (the world's dropped-event count stays 0) and no
  *   world-record repair (the sum of `entity.repairs` over the live entities
@@ -196,7 +196,7 @@ export interface TrafficRule {
 export const TRAFFIC_RULES: readonly TrafficRule[] = Object.freeze([
   Object.freeze({
     id: "R1",
-    text: "no aiFaulted event at any site: think, event or idleFallback",
+    text: "no aiFaulted event at any site: think, event, idleFallback or noBehaviour",
   }),
   Object.freeze({
     id: "R2",

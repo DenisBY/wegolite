@@ -158,7 +158,7 @@ describe("the per-seed rules and the run floors", () => {
     const r1 = TRAFFIC_RULES.find((rule) => rule.id === "R1");
 
     // Assert
-    expect(r1?.text).toMatch(/think.*event.*idleFallback/);
+    expect(r1?.text).toMatch(/think.*event.*idleFallback.*noBehaviour/);
   });
 
   it("should require at least one of each floor event over the 20 seeds", () => {

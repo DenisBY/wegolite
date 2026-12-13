@@ -122,7 +122,7 @@ const FROZEN_PINS: readonly Pin[] = Object.freeze([
 const TRAFFIC_HARNESS_FILES: readonly Pin[] = Object.freeze([
   {
     target: { kind: "file", path: "tests/acceptance/thresholds-traffic.ts" },
-    sha256: "1bfae6d870363bbb8bb4bcf3e563d066225aad15076eb9b17a746e6ea7460bd1",
+    sha256: "f5939e6834d41fe2055a3b004861fbea165c892fe77cabe84475f377a65aeb50",
   },
   {
     target: { kind: "file", path: "tests/acceptance/traffic-run.ts" },
