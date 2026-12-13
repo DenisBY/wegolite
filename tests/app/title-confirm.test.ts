@@ -15,6 +15,10 @@
  * damaged blob, already backed up by boot) and for nothing else. The Vitest
  * unit project runs in Node with no DOM, so the title's element behaviour is
  * driven through small element doubles installed as the DOM globals.
+ *
+ * `#title-changed` (D-05) is the line a New game shows when its clear found
+ * the save changed in another tab: it hides Continue, New game and the
+ * incompatible-save line, so only a reload goes on.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,6 +125,7 @@ function buildRoot(omit?: string): RootDouble {
     ["title-start", new ButtonDouble()],
     ["title-continue", new ButtonDouble(true)],
     ["title-incompatible", new ElementDouble(true)],
+    ["title-changed", new ElementDouble(true)],
     ["title-confirm", root],
     ["title-confirm-cancel", new ButtonDouble()],
     ["title-confirm-accept", new ButtonDouble()],
@@ -167,6 +172,54 @@ describe("the title incompatible-save line", () => {
     ).toThrow('"#title-incompatible"');
     expect(() => createTitleScreen(asRoot(buildRoot("title-start")))).toThrow(
       '"#title-start"',
+    );
+  });
+});
+
+describe("the title changed-save line (D-05)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("HTMLElement", ElementDouble);
+    vi.stubGlobal("HTMLButtonElement", ButtonDouble);
+    vi.stubGlobal("window", new EventTarget());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps #title-changed hidden until showChangedNotice is called", () => {
+    // Arrange
+    const root = buildRoot();
+
+    // Act
+    const title = createTitleScreen(asRoot(root));
+
+    // Assert
+    expect(root.elements.get("title-changed")?.hidden).toBe(true);
+    title.dispose();
+  });
+
+  it("shows #title-changed and hides Continue, New game and the incompatible line", () => {
+    // Arrange
+    const root = buildRoot();
+    const title = createTitleScreen(asRoot(root));
+    title.setContinueVisible(true);
+    title.setIncompatibleNoticeVisible(true);
+
+    // Act
+    title.showChangedNotice();
+
+    // Assert
+    expect(root.elements.get("title-changed")?.hidden).toBe(false);
+    expect(root.elements.get("title-continue")?.hidden).toBe(true);
+    expect(root.elements.get("title-start")?.hidden).toBe(true);
+    expect(root.elements.get("title-incompatible")?.hidden).toBe(true);
+    title.dispose();
+  });
+
+  it("throws when #title-changed is missing", () => {
+    expect(() => createTitleScreen(asRoot(buildRoot("title-changed")))).toThrow(
+      '"#title-changed"',
     );
   });
 });

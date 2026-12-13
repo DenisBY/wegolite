@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
+import type { ClearOutcome } from "../../../src/app/session/save-controller.js";
 import {
   SESSION_CONTENT_LOADERS,
   createSessionLifecycle,
@@ -940,6 +941,7 @@ describe("market sort reset at start-up (quick 261118-n7z)", () => {
     // and not inside clearSaveForNewGame, which can return early.
     expect(at).toBeGreaterThan(elseArm);
     expect(at).toBeLessThan(install);
+    expect(source.indexOf("await clearSaveForNewGame();")).toBeGreaterThan(-1);
     expect(source.indexOf("await clearSaveForNewGame();")).toBeLessThan(at);
   });
 });
@@ -1019,6 +1021,12 @@ describe("the station of the starting system (Phase 22.1, WORLD-20)", () => {
     restore: StartOptions,
     loadStation: (kind: StationKind) => Promise<unknown> = () =>
       Promise.resolve({}),
+    newGame: {
+      /** The New-game clear; the default resolves nothing, as before D-05. */
+      readonly clearSaveForNewGame?: () => Promise<ClearOutcome>;
+      /** The title's changed line (D-05). */
+      readonly showChangedNotice?: () => void;
+    } = {},
   ): Promise<{
     readonly ctx: SessionState;
     readonly entered: StationSpec[];
@@ -1075,11 +1083,16 @@ describe("the station of the starting system (Phase 22.1, WORLD-20)", () => {
       galaxyById,
       showBootFailure: (reason: string) => failures.push(reason),
       publishFailure: () => undefined,
-      clearSaveForNewGame: () => Promise.resolve(),
+      clearSaveForNewGame:
+        newGame.clearSaveForNewGame ?? (() => Promise.resolve()),
       uiController: new AbortController(),
       pending: [],
       launchSequence: {},
-      title: { hide: () => undefined, dispose: () => undefined },
+      title: {
+        hide: () => undefined,
+        dispose: () => undefined,
+        showChangedNotice: newGame.showChangedNotice ?? (() => undefined),
+      },
     } as unknown as LifecycleDeps;
     const lifecycle = createSessionLifecycle(ctx, deps);
     await lifecycle.start(restore);
@@ -1131,6 +1144,43 @@ describe("the station of the starting system (Phase 22.1, WORLD-20)", () => {
     expect(entered).toEqual([dodecahedron]);
     expect(ctx.core.dockGeometry).toEqual(dockGeometryOf("dodecahedron"));
   });
+
+  it("stays on the title with the changed line when the New-game clear finds the slot changed (D-05)", async () => {
+    // Arrange
+    const showChangedNotice = vi.fn();
+
+    // Act
+    const { ctx, failures } = await boot({}, undefined, {
+      clearSaveForNewGame: () => Promise.resolve("changed"),
+      showChangedNotice,
+    });
+
+    // Assert: no flight state and no frame loop, the line once, the start
+    // guard still set (no second start), and no failure surface.
+    expect(ctx.core.state).toBeUndefined();
+    expect(ctx.runtime.loop).toBeUndefined();
+    expect(showChangedNotice).toHaveBeenCalledTimes(1);
+    expect(ctx.runtime.starting).toBe(true);
+    expect(failures).toEqual([]);
+  });
+
+  it.each(["cleared", "skipped", "unavailable"] as const)(
+    "goes on past a New-game clear that reports %s, without the changed line",
+    async (outcome) => {
+      // Arrange
+      const showChangedNotice = vi.fn();
+
+      // Act
+      const { ctx } = await boot({}, undefined, {
+        clearSaveForNewGame: () => Promise.resolve(outcome),
+        showChangedNotice,
+      });
+
+      // Assert: the start reached the flight state install.
+      expect(showChangedNotice).not.toHaveBeenCalled();
+      expect(ctx.core.state).toBeDefined();
+    },
+  );
 
   it("loads the records of every station kind once at boot", async () => {
     const { ctx } = await boot({});

@@ -85,6 +85,11 @@ export interface SaveControllerDeps {
   readonly bindTestHook: (activeState: FlightState) => void;
 }
 
+/**
+ * What the New-game clear did (D-05). The start stops only on "changed".
+ */
+export type ClearOutcome = "cleared" | "skipped" | "unavailable" | "changed";
+
 export function isStoreUnavailable(reason: string | undefined): boolean {
   return (
     reason === "unavailable" ||
@@ -758,35 +763,47 @@ export function createSaveController(
    * New game clears only a save this build understands. A future, unreadable,
    * unavailable or otherwise unknown blob is left byte-identical (WR-04,
    * D-14/T-04-47) and the write path stays disabled.
+   *
+   * D-05: the outcome tells the start whether it may go on. Only "changed"
+   * stops it: the latch of an earlier changed result, or this clear's own
+   * compare-and-set finding the slot changed, so the slot holds a save this
+   * session never read. A dead session, a status this build cannot clear, a
+   * dispose during the clear and any other uncommitted reason report
+   * "skipped", and the start goes on as it always has.
    */
-  async function clearSaveForNewGame(): Promise<void> {
+  async function clearSaveForNewGame(): Promise<ClearOutcome> {
     // DEATH-06: a death never clears the player's last save (T-20-41).
     if (ctx.runtime.gameOver) {
       ctx.save.saveSkipReason = "dead";
       syncSaveProbe();
-      return;
+      return "skipped";
     }
-    if (refuseChangedSlot()) return;
+    if (refuseChangedSlot()) return "changed";
     if (!canClear(ctx.save.saveStatus)) {
       ctx.save.saveSkipReason = statusSkipReason(ctx.save.saveStatus);
       syncSaveProbe();
-      return;
+      return "skipped";
     }
     ctx.save.saveRevision += 1;
     const currentRevision = ctx.save.saveRevision;
     const result = await saveBoot.store.clear(currentRevision);
     // Disposed while the clear was in flight: touch nothing (T-08-42).
-    if (ctx.runtime.disposed) return;
+    if (ctx.runtime.disposed) return "skipped";
+    let outcome: ClearOutcome = "skipped";
     if (result.committed) {
       ctx.save.saveStatus = "absent";
       ctx.save.saveSlot = null;
       ctx.save.saveSkipReason = "";
+      outcome = "cleared";
     } else if (result.reason === "changed") {
       latchChangedSlot();
+      outcome = "changed";
     } else if (isStoreUnavailable(result.reason)) {
       ctx.save.saveUnavailable = true;
+      outcome = "unavailable";
     }
     syncSaveProbe();
+    return outcome;
   }
 
   /**

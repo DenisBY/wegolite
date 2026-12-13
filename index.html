@@ -137,7 +137,8 @@
         margin: 0;
       }
 
-      #title-incompatible {
+      #title-incompatible,
+      #title-changed {
         max-width: 32rem;
         margin: 0;
         color: #9f9;
@@ -1717,6 +1718,9 @@
       <p id="title-incompatible" role="status" hidden>
         Your saved game was made by an older version of Wegolite or is damaged,
         so it can't be continued.
+      </p>
+      <p id="title-changed" role="status" hidden>
+        Your save was changed in another tab. Reload to continue from it.
       </p>
       <button id="title-continue" type="button" hidden>Continue</button>
       <button id="title-start" type="button">New game</button>
