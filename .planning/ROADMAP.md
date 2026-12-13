@@ -218,7 +218,27 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 7 (cadence and hash breakage), 8 (the NPC fuel accumulator inside `InjectorState`), 17 (the doppelganger record), 21 (the capsule as a plain pod or a plain ship), 24 (the damageable, save and repair sets)
 **Decisions to settle**: where the NPC fuel accumulator lives for ships without injectors (AI-16 makes NPCs skim, so it leaves `InjectorState` inside the v6 bump; Oolite keeps one accumulator per ship, starting at 1.0 for an NPC and 0.0 for the player); the field set and its bounds (`src/sim/world/limits.ts` only); how `has_escape_pod` is compiled (a fuzzy probability; its integer reading is verified in Phase 32); whether the owner extends the v2.4 standing re-pin approval to v2.5 (otherwise model consensus with a measured cause)
 **Todos**: standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans**: TBD
+**Plans**: 10 plans in 8 waves
+
+Plans:
+**Wave 1**
+- [ ] 27-01-PLAN.md — measure and pin before any change: behaviour and content golden checksums, the hash-literal inventory and the per-seed results of the 20-seed, collisions and traffic runs (D-04, FOUND-21)
+**Wave 2**
+- [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record and every new bound in `limits.ts` (D-06, FOUND-21)
+**Wave 3**
+- [ ] 27-03-PLAN.md — the NPC fuel accumulator leaves the injector state (D-07), plus the hulk state, self-destruct tick and launched pod count (FOUND-21)
+- [ ] 27-04-PLAN.md — the player's fuel accumulator and air-resistance factor, `FlightMode "escapePod"` and the doppelganger id, with the mode tripwire (FOUND-21)
+- [ ] 27-05-PLAN.md — shared seams: the two equipment keys in the single-instance, damageable and save sets (D-10), `DamageKind`, `docked.via`, reserved RNG purposes, `ATMOSPHERE_DEPTH` in the sim (D-11)
+**Wave 4**
+- [ ] 27-06-PLAN.md — acceptance round 1 on the remote after the bump, compared with the baseline (D-03)
+**Wave 5**
+- [ ] 27-07-PLAN.md — vendor the escape capsule with provenance; compile `has_escape_pod` and `heat_insulation` on every NPC record; FIDELITY E-195 and E-196 rewritten (DATA-10, D-12)
+**Wave 6**
+- [ ] 27-08-PLAN.md — the `escape-capsule` and `cobra3-player` NPC records with their GLBs, the capsule guard revised, spawn and round-trip proofs (D-08, D-09, D-12)
+**Wave 7**
+- [ ] 27-09-PLAN.md — the capsule in the client catalogue, `oolite-wreckage-explosion`, the traffic-off capsule assertion and both first-load ceilings on the remote (D-05)
+**Wave 8**
+- [ ] 27-10-PLAN.md — acceptance round 2 and the phase gate: goldens, hash literals, the three runs, `verify-full`, `test:oolite-src` (D-03, D-13)
 
 ### Phase 28: Close-Range Sun
 
