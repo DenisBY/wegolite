@@ -1,20 +1,16 @@
 ---
 gsd_state_version: "1.0"
-milestone: v2.4
-milestone_name: Pirates and Police
-status: Awaiting next milestone
-stopped_at: Phase 26.1 complete — all phases complete
-last_updated: "2026-12-13T09:06:22.308Z"
+milestone: v2.5
+milestone_name: Sun, Planet and Pod
+status: planning
+last_updated: "2026-12-13T13:14:04.671Z"
 last_activity: 2026-12-13
-last_activity_desc: Milestone v2.4 completed and archived
-state_head: d7c62044c471b5e9ac1e37d86b32896fc1591ca8
 progress:
-  total_phases: 11
-  completed_phases: 11
-  total_plans: 206
-  completed_plans: 206
-  percent: 100
-current_phase: "26.1"
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -28,10 +24,11 @@ See: .planning/PROJECT.md (updated 2026-12-13)
 
 ## Current Position
 
-Phase: Milestone v2.4 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-13 — Milestone v2.4 completed and archived
+Status: Defining requirements
+Last activity: 2026-12-13 — Milestone v2.5 started
+
 
 ## Performance Metrics
 

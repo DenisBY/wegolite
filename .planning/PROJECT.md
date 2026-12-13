@@ -26,9 +26,19 @@ v2.4 put combat into ordinary play. The NPC catalogue grew to 29 records; each s
 
 Open at v2.4 close: no browser run of the production defaults; the arrival's station hull race; two manual checks deferred to the deployed HTTPS site (bfcache restore, two tabs); four repopulation comparison differences with headless Oolite; wrecks never spawn above 127 live entities; 56 pending todos in all, listed in STATE.md Deferred Items.
 
-## Next Milestone
+## Current Milestone: v2.5 Sun, Planet and Pod
 
-Not started. Run `/gsd-new-milestone`; the Active list below holds the candidates.
+**Goal:** Flying near the planet and the sun becomes dangerous as in Oolite, and the player can survive the loss of the ship in an escape pod.
+
+**Target features:**
+- The player and NPC ships collide with the planet and the sun and are destroyed, as in Oolite
+- Atmospheric friction heats the cabin when flying low over the planet
+- Sun heat raises the cabin temperature and overheating damages the ship; Heat Shielding can be bought at F3
+- Fuel Scoops skim fuel close to the sun
+- The sun looks as in Oolite at close range (corona rings pulled toward the eye, flat disc fan, star glare; todo `2026-11-30-sun-close-range-corona-geometry`, its tripwire fires on sun heat)
+- The player can buy an Escape Pod, eject, be rescued at the main station after Oolite's clock advance, lose the cargo, have the legal status cleared and receive a replacement ship on insurance
+- NPC ships launch escape capsules, and the player can scoop them for a rescue fee or bounty
+- Todos taken in by the owner's triage (2026-12-13): the ALT first-use hint, a visible explosion for a burnt-out wreck, dropping the unused `SaveControllerDeps.syncEconomyProbe`, and the torus factor's nearest surface reading the live buoys
 
 ## Requirements
 
@@ -79,8 +89,8 @@ Not started. Run `/gsd-new-milestone`; the Active list below holds the candidate
 
 - [ ] (later) Scavengers and shuttles in the populator
 - [ ] (later) Player and NPCs can fight with missiles and ECM (lasers, shields, energy banks, destruction and death shipped in v2.2-v2.3)
-- [ ] (later) Player can eject in an escape pod and continue on insurance, as in Oolite
-- [ ] (later) Player can collide with the planet and the sun and overheat
+- [ ] (v2.5) Player can eject in an escape pod and continue on insurance, as in Oolite; NPCs launch escape capsules the player can scoop
+- [ ] (v2.5) Player and NPCs collide with the planet and the sun; the cabin heats near the sun and in the atmosphere; Heat Shielding and sun fuel skimming
 - [ ] (later) The game plays Oolite's sound effects and music, autoplay-safe
 - [ ] (later) Client maintains a steady frame rate on desktop hardware (QUAL-01, carried forward; deferred again on 2026-11-13)
 
@@ -468,4 +478,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-13 after v2.4 milestone*
+*Last updated: 2026-12-13 after starting milestone v2.5*
