@@ -347,8 +347,13 @@ async function waitForCommitted(page: Page, count: number): Promise<void> {
 test("held pods keep their rotated order in flight, and a reload returns to the station with the cargo", async ({
   page,
 }) => {
-  // The launch, the flight that runs on, and the reload with its Continue.
-  test.setTimeout(FIRST_LAUNCH_WAIT_MS + 180_000);
+  // The budget is the sum of the step bounds (code review WR-T07): the launch
+  // (FIRST_LAUNCH_WAIT_MS), the flight that runs on (FLIGHT_ON_WAIT_MS), and
+  // ten SLOW for the rest. Six of them cover the three navigations (which have
+  // no bound of their own), the commit, the HUD message and the docked screen
+  // after the Continue; four cover the three 20 s ready waits and the seven
+  // 5 s expectations (95 s together).
+  test.setTimeout(FIRST_LAUNCH_WAIT_MS + FLIGHT_ON_WAIT_MS + 10 * SLOW);
   const errors = collectErrors(page);
   const food = { commodity: "food", amount: 1 };
   const computers = { commodity: "computers", amount: 1 };
