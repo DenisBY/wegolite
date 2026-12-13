@@ -16,7 +16,7 @@
 - The system is repopulated every 20 s by Oolite's rates within the measured ceiling, the milestone stories pass in the browser, the 20-seed, traffic and collisions acceptance runs hold 21 of 21 with no faulted AI, and traffic is compared with headless Oolite (Phase 26).
 - Post-audit fixes: the save slot follows Oolite (format 7, docked only, no in-flight save), one tab plays and every write is a compare-and-set, ships forget a dead enemy and follow only their own leader into witchspace, the game keeps real time at 25-30 fps, and each world is born on the session tick (Phase 26.1).
 
-**Closeout:** override_closeout. Phases 21-26 verification reads `stale` (later phases changed files their reports cover); every VERIFICATION.md is `passed`, Phase 26.1 was re-verified after its UAT, and the milestone audit is `tech_debt` with no gaps. Known verification overrides: 44 newly acknowledged (1 debug session diagnosed with no code fix, 38 todos, 5 deferred items, most already resolved in their files), 35 carried forward from a prior close (see STATE.md Deferred Items). Two manual checks wait for the deployed HTTPS site (26.1-UAT.md).
+**Closeout:** override_closeout. Phases 21-26 verification reads `stale` (later phases changed files their reports cover); every VERIFICATION.md is `passed`, Phase 26.1 was re-verified after its UAT, and the milestone audit is `tech_debt` with no gaps. Known verification overrides: 44 newly acknowledged (1 debug session diagnosed with no code fix, 38 todos, 5 deferred items, most already resolved in their files), 35 carried forward from a prior close (see STATE.md Deferred Items). The two manual checks deferred to the deployed HTTPS site (26.1-UAT.md) passed on the v0.10.0 site on 2026-12-13.
 
 ---
 
