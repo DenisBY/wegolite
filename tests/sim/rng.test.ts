@@ -208,6 +208,10 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       station: 13,
       dockfine: 14,
       stationstart: 15,
+      podfit: 16,
+      abandon: 17,
+      crew: 18,
+      rescue: 19,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);
@@ -284,6 +288,30 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
     // "stationstart" is forked once per populate and never stored.
     expect([...ENTITY_RNG_PURPOSES]).not.toContain("stationstart");
   });
+
+  it.each([
+    ["podfit", 16, "a fitting roll forked per read (Phase 32)"],
+    ["abandon", 17, "the abandonment draws of a losing NPC (Phase 32)"],
+    ["crew", 18, "a capsule crew's character (Phase 32)"],
+    ["rescue", 19, "the player's ejection and rescue draws (Phase 31)"],
+  ] as const)(
+    "forks the reserved stateless %s purpose (code %i) apart from every other stream (plan 27-05: %s)",
+    (purpose, code) => {
+      expect(RNG_PURPOSE_CODES[purpose]).toBe(code);
+      const world = worldSeedFor(LAVE_MARKET_SEED, 1);
+      const roll = forkSeed(world, 100, purpose);
+      expect(roll).toBe(mix32(mix32(world, 100), code));
+      const others = (
+        Object.keys(RNG_PURPOSE_CODES) as (keyof typeof RNG_PURPOSE_CODES)[]
+      ).filter((other) => other !== purpose);
+      expect(others).toHaveLength(18);
+      for (const other of others) {
+        expect(roll, other).not.toBe(forkSeed(world, 100, other));
+      }
+      // Reserved for a stateless use: never stored on an entity.
+      expect([...ENTITY_RNG_PURPOSES]).not.toContain(purpose);
+    },
+  );
 
   it("forks the stateless cargo purpose (code 4) apart from the stored streams (plan 15-03)", () => {
     const world = worldSeedFor(LAVE_MARKET_SEED, 1);
