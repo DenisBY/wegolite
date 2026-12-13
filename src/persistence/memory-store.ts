@@ -31,6 +31,12 @@ export class MemorySaveStore implements SaveStore {
   /** The highest revision that was applied. */
   committedRevision = 0;
 
+  /**
+   * D-05: the slot content the session last accepted, starting at the initial
+   * content (the boot read a session built on this store would adopt).
+   */
+  lastSeen: string | undefined;
+
   private stored: string | null;
   private disposed = false;
   private readonly failWrites: boolean;
@@ -40,6 +46,7 @@ export class MemorySaveStore implements SaveStore {
     this.failWrites = options.failWrites === true;
     this.rejectWrites = options.rejectWrites === true;
     this.stored = options.raw ?? null;
+    this.lastSeen = options.raw;
   }
 
   /** The raw blob currently stored, for assertions. */
@@ -100,6 +107,10 @@ export class MemorySaveStore implements SaveStore {
     this.clears += 1;
     this.committedRevision = revision;
     return Promise.resolve({ committed: true, revision });
+  }
+
+  adopt(raw: string | undefined): void {
+    this.lastSeen = raw;
   }
 
   backupCorrupt(raw: string): Promise<void> {

@@ -298,6 +298,7 @@ function harness(options: HarnessOptions = {}): Harness {
       return clearResult.current;
     },
     backupCorrupt: () => Promise.resolve(),
+    adopt: () => undefined,
     dispose: () => undefined,
   };
 
@@ -1558,6 +1559,7 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       write: () => Promise.resolve({ committed: true, revision: 1 }),
       clear: () => Promise.resolve({ committed: true, revision: 1 }),
       backupCorrupt: () => Promise.resolve(),
+      adopt: () => undefined,
       dispose: () => undefined,
     };
     const controller = createSaveController(ctx, {

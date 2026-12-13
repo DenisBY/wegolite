@@ -308,7 +308,12 @@ if (!boot.ok) {
     };
     const read = await saveStore.read();
     if (ownership.lost) await haltBoot();
+    // D-05: the session accepts what it read, whatever its status (New game may
+    // clear a corrupt blob it saw), so a later write or clear compares against
+    // it. A failed read adopts nothing: a slot the session never saw is not its
+    // to replace.
     if (read.kind === "ok") {
+      saveStore.adopt(read.raw);
       const parsed = parseSave(read.raw, allowLists);
       if (parsed.ok) {
         saveStatus = "valid";
@@ -333,6 +338,7 @@ if (!boot.ok) {
         saveStatus = "absent";
       }
     } else if (read.kind === "absent") {
+      saveStore.adopt(undefined);
       saveStatus = "absent";
     } else {
       // A read failure (non-string stored value, transaction error) is not

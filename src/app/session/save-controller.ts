@@ -12,6 +12,9 @@
  * The slot only ever holds a docked state, as in Oolite (Phase 26.1, D-01):
  * every producer refuses a snapshot while the ship is not docked, with the
  * skip reason "in-flight".
+ * Every write and clear is a compare-and-set in the store (D-05): a result
+ * with the reason "changed" latches the session's write path off for good,
+ * with a notice, and only the boot read and an installed Load adopt a blob.
  *
  * Every collaborator `loadFromSave` calls arrives through `SaveControllerDeps`
  * (the save store through `saveBoot`, the message queue, the probe publisher's
@@ -109,6 +112,13 @@ export function canClear(status: SaveStatus): boolean {
   return status === "absent" || status === "valid" || status === "corrupt";
 }
 
+/**
+ * D-05: what the player sees once a write or clear found the slot changed
+ * behind this session's back (RESEARCH Pattern 2).
+ */
+const SLOT_CHANGED_NOTICE =
+  "Your save was changed in another tab. Reload to continue from it.";
+
 /** The probe's short reason for a skipped autosave or clear. */
 export function statusSkipReason(status: SaveStatus): string {
   if (status === "future") return "future";
@@ -165,6 +175,37 @@ export function createSaveController(
     ctx.station.stationSaveNotice = text;
     ctx.save.saveLoad?.setNotice(text);
     syncSaveProbe();
+  }
+
+  /**
+   * A notice for the F2 screen only. The station footer keeps its own line,
+   * because a Load's install clears only the screen's notice.
+   */
+  function setSaveScreenNotice(text: string): void {
+    ctx.save.saveScreenNotice = text;
+    ctx.save.saveLoad?.setNotice(text);
+    syncSaveProbe();
+  }
+
+  /**
+   * D-05: a write or clear found the slot changed. The session latches its
+   * write path off for good, says so, and stays playable.
+   */
+  function latchChangedSlot(): void {
+    ctx.save.saveSlotChanged = true;
+    ctx.save.saveSkipReason = "changed";
+    setSaveNotice(SLOT_CHANGED_NOTICE);
+  }
+
+  /**
+   * D-05: after the latch every route refuses with the skip reason "changed",
+   * ahead of the status checks. True when it refused.
+   */
+  function refuseChangedSlot(): boolean {
+    if (!ctx.save.saveSlotChanged) return false;
+    ctx.save.saveSkipReason = "changed";
+    syncSaveProbe();
+    return true;
   }
 
   /**
@@ -262,6 +303,8 @@ export function createSaveController(
           } else {
             ctx.station.stationSaveNotice = "";
           }
+        } else if (result.reason === "changed") {
+          latchChangedSlot();
         } else if (isStoreUnavailable(result.reason)) {
           ctx.save.saveUnavailable = true;
           ctx.save.saveSkipReason = result.reason ?? "";
@@ -310,6 +353,17 @@ export function createSaveController(
       syncSaveProbe();
       return;
     }
+    if (refuseChangedSlot()) return;
+    // T-26.1-33: no write while an in-session Load waits, whichever sink asked
+    // (the refuel button has no F2 check), so the Load never adopts a read
+    // older than a write of its own session. The refusal is kept: the Load's
+    // `finally` runs it once when the Load installs nothing.
+    if (ctx.save.loadingSave) {
+      ctx.save.autosaveDeferred = true;
+      ctx.save.saveSkipReason = "loading";
+      syncSaveProbe();
+      return;
+    }
     if (!canOverwrite(ctx.save.saveStatus)) {
       ctx.save.saveSkipReason = statusSkipReason(ctx.save.saveStatus);
       syncSaveProbe();
@@ -353,6 +407,16 @@ export function createSaveController(
       setSaveNotice("Save already in progress");
       return;
     }
+    // T-26.1-33: a Save during a Load would commit a write the Load then
+    // replaces with an older read; the Load the player asked for wins.
+    if (ctx.save.loadingSave) {
+      setSaveScreenNotice("Load in progress");
+      return;
+    }
+    if (refuseChangedSlot()) {
+      setSaveNotice(SLOT_CHANGED_NOTICE);
+      return;
+    }
     if (!canOverwrite(ctx.save.saveStatus)) {
       ctx.save.saveSkipReason = statusSkipReason(ctx.save.saveStatus);
       setSaveNotice("Saving is disabled — this save is read-only");
@@ -390,6 +454,16 @@ export function createSaveController(
     if (ctx.runtime.testTainted) {
       ctx.save.saveSkipReason = "tainted";
       setSaveNotice("Save skipped — test changes are not saved");
+      return;
+    }
+    // T-26.1-33 and D-05: the overwrite dialog can be confirmed while a Load
+    // waits or after the latch, and the confirmation reaches this directly.
+    if (ctx.save.loadingSave) {
+      setSaveScreenNotice("Load in progress");
+      return;
+    }
+    if (refuseChangedSlot()) {
+      setSaveNotice(SLOT_CHANGED_NOTICE);
       return;
     }
     ctx.save.saveLoad?.cancelOverwrite();
@@ -460,6 +534,7 @@ export function createSaveController(
     }
     ctx.save.loadingSave = true;
     const generation = ctx.save.saveScreenGeneration;
+    let installed = false;
     try {
       const read = await saveBoot.store.read();
       // G-8: F2 may have been closed during the IndexedDB await. A closed, or
@@ -629,6 +704,10 @@ export function createSaveController(
       ctx.save.saveLoad?.cancelOverwrite();
       ctx.save.saveLoad?.hide();
       ctx.save.saveStatus = "valid";
+      // D-05: only an installed Load accepts what it read; a failed one adopts
+      // nothing, so a blob nobody accepted is never overwritten.
+      saveBoot.store.adopt(read.raw);
+      installed = true;
       ctx.save.saveLastClock = saved.clockSeconds;
       // The Load read the slot, so the line names what it read.
       ctx.save.saveSlot = storedSlot(saved.system.id, saved.clockSeconds);
@@ -661,6 +740,17 @@ export function createSaveController(
       renderFrame(0);
     } finally {
       ctx.save.loadingSave = false;
+      // T-26.1-33: an installed Load drops the refused autosave (it replaced
+      // the state that autosave would have written); any other return runs it
+      // once, unless the session is gone.
+      const deferred = ctx.save.autosaveDeferred;
+      ctx.save.autosaveDeferred = false;
+      if (deferred && !installed && !ctx.runtime.disposed) {
+        // The install resets the reason, and a write queued before the Load
+        // may have cleared it when it committed; only a stale "loading" goes.
+        if (ctx.save.saveSkipReason === "loading") ctx.save.saveSkipReason = "";
+        autosave();
+      }
     }
   }
 
@@ -676,6 +766,7 @@ export function createSaveController(
       syncSaveProbe();
       return;
     }
+    if (refuseChangedSlot()) return;
     if (!canClear(ctx.save.saveStatus)) {
       ctx.save.saveSkipReason = statusSkipReason(ctx.save.saveStatus);
       syncSaveProbe();
@@ -690,6 +781,8 @@ export function createSaveController(
       ctx.save.saveStatus = "absent";
       ctx.save.saveSlot = null;
       ctx.save.saveSkipReason = "";
+    } else if (result.reason === "changed") {
+      latchChangedSlot();
     } else if (isStoreUnavailable(result.reason)) {
       ctx.save.saveUnavailable = true;
     }
@@ -732,9 +825,13 @@ export function createSaveController(
     currentInput.setContext("saveScreen");
     syncStationNav();
     screen.show(saveSlotText());
-    ctx.save.saveScreenNotice = canOverwrite(ctx.save.saveStatus)
-      ? ""
-      : "Saving is disabled — this save is read-only";
+    if (ctx.save.saveSlotChanged) {
+      ctx.save.saveScreenNotice = SLOT_CHANGED_NOTICE;
+    } else {
+      ctx.save.saveScreenNotice = canOverwrite(ctx.save.saveStatus)
+        ? ""
+        : "Saving is disabled — this save is read-only";
+    }
     screen.setNotice(ctx.save.saveScreenNotice);
     updateProbe();
   }
