@@ -24,7 +24,11 @@ import { fnv1a32 } from "../../../src/sim/hash.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
-import { MAX_SHIP_TEMPERATURE } from "../../../src/sim/world/limits.js";
+import {
+  MAX_HEAT_INSULATION,
+  MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+} from "../../../src/sim/world/limits.js";
 import {
   hashWorld,
   serializeEntity,
@@ -43,6 +47,9 @@ type SegmentLabel = (typeof V6_ORDER)[number];
 
 /** The pristine cabin temperature, `SHIP_MIN_CABIN_TEMP` (`ShipEntity.m:209`). */
 const PRISTINE_TEMPERATURE = 60;
+
+/** The pristine heat insulation, `DEFAULT_HEAT_INSULATION` (`ShipEntity.m:697`). */
+const PRISTINE_HEAT_INSULATION = 1;
 
 /** A rescued trader's crew record and its hash text. */
 const CREW: CrewRecord = {
@@ -129,6 +136,30 @@ const FIELD_CASES: readonly FieldCase[] = [
       e.temperature = 0;
     },
     segment: "tmp:0.000000",
+  },
+  {
+    name: "heat insulation 6 (Oolite's courier)",
+    label: "ins",
+    apply: (e) => {
+      e.heatInsulation = 6;
+    },
+    segment: "ins:6.000000",
+  },
+  {
+    name: "heat insulation one ulp above 1",
+    label: "ins",
+    apply: (e) => {
+      e.heatInsulation = PRISTINE_HEAT_INSULATION + 2 ** -52;
+    },
+    segment: "ins:1.000000",
+  },
+  {
+    name: "heat insulation at its lower bound",
+    label: "ins",
+    apply: (e) => {
+      e.heatInsulation = MIN_HEAT_INSULATION;
+    },
+    segment: "ins:0.125000",
   },
   {
     name: "a crew record",
@@ -320,6 +351,64 @@ describe("a fast-check property over the cabin temperature", () => {
           // Assert
           expect(line === pristineLine).toBe(
             temperature === PRISTINE_TEMPERATURE,
+          );
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});
+
+describe("the heat insulation segment (FOUND-21, D-14)", () => {
+  it("should print ins: right after tmp: when both are set", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    target.heatInsulation = 6;
+    target.temperature = 61;
+
+    // Act
+    const segments = segmentsOf(serializeEntity(target));
+
+    // Assert
+    expect(segments.slice(-2)).toEqual(["tmp:61.000000", "ins:6.000000"]);
+  });
+
+  it("should spawn with the pristine insulation 1 and print no ins:", () => {
+    // Arrange
+    const world = createWorld(0x1234abcd);
+
+    // Act
+    const target = spawnOk(world, shipInit(1, {}));
+
+    // Assert
+    expect(target.heatInsulation).toBe(PRISTINE_HEAT_INSULATION);
+    expect(labelsOf(serializeEntity(target))).not.toContain("ins");
+  });
+
+  it("should leave the entity line pristine exactly when the insulation is 1", () => {
+    const pristineLine = serializeEntity(
+      twoShipWorld().store.live[1] as Entity,
+    );
+    fc.assert(
+      fc.property(
+        fc.double({
+          min: MIN_HEAT_INSULATION,
+          max: MAX_HEAT_INSULATION,
+          noNaN: true,
+        }),
+        (heatInsulation) => {
+          // Arrange
+          const world = createWorld(0x1234abcd);
+          spawnOk(world, shipInit(0, { cargo: 3, velocity: vec(1.5, 0, -2) }));
+          const target = spawnOk(world, shipInit(1, { heatInsulation }));
+
+          // Act
+          const line = serializeEntity(target);
+
+          // Assert
+          expect(line === pristineLine).toBe(
+            heatInsulation === PRISTINE_HEAT_INSULATION,
           );
         },
       ),

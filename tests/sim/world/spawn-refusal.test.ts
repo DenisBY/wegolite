@@ -16,7 +16,11 @@ import type { AiComponent } from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
-import { MAX_SHIP_TEMPERATURE } from "../../../src/sim/world/limits.js";
+import {
+  MAX_HEAT_INSULATION,
+  MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+} from "../../../src/sim/world/limits.js";
 import { createEntityStore } from "../../../src/sim/world/store.js";
 import {
   SPAWN_REFUSALS,
@@ -362,6 +366,49 @@ describe("the v6 SpawnInit members (FOUND-21)", () => {
     expect(none.ok && none.entity.temperature).toBe(60);
     expect(zero.ok && zero.entity.temperature).toBe(0);
     expect(top.ok && top.entity.temperature).toBe(MAX_SHIP_TEMPERATURE);
+  });
+});
+
+describe("the heatInsulation SpawnInit member (FOUND-21, D-14)", () => {
+  it.each([
+    ["a string", "6"],
+    ["null", null],
+    ["an object", {}],
+  ] as const)(
+    "should refuse a heat insulation that is %s as malformed",
+    (_name, heatInsulation) => {
+      expectRefusal(createWorld(1), init({ heatInsulation }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["0.1, below MIN_HEAT_INSULATION", 0.1],
+    ["2e7, above MAX_HEAT_INSULATION", 2e7],
+  ] as const)(
+    "should refuse a heat insulation of %s as outOfDomain",
+    (_name, heatInsulation) => {
+      expectRefusal(createWorld(1), init({ heatInsulation }), 0, "outOfDomain");
+    },
+  );
+
+  it("should spawn at 1 without a heat insulation and store the bounds as given", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const low = spawnEntity(
+      world,
+      init({ heatInsulation: MIN_HEAT_INSULATION }),
+      0,
+    );
+    const high = spawnEntity(
+      world,
+      init({ heatInsulation: MAX_HEAT_INSULATION }),
+      0,
+    );
+    expect(none.ok && none.entity.heatInsulation).toBe(1);
+    expect(low.ok && low.entity.heatInsulation).toBe(0.125);
+    expect(high.ok && high.entity.heatInsulation).toBe(1e7);
   });
 });
 

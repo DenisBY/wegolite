@@ -48,6 +48,8 @@ import {
   BUOY_SUBENTITY_MAX_ENERGY,
   MAX_BUOY_OFFSET,
   MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+  MAX_HEAT_INSULATION,
 } from "../../../src/sim/world/limits.js";
 import {
   sanitizeEntity,
@@ -4793,6 +4795,59 @@ describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
 
     // Act / Assert
     expect(() => snapshotWorld(world)).toThrow(SnapshotError);
+  });
+
+  it("should keep a ship's heat insulation exactly through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).heatInsulation = 6 + 2 ** -50;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect((restored.store.live[0] as Entity).heatInsulation).toBe(
+      6 + 2 ** -50,
+    );
+    expect((restored.store.live[1] as Entity).heatInsulation).toBe(1);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the pristine heat insulation 1 and refuse a snapshot without the key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+
+    // Act / Assert
+    expect(getAt(snapshot, `${E0}.heatInsulation`)).toBe(1);
+    delete (getAt(snapshot, E0) as Plain).heatInsulation;
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each([
+    ["0.1, below MIN_HEAT_INSULATION", 0.1],
+    ["0", 0],
+    ["2e7, above MAX_HEAT_INSULATION", 2e7],
+    ["null (a NaN after JSON)", null],
+    ["a string", "1"],
+  ] as const)("should refuse a heat insulation of %s", (_name, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.heatInsulation`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the heat insulation bounds 0.125 and 1e7", () => {
+    for (const heatInsulation of [MIN_HEAT_INSULATION, MAX_HEAT_INSULATION]) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.heatInsulation`, heatInsulation);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
   });
 
   it("should keep an entity's crew and a held pod's crew through snapshot, parse and restore", () => {

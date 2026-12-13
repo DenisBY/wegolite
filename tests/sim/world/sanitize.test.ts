@@ -31,6 +31,7 @@ import {
   MAX_ENTITY_VELOCITY,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
+  MAX_HEAT_INSULATION,
   MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
@@ -1467,6 +1468,60 @@ describe("sanitizeEntity on the v6 fields (FOUND-21)", () => {
         // Assert
         expect(again).toBe(false);
         expect(leaves(entity)).toEqual(once);
+      }),
+    );
+  });
+});
+
+describe("sanitizeEntity on the heat insulation (FOUND-21, D-14)", () => {
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["0", 0],
+    ["2e7", 2e7],
+    ["a string", "6"],
+  ] as const)(
+    "should repair a heat insulation of %s to 1 and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { heatInsulation: unknown }).heatInsulation = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.heatInsulation).toBe(1);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave an in-domain heat insulation alone", () => {
+    for (const heatInsulation of [0.125, 1, 6, MAX_HEAT_INSULATION]) {
+      const entity = fresh({ heatInsulation });
+      expect(sanitizeEntity(entity)).toBe(false);
+      expect(entity.heatInsulation).toBe(heatInsulation);
+    }
+  });
+
+  it("should always repair nothing on a second call, whatever the heat insulation", () => {
+    fc.assert(
+      fc.property(fc.double({ noNaN: false }), (value) => {
+        // Arrange
+        const entity = fresh();
+        entity.heatInsulation = value;
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+        expect(entity.heatInsulation).toBeGreaterThanOrEqual(0.125);
       }),
     );
   });
