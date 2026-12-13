@@ -50,6 +50,7 @@ import type { Page } from "@playwright/test";
 import { watchConsole, watchNetwork } from "../e2e/helpers/guards.js";
 import { getProbe, press, waitForReady } from "../e2e/helpers/probe.js";
 import { startNewGame } from "../e2e/helpers/title.js";
+import { FLIGHT_START_INVALID } from "../../src/app/session/flight-start.js";
 import { SETTINGS_KEY, defaults } from "../../src/settings/schema.js";
 import { saveSettings } from "../../src/settings/store.js";
 
@@ -287,12 +288,12 @@ const PROD_ASSETS = join(
 );
 
 /**
- * The leading text of every flight-start seam failure
- * (`FLIGHT_START_INVALID`, src/app/session/flight-start.ts): a string literal
- * that ships whenever the seam does. Written out, not imported, so the scan
- * names the text it looks for.
+ * The leading text of every flight-start seam failure: a string literal that
+ * ships whenever the seam does. Imported from the seam itself, the source the
+ * positive control in tests/e2e/flight-start.spec.ts reads too, so the two can
+ * never look for different text (code review WR-T03).
  */
-const FLIGHT_START_MARKER = "Wegolite: the flight-start descriptor is invalid";
+const FLIGHT_START_MARKER = FLIGHT_START_INVALID;
 
 /**
  * A string the production bundle must ship (the boot failure of src/main.ts),
