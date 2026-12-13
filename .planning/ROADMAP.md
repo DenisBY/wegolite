@@ -218,11 +218,11 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 7 (cadence and hash breakage), 8 (the NPC fuel accumulator inside `InjectorState`), 17 (the doppelganger record), 21 (the capsule as a plain pod or a plain ship), 24 (the damageable, save and repair sets)
 **Decisions to settle**: where the NPC fuel accumulator lives for ships without injectors (AI-16 makes NPCs skim, so it leaves `InjectorState` inside the v6 bump; Oolite keeps one accumulator per ship, starting at 1.0 for an NPC and 0.0 for the player); the field set and its bounds (`src/sim/world/limits.ts` only); how `has_escape_pod` is compiled (a fuzzy probability; its integer reading is verified in Phase 32); whether the owner extends the v2.4 standing re-pin approval to v2.5 (otherwise model consensus with a measured cause)
 **Todos**: standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans**: 10 plans in 8 waves
+**Plans**: 1/10 plans executed in 8 waves
 
 Plans:
 **Wave 1**
-- [ ] 27-01-PLAN.md — measure and pin before any change: behaviour and content golden checksums, the hash-literal inventory and the per-seed results of the 20-seed, collisions and traffic runs (D-04, FOUND-21)
+- [x] 27-01-PLAN.md — measure and pin before any change: behaviour and content golden checksums, the hash-literal inventory and the per-seed results of the 20-seed, collisions and traffic runs (D-04, FOUND-21)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record, the per-ship heat insulation of NPCs (FOUND-21 amendment, D-14) and every new bound in `limits.ts` (D-06, FOUND-21)
@@ -421,7 +421,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
-| 27. Snapshot v6 and Content | v2.5 | 0/TBD | Not started | - |
+| 27. Snapshot v6 and Content | v2.5 | 1/10 | In Progress | - |
 | 28. Close-Range Sun | v2.5 | 0/TBD | Not started | - |
 | 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
