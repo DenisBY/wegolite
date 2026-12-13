@@ -212,6 +212,7 @@ const FORMAT_7_KEYS = [
   "passengerBerths",
   "station",
   "system",
+  "targetSystem",
   "version",
 ];
 
@@ -807,33 +808,30 @@ test("an in-session Load of a docked save after a flight replaces the live sessi
   );
 
   // G-8 step 3: every autosave trigger has passed, so rewrite the slot, open F2
-  // and capture the pre-load message that is visible at the moment of the Load.
+  // and read the queued messages at the moment of the Load. The HUD is not
+  // redrawn while docked, so the queue depth (not the HUD text) is what a
+  // docked Load can be seen to empty.
   await writeRaw(page, stored);
   await page.keyboard.press("F2");
   // L is a Load only once the screen is open (see the note on S above).
   await expect(page.locator("#save-load")).toBeVisible();
   const beforeLoad = await getProbe(page);
   expect(beforeLoad.messages).toBeGreaterThanOrEqual(1);
-  const preLoadMessage = beforeLoad.hud?.message ?? "";
-  expect(preLoadMessage).not.toBe("");
   // A session begun with New game has no restore record; the Load adds one.
   expect(beforeLoad.restore).toBeUndefined();
 
-  // G-8 step 4: Load the docked blob and prove the captured message is gone.
-  // A first-use hint may legitimately be queued afterward, so only the
-  // specific pre-load text is asserted absent and the queue is bounded.
+  // G-8 step 4: Load the docked blob and prove the queued message is gone.
   expect(await readRaw(page)).toBe(stored);
   await page.keyboard.press("KeyL");
   await page.waitForFunction(
-    () => window.__wegolite?.restore?.mode === "docked",
+    () =>
+      window.__wegolite?.restore?.mode === "docked" &&
+      window.__wegolite.messages === 0,
     undefined,
     { timeout: 60_000 },
   );
 
   const after = await getProbe(page);
-  expect(after.hud?.message ?? "").not.toBe(preLoadMessage);
-  expect(after.hud?.message ?? "").not.toContain(preLoadMessage);
-  expect(after.messages).toBeLessThanOrEqual(1);
   // The dock envelopes are replaced with the Load, so neither channel carries
   // the replaced session's bounce or scrape feedback.
   expect(after.dock?.shake ?? 0).toBe(0);
