@@ -14,7 +14,9 @@
  * manual clock, from a Continue of a docked fixture: a real session in mode
  * "inFlight" without the first-launch wait. Chromium shows the prompt only
  * after a user gesture, which the Continue click provides. Every wait reads a
- * probe field or the DOM; no pixel is read (D-08).
+ * probe field or the DOM; no pixel is read (D-08). Every case also asserts
+ * that no console error and no uncaught page error was seen, across its
+ * reloads (code review IN-T07).
  */
 
 import { expect, test } from "@playwright/test";
@@ -36,6 +38,16 @@ test.setTimeout(6 * SLOW);
 
 /** The hooked URL on the manual clock, so the flight does not move. */
 const HOOKED = "/?test=1&clock=manual";
+
+/** Collect console errors and uncaught page errors, across reloads. */
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(String(error)));
+  return errors;
+}
 
 /** Write `save` before the boot reader runs, reload, and click Continue. */
 async function continueAt(
@@ -78,6 +90,7 @@ function answerDialogs(
 test("a reload in flight asks first; dismissing it keeps the flight, accepting it leaves", async ({
   page,
 }) => {
+  const errors = collectErrors(page);
   await inFlight(page);
 
   // Dismiss: the page asks once and the session stays in flight. The reload is
@@ -98,9 +111,11 @@ test("a reload in flight asks first; dismissing it keeps the flight, accepting i
   await waitForReady(page);
   await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
   expect(accepted).toEqual(["beforeunload"]);
+  expect(errors).toEqual([]);
 });
 
 test("a reload docked asks nothing", async ({ page }) => {
+  const errors = collectErrors(page);
   await page.goto("/?test=1");
   await waitForReady(page);
   await startNewGame(page);
@@ -112,9 +127,11 @@ test("a reload docked asks nothing", async ({ page }) => {
   await waitForReady(page);
   await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
   expect(seen).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("a reload on the title asks nothing", async ({ page }) => {
+  const errors = collectErrors(page);
   await page.goto("/?test=1");
   await waitForReady(page);
   await page.click("body");
@@ -125,6 +142,7 @@ test("a reload on the title asks nothing", async ({ page }) => {
   await waitForReady(page);
   await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
   expect(seen).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("a reload in flight with no dialog listener still proceeds to the title", async ({
@@ -134,9 +152,11 @@ test("a reload in flight with no dialog listener still proceeds to the title", a
   // no dialog listener is registered, so the suite's in-flight reloads need no
   // shared helper. This case pins that default: an upgrade that changes it
   // fails here first.
+  const errors = collectErrors(page);
   await inFlight(page);
 
   await page.reload();
   await waitForReady(page);
   await expect(page.locator("#title-start")).toBeVisible({ timeout: SLOW });
+  expect(errors).toEqual([]);
 });
