@@ -24,6 +24,7 @@ import {
   canClear,
   canOverwrite,
   createSaveController,
+  isStoreUnavailable,
   statusSkipReason,
 } from "../../../src/app/session/save-controller.js";
 import type { SaveController } from "../../../src/app/session/save-controller.js";
@@ -396,6 +397,20 @@ describe("the status helpers", () => {
     expect(statusSkipReason("corrupt")).toBe("corrupt");
     expect(statusSkipReason("valid")).toBe("");
   });
+
+  it.each(["unavailable", "version", "blocked", "disposed", "timeout"])(
+    "reads the store reason %s as an unavailable store",
+    (reason) => {
+      expect(isStoreUnavailable(reason)).toBe(true);
+    },
+  );
+
+  it.each(["changed", "stale", "invalid-save", undefined])(
+    "does not read the store reason %s as an unavailable store",
+    (reason) => {
+      expect(isStoreUnavailable(reason)).toBe(false);
+    },
+  );
 });
 
 describe("autosave guards", () => {
