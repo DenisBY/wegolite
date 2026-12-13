@@ -840,7 +840,7 @@ describe("the game-over view does not depend on the save (D-13)", () => {
 });
 
 describe("the reload is the only way forward (D-12)", () => {
-  it("no in-session load function exists and only the overlay reloads the page", () => {
+  it("no in-session load function exists; only the game-over overlay and main.ts's two non-death reloads reload the page", () => {
     const sources = listSrcFiles();
     const reloaders = sources.filter((path) =>
       readFileSync(path, "utf8").includes("location.reload"),
