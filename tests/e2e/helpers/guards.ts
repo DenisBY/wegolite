@@ -46,8 +46,11 @@ export const ENGINE_WARNING_ALLOWLIST: readonly RegExp[] = [
   // e2e image), which reports a performance hint when the GPU stalls for a
   // ReadPixels readback. The page is the reporting location. No readPixels,
   // getImageData or toDataURL call exists under src/ or tests/e2e/. The context
-  // id differs per run, so only its hex form is pinned.
-  /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels( \(this message will no longer repeat\))? \(http:\/\/127\.0\.0\.1:4173\/\)$/,
+  // id differs per run, so only its hex form is pinned. The page is the app's
+  // root on the e2e origin, bare or with a query string (`?test=1&flight=...`,
+  // where the engine prints the same hint: code review WR-T01); no other path
+  // and no fragment.
+  /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels( \(this message will no longer repeat\))? \(http:\/\/127\.0\.0\.1:4173\/(\?[^\s()#]*)?\)$/,
 ];
 
 /** Warnings from our own code or the renderer library are never tolerated. */
