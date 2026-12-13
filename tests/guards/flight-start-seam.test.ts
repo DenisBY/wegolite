@@ -21,8 +21,9 @@
  *
  * `start-session.ts` must import the seam (26.1-03), and its one
  * `applyFlightStart(` call must sit in the then-branch of an enclosing `if`
- * whose condition reads `__WEGOLITE_FLIGHT_START__`, the define that folds the
- * branch, and with it the seam, out of the shipped bundle. The check parses the
+ * whose condition is `__WEGOLITE_FLIGHT_START__` or an `&&` chain with it as a
+ * top-level conjunct: the define that folds the branch, and with it the seam,
+ * out of the shipped bundle. The check parses the
  * file with the TypeScript compiler and walks the call's ancestors up to the
  * enclosing function: a `try` block between the call and the `if` is allowed,
  * an `else` branch or an earlier, separate `if` is not.
@@ -209,15 +210,26 @@ describe("the flight-start seam's importers (D-14)", () => {
 /** The build-time define that gates the seam out of the shipped bundle. */
 const SEAM_DEFINE = "__WEGOLITE_FLIGHT_START__";
 
-/** Whether `node` contains the identifier `SEAM_DEFINE`. */
-function readsSeamDefine(node: ts.Node): boolean {
-  if (ts.isIdentifier(node) && node.text === SEAM_DEFINE) return true;
-  return ts.forEachChild(node, readsSeamDefine) === true;
+/**
+ * Whether `expr` is false whenever the define is: the define itself, or an
+ * `&&` chain with the define as one of its top-level conjuncts (code review
+ * WR-T04). A negation, a disjunction or a call that merely mentions the
+ * define does not fold the branch out of the shipped bundle.
+ */
+function gatesOnDefine(expr: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(expr)) return gatesOnDefine(expr.expression);
+  if (ts.isIdentifier(expr)) return expr.text === SEAM_DEFINE;
+  return (
+    ts.isBinaryExpression(expr) &&
+    expr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+    (gatesOnDefine(expr.left) || gatesOnDefine(expr.right))
+  );
 }
 
 /**
- * Whether `call` sits in the then-branch of an `if` whose condition reads the
- * define, searching its ancestors up to the enclosing function.
+ * Whether `call` sits in the then-branch of an `if` whose condition gates on
+ * the define (`gatesOnDefine`), searching its ancestors up to the enclosing
+ * function.
  */
 function isGated(call: ts.Node): boolean {
   let child: ts.Node = call;
@@ -226,7 +238,7 @@ function isGated(call: ts.Node): boolean {
     if (
       ts.isIfStatement(parent) &&
       parent.thenStatement === child &&
-      readsSeamDefine(parent.expression)
+      gatesOnDefine(parent.expression)
     ) {
       return true;
     }
@@ -330,5 +342,41 @@ describe("the gated call site in start-session.ts (D-14, 26.1-03)", () => {
       "}",
     ].join("\n");
     expect(seamCalls("x.ts", source)).toEqual([{ line: 6, gated: false }]);
+  });
+
+  it.each([
+    ["the negated define", "!__WEGOLITE_FLIGHT_START__"],
+    ["a disjunction with the define", "__WEGOLITE_FLIGHT_START__ || hook"],
+    ["a call that is passed the define", "other(__WEGOLITE_FLIGHT_START__)"],
+    [
+      "a conjunct that is itself a disjunction",
+      "hook && (__WEGOLITE_FLIGHT_START__ || hook)",
+    ],
+  ])("should flag a call under %s", (_name, condition) => {
+    const source = [
+      "declare const __WEGOLITE_FLIGHT_START__: boolean;",
+      "export function start(hook: boolean): void {",
+      `  if (${condition}) {`,
+      "    applyFlightStart(state);",
+      "  }",
+      "}",
+    ].join("\n");
+    expect(seamCalls("x.ts", source)).toEqual([{ line: 4, gated: false }]);
+  });
+
+  it.each([
+    ["the bare define", "__WEGOLITE_FLIGHT_START__"],
+    ["the parenthesised define", "(__WEGOLITE_FLIGHT_START__)"],
+    ["the define as a later conjunct", "hook && __WEGOLITE_FLIGHT_START__"],
+  ])("should accept a call under %s", (_name, condition) => {
+    const source = [
+      "declare const __WEGOLITE_FLIGHT_START__: boolean;",
+      "export function start(hook: boolean): void {",
+      `  if (${condition}) {`,
+      "    applyFlightStart(state);",
+      "  }",
+      "}",
+    ].join("\n");
+    expect(seamCalls("x.ts", source)).toEqual([{ line: 4, gated: true }]);
   });
 });
