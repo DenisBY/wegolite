@@ -64,9 +64,9 @@
  * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair; a
  * `heatInsulation` that is not finite in
  * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION` becomes `DEFAULT_HEAT_INSULATION`
- * (1), a repair; a `crew` that is not null and not a valid `CrewRecord` (`./crew.ts`) becomes
- * null, a repair. A scooped pod whose crew is invalid loses the crew and keeps
- * the pod (`cleanHoldDeltas`), a repair.
+ * (1), a repair; a `crew` that is not null and not a valid `CrewRecord`
+ * (`./crew.ts`) becomes null, a repair. A scooped pod whose crew is invalid
+ * loses the crew and keeps the pod (`cleanHoldDeltas`), a repair.
  *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside

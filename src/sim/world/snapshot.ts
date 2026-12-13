@@ -162,9 +162,9 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * from the entity hash line, so a world that sets none of them hashes as
  * before. The entity fields: `temperature`, `heatInsulation` (REVIEWS round 1
  * item 1, Phase 27 D-14) and `crew` with the optional crew of a scooped pod
- * (plan 27-02), and the fields that plans 27-02 and 27-03 add
- * inside version 6 (the hulk state, the self-destruct tick, the launched escape
- * pods and the per-ship fuel accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
+ * (plan 27-02), and the fields that plan 27-03 adds inside version 6 (the hulk
+ * state, the self-destruct tick, the launched escape pods and the per-ship fuel
+ * accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
  * `hashWorld` and repaired by their sanitisers, but are not snapshotted: the
  * world snapshot holds the world and its entities only, and no in-flight player
  * state is persisted. A field still missing after Phase 27 is an owner
