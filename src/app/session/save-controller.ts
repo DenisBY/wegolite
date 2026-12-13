@@ -97,7 +97,8 @@ export function isStoreUnavailable(reason: string | undefined): boolean {
     reason === "unavailable" ||
     reason === "version" ||
     reason === "blocked" ||
-    reason === "disposed"
+    reason === "disposed" ||
+    reason === "timeout"
   );
 }
 

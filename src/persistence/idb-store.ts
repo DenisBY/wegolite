@@ -18,6 +18,18 @@
  *    `VersionError` (an existing database newer than v1) marks the store
  *    unavailable and is never repaired by `deleteDatabase`.
  *
+ * The connection lifecycle (Phase 26.1, D-10 SAVE-R3): an open that does not
+ * answer within `openTimeoutMs` (5 s by default) fails with the reason
+ * "timeout", and a connection that opens after that is closed, so a stalled
+ * database never leaves the boot waiting. A failed or timed-out open is
+ * remembered for the session, never retried. A connection that did open
+ * closes itself on `versionchange`, so another tab's schema upgrade is not
+ * blocked, and a `close` event (the browser closed it, for example when the
+ * user cleared site data) forgets it; either way the next operation opens a
+ * fresh connection instead of failing on a dead one. A `close()` this module
+ * calls fires no `close` event, so the versionchange handler forgets the
+ * connection itself.
+ *
  * The adapter is ~130 lines of glue because one object store needs no wrapper
  * dependency (`idb` and `fake-indexeddb` are both outside this plan).
  */
@@ -59,7 +71,12 @@ type SlotChange =
 export interface IndexedDbSaveStoreOptions {
   /** Injectable factory; defaults to the global `indexedDB`. */
   readonly factory?: IDBFactory | undefined;
+  /** How long an open may take before it fails with "timeout" (D-10). */
+  readonly openTimeoutMs?: number | undefined;
 }
+
+/** The default open timeout: long enough for a cold disk (D-10, SAVE-R3). */
+const DEFAULT_OPEN_TIMEOUT_MS = 5_000;
 
 export function createIndexedDbSaveStore(
   options: IndexedDbSaveStoreOptions = {},
@@ -67,6 +84,7 @@ export function createIndexedDbSaveStore(
   const factory =
     options.factory ??
     (typeof indexedDB === "undefined" ? undefined : indexedDB);
+  const openTimeoutMs = options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS;
 
   let openPromise: Promise<IDBDatabase> | undefined;
   let connection: IDBDatabase | undefined;
@@ -93,9 +111,15 @@ export function createIndexedDbSaveStore(
         return;
       }
 
-      // `blocked` rejects the open, but the request may still fire `onsuccess`
-      // later; that connection must be closed or it leaks for the session.
+      // `blocked` and the timeout reject the open, but the request may still
+      // fire `onsuccess` later; that connection must be closed or it leaks for
+      // the session.
       let blocked = false;
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        reject(new StoreUnavailableError("timeout"));
+      }, openTimeoutMs);
 
       request.onupgradeneeded = () => {
         const db = request.result;
@@ -104,10 +128,12 @@ export function createIndexedDbSaveStore(
         }
       };
       request.onblocked = () => {
+        clearTimeout(timer);
         blocked = true;
         reject(new StoreUnavailableError("blocked"));
       };
       request.onerror = () => {
+        clearTimeout(timer);
         // T-04-51: a newer database is reported, never deleted or recreated.
         const name = request.error?.name;
         reject(
@@ -117,21 +143,42 @@ export function createIndexedDbSaveStore(
         );
       };
       request.onsuccess = () => {
+        clearTimeout(timer);
         const db = request.result;
-        if (blocked || disposed) {
+        if (blocked || timedOut || disposed) {
           db.close();
           if (disposed) reject(new StoreUnavailableError("disposed"));
           return;
         }
+        db.onversionchange = () => {
+          db.close();
+          forget(db);
+        };
+        db.onclose = () => {
+          forget(db);
+        };
         connection = db;
         resolve(db);
       };
     });
   }
 
+  /**
+   * Drop a connection that closed, so the next operation opens a fresh one.
+   * Only the current connection is forgotten: a late event from an older one
+   * must not drop its successor.
+   */
+  function forget(db: IDBDatabase): void {
+    if (connection !== db) return;
+    connection = undefined;
+    openPromise = undefined;
+  }
+
   function getDatabase(): Promise<IDBDatabase> {
-    // One shared promise per store: a failed open is remembered as unavailable
-    // for the rest of the session rather than retried on every autosave.
+    // One shared promise per store: a failed or timed-out open is remembered
+    // as unavailable for the rest of the session rather than retried on every
+    // autosave. Only `forget` (a connection that did open and then closed)
+    // clears it.
     openPromise ??= openDatabase();
     return openPromise;
   }
