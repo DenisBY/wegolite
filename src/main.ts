@@ -6,8 +6,14 @@
 /**
  * Boot (D-09, D-15, T-3-02, T-3-19, Pitfall 14).
  *
- * The order is load-bearing and lives in `bootApp`:
+ * The order is load-bearing. Step 0 runs in this module, steps 1 and 2 in
+ * `bootApp`:
  *
+ * 0. take the one-tab lock (D-05), after only the back/forward-cache reload
+ *    listener: a tab that finds the game open elsewhere waits on the one-tab
+ *    screen, and a tab that loses the game halts on the moved screen at the
+ *    next boot check. A tab without the game builds no renderer and reads no
+ *    slot; the slot is read after step 2, once this tab owns the game;
  * 1. validate the content manifest — a `ContentBoundaryError` must throw before
  *    the renderer exists, so it is never confused with a rendering failure;
  * 2. build the renderer and verify it really is WebGL2;
