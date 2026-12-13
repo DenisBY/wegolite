@@ -8,6 +8,9 @@ files:
   - eslint.config.js
   - src/content/dock-port.ts
   - tests/content/ships-static-hulls.test.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

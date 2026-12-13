@@ -8,6 +8,9 @@ files:
   - tools/oolite-ingest/convert/atlas.ts
   - .planning/phases/21-roster-state-shape-and-seams/21-17-SUMMARY.md
   - docs/PERFORMANCE.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

@@ -12,6 +12,9 @@ files:
   - src/input/bindings.ts (Oolite's comm log key, `n_key_comms_log`, "`")
   - src/persistence/ (Oolite saves the log as `comm_log`)
   - FIDELITY.md (the "Comm log window" row turns faithful)
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

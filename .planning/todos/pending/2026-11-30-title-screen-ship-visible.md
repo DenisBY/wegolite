@@ -12,6 +12,9 @@ files:
   - tests/e2e/title-overlay.spec.ts
   - FIDELITY.md
   - CHANGELOG.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

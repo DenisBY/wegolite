@@ -10,6 +10,9 @@ files:
   - src/sim/world/debris.ts (debris roles: asteroid → boulder → splinter)
   - src/sim/npc/ (rock hermit station and its AI)
   - FIDELITY.md (the "Initial population: the cut entries ... the asteroids, the off-lane hermit" row)
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

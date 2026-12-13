@@ -10,6 +10,9 @@ files:
   - src/render/shadow.ts
   - tests/guards/entity-shadows-tripwire.test.ts
   - FIDELITY.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

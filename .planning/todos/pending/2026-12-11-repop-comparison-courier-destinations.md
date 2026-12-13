@@ -8,6 +8,9 @@ files:
   - src/sim/ai/priority/conditions-route.ts (conditionSunskimPossible, E-321)
   - src/sim/ai/priority/configurations.ts (configurationSetDestinationToSunskimStart)
   - .planning/phases/26-repopulation-and-milestone-acceptance/26-COMPARISON.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

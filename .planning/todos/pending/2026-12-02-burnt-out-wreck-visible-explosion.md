@@ -8,6 +8,9 @@ files:
   - src/sim/world/kill.ts
   - src/sim/world/step.ts
   - src/app/session/event-router.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

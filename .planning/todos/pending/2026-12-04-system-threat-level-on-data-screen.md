@@ -11,6 +11,9 @@ files:
   - the UI labels (descriptions / localisation table that holds `sysdata-*` keys)
   - FIDELITY.md (a new divergence row: Oolite shows no threat level)
   - CHANGELOG.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Request

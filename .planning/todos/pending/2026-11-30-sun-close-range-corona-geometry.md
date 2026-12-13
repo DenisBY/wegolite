@@ -9,6 +9,9 @@ files:
   - src/render/sync.ts
   - tests/render/sun.test.ts
   - tests/guards/sun-proximity-tripwire.test.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

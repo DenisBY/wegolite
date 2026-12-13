@@ -10,6 +10,9 @@ files:
   - src/sim/hyperspace/arrival.ts (read only: the arrival event the effect hangs on)
   - FIDELITY.md
   - docs/PERFORMANCE.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

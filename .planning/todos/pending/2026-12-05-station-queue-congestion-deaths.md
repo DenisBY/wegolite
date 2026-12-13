@@ -12,6 +12,9 @@ files:
   - FIDELITY.md (row E-343, written by plan 23.1-18)
   - .planning/PROJECT.md (the E-343 Key Decisions row, written by plan 23.1-18)
   - the populated soak's class-4 (station-mouth) allowance, added by plan 23.1-18
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

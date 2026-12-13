@@ -8,6 +8,9 @@ files:
   - src/sim/combat/ident.ts
   - src/app/session/event-router.ts
   - tests/sim/combat/ident.test.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

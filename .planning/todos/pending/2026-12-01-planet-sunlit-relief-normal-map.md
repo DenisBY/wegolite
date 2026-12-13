@@ -11,6 +11,9 @@ files:
   - tests/render/planet*.test.ts
   - FIDELITY.md
   - docs/PERFORMANCE.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

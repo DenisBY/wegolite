@@ -7,6 +7,9 @@ severity: trivial
 files:
   - src/app/session/save-controller.ts
   - src/app/game-session.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

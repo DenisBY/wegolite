@@ -11,6 +11,9 @@ files:
   - src/sim/world/station-launch.ts
   - src/sim/world/station-responder.ts
   - src/sim/world/sanitize.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

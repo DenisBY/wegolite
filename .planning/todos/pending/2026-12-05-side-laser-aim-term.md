@@ -8,6 +8,9 @@ files:
   - src/sim/npc/target.ts (`currentAimTolerance`: the side term after the aft term)
   - src/sim/npc/constants.ts (the side factor and its `randf()` draw)
   - tests/sim/npc/fire-aft.test.ts (the side-facing tripwire: the first consumer's guard)
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

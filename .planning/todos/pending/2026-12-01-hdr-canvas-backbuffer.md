@@ -10,6 +10,9 @@ files:
   - src/app/probe.ts
   - tests/e2e/precision.spec.ts
   - docs/PERFORMANCE.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

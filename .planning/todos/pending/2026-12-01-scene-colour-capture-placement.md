@@ -8,6 +8,9 @@ files:
   - tests/fixtures/oolite-reference/scene-colour.json
   - tests/render/scene-colour.oolite.test.ts
   - tests/guards/scene-colour-capture-tripwire.test.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

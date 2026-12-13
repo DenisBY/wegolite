@@ -3,6 +3,10 @@ status: diagnosed
 trigger: "player-offence-marked-15-not-7: Firing on a clean trader in sight of police makes the player an Offender with status 7 (seen by police); F5 shows Offender (7). Actual: Offender (15)."
 created: 2026-12-10T10:00:00Z
 updated: 2026-12-10T11:00:00Z
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
+  status: diagnosed
 ---
 
 ## Current Focus

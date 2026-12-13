@@ -8,6 +8,9 @@ files:
   - src/sim/dock/computer.ts
   - src/input/actions.ts:199
   - .planning/todos/pending/2026-11-21-damaged-equipment-in-use.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

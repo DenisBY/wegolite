@@ -7,6 +7,9 @@ severity: low
 files:
   - src/sim/combat/death.ts
   - src/app/session/station-install.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

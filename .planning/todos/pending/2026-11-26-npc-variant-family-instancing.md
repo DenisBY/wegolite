@@ -9,6 +9,9 @@ files:
   - .planning/phases/21-roster-state-shape-and-seams/21-18-SUMMARY.md
   - src/render/bodies/npc-ships.ts
   - tests/e2e/anarchy.spec.ts
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

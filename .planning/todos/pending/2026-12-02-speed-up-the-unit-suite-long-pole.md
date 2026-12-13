@@ -12,6 +12,9 @@ files:
   - vitest.config.ts
   - compose.yaml
   - .github/workflows/verify.yml
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

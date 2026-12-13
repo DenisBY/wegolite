@@ -1,5 +1,25 @@
 # Project Milestones: Wegolite
 
+## v2.4 Pirates and Police (Shipped: 2026-12-13)
+
+**Phases completed:** 11 phases (21-26.1, four inserted), 206 plans, 377 tasks
+**Delivered:** combat happens in ordinary play: Oolite's populator fills each system with traders, pirates and police, pirates attack on their own, and the player earns bounties, changes legal status and scoops cargo.
+**Git range:** `df4d01b` (docs: start milestone v2.4) to the v2.4 archive commit; about 2,020 commits, 265 files changed under `src/` (+58,554 / -4,015)
+**Release:** `v0.10.0` (2026-12-13)
+**Audit:** [v2.4-MILESTONE-AUDIT.md](milestones/v2.4-MILESTONE-AUDIT.md), tech_debt: 37/37 requirements; after Phase 26.1, 14/14 integration seams and 12/12 flows, no blockers
+
+**Key accomplishments:**
+- The NPC catalogue grew from 9 to 29 records with aft weapons, fuel injection and vendored models (atlased to one primitive per hull, 39 draw calls for the full anarchy), and every new hashed field of the milestone arrived in one snapshot v5 bump (Phase 21).
+- Each system is populated by Oolite's own populator, ported line by line and matched against recorded output of its unmodified script for 66 fixtures (1,477 groups, 3,337 ships, draw counts included), placed as whole groups under a measured limit of 152 entities (Phase 22); each system's main station is its Oolite type, a collider for NPC ships, and the scene is lit and tone-mapped as Oolite does (Phases 22.1-22.3).
+- Oolite's priority AI, hand-ported as plain hashable data and replayed against traces of the original JavaScript, flies traders, escorts, pirates and police; NPCs fire fore and aft lasers through Oolite's fire gate, and AI and fire are on in ordinary play (Phases 23, 23.1).
+- The player buys Fuel Scoops, scoops pods with their commodity, jettisons cargo to satisfy a pirate, and pirates collect loot (Phase 24); attacks seen by the law make the player an Offender or a Fugitive by Oolite's bit-flag rules, police, hunters and the station respond, kills pay their bounty and build the combat rating, offenders are fined and fugitives refused clearance (Phase 25).
+- The system is repopulated every 20 s by Oolite's rates within the measured ceiling, the milestone stories pass in the browser, the 20-seed, traffic and collisions acceptance runs hold 21 of 21 with no faulted AI, and traffic is compared with headless Oolite (Phase 26).
+- Post-audit fixes: the save slot follows Oolite (format 7, docked only, no in-flight save), one tab plays and every write is a compare-and-set, ships forget a dead enemy and follow only their own leader into witchspace, the game keeps real time at 25-30 fps, and each world is born on the session tick (Phase 26.1).
+
+**Closeout:** override_closeout. Phases 21-26 verification reads `stale` (later phases changed files their reports cover); every VERIFICATION.md is `passed`, Phase 26.1 was re-verified after its UAT, and the milestone audit is `tech_debt` with no gaps. Known verification overrides: 44 newly acknowledged (1 debug session diagnosed with no code fix, 38 todos, 5 deferred items, most already resolved in their files), 35 carried forward from a prior close (see STATE.md Deferred Items). Two manual checks wait for the deployed HTTPS site (26.1-UAT.md).
+
+---
+
 ## v2.3 Combat and Death (Shipped: 2026-11-24)
 
 **Phases completed:** 6 phases (15-20), 78 plans, 145 tasks

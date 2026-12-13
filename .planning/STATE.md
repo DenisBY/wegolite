@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v2.4
 milestone_name: Pirates and Police
-current_phase: "26.1"
-status: completed
+status: Awaiting next milestone
 stopped_at: Phase 26.1 complete — all phases complete
-last_updated: "2026-12-13T08:51:39.368Z"
+last_updated: "2026-12-13T09:06:22.308Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 26.1 complete
-state_head: a17d99daf2ac73d2def228c01b9fe730f15122f4
+last_activity_desc: Milestone v2.4 completed and archived
+state_head: d7c62044c471b5e9ac1e37d86b32896fc1591ca8
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 206
   completed_plans: 206
   percent: 91
+current_phase: "26.1"
 ---
 
 # Project State
@@ -28,11 +28,10 @@ See: .planning/PROJECT.md (updated 2026-12-12)
 
 ## Current Position
 
-Phase: 26.1
-Plan: Not started
-Status: All phases complete
-Last activity: 2026-12-13 — Phase 26.1 complete
-
+Phase: Milestone v2.4 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-13 — Milestone v2.4 completed and archived
 
 ## Performance Metrics
 
@@ -784,6 +783,50 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| debug_sessions | player-offence-marked-15-not-7 | diagnosed (no code fix: the expected value was wrong, Phase 25) | 2026-12-13 | v2.4 |
+| todos | 2026-11-25-missiles-and-ecm.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-25-move-to-node-26-lts.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-25-osv-scanner-with-container-releases.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-26-npc-atlas-texture-memory.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-26-npc-variant-family-instancing.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-27-hud-message-texts-and-localisation.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-27-lint-type-assertions-and-source-text-tests.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-28-game-over-station-name-traffic-off.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-29-entity-shadows.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-30-sun-close-range-corona-geometry.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-11-30-title-screen-ship-visible.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-comm-log-window.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-hdr-canvas-backbuffer.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-hyperspace-break-pattern-and-jump-rings.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-oolite-sky-star-sprites.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-planet-sunlit-relief-normal-map.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-scene-colour-capture-placement.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-01-ship-exhaust-plumes.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-02-burnt-out-wreck-visible-explosion.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-02-speed-up-the-unit-suite-long-pole.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-04-asteroids-mining-and-rock-hermits.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-04-system-threat-level-on-data-screen.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-05-side-laser-aim-term.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-05-station-queue-congestion-deaths.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-06-npc-player-alert-read-point.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-07-target-lost-on-destroyed-or-vanished-lock.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-08-market-row-without-stock-is-not-selectable.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-09-light-mask-oolite-particle-blur.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-09-station-salvager-with-scavengers.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-10-flown-docking-computer.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-11-repop-comparison-courier-destinations.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-11-repop-comparison-smuggler-behaviour.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-11-repop-comparison-station-freighter-draws.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-11-repop-comparison-teanrebi-pirates.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-11-wrecks-never-spawn-in-busy-systems.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-12-repopulation-robustness-followups.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-13-phase-26.1-review-followups.md | (presence-only) | 2026-12-13 | v2.4 |
+| todos | 2026-12-13-unused-save-controller-economy-probe-dep.md | (presence-only) | 2026-12-13 | v2.4 |
+| deferred_items | 23.1/deferred-items.md: From plan 23.1-07 - **RESOLVED by plans 23.1-23 and 23.1-24 (2026-12-06; owner decision 2026-12-05, Oolite order).** ~~Group member order after a removal (major | acknowledged | 2026-12-13 | v2.4 |
+| deferred_items | 26/deferred-items.md: The GalCop Fine e2e spec rejects a multi-word species in the fine sentence (found by plan 26-18's verify-full) status: fixed by the orchestrator after 26-18 (`[ | acknowledged | 2026-12-13 | v2.4 |
+| deferred_items | 26/deferred-items.md: Review-runner logs are tracked in git (found by plan 26-18's provenance check) status: open **What:** `git ls-files` lists 17 files under `.planning/phases/23.1 | acknowledged | 2026-12-13 | v2.4 |
+| deferred_items | 26.1/deferred-items.md: `src/sim/world/view.ts:128` (the `WorldView.commsClockStart` doc) still says the world tick restarts at 0 at each launch, arrival and in-flight Continue status: | acknowledged | 2026-12-13 | v2.4 |
+| deferred_items | 26.1/deferred-items.md: `tests/e2e/hyperspace.spec.ts:281` still asserts the format-6 `mode` key of the launch anchor status: resolved (plan 26.1-16) **What:** `expect(anchorBlob.mode) | acknowledged | 2026-12-13 | v2.4 |
 | debug_sessions | death-scene-frozen-and-flyer-no-wreckage | diagnosed (fixed by 20-12, 20-13) | 2026-11-24 | v2.3 |
 | debug_sessions | game-over-lines-illegible-on-bright-background | diagnosed (fixed by 20-12, 20-13) | 2026-11-24 | v2.3 |
 | deferred_items | 18/deferred-items.md: dock straddle resolves in two contact events (18-10) | acknowledged | 2026-11-24 | v2.3 |
@@ -856,4 +899,5 @@ Resume file: .planning/phases/26.1-post-audit-fixes/26.1-CONTEXT.md
 
 ## Operator Next Steps
 
-- Discuss Phase 25 with /gsd-discuss-phase 25 (todo triage first, see AGENTS.md)
+
+- Start the next milestone with /gsd-new-milestone

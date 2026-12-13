@@ -8,6 +8,9 @@ resolves_phase: v2.5 milestone planning
 files:
   - src/sim/world/station-responder.ts
   - FIDELITY.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

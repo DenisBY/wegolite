@@ -10,6 +10,9 @@ files:
   - src/sim/sim.ts (NpcStepFacts.playerAlert, computed after the flight and combat step)
   - src/sim/npc/stats.ts (NpcStepFacts)
   - FIDELITY.md (row E-329, the player fleeing status)
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

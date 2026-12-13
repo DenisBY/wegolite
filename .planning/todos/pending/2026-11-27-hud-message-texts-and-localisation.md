@@ -7,6 +7,9 @@ files:
   - src/app/session/event-router.ts
   - src/app/session/hyperspace-controller.ts
   - FIDELITY.md
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem

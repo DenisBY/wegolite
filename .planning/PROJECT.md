@@ -10,7 +10,7 @@ A player can launch, fly, dock, and complete a profitable trade run between two 
 
 ## Current State
 
-**Shipped:** v1.0 Core Loop (Phases 1-7, released as `v0.1.0` on 2026-11-08), v2.0 Foundation (Phase 8, completed 2026-11-13), v2.1 World Population Base (Phases 9-12, completed 2026-11-14), v2.2 Weapons and NPC Flight (Phases 13-14, completed 2026-11-16) and v2.3 Combat and Death (Phases 15-20, completed 2026-11-24). GSD milestones are not release tags; the latest release is `v0.8.0` (tagged 2026-11-24), which carries the v2.3 work, and the quick tasks since it sit under `[Unreleased]` in CHANGELOG.md.
+**Shipped:** v1.0 Core Loop (Phases 1-7, released as `v0.1.0` on 2026-11-08), v2.0 Foundation (Phase 8, completed 2026-11-13), v2.1 World Population Base (Phases 9-12, completed 2026-11-14), v2.2 Weapons and NPC Flight (Phases 13-14, completed 2026-11-16), v2.3 Combat and Death (Phases 15-20, completed 2026-11-24) and v2.4 Pirates and Police (Phases 21-26.1, completed 2026-12-13). GSD milestones are not release tags; the v2.4 work ships as release `v0.10.0` (2026-12-13).
 
 v2.0 changed nothing the player sees. The game plays exactly as v1 does, but `src/app/game-session.ts` is split into typed controllers behind a 532-line facade, and the simulation runs a multi-entity world: stable per-world ids, seeded per-entity streams, a world hash, restorable test snapshots, a typed `WorldView`/`ShipControl` AI seam with a scripted test pilot, and a tick-stepping test hook (`advanceTicks`, `worldHash`, `probe.sim`). The AI seam, the snapshot codec and the reserved SimEvent types have only the test pilot as a consumer, so they stay provisional until Phases 12-14 exercise them.
 
@@ -22,20 +22,13 @@ v2.3 gave fights consequences. One damage ledger and one idempotent kill path re
 
 Open at close (todos): the docked F-key bug from the Phase 19 UAT (F2-F6 and F8 mostly do nothing; major, undiagnosed) and the F6 toggle bug; review warnings of Phases 18 and 20; the recorded Oolite divergences of Phases 18 and 19 (D-08, E-126, E-131, E-135, E-138, E-147, E-150, E-159); 39 todos in all, listed in STATE.md Deferred Items.
 
-## Current Milestone: v2.4 Pirates and Police
+v2.4 put combat into ordinary play. The NPC catalogue grew to 29 records; each system is populated with traders, pirates, police and light bounty hunters by Oolite's own populator (matched against recorded fixtures of its script) and repopulated every 20 s under a measured ceiling of 152 entities. Each system has its own main station type (Coriolis, Dodecahedron or Icosahedron), which collides with NPC ships as in Oolite, and the scene is lit and tone-mapped as Oolite does. Oolite's priority AI, hand-ported and replayed against traces of the original JavaScript, flies traders, escorts, pirates and police; NPCs fire fore and aft lasers. The player buys Fuel Scoops, scoops and jettisons cargo, earns bounties at the kill and a combat rating, and becomes an Offender or a Fugitive by Oolite's bit-flag rules; police and the station respond, offenders are fined on docking and fugitives are refused clearance. Phase 26.1 then fixed what the post-audit reviews found: the save slot follows Oolite (save format 7, docked only, no in-flight save), one tab plays and every write is a compare-and-set, ships forget a dead enemy and follow only their own leader into witchspace, the game keeps real time at 25-30 fps, and each world is born on the session tick. Audit: 37/37 requirements, 14/14 seams and 12/12 flows after 26.1, no blockers (`milestones/v2.4-MILESTONE-AUDIT.md`).
 
-**Goal:** Combat happens in ordinary play: the populator fills each system with traders, pirates and police by Oolite's rules, pirates attack on their own, and the player earns bounties, changes legal status and scoops cargo.
+Open at v2.4 close: no browser run of the production defaults; the arrival's station hull race; two manual checks deferred to the deployed HTTPS site (bfcache restore, two tabs); four repopulation comparison differences with headless Oolite; wrecks never spawn above 127 live entities; 56 pending todos in all, listed in STATE.md Deferred Items.
 
-**Target features:**
-- Populator for traders, pirates and police by system economy and government, as Oolite's populator does (scavengers and shuttles deferred)
-- Oolite's priority AI, hand-ported to TypeScript, for these roles; NPCs fire autonomously, lasers only (missiles and ECM deferred, recorded in FIDELITY.md)
-- Core legal status by Oolite's rules: Clean, Offender and Fugitive; penalties for firing on innocents and police; bounties for killing offenders, paid at the kill as in Oolite (owner 2026-11-25), fines on docking; police attack an offender; the docking check
-- Cargo scooping with Fuel Scoops bought at F3 and cargo jettison (fuel scooping at the sun stays with the hazards)
-- Combat rating (Harmless to Elite) and the kill tally, saved and shown on F5
+## Next Milestone
 
-**Acceptance:** in an anarchy, pirates attack the player unprompted; the player destroys a pirate, is paid its bounty and scoops its cargo; firing on a trader makes the player an Offender and the police attack. Determinism, the gates and the 20-seed acceptance run hold, and traffic composition and behaviour are compared against headless Oolite (`tools/oolite-reference`).
-
-**Deferred:** missiles and ECM, the escape pod and insurance, scavengers and shuttles, fuel scooping and the hazards. Contraband penalties (LAW-07) joined Phase 25 by owner decision of 2026-11-28. Phase numbering continues at 21.
+Not started. Run `/gsd-new-milestone`; the Active list below holds the candidates.
 
 ## Requirements
 
@@ -71,6 +64,9 @@ Open at close (todos): the docked F-key bug from the Phase 19 UAT (F2-F6 and F8 
 - ✓ Lasers and ident hit the station and buoys; buoys can be destroyed; ship-ship and ship-buoy collisions by mass and closing speed; station contact damage-free (superseded in Phase 22.2: the station contact is Oolite's collision, DOCK-09) — v2.3 (Phase 18, DATA-15, CBT-17, CBT-18)
 - ✓ Internal hits damage equipment, persisted in save schema v5, repaired at F3 at Oolite's price — v2.3 (Phases 16 and 19, CBT-08, CBT-12, SAVE-09)
 - ✓ The player dies at zero energy while in flight through one death path; game over reloads; Continue only for a loadable save; a dead player is never autosaved; cadence hashes and the 21/21 acceptance run hold — v2.3 (Phase 20, DEATH-01, DEATH-06, QUAL-11)
+- ✓ The NPC catalogue holds the 29 records the populator's roles resolve to, with aft weapons, fuel injection and vendored models; the milestone's hashed fields arrived in one snapshot v5 bump — v2.4 (Phase 21, FOUND-20, DATA-17, DATA-18)
+- ✓ Each system's main station is the type Oolite gives it (Coriolis, Dodecahedron or Icosahedron), with its own model, mass, dock port and launch view — v2.4 (Phase 22.1, WORLD-20)
+- ✓ The scene is tone-mapped and lit from the sun's colour as Oolite computes it, and the main stations draw their flashers — v2.4 (Phase 22.3, WORLD-22..28)
 - ✓ The main station is a collider for NPC ships, pods and plates as in Oolite (prime of every pair, docking-corridor exemption, never damaged, kills credit nobody); subentity contacts answered from both sides; NPC proximity pairs gated by Oolite's z collision chains; the player rams the station through collideWithShip with the station's mass and the slot band costs damage (E-135 closed, E-131 kept) — v2.4 (Phase 22.2, WORLD-21, DOCK-09, AI-15)
 - ✓ Cargo changes hands as in Oolite: Fuel Scoops at F3, cargo pods scooped with their commodity by the player and by NPC ships, the hold kept as pods in flight, jettison that pays off a pirate's demand, and save schema v6 (legal status, kill tally, held pods; since format 7, Phase 26.1 D-02, the pods survive a docked save only, held in the manifest) — v2.4 (Phase 24, CBT-11, LAW-06, AI-12, SAVE-11)
 - ✓ Player earns bounties and a combat rating and gains or loses legal status by Oolite's rules: police and the main station mark offenders and attack them, light bounty hunters hunt them, kills of wanted ships pay at the kill, offenders are fined on docking, fugitives are refused docking clearance, and standing survives save and load — v2.4 (Phase 25, LAW-01..04, LAW-07, LAW-08, AI-04, AI-05)
@@ -83,7 +79,6 @@ Open at close (todos): the docked F-key bug from the Phase 19 UAT (F2-F6 and F8 
 
 - [ ] (later) Scavengers and shuttles in the populator
 - [ ] (later) Player and NPCs can fight with missiles and ECM (lasers, shields, energy banks, destruction and death shipped in v2.2-v2.3)
-- [ ] (later) Contraband penalties on docking and launch
 - [ ] (later) Player can eject in an escape pod and continue on insurance, as in Oolite
 - [ ] (later) Player can collide with the planet and the sun and overheat
 - [ ] (later) The game plays Oolite's sound effects and music, autoplay-safe
@@ -114,6 +109,8 @@ Open at close (todos): the docked F-key bug from the Phase 19 UAT (F2-F6 and F8 
 **Codebase at v2.0 close (2026-11-13).** About 32,000 lines of TypeScript in `src/` and 51,000 in `tests/`; 2,407 unit tests and 128 Chromium browser specs green under `verify-full`. Known debt carried into v2.1: review WR-01 (a throwing AI module is not contained by the world step), intermittent e2e flakes under host load (Phase 8 deferred item D-2, plus `hyperspace.spec.ts:194` and the probe-shape in-flight state), `08-VALIDATION.md` still a draft, and 19 older open items acknowledged at the v2.0 close (see the Deferred Items table in `STATE.md`).
 
 **Codebase at v2.3 close (2026-11-24).** About 59,000 lines of TypeScript in `src/` and 153,000 in `tests/`. v2.3 took 730 commits over 78 plans; the release gate (`verify-full`) runs on the remote test machine, and the 20-seed acceptance run stays outside every gate and is rerun by hand after NPC or world changes. Known debt carried forward: see "Open at close" in Current State.
+
+**Codebase at v2.4 close (2026-12-13).** About 108,000 lines of TypeScript in `src/` and 319,000 in `tests/`; 521 unit test files and 223 Chromium specs green under `verify-full`. v2.4 took about 2,020 commits over 206 plans in 11 phases. Known debt carried forward: see "Open at v2.4 close" in Current State.
 
 **Container-first development.** Every process in the project — dev server, production preview, unit tests, and browser tests — runs in Docker. The host machine is only expected to provide Docker and a browser; no host Node/npm install is authoritative. Because the client is static and saves live in IndexedDB, no database service is required. If server-side persistence is ever added, it gets its own Compose service with a healthcheck rather than a host install.
 
@@ -471,4 +468,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-12 after Phase 26*
+*Last updated: 2026-12-13 after v2.4 milestone*

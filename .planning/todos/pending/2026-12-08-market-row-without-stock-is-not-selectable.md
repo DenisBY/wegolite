@@ -5,6 +5,9 @@ area: ui
 files:
   - src/ui/station-model.ts:334
   - src/app/session/station-controller.ts:152
+audit_acknowledged:
+  milestone: v2.4
+  at: 2026-12-13
 ---
 
 ## Problem
