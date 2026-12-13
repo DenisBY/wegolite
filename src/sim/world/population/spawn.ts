@@ -542,7 +542,7 @@ function plannedShipInit(
     fuel: ship.fuel,
     homeSystem: ship.homeSystem,
     destinationSystem: ship.destinationSystem,
-    injector: ship.injector ? { accumulator: 1 } : null,
+    hasInjectors: ship.injector,
     weaponTypes: { ...ship.weaponTypes },
   };
 }
@@ -1030,7 +1030,7 @@ function stationLaunchSpawn(
     fuel: draft.fuel,
     homeSystem: draft.homeSystem,
     destinationSystem: draft.destinationSystem,
-    injector: draft.injector ? { accumulator: 1 } : null,
+    hasInjectors: draft.injector,
     weaponTypes: { ...draft.weaponTypes },
   };
   return { init, accuracy: draft.accuracy };

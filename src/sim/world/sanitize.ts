@@ -46,18 +46,19 @@
  * becomes `0` without one. Pristine is 0 for `bounty`, `groupId`, `cargoKind`,
  * `podAmount`, `fuel` and the three per-facing temperatures, "" for `role` and
  * `podCommodity`, -1 for `homeSystem` and `destinationSystem`, null for a bad
- * weapon type (that facing only) and for an `injector` that is not an object,
- * false for `markedForFines` and `"fore"` for a `weapon.loadedFacing` that is
- * not one of the four facings (plan 23.1-04); a non-finite or negative
+ * weapon type (that facing only), false for a `hasInjectors` that is not a
+ * boolean and for `markedForFines`, and `"fore"` for a `weapon.loadedFacing`
+ * that is not one of the four facings (plan 23.1-04); a non-finite or negative
  * `odometer` becomes 0 (plan 23.1-08). Of the hold deltas (plan 24-06),
  * `holdDumped` is held to `0..cargo` (not an integer becomes 0), and
  * `holdScooped` loses every pod with a bad key or amount, and its oldest pods
  * past `MAX_ENTITY_CARGO` held in all (no array becomes empty). Of the dump
  * schedule (plan 24-12), `dumpDue` becomes empty unless it is an ascending array
  * of at most `MAX_NPC_DUMP_QUEUE` uint32 ticks, and a `lastDumpTick` that is no
- * uint32 is unset. A `lightsActive` that is no boolean is unset (plan 25-07). A bad `injector.accumulator` becomes 1, the
- * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
- * equipment. A non-object `weaponTypes` becomes all null.
+ * uint32 is unset. A `lightsActive` that is no boolean is unset (plan 25-07).
+ * A bad `fuelAccumulator` becomes 1 (D-07), the value Oolite starts every ship
+ * at (`ShipEntity.m:557`), so a repair never erases the equipment. A non-object
+ * `weaponTypes` becomes all null.
  *
  * The v6 fields (Phase 27, FOUND-21) follow in `cleanV6Fields`, leaf by leaf
  * in the same way: a `temperature` that is not finite in
@@ -156,6 +157,7 @@ import {
   NO_SYSTEM_INDEX,
   NPC_DEFAULT_ENERGY_RECHARGE_RATE,
   NPC_DEFAULT_MAX_ENERGY,
+  NPC_START_FUEL_ACCUMULATOR,
   QUAT_UNIT_TOLERANCE,
   ROLE_PATTERN,
   STATION_ALERT_GREEN,
@@ -841,24 +843,19 @@ function cleanV5Fields(entity: Entity): boolean {
     repaired = true;
   }
 
-  // The injector: a non-object (not null) becomes null, a bad accumulator the
-  // value Oolite starts at (`ShipEntity.m:557`).
-  const injector: unknown = entity.injector;
-  if (injector !== null) {
-    if (!isObject(injector)) {
-      entity.injector = null;
-      repaired = true;
-    } else {
-      const state = entity.injector as NonNullable<Entity["injector"]>;
-      const accumulator = cleanRange(
-        state.accumulator,
-        MAX_FUEL_ACCUMULATOR,
-        MAX_FUEL_ACCUMULATOR,
-      );
-      state.accumulator = accumulator.value;
-      mark(accumulator.repaired);
-    }
-  }
+  // The injectors (D-07): a flag that is not a boolean becomes false; a bad
+  // fuel accumulator the value Oolite starts every ship at (`ShipEntity.m:557`),
+  // so a repair never erases the equipment.
+  const injectors = cleanFlag(entity.hasInjectors);
+  entity.hasInjectors = injectors.value;
+  mark(injectors.repaired);
+  const accumulator = cleanRange(
+    entity.fuelAccumulator,
+    MAX_FUEL_ACCUMULATOR,
+    NPC_START_FUEL_ACCUMULATOR,
+  );
+  entity.fuelAccumulator = accumulator.value;
+  mark(accumulator.repaired);
 
   // The per-facing weapon types: a non-object becomes all-null, a bad facing null.
   const types: unknown = entity.weaponTypes;

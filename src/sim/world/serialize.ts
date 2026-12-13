@@ -41,7 +41,11 @@ import type { SteerComponent } from "../npc/state.js";
 import { crewHashText } from "./crew.js";
 import type { BuoyState, BuoyStates, Entity, StaticHealth } from "./entity.js";
 import type { EntityId } from "./ids.js";
-import { DEFAULT_HEAT_INSULATION, NO_SYSTEM_INDEX } from "./limits.js";
+import {
+  DEFAULT_HEAT_INSULATION,
+  NO_SYSTEM_INDEX,
+  NPC_START_FUEL_ACCUMULATOR,
+} from "./limits.js";
 import {
   sanitizeBuoyStates,
   sanitizeGroups,
@@ -219,8 +223,10 @@ export function serializeEntity(entity: Entity): string {
     );
   }
   if (entity.fuel !== 0) segments.push(`fuel:${int(entity.fuel)}`);
-  if (entity.injector !== null) {
-    segments.push(`inj:${canon(entity.injector.accumulator)}`);
+  // The injectors (D-07): the ship's own accumulator, printed exactly while it
+  // has injectors, in the v5 text and place.
+  if (entity.hasInjectors) {
+    segments.push(`inj:${canon(entity.fuelAccumulator)}`);
   }
   if (
     entity.homeSystem !== NO_SYSTEM_INDEX ||
@@ -290,6 +296,14 @@ export function serializeEntity(entity: Entity): string {
     segments.push(`ins:${canon(entity.heatInsulation)}`);
   }
   if (entity.crew !== null) segments.push(`crew:${crewHashText(entity.crew)}`);
+  // The accumulator of a ship without injectors (D-07): `inj:` above prints it
+  // for a ship with them, so `facc:` adds it only for one without, off 1.0.
+  if (
+    !entity.hasInjectors &&
+    entity.fuelAccumulator !== NPC_START_FUEL_ACCUMULATOR
+  ) {
+    segments.push(`facc:${canon(entity.fuelAccumulator)}`);
+  }
   return segments.join(";");
 }
 

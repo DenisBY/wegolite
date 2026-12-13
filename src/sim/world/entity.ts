@@ -77,16 +77,6 @@ export interface WeaponComponent {
 }
 
 /**
- * The fuel-injector state (FOUND-20): Oolite's `fuel_accumulator`, a float in
- * `0..MAX_FUEL_ACCUMULATOR`. It starts at 1.0 (`ShipEntity.m:557`) and burns
- * `delta_t * afterburner_rate` while the afterburner runs, wrapping from below 0
- * by adding 1.0 and spending one unit of `Entity.fuel` (`:5845-5852`).
- */
-export interface InjectorState {
-  accumulator: number;
-}
-
-/**
  * The per-facing weapon types (FOUND-20). Each facing is null (the ship takes
  * the record's compiled type) or an `EQ_WEAPON_*` key that overrides it.
  * `EQ_WEAPON_NONE` is distinct from null: it removes a weapon the record
@@ -241,12 +231,26 @@ export interface Entity {
   homeSystem: number;
   destinationSystem: number;
   /**
-   * The fuel-injector state (FOUND-20): null = no fuel injectors. Oolite's
-   * `fuel_accumulator` (see `InjectorState`); the equipment roll is a stateless
-   * `inj` fork at spawn (Phase 22) and NPC injector use is CBT-20 (Phase 23).
-   * Hashed as the optional `;inj:` segment (null omitted).
+   * Whether the ship has fuel injectors (FOUND-20, D-07): Oolite's
+   * `has_fuel_injection`, rolled once at spawn. The populator draws it from the
+   * `injector` tag of the population stream (`./population/streams.ts`) into
+   * its draft boolean; NPC injector use is CBT-20 (Phase 23). While true, the
+   * ship hashes its `fuelAccumulator` as the optional `;inj:` segment, the v5
+   * text unchanged.
    */
-  injector: InjectorState | null;
+  hasInjectors: boolean;
+  /**
+   * The ship's fuel accumulator (D-07, snapshot v6): Oolite's per-ship
+   * `fuel_accumulator`, a float in `0..MAX_FUEL_ACCUMULATOR`. It starts at 1.0
+   * for every NPC, with or without injectors (`ShipEntity.m:557`,
+   * `NPC_START_FUEL_ACCUMULATOR`), and burns `delta_t * afterburner_rate` while
+   * the afterburner runs, wrapping from below 0 by adding 1.0 and spending one
+   * unit of `Entity.fuel` (`:5845-5852`). One value per ship, shared later by
+   * the injector burn and the sun skim (Phase 30), which needs no injectors.
+   * Hashed as `;inj:` while `hasInjectors` (above), else as the optional last
+   * v6 segment `;facc:` (1 omitted).
+   */
+  fuelAccumulator: number;
   /**
    * The per-facing weapon types (FOUND-20): all null = the record's compiled
    * types. Hashed as one optional `;wty:` segment naming all four facings,
@@ -421,11 +425,13 @@ export interface SpawnInit {
   homeSystem?: number;
   /** The destination system index (FOUND-20): -1 or 0 to `MAX_SYSTEM_INDEX`. Defaults to -1. */
   destinationSystem?: number;
+  /** Whether the ship has fuel injectors (D-07). Defaults to false; Phase 22's populator rolls it. */
+  hasInjectors?: boolean;
   /**
-   * The fuel-injector state (FOUND-20): null (the default) or an accumulator in
-   * `0..MAX_FUEL_ACCUMULATOR`. Phase 22's populator rolls the equipment.
+   * The fuel accumulator (D-07): a finite number in `0..MAX_FUEL_ACCUMULATOR`.
+   * Defaults to `NPC_START_FUEL_ACCUMULATOR` (1, `ShipEntity.m:557`).
    */
-  injector?: InjectorState | null;
+  fuelAccumulator?: number;
   /**
    * The per-facing weapon types (FOUND-20): all four members, each null or an
    * `EQ_WEAPON_*` key of at most `MAX_WEAPON_TYPE_LENGTH`. Defaults to all null.

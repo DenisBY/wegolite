@@ -163,11 +163,12 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * before. The entity fields: `temperature`, `heatInsulation` (REVIEWS round 1
  * item 1, Phase 27 D-14) and `crew` with the optional crew of a scooped pod
  * (plan 27-02), and the fields that plan 27-03 adds inside version 6 (the hulk
- * state, the self-destruct tick, the launched escape pods and the per-ship fuel
- * accumulator). The player-side v2.5 fields (plan 27-04) are hashed by
- * `hashWorld` and repaired by their sanitisers, but are not snapshotted: the
- * world snapshot holds the world and its entities only, and no in-flight player
- * state is persisted. A field still missing after Phase 27 is an owner
+ * state, the self-destruct tick, the launched escape pods, and the per-ship fuel
+ * accumulator `fuelAccumulator` with the `hasInjectors` flag, which replace the
+ * version-5 `injector` object, D-07). The player-side v2.5 fields (plan
+ * 27-04) are hashed by `hashWorld` and repaired by their sanitisers, but are
+ * not snapshotted: the world snapshot holds the world and its entities only,
+ * and no in-flight player state is persisted. A field still missing after Phase 27 is an owner
  * amendment (Key Decisions, "World snapshot version 6").
  * World snapshots are not persisted to IndexedDB yet (SAVE-07 is later), so no
  * save migration exists.
@@ -248,11 +249,6 @@ export interface WeaponSnapshot {
   loadedFacing?: Facing;
 }
 
-/** The fuel-injector state (`InjectorState` in `./entity.ts`, FOUND-20). */
-export interface InjectorSnapshot {
-  accumulator: number;
-}
-
 /** The per-facing weapon types (`WeaponTypes` in `./entity.ts`, FOUND-20). */
 export interface WeaponTypesSnapshot {
   fore: string | null;
@@ -294,7 +290,10 @@ export interface EntitySnapshot {
   fuel: number;
   homeSystem: number;
   destinationSystem: number;
-  injector: InjectorSnapshot | null;
+  /** Whether the ship has fuel injectors (D-07, version 6). */
+  hasInjectors: boolean;
+  /** The ship's fuel accumulator (D-07, version 6), `0..MAX_FUEL_ACCUMULATOR`. */
+  fuelAccumulator: number;
   weaponTypes: WeaponTypesSnapshot;
   markedForFines: boolean;
   /**
@@ -604,9 +603,7 @@ function requireFiniteEntity(entity: Entity): void {
     entity.weapon.starboardTemperature,
     `${at}.weapon.starboardTemperature`,
   );
-  if (entity.injector !== null) {
-    requireFinite(entity.injector.accumulator, `${at}.injector.accumulator`);
-  }
+  requireFinite(entity.fuelAccumulator, `${at}.fuelAccumulator`);
   requireFinite(entity.cargo, `${at}.cargo`);
   requireFinite(entity.bounty, `${at}.bounty`);
   requireFinite(entity.groupId, `${at}.groupId`);
@@ -773,10 +770,8 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
     fuel: noNegativeZero(entity.fuel),
     homeSystem: noNegativeZero(entity.homeSystem),
     destinationSystem: noNegativeZero(entity.destinationSystem),
-    injector:
-      entity.injector === null
-        ? null
-        : { accumulator: noNegativeZero(entity.injector.accumulator) },
+    hasInjectors: entity.hasInjectors,
+    fuelAccumulator: noNegativeZero(entity.fuelAccumulator),
     weaponTypes: {
       fore: entity.weaponTypes.fore,
       aft: entity.weaponTypes.aft,
@@ -1522,19 +1517,6 @@ function parseWeapon(value: unknown, path: string): WeaponSnapshot {
   };
 }
 
-/** The injector state: null or an accumulator in `0..MAX_FUEL_ACCUMULATOR`. */
-function parseInjector(value: unknown, path: string): InjectorSnapshot | null {
-  if (value === null) return null;
-  const o = asObject(value, path, ["accumulator"]);
-  return {
-    accumulator: limitedNumber(
-      read(o, "accumulator"),
-      `${path}.accumulator`,
-      MAX_FUEL_ACCUMULATOR,
-    ),
-  };
-}
-
 /** One facing's weapon type: null (the record's) or an `EQ_WEAPON_*` key. */
 function parseWeaponType(value: unknown, path: string): string | null {
   if (value === null) return null;
@@ -2206,7 +2188,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "fuel",
     "homeSystem",
     "destinationSystem",
-    "injector",
+    "hasInjectors",
+    "fuelAccumulator",
     "weaponTypes",
     "markedForFines",
     "odometer",
@@ -2316,7 +2299,13 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     NO_SYSTEM_INDEX,
     MAX_SYSTEM_INDEX,
   );
-  const injector = parseInjector(read(o, "injector"), `${path}.injector`);
+  // The injectors and the per-ship accumulator (D-07, version 6): always present.
+  const hasInjectors = flag(read(o, "hasInjectors"), `${path}.hasInjectors`);
+  const fuelAccumulator = limitedNumber(
+    read(o, "fuelAccumulator"),
+    `${path}.fuelAccumulator`,
+    MAX_FUEL_ACCUMULATOR,
+  );
   const weaponTypes = parseWeaponTypes(
     read(o, "weaponTypes"),
     `${path}.weaponTypes`,
@@ -2417,7 +2406,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     fuel,
     homeSystem,
     destinationSystem,
-    injector,
+    hasInjectors,
+    fuelAccumulator,
     weaponTypes,
     markedForFines,
     ...(odometer === 0 ? {} : { odometer }),
@@ -2596,7 +2586,8 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     fuel: e.fuel,
     homeSystem: e.homeSystem,
     destinationSystem: e.destinationSystem,
-    injector: e.injector,
+    hasInjectors: e.hasInjectors,
+    fuelAccumulator: e.fuelAccumulator,
     weaponTypes: e.weaponTypes,
     markedForFines: e.markedForFines,
     odometer: e.odometer ?? 0,
