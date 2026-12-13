@@ -33,11 +33,12 @@ Open at v2.4 close: no browser run of the production defaults; the arrival's sta
 **Target features:**
 - The player and NPC ships collide with the planet and the sun and are destroyed, as in Oolite
 - Atmospheric friction heats the cabin when flying low over the planet
-- Sun heat raises the cabin temperature and overheating damages the ship; Heat Shielding can be bought at F3
+- Sun heat raises the cabin temperature and overheating damages the ship; Heat Shielding can be bought at F3; NPC ships heat up near the sun and under laser fire and burn, as in Oolite (owner 2026-12-13)
 - Fuel Scoops skim fuel close to the sun
 - The sun looks as in Oolite at close range (corona rings pulled toward the eye, flat disc fan, star glare; todo `2026-11-30-sun-close-range-corona-geometry`, its tripwire fires on sun heat)
-- The player can buy an Escape Pod, eject, be rescued at the main station after Oolite's clock advance, lose the cargo, have the legal status cleared and receive a replacement ship on insurance
-- NPC ships launch escape capsules, and the player can scoop them for a rescue fee or bounty
+- The player can buy an Escape Pod, eject, and be rescued at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel but losing the cargo and the pod, with the legal status cleared (Oolite pays no insurance money and gives no new ship; owner confirmed the faithful behaviour 2026-12-13)
+- NPC ships launch escape capsules that fly Oolite's shuttle AI to the station or the planet, and the player can scoop them for a rescue fee or bounty
+- Deferred at scoping (todos written 2026-12-13): WORLD-13 faithful station queue, the HUD fuel scoop indicator, atmosphere sky tint and fog, heat sparks; missiles and ECM stay in Future
 - Todos taken in by the owner's triage (2026-12-13): the ALT first-use hint, a visible explosion for a burnt-out wreck, dropping the unused `SaveControllerDeps.syncEconomyProbe`, and the torus factor's nearest surface reading the live buoys
 
 ## Requirements
