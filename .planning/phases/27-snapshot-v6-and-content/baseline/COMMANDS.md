@@ -66,3 +66,15 @@ It keeps every per-seed, episode, death, totals and stale line, drops only the w
 - `hashWorld` returns a zero-padded lower-case hex string (`src/sim/hash.ts:20`), so every hash pin has that shape. `rg -c "[\"'\`][0-9A-F]{8}[\"'\`]" tests src -g '*.ts'` finds no upper-case literal at the starting tree.
 - `src/sim/cadence.test.ts` holds no 8-hex literal (it compares the rates with each other); it is checked by running it, which every later plan's remote full suite does.
 - The only quoted 8-hex text in non-`.ts` test files lies in the behaviour goldens and the oracle and reference fixtures, which `goldens.sha256` and `fixtures.sha256` cover byte for byte.
+
+## Baseline acceptance runs (starting tree)
+
+All three ran once on the remote through the wrapper, one at a time, at the committed HEAD `60bd9ef7` (the Task 1 docs commit on top of `f4c76b66`; the code tree is the starting tree). Each exited 0 with 1 file and 21 tests passed. The normalisation needed no extension: no date, absolute path or other host-dependent value remains in the lines files, and no ANSI escape survived.
+
+| Run | Command | Remote snapshot | Wrapper elapsed | Vitest duration | Result |
+|-----|---------|-----------------|-----------------|-----------------|--------|
+| 20-seed | `npm run test:acceptance` | 60bd9ef7 | 119 s | 115.11 s | exit 0, 21 passed |
+| collisions | `npm run test:acceptance:collisions` | 60bd9ef7 | 121 s | 116.50 s | exit 0, 21 passed |
+| traffic | `npm run test:acceptance:traffic` | 60bd9ef7 | 2341 s | 2338.91 s | exit 0, 21 passed |
+
+Lines files: `acceptance.lines` (20 ACCEPTANCE-SEED + 1 ACCEPTANCE-TOTALS), `collisions.lines` (20 ACCEPTANCE-COLLISIONS-SEED + 1 ACCEPTANCE-COLLISIONS-TOTALS), `traffic.lines` (20 TRAFFIC-SEED with finalHash + 1 TRAFFIC-TOTALS).
