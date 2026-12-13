@@ -62,7 +62,7 @@ Requirements: FOUND-21, DATA-10. Phase 28 (render-only) may run beside this phas
 
 ### Claude's Discretion
 - The exact bounds of every new field, in `src/sim/world/limits.ts` only (a roadmap "decision to settle").
-- How `has_escape_pod` is compiled. Oolite reads it twice: as a fuzzy boolean at setup (`ShipEntity.m:340`) and as an unsigned pod count at launch (`:10821`). `shipdata.plist` authors `yes`/`no`, probabilities 0.2 to 0.95, and counts 3 and 5. The compiled form must keep both readings. The fitting roll follows the stateless `npcHasScoop` pattern, so the pristine pod state is the roll and prints nothing. Phase 32 verifies the integer reading.
+- How `has_escape_pod` is compiled. Oolite reads it twice: as a fuzzy boolean at setup (`ShipEntity.m:340`) and as an unsigned pod count at launch (`:10821`). `shipdata.plist` authors `yes`/`no` and the probabilities 0.25, 0.75, 0.85 and 0.95; no value above 1 exists (the 3 and 5 an earlier reading took for pod counts are the `heat_insulation` values of the boulder and the asteroid; corrected after REVIEWS item 20). The compiled form must keep both readings. The fitting roll follows the stateless `npcHasScoop` pattern, so the pristine pod state is the roll and prints nothing. Phase 32 verifies the integer reading.
 - How `heat_insulation` is compiled (Oolite's default and the authored values), behind the strict schema and the golden.
 - The plan split, inside the roadmap's fixed first plan (the baseline of D-04) and the two acceptance rounds of D-03.
 - The names and codes of the reserved RNG purposes (for example the abandon roll, the rescue time, the doppelganger roll, the crew generation), as stateless keyed forks only, with no new draw on `Entity.rng.combat` or `.ai`.
@@ -112,7 +112,7 @@ Requirements: FOUND-21, DATA-10. Phase 28 (render-only) may run beside this phas
 - `src/sim/world/sanitize.ts`: the per-field repair pattern (for example a bad injector accumulator becomes 1).
 - `src/sim/npc/stats.ts` `npcHasScoop` and `src/sim/rng.ts` purposes ("scoop", code 7): the stateless fuzzy-roll pattern for `has_escape_pod`.
 - `tools/oolite-ingest/convert/npc-ships.ts` `fuzzyExtra` (line 933) and the cut note at line 386; `src/content/schemas/ship-npc.ts` (lines 273-276): where the two keys are refused today.
-- `src/content/generated/ships-client.json` and `ships-hulls.json` already hold `cobra3-player` for the player's own ship. The doppelganger needs it in the NPC catalogue as a spawnable record.
+- `src/content/generated/ships-client.json` and `ships-hulls.json` already hold the player's own ship as `oolite_template_cobra3-player` (in ships-hulls.json with the aliases `cobra3-alternate`, `cobra3-pirate` and `cobra3-trader`), not as `cobra3-player` (corrected after REVIEWS item 27). The doppelganger needs it in the NPC catalogue as a spawnable record.
 - `tools/oolite-ingest/convert/explosions.ts`: the explosion compile that takes `oolite-wreckage-explosion`.
 
 ### Established Patterns

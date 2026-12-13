@@ -163,7 +163,7 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 
 **Recorded decisions this milestone changes**, each amended in the phase named, in the same commit as the rule it changes:
 
-- Phase 27: the world snapshot moves from v5 to v6 (the v5 row covered the v2.4 field set only). The guards that forbid the escape capsule (`npc-ships.test.ts`, `oolite-comparison-thresholds.ts`) and FIDELITY E-195 and E-196 are revised with the `has_escape_pod` and `heat_insulation` compile, and the FIDELITY rows "NPC escape pod: `has_escape_pod` is not compiled" and "NPC cabin temperature and `heat_insulation`: not compiled" are rewritten for the compile (their behaviour rows close in Phases 30 and 32).
+- Phase 27: the world snapshot moves from v5 to v6 (the v5 row covered the v2.4 field set only). The guard that forbids the escape capsule in the NPC catalogue (`npc-ships.test.ts`) and FIDELITY E-195 and E-196 are revised with the `has_escape_pod` and `heat_insulation` compile (`oolite-comparison-thresholds.ts` already excludes the capsule role and stays unchanged, a frozen file), and the FIDELITY rows "NPC escape pod: `has_escape_pod` is not compiled" and "NPC cabin temperature and `heat_insulation`: not compiled" are rewritten for the compile (their behaviour rows close in Phases 30 and 32).
 - Phase 28: FIDELITY E-230 (the corona on one eye-facing plane) is rewritten; the sun-proximity tripwire is retired in the geometry commit, never weakened.
 - Phase 30: the constant `PLAYER_HEAT_INSULATION` is replaced at every reader by the insulation derived from the installed, undamaged equipment; the cabin temperature first-use hint, which today names only hits past the shields, is corrected.
 - Phase 31: the PROJECT.md Active line "continue on insurance" is reworded to the faithful behaviour (S6).
@@ -225,7 +225,7 @@ Plans:
 - [ ] 27-01-PLAN.md — measure and pin before any change: behaviour and content golden checksums, the hash-literal inventory and the per-seed results of the 20-seed, collisions and traffic runs (D-04, FOUND-21)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record and every new bound in `limits.ts` (D-06, FOUND-21)
+- [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record, the per-ship heat insulation of NPCs (owner-approved FOUND-21 amendment) and every new bound in `limits.ts` (D-06, FOUND-21)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 27-03-PLAN.md — the NPC fuel accumulator leaves the injector state (D-07), plus the hulk state, self-destruct tick and launched pod count (FOUND-21)
@@ -239,10 +239,10 @@ Plans:
 - [ ] 27-07-PLAN.md — vendor the escape capsule with provenance; compile `has_escape_pod` and `heat_insulation` on every NPC record; FIDELITY E-195 and E-196 rewritten (DATA-10, D-12)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 27-08-PLAN.md — the `escape-capsule` and `cobra3-player` NPC records with their GLBs, the capsule guard revised, spawn and round-trip proofs (D-08, D-09, D-12)
+- [ ] 27-08-PLAN.md — the `escape-capsule` and `cobra3-player` NPC records with their GLBs, the capsule guard revised, the ship facts re-recorded and the catalogue pins updated, spawn and round-trip proofs, the capsule-explosion tripwire (D-08, D-09, D-12)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 27-09-PLAN.md — the capsule in the client catalogue, `oolite-wreckage-explosion`, the traffic-off capsule assertion and both first-load ceilings on the remote (D-05)
+- [ ] 27-09-PLAN.md — the capsule in the client catalogue, `oolite-wreckage-explosion`, the capsule's named case of the traffic-off asset check and both first-load ceilings on the remote (D-05)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 27-10-PLAN.md — acceptance round 2 and the phase gate: goldens, hash literals, the three runs, `verify-full`, `test:oolite-src` (D-03, D-13)
