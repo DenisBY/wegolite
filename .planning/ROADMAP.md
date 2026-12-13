@@ -225,7 +225,7 @@ Plans:
 - [ ] 27-01-PLAN.md — measure and pin before any change: behaviour and content golden checksums, the hash-literal inventory and the per-seed results of the 20-seed, collisions and traffic runs (D-04, FOUND-21)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record, the per-ship heat insulation of NPCs (owner-approved FOUND-21 amendment) and every new bound in `limits.ts` (D-06, FOUND-21)
+- [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record, the per-ship heat insulation of NPCs (FOUND-21 amendment, D-14) and every new bound in `limits.ts` (D-06, FOUND-21)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 27-03-PLAN.md — the NPC fuel accumulator leaves the injector state (D-07), plus the hulk state, self-destruct tick and launched pod count (FOUND-21)
