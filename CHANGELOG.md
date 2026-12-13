@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Only one browser tab plays at a time. A second tab says the game is open in
+  another tab and offers "Play in this tab", which takes the game over; the
+  first tab then stops and says the game moved.
 - The title now says when your saved game can't be continued because it was
   made by an older version of Wegolite or is damaged. Continue is hidden, and
   New game still asks before it deletes the save.

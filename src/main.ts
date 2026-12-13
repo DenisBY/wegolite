@@ -33,6 +33,7 @@ import {
 import { createGameSession } from "./app/game-session.js";
 import type { SessionFaults } from "./app/game-session.js";
 import { installLeaveGuard } from "./app/leave-guard.js";
+import { createTabOwnership, waitUntilOwner } from "./app/tab-ownership.js";
 import { publishFailure, publishProbe, readMemory } from "./app/probe.js";
 import type { WegoliteProbe } from "./app/probe.js";
 import { createSceneManager } from "./app/scene-manager.js";
@@ -48,12 +49,13 @@ import {
   parseSave,
 } from "./persistence/save.js";
 import type { SaveAllowLists, SaveV7 } from "./persistence/save.js";
-import type { SaveStatus } from "./persistence/store.js";
+import type { SaveStatus, SaveStore } from "./persistence/store.js";
 import { createAssetCache } from "./render/asset-cache.js";
 import { drawFrame, frameCounts } from "./render/frame-counters.js";
 import { applyViewport } from "./render/viewport.js";
 import { createDockedPanel } from "./ui/docked.js";
 import { createStationShell } from "./ui/station.js";
+import { createTabElsewhereScreen } from "./ui/tab-elsewhere.js";
 import {
   createTitleScreen,
   shouldConfirmNewGame,
@@ -127,8 +129,82 @@ function trackDocumentFooterHeight(signal: AbortSignal): void {
   sync();
 }
 
+/** True when this document was loaded by the browser's reload. */
+function isReloadNavigation(): boolean {
+  const entry = performance.getEntriesByType("navigation")[0];
+  return (
+    entry instanceof PerformanceNavigationTiming && entry.type === "reload"
+  );
+}
+
+/**
+ * Stop the boot of a tab that lost the game (D-05). The boot runs at module
+ * top level, where `return` is a syntax error, so a boot site awaits this
+ * promise, which never settles: the tab stays on the moved screen until its
+ * button reloads it.
+ */
+function haltBoot(): Promise<never> {
+  return new Promise<never>(() => undefined);
+}
+
 const canvas = requireCanvas("view");
+
+// D-05: what the lost-game handler can reach. Each holder is assigned on the
+// line after the call that creates it; `stopped` is the flag `stopSession`
+// sets and the menu preload reads.
+let ownedStore: SaveStore | undefined;
+let stopOwnedSession: (() => void) | undefined;
+let stopped = false;
+
+const tabScreen = createTabElsewhereScreen(requireElement("tab-elsewhere"));
+// D-05: one tab plays. The lock is taken before the renderer exists and before
+// the slot is read, so a waiting tab creates no WebGL context and reads nothing.
+const ownership = createTabOwnership(
+  "locks" in navigator ? navigator.locks : undefined,
+  () => {
+    stopOwnedSession?.();
+    stopped = true;
+    ownedStore?.dispose();
+    tabScreen.showMoved();
+    // The slot may have moved on, so the session cannot resume in place: take
+    // the game back and start again from a fresh read.
+    tabScreen.onPlayHere(() => {
+      void ownership.takeOver().then(() => {
+        location.reload();
+      });
+    });
+  },
+  {
+    reloaded: isReloadNavigation(),
+    schedule: (callback, ms) => {
+      const handle = window.setTimeout(callback, ms);
+      return () => {
+        window.clearTimeout(handle);
+      };
+    },
+  },
+);
+// Released in every tab state (waiting, halted, fallback, playing), so this
+// listener has no lifecycle signal; the session teardown below has its own.
+window.addEventListener("pagehide", () => {
+  ownership.dispose();
+});
+const claim = await ownership.acquire();
+if (claim === "elsewhere") {
+  tabScreen.showElsewhere();
+  await waitUntilOwner(
+    ownership,
+    (handler) => {
+      tabScreen.onPlayHere(handler);
+    },
+    { window, document },
+  );
+}
+if (ownership.lost) await haltBoot();
+tabScreen.hide();
+
 const boot = await bootApp({ manifest, canvas });
+if (ownership.lost) await haltBoot();
 
 if (!boot.ok) {
   // T-3-19: one visible explanation, `ready: false`, and nothing scheduled.
@@ -143,7 +219,6 @@ if (!boot.ok) {
   const scenes = createSceneManager(renderer, assets);
   scenes.enterMenu();
 
-  let stopped = false;
   // One controller owns every listener this module adds, so `pagehide` can
   // release them in a single abort (T-3-22). `resize` is registered through it
   // below, before the first render.
@@ -184,6 +259,7 @@ if (!boot.ok) {
   // catalogue, galaxy 0's system ids and the catalogue entries that actually
   // carry a dock subentity. A forged key can therefore never reach `findShip`.
   const saveStore = createIndexedDbSaveStore();
+  ownedStore = saveStore;
   let saveStatus: SaveStatus;
   let bootSave: SaveV7 | undefined;
   let allowLists: SaveAllowLists = {
@@ -200,6 +276,7 @@ if (!boot.ok) {
       loadShipCatalogue(),
       loadCommodities(),
     ]);
+    if (ownership.lost) await haltBoot();
     allowLists = {
       // D-03: the keys play can put in a profile (the F3 set), and the one
       // damageable set; never every catalogue key.
@@ -217,6 +294,7 @@ if (!boot.ok) {
       ...commodityAllowLists(commodities),
     };
     const read = await saveStore.read();
+    if (ownership.lost) await haltBoot();
     if (read.kind === "ok") {
       const parsed = parseSave(read.raw, allowLists);
       if (parsed.ok) {
@@ -232,6 +310,7 @@ if (!boot.ok) {
         // current-version blob that breaks a schema or semantic rule, is
         // `corrupt`; the copy is bounded by `boundCorruptBackup`.
         await saveStore.backupCorrupt(read.raw).catch(() => undefined);
+        if (ownership.lost) await haltBoot();
       } else if (parsed.reason === "unreadable") {
         // Oversized, unparseable or unknown-shape blob: this build cannot
         // positively identify it, so it is untouchable. No backup, no clear,
@@ -250,6 +329,7 @@ if (!boot.ok) {
       saveStatus = "unavailable";
     }
   } catch {
+    if (ownership.lost) await haltBoot();
     // A broken catalogue fails `session.start` visibly. Here it only means no
     // save can be trusted, so the title starts fresh without offering Continue.
     saveStatus = "unavailable";
@@ -335,6 +415,7 @@ if (!boot.ok) {
     },
     ...(sessionFaults === undefined ? {} : { faults: sessionFaults }),
   });
+  stopOwnedSession = stopSession;
 
   function stopSession(): void {
     if (stopped) return;
@@ -392,10 +473,12 @@ if (!boot.ok) {
 
   const continueSave = bootSave;
   title.onStart(() => {
+    if (ownership.lost) return;
     void session.start();
   });
   if (continueSave !== undefined) {
     title.onContinue(() => {
+      if (ownership.lost) return;
       void session.start({ restore: continueSave, fresh: false });
     });
   }

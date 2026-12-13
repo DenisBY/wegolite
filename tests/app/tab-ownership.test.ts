@@ -103,7 +103,10 @@ describe("createTabOwnership acquire", () => {
   });
 
   it.each([
-    ["TimeoutError", new DOMException("The request timed out.", "TimeoutError")],
+    [
+      "TimeoutError",
+      new DOMException("The request timed out.", "TimeoutError"),
+    ],
     ["AbortError", new DOMException("The request was aborted.", "AbortError")],
   ])(
     "should answer elsewhere when its own 5 s timer aborts the reload wait and the request rejects with a %s",
@@ -656,7 +659,7 @@ async function settle(): Promise<void> {
 }
 
 interface Schedulable {
-  schedule(callback: () => void, ms: number): () => void;
+  readonly schedule: (callback: () => void, ms: number) => () => void;
 }
 
 interface ManualTimer extends Schedulable {
@@ -719,7 +722,7 @@ function tabOver(
 
 interface FakeLocksOptions {
   /** What a queued request the caller aborted rejects with. */
-  readonly abortError?: unknown;
+  readonly abortError?: Error;
   /** The grant wins the race against an abort (MDN: a granted request is not dropped). */
   readonly grantRacesAbort?: boolean;
 }
@@ -731,9 +734,9 @@ interface FakeLocks extends LockPort {
   /** One `ifAvailable` probe: true when it was granted (and it is released at once). */
   tryIfAvailable(): Promise<boolean>;
   /** The next request rejects with `error` before any grant. */
-  failNext(error: unknown): void;
+  failNext(error: Error): void;
   /** Reject every queued request with `error`, as a broken implementation might. */
-  rejectQueued(error: unknown): void;
+  rejectQueued(error: Error): void;
 }
 
 interface Holder {
@@ -744,9 +747,9 @@ interface Holder {
 /** An in-memory lock manager for the one lock name the module uses. */
 function createFakeLocks(options: FakeLocksOptions = {}): FakeLocks {
   const log: LockRequest[] = [];
-  const queue: { grant(): void; reject(error: unknown): void }[] = [];
+  const queue: { grant(): void; reject(error: Error): void }[] = [];
   let holder: Holder | undefined;
-  let nextFailure: { error: unknown } | undefined;
+  let nextFailure: { error: Error } | undefined;
 
   function pump(): void {
     if (holder !== undefined) return;
