@@ -25,6 +25,7 @@ import { identity, vec } from "../../../src/sim/math.js";
 import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
+  MAX_ESCAPE_PODS,
   MAX_FUEL_ACCUMULATOR,
   MAX_HEAT_INSULATION,
   MAX_SHIP_TEMPERATURE,
@@ -114,6 +115,8 @@ interface FieldCase {
   readonly apply: (entity: Entity) => void;
   /** The exact text of the one segment it must print. */
   readonly segment: string;
+  /** The v6 segments the field needs printed before it (a tick needs a hulk). */
+  readonly needs?: readonly string[];
 }
 
 const FIELD_CASES: readonly FieldCase[] = [
@@ -164,6 +167,50 @@ const FIELD_CASES: readonly FieldCase[] = [
       e.heatInsulation = MIN_HEAT_INSULATION;
     },
     segment: "ins:0.125000",
+  },
+  {
+    name: "an abandoned hulk",
+    label: "hulk",
+    apply: (e) => {
+      e.hulk = true;
+    },
+    segment: "hulk:1",
+  },
+  {
+    name: "a self-destruct tick of 1200 on a hulk",
+    label: "sd",
+    apply: (e) => {
+      e.hulk = true;
+      e.selfDestructTick = 1200;
+    },
+    segment: "sd:1200",
+    needs: ["hulk:1"],
+  },
+  {
+    name: "a self-destruct tick of 0 on a hulk",
+    label: "sd",
+    apply: (e) => {
+      e.hulk = true;
+      e.selfDestructTick = 0;
+    },
+    segment: "sd:0",
+    needs: ["hulk:1"],
+  },
+  {
+    name: "one launched escape pod",
+    label: "pods",
+    apply: (e) => {
+      e.escapePodsLaunched = 1;
+    },
+    segment: "pods:1",
+  },
+  {
+    name: "the most launched escape pods",
+    label: "pods",
+    apply: (e) => {
+      e.escapePodsLaunched = MAX_ESCAPE_PODS;
+    },
+    segment: "pods:65",
   },
   {
     name: "a crew record",
@@ -306,10 +353,14 @@ describe("each v6 field alone prints exactly its segment (strip-and-rehash)", ()
       const printed = segmentsOf(line).filter((segment) =>
         V6_ORDER.some((label) => segment.startsWith(`${label}:`)),
       );
-      expect(printed).toEqual([fieldCase.segment]);
+      const needs = fieldCase.needs ?? [];
+      expect(printed).toEqual([...needs, fieldCase.segment]);
       expect(segmentsOf(line).at(-1)).toBe(fieldCase.segment);
-      expect(strip(line, fieldCase.label)).toBe(pristineLine);
-      expect(fnv1a32(strip(line, fieldCase.label))).toBe(fnv1a32(pristineLine));
+      const stripped = [...needs, fieldCase.segment]
+        .map((segment) => segment.slice(0, segment.indexOf(":")))
+        .reduce((text, label) => strip(text, label), line);
+      expect(stripped).toBe(pristineLine);
+      expect(fnv1a32(stripped)).toBe(fnv1a32(pristineLine));
       expect(hashWorld(initFlightState(layout), world)).not.toBe(
         hashWorld(initFlightState(layout), pristine),
       );
@@ -337,6 +388,8 @@ describe("the v6 segments follow the v5 tail in V6_ORDER", () => {
     const v6Labels = labels.slice(lights + 1);
     expect(v6Labels).toEqual(V6_ORDER.filter((l) => v6Labels.includes(l)));
     expect(v6Labels).toEqual(cases.map((c) => c.label));
+    // Every v6 entity field is set, so the whole V6_ORDER prints.
+    expect(v6Labels).toEqual([...V6_ORDER]);
     expect(stripAll(line)).toBe(v5Line);
   });
 
@@ -526,6 +579,50 @@ describe("the per-ship fuel accumulator segment (D-07, plan 27-03)", () => {
       ),
       { numRuns: 500 },
     );
+  });
+});
+
+describe("the abandoned-ship segments (FOUND-21, plan 27-03)", () => {
+  it("should print hulk:, sd: and pods: after tmp: and ins: and before crew:", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    target.crew = { ...CREW, seed: [...CREW.seed] };
+    target.escapePodsLaunched = 2;
+    target.selfDestructTick = 1202;
+    target.hulk = true;
+    target.heatInsulation = 6;
+    target.temperature = 61;
+
+    // Act
+    const segments = segmentsOf(serializeEntity(target));
+
+    // Assert
+    expect(segments.slice(-6)).toEqual([
+      "tmp:61.000000",
+      "ins:6.000000",
+      "hulk:1",
+      "sd:1202",
+      "pods:2",
+      `crew:${CREW_TEXT}`,
+    ]);
+  });
+
+  it("should print nothing new for a pristine ship: no hulk, no tick, no pods", () => {
+    // Arrange
+    const world = createWorld(0x1234abcd);
+
+    // Act
+    const target = spawnOk(world, shipInit(1, {}));
+
+    // Assert
+    expect(target.hulk).toBe(false);
+    expect(target.selfDestructTick).toBeUndefined();
+    expect(target.escapePodsLaunched).toBe(0);
+    const labels = labelsOf(serializeEntity(target));
+    for (const label of ["hulk", "sd", "pods"]) {
+      expect(labels).not.toContain(label);
+    }
   });
 });
 

@@ -33,6 +33,7 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
   MAX_NPC_DUMP_QUEUE,
@@ -3244,6 +3245,32 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
+  // The abandoned-ship state (FOUND-21, plan 27-03).
+  hulk: [
+    {
+      name: "abandoned",
+      apply: (e) => {
+        e.hulk = true;
+      },
+    },
+  ],
+  selfDestructTick: [
+    {
+      name: "set on a hulk",
+      apply: (e) => {
+        e.hulk = true;
+        e.selfDestructTick = 1202;
+      },
+    },
+  ],
+  escapePodsLaunched: [
+    {
+      name: "one pod launched",
+      apply: (e) => {
+        e.escapePodsLaunched = 1;
+      },
+    },
+  ],
   crew: [
     {
       name: "null to a crew record",
@@ -5044,6 +5071,123 @@ describe("the per-ship fuel accumulator in the snapshot (D-07, plan 27-03)", () 
 
     // Act / Assert
     expect(reasonOf(snapshot)).toBe("unknown-key");
+  });
+});
+
+describe("the abandoned-ship state in the snapshot (FOUND-21, plan 27-03)", () => {
+  it("should keep the hulk, its self-destruct tick and the launched pods through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.hulk = true;
+    target.selfDestructTick = 1202;
+    target.escapePodsLaunched = 3;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.hulk).toBe(true);
+    expect(copy.selfDestructTick).toBe(1202);
+    expect(copy.escapePodsLaunched).toBe(3);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the hulk and the pod count always and the tick only when present", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[1] as Entity;
+    target.hulk = true;
+    target.selfDestructTick = 0;
+
+    // Act
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    expect(entities.map((e) => [e.hulk, e.escapePodsLaunched])).toEqual([
+      [false, 0],
+      [true, 0],
+      [false, 0],
+    ]);
+    expect(entities.map((e) => "selfDestructTick" in e)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it.each(["hulk", "escapePodsLaunched"])(
+    "should refuse a snapshot without the %s key",
+    (key) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      delete (getAt(snapshot, E0) as Plain)[key];
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it.each([
+    ["hulk a number", "hulk", 1],
+    ["hulk null", "hulk", null],
+    ["escapePodsLaunched -1", "escapePodsLaunched", -1],
+    ["escapePodsLaunched 0.5", "escapePodsLaunched", 0.5],
+    ["escapePodsLaunched 66", "escapePodsLaunched", MAX_ESCAPE_PODS + 1],
+    ["escapePodsLaunched a string", "escapePodsLaunched", "1"],
+  ] as const)("should refuse %s", (_name, key, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.${key}`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each([
+    ["-1", -1],
+    ["1.5", 1.5],
+    ["MAX_UINT32 + 1", MAX_UINT32 + 1],
+    ["null", null],
+    ["a string", "1202"],
+  ] as const)(
+    "should refuse a self-destruct tick of %s on a hulk",
+    (_name, value) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.hulk`, true);
+      setAt(snapshot, `${E0}.selfDestructTick`, value);
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should refuse a self-destruct tick on a ship that is not a hulk", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.selfDestructTick`, 1202);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the bounds: tick 0 and MAX_UINT32 on a hulk, 0 and MAX_ESCAPE_PODS pods", () => {
+    for (const [tick, pods] of [
+      [0, 0],
+      [MAX_UINT32, MAX_ESCAPE_PODS],
+    ] as const) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.hulk`, true);
+      setAt(snapshot, `${E0}.selfDestructTick`, tick);
+      setAt(snapshot, `${E0}.escapePodsLaunched`, pods);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
   });
 });
 

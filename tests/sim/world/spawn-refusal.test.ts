@@ -17,8 +17,10 @@ import { identity, vec } from "../../../src/sim/math.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
 import {
+  MAX_ESCAPE_PODS,
   MAX_HEAT_INSULATION,
   MAX_SHIP_TEMPERATURE,
+  MAX_UINT32,
   MIN_HEAT_INSULATION,
 } from "../../../src/sim/world/limits.js";
 import { createEntityStore } from "../../../src/sim/world/store.js";
@@ -409,6 +411,68 @@ describe("the heatInsulation SpawnInit member (FOUND-21, D-14)", () => {
     expect(none.ok && none.entity.heatInsulation).toBe(1);
     expect(low.ok && low.entity.heatInsulation).toBe(0.125);
     expect(high.ok && high.entity.heatInsulation).toBe(1e7);
+  });
+});
+
+describe("the abandoned-ship SpawnInit members (FOUND-21)", () => {
+  it.each([
+    ["hulk a number", { hulk: 1 }],
+    ["hulk null", { hulk: null }],
+    ["selfDestructTick a string", { hulk: true, selfDestructTick: "1200" }],
+    ["selfDestructTick null", { hulk: true, selfDestructTick: null }],
+    ["escapePodsLaunched a string", { escapePodsLaunched: "1" }],
+    ["escapePodsLaunched null", { escapePodsLaunched: null }],
+  ] as const)("should refuse %s as malformed", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "malformed");
+  });
+
+  it.each([
+    ["escapePodsLaunched -1", { escapePodsLaunched: -1 }],
+    ["escapePodsLaunched 0.5", { escapePodsLaunched: 0.5 }],
+    [
+      "escapePodsLaunched over MAX_ESCAPE_PODS",
+      { escapePodsLaunched: MAX_ESCAPE_PODS + 1 },
+    ],
+    ["selfDestructTick -1", { hulk: true, selfDestructTick: -1 }],
+    ["selfDestructTick 1.5", { hulk: true, selfDestructTick: 1.5 }],
+    [
+      "selfDestructTick over MAX_UINT32",
+      { hulk: true, selfDestructTick: MAX_UINT32 + 1 },
+    ],
+    ["selfDestructTick without a hulk", { selfDestructTick: 1200 }],
+    [
+      "selfDestructTick with hulk false",
+      { hulk: false, selfDestructTick: 1200 },
+    ],
+  ] as const)("should refuse %s as outOfDomain", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "outOfDomain");
+  });
+
+  it("should spawn pristine without the members and store the bounds as given", () => {
+    // Arrange
+    const world = createWorld(1);
+
+    // Act
+    const none = spawnEntity(world, init(), 0);
+    const abandoned = spawnEntity(
+      world,
+      init({
+        hulk: true,
+        selfDestructTick: MAX_UINT32,
+        escapePodsLaunched: MAX_ESCAPE_PODS,
+      }),
+      0,
+    );
+
+    // Assert
+    expect(none.ok && none.entity.hulk).toBe(false);
+    expect(none.ok && "selfDestructTick" in none.entity).toBe(false);
+    expect(none.ok && none.entity.escapePodsLaunched).toBe(0);
+    expect(abandoned.ok && abandoned.entity.hulk).toBe(true);
+    expect(abandoned.ok && abandoned.entity.selfDestructTick).toBe(MAX_UINT32);
+    expect(abandoned.ok && abandoned.entity.escapePodsLaunched).toBe(
+      MAX_ESCAPE_PODS,
+    );
   });
 });
 
