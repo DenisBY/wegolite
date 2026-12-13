@@ -223,21 +223,28 @@ Ordering rules:
 Plans:
 **Wave 1**
 - [ ] 27-01-PLAN.md — measure and pin before any change: behaviour and content golden checksums, the hash-literal inventory and the per-seed results of the 20-seed, collisions and traffic runs (D-04, FOUND-21)
-**Wave 2**
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 27-02-PLAN.md — tracer: snapshot v6 bump with the NPC cabin temperature, then the capsule crew record and every new bound in `limits.ts` (D-06, FOUND-21)
-**Wave 3**
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 27-03-PLAN.md — the NPC fuel accumulator leaves the injector state (D-07), plus the hulk state, self-destruct tick and launched pod count (FOUND-21)
 - [ ] 27-04-PLAN.md — the player's fuel accumulator and air-resistance factor, `FlightMode "escapePod"` and the doppelganger id, with the mode tripwire (FOUND-21)
 - [ ] 27-05-PLAN.md — shared seams: the two equipment keys in the single-instance, damageable and save sets (D-10), `DamageKind`, `docked.via`, reserved RNG purposes, `ATMOSPHERE_DEPTH` in the sim (D-11)
-**Wave 4**
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 27-06-PLAN.md — acceptance round 1 on the remote after the bump, compared with the baseline (D-03)
-**Wave 5**
+
+**Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 27-07-PLAN.md — vendor the escape capsule with provenance; compile `has_escape_pod` and `heat_insulation` on every NPC record; FIDELITY E-195 and E-196 rewritten (DATA-10, D-12)
-**Wave 6**
+
+**Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 27-08-PLAN.md — the `escape-capsule` and `cobra3-player` NPC records with their GLBs, the capsule guard revised, spawn and round-trip proofs (D-08, D-09, D-12)
-**Wave 7**
+
+**Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 27-09-PLAN.md — the capsule in the client catalogue, `oolite-wreckage-explosion`, the traffic-off capsule assertion and both first-load ceilings on the remote (D-05)
-**Wave 8**
+
+**Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 27-10-PLAN.md — acceptance round 2 and the phase gate: goldens, hash literals, the three runs, `verify-full`, `test:oolite-src` (D-03, D-13)
 
 ### Phase 28: Close-Range Sun
