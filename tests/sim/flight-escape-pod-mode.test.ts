@@ -18,7 +18,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { sanitizeFlightState } from "../../src/sim/flight/sanitize.js";
-import { initFlightState, serializeFlight } from "../../src/sim/flight/state.js";
+import {
+  initFlightState,
+  serializeFlight,
+} from "../../src/sim/flight/state.js";
 import type { FlightState } from "../../src/sim/flight/state.js";
 import { vec } from "../../src/sim/math.js";
 import { NO_ENTITY } from "../../src/sim/world/ids.js";
@@ -109,7 +112,9 @@ describe("serializeFlight with a doppelganger", () => {
 
         // Assert
         const escapes = lines.filter((line) => line.startsWith("escape="));
-        expect(escapes).toEqual(id === NO_ENTITY ? [] : [`escape=${String(id)}`]);
+        expect(escapes).toEqual(
+          id === NO_ENTITY ? [] : [`escape=${String(id)}`],
+        );
         expect(
           lines.filter((line) => !line.startsWith("escape=")).join("\n"),
         ).toBe(pristine);
