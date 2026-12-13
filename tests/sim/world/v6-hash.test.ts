@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { fnv1a32 } from "../../../src/sim/hash.js";
 import { identity, vec } from "../../../src/sim/math.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_SHIP_TEMPERATURE } from "../../../src/sim/world/limits.js";
 import {
@@ -42,6 +43,15 @@ type SegmentLabel = (typeof V6_ORDER)[number];
 
 /** The pristine cabin temperature, `SHIP_MIN_CABIN_TEMP` (`ShipEntity.m:209`). */
 const PRISTINE_TEMPERATURE = 60;
+
+/** A rescued trader's crew record and its hash text. */
+const CREW: CrewRecord = {
+  seed: [12, 200, 7, 0, 255, 99],
+  originSystem: 7,
+  legalStatus: 64,
+  insuranceCredits: 250,
+};
+const CREW_TEXT = "12.200.7.0.255.99.7.64.250";
 
 function shipInit(index: number, extra: Partial<SpawnInit> = {}): SpawnInit {
   return {
@@ -120,7 +130,71 @@ const FIELD_CASES: readonly FieldCase[] = [
     },
     segment: "tmp:0.000000",
   },
+  {
+    name: "a crew record",
+    label: "crew",
+    apply: (e) => {
+      e.crew = { ...CREW, seed: [...CREW.seed] };
+    },
+    segment: "crew:12.200.7.0.255.99.7.64.250",
+  },
 ];
+
+describe("the held-pod crew suffix of an NPC hold (FOUND-21)", () => {
+  it("should print +<crew> after the amount of a scooped pod with crew", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    target.holdScooped = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ];
+
+    // Act
+    const hold = segmentsOf(serializeEntity(target)).find((segment) =>
+      segment.startsWith("hold:"),
+    );
+
+    // Assert
+    expect(hold).toBe('hold:0,"slaves",1+12.200.7.0.255.99.7.64.250,"food",2');
+  });
+
+  it("should print a pod without crew as before", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    target.holdScooped = [{ commodity: "food", amount: 2 }];
+
+    // Act
+    const hold = segmentsOf(serializeEntity(target)).find((segment) =>
+      segment.startsWith("hold:"),
+    );
+
+    // Assert
+    expect(hold).toBe('hold:0,"food",2');
+  });
+
+  it("should strip back to the crewless text when the suffix is removed", () => {
+    // Arrange
+    const withCrew = twoShipWorld();
+    const without = twoShipWorld();
+    (withCrew.store.live[1] as Entity).holdScooped = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+    ];
+    (without.store.live[1] as Entity).holdScooped = [
+      { commodity: "slaves", amount: 1 },
+    ];
+
+    // Act
+    const line = serializeEntity(withCrew.store.live[1] as Entity);
+
+    // Assert
+    expect(line.replace(`+${CREW_TEXT}`, "")).toBe(
+      serializeEntity(without.store.live[1] as Entity),
+    );
+    expect(line).not.toBe(serializeEntity(without.store.live[1] as Entity));
+  });
+});
 
 describe("a v6 world that sets no new field hashes as v5 did (FOUND-21, D-02)", () => {
   it("should print the pinned pristine section", () => {

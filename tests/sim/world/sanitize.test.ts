@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import type { AiComponent, AiKey } from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   ACCURACY_UNRESOLVED,
@@ -1457,6 +1458,93 @@ describe("sanitizeEntity on the v6 fields (FOUND-21)", () => {
         // Arrange
         const entity = fresh();
         entity.temperature = value;
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+      }),
+    );
+  });
+});
+
+describe("sanitizeEntity on the crew records (FOUND-21)", () => {
+  const CREW: CrewRecord = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+  const BAD_CREWS: readonly (readonly [string, unknown])[] = [
+    ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+    ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+    ["a NaN insurance", { ...CREW, insuranceCredits: Number.NaN }],
+    ["a string", "crew"],
+    ["undefined", undefined],
+  ];
+
+  it.each(BAD_CREWS)(
+    "should repair an entity crew with %s to null and count one repair",
+    (_name, crew) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { crew: unknown }).crew = crew;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.crew).toBeNull();
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave a valid entity crew alone", () => {
+    const entity = fresh({ crew: CREW });
+    expect(sanitizeEntity(entity)).toBe(false);
+    expect(entity.crew).toEqual(CREW);
+  });
+
+  it.each(BAD_CREWS.filter(([name]) => name !== "undefined"))(
+    "should strip a held pod's crew with %s, keep the pod and count one repair",
+    (_name, crew) => {
+      // Arrange
+      const entity = fresh({ cargo: 0 });
+      const pods: unknown[] = [
+        { commodity: "slaves", amount: 1, crew },
+        { commodity: "food", amount: 2, crew: CREW },
+      ];
+      (entity as { holdScooped: unknown }).holdScooped = pods;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.holdScooped).toEqual([
+        { commodity: "slaves", amount: 1 },
+        { commodity: "food", amount: 2, crew: CREW },
+      ]);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should always repair nothing on a second call, whatever the crews", () => {
+    fc.assert(
+      fc.property(fc.anything(), fc.anything(), (crew, podCrew) => {
+        // Arrange
+        const entity = fresh();
+        (entity as { crew: unknown }).crew = crew;
+        (entity as { holdScooped: unknown }).holdScooped = [
+          { commodity: "slaves", amount: 1, crew: podCrew },
+        ];
         sanitizeEntity(entity);
         const once = leaves(entity);
 

@@ -365,6 +365,50 @@ describe("the v6 SpawnInit members (FOUND-21)", () => {
   });
 });
 
+describe("the crew SpawnInit member (FOUND-21)", () => {
+  const CREW = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+
+  it.each([
+    ["a string", "crew"],
+    ["a number", 7],
+    ["an array", [1, 2, 3]],
+    ["a seed that is not an array", { ...CREW, seed: "123456" }],
+    ["a seed byte that is a string", { ...CREW, seed: [1, 2, "3", 4, 5, 6] }],
+    ["a legal status that is a string", { ...CREW, legalStatus: "64" }],
+    ["a missing insurance", { ...CREW, insuranceCredits: undefined }],
+  ] as const)("should refuse a crew that is %s as malformed", (_name, crew) => {
+    expectRefusal(createWorld(1), init({ crew }), 0, "malformed");
+  });
+
+  it.each([
+    ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+    ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+    ["a seed byte of 1.5", { ...CREW, seed: [1, 2, 1.5, 4, 5, 6] }],
+    ["an origin system of 256", { ...CREW, originSystem: 256 }],
+    ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+    ["a NaN insurance", { ...CREW, insuranceCredits: Number.NaN }],
+    ["an extra key", { ...CREW, name: "Ronald" }],
+  ] as const)("should refuse a crew with %s as outOfDomain", (_name, crew) => {
+    expectRefusal(createWorld(1), init({ crew }), 0, "outOfDomain");
+  });
+
+  it("should spawn without crew as null and store a copy of a valid crew", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const explicit = spawnEntity(world, init({ crew: null }), 0);
+    const crewed = spawnEntity(world, init({ crew: CREW }), 0);
+    expect(none.ok && none.entity.crew).toBeNull();
+    expect(explicit.ok && explicit.entity.crew).toBeNull();
+    expect(crewed.ok && crewed.entity.crew).toEqual(CREW);
+    expect(crewed.ok && crewed.entity.crew?.seed).not.toBe(CREW.seed);
+  });
+});
+
 describe("the v5 SpawnInit members (FOUND-20)", () => {
   it.each(V5_SCALARS.map((field) => [field.key, field] as const))(
     "%s: wrong types are malformed, out-of-bound values outOfDomain, bounds spawn",

@@ -18,6 +18,7 @@ import type { AiComponent, ParamValue } from "../../../src/sim/ai/types.js";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, normalize, quat, vec } from "../../../src/sim/math.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   BEHAVIOUR_IDS,
@@ -88,6 +89,25 @@ import { V5_SCALARS } from "../../helpers/v5-fields.js";
 const { layout } = laveFixture();
 
 type Plain = Record<string, unknown>;
+
+/** A rescued trader's crew record (FOUND-21). */
+const CREW: CrewRecord = {
+  seed: [12, 200, 7, 0, 255, 99],
+  originSystem: 7,
+  legalStatus: 64,
+  insuranceCredits: 250,
+};
+
+/** Crew records the parser refuses, each with one defect. */
+const BAD_CREWS: readonly (readonly [string, unknown])[] = [
+  ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+  ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+  ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+  ["an insurance of 1.5", { ...CREW, insuranceCredits: 1.5 }],
+  ["an extra key", { ...CREW, name: "Ronald" }],
+  ["a missing origin system", { ...CREW, originSystem: undefined }],
+  ["a number", 7],
+];
 
 /** Loose write access to a field the types protect (the corrupt-input tests). */
 const loose = (value: unknown): Record<string, unknown> =>
@@ -3152,6 +3172,12 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
         e.holdScooped = [{ commodity: "gold", amount: 9 }];
       },
     },
+    {
+      name: "one capsule scooped with its crew",
+      apply: (e) => {
+        e.holdScooped = [{ commodity: "slaves", amount: 1, crew: CREW }];
+      },
+    },
   ],
   // The dump schedule (plan 24-12).
   dumpDue: [
@@ -3184,6 +3210,14 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "+ 1",
       apply: (e) => {
         e.temperature += 1;
+      },
+    },
+  ],
+  crew: [
+    {
+      name: "null to a crew record",
+      apply: (e) => {
+        e.crew = CREW;
       },
     },
   ],
@@ -4759,6 +4793,86 @@ describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
 
     // Act / Assert
     expect(() => snapshotWorld(world)).toThrow(SnapshotError);
+  });
+
+  it("should keep an entity's crew and a held pod's crew through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const first = world.store.live[0] as Entity;
+    first.crew = CREW;
+    first.holdScooped = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ];
+
+    // Act
+    const snapshot = snapshotWorld(world);
+    const text = JSON.stringify(snapshot);
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.crew).toEqual(CREW);
+    expect(copy.holdScooped).toEqual([
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ]);
+    expect((restored.store.live[1] as Entity).crew).toBeNull();
+    expect(snapshot.entities[0]?.holdScooped?.[1]).not.toHaveProperty("crew");
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write crew null for an entity without crew and refuse a missing crew key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+
+    // Act / Assert
+    expect(getAt(snapshot, `${E0}.crew`)).toBeNull();
+    delete (getAt(snapshot, E0) as Plain).crew;
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each(BAD_CREWS)("should refuse an entity crew with %s", (_name, crew) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.crew`, crew);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each(BAD_CREWS)(
+    "should refuse a held pod's crew with %s",
+    (_name, crew) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.holdScooped`, [
+        { commodity: "slaves", amount: 1, crew },
+      ]);
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should accept a held pod with a valid crew and refuse one with another extra key", () => {
+    const good = jsonOf(richWorld());
+    setAt(good, `${E0}.holdScooped`, [
+      {
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, seed: [...CREW.seed] },
+      },
+    ]);
+    expect(reasonOf(good)).toBe("accepted");
+    const extra = jsonOf(richWorld());
+    setAt(extra, `${E0}.holdScooped`, [
+      { commodity: "slaves", amount: 1, name: "Ronald" },
+    ]);
+    expect(reasonOf(extra)).toBe("unknown-key");
   });
 
   it("should always restore the same hashWorld for random in-domain temperatures", () => {
