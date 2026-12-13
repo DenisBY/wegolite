@@ -4,8 +4,8 @@
 /**
  * The `?test=1`-only flight-start seam (Phase 26.1, D-14, option A).
  *
- * A browser spec or a Node twin that starts in flight used to Continue an
- * in-flight save. The save format loses that concept (D-01, D-02), so the scene
+ * A browser spec or a Node twin that starts in flight used to Continue a save
+ * written in flight. The save format loses that concept (D-01, D-02), so the scene
  * is now built from a docked save plus a flight descriptor (a pose and a
  * speed): the docked Continue restores the profile, the market, the standing
  * and the epoch, and `applyFlightStart` then writes the pose (position and

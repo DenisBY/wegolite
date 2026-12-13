@@ -70,7 +70,7 @@ export interface SaveWorldCounters {
  * a thrown `Error` (DEATH-06): no caller may save a dead player. Every other
  * state that is not docked (`launching`, `inFlight` and any later mode) is
  * refused the same way, so a mode added later fails closed; the session
- * refuses an in-flight save before it gets here (plan 26.1-08). The live
+ * refuses to save while flying before it gets here (plan 26.1-08). The live
  * market's goods are copied verbatim — this function never regenerates a
  * price or a seed.
  *

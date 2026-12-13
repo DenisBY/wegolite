@@ -48,3 +48,9 @@ scenarios (pirate fight, wanted player, repopulation at full rates, a world born
    applies with the cause measured).
 3. Hold the arrival's first world step until `ensureStationHulls` settles, or load the three station hulls at
    boot, and retry on rejection.
+
+## Closed by Phase 26.1
+
+- F1 (the live loop drops ticks at 25 to 30 fps, a NaN delta freezes it): plan 26.1-05.
+- F2 (every world is built on tick base 0): plan 26.1-04 (every world is born on the session tick it starts at; PROJECT.md G-25-2 row corrected).
+- F3 (the destination station's hull lands on a network-timed tick, DET-F3): stays out of scope under the recorded decision O3 (CONTEXT.md); no plan of this phase changes it.

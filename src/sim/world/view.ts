@@ -125,8 +125,10 @@ export interface WorldView {
    * Oolite compares the comms windows with `clock.adjustedSeconds`, a game
    * clock far past every window in play, while a controller's `lastCommSent`
    * and `lastCommHeard` start at 0 (`oolite-priorityai.js:58-59`, `:346-365`).
-   * The world tick restarts at 0 at each launch, arrival and in-flight
-   * Continue, so a start of 0 would hold a fresh AI's messages back.
+   * The world steps on the session tick, which starts at 0 at boot and at an
+   * F2 Load, and every world is born on the tick it starts at (D-09), so a
+   * start of 0 would hold a fresh AI's messages back in a world begun soon after
+   * boot or a Load.
    */
   readonly commsClockStart: number;
   readonly playerId: EntityId;

@@ -273,12 +273,12 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
   const anchorRaw = await readRaw(page);
   if (anchorRaw === null) throw new Error("the launch anchor is absent");
   const anchorBlob = JSON.parse(anchorRaw) as {
-    mode: string;
+    version: number;
     clockSeconds: number;
     system: { id: string };
     targetSystem?: string;
   };
-  expect(anchorBlob.mode).toBe("docked");
+  expect(anchorBlob.version).toBe(7);
   expect(anchorBlob.system.id).toBe(LAVE.id);
   expect(anchorBlob.targetSystem).toBe(DISO.id);
 

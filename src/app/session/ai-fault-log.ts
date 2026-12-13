@@ -24,8 +24,8 @@
  *
  * No flooding: a faulted entity is reported once per world, whatever the site,
  * because `idleFallback` can repeat on every think. A new world (a launch, an
- * arrival, an in-flight Continue or Load, a same-epoch resume included) may
- * report a reused id again.
+ * arrival, a flight-start seam start, a same-epoch resume included) may report
+ * a reused id again.
  *
  * Id holder (per-world id scope, PROJECT.md "Entity id uniqueness is per
  * world" and the AI-fault Key Decisions row of quick 261212-dnv): the reported

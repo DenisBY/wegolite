@@ -136,7 +136,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   station's market. A save from an earlier version, including one made in
   flight, is not loaded; start a new game.
 - **Breaking (pre-1.0):** saves use format 6, which also stores your legal
-  status, your kill tally and the cargo pods you hold in flight. Saves from
+  status, your kill tally and the cargo pods you hold. Saves from
   earlier versions are reported as corrupt and cannot be loaded; start a new
   game. Ships in the system are still not saved, so a Continue brings back
   pirates you destroyed.

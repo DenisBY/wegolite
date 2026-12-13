@@ -60,3 +60,11 @@ pirate configurations, pirate behaviours, waypoints, the `state.ts` codec, the d
 
 Gate: `src/sim/ai/**` and `src/sim/world/**` changes need the 20-seed, traffic and collisions acceptance reruns on
 the remote.
+
+## Closed by Phase 26.1
+
+- F1 (a dead "last fled" ship reads as distance 0): plan 26.1-02 (AI-F1; confirmed on the Oolite reference container, FIDELITY row added).
+- F2 (a fleeing ship follows any group mate's wormhole): plan 26.1-02 (AI-F2, only the leader's wormhole).
+- F3 (a think that selects no behaviour is silent): plan 26.1-02 (AI-F3, the `noBehaviour` fault site).
+
+The observations (`dockEscortsFor`, the `standardShipBeingAttacked` one-draw corner, a faulted station) and the parts the review did not reach were out of scope for the phase (CONTEXT.md) and are not tracked further here.

@@ -155,8 +155,8 @@ export function applyWitchpointArrival(
   // only; it must never act on an arrival, or open space reads as the tunnel
   // end and the first fixed step moves the ship.
   state.dockArmed = true;
-  // No launch cinematic is in progress; the in-flight restore writes the same
-  // 0, so a reload cannot change the pose.
+  // No launch cinematic is in progress; the test-build flight-start seam
+  // writes the same 0.
   state.launchElapsed = 0;
   state.stationAngle = 0;
   state.impulse = vec(0, 0, 0);

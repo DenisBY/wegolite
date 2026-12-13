@@ -8,8 +8,8 @@
  * Per-world id scope (CONTEXT D-06 as amended 2026-11-12, PROJECT.md Key
  * Decisions row "Entity id uniqueness is per world"): a dynamic id is unique
  * only within the world that issued it. `nextId` restarts at
- * `FIRST_DYNAMIC_ID` (101) in every new world (each launch, each arrival, each
- * in-flight Continue or Load), an id is never reused within one world, and no
+ * `FIRST_DYNAMIC_ID` (101) in every new world (each launch and each arrival),
+ * an id is never reused within one world, and no
  * code outside that world (saves, HUD, logs, mission state, targeting across a
  * jump) may store or transport an id. That keeps a world a pure function of its
  * seed. Nothing outside `src/sim` may import this module: the source scan

@@ -383,8 +383,9 @@ export interface WegoliteHyperspaceProbe {
 }
 
 /**
- * The pose an in-flight Continue installed (SAV-03/D-18), written exactly once
- * by the restore block and never overwritten by a resumed loop.
+ * The pose a restore installed (SAV-03/D-18): a docked Continue or Load, or, in
+ * a test build, the flight-start seam's in-flight start. Written exactly once by
+ * the install block and never overwritten by a resumed loop.
  */
 export interface WegoliteRestoreProbe {
   mode: "docked" | "inFlight";
@@ -630,7 +631,7 @@ export interface WegoliteProbe {
   chart?: WegoliteChartProbe;
   /** The live hyperspace state (NAV-03/NAV-04). */
   hyperspace?: WegoliteHyperspaceProbe;
-  /** The pose the in-flight Continue installed (SAV-03). */
+  /** The pose the last restore installed (SAV-03). */
   restore?: WegoliteRestoreProbe;
   /**
    * The death, present only while the session is latched game over (Phase 20,

@@ -32,8 +32,8 @@
  *
  * `flight` (Phase 26.1, D-14) is the raw flight-start descriptor: the pose and
  * speed the `?test=1` flight-start seam (`flight-start.ts`) turns a docked
- * Continue into, so a spec or twin can start in flight without an in-flight
- * save. It is present only with the hook and a `flight` parameter, and it is
+ * Continue into, so a spec or twin can start in flight without a save made
+ * in flight. It is present only with the hook and a `flight` parameter, and it is
  * carried raw: the seam parses it and refuses a malformed one loudly. Without
  * the hook a `flight` parameter is ignored, so no link can start an ordinary
  * session in flight.
