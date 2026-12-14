@@ -7,7 +7,9 @@
  * The game reads the three main stations and the player ship of the 194 entries
  * the compiler emits. `ships-client.json` carries those four plus the navigation
  * buoy, which is carried for its mass only (owner decision in plan 10-03; Phase
- * 12 reads it). Each entry appears as
+ * 12 reads it), and the escape capsule, whose mass, radius and flight values
+ * the player's escape pod reads in Phase 31 (plan 27-09; its model loads only
+ * in the background, D-05). Each entry appears as
  * in the complete `ships.json` plus its Oolite `mass` (DATA-11) and its Oolite
  * `collisionRadius` (quick task 261117-k1l), and the client source imports only
  * the trimmed file. `ships.json` itself carries neither.
@@ -63,6 +65,14 @@ describe("ships-client.json", () => {
   it("holds exactly the client's entries, in catalogue order", () => {
     expect(client.map((entry) => entry.key)).toEqual([...CLIENT_SHIP_KEYS]);
     expect([...CLIENT_SHIP_KEYS]).toEqual([...CLIENT_SHIP_KEYS].sort());
+    expect(client.map((entry) => entry.key)).toEqual([
+      "buoy",
+      "coriolis-station",
+      "dodecahedron-station",
+      "escape-capsule",
+      "icosahedron-station",
+      "oolite_template_cobra3-player",
+    ]);
   });
 
   it("copies each entry unchanged from the complete catalogue, apart from the mass and radius", () => {
@@ -89,6 +99,31 @@ describe("ships-client.json", () => {
     // The dock subentity sets it: fround(500.2561 + 279.1141662597656).
     expect(radius("coriolis-station")).toBe(779.3702392578125);
     expect(radius("oolite_template_cobra3-player")).toBe(72.69734954833984);
+  });
+
+  it("carries the escape capsule with its computed mass and radius and its vendored model (plan 27-09)", () => {
+    const capsule = client.find((entry) => entry.key === "escape-capsule");
+    expect(capsule, "ships-client.json has no escape-capsule").toBeDefined();
+    expect(capsule?.modelVendored).toBe(true);
+    // The values plan 27-08 compiled into the NPC record and checked against
+    // an independent computation from oolite_escape_capsule.dat.
+    expect(capsule?.mass).toBe(618.8812255859375);
+    expect(capsule?.collisionRadius).toBe(5.892836570739746);
+  });
+
+  it("derives the station allow-list (entries with a dock) as the three main stations only", async () => {
+    const catalogue = await loadShipCatalogue();
+    const docked = catalogue
+      .filter((entry) =>
+        entry.shipDef.subentities.some((subentity) => subentity.isDock === true),
+      )
+      .map((entry) => entry.key);
+    expect(docked).toEqual([
+      "coriolis-station",
+      "dodecahedron-station",
+      "icosahedron-station",
+    ]);
+    expect(catalogue.map((entry) => entry.key)).toContain("escape-capsule");
   });
 
   it("carries the measured Oolite mass and collision radius of the two new stations", () => {
