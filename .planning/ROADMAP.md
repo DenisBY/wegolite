@@ -265,7 +265,29 @@ Plans:
 **Research flag**: Medium; a measurement rather than design research: no close-range reference capture exists, so headless-Oolite captures at 2, 3 and 4 sun radii and inside the glare altitude (the behind-the-eye ring case included) come first; the geometry design is already specified in the todo.
 **Pitfalls to address**: 11 (sun heat shipped without the geometry), 12 (wrong billboard basis, culled rings or wrong depth), 13 (placement order and the output contract; a new test pins placement before update in `src/render/sync.ts`)
 **Todos**: `2026-11-30-sun-close-range-corona-geometry.md` (closed here)
-**Plans**: TBD
+**Plans**: 7 plans in 7 waves
+
+Plans:
+**Wave 1**
+- [ ] 28-01-PLAN.md — headless-Oolite close-range captures (2, 3 and 4 R, the glare altitude, Oresri's behind-the-eye ring), the capture reader and the comparison rule written before any comparison (D-09, D-04, WORLD-29)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 28-02-PLAN.md — Oolite's corona arrays (fan and five rings, depth r²/d) and billboard basis in a pure module, replayed against the captured disc edge (D-05, D-06, D-09)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 28-03-PLAN.md — the ported sun mesh replaces the sphere and corona plane in the commit that retires the sun-proximity tripwire; E-230 rewritten, the pole and placement-order tests, the draw-call budget (D-04, D-05, D-06, D-08, D-10, D-11)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 28-04-PLAN.md — Oolite's star glare inside its altitude, drawn after the direct-vision glare, matched against the glare captures (D-07, D-09)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 28-05-PLAN.md — Oolite's shimmer and per-sun hue offset on a render-only seeded generator, the band replay against the captures, the 7 R fit unchanged (D-01, D-02, D-09, D-10)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 28-06-PLAN.md — the Wegolite candidate shimmer, its measured GPU cost, side-by-side video with Oolite, and the owner's pick (D-03; owner checkpoint)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 28-07-PLAN.md — one shimmer path, E-230 final, the todo closed, verify-full and test:oolite-src at the phase gate (D-03, D-11, D-12, D-13)
 
 ### Phase 29: Planet and Sun Contact
 
