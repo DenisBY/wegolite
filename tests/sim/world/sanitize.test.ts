@@ -1564,6 +1564,7 @@ describe("sanitizeEntity on the crew records (FOUND-21)", () => {
   };
   const BAD_CREWS: readonly (readonly [string, unknown])[] = [
     ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+    ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
     ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
     ["a NaN insurance", { ...CREW, insuranceCredits: Number.NaN }],
     ["a string", "crew"],
@@ -3110,3 +3111,14 @@ describe("the world records are total on malformed input (FOUND-20, milestone ru
     );
   });
 });
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
+}

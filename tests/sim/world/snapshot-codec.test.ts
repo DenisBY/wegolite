@@ -105,6 +105,7 @@ const CREW: CrewRecord = {
 const BAD_CREWS: readonly (readonly [string, unknown])[] = [
   ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
   ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+  ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
   ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
   ["an insurance of 1.5", { ...CREW, insuranceCredits: 1.5 }],
   ["an extra key", { ...CREW, name: "Ronald" }],
@@ -4936,6 +4937,30 @@ describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
     expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
   });
 
+  it("should repair a crew seed with a hole so the sanitised world round-trips", () => {
+    // Arrange
+    const world = richWorld();
+    const first = world.store.live[0] as Entity;
+    const sparse = { ...CREW, seed: seedWithHole() };
+    loose(first).crew = sparse;
+    loose(first).holdScooped = [
+      { commodity: "slaves", amount: 1, crew: sparse },
+    ];
+    sanitizeEntity(first);
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.crew).toBeNull();
+    expect(copy.holdScooped).toEqual([{ commodity: "slaves", amount: 1 }]);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+  });
+
   it("should write crew null for an entity without crew and refuse a missing crew key", () => {
     // Arrange
     const snapshot = jsonOf(richWorld());
@@ -5192,6 +5217,17 @@ describe("the abandoned-ship state in the snapshot (FOUND-21, plan 27-03)", () =
 });
 
 // Helpers
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
+}
 
 /** The record world (entities 101 to 103 live) whose station queues `pending`. */
 function queueWorld(pending: readonly unknown[]): World {

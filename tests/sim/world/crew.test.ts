@@ -53,6 +53,7 @@ describe("isCrewRecord", () => {
     ["a NaN seed byte", { ...TRADER, seed: [1, 2, Number.NaN, 4, 5, 6] }],
     ["a seed byte of 1.5", { ...TRADER, seed: [1, 2, 1.5, 4, 5, 6] }],
     ["a seed byte of -1", { ...TRADER, seed: [1, 2, -1, 4, 5, 6] }],
+    ["a seed with a hole", { ...TRADER, seed: seedWithHole() }],
     ["a seed that is not an array", { ...TRADER, seed: "123456" }],
     ["an origin system of -1", { ...TRADER, originSystem: -1 }],
     ["a NaN legal status", { ...TRADER, legalStatus: Number.NaN }],
@@ -141,4 +142,15 @@ function crewArb(): fc.Arbitrary<CrewRecord> {
     legalStatus: fc.integer({ min: 0, max: MAX_CREW_LEGAL_STATUS }),
     insuranceCredits: fc.integer({ min: 0, max: MAX_CREW_INSURANCE }),
   });
+}
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
 }

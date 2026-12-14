@@ -490,6 +490,7 @@ describe("the crew SpawnInit member (FOUND-21)", () => {
     ["an array", [1, 2, 3]],
     ["a seed that is not an array", { ...CREW, seed: "123456" }],
     ["a seed byte that is a string", { ...CREW, seed: [1, 2, "3", 4, 5, 6] }],
+    ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
     ["a legal status that is a string", { ...CREW, legalStatus: "64" }],
     ["a missing insurance", { ...CREW, insuranceCredits: undefined }],
   ] as const)("should refuse a crew that is %s as malformed", (_name, crew) => {
@@ -648,3 +649,14 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
     });
   });
 });
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
+}

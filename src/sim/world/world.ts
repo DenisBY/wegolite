@@ -833,17 +833,20 @@ const CREW_NUMBER_KEYS = [
 
 /**
  * True when a `SpawnInit.crew` has the wrong JS shape: neither absent nor null,
- * and not an object whose seed is an array of numbers and whose three scalar
- * members are numbers. A right-shaped crew out of its bounds, with a seed of
- * the wrong length or with an extra key is `outOfDomain` instead.
+ * and not an object whose seed is an array of numbers with no hole and whose
+ * three scalar members are numbers. A right-shaped crew out of its bounds,
+ * with a seed of the wrong length or with an extra key is `outOfDomain`
+ * instead.
  */
 function isMalformedCrew(crew: unknown): boolean {
   if (crew === undefined || crew === null) return false;
   if (!isRecord(crew)) return true;
   const seed = crew["seed"];
   if (!Array.isArray(seed)) return true;
-  if (!(seed as readonly unknown[]).every((byte) => typeof byte === "number")) {
-    return true;
+  // An indexed loop, not `every`, so a hole in a sparse seed is malformed.
+  const bytes: readonly unknown[] = seed;
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (!Object.hasOwn(bytes, i) || typeof bytes[i] !== "number") return true;
   }
   return CREW_NUMBER_KEYS.some((key) => typeof crew[key] !== "number");
 }

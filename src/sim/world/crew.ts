@@ -68,11 +68,30 @@ const isIntegerIn = (value: unknown, max: number): boolean =>
   value <= max;
 
 /**
+ * Whether `seed` is an array of exactly `SEED_BYTES` own integer bytes in
+ * `0..MAX_CREW_SEED_BYTE`. Each index is checked as an own property, so a
+ * sparse array (a hole, which `every` would skip) is refused.
+ */
+function isSeed(seed: unknown): boolean {
+  if (!Array.isArray(seed) || seed.length !== SEED_BYTES) return false;
+  const bytes: readonly unknown[] = seed;
+  for (let i = 0; i < SEED_BYTES; i += 1) {
+    if (
+      !Object.hasOwn(bytes, i) ||
+      !isIntegerIn(bytes[i], MAX_CREW_SEED_BYTE)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Whether `value` is a valid crew record: an object whose own keys are exactly
- * the record's four, whose `seed` is an array of exactly six integer bytes in
- * `0..MAX_CREW_SEED_BYTE`, and whose origin system, legal status and insurance
- * are integers within `MAX_SYSTEM_INDEX`, `MAX_CREW_LEGAL_STATUS` and
- * `MAX_CREW_INSURANCE`. Reads only own properties and never throws.
+ * the record's four, whose `seed` is an array of exactly six own integer bytes
+ * in `0..MAX_CREW_SEED_BYTE` (no hole), and whose origin system, legal status
+ * and insurance are integers within `MAX_SYSTEM_INDEX`, `MAX_CREW_LEGAL_STATUS`
+ * and `MAX_CREW_INSURANCE`. Reads only own properties and never throws.
  */
 export function isCrewRecord(value: unknown): value is CrewRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -90,9 +109,7 @@ export function isCrewRecord(value: unknown): value is CrewRecord {
   }
   const { seed, originSystem, legalStatus, insuranceCredits } = value;
   return (
-    Array.isArray(seed) &&
-    seed.length === SEED_BYTES &&
-    seed.every((byte) => isIntegerIn(byte, MAX_CREW_SEED_BYTE)) &&
+    isSeed(seed) &&
     isIntegerIn(originSystem, MAX_SYSTEM_INDEX) &&
     isIntegerIn(legalStatus, MAX_CREW_LEGAL_STATUS) &&
     isIntegerIn(insuranceCredits, MAX_CREW_INSURANCE)
