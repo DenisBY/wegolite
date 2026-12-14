@@ -50,6 +50,8 @@ function dirtyState(): PlayerCombatState {
     cargoDumpedSinceShot: false,
     cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
     hold: [],
+    fuelAccumulator: 0,
+    airResistanceFactor: 0,
   };
 }
 
@@ -74,6 +76,8 @@ function singleFieldEdits(): readonly (readonly [
     ["cargoDumpTicks", (s) => void (s.cargoDumpTicks = 5)],
     ["markedForFines", (s) => void (s.markedForFines = true)],
     ["hold", (s) => void s.hold.push({ commodity: "food", amount: 1 })],
+    ["fuelAccumulator", (s) => void (s.fuelAccumulator = 0.25)],
+    ["airResistanceFactor", (s) => void (s.airResistanceFactor = 0.5)],
   ];
   for (const facing of FACING_LIST) {
     edits.push([`laserTemp.${facing}`, (s) => void (s.laserTemp[facing] = 1)]);
@@ -105,6 +109,8 @@ describe("createPlayerCombatState and isPristineCombat", () => {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     });
   });
 

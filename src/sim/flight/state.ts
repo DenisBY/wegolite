@@ -13,14 +13,25 @@
 import { canon, fnv1a32 } from "../hash.js";
 import { add, scale, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
+import { NO_ENTITY } from "../world/ids.js";
+import type { EntityId } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 
 /**
  * `"dead"` is set only by `killPlayer` (`../combat/death.ts`, DEATH-01), is
  * never stepped (`stepSim` and `stepFlight` return no events for it, D-01) and
  * is never saved (`snapshotForSave` refuses it, DEATH-06).
+ *
+ * `"escapePod"` is Oolite's `STATUS_ESCAPE_SEQUENCE` (FOUND-21, plan 27-04):
+ * the ride in the escape capsule after an ejection
+ * (`PlayerEntity.m:5806-5925`). Only the eject command of Phase 31 will set
+ * it; Phase 27 adds it to the type, the sanitiser and the hash only, with no
+ * producer (`tests/guards/escape-pod-mode-tripwire.test.ts` fails on the
+ * first). It must never be stepped as flight and is never saved
+ * (`snapshotForSave` refuses every mode but `"docked"`).
  */
-export type FlightMode = "docked" | "launching" | "inFlight" | "dead";
+export type FlightMode =
+  "docked" | "launching" | "inFlight" | "dead" | "escapePod";
 export type CompassMode = "auto" | "planet" | "station" | "witchpoint";
 export type CompassTarget = "planet" | "station" | "witchpoint";
 
@@ -90,6 +101,21 @@ export interface FlightState {
   repairCount: number;
   compassMode: CompassMode;
   compassTarget: CompassTarget;
+  /**
+   * The entity id of the ship the player abandoned in an ejection (FOUND-21,
+   * plan 27-04): Oolite's `setFoundTarget:doppelganger`
+   * (`PlayerEntity.m:5806-5925`). `NO_ENTITY` when there is none, which
+   * includes an ejection whose doppelganger could not spawn (pitfall 17).
+   *
+   * World-boundary rule for Phase 31: `FlightState` outlives the world across
+   * hyperspace, and an entity id is unique only within the world that issued
+   * it, so Phase 31 must clear this id to `NO_ENTITY` at every world boundary
+   * (the jump, docking, death), as `combat.identTarget` is cleared
+   * (`../combat/ident.ts` at a jump, `dockReset` in `../combat/state.ts`,
+   * `killPlayer` in `../combat/death.ts`). Nothing clears it in Phase 27
+   * because nothing sets it.
+   */
+  doppelgangerId: EntityId;
 }
 
 /** The interpolatable part of the state, shared by the loop and the renderer. */
@@ -146,6 +172,7 @@ export function initFlightState(layout: SystemLayout): FlightState {
     repairCount: 0,
     compassMode: "auto",
     compassTarget: "planet",
+    doppelgangerId: NO_ENTITY,
   };
 }
 
@@ -209,6 +236,11 @@ export function serializeFlight(state: FlightState): string {
   const { drift } = state;
   if (drift.x !== 0 || drift.y !== 0 || drift.z !== 0) {
     lines.push(`drift=${canon(drift.x)},${canon(drift.y)},${canon(drift.z)}`);
+  }
+  // Pristine-omit (FOUND-21): no doppelganger writes no line, so every state
+  // that never ejected hashes exactly as before the field existed.
+  if (state.doppelgangerId !== NO_ENTITY) {
+    lines.push(`escape=${canon(state.doppelgangerId, 0)}`);
   }
   return lines.join("\n");
 }

@@ -112,6 +112,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "planet",
+      doppelgangerId: 0,
     },
     combat: {
       view: "fore",
@@ -129,6 +130,8 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: 12000,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     },
     profile: {
       credits: 1000,
@@ -204,6 +207,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "station",
+      doppelgangerId: 0,
     },
     flightHash: "471af4af",
     worldHash: "3b0ae2aa",
@@ -242,6 +246,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "planet",
+      doppelgangerId: 0,
     },
     combat: {
       view: "fore",
@@ -259,6 +264,8 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: 12000,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     },
     profile: {
       credits: 1000,
@@ -339,6 +346,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "planet",
+      doppelgangerId: 0,
     },
     flightHash: "047f08c4",
     worldHash: "ed6561f3",
