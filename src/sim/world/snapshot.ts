@@ -39,7 +39,7 @@ import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
-import { copyCrew } from "./crew.js";
+import { copyCrew, SEED_BYTES } from "./crew.js";
 import type { CrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { BuoyState, BuoyStates, Entity, EntityStreams } from "./entity.js";
@@ -2127,9 +2127,6 @@ function parseScooped(
   });
 }
 
-/** The bytes of a crew seed (Oolite's `Random_Seed`, a to f). */
-const CREW_SEED_BYTES = 6;
-
 /**
  * A crew record (`isCrewRecord` in `./crew.ts`): exactly its four keys, a seed
  * of six integers in `0..MAX_CREW_SEED_BYTE`, and an origin system, a legal
@@ -2148,8 +2145,8 @@ function parseCrew(value: unknown, path: string): CrewSnapshot {
     return fail("type", `${path}.seed`, "expected an array");
   }
   const source = seedValue as readonly unknown[];
-  if (source.length !== CREW_SEED_BYTES) {
-    fail("range", `${path}.seed`, `expected ${String(CREW_SEED_BYTES)} bytes`);
+  if (source.length !== SEED_BYTES) {
+    fail("range", `${path}.seed`, `expected ${String(SEED_BYTES)} bytes`);
   }
   const byte = (i: number): number =>
     boundedInteger(source[i], `${path}.seed[${String(i)}]`, MAX_CREW_SEED_BYTE);

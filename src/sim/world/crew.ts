@@ -58,8 +58,8 @@ const CREW_KEYS = [
   "insuranceCredits",
 ] as const;
 
-/** The number of bytes in a crew seed. */
-const SEED_BYTES = 6;
+/** The number of bytes in a crew seed (Oolite's `Random_Seed`, a to f). */
+export const SEED_BYTES = 6;
 
 const isIntegerIn = (value: unknown, max: number): boolean =>
   typeof value === "number" &&
