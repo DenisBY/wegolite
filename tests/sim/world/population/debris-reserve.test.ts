@@ -138,8 +138,8 @@ function reserveFor(w: number): number {
 describe("the population debris reserve (D-06)", () => {
   const measured = measure();
 
-  it("sweeps all 29 catalogue records", () => {
-    expect(RECORDS.length).toBe(29);
+  it("sweeps all 31 catalogue records", () => {
+    expect(RECORDS.length).toBe(31);
     expect(measured.worst).toBeGreaterThan(0);
   });
 

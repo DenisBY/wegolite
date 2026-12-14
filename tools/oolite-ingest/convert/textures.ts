@@ -131,6 +131,9 @@ export const VENDORED_TEXTURES: readonly string[] = [
   "oolite_dodo_faceplate_specular.png",
   "oolite_dodo_normal.png",
   "oolite_dodo_specular.png",
+  "oolite_escape_capsule_diffuse.png",
+  "oolite_escape_capsule_normal.png",
+  "oolite_escape_capsule_specular.png",
   "oolite_ferdelance_diffuse.png",
   "oolite_ferdelance_normal.png",
   "oolite_ferdelance_specular.png",
@@ -268,6 +271,12 @@ function pushReference(
  *
  * Both directions are fatal: a reference outside the allowlist and an
  * allowlisted file with no reference each throw `TEXTURE_MISSING`.
+ *
+ * Each owner key is visited once (plan 27-08): `cobra3-player` owns two GLB
+ * rows (`cobra3.glb`, the player's build, and `cobra3-player.glb`, the
+ * doppelganger's), and a second visit would push each of its references
+ * twice. The owners are collected in first-seen order, so the output for every
+ * key that owns one row is unchanged.
  */
 export function resolveReferencedTextures(
   catalogue: ShipCatalogue,
@@ -275,76 +284,74 @@ export function resolveReferencedTextures(
   const entries = new Map(catalogue.map((entry) => [entry.key, entry]));
   const references = new Map<string, TextureReference[]>();
 
-  for (const shipKeys of Object.values(EMITTED_ENTRIES)) {
-    for (const shipKey of shipKeys) {
-      const entry = entries.get(shipKey);
-      if (entry === undefined) {
-        throw contentError("SCHEMA", SHIPDATA_SOURCE_FILE, shipKey, {
-          excerpt: "emitted GLB names a shipdata entry that is not resolved",
+  const ownerKeys = new Set(Object.values(EMITTED_ENTRIES).flat());
+  for (const shipKey of ownerKeys) {
+    const entry = entries.get(shipKey);
+    if (entry === undefined) {
+      throw contentError("SCHEMA", SHIPDATA_SOURCE_FILE, shipKey, {
+        excerpt: "emitted GLB names a shipdata entry that is not resolved",
+      });
+    }
+
+    const materials = entry.shipDef.materials;
+    for (const materialKey of Object.keys(materials)) {
+      const config = materials[materialKey];
+      if (config === undefined) continue;
+      const base = { shipKey, materialKey };
+
+      const authoredDiffuse = asString(config.diffuse_map);
+      const diffuse =
+        authoredDiffuse ?? (materialKey.endsWith(".png") ? materialKey : null);
+      if (diffuse !== null) {
+        pushReference(references, diffuse, { ...base, mapKind: "diffuse" });
+      }
+
+      const normal = asString(config.normal_map);
+      if (normal !== null) {
+        pushReference(references, normal, { ...base, mapKind: "normal" });
+      }
+
+      const specular = asString(config.specular_map);
+      if (specular !== null) {
+        pushReference(references, specular, {
+          ...base,
+          mapKind: "specular",
         });
       }
 
-      const materials = entry.shipDef.materials;
-      for (const materialKey of Object.keys(materials)) {
-        const config = materials[materialKey];
-        if (config === undefined) continue;
-        const base = { shipKey, materialKey };
-
-        const authoredDiffuse = asString(config.diffuse_map);
-        const diffuse =
-          authoredDiffuse ??
-          (materialKey.endsWith(".png") ? materialKey : null);
-        if (diffuse !== null) {
-          pushReference(references, diffuse, { ...base, mapKind: "diffuse" });
-        }
-
-        const normal = asString(config.normal_map);
-        if (normal !== null) {
-          pushReference(references, normal, { ...base, mapKind: "normal" });
-        }
-
-        const specular = asString(config.specular_map);
-        if (specular !== null) {
-          pushReference(references, specular, {
-            ...base,
-            mapKind: "specular",
-          });
-        }
-
-        const emissionMap = config.emission_map;
-        const emission =
-          typeof emissionMap === "object" && emissionMap !== null
-            ? asString((emissionMap as Record<string, unknown>).name)
-            : null;
-        if (emission !== null) {
-          pushReference(references, emission, {
-            ...base,
-            mapKind: "emission",
-          });
-        }
-        // A bare file name is an RGB illumination map, served as it is.
-        const illumination = asString(emissionMap);
-        if (illumination !== null) {
-          pushReference(references, illumination, {
-            ...base,
-            mapKind: "illumination",
-          });
-        }
-      }
-
-      // A legacy-textured entry (the wrecks) authors no material for its
-      // texture: Oolite's default material draws it as the diffuse map.
-      const legacy = Object.hasOwn(LEGACY_TEXTURED_ENTRIES, shipKey)
-        ? (LEGACY_TEXTURED_ENTRIES[shipKey] ?? [])
-        : [];
-      for (const name of legacy) {
-        if (Object.hasOwn(materials, name)) continue;
-        pushReference(references, name, {
-          shipKey,
-          materialKey: name,
-          mapKind: "diffuse",
+      const emissionMap = config.emission_map;
+      const emission =
+        typeof emissionMap === "object" && emissionMap !== null
+          ? asString((emissionMap as Record<string, unknown>).name)
+          : null;
+      if (emission !== null) {
+        pushReference(references, emission, {
+          ...base,
+          mapKind: "emission",
         });
       }
+      // A bare file name is an RGB illumination map, served as it is.
+      const illumination = asString(emissionMap);
+      if (illumination !== null) {
+        pushReference(references, illumination, {
+          ...base,
+          mapKind: "illumination",
+        });
+      }
+    }
+
+    // A legacy-textured entry (the wrecks) authors no material for its
+    // texture: Oolite's default material draws it as the diffuse map.
+    const legacy = Object.hasOwn(LEGACY_TEXTURED_ENTRIES, shipKey)
+      ? (LEGACY_TEXTURED_ENTRIES[shipKey] ?? [])
+      : [];
+    for (const name of legacy) {
+      if (Object.hasOwn(materials, name)) continue;
+      pushReference(references, name, {
+        shipKey,
+        materialKey: name,
+        mapKind: "diffuse",
+      });
     }
   }
 

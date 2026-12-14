@@ -143,10 +143,20 @@ export const EMITTED_ENTRIES: Readonly<Record<string, readonly string[]>> =
     "buoy.glb": ["buoy", "oolite_buoy_subentity"],
     "cobra3-alternate.glb": ["cobra3-alternate"],
     "cobra3-pirate.glb": ["cobra3-pirate"],
+    // The doppelganger record (D-09, plan 27-08) gets its own GLB rather than
+    // sharing `cobra3.glb`: each row has one owner list, and `compileNpcShips`
+    // requires `EMITTED_ENTRIES[npcGlbFile(key)]` to be exactly `[key]`, while
+    // `cobra3.glb` is the player's unmerged `buildCobraGlb` build, which stays
+    // byte-identical on the first-load path. Like every NPC GLB it is merged
+    // onto the content-hashed atlas (`MERGED_NPC_GLBS`), so it shares
+    // cobra3-trader's atlas images and adds one small merged mesh to the
+    // background prefetch, not to the first load.
+    "cobra3-player.glb": ["cobra3-player"],
     "cobra3-trader.glb": ["cobra3-trader"],
     "cobra3.glb": ["cobra3-player"],
     "cobramk1-alt.glb": ["cobramk1-alt"],
     "cobramk1.glb": ["cobramk1"],
+    "escape-capsule.glb": ["escape-capsule"],
     "ferdelance.glb": ["ferdelance"],
     "gecko.glb": ["gecko"],
     "krait.glb": ["krait"],
@@ -186,10 +196,12 @@ export const MODEL_SOURCE_FILES: Readonly<Record<string, readonly string[]>> =
     "buoy.glb": ["oolite_buoy.dat", "oolite_buoy_subents.dat"],
     "cobra3-alternate.glb": ["oolite_cobra3.dat"],
     "cobra3-pirate.glb": ["oolite_cobra3.dat"],
+    "cobra3-player.glb": ["oolite_cobra3.dat"],
     "cobra3-trader.glb": ["oolite_cobra3.dat"],
     "cobra3.glb": ["oolite_cobra3.dat"],
     "cobramk1-alt.glb": ["oolite_cobramk1.dat"],
     "cobramk1.glb": ["oolite_cobramk1.dat"],
+    "escape-capsule.glb": ["oolite_escape_capsule.dat"],
     "ferdelance.glb": ["oolite_ferdelance.dat"],
     "gecko.glb": ["oolite_gecko.dat"],
     "krait.glb": ["oolite_krait.dat"],
@@ -229,9 +241,11 @@ export const NPC_SHIP_GLBS: readonly string[] = [
   "boa.glb",
   "cobra3-alternate.glb",
   "cobra3-pirate.glb",
+  "cobra3-player.glb",
   "cobra3-trader.glb",
   "cobramk1-alt.glb",
   "cobramk1.glb",
+  "escape-capsule.glb",
   "ferdelance.glb",
   "gecko.glb",
   "krait.glb",

@@ -925,6 +925,7 @@ describe("population oracle: the ship facts (ship-facts.json)", () => {
       .filter((ship) => !ship.hasHyperspaceMotor)
       .map((ship) => ship.key);
     expect(without).toEqual([
+      "escape-capsule",
       "gecko",
       "krait",
       "mamba",

@@ -308,7 +308,17 @@ describe("NpcShipCatalogueSchema", () => {
         expect(record[field]).toHaveLength(3);
       }
       expect(record["fragmentChance"]).toBe(Math.fround(0.9));
-      expect(record["explosionType"]).toBeNull();
+      // The escape capsule is the one record that authors explosion_type
+      // (shipdata.plist:2096, plan 27-08); every other record leaves it unset.
+      expect(record["explosionType"], String(record["key"])).toEqual(
+        record["key"] === "escape-capsule"
+          ? [
+              "oolite-builtin-slowcloud",
+              "oolite-builtin-fastspark",
+              "oolite-builtin-flash",
+            ]
+          : null,
+      );
     }
   });
 
@@ -597,7 +607,7 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     // The recorder read each ship's `hasHyperspaceMotor` through Oolite's own
     // populator script and a stub host, with no import of the converter; the
     // catalogue compiles `hyperspace_motor` through `like_ship`. They must agree
-    // for every key, the nine hulls that author `no` included.
+    // for every key, the ten hulls that author `no` included.
     const facts = JSON.parse(
       readFileSync(
         join(REPO_ROOT, "tests/oracles/population/fixtures/ship-facts.json"),
@@ -618,6 +628,7 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     expect(
       records.filter((record) => !record.hyperspaceMotor).map((r) => r.key),
     ).toEqual([
+      "escape-capsule",
       "gecko",
       "krait",
       "mamba",
@@ -841,8 +852,11 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
   it("gives every roster hull Oolite's weapon facings and a turret count of 0", async () => {
     const list = await kinds();
     expect(list.map((kind) => kind.specKey)).toEqual([...NPC_SHIP_KEYS]);
+    // 16 with plan 27-08: cobra3-player inherits weapon_facings 15 from
+    // oolite_template_cobra3 (shipdata.plist:1348) and the capsule authors
+    // none, so it takes DEFAULT_WEAPON_FACINGS 15.
     const fifteen = list.filter((kind) => kind.weaponFacings === 15);
-    expect(fifteen).toHaveLength(14);
+    expect(fifteen).toHaveLength(16);
     for (const kind of list) {
       expect(kind.weaponFacings, kind.specKey).toBe(
         expectedFacings(kind.specKey),

@@ -39,19 +39,20 @@ export const MAX_HULL_NODES = 16_384;
 
 /**
  * The most hulls one catalogue may hold. One entry per distinct model, the
- * player's Cobra Mk III included: the 18 NPC models plus the shuttle give 19
- * entries (plan 21-08, the other 11 of the 30 keys ride as aliases); 24 leaves
- * five entries of headroom for a pin bump that adds a model, and stays far under
- * what one lazy chunk should carry.
+ * player's Cobra Mk III included: the 18 NPC models plus the shuttle and the
+ * escape capsule give 20 entries (plans 21-08 and 27-08, the other 12 of the 32
+ * keys ride as aliases); 24 leaves four entries of headroom for a pin bump that
+ * adds a model, and stays far under what one lazy chunk should carry.
  */
 export const MAX_HULLS = 24;
 
 /**
  * The most extra keys one hull entry may carry in `aliases` (DATA-18): records
  * that share a model share its octree. The largest group the roster needs is
- * the Cobra Mk III family, three variants beside the player's key (21-RESEARCH
- * section 1); the bound leaves headroom over that and stays far under
- * `MAX_HULLS`, so a hostile chunk cannot widen the lookup unboundedly.
+ * the Cobra Mk III family, four variants beside the player's key (21-RESEARCH
+ * section 1; cobra3-player joins in plan 27-08); the bound leaves headroom over
+ * that and stays far under `MAX_HULLS`, so a hostile chunk cannot widen the
+ * lookup unboundedly.
  */
 export const MAX_HULL_ALIASES = 8;
 
