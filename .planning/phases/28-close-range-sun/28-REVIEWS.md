@@ -3465,3 +3465,792 @@ All six agree on these points:
   - the 7 R precision limits have no executable comparison, because the Vitest gate passes on the existing bounds;
   - the frustum precondition names the wrong source for the planet's rendered radius: `radiusKm × 10`, plus the high-quality shell.
 - Fable: E8's whole-bin drop could be avoided by counting a cell only when an E8 ray lands on screen and unmasked. This is a suggestion.
+
+---
+
+# Round 5 — narrow review of the round-4 replan diff 246004b2..bf35fd24 (2026-12-14T18:29:55Z)
+
+Reviewers: claude-opus (claude-opus-5-5), claude-fable (claude-fable-5-2), opencode-subq (opencode-go/subq-savant-1.4-free), opencode-deepseek (opencode-go/deepseek-v4.1-flash), opencode-step5 (nvidia/stepfun-ai/step-5-preview, reasoning=high), codex-sol (gpt-6.2-sol, reasoning=high). Brief: `.review-diagnostics/20261214-round5/brief.md`.
+
+## Claude Opus Review (round 5)
+
+### Round 5 narrow review: Phase 28 plans at bf35fd24 (diff 246004b2..bf35fd24)
+
+How I worked: I read the plans with `git show bf35fd24:` and kept scratch files under /tmp/r5rev, now deleted. I changed no tracked file. Three things were run, and none of them is a test:
+- one `docker compose run --rm test npx tsx` arithmetic script (tone-map levels);
+- one scratch git repository, used to exercise `rule_guard`;
+- one Context7 lookup on Vitest's `-t` option.
+
+**Confirmed in source (no finding):**
+- **Last pose keeps its POSE-END.**
+  - `log_match` is a fixed-string search over the lines after the last consumed one (`tools/oolite-reference/entrypoint.sh:178-185`).
+  - `shutdown_all` sleeps 3 s before TERM (`:101-104`).
+  - So a POSE-END wait per pose, plus ending the file on the last one, keeps the last pose's POSE-END line.
+  - The steps-file acceptance shell is correct: `rg -c` on zero matches fails the `&&` chain, and the last `rg -q` carries the status.
+- **`gameRate` is sound.**
+  - `clock.absoluteSeconds` is `universal_time` (`OOJSClock.m:119-120`), not the ship clock, so `ship_clock_adjust` cannot inflate it.
+  - Log lines are stamped with milliseconds at the time of the call (`OOLogging.m:427-428`).
+  - The frame callbacks receive the delta after the clamp (`GameController.m:340-354`).
+- **K-fit numbers hold.**
+  - A 1e-4 relative k error moves a level by at most 0.00729 (measured).
+  - `fitScale`'s three test cases follow from the stated tie rule.
+  - The `rg -o … -r '$1' | sort -u | wc -l` = 18 line matches the 18 listed names (the repo uses double quotes).
+- **28-08 sources are right.**
+  - 17.05° = atan(tan 28.6° / (16/9)).
+  - `planetRadius = system.radiusKm * 10` is at `layout.ts:150`; `ATMOSPHERE_DEPTH` = 500 at `atmosphere.ts:21`; the shell radius is at `render/bodies/atmosphere.ts:67`; `viewTangents` is at `viewport.ts:95-104`.
+- **`rule_guard` matches its claims for the claimed cases.** Its six copies are byte-identical. In a scratch repository, no change passes and an unset base fails.
+
+### 28-01
+
+**Concerns**
+
+1. **MEDIUM: the dither mean is double-counted in T2's and T4's level model, and the medians of dithered pixels are quantised.** This is pre-existing rule text that the round-4 rewrite restates. Rounds 1-4 never raised it: a search of 28-REVIEWS.md for "dither" finds only the T4 noise remarks at L519 and L593.
+   - **Background double count.** E5's B is the median of raw measured levels (`28-01-PLAN.md:129`), so it already carries Oolite's dither.
+     - The dither is `result += random()/255` before 8-bit quantisation (`oolite-final.fragment:850-852`). That is why `observedLevel` subtracts `DITHER_MEAN_LEVELS` (`src/render/oolite-output.ts:279-288`).
+     - T2 (`28-01-PLAN.md:137`) and 28-05 step 1 (`28-05-PLAN.md:201`) take HDR(B) = `ooliteHdrForLevel(B)`, whose level is B, then add `DITHER_MEAN_LEVELS` again.
+     - Where the band tends to 0 the prediction is B + 0.5 against M_O = B. That is a +0.5-level bias in T2's outer bins, where the 1-level floor dominates.
+     - T4 at `lave-away-200` (`28-01-PLAN.md:139`; `28-04-PLAN.md:183`) gives exactly |M_O − L_W| = 0.5, half its 1-level tolerance, by construction.
+   - **Median quantisation.** E2's and E7's medians of dithered 8-bit pixels (`:126`, `:131`) come out as integers in static regions, within ±0.5 of v + 0.5. "Plus `DITHER_MEAN_LEVELS`" models a mean, not that median.
+   - **Why it matters for question 3:** these offsets show up only once predictions exist, which would force a rule change after the first prediction.
+   - **Fix, before pinning:**
+     - Take HDR(B) from `ooliteHdrForLevel(B − DITHER_MEAN_LEVELS)`, as `observedLevel` does. The same applies to T4's B_HDR.
+     - Either state how the median of dithered pixels is modelled, or add an explicit 0.5-level quantisation term to `BAND_FLOOR_LEVELS` and T4.
+2. **LOW: `rule_guard` passes an edit made inside a merge commit.** Its definition is at `28-01-PLAN.md:109`.
+   - `--no-merges` drops merge commits, so a conflict resolution or a `git merge --no-commit` followed by an edit of reading.ts is never listed.
+   - Scratch test: `rule_guard "$B"` exited 0 while `git diff $B HEAD -- reading.ts` showed the change.
+   - The ledger's claim that "a branch edit merged in fails" holds only for commits on the side branch.
+   - The allow-list is also read from a working-tree file that an executor can write.
+   - **Fix:** add `test -z "$(git log --merges --cc --format= "$1"..HEAD -- <the two files>)"`. A combined diff shows only changes the merge itself made, so a clean merge that brings in a recorded fix stays silent. Also require each accepted sha's subject to match `^fix\(28-01\): `.
+3. **LOW: the route mislabels a pre-pin stop.** The brief (`:109`) lists "the floors of Task 3's cost check" among rule changes "after Task 3", applied as a `fix(28-01)` commit and listed under `## Rule changes`.
+   - That stop happens before pinning (`:252`, "stop before pinning"). At that point no complete `SUN_CLOSE_RULE` and no `RULE_BASE` exist.
+   - **Fix:** say this stop amends the plan's rule text (re-reviewed) before Task 3 resumes, and is not listed under `## Rule changes`.
+4. **LOW: `amplitudeGate` uses one bin set for the T3 pose and T7 sums over another.**
+   - Task 3 step 4 (`:255`) fixes the gated list over bins "to ring 4 plus 1 degree", and the shape test recomputes it the same way.
+   - T3 (`:138`) and 28-05 step 3 run T2, and so T7, for `oresri-1p5R-side80` over every bin to the window edge.
+   - So for that pose the gate decision and the run-time sums cover different bins.
+   - **Fix:** state that step 4 and the recomputation use T3's bin set for that pose.
+5. **LOW (unconfirmed): E8's midpoint check also covers cells that hit the cap.**
+   - Member 1's check covers every cell (`:132`), including cells whose ray levels reach the 255 cap or the ACES `clamp01` between nodes. T5 later removes those bins anyway.
+   - A kink there could trip the 0.1 consensus stop after the first prediction, for bins that never enter T2.
+   - The planning measurement (0.0074 level) does not say whether capped cells were in it.
+   - **Fix:** restrict the check to cells whose node values all lie below `SATURATED_MIN_LEVEL`, or state that capped cells are included and were measured.
+
+**Suggestions**
+- Have the shape test assert the `## Rule changes` heading format, so a mistyped heading fails clearly rather than closed.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+**Concerns**
+
+6. **LOW: the precision case may fail after 28-05's hue offset.**
+   - "The drawn profile fits as coronaProfile does" builds `writeCoronaArrays` of "the system's corona input" and claims it "keeps holding after 28-05" (`28-03-PLAN.md:156`).
+   - 28-05 Task 2 makes `createSun`'s corona input carry the shimmer's production hue offset (`28-05-PLAN.md:171`) and does not revisit this case.
+   - If the test takes the input from the createSun path, Oresri and Isence (offsets up to about 4.1°) fail the relative 1e-6 against `coronaProfile` at offset 0.
+   - **Fix:** state that the case builds its input at hue offset 0 (`sunOuterCoronaColour(sunColor)`), or have 28-05 Task 2 name the case.
+
+### 28-04
+
+No new concerns.
+
+### 28-05
+
+**Concerns**
+
+7. **LOW: the rank-crossing case's expected numbers leave out the dither mean.**
+   - The case (`28-05-PLAN.md:201`) expects "about 146.77" against 147.19.
+   - Those are tone-map levels without dither. I recomputed them with `ooliteLevelOfHdr` in Docker: red 145.61 / 147.19 / 146.77.
+   - `cellMedianLevels` is defined as "the tone map plus `DITHER_MEAN_LEVELS`", so a correct implementation returns 147.27, and the band-value median would give 147.69.
+   - **Fix:** state 147.27 against 147.69, or compute ray 3's level in the test.
+8. **LOW: the `aAlpha` acceptance line can fail on a correct implementation.**
+   - The line (`:181`) needs the Lave pin to sit in `tests/render/sun.test.ts` and to spell `aAlpha` there.
+   - The behaviour item (`:168`) names no file.
+   - A pin that loops over a shared attribute list from `tests/helpers/sun-close.ts`, where `coronaArraysProfile` already reads `aAlpha`, adds no literal.
+   - **Fix:** name the file and the comparison in the action, or check the case by its title.
+
+**Suggestions**
+- Pass `cellMedianLevels` a precomputed HDR(B). `ooliteHdrForLevel` is a bisection of about 9600 tone-map calls (`oolite-output.ts:1020-1035`), so calling it per call would blow the budget.
+- 28-01 rejected Opus's 565-tick warm-up; the rejection holds, see 28-06.
+
+### 28-06
+
+**Concerns**
+
+9. **MEDIUM: the candidate's "alone" budget run selects no test.**
+   - The run uses `-t "candidate shimmer (temporary, D-03)"` (`28-06-PLAN.md:140`, `:159`; ledger `:352`).
+   - Vitest's `-t` is a regular expression (confirmed in Vitest's docs via Context7): "Run tests with full names matching the specified regexp pattern".
+   - The parentheses form a group, so the pattern matches "candidate shimmer temporary, D-03" and never the title, which contains "(".
+   - The run therefore selects no test and runs no candidate `beforeAll`. The "alone" total that rule T2 requires is recorded as about 0 s, and the acceptance line can be met vacuously.
+   - **Fix:** escape it (`-t "candidate shimmer \(temporary, D-03\)"`) or use a title without regex metacharacters, and require the report to show more than 0 candidate tests run.
+
+**Checked, no finding**
+- The ship-position descriptor and probe pose check are consistent with `sync.ts:34`/`:114` and `start-session.ts:785-792`. The 31.8 m offset is negligible at sun-radius scale either way.
+- The 40 s recording inside a 70 s game-time hold leaves 40·r ≥ 20 s for r ≥ 0.5.
+- The rejection of Opus's 565 ticks is correct:
+  - planetinfo gives corona_shimmer 0.597422 for Lave, 0.389072 for Oresri and 0.340631 for Isence;
+  - `OOSunEntity.m:141-147` then gives a speed of at least 2·cs;
+  - so the slowest period is at most 46.1 s, about 184 ticks.
+
+### 28-07
+
+No new concerns. The stop on a missing `RULE_BASE` is right, and the deferred "sha on phase history" point is correctly answered: only commits in `git log RULE_BASE..HEAD` on the two files are accepted. The merge blind spot of `rule_guard "$RULE_BASE"` is finding 2.
+
+### 28-08
+
+No new concerns.
+
+### New divergences
+
+None.
+
+### Cross-plan
+
+- `rule_guard` is defined once and copied byte-identically into 28-01, 28-02 and 28-04 to 28-07. No leftover `git diff --quiet … reading.ts|sun-close.json` guard remains.
+- No later plan's `files_modified` touches reading.ts or `sun-close.json`, so `rule_guard "$RULE_BASE"` in 28-07 sees only orchestrator changes.
+- 28-07's phase-commit invariants do not guard those two files, so an orchestrator `fix(28-01)` commit conflicts with no invariant.
+- The "Artifacts this phase produces" bullets are identical in all eight plans.
+- Finding 1 (dither) spans 28-01 E5/T2/T4, 28-04 T4 and 28-05 step 1. Finding 2 (`rule_guard` and merges) applies to every plan that uses the guard.
+
+### Overall verdict: NON-BLOCKING
+
+The round-4 HIGHs are fixed (POSE-END per pose; the exact median over the rays' own levels at the nodes). The two MEDIUMs (the dither model, the `-t` regex) should be fixed before 28-01 pins the rule and before 28-06 runs. Neither breaks a recorded rule as written.
+
+FINDINGS: 9
+
+---
+
+## Claude Fable Review (round 5)
+
+### Phase 28 plan review, round 5 (narrow: diff 246004b2..bf35fd24)
+
+Read-only review; no tracked file changed, scratch deleted. Plans read with `git show bf35fd24:<path>`. No Docker test was run. Two things were executed in scratch: `rule_guard` in a throwaway git repository, and a Python re-implementation of `ooliteLevelOfHdr` for the tone-map numbers. Vitest's `-t` semantics were checked against the Vitest docs (Context7, current docs; 5.1.2 is not indexed separately).
+
+Plan paths below are under `.planning/phases/28-close-range-sun/`.
+
+### 28-01
+
+**Concerns**
+
+1. **MEDIUM: `rule_guard` passes an edit made inside a merge commit.** (`28-01-PLAN.md:109`, repeated in the briefs of 28-02, 28-04, 28-05, 28-06, 28-07)
+   - The guard as quoted:
+     `rule_guard(){ git rev-parse --verify --quiet "$1^{commit}" >/dev/null && out=$(git log --no-merges --full-history --format=%H "$1"..HEAD -- <reading.ts> <sun-close.json>) && sec=$(awk '/^## Rule changes/{f=1;next} /^## /{f=0} f' 28-01-SUMMARY.md) && test -z "$(for h in $out; do printf '%s\n' "$sec" | rg -qF "$h" || echo "$h"; done)"; }`
+   - Cases that behave as the plan says (run in scratch):
+     - no edit: exit 0;
+     - unset base (`"^{commit}"`): exit 1;
+     - invalid base: exit 1;
+     - unrecorded commit on the fixture: exit 1;
+     - same commit listed by full sha under `## Rule changes`: exit 0.
+   - Cases reasoned, not run:
+     - missing SUMMARY: awk exits 2, so the guard fails closed;
+     - `### ` sub-headings do not end the section;
+     - an abbreviated sha fails closed.
+   - The hole: `--no-merges` drops merge commits from the list. I made a `--no-ff --no-commit` merge, appended a line to `reading.ts` before committing it, and got `rule_guard` exit 0 while `git diff --quiet $BASE HEAD -- reading.ts` exited 1.
+   - This repository makes a `chore: merge executor worktree (...)` merge for every plan (`git log --merges`), so merge commits are on the phase's path.
+   - The plan's claim "it passes only when every commit in the range that touches the rule or the fixture is a recorded change" is therefore false for merges. T-28-02 (high) rests on this guard.
+   - Fix: add a content check after the allow-list. Take `last` as the newest listed hash in `$out` (git log prints newest first), else `$1`, and require `git diff --quiet "$last" HEAD -- <the two files>`.
+   - Smaller, same guard: it reads the SUMMARY from the working tree, so an entry anyone appends (even uncommitted) is accepted. "Only the orchestrator writes it" is a convention, not a check. The 28-07 ledger's deferral of Codex's point is acceptable only on that understanding.
+
+2. **MEDIUM: E8's ray grid and its "geometric drops" have no shared implementation, yet the binding `amplitudeGate` depends on them.** (`28-01-PLAN.md:132`, `:142`, `:255`, `:256`; `28-05-PLAN.md:201`)
+   - Task 3 step 4 and the shape test must compute which counted cells lose every E8 ray off-window or in a mask.
+   - No reading.ts export is named for this. The artifact list has `fitScale`, `kNodeWeights` and `amplitudeVerdict`, but no ray generator.
+   - 28-05 builds the rays itself in `tests/helpers/sun-close.ts` ("theta and phi as reading.ts defines them, inverted") and applies its own drop.
+   - That makes two implementations of a rule element with no test tying them. A difference in the pixel-edge convention or the mask test would make the run-time bin set differ from the set the gate list was computed on, unseen.
+   - Fix: 28-01 exports the E8 ray positions and the dropped-bin set from reading.ts (it is "the one estimator"). 28-05 imports them and asserts its per-pose dropped-bin count equals the count 28-01 recorded.
+
+3. **LOW: a listed pose-channel is ratio-gated whatever its run-time S_O.** (`28-01-PLAN.md:142`)
+   - After T5's second stage removes bins, a listed channel's run-time S_O can fall well below 1 level without being 0.
+   - Q is then a ratio of near-quantisation noise and can leave [1/2, 2] on a correct port.
+   - This is the price of the binding list round 4 asked for. Either say so in the rule, or give the listed branch the S_W test whenever run-time S_O is below `AMPLITUDE_MIN_LEVELS`, declared now.
+
+**Checked and found sound**
+- **POSE-END waits.**
+  - `shutdown_all` is at `entrypoint.sh:101-115` with the 3 s sleep.
+  - `waitlog` consumes lines through `LOG_LINE`, so `POSE-END serial=1` cannot be satisfied by a later `serial=10`.
+  - A 90 s wait is ample down to a gameRate of about 0.5.
+  - `rg -c` prints nothing and exits 1 on zero matches, so `n=$(...) &&` fails closed; the tail check works.
+- **18-name grep.** There is no `.prettierrc`, so Prettier's default double quotes apply and `MEMBER_SEED_HASH: "murmur3-fmix32"` matches.
+- **E8 interpolation.**
+  - E3 is a mean over sectors and E4 is linear in the per-frame values, so `kNodeWeights` on the per-frame bin values is valid.
+  - The 255 cap: scanning ray intensities from 0.05 to 60 for four colours, the worst midpoint error of the five-node interpolation was 0.060 level, under the 0.1 tolerance. So the cap should not trip the consensus stop by itself.
+- **`fitScale`.** [0.8, 1.2] to 1e-4 is 18 golden-section steps, so "about 20 evaluations" holds; the three tests are satisfiable.
+- **gameRate.** `clock.absoluteSeconds` is `[UNIVERSE getTime]` (`OOJSClock.m:119-120`), free of `ship_clock_adjust`. The clamp precedes the frame callbacks (`GameController.m:342-354`).
+- **Oresri prefix grep.** It yields 3 with or without a `-bg` pose.
+
+**Suggestions**
+- A rough count suggests the default workload will not fit the budget. About 360 million ray-frames at about 470 ns each is near 170 s against 60 s. The cell counts are my estimate, the ns figures are the plan's.
+- The pre-pin levers reach the budget on that estimate: three nodes, then 2 radial samples, bring it to about 60 s. Expect the pinned values to differ from the defaults, and have the SUMMARY say which lever fired.
+
+### 28-02
+
+No new concerns. (It carries the shared `rule_guard`; see 28-01 concern 1 and Cross-plan.)
+
+### 28-03
+
+**Concerns**
+
+1. **LOW (unconfirmed): the executable precision case may sit near the minimiser's own noise.** (`28-03-PLAN.md:156`, `:181`)
+   - The case fits with `fitSystem`, which uses `minimise` (`tests/render/sun.test.ts:425-441`): 200 bisections on a numeric derivative with h = max(1e-12, 1e-7 × bracket).
+   - Once the bracket is small, the sign of the objective difference is rounding noise. My estimate is that k is resolved only to about 1e-7 to 1e-6 absolute, depending on residual over curvature.
+   - A Float32 profile and a double profile have different rounding, so the two fitted k values can differ by that noise and not by the 1e-8 the plan expects. The 1e-6 limit then has little margin.
+   - Not measured. If the case fails on a correct port, the per-ring differences the plan already asks for will show it.
+   - Safer: assert the per-ring radius, colour and alpha differences directly (they are the discriminator), or fit both with a tolerance-based search.
+
+2. **LOW: the case's hue offset after 28-05 is not stated.** (`28-03-PLAN.md:156`)
+   - It builds arrays from "the system's corona input" and compares with `coronaProfile` (offset 0).
+   - After 28-05, a corona input taken through any production path carries the shimmer's hue offset. For a coloured system the case would then fail.
+   - Say that the case builds its input with `sunOuterCoronaColour(sunColor)` at offset 0.
+
+**Checked:** `CoronaInput` has `rvalue` and `stage` from 28-02 (`28-02-PLAN.md:120`), so the case can be written at 28-03. `frame-counters.test.ts:42` is `SCENE_CALLS = 5`, as the plan says.
+
+### 28-04
+
+No new concerns.
+
+### 28-05
+
+**Concerns**
+
+1. **LOW: the rank-crossing case's numbers omit the dither mean the helper adds.** (`28-05-PLAN.md:201`)
+   - Recomputed red levels of the three rays through `ooliteLevelOfHdr`: 145.61, 147.19, 146.77. The crossing is real and the plan's figures are right for the bare level.
+   - `cellMedianLevels` is defined as level plus `DITHER_MEAN_LEVELS`, capped. Its correct return is therefore about 147.27, and the band-value shortcut gives 147.69.
+   - As written ("returns ... about 146.77 ... not ... 147.19"), a correct helper matches neither number. The correct 147.27 is only 0.08 from the value named as wrong.
+   - State both expected values with the dither included, and assert to 0.01.
+
+2. **LOW: the `aAlpha` count line is a fragile proxy.** (`28-05-PLAN.md:181`)
+   - It needs more `aAlpha` occurrences in `sun.test.ts` than at `PLAN_BASE`.
+   - Task 1 of the same plan may rewrite 28-03's attribute pin and lower the count. The Lave pin may also read alpha through a helper in `tests/helpers/sun-close.ts`.
+   - A correct implementation can then fail it. Grep the pin's case title instead.
+
+3. **LOW: half of the `fitScale && amplitudeGate` line is already true.** (`28-05-PLAN.md:220`)
+   - 28-01's shape test recomputes `amplitudeGate` in the same file (`28-01-PLAN.md:256`), so that half passes before 28-05 writes anything.
+   - Grep `amplitudeVerdict` (new to the file in 28-05) instead.
+
+**Checked and found sound**
+- **Selection before the encode is exact.** After `OOLITE_ACES_M2` the remaining steps are `clamp01`, `pow` and the +0.5 cap, all per channel and non-decreasing (`src/render/oolite-output.ts:126-147`, `:264-271`).
+- **Node storage.** Per bin, frame, session and member it is on the order of 100 MB per system as Float64. That is acceptable, and 28-01's benchmark records it.
+- **Timing of the gated 7 R fit and the Lave pin.** It is now measured, with timeouts under the 60 % rule.
+- **`rule_guard` wording.** It matches 28-01.
+
+### 28-06
+
+**Concerns**
+
+1. **MEDIUM: the "alone" budget command selects no test.** (`28-06-PLAN.md:140`, `:159`)
+   - The command is `... npx vitest run tests/render/sun-close.oolite.test.ts -t "candidate shimmer (temporary, D-03)"`.
+   - Vitest's `-t` is a regular expression: "Run tests with full names matching the specified regexp pattern" (`cli-config.ts`, `docs/guide/filtering.md`).
+   - The parentheses form a group. The pattern matches `candidate shimmer temporary, D-03`, not the describe title, which contains literal parentheses.
+   - Every case is then skipped, no candidate hook runs, and the "alone" total is empty. Round 4's fix for agreed concern 8 does not measure anything as written.
+   - The remote wrapper is not the problem; it quotes arguments with `printf '%q'`.
+   - Fix: `-t "candidate shimmer \(temporary, D-03\)"`, or a title without regex metacharacters. Also require the logged hook count to be non-zero.
+
+**Checked and found sound**
+- **Descriptor.** `VIEW_OFFSET` is (0, 7.25, −31) at `src/render/sync.ts:34`, added rotated at `:114`. The seam is at `src/app/session/start-session.ts:785-792`. `flightStartAt`, `flightStartUrl`, `writeRaw` and the probe's ship `position`, `orientation` and `world.sun` exist.
+- **Footage.** 40 s in a 70 s hold leaves 20 s after `setpts=r*PTS` for r of at least 0.5; a rerun is declared below that.
+- **Rejection of Opus's 0.22 speed.** Correct on the evidence. `OOSunEntity.m:141-147` uses the 0.22 branch only without `corona_shimmer`. The generated data give Lave 0.597, Oresri 0.389 and Isence 0.341, so the speed is at least twice that. The slowest period is at most about 46 s, about 185 ticks.
+
+### 28-07
+
+No new concerns beyond 28-01 concern 1, which applies to `rule_guard "$RULE_BASE"` over the whole phase range, the range that contains every worktree merge. The stop on a missing `RULE_BASE` is right, and the context now loads the SUMMARYs.
+
+### 28-08
+
+No new concerns. Confirmed in source:
+- `planetRadius = system.radiusKm * 10` (`src/sim/world/layout.ts:150`);
+- `ATMOSPHERE_DEPTH = 500` (`src/sim/world/atmosphere.ts:21`);
+- the shell at radius plus depth (`src/render/bodies/atmosphere.ts:67`);
+- `viewTangents` returns `{x: ratio, y: ratio / aspect}` at 16:9, so atan(tan 28.6° × 9/16) = 17.05°.
+
+### New divergences
+
+None. The revision changes measurement and test machinery only, and adds no behaviour that departs from Oolite.
+
+### Cross-plan
+
+1. **LOW: `rule_guard "$PLAN_BASE"` is not a self-contained command.** (`28-02-PLAN.md:172`, `28-07-PLAN.md:201`; same line in 28-04, 28-05, 28-06)
+   - Shell functions and variables do not survive between an agent's separate shell calls.
+   - Run verbatim by a verifier or plan checker, the line exits 127. That fails closed, but it never evaluates the guard.
+   - Say in each brief that the definition, the base assignment and the call go in one command. Better, put the guard in one tracked script that all plans call, which also removes six copies that can drift.
+
+2. Completeness of `SUN_CLOSE_RULE` (question 3):
+   - With `fitScale`, `K_NODES`, the clock origin, s_W's divisor, the pooled RMS and the binding gate list, I found no remaining free choice in T1 to T7.
+   - Three stops are declared for after a prediction exists: E8's midpoint check, T7 with no listed channel keeping a bin, and a real over-budget replay.
+   - All three go to consensus by the orchestrator route. That is consistent with the rule, provided 28-01 concerns 1 and 2 are closed.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH. Both round-4 HIGHs (POSE-END, the median shortcut) are fixed and verified against source and numerically. Three MEDIUMs should be fixed before execution: the merge hole in `rule_guard`, the duplicated E8 geometry behind the binding gate, and the `-t` pattern that matches nothing.
+
+FINDINGS: 10
+
+---
+
+## OpenCode Review (subq, round 5)
+
+### 28-01
+
+Concerns:
+
+- **LOW — `rule_guard` cannot see a rule edit made in a merge commit.** `28-01-PLAN.md:109` defines the guard with `git log --no-merges --full-history`. A merge whose conflict resolution changes `reading.ts` or the fixture is therefore never in `out`, and the guard passes. This phase merges executor worktrees routinely, and its other guards read merges with `git log -m` for exactly that reason (`28-07-PLAN.md:99`). I reproduced it in a scratch repository: after the side-branch commit was recorded, a merge that rewrote `reading.ts` during resolution passed the guard. Suggest diffing with `-m` and requiring merge entries in `## Rule changes` too, or checking the two files' tree at HEAD against the recorded changes instead of the commit list.
+
+- **LOW — the three-node lever is justified against the wrong threshold.** `28-01-PLAN.md:252` says the 0.061-level three-node interpolation error is "far below the 1-level floor", but the check that consumes it is the midpoint comparison against `K_INTERPOLATION_TOLERANCE_LEVELS` 0.1 (E8, `28-01-PLAN.md:132`), where 0.061 is only 39 % under. If Task 3 must take that lever, the midpoint check can stop the replay for model consensus on a pose whose real error sits near 0.1. Suggest wording the rationale against 0.1 (and noting the stop), not against the 1-level band floor.
+
+- **LOW — T7's listed branch special-cases only `S_O` = 0.** `28-01-PLAN.md:142`: a listed pose-channel whose run-time `S_O` is small but nonzero still gates `Q = S_W / S_O`, and T5's second stage can remove most of its bins, leaving a denominator well below the 1 level that qualified the channel. On a correct port `Q` then has a large sampling scatter and can fall outside `[1/2, 2]`, stopping the phase for a consensus it does not need. Suggest gating the ratio only when the run-time `S_O` is at least `AMPLITUDE_MIN_LEVELS`, and reporting `Q` otherwise.
+
+Suggestions:
+
+- The directly checkable numbers in this revision hold: `ensembleMemberSeed(1)` = `0x514e28b7`; RANROT's first draws for seeds 1 and 32 are 0.0000/0.0000/0.0001 and 0.0029/0.0067/0.0157; over hashed members the session-1 `U` span is 0.9068 and the mean hue offset 1.44–1.67°; the golden-section bracket 0.4 → 1e-4 takes ~18 iterations plus 2 (~20 evaluations); the 18-name `rg` command returns 18 on a representative `SUN_CLOSE_RULE`, and the POSE/POSE-END steps check passes a well-formed file and fails one ending on a shot or carrying a shot after its last POSE-END (checked on scratch files).
+- Unconfirmed: the scratch-script measurements (1.09 levels for the old shortcut, 0.0074/0.061 interpolation errors, 71/116/514/115 ns, 0.0073 level per 1e-4 of k). They are plausible but come from deleted scratch scripts, not from anything in the repository.
+- `rule_guard` itself is sound shell: base verification with `--quiet`, `out`/`sec` captured under `&&`, the awk section bounded by `^## `, and `test -z` over the unlisted hashes. It fails closed on an unset or bad base and on a missing SUMMARY.
+
+### 28-02
+
+No new concerns.
+
+Suggestions: the acceptance line `rule_guard "$PLAN_BASE"` is only runnable once the executor has defined the function from the brief; that is consistent with the rest of the revision but means the line is not self-contained.
+
+### 28-03
+
+No new concerns.
+
+Suggestions: the executable case is a real pin (it fits `writeCoronaArrays` + `coronaArraysProfile` against `coronaProfile` with the fit's own `fitSystem`, so the 1e-6/1e-4 limits now gate a drift instead of being annotations), and the acceptance line checks it. One caveat: it builds its own arrays, so it pins the profile reader, not the production mesh; the gated fit still covers that.
+
+### 28-04
+
+No new concerns.
+
+Suggestions: the `starGlareAlpha` behaviour case now pins the field for `a`, `0` and a non-finite value, and `fails_when` names it; the fast-check split at `d = R` is covered by the existing three properties.
+
+### 28-05
+
+Concerns:
+
+- **LOW — the rank-crossing expected levels omit `DITHER_MEAN_LEVELS`.** `28-05-PLAN.md:201` says the case returns "the third ray's red level (about 146.77)", but 146.77 is `ooliteLevelOfHdr` without the dither, while `cellMedianLevels` (and the fast-check reference) adds `DITHER_MEAN_LEVELS` 0.5 and caps at 255. The three raw red levels are 145.61, 147.19 and 146.77, so the helper's median is 147.27 and the band-value median is 147.69. The 0.42-level conclusion is unchanged, but a case asserting the quoted 146.77 would fail on a correct implementation. Suggest quoting the dithered values or asserting against a reference built from `ooliteLevelOfHdr` + `DITHER_MEAN_LEVELS`.
+
+- **LOW — the midpoint interpolation check covers member 1 only.** `28-05-PLAN.md:201` (rule E8, `28-01-PLAN.md:132`): each member has its own hue offset and shimmer phase, hence its own curvature of the cell median in k; member 1's check bounds the interpolation scheme but not every member's error. The measured margin is large, so this is robustness: check the member with the extreme band colour as well, or all members at one midpoint, if the budget allows.
+
+Suggestions:
+- The storage size is only recorded, not bounded (`28-05-PLAN.md:201` stores per bin, frame, session and member, `K_NODES` values per channel). At the planned counts this is tens of MB per pose, not a problem, but a ceiling in the SUMMARY (or Float32 for the node store) would keep the cost check from silently accepting a much larger replay.
+- Verified: `VIEW_OFFSET` is (0, 7.25, −31) at `src/render/sync.ts:34` and is applied at `:114`; `applyFlightStart` copies the descriptor position to the ship (`src/app/session/flight-start.ts:167-169`); the Oolite view offset is `0.0 7.25 31.0` (`shipdata.plist:1345`), so "z negated" matches.
+- Unconfirmed: the 1.09-level shortcut error.
+
+### 28-06
+
+No new concerns.
+
+Suggestions: the descriptor fix is right (ship = eye − rotated `VIEW_OFFSET`, then the probe check), and the 40 s recording in a 70 s hold is arithmetically sound: after `setpts=r*PTS` a 40 s capture leaves 40r seconds, so r ≥ 0.5 covers the 20 s pane. The "at most about 185 ticks / 46 s" bound is correct: I checked `planetinfo.plist` for Lave, Oresri and Isence (`corona_shimmer` 0.597422, 0.389072, 0.340631) and `OOSunEntity.m:145-147`, where a positive shimmer gives speed ≥ 2 × shimmer; 2π/(0.2 × 2 × 0.340631) ≈ 46.1 s, i.e. 185 ticks of 0.25 s. The one loose spot: the footage poses and the cost poses differ (2 R off-axis, 1.5 R side-on), while step 3's text says "the flight descriptor of the pose" without enumerating all three; the executor will need descriptors for each pose it records or reads.
+
+### 28-07
+
+Concerns:
+
+- **LOW — `rule_guard` passes in a worktree that has not merged main.** `28-07-PLAN.md:99` calls `rule_guard "$RULE_BASE"`, and the function only inspects commits reachable from HEAD. If an approved fix sits on main and a resumed worktree skipped the required merge, the range excludes it and the guard passes while the tree still holds the old rule. I reproduced this in a scratch repository: the unmerged worktree passed with `reading.ts` unchanged at the old content. The brief states the merge as a process step, but nothing checks it. Suggest requiring each recorded sha to satisfy `git merge-base --is-ancestor <sha> HEAD` (a recorded change not in HEAD means a stale tree: stop).
+
+Suggestions: the fallback removal is complete (the brief reads one `RULE_BASE` and stops when it is missing), and the guard's merge-based cases behave as the ledger claims: no edit passes, a recorded change passes, an unrecorded change fails, an unset base fails, and a merge of a worktree branch based before the change passes while an unrecorded branch edit merged in fails.
+
+### 28-08
+
+No new concerns.
+
+Suggestions: I verified the new bound in source: `planetRadius = system.radiusKm * 10` (`src/sim/world/layout.ts:150`), `ATMOSPHERE_DEPTH = 500` (`src/sim/world/atmosphere.ts:21`) and the shell at `planetRadius + ATMOSPHERE_DEPTH` (`src/render/bodies/atmosphere.ts:67`); and the self-check: at 1280×720, `viewTangents` gives x = tan 28.6° = 0.5455 and y = x/(16/9) = 0.3068, so atan(min) = 17.05° (the old reading 28.6°). The acceptance line only checks the two identifiers, but the spec run would fail on a wrong self-check.
+
+### New divergences
+
+None. The revision changes only plans, the comparison rule's estimator and tests/helpers; no shipped render behaviour changes and no FIDELITY row is affected.
+
+### Cross-plan
+
+- `rule_guard` is byte-identical in 28-01, 28-02, 28-04, 28-05, 28-06 and 28-07 (checked by hashing the function text), and the shared "Artifacts this phase produces" section is byte-identical in all eight plans. The rule-change route, the T7 handling (28-01 defines the binding list and verdict, 28-05 gates on it, 28-06 uses the report-only branch) and the `RULE_BASE` route are consistent across plans.
+- 28-03 is the only plan of 28-02..28-07 without the rule guard; its commits are still covered by 28-07's `rule_guard "$RULE_BASE"`, so this is not a hole, just an asymmetry.
+- The guard caveats above (merge-resolution edits, a stale worktree) apply to every plan that calls `rule_guard`.
+
+### Overall verdict: NON-BLOCKING
+
+FINDINGS: 6
+
+---
+
+## OpenCode Review (deepseek, round 5)
+
+### 28-01
+
+**Concerns**
+
+- **MEDIUM — `rule_guard` misses rule edits made only in a merge commit.** `.planning/phases/28-close-range-sun/28-01-PLAN.md:109` uses `git log --no-merges --full-history`, so a branch change to `reading.ts` or the fixture whose effect exists only in the merge's conflict-resolution tree does not appear in the guard's history. The ledger's claim that "a branch edit merged in fails" (`.planning/phases/28-close-range-sun/28-01-PLAN.md:424`) therefore overstates the guard. Reproduced in a scratch repository: recording both parents' commit IDs under `## Rule changes` made the guard succeed even though the merge commit introduced an unlisted edit. The same guard is copied into 28-02, 28-04, 28-05, 28-06 and 28-07. Use `git log -m` as 28-07's phase-invariant check already does, or explicitly reject any merge touching a guarded path, and update every copied guard and its failure-listing command.
+- **LOW — the POSE-END checks do not verify the serials.** `.planning/phases/28-close-range-sun/28-01-PLAN.md:180`, `:223` and `:233` compare only the total number of POSE and POSE-END lines and the final non-comment line. A waitlog containing POSE serials 1,2,3 and POSE-END serials 1,1,2 has equal counts and ends in POSE-END, so it passes despite pose 3 having no POSE-END wait. Extract the `serial=` values and require the POSE-END set (and order) to match the POSE set.
+- **MEDIUM — the replay cost projection appears to understate one pose by an order of magnitude.** `.planning/phases/28-close-range-sun/28-01-PLAN.md:252` reports 71 ns per ray per node and 116 ns per traced ray, and plans a 60 s per-variant budget. Every cell/frame computation in 28-05 `.planning/phases/28-close-range-sun/28-05-PLAN.md:202` runs for every member across both simulated sessions: 2 sessions × 16 frames × 32 members × 60 rays = 61,440 rays per counted cell. An on-axis 1280×720 sun at Lave 3R has roughly 2,300 counted bin-sector cells even ignoring masking; at those cells, the five node medians alone are about 2,300 × 61,440 × 5 × 71 ns ≈ 50 s, plus about 17 s for tracing, for a single pose. Even the reduced floors (3 nodes, 2 radial rays, 1.5° azimuth, 16 members) reduce this by only about 10× across all poses. The benchmark does stop for consensus if over budget, so this does not break correct execution, but the budget is not a plausible passing target as priced; the benchmark and projection must explicitly include both sessions and all poses before the 60 s target is relied on.
+
+**Suggestions**
+
+- Verify `rule_guard` against a merge commit with a new edit before copying it into the later plans.
+- Compute the benchmark projection from the actual fixture cell counts and both session frame lists, not from an assumed per-pose frame count.
+
+### 28-02
+
+No new concerns. Its copied `rule_guard` inherits the merge-commit issue reported under 28-01.
+
+### 28-03
+
+**Concerns**
+
+- **MEDIUM — the new executable 7 R precision case is not executable as written.** `.planning/phases/28-close-range-sun/28-03-PLAN.md:156` says to build a geometry/profile from `writeCoronaArrays` and "fit … with the fit's own `fitSystem`", but the existing `fitSystem(key)` in `tests/render/sun.test.ts` is tied to a captured `MeasuredKey` and the global fixture predictor; it takes neither an arbitrary predictor nor an arbitrary profile. The case also does not state the synthetic target radii, the residual grid, or how the same objective is applied to both `coronaArraysProfile` and `coronaProfile`. An executor can invent a refactor, but the plan has not specified the test it claims is executable. Name a generic fit helper (or the required `fitSystem` overload) and the exact comparison points and tolerances for the two profiles.
+- **LOW — 28-03 has no `rule_guard` protection.** `28-03` reads the `sun-close.json` fixture through T1, yet its prohibitions and acceptance (`.planning/phases/28-close-range-sun/28-03-PLAN.md:72`–`:90`, `:169`–`:186`) contain no `rule_guard`, unlike 28-02, 28-04, 28-05, 28-06 and 28-07. Edits made during 28-03 are eventually seen only by 28-07's guard, not at the point of the change; add the same guard prohibition and acceptance check used by the other plans.
+
+**Suggestions**
+
+- State the helper signature and grid in the precision-case action, and add the standard `rule_guard` block.
+
+### 28-04
+
+No new concerns. Its copied `rule_guard` inherits the merge-commit issue reported under 28-01.
+
+### 28-05
+
+**Concerns**
+
+- **LOW — the rank-crossing expected values omit dither.** `.planning/phases/28-close-range-sun/28-05-PLAN.md:202` defines `cellMedianLevels` to return the tone-mapped level plus `DITHER_MEAN_LEVELS` (0.5), capped at 255, but then says the third ray's red level is "about 146.77" and the second's 147.19. Those are raw `ooliteLevelOfHdr` values; the helper as defined yields about 147.27 and 147.69. A test written literally against 146.77 would fail a correct helper. Quote the dithered levels (the 0.42 gap is unchanged) or explicitly compare the pre-dither values.
+- **LOW — the grey-Lave alpha acceptance check can be satisfied by a comment.** `.planning/phases/28-close-range-sun/28-05-PLAN.md:181` counts occurrences of `aAlpha` in `sun.test.ts`. Adding a comment or unused string increases the count without proving that the grey-Lave pin asserts the alpha channel. Grep the assertion or run a targeted test that fails if the alpha comparison is removed.
+
+The copied `rule_guard` inherits the merge-commit issue reported under 28-01.
+
+**Suggestions**
+
+- Update the quoted numerical expectations and make the alpha check behavioral.
+
+### 28-06
+
+**Concerns**
+
+- **LOW — the `reportOnly` acceptance check is a bare source grep.** `.planning/phases/28-close-range-sun/28-06-PLAN.md:151` checks for the literal `reportOnly: true`, which a comment or dead string satisfies. The actual requirement is that the candidate pose-channel uses `amplitudeVerdict`'s report-only branch; check the call or its resulting report instead.
+
+The copied `rule_guard` inherits the merge-commit issue reported under 28-01.
+
+### 28-07
+
+No new concerns. Its `rule_guard "$RULE_BASE"` inherits the merge-commit issue reported under 28-01.
+
+### 28-08
+
+No new concerns.
+
+### New divergences
+
+None.
+
+### Cross-plan
+
+- The `rule_guard` merge-commit gap affects every copied guard: 28-01, 28-02, 28-04, 28-05, 28-06 and 28-07; 28-03 lacks a guard altogether.
+- The replay budget/benchmark concern spans 28-01's cost check and 28-05's per-cell/per-frame replay implementation.
+- The weak source-grep acceptance checks are limited to 28-05's `aAlpha` count and 28-06's `reportOnly` literal.
+
+### Overall verdict: NON-BLOCKING
+
+FINDINGS: 8
+
+---
+
+## OpenCode Review (step5, round 5)
+
+### Cross-AI Plan Review — Wegolite Phase 28 (Close-Range Sun), round 5 (narrow: the round-4 replan diff 246004b2..bf35fd24)
+
+Read-only review; no tracked file changed. Scratch files and scratch repositories were created under `/tmp/opencode` for the shell/`rule_guard` checks and a scratch `reading.ts` for the grep checks.
+
+What I re-derived in source rather than taking the plans' word (all confirmed, so not repeated as findings):
+
+- **`rule_guard` as shell.** I ran the exact function from `28-01-PLAN.md:109` in a scratch repository: a clean range passes; an unset base fails; an unrecorded commit touching `reading.ts`/the fixture fails; a recorded `## Rule changes` entry passes; a worktree branch's rule edit merged into main fails; a non-rule parallel merge passes; a base taken after the merge passes. `git rev-parse --verify --quiet` and the `&&` chain make a git failure fail the guard (exit 2 at planning time, matching `[HEAD=2]`).
+- **E8's numbers.** I re-implemented `ooliteAcesFilm`/`ooliteLevelOfHdr` (column-major `Mat3`, `matTimesVec`/`vecTimesMat`, `src/render/oolite-output.ts:126-139,264`): the rank-crossing cell gives red levels 145.61 / 147.19 / 146.77 at k = 1 and 223.51 / 224.23 / 224.39 at k = 4, so the rays' red median is the third ray's **146.77** and the band-value median's **147.19** (`28-05-PLAN.md:201` is exact, including Codex sol's k = 4 cross-check), and the "k error of 1e-4 moves a level by at most 0.0073" claim (`28-01-PLAN.md:137`) recomputes to **0.00729** over the band range ≤ 0.45 HDR below level 254. Both round-5 numbers are correct.
+- **Seeding.** `fmix32(1) = 0x514e28b7`; seeds 1 and 32 give the quoted first draws; for S = 32 the session-1 U span is 0.9068, the hue-offset mean 1.436°, 0/30 near-integer second differences; draws 4-6 give 0.9728, 1.223°, 1/30; the `imul` mix gives 30/30. `src/sim/economy/ranrot.ts` matches the description, and `legacy_random.c:125-135` (`c<<24|d<<16|e<<8|f`) matches `coronaRanrotSeed`.
+- **28-06's camera fix.** `VIEW_OFFSET` is `(0, 7.25, -31)` at `src/render/sync.ts:34`, applied at `:114` to the ship position that `start-session.ts:795` copies from the descriptor; Oolite's `cobra3` template carries `view_position_forward = "0.0 7.25 31.0"` (`Resources/Config/shipdata.plist:1345`), which z-negated is exactly `VIEW_OFFSET`, so "equals the POSE line's `ship=`" holds. The probe publishes the ship `position`/`orientation` (`probe-publisher.ts:560-566`) and `world.sun` (`probe.ts:40`), so the pose check is implementable.
+- **28-08.** `planetRadius = system.radiusKm * 10` (`src/sim/world/layout.ts:150`), `shellRadius = planetRadius + ATMOSPHERE_DEPTH` (`src/render/bodies/atmosphere.ts:67`), `ATMOSPHERE_DEPTH = 500` (`src/sim/world/atmosphere.ts:21`); `atan(tan(28.6°)/(16/9)) = 17.0499°`, so the 17.05° self-check and its failure mode (28.6) are right.
+- **Misc.** `minimise` is the 200-step derivative bisection (`tests/render/sun.test.ts:424-441`) and the fit constants sit at 686-698; the POSE/POSE-END `waitlog` texts cannot cross-match (`log_match` is a fixed-string search, `entrypoint.sh:178-186`); `shutdown_all` sleeps 3 s after the last step (`entrypoint.sh:101-115`); Oolite's log timestamps are `%H:%M:%S.%F` (`OOLogging.m:428`), so the CLI's millisecond clock reads hold; `vitest.config.ts:103` sets `testTimeout` 15 s with no `hookTimeout`; `placeRelative` counts 9 today, 8 after the port; the 18-name grep prints 18 on a scratch `SUN_CLOSE_RULE` object and ignores interface lines; the steps-file loop passes on a well-formed file and fails on one ending on a shot or missing a `POSE-END`; `continueAt` is at `tests/e2e/flight-start.spec.ts:77`; 28-06's corona_shimmer values (0.597422/0.389072/0.340631 from `src/content/generated/systems/g0.json`) give a speed ≥ 2×shimmer, so the slowest period is ≤ 46 s and ≤ 185 ticks, making the rejection of Opus's 565-tick reading correct for the captured systems.
+
+### 28-01
+
+**Concerns**
+
+1. **MEDIUM — the "narrower span loses no verdict" justification for `K_SEARCH` is incomplete.** `28-01-PLAN.md:137` says "here a k outside [0.85, 1.15] fails either way, so the narrower span loses no verdict". The golden section over `K_SEARCH` [0.8, 1.2] can never *return* a k outside [0.8, 1.2], so the sentence only covers a true optimum in [0.8, 0.85) ∪ (1.15, 1.2]. A true optimum beyond 1.2 is truncated to ~1.2, which passes `K_PER_SYSTEM` [0.85, 1.15]; the failure then rests entirely on T2's residual limits (`BAND_RMS_LIMIT_LEVELS` 4, the per-bin `bandBinBound`, the exceedance allowance), which the sentence never names. I could not construct a realistic case where that residual net fails (a k_true of 1.5 leaves 0.3 × band levels of residual per bin-channel, so the RMS catches it), so the conclusion holds — but the stated reason does not, and this is the rule that "may not be tuned after a prediction is seen".
+   *Suggestion:* replace the justification with: a k beyond `K_SEARCH` is truncated to the span edge, and such a port is caught by T2's residual limits (RMS and per-bin bound), not by the k bound alone.
+
+2. **MEDIUM — the shape test cannot recompute `amplitudeGate` "from the fixture's own data" as the new acceptance line requires.** `28-01-PLAN.md:256` (Task 3 step 5) makes the shape test "recompute[] the `amplitudeGate` list from the fixture's own data as step 4 does and assert[] it equal to the stored one", and `:262` makes the `fails_when` "the stored amplitudeGate list differs from the one the fixture's own data give". Step 4's list needs E8's geometric drops — "a counted cell whose E8 ray positions all fall off the window or inside a mask" — i.e. each counted cell's bin and sector. No step requires the fixture to store them: Task 1 step 8 (`:175`) lists only "the counted cells with their per-channel M_c, SE_c and sd_c", and Task 2 step 4 (`:216`) repeats that list. Without the cells' identity the assertion is unimplementable as written, and it cannot fail on a wrong executor either.
+   *Suggestion:* in Task 1 step 8 (and Task 2 step 4) name each fixture cell's `bin` and `sector` (or the per-bin list of counted sectors) so the shape test can re-derive the drops.
+
+3. **LOW — `parsePoseLine`'s 0.01 m eye/ship consistency check can reject a correct POSE line.** `28-01-PLAN.md:172` makes the reader throw when "`eye` minus `ship` differs from `viewOffset` taken in the ship basis `right`, `up`, `forward` by more than 0.01 m". Oolite builds the view position as `position + rotate(quaternion_conjugate(orientation), n)` (`src/Core/Entities/PlayerEntity.m`, the view-position method that reads `view_position_forward`), so if the probe logs the ship's own `right/up/forward` while the eye uses the conjugate, every correct pose throws. The plan does not say which basis the probe logs (Task 1 step 2, `:169`). Line number in PlayerEntity.m unconfirmed (I read the expression, not its line).
+   *Suggestion:* state that the probe logs `right/up/forward` as the basis the eye is actually built from (or that the reader conjugates), and add a synthetic `parsePoseLine` case for it.
+
+4. **LOW — `rule_guard` skips merge commits.** `28-01-PLAN.md:109` defines the guard with `git log --no-merges --full-history`, and `28-07-PLAN.md:99` uses only this guard for the rule. An edit of `reading.ts` or the fixture made *inside* a merge (conflict resolution) with no non-merge commit touching them passes the guard; I verified the neighbouring cases in a scratch repository (branch edits merged in are caught) but could not execute an evil-merge case, so this one is reasoned from `--no-merges` semantics rather than run. The orchestrator route makes this the only plausible writer of such a merge.
+   *Suggestion:* also list merges (`git log --full-history -m --format=%H ... --diff-filter=M` on the two paths) or state that the orchestrator's merge commits are re-checked by 28-07's `-m` guard over the same two paths.
+
+**Suggestions**
+
+- The benchmark's re-pricing (`:252`) is now coherent: 5 nodes × 71 ns vs a 116 ns ray test is "about three times the trace", the levers are ordered with floors, and `K_FIT_TOLERANCE` is explicitly no longer a lever. The planning timings are the planner's own measurements (unconfirmed by me) but consistent with each other.
+- The `amplitudeGate`/`amplitudeVerdict` design fixes round-4 agreed concern 5 correctly: the list is computed from Oolite data with the E8 and no-neighbour drops applied, is binding at run time, and every branch (`pass`/`fail`/`no-bins`/`reported`, the S_O = 0 branch, the stop when nothing is gated) has a test in step 3.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+**Concerns**
+
+1. **LOW — the new executable case cannot be implemented exactly as written.** `28-03-PLAN.md:156` says the case "fits it and `coronaProfile` with the fit's own `fitSystem`". `fitSystem(key)` (`tests/render/sun.test.ts:734`) builds its own `predictor(key, glareScale(key))` and takes no profile or predictor parameter, so the same call cannot fit two different profiles; the executor must either add a predictor parameter to `fitSystem` (not stated anywhere in the plan) or duplicate the objective with the module-level `sumSquares`/`minimise`. The acceptance line (`28-03-PLAN.md:181`) only greps the case title, so it passes either way — the concern is that the plan's wording does not describe a call that exists.
+   *Suggestion:* say the case fits both profiles with the fit's own `minimise`/`sumSquares`, or name the `predict` parameter that `fitSystem` gains.
+
+### 28-04
+
+No new concerns. The `starGlareAlpha` split (the round-4 SubQ item) is now pinned in the "Drawn state" behaviour and in `fails_when`, and the `rule_guard` swap is correct as tested.
+
+### 28-05
+
+**Concerns**
+
+1. **LOW — the stored per-bin node values have no stated size, bound or consequence.** `28-05-PLAN.md:201` stores, per bin, frame, simulated session and member, the E3 mean of the node values (5 nodes × 3 channels), and `28-01-PLAN.md:252` only asks the benchmark to "record the size". From the ring table (`28-RESEARCH.md:472-481`), 32 frames, 32 members and 8 bytes per number, the storage is roughly 26 MB for Lave's eight band poses, 44 MB for Oresri's two (the behind-the-eye pose's bins run to the window edge), 11 MB for Isence's, and each system's `beforeAll` result lives for its whole describe block. This is inherent to the rule (T7's `sd_W` at the fitted k needs the per-frame node values, since a weighted sd is not recoverable from per-node summaries), so it is not a rule defect — but nothing in either plan states the expected order or what to do if it is large.
+   *Suggestion:* state the expected order (tens of MB) in 28-05's step 2 and say that a size beyond it is reported with the timing, not silently accepted.
+
+### 28-06
+
+No new concerns. The descriptor fix, the probe pose check, the candidate's own budget measurement (hook times logged with `performance.now()` plus case durations, alone and in the full run), the 40 s recording in a 70 s hold (40 × r ≥ 20 s for r ≥ 0.5, rerun up to 120 s with a 150 s hold, matching the verb's 120 s ceiling) and the deferral of Opus's 565-tick reading all check out against source.
+
+### 28-07
+
+No new concerns. The `RULE_BASE` derivation is removed in favour of a stop when `28-01-SUMMARY.md` lacks the sha, and the guard reads the orchestrator's allow-list; the SUMMARY list in the context now covers 28-01 to 28-06 and 28-08.
+
+### 28-08
+
+No new concerns. The planet bound is now the drawn one (`radiusKm` × 10 plus `ATMOSPHERE_DEPTH`), the 17.05° self-check is numerically right and fails the old half-width-as-height reading, and both names are pinned by an acceptance line.
+
+### New divergences
+
+None. The round-5 revision adds no Oolite-facing behaviour: the node median, the node interpolation and the k-fit search are measurement rules declared before any prediction, and every earlier divergence row (stage/wrap, speed rule, single hue draw, billboard basis) is unchanged.
+
+### Cross-plan
+
+- The orchestrator-only `fix(28-01)` rule-change route is now consistent across 28-02, 28-04 to 28-07: no later plan edits `reading.ts` or the fixture, the stop routes name the orchestrator, and the single `rule_guard` accepts exactly the recorded commits. I verified the guard's behaviour end to end in a scratch repository. The one hole (finding 28-01.4, the `--no-merges` gap) is shared by 28-01's definition and 28-07's use.
+- `SUN_CLOSE_RULE` is complete for execution: E1-E8, T1-T7 and A1-A3 are written, the k-fit minimiser and tie rule are named (`fitScale`), the span and tolerance are pinned, T7's gate list and branches are fixed, and the cost levers have floors and a consensus stop. Finding 28-01.1 is a wording gap in one justification, not a missing rule element; finding 28-01.2 is a fixture-shape gap that Task 1's step 8 must close before the shape test's new assertion can run.
+- The round-4 rejections and deferrals I re-checked all hold on the evidence: the Opus 565-tick deferral in 28-06 (the captured systems carry a positive `corona_shimmer`, so the speed is ≥ 2×0.341 and the slowest period ≤ 46 s), 28-07's partial rejection of Codex sol's sha-verification item (a listed sha outside the range is never consulted), and 28-03's `files_modified` staying at 15.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH concern. The two MEDIUMs are completeness gaps inside 28-01 that the planner can close with one sentence each (the k-span justification, and naming the cells' bin/sector in the fixture), and neither changes a verdict on a correct implementation or breaks a recorded rule. The four LOWs are wording, memory-reporting and shell-coverage nits.
+
+FINDINGS: 6
+
+---
+
+## Codex Review (gpt-6.2-sol, round 5)
+
+### 28-01
+
+**Concerns**
+
+1. **HIGH — `rule_guard` can miss an unapproved comparison-rule edit introduced by a merge.** The function below excludes all merge commits. A conflict resolution or a manual change made in the merge commit can edit `reading.ts` and the fixture together without either parent containing that edit. The guard then sees no offending commit, and fixture equality can still pass. This leaves a path to changing the comparison after it has been pinned under D-09. The guard also checks that the base resolves to a commit without checking that it is an ancestor of `HEAD`, and a full SHA mentioned anywhere in the section counts as approval. `.planning/phases/28-close-range-sun/28-01-PLAN.md:109`, `.planning/phases/28-close-range-sun/28-01-PLAN.md:256`, `.planning/phases/28-close-range-sun/28-CONTEXT.md:82`
+
+   The exact shell in the plan is:
+
+   ```bash
+   rule_guard(){ git rev-parse --verify --quiet "$1^{commit}" >/dev/null && out=$(git log --no-merges --full-history --format=%H "$1"..HEAD -- tools/oolite-reference/sun-close/reading.ts tests/fixtures/oolite-reference/sun-close.json) && sec=$(awk '/^## Rule changes/{f=1;next} /^## /{f=0} f' .planning/phases/28-close-range-sun/28-01-SUMMARY.md) && test -z "$(for h in $out; do printf '%s\n' "$sec" | rg -qF "$h" || echo "$h"; done)"; }
+   ```
+
+   An empty or invalid base, a failed `git log`, and a missing SUMMARY fail through the `&&` chain. With a readable SUMMARY, an empty ordinary history passes, a listed ordinary edit passes, and an unlisted ordinary edit is echoed and fails the final `test`. An ordinary branch commit that edits either path remains visible after a merge. An edit authored only in the merge is omitted. The round‑4 scratch cases therefore cover ordinary branch edits but leave the merge-resolution case open.
+2. **MEDIUM — E8’s midpoint check can pass with a 0.452-level interpolation error inside the accepted scale range.** Using the shipped tone-map coefficients, a black background and a cell of identical grey rays with band RGB `(0.002834, 0.002834, 0.002834)`, the five-node interpolant misses by at most 0.073 levels at the four midpoints. At `k = 1.147`, its red level is about 0.952 and the exact level is 0.5. The final clamp creates the sharp change. This counterexample uses the specified median even for an even ray count. Its occurrence in the captured poses is **unconfirmed**. `.planning/phases/28-close-range-sun/28-01-PLAN.md:132`, `src/render/oolite-output.ts:126`, `src/render/oolite-output.ts:264`
+3. **MEDIUM — `fitScale` can return an accepted scale after discarding the global minimum.** The interpolated least-squares objective can have several minima, and the prescribed golden-section search assumes a single basin. For example, the sum of squares `((k − 0.96)(k − 1.16))² + (0.01(k − 1.16))²` is in the rule’s polynomial objective class. The specified search returns about `0.96050`, inside both acceptance intervals, while the unique global minimum is `1.16`, outside both. The new parabola, constant, and monotone cases all miss this failure. Whether the actual capture objective has multiple minima is **unconfirmed**. `.planning/phases/28-close-range-sun/28-01-PLAN.md:137`, `.planning/phases/28-close-range-sun/28-01-PLAN.md:254`
+4. **LOW — The steps checks count waits without validating which pose each wait closes.** In the new shell check, `POSE serial=1`, `POSE-END serial=2`, `POSE serial=2`, `POSE-END serial=2` passes. It can also pass a timeout other than the prescribed `90`. The runner consumes matching log lines in order, so the first incorrect wait can prevent all subsequent shots. The CLI’s missing-end rejection covers actual capture ingestion, but the listed Vitest commands never exercise the CLI with a missing end marker. `.planning/phases/28-close-range-sun/28-01-PLAN.md:170`, `.planning/phases/28-close-range-sun/28-01-PLAN.md:173`, `.planning/phases/28-close-range-sun/28-01-PLAN.md:180`, `.planning/phases/28-close-range-sun/28-01-PLAN.md:223`, `tools/oolite-reference/entrypoint.sh:178`
+
+**Suggestions**
+
+- Verify base ancestry and exact allow-list entries, including the required subject. Cover edits introduced by merge resolution while preserving clean merges that carry approved changes. Add both cases to the guard checks.
+- Before pinning, specify how the interpolation check covers the fitted scale and the tone-map toe. Use the clipped-grey case when pricing and testing that choice. Make the fit evaluate all minima of the interpolated objective, or explicitly define and validate a bounded search procedure with deterministic ties.
+- Verify ordered, matching start and end serials in each steps file and exercise the CLI with a missing final end marker.
+
+### 28-02
+
+**Concerns**
+
+No new concerns.
+
+**Suggestions**
+
+Use the corrected shared guard for the acceptance check at `.planning/phases/28-close-range-sun/28-02-PLAN.md:172`.
+
+### 28-03
+
+**Concerns**
+
+1. **LOW — The executable 7 R precision case bypasses the production mesh it is described as checking.** It constructs its own constant-noise geometry directly from `writeCoronaArrays`. The production mesh is checked separately at 2 R and against the broader existing fit bounds at 7 R. A production-only error at 7 R can therefore exceed the new precision limits and still leave the automated command green. `.planning/phases/28-close-range-sun/28-03-PLAN.md:156`, `.planning/phases/28-close-range-sun/28-03-PLAN.md:166`, `tests/render/sun.test.ts:838`
+
+**Suggestions**
+
+Apply the precision comparison to `createSun(...).update` while 28-03 still uses constant noise. Keep the synthetic comparison as the stable reference once 28-05 adds shimmer.
+
+### 28-04
+
+**Concerns**
+
+No new concerns.
+
+**Suggestions**
+
+Use the corrected shared guard at `.planning/phases/28-close-range-sun/28-04-PLAN.md:195`. The revised drawn-state case covers both setting and clearing `starGlareAlpha`.
+
+### 28-05
+
+**Concerns**
+
+1. **LOW — The rank-crossing example quotes the levels before dither, while `cellMedianLevels` must include dither.** The third ray is correctly the red median. Its red level is about `146.76756` before dither and `147.26756` under the helper’s contract. The band-median triple produces `147.18868` before dither and `147.68868` under the contract. A tight numeric assertion against the printed values would fail a correct helper. `.planning/phases/28-close-range-sun/28-05-PLAN.md:201`, `src/render/oolite-output.ts:264`, `src/render/oolite-output.ts:279`
+
+**Suggestions**
+
+Derive the expected red level from the third ray through `ooliteLevelOfHdr`, add the dither mean, and apply the cap. The exact median at each node, the linear aggregation of node values, and the new `aAlpha` pin are internally consistent. Measure the fit, Lave pin, and replay in Docker as specified. Their actual runtime and memory use are **unconfirmed**.
+
+### 28-06
+
+**Concerns**
+
+1. **MEDIUM — The candidate-only timing command selects none of the named candidate cases.** In the `-t` regular expression, the unescaped parentheses group text. They do not consume the literal parentheses in `candidate shimmer (temporary, D-03)`. The command therefore cannot provide the candidate case durations required by the SUMMARY. `.planning/phases/28-close-range-sun/28-06-PLAN.md:140`, `.planning/phases/28-close-range-sun/28-06-PLAN.md:159`, `/home/opencode/.claude/skills/vitest/references/features-filtering.md:26`
+2. **MEDIUM — The probe criteria can accept a different pose for the side-by-side footage.** The descriptor’s eye-to-ship conversion now agrees with the renderer. The probe check still compares only distance, unsigned off-axis angle, and roll. Yawing to the opposite side of the sun at the same eye position can preserve all three readings while moving the sun from screen right to screen left. `.planning/phases/28-close-range-sun/28-06-PLAN.md:182`, `src/render/sync.ts:111`, `tests/e2e/sun-glare.spec.ts:150`
+
+**Suggestions**
+
+Use `-t 'candidate shimmer \(temporary, D-03\)'` or a unique literal substring, and require a positive count of executed candidate cases in the timing record. At the footage pose, compare the sun-relative eye vector and both camera forward and up against the converted capture vectors. The 40-second recording gives 20 seconds after retiming at `r = 0.5`. Actual recording support in the remote Playwright image and the measured rates are **unconfirmed**.
+
+### 28-07
+
+**Concerns**
+
+No new concerns.
+
+**Suggestions**
+
+Keep the stop when `RULE_BASE` is missing and use the corrected guard at `.planning/phases/28-close-range-sun/28-07-PLAN.md:201`. The ledger’s distinction between checking a SHA and judging whether its content implements the cited consensus decision is sound. Validate the structure and reachability of entries before recording them as accepted.
+
+### 28-08
+
+**Concerns**
+
+1. **LOW — The revised `fails_when` promises browser failures that Task 2’s `<automated>` command cannot surface.** The command checks file text and the census diff. A wrong 17.05° assertion, a failing culling precondition, or a failing browser run can all leave that command green. The separate remote browser run and `verify` in the acceptance criteria cover those outcomes when executed. `.planning/phases/28-close-range-sun/28-08-PLAN.md:138`, `.planning/phases/28-close-range-sun/28-08-PLAN.md:145`, `.planning/phases/28-close-range-sun/28-08-PLAN.md:157`
+
+**Suggestions**
+
+Put the remote spec run in the automated command or identify which failures the separate acceptance runs cover. The planet bound follows the source, and the 1280×720 inner half-angle evaluates to `17.04999°`. `src/sim/world/layout.ts:150`, `src/render/bodies/atmosphere.ts:67`, `src/render/viewport.ts:95`
+
+### New divergences
+
+No new shipped Oolite divergence in the replan diff. The interpolation and fitter concerns affect the measurement rule.
+
+### Cross-plan
+
+The new `POSE-END` waits fix the last-pose shutdown path. Oolite’s game clock and the separate record-only clamp value support the revised timing check. The binding T7 list also resolves the earlier disagreement about which pose-channels are gated. The narrower scale domain and the remote benchmark can be pinned before replay once the interpolation validation and minimizer have a defined response to the counterexamples above. The deferral of changing E8’s cell-count policy is reasonable. Its claimed lack of effect on a verdict is **unconfirmed** until capture coverage is measured.
+
+This was a read-only review of the plans at `bf35fd24` and their cited source. I checked the shell predicates and numerical cases without running the unimplemented capture and browser workflows.
+
+### Overall verdict: BLOCKING
+
+The phase-close guard can certify an unapproved post-pin change to the comparison rule when the change is introduced in a merge. That breaks the recorded D-09 invariant the guard is meant to enforce.
+
+FINDINGS: 9
+
+---
+
+## Round 5 Consensus Summary
+
+Round 5 was a narrow review of the round-4 replan diff `246004b2..bf35fd24`. Six reviewers took part: Claude Opus, Claude Fable, SubQ, DeepSeek, Step-5 and Codex `gpt-6.2-sol` at high effort.
+
+**Verdicts:**
+- NON-BLOCKING: Opus, Fable, SubQ, DeepSeek and Step-5.
+- BLOCKING: Codex sol, on the `rule_guard` merge hole (agreed concern 1).
+
+All six agree that both round-4 HIGHs are fixed and verified in source:
+- Every pose now waits for its own POSE-END. The `log_match` consumption order and the 3 s `shutdown_all` sleep were checked.
+- E8's median is now taken over the rays' own levels. Selection before the per-channel encode is exact: after `OOLITE_ACES_M2` only `clamp01`, `pow` and the cap remain, and each is per channel and non-decreasing.
+
+The following were also confirmed:
+- the ship-position descriptor;
+- `gameRate` on `universal_time`;
+- the 28-08 planet bound and the 17.05° self-check;
+- the rejection of Opus's 565-tick warm-up: the captured systems carry `corona_shimmer` 0.597, 0.389 and 0.341, so the warm-up needs at most about 185 ticks.
+
+No new divergence.
+
+### Round 5 Agreed Concerns (to fix before execution)
+
+1. **MEDIUM-HIGH: `rule_guard` passes a rule edit made inside a merge commit.**
+   - Raised by all six reviewers: Codex HIGH, Fable MEDIUM, DeepSeek MEDIUM, Opus LOW, SubQ LOW, Step-5 LOW. Fable, Opus and SubQ reproduced it in scratch repositories.
+   - Cause: `git log --no-merges --full-history` (`28-01-PLAN.md:109`) never lists a merge. A conflict resolution, or `git merge --no-commit` followed by an edit to `reading.ts` or the fixture, therefore passes. Fable's run: `rule_guard` exit 0 while `git diff --quiet $BASE HEAD -- reading.ts` exit 1.
+   - Exposure: every plan reaches main through a `chore: merge executor worktree (...)` merge.
+   - Related gaps in the same guard:
+     - it reads the allow-list from a working-tree file (Fable, Opus);
+     - it passes in a worktree that has not merged main (SubQ, reproduced);
+     - it is a shell function, so a verifier running the line in a separate shell gets exit 127 (Fable);
+     - 28-03 has no guard (DeepSeek).
+   - Fixes:
+     - Add a content check: the tree of the two files at HEAD equals the tree at the newest listed sha (or at `$1` when none is listed), using `git diff --quiet "$last" HEAD -- <files>`. Add `test -z "$(git log --merges --cc --format= "$1"..HEAD -- <files>)"`.
+     - Require each accepted sha's subject to match `^fix\(28-01\): `.
+     - Read the `## Rule changes` section from the committed `HEAD:` version of 28-01-SUMMARY.md, not the working tree.
+     - Ship the guard as one tracked script that every plan calls, including 28-03 (for example `tools/oolite-reference/sun-close/rule-guard.sh <base>`).
+     - When the main ref exists, require `git merge-base --is-ancestor main HEAD`.
+2. **MEDIUM: the "alone" budget command for the candidate selects no test.**
+   - Raised by Fable, Opus and Codex.
+   - Cause: Vitest's `-t` is a regular expression, so the parentheses in `-t "candidate shimmer (temporary, D-03)"` group instead of matching literally. No candidate test or hook runs, and the "alone" total is about 0 s (`28-06-PLAN.md:140`, `:159`).
+   - Fix: escape the parentheses, or use a title without regex metacharacters, and require the report to show more than 0 candidate tests run.
+3. **MEDIUM: the dither mean is counted twice in T2 and T4.**
+   - Raised by Opus; the orchestrator confirmed the code fact.
+   - Cause: E5's background B is the median of raw measured levels, which already contain Oolite's dither. The project's measured-level rule subtracts it (`observedLevel`, `src/render/oolite-output.ts:286`, with `DITHER_MEAN_LEVELS` 0.5). T2 (`28-01-PLAN.md:137`) and 28-05 step 1 (`28-05-PLAN.md:201`) instead take HDR(B) = `ooliteHdrForLevel(B)` and add `DITHER_MEAN_LEVELS` again.
+   - Effect: a +0.5-level bias in the outer bins, and a built-in 0.5 of T4's 1-level tolerance at `lave-away-200`. In addition, the median of dithered 8-bit pixels is quantised, which a mean term does not model.
+   - Fix, before pinning: take HDR(B) from `ooliteHdrForLevel(B − DITHER_MEAN_LEVELS)`, as `observedLevel` does, in T2, T4 and 28-05. Either state how the median of dithered pixels is modelled, or add a 0.5-level quantisation term to `BAND_FLOOR_LEVELS` and T4.
+4. **MEDIUM: the 28-03 executable precision case cannot be built as written, and it misses two cases.**
+   - Raised by DeepSeek (MEDIUM), Step-5, Codex, Fable and Opus.
+   - Cause: `fitSystem(key)` (`tests/render/sun.test.ts:734`) takes a captured `MeasuredKey` and builds its own predictor, so it cannot fit two given profiles (`28-03-PLAN.md:156`).
+   - Missing cases:
+     - after 28-05 the corona input carries the hue offset, so the case must build its input at offset 0;
+     - `minimise`'s numeric-derivative bisection may resolve k only to about 1e-7 to 1e-6 (Fable, unconfirmed).
+   - Fix: compare per ring, at hue offset 0 (`sunOuterCoronaColour(sunColor)`), the lateral radius, colour and alpha of the drawn constant-noise arrays against `coronaProfile`'s, within float32 bounds. Or name a fit entry point that takes a profile.
+5. **MEDIUM: the E8 ray geometry and its drops have no shared implementation behind the binding `amplitudeGate`.**
+   - Raised by Fable and Step-5 (MEDIUM), Opus (LOW).
+   - Cause: Task 3 step 4 and the shape test must compute which cells lose every E8 ray, but reading.ts exports no ray generator. 28-05 rebuilds the rays in `tests/helpers/sun-close.ts` (`28-01-PLAN.md:132`, `:142`, `:255-256`; `28-05-PLAN.md:201`).
+   - Further gaps:
+     - the shape test cannot recompute the gate "from the fixture's own data" unless the fixture stores what the step-4 computation needs (Step-5);
+     - for `oresri-1p5R-side80` the gate is computed over bins to ring 4 + 1°, while T3 runs T2 and T7 to the window edge (Opus).
+   - Fix:
+     - Export the E8 ray positions and the dropped-bin set from reading.ts, have 28-05 import them, and assert that its dropped-bin count equals the recorded one.
+     - Store the inputs of the gate in the fixture.
+     - Use T3's bin set for the T3 pose.
+6. **MEDIUM: the k interpolation and `fitScale` can mislead between nodes.**
+   - Raised by Codex (two MEDIUMs, with numbers), SubQ (LOW), Opus (LOW).
+   - The midpoint check misses errors away from the midpoints. Codex's case: a black background and grey rays with band 0.002834. The five-node interpolant misses by at most 0.073 at the four midpoints, but by about 0.452 level at k = 1.147.
+   - Golden section assumes one basin, and an interpolated least-squares objective can have two. Codex gives a polynomial example where the search returns the worse minimum.
+   - The check covers member 1 only (SubQ), and it includes capped cells (Opus).
+   - Fixes:
+     - Check the interpolant on a dense grid, for example 0.01 steps over `K_SEARCH`, not only at midpoints, and over the cells T2 can use (exclude capped cells).
+     - Have `fitScale` scan a coarse grid first and run golden section in the best bracket, with the tie rule kept.
+     - Re-state the three-node lever's error against `K_INTERPOLATION_TOLERANCE_LEVELS` 0.1, not the 1-level floor (SubQ).
+7. **MEDIUM: the replay cost projection looks optimistic.**
+   - Raised by DeepSeek (MEDIUM), Fable (suggestion, about 170 s against 60 s on the defaults), Step-5 (node memory, LOW).
+   - Fix: the 28-01 benchmark must time the full member × session × frame × cell × node product on the remote, not per-ray rates, and state the node-storage memory bound. Expect a lever to fire, and have the SUMMARY say which.
+8. **MEDIUM: the probe pose check can accept a mirrored pose.**
+   - Raised by Codex.
+   - Cause: distance, unsigned off-axis angle and roll are all preserved by a yaw to the other side of the sun (`28-06-PLAN.md` Task 2 step 3).
+   - Fix: compare the signed sun direction in the camera frame (or the sun's screen x and y) within a tolerance.
+9. **LOW: the steps-file checks count waits without checking which pose each one closes.**
+   - Raised by DeepSeek and Codex.
+   - Fix: check that the POSE and POSE-END serials pair up in order, with timeout 90.
+10. **LOW: T7's listed branch with a small run-time S_O.**
+    - Raised by Fable and SubQ.
+    - Fix: declare now that when a listed channel's run-time S_O falls below `AMPLITUDE_MIN_LEVELS`, it takes the S_W test instead of the ratio. Otherwise, say in the rule that the ratio still gates.
+11. **LOW: the rank-crossing case's numbers leave out the dither.**
+    - Raised by Fable, Opus, SubQ, DeepSeek and Codex.
+    - The correct values are 147.27 and 147.69, not 146.77 and 147.19 (`28-05-PLAN.md:201`).
+    - Fix: state both values with the dither and assert them to 0.01.
+12. **LOW: proxy greps that a comment satisfies.**
+    - `aAlpha` count (Fable, Opus, DeepSeek), `reportOnly: true` (DeepSeek), `fitScale && amplitudeGate` (Fable; half already true).
+    - 28-08's `fails_when` promises browser failures that its text command cannot show (Codex).
+    - Fix: check the case titles or the asserting calls, and grep `amplitudeVerdict`.
+13. **LOW: miscellaneous.**
+    - The pre-pin cost-floor stop is mislabelled as a post-pin rule change (Opus).
+    - The `K_SEARCH` justification covers only a true optimum in the margin bands (Step-5).
+    - `parsePoseLine`'s 0.01 m eye-minus-ship tolerance may reject a correct POSE line through float rounding of the rotated offset (Step-5).
+
+### Round 5 single-reviewer items (verify before acting)
+- Step-5: the stored per-bin node values need a stated size bound.
+- Codex: the 7 R precision case bypasses the production mesh. This is covered by concern 4's per-ring comparison together with the 2 R attribute pin.
