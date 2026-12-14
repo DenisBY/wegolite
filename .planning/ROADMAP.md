@@ -124,7 +124,7 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 
 **Phase numbering:** continues from v2.4 (Phases 21-26.1); there is no reset. Decimal phases (for example 32.1) are urgent insertions.
 
-- [ ] **Phase 27: Snapshot v6 and Content** - Every new hashed field of the milestone arrives in one world snapshot bump (v5 to v6) with pristine-omit hashing, and the escape capsule, `has_escape_pod`, `heat_insulation` and a spawnable player Cobra Mk III are compiled with provenance; nothing plays differently, and every golden, pin and acceptance run stays unchanged
+- [x] **Phase 27: Snapshot v6 and Content** - Every new hashed field of the milestone arrives in one world snapshot bump (v5 to v6) with pristine-omit hashing, and the escape capsule, `has_escape_pod`, `heat_insulation` and a spawnable player Cobra Mk III are compiled with provenance; nothing plays differently, and every golden, pin and acceptance run stays unchanged (completed 2026-12-14)
 - [ ] **Phase 28: Close-Range Sun** - Close to the sun the player sees Oolite's sun (corona rings pulled toward the eye, a flat opaque disc fan, star glare), matched against headless-Oolite captures; the sun-proximity tripwire is retired with the geometry; render-only, beside Phase 27
 - [ ] **Phase 29: Planet and Sun Contact** - Touching the planet or the sun destroys the player and NPC ships as in Oolite, ships landing on the planet excepted, and the game-over screen names the cause; a burnt-out wreck explodes visibly, and the torus drive reads the live buoys
 - [ ] **Phase 30: Cabin Heat, Heat Shielding and Sun Skimming** - The sun and low flight over the planet heat the cabin by Oolite's formula, overheating drains shields then energy and kills, Heat Shielding at F3 protects, Fuel Scoops skim fuel at the sun, NPC ships heat, burn and skim by the same rules, and the altitude bar gets its hint
@@ -218,7 +218,7 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 7 (cadence and hash breakage), 8 (the NPC fuel accumulator inside `InjectorState`), 17 (the doppelganger record), 21 (the capsule as a plain pod or a plain ship), 24 (the damageable, save and repair sets)
 **Decisions to settle**: where the NPC fuel accumulator lives for ships without injectors (AI-16 makes NPCs skim, so it leaves `InjectorState` inside the v6 bump; Oolite keeps one accumulator per ship, starting at 1.0 for an NPC and 0.0 for the player); the field set and its bounds (`src/sim/world/limits.ts` only); how `has_escape_pod` is compiled (a fuzzy probability; its integer reading is verified in Phase 32); whether the owner extends the v2.4 standing re-pin approval to v2.5 (otherwise model consensus with a measured cause)
 **Todos**: standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans**: 10/10 plans executed in 8 waves
+**Plans**: 10/10 plans complete in 8 waves
 
 Plans:
 **Wave 1**
@@ -421,7 +421,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
-| 27. Snapshot v6 and Content | v2.5 | 10/10 | In Progress | - |
+| 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
 | 28. Close-Range Sun | v2.5 | 0/TBD | Not started | - |
 | 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
