@@ -4960,3 +4960,623 @@ No new divergence.
     - 28-08's `fails_when` still overclaims (`rg '1\.5'`) (Codex).
     - The probe should also check the sun-relative eye position, not only the camera-space direction (Codex).
     - Wave 5: merge 28-05 and 28-08 only after both finish, or expect the extra merge for the main-ancestor check (Fable, Opus).
+
+---
+
+# Round 7 — narrow review of the round-6 replan diff b16fe10b..558bbbbb (2026-12-14T22:09:52Z)
+
+Reviewers: claude-opus (claude-opus-5-5), claude-fable (claude-fable-5-2), opencode-subq (opencode-go/subq-savant-1.4-free), opencode-deepseek (opencode-go/deepseek-v4.1-flash), opencode-step5 (nvidia/stepfun-ai/step-5-preview, reasoning=high), opencode-muse (opencode-go/muse-ember-1.1-free), codex-sol (gpt-6.2-sol, reasoning=high). Brief: `.review-diagnostics/20261214-round7/brief.md`.
+
+## Claude Opus Review (round 7)
+
+### Round 7 narrow review: Phase 28 replan diff b16fe10b..558bbbbb
+
+(Claude Opus, claude-opus-5-5. Report as returned to the orchestrator; verdict BLOCKING, FINDINGS: 3.)
+
+I read the plans with `git show 558bbbbb:…`, the diff, the round-6 consensus, 28-RESEARCH.md, the cited Wegolite code (`src/render/oolite-output.ts`, `src/render/bodies/sun.ts`, `compose.yaml`, `vitest.config.ts`, `tools/oolite-reference/entrypoint.sh`) and the upstream sources (`OOSunEntity.m/.h`, `Universe.m`, `OOSkyDrawable.m`). Scratch checks, all deleted:
+- **Tone-map numbers:** re-implemented `ooliteAcesFilm` and `ooliteLevelOfHdr` in Python. Dead-zone edge 0.0032530, HDR(B) 0.0032615 for B = 1.0+, 0.0032921 and 0.0033482 at B = 1.5 and 2.0. All match the plan.
+- **Guard:** reproduced case 22 (edit-then-restore merge fails, from the top level and from a subdirectory) and a worktree, fix, merge-main, merge-back history (guard and phase-gate rule check both pass).
+
+Confirmed in the round-6 fixes: `rule-guard.sh` is sound and the extraction gives valid syntax; the phase-gate pin-subject check works; `fitScale` is right on Codex's objective (bracket [1.14, 1.16] holds 1.147); 28-03's midpoint sampling matches Oolite (drawn lateral radius r·rm is independent of distance, `OOSunEntity.m:475-487`); 28-04's synthetic `backgroundHdr` and T4 cases follow from the code; the stricter awk is right; 28-06's sun-relative eye check is right.
+
+### 28-01
+
+**Concerns**
+
+1. **HIGH — the black branch drops the star glare at `oresri-2R-off40a`, so a correct port fails T2 and the rule would have to change after the first prediction.**
+   - **What the plan claims (new in this diff):** T2's declared residual says a dead-zone sky "is modelled as black; Oolite's source gives no such sky at these poses" (`28-01-PLAN.md:214`). T-28-38 repeats it (`:386`).
+   - **Why it is false:** Oresri's glare ends at 2.08 R, so the 2 R pose sits inside it with alpha 2.714e-5 (`28-RESEARCH.md:290-297`). The overlay is drawn in disc colour, sun colour × 80 (`OOSunEntity.m:105-108`, `:584-605`, sbf 80 at `:133`).
+   - **Arithmetic:** the glare's HDR is 80 × 2.714e-5 × c = 0.00217·c, below the dead-zone edge 0.0032530, so the Oolite sky still reads level 0 on every channel (checked for grey and coloured discs).
+   - **Effect on the model:** B is in [0, 1] on every channel, so `backgroundHdr` returns 0; the T2 sample HDR(B) + (1 − α)·k·band (`:214`; 28-05 `:36`, `:202`) leaves out the α·disc term Oolite adds to every band pixel. Round 1 settled the glare on the grounds that "B carries the glare" (REVIEWS L969, L1759); the black branch breaks that here.
+   - **Size (grey, c = 1; roughly halve for c = 0.6):**
+
+     | Band HDR | Predicted | Oolite | Error |
+     |---|---|---|---|
+     | 0.002 | 0.00 | 4.25 | 4.25 |
+     | 0.003 | 0.00 | 6.02 | 6.02 |
+     | 0.005 | 5.76 | 8.54 | 2.78 |
+     | 0.01 | 11.30 | 13.13 | 1.83 |
+     | 0.02 | 18.84 | 20.28 | 1.44 |
+     | 0.04 | 31.01 | 32.22 | 1.22 |
+
+     The outer band from ring 3 to ring 4 + 1° runs through exactly these HDRs; many bin-channels exceed their bound, several by more than twice. The bias also pulls Oresri's k fit and the pooled fit.
+   - **Nothing catches it before pinning:** the black branch is deterministic, and Task 3's stop looks only at B in (1, 1 + 3 SE_B].
+   - **Second counter-example (brightness unconfirmed):** Oolite's sky also draws nebulae (`OOSkyDrawable.m:102-157`); a faint patch behind the band would also be modelled as black.
+   - **Suggestion:** pin one before any prediction, in T2, `backgroundHdr`'s caller in 28-05, and T-28-38: (a) for a black channel take the background HDR as Wegolite's α_star × the glare overlay's colour (Oolite's black sky with the glare over it, the composition T4 already uses), lit channels keep the inverse of B, plus a synthetic Oresri 2 R test; or (b) move the pose out of the glare, to at least 2.1 R, rechecking coverage.
+
+**Suggestions**
+- Delete "Oolite's source gives no such sky at these poses", or limit it to the poses outside the glare altitude.
+
+### 28-02
+No new concerns.
+
+### 28-03
+No new concerns.
+
+### 28-04
+No new concerns. T4's B comes from `lave-away-200` at 2.0 R, outside Lave's 1.456 R glare, so B_HDR·(1 − α) + colour·α is exact on a black sky.
+
+### 28-05
+
+**Concerns**
+
+1. **HIGH (same defect as 28-01 #1, at the caller).** `cellMedianLevels` uses HDR(B) + (1 − starGlareAlpha)·k·band with HDR(B) from `backgroundHdr` (`28-05-PLAN.md:36`, `:202`); at `oresri-2R-off40a` it leaves out α·disc. The caller case (`:210`) tests only grey B with no glare. Counted once, under 28-01.
+
+2. **MEDIUM — the verbose reporter cannot provide the timing evidence the plan asks of it.**
+   - The plan records "the replay file's per-case durations and total from the verbose reporter, alone and in the remote full `test` run" (`:202`, `:226`, brief `:101`, T-28-24 `:251`).
+   - All replay work runs in the per-system `beforeAll` hooks (`:203`); the `it` cases only assert.
+   - Vitest docs (current; 5.1.2 not indexed): the verbose reporter "prints every test case once it is finished. It does not report suites or files separately"; a test's duration does not include a suite's `beforeAll`.
+   - Effect: no file total in the full run; per-case durations near zero; the 60 % timeout rule measures nothing.
+   - 28-06 already solves this (`28-06-PLAN.md:140`): `performance.now()` around each hook body, summed with case durations. Use the same in 28-05, or a JSON reporter with `--outputFile`.
+
+3. **LOW — the pooled-fit map collides with 28-06's candidate.** Each system's `beforeAll` writes a module-scope map keyed by system only, and a fourth `describe` reads it for `K_POOLED` (`:203`). 28-06 adds the candidate's own per-system blocks to the same file under "the same rule and constants" and never says where its pooled check lives. Key the map by (variant, system) and name the candidate's pooled block in 28-06.
+
+### 28-06
+No new concerns beyond 28-05 #3.
+
+### 28-07
+No new concerns. The phase-gate check matches 28-01 character for character and selects the right guard copy on a worktree, fix, merge-main, merge-back history.
+
+### 28-08
+No new concerns.
+
+### New divergences
+None. Option (a) for 28-01 #1 models Oolite's glare more faithfully and needs no FIDELITY row.
+
+### Cross-plan
+- 28-01 #1 runs through 28-01 (T2, T-28-38, Task 3's `backgroundHdr` tests) and 28-05 (`cellMedianLevels`, the caller case). 28-04's T4 is unaffected.
+- 28-05 #2 and 28-06 measure the same budget two ways; only 28-06's measures the `beforeAll` work.
+
+### Overall verdict: BLOCKING
+28-01 #1 breaks D-09: a correct port fails T2 at `oresri-2R-off40a`, so the rule is not complete.
+
+FINDINGS: 3
+
+---
+
+## Claude Fable Review (round 7)
+
+### Round 7 narrow review — Phase 28 replan diff `b16fe10b..558bbbbb`
+
+(Claude Fable, claude-fable-5-2. Full report as returned to the orchestrator; verdict BLOCKING, FINDINGS: 4.)
+
+Read-only. No tracked file changed; scratch under `/tmp` and the session scratchpad is deleted. I ran two scratch `tsx` scripts in the `test` container (bind-mounted from `/tmp`) and a set of guard cases in a scratch git repository; nothing else was run.
+
+Confirmed and not raised again:
+- **Guard and phase-gate check.** The plan's first `bash` block extracts to a 32-line script that passes `bash -n`. In scratch repositories cases 1, 5, 7, 19, 21, 22, 23, 24, 25, 26 and 27 behave as listed, and a second commit carrying the pin subject fails closed. The gate text in 28-07 (two copies) is byte-identical to 28-01's block.
+- **`fitScale` numbers.** 1.0e-7 at 0.83 against 9.2e-7 at 1.15 is right; the stated evaluation counts and tie outcomes follow from the text.
+- **`backgroundHdr` numbers (Docker).** Dead-zone edge 0.0032530; inverse of level 0.51 is 0.0032619; grey 7.25 and 31 round-trip to 1e-14; target (0, 0, 19.5) returns levels (0, 2.45, 19.5), so the mixed case is right to assert only the blue HDR component.
+- **Awk and counts.** `substr($4, 8)` is right for `serial=`; the 20-name regex has 20 names; the export grep has 9 names.
+
+### 28-01
+
+### Concerns
+
+**1. HIGH — the black branch is wrong for `oresri-2R-off40a`: its star glare sits inside the tone map's dead zone, so a correct port fails T2 there.**
+
+- **What the plan says.** T2 treats any channel with B at most 1 as HDR exactly 0 and states "Oolite's source gives no such sky at these poses" (`28-01-PLAN.md:214`; T-28-38 at `:386`). The stop at `:333` fires only for B in (1, 1 + 3 SE_B].
+- **What the source gives.** Oolite's star glare is `discColor x 0.005 x (1 - alt/corona)^2` with `corona = cor16k / 0.5` (`OOSunEntity.m:590-599`, `:675`, `OOSunEntity.h:43`). Oresri's glare altitude is 1.0795 R (`28-04-PLAN.md:176`), so the 2 R band pose (`28-01-PLAN.md:290`) is inside it. `28-RESEARCH.md:533-534` already says so: alpha 2.7e-5 at 2 R.
+- **Measured in Docker** with `sunDiscColour`, `coronaProfile` and `ooliteLevelOfHdr`:
+  - alpha = 2.714e-5; glare HDR = (0.00217, 0.00199, 0.00140); its displayed level is (0, 0, 0).
+  - Every channel is below the dead-zone edge 0.0032530, so B reads black, `backgroundHdr` returns 0, and no stop fires.
+  - The true frame is glare + band. Prediction against truth at a band peak HDR of 0.002: 0 against 4.01 (R); at 0.003: 0 against 5.81; at 0.005: 5.51 against 8.31; at 0.01: 11.02 against 12.83.
+  - Over the pose's mean profile (0.25-degree bins from edge + 0.5 degrees to ring 4 + 1 degree; ring 4 at 62.12 degrees): of 348 bin-channels, 58 differ by more than 1.5 levels and 18 by more than 3, the largest by 5.88.
+- **Effect.** T2's floor is 1.5 levels, the allowance is about 1 % of the system's bin-channels, and none may exceed twice its bound. The affected bins are the faint ones between ring 3 and ring 4, where the SE and slope terms are small (that the bound stays at the floor there is unconfirmed until captures exist). A correct port therefore fails T2 at Oresri, and the first prediction forces a rule change, which D-09 forbids.
+- **Scope.** The round-5 inverse was wrong here too (0 or 0.00325 against a true 0.0022), but this diff adds the claim that no such sky exists and declares the rule complete. `oresri-1p5R-side80` is fine: its glare reads levels (66, 61, 50), a lit B.
+- **Unconfirmed second source.** Oolite's sky also carries nebula blobs (`SkyEntity.m:96`, `sky_n_blurs`). "The clear colour is 0" (`Universe.m:6450-6453`) does not make the sky's HDR 0 under the band. I did not measure nebula intensity.
+
+### Suggestions
+- **Simplest:** move the Oresri 2 R pose outside the glare altitude (at least 2.08 R, re-running `poseCoverage`), or inside far enough that B is clearly lit (at 1.9 R the glare HDR is about 0.011).
+- **Add a pre-pin check from Oolite's formula and the POSE line alone:** stop if any band pose has a star-glare HDR above 0 and below the dead-zone edge in any channel. The current stop cannot see this case, because B is black.
+- **Alternative:** for a black channel inside the glare altitude, take HDR(B) from Oolite's own formula (declared now; T4 checks that formula at Lave). This puts a model term into the background, so it needs reviewer agreement.
+- Reword the residual at `:214`; the "no such sky" sentence is false for this pose.
+
+### 28-02
+No new concerns.
+
+### 28-03
+No new concerns. The midpoint sampling never touches r = 1 or the outer edge, and `coronaProfile` is continuous at the inner ring boundaries.
+
+### 28-04
+No new concerns. T4 through `backgroundHdr` is sound for the Lave glare poses: the sky there is truly black, and the glare at 1.4 R is about HDR 0.006, which is lit.
+
+### 28-05
+
+### Concerns
+
+**2. MEDIUM — `--reporter=verbose` does not give the evidence the plan asks from it.**
+- The image has Vitest 5.1.2. Its `VerboseReporter.printTestModule` is an empty method, so the report has no per-file line and no file total (read from `node_modules/vitest/dist/chunks/cli-api.*.js` in the `test` container).
+- A case's printed duration is the case's own. The per-system traces run in `beforeAll` (`28-05-PLAN.md:203`), nearly all of the replay's cost, and that time is in no case's duration.
+- The plan records per-case durations and total from the verbose reporter against the 60 s budget (`:202`, `:226`). In the full run that total is not printed, and a sum of case durations leaves out the hooks, so an over-budget replay can read as in budget.
+- 28-06 already does this correctly: `performance.now()` pairs around each hook body, summed with the case durations (`28-06-PLAN.md:140`).
+- Suggestion: copy 28-06's wording into 28-05 step 3 and the SUMMARY line, and define the total as hooks plus cases.
+
+**3. LOW — the memory stop reads `heapUsed + arrayBuffers` without a collection.**
+- Uncollected garbage can pass 256 MB with a small live store, and the stop then goes to model consensus over nothing (`28-05-PLAN.md:202`).
+- Suggestion: `--expose-gc` and `global.gc()` before each reading, or make the stop depend on 28-01's computed store bound and keep the heap figure a report only.
+
+**4. LOW — the caller-level background case rests on an unstated property of `predictBandProfile`.**
+- The case uses one bin beyond ring 4 + 1 degree with two cells (`28-05-PLAN.md:201`), which by T2 "leaves T2". It passes only if `predictBandProfile` returns M_W for every counted cell's bin; an executor who filters inside the helper breaks the case on a correct port.
+- Suggestion: say in step 1 that the helper predicts every bin of the cell list it is given.
+
+### 28-06
+No new concerns. The sun-relative eye-vector check is consistent with the world's z-negation (`src/sim/world/layout.ts:100`).
+
+### 28-07
+No new concerns. A rebased or squashed 28-01 pin commit makes the gate fail closed, the safe direction.
+
+### 28-08
+No new concerns. `FORE_VIEW_OFFSET` in `tests/e2e/sun-glare.spec.ts` equals `VIEW_OFFSET` in `src/render/sync.ts:34`.
+
+### New divergences
+None introduced by the diff.
+
+### Cross-plan
+- Concern 1 reaches 28-05 (the replay's HDR(B) for Oresri) and 28-06 (the candidate's T2 at the same pose; its owner video also uses `oresri-2R-off40a`, which a moved pose would rename).
+- Concern 2: 28-05 and 28-06 should state the budget total the same way.
+- Round-6 rejections and deferrals: none is wrong on the evidence.
+
+### Overall verdict: BLOCKING
+Concern 1: at `oresri-2R-off40a` a correct port fails T2 on measured numbers, which would force a rule change after the first prediction and break D-09.
+
+FINDINGS: 4
+
+---
+
+## OpenCode Review (subq, round 7)
+
+### 28-01
+
+### Concerns
+
+1. **LOW: the new fixture fields are not added to the `.strict()` zod schema.** Task 2 step 9 writes `SunCloseFixture` as a zod `.strict()` schema (`28-01-PLAN.md:253`). Task 3 step 5 then writes `background` and `backgroundSe` into every pose record and step 6 says the shape test "asserts them equal to the stored `background` and `backgroundSe`" (`28-01-PLAN.md:334`), but no step says to extend the schema. A strict parse rejects the new keys (or a non-strict nested object strips them, leaving the assertion reading `undefined`), so the step-6 shape test as written cannot pass on a correct fixture until the executor works out the missing edit. The same applies to the fields Task 3 adds (`amplitudeGate`, `artefactAudit`, `e8DroppedBinCount`), but `background`/`backgroundSe` are the ones this diff introduces.
+
+2. **LOW: the B = 1 pre-pin stop only guards the upper side of the discontinuity.** T2 says the one discontinuity "is kept away from the captures by Task 3's pre-pin stop on any B in (1, 1 + 3 SE_B]" (`28-01-PLAN.md:214`; the stop is at `:333`, restated in T-28-38 at `:386`), and the shape test asserts the same. For B ≤ 1 the model is the declared dead-zone black, but a truly lit channel can be captured just below 1 with SE_B large enough that a repeat capture lands above it - the exact branch flip the stop exists for ("a lit channel whose branch a repeat capture could flip", `:333`). A captured B of 0.95 with SE_B 0.1 is not stopped, yet its true value may be 1.25, where HDR is 0.0033 (about 4 levels on a faint bin, above T2's 1.5 floor). The residual covers the genuinely dead-zone sky, not the noise-induced flip. Cheap fix: stop on |B − 1| ≤ 3 SE_B (or include B = 1 and the lower side), or say explicitly why the lower side is always safe.
+
+### Suggestions
+
+- `28-01-PLAN.md:347`: the baseline annotation says `[HEAD=1 ...]`, but at b16fe10b `tools/oolite-reference/sun-close/rule-guard.sh` does not exist and `bash -n` on a missing file exits 127 (the convention used elsewhere, e.g. `HEAD=127` in 28-01 and `HEAD=128` in 28-07). It should read 127 unless the guard is present and untracked.
+- `28-01-PLAN.md:330`: "lower `WEGOLITE_RADIAL_SAMPLES` ... then `WEGOLITE_AZIMUTH_STEP_DEGREES` to 1.5" reads backwards for the second lever - 1 → 1.5 is a rise (fewer rays). Say "raise ... to 1.5".
+- `28-01-PLAN.md:548`: the deferred row still cites "scratch cases 10 and 13" from the old unnumbered list. Under the new 1-27 numbering those are unrelated cases (a merge edit under a later fix; a worktree after merging main), so the citation no longer shows the closed failure it claims. Re-cite by the new numbers or mark them as the old list's.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns. The midpoint sampling now starts at 1.0005 and stops below both outer edges (`28-03-PLAN.md:38`, `:160`), so the r = 1 jump (`src/render/bodies/sun.ts:251-255`) is never sampled.
+
+### 28-04
+
+No new concerns. T4 now goes through `backgroundHdr`, and the synthetic cases (0.49/0.5/0.51/1.0 equal, 7.25 and 31 round-trip, one prediction across 0.45-1.0 at the glare-130 alpha) do fail a round-5-style local model.
+
+### 28-05
+
+### Concerns
+
+1. **LOW: the 256 MB memory reading can trigger a spurious stop.** Step 2 reads `heapUsed + arrayBuffers` after each pass and stops when an increase exceeds 256 MB (`28-05-PLAN.md:202`). Round 6 asked for the heap figure to be report-only against a stated process budget; the plan makes it a stop, and the figure includes uncollected garbage and runtime growth, which a correct replay can push past the budget without the replay's own store being near it. Suggest forcing a GC before each reading (or requiring the over-budget reading to repeat) so a stop means the replay, not V8's lazy collection.
+
+### 28-06
+
+### Concerns
+
+1. **LOW: the `corona_shimmer` values attributed to the captured systems are wrong, and the slowest-period attribution is inverted.** `28-06-PLAN.md:140` says "Lave, Oresri and Isence carry a positive corona_shimmer, 0.597, 0.389 and 0.341 ... the slowest period ... at most about 46 s, for Isence". In the pinned checkout (`Resources/Config/planetinfo.plist`) and in the compiled content (`src/content/generated/systems/g0.json`) the values are Lave 0.320188, Oresri 0.556824, Isence 1.081202; 0.597422/0.389072/0.341953 belong to other systems. Isence (1.08, clamped to 1) has the fastest speed and the shortest period; the longest period is Lave's, 2 pi / (0.2 x 0.640376) ≈ 49 s, i.e. about 197 ticks of 0.25 s, not 185. The same numbers are repeated in the round-5 ledger row at `:362`. The timeout is measured on the remote anyway, so this is a documentation bound, but it does not follow from the data.
+
+### 28-07
+
+No new concerns. The phase-gate command here is character-identical to the one in 28-01's context (compared mechanically, both copies at 815 characters), and the pin-subject check does close the "advanced `RULE_BASE`" route.
+
+### 28-08
+
+No new concerns.
+
+### New divergences
+
+None.
+
+### Cross-plan
+
+- The shared "Artifacts this phase produces" entry for 28-01 is identical in all eight plans at 558bbbbb (checked with `sort -u`), and it lists `backgroundHdr`, `background`/`backgroundSe` and the phase-gate check consistently.
+- The wave-5 note now appears in both 28-05's and 28-08's briefs and agrees (28-08's plan runs no rule guard, so the extra main merge falls on 28-05).
+- I re-ran the guard's merge case in scratch: an evil merge that edits `reading.ts`, followed by a merge that restores the pinned content, is caught by the new guard (`--cc` over `git rev-list --merges`) and was passed by the round-5 guard; a clean history and an advanced `RULE_BASE` also behave as the case list says. The phase-gate selection of a recorded guard fix works (it ran the fix's copy). The guard fix is confirmed.
+
+### Overall verdict: NON-BLOCKING
+
+FINDINGS: 4
+
+---
+
+## OpenCode Review (deepseek, round 7)
+
+### 28-01
+
+### Concerns
+
+- **HIGH — the declared black branch discards a nonzero star-glare background that Oolite's source produces at a captured band pose, so the rule's residual claim is false.** `28-01-PLAN.md:214` states that `backgroundHdr` returns HDR 0 whenever B ≤ 1 and justifies the residual by saying Oolite's source gives no dead-zone sky at these poses. That is not true for `oresri-2R-off40a` (`28-01-PLAN.md:290`). Oolite's `drawStarGlare` is unconditional across the window whenever `R ≤ d < R + 16·max(flare, 0.01)·R` (`OOSunEntity.m:584-603`, called at `Universe.m:4664`). Oresri has `corona_flare = 0.067471` (`src/content/generated/systems/g0.json`), so at 2 R its glare altitude is `1 R < 1.0795 R` and `alpha = 0.005·(1 − 1/1.079536)² ≈ 2.72e-5`. With the disc colour scaled by 80, the largest glare HDR component is about `80 × 2.72e-5 ≈ 2.2e-3`, below the ACES dead-zone edge `3.253e-3`, so the captured background B is in [0, 1] and takes the black branch, but its true HDR is not zero. T2's model therefore predicts Oresri 2 R band pixels with `HDR(B) = 0` instead of `≈2.2e-3`; `28-05-PLAN.md:201` inherits this through `backgroundHdr`. Because a ~`3.25e-3` background shift was measured to move faint band levels by ~4.4 levels (the round-6 black-sky mechanism), this can create a systematic T2 contradiction on a correct port at outer bins, after the rule is pinned. The exact number of failing bins is **unconfirmed**, but the model and the "no such sky" justification are wrong for a source-confirmed pose.
+
+- **MEDIUM — the pre-pin stop does not actually keep captures away from the B = 1 discontinuity.** `28-01-PLAN.md:333` stops only when a captured B lies in `(1, 1 + 3·SE_B]`, and `28-01-PLAN.md:334` makes the shape test enforce the same one-sided condition. The branch changes at B = 1 (`28-01-PLAN.md:214`), so a capture with B = 1 exactly, or with B in `(1 − 3·SE_B, 1]` and nonzero SE_B, can repeat above 1 and flip branches; the plan's own test explicitly covers B = 1.0 (`28-01-PLAN.md:332`). The asymmetry is only defensible if every B ≤ 1 is known to be a true black channel, which the dead-zone star-glare case above contradicts. Widen the stop and shape-test interval around 1 (for example `[1 − 3·SE_B, 1 + 3·SE_B]`), or give an evidential rule that excludes the lower side.
+
+### Suggestions
+
+Use the captured scene's actual overlay contribution (or a separate `backgroundHdr` branch for sub-dead-zone lit backgrounds) instead of equating every B ≤ 1 with HDR 0, and add a synthetic Oresri-2R-like star-glare background to the caller tests in 28-01 and 28-05.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns.
+
+### 28-04
+
+No new concerns.
+
+### 28-05
+
+### Concerns
+
+- **LOW — the timing gate compares the whole replay file's total against a budget defined for one variant's T2/T3/T7 cases.** `28-05-PLAN.md:202` says to record the replay file's per-case durations and its total in both runs “against the same budget”; the budget in rule T2 (`28-01-PLAN.md:214`) is only for T2, T3 and T7 of one shimmer variant. `tests/render/sun-close.oolite.test.ts` also carries the fixture/shape tests, T1 and T4, and helper tests, so a correct implementation whose T2/T3/T7 work is just under 60 s can exceed the file total and trigger the stop. Sum the named T2/T3/T7 case durations plus the logged per-system `beforeAll` trace times (as 28-06 does for the candidate), rather than using the file total.
+
+### Suggestions
+
+Make the baseline acceptance record the same per-variant sum as 28-06, excluding unrelated T1/T4/shape/helper cases.
+
+### 28-06
+
+No new concerns.
+
+### 28-07
+
+No new concerns.
+
+### 28-08
+
+No new concerns.
+
+### New divergences
+
+None. The new `backgroundHdr` branch is a comparison-model rule, not a shipped rendering divergence; no FIDELITY row is changed.
+
+### Cross-plan
+
+The black-branch defect in 28-01 propagates into 28-05's replay through `backgroundHdr`; 28-05's synthetic caller tests cover only `lave-3R-axis` and grey B values, so they will not expose the Oresri 2 R dead-zone star-glare background. The round-6 rejections and deferrals checked (guard pin-subject anchoring, the two-pass rationale, the fit's declared sub-grid limit, and the shot-outside-pose rejection) remain supported by the evidence in the plans and source.
+
+### Overall verdict: BLOCKING
+
+The 28-01 black branch is pinned as the comparison rule while omitting a nonzero Oresti star-glare background that Oolite's source actually produces at `oresri-2R-off40a`; that can fail T2 on a correct implementation after the rule is fixed, contrary to D-09.
+
+FINDINGS: 3
+
+---
+
+## OpenCode Review (step5, round 7)
+
+### 28-01
+
+### Concerns
+
+**LOW — the T2 prose's seeding measurement does not follow from the code at the `MIN_SEEDS` floor.**
+`.planning/phases/28-close-range-sun/28-01-PLAN.md:214` (T2): *"with the hash, for every S from 16 to 32, the session-1 U values span more than 0.9 of [0, 1) and the hue offsets average more than 1.3 degrees (measured the same way)"*. Re-implementing the rule's own hash (MurmurHash3 `fmix32`, verified against the plan's own `ensembleMemberSeed(1)` = 0x514e28b7) and `src/sim/economy/ranrot.ts`'s stream (verified against the plan's seed-1/seed-32 first draws on the same line) and drawing two hue values then U, I measure for S = 16: span 0.8889, mean hue offset 1.8545; S = 20: 0.8893, 1.6822; S = 24/28/32: 0.9201, 1.4902–1.5597. The span is above 0.9 only for S ≥ 24; at the cost-check floor (`MIN_SEEDS` may be lowered to 16, Task 3 step 2) the prose is false. The hue claim holds for every S in the range, and the *test* threshold ("span more than 0.8", Task 3 step 4) passes at every S from 16 to 32, so nothing in the plan breaks — the justification text is simply wrong where it matters most (the floor). Suggestion: state "more than 0.88 of [0, 1)" or "for S from 24 to 32".
+
+**LOW — the stated k-error bound omits the tone map's toe.**
+`.planning/phases/28-close-range-sun/28-01-PLAN.md:214` (T2): *"A k error of 1e-4 moves a level by at most 0.0073 (measured 2026-12-14 on the grey tone-map curve below level 254)"*. Measured in Docker over the grey curve (`ooliteLevelOfHdr`): the maximum of |L(h·1.0001) − L(h)| is exactly 0.007289 for h ≥ 0.004 (the plan's number, correct there), but 0.036 for a positive and 0.055 for a negative relative error across the dead zone, and 0.113 in the toe window h ∈ [0.003253, 0.0033). So "at most 0.0073" is not a bound over the curve; it is the bound over the smooth part only. The conclusion the number supports (a k error is negligible against T2's 1.5-level floor) is unaffected at 0.113, so this is a wording/measurement defect, not a rule defect. Suggestion: "at most about 0.11 levels over the whole curve, 0.0073 above the tone map's toe".
+
+**LOW — Task 3's acceptance criteria have no `typecheck`/`lint` command.**
+`.planning/phases/28-close-range-sun/28-01-PLAN.md:344-356` (Task 3) lists 13 acceptance lines and none runs `docker compose run --rm typecheck` or `docker compose run --rm lint`, while Task 1's list carries both (`:272`) and Task 2's verify runs the reader's tests. After this diff Task 3 writes the plan's largest TypeScript surface (the frozen `SUN_CLOSE_RULE` object, `backgroundHdr`, the guard, the fixture schema, two test files); a type error or a Prettier deviation there surfaces only at 28-05's remote `verify`/full run or in a later plan's gate. Pre-existing, but the diff enlarged Task 3 by two steps and one exported function.
+
+### Suggestions
+
+- The black branch itself checks out in full (see Cross-plan for the measurements); the pre-pin stop's asymmetry is safe because a black sky's E5/E7 statistics are bounded at 1, so the branch cannot flip from below.
+
+---
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns. The midpoint sampling is correct against the source: `coronaProfile` (`src/render/bodies/sun.ts:251-256`) is discontinuous only at r = 1 (0 → peak) and above `1 + coronaWidth`, and both guards (start at 1 + 0.0005; stop below the smaller of the outer edge and the drawn ring-4 mean radius) avoid both. The round-5 "at every 0.001 sun radius" wording is now consistent between `must_haves`, the action, `fails_when` and T-28-07.
+
+### 28-04
+
+No new concerns. The new synthetic cases are runnable as written: the behaviour list pins *"with alpha 0"* for the grey round trips (B = 7.25 and 31 predict B within 1e-6 — verified in Docker: round-trip error 1.8e-15), and the lave-glare-130 case only requires that B from 0.45 to 1.0 give one prediction, which the black branch gives exactly. The `backgroundHdr` import through the caller is pinned by an acceptance grep and by the T4 level function's own cases.
+
+### 28-05
+
+### Concerns
+
+**LOW — the 256 MB budget now names two different quantities.**
+`.planning/phases/28-close-range-sun/28-05-PLAN.md:202` measures a *process* figure ("`heapUsed + arrayBuffers` … before pass 1, after pass 1 and after pass 2 … against a stated process budget of 256 MB per system (28-01's per-system memory limit)") and stops on an increase above 256 MB, while `.planning/phases/28-close-range-sun/28-01-PLAN.md:330` (the plan whose number it is) bounds a *data store* (pass 1's per-bin node means, bins × `K_NODES` × 3 numbers per system, and pass 2's largest per-member, per-session bin frame store) and stops when that store exceeds 256 MB. The two are not comparable in either direction: the store bound excludes the runtime, imports, fixture and uncollected garbage, and is not a peak. The plan does declare this ("these readings are a report, not 28-01's store bound … only an increase above 256 MB is a stop"), so it is not hidden — but the rule now carries one number with two meanings, and 28-01's store bound remains the one written into the fixture's `rule` block. Suggestion: state in T2's doc comment (and the README's comparison-rule section) which quantity the 256 MB is, or bound the store's own bytes from its array lengths, as round 6's concern 7 first asked.
+
+### Suggestions
+
+- The rest of the step-1 rewrite is sound: `psi = atan2(x, y)` normalised to [0, 360) matches Oolite's vertex layout (`OOSunEntity.calculateGLArrays`, `x = sin(theta)·r`, `y = cos(theta)·r`, theta = i degrees), the Oolite-axis call into `e8CellRays` with a single z-negation is the only reading that does not mirror phi, and the pooled `K_POOLED` case has a real home (the fourth `describe` asserting all three systems are present).
+
+---
+
+### 28-06
+
+No new concerns. The tick arithmetic checks out against source: `OOSunEntity.m:143-146` gives `corona_speed_factor = clamp01(corona_shimmer)·2 + randf()·randf()` for a positive `corona_shimmer`, so Isence's slowest period is at most 2π/(0.2·2·0.341) ≈ 46 s ≈ 184 ticks of 0.25 s — the claimed "about 185 ticks". Both timing commands are the real `npm test` invocation (`vitest run --coverage`) with a named reporter, and a skipped case is now reported as unmeasured rather than 0 s.
+
+### 28-07
+
+No new concerns. The acceptance line and the executor brief quote 28-01's "Phase-gate rule check" character for character (I diffed the two copies: the command bodies are identical, differing only in the surrounding backticks and the trailing annotation).
+
+### 28-08
+
+No new concerns. The new eye-distance assertion uses fields that exist (`src/app/probe.ts:394-395` ship `position`/`orientation`, `world.sun` published at `src/app/session/probe-publisher.ts:661`, `FORE_VIEW_OFFSET` in `tests/e2e/sun-glare.spec.ts:51`), and the `fails_when` now says what `rg '1\.5'` does not prove.
+
+---
+
+### New divergences
+
+None. Every round-6 change is a rule/test-harness tightening inside the phase's recorded decisions; nothing in the diff touches `src/`, `FIDELITY.md`, `PROJECT.md` or `CHANGELOG.md` (28-01's acceptance keeps `git diff --name-only $PLAN_BASE..HEAD -- src` empty and `package.json`/`package-lock.json` unchanged).
+
+### Cross-plan
+
+Evidence I gathered that supports the round-6 fixes (reported so the planner can see what was checked, not as findings):
+
+- **The rewritten guard behaves exactly as its 27 cases claim.** I built the plan's guard verbatim (extracted from the plan's first `bash` block with the acceptance line's own awk) and ran it in fresh scratch repositories: case 1 passes; 2, 2b, 3, 4, 5, 9, 10, 15, 16, 17, 22, 22b fail; 7, 11, 12, 13, 14, 18 (a functional edit), 19, 20, 21, 23, 24, 25, 26, 27 all behave as listed. The two round-5 fail-open paths (subdirectory run, path-limited merge scan) are closed by `cd "$top"` and `git rev-list --merges` + `git show --cc`, and the phase-gate check correctly refuses an advanced `RULE_BASE` and an unrecorded guard edit while still running a recorded guard fix.
+- **The black branch is numerically right and its discontinuity is unreachable.** In Docker: `ooliteHdrForLevel([0.51]·3)` = 0.003261916 per channel (the plan's "about 0.003262"); the grey round trips at B = 7.25 and 31 hold to 1.8e-15 (test tolerance 1e-6); HDR(B) at B = 1.0+/1.5/2.0 is 0.0032615/0.0032921/0.0033482, matching T2's continuity figures; the mixed input (0, 0, 19.5) returns levels (0, 10.81, 40), matching T-28-38's "(0, 10.81, 40)". The threshold 1 is exactly the reachable gap: a black sky's pixels read 0 or 1, so every E5/E7 statistic of black lies in [0, 1], while a lit sky's pixels reach 2 (level ≥ 1.01), so the branch cannot flip from below and the stop on (1, 1 + 3·SE_B] covers the only side that can drift.
+- **The star-glare term in `cellMedianLevels` is exact, not merely survived.** Because the Oolite-side B is measured *after* the overlay, `invert(level(B))` already contains the wash, and scaling the band by (1 − α) accounts for the attenuation, so `HDR(B) + (1−α)·k·band` reproduces `(B_HDR + k·band)(1−α) + disc·α` exactly. This is the round-2 answer to Pitfall 4 and it still holds after the black branch (HDR(B) = 0 only where the sky is genuinely black, hence unwashed).
+- **Rule completeness (question 3).** Every place B enters now goes through the one `backgroundHdr` (T2, T4/28-04, the replay/28-05, the shape test's recomputation), the residual is declared with source citations (`Universe.m:6450-6453`, `:4417`, verified), `amplitudeGate` is fixed from Oolite data alone with a pre-declared stop, and T7's report-only branch covers every branch with bins. I found no place where a value must be chosen after the first prediction exists.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH finding; the three 28-01 items are measurement/wording defects that leave every test's stated threshold passing on a correct implementation, and the 28-05 item is an already-declared reporting distinction. All ten round-6 concerns are addressed on the evidence; the rejections and deferrals I checked (Codex's exact stationary-point solve, Codex's steps-check shot rejection, SubQ's unconfirmed round-trip and rank-crossing values, SubQ's title-only grep, Codex's SUMMARY-anchoring) are defensible on the evidence I could reach.
+
+FINDINGS: 4
+
+---
+
+## OpenCode Review (muse, round 7)
+
+### 28-01
+
+### Concerns
+
+- **LOW — the step-1 commit's constant list omits `MIN_SEEDS`, which step 2's benchmark then reads as a rule constant.** Step 1 commits the helpers "with their constants in `SUN_CLOSE_RULE` at the defaults (`WEGOLITE_RADIAL_SAMPLES` 4, `WEGOLITE_AZIMOTE_STEP_DEGREES` 1, `K_NODES` …, `K_SCAN_STEP` …, `K_FIT_TOLERANCE` …)" (`.planning/phases/28-close-range-sun/28-01-PLAN.md:329`), and step 2's bench then loops "S = `MIN_SEEDS` members" over that committed snapshot and lowers `MIN_SEEDS` as its third lever, committed before re-timing (`.planning/phases/28-close-range-sun/28-01-PLAN.md:330`). As written the snapshot has no `MIN_SEEDS` for the bench to read (undefined loop count), or the bench hard-codes 32 and the lever re-timing times the old count — the stale-constant failure round 6 removed for the other levers. An executor will probably add it unlisted; the plan should say so.
+
+### Suggestions
+
+- Add `MIN_SEEDS` 32 (and `REPLAY_BUDGET_SECONDS` 60, if the bench reads the budget from the rule) to step 1's committed-defaults list.
+
+Verified sound in this diff, no other concerns: `backgroundHdr` (black at `B ≤ BLACK_BACKGROUND_MAX_LEVEL` 1, targets 0 for black channels then forced exactly 0) is the one model in T2/T4; the pre-pin stop on `B ∈ (1, 1 + 3·SE_B]` plus the shape-test assertion keep the `B = 1` discontinuity (0 against ≈0.0032619 grey HDR, reproduced in Docker) away from lit captures, and `amplitudeGate` (Oolite-only) and T5 (saturation on `M_O`/`M_W`) inherit stability through `M_W`. The rewritten guard and phase-gate command were re-run in scratch repositories: subdirectory run (21), edit-then-restore merges (22, merge scan catches the first merge `aa7740f…` whose `--cc` diff is non-empty while the restoring merge's is empty), and phase-gate cases 23–27 all behave as listed. `fitScale` refining every scan local minimum returns ≈1.14698 on the sub-grid objective (global minimum 1.147 between grid points) as claimed. The stricter POSE/POSE-END awk rejects `POSE 1 name=…`, a nameless POSE wait, `serial=1x` and a five-field POSE-END, and passes a well-formed file.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns. The midpoint sampling (first midpoint 1.0005, last below the smaller of the outer edge and the drawn ring-4 mean radius) never touches `r = 1` or the outer-edge jump, and the 1e-4-of-peak bound remains above float32 error and below any real defect.
+
+### 28-04
+
+No new concerns. T4 now reads `B` only through 28-01's `backgroundHdr`, and the synthetic cases are arithmetically sound: grey `B` 0.49–1.0 predict 0.5 at alpha 0, grey 7.25/31 round-trip within 1e-6, and `B` 0.45–1.0 give one prediction at the lave-glare-130 alpha. The round-5 model's shifts between `B` = 0.5 and 0.501 (0.91, 1.31, 1.75, 3.42 levels at 1.1–1.4 R) reproduce exactly in Docker.
+
+### 28-05
+
+### Concerns
+
+- **MEDIUM — the within-full-run timing leg cannot produce a variant total as specified, because the verbose reporter does not print `beforeAll` durations and step 3 never logs them.** Step 2 requires recording "the replay file's per-case durations and its total in both [alone and full run] against the same budget" (`.planning/phases/28-close-range-sun/28-05-PLAN.md:202`), while all pass-1/pass-2 work sits in per-system `beforeAll` hooks (`.planning/phases/28-close-range-sun/28-05-PLAN.md:203`) with no `performance.now()` logging instructed — unlike 28-06's candidate hooks (`.planning/phases/28-close-range-sun/28-06-PLAN.md:140`). Measured in Docker with a scratch hook (1200 ms `beforeAll`, two tests): `--reporter=verbose` printed only the test durations (9 ms, 4 ms); the hook appeared only in the whole-run `Duration`. In a full-suite verbose run there is no per-file total, so summing case durations omits the dominant cost and can certify an over-budget replay under parallel load. The standalone leg is sound (step 2's scratch script times the complete replay alone, no projection); the within-full-run leg is not.
+- **LOW (unconfirmed) — the memory stop still compares a garbage-inclusive reading against a budget.** Step 2 stops only on a `heapUsed + arrayBuffers` increase above 256 MB, while acknowledging the readings "include the runtime's own growth and garbage not yet collected, and are readings, not a peak" (`.planning/phases/28-close-range-sun/28-05-PLAN.md:202`). An increase can therefore trip on uncollected garbage, or pass while the peak exceeded the budget; whether either occurs on this machine is unconfirmed.
+
+### Suggestions
+
+- Log each baseline `beforeAll` with a `performance.now()` pair (as 28-06 does for the candidate) and define both totals as logged hook times plus verbose case durations.
+- Either read the memory figures after a forced GC (or twice, after collection) or make them report-only against the 256 MB process budget, reserving the stop for the store bound computed from the arrays (round 6's first option).
+
+Otherwise sound: `backgroundHdr` through the caller with the grey-16/0.49–1.0 synthetic cases (16.5 on the double-dither mutation), `e8CellRays` called with the captured Oolite pose then z-negated, `psi` normalised to [0, 360) before `floor`, and the fourth `describe` owning the pooled `K_POOLED` fit over the module-scope map.
+
+### 28-06
+
+No new concerns. The sun-relative eye-vector check closes the rotation-about-the-sun hole in the signed-direction check, and both timing runs now name `--reporter=verbose` with skipped cases listed as unmeasured rather than 0 s.
+
+### 28-07
+
+No new concerns. The phase-gate command in the brief, truth and acceptance criteria is character-identical to 28-01's, accepts `RULE_BASE` only as the single commit with the pin subject, and runs the guard as committed at the newest recorded guard fix (scratch-verified, cases 23–27).
+
+### 28-08
+
+No new concerns. The eye-distance assertions from the probe are specified for every pose, and `fails_when` now correctly describes the text commands as text-presence checks only.
+
+### New divergences
+
+None. This diff changes plans and the measurement rule only; no shipped render behaviour and no FIDELITY row is affected.
+
+### Cross-plan
+
+No new cross-plan concerns. The comparison rule is now complete: `backgroundHdr` is the single background path for T2, T4, the 28-05 replay (hence T5's second stage and T7's sums) and the 28-06 candidate replay, with `amplitudeGate` fixed from Oolite data alone; `fitScale`'s scan, every-local-minimum refinement, tie rules and declared two-minima limit are fully specified; nothing in T1–T7/E5–E8 needs to change after the first prediction. Round-6 rejections/deferrals checked and sound on the evidence: the exact quartic solve (refining every local minimum closes Codex's sub-grid example, and the residual case is declared), the shot-outside-a-pose check (the CLI already drops and counts such shots), the pin-subject anchor superseding a SUMMARY-history walk, and the two-pass justification numbers (pass 2 decides every verdict regardless).
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH. The MEDIUM is an evidence gap in one timing leg (the standalone complete-replay timing in step 2 is intact), and the LOWs are one-line plan fixes that do not touch the pinned rule.
+
+FINDINGS: 3
+
+---
+
+## Codex Review (gpt-6.2-sol, round 7)
+
+### 28-01
+
+**Concerns**
+
+- **HIGH — The black branch discards real star-glare HDR at the planned Oresri 2 R pose.** E5 measures a background that already includes star glare. At 2 R, Oresri’s flare and disc colour give an overlay contribution of approximately `(0.00217, 0.00199, 0.00140)` HDR. The tone map outputs zero for that triple, so the dithered background stays in `[0, 1]` and the pre-pin stop never fires. Once a faint band is added, the discarded HDR matters. For a grey band of `0.002` HDR, the red prediction is about **0.50 levels** under the revised rule versus **4.65 levels** with the overlay, including dither in both. That difference exceeds twice T2’s floor. The actual captured residual, including T2’s slope and noise allowances, is **unconfirmed**. [28-01-PLAN.md:206](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:206) · [28-01-PLAN.md:214](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:214) · [28-01-PLAN.md:290](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:290) · [28-01-PLAN.md:333](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:333) · [OOSunEntity.m:584](/home/opencode/git/oolite/src/Core/Entities/OOSunEntity.m:584) · [g0.json:6044](/home/opencode/git/wegolite/src/content/generated/systems/g0.json:6044) · [oolite-output.ts:126](/home/opencode/git/wegolite/src/render/oolite-output.ts:126)
+- **MEDIUM — The first benchmark snapshot leaves `MIN_SEEDS` undefined in the shared rule.** Step 1 commits the geometry and fit constants. Step 2 needs `MIN_SEEDS` for its first run and can change it on a retry. The plan first defines it in step 3. An executor has to invent a benchmark default or move part of step 3 forward. [28-01-PLAN.md:329](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:329) · [28-01-PLAN.md:330](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:330) · [28-01-PLAN.md:331](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:331)
+- **MEDIUM — The E8 direction test can pass with the wrong azimuth.** It checks theta and phi from the pixel position, then checks only the returned direction’s length and angle to the sun. Rotating that direction around the sun ray while leaving the pixel position unchanged passes every assertion. 28-05 traces the returned direction, so the mask and replay can read different rays. [28-01-PLAN.md:329](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:329) · [28-01-PLAN.md:340](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:340) · [28-05-PLAN.md:201](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:201)
+- **LOW — The stricter POSE check still accepts waits the runner cannot execute.** I checked the committed awk predicate with `POSE serial=01` paired with `POSE-END serial=1`, and with an invalid opening timeout plus an intermediate `9e1` closing timeout. Both passed awk and the final-line check. The runner validates timeout syntax and searches the log for literal text. [28-01-PLAN.md:257](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:257) · [28-01-PLAN.md:300](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:300) · [entrypoint.sh:77](/home/opencode/git/wegolite/tools/oolite-reference/entrypoint.sh:77) · [entrypoint.sh:178](/home/opencode/git/wegolite/tools/oolite-reference/entrypoint.sh:178)
+
+**Suggestions**
+
+Separate the known star-glare HDR contribution from the inferred sky HDR before pinning T2. Add an Oresri 2 R synthetic case with a zero-level background and a faint band. Commit `MIN_SEEDS` with the other benchmark inputs, round-trip each returned E8 direction to its pixel on an asymmetric pose, and compare the wait serial and timeout tokens as literal strings.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns.
+
+### 28-04
+
+No new concerns.
+
+### 28-05
+
+**Concerns**
+
+- **MEDIUM — The replay’s fit instructions still leave the newly required neighbour filter until pass 2.** Revised T2 excludes a bin with no counted neighbour from the fit itself. Step 3’s fit and pooled-map instructions enumerate the angle range and T5’s first stage, then introduce the neighbour exclusion in the pass-2 instructions. This permits `amplitudeGate` and the fit to use different bin sets. [28-01-PLAN.md:214](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:214) · [28-01-PLAN.md:333](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:333) · [28-05-PLAN.md:203](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:203)
+- **MEDIUM — The memory report still acts as a stop on an unrelated quantity.** `heapUsed + arrayBuffers` at three checkpoints can rise with garbage awaiting collection or miss a temporary peak between checkpoints. The ledger calls it a report and step 2 still stops the plan if a reading grows by 256 MB. That can stop an implementation whose replay store meets 28-01’s bound. [28-05-PLAN.md:202](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) · [28-05-PLAN.md:409](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:409)
+- **MEDIUM — The 60 s test-run total has no defined accounting.** Step 2 asks for the replay file’s total from the verbose run. The two expensive passes live in `beforeAll`, and the file also contains fixture and glare cases outside T2/T3/T7. Summing just the named replay cases omits the traces. Using the whole file can charge unrelated cases to the variant. 28-06 explicitly defines the hook-plus-case total that 28-05 leaves implicit. [28-05-PLAN.md:202](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) · [28-05-PLAN.md:226](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:226) · [28-06-PLAN.md:140](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140)
+
+**Suggestions**
+
+Use the same pre-fit bin selection for the system fits, pooled fit, and `amplitudeGate`. Keep process readings informational and check the replay store’s own bytes against its bound. Specify the same hook-plus-case timing formula for both variants.
+
+### 28-06
+
+**Concerns**
+
+- **MEDIUM — A skipped pose can still incur both replay passes.** The new timing text says a skipped case runs no replay work. Each system’s shared hook traces every pose whenever another case in that block runs. Skipping one `it` removes its verdict, but an over-budget or timing-out hook can still run and fail the default suite. [28-06-PLAN.md:140](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140) · [28-06-PLAN.md:159](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:159) · [28-05-PLAN.md:203](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:203)
+
+**Suggestions**
+
+Keep the hook time in the total and mark the skipped verdict as unmeasured. If the hook itself fails, exclude the affected candidate block from the default suite and retain the complete failed measurement for the checkpoint.
+
+### 28-07
+
+**Concerns**
+
+- **MEDIUM — The replacement guard can certify the history that selected it.** The phase gate chooses an executable from a subject match and an entry in the current SUMMARY, then hands that executable the entire check. A listed guard revision that drops the `reading.ts` check can let a later, unlisted rule edit pass. Case 25 covers an unlisted guard replacement and misses this new failure mode. [28-07-PLAN.md:99](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-07-PLAN.md:99) · [28-07-PLAN.md:201](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-07-PLAN.md:201) · [28-01-PLAN.md:188](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:188)
+
+**Suggestions**
+
+Keep the history and allow-list check in a pinned wrapper that runs before the selected guard. Add a case with a listed guard revision that omits a check and a subsequent unlisted rule edit.
+
+### 28-08
+
+**Concerns**
+
+- **LOW — The new eye-distance assertion can validate the wrong cutoff pose.** The check compares the observed eye distance with the requested pose’s distance. If the test uses `1.55 R` for both, the assertion passes, star glare is still zero, and `rg '1\.5'` matches `1.55`. The changed acceptance line’s claim that the distance assertion proves the `1.5 R` pose therefore remains too strong. [28-08-PLAN.md:109](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-08-PLAN.md:109) · [28-08-PLAN.md:138](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-08-PLAN.md:138) · [28-08-PLAN.md:150](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-08-PLAN.md:150)
+
+**Suggestions**
+
+Check the observed distances against the fixed `1.4 R` and `1.5 R` proof targets independently of the values used to construct the poses.
+
+### New divergences
+
+No new shipped Oolite divergence identified. The Oresri discrepancy is in the comparison model.
+
+### Cross-plan
+
+Resolve the hidden glare contribution before 28-01 pins the rule. `amplitudeGate` is computed from Oolite data alone, while the chosen HDR model feeds pass 2 and therefore the T5 saturation selection and T7’s runtime bin set. The sun-relative eye-vector addition in 28-06 raises no new concern. Remote timings, process memory, and actual capture residuals are **unconfirmed**. This review used committed plan text, local source, arithmetic, and read-only shell checks. No files were changed and no project test suite was run.
+
+### Overall verdict: BLOCKING
+
+T2 removes an HDR contribution that Oolite applies in a required comparison pose. The pre-pin stop cannot detect that case, so the rule needs correction before the first prediction.
+
+FINDINGS: 10
+
+---
+
+## Round 7 Consensus Summary
+
+Round 7 reviewed the round-6 replan diff `b16fe10b..558bbbbb`. Seven reviewers took part: Claude Opus, Claude Fable, SubQ, DeepSeek, Step-5, Muse Ember (back after the owner enabled the org training switch) and Codex `gpt-6.2-sol` at high effort.
+
+**Verdicts.**
+- BLOCKING: Fable, Opus, DeepSeek and Codex, all on the same HIGH (concern 1).
+- NON-BLOCKING: SubQ, Step-5 and Muse.
+
+**Round-6 fixes confirmed.** Fable, Opus and Codex each re-ran the rule guard and the phase-gate check in scratch repositories. Fable and Opus ran cases 1, 5, 7, 19, 21-27 and a worktree → fix → merge-main → merge-back history. In all of them the guard and the check behave as listed. Also confirmed:
+- `fitScale` on Codex's objective;
+- the `backgroundHdr` numbers, re-measured in Docker and in Python;
+- 28-03's midpoint sampling;
+- 28-04's synthetic cases;
+- the stricter awk;
+- 28-06's eye-vector check;
+- the 28-07 pin-subject check.
+
+No new divergence.
+
+### Round 7 Agreed Concerns
+
+1. **HIGH: the black branch drops real star glare at `oresri-2R-off40a`.**
+   - Raised by: Fable, Opus, DeepSeek and Codex independently, with matching numbers.
+   - Orchestrator check: confirmed in the research, `28-RESEARCH.md:533-534`, which records "At 2 R and 1.5 R Oresri carries glare (2.7e-5 ... alpha)". Oresri's glare altitude is 1.0795 R, so the glare reaches out to 2.08 R from the sun's centre.
+   - Mechanism:
+     - At 2 R the overlay adds α·disc ≈ (0.00217, 0.00199, 0.00140) HDR (disc = sun colour × 80, `OOSunEntity.m:105-108`, `:584-605`).
+     - Every channel of that is below the dead-zone edge 0.0032530, so B reads black and `backgroundHdr` returns 0. Task 3's stop never fires.
+     - The T2 sample HDR(B) + (1 − α)·k·band then leaves out the α·disc term that Oolite adds under every band pixel.
+   - Effect, from the Fable and Opus measurements:
+     - errors of 4.25 and 6.02 levels at band HDR 0.002 and 0.003;
+     - 58 of 348 bin-channels over 1.5 levels, 18 over 3, maximum 5.88 (Fable's full-profile count);
+     - a correct port therefore fails T2 at Oresri, and the k fit and the pooled fit are biased.
+   - The sentence at `28-01-PLAN.md:214` ("Oolite's source gives no such sky at these poses") is false for this pose. T-28-38 repeats it.
+   - Fix (choose the simplest and justify it with numbers):
+     - (b) Preferred by Fable and the research's own alternative: move the Oresri band pose out of the glare, to at least 2.1 R, re-run `poseCoverage`, and rename the pose wherever it is cited (28-05, 28-06 owner video).
+     - (a) Opus's option: for a black channel, take the background HDR from Oolite's glare formula (α_star × disc).
+     - Either way, add a pre-pin check computed from Oolite's formula and the POSE line alone. It stops if any band pose has a star-glare HDR above 0 but below the dead-zone edge on any channel.
+     - Delete or narrow the false residual sentence.
+   - Fable and Opus also raise nebula blobs in Oolite's sky (`SkyEntity.m:96`, `OOSkyDrawable.m:102-157`) as a second, unmeasured source. Either state how the capture rules them out (the probe's sky settings, if any), or say that E5's B measures them and that the B stop covers them.
+2. **MEDIUM: the stop at B = 1 is one-sided.**
+   - Raised by: SubQ and DeepSeek.
+   - The stop fires only for B in (1, 1 + 3·SE_B]. A lit channel captured at B in (1 − 3·SE_B, 1], or exactly 1, can flip across the discontinuity between sessions.
+   - Fix: stop on |B − 1| ≤ 3·SE_B, B = 1 included, and have the shape test assert the same.
+3. **MEDIUM: 28-05's timing evidence has no defined accounting.**
+   - Raised by: Fable, Opus, Muse, Codex and DeepSeek.
+   - Vitest's verbose reporter prints no per-file line or total (Fable read `VerboseReporter.printTestModule` in the 5.1.2 image), and a case's duration leaves out the suite's `beforeAll`. All replay work runs in those hooks.
+   - The plan also does not say which cases count against the 60 s budget. The file holds fixture and glare cases outside T2/T3/T7.
+   - Fix:
+     - use 28-06's method: a `performance.now()` pair around each hook body, summed with the variant's T2/T3/T7 case durations;
+     - define the budget's scope the same way in 28-05 and 28-06;
+     - size the hook timeouts from the logged hook times.
+   - Codex adds that a skipped pose still incurs the shared hook's passes (28-06). The text should say that skipping a case does not skip the hook.
+4. **MEDIUM: the memory stop compares a reading that includes garbage.**
+   - Raised by: Fable, SubQ, Muse, Codex and Step-5.
+   - `heapUsed + arrayBuffers` includes uncollected garbage and the runtime's own growth. It is also a reading at a moment, not a peak. So a correct replay can trip the 256 MB stop.
+   - Fix: stop only on the store's computed byte size against 28-01's bound. Keep the heap figure as a report. If a heap stop is wanted, take the reading after `global.gc()` under `--expose-gc`.
+5. **MEDIUM: Task 3 step 1's commit does not define `MIN_SEEDS`, but step 2's benchmark reads it.**
+   - Raised by: Muse and Codex.
+   - Fix: include `MIN_SEEDS` at its default in the step-1 commit.
+6. **LOW and MEDIUM: miscellaneous.**
+   - The `.strict()` zod schema must gain the new `background` and `backgroundSe` fields (SubQ).
+   - The E8 direction test checks only the direction's length and its angle to the sun, so a direction rotated about the sun ray passes. It should compare the full direction vector with an independent computation from the pixel position (Codex, MEDIUM).
+   - Fit-set mismatch (Codex): the bin-with-no-counted-neighbour exclusion must apply in the fit and in `amplitudeGate`, not only in pass 2.
+   - Phase-gate guard copy (Codex, MEDIUM): a recorded guard revision that weakens the check could certify itself. Run both the `RULE_BASE` copy and the newest recorded copy, and require both to pass.
+   - The awk still accepts `serial=01` against `serial=1`, and a `9e1` timeout (Codex). Require canonical digits and the literal `90`.
+   - `predictBandProfile` must predict every bin of the cell list it is given (Fable).
+   - The pooled-fit map must be keyed by (variant, system), and 28-06 must name the candidate's pooled block (Opus).
+   - Step-5 LOWs:
+     - the seeding measurement at `MIN_SEEDS`;
+     - the k-error bound and the tone map's toe;
+     - typecheck and lint are missing from Task 3's acceptance.
+   - Codex LOW: 28-08's eye-distance assertion and `rg '1\.5'` also match 1.55 R. Assert the exact pose distance.
+
+### Rejected after verification
+- **SubQ, LOW, "the corona_shimmer values are wrong".** The compiled content gives Lave 0.597422, Oresri 0.389072 and Isence 0.340631 (`src/content/generated/systems/g0.json`). These match the plan. The per-system values are generated, not read from `planetinfo.plist`.
