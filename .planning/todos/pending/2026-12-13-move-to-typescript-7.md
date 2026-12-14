@@ -24,3 +24,18 @@ the type-checker API that `typescript-eslint` uses.
 When a `typescript-eslint` release accepts TypeScript 7 as a peer, bump `typescript` and `typescript-eslint` together
 in one change, then run `docker compose build --no-cache`, `docker compose down --volumes`, `typecheck`, `lint` and the
 full gate on the remote. Record any new type errors as part of that change. No hurry: TypeScript 6 keeps working.
+
+## Update 2026-12-14
+
+- TypeScript 7.1 RC came out on 2026-12-04, with the stable release expected about two weeks later. Microsoft's
+  benchmarks, run with `--noEmit` and four checker threads, compare it with 7.0:
+  - type-checking is 1.2x to 2.2x faster;
+  - it uses 27-49 % less memory.
+- 7.0 itself is about 10x faster than 6.x by Microsoft's numbers.
+- 7.1 brings back the compiler API that 7.0 lacked. `typescript-eslint` depends on that API, so its support for 7.x
+  probably arrives with 7.1, not 7.0. Unconfirmed: check its peer range at the time.
+- Only the `typecheck` service (and the typecheck step of `verify`) gains from this, because Vite builds without `tsc`.
+  Check `tsconfig.sim.json` as well.
+- Target 7.1 stable rather than 7.0 when the peer range allows it.
+- Sources: https://daily.dev/posts/announcing-typescript-7-1-rc-r165pk5z0,
+  https://github.com/microsoft/typescript-go/blob/main/README.md
