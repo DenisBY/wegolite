@@ -6,12 +6,13 @@
  *
  * The expected values live in `tests/golden/content/ships-npc.json`, which was
  * written by hand from `shipdata.plist` and is never generated. The compiled
- * records (forty-five fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
+ * records (forty-seven fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
  * `radius`, the five Phase 13 combat fields, the four Phase 14 flight fields,
  * the ten Phase 15 DATA-14 fields, the Phase 16 `boundingBox`, the quick
  * 261119-i9g `laserColor`, the twelve plan 21-05 DATA-17 role fields, the
  * plan 22-05 `hyperspaceMotor`, the plan 23-37 `weaponFacings` and
- * `turretCount` and the plan 24-12 `aftEjectPosition`)
+ * `turretCount`, the plan 24-12 `aftEjectPosition` and the plan 27-07 DATA-10
+ * `hasEscapePod` and `heatInsulation`)
  * are compared with it, with the resolved template parents, and with the committed generated
  * file, so a drift in any one of the four fails.
  */
@@ -48,8 +49,10 @@ import {
   DEFAULT_ESCORTS,
   DEFAULT_ESCORT_ROLES,
   DEFAULT_FUEL,
+  DEFAULT_HAS_ESCAPE_POD,
   DEFAULT_HAS_FUEL_INJECTION,
   DEFAULT_HAS_SCOOP,
+  DEFAULT_HEAT_INSULATION,
   DEFAULT_HYPERSPACE_MOTOR,
   DEFAULT_MISSILES,
   DEFAULT_EXPLOSION_TYPE,
@@ -156,6 +159,8 @@ interface Golden {
     readonly escorts: number;
     readonly escortRoles: null;
     readonly missiles: number;
+    readonly hasEscapePod: number;
+    readonly heatInsulation: number;
   };
   readonly examples: NpcShip[];
   readonly sources: string[];
@@ -279,10 +284,10 @@ describe("NPC ship records", () => {
     expect(resolved.map((entry) => entry.key)).not.toContain("shuttle");
   });
 
-  it("carries exactly the golden's forty-five fields and passes the strict schema", () => {
+  it("carries exactly the golden's forty-seven fields and passes the strict schema", () => {
     for (const record of records) {
       expect(Object.keys(record).sort()).toEqual(golden.fields);
-      expect(golden.fields).toHaveLength(45);
+      expect(golden.fields).toHaveLength(47);
       expect(NpcShipSchema.safeParse(record).success).toBe(true);
     }
   });
@@ -321,6 +326,8 @@ describe("NPC ship records", () => {
     expect(DEFAULT_ESCORTS).toBe(golden.defaults.escorts);
     expect(DEFAULT_ESCORT_ROLES).toBe(golden.defaults.escortRoles);
     expect(DEFAULT_MISSILES).toBe(golden.defaults.missiles);
+    expect(DEFAULT_HAS_ESCAPE_POD).toBe(golden.defaults.hasEscapePod);
+    expect(DEFAULT_HEAT_INSULATION).toBe(golden.defaults.heatInsulation);
   });
 
   it.each(golden.examples.map((example) => [example.key, example] as const))(
@@ -1878,10 +1885,133 @@ describe("NPC role fields (DATA-17, plan 21-05)", () => {
   });
 
   it("rejects an unknown extra key in the strict schema", () => {
+    // Revised by plan 27-07 (D-12): `hasEscapePod` is now a compiled field, so
+    // the unknown key is `scannerRange`, whose Oolite key `scanner_range` stays
+    // refused by STEERING_ASSUMED_ABSENT_KEYS.
     expect(
-      NpcShipSchema.safeParse({ ...requireRecord("viper"), hasEscapePod: 1 })
-        .success,
+      NpcShipSchema.safeParse({
+        ...requireRecord("viper"),
+        scannerRange: 25600,
+      }).success,
     ).toBe(false);
+  });
+});
+
+describe("escape pod and heat insulation as data (DATA-10, plan 27-07)", () => {
+  const edited = (
+    field: string,
+    value: unknown,
+    key = "viper",
+  ): ShipCatalogue =>
+    withExtras(key, (extras) => ({ ...extras, [field]: value }));
+
+  /**
+   * has_escape_pod per record, read by hand from shipdata.plist through
+   * like_ship: anaconda 0.95 (line 296), boa 0.75 (721), boa-mk2 yes (882),
+   * cobra3 0.95 (1306), cobra3-pirate 0.85 (1404), ferdelance 0.25 (2208),
+   * python 0.75 (3018), python-trader yes (3191), viper yes (3845) and
+   * viper-interceptor yes (3985); the children and pirate variants inherit
+   * their template's value, and every other record authors none (0).
+   */
+  const AUTHORED_POD: Readonly<Record<string, number>> = {
+    anaconda: Math.fround(0.95),
+    "anaconda-pirate": Math.fround(0.95),
+    boa: 0.75,
+    "boa-mk2": 1,
+    "boa-mk2-pirate": 1,
+    "boa-pirate": 0.75,
+    "cobra3-alternate": Math.fround(0.95),
+    "cobra3-pirate": Math.fround(0.85),
+    "cobra3-trader": Math.fround(0.95),
+    ferdelance: 0.25,
+    python: 0.75,
+    "python-blackdog": 0.75,
+    "python-trader": 1,
+    viper: 1,
+    "viper-interceptor": 1,
+    "viper-pursuit": 1,
+  };
+
+  it("compiles each record's authored has_escape_pod and the default 1 heat insulation", () => {
+    for (const record of records) {
+      expect(record.hasEscapePod, record.key).toBe(
+        AUTHORED_POD[record.key] ?? 0,
+      );
+      // No roster template authors heat_insulation (only the alloy, asteroid,
+      // barrel, boulder and cinder templates do), so every record is 1.
+      expect(record.heatInsulation, record.key).toBe(1);
+    }
+  });
+
+  it("keeps both of Oolite's pod readings: the count is 0 or 1, so no passengers (ShipEntity.m:10821-10825)", () => {
+    for (const record of records) {
+      // `oo_unsignedIntForKey` truncates the probability to a pod count;
+      // a count above 1 would make room for count - 1 passengers.
+      const pods = Math.min(Math.trunc(record.hasEscapePod), 65);
+      expect([0, 1], record.key).toContain(pods);
+      expect(Math.max(pods - 1, 0), record.key).toBe(0);
+    }
+  });
+
+  it("compiles an entry that authors neither key to hasEscapePod 0 and heatInsulation 1", () => {
+    const bare = withExtras("viper", (extras) => {
+      const rest = { ...extras };
+      delete rest["has_escape_pod"];
+      delete rest["heat_insulation"];
+      return rest;
+    });
+    expect(compiled(bare, "viper")).toMatchObject({
+      hasEscapePod: 0,
+      heatInsulation: 1,
+    });
+  });
+
+  it("stores a boolean pod as 1 or 0 and a probability as float32", () => {
+    expect(compiled(edited("has_escape_pod", true), "viper").hasEscapePod).toBe(
+      1,
+    );
+    expect(
+      compiled(edited("has_escape_pod", false), "viper").hasEscapePod,
+    ).toBe(0);
+    expect(compiled(edited("has_escape_pod", 0.1), "viper").hasEscapePod).toBe(
+      Math.fround(0.1),
+    );
+  });
+
+  it("fails the build naming has_escape_pod on a value outside 0..1 or of another type", () => {
+    for (const value of [1.5, -0.1, "maybe", Number.NaN]) {
+      const error = capture(() =>
+        compileNpcShips(edited("has_escape_pod", value), masses, radii, meshes),
+      );
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain("has_escape_pod");
+    }
+  });
+
+  it("compiles heat_insulation as float32 inside 0.125..1e7, bounds included", () => {
+    const insulation = (value: number): number =>
+      compiled(edited("heat_insulation", value), "viper").heatInsulation;
+    expect(insulation(2.5)).toBe(2.5);
+    expect(insulation(0.2)).toBe(Math.fround(0.2));
+    expect(insulation(0.125)).toBe(0.125);
+    expect(insulation(1e7)).toBe(1e7);
+  });
+
+  it("fails the build naming heat_insulation below 0.125, above 1e7, non-finite or not a number", () => {
+    for (const value of [0, -1, 0.1, 2e7, Number.POSITIVE_INFINITY, "x"]) {
+      const error = capture(() =>
+        compileNpcShips(
+          edited("heat_insulation", value),
+          masses,
+          radii,
+          meshes,
+        ),
+      );
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain("heat_insulation");
+    }
   });
 });
 

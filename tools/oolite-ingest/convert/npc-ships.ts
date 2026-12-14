@@ -53,12 +53,18 @@
  * Plan 24-12 adds `aftEjectPosition`, the point a dumped pod leaves from. It is
  * the one position without a default: a ship that authors none ejects from
  * behind its bounding box (ShipEntity.m:10929-10936), so the field is absent.
+ *
+ * Plan 27-07 (DATA-10) adds `hasEscapePod` (see `fuzzyExtra`) and
+ * `heatInsulation` (see `positiveExtra`), data only: no ordinary-play consumer
+ * reads them until Phase 32 (escape capsules) and Phase 30 (NPC heat).
  */
 
 import { canonicalJson } from "../canonical/json.js";
 import { contentError } from "../content-error.js";
 import {
   MAX_RECORD_BOUNTY,
+  MAX_RECORD_HEAT_INSULATION,
+  MIN_RECORD_HEAT_INSULATION,
   NpcShipSchema,
   type NpcShip,
 } from "../../../src/content/schemas/ship-npc.js";
@@ -268,6 +274,25 @@ export const DEFAULT_HAS_SCOOP = 0;
 export const DEFAULT_HAS_FUEL_INJECTION = 0;
 
 /**
+ * `has_escape_pod` (DATA-10, plan 27-07) through `fuzzyExtra`, default no.
+ * Oolite reads the key twice: as a fuzzy boolean at setup, the fitting roll
+ * (ShipEntity.m:340-341; Phase 32 makes it through the stateless `podfit`
+ * purpose of plan 27-05), and as an unsigned pod count at launch
+ * (ShipEntity.m:10821). For every value the build accepts, a boolean or a
+ * number in 0..1, the count reading is 0 or 1, so the passenger count is 0; a
+ * value above 1 fails the build rather than being narrowed silently. The stock
+ * catalogue authors yes, no, 0.25, 0.75, 0.85 and 0.95, never above 1.
+ */
+export const DEFAULT_HAS_ESCAPE_POD = 0;
+
+/**
+ * `heat_insulation` when a record authors none: Oolite's default 1.0
+ * (ShipEntity.m:697). Oolite's default is 2.0 only with a heat shield fitted,
+ * and no roster ship has one.
+ */
+export const DEFAULT_HEAT_INSULATION = 1;
+
+/**
  * Oolite's `hyperspace_motor` default: a plain boolean defaulting to yes
  * (`oo_boolForKey:defaultValue:YES`, ShipEntity.m:382). Read by the system
  * populator as `hasHyperspaceMotor` (`oolite-populator.js:1714`).
@@ -383,8 +408,10 @@ export const FORWARD_WEAPON_KEYS: Readonly<Record<string, string>> =
  * `has_fuel_injection` (the afterburner) and `missiles`/`max_missiles` are now
  * compiled as data (DATA-17, plan 21-05): the injector is consumed from Phase
  * 22, and no one consumes the missile counts in v2.4 (FIDELITY E-194, the
- * tripwire `tests/guards/npc-missiles-tripwire.test.ts`). `has_escape_pod` and
- * `heat_insulation` are not compiled (FIDELITY E-195 and E-196).
+ * tripwire `tests/guards/npc-missiles-tripwire.test.ts`). Plan 27-07 (DATA-10)
+ * compiles `has_escape_pod` and `heat_insulation` as data, with no
+ * ordinary-play consumer until Phase 30 (heat) and Phase 32 (escape pods)
+ * (FIDELITY E-195 and E-196). `scanner_range` stays refused here.
  */
 export const STEERING_ASSUMED_ABSENT_KEYS: readonly string[] = [
   "accuracy",
@@ -501,6 +528,41 @@ function fuzzyExtra(
     return fail(
       key,
       `${field} is not a boolean or a number in 0..1: ${JSON.stringify(value)}`,
+    );
+  }
+  return Math.fround(value);
+}
+
+/**
+ * A positive float extra in `MIN_RECORD_HEAT_INSULATION` to
+ * `MAX_RECORD_HEAT_INSULATION` as a float32, or the default when the key is
+ * absent: `heat_insulation` (DATA-10, plan 27-07), which Oolite reads into a
+ * GLfloat with `oo_floatForKey:defaultValue:` (ShipEntity.m:697).
+ *
+ * Deliberate narrowing, in the style of `fuzzyExtra`: Oolite accepts any float,
+ * but a record below 0.125 or above 1e7 would be refused at spawn by the
+ * entity's own `heatInsulation` bounds (plan 27-02), so a present value that is
+ * not a finite number inside the record bounds fails the build first. No stock
+ * record comes near either bound: the authored values are 0.2 to 10000, on
+ * hulls outside the NPC roster.
+ */
+function positiveExtra(
+  key: string,
+  extras: Record<string, unknown>,
+  field: string,
+  fallback: number,
+): number {
+  const value = extras[field];
+  if (value === undefined) return fallback;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < MIN_RECORD_HEAT_INSULATION ||
+    value > MAX_RECORD_HEAT_INSULATION
+  ) {
+    return fail(
+      key,
+      `${field} is not a number in ${String(MIN_RECORD_HEAT_INSULATION)}..${String(MAX_RECORD_HEAT_INSULATION)}: ${JSON.stringify(value)}`,
     );
   }
   return Math.fround(value);
@@ -969,6 +1031,18 @@ export function compileNpcShips(
       ),
       escortRoles: escortRolesExtra(key, entry.extras),
       ...missileCounts(key, entry.extras),
+      hasEscapePod: fuzzyExtra(
+        key,
+        entry.extras,
+        "has_escape_pod",
+        DEFAULT_HAS_ESCAPE_POD,
+      ),
+      heatInsulation: positiveExtra(
+        key,
+        entry.extras,
+        "heat_insulation",
+        DEFAULT_HEAT_INSULATION,
+      ),
     };
 
     const parsed = NpcShipSchema.safeParse(candidate);

@@ -54,6 +54,18 @@ export const MAX_FLIGHT_MAGNITUDE_BOUND = 1e12;
 export const MAX_RECORD_BOUNTY = 65535;
 
 /**
+ * The record bounds of `heat_insulation` (DATA-10, plan 27-07). The entity
+ * owns its own bounds, `MIN_HEAT_INSULATION` and `MAX_HEAT_INSULATION` in
+ * `src/sim/world/limits.ts` (plan 27-02), and refuses a `SpawnInit` value
+ * outside them. Content never imports the sim, so the bounds are restated here
+ * and a test pins them equal, as `MAX_RECORD_BOUNTY` is pinned to `MAX_BOUNTY`:
+ * a compiled record can then never be refused at spawn. Oolite reads any float;
+ * no stock record comes near either bound.
+ */
+export const MIN_RECORD_HEAT_INSULATION = 0.125;
+export const MAX_RECORD_HEAT_INSULATION = 1e7;
+
+/**
  * The most `escort_roles` entries a record may author. This is a defensive
  * input bound of this schema, not an Oolite rule: Oolite leaves the list
  * length unbounded. The number happens to equal `MAX_ESCORTS` (16,
@@ -270,10 +282,22 @@ export const NpcShipSchema = z.strictObject({
   // `tests/guards/npc-missiles-tripwire.test.ts`, CBT-19 in Phase 23).
   missiles: z.number().int().min(0).max(32),
   maxMissiles: z.number().int().min(0).max(32),
-  // `has_escape_pod` is not compiled and no NPC ejects in v2.4 (FIDELITY E-195;
-  // CBT-09 and AI-10 are Future Requirements).
-  // `heat_insulation` is not compiled and NPCs carry no cabin temperature in
-  // v2.4 (FIDELITY E-196; the hazards stay deferred, PROJECT.md "Deferred").
+  // `has_escape_pod` (DATA-10, plan 27-07), DATA ONLY until Phase 32: a fuzzy
+  // probability in 0..1, default no. Oolite reads it twice, as a fuzzy boolean
+  // at setup (ShipEntity.m:340-341, the fitting roll Phase 32 makes through the
+  // stateless `podfit` purpose) and as an unsigned pod count at launch
+  // (ShipEntity.m:10821); every value in 0..1 gives a count of 0 or 1, so the
+  // passenger count is 0 (FIDELITY E-195).
+  hasEscapePod: z.number().min(0).max(1),
+  // `heat_insulation` (DATA-10, plan 27-07), DATA ONLY until Phase 30: a
+  // float32 (Oolite's GLfloat), default 1.0 (ShipEntity.m:697; 2.0 only with a
+  // heat shield, which no roster ship has). The record value is what Phase 30
+  // passes as `SpawnInit.heatInsulation` (plan 27-02), hence the entity's
+  // bounds (FIDELITY E-196).
+  heatInsulation: z
+    .number()
+    .min(MIN_RECORD_HEAT_INSULATION)
+    .max(MAX_RECORD_HEAT_INSULATION),
 });
 
 export const NpcShipCatalogueSchema = z.array(NpcShipSchema).min(1);
