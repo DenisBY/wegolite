@@ -112,6 +112,7 @@ Models/oolite_coriolis_tris.dat
 Models/oolite_dodo.dat
 Models/oolite_dodo_dock.dat
 Models/oolite_dodo_faceplate.dat
+Models/oolite_escape_capsule.dat
 Models/oolite_gecko.dat
 Models/oolite_ico.dat
 Models/oolite_ico_dock.dat
@@ -181,6 +182,9 @@ Textures/oolite_dodo_faceplate_normal.png
 Textures/oolite_dodo_faceplate_specular.png
 Textures/oolite_dodo_normal.png
 Textures/oolite_dodo_specular.png
+Textures/oolite_escape_capsule_diffuse.png
+Textures/oolite_escape_capsule_normal.png
+Textures/oolite_escape_capsule_specular.png
 Textures/oolite_gecko_diffuse.png
 Textures/oolite_gecko_normal.png
 Textures/oolite_gecko_specular.png

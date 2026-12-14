@@ -22,14 +22,18 @@ import {
   MAX_FLIGHT_MAGNITUDE_BOUND,
   MAX_FLIGHT_RATE_BOUND,
   MAX_RECORD_BOUNTY,
+  MAX_RECORD_HEAT_INSULATION,
   MAX_TURRET_COUNT,
+  MIN_RECORD_HEAT_INSULATION,
   NpcShipCatalogueSchema,
 } from "../../src/content/schemas/ship-npc.js";
 import { aiShipKindsFrom } from "../../src/sim/npc/stats.js";
 import {
   MAX_BOUNTY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_HEAT_INSULATION,
   MAX_STEER_RATE,
+  MIN_HEAT_INSULATION,
 } from "../../src/sim/world/limits.js";
 import { NPC_SHIP_KEYS } from "../../tools/oolite-ingest/convert/npc-ships.js";
 import { MODEL_BOUNDS } from "../../tools/oolite-ingest/convert/dat.js";
@@ -203,7 +207,10 @@ describe("NpcShipCatalogueSchema", () => {
   });
 
   it("rejects an extra field, so no stat can be compiled in", () => {
-    for (const field of ["accuracy", "maxFlightYaw", "hasEscapePod"]) {
+    // Revised by plan 27-07 (D-12): `hasEscapePod` is now compiled, so
+    // `scannerRange` (Oolite's `scanner_range`, still refused by the converter's
+    // STEERING_ASSUMED_ABSENT_KEYS) keeps the list at three uncompiled stats.
+    for (const field of ["accuracy", "maxFlightYaw", "scannerRange"]) {
       expect(accepts([{ ...firstRecord(), [field]: 1 }])).toBe(false);
     }
   });
@@ -644,6 +651,10 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     expect(accepts(withField("bounty", 65535))).toBe(true);
     expect(accepts(withField("bounty", 65536))).toBe(false);
     expect(MAX_RECORD_BOUNTY).toBe(MAX_BOUNTY);
+    // The heat-insulation record bounds are the entity's own (plan 27-07), so a
+    // compiled record can never be refused at spawn (plan 27-02).
+    expect(MIN_RECORD_HEAT_INSULATION).toBe(MIN_HEAT_INSULATION);
+    expect(MAX_RECORD_HEAT_INSULATION).toBe(MAX_HEAT_INSULATION);
     expect(accepts(withField("bounty", -1))).toBe(false);
     expect(accepts(withField("bounty", 1.5))).toBe(false);
     expect(accepts(withField("fuel", 65535))).toBe(true);
@@ -717,8 +728,35 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     const without = { ...firstRecord() };
     delete without["countsAsKill"];
     expect(accepts([without])).toBe(false);
-    expect(accepts(withField("hasEscapePod", 1))).toBe(false);
-    expect(accepts(withField("heatInsulation", 1))).toBe(false);
+    // Revised by plan 27-07 (D-12): `hasEscapePod` and `heatInsulation` are
+    // compiled fields now, so each is refused out of range and when missing,
+    // and the unknown-field half keeps one uncompiled key, `scannerRange`.
+    expect(accepts(withField("hasEscapePod", 1.5))).toBe(false);
+    const withoutPod = { ...firstRecord() };
+    delete withoutPod["hasEscapePod"];
+    expect(accepts([withoutPod])).toBe(false);
+    expect(accepts(withField("heatInsulation", 0.1))).toBe(false);
+    const withoutInsulation = { ...firstRecord() };
+    delete withoutInsulation["heatInsulation"];
+    expect(accepts([withoutInsulation])).toBe(false);
+    expect(accepts(withField("scannerRange", 25600))).toBe(false);
+  });
+
+  it("takes hasEscapePod in 0..1 and heatInsulation in the record bounds (DATA-10, plan 27-07)", () => {
+    for (const ok of [0, 0.25, 1]) {
+      expect(accepts(withField("hasEscapePod", ok)), String(ok)).toBe(true);
+    }
+    for (const bad of [-0.1, 1.5, Number.NaN, true]) {
+      expect(accepts(withField("hasEscapePod", bad)), String(bad)).toBe(false);
+    }
+    for (const ok of [0.125, 1, 2.5, 1e7]) {
+      expect(accepts(withField("heatInsulation", ok)), String(ok)).toBe(true);
+    }
+    for (const bad of [0, 0.1, 2e7, Number.POSITIVE_INFINITY, "1"]) {
+      expect(accepts(withField("heatInsulation", bad)), String(bad)).toBe(
+        false,
+      );
+    }
   });
 });
 
