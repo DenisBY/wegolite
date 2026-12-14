@@ -691,7 +691,7 @@ export function createWorldView(
       weaponFacings: kind?.weaponFacings ?? DEFAULT_WEAPON_FACINGS,
       weapons: weaponsOf(entity, kind),
       hasEcm: false,
-      hasFuelInjection: entity.injector !== null,
+      hasFuelInjection: entity.hasInjectors,
       isThargoid: entity.scanClass === "CLASS_THARGOID",
       isMothership: entity.role === THARGOID_MOTHERSHIP_ROLE,
       isFleeing: isFleeingEntity(entity),
@@ -1100,7 +1100,7 @@ export function createWorldView(
       if (entity === undefined) return false;
       switch (key) {
         case "EQ_FUEL_INJECTION":
-          return entity.injector !== null;
+          return entity.hasInjectors;
         case "EQ_FUEL_SCOOPS":
         case "EQ_CARGO_SCOOPS": {
           const kind = shipKindOf(entity);
@@ -1128,7 +1128,7 @@ export function createWorldView(
       // ship and every other id: 0 (see `WorldView.damageAssessment`).
       if (entity === undefined || entity.dead) return 0;
       const fuelTerm =
-        entity.injector !== null && entity.fuel < INJECTOR_LOW_FUEL ? 1 : 0;
+        entity.hasInjectors && entity.fuel < INJECTOR_LOW_FUEL ? 1 : 0;
       return D29_MISSILE_TERM + fuelTerm;
     },
     distanceTravelled(id: EntityId): number {

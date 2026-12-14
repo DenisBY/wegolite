@@ -1284,12 +1284,13 @@ describe("the system facts (Phase 23, plan 23-04)", () => {
 });
 
 describe("the ship facts (Phase 23, plan 23-04)", () => {
-  it("should report fuel injection from the injector, and scoops on every ship of a kind that always has them", () => {
+  it("should report fuel injection from the injector flag, and scoops on every ship of a kind that always has them", () => {
     // Arrange
     const world = createWorld(1);
     const scooper = spawnOk(world, {
       specKey: "adder",
-      injector: { accumulator: 0 },
+      hasInjectors: true,
+      fuelAccumulator: 0,
     });
     const plain = spawnOk(world, { specKey: "test-ship" });
     const view = factsView(world);
@@ -1330,7 +1331,8 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     const world = createWorld(1);
     const ship = spawnOk(world, {
       specKey: "adder",
-      injector: { accumulator: 0 },
+      hasInjectors: true,
+      fuelAccumulator: 0,
     });
     const view = factsView(world);
 
@@ -2677,7 +2679,7 @@ describe("the plan 23-38 members over arbitrary worlds", () => {
             entity.maxEnergy = mod.maxEnergy;
             entity.weaponTypes.fore = mod.fore;
             entity.weaponTypes.aft = mod.aft;
-            entity.injector = mod.injector ? { accumulator: 1 } : null;
+            entity.hasInjectors = mod.injector;
             entity.scanClass = mod.scanClass;
           });
           const view = createWorldView(

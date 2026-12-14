@@ -220,7 +220,8 @@ const FIELD_CASES: readonly FieldCase[] = [
     name: "injector with a full accumulator",
     label: "inj",
     apply: (e) => {
-      e.injector = { accumulator: 1 };
+      e.hasInjectors = true;
+      e.fuelAccumulator = 1;
     },
     segment: "inj:1.000000",
   },
@@ -228,7 +229,8 @@ const FIELD_CASES: readonly FieldCase[] = [
     name: "injector with an empty accumulator still prints",
     label: "inj",
     apply: (e) => {
-      e.injector = { accumulator: 0 };
+      e.hasInjectors = true;
+      e.fuelAccumulator = 0;
     },
     segment: "inj:0.000000",
   },
@@ -478,10 +480,8 @@ describe("a fast-check property over random v5 entities", () => {
     fuel: fc.integer({ min: 0, max: 65535 }),
     homeSystem: fc.integer({ min: -1, max: 255 }),
     destinationSystem: fc.integer({ min: -1, max: 255 }),
-    injector: fc.oneof(
-      fc.constant(null),
-      fc.record({ accumulator: fc.double({ min: 0, max: 1, noNaN: true }) }),
-    ),
+    hasInjectors: fc.boolean(),
+    fuelAccumulator: fc.double({ min: 0, max: 1, noNaN: true }),
     weaponTypes: fc.record({
       fore: weaponTypeArb,
       aft: weaponTypeArb,
@@ -537,11 +537,8 @@ describe("a fast-check property over random v5 entities", () => {
           fuel: junkNumber,
           homeSystem: junkNumber,
           destinationSystem: junkNumber,
-          injector: fc.oneof(
-            fc.constant(null),
-            fc.record({ accumulator: junkNumber }),
-            fc.constant(5),
-          ),
+          hasInjectors: fc.oneof(fc.boolean(), fc.constant(5)),
+          fuelAccumulator: junkNumber,
           weaponTypes: fc.oneof(
             fc.record({
               fore: fc.oneof(fc.constant(null), junkText),

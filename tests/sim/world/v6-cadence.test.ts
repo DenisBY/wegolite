@@ -7,7 +7,7 @@
  *
  * One tick-indexed scenario: the player launches and parks far from the
  * station, and two drifting ships are spawned with every v6 entity field of
- * plan 27-02 set away from pristine. The scenario is replayed with frame
+ * plans 27-02 and 27-03 set away from pristine. The scenario is replayed with frame
  * deltas of 1/30, 1/60 and 1/144 s through the fixed-step accumulator (the
  * frame runner of `debris-cadence.test.ts`), and every sampled `hashWorld`
  * must be identical. The log is indexed by tick, never by frame.
@@ -32,6 +32,7 @@ import { identity, vec } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { MAX_ESCAPE_PODS } from "../../../src/sim/world/limits.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
@@ -68,6 +69,11 @@ const OPTIONS: StepOptions = {
 const FULL_FIELDS: Partial<SpawnInit> = {
   temperature: 212.5,
   heatInsulation: 6,
+  // An abandoned hulk (plan 27-03): its tick lies past the run, so nothing
+  // would fire it even once Phase 32 reads it.
+  hulk: true,
+  selfDestructTick: START_TICK + 1200,
+  escapePodsLaunched: 1,
   crew: {
     seed: [12, 200, 7, 0, 255, 99],
     originSystem: 7,
@@ -80,6 +86,9 @@ const FULL_FIELDS: Partial<SpawnInit> = {
 const SOME_FIELDS: Partial<SpawnInit> = {
   temperature: 0.25,
   heatInsulation: 0.125,
+  escapePodsLaunched: MAX_ESCAPE_PODS,
+  // A ship without injectors off Oolite's 1.0 (D-07, plan 27-03).
+  fuelAccumulator: 0.5,
 };
 
 function spawnShip(

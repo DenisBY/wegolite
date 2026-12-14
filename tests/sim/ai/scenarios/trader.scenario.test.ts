@@ -309,9 +309,7 @@ function escortedTrader(world: World): Entity {
 function injectorSmuggler(world: World): Entity {
   const found = world.store.live.find(
     (ship) =>
-      treeOf(ship) === "trader-smuggler" &&
-      ship.injector !== null &&
-      ship.fuel > 0,
+      treeOf(ship) === "trader-smuggler" && ship.hasInjectors && ship.fuel > 0,
   );
   if (found === undefined) throw new Error("the world holds no smuggler");
   return found;

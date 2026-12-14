@@ -62,6 +62,7 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   DEFAULT_HEAT_INSULATION,
   MAX_FUEL_ACCUMULATOR,
@@ -79,6 +80,7 @@ import {
   NO_SYSTEM_INDEX,
   NPC_DEFAULT_ENERGY_RECHARGE_RATE,
   NPC_DEFAULT_MAX_ENERGY,
+  NPC_START_FUEL_ACCUMULATOR,
   QUAT_UNIT_TOLERANCE,
   ROLE_PATTERN,
   WEAPON_TYPE_PATTERN,
@@ -813,8 +815,14 @@ const V5_NUMBER_INIT_KEYS = [
 /** The string-typed v5 `SpawnInit` members (FOUND-20). */
 const V5_STRING_INIT_KEYS = ["role", "podCommodity"] as const;
 
-/** The number-typed v6 `SpawnInit` members (FOUND-21). */
-const V6_NUMBER_INIT_KEYS = ["temperature", "heatInsulation"] as const;
+/** The number-typed v6 `SpawnInit` members (FOUND-21, D-07). */
+const V6_NUMBER_INIT_KEYS = [
+  "temperature",
+  "heatInsulation",
+  "fuelAccumulator",
+  "selfDestructTick",
+  "escapePodsLaunched",
+] as const;
 
 /** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
 const CREW_NUMBER_KEYS = [
@@ -886,14 +894,12 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
     if (value !== undefined && typeof value !== "number") return true;
   }
   if (isMalformedCrew(init["crew"])) return true;
-  const injector = init["injector"];
-  if (
-    injector !== undefined &&
-    injector !== null &&
-    !hasNumberFields(injector, ["accumulator"])
-  ) {
+  const hasInjectors = init["hasInjectors"];
+  if (hasInjectors !== undefined && typeof hasInjectors !== "boolean") {
     return true;
   }
+  const hulk = init["hulk"];
+  if (hulk !== undefined && typeof hulk !== "boolean") return true;
   const weaponTypes = init["weaponTypes"];
   if (weaponTypes !== undefined) {
     if (!isRecord(weaponTypes)) return true;
@@ -1023,12 +1029,11 @@ function domainRefusal(
     return "outOfDomain";
   }
   if (
-    init.injector !== undefined &&
-    init.injector !== null &&
+    init.fuelAccumulator !== undefined &&
     !(
-      Number.isFinite(init.injector.accumulator) &&
-      init.injector.accumulator >= 0 &&
-      init.injector.accumulator <= MAX_FUEL_ACCUMULATOR
+      Number.isFinite(init.fuelAccumulator) &&
+      init.fuelAccumulator >= 0 &&
+      init.fuelAccumulator <= MAX_FUEL_ACCUMULATOR
     )
   ) {
     return "outOfDomain";
@@ -1063,6 +1068,20 @@ function domainRefusal(
     init.crew !== undefined &&
     init.crew !== null &&
     !isCrewRecord(init.crew)
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.escapePodsLaunched !== undefined &&
+    !isIntegerIn(init.escapePodsLaunched, 0, MAX_ESCAPE_PODS)
+  ) {
+    return "outOfDomain";
+  }
+  // A self-destruct tick only on a hulk: Oolite starts the timer after the main
+  // pod launched, which set the hulk (`ShipEntity.m:10838`).
+  if (
+    init.selfDestructTick !== undefined &&
+    (!isUint32(init.selfDestructTick) || init.hulk !== true)
   ) {
     return "outOfDomain";
   }
@@ -1216,10 +1235,9 @@ export function spawnEntity(
       fuel: init.fuel ?? 0,
       homeSystem: init.homeSystem ?? NO_SYSTEM_INDEX,
       destinationSystem: init.destinationSystem ?? NO_SYSTEM_INDEX,
-      injector:
-        init.injector === undefined || init.injector === null
-          ? null
-          : { accumulator: init.injector.accumulator },
+      hasInjectors: init.hasInjectors ?? false,
+      // Oolite's 1.0 for every ship, injectors or not (`ShipEntity.m:557`).
+      fuelAccumulator: init.fuelAccumulator ?? NPC_START_FUEL_ACCUMULATOR,
       weaponTypes:
         init.weaponTypes === undefined
           ? { fore: null, aft: null, port: null, starboard: null }
@@ -1242,6 +1260,11 @@ export function spawnEntity(
         init.crew === undefined || init.crew === null
           ? null
           : copyCrew(init.crew),
+      hulk: init.hulk ?? false,
+      ...(init.selfDestructTick === undefined
+        ? {}
+        : { selfDestructTick: init.selfDestructTick }),
+      escapePodsLaunched: init.escapePodsLaunched ?? 0,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

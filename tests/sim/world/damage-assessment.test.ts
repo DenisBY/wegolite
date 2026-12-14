@@ -109,7 +109,8 @@ describe("damageAssessment under D-29 (OOJSShip.m:3770-3792, FIDELITY E-341)", (
     // Arrange
     const world = createWorld(1);
     const ship = spawnArmed(world, {
-      injector: { accumulator: 0 },
+      hasInjectors: true,
+      fuelAccumulator: 0,
       fuel: FULL_TANK,
     });
 
@@ -123,7 +124,11 @@ describe("damageAssessment under D-29 (OOJSShip.m:3770-3792, FIDELITY E-341)", (
   it("should add 1 for a ship with injectors and fuel 34, below the 35 line", () => {
     // Arrange
     const world = createWorld(1);
-    const ship = spawnArmed(world, { injector: { accumulator: 0 }, fuel: 34 });
+    const ship = spawnArmed(world, {
+      hasInjectors: true,
+      fuelAccumulator: 0,
+      fuel: 34,
+    });
 
     // Act / Assert: the fuel term only; the empty pylons add nothing.
     expect(viewOf(world).damageAssessment(ship.id)).toBe(1);
@@ -132,7 +137,11 @@ describe("damageAssessment under D-29 (OOJSShip.m:3770-3792, FIDELITY E-341)", (
   it("should add nothing for a ship with injectors and fuel 35, on the line", () => {
     // Arrange
     const world = createWorld(1);
-    const ship = spawnArmed(world, { injector: { accumulator: 0 }, fuel: 35 });
+    const ship = spawnArmed(world, {
+      hasInjectors: true,
+      fuelAccumulator: 0,
+      fuel: 35,
+    });
 
     // Act / Assert
     expect(viewOf(world).damageAssessment(ship.id)).toBe(0);
@@ -141,7 +150,7 @@ describe("damageAssessment under D-29 (OOJSShip.m:3770-3792, FIDELITY E-341)", (
   it("should add nothing for a ship without injectors, even with an empty tank", () => {
     // Arrange
     const world = createWorld(1);
-    const ship = spawnArmed(world, { injector: null, fuel: 0 });
+    const ship = spawnArmed(world, { hasInjectors: false, fuel: 0 });
 
     // Act / Assert: "if no injectors, not a problem" (OOJSShip.m:3784).
     expect(viewOf(world).damageAssessment(ship.id)).toBe(0);
@@ -150,7 +159,11 @@ describe("damageAssessment under D-29 (OOJSShip.m:3770-3792, FIDELITY E-341)", (
   it("should read 0 for the player, the statics, a killed ship and an unknown id", () => {
     // Arrange
     const world = createWorld(1);
-    const dead = spawnArmed(world, { injector: { accumulator: 0 }, fuel: 0 });
+    const dead = spawnArmed(world, {
+      hasInjectors: true,
+      fuelAccumulator: 0,
+      fuel: 0,
+    });
     killEntity(world, dead.id);
     const view = viewOf(world);
 

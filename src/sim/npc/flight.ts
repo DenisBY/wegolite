@@ -32,7 +32,7 @@
 
 import { readsOdometer } from "../ai/priority/odometer.js";
 import { add, axisAngle, mul, normalize, rotate, scale, vec } from "../math.js";
-import type { Entity, InjectorState } from "../world/entity.js";
+import type { Entity } from "../world/entity.js";
 import {
   AFTERBURNER_BURN_RATE,
   COMBAT_AI_TRACKS_CLOSER,
@@ -158,7 +158,7 @@ export function decreaseFlightSpeed(
  * injectors (`hasFuelInjection`, 3600-3603) and fuel above `MIN_FUEL`.
  */
 export function canBurn(entity: Entity): boolean {
-  return entity.injector !== null && entity.fuel > MIN_FUEL;
+  return entity.hasInjectors && entity.fuel > MIN_FUEL;
 }
 
 /**
@@ -181,22 +181,19 @@ export function maxAvailableSpeed(
  * 1.0 and spends one unit of fuel. Oolite's fuel is a uint16 that would wrap
  * past 0 (`OOTypes.h:158`); that needs a step longer than 4 s, never the fixed
  * tick, so here the loop stops at fuel 0 and the accumulator stays at 0. The
- * loop therefore runs at most `entity.fuel` times.
+ * loop therefore runs at most `entity.fuel` times. The accumulator is the
+ * ship's own `fuelAccumulator` (D-07), Oolite's one `fuel_accumulator` per ship.
  */
-function burnInjectorFuel(
-  entity: Entity,
-  injector: InjectorState,
-  dt: number,
-): void {
+function burnInjectorFuel(entity: Entity, dt: number): void {
   let accumulator = Math.fround(
-    injector.accumulator - dt * AFTERBURNER_BURN_RATE,
+    entity.fuelAccumulator - dt * AFTERBURNER_BURN_RATE,
   );
   let fuel = entity.fuel;
   while (accumulator < 0 && fuel > 0) {
     fuel -= 1;
     accumulator = Math.fround(accumulator + 1);
   }
-  injector.accumulator = accumulator < 0 ? 0 : accumulator;
+  entity.fuelAccumulator = accumulator < 0 ? 0 : accumulator;
   entity.fuel = fuel;
 }
 
@@ -249,8 +246,7 @@ export function applyThrust(
   }
 
   // burn fuel at the appropriate rate (5845-5853); no burn on slowdown
-  const injector = entity.injector;
-  if (isUsingAfterburner && injector !== null) {
-    burnInjectorFuel(entity, injector, dt);
+  if (isUsingAfterburner && entity.hasInjectors) {
+    burnInjectorFuel(entity, dt);
   }
 }
