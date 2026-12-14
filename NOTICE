@@ -90,6 +90,16 @@ original it names in `ASSETS.md` and remains CC BY-NC-SA 3.0, never GPL, with
 attribution to the Oolite contributors, non-commercial use only and share-alike
 terms.
 
+The escape capsule model `third_party/oolite/Models/oolite_escape_capsule.dat`
+and its three textures `third_party/oolite/Textures/oolite_escape_capsule_diffuse.png`,
+`oolite_escape_capsule_normal.png` and `oolite_escape_capsule_specular.png` are
+the unmodified Oolite originals, vendored from the pinned Oolite commit and
+redistributed under CC BY-NC-SA 3.0, never GPL, with attribution to the Oolite
+contributors, non-commercial use only and share-alike terms. Wegolite's build
+uses them to make the escape capsule model and its textures; each file derived
+from them is a derivative work of the original it names in `ASSETS.md` and
+remains under the same licence.
+
 The generated dock-port record `src/content/generated/dock-port.json` is
 measured at build time from the vendored Oolite `.dat` models (`oolite_coriolis`,
 `oolite_coriolis_tris`, `oolite_coriolis_faceplate`, `oolite_coriolis_dock` and
