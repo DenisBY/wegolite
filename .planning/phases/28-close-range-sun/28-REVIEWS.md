@@ -1246,3 +1246,636 @@ Highest priority first. Each line gives the reviewers and their severities.
   - SubQ: E6's edge needs a seed.
   - Fable: the near-axis underflow in `billboardBasis` (use `Math.hypot`).
   - Fable: the 7 R re-run uses the mean green clamp, not the per-vertex clamp.
+
+---
+
+# Round 2 — narrow review of the replan diff aa0cd727..9abeb86e (2026-12-14T11:55:19Z)
+
+Reviewers: claude-opus (claude-opus-5-5), claude-fable (claude-fable-5-2), opencode-subq (opencode-go/subq-savant-1.4-free), opencode-deepseek (opencode-go/deepseek-v4.1-flash), opencode-step5 (nvidia/stepfun-ai/step-5-preview, reasoning=high). opencode-nemotron returned no report; opencode-muse is blocked by the org privacy setting. Brief: `.review-diagnostics/<round-2 run>/brief.md`.
+
+## Claude Opus Review (round 2)
+
+### Narrow review, Phase 28 replan (aa0cd727..9abeb86e)
+
+I read the eight plans at 9abeb86e, the CONTEXT correction, ROADMAP and STATE. I checked them against the cited Wegolite code and the Oolite checkout (`OOSunEntity.m`, `OOMatrix.m`, `Universe.m`, `legacy_random.c`, `PlayerEntity.m`, `GameController.h/.m`). I ran no tests and changed no files.
+
+What I confirmed in source:
+- **Seed and draw order.** The seed mapping holds. `RanrotSeedFromRNGSeed` builds a·2^24 + b·2^16 + c·2^8 + d from `rnd_seed` = (c, d, e, f) (`legacy_random.c:120-123, 177-189`). Lave's `random_seed` is "56 173 156 20 29 21" (`src/content/generated/systems/g0.json:1087`), which gives 0x9C141D15 = 2618563861. `createRanrot` is `MakeRanrotSeed` exactly (`src/sim/economy/ranrot.ts`). The draw order holds too: `setSunColor` (2 draws, `:83`), then the speed (2 draws, `:141-147`), then 729 values (`:154-155`). No draw sits between `Universe.m:1443` and `:1522`. The sun-name `OOExpand` of "Star" (`descriptions.plist:902`) draws nothing.
+- **Seam quirk.** Oolite reads i..i+2 and i+360..i+362 without a modulo (`:479`, `:531-533`). Values 720 and 721 are never refreshed (`:299-301`). The 28-02 seam behaviour matches.
+- **Draw-call bound.** Lave's flare is 0.028528, so the glare altitude is 0.4564 R. The mesh bound hypot(r4, r4²/d) is 1.633 R at 1.4 R and 1.587 R at 1.5 R. Both poses are inside the bound and only 1.4 R is inside the glare altitude (alpha ≈ 7.6e-5). "Exactly one" call apart holds.
+- **Coverage note.** With the sun 25° off axis the farthest window pixel is 55.0°; at 40° it is 69.4°. Oresri's ring 4 is at 62.1° at 2 R and 93.0° at 1.5 R.
+
+### 28-01
+
+Concerns:
+1. **LOW: the E8 sample spacing is hard-coded, but Task 3 may lower the counts.** E8 writes the radial spacing as 0.0625° and the azimuth step as 1° (`.planning/phases/28-close-range-sun/28-01-PLAN.md:131`). Task 3's fallback may lower `WEGOLITE_RADIAL_SAMPLES` to 2 or raise the azimuth step to 2 (`:246`). With 2 radial samples at 0.0625° spacing, every ray falls in the first half of the bin. Also, the Wegolite rays cover the whole cell, while the Oolite cell median sees only on-screen, unmasked pixels (E1/E2, `:124-125`).
+   - Suggestion: write the spacing as (k + 0.5) × `ANGLE_BIN_DEGREES` / `WEGOLITE_RADIAL_SAMPLES` and (m + 0.5) × `WEGOLITE_AZIMUTH_STEP_DEGREES`. Drop the rays that leave the window or fall in an E1 mask, so the sample set is the same cell on both sides.
+2. **LOW: the cost benchmark has no end state and misses part of the cost.**
+   - Nothing says what happens if the projection is still over 60 s at the floors (2 / 2 / 16) (`:246`). 28-05 stops in that case (`28-05-PLAN.md:198`); 28-01 does not.
+   - The benchmark times tracing and array rewrites only. The k fit re-evaluates `ooliteLevelOfHdr` for every cell × frame × member × channel at each k iteration (`28-05-PLAN.md:197`), which is a large share of the replay at ~10³ cells × 32 × 32 × 3 per pose.
+   - Suggestion: add the k-fit level evaluations to the stand-in. At the floors, stop and report for model consensus.
+3. **LOW: the band is inside the window for the 1.1 R glare pose, which risks T4.** The glare poses look 120° away from the sun (`:208`), so the window spans 88° to 152° from the sun ray. At Lave 1.1 R the behind-the-eye rings fall at about 87.5° (ring 2), 95.3° (ring 3) and 102.4° (ring 4). That is r4 = 1.228 R, pulled 1.371 R toward the eye, beyond the eye at d = 1.1 R. About a fifth of the window then holds band pixels (ring 2→3, alpha 0.6). A sliver remains at 1.2 R (ring 4 ≈ 92.6°). `lave-away-200` has none. E7's window median is robust to that, but not exactly, against T4's 1-level tolerance (`28-04-PLAN.md:179`).
+   - Suggestion: choose a view at least 136° from the eye-to-sun line (150° gives margin), or mask θ below the analytic ring-4 angle + 1° in E7, before capturing.
+4. **LOW: the T2 members use the nominal frame spacing, not Oolite's game-time spacing.** T2 places frames "at the capture spacing" (`:136`), and the fixture records a nominal 2 s (`:173`). Oolite's game clock clamps each tick to 0.25 s (`GameController.m:340-346`). A stall over 0.25 s during `import` makes game time between shots shorter than the 2 s of wall time. That shifts rho1 and s_W, not the mean.
+   - Suggestion: have the probe log the game clock per pose, as 28-06's video probe does (`28-06-PLAN.md`, Task 2 step 2), and drive the member frames from it.
+5. **LOW: the Task 2 check counts lines, not poses.** `rg -c '"name": "(lave|oresri|isence)-'` ≥ 18 (`:219`, `:224`) also counts session names such as "lave-1" if they are stored under `"name"`. It also breaks on minified JSON. The shape test never asserts the exact pose set, although `fails_when` says "a pose is missing" (`:214`, `:220`).
+   - Suggestion: assert the 18 pose names, plus any `-bg` poses, in the shape test.
+
+On the "is the rule fully fixed" question: yes, except for item 1 above, the sub-stepping in 28-05, the candidate warm-up in 28-06, and the frame spacing in item 4. The E1 masks, E5 with `poseCoverage` and the `-bg` fallback, E6 seeded from the analytic edge, `bandBinBound` with its slope term, the edge exclusion, the exceedance allowance and the A1/A2 second differences are all pinned before any prediction exists. The 60 s hold with the `at=` filter is sound: 33 s plus capture time fits inside it.
+
+### 28-02
+
+No new concerns. The three hand-computed basis cases, the orthonormality and right-handedness, and the seam behaviour all check out against `OOMatrix.m:186-205` and `OOSunEntity.m:479, 531-533`.
+
+### 28-03
+
+No new concerns. The D-10 pole (world Y) is settled, and the Z-axis 180° roll is real: v1 = normalise(v0 × Z) flips as v0 crosses the axis. The 3240 triangles (360 + 4 × 720) follow from the code.
+
+### 28-04
+
+No new concerns of its own. The render-driver fake (`tests/app/session/render-driver.test.ts:407-415`) is now in scope and extended. The T4 exposure to band pixels is 28-01 item 3.
+
+### 28-05
+
+Concerns:
+1. **MEDIUM: the replay will hit the 0.25 s tick clamp unless it sub-steps.** `step(seconds)` clamps each call to 0.25 s, and a test even pins that a 10 s call advances only 0.25 s (`28-05-PLAN.md:128, :131`). `predictBandProfile` runs the warm-up "stepped through `step`" and then the frames "at the fixture's frame spacing", 2 s apart (`:197`). It never says to sub-step. Written the obvious way, each frame advances the shimmer only 0.25 s instead of 2 s: about 0.3 instead of 2.4 wraps per frame at Lave's speed of 1.19 to 2.19. The 2 + U wrap warm-up shrinks the same way. The frames then become far more correlated than Oolite's, and s_W inflates, which loosens T2. It also leaves rule T2's warm-up unmet.
+   - Because the state depends only on total game time when every tick is ≤ 0.25 s (at most 0.5625 stage per tick, so at most one wrap), the fix needs no new tolerance. Have the rule and the helper say "game time, stepped in ticks ≤ `CORONA_MAX_TICK_SECONDS`". Add a helper test: stage after N frames equals frac(speed × total) and the wrap count equals floor(speed × total).
+
+Otherwise: RANROT seed, draw order, quantisation, 9-triangle azimuth sector and monotone order statistics all check out. The sector claim holds because rm scales x and y together and every ray from (0, 0, −d) has constant azimuth.
+
+### 28-06
+
+Concerns:
+1. **MEDIUM: the candidate's T2 ensemble has almost no randomness, so its capture check is likely to fail by construction.** The candidate draws its field (M, k, ω, φ, c) from the system-seeded generator (`28-06-PLAN.md:135`), and the replay gives it the same production seed (`28-05-PLAN.md:197`). Its members follow T2's warm-up of (2 + U) / speed (`:139`), so every member has the same deterministic field and the same ~30 s window, shifted by under one wrap period (about 0.5 to 1.5 s). Components with periods up to 2π/(0.2 × speed) (about 26 s at Lave, 46 s at Isence) do not average out over that window, so the candidate's per-sector means are biased while s_W ≈ 0. The 7 R fit is unaffected, because integer k ≥ 2 sums to zero around each ring.
+   - The likely T2 fail would reach the owner as a "capture mismatch" (Task 3 context). After a "candidate" pick it would stop 28-07 (`28-07-PLAN.md`, Task 1 step 3).
+   - Suggestion: before 28-06 measures anything, pre-declare through model consensus how candidate members sample the field's stationary state. Either draw the warm-up uniformly over [0, 2π/ω_min), or draw the field's phases from the member generator, standing for Oolite's unknown time since the sun was built.
+
+Other fixes check out: the seam is now v[360] = v[0] and v[361] = v[1], values lie strictly in (0, 1), and the 100/ω_min mean test's discrete-sampling error is negligible. The Oresri route through `flightStartAt` / `flightStartUrl` (`tests/e2e/helpers/save-fixtures.ts:138-169`) and `writeRaw` exists. The equal-cost criterion and the budget-miss policy are pre-declared, and the reviewer round follows the checkpoint.
+
+### 28-07
+
+Concerns:
+1. **LOW: `git log --grep` matches the whole commit message, not the subject.** The brief defines phase commits by their subject (`28-07-PLAN.md:95`), but `--grep='(28-0[1-8])'` (BRE, so the parentheses match literally) searches every line of the message. A non-phase commit whose body cites "(28-05)" would be counted, which is the parallel-work fragility concern 13 was meant to remove.
+   - Suggestion: filter on the subject, for example `git log --format='%H %s' … | rg '\(28-0[1-8]\)'`, then feed those ids to the checks.
+
+`PHASE_BASE` from 28-01-SUMMARY and `RULE_BASE` from 28-01's last commit are sound. The E-230 "time means" check is now a real check.
+
+### 28-08
+
+No new concerns.
+- The split is clean: 28-08 shares no file with 28-05 in wave 5 (28-05 edits sun-corona.ts, sun.ts, sync.ts, the render tests, FIDELITY, PROJECT and CHANGELOG; 28-08 edits the probe files, the e2e spec, PERFORMANCE.md and the census), and its prohibition enforces that.
+- 28-06 and 28-07 list 28-08 in `depends_on`.
+- ROADMAP now says 8 plans in 7 waves, and STATE shows 18 plans.
+- Six `"sunGlare": "number"` entries exist, and the spec and helper files it cites exist.
+- The 1.4 R / 1.5 R numbers follow from the code (see the top of this report).
+
+### New divergences
+
+- **Billboard "mirrored azimuth" (28-02/28-03): agree there is a real mirror.** Wegolite's world is Oolite's with z negated (`src/sim/ai/priority/waypoints.ts:22`, `:178-186`). For a reflection R, Ra × Rb = −R(a × b).
+  - Off the Z axis, Wegolite's arbv = +Z_W = −R(Z_O), which gives v1' = R·v1 and v2' = −R·v2, so vertex i sits at Oolite's 180 − i.
+  - On the axis, arbv = X = R(X), which gives v1' = −R·v1 and v2' = R·v2, so vertex i sits at −i.
+  - That matches the plan's statement exactly. The two other round-1 reviewers were right that the basis is right-handed in its own frame; the mirror only shows once you compare it with Oolite's under the reflection.
+  - Recording it rather than fixing it is acceptable: the only effect is the azimuthal order of random noise, plus the per-system initial pattern for roughly the first second. Ring sizes, colours, means and the Z-roll location are unchanged.
+  - Correct the stated reason, though. A faithful form with determinant +1 exists: arbv = −Z (X on the axis), vertex x negated, index winding reversed. So the honest reason is "no visible difference, and it avoids reversing the winding", not "a right-handed mesh matrix" (28-02 ledger).
+- **Single hue draw (28-05): agree.** Confirmed: `noteGUIDidChangeFrom:` resets the colour (`PlayerEntity.m:8950-8972`), and `setSunColor:` draws again (`OOSunEntity.m:83`). The effect is at most 4.104° on the outer corona colour, and none on a grey sun (Lave's `sun_color` is [1, 1, 1]). Wegolite's single system-seeded draw is exactly Oolite's state after a hyperspace arrival, before any screen change.
+  - "No central screen-change seam" holds as far as I found: no screen-change hook in `src/`, and `ViewKind` (`src/render/viewport.ts:67`) is only a frustum rule. The row should also say the redrawn value comes from an unknowable shared generator, so porting the redraw would not make it match Oolite anyway.
+- **Render-local continuation of the refreshes (28-05): agree.** Oolite draws them from `randf()` after every other draw since `Universe.m:1443` (`OOSunEntity.m:301`), so the sequence cannot be reproduced. The distribution is identical: 16-bit `randf`, and 720/721 are never refreshed, as Oolite.
+
+### Cross-plan
+
+- Ledger rejections that are right on the evidence:
+  - the wave layout (shared sun.ts, sun-corona.ts, FIDELITY and PROJECT files);
+  - DeepSeek's "camera subtracted twice": the camera sits at the origin (`src/render/sync.ts:108-127`);
+  - the tripwire retired on T1 alone: D-11 ties it to the porting commit;
+  - deferring the culled-rewrite skip;
+  - the partial rejection of "SC1 runs on a CPU model": pixel evidence is barred by project rule, and the material and attribute pins cover the rest.
+- The 28-02 rejection of a "faithful transport" is acceptable, but its wording needs the correction under New divergences above.
+- Nothing from 28-04's old scope was lost in the split: the fake, the order case, T4, the FIDELITY row and the PROJECT clause stay in 28-04; the probe field, the spec, the budget text and the census comment moved to 28-08.
+
+### Overall verdict: NON-BLOCKING
+
+The round-1 HIGHs are fixed: the seed premise, the replay cost bound, the draw-call check and the T2 slope and exceedance terms. The two MEDIUMs are implementation gaps that are cheap to close in the plan text before 28-01's rule is pinned. They are the missing sub-step in 28-05's replay, and the candidate's unrandomised ensemble in 28-06. Neither breaks a recorded rule as written.
+
+FINDINGS: 8
+
+---
+
+## Claude Fable Review (round 2)
+
+### Cross-AI review, Phase 28 round 2 (replan diff aa0cd727..9abeb86e)
+
+Read-only review; no file was changed and no test was run. Oolite facts were read from `/home/opencode/git/oolite` at `7437f22a5`. Coverage and cost figures below come from my own scratch arithmetic (E1 projection, every second pixel), not from project code.
+
+### 28-01
+
+**Concerns**
+
+1. **MEDIUM: the rule still leaves two T2 choices open until predictions exist.**
+   - The slope term is `|M_W(b + 1) - M_W(b - 1)| / 0.5 degrees` (`.planning/phases/28-close-range-sun/28-01-PLAN.md:136`). It is undefined for the first and last T2 bin of a pose and for any bin next to an excluded or saturated bin.
+   - T5 drops bins "with M_O or M_W at or above 254" (`28-01-PLAN.md:139`), but M_W depends on k, and k is fitted over the T2 bins "minus the saturated bins" (`:136`). The bin set and the fit are circular.
+   - Both will be decided in 28-05, after predictions exist, which is what D-09 forbids.
+2. **LOW: the cost benchmark and its budget are on different machines, and the fallback has no end case.**
+   - Task 3 step 1 times a scratch workload "mounted into the test container" (`28-01-PLAN.md:246`). Scratch files cannot reach the remote, because the wrapper syncs only the committed HEAD (`:102`), so it runs locally.
+   - `REPLAY_BUDGET_SECONDS` is defined "in the remote `test` container" (`:136`).
+   - The ordered fallback stops at 2 radial samples, a 2-degree step and 16 seeds, with nothing said if that is still over budget.
+   - My estimate for the pinned counts: about 4,200 counted T2 cells over the 13 band poses, 2.6e8 rays, at most 2.3e9 triangle tests. That is close to 60 s in Node, so the fallback is likely to matter.
+3. **LOW: A1/A2 need data the fixture does not hold.** They run "on the per-sector pose means" (`28-01-PLAN.md:142-145`), but the fixture record lists only the cell list and per-bin M and SE (`:173`). `artefactCandidates(poseRecord)` (`:248-249`) needs per-cell means and SEs; the plan does not say whether the fixture keeps them or the CLI record is richer.
+4. **LOW: the frame spacing is wall-clock, the shimmer runs on game time.**
+   - Shots carry a UTC `at=` time and are 2 s apart on the wall clock (`28-01-PLAN.md:166-168`). Oolite's stage advances by game time, clamped to 0.25 s per frame (`GameController.m:344-345`).
+   - The README records 0.15 to 0.17 s per frame on llvmpipe in normal flight (`tools/oolite-reference/README.md:781-783`); a window full of disc and additive bands is heavier. Unconfirmed whether it crosses 0.25 s.
+   - If it does, T2's "frame count at the capture spacing" (`:136`) uses the wrong spacing, and the Lave session (13 poses, each held 60 s of game time) has less margin inside `--timeout 1500`.
+
+**Suggestions**
+
+- Pin the slope at an end bin (one-sided difference) and the saturation test for the fit (for example: M_O only while fitting, M_W at the fitted k for the bounds), now, in `SUN_CLOSE_RULE`'s doc.
+- Say the benchmark is local and scale it, or commit a small bench test and time it on the remote; add the end case ("still over budget: stop, model consensus").
+- Have the probe log the game clock and frame count at POSE and POSE-END, and put the game-time frame spacing in the fixture.
+
+**Checked and holding**
+
+- Every pose of the table has at least 4 background sectors beyond ring 4 plus 1 degree, and every band has a bin with at least 4 counted sectors, so no pose needs renaming. Oresri 2 R at 40 degrees reaches 69.4 degrees, as the plan says.
+- The session truth (`:29`) matches source: speed and the 729 values are system-seeded, the hue is redrawn at each GUI change, refreshes come from the shared generator.
+- `tools/**/*.test.ts` is in the Vitest unit project, `tsx` is a dev dependency, and the 18-pose and 13-verdict counts follow from the pose table.
+
+### 28-02
+
+No new concerns.
+
+The hand-computed `billboardBasis` cases (`28-02-PLAN.md`, behaviour list) are right: (0,0,1) gives v1 (0,1,0), v2 (-1,0,0); (0,0,-1) gives (0,-1,0), (-1,0,0); (0,1,0) gives (1,0,0), (0,0,-1). The mirror statement "180 - i off the Z axis, -i on it" is also right (see New divergences).
+
+### 28-03
+
+**Concerns**
+
+1. **MEDIUM: the "within 1e-9" equality will likely stop a correct port.**
+   - Task 1 step 5 requires the 7 R fit's k and RMS on the drawn attributes to equal the `coronaProfile` ones within 1e-9, and to "report and stop if they do not" (`28-03-PLAN.md:156`).
+   - The drawn attributes are `Float32Array` (`28-02-PLAN.md:119`); `coronaProfile` computes in doubles. Colours such as 80 x (0.84 + 0.5 x 0.3) = 79.2 are not exact in float32, so the profile differs by a few 1e-8 relative.
+   - The fit's k follows the profile scale one to one (`tests/render/sun.test.ts:425-440`, `:734-742`), so k moves by about 1e-8.
+2. **LOW: the billboard-basis row says more than is true.** It says the mirror happens "with nothing visible changing" (`28-03-PLAN.md:208`). One thing moves: Oolite's seam, where vertices 358 and 359 read across the two noise sets (`OOSunEntity.m:479`, `:296-301`) and jump at each wrap, sits half a turn away from Oolite's (toward Oolite's +Z instead of -Z).
+
+**Suggestions**
+
+- Use 1e-6 (or a relative 1e-6) for the k and RMS equality, and say why (float32 attributes).
+- Add one clause to the row: the seam's position is half a turn from Oolite's.
+
+### 28-04
+
+No new concerns.
+
+Verified: glare altitudes 0.4564, 1.0795, 0.587 and 0.421 R follow from 16 x `corona_flare` (`OOSunEntity.m:595`, `:675`); the render-driver fake at `tests/app/session/render-driver.test.ts:408-415` is now covered; the old `toBe(Number.MAX_SAFE_INTEGER)` expectation moves in the same commit as the constant.
+
+### 28-05
+
+**Concerns**
+
+1. **MEDIUM: the replay's time stepping is not pinned against the 0.25 s clamp.**
+   - `step(seconds)` clamps dt to `CORONA_MAX_TICK_SECONDS` (`28-05-PLAN.md:128`).
+   - Task 3 says the warm-up is "stepped through `step`" and then "the session's frames at the fixture's frame spacing" (`:197`). One `step` call per 2 s frame would advance the stage by speed x 0.25 only.
+   - The result would still pass: frames become strongly correlated, s_W grows, the bound loosens. So the mistake is silent and weakens T2.
+   - 28-06 states the sub-step for the candidate ("stepped at 0.25 s"), so the gap is only here.
+2. **LOW: the 7 R fit "at each system's production hue offset" can stop a correct port.** Task 2 stops the plan if the fit fails "at either offset" (`28-05-PLAN.md:169`). The capture's own offset was redrawn at launch from the shared generator (`PlayerEntity.m:8969-8972`), so it differs from the production offset by up to 4.1 degrees. Size of the effect on a coloured sun (Oresri, Isence, Biramabi): unconfirmed.
+
+**Suggestions**
+
+- State in Task 3 and in rule T2: every advance (warm-up and between frames) goes in sub-steps of at most 0.25 s, with the spacing in game time.
+- Gate on offset 0 (the existing fit) and report the production-offset numbers; or decide now what a production-offset failure means.
+- `fails_when` names "the replay exceeds its budget", but only the SUMMARY records it; say so.
+
+**Checked and holding**
+
+- Seed: `seed_for_planet_description` sets a..d from seed bytes c..f and `RanrotSeedFromRNGSeed` packs them (`legacy_random.c:120-123`, `:177-189`). Lave "56 173 156 20 29 21" gives 0x9C141D15 = 2618563861.
+- `createRanrot` does `MakeRanrotSeed`'s three mixes and the 16-bit `randf` (`src/sim/economy/ranrot.ts`; `legacy_random.c:142-145`).
+- Draw order hue (2), speed (2), 729: `setSunColor:` runs first (`OOSunEntity.m:138`, draw at `:83`), then `setName:OOExpand(...)`, which uses `gen_rnd_number`, not RANROT, without the good-RNG option (`OOStringExpander.m:43`, `OOStringExpander.h:134`), then the speed (`:141-147`) and the values (`:154-155`).
+- Every system in `planetinfo.plist` has `corona_shimmer` (2048 entries), so production always takes the "clamp x 2 + U x U'" branch.
+- The wrap test (0-359 take 360-719, 720-728 unchanged) matches `:296-301`.
+- At most 9 triangles per ray holds: vertex azimuths stay on whole degrees under rm and the z pull.
+
+### 28-06
+
+**Concerns**
+
+1. **MEDIUM: the named route to Oresri does not work on the servers the plan uses.**
+   - Task 2 step 3 opens `http://192.168.178.5:5173/?test=1` (the dev server) and navigates to `flightStartUrl` (`28-06-PLAN.md:177`). Step 5 uses the production preview or the dev server "through the same seam" (`:179`).
+   - The flight-start seam is compiled out of both: `vite.config.ts:89` defines `__WEGOLITE_FLIGHT_START__` as "false", and `start-session.ts:788` gates on it. Only `vite.e2e.config.ts:28` turns it on.
+   - As written, the Continue lands docked, and neither the footage nor the cost rows reach the pose. This is the fix for round-1 concern 9.
+2. **LOW: Oolite's footage can show the shimmer slower than it is.** The video probe measures whether game time kept up with real time while ffmpeg encodes beside llvmpipe (`28-06-PLAN.md:176`), but nothing says what happens when it did not; the same-rate videos fix the frame rate, not the speed.
+
+**Suggestions**
+
+- Either serve the browser-test bundle for the footage and cost rows (`npm run build:e2e` plus `vite preview`), or write the docked save, launch, and pose through the `?test=1` hook (`setPosition`, `setOrientation`, `setSpeed`, `src/app/probe.ts:510-515`), which works on the dev server.
+- If game time lagged, state the factor at the checkpoint or retime the Oolite pane.
+
+**Checked and holding**
+
+- The checkpoint wording is neutral.
+- The candidate's checks run before the checkpoint.
+- The candidate reads only values 0 to 361 at stage 0 (`OOSunEntity.m:476-480`, `:531-533`).
+- The cost criterion is pre-declared and can fail.
+
+### 28-07
+
+**Concerns**
+
+1. **LOW: the phase-commit filter fails open.** The invariants read only commits whose subject carries `(28-01)` to `(28-08)` (`28-07-PLAN.md:95`, `:182`; also `28-06-PLAN.md:74`, `:193`). This repository also makes phase commits tagged with the phase only, for example `test(27): IN-01 ...` and `docs(27): ...`. A `fix(28): ...` commit touching `src/sim` or adding media would pass unseen; the plan only lists such commits "for information".
+
+**Suggestions**
+
+- Widen the pattern to `(28)` and `(28-0[1-8])`, or fail (not just list) on any commit in the range that touches `src/sim`, `tests/golden` or media unless the SUMMARY names it as outside the phase.
+
+`PHASE_BASE` from 28-01-SUMMARY's `PLAN_BASE` is consistent with `28-01-PLAN.md:108`. `--grep` and `-G` behave as intended, and the twin-hash literal form matches `tests/e2e/combat.spec.ts:140`.
+
+### 28-08
+
+No new concerns.
+
+The 1.4 R against 1.5 R check is right: the bound is 1.634 R and 1.587 R for Lave, both above the eye distance, so the mesh draws at both; star glare is positive only at 1.4 R (altitude 0.4 against 0.4564); looking straight away the direct-vision glare is 0. Wave 5 has no file overlap with 28-05, and `probe-shape.json` has six `sunGlare` entries.
+
+Suggestion: pick the eye ray so the planet and station keep the same culling state at both poses (the flasher batch is a conditional call), and say so in the spec. Unconfirmed that it matters.
+
+### New divergences
+
+1. **Billboard "mirrored azimuth": agree, the mirror is real, and recording it is acceptable.**
+   - Oolite builds v1 = v0 x arb, v2 = v0 x v1 (`OOMatrix.m:186-205`). Under Wegolite's z-negation S, a cross product changes sign: S(a x b) = -(Sa x Sb).
+   - So Oolite's basis carried into Wegolite axes is v1 = v0 x Z (same formula, because SZ = -Z) but v2 = -(v0 x v1). Applying the rule verbatim flips v2: vertex i sits at Oolite's angle 180 - i off the Z axis, and at -i on it (arb = X). This is exactly what the plan states.
+   - Opus and Fable were right that the triple is right-handed; that holds in each frame's own algebra and does not contradict the mirror.
+   - Recording instead of fixing is defensible: the fix needs a negative-determinant matrix or reversed winding, and the only observable difference is the seam's position (28-03 concern 2). The row should say that.
+2. **Single hue draw: agree.**
+   - Oolite redraws at every GUI change (`PlayerEntity.m:8967-8973` calling `setSunColor:`, draw at `OOSunEntity.m:83`).
+   - I found no screen-change dispatcher in `src/app`.
+   - The size is right: 0.0038 x 3 turns = 4.1 degrees at most, nothing on a grey sun.
+   - Worth adding to the row: Wegolite's single system-seeded draw equals what Oolite shows on arrival by jump, before any screen change.
+3. **Render-local continuation of the refreshes: agree.** Oolite's refreshes come from the shared `sRANROT`, which everything else advances, so the sequence cannot be reproduced; the distribution (16-bit uniform) is the same. The row should also say Wegolite's refresh sequence repeats on every visit, where Oolite's does not. The CHANGELOG line "the same way at every visit to a system" (`28-05-PLAN.md:132`) presents that as Oolite's behaviour.
+
+### Cross-plan
+
+1. **LOW: stale or off-by-one references.**
+   - `Universe.m:1443` is cited for the reseed in `28-01-PLAN.md:29`, `28-05-PLAN.md:30` and `28-CONTEXT.md:36`; at `7437f22a5` the call is on line 1444 (1443 is its comment).
+   - The 28-03 ledger cites `sync.ts:101` for the camera at the origin (`28-03-PLAN.md:313`); it is `src/render/sync.ts:117`.
+   - The 28-01 ledger still says "The seven plans stay sequential" (`28-01-PLAN.md:343`); there are eight, with 28-08 beside 28-05.
+
+Ledger rejections: none is wrong on the evidence. The wave layout, the faithful basis transport, the hue redraw, the "camera subtracted twice" claim (the camera is at the origin), the tripwire retired with the geometry (D-11) and the pixel-evidence rule are all sound.
+
+The split of 28-04 lost nothing: probe field, fixture, publisher case, spec, PERFORMANCE text and census comment are all in 28-08, and ROADMAP, STATE and the dependency lists were updated.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH. Four MEDIUMs should be fixed in the plan text before execution: the two open T2 choices (28-01), the 1e-9 equality (28-03), the sub-stepping (28-05) and the flight-start route (28-06). Each is a one- or two-sentence edit.
+
+FINDINGS: 12
+
+---
+
+## OpenCode Review (subq, round 2)
+
+### 28-01
+
+**Concerns**
+
+- **MEDIUM - A1/A2 read data that the rule never defines.** A1's second difference runs "within one counted sector" on per-sector pose means, and A2's threshold reuses `SE(b+1)^2 + 4 SE(b)^2 + SE(b-1)^2`, which is E4's per-bin SE; E1-E8 define no sector-level SE, and the fixture record stores only "the per-bin M, SE and the per-session M_s, sd_s, rho1_s and n_s" - no per-sector means. `artefactCandidates(poseRecord)` therefore cannot be implemented verbatim from the pinned record. `.planning/phases/28-close-range-sun/28-01-PLAN.md:144-145, :173`. Suggest: define the sector SE (or restate A2 over bin means with E4's SE) and either store the per-sector means or say the CLI keeps them in memory for the audit; also state what T2's slope term does at the first and last T2 bin, where `M_W(b - 1)` or `M_W(b + 1)` does not exist.
+- **LOW - `poseCoverage` runs before the geometry it needs exists.** It is required "before any run" and in `reading.test.ts` "for every pose of the table", but a pose is only `[name, eyeRadii, offAxisDegrees, displacementAzimuthDegrees]` in the probe CONFIG (`:167`); the real forward/up/roll come from the launch orientation and are only logged in the POSE line (`:208`). The pre-run counts are therefore an assumed frame; the real check is the shape test after capture (`:214`). `28-01-PLAN.md:115, :167, :211`. Suggest: state the assumed frame, or re-run `poseCoverage` on the captured POSE lines.
+- **LOW - the plan set is still called seven plans.** The wave-layout rejection says "The seven plans stay sequential" after 28-08 was split out. `28-01-PLAN.md:343`.
+
+### 28-02
+
+**Concerns**
+
+- **LOW - the recorded reason for rejecting the faithful transport is wrong.** The ledger says the faithful transport "gives a negative-determinant mesh matrix (or reversed winding)". Conjugating Oolite's rotation by the z-negation, `R_W = F R_O F` with `F = diag(1,1,-1)`, has determinant `(-1)(+1)(-1) = +1`: it is a proper rotation. The azimuth mirror is nonetheless real given the plan's own axis premise (Wegolite = Oolite with z negated): the faithful columns are `[v1_W, -v2_W, -v0_W]`, so the shipped basis `[v1_W, v2_W, v0_W]` shows vertex `i` at Oolite's `180 - i`, exactly as the truth says. Recording it as a divergence is right; the reason should be that the mirrored pattern is unobservable random noise, not that the alternative would be left-handed. `28-02-PLAN.md:29, :241`; `OOMatrix.m:186-205`; `OOVector.h:294-297`.
+
+### 28-03
+
+**Concerns**
+
+- **MEDIUM - the 1e-9 equality check is below Float32 precision.** "The fit's fitted k values and RMS must equal the coronaProfile ones within 1e-9; report and stop if they do not." The drawn attributes are `Float32Array` (`28-02-PLAN.md:119`), so their ring means carry float32 rounding (~6e-8 relative). Since k is fitted as a scale, `k_new / k_old - 1` is of the order of that rounding error (~1e-8 to 1e-7), not 1e-9, so a correct port can stop the plan. `28-03-PLAN.md:156`. Suggest: compare on the same quantisation (round the model to float32) or use a tolerance above float32 precision, e.g. 1e-6 relative.
+
+### 28-04
+
+No new concerns. The 1.4 R / 1.5 R comparison is arithmetically right: `hypot(r4, r4^2/d)` is 1.634 R and 1.588 R for Lave, both contain the eye, and only 1.4 R is inside the 1.456 R glare altitude; the render-driver fake is now in `files_modified`, and the split leaves no shared file with 28-05 or 28-08.
+
+### 28-05
+
+**Concerns**
+
+- **MEDIUM - the member replay advances the shimmer about 8x too slowly.** `predictBandProfile` runs "the session's frames at the fixture's frame spacing, each an array rewrite and a trace of every ray", i.e. one `step` per captured frame (2 s apart), but `step` clamps `dt` to `CORONA_MAX_TICK_SECONDS` 0.25 s (pinned by the unit test "a step of 10 s after the first call advances the stage by speed x 0.25 only"). Oolite advanced ~2 s of stage between captured frames; the simulation advances 0.25 s, so the ensemble's spread `s_W` is underestimated and the mean is biased toward the initial state. The warm-up has the same clamp unless it is stepped in at most 0.25 s increments. `28-05-PLAN.md:128, :197`; `28-01-PLAN.md:136`. Suggest: step each capture interval in increments no larger than `CORONA_MAX_TICK_SECONDS`, and say so in the rule.
+- **LOW - no seam for the member-drawn hue offset.** The rule draws each session's hue offset "from the member-local generator", but `createCoronaShimmer({ random, refreshRandom, ... })` draws the hue from `random`; drawing it separately from the member generator would shift the speed and 729 draws out of Oolite's order. Applies to the baseline (`28-01-PLAN.md:136`) and the candidate (`28-06-PLAN.md:139`). `28-05-PLAN.md:128, :197`. Suggest: give the factory an optional pre-drawn offset, or draw the hue for both variants through the same composite stream.
+
+### 28-06
+
+**Concerns**
+
+- **LOW - a failing candidate case stays skipped while the owner decides.** "Keep the failing cases out of the default run with `it.skip` ... so the gates stay green" (`28-06-PLAN.md:139`): `verify` can then be green with the candidate's T2/T3/7 R evidence a known failure. The numbers do reach the checkpoint, and 28-07 stops on a still-skipped case (`28-07-PLAN.md:117`), but nothing prevents the checkpoint from being reached with a candidate that cannot ship. Suggest: mark the checkpoint context explicitly with the skipped case's numbers (it is bracketed in, good) and state that "candidate" requires them to be resolved.
+- **LOW - the cost rows may be read on the dev server.** "Serve the production build on the remote if the wrapper can run `preview` detached ..., else the dev server, and say which" (`28-06-PLAN.md:179`). A dev-build p95 is not comparable with the recorded production-bundle baseline row it is quoted against, so the absolute 16.7 ms verdict would be unsupported on the fallback. Suggest: report the delta verdict only on the fallback.
+
+### 28-07
+
+No new concerns. `PHASE_BASE` from 28-01-SUMMARY and the `--grep='(28-0[1-8])'` scoping are the right fixes; the commit convention is real in this repository (`docs(27-10): ...`).
+
+### 28-08
+
+**Concerns**
+
+- **LOW - the exact-one draw-call check does not pin the rest of the scene.** At 1.4 R and 1.5 R the sun mesh contributes 2 calls at both and the star glare 1 and 0, so the difference is one only if no other object changes culling between two eye positions 0.1 R apart. `28-08-PLAN.md:137`. Suggest: read the same frame twice at each pose (or the sun's and glare's visible flags) and assert the rest of the call list is equal, rather than only the total.
+
+### New divergences
+
+- **Billboard "mirrored azimuth" - agree with recording it, but the stated reason is wrong.** Given the plan's axis premise (Oolite's coordinates with z negated, the conversion the project uses for Oolite-derived positions, `src/render/bodies/flashers.ts:32`), `OOMatrixForBillboard`'s rule applied in Wegolite axes puts vertex `i` at Oolite's `180 - i`; the faithful transport `F R_O F` is a proper rotation, so this is a genuine azimuthal mirror, not a left-handed matrix. Opus and Fable are also right that the basis is right-handed and is Oolite's rule verbatim. Since the pattern is random noise, the mirror is unobservable and a FIDELITY divergence is the right disposition; only the reason text ("a mirrored mesh matrix or reversed winding would buy nothing") should be corrected.
+- **Single hue draw - agree.** Oolite calls `setSunColor` on every GUI change (`PlayerEntity.m:8962-8975`), which draws two `randf` (`OOSunEntity.m:83`), and the plan says so. The effect is at most 360 x 3 x 0.0038 = 4.1 degrees on the outer corona only, and I found no central screen-change seam in `src` (searches for `setScreen`/`screenChanged`/`currentScreen` return nothing). A recorded divergence is acceptable; the reason could say "not worth a seam for at most 4.1 degrees" rather than "no seam exists".
+- **Render-local continuation of the refreshes - agree.** Oolite's refreshes read the shared `sRANROT` (`legacy_random.c:85, :177-189, :293-302`), whose state depends on every draw of the session; it cannot be reproduced. The render-local continuation keeps Oolite's 16-bit distribution (`src/sim/economy/ranrot.ts` is a faithful port), so the divergence is statistical only and correctly recorded.
+
+### Cross-plan
+
+- The 28-04/28-08 split is clean: no file overlap in wave 5 (`28-05` edits `sun-corona.ts`, `sun.ts`, `sync.ts`, `sun-close.oolite.test.ts`, `sun-close.ts`; `28-08` edits `probe.ts`, `probe-publisher.ts`, the probe fixture, `star-glare.spec.ts`, `PERFORMANCE.md` and the census comment), nothing from round 1 was lost (the probe field, the browser spec, the budget text and the census comment all reappear), and `ROADMAP.md` ("8 plans in 7 waves"), `STATE.md` (`total_plans` 18), `depends_on` in 28-06/28-07 and the phase-commit grep were all updated. The only stale reference I found is 28-01's "seven plans" ledger line.
+- The rule is pinned once in 28-01 and every consumer carries an unchanged check (28-02, 28-04, 28-05, 28-06; 28-07 uses `$RULE_BASE`). 28-08 does not touch it. Good.
+- The two remaining T2 defects (the 2 s step against the 0.25 s clamp, and the member hue-offset seam) sit between 28-01's rule and 28-05's helper and should be fixed together, before execution.
+- 28-07's invariant scoping now depends on every phase commit carrying `(28-0X)` in its subject; that is the recorded GSD convention here, but an untagged phase commit would silently escape every invariant.
+
+### Overall verdict: NON-BLOCKING
+
+The revision fixes the round-1 HIGHs in substance: T2 now has the edge exclusion, the 1 px slope term, the exceedance allowance and a pinned Wegolite sample set; the shimmer is seeded from the system's RANROT as Oolite seeds it (Lave 0x9C141D15, verified against `planetinfo.plist` and `legacy_random.c`); the replay has an azimuth-sector lookup and a budget; the 1.4/1.5 R call check is arithmetically sound; the render-driver fake is in the plan; and the 28-08 split is complete. The remaining concerns are specification precision (the A1/A2 data model, the float32 tolerance, the capture-spacing step), all fixable in the plan text during execution without a recorded-rule change.
+
+FINDINGS: 10
+
+---
+
+## OpenCode Review (deepseek, round 2)
+
+### 28-01
+
+**Concerns**
+
+- **MEDIUM — the new coverage check is scoped to "every pose of the table", including the four Lave glare poses and `lave-away-200`, where the corona bands are off screen.** `28-01-PLAN.md:211` says `reading.test.ts` must find "for every pose of the table, at least 2 sectors in each band (ring j to ring j + 1) and in the background"; the truth at `:32` and the shape test at `:214` correctly say "every band pose". The glare poses look 120° away from the sun; at 1.1–1.4 R their inner rings are outside the window, so the check fails and its remedy ("raise that pose's off-axis angle … at most 45", `:211`) is meaningless for a pose whose off-axis angle is 120°. The coverage note at `:115` repeats "every other pose of the table". This is a pre-capture check, but as written it cannot pass on the intended pose table. **Suggestion:** scope `poseCoverage` and the shape test to the 13 band poses; state that the glare and `lave-away-200` poses are exempt from band coverage and use the E5 special background and T4.
+
+- **MEDIUM — the round-1 Opus MEDIUM that the band tolerance widens with Wegolite's own noise and the shimmer amplitude is never compared with the captures is neither addressed nor deferred.** The ledger at `28-01-PLAN.md:326-337` has no row for it; the round-1 finding is `28-REVIEWS.md:72`. E4 stores each session's `sd_s` (`28-01-PLAN.md:127`), but T2 (`:136`) compares only the pose mean `M` and `SE`, and `s_W` enters only as a term that widens `bandBinBound`. A correct-mean, wrong-amplitude shimmer therefore passes T2; the amplitude is checked only by unit tests against the source. The fixture already carries the data needed for the check. **Suggestion:** add a T7 ratio band, e.g. per band pose and channel the predicted per-frame spread (or `s_W`) against the measured `sd_s` within `[0.5, 2]`, and record it in `SUN_CLOSE_RULE`; or record a reasoned rejection in the ledger.
+
+- **LOW — the E1 eye definition and the POSE fields do not line up.** E1 (`28-01-PLAN.md:124`) defines the eye as "the ship position plus `viewPositionForward` in the ship basis, both from the POSE line", but the POSE line (`:167`) lists `eye=`, `right/up/forward`, `viewOffset=` and no ship position. The cited feasibility probe logs `eye=` as the camera eye and `shipRadii=` separately (unconfirmed whether the revised probe renames it). If `eye` remains the camera eye, an E1 implementation that follows the plan text double-counts the ~31 m view offset; the effect at 2 R is tiny (~0.006°), but the rule says "both from the POSE line". **Suggestion:** define `eye` as the camera eye and use it directly, or add `ship=` and say which is which.
+
+- **LOW — the plan text and the pre-pin benchmark can disagree on E8 and `MIN_SEEDS`.** The comparison rule names 60 rays per cell (`28-01-PLAN.md:131`) and `S ≥ 32` (`:136`), while Task 3 step 1 allows lowering to 2 radial samples, 2° azimuth and `MIN_SEEDS` 16 before pinning (`:246`). The pinned object is what matters and the benchmark precedes any prediction, but the reviewed rule text is not necessarily the executed one. **Suggestion:** phrase the E8/`MIN_SEEDS` values in the rule as a range, with the benchmark choosing within it and the SUMMARY recording the final values.
+
+- **LOW — the round-1 ledger still says "the seven plans stay sequential".** `28-01-PLAN.md:343` retains the old count after the 28-08 split; the phase now has 8 plans in 7 waves (`ROADMAP.md:268`), with 28-08 beside 28-05. **Suggestion:** say "the plans stay sequential (eight now; 28-08 runs beside 28-05)" or drop the count.
+
+**Suggestions:** the coverage scope and the T2 amplitude rule are the two changes worth making before execution; both can be done in the plan text without new captures.
+
+### 28-02
+
+No new concerns. The billboard-basis truth (`28-02-PLAN.md:29`) and the hand-computed cases at `:155` are consistent with Oolite; see `## New divergences`.
+
+### 28-03
+
+**Concerns**
+
+- **LOW — the instructed `sync.test.ts` comment correction miscounts.** `28-03-PLAN.md:156` says "7 bodies become 6, the call count 8". After dropping the corona placement the call sites are 7 (planet, sun, station, ship, navBuoy, witchpoint, buoy) plus the definition = 8, and the bodies stay 7 (the corona was a second call for the sun body, not a separate body); the current comment "1 definition + 7 bodies" (`tests/render/sync.test.ts:57-58`) is already the correct after-state. The `>= 8` test still passes, so this is cosmetic, but the instruction would make the comment wrong. **Suggestion:** "the call sites drop from 8 to 7; with the definition the count is 8; the bodies stay 7".
+
+- **LOW — `coronaArraysProfile` still cannot see the pull/projection, so the 7 R fit only partly addresses round-1 concern 17.** The truth (`28-03-PLAN.md:35`) says the fit reads "those drawn attributes"; the profile reader (`:157`) uses per-ring "mean lateral radius, the mean colour and the alpha", ignoring the stored `z = -r²rm²/d` and the eye distance. A wrong z or a wrong projection would not move the fit; it is covered only by 28-02's unit tests and the drawn-attribute pin. **Suggestion:** build the profile's radius from `coronaRingAngleDegrees` (the projected angle, as 28-02 Task 1 already defines) so the fit at 7 R sees the pull, or state explicitly that the z is covered by 28-02's tests and the fit checks only the lateral profile.
+
+**Suggestions:** none beyond the two LOW fixes.
+
+### 28-04
+
+**Concerns**
+
+- **MEDIUM — the Task 2 fast-check property contradicts the alpha's own definition across `d = R`.** The truth and behaviour say the alpha is 0 at a negative altitude (`28-04-PLAN.md:33`), exactly `0.005` at `d = R` (`:175`), and 0 at or beyond the altitude; the fast-check at `:176` asserts the alpha "does not increase with d" over `d ∈ [0, 50 R]`. A correct implementation jumps from 0 (for `d < R`) to `0.005` at `d = R`, so the property is false and a literal test fails on the correct port (or forces a wrong branch). This line is carried over unchanged from round 1, not a revision regression. **Suggestion:** restrict the monotonic property to `d ≥ R`, or state "non-increasing for `d ≥ R`" and test the `d < R` branch separately as 0.
+
+**Suggestions:** the repaired draw-call check (1.4 R vs 1.5 R), the render-driver fake and the split are sound; see `## Cross-plan`.
+
+### 28-05
+
+**Concerns**
+
+- **MEDIUM — the upload gate described for `sun.update` does not define how the candidate variant animates, and the stated gate would leave it static.** The truth (`28-05-PLAN.md:34`) and Task 1 step 2 (`:129`) say `update` rewrites the arrays "when the stage or d changed"; the interface says `step` returns true "when the stage changed" (`:128`). The candidate holds `stage` at 0 forever (`28-06-PLAN.md:33`) and returns true when `dt > 0` (`28-06-PLAN.md:135`). An implementation that compares `shimmer.stage` (as the 28-05 wording implies) never rewrites after the first frame, so the candidate is a static corona in the browser; the only evidence would be the 28-06 video. **Suggestion:** state in 28-05 that `update` uses `step`'s boolean (documented as "true when the values to draw changed") or the stage/d combination, and add a 28-06 test that selects the candidate, advances time, and checks the attribute versions and a sampled value change.
+
+- **LOW — the T2 warm-up's step size is not pinned.** T2 (`28-01-PLAN.md:136`) says a simulated session "steps the production shimmer for (`WARMUP_WRAPS` 2 + U)/speed seconds", but `step` clamps `dt` to 0.25 s (`28-05-PLAN.md:128`). A single `step(warmupSeconds)` call would advance the stage by at most `speed × 0.25`, not 2+ wraps, so the first frame would still read the initial values and the stage would not be uniform as the rule claims. **Suggestion:** pin the warm-up step (0.25 s or the capture spacing) in `SUN_CLOSE_RULE` and step repeatedly.
+
+- **LOW — the ensemble's two simulated sessions share one refresh generator, and the simulated hue draw is extra to the shimmer's own draw.** `28-05-PLAN.md:197` gives each member `createRanrot(m)` "shared across its sessions"; in Oolite the two sessions are independent processes, so their post-wrap refreshes are independent streams. The same line also draws the session's hue from the member generator while `createCoronaShimmer` already draws a hue from the system-seeded `random` (`:128`), so the simulated draw order is not Oolite's (a wasted pair, then a separate hue). The distribution is close, but the rule's claim that a member "reproduces the Oolite side's sampling" is imprecise. **Suggestion:** use a per-session generator (e.g. `createRanrot(m * 2 + sessionIndex)`) and state that the member hue replaces the shimmer's initial hue.
+
+- **LOW — the replay budget is measured alone and is not asserted under the default suite's load.** `28-05-PLAN.md:198` times the heaviest pose alone on the remote and projects; `:199` sets per-pose timeouts from measured times; the unit project runs test files in parallel (`vitest.config.ts:94-106`), and `REPLAY_BUDGET_SECONDS` is a manual SUMMARY record, not a test. A pass alone can become a timeout in `verify-full`. **Suggestion:** measure the whole replay once under the full unit suite's parallelism (or add a single bounded test that sums the per-pose times) and record the result against the budget.
+
+**Suggestions:** the system-seeded RANROT mapping is right: `RanrotSeedFromRNGSeed` uses `c<<24 | d<<16 | e<<8 | f` (`legacy_random.c:120-123, 177-189`), Lave's compiled `"56 173 156 20 29 21"` gives `0x9C141D15`, and the draw order (hue 2, speed 2, 729, 360 per wrap) matches `OOSunEntity.m:83,141-147,150-156,293-302`.
+
+### 28-06
+
+No new concerns. The Oresri route through `flightStartAt`/`flightStartUrl` is real (`tests/e2e/helpers/save-fixtures.ts:138-172`), the cost criterion is pre-declared, `16.7 ms` is correctly Phase 21's D-05 condition (`docs/PERFORMANCE.md:75`), and the checkpoint text is now neutral. The candidate's drawn-animation gap is noted under 28-05.
+
+### 28-07
+
+**Concerns**
+
+- **LOW — `$RULE_BASE` is not an input 28-01 records.** The brief (`28-07-PLAN.md:95`) says `$RULE_BASE` is "the last commit of plan 28-01 (recorded in 28-01-SUMMARY.md)", and the prohibition verification (`:64`) depends on it, but 28-01 only instructs recording `$PLAN_BASE` (its start commit) at `28-01-PLAN.md:108`. As written the final "rule unchanged since 28-01" guard cannot be constructed. **Suggestion:** have 28-01 record its last commit SHA in the SUMMARY, or derive `RULE_BASE` in 28-07 as the last commit whose subject carries `(28-01)`.
+
+**Suggestions:** the `(28-0[1-8])` phase-commit scoping, the `PHASE_BASE` derivation from 28-01's `PLAN_BASE`, and the four invariant commands are otherwise correct.
+
+### 28-08
+
+No new concerns. The 1.4 R/1.5 R check is arithmetically right for Lave: the bound `hypot(r4, r4²/d)` is ~1.634 R at 1.4 R and ~1.587 R at 1.5 R (camera inside both), the star-glare altitude is 0.4564 R (only 1.4 R is inside), and the direct-vision glare is 0 at both; the probe fixture has six `sunGlare` entries, and the split leaves no file overlap with 28-05.
+
+### New divergences
+
+- **Billboard basis "mirrored azimuth" — agree, with evidence.** Oolite's `OOMatrixForBillboard` builds `v0 = normalise(bbPos - eyePos)`, `arbv = X` when `v0.x == v0.y == 0` else `Z`, `v1 = cross(v0, arbv)`, `v2 = cross(v0, v1)`, and sets the matrix rows `(v1, v2, v0)` (`OOMatrix.m:186-205`, `OOMatrix.h:176-188`); `cross_product` normalises (`OOVector.h:286-297`). Wegolite's world is Oolite's with z negated (`src/sim/npc/collision-chain.ts:33`, `src/sim/ai/priority/waypoints.ts:22`). Applying the same rule in Wegolite's axes gives `B_W = M B_O diag(-1,1,1)` on the ±Z axis and `M B_O diag(1,-1,1)` off it: the basis is right-handed (det +1), the ring radii/colours/means and fan facing are unchanged, and vertex `i` lands at Oolite's `-i` on the axis and `180 - i` off it. There is a real mirror of the random pattern, not of the basis, and Opus/Fable's right-handedness check is consistent with it. Recording it is right: the pattern is a fresh random draw per session (and the round-1 capture cannot match a specific pattern), the means are unchanged, and a mirror in the array writer would need a reversed winding for nothing visible. The FIDELITY row and the Key Decisions quote satisfy the fidelity rule; this round is the reviewer agreement.
+
+- **Single hue draw — agree.** `PlayerEntity.m:8965-8972` calls `setSunColor` on every GUI screen change, and `setSunColor` draws `randf()` twice (`OOSunEntity.m:79-83`). Wegolite has no single GUI-change hook: `src/app/mode.ts:18-39` only models dock/launch, and the chart, status and save screens live in separate controllers. The offset is at most `360 × 3 × 0.0038 = 4.1°` on the outer corona only, and a grey sun such as Lave shows none. Recording it is acceptable; a launch-only re-roll could be ported at the existing launch seam, but it would still not reproduce the other screens, so the divergence is honest.
+
+- **Render-local continuation of the refreshes — agree.** Oolite refreshes `rvalue[360..719]` from the global `sRANROT` (`OOSunEntity.m:293-302`) whose state depends on every other draw in the session; reproducing that sequence would require porting the whole session RNG order, impossible in a render-only phase. A render-local continuation keeps Oolite's distribution (uniform, 16-bit) and never touches sim state or the hash; the FIDELITY row records the sequence difference. The *initial* draws (hue, speed, 729) are system-seeded and faithful; only the post-wrap refreshes and the GUI re-roll diverge.
+
+### Cross-plan
+
+- **Split check (28-04/28-08).** No file overlap in wave 5: 28-05 edits `sun-corona.ts`, `sun.ts`, `sync.ts`, the render/helper/tests and FIDELITY/PROJECT/CHANGELOG; 28-08 edits only `src/app/probe.ts`, `probe-publisher.ts`, the probe fixture/publisher test, `tests/e2e/star-glare.spec.ts`, PERFORMANCE.md and `population-census.ts`. Nothing moved is lost: the probe field, fixture, spec, budget text and census comment are all in 28-08, 28-04's ledger names the split, 28-06/28-07 depend on 28-08, ROADMAP says "8 plans in 7 waves" and STATE total_plans is 18. The only stale plan-set reference is 28-01's "seven plans" (see 28-01).
+- **Rule-before-comparison.** The tolerances are written in the plan and pinned in `SUN_CLOSE_RULE`, the fixture and the shape test; the only pre-pin adjustments (the cost benchmark lowering E8/`MIN_SEEDS`, and `poseCoverage` renaming a pose) happen before any Wegolite prediction. The 28-01 Task 3 benchmark uses a stand-in workload and never a prediction. The 28-02/28-04/28-05 guards plus 28-07's `$RULE_BASE` check carry the "unchanged after 28-01" invariant (subject to the `RULE_BASE` gap above).
+- **Replay cost.** The azimuth-sector lookup does bound each ray to at most 9 triangles, and the k refit from stored order statistics avoids retracing. My own rough estimate with 32 members, 60 rays/cell and ~10³ counted cells per pose is still tens of seconds per pose on the heaviest pose, so the 60 s budget likely forces the benchmark's floors (16 members, 2 radial samples, 2° azimuth). The plan has the right stop-and-report path; the estimate is unconfirmed, but the plan should not be read as guaranteed to pass at the unlowered counts.
+- **Candidate path.** The candidate's static-corona risk (28-05 concern) is the one cross-plan item that can produce a wrong *artifact*, not just a test gap; the video would expose it, and the 28-06 checkpoint is the right place, but the plan should pin the update gate rather than rely on the owner noticing.
+- **Tripwire, licence, Docker.** The tripwire is deleted whole in the commit that ports the geometry (`28-03:158,183`), the media guards now read only the phase's commits, no capture media is tracked, and every command uses the existing `test`/`e2e`/`lint`/`typecheck` services. No wrong service or wrong path found.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH finding would make the phase fail its goal or break a recorded rule. The four MEDIUMs are plan-text/rule gaps: the coverage-check scope (28-01), the missing shimmer-amplitude comparison (28-01), the alpha monotonic property that cannot pass as written (28-04, carried over), and the upload gate that can leave the candidate static (28-05/28-06). They are local, cheap to fix before execution, and do not undermine the baseline path; the three new divergences are correctly identified and should be recorded as planned.
+
+FINDINGS: 13
+
+---
+
+## OpenCode Review (step5, round 2)
+
+### 28-01
+
+### Concerns
+
+**MEDIUM — rule T2 does not say how a simulated session advances the shimmer stage between its frames, and the only stated mechanism under-advances it 8×.**
+`.planning/phases/28-close-range-sun/28-01-PLAN.md:136` ("the session's frame count at the capture spacing") and `.planning/phases/28-close-range-sun/28-05-PLAN.md:197` ("then the session's frames at the fixture's frame spacing … a warm-up of (`WARMUP_WRAPS` + U) / speed seconds stepped through `step`") are the whole specification. The capture spacing is 2 s (`28-01-PLAN.md:168`: 16 shots, `sleep 2`), and Oolite's game clock tracks the wall clock 1:1 in this container (`tools/oolite-reference/README.md:1131-1139`: "300.07 game seconds in 300.11 wall seconds, a ratio of 1.000"), so between two shots Oolite's stage advances `speed × 2 s`. But `step` clamps `dt` to `CORONA_MAX_TICK_SECONDS` 0.25 (`28-05-PLAN.md:128`, Oolite's `MINIMUM_GAME_TICK`, `GameController.h:36`), so a single `step(2)` advances the stage by 0.25 s; the warm-up is worse, since `(WARMUP_WRAPS + U)/speed` is at least 0.67 s (speed ≤ 3.0) and can be 13.5 s, so one call can never satisfy it either. The means survive (the member's uniform initial phase makes the marginal stage distribution the same), but the simulated frames no longer reproduce Oolite's sampling, `s_W` and the frame-to-frame correlation are wrong, and because the rule is frozen by deep equality with the fixture (`28-01-PLAN.md:253`) and T6 forbids any change once a prediction has been seen (`28-01-PLAN.md:149`), fixing the wording after 28-05's replay needs model consensus. Add to T2: a simulated session advances the stage by the inter-shot game time in `MINIMUM_GAME_TICK` sub-steps (2 s = 8 ticks of 0.25 s), and the warm-up too; say explicitly that the clamp is a production-only guard, never applied to the replay's elapsed game time.
+
+**LOW — E5 asserts `lave-away-200` shares the glare poses' eye ray, view and roll, but nothing pins it.**
+`28-01-PLAN.md:128` defines the glare background as "the window median of `lave-away-200` (2.0 R, same eye ray, view and roll, no star glare)", while Task 2's shape test (`28-01-PLAN.md:214`) pins only "the five glare poses share eye ray, forward and up within 1e-6". The background pose's ray, forward and up are unchecked, so a background taken at another azimuth silently changes T4's B and every T2 background. Extend the shape test to require `lave-away-200`'s eye ray, forward and up to agree with the five glare poses' within 1e-6 (or to record its own, as E7's window median would then need its own justification).
+
+**LOW — the replay's cost benchmark runs in the local container, the pinned budget is remote.**
+`28-01-PLAN.md:246` times the stand-in workload "mounted into the test container" on this machine and lowers `MIN_SEEDS`/E8 counts on that result, while T2 (`28-01-PLAN.md:136`) fixes `REPLAY_BUDGET_SECONDS` 60 "in the remote `test` container" and 28-05 re-times on the remote (`28-05-PLAN.md:198`). The remote machine's speed is not necessarily this one's, so the ordering fallback may shrink the ensemble unnecessarily (or, if this machine is faster, not enough — caught only by 28-05's stop). Cheap fix: state the local timing is a floor-order estimate and that only the remote reading may retire the counts, or have 28-05's projection veto the counts rather than merely stop.
+
+### Suggestions
+
+- Keep the artefact-audit guard on a second difference with `RING_GUARD_DEGREES` (round-1 concern 16) — the tests in `28-01-PLAN.md:249` cover a gradient, a guarded kink and a 20-level step, which is exactly the right pair.
+- The `-bg` fallback and `poseCoverage` close the background gap; the only residue is the sharing check above.
+- The UTC/`at=` mechanism is sound: the container has no TZ override (`tools/oolite-reference/Dockerfile` installs `debian:bookworm-slim` with no `TZ`), so the Oolite log's timestamps and `date -u` agree, and Task 1's single-pose thin path would expose a mismatch before the six sessions.
+
+### 28-02
+
+No new concerns.
+
+The handedness revision is the one thing I checked independently, arithmetically and against both codebases: taking the Wegolite vector `w = (a, b, −c)` for Oolite's `v0 = (a, b, c)`, Oolite's own branch (`arbv = Z` when `v0` is off the Z axis) gives `v1_W = (b, −a, 0) = f(v1_O)` and `v2_W = (−ac, −bc, −(a²+b²)) = −f(v2_O)`, so a Wegolite vertex `i` sits at the reflection image of Oolite's vertex `180 − i`; on the Z axis (`arbv = X`) it is `f(P_O(−i))`. That is exactly what `28-02-PLAN.md:29` now states, the hand-computed cases in `28-02-PLAN.md:163` are correct for the same rule, and the "faithful transport" rejection in `28-02-PLAN.md:241` is right (transporting the mirror gives a left-handed Wegolite basis, i.e. a negative-determinant mesh matrix or reversed winding). The determinism claim also holds: `src/sim/economy/ranrot.ts` masks `(high & 0xffff) / 65536`, as `legacy_random.c:142-145` does.
+
+### Suggestions
+
+- In the billboard-basis FIDELITY row (28-03 Task 2), keep the sentence "vertex i at Oolite's angle 180 − i off the Z axis, −i on it" — it is the precise form of the claim and a later reader can verify it from `OOMatrix.m:186-205` and the z mirror.
+- `28-02-PLAN.md:159` asks the executor to read `src/sim/ai/priority/waypoints.ts:170-190` for how the project words handedness under the z mirror; that is the right precedent to follow.
+
+### 28-03
+
+### Concerns
+
+**LOW — Task 3 names only the call constants for re-pinning; the census's traffic-on triangle constant is not named.**
+`28-03-PLAN.md:237` says "`SCENE_CALLS` in population-census.ts and frame-counters.test.ts change only if a measured scene changed". The port also moves the sun's triangles from 3972 to 3240, and `tests/helpers/population-census.ts:45` holds `SCENE_TRIANGLES_TRAFFIC_ON = 39_192`, which feeds `triangleBound` (`:202`) and the census report. If the traffic-on census scene has the sun in view, that constant must move with its measured cause; nothing in Task 3 names it, so it can be missed or moved without a recorded measurement (round-1's concern about `SCENE_TRIANGLES_TRAFFIC_ON` is still only half-answered). Add it to the step's list beside `SCENE_CALLS`.
+
+### Suggestions
+
+- The upload-gate wording now matches 28-05 ("the same d and the same seconds upload nothing"), and the before/after readings moved to Task 1 step 0 with the axis and off-axis pair — both round-1 defects are closed.
+- The near-plane cut-off deferral (`28-03-PLAN.md` ledger) is defensible: the fan straddles `CAMERA_NEAR` only within ~0.5 m of the sun's surface and D-05's finiteness tests at `d = R` and below cover the arrays.
+
+### 28-04
+
+No new concerns.
+
+I re-derived the revised draw-call check against the source and the compiled data: Lave's `corona_flare` 0.028528 gives `w = 0.2282 R`, so the analytic bound is `hypot(r4, r4²/d) = 1.634 R` at 1.4 R and 1.587 R at 1.5 R (mesh drawn at both) and the glare altitude is `2w = 0.4564 R` (star-glare alpha 8.5e-5 at 1.4 R, 0 at 1.5 R), while the direct-vision glare is 0 looking 120° away (`src/render/bodies/sun-glare.ts:268-270`, `ramp === 0` outside the cone). The difference is exactly the overlay's one conditional call, and the probe assertions on `world.starGlare` and `world.sunGlare` pin both contributions, so the check can fail on a wrong implementation. The star-glare formula matches `OOSunEntity.m:584-603` with `SUN_GLARE_CORONA_FACTOR` 0.5 (`OOSunEntity.h:43`) and the draw order after `drawDirectVisionSunGlare` (`Universe.m:4658-4665`). The render-driver/probe-publisher "casts its scene, so it needs no change" claim holds: `tests/app/session/probe-publisher.test.ts:282` returns `as unknown as SessionState["core"]["scene"]`, so adding a member to `SunBody` cannot break its typecheck.
+
+### Suggestions
+
+- The E-245 line-cell trap is real (`tests/guards/entity-shadows-tripwire.test.ts:162-166` pins the cell to the line of `export function sunGlareAlpha`), and `28-04-PLAN.md` Task 1 step 1 handles it; the acceptance line `rg -c 'star glare stays with todo' .planning/PROJECT.md` prints nothing is a valid check — that phrase is present at `.planning/PROJECT.md:404` today.
+
+### 28-05
+
+### Concerns
+
+**LOW — T-28-13's stated speed ceiling (2.25) is wrong; it is 3.0.** `28-05-PLAN.md:238` says "the wrap loop runs at most a few times per frame (speed at most 2.25 per s)". Oolite's non-default branch is `clamp01(corona_shimmer) * 2 + randf() * randf()` (`OOSunEntity.m:141-147`), whose maximum is 2 + 1 = 3.0; the "0 = .25, 1 = 2.25" in Oolite's comment is the *mean* of `U × U'`, not the ceiling. The conclusion is unaffected (with `dt ≤ 0.25` the stage rises by at most 0.75 per step, so at most one wrap per frame), but the threat model should state the real bound.
+
+*(The stage-advance gap in the replay is counted under 28-01 concern 1; the same wording governs 28-05's `predictBandProfile` at `28-05-PLAN.md:197` and the warm-up, and the fix is the same sub-stepping sentence.)*
+
+### Suggestions
+
+- The seed work is correct and I confirmed every number: `coronaRanrotSeed` maps bytes c,d,e,f exactly as `seed_for_planet_description`/`RanrotSeedFromRNGSeed` do (`legacy_random.c:120-123, 185-189`; `Universe.m:1444` reseeds, with nothing drawing between it and the sun at `Universe.m:1522`), Lave's compiled `random_seed` "56 173 156 20 29 21" gives 0x9C141D15 = 2618563861, the draw order (hue 2, speed 2, 729, then 360 per wrap) matches `OOSunEntity.m:83, 141-147, 150-156, 296-301`, and the plan's `Universe.m:1443` citation is off by one line (1444) — worth a one-character correction in 28-CONTEXT.md and 28-01's truth.
+- `A × Σ c_m < 0.5` strictly, `v[360] = v[0]`, the mean test's duration and the analytic bound `A × Σ c_m × 0.02 < 0.01` all follow from the stated field; the fixed-seed mean test is a real check.
+- The `(1 - alpha_star)` term is algebraically exact, not an approximation: the measured background already carries the glare, so `HDR(B) + (1 - a) k band` reproduces the captured `(1 - a_O) k_O band_O + (a_O colour + B_true)` when `a_W = a_O`; I verified Oresri's 1.5 R and 2 R band poses really are inside its 1.0795 R altitude (alpha 1.441e-3 and 2.714e-5, matching the research's numbers), so the term is load-bearing for T2 and not a formality.
+
+### 28-06
+
+### Concerns
+
+**LOW — the `CoronaShimmer.step` contract is specified two incompatible ways, and one of them breaks the candidate's uploads.** `28-05-PLAN.md:128` defines the interface's return as "true when the stage changed", and the upload gate is "rewrites the arrays when the stage or d changed" (`28-05-PLAN.md:129`); the candidate holds `stage` at 0 and therefore can never report a stage change, yet `28-06-PLAN.md:135` makes its `step` "return true when dt > 0". Left as written, an implementer who unifies the two (as the interface doc invites) freezes the candidate's arrays, and the plan-checker's later assertion that the candidate's invariant tests pass would fail for an invisible reason. State the contract once: `step` returns true when the arrays must be rewritten (the baseline: a stage change; the candidate: `dt > 0`).
+
+### Suggestions
+
+- The checkpoint is now genuinely neutral (measured rate, Oolite's cross-fade described correctly against `OOSunEntity.m:293-302, 476-480`, every number filled after Tasks 1 and 2), the cost criterion can produce a "not equal in cost" verdict before the owner sees anything, and the Oresri route through the flight-start seam uses helpers that exist (`tests/e2e/helpers/save-fixtures.ts:138, 170`; `tests/e2e/helpers/save-store.ts:15-17`).
+- The `[ASSUMED]` tag on the MCP Playwright video recording with a screenshot-plus-ffmpeg fallback is the honest way to carry that unknown.
+- `docs/PERFORMANCE.md:75-77` does carry the 16.7 ms D-05 condition and the unpaced protocol, so the citation is right.
+
+### 28-07
+
+### Concerns
+
+**LOW — the phase invariants read only message-tagged commits, so an untagged commit that carries phase changes passes them vacuously.** Every check in `28-07-PLAN.md:182` filters with `--grep='(28-0[1-8])'`, and the tag convention does hold for plan commits (the log shows `docs(27-10): …`, `feat(27-08): …`). But worktree merges are not tagged (`chore: merge executor worktree (worktree-agent-…)`), so a change introduced by a merge's conflict resolution — or by any commit an executor writes without the tag — is invisible to the pass/fail checks. `28-07-PLAN.md:182` does list the same paths over all commits "for information only", which names such a commit in the SUMMARY but does not fail it, so a phase commit that touches `src/sim` could still close the phase green if the guard's verdict is read alone. Make the all-commits listing a hard failure for the guarded paths (or state that the executor must verify each merge commit's diff touches no guarded path).
+
+### Suggestions
+
+- `PHASE_BASE` from 28-01-SUMMARY with `git rev-parse --verify` and a stop when it is missing is exactly the right derivation, and the E-230 check is now executable (capture the row, require `shimmer` and `createCoronaShimmer`, forbid "time means").
+- The candidate-wins gate (28-06 obtains the reviewer agreement before any baseline code is removed; 28-07 Task 1 stops without it) closes round-1 concern 12's 28-07 half.
+- `test:oolite-src` with the pinned `7437f22a5` tree and the exit-78 rule match AGENTS.md.
+
+### 28-08
+
+### Concerns
+
+**LOW — the "differ by exactly one" assertion has no stated path when another object's visibility also moves between the two poses.** `28-08-PLAN.md:137` asserts the frame's draw calls at 1.4 R and 1.5 R looking away "differ by exactly one". Both sun-mesh facts check out (bound 1.63 R and 1.59 R, altitude 1.456 R, direct-vision glare 0 at both), but the two eye positions are 0.1 R apart along the shared ray with a fixed world-space view, so a planet, station or buoy edge can cross a frustum boundary between them and add a second difference. The probe assertions already pin the star-glare and direct-vision contributions, so the draw-call assertion is the fragile part; give it the same treatment 28-03 gives the census ("record what is measured, not this expectation"), or scope it to the sun's own contribution with the measured breakdown named, so a two-call difference is reported with its cause rather than failed.
+
+### Suggestions
+
+- The probe field, the six fixture entries, the publisher case and the three-call ceiling/census comment are all consistent with the current tree (`tests/fixtures/probe-shape.json` holds six `"sunGlare": "number"` entries; `population-census.ts:48-57` names two conditional calls today; no test pins the wording, so the comment-only diff gate is sound).
+- `coupling_justified` is accurate: 28-05's and 28-08's `files_modified` sets are disjoint, and both use the remote wrapper, which queues on the lock.
+
+### New divergences
+
+**Billboard basis "mirrored azimuth" (28-02/28-03) — agree, and the planner's reading of Oolite is correct.** My independent derivation (above, under 28-02) confirms a real mirror: `v1_W = f(v1_O)` but `v2_W = −f(v2_O)`, so a Wegolite vertex `i` lands where Oolite's `180 − i` (or `−i` on the Z axis) does. Round 1's two "right-handed and equal to Oolite's" votes are also true in their own frame — the basis *is* right-handed in Wegolite coordinates, and equals Oolite's rule applied there; the disagreement was about what "equal to Oolite" meant once the z mirror is honest. Recording it as a divergence rather than fixing it is right for three reasons I verified: the pattern is 729 uniform draws, so any mirror is distributionally invisible; the faithful transport would need a determinant −1 mesh matrix or reversed winding (28-02's rejection reason is exactly correct); and the phase now records the reason in 28-CONTEXT/28-02/28-03 and quotes the Key Decisions row, so the fidelity rule's agreement requirement is met by the row plus this narrow re-review. **Agree.**
+
+**The single hue draw (Oolite re-rolls it at every GUI change; Wegolite has no screen-change seam) — agree.** `PlayerEntity.m:8969-8972` resets the sun colour in `noteGUIDidChangeFrom:to:`, and `OOSunEntity.m:83` draws two `randf` inside `setSunColor:`, so Oolite's `hue_drift` is redrawn on every GUI screen change (launch included). The size is bounded and I verified the arithmetic: `360 × 3 × 0.0038` = 4.104° maximum, applied to the outer corona colour only (`OOSunEntity.m:114`), and nothing on a grey sun such as Lave. Wegolite's screens are spread across docked, flight, chart, status and save views with no central seam, so a faithful port is a different (larger) change than this phase's minimum; recording it as a divergence with the size and the reason is the right call, and the capture comparison is unaffected because rule T2 gives each simulated session its own hue offset from a member-local generator, exactly modelling the unknowable launch draw. **Agree.**
+
+**The render-local continuation of the refreshes after each wrap — agree.** Oolite's wrap copies `rvalue[360+i]` into `rvalue[i]` and draws 360 fresh values from the shared `randf` stream (`OOSunEntity.m:293-302`), whose state depends on every other draw of the session, so no frame-for-frame match is possible after the first wrap in either direction; the distribution is Oolite's (16-bit `randf`) and the sequence cannot be reproduced. A render-local continuation keeps the render downstream of the sim (no hashed stream, `src/sim/` untouched), which the phase enforces by acceptance checks. **Agree**, and the divergence row states both the reason and the limit.
+
+### Cross-plan
+
+- **The split is clean.** Wave 5 holds 28-05 and 28-08 with disjoint `files_modified` (nothing under `src/render`, no CHANGELOG/FIDELITY/PROJECT text in 28-08), every moved artefact is named in exactly one owner (the probe field, the fixture entries, the publisher case, `tests/e2e/star-glare.spec.ts`, the measured conditional call, the census comment), 28-04's prohibitions now check exactly those paths are untouched, 28-06/28-07 list 28-08 in `depends_on`, and ROADMAP reads "8 plans in 7 waves" with 28-08 in wave 5. No round-1 item is lost: the draw-call check, the render-driver fake, the FIDELITY id-allocation and the census text all have an owner.
+- **Wave layout stays sequential; the rejection is defensible** (28-02/28-03/28-05 share `sun.ts`/`sun-corona.ts`, 28-02/28-04/28-05 share `sun-close.oolite.test.ts`, 28-03 to 28-07 share FIDELITY/PROJECT, 28-03/28-04/28-08 share PERFORMANCE.md), and 28-08's side-by-side coupling is the only place where parallelism was actually free.
+- **Cross-cutting item (counted once, under 28-01):** the frozen rule's "capture spacing" wording is the only place where a correct-looking implementation can silently diverge from Oolite's sampling; it binds 28-01's rule, 28-05's replay and therefore success criterion 1.
+- The phase's rules hold throughout: no Docker bypass (every command is `docker compose run` or a container `docker run` of the reference image), `src/sim/` untouched with acceptance checks in every plan, the comparison tolerances written before any prediction exists and pinned by fixture deep equality, and the tripwire deleted in the same commit that ports the geometry, enforced by a `--diff-filter=D` + `M` check.
+- One citation nit repeated in three artefacts (`28-CONTEXT.md` D-01, `28-01-PLAN.md` truth, `28-05-PLAN.md` brief): `Universe.m:1443` should be `1444`. The claim it supports (nothing draws between the reseed and the sun's construction) I verified at `Universe.m:1444-1522`.
+
+### Overall verdict: NON-BLOCKING
+
+The revision closes every round-1 HIGH: the replay has an azimuth-indexed trace with at most 9 triangle tests per ray, a 60 s budget, a stand-in cost benchmark before the counts are pinned and a remote re-timing with a stop; the browser draw-call check now compares two poses that are both inside the sun mesh's bound with only one of them inside the glare altitude, which I verified numerically against Lave's compiled `corona_flare`; the T2 rule gained the slope term, the edge exclusion, the exceedance allowance, the Wegolite sample set, the star-glare term and the k-fit domain, and the artefact audit moved to a second difference with a ring guard. The seeding premise is corrected against the checkout and pinned to a value I recomputed (0x9C141D15). No remaining concern would make the phase fail its goal or break a recorded rule: the one MEDIUM is a wording gap in a rule that is still pre-prediction, and the five LOWs are single-line tightenings (a shape test, a named constant, a threat-model ceiling, a contract sentence, a guard's scope, a spec's failure path). Fixing them in the plan text is cheap and should be done before execution starts, because the MEDIUM sits in the frozen rule.
+
+FINDINGS: 8
+
+---
+
+## Round 2 Consensus Summary
+
+Round 2 was a narrow review of the replan diff `aa0cd727..9abeb86e`. Five reports count at full weight: Claude Opus, Claude Fable, SubQ, DeepSeek and Step-5. Nemotron returned no report, and Muse is still blocked by the organisation privacy setting.
+
+**All five verdicts are NON-BLOCKING, and no reviewer raised a HIGH.** All five agree that the round-1 HIGHs are fixed:
+- the system-seeded RANROT, which Opus, Fable and SubQ re-derived independently (Lave `0x9C141D15`, draw order hue → speed → 729);
+- the bounded azimuth-sector replay;
+- the 1.4 R / 1.5 R draw-call check, re-derived numerically by Opus, Fable and Step-5;
+- the T2 slope, edge-exclusion and exceedance terms.
+
+The 28-04 → 28-08 split lost nothing.
+
+**New divergences: all five reviewers agree with all three.** This satisfies the fidelity rule's reviewer-agreement requirement for those rows.
+1. **Billboard "mirrored azimuth".** The mirror is real: Wegolite is Oolite with z negated (`src/sim/ai/priority/waypoints.ts:22`), and a reflection flips one cross product. Opus, Fable, SubQ and Step-5 each derived it. Recording it as a divergence is acceptable, but the stated reason for rejecting a faithful transport is wrong (Opus, SubQ): a faithful form with determinant +1 exists (arbv = −Z, vertex x negated, index winding reversed). The honest reason is "no visible difference, and it avoids reversing the winding". Fable adds that the row should not say "nothing visible changes": the seam where vertices 358-359 jump at each wrap sits half a turn from Oolite's.
+2. **Single hue draw.** At most 4.104° on the outer corona colour, none on a grey sun. Opus and Fable add to the row: Wegolite's single draw equals Oolite's state on arrival by jump, before any screen change, and the redrawn value comes from an unknowable shared generator.
+3. **Render-local continuation of the refreshes.** Fable adds: the row should say Wegolite's refresh sequence repeats on every visit where Oolite's does not, and the CHANGELOG line "the same way at every visit to a system" (`28-05-PLAN.md:132`) presents this as Oolite's behaviour.
+
+### Round 2 Agreed Concerns (to fix before execution)
+1. **28-05 / 28-01 T2: the replay must sub-step the shimmer in game time.** `step()` clamps dt to 0.25 s (`28-05-PLAN.md:128`, pinned by a test). The member replay advances one `step` per 2 s frame and one call for the warm-up (`:197`), so the stage advances about 8× too slowly. The frames then correlate, s_W inflates and T2 silently loosens. Reviewers: Opus MEDIUM, Fable MEDIUM, SubQ MEDIUM, Step-5 MEDIUM, DeepSeek LOW. Fix: state in rule T2 and in `predictBandProfile` that every advance (warm-up and between frames) goes in ticks ≤ `CORONA_MAX_TICK_SECONDS` over game time, and add a helper test that the stage after N frames equals frac(speed × total).
+2. **28-03: the 1e-9 equality is below float32 precision.** The drawn attributes are `Float32Array`, and `coronaProfile` computes in doubles, so k moves by about 1e-8 and a correct port stops the plan (`28-03-PLAN.md:156`). Reviewers: Fable MEDIUM, SubQ MEDIUM. Fix: a relative 1e-6, with the reason given.
+3. **28-06: the route to the poses does not exist on the servers the plan uses.** The plan opens the dev server (`http://192.168.178.5:5173/?test=1`) and navigates to `flightStartUrl` (`28-06-PLAN.md:177`, `:179`), but the flight-start seam is compiled out there: `vite.config.ts:89` sets `__WEGOLITE_FLIGHT_START__: "false"` (gate at `src/app/session/start-session.ts:788`), and only `vite.e2e.config.ts:28` turns it on. Reviewer: Fable MEDIUM, confirmed by the orchestrator in source. Opus checked only that the helpers exist. SubQ LOW, related: cost rows read on the dev server are not comparable with the production-bundle baseline. Fix: serve the browser-test bundle (`npm run build:e2e` and a preview of it) for the footage and the cost rows and say so, or reach the poses through the `?test=1` hook (`setPosition`/`setOrientation`/`setSpeed`, `src/app/probe.ts:510-515`) after a docked save and launch.
+4. **28-01: a round-1 finding has no disposition.** Opus's round-1 MEDIUM (`28-REVIEWS.md`, 28-01: the band tolerance widens with Wegolite's own noise through s_W, and the shimmer amplitude is never compared with Oolite's measured `sd`) has no ledger row. A search of 28-01 and 28-05 for "amplitude"/"widens" finds nothing. Reviewer: DeepSeek MEDIUM, confirmed by the orchestrator. Fix: incorporate it (for example a ratio band on Wegolite's per-frame spread against Oolite's `sd_s`) or reject it in the ledger with a reason.
+5. **28-01 T2: choices still open until predictions exist.**
+   - The slope term `|M_W(b+1) − M_W(b−1)|` is undefined at the end bins and next to excluded bins.
+   - T5's saturation test uses M_W, which depends on k, while k is fitted over the non-saturated bins, so the two are circular (`28-01-PLAN.md:136`, `:139`).
+   - Reviewer: Fable MEDIUM. Related LOWs: the E8 spacing is hard-coded while Task 3 may lower the counts (Opus LOW, DeepSeek LOW), and the Wegolite rays should be limited to the on-screen, unmasked cell (Opus LOW).
+   - Fix: pin a one-sided slope at the ends, test saturation on M_O only while fitting, and write E8 in terms of the constants.
+6. **28-06: the candidate's T2 ensemble has almost no randomness.** The field (M, k, ω, φ, c) is drawn from the system-seeded generator, and every member gets the same production seed and a similar warm-up. Per-sector means are therefore biased while s_W ≈ 0, and the candidate is likely to fail T2 by construction (`28-06-PLAN.md:135`, `:139`). Reviewer: Opus MEDIUM, a judgment-class finding. Fix: pre-declare how candidate members sample the field's stationary state, for example a warm-up uniform over [0, 2π/ω_min) or field phases from the member generator.
+7. **28-04: the fast-check alpha property contradicts the definition across d = R.** The property says alpha "does not increase with d" over d ∈ [0, 50 R], but alpha is 0 for d < R and 0.005 at d = R (`28-04-PLAN.md:33`, `:175-176`). Reviewer: DeepSeek MEDIUM. Fix: restrict the property to d ≥ R.
+8. **28-05 / 28-06: the upload gate can leave the candidate static.** `update` rewrites "when the stage or d changed", but the candidate holds the stage at 0 (`28-05-PLAN.md:128-129`; `28-06-PLAN.md:33`, `:135`). Reviewers: DeepSeek MEDIUM, Step-5 LOW. Fix: gate on `step()`'s return value ("the field changed"), defined for both variants.
+9. **28-01 / 28-06: the cost benchmark and its budget sit on different machines.**
+   - The scratch benchmark runs locally, but `REPLAY_BUDGET_SECONDS` is defined for the remote.
+   - The fallback has no end case at its floors (2 radial samples, 2° step, 16 seeds).
+   - The k-fit evaluations are not timed.
+   - Reviewers: Fable LOW, Opus LOW, Step-5 LOW, DeepSeek LOW (the budget is not measured under the suite's parallel load).
+   - Fix: scale the local timing or time it on the remote, add the k-fit cost, and at the floors stop for model consensus.
+10. **28-01: Oolite frames are spaced by wall clock, but the shimmer runs on game time.** Each Oolite tick is clamped to 0.25 s (`GameController.m:340-346`). Reviewers: Fable LOW, Opus LOW. Fix: log the game clock at POSE and POSE-END and use the game-time spacing in the fixture.
+11. **28-01: A1/A2 need data the fixture does not hold.** They need per-sector means and SEs (`28-01-PLAN.md:142-145`, `:173`). Reviewers: SubQ MEDIUM, Fable LOW. Fix: define the sector-level quantities and store them, or run A1/A2 on the CLI record.
+12. **28-07 (and 28-06): the phase-commit filter fails open, and closed in the wrong places.** `--grep='(28-0[1-8])'` misses `fix(28): …`-style and untagged commits (Fable LOW, Step-5 LOW), and it matches the message body, not only the subject (Opus LOW). Fix: filter on the subject (`%s`) for `(28)` or `(28-0[1-8])`, and fail on an unlisted commit in the range that touches `src/sim`, `tests/golden` or media.
+13. **28-08: the "differ by exactly one" check does not pin the rest of the scene.** Another object's culling may change between 1.4 R and 1.5 R. Reviewers: Fable (suggestion), SubQ LOW, Step-5 LOW. Fix: choose the eye ray so the planet, station and buoys keep their culling state, or count only the overlay's call.
+14. **28-01: the 1.1 R glare pose has band pixels in the window.** Looking 120° away, ring 2-4 fall at 87-102°, which is a risk against T4's 1-level tolerance (Opus LOW). Related: nothing pins `lave-away-200` to the glare poses' eye ray and roll (Step-5 LOW). Fix: look at least 136° away (150° gives margin), or mask θ below ring 4 + 1° in E7, and pin the shared view.
+15. **Stale references.**
+    - "The seven plans stay sequential" at `28-01-PLAN.md:343` (Fable, SubQ, DeepSeek).
+    - `Universe.m:1443` should be `:1444`, the call (Fable).
+    - `sync.ts:101` should be `src/render/sync.ts:117` in the 28-03 ledger (Fable).
+    - "7 bodies become 6" miscounts in the sync.test comment instruction (DeepSeek LOW).
+    - T-28-13's speed ceiling is 3.0, not 2.25 (Step-5 LOW; `OOSunEntity.m:141-147`, clamp × 2 + U × U′).
+
+### Round 2 single-reviewer LOWs (verify before acting)
+- DeepSeek:
+  - the E1 eye definition does not match the POSE line fields;
+  - `$RULE_BASE` is used by 28-07 but never recorded by 28-01;
+  - `coronaArraysProfile` cannot see the pull, so the 7 R fit only partly answers round-1 concern 17;
+  - the two simulated sessions of a member share one refresh generator;
+  - the coverage check is scoped to "every pose of the table" in `:211` but to "every band pose" elsewhere (MEDIUM in DeepSeek's report).
+- Opus: the Task 2 `rg -c '"name": …' ≥ 18` counts lines, not poses; assert the pose set in the shape test.
+- Fable: the 7 R fit "at either production hue offset" can stop a correct port; gate on offset 0 and report the production offsets.
+- SubQ:
+  - `poseCoverage` needs the launch geometry it is computed before;
+  - there is no seam for the member-drawn hue offset without shifting Oolite's draw order;
+  - `it.skip` hides a failing candidate case while the owner decides.
+- Step-5: the census's traffic-on triangle constant is not named in 28-08 Task 3.
