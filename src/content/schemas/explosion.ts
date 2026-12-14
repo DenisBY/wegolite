@@ -4,8 +4,10 @@
 /**
  * The explosion setting (DATA-16, D16-08, D16-22).
  *
- * One record per `explosions.plist` entry the render draws. Only the default
- * ship explosion is compiled: every compiled hull but the escape capsule leaves
+ * One record per compiled `explosions.plist` entry. Two records are compiled:
+ * the default ship explosion, which the render draws, and
+ * `oolite-wreckage-explosion`, compiled for Phase 29 and drawn by nothing yet
+ * (plan 27-09). Every compiled hull but the escape capsule leaves
  * `explosion_type` unset; the capsule authors three builtin effects
  * (`shipdata.plist:2096`) that nothing draws yet (todo
  * 2026-12-13-capsule-explosion-type, Phase 32), so Oolite's `becomeExplosion`
@@ -28,7 +30,7 @@ import { z } from "zod";
 /** The one setting every compiled hull explodes with (D16-22). */
 export const DEFAULT_EXPLOSION_KEY = "oolite-default-ship-explosion";
 
-/** The most records a catalogue may hold; the stock set is one. */
+/** The most records a catalogue may hold; the stock set is two. */
 export const MAX_EXPLOSION_RECORDS = 16;
 
 /** Oolite's largest cloud particle count (`maxCount` at the extras detail level). */

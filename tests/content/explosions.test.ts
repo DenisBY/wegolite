@@ -7,9 +7,11 @@
  * The loader reads `generated/explosions.json` as a non-eager `?raw` chunk and
  * validates it with the strict schema. The golden
  * `tests/golden/content/explosions.json` was written by hand from the vendored
- * `explosions.plist` entry and the `OOExplosionCloudEntity.m` defaults (alpha
- * as Oolite's float32 0.85f, spread and brightness 1 because the entry omits
- * them). Nothing outside `src/content` imports the loader until plan 16-06.
+ * `explosions.plist` entries and the `OOExplosionCloudEntity.m` defaults (alpha
+ * as Oolite's float32 0.85f, spread and brightness 1 because the entries omit
+ * them; the wreckage cloud's growth rate as float32 0.6f, added by plan 27-09
+ * for Phase 29). Nothing outside `src/content` imports the loader until plan
+ * 16-06.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -83,7 +85,7 @@ describe("the generated explosion settings", () => {
     expect(generated).toEqual(JSON.parse(readText(GOLDEN)));
   });
 
-  it("holds the one default ship explosion", () => {
+  it("holds the default ship explosion and then the wreckage cloud", () => {
     expect(generated).toEqual([
       {
         key: DEFAULT_EXPLOSION_KEY,
@@ -92,6 +94,18 @@ describe("the generated explosion settings", () => {
         count: 25,
         duration: 1.5,
         growthRate: 1.5,
+        size: 2.5,
+        spread: 1,
+        brightness: 1,
+        texture: "oolite-particle-cloud2.png",
+      },
+      {
+        key: "oolite-wreckage-explosion",
+        alpha: Math.fround(0.85),
+        colorOrder: "rgb",
+        count: 10,
+        duration: 4.5,
+        growthRate: Math.fround(0.6),
         size: 2.5,
         spread: 1,
         brightness: 1,

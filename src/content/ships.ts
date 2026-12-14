@@ -6,9 +6,11 @@
  *
  * The client loads `generated/ships-client.json`: the three main stations
  * (Coriolis, Dodecahedron, Icosahedron; `stationSpecFor` in `stations.ts`
- * builds a station's spec from its entry), the player Cobra it reads now, and
- * the navigation buoy, carried for its computed mass (Phase 12; owner decision
- * in plan 10-03). The compiler's complete
+ * builds a station's spec from its entry), the player Cobra it reads now, the
+ * navigation buoy, carried for its computed mass (Phase 12; owner decision
+ * in plan 10-03), and the escape capsule, whose mass, radius and flight values
+ * the player's escape pod reads in Phase 31 (plan 27-09; its model loads only
+ * in the background, Phase 27 D-05). The compiler's complete
  * catalogue, `generated/ships.json`, is 194 entries and ~706 KB; it stays in the
  * repository for the golden and the tests and is not imported here, so it is
  * not in the bundle. The file is loaded as a `?raw` string and `JSON.parse`d
@@ -18,7 +20,7 @@
  * One consequence: the save allow-list of station keys (`src/main.ts`) is built
  * from this catalogue's entries with a dock subentity, so it holds every
  * station key (`coriolis-station`, `dodecahedron-station`,
- * `icosahedron-station`; the buoy has no dock).
+ * `icosahedron-station`; the buoy and the escape capsule have no dock).
  *
  * The player entry is `oolite_template_cobra3-player` **by key**, not by
  * `usable` or role: it is a template (`isTemplate: true`, `usable: false`) but

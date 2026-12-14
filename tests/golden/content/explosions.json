@@ -10,5 +10,17 @@
     "size": 2.5,
     "spread": 1,
     "texture": "oolite-particle-cloud2.png"
+  },
+  {
+    "alpha": 0.8500000238418579,
+    "brightness": 1,
+    "colorOrder": "rgb",
+    "count": 10,
+    "duration": 4.5,
+    "growthRate": 0.6000000238418579,
+    "key": "oolite-wreckage-explosion",
+    "size": 2.5,
+    "spread": 1,
+    "texture": "oolite-particle-cloud2.png"
   }
 ]

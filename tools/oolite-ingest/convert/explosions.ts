@@ -35,15 +35,20 @@ export const EXPLOSIONS_SOURCE_FILE =
   "third_party/oolite/Config/explosions.plist";
 
 /**
- * The compiled entries (D16-22). Only the default ship explosion: all nine
- * compiled hulls leave `explosion_type` unset, so `becomeExplosion` draws the
- * default cloud plus the flash (ShipEntity.m:7956-7963). The wreckage,
- * fragment and spark entries are not compiled because nothing draws them (no
- * burn-out cloud, no fragment sprites, D16-08), and their textures are not
- * vendored. The flash has no plist entry (`OOFlashEffectEntity.m`, plan 16-07).
+ * The compiled entries (D16-22). The default ship explosion is the one the
+ * render draws: `becomeExplosion` draws the default cloud plus the flash for a
+ * hull with no `explosion_type` (ShipEntity.m:7956-7963). The wreckage cloud
+ * (`oolite-wreckage-explosion`, the slower clouds of fragment explosions) is
+ * compiled for Phase 29, the planet and sun contact wreckage (plan 27-09, the
+ * roadmap scope note); nothing draws it before then. Its texture is the
+ * already vendored `oolite-particle-cloud2.png`. The fragment and spark entries
+ * stay uncompiled because nothing draws them (no fragment sprites, D16-08), and
+ * their textures are not vendored. The flash has no plist entry
+ * (`OOFlashEffectEntity.m`, plan 16-07).
  */
 export const EXPLOSION_KEYS: readonly string[] = [
   "oolite-default-ship-explosion",
+  "oolite-wreckage-explosion",
 ];
 
 // OOExplosionCloudEntity.m:34-38, 70, 86, 88, 108.
