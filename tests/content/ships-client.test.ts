@@ -115,7 +115,9 @@ describe("ships-client.json", () => {
     const catalogue = await loadShipCatalogue();
     const docked = catalogue
       .filter((entry) =>
-        entry.shipDef.subentities.some((subentity) => subentity.isDock === true),
+        entry.shipDef.subentities.some(
+          (subentity) => subentity.isDock === true,
+        ),
       )
       .map((entry) => entry.key);
     expect(docked).toEqual([

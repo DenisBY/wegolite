@@ -1041,9 +1041,9 @@
       "sha256": "f5667e247839fce41db05c4bc1d8748edc6e79c71b0f6cd3dc123132bcec606a"
     },
     {
-      "bytes": 274,
+      "bytes": 556,
       "path": "src/content/generated/explosions.json",
-      "sha256": "c656c63d773a200fdc7567cf2ba75b348b6b0834a42ff8d97c5ec796c6c7cd76"
+      "sha256": "4fae205713cdbde2cbc96609e0b49c055e6e403ed67d7983ece8c5e93d64869e"
     },
     {
       "bytes": 6370,
@@ -1056,9 +1056,9 @@
       "sha256": "2048f7b509ba8cc702c11b616c9bbd9e4b13d5c44ddb8514f2399cf89c6ed104"
     },
     {
-      "bytes": 39286,
+      "bytes": 41615,
       "path": "src/content/generated/ships-client.json",
-      "sha256": "856af36960bd5d904c8273d9970c04ad8a75c7e7f4905984523352b014c34961"
+      "sha256": "1c3d7e88940ae95718f92363411a60a18d48de2e6b12c2f4d0cc142cefbc8826"
     },
     {
       "bytes": 1784,

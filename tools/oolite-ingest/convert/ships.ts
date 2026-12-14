@@ -535,13 +535,16 @@ export const CLIENT_SHIPS_PATH = "src/content/generated/ships-client.json";
 
 /**
  * The entries the game client carries: the navigation buoy, the three main
- * stations and the player ship.
+ * stations, the escape capsule and the player ship.
  *
  * The full catalogue is 194 entries and about 700 KB; the client reads these
  * (`src/content/ships.ts`): the stations and the player ship. The buoy entry is
  * carried for its computed mass only, which Phase 12 reads for both buoys (they
  * share the model and the core subentity); the owner chose this home in plan
- * 10-03, which amends D-05. Every entry carries its computed Oolite `mass`
+ * 10-03, which amends D-05. The escape capsule's entry is read by the player's
+ * escape pod of Phase 31 (its mass, radius and flight values; plan 27-09); its
+ * model loads only in the background, never on the first load (Phase 27
+ * D-05). Every entry carries its computed Oolite `mass`
  * (DATA-11) and its Oolite `collisionRadius`, the hull radius extended by solid
  * subentities (quick task 261117-k1l); the complete catalogue carries neither.
  *
@@ -553,6 +556,7 @@ export const CLIENT_SHIP_KEYS: readonly string[] = [
   "buoy",
   "coriolis-station",
   "dodecahedron-station",
+  "escape-capsule",
   "icosahedron-station",
   "oolite_template_cobra3-player",
 ];
