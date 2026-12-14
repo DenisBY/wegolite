@@ -90,7 +90,7 @@
  * earlier in the call are skipped, never thrown on.
  */
 
-import type { PlayerDeathCause, SimEvent } from "../events.js";
+import type { DamageKind, PlayerDeathCause, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { rotate, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
@@ -127,9 +127,13 @@ import type { PlayerCombatState } from "./state.js";
  * queued by the collision stage, `./collide.ts`). Only the player tells them
  * apart (a scrape does not heat the cabin); every other target takes either
  * kind the same way, and only the settlement of its kill (`byOwner`) differs.
+ * `"stellar"` (contact with the sun or the planet) and `"heat"` (the cabin
+ * over-temperature damage) complete Oolite's damage types (`DamageKind`,
+ * `../events.ts`), but nothing queues them before Phases 29 and 30, which add
+ * their routing: until then a non-scrape kind takes `routeDamage`.
  */
 export interface HitRecord {
-  readonly kind: "laser" | "scrape";
+  readonly kind: DamageKind;
   readonly target: EntityId;
   readonly source: EntityId;
   readonly amount: number;

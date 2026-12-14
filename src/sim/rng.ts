@@ -107,6 +107,18 @@ export function mix32(a: number, b: number): number {
  * stateless: `startStation` (`src/sim/world/station-responder.ts`) forks it
  * once per populate from the world seed and the station's id, takes one draw
  * and discards it, so no other stream moves.
+ *
+ * The four purposes of milestone v2.5 (Phase 27, plan 27-05) are reserved now
+ * so later phases only add call sites, and are stateless as well (never stored
+ * on an entity, never in `ENTITY_RNG_PURPOSES`):
+ *  - "podfit" (code 16): the `has_escape_pod` fitting roll of an NPC, forked
+ *    per read like "scoop" (Phase 32);
+ *  - "abandon" (code 17): the abandonment draws of an NPC losing a fight
+ *    (Phase 32);
+ *  - "crew" (code 18): the character of a capsule's crew (Phase 32);
+ *  - "rescue" (code 19): the player's ejection draws, the rescue clock advance
+ *    and the doppelganger's roll (Phase 31; research pitfall 25: the rescue
+ *    clock draws from this purpose, never from "eject").
  */
 export type RngPurpose =
   | "world"
@@ -123,7 +135,11 @@ export type RngPurpose =
   | "eject"
   | "station"
   | "dockfine"
-  | "stationstart";
+  | "stationstart"
+  | "podfit"
+  | "abandon"
+  | "crew"
+  | "rescue";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
@@ -136,7 +152,9 @@ export type RngPurpose =
  * tick, `stationRandomFor` in `./world/station-responder.ts`). "dockfine"
  * (code 14, plan 25-16) is the fine roll of a docking by computer, forked
  * per docking from the world seed and the player's id and mixed with the
- * tick (`dockFineDraw` in `./law/dock-check.ts`).
+ * tick (`dockFineDraw` in `./law/dock-check.ts`). The v2.5 purposes
+ * "podfit", "abandon", "crew" and "rescue" are not listed either: each is
+ * forked per read or per event and never stored.
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -162,6 +180,10 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     station: 13,
     dockfine: 14,
     stationstart: 15,
+    podfit: 16,
+    abandon: 17,
+    crew: 18,
+    rescue: 19,
   });
 
 const MAX_UINT32 = 0xffffffff;

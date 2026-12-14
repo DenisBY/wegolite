@@ -49,7 +49,10 @@ import {
 } from "../../../src/sim/combat/internal-damage.js";
 import type { InternalDamageFacts } from "../../../src/sim/combat/internal-damage.js";
 import type { SimEvent } from "../../../src/sim/events.js";
-import { DAMAGEABLE_EQUIPMENT_KEYS } from "../../../src/sim/player/outfitting.js";
+import {
+  DAMAGEABLE_EQUIPMENT_KEYS,
+  SINGLE_INSTANCE_KEYS,
+} from "../../../src/sim/player/outfitting.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import { buildNeighbourhood } from "../../../src/sim/world/neighbourhood.js";
 import {
@@ -72,15 +75,12 @@ const catalogue = parseEquipment(
 const commodities = commoditiesFixture();
 const lave = laveFixture();
 
-/** Every key F3 can install in `equipment` (`SINGLE_INSTANCE_KEYS`). */
-const F3_KEYS = [
-  "EQ_CARGO_BAY",
-  "EQ_FUEL_SCOOPS",
-  "EQ_DOCK_COMP",
-  "EQ_GAL_DRIVE",
-  "EQ_ADVANCED_COMPASS",
-  "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
-];
+/**
+ * Every single-instance key a profile can hold in `equipment`, in
+ * `SINGLE_INSTANCE_KEYS` iteration order (the six F3 keys plus the escape pod
+ * and the heat shield, D-10, Phase 27).
+ */
+const SINGLE_INSTANCE_PROFILE_KEYS = [...SINGLE_INSTANCE_KEYS];
 
 function holding(
   equipment: readonly string[],
@@ -256,12 +256,16 @@ describe("internalDamageFactsFor", () => {
   });
 
   it("D-03: the items above probability 0 are exactly the keys the repair door repairs", () => {
-    const facts = internalDamageFactsFor(holding(F3_KEYS), catalogue);
+    const facts = internalDamageFactsFor(
+      holding(SINGLE_INSTANCE_PROFILE_KEYS),
+      catalogue,
+    );
     const damageable = facts.items
       .filter((item) => item.damageProbability > 0)
       .map((item) => item.key);
-    // The profile order is EQ_CARGO_BAY, EQ_FUEL_SCOOPS, EQ_DOCK_COMP, ...
-    const expected = F3_KEYS.filter((key) =>
+    // The profile order is EQ_CARGO_BAY, EQ_FUEL_SCOOPS, EQ_ESCAPE_POD,
+    // EQ_DOCK_COMP, ..., EQ_HEAT_SHIELD.
+    const expected = SINGLE_INSTANCE_PROFILE_KEYS.filter((key) =>
       (DAMAGEABLE_EQUIPMENT_KEYS as readonly string[]).includes(key),
     );
     expect(damageable).toEqual(expected);

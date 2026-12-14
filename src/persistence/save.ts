@@ -63,6 +63,7 @@ import type { Market } from "../sim/economy/market.js";
 import { CLOCK_START } from "../sim/flight/state.js";
 import {
   DAMAGEABLE_EQUIPMENT_KEYS,
+  SINGLE_INSTANCE_KEYS,
   VISIBLE_EQUIPMENT_KEYS,
 } from "../sim/player/outfitting.js";
 import { MAX_BOUNTY, MAX_KILL_TALLY } from "../sim/world/limits.js";
@@ -349,9 +350,11 @@ const FORBIDDEN_EQUIPMENT: ReadonlySet<string> = new Set([
 /**
  * The two equipment allow-lists a boot builds from the catalogue (D-03).
  *
- * `equipment` is the catalogue keys in `VISIBLE_EQUIPMENT_KEYS` that
- * `FORBIDDEN_EQUIPMENT` and `RETIRED_COUNT_KEYS` do not reject: the six F3
- * single-instance keys, the only keys play can put in a profile.
+ * `equipment` is the catalogue keys in `VISIBLE_EQUIPMENT_KEYS` or
+ * `SINGLE_INSTANCE_KEYS` that `FORBIDDEN_EQUIPMENT` and `RETIRED_COUNT_KEYS` do
+ * not reject: the eight single-instance keys, the only keys a profile can hold.
+ * The escape pod and the heat shield (D-10, Phase 27) are among them before F3
+ * sells them, so a save holding either key loads (widen-only, no format change).
  * `damageableEquipment` is the catalogue keys in `DAMAGEABLE_EQUIPMENT_KEYS`. So
  * the roll never sees an installed key the repair door cannot repair, and a
  * forged key in either field is corrupt.
@@ -366,7 +369,7 @@ export function equipmentAllowLists(
     equipment: new Set(
       [...keys].filter(
         (key) =>
-          visible.has(key) &&
+          (visible.has(key) || SINGLE_INSTANCE_KEYS.has(key)) &&
           !FORBIDDEN_EQUIPMENT.has(key) &&
           !RETIRED_COUNT_KEYS.has(key),
       ),

@@ -54,6 +54,22 @@ export type AiFaultSite = "think" | "event" | "idleFallback" | "noBehaviour";
 export type LegalStatus = "clean" | "offender" | "fugitive";
 
 /**
+ * The kind of one damage record (Phase 27, the v2.5 shared seam):
+ *
+ * - `"laser"`: Oolite's `takeEnergyDamage` (`PlayerEntity.m:5599-5700`);
+ * - `"scrape"`: a collision's `takeScrapeDamage` (`PlayerEntity.m:5701-5753`);
+ * - `"stellar"`: contact with the sun or the planet, Oolite's
+ *   `kOODamageTypeHitASun` and `kOODamageTypeHitAPlanet` (`ShipEntity.m:11007`),
+ *   produced from Phase 29, with the culprit naming the body;
+ * - `"heat"`: the cabin over-temperature damage, Oolite's `kOODamageTypeHeat`
+ *   (`ShipEntity.m:11693-11697`), produced from Phase 30.
+ *
+ * Nothing produces `"stellar"` or `"heat"` before those phases;
+ * `tests/guards/v25-seams-tripwire.test.ts` fails on the first producer.
+ */
+export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
+
+/**
  * What killed the player (D-04): the kind of the lethal damage record and its
  * culprit. `culprit` is the spec key of an NPC ship or the ident key of a
  * static source (a buoy, or the main station's kind: `coriolis-station`,
@@ -61,7 +77,7 @@ export type LegalStatus = "clean" | "offender" | "fugitive";
  * never an entity id.
  */
 export interface PlayerDeathCause {
-  readonly damage: "laser" | "scrape";
+  readonly damage: DamageKind;
   readonly culprit?: string;
 }
 
@@ -108,7 +124,15 @@ export type SimEvent =
   | { kind: "torusRefused"; reason: "massLock" }
   | { kind: "massLockChanged"; locked: boolean }
   | { kind: "compassTargetChanged"; target: CompassTarget }
-  | { kind: "docked"; via: "manual" | "computer"; clockDelta: number }
+  /**
+   * A docking. `via` is how: flown by hand, by the docking computer, or the
+   * escape pod's rescue docking (`"escapePod"`, produced from Phase 31).
+   */
+  | {
+      kind: "docked";
+      via: "manual" | "computer" | "escapePod";
+      clockDelta: number;
+    }
   | { kind: "dockDenied"; reason: DockDeniedReason }
   | {
       kind: "hyperspaceCountdownStarted";

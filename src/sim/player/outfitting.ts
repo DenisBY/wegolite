@@ -98,16 +98,22 @@ export const VISIBLE_EQUIPMENT_KEYS = [
 export type VisibleEquipmentKey = (typeof VISIBLE_EQUIPMENT_KEYS)[number];
 
 /**
- * The six keys that live in `profile.equipment` and are bought exactly once.
- * Missiles and berths are integer counts, never duplicate keys.
+ * The eight keys that live in `profile.equipment` and are held at most once.
+ * Missiles and berths are integer counts, never duplicate keys. F3 sells six of
+ * them; the escape pod and the heat shield join in Oolite's `equipment.plist`
+ * order now (D-10, Phase 27: the pod right after Fuel Scoops at lines 52-59,
+ * the heat shield at 417-430) and reach the F3 sale in Phases 31 and 30, the
+ * roadmap's no-inert-sale rule.
  */
 export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
   "EQ_CARGO_BAY",
   "EQ_FUEL_SCOOPS",
+  "EQ_ESCAPE_POD",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
   "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
+  "EQ_HEAT_SHIELD",
 ]);
 
 /**
@@ -119,13 +125,19 @@ export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
  * (`applyEquipmentDamaged`), the repair door (19-05) and the save allow-list
  * (19-08) all read this one array. It is the only `src` file besides the F3
  * lists that the in-use tripwire (19-15) lets name the drive and ANA keys.
+ * The escape pod and the heat shield (D-10, Phase 27) are still `canBeDamaged`
+ * over the single-instance keys (both compile `damageProbability` 1) and keep
+ * their `equipment.plist` places, so the damage roll and the repair door see
+ * the existing keys in the existing order.
  */
 export const DAMAGEABLE_EQUIPMENT_KEYS = Object.freeze([
   "EQ_FUEL_SCOOPS",
+  "EQ_ESCAPE_POD",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
   "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
+  "EQ_HEAT_SHIELD",
 ] as const);
 
 export type DamageableKey = (typeof DAMAGEABLE_EQUIPMENT_KEYS)[number];

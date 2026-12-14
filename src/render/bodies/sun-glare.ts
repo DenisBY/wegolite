@@ -31,11 +31,13 @@ import {
 } from "../../sim/combat/alert.js";
 import { dot, length, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
+// Oolite's mesosphere (`kMesosphere`, `OOPlanetEntity.m:82`), 5,000 m: the
+// height inside which the glare fades (`insideAtmosphereFraction`, D-11).
+import { MESOSPHERE_DEPTH } from "../../sim/world/atmosphere.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import type { Rgb } from "../lighting.js";
 import { shadowAtPointOcclusion } from "../shadow.js";
 import type { BoxSize, OcclusionBody } from "../shadow.js";
-import { ATMOSPHERE_DEPTH } from "./atmosphere.js";
 
 /** `SUN_GLARE_MULT_FACTOR` (`OOSunEntity.h:41`): the cone's angular-size factor. */
 export const SUN_GLARE_MULT_FACTOR = 3;
@@ -92,12 +94,6 @@ export interface SunGlareInput {
  * 1 m point (`PlayerEntity.m:2288`).
  */
 const GLARE_VIEWPOINT_RADIUS = 1;
-
-/**
- * Oolite's mesosphere (`kMesosphere = 10 x ATMOSPHERE_DEPTH`,
- * `OOPlanetEntity.m:82`): 5000 m, where the atmosphere effects start.
- */
-const MESOSPHERE_DEPTH = 10 * ATMOSPHERE_DEPTH;
 
 /** Oolite's air-resistance threshold for being inside the atmosphere (`PlayerEntity.m:2346`). */
 const INSIDE_ATMOSPHERE_AIR_RESISTANCE = 0.01;
