@@ -218,7 +218,7 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 7 (cadence and hash breakage), 8 (the NPC fuel accumulator inside `InjectorState`), 17 (the doppelganger record), 21 (the capsule as a plain pod or a plain ship), 24 (the damageable, save and repair sets)
 **Decisions to settle**: where the NPC fuel accumulator lives for ships without injectors (AI-16 makes NPCs skim, so it leaves `InjectorState` inside the v6 bump; Oolite keeps one accumulator per ship, starting at 1.0 for an NPC and 0.0 for the player); the field set and its bounds (`src/sim/world/limits.ts` only); how `has_escape_pod` is compiled (a fuzzy probability; its integer reading is verified in Phase 32); whether the owner extends the v2.4 standing re-pin approval to v2.5 (otherwise model consensus with a measured cause)
 **Todos**: standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans**: 7/10 plans executed in 8 waves
+**Plans**: 8/10 plans executed in 8 waves
 
 Plans:
 **Wave 1**
@@ -239,7 +239,7 @@ Plans:
 - [x] 27-07-PLAN.md — vendor the escape capsule with provenance; compile `has_escape_pod` and `heat_insulation` on every NPC record; FIDELITY E-195 and E-196 rewritten (DATA-10, D-12)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 27-08-PLAN.md — the `escape-capsule` and `cobra3-player` NPC records with their GLBs, the capsule guard revised, the ship facts re-recorded and the catalogue pins updated, spawn and round-trip proofs, the capsule-explosion tripwire (D-08, D-09, D-12)
+- [x] 27-08-PLAN.md — the `escape-capsule` and `cobra3-player` NPC records with their GLBs, the capsule guard revised, the ship facts re-recorded and the catalogue pins updated, spawn and round-trip proofs, the capsule-explosion tripwire (D-08, D-09, D-12)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 27-09-PLAN.md — the capsule in the client catalogue, `oolite-wreckage-explosion`, the capsule's named case of the traffic-off asset check and both first-load ceilings on the remote (D-05)
@@ -421,7 +421,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
-| 27. Snapshot v6 and Content | v2.5 | 7/10 | In Progress | - |
+| 27. Snapshot v6 and Content | v2.5 | 8/10 | In Progress | - |
 | 28. Close-Range Sun | v2.5 | 0/TBD | Not started | - |
 | 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
