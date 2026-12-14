@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-13)
+See: .planning/PROJECT.md (updated 2026-12-14)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 27 — Snapshot v6 and Content
+**Current focus:** Phase 28 — Close-Range Sun
 
 ## Current Position
 
@@ -259,6 +259,7 @@ Progress: [█░░░░░░░░░] 14%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [Phase 27, 2026-12-14]: World snapshot v6 holds every v2.5 hashed field (pristine-omit, so a world that sets none hashes as v5); every golden, pin, twin hash and the three acceptance runs stayed byte-identical (baseline, round 1, round 2); the NPC catalogue compiles `has_escape_pod` and `heat_insulation`, and the escape capsule and `cobra3-player` records, models and wreckage explosion exist; nothing plays differently (no production path sets a v6 field; F3 sells neither new key). Code review WR-01/WR-02 fixed after execution; IN-01 deferred to Phase 30.
 - [v2.5 Roadmap, 2026-12-13]: Seven phases, 27 to 33 (no reset), the research's cut kept; 19 of 19 requirements mapped, each to the phase that completes it. Phase 27 Snapshot v6 and Content (FOUND-21, DATA-10); Phase 28 Close-Range Sun (WORLD-29), render-only and beside 27; Phase 29 Planet and Sun Contact (DEATH-03, QUAL-14, WORLD-30); Phase 30 Cabin Heat, Heat Shielding and Sun Skimming (DEATH-07, DEATH-08, CBT-13, DEATH-05, AI-16, QUAL-15); Phase 31 Player Escape Pod (DEATH-02, DEATH-09, FOUND-22); Phase 32 NPC Escape Capsules and Rescue (AI-10, AI-17, LAW-05), may be split at planning (32a content, crew, hulk, scoop, payout; 32b shuttle AI and police response; ejection stays off in ordinary play until the shuttle tree lands); Phase 33 Milestone Acceptance (QUAL-16). Order: 27 and 28 side by side, then 29, 30, 31, 32, 33.
 - [v2.5 Roadmap, 2026-12-13]: Changes from the research: AI-16 (NPC heat and NPC sun skimming, owner S7) joins Phase 30, its fields (NPC cabin temperature, the NPC fuel accumulator out of `InjectorState`) land in Phase 27's v6 bump, Phase 30 moves the combat goldens once with a measured cause and reruns the traffic run too; the F3 sale of Heat Shielding and the Escape Pod moves from Phase 27 to Phases 30 and 31 (no build sells an item that does nothing; Phase 27 adds both keys to the single-instance, damageable and save sets only); Phase 27 reruns all three acceptance runs (FOUND-21 names them), each required unchanged.
 - [v2.5 Roadmap, 2026-12-13]: Acceptance reruns on the remote: all three after 27 (unchanged), 29, 30, 32 and 33; the 20-seed and collisions runs after 31 (traffic too if a plan changes `src/sim/world/**` or `src/sim/npc/**`); none after 28 (render-only). `verify-full` on the remote at every phase gate, `test:oolite-src` at every phase close. Research flags: 28 (close-range capture measurement), 29, 30 (High), 31, 32 (High); 27 and 33 standard. Re-pins go to model consensus with a measured cause unless the owner extends the v2.4 standing approval (asked once in Phase 27).
@@ -699,6 +700,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - [v2.4 start] REQUIREMENTS.md is fresh for v2.4 (25 requirements, all mapped to Phases 21-26; owner scope decisions D1-D13 of 2026-11-25). Open items for the phases that own them: whether the Phase 18 standing approval to re-pin twin hashes covers v2.4's re-pins (ask once in Phase 21's first plan; the inert world must stay byte-identical); the draw-call cost of about 28 hull keys against the 50-call budget, unmeasured (Phase 21 spike, completed in Phase 22; a raise is an owner decision); population size and the entity budget, sources disagree (about 40 to 65 ships on average, up to about 110 in an anarchy; Phase 22 computes all 2,048 systems, Phase 26 sets the ceiling); the owner's edit of Phase 15 criterion 1 if the kill-time `shipTargetLost` is narrowed, before the priority AI defines `onEvent` (Phase 23); recorder stub cost per role AI, one stub session per role with a hand-trace fallback (Phases 23 and 25); real-Oolite census feasibility LOW and the reference scripts not yet hashed against the checkout (boxed spike in Phase 22, comparison in Phase 26); whether the new traffic acceptance run closes the collisions-on variant todo (owner, Phase 26). The frozen 20-seed run stays manual on the remote machine after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (D12).
 - [Phase 22.2] Code review: WR-01 (unreachable station pose fallback in `positionOf`/`orientationOf`) and IN-01..IN-05 (stale FIDELITY anchors, no CHANGELOG entry for the hull retry, four-place station-contact decision, positional optionals, hard-coded e2e contact distance) are open in 22.2-REVIEW-DISPOSITION.md (advisory); `/gsd-code-review 22.2 --fix` to apply.
 - [v2.5 start] REQUIREMENTS.md is fresh for v2.5 (19 requirements, all mapped to Phases 27-33; owner scope decisions S1-S10 of 2026-12-13). Open items for the phases that own them: whether the owner extends the v2.4 standing re-pin approval to v2.5 (Phase 27; otherwise model consensus with a measured cause, and Phase 30's NPC hit heat moves the combat goldens); where the NPC fuel accumulator lives for ships without injectors (Phase 27, inside the v6 bump); no close-range sun reference capture exists yet (Phase 28 measures first); the landing exemption is unmeasured in headless Oolite (Phase 29); the game-over wording for planet, sun and heat deaths (Phase 29 and 30); the low-altitude planet look below 5 km, never tuned (Phase 30); the doppelganger on the rescue tick and what the docked path autosaves (Phase 31); `has_escape_pod`'s integer reading, crew RNG and the debris reserve of 104 (Phase 32); whether Phase 32 is split. The 20-seed, collisions and traffic runs stay manual on the remote after every touching plan.
+- [Phase 27] Follow-ups for later v2.5 phases: Phase 28 imports the atmosphere constants from `src/sim/world/atmosphere.ts`; Phase 30 persists or resets the player's `fuelAccumulator` and `airResistanceFactor` (todo 2026-12-14-player-heat-fuel-persistence, tripwire guard); Phase 32 must carry the pod crew through the hold copies at `npc-hold.ts:87`, `internal-damage.ts:190` and `probe-publisher.ts:182`, and pick the capsule explosion type (todo 2026-12-13-capsule-explosion-type); stale FIDELITY anchors `ship-npc.ts:137` (row 106) and `:211` (row 238).
 - [Phase 26] GPU paced frame p95 16.8 ms at the 152-entity ceiling against a 16.7 budget (the 60 Hz frame grain; unpaced 3.3 ms), owner kept 152; repopulation robustness follow-ups (six unreachable edges) wait in todo 2026-12-12-repopulation-robustness-followups
 
 ### Quick Tasks Completed
@@ -914,9 +916,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T14:45:09.646Z
+Last session: 2026-12-14T06:15:00.000Z
 Stopped at: Phase 27 complete, ready to plan Phase 28
-Resume file: .planning/phases/27-snapshot-v6-and-content/27-CONTEXT.md
+Resume file: None
 
 ## Operator Next Steps
 
