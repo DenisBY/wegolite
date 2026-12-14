@@ -275,8 +275,11 @@ function pushReference(
  * Each owner key is visited once (plan 27-08): `cobra3-player` owns two GLB
  * rows (`cobra3.glb`, the player's build, and `cobra3-player.glb`, the
  * doppelganger's), and a second visit would push each of its references
- * twice. The owners are collected in first-seen order, so the output for every
- * key that owns one row is unchanged.
+ * twice. The owners are collected in first-seen order, so `cobra3-player` is
+ * now first seen at its `cobra3-player.glb` row, ahead of `cobra3-trader`,
+ * and the order of the reference lists of the `oolite_cobra3_*` textures it
+ * shares can change. Nothing reads that order beyond the first entry of a
+ * texture missing from the allowlist, so the build output is unchanged.
  */
 export function resolveReferencedTextures(
   catalogue: ShipCatalogue,
